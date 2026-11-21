@@ -659,7 +659,7 @@ impl Shell {
         let width = if measured > 0. {
             measured
         } else {
-            f32::from(window.viewport_size().width) - self.sidebar_width(window)
+            f32::from(window.viewport_size().width)
         };
         let stacked = width < STACK_BELOW;
         if !stacked {

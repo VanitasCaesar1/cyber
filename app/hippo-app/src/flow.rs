@@ -46,9 +46,9 @@ pub enum Purpose {
     Miss,
     /// `hippo xray unrequire --yes` from the x-ray's tune tip, confirmed.
     Tune,
-    /// A change or a run confirmed in Manage.
+    /// A change or a run confirmed in Settings.
     Manage,
-    /// `hippo doctor` from Manage's Health card.
+    /// `hippo doctor` from Settings' Health card.
     Doctor,
 }
 

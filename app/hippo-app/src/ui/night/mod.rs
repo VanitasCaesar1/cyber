@@ -166,8 +166,9 @@ impl Shell {
             .unwrap_or_else(|| "hippo".to_owned())
     }
 
-    /// The top bar: the mark and the workspace, the four views with their
-    /// counts, search, the indexed state and the theme toggle.
+    /// The top bar, the window's one header: the mark and the workspace,
+    /// the four views with their counts, search, the indexed state,
+    /// Settings and the theme toggle (docs/designs/app-header.md).
     pub(crate) fn render_top_bar(
         &mut self,
         look: &Look,
@@ -384,6 +385,30 @@ impl Shell {
                             })
                         }),
                 )
+            })
+            // Settings: hippo's settings, as macOS apps put theirs (⌘,);
+            // shown as pressed while it is open, since no second row
+            // names it (docs/designs/app-header.md).
+            .child({
+                let on = section == Section::Manage;
+                let (text, selected) = (t.text, t.selected);
+                kit::icon_button(
+                    look,
+                    &t,
+                    "settings",
+                    "settings",
+                    "Settings",
+                    Some("⌘,"),
+                    kit::Size::Sm,
+                )
+                .relative()
+                .child(crate::ui::kit::measure(&self.drawn_at, "settings-gear"))
+                .aria_selected(on)
+                .when(on, move |d| d.bg(selected).text_color(text))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.night.answer_open = false;
+                    this.select_section(Section::Manage, window, cx);
+                }))
             })
             .child(
                 kit::icon_button(
@@ -744,6 +769,7 @@ impl Shell {
                     .line_height(look.text(21.))
                     .text_color(t.text)
                     .line_clamp(8)
+                    .text_ellipsis()
                     .child(s)
             }))
             .when(!sources.is_empty(), |d| {
@@ -891,6 +917,23 @@ impl Shell {
                             )),
                     )
             }))
+            // What scrolls under the Ask bar fades into the ground before it
+            // reaches it, so nothing shows round or under the bar.
+            .when(scrolls, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .bottom_0()
+                        .left_0()
+                        .w(look.px(left_w))
+                        .h(look.px(ASK_CLEAR))
+                        .bg(gpui::linear_gradient(
+                            180.,
+                            gpui::linear_color_stop(t.canvas.opacity(0.), 0.),
+                            gpui::linear_color_stop(t.canvas, 0.45),
+                        )),
+                )
+            })
             .child(
                 div()
                     .absolute()

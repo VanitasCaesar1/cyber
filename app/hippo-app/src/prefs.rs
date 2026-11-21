@@ -66,8 +66,8 @@ pub struct Prefs {
     /// rule. Kept two days.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub opened_sessions: std::collections::BTreeMap<String, i64>,
-    /// The sidebar's width in points, when dragged from its default
-    /// (as T3 Code keeps it).
+    /// The old sidebar's dragged width; unread since 0.8.5 (there is no
+    /// sidebar), kept so a saved file reads back unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidebar_width: Option<u32>,
     /// Sessions the person settled or un-settled by hand from the sidebar

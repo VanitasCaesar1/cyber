@@ -16,7 +16,6 @@ actions!(
         SelectTheme,
         UseSystemTheme,
         ToggleDock,
-        ToggleSidebar,
         ShowHome,
         ShowInbox,
         ShowFleet,
@@ -259,7 +258,7 @@ pub static TABLE: &[Def] = &[
     def!(About, Some("Hippo: About"), Some(M::Hippo), &[], WS, Always),
     def!(
         ShowManage,
-        Some("Hippo: Manage"),
+        Some("Hippo: Settings"),
         Some(M::Hippo),
         &["cmd-,", "cmd-5"],
         WS,
@@ -302,14 +301,6 @@ pub static TABLE: &[Def] = &[
         Some("Edit: Copy"),
         Some(M::Edit),
         &["cmd-c"],
-        WS,
-        Always
-    ),
-    def!(
-        ToggleSidebar,
-        Some("View: Fold Sidebar"),
-        Some(M::View),
-        &["cmd-ctrl-s"],
         WS,
         Always
     ),

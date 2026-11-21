@@ -443,7 +443,7 @@ impl Shell {
                     .child(if a.sources_only {
                         "Sources only, as asked."
                     } else {
-                        "Written answers are off (Manage). The sources stand alone."
+                        "Written answers are off (Settings). The sources stand alone."
                     })
                     .into_any_element(),
                 None => div().into_any_element(),

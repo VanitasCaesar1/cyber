@@ -156,7 +156,6 @@ impl Shell {
     /// Opens the x-ray of session `id` in the current section.
     pub(crate) fn open_xray(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.mark_opened(id);
-        self.sidebar.overlay = false;
         // Read it afresh each time it opens: the index may have moved on.
         self.xray.data.remove(id);
         self.xray.miss_result = None;

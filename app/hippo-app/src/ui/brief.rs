@@ -320,7 +320,7 @@ fn github_of(repo: &Path) -> Option<String> {
 }
 
 impl Shell {
-    /// Puts the Ask bar in Brief mode and focuses it (Manage's Preview for
+    /// Puts the Ask bar in Brief mode and focuses it (Settings' Preview for
     /// a task, ⌘B in the bar, the Brief segment).
     pub(crate) fn open_brief_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.brief.mode = true;
@@ -1153,7 +1153,7 @@ impl Shell {
                         )
                         .border_color(gpui::transparent_black())
                         .tooltip(super::tooltip::Tooltip::text(start_tip(
-                            "Opens the terminal (Manage › Settings) in the repository and runs codex with the brief as its first prompt, read from a private file that is deleted first.",
+                            "Opens the terminal (Settings › This app) in the repository and runs codex with the brief as its first prompt, read from a private file that is deleted first.",
                         )))
                         .when(can_start, |b| {
                             b.on_click(cx.listener(|this, _, _, cx| {

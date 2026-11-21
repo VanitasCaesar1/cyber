@@ -1,15 +1,11 @@
-//! The sidebar: hippo's sections, the instrument look
-//! (docs/designs/app-instrument.md); the day's sessions are in Fleet.
-//!
-//! 256 points wide on the sidebar colour. Under [`NARROW`] (or folded
-//! away) it does not dock: the title bar holds its toggle and it opens as
-//! an overlay.
+//! What the old sidebar's rows kept: the shelves' tally, settling and
+//! snoozing a row, and a row's hover controls, which Fleet's rows use.
+//! The sidebar itself is gone since 0.8.5: the top bar holds the sections
+//! (docs/designs/app-header.md).
 
 use std::rc::Rc;
 
-use gpui::{
-    Context, FontWeight, MouseButton, Role, Window, WindowControlArea, div, prelude::*, px,
-};
+use gpui::{Context, Role, Window, div, prelude::*};
 use hippo_view::fleet::{self, Row, Shelf, State};
 use time::OffsetDateTime;
 
@@ -17,50 +13,18 @@ use super::Shell;
 use super::kit::{self, Status};
 use super::popover::{Hang, Pick, Pop};
 use super::theme::Look;
-use crate::shelving::{self, Marks, Shelves, Tally};
-use crate::state::Section;
+use crate::shelving::{self, Marks, Shelves};
 
-/// Below this window width the sidebar does not dock.
+/// Below this window width a view takes its narrow layout.
 pub const NARROW: f32 = 900.;
-/// The sidebar's default width in points (docked, or as the overlay below
-/// [`NARROW`]). T3 Code's values: 256 by
-/// default, at least 208, and at most the window less 640 for the content.
-pub const WIDE: f32 = 256.;
-pub const MIN_WIDE: f32 = 208.;
-pub const CONTENT_MIN: f32 = 640.;
-
-/// A dragged width kept between the minimum and the window less the
-/// content's minimum.
-pub fn clamp_width(width: f32, window: f32) -> f32 {
-    let max = (window - CONTENT_MIN).max(MIN_WIDE);
-    width.clamp(MIN_WIDE, max)
-}
-/// The head row's height: the traffic lights sit in its middle.
-pub const HEAD: f32 = 44.;
-/// The traffic lights' own inset (T3 Code's
-/// `--desktop-window-controls-inset`): the lights sit at x 16, centred in
-/// the 44-point bar, and the first control starts at 90; the toggle is 28
-/// and the next content 12 after it.
-pub const LIGHTS: f32 = 90.;
-/// The sidebar toggle's size.
-pub const TOGGLE: f32 = 28.;
 
 /// The non-empty shelves in order, each with its rows.
 pub type ShelfRows = Vec<(Shelf, Vec<Row>)>;
 
-/// The sidebar's state.
+/// What the rows' hover controls keep (Fleet's rows; there is no sidebar
+/// since 0.8.5, docs/designs/app-header.md).
 #[derive(Default)]
 pub struct SidebarUi {
-    /// A dragged width (prefs `sidebar_width`); `None` is [`WIDE`].
-    pub width: Option<f32>,
-    /// The edge is being dragged.
-    pub dragging: bool,
-    /// Folded away by hand (⌃⌘S or the head's button) at a width that
-    /// docks it.
-    pub hidden: bool,
-    /// Open as an overlay where it does not dock (below [`NARROW`], or
-    /// folded away).
-    pub overlay: bool,
     /// The row under the pointer: its Settle and Snooze show.
     pub hover: Option<String>,
     /// The shelves as the pointer found them: while it is over the list,
@@ -111,16 +75,6 @@ impl Shell {
             snoozed: &self.reach.snoozed,
             now: OffsetDateTime::now_utc().unix_timestamp(),
         }
-    }
-
-    /// The counts the toggle's badge shows: the shelves', with Working as
-    /// the sessions working now.
-    pub(crate) fn tally(&self) -> Option<Tally> {
-        let f = self.loaded.as_ref().and_then(|l| l.fleet.as_ref())?;
-        let mut t = Shelves::of(f, &self.marks()).tally();
-        // Working is sessions working now, as Home and Pulse count them.
-        t.working = f.rows.iter().filter(|r| r.working()).count();
-        Some(t)
     }
 
     /// The shelves as the fleet has them now.
@@ -182,80 +136,6 @@ impl Shell {
         next.retain(|id, s| s.until > now && !woken.contains(id));
         self.reach.snoozed = next.clone();
         self.save_pref(|p| p.snoozed_sessions = next);
-    }
-
-    /// A section: 34 high, divided by hairlines, the shown one raised
-    /// with a 2-point bar at its left edge. Only Inbox shows a count.
-    fn nav_row(
-        &self,
-        look: &Look,
-        section: Section,
-        narrow: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let on = self.state.tabs.section() == section;
-        let (icon, count) = match section {
-            Section::Morning | Section::Brain | Section::Agents | Section::Guard => ("house", 0),
-            Section::Home => ("house", 0),
-            Section::Inbox => ("inbox", self.inbox_count()),
-            Section::Fleet => ("bot", 0),
-            Section::Incidents => ("siren", 0),
-            Section::Memory => ("brain", 0),
-            Section::Manage => ("sliders-horizontal", 0),
-        };
-        let color = if on { look.c.text } else { look.c.text_muted };
-        let tip = match section {
-            Section::Morning | Section::Brain | Section::Agents | Section::Guard => "",
-            Section::Home => "Home ⌘1",
-            Section::Inbox => "Inbox ⌘I",
-            Section::Fleet => "Fleet ⌘F",
-            Section::Incidents => "Incidents ⌘6",
-            Section::Memory => "Memory ⌘4",
-            Section::Manage => "Manage ⌘,",
-        };
-        div()
-            .id(("nav", section as usize))
-            .role(Role::Tab)
-            .aria_label(section.name())
-            .aria_selected(on)
-            .relative()
-            .flex()
-            .items_center()
-            .h(look.px(34.))
-            .when(narrow, |d| d.w(look.px(36.)).justify_center())
-            .when(!narrow, |d| d.px(look.px(16.)))
-            .border_b(look.fixed(1.))
-            .border_color(look.c.border.opacity(0.6))
-            .when(on, |d| {
-                d.bg(look.c.raised).child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top_0()
-                        .bottom_0()
-                        .w(look.fixed(2.))
-                        .bg(look.c.text),
-                )
-            })
-            .when(!on, |d| d.hover(|h| h.bg(look.c.hover)))
-            .cursor_pointer()
-            .when(narrow, |d| d.child(kit::icon(look, icon, 16., color)))
-            .when(!narrow, |d| {
-                d.child(
-                    div()
-                        .flex_1()
-                        .text_size(look.text(13.))
-                        .text_color(color)
-                        .child(section.name()),
-                )
-                .when(count > 0, |d| {
-                    d.child(kit::figure(look, count.to_string(), 11., look.c.text))
-                })
-            })
-            .tooltip(super::tooltip::Tooltip::text(tip))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.show_section(section, window, cx);
-            }))
     }
 
     fn row_hovered(&self, id: &str) -> bool {
@@ -440,295 +320,6 @@ impl Shell {
         )
     }
 
-    /// The foot: Manage, then when the index was last written. A problem
-    /// (a gap in setup, a stale ingest, a warning) shows in its place in
-    /// the warn colour and opens hippo's health.
-    fn sidebar_foot(
-        &self,
-        look: &Look,
-        narrow: bool,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
-        let (word, ok) = self.health_word();
-        let indexed = self
-            .status_model()
-            .ingest
-            .map(|i| i.strip_prefix("ingest ").map_or(i.clone(), str::to_owned));
-        let on = self.state.tabs.section() == Section::Manage;
-        let manage = div()
-            .id("foot-manage")
-            .role(Role::Button)
-            .aria_label("Manage")
-            .flex_shrink_0()
-            .cursor_pointer()
-            .tooltip(super::tooltip::Tooltip::text("Manage ⌘,"))
-            .child(kit::cap(
-                look,
-                "Manage",
-                if on { look.c.text } else { look.c.faint },
-            ))
-            .on_click(
-                cx.listener(|this, _, window, cx| this.show_section(Section::Manage, window, cx)),
-            );
-        let model = self.status_model();
-        // A key the guard ignored says so until the person clicks or moves.
-        let refused = cx
-            .try_global::<crate::keyguard::KeyGuard>()
-            .and_then(|g| g.refused)
-            .map(|r| (r.words().to_string(), false));
-        let notice = refused.or_else(|| model.notice()).filter(|_| !narrow);
-        let health_open = self.pop_is(&Pop::Health);
-        let health = (!ok).then(|| {
-            div()
-                .id("foot-health")
-                .role(Role::Button)
-                .aria_label(format!("{word}: show hippo's health"))
-                .relative()
-                .min_w_0()
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.toggle_pop(Pop::Health);
-                    cx.notify();
-                }))
-                .child(kit::cap(look, &word, look.c.warn).truncate())
-                .when(health_open, |d| {
-                    d.child(self.render_health_popover(look, cx))
-                })
-        });
-        let foot = div()
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(look.px(12.))
-            .h(look.px(40.))
-            .px(look.px(16.))
-            .child(manage)
-            .when(!narrow, |d| {
-                d.child(div().flex_1())
-                    .children(health)
-                    .children(indexed.filter(|_| ok).map(|t| {
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(look.px(8.))
-                            .child(kit::cap(look, "Indexed", look.c.faint))
-                            .child(kit::cap(look, &t, look.c.text_muted))
-                    }))
-            });
-        div()
-            .id("sidebar-foot")
-            .role(Role::Status)
-            .aria_label(model.accessible_label())
-            .flex_shrink_0()
-            .flex()
-            .flex_col()
-            .border_t(look.fixed(1.))
-            .border_color(look.c.border)
-            .children(notice.map(|(text, problem)| {
-                div()
-                    .px(look.px(16.))
-                    .pt(look.px(8.))
-                    .text_size(look.text(12.))
-                    .line_clamp(2)
-                    .text_ellipsis()
-                    .text_color(if problem {
-                        look.c.warn
-                    } else {
-                        look.c.text_muted
-                    })
-                    .child(text)
-            }))
-            .child(foot)
-    }
-
-    /// The head row: room for the traffic lights, then the mark and
-    /// `hippo`. Dragging it moves the window.
-    fn sidebar_head(
-        &self,
-        look: &Look,
-        narrow: bool,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
-        let docked = self.sidebar_docked(window);
-        div()
-            .id("sidebar-head")
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(look.px(8.))
-            .h(look.fixed(HEAD))
-            .pl(look.fixed(LIGHTS))
-            .pr(look.px(10.))
-            .window_control_area(WindowControlArea::Drag)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.title_drag = true),
-            )
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.title_drag = false),
-            )
-            .on_mouse_move(cx.listener(|this, _, window, _| {
-                if this.title_drag {
-                    this.title_drag = false;
-                    window.start_window_move();
-                }
-            }))
-            .when(!narrow, |d| {
-                d.child(self.fold_button(look, docked, cx))
-                    .child(div().w(look.px(4.)))
-                    .child(
-                        gpui::svg()
-                            .path("hippo-mark.svg")
-                            .flex_shrink_0()
-                            .size(look.px(16.))
-                            .text_color(look.c.text),
-                    )
-                    .child(
-                        div()
-                            .text_size(look.text(13.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("hippo"),
-                    )
-            })
-    }
-
-    /// Whether the sidebar sits beside the content: from [`NARROW`] and
-    /// not folded away. Otherwise the title bar holds its toggle and it
-    /// opens as an overlay (as T3 Code and Claude's desktop app).
-    pub(crate) fn sidebar_docked(&self, window: &Window) -> bool {
-        f32::from(window.viewport_size().width) >= NARROW && !self.sidebar.hidden
-    }
-
-    /// The width the sidebar takes from the content.
-    pub(crate) fn sidebar_width(&self, window: &Window) -> f32 {
-        if self.sidebar_docked(window) {
-            self.sidebar_own_width(window)
-        } else {
-            0.
-        }
-    }
-
-    /// The sidebar's own width: the dragged one, clamped to this window;
-    /// as the overlay, never wider than the window less 12 (T3 Code's
-    /// sheet).
-    pub(crate) fn sidebar_own_width(&self, window: &Window) -> f32 {
-        let w = f32::from(window.viewport_size().width);
-        let want = self.sidebar.width.unwrap_or(WIDE);
-        if self.sidebar_docked(window) {
-            clamp_width(want, w)
-        } else {
-            want.max(MIN_WIDE).min(w - 12.)
-        }
-    }
-
-    /// ⌃⌘S and the toggle: fold or show the docked sidebar; where it does
-    /// not dock, open or close the overlay.
-    pub(crate) fn toggle_sidebar(&mut self, window: &Window) {
-        if f32::from(window.viewport_size().width) >= NARROW {
-            if self.sidebar.overlay {
-                self.sidebar.overlay = false;
-            } else {
-                self.sidebar.hidden = !self.sidebar.hidden;
-            }
-        } else {
-            self.sidebar.overlay = !self.sidebar.overlay;
-        }
-    }
-
-    /// The sidebar's fold button (`panel-left`), with its key in the tip.
-    pub(crate) fn fold_button(
-        &self,
-        look: &Look,
-        docked: bool,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
-        let label = if self.sidebar.overlay {
-            "Close the sidebar  esc"
-        } else if !docked {
-            "Show the sidebar ⌃⌘S"
-        } else {
-            "Hide the sidebar ⌃⌘S"
-        };
-        kit::icon_btn(look, "sidebar-fold", "panel-left", label, false)
-            .size(look.px(TOGGLE))
-            .on_click(cx.listener(|this, _, window, cx| {
-                cx.stop_propagation();
-                this.toggle_sidebar(window);
-                cx.notify();
-            }))
-    }
-
-    /// The sidebar: the head, the sections and the foot. The day's
-    /// sessions are listed in Fleet, not here.
-    pub(super) fn render_sidebar(
-        &self,
-        look: &Look,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        // There is no rail; below [`NARROW`] the sidebar is an
-        // overlay of its full width.
-        let narrow = false;
-        let nav = div()
-            .flex()
-            .flex_col()
-            .border_t(look.fixed(1.))
-            .border_color(look.c.border)
-            .when(narrow, |d| d.items_center())
-            .child(self.nav_row(look, Section::Home, narrow, cx))
-            .child(self.nav_row(look, Section::Inbox, narrow, cx))
-            .child(self.nav_row(look, Section::Fleet, narrow, cx))
-            .child(self.nav_row(look, Section::Incidents, narrow, cx))
-            .child(self.nav_row(look, Section::Memory, narrow, cx));
-        div()
-            .id("sidebar")
-            .role(Role::Navigation)
-            .aria_label("Sidebar")
-            .flex()
-            .flex_col()
-            .flex_shrink_0()
-            .w(look.px(self.sidebar_own_width(window)))
-            .h_full()
-            .bg(look.c.sidebar)
-            .border_r(look.fixed(1.))
-            .border_color(look.c.border)
-            .child(self.sidebar_head(look, narrow, window, cx))
-            .child(nav)
-            .child(div().flex_1())
-            .child(self.sidebar_foot(look, narrow, cx))
-            .relative()
-            .when(self.sidebar_docked(window), |d| {
-                // The edge: drag to resize, double-click for the
-                // default width.
-                d.child(
-                    div()
-                        .id("sidebar-edge")
-                        .absolute()
-                        .top_0()
-                        .right(px(-3.))
-                        .w(px(6.))
-                        .h_full()
-                        .cursor_col_resize()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, _, cx| {
-                                this.sidebar.dragging = true;
-                                cx.stop_propagation();
-                            }),
-                        )
-                        .on_click(cx.listener(|this, e: &gpui::ClickEvent, _, cx| {
-                            if e.click_count() == 2 {
-                                this.sidebar.width = None;
-                                this.save_sidebar_width();
-                                cx.notify();
-                            }
-                        })),
-                )
-            })
-    }
-
     /// Under the pointer, a Rows row's Snooze and Settle (or Un-settle,
     /// Wake now) take its state's place; `None` when the row is not
     /// hovered or has none.
@@ -795,15 +386,6 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_dragged_width_stays_between_208_and_the_window_less_640() {
-        assert_eq!(clamp_width(256., 1200.), 256.);
-        assert_eq!(clamp_width(100., 1200.), 208.);
-        assert_eq!(clamp_width(900., 1200.), 560.);
-        // A window too narrow for both keeps the minimum.
-        assert_eq!(clamp_width(300., 800.), 208.);
-    }
 
     #[test]
     fn a_pull_request_number_comes_from_its_address() {

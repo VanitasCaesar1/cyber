@@ -3161,6 +3161,7 @@ impl Shell {
                                         .text_size(look.text(13.5))
                                         .text_color(t.text)
                                         .line_clamp(2)
+                                        .text_ellipsis()
                                         .child(r.what.clone()),
                                 )
                                 .child(
@@ -3272,6 +3273,7 @@ impl Shell {
                         .text_size(look.text(13.5))
                         .text_color(t.muted)
                         .line_clamp(2)
+                        .text_ellipsis()
                         .child(n.summary.clone()),
                 )
                 .child(

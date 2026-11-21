@@ -133,7 +133,7 @@ mod tests {
         assert_eq!(keys("View: Fleet"), "⌘F, ⌘3");
         assert_eq!(keys("View: Memory"), "⌘4");
         assert_eq!(keys("Window: Minimize"), "⌘M");
-        assert_eq!(keys("Hippo: Manage"), "⌘,, ⌘5");
+        assert_eq!(keys("Hippo: Settings"), "⌘,, ⌘5");
         assert_eq!(keys("View: Ask"), "⌘K");
         assert_eq!(keys("View: Back"), "⌘[, ⎋");
         assert_eq!(keys("Theme: Select Theme"), "⌘⇧T");

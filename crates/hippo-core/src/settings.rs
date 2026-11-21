@@ -1,6 +1,6 @@
 //! `hippo config`: plan and write one setting in `config.toml` or the
 //! workspace's `hippo.toml`, the path every switch in
-//! the app's Manage takes.
+//! the app's Settings takes.
 //!
 //! A change rewrites the one `key = value` line in place, or inserts it as a
 //! top-level key after the leading comments when the file has none; every
@@ -604,7 +604,7 @@ fn check(file: File, text: &str, ws_root: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-/// What `hippo config show` prints: the settings Manage reads.
+/// What `hippo config show` prints: the settings Hippo.app's Settings reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Shown {
     pub config: PathBuf,

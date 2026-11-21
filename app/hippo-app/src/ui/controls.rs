@@ -1,7 +1,7 @@
-//! Painted controls for Manage: a switch, a stepper and a slider.
+//! Painted controls for Settings: a switch, a stepper and a slider.
 //! Each
 //! is drawn with GPUI elements and reachable from the keyboard; the caller
-//! attaches what a change does (Manage opens its confirmation sheet).
+//! attaches what a change does (Settings opens its confirmation sheet).
 
 use std::cell::Cell;
 use std::rc::Rc;

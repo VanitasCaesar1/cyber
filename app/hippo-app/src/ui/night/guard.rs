@@ -386,6 +386,7 @@ impl Shell {
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(t.text)
                             .line_clamp(2)
+                            .text_ellipsis()
                             .child(i.title.clone()),
                     ),
             )

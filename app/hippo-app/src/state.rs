@@ -17,7 +17,8 @@ use ulid::Ulid;
 use crate::actions::Ctx;
 use crate::rows::Panels;
 
-/// A section of the rail: Home, Inbox, Fleet, Memory and Manage.
+/// A section: the four the top bar names, the older views (⌘1 to ⌘6) and
+/// Settings (`Manage` in code; ⌘, and the top bar's gear).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Section {
     /// The night map's views (`docs/designs/app-night-map.md`).
@@ -59,7 +60,7 @@ impl Section {
             Section::Fleet => "Fleet",
             Section::Incidents => "Incidents",
             Section::Memory => "Memory",
-            Section::Manage => "Manage",
+            Section::Manage => "Settings",
         }
     }
 
@@ -175,7 +176,7 @@ impl Tab {
             Tab::Incidents => "Incidents".to_owned(),
             Tab::Incident(_) => "Incident".to_owned(),
             Tab::Memory => "Memory".to_owned(),
-            Tab::Manage => "Manage".to_owned(),
+            Tab::Manage => "Settings".to_owned(),
             Tab::Note(path) => path
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
@@ -495,7 +496,7 @@ pub struct Loaded {
     pub incidents: Option<crate::incidents::Data>,
     /// Memory's map: every note with its reads, size, edits and freshness.
     pub memory: Option<hippo_view::memory::Map>,
-    /// What keeps hippo from working, as Manage shows it: `ingest
+    /// What keeps hippo from working, as Settings shows it: `ingest
     /// is off`, `hook not installed`.
     pub gaps: Vec<String>,
     /// The night map's models: Morning, the strip, Brain's map, Guard.

@@ -265,6 +265,9 @@ fn main() {
                     }
                     if let Some(v) = view.as_deref() {
                         shell.open_section_named(v);
+                        if v.eq_ignore_ascii_case("settings") {
+                            shell.preload_manage();
+                        }
                     }
                     // Dev-only: a card to show selected, and the Share dialog.
                     shell.inbox.selected = std::env::var("HIPPO_APP_DEV_SELECT").ok();

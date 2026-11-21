@@ -265,7 +265,7 @@ impl Shell {
         let width = f32::from(window.viewport_size().width);
         let short = width < COMPACT;
         self.home_review_width
-            .set(look.px((width - self.sidebar_width(window) - 80.).clamp(0., HOME_W)));
+            .set(look.px((width - 80.).clamp(0., HOME_W)));
         self.ask_field.update(cx, |f, _| {
             f.set_placeholder(if short {
                 "Ask, or brief a new agent"

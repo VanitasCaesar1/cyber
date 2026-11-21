@@ -1,4 +1,4 @@
-//! Manage: what each card shows and the `hippo` command each control runs.
+//! Hippo.app's Settings (Manage before 0.8.5, and still in code): what each card shows and the `hippo` command each control runs.
 //! Read-only: every
 //! change is a command the app shows, then runs through the CLI.
 
@@ -46,7 +46,7 @@ impl Agent {
 
     /// A Claude profile folder with no session and no usage meter:
     /// probably a mistyped `CLAUDE_CONFIG_DIR`. It gets no headroom card
-    /// and is listed apart in Manage.
+    /// and is listed apart in Settings.
     pub fn never_used(&self) -> bool {
         if self.files > 0 || self.profile.is_none() || self.tool != "claude-code" {
             return false;
@@ -79,7 +79,7 @@ impl HookDir {
     }
 }
 
-/// Everything Manage shows.
+/// Everything Settings shows.
 #[derive(Debug, Clone, Default)]
 pub struct Manage {
     pub shown: Option<Shown>,
@@ -106,7 +106,7 @@ pub struct Manage {
     pub error: Option<String>,
 }
 
-/// What Manage's Models card shows: each runner, which one the default
+/// What Settings' Models card shows: each runner, which one the default
 /// role uses, and why the tables cannot be used, if they cannot.
 #[derive(Debug, Clone, Default)]
 pub struct Runners {
@@ -179,7 +179,7 @@ pub fn runners(cfg: &Config) -> Runners {
     }
 }
 
-/// What keeps hippo from working, in the states Manage's cards show:
+/// What keeps hippo from working, in the states Settings' cards show:
 /// a launchd job not installed, or the session-start hook missing in
 /// hippo's workspace. Reads two property lists' existence and one settings
 /// file; writes nothing. Each is a short reason: `ingest is off`.
@@ -213,7 +213,7 @@ pub struct Inputs<'a> {
     pub now: OffsetDateTime,
 }
 
-/// Reads Manage's cards. Writes nothing.
+/// Reads Settings' cards. Writes nothing.
 pub fn load(inp: &Inputs<'_>) -> Manage {
     let mut m = Manage::default();
     let cfg = match Config::load_in(inp.home) {

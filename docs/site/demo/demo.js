@@ -50,6 +50,7 @@
     adown: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
     minus: '<path d="M5 12h14"/>',
     search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
     down: '<path d="m6 9 6 6 6-6"/>',
     updown: '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>',
     plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
@@ -115,6 +116,8 @@
       '<span class="replica" title="A replica of Hippo.app\'s Morning and Brain, drawn from hippo\'s own output for a synthetic project">Replica. Nothing is saved. <a href="index.html">Back to hippo</a></span></div>' +
       '<nav class="nav" aria-label="Views">' + tab('morning', 'Morning', waiting) + tab('brain', 'Brain', 0) + off('agents', 'Agents', c.sessions_waiting, 'you') + off('guard', 'Guard', c.guard_important, 'bad') + '</nav>' +
       '<div class="right"><button class="icon-btn boxed" data-act="inapp" data-name="Search" aria-label="Search">' + ic('search', 15) + '</button><span class="idx"><i></i>Indexed ' + esc(c.indexed || '') + '</span>' +
+      // Settings (⌘, in the app) is in the app only, as Agents and Guard are.
+      '<button class="icon-btn" data-act="inapp" data-name="Settings" aria-label="Settings" title="Settings ⌘,">' + ic('settings') + '</button>' +
       '<button class="icon-btn" data-act="theme" aria-label="Switch theme">' + ic(dark() ? 'sun' : 'moon') + '</button></div></header>';
   }
   function ask() {

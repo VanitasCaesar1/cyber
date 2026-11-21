@@ -648,9 +648,13 @@ impl Shell {
     pub(super) fn render_confirmation(
         &self,
         look: &Look,
+        window: &gpui::Window,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let c = self.dream_ui.confirm.as_ref()?;
+        // 96 points from the top and 16 clear of the foot, at most 560.
+        let tall = (f32::from(window.viewport_size().height) / f32::from(look.px(1.)) - 112.)
+            .clamp(160., 560.);
         let appearance = cx.global::<ActiveTheme>().theme.appearance;
         let [del, del_bg, add, add_bg] = builtin_diff_colors(appearance);
         let force = matches!(c.state, RevertState::NoteChanged);
@@ -680,11 +684,14 @@ impl Shell {
                 .justify_center()
                 .items_start()
                 .pt(look.px(96.))
+                .px(look.px(16.))
                 .bg(look.c.scrim)
                 .occlude()
                 .child(
                     div()
                         .id("confirm")
+                        .relative()
+                        .child(super::kit::measure(&self.drawn_at, "sheet"))
                         .key_context("Confirm")
                         .track_focus(&self.confirm_focus)
                         .role(Role::Dialog)
@@ -693,7 +700,8 @@ impl Shell {
                         .flex_col()
                         .gap(look.px(8.))
                         .w(look.px(600.))
-                        .max_h(look.px(560.))
+                        .max_w_full()
+                        .max_h(look.px(tall))
                         .overflow_hidden()
                         .p(look.px(16.))
                         .rounded(look.px(6.))

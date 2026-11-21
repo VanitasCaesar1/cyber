@@ -34,10 +34,8 @@ pub enum Pop {
     IncidentFilter(Menu),
     /// Fleet's account menu.
     Accounts,
-    /// Manage's "What the hooks do".
+    /// Settings' "What the hooks do".
     HooksHelp,
-    /// The sidebar foot's health.
-    Health,
     /// Brief's profile or repository menu.
     Brief(&'static str),
 }
@@ -88,6 +86,9 @@ pub enum Hang {
 
 /// Between a trigger and its popover, in points.
 const GAP: f32 = 6.;
+/// The least room a popover keeps from the window's edges, in points, as
+/// every overlay does.
+pub const MARGIN: f32 = 16.;
 
 impl Shell {
     /// Hangs `body` off the element it is a child of (which must be
@@ -121,9 +122,11 @@ impl Shell {
                     gpui::anchored()
                         .anchor(anchor)
                         .offset(point(px(0.), look.px(dy)))
-                        .snap_to_window_with_margin(px(8.))
+                        .snap_to_window_with_margin(look.px(MARGIN))
                         .child(
-                            body.occlude()
+                            body.relative()
+                                .child(super::kit::measure(&self.drawn_at, "popover"))
+                                .occlude()
                                 .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                                     this.close_pop_by_press();
                                     cx.notify();

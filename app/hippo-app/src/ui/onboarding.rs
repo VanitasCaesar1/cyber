@@ -2197,6 +2197,8 @@ impl Shell {
             );
         let panel = div()
             .id("step-two")
+            .relative()
+                        .child(super::kit::measure(&self.drawn_at, "sheet"))
             .role(Role::Dialog)
             .aria_label("Give your agents a memory")
             .flex()

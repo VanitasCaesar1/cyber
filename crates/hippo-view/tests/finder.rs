@@ -42,5 +42,16 @@ fn rows_hold_notes_then_sessions_with_the_design_texts() {
         rows[0].key,
         FinderKey::Note(PathBuf::from("brain/Deploy.md"))
     );
+    // The title, then what follows it, apart: the app draws them apart.
+    let titles: Vec<_> = rows.iter().map(|r| &r.text[..r.title_len]).collect();
+    assert_eq!(
+        titles,
+        [
+            "Deploy\\u{200B}notes",
+            "Webhook retries",
+            "fix the retries",
+            "Named thread"
+        ]
+    );
     assert_eq!(rows[2].key, FinderKey::Session("abc123".to_owned()));
 }

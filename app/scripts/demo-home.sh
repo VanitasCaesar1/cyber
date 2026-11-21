@@ -58,7 +58,7 @@
 #   Fleet      a session waiting on a question, synthetic usage
 #              meters for the default and work profiles (default at 74 %
 #              of its 5 hours and burning: Pulse says it runs dry), and an empty
-#              .claude-typo folder (Manage's "Found, never used" when the
+#              .claude-typo folder (Settings' "Found, never used" when the
 #              app runs with HOME=<dir>/profiles).
 #   Pulse      four sessions at work now in the workspace (start blocks
 #              recorded, token use per reply): a force push corrected, a
@@ -319,7 +319,7 @@ done
 # each profile's cached usage meter (synthetic, in the files Claude Code
 # keeps it in: profiles/.claude.json beside .claude, and .claude.json inside
 # .claude-work), and a profile folder with no session and no meter, which
-# Manage lists as found, never used when the app runs with
+# Settings lists as found, never used when the app runs with
 # HOME=<dir>/profiles.
 wfile=$dir/profiles/.claude-work/projects/-tern-web/demo-w1.jsonl
 {

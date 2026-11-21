@@ -26,6 +26,9 @@ pub struct FinderRow {
     pub kind: FinderKind,
     /// What the query is matched against and what is drawn.
     pub text: String,
+    /// Where the title ends in `text`; the path, or the date and id, follow
+    /// it after a space, and the app draws them apart.
+    pub title_len: usize,
     pub key: FinderKey,
 }
 
@@ -44,6 +47,7 @@ pub fn rows(
     let notes = brain.rows.iter().map(|row| FinderRow {
         kind: FinderKind::Note,
         text: visible(&format!("{} {}", row.title, row.path.display())),
+        title_len: visible(&row.title).len(),
         key: FinderKey::Note(row.path.clone()),
     });
     let sessions = sessions
@@ -57,6 +61,7 @@ pub fn rows(
             FinderRow {
                 kind: FinderKind::Session,
                 text: visible(&format!("{name} {date} {}", row.id)),
+                title_len: visible(&name).len(),
                 key: FinderKey::Session(row.id.clone()),
             }
         });

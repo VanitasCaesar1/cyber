@@ -5,7 +5,7 @@
 //!   Code's own state, opened read-only.
 //! - A terminal session whose agent still runs brings the app hosting it
 //!   forward (a second `claude --resume` would fork the session).
-//! - Otherwise the terminal set in Manage › Settings (Ghostty or Terminal)
+//! - Otherwise the terminal set in Settings › This app (Ghostty or Terminal)
 //!   runs the resume command from a one-shot script that deletes
 //!   itself, the way Brief's Start in Claude Code does.
 //!

@@ -33,18 +33,6 @@ pub enum Refusal {
     NotEngaged,
 }
 
-impl Refusal {
-    /// One line for the sidebar.
-    pub fn words(self) -> &'static str {
-        match self {
-            Refusal::NotActive | Refusal::JustCameForward => {
-                "Key ignored: Hippo had only just come forward"
-            }
-            Refusal::NotEngaged => "Key ignored: click a row or press ↓ first",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct KeyGuard {
     active_since: Option<Instant>,

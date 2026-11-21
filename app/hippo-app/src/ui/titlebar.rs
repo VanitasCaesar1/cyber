@@ -21,19 +21,20 @@ pub fn title(setup: Option<&Setup>) -> String {
     }
 }
 
-/// The title bar's height: 44 points, 36 under 900. The traffic
-/// lights are placed in the sidebar head's vertical middle by
-/// [`super::window_options`].
+/// The title bar's height: 44 points.
 pub const HEIGHT: f32 = 44.0;
-/// Room for the traffic lights at the row's left: macOS 26 and later draw
-/// larger buttons that end about 76 points in (the sidebar head's
-/// inset too, at every width and in full screen).
-pub const TRAFFIC_LIGHTS: f32 = super::sidebar::LIGHTS;
+/// Room for the traffic lights at the row's left when the title bar is the
+/// window's only row (setup and onboarding): macOS 26 and later draw larger
+/// buttons that end about 76 points in.
+pub const TRAFFIC_LIGHTS: f32 = 90.;
 
 impl Shell {
-    /// The title bar: over the main column only, on the canvas
-    /// with no rule. Left, the breadcrumb (`Fleet / <session>`); right, the
-    /// date on Home and one toggle per pane the view has. Dragging it moves
+    /// The title bar: under the top bar, on a view the top bar does not
+    /// name by itself (an item opened from a section, or an older view),
+    /// with the breadcrumb (`Agents / <session>`) at its left and the view's
+    /// own actions and pane toggles at its right; before the shell is
+    /// ready, the window's only row. Settings has none: the top bar's gear
+    /// says where you are (docs/designs/app-header.md). Dragging it moves
     /// the window and a double-click zooms it.
     pub(super) fn render_title_bar(
         &self,
@@ -46,10 +47,6 @@ impl Shell {
             .as_ref()
             .is_some_and(crate::state::Loaded::ready);
         let narrow = f32::from(window.viewport_size().width) < super::sidebar::NARROW;
-        // Where the sidebar does not dock (below 900 points, or
-        // folded away), the title bar holds the traffic lights' inset, then
-        // the sidebar's toggle, then the breadcrumb, as T3 Code's does.
-        let docked = self.sidebar_docked(window);
         let onboarding = self.onboarding_page().is_some();
         let active_tab = self.state.tabs.active_tab().cloned();
         let crumbs: Vec<String> = if onboarding {
@@ -108,8 +105,9 @@ impl Shell {
                 .collect(),
             _ => Vec::new(),
         };
-        // The same inset at every width and in full screen.
-        let left = if !ready || onboarding || !docked {
+        // Alone, it keeps clear of the traffic lights; under the top bar it
+        // lines up with the views.
+        let left = if !ready || onboarding {
             TRAFFIC_LIGHTS
         } else {
             16.
@@ -168,6 +166,8 @@ impl Shell {
         }
         div()
             .id("title-bar")
+            .relative()
+            .child(super::kit::measure(&self.drawn_at, "title-bar"))
             .role(Role::TitleBar)
             .aria_label(crumbs.join(" / "))
             .flex()
@@ -199,49 +199,11 @@ impl Shell {
                     window.titlebar_double_click();
                 }
             })
-            .when(!docked && ready && !onboarding, |d| {
-                d.child(self.sidebar_toggle(look, cx))
-                    .child(div().w(look.px(4.)))
-            })
             .child(crumb)
             .child(div().flex_1())
             .when(ready && !onboarding, |d| {
                 d.children(self.title_actions(active_tab.as_ref(), narrow, look, window, cx))
             })
-    }
-}
-
-impl Shell {
-    /// The health detail, hung above the sidebar foot's health word that
-    /// opens it.
-    pub(super) fn render_health_popover(
-        &self,
-        look: &Look,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        let (word, _) = self.health_word();
-        self.popover(
-            look,
-            super::popover::Hang::AboveStart,
-            div()
-                .id("health-popover")
-                .w(look.px(420.))
-                .p(look.px(16.))
-                .rounded(look.px(10.))
-                .border(look.fixed(1.))
-                .border_color(look.c.border)
-                .bg(look.c.elevated)
-                .shadow_lg()
-                .text_size(look.text(13.))
-                .child(
-                    div()
-                        .pb(look.px(10.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(format!("Health · {word}")),
-                )
-                .child(self.render_health(look)),
-            cx,
-        )
     }
 }
 
@@ -454,26 +416,6 @@ impl Shell {
                 look,
                 cx,
             )),
-            Tab::Manage => {
-                let ws = self
-                    .workspace_root()
-                    .and_then(|r| r.file_name().map(|n| n.to_string_lossy().into_owned()));
-                let home = super::manage_page::middle_ellipsis(
-                    &super::manage_page::tilde(&self.installation.home),
-                    32,
-                );
-                Some(
-                    div()
-                        .flex_shrink_0()
-                        .text_size(look.text(12.))
-                        .text_color(look.c.faint)
-                        .child(match ws {
-                            Some(w) => format!("workspace {w} · {home}"),
-                            None => home,
-                        })
-                        .into_any_element(),
-                )
-            }
             Tab::Inbox => {
                 use super::lessons::Filter;
                 let seg = Filter::ALL.iter().fold(kit::switches(look), |d, &f| {
@@ -497,49 +439,6 @@ impl Shell {
             }
             _ => None,
         }
-    }
-}
-
-impl Shell {
-    /// The title bar's sidebar toggle where the sidebar does not dock: the
-    /// `panel-left` icon with a small badge, the Needs you count in warn
-    /// (else the working count in info), so a hidden sidebar still says
-    /// when something waits.
-    fn sidebar_toggle(&self, look: &Look, cx: &mut Context<Self>) -> gpui::AnyElement {
-        // The shelves' counts: the badge and the sidebar agree.
-        let (needs, working) = self.tally().map_or((0, 0), |t| (t.needs_you, t.working));
-        let badge = match (needs, working) {
-            (0, 0) => None,
-            (0, w) => Some((w, look.c.info)),
-            (n, _) => Some((n, look.c.warn)),
-        };
-        div()
-            .relative()
-            .flex_shrink_0()
-            .child(self.fold_button(look, false, cx))
-            .children(badge.map(|(n, color)| {
-                div()
-                    .absolute()
-                    .top(look.px(-3.))
-                    .right(look.px(-5.))
-                    .min_w(look.px(14.))
-                    .h(look.px(14.))
-                    .px(look.px(3.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .bg(color)
-                    .text_size(look.text(9.5))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(look.c.canvas)
-                    .child(if n > 9 {
-                        "9+".to_owned()
-                    } else {
-                        n.to_string()
-                    })
-            }))
-            .into_any_element()
     }
 }
 

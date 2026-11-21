@@ -52,7 +52,6 @@ mod xray_v2;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use gpui::AnimationExt as _;
 use gpui::{
     App, Bounds, Context, DragMoveEvent, Entity, FocusHandle, Focusable, Render, Subscription,
     Window, WindowBounds, WindowOptions, div, point, prelude::*, px, size,
@@ -111,13 +110,15 @@ pub struct Shell {
     pub(crate) home_review_width: std::rc::Rc<std::cell::Cell<gpui::Pixels>>,
     /// The open menu or popover, if any: see [`popover`].
     pub(crate) pops: popover::Pops,
+    /// Where overlays were drawn in the last frame (`kit::measure`).
+    pub(crate) drawn_at: kit::Drawn,
     /// The Home's scroll, which its scrollbar reads.
     pub(crate) home_scroll: gpui::ScrollHandle,
-    /// The sidebar: its width and the hovered row.
+    /// Fleet rows' hover state (the sidebar is gone).
     pub(crate) sidebar: sidebar::SidebarUi,
     /// Pane toggles that are off (`pane-headroom`, `pane-memory`).
     pub(crate) panes_off: std::collections::HashSet<&'static str>,
-    /// The scroll of the other section views (Ask, Fleet, Inbox, Manage).
+    /// The scroll of the other section views (Ask, Fleet, Inbox, Settings).
     pub(crate) page_scroll: gpui::ScrollHandle,
     /// The Ask bar's question.
     pub(crate) ask_field: Entity<TextInput>,
@@ -234,8 +235,8 @@ impl Shell {
         // An arrow (or Tab) engages the view shown, for the key guard. An
         // interceptor sees bound keys before their actions run; element key
         // listeners never see them.
-        // Esc closes the sidebar's overlay, then Pulse's sheet or its
-        // stacked focus, before anything else sees it.
+        // Esc closes Pulse's sheet or its stacked focus before anything
+        // else sees it.
         let shell = cx.entity().downgrade();
         subscriptions.push(cx.intercept_keystrokes(move |e, window, cx| {
             // An open menu takes Escape, the arrows and Return first.
@@ -257,13 +258,7 @@ impl Shell {
             if e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() {
                 let closed = shell
                     .update(cx, |s, cx| {
-                        let open = s.sidebar.overlay;
-                        if open {
-                            s.sidebar.overlay = false;
-                            cx.notify();
-                            return true;
-                        }
-                        // Then Pulse's sheet, or its focus when stacked.
+                        // Pulse's sheet, or its focus when stacked.
                         let closed = s.pulse_escape();
                         if closed {
                             cx.notify();
@@ -339,11 +334,9 @@ impl Shell {
             review_width: std::rc::Rc::new(std::cell::Cell::new(gpui::px(0.))),
             home_review_width: std::rc::Rc::new(std::cell::Cell::new(gpui::px(0.))),
             pops: popover::Pops::default(),
+            drawn_at: Default::default(),
             home_scroll: gpui::ScrollHandle::new(),
-            sidebar: sidebar::SidebarUi {
-                width: saved.sidebar_width.map(|w| w as f32),
-                ..Default::default()
-            },
+            sidebar: sidebar::SidebarUi::default(),
             panes_off: std::collections::HashSet::new(),
             page_scroll: gpui::ScrollHandle::new(),
             ask_field,
@@ -694,10 +687,21 @@ impl Shell {
             .map(|l| l.titles.clone())
             .unwrap_or_default();
         let rows = hippo_view::finder::rows(&panels.brain, list, |id| titles.get(id).cloned());
+        self.show_finder(rows, window, cx);
+    }
+
+    /// The finder over `rows`.
+    pub(crate) fn show_finder(
+        &mut self,
+        rows: Vec<hippo_view::finder::FinderRow>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let items = rows
             .iter()
             .map(|r| {
                 let mut item = picker::PickerItem::new(r.text.clone());
+                item.title_len = Some(r.title_len);
                 item.keys = Some(
                     match r.kind {
                         hippo_view::finder::FinderKind::Note => "note",
@@ -888,12 +892,6 @@ impl Shell {
 
     // ---- actions ----------------------------------------------------
 
-    /// Keeps the sidebar's dragged width in the preferences.
-    pub(crate) fn save_sidebar_width(&self) {
-        let w = self.sidebar.width.map(|w| w.round().max(0.) as u32);
-        let _ = crate::prefs::update(self.themes.prefs_path(), |p| p.sidebar_width = w);
-    }
-
     /// Tells the key guard whether the window is active. Coming forward
     /// clears the Inbox's selection, so no card waits under a stray Return.
     pub(crate) fn sync_key_guard(&mut self, active: bool, cx: &mut Context<Self>) {
@@ -1025,7 +1023,6 @@ impl Shell {
                     window.focus(&self.focus, cx);
                 }
             }
-            "ToggleSidebar" => self.toggle_sidebar(window),
             "ShowHome" => self.show_section(Section::Home, window, cx),
             "ShowInbox" => self.show_section(Section::Inbox, window, cx),
             "ShowFleet" => self.show_section(Section::Fleet, window, cx),
@@ -1094,7 +1091,6 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.close_pop();
-        self.sidebar.overlay = false;
         self.state.tabs.select(section);
         if section == Section::Memory {
             window.focus(&self.memory_ui.focus, cx);
@@ -1282,8 +1278,9 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.prepare_active_tab();
         self.sync_pop();
+        self.drawn_at.borrow_mut().clear();
         // Profile marks are unique among every profile the app knows
-        // (Manage's never-used folders too).
+        // (Settings' never-used folders too).
         if let Some(f) = self.loaded.as_ref().and_then(|l| l.fleet.as_ref()) {
             let managed: Vec<String> = self
                 .manage_ui
@@ -1314,6 +1311,33 @@ impl Render for Shell {
 
         let page = self.onboarding_page();
         let has_message = message.is_some();
+        // Dev-only: HIPPO_APP_DEV_DIALOG opens a picker once the shell is
+        // ready, for a screenshot: `find` (with `find:<query>` typed),
+        // `palette` or `theme`.
+        if ready
+            && page.is_none()
+            && !has_message
+            && self.picker.is_none()
+            && let Some(d) = self.night.dev_dialog.clone()
+            && (d == "palette" || d == "theme" || d == "find" || d.starts_with("find:"))
+        {
+            self.night.dev_dialog = None;
+            cx.defer_in(window, move |this, window, cx| {
+                match d.as_str() {
+                    "palette" => this.toggle_palette(window, cx),
+                    "theme" => this.open_theme_picker(window, cx),
+                    _ => {
+                        this.open_finder(window, cx);
+                        if let Some(q) = d.strip_prefix("find:")
+                            && let Some(p) = this.picker.as_ref()
+                        {
+                            p.entity.update(cx, |p, cx| p.set_query(q, window, cx));
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        }
         // The Inbox's keys need its cards focused: when the window's root
         // (or nothing) holds the focus there, the cards take it.
         if page.is_none()
@@ -1378,7 +1402,7 @@ impl Render for Shell {
         };
 
         let picker = self.picker.as_ref().map(|p| p.entity.clone());
-        let confirmation = self.render_confirmation(&look, cx);
+        let confirmation = self.render_confirmation(&look, window, cx);
         let step_two = self.render_step_two(&look, cx);
         let root = div()
             .id("workspace")
@@ -1420,31 +1444,6 @@ impl Render for Shell {
                     cx.stop_propagation();
                 }
             }))
-            // The sidebar's edge, dragged.
-            .on_mouse_move(cx.listener(|this, e: &gpui::MouseMoveEvent, window, cx| {
-                if !this.sidebar.dragging {
-                    return;
-                }
-                if e.pressed_button != Some(gpui::MouseButton::Left) {
-                    this.sidebar.dragging = false;
-                    this.save_sidebar_width();
-                    return;
-                }
-                let w = f32::from(window.viewport_size().width);
-                let x = f32::from(e.position.x) / f32::from(Look::from_app(cx).px(1.0));
-                this.sidebar.width = Some(sidebar::clamp_width(x, w));
-                cx.notify();
-            }))
-            .on_mouse_up(
-                gpui::MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    if this.sidebar.dragging {
-                        this.sidebar.dragging = false;
-                        this.save_sidebar_width();
-                        cx.notify();
-                    }
-                }),
-            )
             .on_drag_move(
                 cx.listener(|this, e: &DragMoveEvent<DragDock>, window, cx| {
                     let look = Look::from_app(cx);
@@ -1465,7 +1464,6 @@ impl Render for Shell {
                 SelectTheme,
                 UseSystemTheme,
                 ToggleDock,
-                ToggleSidebar,
                 ShowHome,
                 ShowInbox,
                 ShowFleet,
@@ -1523,64 +1521,16 @@ impl Render for Shell {
                 BrainResetLayout,
             ]
         );
-        // The sidebar runs the window's height; the title bar and
-        // the view share the column beside it. No status bar: health and
-        // `indexed` are in the sidebar's foot, key hints in the buttons.
+        // One header: the top bar (docs/designs/app-header.md). Before the
+        // shell is ready (setup, onboarding) the title bar is the only row.
         let shell_ready = ready && page.is_none() && !has_message;
-        let docked = self.sidebar_docked(window);
-        if docked || !shell_ready {
-            self.sidebar.overlay = false;
-        }
-        let sidebar = (shell_ready && docked && false)
-            .then(|| self.render_sidebar(&look, window, cx).into_any_element());
-        // Where it does not dock, the full sidebar opens over the
-        // content; a click outside or Esc closes it.
-        // It comes in as T3 Code's sheet does, 200 ms ease-in-out,
-        // sliding 32 points from the left as it fades in, the scrim fading
-        // with it.
-        let scrim = look.c.scrim;
-        let sheet_in = || {
-            gpui::Animation::new(std::time::Duration::from_millis(200))
-                .with_easing(gpui::ease_in_out)
-        };
-        let overlay = (shell_ready && !docked && self.sidebar.overlay).then(|| {
-            div()
-                .id("sidebar-overlay")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .occlude()
-                .on_mouse_down(
-                    gpui::MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.sidebar.overlay = false;
-                        cx.notify();
-                    }),
-                )
-                .child(
-                    div()
-                        .id("sidebar-overlay-panel")
-                        .relative()
-                        .h_full()
-                        .w(look.px(self.sidebar_own_width(window)))
-                        .shadow_lg()
-                        .occlude()
-                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(self.render_sidebar(&look, window, cx))
-                        .with_animation("sidebar-overlay-panel-in", sheet_in(), |d, t| {
-                            d.left(gpui::px(-32. * (1. - t))).opacity(t)
-                        }),
-                )
-                .with_animation("sidebar-overlay-in", sheet_in(), move |d, t| {
-                    d.bg(scrim.opacity(t))
-                })
-                .into_any_element()
-        });
         // The night map: a top bar instead of the sidebar, and its views
         // on the dotted ground; other views keep their title bar below it.
         let night_view = self.state.tabs.active_tab().cloned().filter(night::draws);
         let main = if shell_ready {
+            // Settings has no second row: the top bar's gear says where you
+            // are. Other views keep it for their breadcrumb and actions.
+            let settings = self.state.tabs.active_tab() == Some(&Tab::Manage);
             let content = match night_view {
                 Some(tab) => self.render_night(&tab, &look, window, cx),
                 None => div()
@@ -1590,7 +1540,9 @@ impl Render for Shell {
                     .min_w_0()
                     .min_h_0()
                     .bg(look.c.canvas)
-                    .child(self.render_title_bar(&look, window, cx))
+                    .when(!settings, |d| {
+                        d.child(self.render_title_bar(&look, window, cx))
+                    })
                     .child(body)
                     .into_any_element(),
             };
@@ -1602,27 +1554,19 @@ impl Render for Shell {
                 .child(self.render_top_bar(&look, window, cx))
                 .child(div().flex().flex_col().flex_1().min_h_0().child(content))
         } else {
-            div()
-                .flex()
-                .flex_row()
-                .flex_1()
-                .min_h_0()
-                .children(sidebar)
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .min_h_0()
-                        .bg(look.c.canvas)
-                        .child(self.render_title_bar(&look, window, cx))
-                        .child(body),
-                )
+            div().flex().flex_row().flex_1().min_h_0().child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .bg(look.c.canvas)
+                    .child(self.render_title_bar(&look, window, cx))
+                    .child(body),
+            )
         };
-        let overlay = overlay.filter(|_| !shell_ready);
         root.child(main)
-            .children(overlay)
             .children(confirmation)
             .children(self.render_manage_confirm(&look, cx))
             .children(self.render_hook_sheet(&look, cx))
@@ -1631,6 +1575,8 @@ impl Render for Shell {
             .children(step_two)
             .when_some(picker, |d, picker| {
                 d.child(
+                    // On a dimmed backdrop, 16 points clear of each side at
+                    // every width (`picker::width`).
                     div()
                         .id("picker-overlay")
                         .absolute()
@@ -1639,16 +1585,20 @@ impl Render for Shell {
                         .size_full()
                         .flex()
                         .justify_center()
-                        .pt(look.px(32. + 72.))
+                        .pt(look.px(night::TOP_H + 24.))
+                        .px(look.px(picker::MARGIN))
+                        .bg(look.c.scrim)
                         .occlude()
                         .child(
                             div()
+                                .relative()
                                 .on_mouse_down_out(
                                     cx.listener(|this, _, window, cx| {
                                         this.close_picker(window, cx)
                                     }),
                                 )
-                                .child(picker),
+                                .child(picker)
+                                .child(kit::measure(&self.drawn_at, "picker")),
                         ),
                 )
             })
@@ -2444,7 +2394,6 @@ mod tests {
             (Pop::IncidentFilter(Menu::All), Section::Incidents),
             (Pop::Accounts, Section::Fleet),
             (Pop::HooksHelp, Section::Manage),
-            (Pop::Health, Section::Home),
             (Pop::Snooze("row".into()), Section::Home),
             (Pop::Brief("repo"), Section::Home),
             (Pop::Brief("profile"), Section::Home),
@@ -2569,6 +2518,283 @@ mod tests {
         ] {
             assert!(drawn.contains(&p), "{p:?} did not draw: {drawn:?}");
         }
+    }
+
+    /// One header (docs/designs/app-header.md): the top bar's gear opens
+    /// Settings, which has no second row; ⌘, opens it too; an item opened
+    /// from a section keeps the second row for its breadcrumb; there is no
+    /// sidebar toggle at any width.
+    #[gpui::test]
+    fn one_header_with_settings_behind_a_gear(cx: &mut TestAppContext) {
+        setup_globals(cx);
+        let (_dir, home) = ready_home();
+        let (window, mut vcx) = open(cx, &home);
+        let root = window.root(&mut vcx).unwrap();
+        for w in [760., 1100., 1440.] {
+            vcx.simulate_resize(size(px(w), px(800.)));
+            vcx.update(|win, cx| {
+                root.update(cx, |s, cx| s.show_section(Section::Morning, win, cx))
+            });
+            vcx.run_until_parked();
+            assert!(
+                root.read_with(&vcx, |s, _| s.drawn_at.borrow().get("title-bar").copied())
+                    .is_none(),
+                "{w}: a second row on Morning"
+            );
+            let gear = root
+                .read_with(&vcx, |s, _| {
+                    s.drawn_at.borrow().get("settings-gear").copied()
+                })
+                .unwrap_or_else(|| panic!("{w}: no gear in the header"));
+            assert!(
+                f32::from(gear.origin.y) < night::TOP_H,
+                "{w}: the gear is not in the top bar"
+            );
+            vcx.simulate_click(gear.center(), gpui::Modifiers::none());
+            vcx.run_until_parked();
+            assert_eq!(
+                root.read_with(&vcx, |s, _| s.state.tabs.active_tab().cloned()),
+                Some(Tab::Manage),
+                "{w}: the gear does not open Settings"
+            );
+            assert!(
+                root.read_with(&vcx, |s, _| s.drawn_at.borrow().get("title-bar").copied())
+                    .is_none(),
+                "{w}: a second row on Settings"
+            );
+            assert!(
+                root.read_with(&vcx, |s, _| s
+                    .drawn_at
+                    .borrow()
+                    .get("sidebar-fold")
+                    .copied())
+                    .is_none()
+            );
+        }
+        // ⌘, from another view.
+        vcx.update(|win, cx| root.update(cx, |s, cx| s.show_section(Section::Brain, win, cx)));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("cmd-,");
+        vcx.run_until_parked();
+        assert_eq!(
+            root.read_with(&vcx, |s, _| s.state.tabs.active_tab().cloned()),
+            Some(Tab::Manage)
+        );
+        assert_eq!(Section::Manage.name(), "Settings");
+        // An item opened from a section: the breadcrumb row stays.
+        vcx.update(|win, cx| {
+            root.update(cx, |s, cx| {
+                s.show_section(Section::Agents, win, cx);
+                s.state.tabs.open(Tab::Xray("abc".into()));
+                cx.notify();
+            })
+        });
+        vcx.run_until_parked();
+        assert!(
+            root.read_with(&vcx, |s, _| s.drawn_at.borrow().get("title-bar").copied())
+                .is_some(),
+            "no breadcrumb row on an x-ray"
+        );
+    }
+
+    /// Every overlay in the narrowest window (760 by 520 points): the
+    /// pickers, every menu, every sheet and every toast lies inside the
+    /// window, 16 points clear of its sides (`picker::MARGIN`,
+    /// `popover::MARGIN`); the pickers and sheets on a dimmed backdrop.
+    #[gpui::test]
+    fn every_overlay_fits_a_760_point_window(cx: &mut TestAppContext) {
+        use crate::actions::{Find, SelectTheme};
+        setup_globals(cx);
+        let (_dir, home) = ready_home();
+        let (window, mut vcx) = open(cx, &home);
+        let root = window.root(&mut vcx).unwrap();
+        let (w, h) = (760., 520.);
+        let fits = |vcx: &mut VisualTestContext, what: &str, sel: &'static str, margin: f32| {
+            let b = root
+                .read_with(vcx, |s, _| s.drawn_at.borrow().get(sel).copied())
+                .unwrap_or_else(|| panic!("{what}: nothing drawn as {sel}"));
+            let (x0, y0) = (f32::from(b.origin.x), f32::from(b.origin.y));
+            let (x1, y1) = (x0 + f32::from(b.size.width), y0 + f32::from(b.size.height));
+            assert!(
+                x0 >= margin - 0.5 && x1 <= w - margin + 0.5 && y0 >= -0.5 && y1 <= h + 0.5,
+                "{what}: {sel} at {x0},{y0} to {x1},{y1} in a {w} by {h} window"
+            );
+        };
+        let resize = |vcx: &mut VisualTestContext| {
+            vcx.simulate_resize(size(px(w), px(h)));
+            vcx.run_until_parked();
+        };
+        resize(&mut vcx);
+        // The pickers: the command palette, the finder and the theme picker.
+        for (what, action) in [
+            (
+                "command palette",
+                Box::new(CommandPalette) as Box<dyn gpui::Action>,
+            ),
+            ("finder", Box::new(Find)),
+            ("theme picker", Box::new(SelectTheme)),
+        ] {
+            vcx.update(|w, cx| {
+                root.update(cx, |s, cx| s.show_section(Section::Morning, w, cx));
+                w.dispatch_action(action, cx);
+            });
+            vcx.run_until_parked();
+            if !root.read_with(&vcx, |s, _| s.picker_open()) {
+                // The finder needs the index's panels, which a ready home
+                // without an ingest does not have: it opens below on rows
+                // of its own.
+                assert_eq!(what, "finder", "{what} did not open");
+                continue;
+            }
+            fits(&mut vcx, what, "picker", picker::MARGIN);
+            vcx.simulate_keystrokes("escape");
+            vcx.run_until_parked();
+        }
+        // The finder, on a long title and a long path.
+        let long = "A note whose title runs on for quite a while longer than a narrow window";
+        let row = hippo_view::finder::FinderRow {
+            kind: hippo_view::finder::FinderKind::Note,
+            text: format!("{long} notes/a/deep/folder/{long}.md"),
+            title_len: long.len(),
+            key: hippo_view::finder::FinderKey::Note("notes/x.md".into()),
+        };
+        vcx.update(|w, cx| root.update(cx, |s, cx| s.show_finder(vec![row], w, cx)));
+        vcx.run_until_parked();
+        fits(&mut vcx, "finder", "picker", picker::MARGIN);
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        // Every menu this home draws.
+        let mut menus_drawn = 0;
+        for (pop, section) in menus() {
+            vcx.update(|w, cx| {
+                root.update(cx, |s, cx| {
+                    s.show_section(section, w, cx);
+                    if matches!(pop, popover::Pop::Brief(_)) {
+                        s.brief.mode = true;
+                        s.state.tabs.open(Tab::Brief);
+                    }
+                    s.toggle_pop(pop.clone());
+                    cx.notify();
+                })
+            });
+            vcx.run_until_parked();
+            if root.read_with(&vcx, |s, _| s.pops.drawn()) {
+                menus_drawn += 1;
+                fits(&mut vcx, &format!("{pop:?}"), "popover", popover::MARGIN);
+            }
+            root.update(&mut vcx, |s, cx| {
+                s.close_pop();
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        }
+        assert!(menus_drawn >= 4, "only {menus_drawn} menus drew");
+        // The sheets, each on its own.
+        type Open = Box<dyn Fn(&mut Shell, &mut Window, &mut Context<Shell>)>;
+        let sheets: Vec<(&str, Open)> = vec![
+            (
+                "a Settings change",
+                Box::new(|s, w, cx| {
+                    s.show_section(Section::Manage, w, cx);
+                    s.ask_commands(
+                        "Add a pack",
+                        "Validates the pack and copies it into .hippo/packs/.",
+                        vec![vec![
+                            "add".into(),
+                            "/a/very/long/path/to/a/pack/folder".into(),
+                        ]],
+                        w,
+                        cx,
+                    );
+                }),
+            ),
+            (
+                "resume",
+                Box::new(|s, _, _| {
+                    s.reach.confirm = Some(super::reach_ui::ResumeConfirm {
+                        title: "A session whose title runs on for a good while".into(),
+                        profile: "work".into(),
+                        command: "claude --resume 0123456789abcdef0123456789abcdef".into(),
+                    });
+                }),
+            ),
+            (
+                "revert",
+                Box::new(|s, _, _| {
+                    s.dream_ui.confirm = Some(super::proposal_tab::Confirmation {
+                        proposal: ulid::Ulid::nil(),
+                        receipt: ulid::Ulid::nil(),
+                        note: "notes/A note with a long name.md".into(),
+                        old: "old text\n".repeat(30),
+                        new: "new text\n".repeat(30),
+                        state: hippo_core::dream::apply::RevertState::Revertible,
+                    });
+                }),
+            ),
+            ("step two", Box::new(|s, _, cx| s.open_step_two(cx))),
+            (
+                "a hook that would have blocked this",
+                Box::new(|s, _, _| {
+                    let mut i = crate::incidents::tests::inc(
+                        "i1",
+                        hippo_core::incidents::Kind::Destructive,
+                        time::OffsetDateTime::now_utc(),
+                    );
+                    i.body.detail = Some("rm -rf".into());
+                    if let Some(l) = s.loaded.as_mut() {
+                        l.incidents = Some(crate::incidents::Data {
+                            list: vec![i],
+                            sessions: Default::default(),
+                        });
+                    }
+                    s.incidents_ui.hook_sheet = Some("i1".into());
+                }),
+            ),
+        ];
+        for (what, open) in sheets {
+            vcx.update(|w, cx| {
+                root.update(cx, |s, cx| {
+                    open(s, w, cx);
+                    cx.notify();
+                })
+            });
+            vcx.run_until_parked();
+            fits(&mut vcx, what, "sheet", 16.);
+            root.update(&mut vcx, |s, cx| {
+                s.manage_ui.confirm = None;
+                s.reach.confirm = None;
+                s.dream_ui.confirm = None;
+                s.flow.sheet = None;
+                s.incidents_ui.hook_sheet = None;
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        }
+        // The toasts.
+        root.update(&mut vcx, |s, cx| {
+            s.toast(
+                "Marked not an incident, with a sentence long enough to wrap twice in a narrow window",
+                Some("i1".into()),
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        fits(&mut vcx, "the incidents toast", "toast", 16.);
+        vcx.update(|w, cx| {
+            root.update(cx, |s, cx| {
+                s.incidents_ui.toast = None;
+                s.show_section(Section::Manage, w, cx);
+                s.manage_ui.result = Some((
+                    "Turn the hooks on".into(),
+                    Err(
+                        "hippo hooks install failed: a reason long enough to need two lines".into(),
+                    ),
+                ));
+                cx.notify();
+            })
+        });
+        vcx.run_until_parked();
+        fits(&mut vcx, "the Settings toast", "toast", 16.);
     }
 
     /// The Ask bar's menu: the arrows move through its rows and Return

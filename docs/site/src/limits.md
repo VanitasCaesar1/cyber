@@ -59,7 +59,7 @@ Redaction is best-effort pattern matching, in both directions: it can miss a sec
 - **One call at a time.** A clone is followed within one call, and across calls only through the disk: a git repository outside the workspace created in the last day. A clone older than a day, or code run from elsewhere, is not counted.
 - **`guard test` cannot tell where a session ran.** The index does not keep a session's folder, so the test applies the team note's rules to every call.
 - **Not a boundary.** An agent with a shell can remove the hook, unset its markers or edit hippo's files with a tool the guard does not see. The accept rule's terminal and marker checks stop casual and injected attempts, not a determined one.
-- **No guard in the desktop app yet.** Hippo.app shows the guard's rows in Manage › Health and accepts there; it has no guard panel per agent.
+- **No guard in the desktop app yet.** Hippo.app shows the guard's rows in Settings › Health and accepts there; it has no guard panel per agent.
 
 ## Teams
 

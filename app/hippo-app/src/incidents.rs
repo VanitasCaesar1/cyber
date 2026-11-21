@@ -73,7 +73,7 @@ pub fn restore(dismissed: &BTreeMap<String, i64>, id: &str, now: i64) -> BTreeMa
     out
 }
 
-/// Manage's row: `(marked, of)`: incidents this week marked "Not an
+/// Settings' row: `(marked, of)`: incidents this week marked "Not an
 /// incident", and all of the week's (quiet ones left out).
 pub fn false_alarms(list: &[Incident], dismissed: &BTreeMap<String, i64>) -> (usize, usize) {
     let all = list.iter().filter(|i| !i.quiet);
@@ -709,7 +709,7 @@ pub fn clock(t: OffsetDateTime, offset: UtcOffset) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -737,7 +737,7 @@ mod tests {
         }
     }
 
-    fn inc(id: &str, kind: Kind, at: OffsetDateTime) -> Incident {
+    pub(crate) fn inc(id: &str, kind: Kind, at: OffsetDateTime) -> Incident {
         Incident {
             id: id.into(),
             kind,

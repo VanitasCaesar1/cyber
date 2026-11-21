@@ -401,7 +401,7 @@ Shows or changes one setting in `config.toml` or `.hippo/hippo.toml`. It prints 
 
 | Subcommand | Does |
 |---|---|
-| `show` | Prints the settings the desktop app's Manage reads. |
+| `show` | Prints the settings the desktop app's Settings reads. |
 | `set` | Sets `ingest_interval_minutes`, `dream_at`, `budget_bytes`, `lessons` (`on` or `off`), `snapshot_keep_days`, `model_command`, `member`, `share_lessons`, `auto_keep` (`on` keeps a reviewed rule seen in 3 or more sessions without asking; `hippo lessons undo` takes it back), `rules_budget_bytes` or `reinject_every`; `role.<role> <runner>` and `fallback.<role> 'a,b'` set [runners](#hippo-runners)' roles; `guard.fail`, `guard.timeout_ms`, `guard_note`, `team.inbox` and `min_hippo_version` set the security settings, which also raises `min_hippo_version` to 0.6.0 and adds `workspace_id` (a loosening then waits for [`hippo accept`](#hippo-accept)). `share_lessons` other than `off`, `auto_keep` and `memory_sources` need you at a terminal. |
 | `unset` | Removes a key's line, so its default applies. |
 | `add`, `remove` | Add or remove a value of a list: `transcript_roots`, `exclude_roots`, `required_notes`, `passes_off`. |
@@ -465,7 +465,7 @@ hippo accept
 hippo accept --list
 ```
 
-Accepts, on this machine, the security settings in `.hippo/hippo.toml` and the guard rules that a change has loosened ([the accept rule](security.md#the-accept-rule)). It lists each one (the value in force and the value in the file) and asks. It needs a terminal on stdin and stdout and refuses when an agent's marker is in its environment; there is no `--yes`. `--list` only lists, and anyone may run it. `hippo guard accept` is the same command. Hippo.app's Manage › Health has the same as Accept… on the `accept` row.
+Accepts, on this machine, the security settings in `.hippo/hippo.toml` and the guard rules that a change has loosened ([the accept rule](security.md#the-accept-rule)). It lists each one (the value in force and the value in the file) and asks. It needs a terminal on stdin and stdout and refuses when an agent's marker is in its environment; there is no `--yes`. `--list` only lists, and anyone may run it. `hippo guard accept` is the same command. Hippo.app's Settings › Health has the same as Accept… on the `accept` row.
 
 ## hippo guard
 

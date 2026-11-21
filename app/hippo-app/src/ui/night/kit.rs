@@ -632,6 +632,7 @@ pub fn said(look: &Look, t: &Nt, text: &str, lines: usize) -> gpui::Div {
         .text_size(look.text(13.))
         .line_height(look.text(19.))
         .line_clamp(lines)
+        .text_ellipsis()
         .child(text.to_owned())
 }
 
@@ -663,6 +664,7 @@ pub fn diff(look: &Look, t: &Nt, was: Option<&str>, now: &str) -> gpui::Div {
             .text_color(fg)
             .text_size(look.text(13.))
             .line_clamp(2)
+            .text_ellipsis()
             .when(struck, |d| d.line_through())
             .child(text.to_owned())
     };

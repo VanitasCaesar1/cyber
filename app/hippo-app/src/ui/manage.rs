@@ -1,5 +1,5 @@
-//! Manage: the settings there are today (the theme, written answers in
-//! Ask, text size), hippo's health, and the rest of what Manage holds.
+//! Settings: the settings there are today (the theme, written answers in
+//! Ask, text size), hippo's health, and the rest of what Settings holds.
 
 use gpui::{div, prelude::*};
 
@@ -30,7 +30,7 @@ impl Shell {
             })
             .collect();
         out.extend(home.health_notes.iter().map(|n| (n.clone(), None, false)));
-        // The states Manage's cards show.
+        // The states Settings' cards show.
         for g in self
             .loaded
             .as_ref()
@@ -61,7 +61,7 @@ impl Shell {
         let Some(home) = self.loaded.as_ref().and_then(|l| l.home.as_ref()) else {
             return ("hippo".into(), true);
         };
-        // The reason, from the same states Manage shows.
+        // The reason, from the same states Settings shows.
         if let Some(g) = self.loaded.as_ref().and_then(|l| l.gaps.first()) {
             return (g.clone(), false);
         }
@@ -91,7 +91,7 @@ impl Shell {
         }
     }
 
-    /// The health lines as a list, for the title bar's popover and Manage.
+    /// The health lines as a list, for Settings.
     pub(super) fn render_health(&self, look: &Look) -> gpui::Div {
         let lines = self.health_lines();
         let mut d = div().flex().flex_col().gap(look.px(8.));

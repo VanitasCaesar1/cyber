@@ -10,11 +10,21 @@ use gpui::{
 use hippo_view::fuzzy;
 
 use super::input::{InputEvent, TextInput};
-use super::theme::{Look, RING};
+use super::night::kit::{self as nk, Nt};
+use super::theme::Look;
 use crate::actions::{Cancel, Confirm, SelectNext, SelectPrevious};
 
 /// How many rows the list shows at once.
 pub const VISIBLE_ROWS: usize = 12;
+/// The picker's width, and the least room it keeps from each side of the
+/// window: at 760 points it is the window less 32.
+pub const WIDTH: f32 = 560.;
+pub const MARGIN: f32 = 16.;
+
+/// The picker's width in a window `window` points wide.
+pub fn width(window: f32) -> f32 {
+    WIDTH.min(window - 2. * MARGIN).max(0.)
+}
 
 /// One row.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +38,10 @@ pub struct PickerItem {
     /// When set, the row is dimmed with this reason in words and Return on it
     /// does nothing.
     pub unavailable: Option<String>,
+    /// Where the row's title ends in `text`, when the rest is a path or an
+    /// id: the title is drawn first, the rest after it in the faint colour,
+    /// each cut short on its own (the finder's rows).
+    pub title_len: Option<usize>,
 }
 
 impl PickerItem {
@@ -37,6 +51,18 @@ impl PickerItem {
             detail: None,
             keys: None,
             unavailable: None,
+            title_len: None,
+        }
+    }
+
+    /// The title, and what follows it (`notes/Auth sessions.md`).
+    pub fn parts(&self) -> (&str, &str) {
+        match self.title_len {
+            Some(n) if self.text.is_char_boundary(n.min(self.text.len())) => {
+                let (a, b) = self.text.split_at(n.min(self.text.len()));
+                (a, b.trim_start())
+            }
+            _ => (&self.text, ""),
         }
     }
 
@@ -102,8 +128,9 @@ impl Picker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let query =
-            cx.new(|cx| TextInput::new(ElementId::from((id, 0usize)), label, placeholder, cx));
+        let query = cx.new(|cx| {
+            TextInput::new(ElementId::from((id, 0usize)), label, placeholder, cx).bare(15.)
+        });
         let subscription = cx.subscribe(&query, |this: &mut Picker, _, event, cx| {
             let InputEvent::Changed = event;
             this.refresh(cx);
@@ -272,8 +299,11 @@ impl Focusable for Picker {
 }
 
 impl Render for Picker {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let look = Look::from_app(cx);
+        let t = Nt::of(&look);
+        let unit = f32::from(look.px(1.));
+        let w = width(f32::from(window.viewport_size().width) / unit);
         let first = self.first_visible();
         let shown: Vec<(usize, fuzzy::Match)> = self
             .matches
@@ -290,7 +320,11 @@ impl Render for Picker {
             let item = &self.items[m.row];
             let selected = pos == self.selected;
             let dimmed = item.unavailable.is_some();
-            let highlights = byte_ranges(&item.text, &m.positions).into_iter().map(|r| {
+            let (title, rest) = item.parts();
+            let split = title.len();
+            // The matched characters, in the title and in what follows it.
+            let ranges = byte_ranges(&item.text, &m.positions);
+            let mark = |r: std::ops::Range<usize>| {
                 (
                     r,
                     HighlightStyle {
@@ -298,13 +332,21 @@ impl Render for Picker {
                         ..Default::default()
                     },
                 )
-            });
-            let row_index = m.row;
-            let label_color = if dimmed {
-                look.c.text_muted
-            } else {
-                look.c.text
             };
+            let title_hl: Vec<_> = ranges
+                .iter()
+                .filter(|r| r.start < split)
+                .map(|r| mark(r.start..r.end.min(split)))
+                .collect();
+            let rest_at = item.text.len() - rest.len();
+            let rest_hl: Vec<_> = ranges
+                .iter()
+                .filter(|r| r.end > rest_at)
+                .map(|r| mark(r.start.max(rest_at) - rest_at..r.end - rest_at))
+                .collect();
+            let row_index = m.row;
+            let label_color = if dimmed { t.muted } else { t.text };
+            let hover = t.hover;
             div()
                 .id(ElementId::from((self.id.clone(), pos + 1)))
                 .role(Role::ListBoxOption)
@@ -315,31 +357,46 @@ impl Render for Picker {
                 })
                 .flex()
                 .items_center()
-                .gap(look.px(8.))
-                .h(look.px(28.))
-                .px(look.px(8.))
-                .text_size(look.text(13.))
+                .gap(look.px(10.))
+                .h(look.px(32.))
+                .px(look.px(10.))
+                .rounded(look.px(8.))
+                .text_size(look.text(13.5))
                 .text_color(label_color)
-                .when(selected, |d| {
-                    d.bg(look.c.selected)
-                        .border_l(look.fixed(RING))
-                        .border_color(look.c.selected_outline)
-                })
-                .when(!selected, |d| d.hover(|h| h.bg(look.c.hover)))
+                .when(selected, |d| d.bg(t.selected))
+                .when(!selected, move |d| d.hover(move |h| h.bg(hover)))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| this.confirm_item(row_index, cx)))
                 .child(
                     div()
                         .min_w_0()
+                        .flex_shrink(1.)
                         .truncate()
-                        .child(StyledText::new(item.text.clone()).with_highlights(highlights)),
+                        .child(StyledText::new(title.to_owned()).with_highlights(title_hl)),
                 )
+                // What follows the title keeps room for a date
+                // (`2026-11-21`) before it is cut short.
+                .when(!rest.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .min_w(look.px(if rest.chars().count() >= 10 {
+                                96.
+                            } else {
+                                rest.chars().count() as f32 * 8.
+                            }))
+                            .flex_shrink(2.)
+                            .truncate()
+                            .text_color(t.faint)
+                            .child(StyledText::new(rest.to_owned()).with_highlights(rest_hl)),
+                    )
+                })
                 .when_some(item.detail.clone(), |d, detail| {
                     d.child(
                         div()
                             .min_w_0()
+                            .flex_shrink(2.)
                             .truncate()
-                            .text_color(look.c.text_muted)
+                            .text_color(t.faint)
                             .child(detail),
                     )
                 })
@@ -347,14 +404,22 @@ impl Render for Picker {
                     d.child(
                         div()
                             .min_w_0()
+                            .flex_shrink(2.)
                             .truncate()
-                            .text_color(look.c.text_muted)
+                            .text_color(t.faint)
                             .child(format!("({reason})")),
                     )
                 })
-                .child(div().flex_1())
+                .child(div().flex_1().min_w(look.px(4.)))
+                // The kind or the keys, always whole.
                 .when_some(item.keys.clone(), |d, keys| {
-                    d.child(div().text_color(look.c.text_muted).child(keys))
+                    d.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(look.text(12.))
+                            .text_color(t.muted)
+                            .child(keys),
+                    )
                 })
         });
 
@@ -372,14 +437,24 @@ impl Render for Picker {
             .occlude()
             .flex()
             .flex_col()
-            .w(look.px(560.))
-            .bg(look.c.elevated)
+            .w(look.px(w))
+            .bg(t.raised)
             .border(look.fixed(1.))
-            .border_color(look.c.border)
-            .rounded(look.px(6.))
-            .shadow_lg()
+            .border_color(t.line2)
+            .rounded(look.px(12.))
+            .shadow(nk::float_shadow(&look, &t))
             .overflow_hidden()
-            .child(div().p(look.px(8.)).child(self.query.clone()))
+            // The field: no outline of its own; the panel is what has focus.
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(look.px(10.))
+                    .h(look.px(48.))
+                    .px(look.px(14.))
+                    .child(nk::icon(&look, "search", 16., t.faint))
+                    .child(div().flex_1().min_w_0().child(self.query.clone())),
+            )
             .child(
                 div()
                     .id(ElementId::from((self.id.clone(), usize::MAX - 1)))
@@ -387,18 +462,19 @@ impl Render for Picker {
                     .aria_label("Results")
                     .flex()
                     .flex_col()
+                    .p(look.px(6.))
                     .border_t(look.fixed(1.))
-                    .border_color(look.c.border_variant)
+                    .border_color(t.line)
                     .children(rows)
                     .when(empty, |d| {
                         d.child(
                             div()
-                                .h(look.px(28.))
-                                .px(look.px(8.))
+                                .h(look.px(32.))
+                                .px(look.px(10.))
                                 .flex()
                                 .items_center()
-                                .text_size(look.text(13.))
-                                .text_color(look.c.text_muted)
+                                .text_size(look.text(13.5))
+                                .text_color(t.muted)
                                 .child("Nothing matches."),
                         )
                     }),
@@ -442,6 +518,25 @@ mod tests {
             byte_ranges("abc", &[9]),
             Vec::<std::ops::Range<usize>>::new()
         );
+    }
+
+    #[test]
+    fn a_finder_row_draws_its_title_and_its_path_apart() {
+        let mut item = PickerItem::new("Auth sessions notes/Auth sessions.md");
+        assert_eq!(item.parts(), ("Auth sessions notes/Auth sessions.md", ""));
+        item.title_len = Some("Auth sessions".len());
+        assert_eq!(item.parts(), ("Auth sessions", "notes/Auth sessions.md"));
+        // A boundary inside a character draws the text whole.
+        let mut odd = PickerItem::new("é x");
+        odd.title_len = Some(1);
+        assert_eq!(odd.parts(), ("é x", ""));
+    }
+
+    #[test]
+    fn the_picker_keeps_16_points_from_each_side() {
+        assert_eq!(width(1440.), WIDTH);
+        assert_eq!(width(760.), 560.);
+        assert_eq!(width(500.), 468.);
     }
 
     #[test]

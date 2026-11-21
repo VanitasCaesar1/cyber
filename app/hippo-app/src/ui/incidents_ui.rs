@@ -21,7 +21,7 @@ use super::theme::Look;
 use crate::incidents::{self as inc, Filter, NeverAgain};
 use crate::state::{Section, Tab};
 
-/// The confirm dialog's title for Never again on a correction; Manage's
+/// The confirm dialog's title for Never again on a correction; Settings'
 /// runner labels the running command with it.
 pub const DRAFT_TITLE: &str = "Draft a rule from this correction?";
 
@@ -112,7 +112,7 @@ impl Shell {
         self.incident_list().iter().find(|i| i.id == id).cloned()
     }
 
-    /// Manage's row: `Incidents: 2 marked not an incident of 31 this week`.
+    /// Settings' row: `Incidents: 2 marked not an incident of 31 this week`.
     pub(crate) fn incidents_alarm_line(&self) -> Option<String> {
         let (n, m) = inc::false_alarms(self.incident_list(), &self.incidents_ui.dismissed);
         (m > 0).then(|| format!("Incidents: {n} marked not an incident of {m} this week"))
@@ -1529,6 +1529,8 @@ impl Shell {
                 .child(
                     div()
                         .id("incident-toast")
+                        .relative()
+                        .child(super::kit::measure(&self.drawn_at, "toast"))
                         .flex()
                         .items_center()
                         .gap(look.px(10.))
@@ -1665,6 +1667,8 @@ impl Shell {
                 .child(
                     div()
                         .id("hook-sheet")
+                        .relative()
+                        .child(super::kit::measure(&self.drawn_at, "sheet"))
                         .key_context("HookSheet")
                         .track_focus(&self.incidents_ui.hook_focus)
                         .role(Role::Dialog)

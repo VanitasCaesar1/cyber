@@ -336,6 +336,7 @@ impl ThemeState {
         &self.committed
     }
 
+    #[cfg(test)]
     pub fn notice(&self) -> Option<&Notice> {
         self.notice.as_ref()
     }

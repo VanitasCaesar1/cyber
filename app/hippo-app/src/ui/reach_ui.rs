@@ -52,7 +52,7 @@ pub struct ReachUi {
     pub said: Option<Result<String, String>>,
     pub confirm: Option<ResumeConfirm>,
     pub confirm_focus: FocusHandle,
-    /// Open at login's state, read when Manage shows; its last error.
+    /// Open at login's state, read when Settings shows; its last error.
     pub login: Option<crate::menubar::login::Status>,
     pub login_error: Option<String>,
     /// Home or the Inbox last on screen, and when that was last
@@ -437,6 +437,8 @@ impl Shell {
                 .child(
                     div()
                         .id("resume-confirm")
+                        .relative()
+                        .child(super::kit::measure(&self.drawn_at, "sheet"))
                         .track_focus(&self.reach.confirm_focus)
                         .role(gpui::Role::Dialog)
                         .aria_label(format!("Resume on {name}"))

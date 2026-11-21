@@ -396,7 +396,7 @@ pub fn sync_profiles<'a>(profiles: impl IntoIterator<Item = &'a str>) {
     sync_profiles_with(profiles, std::iter::empty());
 }
 
-/// [`sync_profiles`] for the fleet's profiles, plus `extra` names (Manage's
+/// [`sync_profiles`] for the fleet's profiles, plus `extra` names (Settings'
 /// folders) that get marks unique against them (`Sh` and `Su`,
 /// never `Sh` twice) without moving any fleet profile's mark or hue.
 pub fn sync_profiles_with<'a>(
@@ -543,6 +543,28 @@ pub fn link(
         .text_color(look.c.text)
         .hover(|h| h.underline())
         .child(label)
+}
+
+/// Where some overlays and header controls were drawn in the last frame,
+/// by name, in window pixels: the tests check that each fits the window.
+pub type Drawn = std::rc::Rc<
+    std::cell::RefCell<std::collections::HashMap<&'static str, gpui::Bounds<gpui::Pixels>>>,
+>;
+
+/// An empty layer over its parent (which must be `relative()`) that keeps
+/// the parent's bounds in `drawn` under `name` as it paints.
+pub fn measure(drawn: &Drawn, name: &'static str) -> impl IntoElement {
+    let d = drawn.clone();
+    gpui::canvas(
+        move |b, _, _| {
+            d.borrow_mut().insert(name, b);
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 #[cfg(test)]

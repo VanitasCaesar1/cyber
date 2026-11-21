@@ -101,7 +101,7 @@ const CARDS: [(&str, &str); 9] = [
     ("Models", "bot"),
     ("Packs", "box"),
     ("Health", "heart"),
-    ("Settings", "gear"),
+    ("This app", "sliders"),
 ];
 
 impl Shell {
@@ -132,6 +132,17 @@ impl Shell {
             .ok();
         })
         .detach();
+    }
+
+    /// Dev-only: Settings' data read now, before the first frame, for a
+    /// screenshot (a window opened in the background is drawn once).
+    pub fn preload_manage(&mut self) {
+        let user = hippo_core::config::user_home();
+        self.manage_ui.data = Some(model::load(&model::Inputs {
+            home: &self.installation.home,
+            user_home: user.as_deref(),
+            now: time::OffsetDateTime::now_utc(),
+        }));
     }
 
     /// A control's action on the shell.
@@ -487,7 +498,7 @@ impl Shell {
                 .flex_1()
                 .min_w_0()
                 .max_w(look.px(720.))
-                .children((0..8).map(&mut take))
+                .children((0..CARDS.len()).map(&mut take))
                 .into_any_element(),
         ];
         let grid = div()
@@ -508,6 +519,40 @@ impl Shell {
                     .children(columns),
             );
         let _ = busy;
+        // The page's title, as each view's own; there is no second row.
+        // Where the side list does not fit, its foot (the workspace and
+        // $HIPPO_HOME) goes under the title.
+        let place = {
+            let ws = self
+                .workspace_root()
+                .and_then(|r| r.file_name().map(|n| n.to_string_lossy().into_owned()));
+            let home = middle_ellipsis(&tilde(&self.installation.home), 40);
+            div()
+                .flex()
+                .flex_col()
+                .gap(look.px(4.))
+                .px(look.px(20.))
+                .pt(look.px(18.))
+                .pb(look.px(6.))
+                .child(
+                    div()
+                        .text_size(look.text(22.))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .child("Settings"),
+                )
+                .when(!show_nav, |d| {
+                    d.child(
+                        div()
+                            .text_size(look.text(12.))
+                            .text_color(kit::dim(look))
+                            .truncate()
+                            .child(match ws {
+                                Some(w) => format!("workspace {w} · $HIPPO_HOME {home}"),
+                                None => format!("$HIPPO_HOME {home}"),
+                            }),
+                    )
+                })
+        };
         let toast = self.manage_toast(look, cx);
         div()
             .id("manage")
@@ -517,6 +562,7 @@ impl Shell {
             .flex_col()
             .text_size(look.text(13.))
             .children(status)
+            .child(place)
             .child(div().flex().flex_1().min_h_0().children(nav).child(grid))
             .children(toast)
             .into_any_element()
@@ -539,6 +585,8 @@ impl Shell {
                 .child(
                     div()
                         .id("manage-toast")
+                        .relative()
+                        .child(super::kit::measure(&self.drawn_at, "toast"))
                         .flex()
                         .items_start()
                         .gap(look.px(10.))
@@ -710,7 +758,7 @@ impl Shell {
                         .gap(look.px(10.))
                         .py(look.px(6.))
                         .opacity(0.6)
-                        .child(kit::avatar(look, a.profile.as_deref(), None))
+                        .child(agent_tile(look, a.tool))
                         .child(
                             div()
                                 .flex()
@@ -771,20 +819,7 @@ impl Shell {
                     .py(look.px(8.))
                     .border_b(look.fixed(1.))
                     .border_color(look.c.border_variant.opacity(0.6))
-                    .child(kit::avatar(
-                        look,
-                        a.profile.as_deref().or(
-                            if matches!(a.tool, "codex" | "dsh" | "opencode") {
-                                Some(a.tool)
-                            } else {
-                                // A folder added by hand: its mark, not `?`.
-                                std::path::Path::new(&a.display)
-                                    .file_name()
-                                    .and_then(|n| n.to_str())
-                            },
-                        ),
-                        None,
-                    ))
+                    .child(agent_tile(look, a.tool))
                     .child(
                         div()
                             .flex()
@@ -2290,6 +2325,8 @@ impl Shell {
         .into_any_element()
     }
 
+    /// Hippo.app's own preferences (the card was called Settings before
+    /// 0.8.5, when the page was Manage).
     fn settings_card(&self, look: &Look, cx: &mut Context<Self>) -> gpui::AnyElement {
         let theme = self.themes.committed().label();
         let answers = self.ask_answers;
@@ -2313,7 +2350,7 @@ impl Shell {
         settings_section(look)
             .p(look.px(16.))
             .gap(look.px(12.))
-            .child(self.card_head(look, "Settings", "this app only", None))
+            .child(self.card_head(look, "This app", "Hippo.app only, not hippo", None))
             .child(
                 div()
                     .flex()
@@ -2528,6 +2565,8 @@ impl Shell {
                 .child(
                     div()
                         .id("manage-confirm")
+                        .relative()
+                        .child(super::kit::measure(&self.drawn_at, "sheet"))
                         .key_context("ManageConfirm")
                         .track_focus(&self.manage_ui.confirm_focus)
                         .role(Role::Dialog)
@@ -2865,6 +2904,28 @@ fn settings_section(look: &Look) -> gpui::Div {
         .flex_col()
         .gap(look.px(2.))
         .text_size(look.text(13.))
+}
+
+/// A transcript folder's agent, as its own mark (Claude Code's, Codex's, …)
+/// on a 24-point tile; Lucide's `terminal` for one hippo does not know.
+fn agent_tile(look: &Look, tool: &str) -> gpui::Div {
+    let agent = hippo_view::night::agent(tool);
+    div()
+        .flex_shrink_0()
+        .size(look.px(24.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(look.px(6.))
+        .border(look.fixed(1.))
+        .border_color(look.c.border)
+        .bg(look.c.inset)
+        .child(super::night::kit::mark(
+            look,
+            &agent,
+            15.,
+            look.c.text_muted,
+        ))
 }
 
 #[cfg(test)]

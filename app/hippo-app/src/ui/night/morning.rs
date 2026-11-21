@@ -740,6 +740,7 @@ impl Shell {
                     .text_size(look.text(12.5))
                     .text_color(t.bad)
                     .line_clamp(2)
+                    .text_ellipsis()
                     .child(f.clone())
                     .into_any_element(),
                 _ => div().into_any_element(),
@@ -799,6 +800,7 @@ impl Shell {
                     .line_height(look.text(18.))
                     .text_color(t.bad)
                     .line_clamp(2)
+                    .text_ellipsis()
                     .child(f.clone())
                     .into_any_element(),
                 _ => div().into_any_element(),
@@ -868,6 +870,7 @@ impl Shell {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(t.text)
                     .line_clamp(2)
+                    .text_ellipsis()
                     .child(r.rule.clone()),
             )
             .child(
@@ -991,7 +994,11 @@ impl Shell {
             )
             .child(kit::diff(look, t, f.was.as_deref(), &f.now));
         if rejected {
-            card = card.child(kit::quote(look, t.bad, t.muted, &f.reason, 13.5).line_clamp(4));
+            card = card.child(
+                kit::quote(look, t.bad, t.muted, &f.reason, 13.5)
+                    .line_clamp(4)
+                    .text_ellipsis(),
+            );
         } else {
             card = card.child(div().flex_1()).child(
                 div()
@@ -1076,18 +1083,24 @@ impl Shell {
                 .rounded(look.px(10.))
                 .bg(t.inset)
                 .child(kit::icon(look, icon, 15., t.muted))
+                // The note's name keeps its room (up to 60 %); what is said
+                // about it gives way first.
                 .child(
                     div()
-                        .flex_1()
+                        .flex_shrink_0()
                         .min_w_0()
+                        .max_w(gpui::relative(0.6))
                         .truncate()
                         .text_size(look.text(14.))
                         .text_color(t.text)
                         .child(title),
                 )
+                .child(div().flex_1())
                 .child(
                     div()
-                        .flex_shrink_0()
+                        .min_w_0()
+                        .flex_shrink(1.)
+                        .truncate()
                         .text_size(look.text(13.))
                         .text_color(t.faint)
                         .child(right),

@@ -808,7 +808,7 @@ impl Shell {
             self.inbox.dev_share = false;
             cx.defer_in(window, |this, window, cx| this.open_share(window, cx));
         }
-        let pane = f32::from(window.viewport_size().width) - self.sidebar_width(window);
+        let pane = f32::from(window.viewport_size().width);
         // The list and a 400-point detail pane side by side from
         // 900 points of pane; below that the detail opens under its row.
         let wide = pane >= 900.;

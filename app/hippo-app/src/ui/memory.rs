@@ -283,14 +283,14 @@ impl Shell {
                 .p(look.px(20.))
                 .text_color(look.c.text_muted)
                 .child(if self.loaded.as_ref().is_some_and(|l| l.ready()) {
-                    "No notes folder yet. Manage › Give your agents a memory sets one."
+                    "No notes folder yet. Settings › Give your agents a memory sets one."
                 } else {
                     "Reading…"
                 })
                 .into_any_element();
         };
         let width = f32::from(window.viewport_size().width);
-        let pane = width - self.sidebar_width(window);
+        let pane = width;
         let narrow = width < SHORT_WORDS;
         let side = pane >= SIDE_PANEL;
         let by = self.memory_ui.by;

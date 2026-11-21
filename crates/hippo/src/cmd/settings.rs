@@ -10,7 +10,7 @@ use hippo_core::settings::{self, Op};
 
 #[derive(clap::Subcommand)]
 pub enum Command {
-    /// Print the settings the app's Manage reads
+    /// Print the settings the app's Settings page reads
     Show {
         /// Print one JSON object
         #[arg(long)]
