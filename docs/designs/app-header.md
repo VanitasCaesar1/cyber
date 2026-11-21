@@ -36,6 +36,13 @@ Before setup finishes, the title bar is the window's only row: it keeps the traf
 - **Words, not letters.** Text that does not fit wraps at words and, where it must be cut, ends on a whole word and `…` (`kit::words`); a single word wider than its line, such as a URL, is cut at a `/`; a path is cut from its start at a `/` (`…/profiles/.claude/projects`) and only when the row has no room. The map engine's and the map painter's cuts do the same.
 - **The finder's rows.** The title, then the folder (a note) or the day (a session, `3 Nov`) whole; the id is matched, not shown. Where the query runs whole it is set in bold; rows where it runs whole come first, and once one does, rows that match only as scattered letters drop out. One fill marks the selected row; the pointer's row shows only once the pointer moves. The finder is 720 points wide, or the window less 32.
 
+## After the second review
+
+- **Tabs that stay put.** The four tabs do not all fit with their names at 760 points beside the workspace and the right group, so below 1000 points every tab is its icon (and its count) in a slot of one fixed width, its name in a tooltip, the shown one on the selection fill; from 1000 every tab has its name, each holding its semibold width. No tab moves when the view changes, Settings included. (Round 1's "the shown tab keeps its name" moved the group on every switch; it is undone.)
+- **One inset.** Settings uses the other views' page inset at each width (18 points below 900, 28 above).
+- **One picker width**, 720 points or the window less 32, for the finder, the palette and the theme picker. The palette leads with the four views, `hippo: Settings`, `hippo: About` and `hippo: Quit` (the brand's lowercase).
+- **Mono** is Menlo: "SF Mono" is not a family on every Mac, and where it is missing the night views fell back to the UI font.
+
 ## Tests
 
 - `one_header_with_settings_behind_a_gear`: at 760, 1100 and 1440 points, Morning has no second row, the gear is in the top bar and opens Settings, Settings has no second row, and there is no sidebar toggle; ⌘, opens Settings from Brain; an x-ray keeps its breadcrumb row.

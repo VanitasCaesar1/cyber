@@ -22,6 +22,8 @@ use crate::state::{Section, Tab};
 
 /// The top bar's height.
 pub const TOP_H: f32 = 56.;
+/// A tab's slot below 1000 points: an icon and a two-figure count.
+pub const TAB_SLOT: f32 = 68.;
 /// The window width from which the search field shows its words and key:
 /// below it, the right group would need more than its half of the bar
 /// beside the nav (about 450 points against (width − 480) / 2).
@@ -213,9 +215,17 @@ impl Shell {
                     16.,
                     if on { t.text } else { t.muted },
                 ))
-                // The shown view keeps its name at every width. The name
-                // holds its semibold width, so it does not move when chosen.
-                .when(w >= 1000. || on, |d| {
+                // From 1000 points every tab has its name, holding its
+                // semibold width so nothing moves when one is chosen; below,
+                // every tab is an icon (and its count) in a slot of one fixed
+                // width, its name in the tooltip.
+                .when(w < 1000., |d| {
+                    d.w(look.px(TAB_SLOT))
+                        .justify_center()
+                        .px(look.px(0.))
+                        .tooltip(crate::ui::tooltip::Tooltip::text(s.name()))
+                })
+                .when(w >= 1000., |d| {
                     d.child(
                         div()
                             .relative()

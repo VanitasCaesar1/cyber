@@ -109,9 +109,9 @@ impl Shell {
                     look,
                     t,
                     "guard-all",
-                    None,
+                    Some("list"),
                     "All incidents",
-                    Btn::Quiet,
+                    Btn::Second,
                     true,
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -271,7 +271,7 @@ impl Shell {
                         i.session_title
                             .clone()
                             .unwrap_or_else(|| i.session.chars().take(8).collect()),
-                        1,
+                        3,
                     )),
             )
             .child(
@@ -280,17 +280,24 @@ impl Shell {
                     .min_w_0()
                     .text_size(look.text(12.5))
                     .text_color(t.faint)
-                    .child(kit::words(
-                        [
-                            i.project.clone(),
-                            Some(format!("{}, turn {}", i.when, i.ordinal)),
-                        ]
-                        .into_iter()
-                        .flatten()
-                        .collect::<Vec<_>>()
-                        .join(" · "),
-                        1,
-                    )),
+                    // The turn goes before anything is cut.
+                    .child({
+                        let meta = |turn: bool| {
+                            [
+                                i.project.clone(),
+                                Some(if turn {
+                                    format!("{}, turn {}", i.when, i.ordinal)
+                                } else {
+                                    i.when.clone()
+                                }),
+                            ]
+                            .into_iter()
+                            .flatten()
+                            .collect::<Vec<_>>()
+                            .join(" · ")
+                        };
+                        kit::words(meta(true), 1).or(meta(false))
+                    }),
             );
         let touched = kit::card(look, t)
             .size_full()
@@ -314,7 +321,7 @@ impl Shell {
                     .min_w_0()
                     .text_size(look.text(13.))
                     .text_color(t.muted)
-                    .child(kit::words(i.target_note.clone(), 2)),
+                    .child(kit::words(i.target_note.clone(), 3)),
             );
         div()
             .relative()

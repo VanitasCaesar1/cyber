@@ -245,7 +245,8 @@ impl Tone {
     /// Ground and ink.
     pub fn colors(self, t: &Nt) -> (Hsla, Hsla) {
         match self {
-            Tone::Plain => (t.inset, t.muted),
+            // Neutral chips take the same visible fill as the night ones.
+            Tone::Plain => (t.night_bg, t.muted),
             Tone::You => (t.you_bg, t.you_text),
             Tone::Night => (t.night_bg, t.night),
             Tone::Ok => (t.ok_bg, t.ok),
@@ -1068,6 +1069,7 @@ fn chars_within(s: &str, max: f32, width: &impl Fn(&str) -> f32) -> String {
 pub fn words(text: impl Into<gpui::SharedString>, lines: usize) -> Words {
     Words {
         text: text.into(),
+        alts: Vec::new(),
         lines,
         cut: Cut::Words,
         bold: None,
@@ -1079,6 +1081,7 @@ pub fn words(text: impl Into<gpui::SharedString>, lines: usize) -> Words {
 pub fn path(text: impl Into<gpui::SharedString>) -> Words {
     Words {
         text: text.into(),
+        alts: Vec::new(),
         lines: 1,
         cut: Cut::Path,
         bold: None,
@@ -1088,6 +1091,9 @@ pub fn path(text: impl Into<gpui::SharedString>) -> Words {
 
 pub struct Words {
     text: gpui::SharedString,
+    /// Shorter forms, tried in order when `text` would be cut: the first
+    /// that fits whole is drawn, else the last, cut.
+    alts: Vec<gpui::SharedString>,
     lines: usize,
     cut: Cut,
     /// Bytes of the text (its words one space apart) set in bold: a match.
@@ -1099,6 +1105,13 @@ impl Words {
     /// Sets `range` (of the text with its words one space apart) in bold.
     pub fn bold(mut self, range: Option<std::ops::Range<usize>>) -> Self {
         self.bold = range;
+        self
+    }
+
+    /// A shorter form to draw instead of cutting the text: `tern-web · Fri
+    /// 23:12` for `tern-web · Fri 23:12, turn 1`.
+    pub fn or(mut self, shorter: impl Into<gpui::SharedString>) -> Self {
+        self.alts.push(shorter.into());
         self
     }
 }
@@ -1135,6 +1148,7 @@ impl Element for Words {
             style.font_size.to_pixels(rem),
             style.line_height_in_pixels(rem),
         );
+        let alts = self.alts.clone();
         let (text, lines, cut, out, bold) = (
             self.text.clone(),
             self.lines,
@@ -1161,7 +1175,22 @@ impl Element for Words {
                     )
                 };
                 let set = match max {
-                    Some(m) => fit_words(&text, f32::from(m), lines, cut, measure),
+                    Some(m) => {
+                        // The first form that fits whole, else the last, cut.
+                        let forms = std::iter::once(&text).chain(alts.iter());
+                        let n = alts.len();
+                        let mut chosen = Vec::new();
+                        for (k, form) in forms.enumerate() {
+                            let set =
+                                fit_words(form, f32::from(m), lines, cut, |s: &str| measure(s));
+                            let whole = !set.iter().any(|l| l.ends_with('…'));
+                            chosen = set;
+                            if whole || k == n {
+                                break;
+                            }
+                        }
+                        chosen
+                    }
                     None => vec![text.split_whitespace().collect::<Vec<_>>().join(" ")],
                 };
                 // Each line's runs: the bold range where it falls on the line

@@ -758,7 +758,9 @@ pub fn middle(path: &str, max: usize) -> String {
 }
 
 /// The mono face.
-pub const MONO: &str = "SF Mono";
+// Menlo, which every Mac has: "SF Mono" is not installed as a family on
+// every Mac, and where it is missing the text falls back to the UI font.
+pub const MONO: &str = "Menlo";
 
 /// A mono chip: the target of a tool line (`billing/InvoiceTable.tsx`).
 pub fn mono_chip(look: &Look, text: impl Into<String>, quiet: bool) -> gpui::Div {

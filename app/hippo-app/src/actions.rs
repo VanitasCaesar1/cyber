@@ -259,10 +259,10 @@ const WS: Option<&str> = Some("Workspace");
 
 /// Every action. Order within a menu is the order of the menu.
 pub static TABLE: &[Def] = &[
-    def!(About, Some("Hippo: About"), Some(M::Hippo), &[], WS, Always),
+    def!(About, Some("hippo: About"), Some(M::Hippo), &[], WS, Always),
     def!(
         ShowManage,
-        Some("Hippo: Settings"),
+        Some("hippo: Settings"),
         Some(M::Hippo),
         &["cmd-,"],
         WS,
@@ -270,7 +270,7 @@ pub static TABLE: &[Def] = &[
     ),
     def!(
         Quit,
-        Some("Hippo: Quit"),
+        Some("hippo: Quit"),
         Some(M::Hippo),
         &["cmd-q"],
         WS,
@@ -793,6 +793,23 @@ pub fn palette_order(ran: &[&str]) -> Vec<&'static Def> {
             out.push(def);
         }
     }
+    // Then the most used: the four views in the top bar's order, Settings,
+    // About and Quit.
+    for id in [
+        "ShowMorning",
+        "ShowBrain",
+        "ShowAgents",
+        "ShowGuard",
+        "ShowManage",
+        "About",
+        "Quit",
+    ] {
+        if let Some(def) = listed.iter().find(|d| d.id == id)
+            && !out.iter().any(|d| d.id == def.id)
+        {
+            out.push(def);
+        }
+    }
     let mut rest: Vec<&'static Def> = listed
         .into_iter()
         .filter(|d| !out.iter().any(|o| o.id == d.id))
@@ -926,14 +943,27 @@ mod tests {
         assert_eq!(order[0].id, "Reload");
         assert_eq!(order[1].id, "ToggleDock");
         assert_eq!(order.iter().filter(|d| d.id == "Reload").count(), 1);
-        // The rest follow in menu order: Hippo's rows, then File's, and so on.
-        let rest: Vec<_> = order[2..].iter().map(|d| d.menu).collect();
+        // Then the four views, Settings, About and Quit.
+        let lead: Vec<_> = order[2..9].iter().map(|d| d.id).collect();
+        assert_eq!(
+            lead,
+            [
+                "ShowMorning",
+                "ShowBrain",
+                "ShowAgents",
+                "ShowGuard",
+                "ShowManage",
+                "About",
+                "Quit"
+            ]
+        );
+        // The rest follow in menu order: File's rows, then Edit's, and so on.
+        let rest: Vec<_> = order[9..].iter().map(|d| d.menu).collect();
         let ranks: Vec<usize> = rest
             .iter()
             .map(|m| m.map_or(usize::MAX, |m| m as usize))
             .collect();
         assert!(ranks.windows(2).all(|w| w[0] <= w[1]), "{ranks:?}");
-        assert_eq!(order[2].id, "About");
     }
 
     #[test]

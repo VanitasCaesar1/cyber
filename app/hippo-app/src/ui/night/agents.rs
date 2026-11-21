@@ -288,8 +288,10 @@ impl Shell {
                 .child(if quote {
                     kit::quote(look, t.you, t.text, &line, 14.).into_any_element()
                 } else {
+                    // Under the title, past the agent's mark.
                     div()
                         .min_w_0()
+                        .pl(look.px(26.))
                         .text_size(look.text(13.5))
                         .text_color(t.muted)
                         .child(kit::words(line, 2))
@@ -538,7 +540,9 @@ impl Shell {
         let (row, row2) = (r.clone(), r.clone());
         let fleet = f.clone();
         let id = r.id.clone();
-        let spec = |k: &str, v: String| {
+        // Label and value in one size, as in Guard's panel; mono only for
+        // a branch.
+        let spec = |k: &str, v: String, mono: bool| {
             div()
                 .flex()
                 .gap(look.px(12.))
@@ -555,8 +559,8 @@ impl Shell {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .font_family(kit::MONO)
-                        .text_size(look.text(13.5))
+                        .when(mono, |d| d.font_family(kit::MONO))
+                        .text_size(look.text(14.))
                         .text_color(t.text)
                         .child(v),
                 )
@@ -646,7 +650,7 @@ impl Shell {
             );
         let mut table = div().mt(look.px(18.)).flex().flex_col();
         if let Some(b) = &r.branch {
-            table = table.child(spec("Branch", b.clone()));
+            table = table.child(spec("Branch", b.clone(), true));
         }
         if let Some((url, done)) = r.pulls.last() {
             let n = url.trim_end_matches('/').rsplit('/').next().unwrap_or("");
@@ -654,15 +658,16 @@ impl Shell {
                 .total_lines()
                 .map(|l| format!("  {}", l.counts()))
                 .unwrap_or_default();
-            table = table.child(spec("Pull request", format!("#{n} {done}{lines}")));
+            table = table.child(spec("Pull request", format!("#{n} {done}{lines}"), false));
         }
         if let Some(c) = r.claims.short_line() {
-            table = table.child(spec("Checks", c));
+            table = table.child(spec("Checks", c, false));
         }
         if !r.rules.is_empty() {
             table = table.child(spec(
                 "Started with",
                 hippo_view::night::count(r.rules.len(), "kept rule", "kept rules"),
+                false,
             ));
         }
         p = p.child(table);

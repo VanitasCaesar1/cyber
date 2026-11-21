@@ -702,14 +702,14 @@ impl Shell {
             .map(|r| {
                 let mut item = picker::PickerItem::new(r.text.clone());
                 item.title_len = Some(r.title_len);
-                item.meta = Some(r.meta.clone());
-                item.keys = Some(
-                    match r.kind {
-                        hippo_view::finder::FinderKind::Note => "note",
-                        hippo_view::finder::FinderKind::Session => "session",
-                    }
-                    .to_string(),
-                );
+                let kind = match r.kind {
+                    hippo_view::finder::FinderKind::Note => "note",
+                    hippo_view::finder::FinderKind::Session => "session",
+                };
+                // A folder that only repeats the kind (`notes` beside
+                // `note`) is left out.
+                item.meta = Some(picker::meta_beside(&r.meta, kind));
+                item.keys = Some(kind.to_string());
                 item
             })
             .collect();

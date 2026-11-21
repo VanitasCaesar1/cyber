@@ -134,7 +134,7 @@ mod tests {
         assert_eq!(keys("View: Agents"), "⌘3");
         assert_eq!(keys("View: Guard"), "⌘4");
         assert_eq!(keys("Window: Minimize"), "⌘M");
-        assert_eq!(keys("Hippo: Settings"), "⌘,");
+        assert_eq!(keys("hippo: Settings"), "⌘,");
         // No view under an old name.
         for old in [
             "View: Home",

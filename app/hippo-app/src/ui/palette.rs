@@ -35,7 +35,7 @@ mod tests {
         for def in TABLE.iter().filter(|d| d.menu.is_some()) {
             assert!(defs.iter().any(|d| d.id == def.id), "{} missing", def.id);
         }
-        let quit = items.iter().find(|i| i.text == "Hippo: Quit").unwrap();
+        let quit = items.iter().find(|i| i.text == "hippo: Quit").unwrap();
         assert_eq!(quit.keys.as_deref(), Some("⌘Q"));
         assert_eq!(quit.unavailable, None);
         let back = items.iter().find(|i| i.text == "View: Back").unwrap();
@@ -46,6 +46,24 @@ mod tests {
         assert!(
             back.accessible_label()
                 .contains("unavailable: nothing is open to go back from")
+        );
+    }
+
+    #[test]
+    fn the_views_settings_about_and_quit_lead() {
+        let (_, items) = rows(&Ctx::default(), &[]);
+        let first: Vec<&str> = items.iter().take(7).map(|i| i.text.as_str()).collect();
+        assert_eq!(
+            first,
+            [
+                "View: Morning",
+                "View: Brain",
+                "View: Agents",
+                "View: Guard",
+                "hippo: Settings",
+                "hippo: About",
+                "hippo: Quit"
+            ]
         );
     }
 

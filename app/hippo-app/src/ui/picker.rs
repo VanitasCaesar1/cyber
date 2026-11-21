@@ -16,17 +16,27 @@ use crate::actions::{Cancel, Confirm, SelectNext, SelectPrevious};
 
 /// How many rows the list shows at once.
 pub const VISIBLE_ROWS: usize = 12;
-/// The picker's width, and the least room it keeps from each side of the
-/// window: at 760 points it is the window less 32.
-pub const WIDTH: f32 = 560.;
+/// The least room a picker keeps from each side of the window.
 pub const MARGIN: f32 = 16.;
 
-/// The finder's width where the window allows: titles need the room.
+/// Every picker's width where the window allows (the finder's titles need
+/// the room, and the pickers share one rule).
 pub const WIDE: f32 = 720.;
 
 /// The picker's width in a window `window` points wide.
 pub fn width(window: f32) -> f32 {
-    sized(WIDTH, window)
+    sized(WIDE, window)
+}
+
+/// What a finder row shows after its title: `meta`, unless it only repeats
+/// the kind (the folder `notes` beside `note`).
+pub fn meta_beside(meta: &str, kind: &str) -> String {
+    let last = meta.rsplit('/').next().unwrap_or(meta);
+    let same = last.eq_ignore_ascii_case(kind)
+        || last
+            .strip_suffix('s')
+            .is_some_and(|l| l.eq_ignore_ascii_case(kind));
+    if same { String::new() } else { meta.to_owned() }
 }
 
 /// `want` points, or the window less 32.
@@ -359,7 +369,7 @@ impl Render for Picker {
         let t = Nt::of(&look);
         let unit = f32::from(look.px(1.));
         let window_w = f32::from(window.viewport_size().width) / unit;
-        let w = sized(if self.wide { WIDE } else { WIDTH }, window_w);
+        let w = width(window_w);
         let query = self.query.read(cx).text().to_string();
         let pointer = self.pointer;
         let first = self.first_visible();
@@ -573,9 +583,17 @@ mod tests {
 
     #[test]
     fn the_picker_keeps_16_points_from_each_side() {
-        assert_eq!(width(1440.), WIDTH);
-        assert_eq!(width(760.), 560.);
+        assert_eq!(width(1440.), WIDE);
+        assert_eq!(width(760.), 720.);
         assert_eq!(width(500.), 468.);
+    }
+
+    #[test]
+    fn a_folder_that_repeats_the_kind_is_left_out() {
+        assert_eq!(meta_beside("notes", "note"), "");
+        assert_eq!(meta_beside("brain/notes", "note"), "");
+        assert_eq!(meta_beside("notes/Runbooks", "note"), "notes/Runbooks");
+        assert_eq!(meta_beside("3 Nov", "session"), "3 Nov");
     }
 
     #[test]

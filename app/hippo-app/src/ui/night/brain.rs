@@ -2113,7 +2113,15 @@ impl Shell {
                             .min_w_0()
                             .text_size(look.text(13.5))
                             .text_color(t.muted)
-                            .child(kit::words(m.kicker.clone(), 1)),
+                            .child({
+                                // Without `in <path>` where it would be cut:
+                                // never a line that ends on `in…`.
+                                let short = m
+                                    .kicker
+                                    .rsplit_once(" in ")
+                                    .map_or_else(|| m.kicker.clone(), |(a, _)| a.to_owned());
+                                kit::words(m.kicker.clone(), 1).or(short)
+                            }),
                     )
                     // Kept in its place while hidden, so nothing moves when
                     // it shows.
@@ -3253,7 +3261,8 @@ impl Shell {
                 .flex()
                 .flex_col()
                 .gap(look.px(8.))
-                .when(linked, |d| d.border_dashed().border_color(t.night_line))
+                // A note linked to the selected one: the map's lime, solid.
+                .when(linked, |d| d.border_color(t.you_mark()))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.night.brain = Some(path.clone());

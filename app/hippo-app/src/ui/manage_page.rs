@@ -337,6 +337,13 @@ impl Shell {
         }
         let width = window.viewport_size().width;
         let show_nav = width >= px(1000.);
+        // The other views' inset at this width, so the page does not move
+        // when Settings opens.
+        let pad = if width < px(super::night::NARROW) {
+            18.
+        } else {
+            super::night::morning::PAD
+        };
         let two = width >= px(1180.);
         let Some(data) = self.manage_ui.data.clone() else {
             return div()
@@ -405,7 +412,7 @@ impl Shell {
                 .gap(look.px(2.))
                 .pt(look.px(8.))
                 // The rows' icons on the page's left edge, under the title.
-                .pl(look.px(super::night::morning::PAD - 12.))
+                .pl(look.px(pad - 12.))
                 .children(CARDS.iter().enumerate().map(move |(i, (name, icon))| {
                     let scroll = scroll.clone();
                     let cells = cells.clone();
@@ -435,9 +442,20 @@ impl Shell {
                                 look.c.text_muted
                             },
                         ))
-                        .child(div().flex_1().child(*name))
+                        // The name gives way first; the count sits in a fixed
+                        // column at the right.
                         .child(
                             div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(super::night::kit::words(*name, 1)),
+                        )
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .w(look.px(44.))
+                                .flex()
+                                .justify_end()
                                 .text_size(look.text(12.))
                                 .text_color(look.c.text_muted)
                                 .child(counts[i].clone()),
@@ -540,7 +558,7 @@ impl Shell {
                     .gap(look.px(14.))
                     // Each card's text on the page's left edge (cards are
                     // 16 points in).
-                    .px(look.px(super::night::morning::PAD - 16.))
+                    .px(look.px(pad - 16.))
                     .pt(look.px(8.))
                     .pb(look.px(28.))
                     .children(columns),
@@ -558,7 +576,7 @@ impl Shell {
                 .flex()
                 .flex_col()
                 .gap(look.px(4.))
-                .px(look.px(super::night::morning::PAD))
+                .px(look.px(pad))
                 .pt(look.px(18.))
                 .pb(look.px(6.))
                 .child(
