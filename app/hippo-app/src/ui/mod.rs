@@ -702,6 +702,7 @@ impl Shell {
             .map(|r| {
                 let mut item = picker::PickerItem::new(r.text.clone());
                 item.title_len = Some(r.title_len);
+                item.meta = Some(r.meta.clone());
                 item.keys = Some(
                     match r.kind {
                         hippo_view::finder::FinderKind::Note => "note",
@@ -722,6 +723,7 @@ impl Shell {
                 window,
                 cx,
             )
+            .finder(cx)
         });
         let subscription = cx.subscribe_in(
             &entity,
@@ -1023,6 +1025,10 @@ impl Shell {
                     window.focus(&self.focus, cx);
                 }
             }
+            "ShowMorning" => self.show_section(Section::Morning, window, cx),
+            "ShowBrain" => self.show_section(Section::Brain, window, cx),
+            "ShowAgents" => self.show_section(Section::Agents, window, cx),
+            "ShowGuard" => self.show_section(Section::Guard, window, cx),
             "ShowHome" => self.show_section(Section::Home, window, cx),
             "ShowInbox" => self.show_section(Section::Inbox, window, cx),
             "ShowFleet" => self.show_section(Section::Fleet, window, cx),
@@ -1464,6 +1470,10 @@ impl Render for Shell {
                 SelectTheme,
                 UseSystemTheme,
                 ToggleDock,
+                ShowMorning,
+                ShowBrain,
+                ShowAgents,
+                ShowGuard,
                 ShowHome,
                 ShowInbox,
                 ShowFleet,
@@ -1789,7 +1799,7 @@ mod tests {
         );
 
         // Return on Memory runs it and closes the palette.
-        vcx.update(|w, cx| picker.update(cx, |p, cx| p.set_query("View: Memory", w, cx)));
+        vcx.update(|w, cx| picker.update(cx, |p, cx| p.set_query("Brain: Treemap", w, cx)));
         vcx.update(|w, cx| handle.dispatch_action(&Confirm, w, cx));
         vcx.run_until_parked();
         root.read_with(&vcx, |s, _| {
@@ -1866,7 +1876,7 @@ mod tests {
             root.read_with(vcx, |s, _| s.state().tabs.active_tab().cloned())
         };
         assert_eq!(active(&mut vcx), Some(Tab::Morning), "Morning at launch");
-        dispatch(&mut vcx, window, &actions::ShowHome);
+        dispatch(&mut vcx, window, &actions::ShowMorning);
         dispatch(&mut vcx, window, &Help);
         dispatch(&mut vcx, window, &actions::ShowMemory);
         assert_eq!(active(&mut vcx), Some(Tab::Memory));
@@ -1877,12 +1887,12 @@ mod tests {
             "{:?}",
             active(&mut vcx)
         );
-        dispatch(&mut vcx, window, &actions::ShowHome);
-        assert_eq!(active(&mut vcx), Some(Tab::Help), "Home kept its stack");
-        dispatch(&mut vcx, window, &actions::ShowHome);
+        dispatch(&mut vcx, window, &actions::ShowMorning);
+        assert_eq!(active(&mut vcx), Some(Tab::Help), "Morning kept its stack");
+        dispatch(&mut vcx, window, &actions::ShowMorning);
         assert_eq!(
             active(&mut vcx),
-            Some(Tab::Home),
+            Some(Tab::Morning),
             "chosen again: its own view"
         );
         dispatch(&mut vcx, window, &actions::ShowMemory);
@@ -2597,6 +2607,52 @@ mod tests {
         );
     }
 
+    /// The finder: a row where the query runs as letters together comes
+    /// first, and once one does, rows matching only as scattered letters
+    /// drop out; a session row's meta is its day, never its id.
+    #[gpui::test]
+    fn the_finder_keeps_runs_of_letters_and_drops_scattered_ones(cx: &mut TestAppContext) {
+        use hippo_view::finder::{FinderKey, FinderKind, FinderRow};
+        setup_globals(cx);
+        let (_dir, home) = ready_home();
+        let (window, mut vcx) = open(cx, &home);
+        let root = window.root(&mut vcx).unwrap();
+        let note = |title: &str, path: &str| FinderRow {
+            kind: FinderKind::Note,
+            text: format!("{title} {path}"),
+            title_len: title.len(),
+            meta: "notes".into(),
+            key: FinderKey::Note(path.into()),
+        };
+        let session = FinderRow {
+            kind: FinderKind::Session,
+            text: "a user can't upload a video of their trip 2026-11-03 abc123".into(),
+            title_len: "a user can't upload a video of their trip".len(),
+            meta: "3 Nov".into(),
+            key: FinderKey::Session("abc123".into()),
+        };
+        let rows = vec![session, note("Auth sessions", "notes/Auth sessions.md")];
+        vcx.update(|w, cx| root.update(cx, |s, cx| s.show_finder(rows, w, cx)));
+        vcx.run_until_parked();
+        let picker = root.read_with(&vcx, |s, _| s.picker.as_ref().unwrap().entity.clone());
+        vcx.update(|w, cx| picker.update(cx, |p, cx| p.set_query("auth", w, cx)));
+        vcx.run_until_parked();
+        let shown: Vec<String> = picker.read_with(&vcx, |p, _| {
+            p.matches()
+                .iter()
+                .map(|m| p.items()[m.row].parts().0.to_owned())
+                .collect()
+        });
+        assert_eq!(shown, ["Auth sessions"]);
+        // With no run, scattered letters still match.
+        vcx.update(|w, cx| picker.update(cx, |p, cx| p.set_query("uplvid", w, cx)));
+        vcx.run_until_parked();
+        let n = picker.read_with(&vcx, |p, _| p.matches().len());
+        assert_eq!(n, 1);
+        let meta = picker.read_with(&vcx, |p, _| p.items()[0].meta.clone());
+        assert_eq!(meta.as_deref(), Some("3 Nov"));
+    }
+
     /// Every overlay in the narrowest window (760 by 520 points): the
     /// pickers, every menu, every sheet and every toast lies inside the
     /// window, 16 points clear of its sides (`picker::MARGIN`,
@@ -2656,6 +2712,7 @@ mod tests {
             kind: hippo_view::finder::FinderKind::Note,
             text: format!("{long} notes/a/deep/folder/{long}.md"),
             title_len: long.len(),
+            meta: "notes/a/deep/folder".to_owned(),
             key: hippo_view::finder::FinderKey::Note("notes/x.md".into()),
         };
         vcx.update(|w, cx| root.update(cx, |s, cx| s.show_finder(vec![row], w, cx)));

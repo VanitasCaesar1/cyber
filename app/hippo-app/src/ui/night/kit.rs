@@ -631,9 +631,7 @@ pub fn said(look: &Look, t: &Nt, text: &str, lines: usize) -> gpui::Div {
         .text_color(t.you_text)
         .text_size(look.text(13.))
         .line_height(look.text(19.))
-        .line_clamp(lines)
-        .text_ellipsis()
-        .child(text.to_owned())
+        .child(words(text.to_owned(), lines))
 }
 
 /// A quote with a 2-point bar at its left.
@@ -649,7 +647,7 @@ pub fn quote(look: &Look, bar: Hsla, color: Hsla, text: &str, size: f32) -> gpui
                 .text_size(look.text(size))
                 .line_height(look.text(size * 1.45))
                 .text_color(color)
-                .child(text.to_owned()),
+                .child(words(text.to_owned(), 4)),
         )
 }
 
@@ -662,11 +660,10 @@ pub fn diff(look: &Look, t: &Nt, was: Option<&str>, now: &str) -> gpui::Div {
             .rounded(look.px(5.))
             .bg(bg)
             .text_color(fg)
+            .min_w_0()
             .text_size(look.text(13.))
-            .line_clamp(2)
-            .text_ellipsis()
             .when(struck, |d| d.line_through())
-            .child(text.to_owned())
+            .child(words(text.to_owned(), 2))
     };
     div()
         .flex()
@@ -890,9 +887,415 @@ pub fn strip(look: &Look, t: &Nt, s: &hippo_view::night::strip::Strip, h: f32) -
         .into_any_element()
 }
 
+/// A segmented control's track: the segments sit in it, the chosen one
+/// raised ([`seg`]).
+pub fn segs(look: &Look, t: &Nt) -> gpui::Div {
+    div()
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .gap(look.px(2.))
+        .p(look.px(3.))
+        .rounded(look.px(10.))
+        .bg(t.inset)
+        .border(look.fixed(1.))
+        .border_color(t.line)
+}
+
+/// One segment: 28 high, the chosen one on the selection fill in the text
+/// colour and semibold, the others muted.
+pub fn seg(
+    look: &Look,
+    t: &Nt,
+    id: impl Into<gpui::ElementId>,
+    label: &str,
+    on: bool,
+) -> gpui::Stateful<gpui::Div> {
+    let hover = t.hover;
+    div()
+        .id(id.into())
+        .role(Role::Tab)
+        .aria_label(label.to_owned())
+        .aria_selected(on)
+        .h(look.px(28.))
+        .px(look.px(12.))
+        .flex()
+        .items_center()
+        .rounded(look.px(7.))
+        .text_size(look.text(13.5))
+        .font_weight(if on {
+            FontWeight::SEMIBOLD
+        } else {
+            FontWeight::MEDIUM
+        })
+        .text_color(if on { t.text } else { t.muted })
+        .when(on, |d| d.bg(t.selected))
+        .when(!on, move |d| d.cursor_pointer().hover(move |h| h.bg(hover)))
+        .child(label.to_owned())
+}
+
+/// How [`fit_words`] cuts what does not fit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cut {
+    /// Prose: wrap at spaces; on the last line, end on a whole word and `…`.
+    Words,
+    /// A path, on one line: drop whole leading parts at `/`, as
+    /// `…/profiles/.claude/projects`.
+    Path,
+}
+
+/// `text` set in lines no wider than `max` (`width` measures a string),
+/// at most `lines` of them. Prose wraps at spaces, and when it runs over,
+/// the last line ends on a whole word and `…`: never half a word, unless a
+/// single word is wider than a line. A path keeps its last parts whole.
+pub fn fit_words(
+    text: &str,
+    max: f32,
+    lines: usize,
+    cut: Cut,
+    width: impl Fn(&str) -> f32,
+) -> Vec<String> {
+    let lines = lines.max(1);
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if cut == Cut::Path {
+        if width(&text) <= max {
+            return vec![text];
+        }
+        let parts: Vec<&str> = text.split('/').collect();
+        for k in 1..parts.len() {
+            let tail = format!("…/{}", parts[k..].join("/"));
+            if width(&tail) <= max {
+                return vec![tail];
+            }
+        }
+        return vec![chars_within(&text, max, &width)];
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for w in text.split(' ').filter(|w| !w.is_empty()) {
+        let next = if cur.is_empty() {
+            w.to_owned()
+        } else {
+            format!("{cur} {w}")
+        };
+        if width(&next) <= max || cur.is_empty() {
+            cur = next;
+        } else {
+            out.push(std::mem::replace(&mut cur, w.to_owned()));
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    if out.len() <= lines && out.iter().all(|l| width(l) <= max) {
+        return out;
+    }
+    // Over: the last line holds the words that fit with `…`.
+    let rest: Vec<String> = out.split_off((lines - 1).min(out.len()));
+    let words: Vec<&str> = rest
+        .iter()
+        .flat_map(|l| l.split(' '))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let mut last = String::new();
+    for w in &words {
+        let next = if last.is_empty() {
+            (*w).to_owned()
+        } else {
+            format!("{last} {w}")
+        };
+        let shown = format!("{}…", next.trim_end_matches([',', ';', ':', '.', '-']));
+        if width(&shown) <= max {
+            last = next;
+        } else {
+            break;
+        }
+    }
+    if last.is_empty() {
+        // One word wider than the line: cut it, as nothing else can.
+        out.push(chars_within(
+            words.first().copied().unwrap_or(""),
+            max,
+            &width,
+        ));
+    } else {
+        let all = last.split(' ').count() == words.len();
+        if all && out.len() < lines {
+            out.push(last);
+        } else {
+            out.push(format!(
+                "{}…",
+                last.trim_end_matches([',', ';', ':', '.', '-'])
+            ));
+        }
+    }
+    out
+}
+
+/// The most of `s` that fits `max` with `…`: up to a `/` where a URL or a
+/// path has one that fits, else cut at a character.
+fn chars_within(s: &str, max: f32, width: &impl Fn(&str) -> f32) -> String {
+    if width(s) <= max {
+        return s.to_owned();
+    }
+    if let Some(at) = s
+        .match_indices('/')
+        .map(|(i, _)| i + 1)
+        .filter(|&i| i < s.len() && width(&format!("{}…", &s[..i])) <= max)
+        .last()
+        && at > s.len() / 3
+    {
+        return format!("{}…", &s[..at]);
+    }
+    let mut end = s.len();
+    while end > 0 {
+        end -= 1;
+        while end > 0 && !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        let c = format!("{}…", &s[..end]);
+        if width(&c) <= max {
+            return c;
+        }
+    }
+    "…".to_owned()
+}
+
+/// Text that wraps at words to at most `lines` lines in the width it is
+/// given, in the style around it, and where it must be cut ends on a whole
+/// word and `…` ([`fit_words`]). Its parent sets the width (`min_w_0` in a
+/// flex row).
+pub fn words(text: impl Into<gpui::SharedString>, lines: usize) -> Words {
+    Words {
+        text: text.into(),
+        lines,
+        cut: Cut::Words,
+        bold: None,
+        shaped: Default::default(),
+    }
+}
+
+/// A path on one line, cut at `/` from the start where it does not fit.
+pub fn path(text: impl Into<gpui::SharedString>) -> Words {
+    Words {
+        text: text.into(),
+        lines: 1,
+        cut: Cut::Path,
+        bold: None,
+        shaped: Default::default(),
+    }
+}
+
+pub struct Words {
+    text: gpui::SharedString,
+    lines: usize,
+    cut: Cut,
+    /// Bytes of the text (its words one space apart) set in bold: a match.
+    bold: Option<std::ops::Range<usize>>,
+    shaped: std::rc::Rc<std::cell::RefCell<(Vec<gpui::ShapedLine>, Pixels)>>,
+}
+
+impl Words {
+    /// Sets `range` (of the text with its words one space apart) in bold.
+    pub fn bold(mut self, range: Option<std::ops::Range<usize>>) -> Self {
+        self.bold = range;
+        self
+    }
+}
+
+impl IntoElement for Words {
+    type Element = Self;
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for Words {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&gpui::GlobalElementId>,
+        _inspector_id: Option<&gpui::InspectorElementId>,
+        window: &mut gpui::Window,
+        _cx: &mut gpui::App,
+    ) -> (gpui::LayoutId, ()) {
+        let style = window.text_style();
+        let rem = window.rem_size();
+        let (size, lh) = (
+            style.font_size.to_pixels(rem),
+            style.line_height_in_pixels(rem),
+        );
+        let (text, lines, cut, out, bold) = (
+            self.text.clone(),
+            self.lines,
+            self.cut,
+            self.shaped.clone(),
+            self.bold.clone(),
+        );
+        let layout = window.request_measured_layout(
+            gpui::Style::default(),
+            move |known, available, window, _| {
+                let max = known.width.or(match available.width {
+                    gpui::AvailableSpace::Definite(w) => Some(w),
+                    gpui::AvailableSpace::MinContent => Some(px(1.)),
+                    gpui::AvailableSpace::MaxContent => None,
+                });
+                // The style around it: font, colour, strike-through.
+                let run = |len| style.to_run(len);
+                let measure = |s: &str| -> f32 {
+                    f32::from(
+                        window
+                            .text_system()
+                            .shape_line(s.to_owned().into(), size, &[run(s.len())], None)
+                            .width,
+                    )
+                };
+                let set = match max {
+                    Some(m) => fit_words(&text, f32::from(m), lines, cut, measure),
+                    None => vec![text.split_whitespace().collect::<Vec<_>>().join(" ")],
+                };
+                // Each line's runs: the bold range where it falls on the line
+                // (lines are the text's words in order, the last maybe cut).
+                let mut at = 0usize;
+                let shaped: Vec<gpui::ShapedLine> = set
+                    .iter()
+                    .map(|l| {
+                        let body = l.strip_suffix('…').unwrap_or(l).len();
+                        let mut runs = Vec::new();
+                        match &bold {
+                            Some(b) if b.start < at + body && b.end > at => {
+                                let s0 = b.start.saturating_sub(at).min(body);
+                                let s1 = (b.end - at).min(body);
+                                let mut heavy = run(s1 - s0);
+                                heavy.font.weight = FontWeight::BOLD;
+                                runs.extend((s0 > 0).then(|| run(s0)));
+                                runs.push(heavy);
+                                runs.extend((l.len() > s1).then(|| run(l.len() - s1)));
+                            }
+                            _ => runs.push(run(l.len())),
+                        }
+                        at += body + 1;
+                        window
+                            .text_system()
+                            .shape_line(l.clone().into(), size, &runs, None)
+                    })
+                    .collect();
+                let w = shaped
+                    .iter()
+                    .map(|l| l.width)
+                    .fold(px(0.), |a, b| if b > a { b } else { a });
+                let n = shaped.len().max(1);
+                *out.borrow_mut() = (shaped, lh);
+                gpui::size(w, lh * n as f32)
+            },
+        );
+        (layout, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&gpui::GlobalElementId>,
+        _inspector_id: Option<&gpui::InspectorElementId>,
+        _bounds: gpui::Bounds<Pixels>,
+        _rl: &mut (),
+        _window: &mut gpui::Window,
+        _cx: &mut gpui::App,
+    ) {
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&gpui::GlobalElementId>,
+        _inspector_id: Option<&gpui::InspectorElementId>,
+        bounds: gpui::Bounds<Pixels>,
+        _rl: &mut (),
+        _pp: &mut (),
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) {
+        let (lines, lh) = &*self.shaped.borrow();
+        for (i, l) in lines.iter().enumerate() {
+            let _ = l.paint(
+                bounds.origin + point(px(0.), *lh * i as f32),
+                *lh,
+                gpui::TextAlign::Left,
+                None,
+                window,
+                cx,
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One unit per character.
+    fn n(s: &str) -> f32 {
+        s.chars().count() as f32
+    }
+
+    #[test]
+    fn a_cut_ends_on_a_whole_word() {
+        let t = "Claude Code ran code from a repository it had just cloned";
+        assert_eq!(
+            fit_words(t, 30., 2, Cut::Words, n),
+            [
+                "Claude Code ran code from a",
+                "repository it had just cloned"
+            ]
+        );
+        assert_eq!(
+            fit_words(t, 24., 2, Cut::Words, n),
+            ["Claude Code ran code", "from a repository it…"]
+        );
+        // What fits stays whole, with no `…`.
+        assert_eq!(
+            fit_words("Get the release", 30., 1, Cut::Words, n),
+            ["Get the release"]
+        );
+        assert_eq!(
+            fit_words("Get the release branch", 16., 1, Cut::Words, n),
+            ["Get the release…"]
+        );
+        // A word wider than the line is the one thing cut inside.
+        assert_eq!(
+            fit_words("Supercalifragilistic", 8., 1, Cut::Words, n),
+            ["Superca…"]
+        );
+        // Never a word cut in two when a whole one fits.
+        for max in 12..40 {
+            for l in fit_words(t, max as f32, 2, Cut::Words, n) {
+                let body = l.trim_end_matches('…');
+                assert!(
+                    body.split(' ').all(|w| t.split(' ').any(|x| x == w)),
+                    "{max}: {l}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_path_keeps_its_last_parts_whole() {
+        let p = "/private/tmp/hippo-shots/demo8/profiles/.claude/projects";
+        assert_eq!(fit_words(p, 80., 1, Cut::Path, n), [p]);
+        assert_eq!(
+            fit_words(p, 30., 1, Cut::Path, n),
+            ["…/profiles/.claude/projects"]
+        );
+        assert_eq!(fit_words(p, 20., 1, Cut::Path, n), ["…/.claude/projects"]);
+    }
     use crate::ui::theme::ActiveTheme;
     use gpui::WindowAppearance;
 

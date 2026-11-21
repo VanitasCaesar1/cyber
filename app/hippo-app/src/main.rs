@@ -179,6 +179,7 @@ fn icon_file(name: &str) -> Option<&'static [u8]> {
         "arrow-big-up" => include_bytes!("../icons/arrow-big-up.svg").as_slice(),
         "minus" => include_bytes!("../icons/minus.svg").as_slice(),
         "plus" => include_bytes!("../icons/plus.svg").as_slice(),
+        "circle-help" => include_bytes!("../icons/circle-help.svg").as_slice(),
         "agent-claude-code" => include_bytes!("../icons/agent-claude-code.svg").as_slice(),
         "agent-codex" => include_bytes!("../icons/agent-codex.svg").as_slice(),
         "agent-cursor" => include_bytes!("../icons/agent-cursor.svg").as_slice(),

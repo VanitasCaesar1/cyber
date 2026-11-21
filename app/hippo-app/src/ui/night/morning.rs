@@ -237,10 +237,10 @@ impl Shell {
                         .gap(look.px(2.))
                         .child(
                             div()
-                                .truncate()
+                                .min_w_0()
                                 .text_size(look.text(14.))
                                 .text_color(t.text)
-                                .child(k.rule.clone()),
+                                .child(kit::words(k.rule.clone(), 1)),
                         )
                         .child(
                             div()
@@ -739,9 +739,8 @@ impl Shell {
                     .font_family(kit::MONO)
                     .text_size(look.text(12.5))
                     .text_color(t.bad)
-                    .line_clamp(2)
-                    .text_ellipsis()
-                    .child(f.clone())
+                    .min_w_0()
+                    .child(kit::words(f.clone(), 2))
                     .into_any_element(),
                 _ => div().into_any_element(),
             })
@@ -772,8 +771,8 @@ impl Shell {
                             .min_w_0()
                             .text_size(look.text(13.5))
                             .text_color(t.muted)
-                            .truncate()
-                            .child(title),
+                            .min_w_0()
+                            .child(kit::words(title, 1)),
                     )
                     .child(
                         div()
@@ -799,9 +798,8 @@ impl Shell {
                     .text_size(look.text(12.5))
                     .line_height(look.text(18.))
                     .text_color(t.bad)
-                    .line_clamp(2)
-                    .text_ellipsis()
-                    .child(f.clone())
+                    .min_w_0()
+                    .child(kit::words(f.clone(), 2))
                     .into_any_element(),
                 _ => div().into_any_element(),
             })
@@ -855,10 +853,9 @@ impl Shell {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
                             .text_size(look.text(14.))
                             .text_color(t.muted)
-                            .child(from),
+                            .child(kit::words(from, 1)),
                     )
                     .child(verdict),
             )
@@ -869,9 +866,8 @@ impl Shell {
                     .line_height(look.text(22.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(t.text)
-                    .line_clamp(2)
-                    .text_ellipsis()
-                    .child(r.rule.clone()),
+                    .min_w_0()
+                    .child(kit::words(r.rule.clone(), 2)),
             )
             .child(
                 div()
@@ -921,12 +917,11 @@ impl Shell {
                     .children(r.note_label.clone().map(|n| {
                         div()
                             .min_w_0()
-                            .truncate()
                             .text_size(look.text(13.))
                             .text_color(t.faint)
-                            .child(format!(
-                                "into {}",
-                                n.rsplit('/').next().unwrap_or(&n).to_owned()
+                            .child(kit::words(
+                                format!("into {}", n.rsplit('/').next().unwrap_or(&n).to_owned()),
+                                1,
                             ))
                     })),
             )
@@ -984,21 +979,16 @@ impl Shell {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
                             .text_size(look.text(15.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(t.text)
-                            .child(f.title.clone()),
+                            .child(kit::words(f.title.clone(), 1)),
                     )
                     .child(chip),
             )
             .child(kit::diff(look, t, f.was.as_deref(), &f.now));
         if rejected {
-            card = card.child(
-                kit::quote(look, t.bad, t.muted, &f.reason, 13.5)
-                    .line_clamp(4)
-                    .text_ellipsis(),
-            );
+            card = card.child(kit::quote(look, t.bad, t.muted, &f.reason, 13.5));
         } else {
             card = card.child(div().flex_1()).child(
                 div()
@@ -1090,20 +1080,20 @@ impl Shell {
                         .flex_shrink_0()
                         .min_w_0()
                         .max_w(gpui::relative(0.6))
-                        .truncate()
+                        .min_w_0()
                         .text_size(look.text(14.))
                         .text_color(t.text)
-                        .child(title),
+                        .child(kit::words(title, 1)),
                 )
                 .child(div().flex_1())
                 .child(
                     div()
                         .min_w_0()
                         .flex_shrink(1.)
-                        .truncate()
+                        .min_w_0()
                         .text_size(look.text(13.))
                         .text_color(t.faint)
-                        .child(right),
+                        .child(kit::words(right, 1)),
                 )
         };
         let bullet = |text: String, filled: bool| {
@@ -1195,10 +1185,9 @@ impl Shell {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
                                 .text_size(look.text(14.))
                                 .text_color(t.text)
-                                .child(task),
+                                .child(kit::words(task, 1)),
                         ),
                 );
             }
@@ -1208,8 +1197,14 @@ impl Shell {
                 .collect();
             if !required.is_empty() {
                 p = p.child(group("Always", None));
+                // Under Always, a required note says only `required`.
                 for r in required {
-                    p = p.child(row("note", r.title.clone(), r.reason.clone()));
+                    let why = if r.id.starts_with("required:") {
+                        "required".to_owned()
+                    } else {
+                        r.reason.clone()
+                    };
+                    p = p.child(row("note", r.title.clone(), why));
                 }
             }
             let picked: Vec<_> = on
@@ -1272,10 +1267,9 @@ impl Shell {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
                             .text_size(look.text(14.))
                             .text_color(t.text)
-                            .child(r.agent.name.clone()),
+                            .child(kit::words(r.agent.name.clone(), 1)),
                     )
                     .child(
                         div()

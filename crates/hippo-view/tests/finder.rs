@@ -44,6 +44,22 @@ fn rows_hold_notes_then_sessions_with_the_design_texts() {
     );
     // The title, then what follows it, apart: the app draws them apart.
     let titles: Vec<_> = rows.iter().map(|r| &r.text[..r.title_len]).collect();
+    // Each row's meta, drawn whole after the title: a folder, a day.
+    let metas: Vec<_> = rows.iter().map(|r| r.meta.as_str()).collect();
+    assert_eq!(metas[..2], ["brain", "brain"]);
+    assert!(
+        metas[2].ends_with(" Nov") || metas[2].ends_with(" Nov 2026"),
+        "{metas:?}"
+    );
+    assert!(!metas[2].contains("abc123"));
+    assert_eq!(
+        hippo_view::finder::day(time::macros::date!(2026 - 11 - 03), 2026),
+        "3 Nov"
+    );
+    assert_eq!(
+        hippo_view::finder::day(time::macros::date!(2025 - 01 - 30), 2026),
+        "30 Jan 2025"
+    );
     assert_eq!(
         titles,
         [

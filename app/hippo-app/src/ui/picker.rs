@@ -4,8 +4,8 @@
 #![allow(dead_code)] // the finder and theme picker (items 8 and 14) use the rest
 
 use gpui::{
-    App, Context, ElementId, Entity, EventEmitter, FocusHandle, Focusable, HighlightStyle,
-    KeyDownEvent, KeyUpEvent, Role, SharedString, StyledText, Window, div, prelude::*,
+    App, Context, ElementId, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
+    KeyUpEvent, Role, SharedString, Window, div, prelude::*,
 };
 use hippo_view::fuzzy;
 
@@ -21,9 +21,30 @@ pub const VISIBLE_ROWS: usize = 12;
 pub const WIDTH: f32 = 560.;
 pub const MARGIN: f32 = 16.;
 
+/// The finder's width where the window allows: titles need the room.
+pub const WIDE: f32 = 720.;
+
 /// The picker's width in a window `window` points wide.
 pub fn width(window: f32) -> f32 {
-    WIDTH.min(window - 2. * MARGIN).max(0.)
+    sized(WIDTH, window)
+}
+
+/// `want` points, or the window less 32.
+pub fn sized(want: f32, window: f32) -> f32 {
+    want.min(window - 2. * MARGIN).max(0.)
+}
+
+/// Where `needle` first appears in `hay`, letters in any case: the bytes of
+/// `hay` it covers.
+pub fn contiguous(hay: &str, needle: &str) -> Option<std::ops::Range<usize>> {
+    let needle = needle.trim();
+    if needle.is_empty() {
+        return None;
+    }
+    let at = hay
+        .to_ascii_lowercase()
+        .find(&needle.to_ascii_lowercase())?;
+    Some(at..at + needle.len())
 }
 
 /// One row.
@@ -42,6 +63,11 @@ pub struct PickerItem {
     /// id: the title is drawn first, the rest after it in the faint colour,
     /// each cut short on its own (the finder's rows).
     pub title_len: Option<usize>,
+    /// Drawn after the title, whole, in the faint colour, instead of what
+    /// follows the title in `text`: a note's folder, a session's day.
+    pub meta: Option<String>,
+    /// A check at the row's right: the theme in use.
+    pub checked: bool,
 }
 
 impl PickerItem {
@@ -52,6 +78,8 @@ impl PickerItem {
             keys: None,
             unavailable: None,
             title_len: None,
+            meta: None,
+            checked: false,
         }
     }
 
@@ -112,6 +140,12 @@ pub struct Picker {
     unannounced: bool,
     /// A repeat moved the selection; the announcement waits for the release.
     held_waiting: bool,
+    /// The finder: 720 points wide, and rows that match only as scattered
+    /// letters drop out once one matches as a run.
+    wide: bool,
+    /// The pointer moved over the rows since the keys last moved: only then
+    /// does a hovered row show.
+    pointer: bool,
     _subscription: gpui::Subscription,
 }
 
@@ -145,6 +179,8 @@ impl Picker {
             hold_previews: false,
             unannounced: false,
             held_waiting: false,
+            wide: false,
+            pointer: false,
             _subscription: subscription,
         };
         picker.rematch(cx);
@@ -156,6 +192,13 @@ impl Picker {
     /// window between light and dark.
     pub fn holding_previews(mut self) -> Self {
         self.hold_previews = true;
+        self
+    }
+
+    /// The finder's form: wide, and a run of letters beats scattered ones.
+    pub fn finder(mut self, cx: &App) -> Self {
+        self.wide = true;
+        self.rematch(cx);
         self
     }
 
@@ -191,8 +234,19 @@ impl Picker {
     fn rematch(&mut self, cx: &App) {
         let query = self.query.read(cx).text().to_string();
         let rows: Vec<&str> = self.items.iter().map(|i| i.text.as_str()).collect();
-        self.matches = fuzzy::rank(&query, &rows);
+        let mut matches = fuzzy::rank(&query, &rows);
+        // Rows where the query is a run of letters come first; in the
+        // finder the others drop out once any row has a run.
+        let run = |m: &fuzzy::Match| contiguous(&self.items[m.row].text, &query).is_some();
+        matches.sort_by_key(|m| !run(m));
+        if self.wide && matches.iter().any(run) {
+            matches.retain(run);
+        }
+        // Rows that cannot be used go last.
+        matches.sort_by_key(|m| self.items[m.row].unavailable.is_some());
+        self.matches = matches;
         self.selected = 0;
+        self.pointer = false;
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -208,6 +262,7 @@ impl Picker {
             return;
         }
         let n = self.matches.len();
+        self.pointer = false;
         self.selected = if forward {
             (self.selected + 1) % n
         } else {
@@ -303,7 +358,10 @@ impl Render for Picker {
         let look = Look::from_app(cx);
         let t = Nt::of(&look);
         let unit = f32::from(look.px(1.));
-        let w = width(f32::from(window.viewport_size().width) / unit);
+        let window_w = f32::from(window.viewport_size().width) / unit;
+        let w = sized(if self.wide { WIDE } else { WIDTH }, window_w);
+        let query = self.query.read(cx).text().to_string();
+        let pointer = self.pointer;
         let first = self.first_visible();
         let shown: Vec<(usize, fuzzy::Match)> = self
             .matches
@@ -321,32 +379,15 @@ impl Render for Picker {
             let selected = pos == self.selected;
             let dimmed = item.unavailable.is_some();
             let (title, rest) = item.parts();
-            let split = title.len();
-            // The matched characters, in the title and in what follows it.
-            let ranges = byte_ranges(&item.text, &m.positions);
-            let mark = |r: std::ops::Range<usize>| {
-                (
-                    r,
-                    HighlightStyle {
-                        background_color: Some(look.c.search_match),
-                        ..Default::default()
-                    },
-                )
-            };
-            let title_hl: Vec<_> = ranges
-                .iter()
-                .filter(|r| r.start < split)
-                .map(|r| mark(r.start..r.end.min(split)))
-                .collect();
-            let rest_at = item.text.len() - rest.len();
-            let rest_hl: Vec<_> = ranges
-                .iter()
-                .filter(|r| r.end > rest_at)
-                .map(|r| mark(r.start.max(rest_at) - rest_at..r.end - rest_at))
-                .collect();
+            let title_norm = title.split_whitespace().collect::<Vec<_>>().join(" ");
+            // A match shows as weight, only where the query runs whole.
+            let hit = contiguous(&title_norm, &query);
+            let after = item.meta.clone().unwrap_or_else(|| rest.to_owned());
             let row_index = m.row;
             let label_color = if dimmed { t.muted } else { t.text };
-            let hover = t.hover;
+            // The pointer's row, only while the pointer drives, lighter than
+            // the selection.
+            let hover = t.hover.opacity(0.6);
             div()
                 .id(ElementId::from((self.id.clone(), pos + 1)))
                 .role(Role::ListBoxOption)
@@ -364,30 +405,27 @@ impl Render for Picker {
                 .text_size(look.text(13.5))
                 .text_color(label_color)
                 .when(selected, |d| d.bg(t.selected))
-                .when(!selected, move |d| d.hover(move |h| h.bg(hover)))
+                .when(!selected && pointer, move |d| d.hover(move |h| h.bg(hover)))
                 .cursor_pointer()
+                .on_mouse_move(cx.listener(|this, _, _, cx| {
+                    if !this.pointer {
+                        this.pointer = true;
+                        cx.notify();
+                    }
+                }))
                 .on_click(cx.listener(move |this, _, _, cx| this.confirm_item(row_index, cx)))
                 .child(
                     div()
                         .min_w_0()
                         .flex_shrink(1.)
-                        .truncate()
-                        .child(StyledText::new(title.to_owned()).with_highlights(title_hl)),
+                        .child(nk::words(title_norm.clone(), 1).bold(hit)),
                 )
-                // What follows the title keeps room for a date
-                // (`2026-11-21`) before it is cut short.
-                .when(!rest.is_empty(), |d| {
+                .when(!after.is_empty(), |d| {
                     d.child(
                         div()
-                            .min_w(look.px(if rest.chars().count() >= 10 {
-                                96.
-                            } else {
-                                rest.chars().count() as f32 * 8.
-                            }))
-                            .flex_shrink(2.)
-                            .truncate()
+                            .flex_shrink_0()
                             .text_color(t.faint)
-                            .child(StyledText::new(rest.to_owned()).with_highlights(rest_hl)),
+                            .child(after.clone()),
                     )
                 })
                 .when_some(item.detail.clone(), |d, detail| {
@@ -395,9 +433,8 @@ impl Render for Picker {
                         div()
                             .min_w_0()
                             .flex_shrink(2.)
-                            .truncate()
                             .text_color(t.faint)
-                            .child(detail),
+                            .child(nk::words(detail, 1)),
                     )
                 })
                 .when_some(item.unavailable.clone(), |d, reason| {
@@ -405,12 +442,14 @@ impl Render for Picker {
                         div()
                             .min_w_0()
                             .flex_shrink(2.)
-                            .truncate()
                             .text_color(t.faint)
-                            .child(format!("({reason})")),
+                            .child(nk::words(format!("({reason})"), 1)),
                     )
                 })
                 .child(div().flex_1().min_w(look.px(4.)))
+                .when(item.checked, |d| {
+                    d.child(nk::icon(&look, "check", 15., t.text))
+                })
                 // The kind or the keys, always whole.
                 .when_some(item.keys.clone(), |d, keys| {
                     d.child(

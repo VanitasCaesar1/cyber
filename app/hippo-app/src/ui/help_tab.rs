@@ -127,13 +127,24 @@ mod tests {
                 .clone()
         };
         assert_eq!(keys("View: Command Palette"), "⌘⇧P");
-        assert_eq!(keys("Memory: Toggle Notes List"), "⌘B");
-        assert_eq!(keys("View: Home"), "⌘1");
-        assert_eq!(keys("View: Inbox"), "⌘I, ⌘2");
-        assert_eq!(keys("View: Fleet"), "⌘F, ⌘3");
-        assert_eq!(keys("View: Memory"), "⌘4");
+        assert_eq!(keys("Treemap: Toggle Notes List"), "⌘B");
+        // The top bar's views, in its order.
+        assert_eq!(keys("View: Morning"), "⌘1");
+        assert_eq!(keys("View: Brain"), "⌘2");
+        assert_eq!(keys("View: Agents"), "⌘3");
+        assert_eq!(keys("View: Guard"), "⌘4");
         assert_eq!(keys("Window: Minimize"), "⌘M");
-        assert_eq!(keys("Hippo: Settings"), "⌘,, ⌘5");
+        assert_eq!(keys("Hippo: Settings"), "⌘,");
+        // No view under an old name.
+        for old in [
+            "View: Home",
+            "View: Inbox",
+            "View: Fleet",
+            "View: Memory",
+            "View: Incidents",
+        ] {
+            assert!(rows.iter().all(|(n, _)| n != old), "{old} is listed");
+        }
         assert_eq!(keys("View: Ask"), "⌘K");
         assert_eq!(keys("View: Back"), "⌘[, ⎋");
         assert_eq!(keys("Theme: Select Theme"), "⌘⇧T");

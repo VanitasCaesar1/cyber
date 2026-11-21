@@ -657,6 +657,9 @@ struct PrepaintState {
     line: Option<ShapedLine>,
     cursor: Option<PaintQuad>,
     selection: Option<PaintQuad>,
+    /// How far the placeholder starts in from the caret, so the caret
+    /// never sits on its first letter.
+    shift: Pixels,
 }
 
 impl IntoElement for TextElement {
@@ -787,6 +790,11 @@ impl gpui::Element for TextElement {
             line: Some(line),
             cursor,
             selection,
+            shift: if input.content.is_empty() {
+                px(4.)
+            } else {
+                px(0.)
+            },
         }
     }
 
@@ -811,7 +819,7 @@ impl gpui::Element for TextElement {
         }
         let line = prepaint.line.take().expect("prepaint shaped a line");
         line.paint(
-            bounds.origin,
+            bounds.origin + point(prepaint.shift, px(0.)),
             window.line_height(),
             gpui::TextAlign::Left,
             None,

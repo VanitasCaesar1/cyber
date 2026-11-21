@@ -119,8 +119,9 @@ pub fn wrap(s: &str, w: f32, size: f32, n: usize, bold: bool) -> Option<Vec<Stri
     (out.len() <= n).then_some(out)
 }
 
-/// `s` in at most `n` lines of `w` at `size`, the last cut at a character
-/// and ended with `…`.
+/// `s` in at most `n` lines of `w` at `size`, the last ended with `…` on a
+/// whole word (at a character only when its first word is wider than the
+/// line).
 fn shorten(s: &str, w: f32, size: f32, n: usize, bold: bool) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut rest: &str = s;
@@ -149,13 +150,36 @@ fn shorten(s: &str, w: f32, size: f32, n: usize, bold: bool) -> Vec<String> {
         }
         cut = next;
     }
-    out.push(format!("{}…", cut.trim_end()));
+    // Back to the last whole word: `Rotate the signing…`, not `… k…`.
+    if cut.len() < rest.len() && !rest[cut.len()..].starts_with(' ') {
+        if let Some(i) = cut.trim_end().rfind(' ') {
+            cut.truncate(i);
+        }
+    }
+    let cut = cut.trim_end().trim_end_matches([',', ';', ':', '-']);
+    out.push(format!("{cut}…"));
     out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shortened_line_ends_on_a_whole_word() {
+        for w in [60., 80., 100., 120., 140.] {
+            for line in shorten("Rotate the signing key every ninety days", w, 13., 1, false) {
+                let body = line.trim_end_matches('…');
+                assert!(
+                    body.split(' ')
+                        .all(|x| "Rotate the signing key every ninety days"
+                            .split(' ')
+                            .any(|y| y == x)),
+                    "{w}: {line}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn a_short_title_takes_the_largest_size_on_one_line() {

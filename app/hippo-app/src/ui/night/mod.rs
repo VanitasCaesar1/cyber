@@ -213,7 +213,30 @@ impl Shell {
                     16.,
                     if on { t.text } else { t.muted },
                 ))
-                .when(w >= 1000., |d| d.child(s.name()))
+                // The shown view keeps its name at every width. The name
+                // holds its semibold width, so it does not move when chosen.
+                .when(w >= 1000. || on, |d| {
+                    d.child(
+                        div()
+                            .relative()
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(gpui::transparent_black())
+                                    .child(s.name()),
+                            )
+                            .child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .right_0()
+                                    .flex()
+                                    .justify_center()
+                                    .child(s.name()),
+                            ),
+                    )
+                })
                 .when(n > 0, |d| d.child(kit::count(look, &t, n, tone)))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.night.answer_open = false;
@@ -275,7 +298,7 @@ impl Shell {
                     .text_size(look.text(14.))
                     .text_color(t.muted)
                     .cursor_pointer()
-                    .child(div().min_w_0().truncate().child(ws))
+                    .child(div().min_w_0().child(kit::words(ws, 1)))
                     .child(kit::icon(look, "down", 14., t.faint))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.select_section(Section::Manage, window, cx);
@@ -332,8 +355,13 @@ impl Shell {
             .items_center()
             .justify_end()
             .gap(look.px(12.))
+            // As much inset as the left group's (86, for the traffic
+            // lights), so the views sit in the window's middle.
+            .pl(look.px(70.))
             .pr(look.px(16.))
-            .child(
+            // Search: the field where there is room for its words, else a
+            // button like the others in this group.
+            .child(if w >= SEARCH_WORDS {
                 div()
                     .id("search")
                     .role(gpui::Role::Button)
@@ -352,21 +380,27 @@ impl Shell {
                     .cursor_pointer()
                     .hover(move |h| h.bg(hover))
                     .child(kit::icon(look, "search", 15., t.faint))
-                    .when(w >= SEARCH_WORDS, |d| {
-                        d.child("Find a note or session")
-                            .child(kit::kbd(look, &t, "⌘P"))
-                    })
-                    .when(w < SEARCH_WORDS, |d| {
-                        d.tooltip(crate::ui::tooltip::Tooltip::with_keys(
-                            "Find a note or session",
-                            Some("⌘P"),
-                        ))
-                    })
-                    .on_click(cx.listener(|this, _, window, cx| this.open_finder(window, cx))),
-            )
+                    .child("Find a note or session")
+                    .child(kit::kbd(look, &t, "⌘P"))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_finder(window, cx)))
+                    .into_any_element()
+            } else {
+                kit::icon_button(
+                    look,
+                    &t,
+                    "search",
+                    "search",
+                    "Find a note or session",
+                    Some("⌘P"),
+                    kit::Size::Sm,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.open_finder(window, cx)))
+                .into_any_element()
+            })
             .when_some(indexed, |d, (at, bad)| {
                 d.child(
                     div()
+                        .id("indexed")
                         .flex()
                         .items_center()
                         .gap(look.px(6.))
@@ -377,12 +411,19 @@ impl Shell {
                         } else {
                             t.ok
                         }))
-                        .when(w >= 1200., |d| {
-                            d.child(match at {
+                        // The words where there is room, else in the dot's
+                        // tooltip.
+                        .map(|d| {
+                            let words = match at {
                                 Some(at) if !bad => format!("Indexed {at}"),
                                 Some(_) => "Indexing failed".to_owned(),
                                 None => "Not indexed yet".to_owned(),
-                            })
+                            };
+                            if w >= 1200. {
+                                d.child(words)
+                            } else {
+                                d.tooltip(crate::ui::tooltip::Tooltip::text(words))
+                            }
                         }),
                 )
             })
@@ -612,9 +653,13 @@ impl Shell {
                     div()
                         .px(look.px(10.))
                         .py(look.px(6.))
+                        .flex()
+                        .items_center()
+                        .gap(look.px(4.))
                         .text_size(look.text(12.))
                         .text_color(t.faint)
-                        .child("Add another with hippo runners add"),
+                        .child("Add another with")
+                        .child(div().font_family(kit::MONO).child("hippo runners add")),
                 ),
                 cx,
             )
@@ -768,9 +813,8 @@ impl Shell {
                     .text_size(look.text(14.))
                     .line_height(look.text(21.))
                     .text_color(t.text)
-                    .line_clamp(8)
-                    .text_ellipsis()
-                    .child(s)
+                    .min_w_0()
+                    .child(kit::words(s, 8))
             }))
             .when(!sources.is_empty(), |d| {
                 d.child(
@@ -868,7 +912,8 @@ impl Shell {
                     .overflow_y_scroll()
                     .track_scroll(&self.night.scroll)
                     .child(body)
-                    .child(div().flex_shrink_0().h(look.px(ASK_CLEAR)))
+                    // Room to scroll the last item clear of the bar.
+                    .child(div().flex_shrink_0().h(look.px(ASK_CLEAR + 24.)))
                     .into_any_element()
             } else {
                 div()
@@ -877,6 +922,30 @@ impl Shell {
                     .left_0()
                     .child(body)
                     .into_any_element()
+            })
+            // What scrolls under the Ask bar fades into the ground before it
+            // reaches it, the whole width (no seam at the column's edge), and
+            // the dots go on over it, as on the rest of the page.
+            .when(scrolls, |d| {
+                let band_top = vh - TOP_H - ASK_CLEAR;
+                d.child(
+                    div()
+                        .absolute()
+                        .bottom_0()
+                        .left_0()
+                        .right_0()
+                        .h(look.px(ASK_CLEAR))
+                        .child(
+                            // A short fade (18 points), then the ground: no
+                            // line is left half there above the bar.
+                            div().size_full().bg(gpui::linear_gradient(
+                                180.,
+                                gpui::linear_color_stop(t.canvas.opacity(0.), 0.),
+                                gpui::linear_color_stop(t.canvas, 18. / ASK_CLEAR),
+                            )),
+                        )
+                        .child(kit::ground(look, &t, (0., band_top), 1.)),
+                )
             })
             .children(panel.map(|p| {
                 div()
@@ -910,6 +979,9 @@ impl Shell {
                             .right_0()
                             .bottom_0()
                             .h(look.px(64.))
+                            // The panel's own corners (18 less its border).
+                            .rounded_bl(look.px(17.))
+                            .rounded_br(look.px(17.))
                             .bg(gpui::linear_gradient(
                                 180.,
                                 gpui::linear_color_stop(t.surface.opacity(0.), 0.),
@@ -917,23 +989,6 @@ impl Shell {
                             )),
                     )
             }))
-            // What scrolls under the Ask bar fades into the ground before it
-            // reaches it, so nothing shows round or under the bar.
-            .when(scrolls, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .bottom_0()
-                        .left_0()
-                        .w(look.px(left_w))
-                        .h(look.px(ASK_CLEAR))
-                        .bg(gpui::linear_gradient(
-                            180.,
-                            gpui::linear_color_stop(t.canvas.opacity(0.), 0.),
-                            gpui::linear_color_stop(t.canvas, 0.45),
-                        )),
-                )
-            })
             .child(
                 div()
                     .absolute()

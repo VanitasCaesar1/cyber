@@ -387,14 +387,25 @@ impl Shell {
             ];
             let scroll = self.manage_ui.scroll.clone();
             let cells = self.manage_ui.card_bounds.clone();
+            // The section in view: the last whose top has reached the list's
+            // top (as last drawn).
+            let active = {
+                let top = scroll.bounds().origin.y + px(40.);
+                let cells = cells.borrow();
+                (0..CARDS.len())
+                    .rev()
+                    .find(|&i| cells[i].is_some_and(|b| b.origin.y <= top))
+                    .unwrap_or(0)
+            };
             div()
                 .flex()
                 .flex_col()
                 .flex_shrink_0()
                 .w(look.px(196.))
                 .gap(look.px(2.))
-                .pt(look.px(16.))
-                .pl(look.px(12.))
+                .pt(look.px(8.))
+                // The rows' icons on the page's left edge, under the title.
+                .pl(look.px(super::night::morning::PAD - 12.))
                 .children(CARDS.iter().enumerate().map(move |(i, (name, icon))| {
                     let scroll = scroll.clone();
                     let cells = cells.clone();
@@ -409,8 +420,21 @@ impl Shell {
                         .gap(look.px(10.))
                         .rounded(look.px(7.))
                         .cursor_pointer()
-                        .hover(|h| h.bg(look.c.hover))
-                        .child(kit::icon(look, icon, 16., look.c.text_muted))
+                        .aria_selected(i == active)
+                        .when(i == active, |d| {
+                            d.bg(look.c.selected).font_weight(gpui::FontWeight::MEDIUM)
+                        })
+                        .when(i != active, |d| d.hover(|h| h.bg(look.c.hover)))
+                        .child(kit::icon(
+                            look,
+                            icon,
+                            16.,
+                            if i == active {
+                                look.c.text
+                            } else {
+                                look.c.text_muted
+                            },
+                        ))
                         .child(div().flex_1().child(*name))
                         .child(
                             div()
@@ -457,9 +481,8 @@ impl Shell {
                         .pb(look.px(12.))
                         .text_size(look.text(11.5))
                         .text_color(kit::dim(look))
-                        .truncate()
-                        .text_ellipsis_start()
-                        .child(format!("$HIPPO_HOME: {}", tilde(&self.installation.home))),
+                        .child("$HIPPO_HOME")
+                        .child(super::night::kit::path(tilde(&self.installation.home))),
                 )
         });
         // Each card measured, for the side list's jumps.
@@ -494,10 +517,10 @@ impl Shell {
             div()
                 .flex()
                 .flex_col()
-                .gap(look.px(28.))
+                .gap(look.px(20.))
                 .flex_1()
                 .min_w_0()
-                .max_w(look.px(720.))
+                .max_w(look.px(if width >= px(1300.) { 840. } else { 720. }))
                 .children((0..CARDS.len()).map(&mut take))
                 .into_any_element(),
         ];
@@ -508,12 +531,16 @@ impl Shell {
             .h_full()
             .overflow_y_scroll()
             .track_scroll(&self.manage_ui.scroll)
+            // The side list marks the section in view as it scrolls.
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .child(
                 div()
                     .flex()
                     .items_start()
                     .gap(look.px(14.))
-                    .px(look.px(20.))
+                    // Each card's text on the page's left edge (cards are
+                    // 16 points in).
+                    .px(look.px(super::night::morning::PAD - 16.))
                     .pt(look.px(8.))
                     .pb(look.px(28.))
                     .children(columns),
@@ -526,12 +553,12 @@ impl Shell {
             let ws = self
                 .workspace_root()
                 .and_then(|r| r.file_name().map(|n| n.to_string_lossy().into_owned()));
-            let home = middle_ellipsis(&tilde(&self.installation.home), 40);
+            let home = tilde(&self.installation.home);
             div()
                 .flex()
                 .flex_col()
                 .gap(look.px(4.))
-                .px(look.px(20.))
+                .px(look.px(super::night::morning::PAD))
                 .pt(look.px(18.))
                 .pb(look.px(6.))
                 .child(
@@ -543,13 +570,17 @@ impl Shell {
                 .when(!show_nav, |d| {
                     d.child(
                         div()
+                            .flex()
+                            .items_center()
+                            .gap(look.px(4.))
+                            .min_w_0()
                             .text_size(look.text(12.))
                             .text_color(kit::dim(look))
-                            .truncate()
-                            .child(match ws {
-                                Some(w) => format!("workspace {w} · $HIPPO_HOME {home}"),
-                                None => format!("$HIPPO_HOME {home}"),
-                            }),
+                            .child(div().flex_shrink_0().child(match ws {
+                                Some(w) => format!("workspace {w} · $HIPPO_HOME"),
+                                None => "$HIPPO_HOME".to_owned(),
+                            }))
+                            .child(div().min_w_0().child(super::night::kit::path(home.clone()))),
                     )
                 })
         };
@@ -766,15 +797,20 @@ impl Shell {
                                 .flex_1()
                                 .min_w_0()
                                 .child(div().truncate().child(a.name()))
+                                // The same path line as the others, then the
+                                // reason on its own line.
+                                .child(path_line(
+                                    look,
+                                    &tilde(std::path::Path::new(&a.display)),
+                                    "no sessions".to_owned(),
+                                ))
                                 .child(
                                     div()
-                                        .truncate()
                                         .text_size(look.text(11.5))
                                         .text_color(kit::dim(look))
-                                        .child(format!(
-                                            "{} · no sessions · probably a mistyped CLAUDE_CONFIG_DIR",
-                                            a.display
-                                        )),
+                                        .child(
+                                            "Probably a mistyped CLAUDE_CONFIG_DIR: nothing has used it.",
+                                        ),
                                 ),
                         )
                         .child(if a.on {
@@ -849,22 +885,15 @@ impl Shell {
                                         d.child(kit::pill(look, "FOUND", look.c.text_muted))
                                     }),
                             )
-                            .child(
-                                div()
-                                    .truncate()
-                                    .font_family(MONO)
-                                    .text_size(look.text(11.5))
-                                    .text_color(kit::dim(look))
-                                    .child(format!(
-                                        "{} · {} session{}",
-                                        middle_ellipsis(
-                                            &tilde(std::path::Path::new(&a.display)),
-                                            48
-                                        ),
-                                        a.files,
-                                        if a.files == 1 { "" } else { "s" }
-                                    )),
-                            ),
+                            .child(path_line(
+                                look,
+                                &tilde(std::path::Path::new(&a.display)),
+                                format!(
+                                    "{} session{}",
+                                    a.files,
+                                    if a.files == 1 { "" } else { "s" }
+                                ),
+                            )),
                     )
                     // A labelled state, not a bare dot.
                     .when(a.live, |d| {
@@ -881,8 +910,15 @@ impl Shell {
                     .into_any_element(),
             );
         }
-        let add = kit::button(look, "manage-add-folder", "+ Add a folder", Kind::Plain)
-            .on_click(cx.listener(|this, _, _, cx| this.pick_transcript_folder(cx)));
+        let add = kit::button_icon(
+            look,
+            "manage-add-folder",
+            Some("plus"),
+            "Add a folder",
+            "",
+            Kind::Plain,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.pick_transcript_folder(cx)));
         settings_section(look)
             .p(look.px(16.))
             .gap(look.px(4.))
@@ -1075,12 +1111,11 @@ impl Shell {
                             )
                             .child(
                                 div()
-                                    .truncate()
-                                    .text_ellipsis_start()
+                                    .min_w_0()
                                     .font_family(MONO)
                                     .text_size(look.text(11.5))
                                     .text_color(kit::dim(look))
-                                    .child(tilde(&h.dir)),
+                                    .child(super::night::kit::path(tilde(&h.dir))),
                             ),
                     )
                     .child(state)
@@ -1093,17 +1128,14 @@ impl Shell {
             .role(Role::Button)
             .aria_label("What the hooks do")
             .relative()
-            .size(look.px(20.))
+            .size(look.px(24.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(look.px(10.))
-            .border(look.fixed(1.))
-            .border_color(look.c.border)
-            .text_size(look.text(11.))
-            .text_color(look.c.text_muted)
+            .rounded(look.px(6.))
+            .hover(|h| h.bg(look.c.hover))
             .cursor_pointer()
-            .child("?")
+            .child(kit::icon(look, "circle-help", 18., look.c.text_muted))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.toggle_pop(super::popover::Pop::HooksHelp);
                 cx.notify();
@@ -1619,7 +1651,7 @@ impl Shell {
                         .child(div().text_size(look.text(12.)).text_color(kit::dim(look)).child("most read, not required:"))
                         .children(offers.into_iter().enumerate().map(|(i, (p, t))| {
                             let t2 = t.clone();
-                            kit::chip(look, ("required-offer", i), format!("+ {t}"), false).on_click(
+                            kit::chip(look, ("required-offer", i), format!("Add {t}"), false).on_click(
                                 cx.listener(move |this, _, window, cx| {
                                     this.manage_ui.adding_required = false;
                                     this.ask_config(
@@ -2607,9 +2639,10 @@ impl Shell {
                         .child(div().text_color(look.c.text_muted).child(c.what.clone()))
                         .children(c.path.as_ref().map(|p| {
                             div()
+                                .min_w_0()
                                 .font_family(MONO)
                                 .text_size(look.text(12.))
-                                .child(middle_ellipsis(&tilde(p), 64))
+                                .child(super::night::kit::path(tilde(p)))
                         }))
                         .children(c.diffs.iter().map(|d| {
                             let mut lines = d.lines();
@@ -2926,6 +2959,27 @@ fn agent_tile(look: &Look, tool: &str) -> gpui::Div {
             15.,
             look.c.text_muted,
         ))
+}
+
+/// A folder's path in mono, whole while the row has room and otherwise cut
+/// at a `/` from its start (`…/profiles/.claude/projects`), then what it
+/// holds (`44 sessions`), whole.
+fn path_line(look: &Look, path: &str, after: String) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(look.px(6.))
+        .min_w_0()
+        .font_family(MONO)
+        .text_size(look.text(11.5))
+        .text_color(kit::dim(look))
+        .child(
+            div()
+                .min_w_0()
+                .flex_shrink(1.)
+                .child(super::night::kit::path(path.to_owned())),
+        )
+        .child(div().flex_shrink_0().child(format!("· {after}")))
 }
 
 #[cfg(test)]

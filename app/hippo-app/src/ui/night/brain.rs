@@ -458,7 +458,8 @@ fn font(family: &SharedString, weight: FontWeight) -> Font {
     f
 }
 
-/// Paints one line of text at `(x, y)` (pixels), cut with `…` to `max`.
+/// Paints one line of text at `(x, y)` (pixels), cut on a whole word with
+/// `…` to `max`.
 #[allow(clippy::too_many_arguments)]
 fn text(
     window: &mut Window,
@@ -496,7 +497,19 @@ fn text(
         while end > 0 && !s.is_char_boundary(end) {
             end -= 1;
         }
-        let cut_text: SharedString = format!("{}{ell}", s[..end].trim_end()).into();
+        // On a whole word where one fits: `Rotate the signing…`, never
+        // `Rotate the signing k…`.
+        if end < s.len()
+            && !s[end..].starts_with(' ')
+            && let Some(i) = s[..end].rfind(' ')
+        {
+            end = i;
+        }
+        let cut_text: SharedString = format!(
+            "{}{ell}",
+            s[..end].trim_end().trim_end_matches([',', ';', ':', '-'])
+        )
+        .into();
         line = window.text_system().shape_line(
             cut_text.clone(),
             px(size_px),
@@ -2014,7 +2027,11 @@ impl Shell {
                     .gap(look.px(6.))
                     .text_size(look.text(13.))
                     .text_color(t.text)
-                    .child(div().truncate().child(block_name(&m, first.0)))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .child(kit::words(block_name(&m, first.0), 1)),
+                    )
                     // Lines in point at the card in focus.
                     .child(kit::icon(
                         look,
@@ -2026,7 +2043,7 @@ impl Shell {
                         13.,
                         t.muted,
                     ))
-                    .child(div().truncate().child(to)),
+                    .child(div().min_w_0().child(kit::words(to, 1))),
             )
         });
         let zoom = div()
@@ -2094,10 +2111,9 @@ impl Shell {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
                             .text_size(look.text(13.5))
                             .text_color(t.muted)
-                            .child(m.kicker.clone()),
+                            .child(kit::words(m.kicker.clone(), 1)),
                     )
                     // Kept in its place while hidden, so nothing moves when
                     // it shows.
@@ -2150,11 +2166,10 @@ impl Shell {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
                             .text_size(look.text(26.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(t.text)
-                            .child(m.headline.clone()),
+                            .child(kit::words(m.headline.clone(), 1)),
                     )
                     .child(
                         div()
@@ -2174,8 +2189,8 @@ impl Shell {
                     .h(look.px(24.))
                     .text_size(look.text(15.))
                     .text_color(t.muted)
-                    .truncate()
-                    .child(m.lead.clone()),
+                    .min_w_0()
+                    .child(kit::words(m.lead.clone(), 1)),
             );
         let mapdiv = div()
             .id("brain-map")
@@ -2900,12 +2915,12 @@ impl Shell {
                         .child(n),
                 )
                 .child(
-                    // One line: a label that wraps reads as two.
+                    // Whole: two lines where the tile is narrow, never cut.
                     div()
                         .text_size(look.text(12.5))
                         .text_color(t.faint)
-                        .truncate()
-                        .child(words.to_owned()),
+                        .min_w_0()
+                        .child(kit::words(words.to_owned(), 2)),
                 )
         };
         let path = p.path.clone();
@@ -3125,10 +3140,9 @@ impl Shell {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .truncate()
                                     .text_size(look.text(13.5))
                                     .text_color(t.text)
-                                    .child(title.clone()),
+                                    .child(kit::words(title.clone(), 1)),
                             )
                     }))
             })
@@ -3160,9 +3174,8 @@ impl Shell {
                                     div()
                                         .text_size(look.text(13.5))
                                         .text_color(t.text)
-                                        .line_clamp(2)
-                                        .text_ellipsis()
-                                        .child(r.what.clone()),
+                                        .min_w_0()
+                                        .child(kit::words(r.what.clone(), 2)),
                                 )
                                 .child(
                                     div()
@@ -3261,20 +3274,18 @@ impl Shell {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
                                 .text_size(look.text(15.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(t.text)
-                                .child(n.title.clone()),
+                                .child(kit::words(n.title.clone(), 1)),
                         ),
                 )
                 .child(
                     div()
                         .text_size(look.text(13.5))
                         .text_color(t.muted)
-                        .line_clamp(2)
-                        .text_ellipsis()
-                        .child(n.summary.clone()),
+                        .min_w_0()
+                        .child(kit::words(n.summary.clone(), 2)),
                 )
                 .child(
                     div()

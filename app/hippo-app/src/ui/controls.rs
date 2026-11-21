@@ -13,9 +13,9 @@ use super::theme::Look;
 /// What a control does when used: a click, Space or Return.
 pub type Act = Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// A switch, 36 by 20, the working green when on (lime is for
-/// the primary action and selection only). A click, Space or Return runs
-/// `act`; `enabled` false dims it and drops both.
+/// A switch, 36 by 20, lime when on (the night kit's `you`, as the app's
+/// other "on" marks). A click, Space or Return runs `act`; `enabled` false
+/// dims it and drops both.
 pub fn switch(
     look: &Look,
     id: impl Into<ElementId>,
@@ -25,8 +25,8 @@ pub fn switch(
     act: Act,
 ) -> gpui::Stateful<gpui::Div> {
     let label = label.into();
-    // On is the accent (blue), not the working green.
-    let track = if on { look.c.accent } else { look.c.border };
+    let nt = super::night::kit::Nt::of(look);
+    let track = if on { nt.you } else { look.c.border };
     let d = div()
         .id(id.into())
         .role(Role::Switch)
@@ -44,7 +44,7 @@ pub fn switch(
         .when(on, |d| d.justify_end())
         .focus_visible(|s| s.border_2().border_color(look.c.focus))
         .child(div().size(look.px(16.)).rounded_full().bg(if on {
-            look.c.window
+            nt.you_ink
         } else {
             look.c.text_muted
         }));

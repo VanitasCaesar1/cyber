@@ -68,6 +68,10 @@ pub fn rows(catalog: &[CatalogEntry], user_error: Option<&str>, in_use: &str) ->
         unusable.insert(0, (String::new(), item));
     }
     let current = usable.iter().position(|(id, _)| id == in_use);
+    // The theme in use carries a check.
+    if let Some(i) = current {
+        usable[i].1.checked = true;
+    }
     let (ids, items) = usable.into_iter().chain(unusable).unzip();
     Rows {
         ids,

@@ -11,7 +11,7 @@ use crate::ui::Shell;
 use crate::ui::theme::Look;
 
 /// A row's height.
-pub const ROW_H: f32 = 128.;
+pub const ROW_H: f32 = 144.;
 /// At most this many rows; the rest are in All incidents.
 pub const MAX_ROWS: usize = 30;
 /// Below this column width the rows stack.
@@ -102,12 +102,6 @@ impl Shell {
                             .font_weight(FontWeight::BOLD)
                             .text_color(t.text)
                             .child(g.headline.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(look.text(15.))
-                            .text_color(t.muted)
-                            .child(g.lead.clone()),
                     ),
             )
             .child(
@@ -136,6 +130,14 @@ impl Shell {
             .copied()
             .filter(|i| i.severity == Severity::Minor)
             .collect();
+        // The lead runs the cards' full width, under the headline and the
+        // All incidents button.
+        let head = div().flex().flex_col().gap(look.px(8.)).child(head).child(
+            div()
+                .text_size(look.text(15.))
+                .text_color(t.muted)
+                .child(g.lead.clone()),
+        );
         let mut body = div()
             .flex()
             .flex_col()
@@ -265,19 +267,20 @@ impl Shell {
                     .min_w_0()
                     .text_size(look.text(13.5))
                     .text_color(t.muted)
-                    .truncate()
-                    .child(
+                    .child(kit::words(
                         i.session_title
                             .clone()
                             .unwrap_or_else(|| i.session.chars().take(8).collect()),
-                    ),
+                        1,
+                    )),
             )
             .child(
                 div()
+                    .w_full()
+                    .min_w_0()
                     .text_size(look.text(12.5))
                     .text_color(t.faint)
-                    .truncate()
-                    .child(
+                    .child(kit::words(
                         [
                             i.project.clone(),
                             Some(format!("{}, turn {}", i.when, i.ordinal)),
@@ -286,7 +289,8 @@ impl Shell {
                         .flatten()
                         .collect::<Vec<_>>()
                         .join(" · "),
-                    ),
+                        1,
+                    )),
             );
         let touched = kit::card(look, t)
             .size_full()
@@ -296,12 +300,13 @@ impl Shell {
             .gap(look.px(6.))
             .child(
                 div()
+                    .w_full()
+                    .min_w_0()
                     .font_family(kit::MONO)
                     .text_size(look.text(13.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(t.text)
-                    .truncate()
-                    .child(i.target.clone()),
+                    .child(kit::path(i.target.clone())),
             )
             .child(
                 div()
@@ -309,8 +314,7 @@ impl Shell {
                     .min_w_0()
                     .text_size(look.text(13.))
                     .text_color(t.muted)
-                    .truncate()
-                    .child(i.target_note.clone()),
+                    .child(kit::words(i.target_note.clone(), 2)),
             );
         div()
             .relative()
@@ -385,9 +389,7 @@ impl Shell {
                             .text_size(look.text(15.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(t.text)
-                            .line_clamp(2)
-                            .text_ellipsis()
-                            .child(i.title.clone()),
+                            .child(kit::words(i.title.clone(), 2)),
                     ),
             )
             .child(
@@ -399,8 +401,8 @@ impl Shell {
                     .font_family(kit::MONO)
                     .text_size(look.text(13.))
                     .text_color(t.text)
-                    .truncate()
-                    .child(i.command.clone()),
+                    .min_w_0()
+                    .child(kit::words(i.command.clone(), 2)),
             )
             .into_any_element()
     }

@@ -118,16 +118,27 @@ impl Shell {
         let selected = self.agents_selected(&f).map(|r| r.id.clone());
         let (waiting, working) = columns(&f);
         let recent = recent::recent(&f, now, offset);
-        // Accounts.
+        // Accounts: as many 280-point cards as fit a row, all one width, so
+        // a last card does not stretch the whole row alone.
+        let per_row = (((inner + 12.) / (280. + 12.)).floor() as usize)
+            .max(1)
+            .min(f.headroom.len().max(1));
+        let acct_w = (inner - 12. * (per_row as f32 - 1.)) / per_row as f32;
         let mut accounts = div().flex().flex_wrap().gap(look.px(12.));
         for h in hippo_view::fleet::ordered_rooms(&f.headroom) {
             let drain = f.drain(&h.profile);
             let dry = drain.and_then(|d| d.empty_at);
             let next = f.use_next.as_deref() == Some(h.profile.as_str());
+            // How much is left: the bar fills with what is left, red when a
+            // fifth or less is; no reading draws the empty track and says so.
             let meter = |label: &str, l: Option<&hippo_core::usage::Left>, reset: Option<i64>| {
                 let frac = l.map(|l| l.frac).unwrap_or(0.);
                 let lit = hippo_view::fleet::pct(frac);
-                let color = if frac < 0.2 { t.bad } else { t.text };
+                let color = if l.is_some() && frac < 0.2 {
+                    t.bad
+                } else {
+                    t.text
+                };
                 div()
                     .flex()
                     .items_center()
@@ -147,18 +158,19 @@ impl Shell {
                             .bg(if (k as f64) < frac * 10. {
                                 color
                             } else {
-                                t.inset
+                                t.selected
                             })
                     })))
                     .child(
                         div()
-                            .w(look.px(44.))
+                            .flex_shrink_0()
+                            .min_w(look.px(64.))
                             .text_size(look.text(13.))
-                            .text_color(color)
+                            .text_color(if l.is_some() { color } else { t.faint })
                             .child(if l.is_some() {
-                                format!("{lit}%")
+                                format!("{lit}% left")
                             } else {
-                                "–".to_owned()
+                                "no data".to_owned()
                             }),
                     )
                     .children(reset.map(|r| {
@@ -173,8 +185,7 @@ impl Shell {
             };
             let five_reset = h.five.and_then(|l| l.resets_at).or(h.resets());
             let card = kit::card(look, t)
-                .flex_1()
-                .min_w(look.px(280.))
+                .w(look.px(acct_w))
                 .flex()
                 .flex_col()
                 .gap(look.px(10.))
@@ -211,11 +222,24 @@ impl Shell {
                 .child(meter("7 days", h.seven.as_ref(), None));
             accounts = accounts.child(card);
         }
+        // An empty lane (nothing working, nothing recent) keeps only its
+        // header, narrow, and the others take its width.
+        let (waiting_n, working_n, recent_n) = {
+            let (w, k) = columns(&f);
+            (w.len(), k.len(), recent::recent(&f, now, offset).len())
+        };
+        let lane = |n: usize| narrow || n > 0;
+        let _ = waiting_n;
+        let empty_w = 96.;
+        let full = 1 + usize::from(lane(working_n)) + usize::from(lane(recent_n));
+        let empties = 3 - full;
         let col_w = if narrow {
             inner
         } else {
-            (inner - 2. * 20.) / 3.
+            (inner - 2. * 20. - empties as f32 * empty_w) / full as f32
         };
+        let work_w = if lane(working_n) { col_w } else { empty_w };
+        let recent_w = if lane(recent_n) { col_w } else { empty_w };
         let sel_card = |id: &str| selected.as_deref() == Some(id);
         let session_card = |this: &mut Shell,
                             r: &Row,
@@ -241,18 +265,17 @@ impl Shell {
                 .child(
                     div()
                         .flex()
-                        .items_center()
+                        .items_start()
                         .gap(look.px(10.))
                         .child(kit::badge(look, t, &a))
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
                                 .text_size(look.text(15.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(t.text)
-                                .child(r.title.clone()),
+                                .child(kit::words(r.title.clone(), 2)),
                         )
                         .child(
                             div()
@@ -266,10 +289,10 @@ impl Shell {
                     kit::quote(look, t.you, t.text, &line, 14.).into_any_element()
                 } else {
                     div()
+                        .min_w_0()
                         .text_size(look.text(13.5))
                         .text_color(t.muted)
-                        .truncate()
-                        .child(line)
+                        .child(kit::words(line, 2))
                         .into_any_element()
                 })
                 .when(!chips.is_empty(), |d| {
@@ -340,7 +363,7 @@ impl Shell {
             .flex()
             .flex_col()
             .gap(look.px(10.))
-            .w(look.px(col_w))
+            .w(look.px(work_w))
             .child(kit::label(
                 look,
                 t,
@@ -360,7 +383,7 @@ impl Shell {
             .flex()
             .flex_col()
             .gap(look.px(10.))
-            .w(look.px(col_w))
+            .w(look.px(recent_w))
             .child(kit::label(
                 look,
                 t,
@@ -399,19 +422,15 @@ impl Shell {
                 .child(c_work)
                 .child(c_recent)
         };
-        let links = div()
-            .flex()
-            .gap(look.px(6.))
-            .child(
-                kit::button(look, t, "agents-lanes", None, "Lanes", Btn::Quiet, true).on_click(
-                    cx.listener(|this, _, window, cx| this.open_fleet_mode("lanes", window, cx)),
-                ),
-            )
-            .child(
-                kit::button(look, t, "agents-rows", None, "Rows", Btn::Quiet, true).on_click(
-                    cx.listener(|this, _, window, cx| this.open_fleet_mode("rows", window, cx)),
-                ),
-            );
+        // How the sessions are shown: these cards, or Fleet's lanes or rows.
+        let links = kit::segs(look, t)
+            .child(kit::seg(look, t, "agents-cards", "Cards", true))
+            .child(kit::seg(look, t, "agents-lanes", "Lanes", false).on_click(
+                cx.listener(|this, _, window, cx| this.open_fleet_mode("lanes", window, cx)),
+            ))
+            .child(kit::seg(look, t, "agents-rows", "Rows", false).on_click(
+                cx.listener(|this, _, window, cx| this.open_fleet_mode("rows", window, cx)),
+            ));
         let mut body = div()
             .flex()
             .flex_col()
@@ -580,12 +599,13 @@ impl Shell {
                     .mt(look.px(14.))
                     .child(kit::quote(look, t.you, t.text, &q, 15.5))
             }))
+            // Open thread, Terminal and Later on one row.
             .child(
                 div()
                     .mt(look.px(16.))
                     .flex()
-                    .flex_wrap()
-                    .gap(look.px(8.))
+                    .items_center()
+                    .gap(look.px(6.))
                     .child(
                         kit::button(
                             look,
@@ -594,7 +614,7 @@ impl Shell {
                             Some("thread"),
                             "Open thread",
                             Btn::Go,
-                            false,
+                            true,
                         )
                         .on_click(cx.listener(
                             move |this, _, window, cx| this.open_session(row.clone(), window, cx),
@@ -608,7 +628,7 @@ impl Shell {
                             Some("terminal"),
                             "Terminal",
                             Btn::Second,
-                            false,
+                            true,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.pulse_terminal(&row2, &fleet);
@@ -616,7 +636,7 @@ impl Shell {
                         })),
                     )
                     .child(
-                        kit::button(look, t, "panel-later", None, "Later", Btn::Quiet, false)
+                        kit::button(look, t, "panel-later", None, "Later", Btn::Quiet, true)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let until = OffsetDateTime::now_utc().unix_timestamp() + 3600;
                                 this.snooze(&id, Some(until));
@@ -676,8 +696,8 @@ impl Shell {
                             .font_family(kit::MONO)
                             .text_size(look.text(13.))
                             .text_color(t.text)
-                            .truncate()
-                            .child(c),
+                            .min_w_0()
+                            .child(kit::words(c, 1)),
                     );
                 }
             }

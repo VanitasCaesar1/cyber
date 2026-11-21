@@ -16,6 +16,10 @@ actions!(
         SelectTheme,
         UseSystemTheme,
         ToggleDock,
+        ShowMorning,
+        ShowBrain,
+        ShowAgents,
+        ShowGuard,
         ShowHome,
         ShowInbox,
         ShowFleet,
@@ -163,7 +167,7 @@ impl Can {
             Can::Always => (true, ""),
             Can::SetupReady => (ctx.setup_ready, "hippo is not set up"),
             Can::Deeper => (ctx.depth > 1, "nothing is open to go back from"),
-            Can::Memory => (ctx.memory, "the notes list is in Memory"),
+            Can::Memory => (ctx.memory, "the notes list is in the Treemap"),
             Can::FilterHasText => (ctx.filter_has_text, "the filter is empty"),
             Can::PickerOpen => (ctx.picker_open, "no picker is open"),
             Can::ActiveFile => (ctx.active_file, "the view shows no file"),
@@ -260,7 +264,7 @@ pub static TABLE: &[Def] = &[
         ShowManage,
         Some("Hippo: Settings"),
         Some(M::Hippo),
-        &["cmd-,", "cmd-5"],
+        &["cmd-,"],
         WS,
         Always
     ),
@@ -290,7 +294,7 @@ pub static TABLE: &[Def] = &[
     ),
     def!(
         OpenNewestReport,
-        Some("Dreaming: Open Newest Run"),
+        Some("Morning: Open Last Night's Run"),
         Some(M::File),
         &[],
         WS,
@@ -304,43 +308,61 @@ pub static TABLE: &[Def] = &[
         WS,
         Always
     ),
+    // The top bar's four views, in its order; the older views under the
+    // name of the view that leads to them.
     def!(
-        ShowHome,
-        Some("View: Home"),
+        ShowMorning,
+        Some("View: Morning"),
         Some(M::View),
         &["cmd-1"],
         WS,
         Always
     ),
     def!(
-        ShowInbox,
-        Some("View: Inbox"),
+        ShowBrain,
+        Some("View: Brain"),
         Some(M::View),
-        &["cmd-i", "cmd-2"],
+        &["cmd-2"],
         WS,
         Always
     ),
     def!(
-        ShowFleet,
-        Some("View: Fleet"),
+        ShowAgents,
+        Some("View: Agents"),
         Some(M::View),
-        &["cmd-f", "cmd-3"],
+        &["cmd-3"],
         WS,
         Always
     ),
     def!(
-        ShowIncidents,
-        Some("View: Incidents"),
+        ShowGuard,
+        Some("View: Guard"),
         Some(M::View),
-        &["cmd-6"],
+        &["cmd-4"],
         WS,
         Always
     ),
     def!(
         ShowMemory,
-        Some("View: Memory"),
+        Some("Brain: Treemap"),
         Some(M::View),
-        &["cmd-4"],
+        &[],
+        WS,
+        Always
+    ),
+    def!(
+        ShowFleet,
+        Some("Agents: Lanes and Rows"),
+        Some(M::View),
+        &[],
+        WS,
+        Always
+    ),
+    def!(
+        ShowIncidents,
+        Some("Guard: All Incidents"),
+        Some(M::View),
+        &[],
         WS,
         Always
     ),
@@ -394,7 +416,7 @@ pub static TABLE: &[Def] = &[
     ),
     def!(
         ToggleDock,
-        Some("Memory: Toggle Notes List"),
+        Some("Treemap: Toggle Notes List"),
         Some(M::View),
         &["cmd-b"],
         WS,
@@ -402,7 +424,7 @@ pub static TABLE: &[Def] = &[
     ),
     def!(
         FocusFilter,
-        Some("Memory: Filter Notes"),
+        Some("Treemap: Filter Notes"),
         Some(M::View),
         &["cmd-shift-f"],
         WS,
@@ -410,7 +432,7 @@ pub static TABLE: &[Def] = &[
     ),
     def!(
         NeedsAttention,
-        Some("Memory: Needs Attention"),
+        Some("Treemap: Needs Attention"),
         Some(M::View),
         &[],
         WS,
@@ -418,7 +440,7 @@ pub static TABLE: &[Def] = &[
     ),
     def!(
         ContextPreview,
-        Some("Memory: Context Preview"),
+        Some("Treemap: Context Preview"),
         Some(M::View),
         &["cmd-l"],
         WS,
@@ -467,7 +489,7 @@ pub static TABLE: &[Def] = &[
     ),
     def!(
         AskRevert,
-        Some("Dreaming: Revert Change"),
+        Some("Night pass: Revert Change"),
         Some(M::Dreaming),
         &["cmd-alt-z"],
         WS,
@@ -828,8 +850,10 @@ mod tests {
             "SelectTheme",
             "UseSystemTheme",
             "ToggleDock",
-            "ShowHome",
-            "ShowInbox",
+            "ShowMorning",
+            "ShowBrain",
+            "ShowAgents",
+            "ShowGuard",
             "ShowFleet",
             "ShowIncidents",
             "ShowMemory",

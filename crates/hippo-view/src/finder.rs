@@ -29,6 +29,10 @@ pub struct FinderRow {
     /// Where the title ends in `text`; the path, or the date and id, follow
     /// it after a space, and the app draws them apart.
     pub title_len: usize,
+    /// What the app draws after the title, whole: a note's folder
+    /// (`notes/Runbooks`), a session's day (`3 Nov`, with the year when it
+    /// is not this one). The id is matched, not shown.
+    pub meta: String,
     pub key: FinderKey,
 }
 
@@ -44,10 +48,17 @@ pub fn rows(
     sessions: &Sessions,
     title: impl Fn(&str) -> Option<String>,
 ) -> Vec<FinderRow> {
+    let this_year = time::OffsetDateTime::now_utc().year();
     let notes = brain.rows.iter().map(|row| FinderRow {
         kind: FinderKind::Note,
         text: visible(&format!("{} {}", row.title, row.path.display())),
         title_len: visible(&row.title).len(),
+        meta: visible(
+            &row.path
+                .parent()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default(),
+        ),
         key: FinderKey::Note(row.path.clone()),
     });
     let sessions = sessions
@@ -62,8 +73,21 @@ pub fn rows(
                 kind: FinderKind::Session,
                 text: visible(&format!("{name} {date} {}", row.id)),
                 title_len: visible(&name).len(),
+                meta: day(date, this_year),
                 key: FinderKey::Session(row.id.clone()),
             }
         });
     notes.chain(sessions).collect()
+}
+
+/// `3 Nov`, or `3 Nov 2025` in another year.
+pub fn day(date: time::Date, this_year: i32) -> String {
+    let month = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ][usize::from(u8::from(date.month())) - 1];
+    if date.year() == this_year {
+        format!("{} {month}", date.day())
+    } else {
+        format!("{} {month} {}", date.day(), date.year())
+    }
 }
