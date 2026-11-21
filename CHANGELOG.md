@@ -4,6 +4,25 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-11-21
+
+One header, Settings, and a window that works narrow.
+
+**Upgrading.** Nothing to run or migrate. **Manage is now Settings**: the gear at the top bar's right, or ⌘, (⌘5 is gone). ⌘1 to ⌘4 now open Morning, Brain, Agents and Guard; the older views open from them (Brain's Treemap, Agents' Lanes and Rows, Guard's All incidents) and from the command palette. The hidden sidebar and ⌃⌘S are gone; a saved sidebar width is ignored. The CLI is unchanged. Design: [app-header.md](docs/designs/app-header.md).
+
+### Changed
+
+- **Manage is now Settings.** It opens from a gear in the top bar and from ⌘,, has its own title and no second header row, and marks the section you are looking at. The card that was called Settings is This app (theme, written answers, text size, terminal, menu-bar item, open at login), and it shows again. Transcript folders show their agent's mark.
+- **One header.** The top bar is the only header. A second row appears only where it carries something: a breadcrumb inside a section, or a view's own buttons. The sidebar toggle that opened nothing is gone. Below 1000 points the four views are icons in fixed places, so nothing moves when you switch.
+- **Search and every other overlay fit a narrow window.** The finder, the command palette and the theme picker sit on a dimmed backdrop, 16 points or more from the window's edges, in the theme's colours with no white ring. A finder row shows the title, then the folder or the day, then what it is; a match shows in bold, and rows that only match as scattered letters drop out. Menus, sheets and toasts keep 16 points from the edges too.
+- **Text is never cut in the middle of a word.** Titles wrap, and where something must be cut it ends on a whole word with `…`; a path is cut at a `/` and only when it does not fit.
+
+### Fixed
+
+- **Monospace text was not monospace in Morning, Brain, Agents and Guard.** The app asked for "SF Mono", which is not an installed font family on every Mac, so commands and paths fell back to the regular UI font. Mono is now Menlo.
+- The revert confirmation ran off the bottom of a short window; it now fits.
+- What scrolls under the Ask bar now fades out before it reaches the bar, at every width.
+
 ## [0.8.4] - 2026-11-21
 
 Brain's counts say what you see.
