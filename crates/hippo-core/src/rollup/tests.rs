@@ -733,7 +733,18 @@ fn a_sub_task_knows_its_own_session_and_a_delegate_is_linked_through_t3_code() {
     let dir = home.path().join(".claude/projects/q");
     fs::create_dir_all(dir.join("p1/subagents")).unwrap();
     let mut index = Index::open(home.path(), true).unwrap();
-    let ts = "2026-11-09T08:01:00Z";
+    // An hour ago: T3 Code's state links delegated tasks of the last 14
+    // days only, so a fixed date would stop linking once it ages out.
+    let start = (OffsetDateTime::now_utc() - Duration::hours(1))
+        .replace_nanosecond(0)
+        .unwrap();
+    let stamp = |minutes: i64| {
+        (start + Duration::minutes(minutes))
+            .format(&Rfc3339)
+            .unwrap()
+    };
+    let ts = stamp(0);
+    let ts = ts.as_str();
     let key = "sk-ant-api03-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
     put(
         &mut index,
@@ -752,7 +763,7 @@ fn a_sub_task_knows_its_own_session_and_a_delegate_is_linked_through_t3_code() {
             turn(
                 2,
                 Role::Tool,
-                "2026-11-09T08:04:00Z",
+                &stamp(3),
                 Some("Agent"),
                 &format!("Fixed, and rotated {key}.\nagentId: a1 (use SendMessage)\n<usage>subagent_tokens: 500\ntool_uses: 4</usage>"),
             ),
@@ -823,10 +834,11 @@ fn a_sub_task_knows_its_own_session_and_a_delegate_is_linked_through_t3_code() {
     drop(r);
     let t3 = home.path().join("statev2.sqlite");
     let conn = Connection::open(&t3).unwrap();
-    conn.execute_batch(
+    conn.execute_batch(&format!(
         "CREATE TABLE orchestration_v2_projection_provider_threads(provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL);
-         INSERT INTO orchestration_v2_projection_provider_threads VALUES ('x', 'thread:child-b', '2026-11-09T08:02:00Z', '{\"nativeThreadRef\":{\"nativeId\":\"c9\"}}');",
-    )
+         INSERT INTO orchestration_v2_projection_provider_threads VALUES ('x', 'thread:child-b', '{}', '{{\"nativeThreadRef\":{{\"nativeId\":\"c9\"}}}}');",
+        stamp(1)
+    ))
     .unwrap();
     drop(conn);
     refresh_with(home.path(), None, &index, Some(&t3)).unwrap();
