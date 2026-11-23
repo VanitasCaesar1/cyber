@@ -8,7 +8,6 @@ use std::process::ExitCode;
 
 use anyhow::{bail, Context, Result};
 use hippo_core::config::Config;
-use hippo_core::incidents::Kind;
 use hippo_core::index::Index;
 use hippo_core::rollup::{self, PullDone, Rollup};
 use hippo_core::usage;
@@ -56,15 +55,11 @@ pub fn run(args: Args) -> Result<ExitCode> {
         .with_context(|| format!("--day {text}: give a date as YYYY-MM-DD"))?,
         None => last_active,
     };
+    let home = &config.home;
     let facts = if args.week {
-        week(&rollup, &index, day, offset, now)?
+        week(&rollup, &index, home, day, offset, now)?
     } else {
-        let span = if day == today {
-            Span::Today(day)
-        } else {
-            Span::Day(day)
-        };
-        one_day(&rollup, &index, day, offset, now, span)?
+        one_day(&rollup, &index, home, day, offset, now)?
     };
     if facts.threads == 0 {
         println!(
@@ -99,11 +94,16 @@ pub fn run(args: Args) -> Result<ExitCode> {
 fn one_day(
     rollup: &Rollup,
     index: &Index,
+    home: &Path,
     date: Date,
     offset: UtcOffset,
     now: OffsetDateTime,
-    span: Span,
 ) -> Result<Facts> {
+    let span = if date == now.to_offset(offset).date() {
+        Span::Today(date)
+    } else {
+        Span::Day(date)
+    };
     let day = replay::load(rollup, index, date, offset, now, &HashMap::new())?;
     let (start, end) = rollup::day_range(date, offset);
     let top = rollup
@@ -120,7 +120,10 @@ fn one_day(
         merged: merged(rollup, start, end)?,
         waited: line.waited,
         questions: line.questions,
-        corrections: corrections(rollup, start, end)?,
+        // No workspace: it only names the rule a correction broke.
+        corrections: rollup
+            .corrections_in(index, None, home, start, end, now)?
+            .len(),
     })
 }
 
@@ -130,6 +133,7 @@ fn one_day(
 fn week(
     rollup: &Rollup,
     index: &Index,
+    home: &Path,
     last: Date,
     offset: UtcOffset,
     now: OffsetDateTime,
@@ -158,7 +162,10 @@ fn week(
         merged: merged(rollup, start, end)?,
         waited,
         questions,
-        corrections: corrections(rollup, start, end)?,
+        // No workspace: it only names the rule a correction broke.
+        corrections: rollup
+            .corrections_in(index, None, home, start, end, now)?
+            .len(),
     })
 }
 
@@ -170,14 +177,6 @@ fn merged(rollup: &Rollup, start: OffsetDateTime, end: OffsetDateTime) -> Result
         .map(|p| p.url)
         .collect::<HashSet<_>>()
         .len())
-}
-
-fn corrections(rollup: &Rollup, start: OffsetDateTime, end: OffsetDateTime) -> Result<usize> {
-    Ok(rollup
-        .incidents(start)?
-        .into_iter()
-        .filter(|i| i.kind == Kind::Corrected && i.at < end)
-        .count())
 }
 
 /// `$HIPPO_HOME/cards/card-<date>.png` (`card-week-<last>.png`), or
@@ -208,6 +207,94 @@ fn in_git_tree(dir: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use hippo_core::adapters::Role;
+    use hippo_core::incidents::WINDOW_DAYS;
+    use hippo_core::index::{SessionSource, Turn};
+    use hippo_core::records::Tool;
+    use hippo_core::redact::redact;
+
+    /// A synthetic session that starts at `base`: a request, an edit, and a
+    /// correction ten minutes in.
+    fn corrected_session(index: &mut Index, home: &Path, id: &str, base: OffsetDateTime) {
+        let edit = r#"Edit {"file_path":"/w/src/parse.rs","old_string":"let a = 1;","new_string":"let a = input.unwrap();"}"#;
+        let rows: [(Role, i64, Option<&str>, &str); 5] = [
+            (Role::User, 0, None, "fix the parser"),
+            (Role::Tool, 2, Some("Edit"), edit),
+            (Role::Tool, 2, Some("Edit"), "The file has been updated."),
+            (Role::Assistant, 3, None, "Done."),
+            (
+                Role::User,
+                10,
+                None,
+                "no, never use unwrap in the parser code again",
+            ),
+        ];
+        let turns: Vec<Turn> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, (role, m, tool, text))| Turn {
+                ordinal: i as u32,
+                role: *role,
+                ts: base + Duration::minutes(*m),
+                tool_name: tool.map(str::to_owned),
+                text: redact(text),
+            })
+            .collect();
+        let path = home.join(".claude/projects/q").join(format!("{id}.jsonl"));
+        let source = SessionSource {
+            id,
+            tool: Tool::ClaudeCode,
+            transcript_path: &path,
+            file_hash: id,
+        };
+        index.replace_session(&source, &turns).unwrap();
+    }
+
+    #[test]
+    fn a_day_older_than_the_incidents_window_counts_its_corrections() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let mut index = Index::open(home, true).unwrap();
+        let now = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap();
+        let noon = |d: Date| d.with_hms(12, 0, 0).unwrap().assume_utc();
+        let old_day = (now - Duration::days(WINDOW_DAYS + 6)).date();
+        let new_day = (now - Duration::hours(1)).date();
+        let new_at = (now - Duration::hours(1)).min(noon(new_day));
+        corrected_session(&mut index, home, "o1", noon(old_day));
+        corrected_session(&mut index, home, "n1", new_at);
+        rollup::refresh_with(home, None, &index, None).unwrap();
+        let rollup = Rollup::open(home).unwrap().unwrap();
+        let stored = || {
+            rollup
+                .incidents(OffsetDateTime::UNIX_EPOCH)
+                .unwrap()
+                .into_iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>()
+        };
+        let before = stored();
+        assert_eq!(before.len(), 1, "the table keeps its window");
+
+        let utc = UtcOffset::UTC;
+        for (day, id) in [(old_day, "o1"), (new_day, "n1")] {
+            // The card's path, for the day and for the week ending on it.
+            let facts = one_day(&rollup, &index, home, day, utc, now).unwrap();
+            assert_eq!(facts.corrections, 1, "{day}");
+            let facts = week(&rollup, &index, home, day, utc, now).unwrap();
+            assert_eq!(facts.corrections, 1, "{day}");
+            // The overview's path.
+            let (start, end) = rollup::day_range(day, utc);
+            let list = rollup
+                .corrections_in(&index, None, home, start, end, now)
+                .unwrap();
+            assert_eq!(list.len(), 1, "{day}");
+            assert_eq!(list[0].body.chain.session, id);
+            assert!(list[0].body.showed.text.contains("never use unwrap"));
+        }
+
+        assert_eq!(stored(), before, "the read path writes nothing");
+    }
 
     #[test]
     fn a_folder_under_a_git_tree_is_seen() {

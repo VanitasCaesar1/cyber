@@ -742,7 +742,8 @@ pub fn load(
             });
         }
     }
-    // Counted incidents.
+    // Counted incidents, from the stored window only: a mark opens its
+    // incident by id, and the app reads incidents from that table.
     if let Ok(list) = rollup.incidents(start) {
         for i in list.into_iter().filter(|i| !i.quiet && i.at < end) {
             let Some(k) = lane_for(&i.body.chain.root).or_else(|| lane_for(&i.body.chain.session))
