@@ -60,7 +60,7 @@ To build the whole site (the landing page, the registry pages and these docs) ru
 - a link, `src` or `srcset` names a file of the site that does not exist
 - no page uses a file of `assets/`
 
-`docs/site/publish.sh` puts that folder on the `gh-pages` branch.
+`docs/site/publish.sh <remote>` puts that folder on the `gh-pages` branch of the remote you name; it has no default.
 
 ## Install a listed pack by name
 
