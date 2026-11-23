@@ -153,3 +153,13 @@
 .hp-md th code {
   overflow-wrap: normal;
 }
+/* On a phone a wide table scrolls inside its box; a floor on each cell keeps
+   its prose columns from shrinking to one word a line. */
+@media (max-width: 599px) {
+  .hp-page-docs .hp-md .table-wrapper :is(th, td) {
+    min-width: 9em;
+  }
+  .hp-page-docs .hp-md .table-wrapper :is(th, td):nth-child(n+3):last-child {
+    min-width: 16em;
+  }
+}
