@@ -67,6 +67,11 @@
     grid-area: pager;
   }
 }
+.docs-toc .part-title,
+.docs-side .part-title {
+  margin-top: 0.5em;
+  font-weight: bold;
+}
 .hp-md {
   line-height: var(--hp-line);
 }

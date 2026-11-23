@@ -2,7 +2,7 @@
 
 The registry is a list of packs in the repository's `registry/` directory. Each entry names a public GitHub repository, a directory in it and one commit. Nothing is listed without a passing check and a fresh-context review of exactly that content.
 
-Nothing is hosted. There is no public index and no public registry site. You build both from a checkout.
+The registry pages (`packs.html`, `themes.html`) and `index.json` are built from this repository and published with these docs at <https://vanitascaesar1.github.io/hippo/>. The published copy is as of the last publish. `hippo add --registry` reads an index file on your disk, not a URL.
 
 All 26 first-party packs are listed (23 pass packs and 3 theme packs), each with its fresh-context review in `registry/reviews/`.
 
@@ -87,6 +87,6 @@ To update a pack, change the entry's `commit`. If the content changed, it needs 
 
 ## What is not there
 
-- No hosted index and no hosted site. Reading an index by URL is not built; `--registry` takes a file on your disk.
+- Reading an index by URL is not built; `--registry` takes a file on your disk.
 - No pack by another author.
 - Reviews are by a language model. A confirming review is not proof that a pack is good, and none of the first-party packs has been run against real notes with a real model ([Limits](limits.md#packs)).

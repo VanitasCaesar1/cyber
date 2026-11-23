@@ -58,6 +58,9 @@ if [ -f "$opencode_plugin" ]; then
   ov=$(sed -n 's/^ *"version": *"\(.*\)",*$/\1/p' "$opencode_plugin")
   [ "$version" = "$ov" ] || die "version $version is not the OpenCode plugin's ($ov in plugins/opencode/package.json)"
 fi
+# The docs name the version in two places; both must be this release's.
+grep -qx "hippo $version" "$root/docs/site/src/install.md" || die "install.md's sample --version output is not hippo $version"
+grep -q "at version $version\." "$root/docs/site/src/limits.md" || die "limits.md does not say version $version"
 
 dist=${HIPPO_DIST_DIR:-$root/../hippo-dist/$version}
 mkdir -p "$dist"
