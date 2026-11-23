@@ -14,6 +14,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - **The landing page's layout**: the hero's window is whole, with its four corners, and the dotted ground fades into the page under it; the comparison marks the hippo column from its header down; Questions and Limits put their heading beside the content; Install shows the one-line install, then each other way as a card whose commands wrap instead of being cut; the footer's rule is as wide as the page's content.
 - **The live demo**: Morning's day strip stays in its place under the figures; Brain's strip of folder names had the same class, so the strip sat over the top bar and scrolled away.
 - **Corrections on older days.** `hippo card --day` and `--week`, and the overview, count the corrections of a day older than the 14 days `hippo incidents` keeps; they printed 0 before. The older day's corrections are found as the card runs, and nothing is written.
+- **Registry pack pages** no longer show Markdown backticks in a pass's list of what it reads: adr-status's `human_confirmed` line now reads "text a human restored with hippo revert".
 
 ## [0.8.5] - 2026-11-21
 
