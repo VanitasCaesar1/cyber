@@ -66,6 +66,23 @@ mdbook build "$root/docs/site" -d "$out/docs"
   find . -type d -empty -delete
 )
 
+# Mark the page itself in its contents (mdBook marks it only from its
+# script, which the site drops), and let a keyboard reach the scroller of
+# a wide table or code block. mdBook writes each copy of the contents on one line, so one
+# substitution a line marks one link in each copy.
+(
+  cd "$out/docs"
+  for f in ./*.html; do
+    n=${f#./}
+    [ "$n" = index.html ] && n=introduction.html
+    sed -e "/<ol class=\"chapter\">/ s|<a href=\"$n\">|<a href=\"$n\" aria-current=\"page\">|" \
+      -e 's|<div class="table-wrapper">|<div class="table-wrapper" tabindex="0">|g' \
+      -e 's|<pre><code|<pre tabindex="0"><code|g' \
+      "$f" >"$f.tmp"
+    mv "$f.tmp" "$f"
+  done
+)
+
 # Check every page of the whole site: no script, nothing loaded from another
 # host, and every local link and resource exists.
 cd "$out"

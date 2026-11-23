@@ -27,6 +27,11 @@
 .docs-toc > ol {
   padding: 0;
 }
+.docs-toc a[aria-current="page"] {
+  color: var(--hp-text);
+  font-weight: bold;
+  text-decoration: none;
+}
 .hp-md {
   line-height: var(--hp-line);
 }
