@@ -1125,11 +1125,11 @@ impl Shell {
         let show = self.flow.show_commands;
         Self::column(look, 900.)
             .text_size(look.text(13.))
-            .child(kicker(look, "Found on this Mac · connect", false))
-            .child(
-                headline(look, found.headline.clone(), if self.flow.compact { 24. } else { 28. })
-                    .mt(look.px(10.)),
-            )
+            .child(headline(
+                look,
+                found.headline.clone(),
+                if self.flow.compact { 24. } else { 28. },
+            ))
             .child(table)
             .child(
                 div()
@@ -1280,8 +1280,7 @@ impl Shell {
         let looking = self.flow.looking;
         Self::column(look, 680.)
             .text_size(look.text(14.))
-            .child(kicker(look, "Found on this Mac", false))
-            .child(headline(look, "No agent history here yet.", 28.).mt(look.px(12.)).mb(look.px(10.)))
+            .child(headline(look, "No agent history here yet.", 28.).mb(look.px(10.)))
             .child(
                 div()
                     .text_size(look.text(15.))

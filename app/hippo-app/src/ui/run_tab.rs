@@ -182,7 +182,7 @@ impl Shell {
         if !run.missing.is_empty() {
             column = column.child(Self::section_heading(look, "Proposed, not written"));
             column = column.child(div().text_color(look.c.text_muted).child(format!(
-                "{} — a dry run writes no proposal file. Their verdicts:",
+                "{}. A dry run writes no proposal file. Their verdicts:",
                 rows::count(run.missing.len(), "proposal", "proposals")
             )));
             for id in &run.missing {
