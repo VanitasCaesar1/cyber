@@ -19,15 +19,16 @@
 <meta property="og:url" content="https://vanitascaesar1.github.io/hippo/">
 <meta property="og:title" content="hippo: your coding agents learn while you sleep">
 <meta property="og:description" content="hippo, as in hippocampus. Every night it turns the day's agent sessions into checked rules, and the next sessions start with them. You keep or drop each rule. Local, MIT.">
+<!-- The og and twitter alt repeat card-site.png's numbers: change them whenever the card is regenerated. -->
 <meta property="og:image" content="https://vanitascaesar1.github.io/hippo/assets/card-site.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="675">
-<meta property="og:image:alt" content="A hippo card: My agents did 3 hours 18 minutes of work today. 36 threads and 6 sub-agents. I had to correct them 5 times.">
+<meta property="og:image:alt" content="A hippo card for Friday 20 November 2026: My agents did 12 hours 14 minutes of work today. 43 threads and 6 sub-agents, no pull requests merged, they waited on me 1 minute for 1 question, I had to correct them 5 times.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="hippo: your coding agents learn while you sleep">
 <meta name="twitter:description" content="hippo, as in hippocampus. Every night it turns the day's agent sessions into checked rules, and the next sessions start with them. You keep or drop each rule. Local, MIT.">
 <meta name="twitter:image" content="https://vanitascaesar1.github.io/hippo/assets/card-site.png">
-<meta name="twitter:image:alt" content="A hippo card: My agents did 3 hours 18 minutes of work today. 36 threads and 6 sub-agents. I had to correct them 5 times.">
+<meta name="twitter:image:alt" content="A hippo card for Friday 20 November 2026: My agents did 12 hours 14 minutes of work today. 43 threads and 6 sub-agents, no pull requests merged, they waited on me 1 minute for 1 question, I had to correct them 5 times.">
 <link rel="stylesheet" href="landing.css">
 </head>
 <body class="lp lp-a">
@@ -44,7 +45,6 @@
 </header>
 <main>
 <section class="hero"><div class="wrap">
-  <p class="eyebrow">hippo, as in hippocampus</p>
   <h1>Your coding agents learn while you sleep</h1>
   <p class="intro">Every night hippo reads the day&#x27;s sessions from every agent you run, drafts rules from what you had to say twice, and has a second model check each one against what happened. Keep a rule, and tomorrow every session starts with it.</p>
   <div class="get" id="install-top">
@@ -57,7 +57,8 @@
     <span class="cta-f">The demo is a replica of the app with made-up data. Nothing to install.</span>
   </div>
   <figure class="window"><picture>
-      <source media="(prefers-color-scheme: light)" srcset="assets/app-morning-light.jpg">
+      <source media="(prefers-color-scheme: light)" type="image/webp" srcset="assets/app-morning-light.webp">
+      <source type="image/webp" srcset="assets/app-morning-dark.webp">
       <img src="assets/app-morning-dark.jpg" width="1440" height="900" alt="Hippo.app, Morning, on the synthetic demo home: four rules drafted from corrections wait for Keep, Edit or Dismiss, joined by lines to the words they came from, beside the notes fixed overnight and what a new session starts with.">
     </picture></figure>
 </div></section>
@@ -101,7 +102,8 @@
   <p class="lead">Brain shows what your agents know: which notes were fixed last night, which have gone stale, and which ones sessions read. Agents shows who is waiting on you. Guard shows the risky steps.</p>
   <p><a class="btn" href="demo.html#brain"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18V5"/><path d="M15 13a4.17 4.17 0 01-3-4 4.17 4.17 0 01-3 4"/><path d="M17.707 6.294A3 3 0 1012 5a3 3 0 10-5.707 1.294"/><path d="M17.996 5.125a4 4 0 012.526 5.77"/><path d="M18 18a4 4 0 002-7.465"/><path d="M19.967 17.482a4 4 0 11-7.967.517 4 4 0 11-7.967-.517"/><path d="M6 18a4 4 0 01-2-7.465"/><path d="M6.004 5.125a4 4 0 00-2.526 5.77"/></svg>Open Brain in the demo</a></p></div>
   <figure class="window"><picture>
-      <source media="(prefers-color-scheme: light)" srcset="assets/app-brain-light.jpg">
+      <source media="(prefers-color-scheme: light)" type="image/webp" srcset="assets/app-brain-light.webp">
+      <source type="image/webp" srcset="assets/app-brain-dark.webp">
       <img src="assets/app-brain-dark.jpg" width="1280" height="820" alt="Hippo.app, Brain: the whole map at a glance, each folder a card with its fixed, rejected and stale notes, and the selected note's links with arrows for direction." loading="lazy">
     </picture></figure>
 </section>

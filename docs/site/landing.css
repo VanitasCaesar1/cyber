@@ -193,7 +193,7 @@ button.card:hover, .card.tap:hover { border-color: var(--line2); }
 
 /* a command, in a block */
 .cmd { background: var(--inset); border-radius: 8px; padding: 7px 10px; font: 400 12px/1.5 var(--mono); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cmd.wrap { white-space: normal; word-break: break-all; }
+.cmd.wrap { white-space: normal; overflow-wrap: anywhere; }
 
 /* ---------- segmented meter: usage left ---------- */
 .meter { display: flex; gap: 2px; }
@@ -264,7 +264,8 @@ html:has(.lp) { height: auto; scroll-behavior: smooth; }
 .lp a { text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; }
 .lp a:hover { text-decoration-color: currentColor; }
 .lp a.btn, .lp a.brand { text-decoration: none; }
-.lp code { font: 400 .9em var(--mono); background: var(--inset); border-radius: 5px; padding: 1px 5px; }
+.lp code { font: 400 .9em var(--mono); background: var(--inset); border-radius: 5px; padding: 1px 5px; white-space: nowrap; }
+@media (max-width: 240px) { .lp code { white-space: normal; overflow-wrap: anywhere; } }
 .wrap { width: 100%; max-width: 1184px; margin: 0 auto; padding: 0 20px; }
 @media (min-width: 760px) { .wrap { padding: 0 32px; } }
 .skip { position: absolute; left: 16px; top: -60px; z-index: 10; padding: 8px 12px; background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; }
@@ -320,21 +321,21 @@ html:has(.lp) { height: auto; scroll-behavior: smooth; }
 .compare th, .compare td { text-align: left; vertical-align: top; padding: 13px 18px; border-top: 1px solid var(--line); }
 .compare thead th { border-top: 0; font: 600 13px/1.3 var(--sans); color: var(--faint); }
 .compare thead th:last-child { color: var(--text); }
-.compare tbody th { font-weight: 600; width: 24%; }
-.compare td { color: var(--muted); width: 38%; }
+.compare tbody th { font-weight: 600; width: 20%; }
+.compare td { color: var(--muted); width: 20%; }
 .compare td:last-child { color: var(--text); background: var(--night-bg); }
 /* on a phone each row becomes a block, so the hippo column is never off screen */
 @media (max-width: 700px) {
   .compare table { min-width: 0; display: block; }
   .compare thead { display: none; }
-  .compare tbody, .compare tr, .compare th, .compare td { display: block; width: auto; }
+  .compare tbody, .compare tr, .compare tbody th, .compare td { display: block; width: auto; }
   .compare tbody th { padding: 14px 16px 4px; border-top: 1px solid var(--line); }
   .compare tr:first-child th { border-top: 0; }
   .compare td { border-top: 0; padding: 6px 16px 8px; }
   .compare td:last-child { padding-bottom: 14px; }
   .compare td::before { content: attr(data-k); display: block; font: 600 12px/1.4 var(--sans); color: var(--faint); }
 }
-.compare .note { margin-top: 14px; font: 400 15px/1.5 var(--sans); color: var(--muted); }
+.compare .note { margin-top: 14px; font: 400 15px/1.5 var(--sans); color: var(--muted); max-width: 640px; }
 
 /* ---------- questions ---------- */
 .faq-l { margin-top: 22px; border-top: 1px solid var(--line); max-width: 860px; }
@@ -369,7 +370,6 @@ html:has(.lp) { height: auto; scroll-behavior: smooth; }
 .lp-a .hero:not(:has(.window)) { padding-bottom: 48px; }
 .lp-a .hero .wrap { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 20px; }
 .lp-a .hero h1 { max-width: 880px; }
-.lp-a .hero .eyebrow { display: inline-flex; height: 28px; align-items: center; padding: 0 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
 .lp-a .get { align-items: center; width: 100%; }
 .lp-a .cmdline { max-width: 100%; }
 .lp-a .cta { justify-content: center; }

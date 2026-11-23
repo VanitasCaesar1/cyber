@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- **The landing page**: the comparison's five columns share the width, and on a phone a row's name no longer wraps one word a line; commands in the text stay on one line, and the start block's rule breaks between words; the share card's description gives the card's numbers; the screenshots are WebP, about a quarter of the bytes.
+
 ## [0.8.5] - 2026-11-21
 
 One header, Settings, and a window that works narrow.
