@@ -1,8 +1,13 @@
 /* hippo docs: the rules these pages need beyond hippo.css. Only the web
    theme contract's custom properties, so a web theme restyles the docs as it
    restyles the feed and the registry. */
-.hp-main {
-  padding: 0 1em;
+.hp-page-docs .hp-main {
+  padding: 8px 1em 16px;
+}
+@media (max-width: 749px) {
+  .hp-page-docs .hp-main {
+    padding: 8px 16px 16px;
+  }
 }
 .docs-toc {
   margin: 0.5em 0;
@@ -10,6 +15,7 @@
   line-height: var(--hp-line);
 }
 .docs-toc summary {
+  padding: 5px 0;
   cursor: pointer;
   color: var(--hp-muted);
 }
@@ -43,6 +49,22 @@
 }
 .hp-md h4 {
   color: var(--hp-muted);
+}
+/* Headings step down in size, so a page's title reads above its sections. */
+.hp-page-docs .hp-md h1 {
+  font-size: calc(var(--hp-size-title) * 1.6);
+  line-height: 1.2;
+}
+.hp-page-docs .hp-md h2 {
+  margin-top: 1.5em;
+  font-size: calc(var(--hp-size-title) * 1.25);
+}
+.hp-page-docs .hp-md :is(h3, h4) {
+  font-size: calc(var(--hp-size-title) * 1.1);
+}
+/* Prose keeps a readable line length; code and tables use the full width. */
+.hp-page-docs .hp-md > :is(p, ul, ol, blockquote) {
+  max-width: 48em;
 }
 .hp-md .header,
 .hp-md .header:visited {
@@ -106,10 +128,26 @@
   border-top: 1px solid var(--hp-rule);
 }
 .docs-pager {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
   margin: 1em 0 0;
   padding: 0.5em 0 0;
   border-top: 1px solid var(--hp-rule);
-  font-size: var(--hp-size-meta);
+  font-size: var(--hp-size-title);
+}
+.docs-pager .hp-sep {
+  display: none;
+}
+.docs-pager a[rel="next"] {
+  margin-left: auto;
+  text-align: right;
+}
+.docs-toc a,
+.docs-pager a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
 }
 .hp-md td code,
 .hp-md th code {
