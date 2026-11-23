@@ -69,7 +69,9 @@ mdbook build "$root/docs/site" -d "$out/docs"
 # Mark the page itself in its contents (mdBook marks it only from its
 # script, which the site drops), and let a keyboard reach the scroller of
 # a wide table or code block. mdBook writes each copy of the contents on one line, so one
-# substitution a line marks one link in each copy.
+# substitution a line marks one link in each copy. A code block becomes a
+# tab stop only when a line of it is over 40 characters, about what fits
+# on a 360px phone, so short commands do not each cost a key press.
 (
   cd "$out/docs"
   for f in ./*.html; do
@@ -77,8 +79,27 @@ mdbook build "$root/docs/site" -d "$out/docs"
     [ "$n" = index.html ] && n=introduction.html
     sed -e "/<ol class=\"chapter\">/ s|<a href=\"$n\">|<a href=\"$n\" aria-current=\"page\">|" \
       -e 's|<div class="table-wrapper">|<div class="table-wrapper" tabindex="0">|g' \
-      -e 's|<pre><code|<pre tabindex="0"><code|g' \
-      "$f" >"$f.tmp"
+      "$f" | awk '
+        function width(s) { gsub(/<[^>]*>/, "", s); gsub(/&[#a-zA-Z0-9]+;/, "x", s); return length(s) }
+        function flush(   i) {
+          if (wide && match(buf[1], /<pre( class="[^"]*")?><code/))
+            buf[1] = substr(buf[1], 1, RSTART - 1) "<pre tabindex=\"0\"" substr(buf[1], RSTART + 4)
+          for (i = 1; i <= nb; i++) print buf[i]
+          nb = 0; wide = 0; inpre = 0
+        }
+        !inpre && /<pre( class="[^"]*")?><code/ { inpre = 1 }
+        inpre {
+          buf[++nb] = $0
+          line = $0
+          sub(/.*<pre[^>]*><code[^>]*>/, "", line)
+          sub(/<\/code><\/pre>.*/, "", line)
+          if (width(line) > 40) wide = 1
+          if (index($0, "</code></pre>")) flush()
+          next
+        }
+        { print }
+        END { if (nb) flush() }
+      ' >"$f.tmp"
     mv "$f.tmp" "$f"
   done
 )
