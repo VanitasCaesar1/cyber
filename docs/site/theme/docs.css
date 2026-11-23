@@ -19,18 +19,53 @@
   cursor: pointer;
   color: var(--hp-muted);
 }
-.docs-toc ol {
+.docs-toc ol,
+.docs-side ol {
   margin: 0;
   padding: 0 0 0 var(--hp-indent);
   list-style: none;
 }
-.docs-toc > ol {
+.docs-toc > ol,
+.docs-side > ol {
   padding: 0;
 }
-.docs-toc a[aria-current="page"] {
+.docs-toc a[aria-current="page"],
+.docs-side a[aria-current="page"] {
   color: var(--hp-text);
   font-weight: bold;
   text-decoration: none;
+}
+.docs-side {
+  display: none;
+}
+/* On a wide screen the contents stay beside the page. */
+@media (min-width: 1000px) {
+  .hp-page-docs .hp-main {
+    display: grid;
+    grid-template-columns: 13em minmax(0, 1fr);
+    grid-template-areas: "side body" "side pager";
+    column-gap: 2em;
+  }
+  .docs-side {
+    display: block;
+    grid-area: side;
+    position: sticky;
+    top: 0;
+    align-self: start;
+    max-height: 100vh;
+    overflow-y: auto;
+    font-size: var(--hp-size-meta);
+    line-height: var(--hp-line);
+  }
+  .docs-toc {
+    display: none;
+  }
+  .hp-page-docs .hp-md {
+    grid-area: body;
+  }
+  .docs-pager {
+    grid-area: pager;
+  }
 }
 .hp-md {
   line-height: var(--hp-line);
@@ -149,6 +184,7 @@
   text-align: right;
 }
 .docs-toc a,
+.docs-side a,
 .docs-pager a {
   display: inline-flex;
   align-items: center;
