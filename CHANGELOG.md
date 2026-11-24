@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **The docs site**: headings that step down in size, prose at a readable width, a contents list beside the page on wide screens with the current page marked, a 16px gutter on phones, wide tables that keep their prose columns readable, and a submit link in the top bar as on the registry pages.
+
 ### Fixed
 
 - **The landing page**: the comparison's five columns share the width, and on a phone a row's name no longer wraps one word a line; commands in the text stay on one line, and the start block's rule breaks between words; the share card's description gives the card's numbers; the screenshots are WebP, about a quarter of the bytes.
