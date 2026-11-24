@@ -5,13 +5,18 @@
 # .nojekyll so GitHub serves it as is, and pushes that branch only. Nothing
 # else in the repository changes.
 #
-#   docs/site/build.sh && docs/site/publish.sh [remote]     # remote: origin
+#   docs/site/build.sh && docs/site/publish.sh <remote>
+#
+# The remote is required: it names the public repository the site belongs to,
+# which need not be this checkout's origin.
 set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out="$root/docs/site/out"
-remote=${1:-origin}
+remote=${1:-}
+[ -n "$remote" ] || { echo "publish: name the remote of the public repository, for example: docs/site/publish.sh upstream" >&2; exit 1; }
 cd "$root"
+git remote get-url "$remote" >/dev/null 2>&1 || { echo "publish: no remote named $remote" >&2; exit 1; }
 
 [ -f "$out/index.html" ] && [ -f "$out/docs/index.html" ] && [ -f "$out/packs.html" ] || {
   echo "publish: no built site in $out; run docs/site/build.sh first" >&2

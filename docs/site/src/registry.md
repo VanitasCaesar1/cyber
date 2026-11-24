@@ -51,7 +51,16 @@ This runs the same checks, then writes into `registry/out/`:
 
 The pages use Hacker News's dense layout. They hold no JavaScript and load nothing from another host. Every file of a pack is shown as text. Add `--offline` to skip the GitHub owner check and the entries outside this repository.
 
-To build the whole site (the landing page, the registry pages and these docs) run `docs/site/build.sh`. It writes it under `docs/site/out/`, with relative links so it works at <https://vanitascaesar1.github.io/hippo/> and from a folder on disk, and fails if a page has a script, loads from another host, or links a file of the site that does not exist. `docs/site/publish.sh` puts that folder on the `gh-pages` branch.
+To build the whole site (the landing page, the registry pages and these docs) run `docs/site/build.sh`. It writes it under `docs/site/out/`, with relative links so it works at <https://vanitascaesar1.github.io/hippo/> and from a folder on disk. It fails if:
+
+- a page has a script, except the live demo (`demo.html`), which may load only its own files under `script-src 'self'`
+- a page loads a resource from another host
+- a page has no Content-Security-Policy meta, or one that does not start with `default-src 'none'` or that names a host
+- an `<img>` has no `alt`, `width` or `height`
+- a link, `src` or `srcset` names a file of the site that does not exist
+- no page uses a file of `assets/`
+
+`docs/site/publish.sh <remote>` puts that folder on the `gh-pages` branch of the remote you name; it has no default.
 
 ## Install a listed pack by name
 
