@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Fixed
 
 - **The landing page**: the comparison's five columns share the width, and on a phone a row's name no longer wraps one word a line; commands in the text stay on one line, and the start block's rule breaks between words; the share card's description gives the card's numbers; the screenshots are WebP, about a quarter of the bytes.
+- **The landing page's layout**: the hero's window is whole, with its four corners, and the dotted ground fades into the page under it; the comparison marks the hippo column from its header down; Questions and Limits put their heading beside the content; Install shows the one-line install, then each other way as a card whose commands wrap instead of being cut; the footer's rule is as wide as the page's content.
 
 ## [0.8.5] - 2026-11-21
 
