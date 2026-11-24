@@ -522,7 +522,7 @@
   function stickies() {
     var wrap = app.querySelector('.mapwrap');
     if (!wrap) return;
-    var strip = wrap.querySelector('.strip');
+    var strip = wrap.querySelector('.namestrip');
     var L = level(S.zoom), names = [];
     if (L !== 'out') {
       var lay = LY()[L], vy = S.pan[1], vx0 = S.pan[0], vx1 = S.pan[0] + appView()[0] / S.zoom;
@@ -534,7 +534,7 @@
       });
     }
     if (!names.length) { if (strip && strip.parentNode) strip.parentNode.removeChild(strip); return; }
-    if (!strip) { strip = document.createElement('div'); strip.className = 'strip'; wrap.appendChild(strip); }
+    if (!strip) { strip = document.createElement('div'); strip.className = 'namestrip'; wrap.appendChild(strip); }
     strip.innerHTML = names.join('');
   }
   var drawnLevel = null;
