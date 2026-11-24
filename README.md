@@ -23,7 +23,6 @@ hippo reads every session your coding agents leave on your machine, turns what y
 
 </div>
 
-<!-- Screenshot: Hippo.app's Morning on the synthetic demo project (v0.7.2, new palette). -->
 <p align="center"><b><a href="https://vanitascaesar1.github.io/hippo/demo.html">Try the live demo</a></b>: Hippo.app's Morning and Brain in your browser, on made-up data.</p>
 
 ## Why hippo
