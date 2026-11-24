@@ -75,6 +75,28 @@ Open an issue first. A new feature or contract starts as a design doc in [`docs/
 - No fixtures that contain real transcripts, notes, keys or personal data from any project. Make them up. Every `*.jsonl` fixture begins with the line `{"synthetic": true}`.
 - Prefer deleting code to adding it.
 
+## The app's interface
+
+Hippo.app should behave the way macOS already taught people, and say only what a person needs to act. A change to what the window shows follows these rules.
+
+Copy (the subtractive rules of [unslop-ui](https://github.com/felipebasurto/unslop-ui), MIT, cut to what the app has):
+
+- No small label over a heading. A small uppercase heading that is itself the section's heading, and table headers, are fine.
+- No numbering unless the order is real, as in onboarding's steps.
+- No caption that narrates what a standard control does. A hint for something people can't guess goes where they look for it, such as a tooltip.
+- A chain of facts joined by `·` keeps the facts a person acts on.
+- No badge, dot or "live" word that isn't drawn from real state.
+- Sentence case, plain words, no em dashes, no exclamation marks.
+
+Behaviour:
+
+- Loading: where the layout is known (rows, lanes), show its shape rather than a line of text, and only after about 200 ms, so a fast read doesn't flash.
+- A local, reversible action (Settle, Snooze, the theme) shows at once; if saving fails, it goes back and one plain sentence says so.
+- Numbers that change in place or sit in a column (headroom, usage, counts, times) use tabular digits.
+- Escape closes an overlay or popover, a click outside closes a popover, and focus returns to what opened it.
+- For a person's own reversible actions, prefer Undo (and ⌘Z) to a confirmation. Keep the confirmation where the action runs a command that writes notes: Revert asks first.
+- With Reduce Motion on, an animation becomes a cross-fade or nothing.
+
 ## Conduct
 
 This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
