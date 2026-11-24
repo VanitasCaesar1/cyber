@@ -18,3 +18,8 @@ enable = false
 
 [output.html.search]
 enable = false
+
+# With no JavaScript a rust block cannot run, so it is shown as written,
+# with no hidden fn main wrapper.
+[output.html.playground]
+runnable = false

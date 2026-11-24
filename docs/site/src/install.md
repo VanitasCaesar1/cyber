@@ -29,7 +29,7 @@ hippo --version
 ```
 
 ```text
-hippo 0.2.0
+hippo 0.8.5
 ```
 
 ## In Claude Code

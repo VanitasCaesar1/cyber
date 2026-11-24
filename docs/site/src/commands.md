@@ -2,7 +2,7 @@
 
 `hippo` has 29 commands, in the groups `hippo --help` shows. Run `hippo <command> --help` for the same flags in short form.
 
-Run `hippo` with no arguments first. With no `config.toml` it prints what `hippo detect` finds and offers to index that history (history only, no notes folder, nothing sent anywhere). On a terminal it asks `Index it now? [Y/n]`; with no terminal it prints `run hippo start --yes to index it` and exits 0. Once hippo is set up, `hippo` on its own runs an incremental ingest when the last one is older than `ingest_interval_minutes`, then shows the last active day: its sessions, merged pull requests, corrections, and four commands to try next.
+Run `hippo` with no arguments first. With no `config.toml` it prints what `hippo detect` finds and offers to index that history (history only, no notes folder, nothing sent anywhere). On a terminal it asks `Index it now? [Y/n]`; with no terminal it prints `run hippo start --yes to index it` and exits 0. Once hippo is set up, `hippo` on its own runs an incremental ingest when the last one is older than `ingest_interval_minutes`, then shows the last active day: its sessions, merged pull requests, corrections, and three or four commands to try next.
 
 Commands read `$HIPPO_HOME/config.toml` (by default `~/.hippo/config.toml`) and work on the one workspace named there, never on the current directory. Before setup they print `hippo is not set up yet` and exit 1, naming `hippo` as the way to start. The exceptions are `detect`, `start`, `eval` without `--with-model`, `packs check`, `packs test`, `schedule uninstall` and `schedule status`, which read no configuration (`init` writes it). A history-only setup has no workspace; commands that need notes say so.
 

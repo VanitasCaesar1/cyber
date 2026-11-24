@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Changed
 
 - **The docs site**: headings that step down in size, prose at a readable width, a contents list beside the page on wide screens with the current page marked, a 16px gutter on phones, wide tables that keep their prose columns readable, and a submit link in the top bar as on the registry pages.
+- **The docs**: the contents are in four parts (Start, Use, Packs and themes, Project), and the introduction opens with who hippo is for and its status. The pages no longer give version 0.2.0, say the registry is not hosted, or show a hidden `fn main` around the Rust example on Themes, and they say `Try next` lists three or four commands. `scripts/release.sh` now stops when Install or Limits names a version other than the one being released.
 
 ### Fixed
 
