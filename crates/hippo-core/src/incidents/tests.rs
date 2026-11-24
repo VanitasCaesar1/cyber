@@ -14,9 +14,18 @@ use crate::records::Tool;
 use crate::redact::redact;
 use crate::rollup::{refresh_with, Rollup};
 
-/// A time `minutes` after a base three hours ago, so the window holds it.
+/// A base three hours ago, so the window holds it.
+fn recent() -> OffsetDateTime {
+    OffsetDateTime::now_utc() - Duration::hours(3)
+}
+
+/// A time `minutes` after [`recent`].
 fn t(minutes: i64) -> String {
-    let base = OffsetDateTime::now_utc() - Duration::hours(3);
+    at(recent(), minutes)
+}
+
+/// A time `minutes` after `base`.
+fn at(base: OffsetDateTime, minutes: i64) -> String {
     (base + Duration::minutes(minutes))
         .replace_nanosecond(0)
         .unwrap()
@@ -36,10 +45,22 @@ fn turn(ordinal: u32, role: Role, ts: &str, tool: Option<&str>, text: &str) -> T
 
 /// A session from `(role, minute, tool, text)` rows.
 fn put(index: &mut Index, home: &Path, id: &str, rows: &[(Role, i64, Option<&str>, &str)]) {
+    put_at(index, home, id, recent(), rows);
+}
+
+/// A session from `(role, minute, tool, text)` rows, the minutes counted
+/// from `base`.
+fn put_at(
+    index: &mut Index,
+    home: &Path,
+    id: &str,
+    base: OffsetDateTime,
+    rows: &[(Role, i64, Option<&str>, &str)],
+) {
     let turns: Vec<Turn> = rows
         .iter()
         .enumerate()
-        .map(|(i, (role, m, tool, text))| turn(i as u32, *role, &t(*m), *tool, text))
+        .map(|(i, (role, m, tool, text))| turn(i as u32, *role, &at(base, *m), *tool, text))
         .collect();
     let path = home.join(".claude/projects/q").join(format!("{id}.jsonl"));
     let source = SessionSource {
@@ -116,10 +137,15 @@ fn of<'a>(list: &'a [Incident], session: &str, kind: Kind) -> Vec<&'a Incident> 
 const EDIT: &str = r#"Edit {"file_path":"/w/src/parse.rs","old_string":"let a = 1;","new_string":"let a = input.unwrap();"}"#;
 
 fn correction_session(index: &mut Index, home: &Path, id: &str) {
-    put(
+    correction_session_at(index, home, id, recent());
+}
+
+fn correction_session_at(index: &mut Index, home: &Path, id: &str, base: OffsetDateTime) {
+    put_at(
         index,
         home,
         id,
+        base,
         &[
             (Role::User, 0, None, "fix the parser"),
             (Role::Tool, 2, Some("Edit"), EDIT),
@@ -904,4 +930,93 @@ fn times_are_compared_in_utc() {
     // later day than the turns stored in UTC.
     let local = time::macros::datetime!(2026-11-13 00:00 +5:30);
     assert_eq!(super::fmt(local), "2026-11-12T18:30:00Z");
+}
+
+#[test]
+fn a_span_older_than_the_window_finds_its_corrections_without_writing() {
+    let home = tempfile::tempdir().unwrap();
+    let mut index = Index::open(home.path(), true).unwrap();
+    let now = OffsetDateTime::now_utc();
+    let old = now - Duration::days(WINDOW_DAYS + 6);
+    correction_session_at(&mut index, home.path(), "o1", old);
+    correction_session(&mut index, home.path(), "n1");
+    refresh_with(home.path(), None, &index, None).unwrap();
+    let rollup = Rollup::open(home.path()).unwrap().unwrap();
+    let stored = || {
+        rollup
+            .incidents(OffsetDateTime::UNIX_EPOCH)
+            .unwrap()
+            .into_iter()
+            .map(|i| i.id)
+            .collect::<Vec<_>>()
+    };
+    let before = stored();
+    // The table keeps its window: the old correction is not in it.
+    assert!(!rollup
+        .incidents(OffsetDateTime::UNIX_EPOCH)
+        .unwrap()
+        .iter()
+        .any(|i| i.body.chain.session == "o1"));
+
+    let span = |base: OffsetDateTime| {
+        rollup
+            .corrections_in(
+                &index,
+                None,
+                home.path(),
+                base - Duration::hours(1),
+                base + Duration::hours(1),
+                now,
+            )
+            .unwrap()
+    };
+    let older = span(old);
+    assert_eq!(of(&older, "o1", Kind::Corrected).len(), 1, "{older:#?}");
+    assert!(of(&older, "n1", Kind::Corrected).is_empty(), "{older:#?}");
+    let newer = span(recent());
+    assert_eq!(of(&newer, "n1", Kind::Corrected).len(), 1, "{newer:#?}");
+    assert!(of(&newer, "o1", Kind::Corrected).is_empty(), "{newer:#?}");
+    // The old span's incident is the one a rebuild would store.
+    assert_eq!(
+        older[0].id,
+        stable_id(&["corrected", "o1", "4"]),
+        "{older:#?}"
+    );
+    // And the one every detector together finds for that span.
+    let conn = Connection::open(home.path().join(crate::rollup::FILE_NAME)).unwrap();
+    let all = detect(&conn, &index, None, home.path(), old - Duration::hours(1)).unwrap();
+    let detected = of(&all, "o1", Kind::Corrected);
+    assert_eq!(detected.len(), 1, "{all:#?}");
+    assert_eq!(detected[0], &older[0]);
+
+    assert_eq!(stored(), before);
+}
+
+#[test]
+fn a_span_in_a_zone_east_of_utc_keeps_its_first_hours() {
+    // 00:55 local at +05:30 is 19:25 UTC the day before: a bound compared
+    // as text in the local offset would sort after it.
+    let home = tempfile::tempdir().unwrap();
+    let mut index = Index::open(home.path(), true).unwrap();
+    let now = OffsetDateTime::now_utc();
+    let east = time::UtcOffset::from_hms(5, 30, 0).unwrap();
+    let local_day = |days: i64| (now - Duration::days(days)).to_offset(east).date();
+    let early = |d: time::Date| d.with_hms(0, 45, 0).unwrap().assume_offset(east);
+    let (old_day, new_day) = (local_day(WINDOW_DAYS + 6), local_day(1));
+    correction_session_at(&mut index, home.path(), "o1", early(old_day));
+    correction_session_at(&mut index, home.path(), "n1", early(new_day));
+    refresh_with(home.path(), None, &index, None).unwrap();
+    let rollup = Rollup::open(home.path()).unwrap().unwrap();
+    for (day, id) in [(old_day, "o1"), (new_day, "n1")] {
+        let (start, end) = crate::rollup::day_range(day, east);
+        let list = rollup
+            .corrections_in(&index, None, home.path(), start, end, now)
+            .unwrap();
+        assert_eq!(of(&list, id, Kind::Corrected).len(), 1, "{day}: {list:#?}");
+        // The stored table read with the same local bound.
+        if day == new_day {
+            let stored = rollup.incidents(start).unwrap();
+            assert_eq!(of(&stored, id, Kind::Corrected).len(), 1, "{stored:#?}");
+        }
+    }
 }

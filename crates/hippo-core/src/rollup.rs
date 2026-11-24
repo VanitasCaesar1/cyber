@@ -1232,6 +1232,29 @@ impl Rollup {
         crate::incidents::read(&self.conn, since)
     }
 
+    /// The corrections at or after `start` and before `end`, newest first,
+    /// whatever the span's age, writing nothing. The stored table holds the
+    /// [`crate::incidents::WINDOW_DAYS`] days before the last refresh, so a
+    /// span that starts inside that window before `now` is read from it; an
+    /// older span's corrections are found again from the signals the rollup
+    /// keeps for every session. `home` holds the lesson records.
+    pub fn corrections_in(
+        &self,
+        index: &Index,
+        ws: Option<&Workspace>,
+        home: &Path,
+        start: OffsetDateTime,
+        end: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<Vec<crate::incidents::Incident>> {
+        if start < now - Duration::days(crate::incidents::WINDOW_DAYS) {
+            return crate::incidents::corrections_in(&self.conn, index, ws, home, start, end);
+        }
+        let mut list = crate::incidents::read(&self.conn, start)?;
+        list.retain(|i| i.kind == crate::incidents::Kind::Corrected && i.at >= start && i.at < end);
+        Ok(list)
+    }
+
     /// One session's facts.
     pub fn session(&self, id: &str) -> Result<Option<SessionFacts>> {
         let mut stmt = self.conn.prepare_cached(&format!(

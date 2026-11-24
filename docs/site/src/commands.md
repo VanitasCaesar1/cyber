@@ -204,6 +204,8 @@ Your agents' day as one 1200 x 675 PNG to share, and the same words on stdout. I
 | `--week` | The seven days that end on that day. Work time, wait and questions are summed day by day; threads, sub-agents, pull requests and corrections are counted once over the seven days. |
 | `--out <path>` | Where to write the PNG. Default: `$HIPPO_HOME/cards/card-<date>.png` (`card-week-<date>.png`), or the system temporary folder when that folder is inside a git repository. |
 
+Corrections count on any day, however old. `hippo incidents` keeps the last 14 days ready; for a day before them the card finds the corrections again from the rollup as it runs, and writes nothing.
+
 A day with no session prints the last active day and exits 1. The card is drawn with an embedded subset of DejaVu Sans, so it looks the same on every machine; the font's licence is `LICENSE-DejaVu.txt` beside the binary in a release.
 
 ## hippo init

@@ -22,7 +22,7 @@ use regex::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
-use time::{Duration, OffsetDateTime};
+use time::{Duration, OffsetDateTime, UtcOffset};
 
 use crate::config::Workspace;
 use crate::error::Result;
@@ -401,10 +401,11 @@ fn ts(s: &str) -> OffsetDateTime {
     parse_ts(s).unwrap_or(OffsetDateTime::UNIX_EPOCH)
 }
 
-/// `t` in UTC, as the index stores turn times: the column is compared as
-/// text, so a time in another offset would compare wrong.
+/// RFC 3339 in UTC, the zone every stored time is in, so that a bound in
+/// a local offset compares as text with the stored values.
 fn fmt(t: OffsetDateTime) -> String {
-    t.to_offset(time::UtcOffset::UTC)
+    t.checked_to_offset(UtcOffset::UTC)
+        .unwrap_or(t)
         .format(&Rfc3339)
         .unwrap_or_default()
 }
@@ -806,7 +807,7 @@ pub(crate) fn detect(
     home: &Path,
     since: OffsetDateTime,
 ) -> Result<Vec<Incident>> {
-    let w = world(conn, index, ws, home, since)?;
+    let w = world(conn, index, ws, home, since, None)?;
     let mut out: Vec<Incident> = Vec::new();
     let s = fmt(since);
 
@@ -837,7 +838,8 @@ pub(crate) fn detect(
         .collect();
     let mut destructive = Vec::new();
     let mut reader = subject::Reader::new(index, conn);
-    for (session, kind, ordinal, at, step_ord, step_ts, step, text, extra) in &rows {
+    for row in &rows {
+        let (session, kind, ordinal, at, step_ord, step_ts, step, text, extra) = row;
         let Some(kind) = SignalKind::parse(kind) else {
             continue;
         };
@@ -856,60 +858,7 @@ pub(crate) fn detect(
         };
         let chain = w.chain(session);
         match kind {
-            SignalKind::Correction => {
-                if !objects(text) {
-                    continue;
-                }
-                let terms: Vec<String> = extra.split_whitespace().map(str::to_owned).collect();
-                let rule = w.rule_for(session, did.at, &terms, None);
-                let cause = if rule.is_some() {
-                    Cause::HadRule
-                } else if w.recorded.contains(&w.lane(session)) {
-                    Cause::NoRule
-                } else {
-                    Cause::NotEstablished
-                };
-                let told = w.told(session, did.ordinal);
-                let read = w.read(session, did.at);
-                // What it is about: the step replaces the
-                // nearest action, else the correction stands for itself.
-                let about =
-                    subject::subject(&mut reader, &showed, &chain.root, chain.project.as_deref());
-                let (did, minutes, chain) = match &about.step {
-                    Some(step) => (
-                        step.clone(),
-                        about.minutes,
-                        if step.session == *session {
-                            chain
-                        } else {
-                            w.chain(&step.session)
-                        },
-                    ),
-                    None => (showed.clone(), None, chain),
-                };
-                out.push(Incident {
-                    id: stable_id(&["corrected", session, &ordinal.to_string()]),
-                    kind: Kind::Corrected,
-                    quiet: false,
-                    at,
-                    cause,
-                    minutes,
-                    lines: None,
-                    tokens: None,
-                    body: Body {
-                        told,
-                        rule,
-                        read,
-                        chain,
-                        did,
-                        showed,
-                        fixed: None,
-                        other: None,
-                        detail: None,
-                        subject: Some(about),
-                    },
-                });
-            }
+            SignalKind::Correction => out.extend(corrected(&w, &mut reader, row)),
             SignalKind::Blocked => {
                 let (cause, detail) = match extra.as_str() {
                     "person" => (Cause::Person, None),
@@ -1362,6 +1311,140 @@ pub(crate) fn detect(
     Ok(out)
 }
 
+/// The corrections at or after `start` and before `end`, newest first,
+/// without writing: the same incidents [`detect`] finds for them, with the
+/// same ids, for a span however old. Only the span's correction signals are
+/// read, so the cost follows the span, not its age.
+pub(crate) fn corrections_in(
+    conn: &Connection,
+    index: &Index,
+    ws: Option<&Workspace>,
+    home: &Path,
+    start: OffsetDateTime,
+    end: OffsetDateTime,
+) -> Result<Vec<Incident>> {
+    // Sessions that start after the span cannot hold its corrections or be
+    // the parents of those that do.
+    let w = world(
+        conn,
+        index,
+        ws,
+        home,
+        start,
+        Some(end + Duration::seconds(1)),
+    )?;
+    let rows: Vec<SignalRow> = {
+        let mut stmt = conn.prepare(
+            "SELECT session_id, kind, ordinal, ts, step_ordinal, step_ts, step, text, extra FROM signals WHERE kind = 'correction' AND ts >= ?1 AND ts < ?2 ORDER BY ts",
+        )?;
+        // A second either side: the text order of a stored time and a
+        // bound can differ inside one second; the times are compared below.
+        let (from, to) = (
+            fmt(start - Duration::seconds(1)),
+            fmt(end + Duration::seconds(1)),
+        );
+        let rows = stmt.query_map([from, to], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
+                r.get(8)?,
+            ))
+        })?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    let mut reader = subject::Reader::new(index, conn);
+    let mut out: Vec<Incident> = rows
+        .iter()
+        .filter_map(|row| corrected(&w, &mut reader, row))
+        .filter(|i| i.at >= start && i.at < end)
+        .collect();
+    for i in &mut out {
+        if i.tokens.is_none() {
+            i.tokens = w.started.get(&i.body.chain.session).and_then(|s| s.tokens);
+        }
+    }
+    out.sort_by(|a, b| b.at.cmp(&a.at).then(a.id.cmp(&b.id)));
+    out.dedup_by(|a, b| a.id == b.id);
+    Ok(out)
+}
+
+/// The incident a correction signal makes, or `None` when the person's
+/// words object to nothing.
+fn corrected(w: &World<'_>, reader: &mut subject::Reader<'_>, row: &SignalRow) -> Option<Incident> {
+    let (session, _, ordinal, at, step_ord, step_ts, step, text, extra) = row;
+    if !objects(text) {
+        return None;
+    }
+    let at = ts(at);
+    let did = Step {
+        session: session.clone(),
+        ordinal: step_ord.unwrap_or(*ordinal),
+        at: step_ts.as_deref().map_or(at, ts),
+        text: step.clone(),
+    };
+    let showed = Step {
+        session: session.clone(),
+        ordinal: *ordinal,
+        at,
+        text: text.clone(),
+    };
+    let chain = w.chain(session);
+    let terms: Vec<String> = extra.split_whitespace().map(str::to_owned).collect();
+    let rule = w.rule_for(session, did.at, &terms, None);
+    let cause = if rule.is_some() {
+        Cause::HadRule
+    } else if w.recorded.contains(&w.lane(session)) {
+        Cause::NoRule
+    } else {
+        Cause::NotEstablished
+    };
+    let told = w.told(session, did.ordinal);
+    let read = w.read(session, did.at);
+    // What it is about: the step replaces the
+    // nearest action, else the correction stands for itself.
+    let about = subject::subject(reader, &showed, &chain.root, chain.project.as_deref());
+    let (did, minutes, chain) = match &about.step {
+        Some(step) => (
+            step.clone(),
+            about.minutes,
+            if step.session == *session {
+                chain
+            } else {
+                w.chain(&step.session)
+            },
+        ),
+        None => (showed.clone(), None, chain),
+    };
+    Some(Incident {
+        id: stable_id(&["corrected", session, &ordinal.to_string()]),
+        kind: Kind::Corrected,
+        quiet: false,
+        at,
+        cause,
+        minutes,
+        lines: None,
+        tokens: None,
+        body: Body {
+            told,
+            rule,
+            read,
+            chain,
+            did,
+            showed,
+            fixed: None,
+            other: None,
+            detail: None,
+            subject: Some(about),
+        },
+    })
+}
+
 /// Whether an unverified claim of `kind` that `session` made at turn
 /// `ordinal` relays a session it delegated: that
 /// session's own transcript shows a check of the kind passing after its
@@ -1558,14 +1641,15 @@ fn world<'a>(
     ws: Option<&'a Workspace>,
     home: &Path,
     since: OffsetDateTime,
+    until: Option<OffsetDateTime>,
 ) -> Result<World<'a>> {
     // Lanes need their parents even when older than the window.
     let from = fmt(since - Duration::days(7));
     let sessions: HashMap<String, SessionFacts> = {
         let mut stmt = conn.prepare(&format!(
-            "SELECT {SESSION_COLUMNS} FROM sessions WHERE last_turn >= ?1"
+            "SELECT {SESSION_COLUMNS} FROM sessions WHERE last_turn >= ?1 AND (?2 IS NULL OR first_turn IS NULL OR first_turn < ?2)"
         ))?;
-        let rows = stmt.query_map([&from], row_facts)?;
+        let rows = stmt.query_map(params![from, until.map(fmt)], row_facts)?;
         rows.map(|r| r.map(|f| (f.id.clone(), f)))
             .collect::<rusqlite::Result<_>>()?
     };

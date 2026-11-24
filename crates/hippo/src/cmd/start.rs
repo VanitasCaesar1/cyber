@@ -15,7 +15,7 @@ use std::time::Instant;
 use anyhow::Result;
 use hippo_core::config::{self, Config, InitOptions, Workspace};
 use hippo_core::detect;
-use hippo_core::incidents::Kind;
+use hippo_core::incidents::WINDOW_DAYS;
 use hippo_core::index::Index;
 use hippo_core::ingest::{self, IngestSummary};
 use hippo_core::records::IngestState;
@@ -67,7 +67,7 @@ fn first_run(args: &Args, asked_for_start: bool) -> Result<ExitCode> {
         }
         let (config, ws) = super::load_history()?;
         refresh(&config, ws.as_ref())?;
-        overview(&config)?;
+        overview(&config, ws.as_ref())?;
         return Ok(ExitCode::SUCCESS);
     }
 
@@ -152,7 +152,7 @@ fn first_run(args: &Args, asked_for_start: bool) -> Result<ExitCode> {
         ),
     }
     println!();
-    overview(&config)?;
+    overview(&config, None)?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -271,7 +271,7 @@ fn history_line(rollup: &Rollup, offset: UtcOffset, now: OffsetDateTime) -> Resu
 /// The overview of the last active day. Claims
 /// the rollup marks unverified are left out on purpose: that rule is not
 /// precise enough yet to show a newcomer.
-pub fn overview(config: &Config) -> Result<()> {
+pub fn overview(config: &Config, ws: Option<&Workspace>) -> Result<()> {
     let rollup = Rollup::open(&config.home)?;
     let index = Index::open(&config.home, false).ok();
     let (Some(rollup), Some(index)) = (rollup, index) else {
@@ -305,11 +305,7 @@ pub fn overview(config: &Config) -> Result<()> {
         .collect();
     merged.sort();
     merged.dedup();
-    let corrections: Vec<_> = rollup
-        .incidents(start)?
-        .into_iter()
-        .filter(|i| i.kind == Kind::Corrected && i.at < end)
-        .collect();
+    let corrections = rollup.corrections_in(&index, ws, &config.home, start, end, now)?;
 
     history_line(&rollup, offset, now)?;
     let when = if date == today {
@@ -410,9 +406,10 @@ pub fn overview(config: &Config) -> Result<()> {
     println!();
     println!("Try next");
     let mut next: Vec<(String, &str)> = Vec::new();
-    if !corrections.is_empty() {
+    let incidents = incidents_since(start, now).filter(|_| !corrections.is_empty());
+    if let Some(command) = incidents {
         next.push((
-            "hippo incidents".into(),
+            command,
             "what went wrong, quoted, with the step that caused it",
         ));
     } else if date == today {
@@ -448,6 +445,20 @@ pub fn overview(config: &Config) -> Result<()> {
     Ok(())
 }
 
+/// The `hippo incidents` command that lists what happened since
+/// `start`, or `None` when `start` is older than the days it can cover.
+fn incidents_since(start: OffsetDateTime, now: OffsetDateTime) -> Option<String> {
+    let seconds = (now - start).whole_seconds().max(0);
+    let days = ((seconds + 86_399) / 86_400).max(1);
+    if days <= 7 {
+        Some("hippo incidents".to_owned())
+    } else if days <= WINDOW_DAYS {
+        Some(format!("hippo incidents --days {days}"))
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -457,6 +468,20 @@ mod tests {
         assert_eq!(hm(Duration::minutes(42)), "42m");
         assert_eq!(hm(Duration::minutes(185)), "3h 05m");
         assert_eq!(hm(Duration::seconds(-5)), "0m");
+    }
+
+    #[test]
+    fn incidents_are_suggested_only_for_days_that_command_covers() {
+        let now = time::macros::datetime!(2026-11-23 15:00 UTC);
+        let since = |days: i64| incidents_since(now - Duration::days(days), now);
+        assert_eq!(since(0).as_deref(), Some("hippo incidents"));
+        assert_eq!(since(7).as_deref(), Some("hippo incidents"));
+        assert_eq!(
+            incidents_since(now - Duration::days(7) - Duration::hours(1), now).as_deref(),
+            Some("hippo incidents --days 8")
+        );
+        assert_eq!(since(14).as_deref(), Some("hippo incidents --days 14"));
+        assert_eq!(since(15), None);
     }
 
     #[test]
