@@ -510,6 +510,31 @@ fn build_writes_the_site_and_a_pack_page_holds_every_file() {
     assert!(page.contains("review 01JCA5ZB3K9V7Q2M4N6P8R0T1W: confirm, 2026-11-06"));
 }
 
+/// A pass list is plain text: no Markdown backticks around a command.
+#[test]
+fn a_pass_list_has_no_backticks() {
+    let repo = Repo::with_packs(&["adr-status"]);
+    for name in [PACK, "adr-status"] {
+        repo.add_entry(name, name);
+    }
+    repo.add_review("01JCA5ZB3K9V7Q2M4N6P8R0T1W", PACK, Verdict::Confirm);
+    repo.add_review("01JCA5ZB3K9V7Q2M4N6P8R0T1Y", "adr-status", Verdict::Confirm);
+    repo.commit_all("entries");
+    let out = repo.root().join("out");
+    let output = repo.run(&["build", "--offline", "--out", out.to_str().unwrap()]);
+    assert!(output.status.success(), "{output:?}");
+    let page = fs::read_to_string(out.join("packs/adr-status.html")).unwrap();
+    assert!(page.contains("<li>human_confirmed: text a human restored with hippo revert</li>"));
+    let mut passes = 0;
+    for (at, _) in page.match_indices("<h2>Pass ") {
+        let end = at + page[at..].find("</section>").unwrap();
+        let section = &page[at..end];
+        assert!(!section.contains('`'), "{section}");
+        passes += 1;
+    }
+    assert!(passes > 0, "{page}");
+}
+
 /// The landing page: a whole page copied as it is, its links relative,
 /// and no `index.html` without `--landing`.
 #[test]

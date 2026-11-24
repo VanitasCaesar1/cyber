@@ -88,13 +88,14 @@ struct Frame<'a> {
     prefix: &'a str,
 }
 
-/// The `<pre>`-ready words for each input a pass may read.
+/// The plain-text words for each input a pass may read, shown in the
+/// pack page's pass list.
 fn input_words(input: &str) -> &'static str {
     match input {
         "sessions" => "session records with their task, notes touched and handoff",
         "notes" => "the notes it works on, in full",
         "turns" => "transcript turns that mention the note, already redacted",
-        "human_confirmed" => "text a human restored with `hippo revert`",
+        "human_confirmed" => "text a human restored with hippo revert",
         _ => "an input hippo does not describe here",
     }
 }
