@@ -16,7 +16,7 @@ The shapes that both the org hub (TypeScript) and hippo's Rust side read or writ
 | `schemas/local/` | Files on a member's machine: the directory, a stream's mirror manifest, an export's `export.json` |
 | `fixtures/valid/<schema>/` | `minimal.json`, `full.json` (every optional field set), and more cases |
 | `fixtures/invalid/<schema>/` | One file per rule it breaks |
-| `fixtures/refused-by-code/<schema>/` | Valid to the schema, but breaking a rule only code can check: a day that doesn't exist, `seq` order, a record from another stream |
+| `fixtures/refused-by-code/<schema>/` | Valid to the schema, but breaking a rule only code can check: a day that doesn't exist, a count written as `1.0`, `1e3` or `-0`, `seq` order, a record from another stream |
 | `fixtures/vectors/` | Inputs and expected outputs for the repository-address rule, and valid and refused repository values and paths |
 
 Every schema is JSON Schema draft 2020-12, and no object accepts a field its schema doesn't name. A `$id` is a relative name; nothing is fetched.
@@ -24,7 +24,7 @@ Every schema is JSON Schema draft 2020-12, and no object accepts a field its sch
 ## Who checks what
 
 - **Rust:** `crates/hippo-core/tests/org_contracts.rs` parses every valid fixture into its `hippo_core::org` type and writes it back equal as JSON, refuses every invalid and every refused-by-code one, and runs the vectors. It fails if a schema has no type or lacks `minimal.json`, `full.json` or an invalid fixture.
-- **The hub:** its contract test (added with `hub/`) validates the same fixtures against the schemas, refuses the refused-by-code ones with its own checks, and runs the vectors through its own code. It refuses a body with an unpaired surrogate before validating.
+- **The hub:** its contract test (added with `hub/`) validates the same fixtures against the schemas, refuses the refused-by-code ones with its own checks, and runs the vectors through its own code. Before validating, it refuses a body with an unpaired surrogate or a count not written as plain digits; neither shows after `JSON.parse`.
 
 ## Changing a contract
 

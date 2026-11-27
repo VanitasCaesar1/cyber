@@ -63,6 +63,30 @@
     {
       "input": " https://github.com/acme/api\n",
       "output": "github.com/acme/api"
+    },
+    {
+      "input": "ssh://a@b@example.com/acme/api",
+      "output": "example.com/acme/api"
+    },
+    {
+      "input": "a@b@example.com:acme/api",
+      "output": "example.com/acme/api"
+    },
+    {
+      "input": "git@example.com:acme/api@v2",
+      "output": "example.com/acme/api@v2"
+    },
+    {
+      "input": "1:acme/api",
+      "output": "1/acme/api"
+    },
+    {
+      "input": "é:acme/api",
+      "output": "é/acme/api"
+    },
+    {
+      "input": "https://[::ffff:192.0.2.1]/acme/api",
+      "output": "[::ffff:192.0.2.1]/acme/api"
     }
   ],
   "refused": [
@@ -85,6 +109,13 @@
     "https://github.com:/acme/api",
     "https://example.com/acme/api.git.git",
     "https://example.com/acme//api",
-    "https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    "https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "https://[cafe]/acme/api",
+    "https://[1.2.3.4]/acme/api",
+    "git@[.]:acme/api",
+    "https://a]b/acme/api",
+    "git@ex[am]ple.com:acme/api",
+    "https://[fe80::1%25eth0]/acme/api",
+    "c:acme/api"
   ]
 }

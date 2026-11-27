@@ -106,11 +106,13 @@ contracts/org/
 | `path` | 1 to 512 characters. Segments are separated by `/`, and none is empty, `.` or `..`. No leading `/`, no backslash, no control character, and no path ends in `.hippo.json`. A **note path** ends in `.md`; a **file path** doesn't. |
 | `sha256` | 64 lowercase hex characters |
 | `time` | RFC 3339 in UTC with exactly three fractional digits and `Z`: `2026-11-27T13:04:00.000Z`, as JavaScript's `toISOString` writes it. No sign before the year. It must be a real time: the schema checks each field's range, and code checks that the day exists in its month. |
-| `count` | an integer from 0 to 9,007,199,254,740,991 (2^53 − 1), so JavaScript reads it exactly, written as plain digits (never `1.0`, `1e3` or `-0`). `seq`, `version` and `size` are counts. |
+| `count` | an integer from 0 to 9,007,199,254,740,991 (2^53 − 1), so JavaScript reads it exactly, written as plain digits (never `1.0`, `1e3` or `-0`). A schema can't see how a number was written, so the hub checks the raw text, as it does for unpaired surrogates. `seq`, `version` and `size` are counts. |
 | `repo` | a normalised repository address, below |
 | `via` | `cli`, `app`, `hub-page`, `hub` (a version the hub made itself), or `mcp:` followed by 1 to 40 lowercase letters, digits and hyphens |
 | `drafted_by` | `person` or `agent` |
 | `content_type` | a media type such as `application/pdf`: `type/subtype`, at most 127 characters, no parameters |
+| `https_url` | `https://` and at least one more character, at most 2,048 characters, with no whitespace |
+| `version` | `major.minor.patch` with an optional `-` or `+` suffix, at most 60 characters; `hippo_version` is a `version` or `hub-` and a `version`, at most 64 characters |
 
 *   **Lengths are in characters** (Unicode code points), because that is what JSON Schema's `maxLength` counts and both sides can check the same way. A body's size in bytes is the separate `size` count.
 *   **Optional fields are left out, never `null`.** There are two exceptions: `base_version` is `null` for a new path (Rust writes the `null`, it doesn't leave the field out), and `put_ticket`'s `upload` is `null` when nothing needs uploading.
@@ -121,7 +123,7 @@ contracts/org/
 **Normalising a repository address.** The org hooks (Rust) and the hub (TypeScript) both turn a git `origin` URL into a `repo`:
 1. Drop surrounding whitespace (`git remote get-url` ends with a newline), then lower-case the whole address. The code hosts we use treat owner and repository names case-insensitively.
 2. Accept `https://`, `http://`, `ssh://`, `git://` and scp-style `[user@]host:path` addresses. Refuse anything else, including `file://`, local paths, and addresses with a query string, a fragment, a backslash or inner whitespace.
-3. Drop the scheme, any user name and password, and any port in a URL; a port must be digits. Only an IPv6 address may be in brackets, and it keeps them. In an scp-style address everything after the host's `:` is the path, without its leading `/` characters, so `git@example.com:/srv/git/api.git` gives `example.com/srv/git/api`. A one-letter scp host is a Windows drive (`C:/Users/…`), so it is refused.
+3. Drop the scheme, any user name and password, and any port in a URL; a port must be digits. The user name ends at the last `@` before the host, as ssh reads it, in a URL and in an scp-style address alike. Only an IPv6 address may be in brackets, and it keeps them; a bracket anywhere else in a host is refused. In an scp-style address everything after the host's `:` is the path, without its leading `/` characters, so `git@example.com:/srv/git/api.git` gives `example.com/srv/git/api`. An scp host of one ASCII letter is a Windows drive (`C:/Users/…`), as git reads it, so it is refused.
 4. Drop trailing `/` characters, then a trailing `.git`, then trailing `/` characters again.
 5. The result is `host/path`, for example `github.com/acme/api`: at most 300 characters, with no empty segment and not ending in `.git`. Anything else is refused.
 
@@ -179,7 +181,7 @@ Every field but `request_id` is required on every record.
 | `link_request` | client → hub | `stream`, `path`, optional `version` |
 | `link` | hub → client | `url` (`https`), `expires_at` |
 | `result` | hub → client | `{kind, record}`: the version the write made |
-| `error` | hub → client | `code`; `message` (1 to 500 characters); with `conflict`, the `current` note or file; with `api_mismatch`, the `api` the hub serves; with `refused_secret`, the redaction `kinds` found |
+| `error` | hub → client | `code`; `message` (1 to 500 characters); with `conflict`, the `current` note or file; with `api_mismatch`, the `api` the hub serves; with `refused_secret`, the redaction `kinds` found (each 1 to 20 characters) |
 | `pending` | hub → client | `{pending_confirmation: {id, page, expires_at}}`: `id` a `ulid`, `page` the hub page's name (1 to 40 characters), `expires_at` a `time` |
 
 | Request | Replies |
@@ -243,7 +245,7 @@ hippo-core org types ───► Rust test: every valid fixture parses and writ
     *   The test fails if a schema under `record/`, `wire/` or `local/` has no table entry, if a table entry has no schema, or if a schema lacks `minimal.json`, `full.json` or at least one invalid fixture. `common.json` and `envelope.json` have no fixtures of their own; the records exercise them.
     *   Each valid fixture must parse and write back equal as JSON, key order and spacing aside. `full.json` sets every optional field, so a field the Rust type lacks fails here, and a field the schema lacks fails the hub's validation.
     *   Each invalid fixture must fail to parse.
-    *   Each fixture under `refused-by-code/` must fail to parse too. These are valid to the schemas and break a rule no schema can express: a day that doesn't exist in its month, `changes` out of `seq` order or past the head, a record from another stream, manifest entries out of `id` order or past its `seq`. The hub's test requires its schema to accept each one and its own checks to refuse it.
+    *   Each fixture under `refused-by-code/` must fail to parse too. These are valid to the schemas and break a rule no schema can express: a day that doesn't exist in its month, a count not written as plain digits, `changes` out of `seq` order or past the head, a record from another stream, manifest entries out of `id` order or past its `seq`. The hub's test requires its schema to accept each one and its own checks to refuse it.
     *   `vectors/repo-url.json` is `{"cases": [{"input", "output"}], "refused": [input, …]}` and runs through `repo::normalise`. `vectors/repo.json` and `vectors/path.json` are `{"valid": [...], "refused": [...]}` and run through the `repo` and `path` newtypes.
 *   **Hub: `hub/test/contracts.test.ts`**, written in `org-hub.md`, validates the same fixtures with a JSON Schema validator and runs the vectors through the hub's own code.
 
