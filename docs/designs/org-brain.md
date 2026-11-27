@@ -33,7 +33,7 @@ A planner who never opens a terminal talks to their own agent in Claude Desktop 
 *   It changes the plan and sends a Message to Shu, a developer on the team.
 *   Shu's agent tells Shu on his next prompt, and Shu accepts or declines the Message. His answer is recorded; the plan itself has already changed.
 
-The org brain is written for one organisation, the hippo maintainers' own. It runs on Cloudflare and keeps file contents in an S3-compatible bucket chosen when the hub is deployed. Other organisations, self-hosting the hub's code, and a hosted service are out of scope.
+The org brain is written for one organisation, the hippo maintainers' own. It runs on Cloudflare, keeps file contents in an S3-compatible bucket chosen when the hub is deployed, and signs people in with [Lullaby](#identity-roles-and-tokens), the org's own identity service. Other organisations, self-hosting the hub's code, and a hosted service are out of scope.
 
 ## The problem
 
@@ -64,9 +64,10 @@ Problem 1 covers the second and third, and it is the reason for this design. Pro
 | **Org brain** | All the hub brains of one org, taken together. |
 | **Hub** | The org's server: one Cloudflare Worker with its database (D1), key-value store (KV), Durable Objects, queue and bucket. |
 | **Hub tools** | The MCP tools the hub serves to every agent. |
-| **Hub page** | A web page the hub serves, behind Cloudflare Access. |
-| **Member** | A person in the org, identified by a member id: a ULID the hub mints, linked to the Google account's `sub`. A member's email address and display name are attributes that can change. A display name is unique in the org. |
-| **Role** | The org roles are `owner`, `admin` and `member`. Every owner and admin is also a member. A team member can also be one of its **leaders**. |
+| **Hub page** | A web page the hub serves to a person signed in through Lullaby. |
+| **Lullaby** | The org's identity service: an OAuth 2.0 and OpenID Connect server that holds people's accounts, passkeys and the org's membership and roles. The hub trusts one Lullaby instance and one Lullaby organization in it. |
+| **Member** | A person in the org, identified by a member id: a ULID the hub mints, linked to their Lullaby account's `sub`. A member's email address and display name are attributes that can change. A display name is unique in the org. |
+| **Role** | The org roles are `owner`, `admin` and `member`: the person's role in the Lullaby organization. Every owner and admin is also a member. A team member can also be one of its **leaders**. |
 | **Team** | A named group of team members with one or more leaders. Its slug is lowercase ASCII letters, digits and hyphens, at most 40 characters. |
 | **Teammate** | Anyone who shares at least one team with you. |
 | **Private brain** | A person's own notes, plus the index, rollup and transcripts on their machine. In a team-owned repository, the private notes sit in a git-ignored `private/` folder inside `notes_dir` ([Moving a team from git](#moving-a-team-from-git)). Never on the hub. |
@@ -93,7 +94,7 @@ Problem 1 covers the second and third, and it is the reason for this design. Pro
 | **Injection log** | `$HIPPO_HOME/logs/injections.jsonl`, where hippo's start and prompt hooks record what they injected: session, agent, event, ids and bytes. The org hooks write to it too, with two new events, `team` and `pointer`. |
 | **Open session** | A session the org hooks saw start and not end, with a prompt in the last 12 hours. The org hooks keep this state themselves ([The org hooks](#the-org-hooks)). |
 | **Proposal** | A change to a plan from someone other than its plan owner, waiting for that owner. A rule waiting for a leader is a **pending rule**. Neither is related to dreaming proposals. |
-| **Access** | (lowercase) A time-limited, read-only permission to read part of another hub brain ([Access](#access)). Cloudflare's product is always written **Cloudflare Access**. |
+| **Access** | (lowercase) A time-limited, read-only permission to read part of another hub brain ([Access](#access)). |
 | **Owning team** | The one team a repository belongs to. |
 | **Wide action** | An action that needs a confirmation on a hub page ([Wide actions](#wide-actions)). |
 
@@ -185,6 +186,7 @@ The design has failed if a quarter or more of the developers turned the hooks or
     *   A hub outage never stops work: hooks, `hippo context`, local search and dreaming keep running.
     *   Activity waits in the outbox.
     *   Writes and hub tools fail, and say so, until the hub is back.
+    *   With Lullaby down, tokens already issued keep working. New sign-ins and wide actions wait for it.
 *   **Privacy.**
     *   Transcripts and the index never leave a machine.
     *   Text read under access is kept out of the reader's index.
@@ -299,8 +301,8 @@ Every goal has a journey below; CUJ 8 covers "prompts never wait on the network"
 
 *   **Given**:
     *   Shu has hippo installed.
-    *   An admin added Shu's Google address to the platform team before his first sign-in.
-*   **When**: Shu runs `hippo org join <hub>` at a terminal and signs in with Google. The command shows:
+    *   Shu has a Lullaby account in the org, and an admin added him to the platform team.
+*   **When**: Shu runs `hippo org join <hub>` at a terminal and signs in with Lullaby in his browser. The command shows:
     *   the hub's identity;
     *   his teams;
     *   that nothing will be published until he chooses, per repository;
@@ -377,12 +379,13 @@ Every goal has a journey below; CUJ 8 covers "prompts never wait on the network"
 ### Decisions in brief
 
 *   **One hub on Cloudflare**, rather than git alone, existing tools, or a server of our own. Cloudflare runs the parts we would otherwise operate ([Platform](#platform)).
+*   **People sign in with Lullaby**, the org's own identity service. The hub issues its own tokens, because MCP clients need things Lullaby doesn't offer yet ([Identity, roles and tokens](#identity-roles-and-tokens)).
 *   **The hub is written in TypeScript**, because Cloudflare ships the OAuth and MCP code we would otherwise write by hand. A shared JSON contract keeps it in step with the Rust CLI ([The hub in Rust](#the-hub-in-rust-workers-rs)).
 *   **D1 is the store of record.** Content lives in an S3-compatible bucket. Durable Objects hold only live connections ([Storage](#storage), [Writes](#writes-order-versions-and-retries)).
 *   **A read-only local mirror, kept by one background process.** Hooks read files and never wait ([The mirror and hippo-sync](#the-mirror-and-hippo-sync)).
 *   **Org hooks installed machine-wide**, because hippo's workspace hooks serve one workspace and a team works in many repositories ([The org hooks](#the-org-hooks)).
 *   **Hub tools for every agent**, built once, on the hub ([Org tools in the local hippo mcp too](#org-tools-in-the-local-hippo-mcp-too)).
-*   **Pointers, not text, in running sessions.** Wide actions need a passkey on a hub page ([Pointers](#pointers), [Wide actions](#wide-actions)).
+*   **Pointers, not text, in running sessions.** Wide actions need a fresh passkey sign-in ([Pointers](#pointers), [Wide actions](#wide-actions)).
 *   **Each person keeps a shared brain, and activity is opt-in facts** ([Only team brains](#only-team-brains-no-shared-brain-per-person), [No activity](#no-activity-because-github-has-the-commits)).
 
 ### The parts
@@ -392,7 +395,7 @@ Every goal has a journey below; CUJ 8 covers "prompts never wait on the network"
  ┌────────────────────────────────────────────┐      ┌────────────────────────────────────────────┐
  │ agents (Claude Code, Codex, Gemini CLI …) ─┼─MCP─▶│ Worker (TypeScript)                        │
  │   │ hooks                                  │      │  OAuth · hub API · hub tools · hub pages   │
- │   ▼                                        │      │  checks the Cloudflare Access JWT itself   │
+ │   ▼                                        │      │  sign-in through Lullaby (OIDC, webhooks)  │
  │ hippo org hooks / context / ask / recall   │      │   │            │              │            │
  │   │ reads files only                       │      │   ▼            ▼              ▼            │
  │   ▼                                        │ HTTPS│ D1 (record)  Durable Objects  Queue        │
@@ -428,17 +431,23 @@ Every goal has a journey below; CUJ 8 covers "prompts never wait on the network"
 
 ### Identity, roles and tokens
 
-*   **Signing in.**
-    *   Cloudflare Access guards the hub pages, and its policy requires multi-factor sign-in.
-    *   The Worker itself checks the signature and audience of the `Cf-Access-Jwt-Assertion` header on every hub page.
-    *   The `workers.dev` and preview addresses are turned off, so no route skips Cloudflare Access.
+*   **Signing in is Lullaby's.** Every sign-in, on a hub page, in `hippo org join` and behind every MCP client's authorization, is an OpenID Connect sign-in with Lullaby. The hub is a confidential client of it.
+    *   The hub checks the ID token's signature against Lullaby's published keys, and its issuer, audience and expiry.
+    *   Lullaby's organization setting requires a second factor for the org.
+    *   There is no other way in: no Google sign-in, no password on the hub, and no Cloudflare Access.
+    *   The hub serves only on its own domain. Its `workers.dev` and preview addresses are turned off.
 *   **Becoming a member.**
-    *   A Google account that Cloudflare Access lets in becomes a member at its first sign-in. An admin or leader may also add an address before that.
+    *   A Lullaby account that is a member of the org's Lullaby organization becomes a hub member at its first sign-in. Anyone else is refused. Lullaby's ID token doesn't carry organizations, so at every sign-in the hub reads the account's membership and role from Lullaby's directory API, with a machine client of its own.
     *   The hub mints the member id then and links it to the account's `sub`.
     *   A new member chooses a unique display name. Changing it later is logged.
     *   A member can read nothing until they are in a team.
-*   **The first owner** is set when the hub is deployed (`org-hub.md`). There can be several owners.
-*   **One authorization server.** The Worker's OAuth provider issues every token.
+*   **Lullaby's news reaches the hub** through Lullaby's events: its signed webhooks, and, every 10 minutes, its platform events API, in case a webhook was lost. The organization's own event channel carries only membership events, so the hub reads the platform one, which also carries suspensions, deletions and sign-outs.
+    *   **An event is only a signal.** The hub checks the Standard Webhooks signature and timestamp, refuses an event id it has seen, and then reads the member's current membership, role and status from Lullaby. It never takes a role from an event's body.
+    *   A changed role in the org's Lullaby organization becomes the member's hub role.
+    *   Leaving that organization, or a suspended or deleted account, runs [Leaving the org](#leaving).
+    *   Signing out everywhere in Lullaby revokes all the member's hub tokens.
+    *   The hub also re-reads a member's membership and status when it refreshes one of their tokens, at most every 10 minutes per member.
+*   **One authorization server for hub tokens.** The Worker's OAuth provider issues every token the hub accepts, after a Lullaby sign-in. Lullaby can't fill this role yet: it registers clients only through an admin, takes no `resource` indicator and puts no scopes in its tokens, and MCP clients such as claude.ai register themselves and ask for a token for one server. When Lullaby offers these, the hub can accept Lullaby's tokens directly; that is a later design.
     *   **Device tokens.** `hippo org join` gets one through the OAuth loopback-redirect flow, as `gh auth login` does. It is stored in the macOS keychain, or in a 0600 file under `$HIPPO_HOME` on Linux.
     *   **Client tokens.** Each MCP client gets one through the standard MCP authorization flow.
         *   Redirect addresses are allow-listed: the published callbacks of the clients we use, and loopback for local CLIs.
@@ -451,14 +460,21 @@ Every goal has a journey below; CUJ 8 covers "prompts never wait on the network"
     *   Each device and client is listed on the member's Tokens hub page, and can be revoked alone.
     *   Revocation is recorded in D1, and every request checks D1. KV alone is not enough, because it can serve a stale token for up to a minute.
     *   Revoking a token, or removing a member, makes each Durable Object close that token's sockets at once.
-*   **Passkeys.** A member registers a passkey (WebAuthn) on a hub page before their first wide action. Every wide action then asks for a passkey touch, which proves a person is present. An agent driving a signed-in browser can't give it.
+*   **Passkeys, through Lullaby.** A member adds a passkey on their Lullaby account page before their first wide action. Members who sign in through single sign-on add one too, or they can't confirm wide actions.
+    *   **Confirming.** The hub page sends the person to Lullaby to sign in again, with a `state`, a `nonce` and a PKCE verifier minted for that one pending action and stored with it, and with `prompt=login` and `max_age=0`.
+    *   **What the hub accepts.** One ID token, used once, whose:
+        *   `nonce` matches the pending action's;
+        *   `sub` is the member who owns the action, and `aud` is the hub's client id;
+        *   `auth_time` is present and later than the moment the hub started this confirmation;
+        *   `amr` includes both `passkey` and `uv` (the authenticator verified the person).
+    *   A passkey with user verification needs a touch and a fingerprint, face or PIN, which an agent driving a signed-in browser can't give.
+    *   **What Lullaby must do first.** Today Lullaby enforces `prompt=login` only in its sign-in page: a request made with an existing session's token gets a code carrying that session's `amr` and `auth_time`. Lullaby has to refuse such a request when `prompt=login` or `max_age` asks for a newer sign-in, and always put `auth_time` in the ID token. Until it does, wide actions can't be confirmed, and `org-hub.md` isn't approved.
 *   **Roles.**
-    *   **Owner:** names admins.
-    *   **Admin:**
-        *   creates teams, adds and removes members, and names leaders;
-        *   moves repositories between teams;
-        *   approves new MCP clients;
-        *   reads brains ([Admin reads and purges](#admin-reads-and-purges)).
+    *   **Owners and admins** have the same rights on the hub. Who they are is set in Lullaby, where owners name admins. They:
+        *   create teams, add and remove team members, and name leaders;
+        *   move repositories between teams;
+        *   approve new MCP clients;
+        *   read brains ([Admin reads and purges](#admin-reads-and-purges)).
     *   **Leader:**
         *   adds and removes members of their team;
         *   assigns to their team repositories that no team owns;
@@ -492,7 +508,7 @@ A **wide action** is any action that does one of these:
 *   opens a brain for admin reading, or purges a version;
 *   goes past an hourly limit.
 
-It is confirmed with a passkey on a hub page.
+It is confirmed with a fresh passkey sign-in on a hub page ([Passkeys](#identity-roles-and-tokens)).
 *   The hub tool returns `pending_confirmation`, and names which hub page to open. It gives no link.
 *   The Confirmations hub page lists everything pending for a member, and is where most are confirmed. Four kinds are confirmed on their own page, which the Confirmations page links to: access requests and approvals (Access requests), team rules (Rules), adding a member (Teams), and admin reads and purges (Admin).
 *   A pending confirmation expires after 24 hours.
@@ -865,7 +881,7 @@ The envelope is never written into a note's Markdown. It lives in a sidecar (`<n
 *   **No file in a repository names a hub.**
     *   The hub address lives only in the member's own `config.toml`, written by `hippo org join` at a terminal.
     *   `hippo org join` refuses to run with an agent marker set, or without a terminal, as `hippo accept` does.
-    *   The hub's identity is pinned at join: its Cloudflare Access team domain, and the org id it returns. `hippo-sync` stops if either changes.
+    *   The hub's identity is pinned at join: its address, the Lullaby issuer it signs in with, and the org id it returns. `hippo-sync` stops if any of them changes.
 *   **The guard's self-protection rules** ([guard.md](guard.md)), which block rather than warn, add an agent's reads and writes of:
     *   the device token file on Linux (on macOS the token is in the keychain);
     *   `$HIPPO_HOME/mirror/`, and `org/inbox/`, `org/outbox/`, `org/files/` and `org/sessions/` under `$HIPPO_HOME`.
@@ -879,7 +895,7 @@ The envelope is never written into a note's Markdown. It lives in a sidecar (`<n
     *   So does reading the shared brain of anyone you no longer share a team with. Those mirrors are deleted at the next sync.
     *   What the person wrote stays, under their name.
     *   Plans they owned pass to a leader of the team, with their proposals (`org-admin.md` sets who).
-*   **Leaving the org** is an admin action. It runs the steps above for every team. It also:
+*   **Leaving the org** happens when the person leaves the org's Lullaby organization, or their Lullaby account is suspended or deleted. It runs the steps above for every team. It also:
     *   revokes every token;
     *   withdraws the person's proposals;
     *   ends access they held;
@@ -925,7 +941,7 @@ The envelope is never written into a note's Markdown. It lives in a sidecar (`<n
 | Hub tools | MCP | `org-tools.md` |
 | Messages view | Hippo.app | `org-tools.md` |
 | Read log page | Hub page | `org-access.md` |
-| Sign-in, passkey, Tokens, Confirmations and Files pages, and minimal Teams pages | Hub pages | `org-hub.md` |
+| Sign-in through Lullaby; Tokens, Confirmations and Files pages, and minimal Teams pages | Hub pages | `org-hub.md` |
 | Rules page | Hub page | `org-rules.md` |
 | Access requests page | Hub page | `org-access.md` |
 | Full Teams and Admin pages | Hub pages | `org-admin.md` |
@@ -941,11 +957,14 @@ The envelope is never written into a note's Markdown. It lives in a sidecar (`<n
 | A leader adds someone to a team to expose teammates' shared brains | Adding a member is a wide action, announced to the team, so everyone sees who can now read their shared brains. |
 | A repository file points hippo at a hostile hub | No repository file names a hub. Join needs a terminal and no agent marker. The hub's identity is pinned. |
 | An agent drives the person's signed-in browser to confirm a wide action | Wide actions need a passkey touch. Tool results and Messages carry no confirmation link. |
-| A website registers a fake client to phish a token | Redirect addresses are allow-listed, other clients need an admin's approval, and the consent page shows the redirect host. |
+| A website registers a fake client to phish a token | Redirect addresses are allow-listed, other clients need an admin's approval, and the hub's consent page shows the redirect host. |
+| A forged sign-in or a forged Lullaby webhook | ID tokens are checked against Lullaby's published keys, issuer and audience. Webhooks are checked against their Standard Webhooks signature and timestamp, seen ids are refused, and an event only makes the hub re-read Lullaby. |
+| A confirmation is replayed, or used for another action | Each confirmation has its own `state`, `nonce` and PKCE verifier, is bound to one action and one member, and is spent once. Its `auth_time` must be later than the moment the confirmation started. |
+| A person leaves the org, or is suspended, but keeps a token | Lullaby's events, the 10-minute events check, and the check at token refresh run Leaving the org, which revokes every token. **Remaining:** up to 10 minutes if a webhook is lost. |
 | A stolen laptop or a leaked token | Each token is revoked on its own and checked in D1. Revoking closes the token's sockets. Tokens can't complete wide actions. **Remaining:** unless the disk is encrypted, the mirror on a stolen disk stays readable until its 14-day time-to-live runs out. |
 | A member probes other teams through search | Search shows another team only through its description, matched on the description's own text. The access check is inside the query. |
 | An admin reads brains quietly | Admin reads happen only on hub pages, and are logged and shown. |
-| Someone with Cloudflare-account or bucket credentials reads or rewrites data | This is outside the admin-read guarantee: account holders are trusted, and `org-hub.md` names them. Cloudflare's account audit log, and the bucket's access logging where the provider has it, record what they do. **Remaining:** members are not shown reads made with these credentials, and a holder could alter the hub's audit log. |
+| Someone with Cloudflare-account or bucket credentials, a Lullaby administrator, or the hub's Lullaby machine client, reads or rewrites data or signs in as someone else | This is outside the admin-read guarantee: these people are trusted, and `org-hub.md` names them. Cloudflare's account audit log, and the bucket's access logging where the provider has it, record what they do. **Remaining:** members are not shown reads made with these credentials, and a holder could alter the hub's audit log. |
 | Access is revoked, but the reader kept the text | hippo never writes text read under access to disk, and ingest keeps it out of the index. **Remaining:** the agent's own transcript keeps the text, and what the reader's agent did with it can't be undone. The approval page says so. |
 | A credential is published or uploaded | Local redaction and the hub's check refuse credentials in notes, text files up to 1 MB, and activity. An admin can purge a version. **Remaining:** binary files and larger text files are not scanned, and the upload says so. |
 | A display name impersonates someone | Display names are unique. Pointers and confirmation pages show the email address beside the name. |
@@ -954,7 +973,7 @@ The envelope is never written into a note's Markdown. It lives in a sidecar (`<n
 | The CLI and the hub disagree on a record's shape | Both test against `contracts/org/`. |
 | The storage provider itself | A risk we accept for our own org. Export keeps a copy we hold. |
 
-Three things here can't be tested: the storage-provider row, the Cloudflare-account row, and the Remaining clause of the access row. [Coverage](#coverage) names where every other row is tested.
+Three things here can't be tested: the storage-provider row, the trusted-credentials row, and the Remaining clause of the access row. [Coverage](#coverage) names where every other row is tested.
 
 ### Limits
 
@@ -991,7 +1010,7 @@ Each child design:
 | # | Design | What it owns | Needs |
 |---|---|---|---|
 | 1 | `org-contracts.md` | The envelope and records defined here, as schemas<br>The mirror layout, with manifest and sidecars<br>The export layout<br>Golden fixtures<br>The network test, in its first pull request | this design |
-| 2 | `org-hub.md` | The Worker: Cloudflare Access and its JWT checks, OAuth, the client allow-list, passkeys, token lifetimes, the first owner<br>Data: the D1 schema, the write path and hourly limits, the bucket and its checksum tests, Durable Objects, the queue<br>The secret check, purge, backups and the bucket move<br>Hub pages: sign-in, Tokens, Confirmations and Files, plus minimal Teams pages and a seed command for tests<br>`hub/` itself, its `AGENTS.md` bullet and the `hub` CI job | 1 |
+| 2 | `org-hub.md` | The Worker: sign-in through Lullaby, its webhooks and events check, OAuth, the client allow-list, passkey confirmation, token lifetimes<br>Data: the D1 schema, the write path and hourly limits, the bucket and its checksum tests, Durable Objects, the queue<br>The secret check, purge, backups and the bucket move<br>Hub pages: sign-in, Tokens, Confirmations and Files, plus minimal Teams pages and a seed command for tests<br>`hub/` itself, its `AGENTS.md` bullet and the `hub` CI job | 1 |
 | 3 | `org-sync.md` | `hippo-sync` and its subcommands<br>`hippo org join`, `leave`, `status`, `export`<br>`hippo files`<br>The mirror, manifest, cap and time-to-live<br>The outbox and the Message inbox<br>Adding the hub tools to agents as remote MCP servers (`hippo mcp install` writes local stdio entries only today)<br>launchd, and a new systemd user unit<br>`install.sh`, the release workflow and `install.json`<br>The guard's self-protection additions<br>`hippo doctor` rows<br>The `org-e2e` CI job | 1, 2 |
 | 4 | `org-context.md` | The org hooks: installing them machine-wide, their session state, and the `team` and `pointer` injection-log events<br>The team part of the start block<br>Pointers<br>Interactive-session detection<br>The mirror as a source for `hippo context`, `ask` and `recall` | 1, 3 |
 | 5 | `org-tools.md` | The hub tools, with their delimiters, labels and unread-Messages line<br>`hippo note` and `hippo messages`<br>Hippo.app's Messages view<br>The tool count, weighed against [mcp-server.md](mcp-server.md)'s reasons for having few tools | 2, 4 |
@@ -1008,8 +1027,7 @@ Each child design:
 
     Both use:
     *   a local S3-compatible server as the bucket, so the S3 path is what gets tested. It is pinned by version and checksum and runs as a container on Linux. `org-hub.md` picks it: MinIO's last community release, or another server if MinIO's is unmaintained;
-    *   a stub of Cloudflare Access that signs in fixed test members;
-    *   a passkey stub;
+    *   a stub Lullaby: an OpenID Connect issuer with its keys, which signs in fixed test members with chosen `amr`, `auth_time`, `nonce` and `sid` values, answers the directory API, and sends signed events;
     *   a fake clock.
 *   **`cargo test` stays Rust-only.** The cross-system tests run only when `HIPPO_ORG_E2E=1`, in the `org-e2e` CI job on Linux, so `cargo test --workspace` never needs Node or the bucket server.
 *   **Several members on one machine.** Client tests run two or three members, each with their own `HOME` and `$HIPPO_HOME`, as `crates/hippo/tests/team.rs` does today.
@@ -1018,10 +1036,12 @@ Each child design:
 *   **Shared threat tests.** These include:
     *   An instruction planted in a plan, a Message, a note or a text file reaches another session only as delimited, labelled data.
     *   With the hub stopped, `hippo hook prompt` and `hippo context` return in their usual time and make no connection.
-    *   A request to `workers.dev`, or one with a forged Cloudflare Access JWT, is refused.
+    *   A forged or expired Lullaby ID token, a sign-in from outside the org's Lullaby organization, and a webhook with a bad signature or a seen id are each refused.
+    *   A confirmation whose `auth_time` is older than its start, whose `nonce` belongs to another action, whose `amr` lacks `passkey` or `uv`, or which was already spent, is refused.
 
 ### Deferred to child designs
 
+*   **Lullaby's fresh sign-in.** Lullaby enforces `prompt=login` and `max_age` on every request, and always sends `auth_time` ([Identity, roles and tokens](#identity-roles-and-tokens)). A Lullaby change, needed before `org-hub.md` is approved.
 *   **Checksums on R2.** Does R2, and the test bucket server, enforce a bound SHA-256 checksum and return it on HEAD? Not yet tested; it must pass before `org-hub.md` is approved.
 *   **Token lifetimes and refresh** (`org-hub.md`).
 *   **D1 export and FTS5.** Whether D1's export handles FTS5 tables (`org-hub.md`).
@@ -1069,6 +1089,22 @@ Linear, Notion, Slack, Google Drive and GitHub, each through its own MCP connect
 *   **Pros**: One language, and record types shared as a crate.
 *   **Cons**: We would hand-build an OAuth authorization server and the MCP transport. That is security code Cloudflare already ships, in TypeScript.
 *   **Reason for rejection**: The shared schemas and fixtures give the same guarantee at test time.
+
+### Sign-in
+
+#### Cloudflare Access with Google accounts
+The first plan: Cloudflare Access in front of the hub pages, with Google sign-in, and passkeys registered on the hub.
+*   **Pros**: Nothing of ours to run for sign-in.
+*   **Cons**:
+    *   A second identity system beside the org's own.
+    *   The hub would store passkeys and keep its own member list in step by hand.
+*   **Reason for rejection**: The org already runs Lullaby, which holds its accounts, passkeys, membership and roles.
+
+#### Lullaby as the only authorization server
+MCP clients and `hippo org join` would get Lullaby tokens, and the hub would only check them.
+*   **Pros**: One token issuer, and no OAuth server in the hub.
+*   **Cons**: Lullaby registers clients only through an admin, doesn't advertise registration, takes no `resource` indicator, and puts no scopes in its access tokens. MCP clients such as claude.ai register themselves and ask for a token for one server.
+*   **Reason for rejection**: Not possible yet. The hub issues its own tokens after a Lullaby sign-in, and can switch once Lullaby supports these.
 
 ### Storage and sync
 
@@ -1188,10 +1224,16 @@ Each brain's object holds its own records, and D1 becomes a copy for search and 
 *   **Cons**: People would leave the conversation for every acceptance and every Message.
 *   **Reason for rejection**: Only wide actions, and actions past the hourly limits, leave it.
 
-#### Confirmation by Cloudflare Access sign-in alone
+#### Confirmation by a signed-in session alone
 *   **Pros**: Nothing extra to set up.
 *   **Cons**: An agent driving a signed-in browser could click the button.
-*   **Reason for rejection**: A passkey touch proves a person is present.
+*   **Reason for rejection**: A fresh passkey sign-in proves a person is present.
+
+#### Confirmation through Lullaby's step-up API
+Lullaby issues a short-lived proof after the person passes a check, and the hub spends it once.
+*   **Pros**: Made for this, and spent once by design.
+*   **Cons**: Today an app's proof can be earned with any factor, spending it doesn't say which, and it isn't bound to a challenge from the hub.
+*   **Reason for rejection**: For now. Both routes need a Lullaby change. The fresh sign-in needs one that is standard OpenID Connect and fixes Lullaby's own `prompt=login`. If step-up later records the factor and takes a hub challenge, it would be simpler, and `org-hub.md` weighs it again.
 
 #### Admin access: silent, or with two approvers
 *   **Pros**:
