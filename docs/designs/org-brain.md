@@ -468,7 +468,8 @@ Every goal has a journey below; CUJ 8 covers "prompts never wait on the network"
         *   `auth_time` is present and later than the moment the hub started this confirmation;
         *   `amr` includes both `passkey` and `uv` (the authenticator verified the person).
     *   A passkey with user verification needs a touch and a fingerprint, face or PIN, which an agent driving a signed-in browser can't give.
-    *   **What Lullaby must do first.** Today Lullaby enforces `prompt=login` only in its sign-in page: a request made with an existing session's token gets a code carrying that session's `amr` and `auth_time`. Lullaby has to refuse such a request when `prompt=login` or `max_age` asks for a newer sign-in, and always put `auth_time` in the ID token. Until it does, wide actions can't be confirmed, and `org-hub.md` isn't approved.
+    *   **Why the hub checks, not Lullaby.** Lullaby applies `prompt=login` only in its sign-in page: a request made with an existing session's token gets a code carrying that session's `amr` and `auth_time`, and Lullaby has no `max_age`. That is safe here because Lullaby carries a session's real `amr` and `auth_time` through codes, ID tokens and refreshes, so a session signed in before the confirmation started fails the `auth_time` check. Lullaby fills in an `auth_time` only for a sign-in that recorded no methods, which the `amr` check refuses.
+    *   **Remaining:** a pending confirmation's Lullaby round trip must finish within 5 minutes of starting. An agent driving the browser could start one and wait for the person to sign in to Lullaby with their passkey for some other reason within those 5 minutes. The person would see a Lullaby sign-in they didn't ask for.
 *   **Roles.**
     *   **Owners and admins** have the same rights on the hub. Who they are is set in Lullaby, where owners name admins. They:
         *   create teams, add and remove team members, and name leaders;
@@ -959,7 +960,7 @@ The envelope is never written into a note's Markdown. It lives in a sidecar (`<n
 | An agent drives the person's signed-in browser to confirm a wide action | Wide actions need a passkey touch. Tool results and Messages carry no confirmation link. |
 | A website registers a fake client to phish a token | Redirect addresses are allow-listed, other clients need an admin's approval, and the hub's consent page shows the redirect host. |
 | A forged sign-in or a forged Lullaby webhook | ID tokens are checked against Lullaby's published keys, issuer and audience. Webhooks are checked against their Standard Webhooks signature and timestamp, seen ids are refused, and an event only makes the hub re-read Lullaby. |
-| A confirmation is replayed, or used for another action | Each confirmation has its own `state`, `nonce` and PKCE verifier, is bound to one action and one member, and is spent once. Its `auth_time` must be later than the moment the confirmation started. |
+| A confirmation is replayed, or used for another action | Each confirmation has its own `state`, `nonce` and PKCE verifier, is bound to one action and one member, and is spent once. Its `auth_time` must be later than the moment the confirmation started, and its round trip must finish within 5 minutes. **Remaining:** an agent that starts a confirmation could ride a passkey sign-in the person makes for another reason in those 5 minutes. |
 | A person leaves the org, or is suspended, but keeps a token | Lullaby's events, the 10-minute events check, and the check at token refresh run Leaving the org, which revokes every token. **Remaining:** up to 10 minutes if a webhook is lost. |
 | A stolen laptop or a leaked token | Each token is revoked on its own and checked in D1. Revoking closes the token's sockets. Tokens can't complete wide actions. **Remaining:** unless the disk is encrypted, the mirror on a stolen disk stays readable until its 14-day time-to-live runs out. |
 | A member probes other teams through search | Search shows another team only through its description, matched on the description's own text. The access check is inside the query. |
@@ -1041,7 +1042,6 @@ Each child design:
 
 ### Deferred to child designs
 
-*   **Lullaby's fresh sign-in.** Lullaby enforces `prompt=login` and `max_age` on every request, and always sends `auth_time` ([Identity, roles and tokens](#identity-roles-and-tokens)). A Lullaby change, needed before `org-hub.md` is approved.
 *   **Checksums on R2.** Does R2, and the test bucket server, enforce a bound SHA-256 checksum and return it on HEAD? Not yet tested; it must pass before `org-hub.md` is approved.
 *   **Token lifetimes and refresh** (`org-hub.md`).
 *   **D1 export and FTS5.** Whether D1's export handles FTS5 tables (`org-hub.md`).
@@ -1233,7 +1233,7 @@ Each brain's object holds its own records, and D1 becomes a copy for search and 
 Lullaby issues a short-lived proof after the person passes a check, and the hub spends it once.
 *   **Pros**: Made for this, and spent once by design.
 *   **Cons**: Today an app's proof can be earned with any factor, spending it doesn't say which, and it isn't bound to a challenge from the hub.
-*   **Reason for rejection**: For now. Both routes need a Lullaby change. The fresh sign-in needs one that is standard OpenID Connect and fixes Lullaby's own `prompt=login`. If step-up later records the factor and takes a hub challenge, it would be simpler, and `org-hub.md` weighs it again.
+*   **Reason for rejection**: A fresh sign-in works with Lullaby as it is. If step-up later records the factor and takes a hub challenge, it would be simpler, and `org-hub.md` weighs it again.
 
 #### Admin access: silent, or with two approvers
 *   **Pros**:
