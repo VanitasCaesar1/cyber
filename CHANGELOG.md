@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.8.6] - 2026-11-27
+
+`hippo doctor` sees a failed night.
+
+**Upgrading.** Nothing to run or migrate. If your schedule runs a hippo you replaced with `cargo install` or a build, run `hippo schedule install` once to reload its jobs; `install.sh` now does this itself.
+
+### Fixed
+
+- **`hippo doctor` said all was well while launchd could not start the night pass.** After the binary a launchd job runs was replaced, macOS refused to start the job (`launchctl print` showed `job state = spawn failed`, `last exit reason = OS_REASON_CODESIGNING`), and doctor still said `launchd | ok` and `last success | ok` with the last success 30 hours old. The `launchd` row now reads each installed job's state from `launchctl print`: a spawn failure or a last exit reason is a problem whose detail is the reload (`launchctl bootout` then `bootstrap` of that job's plist, or `hippo schedule install --job <job>`), and a nonzero last exit is a problem pointing at the job's log. Only a job loaded from the plist doctor sees is judged.
+- **`last success` warns after one missed night.** With the dream job installed it warns past 26 hours and is a problem past 50; without the job, it warns past 36 hours as before.
+- **Reinstalling no longer leaves the schedule on the old binary.** `install.sh` reloads each hippo launchd job that runs the binary it just replaced, and prints the two commands when it cannot.
+
 ### Changed
 
 - **The docs site**: headings that step down in size, prose at a readable width, a contents list beside the page on wide screens with the current page marked, a 16px gutter on phones, wide tables that keep their prose columns readable, and a submit link in the top bar as on the registry pages.
