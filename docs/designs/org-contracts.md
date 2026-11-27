@@ -106,7 +106,7 @@ contracts/org/
 | `path` | 1 to 512 characters. Segments are separated by `/`, and none is empty, `.` or `..`. No leading `/`, no backslash, no control character, and no path ends in `.hippo.json`. A **note path** ends in `.md`; a **file path** doesn't. |
 | `sha256` | 64 lowercase hex characters |
 | `time` | RFC 3339 in UTC with exactly three fractional digits and `Z`: `2026-11-27T13:04:00.000Z`, as JavaScript's `toISOString` writes it. No sign before the year. It must be a real time: the schema checks each field's range, and code checks that the day exists in its month. |
-| `count` | an integer from 0 to 9,007,199,254,740,991 (2^53 − 1), so JavaScript reads it exactly, written as plain digits (never `1.0`, `1e3` or `-0`). A schema can't see how a number was written, so the hub checks the raw text, as it does for unpaired surrogates. `seq`, `version` and `size` are counts. |
+| `count` | an integer from 0 to 9,007,199,254,740,991 (2^53 − 1), so JavaScript reads it exactly, written as plain digits (never `1.0`, `1e3` or `-0`), as every number in a body is. `seq`, `version` and `size` are counts. |
 | `repo` | a normalised repository address, below |
 | `via` | `cli`, `app`, `hub-page`, `hub` (a version the hub made itself), or `mcp:` followed by 1 to 40 lowercase letters, digits and hyphens |
 | `drafted_by` | `person` or `agent` |
@@ -117,6 +117,7 @@ contracts/org/
 *   **Lengths are in characters** (Unicode code points), because that is what JSON Schema's `maxLength` counts and both sides can check the same way. A body's size in bytes is the separate `size` count.
 *   **Optional fields are left out, never `null`.** There are two exceptions: `base_version` is `null` for a new path (Rust writes the `null`, it doesn't leave the field out), and `put_ticket`'s `upload` is `null` when nothing needs uploading.
 *   **Strings are well-formed.** The hub refuses a body with an unpaired surrogate before it validates anything, as Rust can't hold one; the schemas refuse them in every bounded string too.
+*   **The text is plain JSON.** No key repeats within an object, every number is an integer written as plain digits, and an object is never written as an array. `JSON.parse` hides the first two, so the hub checks the raw text for them before it validates, as it does for unpaired surrogates. Rust refuses all three: it reads the text with repeated keys refused, and refuses anything its type would write back differently.
 *   **Whitespace and upper case** mean the same on both sides: Unicode `White_Space` plus U+FEFF, and the Unicode `Uppercase` property.
 *   **Paths are NFC.** The hub normalises every path it receives to Unicode NFC before any check, and serves only NFC paths. hippo compares paths only as the hub returned them.
 
@@ -146,9 +147,9 @@ hippo already reads origins in two places (`guard/check.rs` for allow entries an
 | `via` | `via` | |
 | `drafted_by` | `drafted_by` | `person` for versions the hub makes itself |
 | `request_id` | `ulid`, optional | Absent on versions the hub makes itself |
-| `hippo_version` | string | `0.9.0`, or `hub-` and the hub's version |
+| `hippo_version` | string | `0.9.0`, or `hub-` and the hub's version: `hub-` exactly when `via` is `hub`, `hub-page` or `mcp:` |
 
-Every field but `request_id` is required on every record.
+Every field but `request_id` is required on every record. The envelope schema and the Rust types both check the `hippo_version` rule and the two rules for versions the hub makes itself.
 
 ### Records
 
@@ -245,9 +246,11 @@ hippo-core org types ───► Rust test: every valid fixture parses and writ
     *   The test fails if a schema under `record/`, `wire/` or `local/` has no table entry, if a table entry has no schema, or if a schema lacks `minimal.json`, `full.json` or at least one invalid fixture. `common.json` and `envelope.json` have no fixtures of their own; the records exercise them.
     *   Each valid fixture must parse and write back equal as JSON, key order and spacing aside. `full.json` sets every optional field, so a field the Rust type lacks fails here, and a field the schema lacks fails the hub's validation.
     *   Each invalid fixture must fail to parse.
-    *   Each fixture under `refused-by-code/` must fail to parse too. These are valid to the schemas and break a rule no schema can express: a day that doesn't exist in its month, a count not written as plain digits, `changes` out of `seq` order or past the head, a record from another stream, manifest entries out of `id` order or past its `seq`. The hub's test requires its schema to accept each one and its own checks to refuse it.
+    *   Each object in each valid fixture, given a field its schema doesn't name, must fail to parse (a `headers` map's keys are free).
+    *   Every `enum` and `const` value in the schemas, and every form of `via`, must appear in some valid fixture, so a value one side drops or renames fails the other side's test.
+    *   Each fixture under `refused-by-code/` must fail to parse too. These are valid to the schemas and break a rule no schema can express: a day that doesn't exist in its month, a number not written as plain digits, a repeated key, `changes` out of `seq` order or past the head, a record from another stream, manifest entries out of `id` order or past its `seq`. The hub's test requires its schema to accept each one and its own checks to refuse it.
     *   `vectors/repo-url.json` is `{"cases": [{"input", "output"}], "refused": [input, …]}` and runs through `repo::normalise`. `vectors/repo.json` and `vectors/path.json` are `{"valid": [...], "refused": [...]}` and run through the `repo` and `path` newtypes.
-*   **Hub: `hub/test/contracts.test.ts`**, written in `org-hub.md`, validates the same fixtures with a JSON Schema validator and runs the vectors through the hub's own code.
+*   **Hub: `hub/test/contracts.test.ts`**, written in `org-hub.md`, validates the same fixtures with a JSON Schema validator, makes the same unknown-field check, and runs the vectors through the hub's own code.
 
 ### Changing a contract
 

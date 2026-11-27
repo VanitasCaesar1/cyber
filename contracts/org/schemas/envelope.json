@@ -57,5 +57,62 @@
     "via",
     "drafted_by",
     "hippo_version"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "via": {
+            "const": "hub"
+          }
+        },
+        "required": [
+          "via"
+        ]
+      },
+      "then": {
+        "not": {
+          "required": [
+            "request_id"
+          ]
+        },
+        "properties": {
+          "drafted_by": {
+            "const": "person"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "via": {
+            "type": "string",
+            "pattern": "^(?:hub|hub-page|mcp:.*)$"
+          }
+        },
+        "required": [
+          "via"
+        ]
+      },
+      "then": {
+        "properties": {
+          "hippo_version": {
+            "type": "string",
+            "pattern": "^hub-"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "hippo_version": {
+            "not": {
+              "type": "string",
+              "pattern": "^hub-"
+            }
+          }
+        }
+      }
+    }
   ]
 }

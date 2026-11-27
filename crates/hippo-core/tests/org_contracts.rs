@@ -6,6 +6,11 @@
 //!   table below, a `minimal.json`, a `full.json` and an invalid fixture.
 //! - Every valid fixture parses and writes back equal as JSON.
 //! - Every invalid fixture fails to parse.
+//! - Every object in every valid fixture, given a field its schema doesn't
+//!   name, fails to parse.
+//! - Every `enum` and `const` value in the schemas, and every form of
+//!   `via`, appears in some valid fixture, so a value dropped or renamed on
+//!   one side fails the other side's test.
 //! - Every `refused-by-code` fixture fails too: these are valid to the
 //!   schemas, and each breaks a rule only code can check (an impossible
 //!   date, `seq` order, a record from another stream). The hub's test
@@ -13,7 +18,7 @@
 //! - The vectors run through `repo::normalise`, the `repo` newtype and the
 //!   path newtype.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -256,4 +261,154 @@ fn a_time_written_from_rust_has_three_fractional_digits() {
     assert!(common::Time::try_from(negative).is_err());
     let tomorrow_utc = time::macros::datetime!(9999-12-31 23:00 -05:00);
     assert!(common::Time::try_from(tomorrow_utc).is_err());
+}
+
+/// JSON pointers to every object in `value`, except `headers` maps, whose
+/// keys are free.
+fn object_pointers(value: &Value, at: String, out: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            if !at.ends_with("/headers") {
+                out.push(at.clone());
+            }
+            for (key, item) in map {
+                object_pointers(item, format!("{at}/{key}"), out);
+            }
+        }
+        Value::Array(items) => {
+            for (i, item) in items.iter().enumerate() {
+                object_pointers(item, format!("{at}/{i}"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn an_unknown_field_is_refused_in_every_object() {
+    let fixtures = contracts().join("fixtures/valid");
+    let mut checked = 0;
+    for (name, round_trip) in TABLE {
+        for file in json_files(&fixtures.join(name)) {
+            let value: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+            let mut pointers = Vec::new();
+            object_pointers(&value, String::new(), &mut pointers);
+            for pointer in pointers {
+                let mut changed = value.clone();
+                changed
+                    .pointer_mut(&pointer)
+                    .and_then(Value::as_object_mut)
+                    .unwrap()
+                    .insert("unknown_field".to_string(), Value::Bool(true));
+                assert!(
+                    round_trip(&changed.to_string()).is_err(),
+                    "{}: accepted an unknown field at {pointer:?}",
+                    file.display()
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 100);
+}
+
+/// Each `enum` or `const` string in a schema, by the property it sits under
+/// (or the `$defs` name), so `done` as a plan status isn't satisfied by
+/// `done` somewhere else.
+fn schema_values(schema: &Value, prop: &str, out: &mut BTreeSet<(String, String)>) {
+    match schema {
+        Value::Object(map) => {
+            for (key, item) in map {
+                match key.as_str() {
+                    "enum" => {
+                        for v in item.as_array().into_iter().flatten() {
+                            if let Some(v) = v.as_str() {
+                                out.insert((prop.to_string(), v.to_string()));
+                            }
+                        }
+                    }
+                    "const" => {
+                        if let Some(v) = item.as_str() {
+                            out.insert((prop.to_string(), v.to_string()));
+                        }
+                    }
+                    "properties" | "$defs" => {
+                        for (name, sub) in item.as_object().into_iter().flatten() {
+                            schema_values(sub, name, out);
+                        }
+                    }
+                    _ => schema_values(item, prop, out),
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                schema_values(item, prop, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Every string in `value`, by the key it sits under (directly, or in an
+/// array under that key).
+fn fixture_values(value: &Value, key: &str, out: &mut BTreeMap<String, BTreeSet<String>>) {
+    match value {
+        Value::String(s) => {
+            out.entry(key.to_string()).or_default().insert(s.clone());
+        }
+        Value::Object(map) => {
+            for (k, item) in map {
+                fixture_values(item, k, out);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                fixture_values(item, key, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn every_enum_value_and_via_form_has_a_valid_fixture() {
+    let schemas = contracts().join("schemas");
+    let mut wanted = BTreeSet::new();
+    for group in ["", "record", "wire", "local"] {
+        for file in json_files(&schemas.join(group)) {
+            let schema: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+            schema_values(&schema, "", &mut wanted);
+        }
+    }
+    let mut seen = BTreeMap::new();
+    for (name, _) in TABLE {
+        for file in json_files(&contracts().join("fixtures/valid").join(name)) {
+            let value: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+            fixture_values(&value, "", &mut seen);
+        }
+    }
+    let anywhere: BTreeSet<&String> = seen.values().flatten().collect();
+    let mut missing: Vec<String> = wanted
+        .iter()
+        .filter(|(prop, v)| match seen.get(prop) {
+            Some(values) => !values.contains(v),
+            None => !anywhere.contains(v),
+        })
+        .map(|(prop, v)| format!("{prop}: {v}"))
+        .collect();
+    let via = seen.get("via").cloned().unwrap_or_default();
+    for form in ["cli", "app", "hub-page", "hub"] {
+        if !via.contains(form) {
+            missing.push(format!("via: {form}"));
+        }
+    }
+    if !via.iter().any(|v| v.starts_with("mcp:")) {
+        missing.push("via: mcp:…".to_string());
+    }
+    assert!(
+        missing.is_empty(),
+        "no valid fixture uses:\n{}",
+        missing.join("\n")
+    );
 }

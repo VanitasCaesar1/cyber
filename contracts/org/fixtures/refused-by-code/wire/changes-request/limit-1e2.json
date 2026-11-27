@@ -1,0 +1,6 @@
+{
+  "stream": "team:platform",
+  "after": 0,
+  "snapshot": false,
+  "limit": 1e2
+}

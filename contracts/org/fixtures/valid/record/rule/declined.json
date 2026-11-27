@@ -1,0 +1,27 @@
+{
+  "protocol": "HIPPO_V1",
+  "id": "01J000000000000000000000Q1",
+  "brain": "team:platform",
+  "seq": 21,
+  "version": 2,
+  "base_version": 1,
+  "written_at": "2026-11-27T13:04:00.000Z",
+  "author": "01J00000000000000000000051",
+  "via": "hub-page",
+  "drafted_by": "person",
+  "hippo_version": "hub-0.1.0",
+  "title": "Previews use staging",
+  "rule": "Previews run against staging, never production.",
+  "terms": [
+    "preview",
+    "staging"
+  ],
+  "scope": {
+    "team": true
+  },
+  "state": "declined",
+  "source": "direct",
+  "verdict": "reject",
+  "decided_by": "01J000000000000000000000D1",
+  "request_id": "01J000000000000000000000R7"
+}

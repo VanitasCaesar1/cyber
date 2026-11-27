@@ -60,10 +60,27 @@ macro_rules! record {
         }
 
         impl $name {
-            /// The envelope's own rules: `seq` and `version` start at 1.
+            /// The envelope's own rules: `seq` and `version` start at 1; a
+            /// write that came through the hub (`hub`, `hub-page`, `mcp:`)
+            /// carries the hub's `hub-` version and no other write does;
+            /// a version the hub made itself has no `request_id` and was
+            /// drafted by a person.
             fn check_envelope(&self) -> Result<(), ContractError> {
                 ensure(self.seq.get() >= 1, "seq starts at 1")?;
-                ensure(self.version.get() >= 1, "version starts at 1")
+                ensure(self.version.get() >= 1, "version starts at 1")?;
+                let through_hub = matches!(self.via, Via::Hub | Via::HubPage | Via::Mcp(_));
+                ensure(
+                    self.hippo_version.as_str().starts_with("hub-") == through_hub,
+                    "hippo_version is `hub-` and the hub's version exactly for writes via hub, hub-page or mcp:",
+                )?;
+                if self.via == Via::Hub {
+                    ensure(self.request_id.is_none(), "a version the hub made itself has no request_id")?;
+                    ensure(
+                        self.drafted_by == DraftedBy::Person,
+                        "a version the hub made itself is drafted_by person",
+                    )?;
+                }
+                Ok(())
             }
         }
     };
