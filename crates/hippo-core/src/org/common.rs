@@ -301,6 +301,18 @@ impl Time {
 impl TryFrom<String> for Time {
     type Error = ContractError;
     fn try_from(s: String) -> Result<Self, ContractError> {
+        // The exact shape first: `time`'s `[year]` also takes a sign.
+        let shape = "dddd-dd-ddTdd:dd:dd.dddZ";
+        let shaped = s.len() == shape.len()
+            && s.bytes().zip(shape.bytes()).all(|(b, want)| match want {
+                b'd' => b.is_ascii_digit(),
+                _ => b == want,
+            });
+        if !shaped {
+            return Err(err(format!(
+                "not a time like 2026-11-27T13:04:00.000Z: {s:?}"
+            )));
+        }
         let at = PrimitiveDateTime::parse(&s, TIME)
             .map_err(|_| err(format!("not a time like 2026-11-27T13:04:00.000Z: {s:?}")))?;
         Ok(Time(at.assume_utc()))
@@ -334,13 +346,13 @@ pub struct Repo(pub(crate) String);
 impl TryFrom<String> for Repo {
     type Error = ContractError;
     fn try_from(s: String) -> Result<Self, ContractError> {
-        let ok = s.len() <= 300
+        let ok = s.chars().count() <= 300
             && s.split_once('/')
                 .is_some_and(|(host, path)| !host.is_empty() && !path.is_empty())
-            && !s.contains("://")
-            && !s.ends_with('/')
             && !s.ends_with(".git")
-            && !s.contains(|c: char| c.is_whitespace() || c.is_uppercase() || c == '?' || c == '#')
+            && !s.contains(|c: char| {
+                is_space(c) || c.is_uppercase() || matches!(c, '?' | '#' | '\\')
+            })
             && !s.split('/').any(str::is_empty);
         if ok {
             Ok(Repo(s))
@@ -489,10 +501,10 @@ pub struct HttpsUrl(String);
 impl TryFrom<String> for HttpsUrl {
     type Error = ContractError;
     fn try_from(s: String) -> Result<Self, ContractError> {
-        let ok = s.len() <= 2048
+        let ok = s.chars().count() <= 2048
             && s.strip_prefix("https://")
                 .is_some_and(|rest| !rest.is_empty())
-            && !s.contains(char::is_whitespace);
+            && !s.contains(is_space);
         if ok {
             Ok(HttpsUrl(s))
         } else {
@@ -502,30 +514,55 @@ impl TryFrom<String> for HttpsUrl {
 }
 string_newtype!(HttpsUrl);
 
-/// A version string: `0.9.0`, or `hub-` and the hub's version.
+/// Whitespace as both sides define it: Unicode `White_Space`, plus U+FEFF,
+/// which JavaScript's `\s` also counts.
+pub(crate) fn is_space(c: char) -> bool {
+    c.is_whitespace() || c == '\u{feff}'
+}
+
+/// A version: `0.9.0`, with an optional `-` or `+` suffix of ASCII letters,
+/// digits, dots and hyphens; at most 60 characters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Version(String);
+
+fn is_version(s: &str) -> bool {
+    let (core, extra) = match s.find(['-', '+']) {
+        Some(i) => (&s[..i], Some(&s[i + 1..])),
+        None => (s, None),
+    };
+    let parts: Vec<&str> = core.split('.').collect();
+    s.len() <= 60
+        && parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+        && extra.is_none_or(|e| {
+            !e.is_empty()
+                && e.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        })
+}
+
+impl TryFrom<String> for Version {
+    type Error = ContractError;
+    fn try_from(s: String) -> Result<Self, ContractError> {
+        if is_version(&s) {
+            Ok(Version(s))
+        } else {
+            Err(err(format!("not a version: {s:?}")))
+        }
+    }
+}
+string_newtype!(Version);
+
+/// A writer's version: a [`Version`], or `hub-` and the hub's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HippoVersion(String);
 
 impl TryFrom<String> for HippoVersion {
     type Error = ContractError;
     fn try_from(s: String) -> Result<Self, ContractError> {
-        let version = s.strip_prefix("hub-").unwrap_or(&s);
-        let (core, extra) = match version.find(['-', '+']) {
-            Some(i) => (&version[..i], Some(&version[i + 1..])),
-            None => (version, None),
-        };
-        let parts: Vec<&str> = core.split('.').collect();
-        let ok = s.len() <= 64
-            && parts.len() == 3
-            && parts
-                .iter()
-                .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
-            && extra.is_none_or(|e| {
-                !e.is_empty()
-                    && e.bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
-            });
-        if ok {
+        if is_version(s.strip_prefix("hub-").unwrap_or(&s)) {
             Ok(HippoVersion(s))
         } else {
             Err(err(format!("not a version: {s:?}")))

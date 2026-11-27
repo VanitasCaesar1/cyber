@@ -6,7 +6,12 @@
 //!   table below, a `minimal.json`, a `full.json` and an invalid fixture.
 //! - Every valid fixture parses and writes back equal as JSON.
 //! - Every invalid fixture fails to parse.
-//! - The vectors run through `repo::normalise` and the path newtype.
+//! - Every `refused-by-code` fixture fails too: these are valid to the
+//!   schemas, and each breaks a rule only code can check (an impossible
+//!   date, `seq` order, a record from another stream). The hub's test
+//!   requires the schema to accept them and its own checks to refuse them.
+//! - The vectors run through `repo::normalise`, the `repo` newtype and the
+//!   path newtype.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -134,9 +139,27 @@ fn invalid_fixtures_are_refused() {
 }
 
 #[test]
+fn fixtures_refused_by_code_are_refused() {
+    let fixtures = contracts().join("fixtures/refused-by-code");
+    let mut checked = 0;
+    for (name, round_trip) in TABLE {
+        for file in json_files(&fixtures.join(name)) {
+            let text = fs::read_to_string(&file).unwrap();
+            assert!(
+                round_trip(&text).is_err(),
+                "{}: accepted, but its rule is broken",
+                file.display()
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 0);
+}
+
+#[test]
 fn no_fixture_folder_is_missing_from_the_table() {
     let table: BTreeSet<&str> = TABLE.iter().map(|(n, _)| *n).collect();
-    for side in ["valid", "invalid"] {
+    for side in ["valid", "invalid", "refused-by-code"] {
         let root = contracts().join("fixtures").join(side);
         for group in fs::read_dir(&root).unwrap().filter_map(|e| e.ok()) {
             for dir in fs::read_dir(group.path()).unwrap().filter_map(|e| e.ok()) {
@@ -169,6 +192,26 @@ fn repository_addresses_normalise_as_the_vectors_say() {
     for input in vectors["refused"].as_array().unwrap() {
         let input = input.as_str().unwrap();
         assert!(repo::normalise(input).is_err(), "{input:?} accepted");
+    }
+}
+
+#[test]
+fn repository_values_follow_the_vectors() {
+    let text = fs::read_to_string(contracts().join("fixtures/vectors/repo.json")).unwrap();
+    let vectors: Value = serde_json::from_str(&text).unwrap();
+    for repo in vectors["valid"].as_array().unwrap() {
+        let repo = repo.as_str().unwrap().to_string();
+        assert!(
+            common::Repo::try_from(repo.clone()).is_ok(),
+            "{repo:?} refused"
+        );
+    }
+    for repo in vectors["refused"].as_array().unwrap() {
+        let repo = repo.as_str().unwrap().to_string();
+        assert!(
+            common::Repo::try_from(repo.clone()).is_err(),
+            "{repo:?} accepted"
+        );
     }
 }
 

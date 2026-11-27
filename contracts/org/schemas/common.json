@@ -26,7 +26,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 512,
-      "pattern": "^(?!/)(?!.*//)(?!.*/$)(?!(?:.*/)?\\.\\.?(?:/|$))(?!.*\\.hippo\\.json$)[^\\\\\\u0000-\\u001f\\u007f-\\u009f]+$"
+      "pattern": "^(?!/)(?![\\s\\S]*//)(?![\\s\\S]*/$)(?!(?:[\\s\\S]*/)?\\.\\.?(?:/|$))(?![\\s\\S]*\\.hippo\\.json$)[^\\\\\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]+$"
     },
     "note_path": {
       "allOf": [
@@ -59,7 +59,7 @@
     },
     "time": {
       "type": "string",
-      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+      "pattern": "^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z$"
     },
     "count": {
       "type": "integer",
@@ -79,7 +79,7 @@
     "repo": {
       "type": "string",
       "maxLength": 300,
-      "pattern": "^(?!.*\\.git$)[^/\\s?#\\\\\\p{Lu}]+(?:/[^/\\s?#\\\\\\p{Lu}]+)+$"
+      "pattern": "^(?![\\s\\S]*\\.git$)[^/?#\\\\\\p{White_Space}\\p{Uppercase}\\uFEFF\\ud800-\\udfff]+(?:/[^/?#\\\\\\p{White_Space}\\p{Uppercase}\\uFEFF\\ud800-\\udfff]+)+$"
     },
     "via": {
       "type": "string",
@@ -99,12 +99,24 @@
     "https_url": {
       "type": "string",
       "maxLength": 2048,
-      "pattern": "^https://\\S+$"
+      "pattern": "^https://[^\\p{White_Space}\\uFEFF\\ud800-\\udfff]+$"
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 60,
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$"
     },
     "hippo_version": {
-      "type": "string",
-      "maxLength": 64,
-      "pattern": "^(?:hub-)?\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$"
+      "anyOf": [
+        {
+          "$ref": "#/$defs/version"
+        },
+        {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^hub-\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$"
+        }
+      ]
     }
   }
 }

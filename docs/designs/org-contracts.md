@@ -87,7 +87,8 @@ contracts/org/
   fixtures/
     valid/<schema path without .json>/minimal.json, full.json, more cases
     invalid/<schema path without .json>/<the rule it breaks>.json
-    vectors/repo-url.json  vectors/path.json
+    refused-by-code/<schema path without .json>/<the rule it breaks>.json
+    vectors/repo-url.json  vectors/repo.json  vectors/path.json
 ```
 
 *   Every schema is JSON Schema draft 2020-12. A `$id` is a relative name, such as `record/note.json`; no schema is ever fetched.
@@ -104,8 +105,8 @@ contracts/org/
 | `stream` | `team:<slug>`, `member:<member_id>` (a shared brain), or `inbox:<member_id>` (a Message inbox) |
 | `path` | 1 to 512 characters. Segments are separated by `/`, and none is empty, `.` or `..`. No leading `/`, no backslash, no control character, and no path ends in `.hippo.json`. A **note path** ends in `.md`; a **file path** doesn't. |
 | `sha256` | 64 lowercase hex characters |
-| `time` | RFC 3339 in UTC with exactly three fractional digits and `Z`: `2026-11-27T13:04:00.000Z`, as JavaScript's `toISOString` writes it |
-| `count` | an integer from 0 to 9,007,199,254,740,991 (2^53 − 1), so JavaScript reads it exactly. `seq`, `version` and `size` are counts. |
+| `time` | RFC 3339 in UTC with exactly three fractional digits and `Z`: `2026-11-27T13:04:00.000Z`, as JavaScript's `toISOString` writes it. No sign before the year. It must be a real time: the schema checks each field's range, and code checks that the day exists in its month. |
+| `count` | an integer from 0 to 9,007,199,254,740,991 (2^53 − 1), so JavaScript reads it exactly, written as plain digits (never `1.0`, `1e3` or `-0`). `seq`, `version` and `size` are counts. |
 | `repo` | a normalised repository address, below |
 | `via` | `cli`, `app`, `hub-page`, `hub` (a version the hub made itself), or `mcp:` followed by 1 to 40 lowercase letters, digits and hyphens |
 | `drafted_by` | `person` or `agent` |
@@ -113,14 +114,16 @@ contracts/org/
 
 *   **Lengths are in characters** (Unicode code points), because that is what JSON Schema's `maxLength` counts and both sides can check the same way. A body's size in bytes is the separate `size` count.
 *   **Optional fields are left out, never `null`.** There are two exceptions: `base_version` is `null` for a new path (Rust writes the `null`, it doesn't leave the field out), and `put_ticket`'s `upload` is `null` when nothing needs uploading.
+*   **Strings are well-formed.** The hub refuses a body with an unpaired surrogate before it validates anything, as Rust can't hold one; the schemas refuse them in every bounded string too.
+*   **Whitespace and upper case** mean the same on both sides: Unicode `White_Space` plus U+FEFF, and the Unicode `Uppercase` property.
 *   **Paths are NFC.** The hub normalises every path it receives to Unicode NFC before any check, and serves only NFC paths. hippo compares paths only as the hub returned them.
 
 **Normalising a repository address.** The org hooks (Rust) and the hub (TypeScript) both turn a git `origin` URL into a `repo`:
-1. Accept `https://`, `http://`, `ssh://`, `git://` and scp-style `[user@]host:path` addresses. Refuse anything else, including `file://`, local paths, and addresses with a query string or fragment.
-2. Drop the scheme, any user name and password, and any port in a URL. In an scp-style address everything after the `:` is the path.
-3. Lower-case the whole address. The code hosts we use treat owner and repository names case-insensitively.
+1. Drop surrounding whitespace (`git remote get-url` ends with a newline), then lower-case the whole address. The code hosts we use treat owner and repository names case-insensitively.
+2. Accept `https://`, `http://`, `ssh://`, `git://` and scp-style `[user@]host:path` addresses. Refuse anything else, including `file://`, local paths, and addresses with a query string, a fragment, a backslash or inner whitespace.
+3. Drop the scheme, any user name and password, and any port in a URL; a port must be digits. A host in brackets (an IPv6 address) keeps its brackets. In an scp-style address everything after the host's `:` is the path, without its leading `/` characters, so `git@example.com:/srv/git/api.git` gives `example.com/srv/git/api`.
 4. Drop trailing `/` characters, then a trailing `.git`, then trailing `/` characters again.
-5. The result is `host/path`, for example `github.com/acme/api`.
+5. The result is `host/path`, for example `github.com/acme/api`, at most 300 characters.
 
 hippo already reads origins in two places (`guard/check.rs` for allow entries and `rollup/work.rs`), with slightly different rules. They are left alone: changing them would change what existing guard allow entries match.
 
@@ -165,7 +168,7 @@ Every field but `request_id` is required on every record.
 
 | Body | Direction | Fields |
 |---|---|---|
-| `hello` | hub → client | `api` (integer), `org_id` (`ulid`), `member_id`, `lullaby_issuer` (an `https` URL), `hub_version` (string) |
+| `hello` | hub → client | `api` (integer), `org_id` (`ulid`), `member_id`, `lullaby_issuer` (an `https` URL), `hub_version` (a version such as `0.1.0`, the same rule `hippo_version` uses after `hub-`) |
 | `changes_request` | client → hub | `stream`; `after` (`count`: the last `seq` the client has); `snapshot` (boolean); optional `limit` (1 to 1,000, default 500) |
 | `changes` | hub → client | `stream`; `head` (the stream's newest `seq`); `changes` (a list of `{kind, record}` in `seq` order, where `kind` is `note`, `file`, `proposal`, `rule` or `inbox_message`); `next_after` (`count`, present when there is more, to send as the next `after`) |
 | `notice` | hub → client, on the socket | `{type: "seq", stream, seq}` or `{type: "directory", version}` |
@@ -176,7 +179,7 @@ Every field but `request_id` is required on every record.
 | `link_request` | client → hub | `stream`, `path`, optional `version` |
 | `link` | hub → client | `url` (`https`), `expires_at` |
 | `result` | hub → client | `{kind, record}`: the version the write made |
-| `error` | hub → client | `code`; `message` (1 to 500 characters); with `conflict`, the `current` record; with `api_mismatch`, the `api` the hub serves; with `refused_secret`, the redaction `kinds` found |
+| `error` | hub → client | `code`; `message` (1 to 500 characters); with `conflict`, the `current` note or file; with `api_mismatch`, the `api` the hub serves; with `refused_secret`, the redaction `kinds` found |
 | `pending` | hub → client | `{pending_confirmation: {id, page, expires_at}}`: `id` a `ulid`, `page` the hub page's name (1 to 40 characters), `expires_at` a `time` |
 
 | Request | Replies |
@@ -198,7 +201,7 @@ Every field but `request_id` is required on every record.
 *   `repos`: `{repo, team}`, where `team` is a `slug`.
 
 **The mirror of one stream**, `$HIPPO_HOME/mirror/<org_id>/<folder>/`, where the folder is `team-<slug>` or `member-<member_id>`:
-*   `manifest.json`: `protocol`, `api`, `stream`, `seq` (the last one applied), `synced_at` (`time`), and `entries`: a list ordered by `id`, one entry per object, holding its newest version as `{kind, record, remote}`. `remote` is true for a file whose bytes are not in `objects/`, because it is over the size limit or the mirror is at its cap. Deleted and purged objects keep their entry.
+*   `manifest.json`: `protocol`, `api`, `stream`, `seq` (the last one applied), `synced_at` (`time`), and `entries`: a list ordered by `id`, one entry per object, holding its newest version as `{kind, record, remote}`. `remote` is true only for a file whose bytes are not in `objects/`, because it is over the size limit or the mirror is at its cap. Deleted and purged objects keep their entry.
 *   `objects/<sha256>`: note texts and mirrored file bytes, named by content, written read-only (0400).
 
 Notes and files are not kept at their paths in the mirror. Content-named objects let `hippo-sync` write a whole batch, then replace the manifest in one rename, so no reader sees a note from one batch beside a record from another. Objects no manifest names are deleted after the rename. The Message inbox (`$HIPPO_HOME/org/inbox/`) holds one `inbox_message` record per file, each replaced in one rename.
@@ -240,7 +243,8 @@ hippo-core org types ───► Rust test: every valid fixture parses and writ
     *   The test fails if a schema under `record/`, `wire/` or `local/` has no table entry, if a table entry has no schema, or if a schema lacks `minimal.json`, `full.json` or at least one invalid fixture. `common.json` and `envelope.json` have no fixtures of their own; the records exercise them.
     *   Each valid fixture must parse and write back equal as JSON, key order and spacing aside. `full.json` sets every optional field, so a field the Rust type lacks fails here, and a field the schema lacks fails the hub's validation.
     *   Each invalid fixture must fail to parse.
-    *   `vectors/repo-url.json` is `{"cases": [{"input", "output"}], "refused": [input, …]}` and runs through `repo::normalise`. `vectors/path.json` is `{"valid": [...], "refused": [...]}` and runs through the `path` newtype.
+    *   Each fixture under `refused-by-code/` must fail to parse too. These are valid to the schemas and break a rule no schema can express: a day that doesn't exist in its month, `changes` out of `seq` order or past the head, a record from another stream, manifest entries out of `id` order or past its `seq`. The hub's test requires its schema to accept each one and its own checks to refuse it.
+    *   `vectors/repo-url.json` is `{"cases": [{"input", "output"}], "refused": [input, …]}` and runs through `repo::normalise`. `vectors/repo.json` and `vectors/path.json` are `{"valid": [...], "refused": [...]}` and run through the `repo` and `path` newtypes.
 *   **Hub: `hub/test/contracts.test.ts`**, written in `org-hub.md`, validates the same fixtures with a JSON Schema validator and runs the vectors through the hub's own code.
 
 ### Changing a contract

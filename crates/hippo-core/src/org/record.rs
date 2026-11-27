@@ -58,6 +58,14 @@ macro_rules! record {
                 pub $field: $ty,
             )*
         }
+
+        impl $name {
+            /// The envelope's own rules: `seq` and `version` start at 1.
+            fn check_envelope(&self) -> Result<(), ContractError> {
+                ensure(self.seq.get() >= 1, "seq starts at 1")?;
+                ensure(self.version.get() >= 1, "version starts at 1")
+            }
+        }
     };
 }
 
@@ -148,6 +156,7 @@ record! {
 
 impl Shape for Note {
     fn check(&self) -> Result<(), ContractError> {
+        self.check_envelope()?;
         check_brain(&self.brain, &["team", "member"], "note")?;
         check_content("note", &self.sha256, &self.size, &self.purged)?;
         if let Some(plan) = &self.plan {
@@ -199,6 +208,7 @@ record! {
 
 impl Shape for File {
     fn check(&self) -> Result<(), ContractError> {
+        self.check_envelope()?;
         check_brain(&self.brain, &["team", "member"], "file")?;
         check_content("file", &self.sha256, &self.size, &self.purged)
     }
@@ -245,6 +255,7 @@ record! {
 
 impl Shape for Proposal {
     fn check(&self) -> Result<(), ContractError> {
+        self.check_envelope()?;
         check_brain(&self.brain, &["team"], "proposal")
     }
 }
@@ -340,6 +351,7 @@ record! {
 
 impl Shape for Rule {
     fn check(&self) -> Result<(), ContractError> {
+        self.check_envelope()?;
         check_brain(&self.brain, &["team"], "rule")?;
         ensure(
             (1..=20).contains(&self.terms.len()),
@@ -496,6 +508,7 @@ record! {
 
 impl Shape for InboxMessage {
     fn check(&self) -> Result<(), ContractError> {
+        self.check_envelope()?;
         check_brain(&self.brain, &["inbox"], "Message")?;
         ensure(
             self.refs.as_ref().is_none_or(|r| r.len() <= 20),

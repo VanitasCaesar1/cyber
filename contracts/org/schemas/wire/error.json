@@ -21,10 +21,20 @@
     "message": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 500
+      "maxLength": 500,
+      "pattern": "^[^\\ud800-\\udfff]*$"
     },
     "current": {
-      "$ref": "result.json"
+      "type": "object",
+      "$ref": "result.json",
+      "properties": {
+        "kind": {
+          "enum": [
+            "note",
+            "file"
+          ]
+        }
+      }
     },
     "api": {
       "$ref": "../common.json#/$defs/count"
@@ -34,7 +44,8 @@
       "items": {
         "type": "string",
         "minLength": 1,
-        "maxLength": 20
+        "maxLength": 20,
+        "pattern": "^[^\\ud800-\\udfff]*$"
       }
     }
   },

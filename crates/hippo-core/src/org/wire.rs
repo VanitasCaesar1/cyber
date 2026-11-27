@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::common::{
     nullable, present, ContentType, Count, DraftedBy, HttpsUrl, MemberId, OrgPath, Sha256, Stream,
-    Text, Time, Ulid,
+    Text, Time, Ulid, Version,
 };
 use super::record::{Kind, Tagged};
 use super::{ensure, ContractError, Shape};
@@ -24,8 +24,8 @@ pub struct Hello {
     pub member_id: MemberId,
     /// The Lullaby issuer the hub signs people in with, pinned at join.
     pub lullaby_issuer: HttpsUrl,
-    /// The hub's version.
-    pub hub_version: Text<1, 40>,
+    /// The hub's version, as records write it after `hub-`.
+    pub hub_version: Version,
 }
 
 impl Shape for Hello {}

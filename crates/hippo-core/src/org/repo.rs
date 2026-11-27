@@ -6,45 +6,52 @@
 //! (`guard::check` for allow entries and `rollup::work`). They are left
 //! alone: changing them would change what existing allow entries match.
 
-use super::common::Repo;
+use super::common::{is_space, Repo};
 use super::ContractError;
 
 /// Normalises a git remote address:
 ///
-/// 1. `https://`, `http://`, `ssh://`, `git://` or scp-style
-///    `[user@]host:path`; anything else, and a query or fragment, is refused.
-/// 2. The scheme, user, password and any port of a URL are dropped. In an
-///    scp-style address everything after the `:` is the path.
-/// 3. Everything is lower-cased.
+/// 1. Surrounding whitespace is dropped (`git remote get-url` ends with a
+///    newline), and everything is lower-cased.
+/// 2. `https://`, `http://`, `ssh://`, `git://` or scp-style
+///    `[user@]host:path`; anything else, and a query, fragment, backslash
+///    or inner whitespace, is refused.
+/// 3. The scheme, user, password and port of a URL are dropped; a port must
+///    be digits. A host in brackets (IPv6) keeps its brackets. In an
+///    scp-style address everything after the host's `:` is the path, and
+///    its leading `/` characters are dropped.
 /// 4. Trailing `/`, then a trailing `.git`, then trailing `/` again, are
 ///    dropped.
 pub fn normalise(origin: &str) -> Result<Repo, ContractError> {
     let refuse = || ContractError(format!("not a repository address: {origin:?}"));
-    let origin = origin.trim();
-    if origin.is_empty()
-        || origin.contains(['?', '#', '\\'])
-        || origin.contains(char::is_whitespace)
-    {
+    let origin = origin.trim_matches(is_space).to_lowercase();
+    if origin.is_empty() || origin.contains(['?', '#', '\\']) || origin.contains(is_space) {
         return Err(refuse());
     }
 
     let (host, path) = if let Some((scheme, rest)) = origin.split_once("://") {
-        if !["https", "http", "ssh", "git"].contains(&scheme.to_ascii_lowercase().as_str()) {
+        if !["https", "http", "ssh", "git"].contains(&scheme) {
             return Err(refuse());
         }
         let (authority, path) = rest.split_once('/').ok_or_else(refuse)?;
         let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-        let host = host_port.split_once(':').map_or(host_port, |(h, _)| h);
-        (host, path)
-    } else {
-        // scp-style: `[user@]host:path`, where the host has no `/` and the
-        // path doesn't start with one (that would be a local path).
-        let (before, path) = origin.split_once(':').ok_or_else(refuse)?;
-        if before.contains('/') || path.starts_with('/') {
+        let (host, port) = split_host(host_port).ok_or_else(refuse)?;
+        if port.is_some_and(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit())) {
             return Err(refuse());
         }
-        let host = before.rsplit_once('@').map_or(before, |(_, h)| h);
         (host, path)
+    } else {
+        // scp-style. With no `:` after the host it is a local path.
+        let user_host = match origin.split_once('@') {
+            Some((user, rest)) if !user.contains([':', '/', '[']) => rest,
+            _ => origin.as_str(),
+        };
+        let (host, path) = split_host(user_host).ok_or_else(refuse)?;
+        let path = path.ok_or_else(refuse)?;
+        if host.contains('/') {
+            return Err(refuse());
+        }
+        (host, path.trim_start_matches('/'))
     };
 
     let path = path.trim_end_matches('/');
@@ -53,5 +60,24 @@ pub fn normalise(origin: &str) -> Result<Repo, ContractError> {
     if host.is_empty() || path.is_empty() {
         return Err(refuse());
     }
-    Repo::try_from(format!("{host}/{path}").to_lowercase()).map_err(|_| refuse())
+    Repo::try_from(format!("{host}/{path}")).map_err(|_| refuse())
+}
+
+/// `host` or `host:rest`, where a host in brackets may hold `:`. Returns
+/// the host, with any brackets, and what follows its `:`.
+fn split_host(s: &str) -> Option<(&str, Option<&str>)> {
+    if s.starts_with('[') {
+        let end = s.find(']')?;
+        let (host, rest) = s.split_at(end + 1);
+        if rest.is_empty() {
+            Some((host, None))
+        } else {
+            rest.strip_prefix(':').map(|after| (host, Some(after)))
+        }
+    } else {
+        Some(match s.split_once(':') {
+            Some((host, after)) => (host, Some(after)),
+            None => (s, None),
+        })
+    }
 }

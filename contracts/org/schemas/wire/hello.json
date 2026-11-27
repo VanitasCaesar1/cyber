@@ -17,9 +17,7 @@
       "$ref": "../common.json#/$defs/https_url"
     },
     "hub_version": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 40
+      "$ref": "../common.json#/$defs/version"
     }
   },
   "required": [
