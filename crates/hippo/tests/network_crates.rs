@@ -17,8 +17,11 @@ use std::path::{Path, PathBuf};
 /// Crates that move bytes over HTTP or WebSocket. Most clients and servers
 /// reach one of the first eleven; the rest speak the protocols on their own
 /// sockets. `httparse` is a backstop: almost every hand-written HTTP/1 or
-/// WebSocket handshake parses with it.
-const BANNED: [&str; 40] = [
+/// WebSocket handshake parses with it. `curl-sys` and `libgit2-sys` bind C
+/// libraries that speak HTTP themselves (git2's default features fetch
+/// over https). The test sees crates only: C code a crate doesn't name and
+/// hand-written `std::net` code are outside it.
+const BANNED: [&str; 42] = [
     "reqwest",
     "hyper",
     "h2",
@@ -59,6 +62,8 @@ const BANNED: [&str; 40] = [
     "websocket-base",
     "may_minihttp",
     "httparse",
+    "curl-sys",
+    "libgit2-sys",
 ];
 
 /// Whether `name` is banned. Cargo treats `-` and `_` in names alike.
