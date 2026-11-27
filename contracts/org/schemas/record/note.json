@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "record/note.json",
+  "title": "A note, or a plan (a note with plan)",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.json"
+    },
+    {
+      "if": {
+        "required": [
+          "purged"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "sha256"
+              ]
+            },
+            {
+              "required": [
+                "size"
+              ]
+            }
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "sha256",
+          "size"
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "brain": {
+      "type": "string",
+      "pattern": "^(?:team|member):"
+    },
+    "path": {
+      "$ref": "../common.json#/$defs/note_path"
+    },
+    "deleted": {
+      "type": "boolean"
+    },
+    "sha256": {
+      "$ref": "../common.json#/$defs/sha256"
+    },
+    "size": {
+      "$ref": "../common.json#/$defs/count"
+    },
+    "plan": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "$ref": "../common.json#/$defs/member_id"
+        },
+        "status": {
+          "enum": [
+            "draft",
+            "active",
+            "done",
+            "dropped"
+          ]
+        },
+        "repos": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "../common.json#/$defs/repo"
+          }
+        },
+        "members": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "../common.json#/$defs/member_id"
+          }
+        }
+      },
+      "required": [
+        "owner",
+        "status",
+        "repos",
+        "members"
+      ],
+      "additionalProperties": false
+    },
+    "purged": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "../common.json#/$defs/time"
+        },
+        "by": {
+          "$ref": "../common.json#/$defs/member_id"
+        }
+      },
+      "required": [
+        "at",
+        "by"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "path",
+    "deleted"
+  ],
+  "unevaluatedProperties": false
+}

@@ -1,0 +1,20 @@
+{
+  "protocol": "HIPPO_V1",
+  "id": "01J000000000000000000000N3",
+  "brain": "team:platform",
+  "seq": 9,
+  "version": 2,
+  "base_version": 1,
+  "written_at": "2026-11-27T13:04:00.000Z",
+  "author": "01J00000000000000000000051",
+  "via": "hub",
+  "drafted_by": "person",
+  "hippo_version": "hub-0.1.0",
+  "path": "leaked.md",
+  "deleted": false,
+  "purged": {
+    "at": "2026-11-27T13:10:00.000Z",
+    "by": "01J000000000000000000000D1"
+  },
+  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}

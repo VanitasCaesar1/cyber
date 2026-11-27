@@ -220,7 +220,7 @@ How it fits the existing code:
 *   **No flattening.** serde ignores `deny_unknown_fields` on a struct with a `#[serde(flatten)]` field, so each record type repeats the envelope's fields, written once in a macro. Every type uses `deny_unknown_fields`.
 *   **`protocol`** is a field of every top-level type here, because the envelope has it, so the org types don't go through `records.rs`'s `save` and `load`, which add `protocol` and `hippo_version` themselves. They reuse its `check_protocol`.
 *   **`time`** uses a custom `time::serde` format with three fractional digits that refuses any offset but `Z`. The existing `rfc3339` format writes no fraction.
-*   **`ulid`**: the newtype checks the string against the pattern above before calling `Ulid::from_string`, which accepts lower case and silently drops bits when the first character is above `7`.
+*   **`ulid`**: the newtype checks the string against the pattern above and keeps it as written. It doesn't go through the `ulid` crate's `Ulid::from_string`, which accepts lower case and silently drops bits when the first character is above `7`.
 *   **`slug`** reuses `packs::files::is_slug`, with the 40-character limit added. It and `check_protocol` are `pub(crate)`, which a module in the same crate can call, so neither changes.
 *   **No I/O.** The module parses and writes values; reading and writing the files is `org-sync.md`'s and `org-context.md`'s. Whether `util::write_atomic` becomes public for `hippo-sync` is `org-sync.md`'s decision.
 

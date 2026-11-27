@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "common.json",
+  "title": "Shared definitions of the org brain's contracts",
+  "$defs": {
+    "protocol": {
+      "const": "HIPPO_V1"
+    },
+    "ulid": {
+      "type": "string",
+      "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+    },
+    "member_id": {
+      "$ref": "#/$defs/ulid"
+    },
+    "slug": {
+      "type": "string",
+      "maxLength": 40,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "stream": {
+      "type": "string",
+      "pattern": "^(?:team:(?=.{1,40}$)[a-z0-9]+(?:-[a-z0-9]+)*|member:[0-7][0-9A-HJKMNP-TV-Z]{25}|inbox:[0-7][0-9A-HJKMNP-TV-Z]{25})$"
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^(?!/)(?!.*//)(?!.*/$)(?!(?:.*/)?\\.\\.?(?:/|$))(?!.*\\.hippo\\.json$)[^\\\\\\u0000-\\u001f\\u007f-\\u009f]+$"
+    },
+    "note_path": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/path"
+        },
+        {
+          "type": "string",
+          "pattern": "\\.md$"
+        }
+      ]
+    },
+    "file_path": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/path"
+        },
+        {
+          "type": "string",
+          "not": {
+            "type": "string",
+            "pattern": "\\.md$"
+          }
+        }
+      ]
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "time": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "nullable_count": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/count"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "repo": {
+      "type": "string",
+      "maxLength": 300,
+      "pattern": "^(?!.*\\.git$)[^/\\s?#\\\\\\p{Lu}]+(?:/[^/\\s?#\\\\\\p{Lu}]+)+$"
+    },
+    "via": {
+      "type": "string",
+      "pattern": "^(?:cli|app|hub-page|hub|mcp:[a-z0-9-]{1,40})$"
+    },
+    "drafted_by": {
+      "enum": [
+        "person",
+        "agent"
+      ]
+    },
+    "content_type": {
+      "type": "string",
+      "maxLength": 127,
+      "pattern": "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+$"
+    },
+    "https_url": {
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^https://\\S+$"
+    },
+    "hippo_version": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^(?:hub-)?\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$"
+    }
+  }
+}

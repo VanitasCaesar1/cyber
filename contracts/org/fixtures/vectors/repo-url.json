@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "input": "https://github.com/Acme/API.git",
+      "output": "github.com/acme/api"
+    },
+    {
+      "input": "http://git.example.com/acme/api",
+      "output": "git.example.com/acme/api"
+    },
+    {
+      "input": "ssh://git@github.com:22/acme/api.git",
+      "output": "github.com/acme/api"
+    },
+    {
+      "input": "git://git.example.com/acme/api.git",
+      "output": "git.example.com/acme/api"
+    },
+    {
+      "input": "git@github.com:acme/api.git",
+      "output": "github.com/acme/api"
+    },
+    {
+      "input": "github.com:acme/api",
+      "output": "github.com/acme/api"
+    },
+    {
+      "input": "https://user:pass@gitlab.example.com/group/sub/api.git/",
+      "output": "gitlab.example.com/group/sub/api"
+    },
+    {
+      "input": "https://github.com/acme/api/",
+      "output": "github.com/acme/api"
+    },
+    {
+      "input": "https://github.com/acme/api.git/",
+      "output": "github.com/acme/api"
+    },
+    {
+      "input": "HTTPS://GitHub.com/acme/api",
+      "output": "github.com/acme/api"
+    }
+  ],
+  "refused": [
+    "",
+    "file:///home/shu/api.git",
+    "/home/shu/api",
+    "../api",
+    "https://github.com/acme/api?tab=readme",
+    "https://github.com/acme/api#readme",
+    "https://github.com",
+    "ftp://example.com/acme/api",
+    "C:\\Users\\shu\\api"
+  ]
+}

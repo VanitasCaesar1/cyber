@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- The org brain's shared contracts: `contracts/org/` holds a JSON Schema for each record and body the org hub and hippo exchange, with fixtures both sides test against, and `hippo_core::org` holds their Rust types. Nothing uses them yet ([design](docs/designs/org-contracts.md)).
+- A test that fails if hippo's engine, or any workspace crate but the community feed server, reaches an HTTP or WebSocket crate.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.

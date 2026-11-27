@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wire/changes.json",
+  "title": "One page of a stream",
+  "type": "object",
+  "properties": {
+    "stream": {
+      "$ref": "../common.json#/$defs/stream"
+    },
+    "head": {
+      "$ref": "../common.json#/$defs/count"
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "$ref": "result.json"
+      }
+    },
+    "next_after": {
+      "$ref": "../common.json#/$defs/count"
+    }
+  },
+  "required": [
+    "stream",
+    "head",
+    "changes"
+  ],
+  "additionalProperties": false
+}

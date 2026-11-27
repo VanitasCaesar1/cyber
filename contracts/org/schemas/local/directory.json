@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "local/directory.json",
+  "title": "$HIPPO_HOME/mirror/<org_id>/directory.json",
+  "type": "object",
+  "properties": {
+    "protocol": {
+      "$ref": "../common.json#/$defs/protocol"
+    },
+    "api": {
+      "$ref": "../common.json#/$defs/count"
+    },
+    "version": {
+      "$ref": "../common.json#/$defs/count"
+    },
+    "members": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "member_id": {
+            "$ref": "../common.json#/$defs/member_id"
+          },
+          "display_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254,
+            "pattern": "@"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "admin",
+              "member"
+            ]
+          }
+        },
+        "required": [
+          "member_id",
+          "display_name",
+          "email",
+          "role"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "teams": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "$ref": "../common.json#/$defs/slug"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 500
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "../common.json#/$defs/member_id"
+            }
+          },
+          "leaders": {
+            "type": "array",
+            "items": {
+              "$ref": "../common.json#/$defs/member_id"
+            }
+          }
+        },
+        "required": [
+          "slug",
+          "description"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "repos": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "$ref": "../common.json#/$defs/repo"
+          },
+          "team": {
+            "$ref": "../common.json#/$defs/slug"
+          }
+        },
+        "required": [
+          "repo",
+          "team"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "protocol",
+    "api",
+    "version",
+    "members",
+    "teams",
+    "repos"
+  ],
+  "additionalProperties": false
+}

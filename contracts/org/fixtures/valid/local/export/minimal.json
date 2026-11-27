@@ -1,0 +1,8 @@
+{
+  "protocol": "HIPPO_V1",
+  "api": 1,
+  "org_id": "01J00000000000000000000006",
+  "stream": "team:platform",
+  "head": 21,
+  "exported_at": "2026-11-27T13:10:00.000Z"
+}

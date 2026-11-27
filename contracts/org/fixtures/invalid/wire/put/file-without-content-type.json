@@ -1,0 +1,9 @@
+{
+  "request_id": "01J000000000000000000000R7",
+  "stream": "member:01J00000000000000000000051",
+  "path": "specs/launch.pdf",
+  "base_version": 2,
+  "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "size": 41943040,
+  "drafted_by": "agent"
+}

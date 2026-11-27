@@ -1,0 +1,34 @@
+# The org brain's contracts
+
+The shapes that both the org hub (TypeScript) and hippo's Rust side read or write, defined once. The design is [docs/designs/org-contracts.md](../../docs/designs/org-contracts.md); the rules it serves are in [docs/designs/org-brain.md](../../docs/designs/org-brain.md).
+
+**What belongs here:** a shape that both sides read or write. A shape only one side touches belongs to the design that builds that side.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `api.json` | The hub API version these shapes describe |
+| `schemas/common.json` | Shared definitions: ids, slugs, streams, paths, times, counts, repository addresses |
+| `schemas/envelope.json` | The envelope every record carries |
+| `schemas/record/` | What the hub stores and serves: note, file, proposal, rule, a Message inbox entry |
+| `schemas/wire/` | The bodies `hippo-sync` exchanges with the hub |
+| `schemas/local/` | Files on a member's machine: the directory, a stream's mirror manifest, an export's `export.json` |
+| `fixtures/valid/<schema>/` | `minimal.json`, `full.json` (every optional field set), and more cases |
+| `fixtures/invalid/<schema>/` | One file per rule it breaks |
+| `fixtures/vectors/` | Inputs and expected outputs for the repository-address rule and the path rule |
+
+Every schema is JSON Schema draft 2020-12, and no object accepts a field its schema doesn't name. A `$id` is a relative name; nothing is fetched.
+
+## Who checks what
+
+- **Rust:** `crates/hippo-core/tests/org_contracts.rs` parses every valid fixture into its `hippo_core::org` type and writes it back equal as JSON, refuses every invalid one, and runs the vectors. It fails if a schema has no type or lacks `minimal.json`, `full.json` or an invalid fixture.
+- **The hub:** its contract test (added with `hub/`) validates the same fixtures against the schemas and runs the vectors through its own code.
+
+## Changing a contract
+
+1. Change the schema, its fixtures and the Rust type in one pull request, and, once `hub/` exists, the hub too.
+2. Until the hub is first deployed, `api` stays 1. After that, any change raises it.
+3. A design that needs a new shared shape adds its schema, fixtures and Rust type here.
+
+Every fixture is invented, as [AGENTS.md](../../AGENTS.md) requires. Ids and hashes are low-entropy (`01J00000000000000000000N01`, `aaaa…`) so secret scanners don't mistake them for keys.

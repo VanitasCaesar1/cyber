@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wire/link-request.json",
+  "title": "Asks for a download link",
+  "type": "object",
+  "properties": {
+    "stream": {
+      "$ref": "../common.json#/$defs/stream"
+    },
+    "path": {
+      "$ref": "../common.json#/$defs/path"
+    },
+    "version": {
+      "$ref": "../common.json#/$defs/count"
+    }
+  },
+  "required": [
+    "stream",
+    "path"
+  ],
+  "additionalProperties": false
+}

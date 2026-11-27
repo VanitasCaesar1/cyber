@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wire/hello.json",
+  "title": "Who the hub is and who the caller is",
+  "type": "object",
+  "properties": {
+    "api": {
+      "$ref": "../common.json#/$defs/count"
+    },
+    "org_id": {
+      "$ref": "../common.json#/$defs/ulid"
+    },
+    "member_id": {
+      "$ref": "../common.json#/$defs/member_id"
+    },
+    "lullaby_issuer": {
+      "$ref": "../common.json#/$defs/https_url"
+    },
+    "hub_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    }
+  },
+  "required": [
+    "api",
+    "org_id",
+    "member_id",
+    "lullaby_issuer",
+    "hub_version"
+  ],
+  "additionalProperties": false
+}

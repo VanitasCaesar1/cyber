@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wire/changes-request.json",
+  "title": "What a mirror asks for",
+  "type": "object",
+  "properties": {
+    "stream": {
+      "$ref": "../common.json#/$defs/stream"
+    },
+    "after": {
+      "$ref": "../common.json#/$defs/count"
+    },
+    "snapshot": {
+      "type": "boolean"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    }
+  },
+  "required": [
+    "stream",
+    "after",
+    "snapshot"
+  ],
+  "additionalProperties": false
+}

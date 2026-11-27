@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "record/file.json",
+  "title": "A file: any content but a note",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.json"
+    },
+    {
+      "if": {
+        "required": [
+          "purged"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "sha256"
+              ]
+            },
+            {
+              "required": [
+                "size"
+              ]
+            }
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "sha256",
+          "size"
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "brain": {
+      "type": "string",
+      "pattern": "^(?:team|member):"
+    },
+    "path": {
+      "$ref": "../common.json#/$defs/file_path"
+    },
+    "deleted": {
+      "type": "boolean"
+    },
+    "sha256": {
+      "$ref": "../common.json#/$defs/sha256"
+    },
+    "size": {
+      "$ref": "../common.json#/$defs/count"
+    },
+    "content_type": {
+      "$ref": "../common.json#/$defs/content_type"
+    },
+    "scan": {
+      "enum": [
+        "passed",
+        "unscanned"
+      ]
+    },
+    "purged": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "../common.json#/$defs/time"
+        },
+        "by": {
+          "$ref": "../common.json#/$defs/member_id"
+        }
+      },
+      "required": [
+        "at",
+        "by"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "path",
+    "deleted",
+    "content_type",
+    "scan"
+  ],
+  "unevaluatedProperties": false
+}

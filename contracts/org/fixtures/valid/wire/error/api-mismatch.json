@@ -1,0 +1,5 @@
+{
+  "code": "api_mismatch",
+  "message": "The hub serves API 2.",
+  "api": 2
+}

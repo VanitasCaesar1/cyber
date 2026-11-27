@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "record/inbox-message.json",
+  "title": "One recipient's copy of a Message, in their inbox stream",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.json"
+    }
+  ],
+  "properties": {
+    "brain": {
+      "type": "string",
+      "pattern": "^inbox:"
+    },
+    "message_id": {
+      "$ref": "../common.json#/$defs/ulid"
+    },
+    "from": {
+      "$ref": "../common.json#/$defs/member_id"
+    },
+    "to": {
+      "type": "string",
+      "pattern": "^(?:member:[0-7][0-9A-HJKMNP-TV-Z]{25}|team:(?=.{1,40}$)[a-z0-9]+(?:-[a-z0-9]+)*|org)$"
+    },
+    "kind": {
+      "enum": [
+        "info",
+        "needs_answer"
+      ]
+    },
+    "subject": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8000
+    },
+    "refs": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "note",
+              "file",
+              "proposal",
+              "rule"
+            ]
+          },
+          "id": {
+            "$ref": "../common.json#/$defs/ulid"
+          },
+          "version": {
+            "$ref": "../common.json#/$defs/count"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "sent_at": {
+      "$ref": "../common.json#/$defs/time"
+    },
+    "state": {
+      "enum": [
+        "unread",
+        "read",
+        "accepted",
+        "declined",
+        "expired",
+        "undeliverable"
+      ]
+    },
+    "read_at": {
+      "$ref": "../common.json#/$defs/time"
+    },
+    "answered_at": {
+      "$ref": "../common.json#/$defs/time"
+    },
+    "expires_at": {
+      "$ref": "../common.json#/$defs/time"
+    }
+  },
+  "required": [
+    "message_id",
+    "from",
+    "to",
+    "kind",
+    "subject",
+    "text",
+    "sent_at",
+    "state"
+  ],
+  "unevaluatedProperties": false
+}

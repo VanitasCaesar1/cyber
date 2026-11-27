@@ -1,0 +1,26 @@
+{
+  "valid": [
+    "a.md",
+    "webhooks/retries.md",
+    "specs/launch/spec.pdf",
+    "Notizen/Übersicht.md",
+    "data/2026.csv",
+    "a b/c d.md",
+    ".well-known/x.md",
+    "notes/x.hippo.jsonl"
+  ],
+  "refused": [
+    "",
+    "/a.md",
+    "a//b.md",
+    "a/",
+    "./a.md",
+    "a/./b.md",
+    "../a.md",
+    "a/../b.md",
+    "a\\b.md",
+    "a\u0001b.md",
+    "notes/x.hippo.json",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  ]
+}
