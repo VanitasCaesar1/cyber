@@ -48,7 +48,8 @@ pub fn normalise(origin: &str) -> Result<Repo, ContractError> {
         };
         let (host, path) = split_host(user_host).ok_or_else(refuse)?;
         let path = path.ok_or_else(refuse)?;
-        if host.contains('/') {
+        // A one-letter host is a Windows drive (`c:/users/…`), as git reads it.
+        if host.contains('/') || host.len() == 1 {
             return Err(refuse());
         }
         (host, path.trim_start_matches('/'))
@@ -68,6 +69,15 @@ pub fn normalise(origin: &str) -> Result<Repo, ContractError> {
 fn split_host(s: &str) -> Option<(&str, Option<&str>)> {
     if s.starts_with('[') {
         let end = s.find(']')?;
+        // Only an IPv6 address goes in brackets.
+        let inner = &s[1..end];
+        if inner.is_empty()
+            || !inner
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.')
+        {
+            return None;
+        }
         let (host, rest) = s.split_at(end + 1);
         if rest.is_empty() {
             Some((host, None))

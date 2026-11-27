@@ -245,6 +245,15 @@ fn the_api_version_matches_api_json() {
 #[test]
 fn a_time_written_from_rust_has_three_fractional_digits() {
     let at = time::macros::datetime!(2026-11-27 13:04:05.123_456 UTC);
-    let value = serde_json::to_value(common::Time::from(at)).unwrap();
+    let time = common::Time::try_from(at).unwrap();
+    let value = serde_json::to_value(time).unwrap();
     assert_eq!(value, "2026-11-27T13:04:05.123Z");
+    // It equals what it reads back as, nanoseconds and all.
+    let back: common::Time = serde_json::from_value(value).unwrap();
+    assert_eq!(back, time);
+    // A year that can't be written is refused, not written wrongly.
+    let negative = time::macros::datetime!(-0001-01-01 0:00 UTC);
+    assert!(common::Time::try_from(negative).is_err());
+    let tomorrow_utc = time::macros::datetime!(9999-12-31 23:00 -05:00);
+    assert!(common::Time::try_from(tomorrow_utc).is_err());
 }

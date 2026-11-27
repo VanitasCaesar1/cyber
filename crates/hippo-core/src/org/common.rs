@@ -292,7 +292,7 @@ const TIME: &[FormatItem<'static>] =
 pub struct Time(OffsetDateTime);
 
 impl Time {
-    /// The time. Anything finer than a millisecond is dropped when written.
+    /// The time, in UTC, to the millisecond.
     pub fn get(self) -> OffsetDateTime {
         self.0
     }
@@ -319,9 +319,18 @@ impl TryFrom<String> for Time {
     }
 }
 
-impl From<OffsetDateTime> for Time {
-    fn from(at: OffsetDateTime) -> Self {
-        Time(at.to_offset(time::UtcOffset::UTC))
+impl TryFrom<OffsetDateTime> for Time {
+    type Error = ContractError;
+    /// The time in UTC, cut to whole milliseconds so it equals what is
+    /// written. Refused outside the years 0 to 9999.
+    fn try_from(at: OffsetDateTime) -> Result<Self, ContractError> {
+        let utc = at
+            .checked_to_offset(time::UtcOffset::UTC)
+            .filter(|t| (0..=9999).contains(&t.year()))
+            .ok_or_else(|| err(format!("a time outside the years 0 to 9999: {at}")))?;
+        let ms = utc.nanosecond() / 1_000_000 * 1_000_000;
+        let utc = utc.replace_nanosecond(ms).map_err(|e| err(e.to_string()))?;
+        Ok(Time(utc))
     }
 }
 

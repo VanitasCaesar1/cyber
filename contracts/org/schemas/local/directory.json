@@ -31,7 +31,7 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 254,
-            "pattern": "@"
+            "pattern": "^[^\\ud800-\\udfff]*@[^\\ud800-\\udfff]*$"
           },
           "role": {
             "enum": [

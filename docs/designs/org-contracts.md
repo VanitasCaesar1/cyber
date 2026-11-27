@@ -121,9 +121,9 @@ contracts/org/
 **Normalising a repository address.** The org hooks (Rust) and the hub (TypeScript) both turn a git `origin` URL into a `repo`:
 1. Drop surrounding whitespace (`git remote get-url` ends with a newline), then lower-case the whole address. The code hosts we use treat owner and repository names case-insensitively.
 2. Accept `https://`, `http://`, `ssh://`, `git://` and scp-style `[user@]host:path` addresses. Refuse anything else, including `file://`, local paths, and addresses with a query string, a fragment, a backslash or inner whitespace.
-3. Drop the scheme, any user name and password, and any port in a URL; a port must be digits. A host in brackets (an IPv6 address) keeps its brackets. In an scp-style address everything after the host's `:` is the path, without its leading `/` characters, so `git@example.com:/srv/git/api.git` gives `example.com/srv/git/api`.
+3. Drop the scheme, any user name and password, and any port in a URL; a port must be digits. Only an IPv6 address may be in brackets, and it keeps them. In an scp-style address everything after the host's `:` is the path, without its leading `/` characters, so `git@example.com:/srv/git/api.git` gives `example.com/srv/git/api`. A one-letter scp host is a Windows drive (`C:/Users/…`), so it is refused.
 4. Drop trailing `/` characters, then a trailing `.git`, then trailing `/` characters again.
-5. The result is `host/path`, for example `github.com/acme/api`, at most 300 characters.
+5. The result is `host/path`, for example `github.com/acme/api`: at most 300 characters, with no empty segment and not ending in `.git`. Anything else is refused.
 
 hippo already reads origins in two places (`guard/check.rs` for allow entries and `rollup/work.rs`), with slightly different rules. They are left alone: changing them would change what existing guard allow entries match.
 
@@ -196,7 +196,7 @@ Every field but `request_id` is required on every record.
 ### Files on the member's machine
 
 **The directory**, `$HIPPO_HOME/mirror/<org_id>/directory.json`: `protocol`, `api`, `version` (`count`), and:
-*   `members`: `{member_id, display_name, email, role}`, where `display_name` is 1 to 64 characters, `email` at most 254, and `role` is `owner`, `admin` or `member`;
+*   `members`: `{member_id, display_name, email, role}`, where `display_name` is 1 to 64 characters, `email` 3 to 254 characters with an `@`, and `role` is `owner`, `admin` or `member`;
 *   `teams`: `{slug, description, members?, leaders?}`, where `description` is up to 500 characters and the two lists hold `member_id`s;
 *   `repos`: `{repo, team}`, where `team` is a `slug`.
 

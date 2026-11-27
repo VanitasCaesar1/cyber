@@ -1,7 +1,7 @@
 {
   "protocol": "HIPPO_V1",
   "id": "01J000000000000000000000N2",
-  "brain": "member:01J00000000000000000000051",
+  "brain": "team:platform",
   "seq": 7,
   "version": 3,
   "base_version": 2,

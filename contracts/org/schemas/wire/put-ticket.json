@@ -23,8 +23,13 @@
             },
             "headers": {
               "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[^\\ud800-\\udfff]*$"
+              },
               "additionalProperties": {
-                "type": "string"
+                "type": "string",
+                "pattern": "^[^\\ud800-\\udfff]*$"
               }
             },
             "expires_at": {

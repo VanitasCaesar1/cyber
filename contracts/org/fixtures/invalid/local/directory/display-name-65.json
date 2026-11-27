@@ -1,0 +1,15 @@
+{
+  "protocol": "HIPPO_V1",
+  "api": 1,
+  "version": 1,
+  "members": [
+    {
+      "member_id": "01J000000000000000000000D1",
+      "display_name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "email": "dana@example.com",
+      "role": "member"
+    }
+  ],
+  "teams": [],
+  "repos": []
+}
