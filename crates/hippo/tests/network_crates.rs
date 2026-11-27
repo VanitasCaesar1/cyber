@@ -16,8 +16,9 @@ use std::path::{Path, PathBuf};
 
 /// Crates that move bytes over HTTP or WebSocket. Most clients and servers
 /// reach one of the first eleven; the rest speak the protocols on their own
-/// sockets.
-const BANNED: [&str; 29] = [
+/// sockets. `httparse` is a backstop: almost every hand-written HTTP/1 or
+/// WebSocket handshake parses with it.
+const BANNED: [&str; 40] = [
     "reqwest",
     "hyper",
     "h2",
@@ -47,6 +48,17 @@ const BANNED: [&str; 29] = [
     "xitca-http",
     "trillium-http",
     "wtx",
+    "hreq",
+    "hreq-h1",
+    "hreq-h2",
+    "ratchet_rs",
+    "reqwless",
+    "oxhttp",
+    "quiche",
+    "websocket-codec",
+    "websocket-base",
+    "may_minihttp",
+    "httparse",
 ];
 
 /// Whether `name` is banned. Cargo treats `-` and `_` in names alike.
@@ -141,7 +153,8 @@ fn banned_paths(packages: &[Package], roots: &[String]) -> Vec<Vec<String>> {
         by_name.entry(p.name.as_str()).or_default().push(i);
     }
     // `name`, `name version` or `name version (source)`. Cargo writes the
-    // source only when two packages share a name and a version.
+    // source only when two packages share a name and a version, and writes
+    // a git source there without the `#commit` its package has.
     let resolve = |entry: &str| -> Option<usize> {
         let mut words = entry.splitn(3, ' ');
         let name = words.next()?;
@@ -152,7 +165,10 @@ fn banned_paths(packages: &[Package], roots: &[String]) -> Vec<Vec<String>> {
         let candidates = by_name.get(name)?;
         candidates.iter().copied().find(|&i| {
             version.is_none_or(|v| packages[i].version == v)
-                && source.is_none_or(|s| packages[i].source == s)
+                && source.is_none_or(|s| {
+                    let own = &packages[i].source;
+                    own == s || own.split_once('#').is_some_and(|(base, _)| base == s)
+                })
         })
     };
 
@@ -298,25 +314,30 @@ fn the_walk_finds_a_banned_crate_through_another_crate() {
     .unwrap();
     assert!(banned_paths(&packages(&clean), &["member".to_string()]).is_empty());
 
-    // A crate published with `_` in its name is matched, and an entry that
-    // matches no package fails the walk.
+    // A crate spelled with `_` where the list has `-` is matched, an entry
+    // that matches no package fails the walk, and so does a member missing
+    // from the lockfile.
     let odd: toml::Table = r#"
         [[package]]
         name = "member"
         version = "0.1.0"
-        dependencies = ["http_req", "ghost 9.9.9"]
+        dependencies = ["tokio_tungstenite", "ghost 9.9.9"]
 
         [[package]]
-        name = "http_req"
-        version = "0.14.0"
+        name = "tokio_tungstenite"
+        version = "0.1.0"
     "#
     .parse()
     .unwrap();
-    let paths = banned_paths(&packages(&odd), &["member".to_string()]);
-    assert!(paths.contains(&vec!["member".to_string(), "http_req".to_string()]));
+    let paths = banned_paths(
+        &packages(&odd),
+        &["member".to_string(), "absent".to_string()],
+    );
+    assert!(paths.contains(&vec!["member".to_string(), "tokio_tungstenite".to_string()]));
     assert!(paths
         .iter()
         .any(|p| p[0].contains("ghost 9.9.9 (no such package)")));
+    assert!(paths.contains(&vec!["absent (not in the lockfile)".to_string()]));
 
     // Two `fork 1.0.0`s from different sources: the member depends on the
     // registry one, which reaches `hyper`, and the git one comes first.
@@ -346,6 +367,41 @@ fn the_walk_finds_a_banned_crate_through_another_crate() {
     .unwrap();
     assert_eq!(
         banned_paths(&packages(&forked), &["member".to_string()]),
+        vec![vec![
+            "member".to_string(),
+            "fork".to_string(),
+            "hyper".to_string()
+        ]]
+    );
+
+    // The member depends on the git copy, written as Cargo writes it: the
+    // source without the package's `#commit`.
+    let git: toml::Table = r#"
+        [[package]]
+        name = "member"
+        version = "0.1.0"
+        dependencies = ["fork 1.0.0 (git+https://example.com/fork?rev=0000000)"]
+
+        [[package]]
+        name = "fork"
+        version = "1.0.0"
+        source = "registry+https://github.com/rust-lang/crates.io-index"
+
+        [[package]]
+        name = "fork"
+        version = "1.0.0"
+        source = "git+https://example.com/fork?rev=0000000#0000000000000000000000000000000000000000"
+        dependencies = ["hyper"]
+
+        [[package]]
+        name = "hyper"
+        version = "1.0.0"
+        source = "registry+https://github.com/rust-lang/crates.io-index"
+    "#
+    .parse()
+    .unwrap();
+    assert_eq!(
+        banned_paths(&packages(&git), &["member".to_string()]),
         vec![vec![
             "member".to_string(),
             "fork".to_string(),
