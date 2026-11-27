@@ -38,16 +38,18 @@ Status is `ok`, `warn` or `problem`. `doctor` exits 1 if any row is a `problem`,
 | `unindexed files` | | transcript files exist that the index does not hold: new since the last ingest, or sharing a session id with another file |
 | `sample tasks` | a task in `sample_tasks` needs more than `budget_bytes` | |
 | `last report` | the newest dreaming report starts with `status: failed` | |
-| `last success` | no success is recorded once a report exists, or `last_success` is older than 36 hours while the dream job is installed | `last_success` is older than 36 hours and the dream job is not installed. No dreaming run yet, or only dry runs, is `ok` (`not set up yet:`) |
+| `last success` | no success is recorded once a report exists, or `last_success` is older than 50 hours while the dream job is installed (a night missed) | `last_success` is older than 26 hours while the dream job is installed (last night's pass has not succeeded), or older than 36 hours without it. No dreaming run yet, or only dry runs, is `ok` (`not set up yet:`) |
 | `receipts` | a dreamed note matches neither hash of its newest applied receipt, within 24 hours of the change | the same mismatch found later than 24 hours after the change |
 | `snapshots` | a snapshot directory has no receipt (reports its total size) | |
 | `proposals` | | a proposal has no receipt, meaning its review failed |
-| `launchd` | | one job file is missing from `~/Library/LaunchAgents` (macOS only). Neither installed is `ok` (`not set up yet:`) |
+| `launchd` | launchd could not start an installed job (`launchctl print` says `job state = spawn failed`, or names a `last exit reason` such as `OS_REASON_CODESIGNING`), or its last run exited with a nonzero code (a job launchd has not loaded, or loaded from another file, is not judged) | one job file is missing from `~/Library/LaunchAgents` (macOS only). Neither installed is `ok` (`not set up yet:`) |
 | `sessions` | | more than half of the declared sessions that ended in the last 7 days left no trace: they ended `unspecified` (no notes, handoff or reason given to hippo) and their transcripts show neither a note edit nor a session-end command run in a shell (such as your own tool's `session-end`) |
 | `session records` | | a record cannot be read, an indexed session has no record (the detail names `hippo ingest --full`), or a derived record has no indexed session |
 | `model` | | `model_command` is empty, its program is not on `PATH` (then it is not run), or, with `--model`, the run failed. Without `--model` the row is `ok` and says `not checked` |
 
 ## Common problems
+
+**`launchd | problem`.** launchd could not start a job, or its last run failed. The detail names the job and the fix. A job launchd refused (often `OS_REASON_CODESIGNING`, after its binary was replaced by `cargo install` or a build) needs reloading: `launchctl bootout gui/$UID/<label>`, then `launchctl bootstrap gui/$UID ~/Library/LaunchAgents/<label>.plist`, or `hippo schedule install`. A run that exited with an error leaves its reason in `$HIPPO_HOME/logs/<label>.log`.
 
 **`launchd | warn`.** One of the two job files is missing. On a Mac, run `hippo schedule install`. On another system this check does not apply; `hippo schedule install` prints cron and systemd lines instead, see [Scheduling](scheduling.md).
 

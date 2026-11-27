@@ -181,6 +181,27 @@ json_string() {
 ) || die "installed $bin, but could not write $home/install.json and $home/bin-path"
 say "Recorded its sha256 in $home/install.json"
 
+# A launchd job holds on to the binary it was loaded with: once the file
+# is replaced, macOS can refuse to start it (launchctl print says `job
+# state = spawn failed`, `last exit reason = OS_REASON_CODESIGNING`) and
+# the night pass stops. Reload each hippo job that runs this binary.
+if [ "$os" = Darwin ]; then
+  for plist in "$HOME"/Library/LaunchAgents/dev.hippo.*.plist; do
+    [ -f "$plist" ] || continue
+    program=$(plutil -extract ProgramArguments.0 raw -o - "$plist" 2>/dev/null) || continue
+    [ "$program" = "$bin" ] || continue
+    label=$(basename "$plist" .plist)
+    uid=$(id -u)
+    launchctl bootout "gui/$uid/$label" >/dev/null 2>&1 || true
+    if launchctl bootstrap "gui/$uid" "$plist" >/dev/null 2>&1; then
+      say "Reloaded $label, so launchd runs the new binary"
+    else
+      say "Reload $label, so launchd runs the new binary:"
+      say "  launchctl bootout gui/\$(id -u)/$label; launchctl bootstrap gui/\$(id -u) $plist"
+    fi
+  done
+fi
+
 if [ "$app" = yes ]; then
   say ""
   if [ "$os" = Darwin ]; then

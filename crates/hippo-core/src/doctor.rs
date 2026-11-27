@@ -187,7 +187,7 @@ fn run_history(cfg: &Config, env: &Env) -> Report {
     checks.extend(opencode_check(cfg));
     checks.push(unindexed_check(cfg, index.as_ref()));
     if let Some(dir) = &env.launch_agents {
-        checks.push(launchd_jobs_check(dir, &["dev.hippo.ingest"], cfg));
+        checks.push(launchd_jobs_check(dir, &["dev.hippo.ingest"], cfg, env));
     }
     checks.extend(security_checks(cfg, None, env));
     Report { checks }
@@ -270,6 +270,31 @@ struct Env {
     /// The home folder whose agent settings the guard row reads; `None`
     /// skips them.
     user_home: Option<PathBuf>,
+    /// What launchd says about an installed job: `launchctl print
+    /// gui/$UID/<label>`'s output, `None` when launchd has no such job
+    /// loaded. `None` here (off macOS, and in tests that do not set it)
+    /// leaves the jobs' state unchecked.
+    launchctl_print: Option<LaunchctlPrint>,
+}
+
+/// Reads `launchctl print` for a job label.
+type LaunchctlPrint = Box<dyn Fn(&str) -> Option<String>>;
+
+/// `launchctl print gui/$UID/<label>`, or `None` when it fails (no such job
+/// loaded) or cannot run.
+#[cfg(target_os = "macos")]
+fn launchctl_print(label: &str) -> Option<String> {
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    let out = std::process::Command::new("launchctl")
+        .arg("print")
+        .arg(format!("gui/{uid}/{label}"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 impl Env {
@@ -292,6 +317,10 @@ impl Env {
             mcp_files: crate::config::user_home()
                 .map(|home| security::mcp_files(&home))
                 .unwrap_or_default(),
+            #[cfg(target_os = "macos")]
+            launchctl_print: Some(Box::new(launchctl_print)),
+            #[cfg(not(target_os = "macos"))]
+            launchctl_print: None,
         }
     }
 
@@ -341,7 +370,7 @@ fn run_with(cfg: &Config, ws: &Workspace, env: &Env) -> Report {
         }
     }
     if let Some(dir) = &env.launch_agents {
-        checks.push(launchd_check(dir, cfg));
+        checks.push(launchd_check(dir, cfg, env));
         if let Some(exe) = &env.exe {
             if has_other_pack(ws) {
                 if let Some(text) = schedule_warning(dir, exe) {
@@ -1047,30 +1076,46 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// `last_success` no older than 36 hours when the dream job is installed
-/// (a warning without it); absent counts only once a real (not dry)
+/// How long after its last success a scheduled night pass is late (a
+/// warning: one night missed by a little), and failed (a problem: a whole
+/// night missed).
+pub const LATE_HOURS: i64 = 26;
+pub const FAILED_HOURS: i64 = 50;
+
+/// `last_success`, with the dream job installed: a warning past
+/// [`LATE_HOURS`], a problem past [`FAILED_HOURS`]. Without the job, a
+/// warning past 36 hours. Absent counts only once a real (not dry)
 /// dreaming run has reported.
 fn last_success_check(ws: &Workspace, env: &Env, any_real_run: bool) -> Check {
     let state = DreamState::load(&ws.hippo_dir().join("dream-state.json")).ok();
+    let scheduled = env.job_installed("dev.hippo.dream") == Some(true);
     match state.and_then(|state| state.last_success) {
-        Some(at) if env.now - at > Duration::hours(36) => {
-            if env.job_installed("dev.hippo.dream") == Some(true) {
-                row(
-                    "last success",
-                    Status::Problem,
-                    format!("{}, over 36 hours ago", rfc3339(at)),
-                )
-            } else {
-                row(
-                    "last success",
-                    Status::Warn,
-                    format!(
-                        "{}, over 36 hours ago; no dream job runs it: run hippo dream, or hippo schedule install",
-                        rfc3339(at)
-                    ),
-                )
-            }
-        }
+        Some(at) if scheduled && env.now - at > Duration::hours(FAILED_HOURS) => row(
+            "last success",
+            Status::Problem,
+            format!(
+                "{}, over {FAILED_HOURS} hours ago: the scheduled night pass has missed a night; \
+                 the launchd row and $HIPPO_HOME/logs/dev.hippo.dream.log say why",
+                rfc3339(at)
+            ),
+        ),
+        Some(at) if scheduled && env.now - at > Duration::hours(LATE_HOURS) => row(
+            "last success",
+            Status::Warn,
+            format!(
+                "{}, over {LATE_HOURS} hours ago: last night's scheduled pass has not succeeded; \
+                 the launchd row and $HIPPO_HOME/logs/dev.hippo.dream.log say why",
+                rfc3339(at)
+            ),
+        ),
+        Some(at) if !scheduled && env.now - at > Duration::hours(36) => row(
+            "last success",
+            Status::Warn,
+            format!(
+                "{}, over 36 hours ago; no dream job runs it: run hippo dream, or hippo schedule install",
+                rfc3339(at)
+            ),
+        ),
         Some(at) => row("last success", Status::Ok, rfc3339(at)),
         None if any_real_run => row(
             "last success",
@@ -1285,19 +1330,139 @@ fn proposals_check(ws: &Workspace, receipts: &[Receipt]) -> Check {
 }
 
 /// Both launchd jobs' property lists, as `hippo schedule install` writes
-/// them. None installed is `not set up yet`; one
-/// of them missing is a warning.
-fn launchd_check(dir: &Path, cfg: &Config) -> Check {
-    launchd_jobs_check(dir, &["dev.hippo.ingest", "dev.hippo.dream"], cfg)
+/// them, and what launchd says about each. None installed is `not set up
+/// yet`; one of them missing is a warning; an installed job launchd could
+/// not start, or whose last run failed, is a problem.
+fn launchd_check(dir: &Path, cfg: &Config, env: &Env) -> Check {
+    launchd_jobs_check(dir, &["dev.hippo.ingest", "dev.hippo.dream"], cfg, env)
 }
 
-fn launchd_jobs_check(dir: &Path, labels: &[&str], cfg: &Config) -> Check {
+/// What `launchctl print gui/$UID/<label>` says about a job, as far as the
+/// doctor needs it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct JobState {
+    /// `path = …/LaunchAgents/<label>.plist`: the file launchd loaded it
+    /// from.
+    pub path: Option<String>,
+    /// `state = running`, `not running`, `spawn scheduled`, …
+    pub state: Option<String>,
+    /// `job state = spawn failed`, when launchd could not start it.
+    pub job_state: Option<String>,
+    /// `last exit code = 2`; `(never exited)` when it has not run.
+    pub last_exit_code: Option<String>,
+    /// `last exit reason = OS_REASON_CODESIGNING`, when launchd ended or
+    /// refused a start.
+    pub last_exit_reason: Option<String>,
+}
+
+impl JobState {
+    /// Reads the job's own top-level lines of `launchctl print`'s output
+    /// (one tab in; nested blocks are skipped).
+    pub fn parse(text: &str) -> JobState {
+        let mut out = JobState::default();
+        for line in text.lines() {
+            // The job's own fields are indented one level; deeper lines
+            // belong to nested blocks (environment, sockets, ...).
+            let depth = line.len() - line.trim_start_matches('\t').len();
+            if depth != 1 {
+                continue;
+            }
+            let Some((key, value)) = line.trim().split_once(" = ") else {
+                continue;
+            };
+            let value = Some(value.trim().to_owned());
+            match key.trim() {
+                "path" => out.path = value,
+                "state" => out.state = value,
+                "job state" => out.job_state = value,
+                "last exit code" => out.last_exit_code = value,
+                "last exit reason" => out.last_exit_reason = value,
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// Why the job is not running as it should, in words, or `None` when
+    /// it is fine (running, waiting for its next run, or not run yet).
+    pub fn problem(&self) -> Option<String> {
+        let failed = self
+            .job_state
+            .as_deref()
+            .is_some_and(|s| s.contains("spawn failed"));
+        let reason = self.last_exit_reason.as_deref();
+        if failed || reason.is_some() {
+            let why = match (failed, reason) {
+                (true, Some(r)) => format!("launchd could not start it (spawn failed, {r})"),
+                (true, None) => "launchd could not start it (spawn failed)".to_owned(),
+                (false, Some(r)) => format!("its last start ended with {r}"),
+                (false, None) => unreachable!("checked above"),
+            };
+            return Some(why);
+        }
+        let code = self.last_exit_code.as_deref()?;
+        // `0`, or `(never exited)` before its first run.
+        let first = code.split([' ', ':']).next().unwrap_or(code);
+        match first.parse::<i64>() {
+            Ok(0) | Err(_) => None,
+            Ok(n) => Some(format!("its last run exited with code {n}")),
+        }
+    }
+}
+
+/// The detail for an installed job that is not running as it should: what
+/// launchd says, and the step that reloads it.
+fn job_fix(label: &str, plist: &Path, why: &str, cfg: &Config) -> String {
+    let job = label.strip_prefix("dev.hippo.").unwrap_or(label);
+    let reload = format!(
+        "reload it: launchctl bootout gui/$UID/{label} && launchctl bootstrap gui/$UID {} \
+         (or hippo schedule install --job {job})",
+        plist.display()
+    );
+    if why.contains("exited with code") {
+        let log = cfg.home.join("logs").join(format!("{label}.log"));
+        format!("{label}: {why}; see {}", log.display())
+    } else {
+        format!("{label}: {why}; {reload}")
+    }
+}
+
+/// Whether two paths name the same file (`/var` and `/private/var` are one
+/// on macOS).
+fn same_file(a: &Path, b: &Path) -> bool {
+    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
+}
+
+fn launchd_jobs_check(dir: &Path, labels: &[&str], cfg: &Config, env: &Env) -> Check {
     let missing: Vec<&str> = labels
         .iter()
         .copied()
         .filter(|label| !dir.join(format!("{label}.plist")).is_file())
         .collect();
-    if missing.is_empty() {
+    // What launchd says about each installed job: only a job launchd
+    // loaded from this very file (another hippo home's job of the same
+    // name is not this one), and nothing when launchd has none loaded.
+    let mut problems = Vec::new();
+    if let Some(print) = &env.launchctl_print {
+        for label in labels.iter().filter(|l| !missing.contains(l)) {
+            let plist = dir.join(format!("{label}.plist"));
+            let Some(text) = print(label) else { continue };
+            let state = JobState::parse(&text);
+            let ours = state
+                .path
+                .as_deref()
+                .is_some_and(|p| same_file(Path::new(p), &plist));
+            if !ours {
+                continue;
+            }
+            if let Some(why) = state.problem() {
+                problems.push(job_fix(label, &plist, &why, cfg));
+            }
+        }
+    }
+    if !problems.is_empty() {
+        row("launchd", Status::Problem, problems.join("; "))
+    } else if missing.is_empty() {
         row(
             "launchd",
             Status::Ok,
@@ -1673,6 +1838,7 @@ mod tests {
             user_hook_files: Vec::new(),
             user_home: None,
             mcp_files: Vec::new(),
+            launchctl_print: None,
         }
     }
 
@@ -1864,20 +2030,155 @@ mod tests {
             .save(&path)
             .unwrap();
         assert_eq!(status(&report(&s), "last success"), Status::Ok);
-        state(datetime!(2026-11-06 23:59:59 UTC))
-            .save(&path)
-            .unwrap();
-        // Old: a problem only when the dream job should have run it.
+        // With the dream job installed: late past 26 hours, failed past 50.
         let jobs = ["dev.hippo.ingest", "dev.hippo.dream"];
+        let at = |hours: i64| {
+            state(NOW - Duration::hours(hours)).save(&path).unwrap();
+            (
+                status(&report_with_jobs(&s, &jobs), "last success"),
+                status(&report_with_jobs(&s, &[]), "last success"),
+            )
+        };
+        assert_eq!(at(25), (Status::Ok, Status::Ok));
         assert_eq!(
-            status(&report_with_jobs(&s, &jobs), "last success"),
-            Status::Problem
+            at(30),
+            (Status::Warn, Status::Ok),
+            "a missed night, 30 hours on"
         );
-        assert_eq!(
-            status(&report_with_jobs(&s, &[]), "last success"),
-            Status::Warn
+        assert_eq!(at(37), (Status::Warn, Status::Warn));
+        assert_eq!(at(51), (Status::Problem, Status::Warn));
+        let r = report_with_jobs(&s, &jobs);
+        assert!(
+            detail(&r, "last success").contains("dev.hippo.dream.log"),
+            "{r}"
         );
         assert_eq!(status(&report(&s), "last success"), Status::Warn);
+    }
+
+    /// `launchctl print gui/501/<label>` as launchd writes it: the job's
+    /// fields one tab in, nested blocks deeper.
+    fn launchctl_fixture(label: &str, fields: &str) -> String {
+        let path = format!("/Users/test/Library/LaunchAgents/{label}.plist");
+        launchctl_fixture_at(label, &path, fields)
+    }
+
+    fn launchctl_fixture_at(label: &str, path: &str, fields: &str) -> String {
+        format!(
+            "gui/501/{label} = {{\n\tactive count = 0\n\tpath = {path}\n\ttype = LaunchAgent\n{fields}\n\tprogram = /Users/test/.cargo/bin/hippo\n\targuments = {{\n\t\t/Users/test/.cargo/bin/hippo\n\t\tdream\n\t}}\n\tevent triggers = {{\n\t\tstate = 1\n\t\tlast exit code = 9\n\t}}\n\tspawn type = background (4)\n}}\n"
+        )
+    }
+
+    const RUNNING: &str = "\tstate = running\n\truns = 12\n\tpid = 4242\n\tlast exit code = 0";
+    const SPAWN_FAILED: &str = "\tstate = not running\n\truns = 9\n\tlast exit code = 0\n\tjob state = spawn failed\n\tlast exit reason = OS_REASON_CODESIGNING";
+    const EXIT_2: &str = "\tstate = not running\n\truns = 3\n\tlast exit code = 2";
+    const NEVER_RUN: &str = "\tstate = not running\n\truns = 0\n\tlast exit code = (never exited)";
+
+    #[test]
+    fn launchctl_print_says_running_failed_exited_or_not_run_yet() {
+        let state = |fields| JobState::parse(&launchctl_fixture("dev.hippo.dream", fields));
+        let running = state(RUNNING);
+        assert_eq!(running.state.as_deref(), Some("running"));
+        assert_eq!(running.problem(), None);
+        // The nested block's `state = 1` and `last exit code = 9` are not
+        // the job's.
+        assert_eq!(running.last_exit_code.as_deref(), Some("0"));
+
+        let failed = state(SPAWN_FAILED);
+        assert_eq!(failed.job_state.as_deref(), Some("spawn failed"));
+        assert_eq!(
+            failed.last_exit_reason.as_deref(),
+            Some("OS_REASON_CODESIGNING")
+        );
+        let why = failed.problem().unwrap();
+        assert!(
+            why.contains("spawn failed") && why.contains("OS_REASON_CODESIGNING"),
+            "{why}"
+        );
+
+        assert_eq!(
+            state(EXIT_2).problem().as_deref(),
+            Some("its last run exited with code 2")
+        );
+        let never = state(NEVER_RUN);
+        assert_eq!(never.last_exit_code.as_deref(), Some("(never exited)"));
+        assert_eq!(never.problem(), None);
+    }
+
+    #[test]
+    fn a_job_launchd_could_not_start_is_a_problem_with_its_reload() {
+        let cfg = setup().cfg;
+        let dir = tempfile::tempdir().unwrap();
+        for label in ["dev.hippo.ingest", "dev.hippo.dream"] {
+            write(&dir.path().join(format!("{label}.plist")), "<plist/>");
+        }
+        let agents = dir.path().to_path_buf();
+        let check = |ingest: Option<&'static str>, dream: Option<&'static str>| {
+            let agents = agents.clone();
+            let env = Env {
+                launchctl_print: Some(Box::new(move |label: &str| {
+                    let fields = if label == "dev.hippo.ingest" {
+                        ingest
+                    } else {
+                        dream
+                    };
+                    let path = agents.join(format!("{label}.plist"));
+                    fields.map(|f| launchctl_fixture_at(label, &path.display().to_string(), f))
+                })),
+                ..env()
+            };
+            launchd_check(dir.path(), &cfg, &env)
+        };
+
+        // Running, and waiting for its first night: ok.
+        let ok = check(Some(RUNNING), Some(NEVER_RUN));
+        assert_eq!(ok.status, Status::Ok, "{ok:?}");
+
+        // The binary was replaced and launchd refused it.
+        let failed = check(Some(RUNNING), Some(SPAWN_FAILED));
+        assert_eq!(failed.status, Status::Problem, "{failed:?}");
+        let d = &failed.detail;
+        assert!(
+            d.starts_with("dev.hippo.dream: launchd could not start it"),
+            "{d}"
+        );
+        assert!(d.contains("OS_REASON_CODESIGNING"), "{d}");
+        assert!(
+            d.contains("launchctl bootout gui/$UID/dev.hippo.dream")
+                && d.contains("launchctl bootstrap gui/$UID ")
+                && d.contains("dev.hippo.dream.plist")
+                && d.contains("hippo schedule install --job dream"),
+            "{d}"
+        );
+        assert!(!d.contains("dev.hippo.ingest"), "{d}");
+
+        // A run that failed: its log.
+        let exited = check(Some(EXIT_2), Some(RUNNING));
+        assert_eq!(exited.status, Status::Problem, "{exited:?}");
+        assert!(
+            exited
+                .detail
+                .contains("dev.hippo.ingest: its last run exited with code 2")
+                && exited.detail.contains("logs/dev.hippo.ingest.log"),
+            "{exited:?}"
+        );
+
+        // Not loaded at all: launchd says nothing, so the row does not
+        // judge it.
+        assert_eq!(check(Some(RUNNING), None).status, Status::Ok);
+
+        // A job of the same name loaded from another file (another hippo
+        // home's, or the real one under a test's scratch home) is not
+        // this one.
+        let elsewhere = Env {
+            launchctl_print: Some(Box::new(|label: &str| {
+                Some(launchctl_fixture(label, SPAWN_FAILED))
+            })),
+            ..env()
+        };
+        assert_eq!(
+            launchd_check(dir.path(), &cfg, &elsewhere).status,
+            Status::Ok
+        );
     }
 
     #[test]
@@ -2195,7 +2496,7 @@ mod tests {
     fn no_schedule_is_not_set_up_yet_and_half_a_schedule_a_warning() {
         let cfg = setup().cfg;
         let dir = tempfile::tempdir().unwrap();
-        let none = launchd_check(dir.path(), &cfg);
+        let none = launchd_check(dir.path(), &cfg, &env());
         assert_eq!(none.status, Status::Ok);
         assert!(
             none.detail.starts_with("not set up yet: no schedule")
@@ -2203,11 +2504,11 @@ mod tests {
             "{none:?}"
         );
         write(&dir.path().join("dev.hippo.ingest.plist"), "<plist/>");
-        let check = launchd_check(dir.path(), &cfg);
+        let check = launchd_check(dir.path(), &cfg, &env());
         assert_eq!(check.status, Status::Warn);
         assert!(check.detail.contains("dev.hippo.dream") && !check.detail.contains("ingest,"));
         write(&dir.path().join("dev.hippo.dream.plist"), "<plist/>");
-        assert_eq!(launchd_check(dir.path(), &cfg).status, Status::Ok);
+        assert_eq!(launchd_check(dir.path(), &cfg, &env()).status, Status::Ok);
         // Off macOS (no LaunchAgents directory given) there is no row.
         assert!(report(&setup()).check("launchd").is_none());
     }

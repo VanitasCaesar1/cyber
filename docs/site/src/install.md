@@ -12,6 +12,8 @@ curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.s
 
 The script picks the binary for your machine from the latest [release](https://github.com/VanitasCaesar1/hippo/releases), checks it against the release's published SHA-256 (and installs nothing when it does not match), and copies it to `~/.local/bin`, without `sudo`. It records the binary's path and checksum in `~/.hippo/install.json`, which `hippo doctor` checks the binary against later, and the path in `~/.hippo/bin-path`, which the plugins run (both 0600; `HIPPO_HOME` moves them). If that folder is not on your `PATH`, it prints the line that adds it. Set `HIPPO_INSTALL_DIR` to install somewhere else, or `HIPPO_VERSION` to pick a release. The Linux binaries are static (musl), so they need no system libraries.
 
+On macOS, when it replaces a binary that one of hippo's launchd jobs runs, it reloads that job (`launchctl bootout`, then `bootstrap`), and prints the two commands when it cannot: a job left on a replaced binary can be refused by macOS (`spawn failed`, `OS_REASON_CODESIGNING`), and the night pass stops.
+
 ## With Cargo
 
 With Rust 1.89 or later and a C compiler (hippo builds SQLite from source; on macOS the Xcode command line tools provide one):
@@ -21,6 +23,8 @@ cargo install --locked --git https://github.com/VanitasCaesar1/hippo hippo
 ```
 
 This puts a `hippo` binary in `~/.cargo/bin`. From a checkout of the repository, `cargo install --locked --path crates/hippo` does the same, and `cargo build --release -p hippo --locked` builds `target/release/hippo` without installing it.
+
+On macOS, if the schedule runs that binary, reload its jobs after `cargo install` replaces it, or macOS can refuse to start them: `hippo schedule install` does it. `hippo doctor`'s `launchd` row names a job launchd could not start and the step that reloads it.
 
 Check it:
 

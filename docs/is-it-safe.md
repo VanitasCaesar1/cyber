@@ -75,8 +75,8 @@ hippo starts no program from a hook except itself. The commands below start othe
 | The model command (`claude` by default) | `hippo dream` (also `--dry-run` and the scheduled one), `lessons scan`, `lessons propose`, `ask` without `--sources-only`, the pack review in `add` and `packs update`, `eval --with-model`, `doctor --model`, MCP `hippo_note_correction` | The night pass, rule drafts, their reviews and written answers |
 | `sandbox-exec` (macOS) or `bwrap` (Linux) | the model command | A file sandbox around it (see below) |
 | `git` | `hippo add` and `packs update` from a URL; `doctor`; team lessons; Hippo.app's Brief | Fetching a pack over https with hooks off (`init --bare`, `fetch --depth 1`, `ls-tree`, `cat-file`, `diff --no-index`); `rev-parse`, `ls-files`, `check-ignore` for checks; `log -1` and `config user.email` to say who shared a lesson; `remote get-url` |
-| `launchctl`, `id` | `hippo schedule install`, `uninstall`, `status` | Loading and unloading the two launchd jobs, `dev.hippo.ingest` and `dev.hippo.dream`, for your user |
-| `plutil` | `hippo add`, Hippo.app | Reading which binary the scheduled night pass runs |
+| `launchctl`, `id` | `hippo schedule install`, `uninstall`, `status`; `hippo doctor`; `install.sh` | Loading and unloading the two launchd jobs, `dev.hippo.ingest` and `dev.hippo.dream`, for your user; `doctor` reads each installed job's state (`launchctl print`); `install.sh` reloads a job that runs the binary it replaced |
+| `plutil` | `hippo add`, Hippo.app, `install.sh` | Reading which binary the scheduled night pass runs |
 | `curl`, `tar`, `pgrep` | `hippo app install` | Downloading Hippo.app, unpacking it, telling you to reopen it if it is running |
 | hippo itself | `hippo setup` (`init`, `hooks install`, `ingest`), Hippo.app (the commands behind its buttons) | Running hippo's own steps |
 | `open`, `ps`, `lsof`, `defaults`, `kill` | Hippo.app | Opening a session's thread, terminal or T3 Code; finding a running Codex session's folder; reading Reduce motion; stopping a hippo command it started that ran past its time limit |
