@@ -253,8 +253,8 @@ hippo-core org types ───► Rust test: every valid fixture parses and writ
 
 `crates/hippo/tests/network_crates.rs` reads `Cargo.lock` and `app/Cargo.lock`, found from `CARGO_MANIFEST_DIR`. It needs no network and runs no `cargo` subcommand.
 *   **Where it starts.** Every member listed in the `members` of `Cargo.toml` and `app/Cargo.toml` (both list members by name), except `hippo-feed`, the community feed server, and `hippo-sync`, once it exists. That covers `hippo-registry` and `hippo-theme` too, beyond the four crates the parent design names; new crates are covered unless someone exempts them.
-*   **What it walks.** Each package's `dependencies` in the lockfile, which are written `name`, `name version` or `name version (source)`.
-*   **What fails it.** Reaching any of `reqwest`, `hyper`, `h2`, `ureq`, `isahc`, `curl`, `attohttpc`, `surf`, `tungstenite`, `tokio-tungstenite` or `async-tungstenite`. The failure prints the path from the member to that crate.
+*   **What it walks.** Each package's `dependencies` in the lockfile, which are written `name`, `name version` or `name version (source)`. Cargo writes the source only when two packages share a name and a version, and the walk matches it, so a clean copy can't hide a networked one.
+*   **What fails it.** Reaching any of `reqwest`, `hyper`, `h2`, `ureq`, `isahc`, `curl`, `attohttpc`, `surf`, `tungstenite`, `tokio-tungstenite` or `async-tungstenite`, which most HTTP and WebSocket crates depend on, or one that speaks the protocols on its own sockets: `minreq`, `http-req`, `tiny_http`, `async-h1`, `awc`, `tokio-websockets`, `fastwebsockets`, `ws`, `soketto` or `websocket-lite`. A member missing from its lockfile fails it too. The failure prints the path from the member to that crate.
 *   **What it allows.** Crates that describe HTTP without moving bytes, such as `http`, `http-body` and Zed's `http_client` interface, which `app/Cargo.lock` reaches through `gpui`.
 *   **Stricter than asked.** A lockfile lists a member's normal, build and dev dependencies together, so a networked test-only crate also fails the test. That is intended.
 

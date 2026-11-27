@@ -14,8 +14,10 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Crates that move bytes over HTTP or WebSocket.
-const BANNED: [&str; 11] = [
+/// Crates that move bytes over HTTP or WebSocket. Most clients and servers
+/// reach one of the first eleven; the rest speak the protocols on their own
+/// sockets.
+const BANNED: [&str; 21] = [
     "reqwest",
     "hyper",
     "h2",
@@ -27,6 +29,16 @@ const BANNED: [&str; 11] = [
     "tungstenite",
     "tokio-tungstenite",
     "async-tungstenite",
+    "minreq",
+    "http-req",
+    "tiny_http",
+    "async-h1",
+    "awc",
+    "tokio-websockets",
+    "fastwebsockets",
+    "ws",
+    "soketto",
+    "websocket-lite",
 ];
 
 /// Workspace members that are meant to use the network.
@@ -36,6 +48,8 @@ const EXEMPT: [&str; 2] = ["hippo-feed", "hippo-sync"];
 struct Package {
     name: String,
     version: String,
+    /// `registry+…`, `git+…`, or empty for a path or workspace package.
+    source: String,
     /// Each entry as written: `name`, `name version` or
     /// `name version (source)`.
     dependencies: Vec<String>,
@@ -64,6 +78,11 @@ fn packages(lock: &toml::Table) -> Vec<Package> {
             name: p["name"].as_str().unwrap_or_default().to_string(),
             version: p
                 .get("version")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string(),
+            source: p
+                .get("source")
                 .and_then(|v| v.as_str())
                 .unwrap_or_default()
                 .to_string(),
@@ -107,23 +126,31 @@ fn banned_paths(packages: &[Package], roots: &[String]) -> Vec<Vec<String>> {
     for (i, p) in packages.iter().enumerate() {
         by_name.entry(p.name.as_str()).or_default().push(i);
     }
-    // `name`, `name version` or `name version (source)`.
+    // `name`, `name version` or `name version (source)`. Cargo writes the
+    // source only when two packages share a name and a version.
     let resolve = |entry: &str| -> Option<usize> {
-        let mut words = entry.split_whitespace();
+        let mut words = entry.splitn(3, ' ');
         let name = words.next()?;
+        let version = words.next();
+        let source = words
+            .next()
+            .and_then(|s| s.strip_prefix('(')?.strip_suffix(')'));
         let candidates = by_name.get(name)?;
-        match words.next() {
-            Some(version) => candidates
-                .iter()
-                .copied()
-                .find(|&i| packages[i].version == version),
-            None => candidates.first().copied(),
-        }
+        candidates.iter().copied().find(|&i| {
+            version.is_none_or(|v| packages[i].version == v)
+                && source.is_none_or(|s| packages[i].source == s)
+        })
     };
 
     let mut found = Vec::new();
     for root in roots {
-        let Some(&start) = by_name.get(root.as_str()).and_then(|c| c.first()) else {
+        // A workspace member has no source, which tells it from a published
+        // crate of the same name.
+        let Some(start) = by_name
+            .get(root.as_str())
+            .and_then(|c| c.iter().copied().find(|&i| packages[i].source.is_empty()))
+        else {
+            found.push(vec![format!("{root} (not in the lockfile)")]);
             continue;
         };
         let mut parent: BTreeMap<usize, usize> = BTreeMap::new();
@@ -249,4 +276,39 @@ fn the_walk_finds_a_banned_crate_through_another_crate() {
     .parse()
     .unwrap();
     assert!(banned_paths(&packages(&clean), &["member".to_string()]).is_empty());
+
+    // Two `fork 1.0.0`s from different sources: the member depends on the
+    // registry one, which reaches `hyper`, and the git one comes first.
+    let forked: toml::Table = r#"
+        [[package]]
+        name = "member"
+        version = "0.1.0"
+        dependencies = ["fork 1.0.0 (registry+https://github.com/rust-lang/crates.io-index)"]
+
+        [[package]]
+        name = "fork"
+        version = "1.0.0"
+        source = "git+https://example.com/fork#0000000000000000000000000000000000000000"
+
+        [[package]]
+        name = "fork"
+        version = "1.0.0"
+        source = "registry+https://github.com/rust-lang/crates.io-index"
+        dependencies = ["hyper"]
+
+        [[package]]
+        name = "hyper"
+        version = "1.0.0"
+        source = "registry+https://github.com/rust-lang/crates.io-index"
+    "#
+    .parse()
+    .unwrap();
+    assert_eq!(
+        banned_paths(&packages(&forked), &["member".to_string()]),
+        vec![vec![
+            "member".to_string(),
+            "fork".to_string(),
+            "hyper".to_string()
+        ]]
+    );
 }
