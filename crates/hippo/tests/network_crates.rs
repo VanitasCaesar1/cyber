@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 /// Crates that move bytes over HTTP or WebSocket. Most clients and servers
 /// reach one of the first eleven; the rest speak the protocols on their own
 /// sockets.
-const BANNED: [&str; 21] = [
+const BANNED: [&str; 29] = [
     "reqwest",
     "hyper",
     "h2",
@@ -30,7 +30,7 @@ const BANNED: [&str; 21] = [
     "tokio-tungstenite",
     "async-tungstenite",
     "minreq",
-    "http-req",
+    "http_req",
     "tiny_http",
     "async-h1",
     "awc",
@@ -39,7 +39,21 @@ const BANNED: [&str; 21] = [
     "ws",
     "soketto",
     "websocket-lite",
+    "actix-http",
+    "h3",
+    "ntex",
+    "ntex-http",
+    "ntex-h2",
+    "xitca-http",
+    "trillium-http",
+    "wtx",
 ];
+
+/// Whether `name` is banned. Cargo treats `-` and `_` in names alike.
+fn is_banned(name: &str) -> bool {
+    let name = name.replace('_', "-");
+    BANNED.iter().any(|b| b.replace('_', "-") == name)
+}
 
 /// Workspace members that are meant to use the network.
 const EXEMPT: [&str; 2] = ["hippo-feed", "hippo-sync"];
@@ -157,7 +171,7 @@ fn banned_paths(packages: &[Package], roots: &[String]) -> Vec<Vec<String>> {
         let mut seen: HashSet<usize> = HashSet::from([start]);
         let mut queue = VecDeque::from([start]);
         while let Some(at) = queue.pop_front() {
-            if BANNED.contains(&packages[at].name.as_str()) {
+            if is_banned(&packages[at].name) {
                 let mut path = vec![packages[at].name.clone()];
                 let mut step = at;
                 while let Some(&up) = parent.get(&step) {
@@ -169,11 +183,18 @@ fn banned_paths(packages: &[Package], roots: &[String]) -> Vec<Vec<String>> {
                 continue;
             }
             for dep in &packages[at].dependencies {
-                if let Some(next) = resolve(dep) {
-                    if seen.insert(next) {
-                        parent.insert(next, at);
-                        queue.push_back(next);
-                    }
+                // An entry that matches no package would hide a subgraph, so
+                // it fails the walk instead of being skipped.
+                let Some(next) = resolve(dep) else {
+                    found.push(vec![format!(
+                        "{} -> {dep} (no such package)",
+                        packages[at].name
+                    )]);
+                    continue;
+                };
+                if seen.insert(next) {
+                    parent.insert(next, at);
+                    queue.push_back(next);
                 }
             }
         }
@@ -276,6 +297,26 @@ fn the_walk_finds_a_banned_crate_through_another_crate() {
     .parse()
     .unwrap();
     assert!(banned_paths(&packages(&clean), &["member".to_string()]).is_empty());
+
+    // A crate published with `_` in its name is matched, and an entry that
+    // matches no package fails the walk.
+    let odd: toml::Table = r#"
+        [[package]]
+        name = "member"
+        version = "0.1.0"
+        dependencies = ["http_req", "ghost 9.9.9"]
+
+        [[package]]
+        name = "http_req"
+        version = "0.14.0"
+    "#
+    .parse()
+    .unwrap();
+    let paths = banned_paths(&packages(&odd), &["member".to_string()]);
+    assert!(paths.contains(&vec!["member".to_string(), "http_req".to_string()]));
+    assert!(paths
+        .iter()
+        .any(|p| p[0].contains("ghost 9.9.9 (no such package)")));
 
     // Two `fork 1.0.0`s from different sources: the member depends on the
     // registry one, which reaches `hyper`, and the git one comes first.
