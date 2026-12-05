@@ -1,10 +1,11 @@
 //! `hippo schedule install|uninstall|status`: the two launchd jobs.
 //!
 //! `dev.hippo.ingest` runs `hippo ingest` every `ingest_interval_minutes`
-//! and once at load, at background priority; `dev.hippo.dream` runs `hippo
-//! dream` at `dream_at`. Both run the absolute path of this `hippo` binary
-//! with the installing shell's `PATH` and `HOME`, and `HIPPO_HOME` when it
-//! is set, and write their output to `$HIPPO_HOME/logs/<label>.log`.
+//! and once at load; `dev.hippo.dream` runs `hippo dream` at `dream_at`.
+//! Both are background jobs (`Nice` 10, `ProcessType` `Background`) and run
+//! the absolute path of this `hippo` binary with the installing shell's
+//! `PATH` and `HOME`, and `HIPPO_HOME` when it is set, and write their
+//! output to `$HIPPO_HOME/logs/<label>.log`.
 //! `install` writes `~/Library/LaunchAgents/<label>.plist` and reloads each
 //! job with `launchctl bootout` (its failure ignored) and `launchctl
 //! bootstrap`; `uninstall` boots both out and removes the files; `status`
@@ -169,7 +170,7 @@ fn elsewhere(command: Command) -> Result<ExitCode> {
             println!(
                 "hippo does not install jobs on this system; it prints them. Use one of the two.\n"
             );
-            print!("{}", cron_text(&chosen));
+            print!("{}", cron_text(&chosen, cfg!(target_os = "linux")));
             println!();
             print!("{}", systemd_text(&chosen));
             println!("logs: {}", config.home.join("logs").display());
@@ -207,9 +208,20 @@ fn cron_when(when: When) -> String {
     }
 }
 
+/// What a cron line runs the job under: `nice -n 10`, and on Linux
+/// `ionice -c2 -n7` (best-effort IO, lowest priority). Other systems may
+/// have no `ionice`.
+fn cron_priority(linux: bool) -> &'static str {
+    if linux {
+        "nice -n 10 ionice -c2 -n7 "
+    } else {
+        "nice -n 10 "
+    }
+}
+
 /// A crontab block: one line per job, the environment inline, output
 /// appended to the job's log. `%` is special to cron, so it is escaped.
-fn cron_text(jobs: &[&Job]) -> String {
+fn cron_text(jobs: &[&Job], linux: bool) -> String {
     let mut out = String::from("# cron: add these lines with  crontab -e\n");
     for job in jobs {
         let env: Vec<String> = job
@@ -219,9 +231,10 @@ fn cron_text(jobs: &[&Job]) -> String {
             .collect();
         let args: Vec<String> = job.arguments.iter().map(|a| quote(a)).collect();
         let line = format!(
-            "{} {} {} >> {} 2>&1",
+            "{} {} {}{} >> {} 2>&1",
             cron_when(job.when),
             env.join(" "),
+            cron_priority(linux),
             args.join(" "),
             quote(&job.log)
         );
@@ -242,6 +255,12 @@ fn unit_quote(s: &str) -> String {
     )
 }
 
+/// The `[Service]` lines that put a job in the background. Best-effort IO
+/// at its lowest priority, not the `idle` class, which can starve a job
+/// on a busy disk.
+const SYSTEMD_PRIORITY: &str =
+    "Nice=10\nIOSchedulingClass=best-effort\nIOSchedulingPriority=7\nCPUWeight=20\n";
+
 /// A systemd user service and timer per job, and the commands that load
 /// them.
 fn systemd_text(jobs: &[&Job]) -> String {
@@ -252,7 +271,7 @@ fn systemd_text(jobs: &[&Job]) -> String {
         let what = job.arguments.last().map_or("", String::as_str);
         out.push_str(&format!("\n# ~/.config/systemd/user/{name}.service\n"));
         out.push_str(&format!(
-            "[Unit]\nDescription=hippo {what}\n\n[Service]\nType=oneshot\n"
+            "[Unit]\nDescription=hippo {what}\n\n[Service]\nType=oneshot\n{SYSTEMD_PRIORITY}"
         ));
         for (k, v) in &job.environment {
             out.push_str(&format!(
@@ -268,7 +287,6 @@ fn systemd_text(jobs: &[&Job]) -> String {
         ));
         let timer = match job.when {
             When::Every { seconds } => {
-                out.push_str("Nice=10\n");
                 let minutes = (seconds / 60).max(1);
                 format!("OnBootSec=1min\nOnUnitActiveSec={minutes}min\n")
             }
@@ -304,7 +322,7 @@ struct Job {
 /// When launchd runs a job.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum When {
-    /// Every so many seconds and once at load, at background priority.
+    /// Every so many seconds and once at load.
     Every { seconds: u64 },
     /// Daily at a time on the 24-hour clock.
     At { hour: u8, minute: u8 },
@@ -364,10 +382,6 @@ impl Job {
                 out.push_str(&format!("\t<integer>{seconds}</integer>\n"));
                 key(&mut out, "RunAtLoad");
                 out.push_str("\t<true/>\n");
-                key(&mut out, "Nice");
-                out.push_str("\t<integer>10</integer>\n");
-                key(&mut out, "ProcessType");
-                out.push_str("\t<string>Background</string>\n");
             }
             When::At { hour, minute } => {
                 key(&mut out, "StartCalendarInterval");
@@ -377,6 +391,12 @@ impl Job {
                 ));
             }
         }
+        // Both jobs run at background priority: launchd also throttles
+        // their disk use and keeps them off the performance cores.
+        key(&mut out, "Nice");
+        out.push_str("\t<integer>10</integer>\n");
+        key(&mut out, "ProcessType");
+        out.push_str("\t<string>Background</string>\n");
         key(&mut out, "EnvironmentVariables");
         out.push_str("\t<dict>\n");
         for (name, value) in &self.environment {
@@ -591,6 +611,11 @@ mod tests {
         ));
         assert!(!plist.contains("RunAtLoad") && !plist.contains("StartInterval</key>"));
         assert!(plist.contains("logs/dev.hippo.dream.log"));
+        // The nightly pass is a background job like ingest.
+        assert!(
+            plist.contains("\t<key>Nice</key>\n\t<integer>10</integer>\n\t<key>ProcessType</key>\n\t<string>Background</string>\n"),
+            "{plist}"
+        );
     }
 
     #[test]
@@ -636,19 +661,30 @@ mod tests {
     #[test]
     fn cron_lines_run_the_same_jobs_with_their_environment_and_logs() {
         let [ingest, dream] = both();
-        let text = cron_text(&[&ingest, &dream]);
+        let text = cron_text(&[&ingest, &dream], true);
         assert!(
             text.contains(
-                "*/15 * * * * PATH=/usr/bin:/bin HOME=/Users/me /Users/me/.cargo/bin/hippo ingest >> /Users/me/.hippo/logs/dev.hippo.ingest.log 2>&1\n"
+                "*/15 * * * * PATH=/usr/bin:/bin HOME=/Users/me nice -n 10 ionice -c2 -n7 /Users/me/.cargo/bin/hippo ingest >> /Users/me/.hippo/logs/dev.hippo.ingest.log 2>&1\n"
             ),
             "{text}"
         );
         assert!(text.contains("\n5 4 * * * PATH="), "{text}");
+        assert!(
+            text.contains(" nice -n 10 ionice -c2 -n7 /Users/me/.cargo/bin/hippo dream >> "),
+            "the nightly job is in the background too: {text}"
+        );
+        // Not every system has ionice.
+        let other = cron_text(&[&dream], false);
+        assert!(
+            other.contains(" nice -n 10 /Users/me/.cargo/bin/hippo dream"),
+            "{other}"
+        );
+        assert!(!other.contains("ionice"), "{other}");
         assert_eq!(cron_when(When::Every { seconds: 7200 }), "0 */2 * * *");
         // cron reads % as a line break; a value with spaces is quoted.
         let mut odd = ingest.clone();
         odd.environment = vec![("HOME".into(), "/home/a b%c".into())];
-        assert!(cron_text(&[&odd]).contains("HOME='/home/a b\\%c'"));
+        assert!(cron_text(&[&odd], true).contains("HOME='/home/a b\\%c'"));
     }
 
     #[test]
@@ -666,6 +702,10 @@ mod tests {
         ] {
             assert!(text.contains(line), "{line}\n{text}");
         }
+        // Both services run in the background, in the [Service] section.
+        let priority = "Type=oneshot\nNice=10\nIOSchedulingClass=best-effort\nIOSchedulingPriority=7\nCPUWeight=20\n";
+        assert_eq!(text.matches(priority).count(), 2, "{text}");
+        assert!(!text.contains("IOSchedulingClass=idle"), "{text}");
     }
 
     #[cfg(not(target_os = "macos"))]

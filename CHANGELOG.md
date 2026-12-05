@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **Every scheduled job runs at background priority.** On macOS only the ingest job did, and the cron lines had none. The launchd file for `dev.hippo.dream` now sets `Nice` 10 and `ProcessType` `Background`, both systemd services get `Nice=10`, best-effort IO at priority 7 and `CPUWeight=20`, and the printed cron lines run under `nice -n 10` (and `ionice -c2 -n7` on Linux). `hippo doctor` warns when an installed job file has no `ProcessType`; run `hippo schedule install` to rewrite them.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.

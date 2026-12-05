@@ -1463,11 +1463,37 @@ fn launchd_jobs_check(dir: &Path, labels: &[&str], cfg: &Config, env: &Env) -> C
     if !problems.is_empty() {
         row("launchd", Status::Problem, problems.join("; "))
     } else if missing.is_empty() {
-        row(
-            "launchd",
-            Status::Ok,
-            format!("{} installed", labels.join(" and ")),
-        )
+        // A job file from before every job ran in the background has no
+        // `ProcessType`.
+        let stale: Vec<&str> = labels
+            .iter()
+            .copied()
+            .filter(|label| {
+                fs::read_to_string(dir.join(format!("{label}.plist")))
+                    .is_ok_and(|text| !text.contains("<key>ProcessType</key>"))
+            })
+            .collect();
+        if stale.is_empty() {
+            row(
+                "launchd",
+                Status::Ok,
+                format!("{} installed", labels.join(" and ")),
+            )
+        } else {
+            row(
+                "launchd",
+                Status::Warn,
+                format!(
+                    "installed, but {} {} background priority; run hippo schedule install",
+                    stale.join(" and "),
+                    if stale.len() == 1 {
+                        "predates"
+                    } else {
+                        "predate"
+                    }
+                ),
+            )
+        }
     } else if missing.len() == labels.len() {
         let dream = if labels.contains(&"dev.hippo.dream") {
             format!(" and dreams at {}", cfg.dream_at)
@@ -1781,6 +1807,11 @@ mod tests {
         ws: Workspace,
     }
 
+    /// A job file as `hippo schedule install` writes it today, as far as
+    /// the doctor reads it.
+    const CURRENT_PLIST: &str =
+        "<plist><dict><key>ProcessType</key><string>Background</string></dict></plist>";
+
     fn setup() -> Setup {
         let home = tempfile::tempdir().unwrap();
         let root = tempfile::tempdir().unwrap();
@@ -1852,7 +1883,7 @@ mod tests {
         let _ = fs::remove_dir_all(&agents);
         fs::create_dir_all(&agents).unwrap();
         for label in labels {
-            write(&agents.join(format!("{label}.plist")), "<plist/>");
+            write(&agents.join(format!("{label}.plist")), CURRENT_PLIST);
         }
         let env = Env {
             launch_agents: Some(agents),
@@ -2109,7 +2140,7 @@ mod tests {
         let cfg = setup().cfg;
         let dir = tempfile::tempdir().unwrap();
         for label in ["dev.hippo.ingest", "dev.hippo.dream"] {
-            write(&dir.path().join(format!("{label}.plist")), "<plist/>");
+            write(&dir.path().join(format!("{label}.plist")), CURRENT_PLIST);
         }
         let agents = dir.path().to_path_buf();
         let check = |ingest: Option<&'static str>, dream: Option<&'static str>| {
@@ -2467,7 +2498,7 @@ mod tests {
         write(&exe, "x");
         let other = bin.path().join("old-hippo");
         write(&other, "x");
-        write(&agents.path().join("dev.hippo.ingest.plist"), "<plist/>");
+        write(&agents.path().join("dev.hippo.ingest.plist"), CURRENT_PLIST);
         let with = |program: &Path| {
             dream_plist(agents.path(), program);
             let env = Env {
@@ -2503,14 +2534,35 @@ mod tests {
                 && none.detail.contains("hippo schedule install"),
             "{none:?}"
         );
-        write(&dir.path().join("dev.hippo.ingest.plist"), "<plist/>");
+        write(&dir.path().join("dev.hippo.ingest.plist"), CURRENT_PLIST);
         let check = launchd_check(dir.path(), &cfg, &env());
         assert_eq!(check.status, Status::Warn);
         assert!(check.detail.contains("dev.hippo.dream") && !check.detail.contains("ingest,"));
-        write(&dir.path().join("dev.hippo.dream.plist"), "<plist/>");
+        write(&dir.path().join("dev.hippo.dream.plist"), CURRENT_PLIST);
         assert_eq!(launchd_check(dir.path(), &cfg, &env()).status, Status::Ok);
         // Off macOS (no LaunchAgents directory given) there is no row.
         assert!(report(&setup()).check("launchd").is_none());
+    }
+
+    #[test]
+    fn a_job_file_from_before_background_priority_is_a_warning() {
+        let cfg = setup().cfg;
+        let dir = tempfile::tempdir().unwrap();
+        write(&dir.path().join("dev.hippo.ingest.plist"), CURRENT_PLIST);
+        // The old dreaming job file had neither key.
+        write(&dir.path().join("dev.hippo.dream.plist"), "<plist/>");
+        let check = launchd_check(dir.path(), &cfg, &env());
+        assert_eq!(check.status, Status::Warn, "{check:?}");
+        assert!(
+            check
+                .detail
+                .contains("dev.hippo.dream predates background priority")
+                && !check.detail.contains("ingest")
+                && check.detail.contains("hippo schedule install"),
+            "{check:?}"
+        );
+        write(&dir.path().join("dev.hippo.dream.plist"), CURRENT_PLIST);
+        assert_eq!(launchd_check(dir.path(), &cfg, &env()).status, Status::Ok);
     }
 
     #[test]

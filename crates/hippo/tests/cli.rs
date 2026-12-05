@@ -36,7 +36,12 @@ impl Hippo {
         let agents = user_home.path().join("Library/LaunchAgents");
         fs::create_dir_all(&agents).unwrap();
         for label in ["dev.hippo.ingest", "dev.hippo.dream"] {
-            fs::write(agents.join(format!("{label}.plist")), "<plist/>").unwrap();
+            // Current job files carry ProcessType; doctor warns on one without.
+            fs::write(
+                agents.join(format!("{label}.plist")),
+                "<plist><key>ProcessType</key></plist>",
+            )
+            .unwrap();
         }
         let hippo = Hippo {
             home,
