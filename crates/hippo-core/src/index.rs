@@ -124,6 +124,32 @@ const REDACTIONS_DDL: &str = "\
 CREATE TABLE IF NOT EXISTS redactions(session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, n INTEGER NOT NULL, role TEXT NOT NULL, kind TEXT NOT NULL, example INTEGER NOT NULL, call INTEGER, PRIMARY KEY(session_id, ordinal, n)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS index_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;";
 
+/// What ingest remembers of a transcript file between ticks, so a file
+/// whose size, modification time and inode are as they were is not read
+/// and hashed again. The table is additive: `user_version` stays 2, and an
+/// older binary neither reads nor needs it. A row is trusted only while
+/// the index still holds the same `hash` for the path (an older binary that
+/// ingested the file since would have changed it), or `ignored` is set (a
+/// file of hippo's own model runs, which is never indexed).
+const FILE_STATS_DDL: &str = "\
+CREATE TABLE IF NOT EXISTS file_stats(path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, inode INTEGER NOT NULL, hash TEXT NOT NULL, parser TEXT NOT NULL, ignored INTEGER NOT NULL) WITHOUT ROWID;";
+
+/// A row of `file_stats`: the file as it was when ingest last judged it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileStat {
+    pub size: u64,
+    /// Modification time, in nanoseconds since the Unix epoch.
+    pub mtime_ns: i64,
+    /// The inode, or 0 where the platform has none.
+    pub inode: u64,
+    /// The hash ingest stored for the file (with its parser revision).
+    pub hash: String,
+    /// The parser revisions it was judged with: a parser change looks again.
+    pub parser: String,
+    /// The file was left out (hippo's own model run), not indexed.
+    pub ignored: bool,
+}
+
 impl Turn {
     /// The indexable form of a parsed turn: its text, and its tool name
     /// too, go through [`redact`].
@@ -308,6 +334,7 @@ impl Index {
             if create {
                 tune_for_writing(&conn)?;
                 ensure_redactions(&conn, false)?;
+                conn.execute_batch(FILE_STATS_DDL)?;
             }
         } else if version == FORMAT_1 {
             if create {
@@ -316,6 +343,7 @@ impl Index {
                 tx.execute_batch(UPGRADE_1_TO_2)?;
                 tx.commit()?;
                 ensure_redactions(&conn, false)?;
+                conn.execute_batch(FILE_STATS_DDL)?;
                 format = FORMAT_VERSION;
             }
         } else if version == 0 && empty {
@@ -327,6 +355,7 @@ impl Index {
             tx.execute_batch(DDL)?;
             tx.commit()?;
             ensure_redactions(&conn, true)?;
+            conn.execute_batch(FILE_STATS_DDL)?;
             format = FORMAT_VERSION;
         } else {
             let message = format!(
@@ -589,6 +618,71 @@ impl Index {
             .prepare_cached("SELECT transcript_path, file_hash FROM sessions")?;
         let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// What ingest remembered of each transcript file, by path as stored.
+    /// An index with no `file_stats` table gives none.
+    pub fn file_stats(&self) -> Result<HashMap<String, FileStat>> {
+        let has: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'file_stats')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has {
+            return Ok(HashMap::new());
+        }
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT path, size, mtime_ns, inode, hash, parser, ignored FROM file_stats",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                FileStat {
+                    size: row.get::<_, i64>(1)? as u64,
+                    mtime_ns: row.get(2)?,
+                    inode: row.get::<_, i64>(3)? as u64,
+                    hash: row.get(4)?,
+                    parser: row.get(5)?,
+                    ignored: row.get(6)?,
+                },
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Stores `stats` (replacing a path's row) and removes the rows of the
+    /// paths in `gone`, in one transaction. A reader-opened or older index
+    /// with no table is left alone.
+    pub fn save_file_stats(&mut self, stats: &[(String, FileStat)], gone: &[String]) -> Result<()> {
+        if self.format != FORMAT_VERSION || (stats.is_empty() && gone.is_empty()) {
+            return Ok(());
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        {
+            let mut put = tx.prepare_cached(
+                "INSERT OR REPLACE INTO file_stats(path, size, mtime_ns, inode, hash, parser, ignored) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for (path, s) in stats {
+                put.execute(params![
+                    path,
+                    s.size as i64,
+                    s.mtime_ns,
+                    s.inode as i64,
+                    s.hash,
+                    s.parser,
+                    s.ignored
+                ])?;
+            }
+            let mut del = tx.prepare_cached("DELETE FROM file_stats WHERE path = ?1")?;
+            for path in gone {
+                del.execute([path])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Every parsed session's file hash, tool and transcript path, by id:

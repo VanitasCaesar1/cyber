@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **An ingest tick no longer reads every transcript.** Ingest remembers each transcript file's size, modification time and inode in a new `file_stats` table of `index.sqlite`, and skips a file that matches without reading or hashing it. A file that differs is hashed as before and skipped when its hash is unchanged. `hippo ingest --full` ignores the table. The table is additive: the index format stays 2 and an older hippo opens the index as before. The first tick after a parser change reads every file once; a release that changes no parser does not.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.
