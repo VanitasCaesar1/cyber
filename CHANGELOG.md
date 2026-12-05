@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **The lessons scan finds failed tool results through the index.** `failed_results_since` read every turn to find the few that start `Exit code` or `<tool_use_error>`; it now asks the full-text index for turns that begin with those words first, and keeps its exact tests on the text, the role and the time, so it returns the same results. On an index made by another tokenizer it reads every turn as before. Nothing in the index changes.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.
