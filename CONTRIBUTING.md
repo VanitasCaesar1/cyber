@@ -13,6 +13,8 @@ cargo build -p hippo
 scripts/first-run-check.sh
 ```
 
+To profile hippo, build with `cargo build --profile profiling -p hippo`; the [contributing page on the docs site](docs/site/src/contributing.md#profiling) says how to sample it.
+
 `first-run-check.sh` walks a new user's first run on synthetic data in a temporary home and fails on any dead end. It sends nothing anywhere and touches nothing outside its temporary folder.
 
 To poke at hippo by hand without touching your own agents' history or `~/.hippo`, point `HOME` and `HIPPO_HOME` at a scratch folder and build a synthetic home there:

@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **A `profiling` build profile.** `cargo build --profile profiling -p hippo` builds the release code with line tables and symbols kept, so `sample`, Instruments and `perf` name Rust and SQLite functions instead of showing addresses. Releases still build with `--release`, unchanged.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.
