@@ -10,4 +10,17 @@
 - Never copy private data, transcripts or notes from any other project into this repository, including as test fixtures.
 - A change to what Hippo.app shows follows [The app's interface](CONTRIBUTING.md#the-apps-interface) in `CONTRIBUTING.md`.
 - Keep `README.md` honest about status.
-- One branch per change, pull request to `main`, squash merge, small diffs.
+
+## Git and GitHub
+
+People read [`CONTRIBUTING.md`](CONTRIBUTING.md); this is the same ground, shorter.
+
+- One change per pull request, squash-merged to `main`, small diffs. Split unrelated work into separate branches from `main` before committing; stack a pull request on another only when it needs that code, and say so in its description.
+- Branches are `<area>/<short-topic>`. Commit subjects follow `area: what changed` in lower case (see `git log`), at most 72 characters, with the why in the body. Every commit builds and passes the checks.
+- Use `.github/PULL_REQUEST_TEMPLATE.md` and the issue templates. Say which checks you ran and what you did not verify, and link issues with `Fixes #n`.
+- Use the Git identity of the person you work for. No AI author or co-author: no `Co-authored-by` trailer for an AI, and no "Generated with" line in commits or pull request descriptions.
+- Commit, push, open, merge or close pull requests only when the person you work for asks. Never push to `main` or force-push a shared branch.
+- The same goes for issues: open, comment on, label or close one only when asked. When you find something worth tracking, draft the issue (title and body) and let them file it or tell you to.
+- Label issues you file or triage with the repo's scheme: one kind (`bug`, `enhancement`, `maintenance`), `area:` labels, `os:` when platform specific, `urgency:` for bugs, and a `triage:` state (see `CONTRIBUTING.md`).
+- Tags, releases and the Homebrew formula are the owner's. Do not publish.
+- Report security problems privately (Security tab, "Report a vulnerability"), never in a public issue.
