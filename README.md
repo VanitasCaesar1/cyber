@@ -2,28 +2,45 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/hippo-mark-dark.svg">
-  <img src="brand/hippo-mark-light.svg" width="150" alt="hippo">
+  <img src="brand/hippo-mark-light.svg" width="120" alt="hippo">
 </picture>
 
 # hippo
 
 **Your coding agents learn while you sleep.**
 
-hippo reads every session your coding agents leave on your machine, turns what you had to correct into rules a second model checks against what happened, and starts each new session with the notes its task needs.
+hippo reads every session your coding agents leave on your machine, turns what you had to correct<br>into rules a second model checks against what happened, and starts each new session with the notes its task needs.
 
-[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757?style=flat-square)](#install)
-[![Codex plugin](https://img.shields.io/badge/Codex-plugin-111?style=flat-square)](#install)
-[![MCP](https://img.shields.io/badge/MCP-server-111?style=flat-square)](docs/mcp.md)
 [![Tests](https://img.shields.io/github/actions/workflow/status/VanitasCaesar1/hippo/ci.yml?branch=main&style=flat-square&label=tests)](https://github.com/VanitasCaesar1/hippo/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/github/v/release/VanitasCaesar1/hippo?style=flat-square&label=version&color=111)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-111?style=flat-square)](LICENSE)
 [![Runs locally](https://img.shields.io/badge/runs-locally-111?style=flat-square)](docs/is-it-safe.md)
+[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757?style=flat-square)](#install)
+[![Codex plugin](https://img.shields.io/badge/Codex-plugin-111?style=flat-square)](#install)
+[![MCP](https://img.shields.io/badge/MCP-server-111?style=flat-square)](docs/mcp.md)
 
-[Install](#install) · [Quick start](#quick-start) · [Compared](#hippo-claude-codes-memory-or-) · [Features](#features) · [How it works](#how-it-works) · [Is it safe?](docs/is-it-safe.md) · [Docs](https://vanitascaesar1.github.io/hippo/) · [FAQ](#faq)
+**[Website](https://vanitascaesar1.github.io/hippo/)** · [Live demo](https://vanitascaesar1.github.io/hippo/demo.html) · [Install](#install) · [Docs](https://vanitascaesar1.github.io/hippo/) · [Is it safe?](docs/is-it-safe.md) · [Compared](#hippo-claude-codes-memory-or-) · [FAQ](#faq) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
-<p align="center"><b><a href="https://vanitascaesar1.github.io/hippo/demo.html">Try the live demo</a></b>: Hippo.app's Morning and Brain in your browser, on made-up data.</p>
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/app-morning-light.jpg">
+  <img src="docs/assets/app-morning-dark.jpg" alt="Morning in Hippo.app: last night's pass read 58 sessions, drafted 4 rules waiting for you, fixed 4 notes and had 2 fixes rejected by the second model; on the right, the notes every new session now starts with" width="100%">
+</picture>
+
+<p align="center"><sub>Morning in Hippo.app, on the synthetic demo home in this repository. <a href="https://vanitascaesar1.github.io/hippo/demo.html">Try it in your browser.</a></sub></p>
+
+## In three lines
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.sh | sh
+hippo setup --yes          # in your project: a notes folder, your agent's hooks, the first index
+hippo schedule install     # index every 10 minutes, the night pass at 03:30
+```
+
+Or in Claude Code: `/plugin marketplace add VanitasCaesar1/hippo`, `/plugin install hippo@hippo`, then `/hippo:setup`. Every other way is under [Install](#install).
 
 ## Why hippo
 
@@ -32,22 +49,6 @@ Every session starts from zero, and each agent keeps its own memory, if any. You
 - **If you use one agent:** you stop repeating yourself. Correct it twice and hippo drafts the rule; you keep it or dismiss it, and the next session starts with it.
 - **If you run several agents or accounts:** Claude Code, Codex, Cursor and the rest read the same notes and the same rules, and you can ask whether any of them already solved what you are about to start.
 - **If you work in a team:** the notes are Markdown in your repository, every change has a receipt, and rules can go through a shared Inbox in git that each person keeps or dismisses.
-
-## hippo, Claude Code's memory, or …?
-
-Each of these is worth knowing; they answer different questions.
-
-| | **hippo** | **Built-in agent memory** (Claude Code `CLAUDE.md` and auto-memory, Cursor rules and memories, Codex `AGENTS.md`) | **[claude-mem](https://github.com/thedotmack/claude-mem)** | **[Basic Memory](https://github.com/basicmachines-co/basic-memory)** |
-|---|---|---|---|---|
-| **What it is** | Memory built nightly from every agent's transcripts, kept in your notes folder | A file or store each agent reads at start | A worker that turns each session's tool activity into observations with a second agent | A Markdown knowledge base that AI and people read and write through MCP |
-| **Who writes it** | Drafted from what happened; a second model confirms each change; you keep each rule | You, or the agent when it decides to | The observer agent, as you work | You and the AI, in the same files |
-| **Checked against what happened** | Yes: a fresh-context reviewer must confirm, with cited turns | No | Not described in its README | Not its aim |
-| **Across agents** | Reads 8 agents' history; 6 get the start block; any MCP client can ask | Each agent has its own | Several agents, per its README (Claude Code, Codex, OpenCode, Gemini and more) | Any MCP client |
-| **Where it lives** | `~/.hippo` and your repository's notes, plain files | The agent's own files | `~/.claude-mem` (SQLite), cloud sync opt-in; usage analytics on by default, per its README | Markdown on your disk; cloud optional |
-| **Undo** | A receipt and a snapshot per change, `hippo revert` | git, if committed | Not described in its README | Your files and git |
-| **Cost** | Model calls each night under your own agent login | Nothing extra | An observer model per its setup; a paid observer is offered | Free locally; paid cloud offered |
-
-**Pick hippo** when you want what your agents learn checked before it lands, shared across agents, and undoable. **Pick your agent's built-in memory** when one agent and a hand-kept file are enough. **Pick claude-mem** when you want every session's activity captured and searchable without keeping notes yourself. **Pick Basic Memory** when you want a knowledge base you and the AI write together. They combine: hippo reads whatever notes folder you point it at.
 
 ## Features
 
@@ -66,7 +67,7 @@ Each of these is worth knowing; they answer different questions.
 
 ## See it in action
 
-Taken from the synthetic demo project in this repository (`app/scripts/demo-home.sh`), not anyone's real work. The app screenshots follow your light or dark setting. The [live demo](https://vanitascaesar1.github.io/hippo/demo.html) runs Morning and Brain in the browser.
+Taken from the synthetic demo project in this repository (`app/scripts/demo-home.sh`), not anyone's real work. The app screenshots follow your light or dark setting.
 
 <table>
 <tr>
@@ -82,6 +83,22 @@ Taken from the synthetic demo project in this repository (`app/scripts/demo-home
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/app-brain-light.jpg"><img src="docs/assets/app-brain-dark.jpg" alt="Brain in Hippo.app: the notes as a map" width="100%"></picture><br>Brain in Hippo.app: the notes as a map, with what was fixed last night, what waits and what went stale, and the selected note's links.</td>
 </tr>
 </table>
+
+## hippo, Claude Code's memory, or …?
+
+Each of these is worth knowing; they answer different questions.
+
+| | **hippo** | **Built-in agent memory** (Claude Code `CLAUDE.md` and auto-memory, Cursor rules and memories, Codex `AGENTS.md`) | **[claude-mem](https://github.com/thedotmack/claude-mem)** | **[Basic Memory](https://github.com/basicmachines-co/basic-memory)** |
+|---|---|---|---|---|
+| **What it is** | Memory built nightly from every agent's transcripts, kept in your notes folder | A file or store each agent reads at start | A worker that turns each session's tool activity into observations with a second agent | A Markdown knowledge base that AI and people read and write through MCP |
+| **Who writes it** | Drafted from what happened; a second model confirms each change; you keep each rule | You, or the agent when it decides to | The observer agent, as you work | You and the AI, in the same files |
+| **Checked against what happened** | Yes: a fresh-context reviewer must confirm, with cited turns | No | Not described in its README | Not its aim |
+| **Across agents** | Reads 8 agents' history; 6 get the start block; any MCP client can ask | Each agent has its own | Several agents, per its README (Claude Code, Codex, OpenCode, Gemini and more) | Any MCP client |
+| **Where it lives** | `~/.hippo` and your repository's notes, plain files | The agent's own files | `~/.claude-mem` (SQLite), cloud sync opt-in; usage analytics on by default, per its README | Markdown on your disk; cloud optional |
+| **Undo** | A receipt and a snapshot per change, `hippo revert` | git, if committed | Not described in its README | Your files and git |
+| **Cost** | Model calls each night under your own agent login | Nothing extra | An observer model per its setup; a paid observer is offered | Free locally; paid cloud offered |
+
+**Pick hippo** when you want what your agents learn checked before it lands, shared across agents, and undoable. **Pick your agent's built-in memory** when one agent and a hand-kept file are enough. **Pick claude-mem** when you want every session's activity captured and searchable without keeping notes yourself. **Pick Basic Memory** when you want a knowledge base you and the AI write together. They combine: hippo reads whatever notes folder you point it at.
 
 ## Install
 
