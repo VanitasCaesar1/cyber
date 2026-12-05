@@ -213,6 +213,61 @@ fn start_at(
     task: Option<&str>,
     now: OffsetDateTime,
 ) -> Result<Session> {
+    let pending = begin_at(ws, tool, id, task, now)?;
+    pending.save_started()
+}
+
+/// A session being started whose record is not on disk yet: the session
+/// hook compiles its context from [`session`](Self::session), then saves
+/// the record once, with the context it printed ([`finish`](Self::finish)),
+/// or as [`start`] would have ([`save_started`](Self::save_started)) when
+/// the compile failed. Dropping it writes nothing. The record is the one
+/// read at [`begin`]: a write by another process in between is overwritten.
+#[derive(Debug)]
+#[must_use = "the record is written only by finish or save_started"]
+pub struct PendingStart {
+    path: PathBuf,
+    record: Session,
+}
+
+impl PendingStart {
+    /// The record [`start`] would write.
+    pub fn session(&self) -> &Session {
+        &self.record
+    }
+
+    /// Writes the record [`start`] would write.
+    pub fn save_started(self) -> Result<Session> {
+        self.record.save(&self.path)?;
+        Ok(self.record)
+    }
+
+    /// Writes the record once, as [`start`] then [`set_context_start`]
+    /// would leave it: `context_bytes_at_start` is `bytes` and
+    /// `context_start` is `text` unless a resumed record already has one.
+    pub fn finish(mut self, bytes: usize, text: &str) -> Result<Session> {
+        self.record.context_bytes_at_start = bytes;
+        if self.record.context_start.is_none() {
+            self.record.context_start = Some(text.to_owned());
+        }
+        self.record.save(&self.path)?;
+        Ok(self.record)
+    }
+}
+
+/// [`start`] without the write: the record it would save, to be saved by
+/// the returned [`PendingStart`]. Same errors as [`start`].
+pub fn begin(ws: &Workspace, tool: Tool, id: &str, task: Option<&str>) -> Result<PendingStart> {
+    begin_at(ws, tool, id, task, OffsetDateTime::now_utc())
+}
+
+fn begin_at(
+    ws: &Workspace,
+    tool: Tool,
+    id: &str,
+    task: Option<&str>,
+    now: OffsetDateTime,
+) -> Result<PendingStart> {
     if !is_valid_id(id) {
         return Err(Error::InvalidSessionId(id.to_owned()));
     }
@@ -239,8 +294,7 @@ fn start_at(
             derived: false,
         },
     };
-    record.save(&path)?;
-    Ok(record)
+    Ok(PendingStart { path, record })
 }
 
 /// Ends declared session `id` (`hippo session end`): `ended` is now;
@@ -1037,6 +1091,49 @@ mod tests {
             context_prompt: None,
             derived: false,
         }
+    }
+
+    #[test]
+    fn one_write_start_leaves_the_bytes_the_two_write_path_left() {
+        for resumed in [false, true] {
+            let old = tempfile::tempdir().unwrap();
+            let new = tempfile::tempdir().unwrap();
+            let (old_ws, new_ws) = (workspace(old.path()), workspace(new.path()));
+            if resumed {
+                // A declared record that already printed a block, then ended.
+                for ws in [&old_ws, &new_ws] {
+                    start_at(ws, Tool::Codex, "ab12cd34", Some("task"), at(START)).unwrap();
+                    set_context_start(ws, "ab12cd34", 7, Some("first block")).unwrap();
+                    end_at(ws, "ab12cd34", &[], Some("[[a]]"), None, at(START)).unwrap();
+                }
+            }
+            // Start then set_context_start: two saves.
+            start_at(&old_ws, Tool::ClaudeCode, "ab12cd34", None, at(START)).unwrap();
+            set_context_start(&old_ws, "ab12cd34", 42, Some("the block\n")).unwrap();
+            // The new path: one save.
+            let pending = begin_at(&new_ws, Tool::ClaudeCode, "ab12cd34", None, at(START)).unwrap();
+            assert!(resumed || !record_path(&new_ws, "ab12cd34").exists());
+            pending.finish(42, "the block\n").unwrap();
+            assert_eq!(
+                fs::read(record_path(&old_ws, "ab12cd34")).unwrap(),
+                fs::read(record_path(&new_ws, "ab12cd34")).unwrap(),
+                "resumed: {resumed}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pending_start_writes_nothing_until_saved() {
+        let new = tempfile::tempdir().unwrap();
+        let new_ws = workspace(new.path());
+        let pending = begin_at(&new_ws, Tool::ClaudeCode, "ab12cd34", None, at(START)).unwrap();
+        assert!(!record_path(&new_ws, "ab12cd34").exists());
+        let saved = pending.save_started().unwrap();
+        assert_eq!(saved.context_bytes_at_start, 0);
+        assert!(record_path(&new_ws, "ab12cd34").exists());
+        // Dropped without a save, nothing is written.
+        let _ = begin_at(&new_ws, Tool::ClaudeCode, "other", None, at(START)).unwrap();
+        assert!(!record_path(&new_ws, "other").exists());
     }
 
     #[test]

@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **The session-start hook writes the session record once.** It wrote the record, compiled the context, then wrote the record again with the context's size and text; it now compiles first and saves once, so the hook does one flush to disk fewer. The record on disk is the same, and a failed compile still leaves the started record.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.
