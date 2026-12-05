@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **The lessons pass reads your corrections once.** It read the turns of the scan window (7 days by default) for corrections it then threw away, before reading the 30 days it groups (all time for `hippo lessons backfill`). The lessons it finds and the session count it records are unchanged; `hippo lessons candidates` is unaffected.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.
