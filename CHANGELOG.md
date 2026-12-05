@@ -6,6 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- **Hook state is written with a cheaper sync on macOS.** A running session's record, its topic state and `lessons-asked.json` now use `fsync` instead of a full flush to the drive (`F_FULLFSYNC`, about 4 ms on the internal disk and more on a USB one), so each hook is faster. The files are byte for byte the same. After a power cut, not a crash, the newest of these writes can be lost, and the next hook or ingest writes it again. A session's end, with its handoff, is still fully flushed, as are notes, receipts, snapshots, proposals, packs, guard files, config, and dreaming and ingest state. Linux is unchanged.
 - **The session-start hook writes the session record once.** It wrote the record, compiled the context, then wrote the record again with the context's size and text; it now compiles first and saves once, so the hook does one flush to disk fewer. The record on disk is the same, and a failed compile still leaves the started record.
 
 ## [0.8.6] - 2026-11-27
