@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- **Hippo.app's Morning strip: the Night and Morning labels no longer overlap.** After a midnight pass the Night label ran into the Morning label, because the room it kept for them was a fixed 220 points. It now measures both labels in the window's font and text size, ends a gap before Morning, and drops "pass at" when they still cannot both fit; the Day label is cut with an ellipsis where the row is too narrow for all three.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.
