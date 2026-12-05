@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **A tick that indexes nothing no longer refreshes the rollup.** `hippo ingest` refreshed `rollup.sqlite` at the end of every run, and every 250 files during a long one, even when no file had changed. It now refreshes after a run that indexed or removed a file or ran with `--full`, when the file is missing or in another format, and when an earlier refresh did not finish (a `rollup.pending` file in the hippo home marks that; a successful refresh removes it). During a long run it refreshes every 250 files only if something was indexed since the last refresh. Incidents are still rebuilt in full when a session changes: they read every session of their window, so rebuilding them per session would change the rollup's format. A home with no incidents no longer rebuilds them on every tick. Linking delegated tasks to child sessions (from T3 Code's state) now waits for the next tick that indexes a file. The rollup's format is unchanged.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.
