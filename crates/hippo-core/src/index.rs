@@ -78,8 +78,21 @@ pub const OPENING_WINDOW: i64 = 12;
 /// The most sessions one format-1 scan of [`Index::turns`] looks for.
 const SCAN_CHUNK: usize = 500;
 
-/// The recall query, as the design gives it. Column 5 of `turns` is `text`.
-const RECALL_SQL: &str = "SELECT session_id, ordinal, role, ts, tool_name, snippet(turns, 5, '', '', '…', 24), bm25(turns) FROM turns WHERE turns MATCH ?1 ORDER BY bm25(turns), ts DESC LIMIT ?2";
+/// The recall order: best bm25 first, then newest, then session id and
+/// ordinal, so a full tie is stable however the index was built (row ids
+/// depend on ingest history). Written in `docs/site/src/architecture.md`
+/// ("Recall order"). Step one lists every match's row id and score by bm25
+/// alone, which the full-text index answers without reading the turns'
+/// content (it reads only the index and each match's size); the tie keys
+/// are read only for rows that tie ([`settle_group`]). Step two, below,
+/// runs `snippet()` for the rows that survive `LIMIT`. Column 5 of `turns`
+/// is `text`.
+const RANK_SQL: &str =
+    "SELECT rowid, bm25(turns) FROM turns WHERE turns MATCH ?1 ORDER BY bm25(turns)";
+
+/// Step two of recall: one ranked row's columns, with the snippet. The
+/// `MATCH` stays so `snippet()` knows the query.
+const RECALL_ROW_SQL: &str = "SELECT session_id, ordinal, role, ts, tool_name, snippet(turns, 5, '', '', '…', 24) FROM turns WHERE turns MATCH ?1 AND rowid = ?2";
 
 /// One indexable turn. Its text is [`Redacted`], so a turn cannot be built
 /// from raw transcript text (Invariant 2):
@@ -622,22 +635,25 @@ impl Index {
         };
         // One snapshot for both statements, so every hit's session is there.
         let snapshot = self.conn.unchecked_transaction()?;
-        let mut hits = {
-            let mut stmt = snapshot.prepare_cached(RECALL_SQL)?;
-            let rows = stmt.query_map(params![query, limit], |row| {
-                Ok(Hit {
-                    session: row.get(0)?,
-                    tool: String::new(),
-                    ordinal: row.get(1)?,
-                    role: row.get(2)?,
-                    ts: row.get(3)?,
-                    tool_name: row.get(4)?,
-                    snippet: row.get(5)?,
-                    score: row.get(6)?,
-                })
-            })?;
-            rows.collect::<rusqlite::Result<Vec<Hit>>>()?
-        };
+        let ranked = ranked_top(&snapshot, query, limit as usize)?;
+        let mut hits = Vec::with_capacity(ranked.len());
+        {
+            let mut stmt = snapshot.prepare_cached(RECALL_ROW_SQL)?;
+            for (rowid, score) in ranked {
+                hits.push(stmt.query_row(params![query, rowid], |row| {
+                    Ok(Hit {
+                        session: row.get(0)?,
+                        tool: String::new(),
+                        ordinal: row.get(1)?,
+                        role: row.get(2)?,
+                        ts: row.get(3)?,
+                        tool_name: row.get(4)?,
+                        snippet: row.get(5)?,
+                        score,
+                    })
+                })?);
+            }
+        }
         let mut tool_of = snapshot.prepare_cached("SELECT tool FROM sessions WHERE id = ?1")?;
         for hit in &mut hits {
             hit.tool = tool_of.query_row([&hit.session], |row| row.get(0))?;
@@ -1219,28 +1235,92 @@ impl Index {
         query: &str,
         mut keep: impl FnMut(&SessionTurn) -> bool,
     ) -> Result<Vec<SessionTurn>> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT session_id, ordinal, role, ts, tool_name, text FROM turns \
-             WHERE turns MATCH ?1 ORDER BY bm25(turns), ts DESC",
+        // Rank row ids first, so no sort carries every match's text; read a
+        // turn's text only when `keep` is about to see it.
+        // One snapshot for the whole walk, so a writer that re-ingests a
+        // session meanwhile cannot move or reuse a ranked row id.
+        let snapshot = self.conn.unchecked_transaction()?;
+        let mut ids: Vec<(i64, f64)> = rank_all(&snapshot, query)?;
+        let mut start = 0;
+        let mut stmt = snapshot.prepare_cached(
+            "SELECT session_id, ordinal, role, ts, tool_name, text FROM turns WHERE rowid = ?1",
         )?;
-        let mut rows = stmt.query([query])?;
         let mut turns = Vec::new();
-        while let Some(row) = rows.next()? {
-            let turn = SessionTurn {
-                session: row.get(0)?,
-                ordinal: row.get(1)?,
-                role: row.get(2)?,
-                ts: row.get(3)?,
-                tool_name: row.get(4)?,
-                text: row.get(5)?,
-            };
-            if !keep(&turn) {
-                break;
+        'search: while start < ids.len() {
+            let end = settle_group(&snapshot, &mut ids, start)?;
+            for &(id, _) in &ids[start..end] {
+                let turn = stmt.query_row([id], |row| {
+                    Ok(SessionTurn {
+                        session: row.get(0)?,
+                        ordinal: row.get(1)?,
+                        role: row.get(2)?,
+                        ts: row.get(3)?,
+                        tool_name: row.get(4)?,
+                        text: row.get(5)?,
+                    })
+                })?;
+                if !keep(&turn) {
+                    break 'search;
+                }
+                turns.push(turn);
             }
-            turns.push(turn);
+            start = end;
         }
         Ok(turns)
     }
+}
+
+/// Every match's `(rowid, bm25)`, best score first. Ties are in no
+/// particular order; [`settle_group`] orders them.
+fn rank_all(conn: &Connection, query: &str) -> Result<Vec<(i64, f64)>> {
+    let mut stmt = conn.prepare_cached(RANK_SQL)?;
+    let rows = stmt.query_map([query], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Orders the run of equal scores that starts at `ids[start]` by newest
+/// `ts`, then session id, then ordinal, reading them only when the run has
+/// more than one row. Returns where the run ends.
+fn settle_group(conn: &Connection, ids: &mut [(i64, f64)], start: usize) -> Result<usize> {
+    let score = ids[start].1;
+    let end = start + ids[start..].iter().take_while(|(_, s)| *s == score).count();
+    if end - start > 1 {
+        let mut key_of =
+            conn.prepare_cached("SELECT ts, session_id, ordinal FROM turns WHERE rowid = ?1")?;
+        let mut keyed = Vec::with_capacity(end - start);
+        for &(id, s) in &ids[start..end] {
+            let (ts, session, ordinal) = key_of.query_row([id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            })?;
+            keyed.push((ts, session, ordinal, id, s));
+        }
+        keyed.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| a.2.cmp(&b.2))
+        });
+        for (slot, (_, _, _, id, s)) in ids[start..end].iter_mut().zip(keyed) {
+            *slot = (id, s);
+        }
+    }
+    Ok(end)
+}
+
+/// The best `n` matches in recall order: best score, then newest, then
+/// session id and ordinal. The tie keys are read only for the rows tied
+/// at a score the cut reaches.
+fn ranked_top(conn: &Connection, query: &str, n: usize) -> Result<Vec<(i64, f64)>> {
+    let mut ids = rank_all(conn, query)?;
+    let mut start = 0;
+    while start < ids.len() && start < n {
+        start = settle_group(conn, &mut ids, start)?;
+    }
+    ids.truncate(n);
+    Ok(ids)
 }
 
 /// WAL mode, so readers and the one writer do not block each other, and
@@ -1664,6 +1744,85 @@ mod tests {
         assert_eq!(hits[0].tool_name.as_deref(), Some("Bash"));
         assert_eq!(hits[0].tool, "codex");
         assert!(index.recall("terraform", 20, false).unwrap().is_empty());
+    }
+
+    /// The recall query before the two-step change, kept to prove the order.
+    const OLD_RECALL_SQL: &str = "SELECT session_id, ordinal, role, ts, tool_name, snippet(turns, 5, '', '', '…', 24), bm25(turns) FROM turns WHERE turns MATCH ?1 ORDER BY bm25(turns), ts DESC LIMIT ?2";
+
+    type Row = (String, u32, String, String, Option<String>, String, f64);
+
+    #[test]
+    fn two_step_recall_keeps_the_one_step_order_and_snippets() {
+        let (_home, mut index) = open_new();
+        // Eight sessions: equal text at different times (ties on bm25 that
+        // `ts DESC` breaks), and longer or shorter turns around them.
+        for n in 0..8u32 {
+            let ts = format!("2026-11-0{}T03:00:00Z", 1 + (n * 5) % 8);
+            let longer = format!("retry {}", "pad ".repeat(n as usize));
+            index
+                .replace_session(
+                    &source(&format!("s{n}"), Tool::ClaudeCode, "/t/x.jsonl", "h"),
+                    &[
+                        turn(0, Role::User, &ts, None, "invoice webhook retry"),
+                        turn(1, Role::Assistant, &ts, None, &longer),
+                        turn(2, Role::Tool, &ts, Some("Bash"), "retry retry retry"),
+                    ],
+                )
+                .unwrap();
+        }
+        for query in ["\"invoice webhook retry\"", "\"retry\"", "retry OR invoice"] {
+            for limit in [1usize, 3, 7, 50] {
+                let two = index.recall(query, limit, true).unwrap();
+                let mut stmt = index.conn.prepare(OLD_RECALL_SQL).unwrap();
+                let one: Vec<Row> = stmt
+                    .query_map(params![query, limit as i64], |r| {
+                        Ok((
+                            r.get(0)?,
+                            r.get(1)?,
+                            r.get(2)?,
+                            r.get(3)?,
+                            r.get(4)?,
+                            r.get(5)?,
+                            r.get(6)?,
+                        ))
+                    })
+                    .unwrap()
+                    .collect::<rusqlite::Result<_>>()
+                    .unwrap();
+                let two: Vec<_> = two
+                    .into_iter()
+                    .map(|h| {
+                        (
+                            h.session,
+                            h.ordinal,
+                            h.role,
+                            h.ts,
+                            h.tool_name,
+                            h.snippet,
+                            h.score,
+                        )
+                    })
+                    .collect();
+                assert_eq!(one, two, "query {query}, limit {limit}");
+            }
+            // `search_turns` walks the same order, to the end.
+            let mut stmt = index
+                .conn
+                .prepare("SELECT session_id, ordinal FROM turns WHERE turns MATCH ?1 ORDER BY bm25(turns), ts DESC")
+                .unwrap();
+            let old: Vec<(String, u32)> = stmt
+                .query_map([query], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
+            let new: Vec<(String, u32)> = index
+                .search_turns(query, |_| true)
+                .unwrap()
+                .into_iter()
+                .map(|t| (t.session, t.ordinal))
+                .collect();
+            assert_eq!(old, new, "search_turns, query {query}");
+        }
     }
 
     #[test]
@@ -2575,6 +2734,89 @@ mod tests {
             .search_turns("\"absent\"", |_| true)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn a_full_tie_breaks_by_session_id_whatever_the_write_order() {
+        let (_home, mut index) = open_new();
+        // Written "second" first, so a row-id order would put it first.
+        for id in ["second", "first"] {
+            index
+                .replace_session(
+                    &source(id, Tool::ClaudeCode, &format!("/t/{id}.jsonl"), "h"),
+                    &[turn(
+                        0,
+                        Role::User,
+                        "2026-11-08T03:00:00Z",
+                        None,
+                        "tied words",
+                    )],
+                )
+                .unwrap();
+        }
+        for limit in [1usize, 2] {
+            let hits = index.recall("\"tied words\"", limit, true).unwrap();
+            assert_eq!(hits.len(), limit);
+            assert_eq!(hits[0].session, "first");
+        }
+        let walked = index.search_turns("\"tied words\"", |_| true).unwrap();
+        let ids: Vec<&str> = walked.iter().map(|t| t.session.as_str()).collect();
+        assert_eq!(ids, ["first", "second"]);
+        let one = index.search_turns("\"tied words\"", |_| false).unwrap();
+        assert!(one.is_empty());
+    }
+
+    #[test]
+    fn search_turns_reads_one_snapshot_while_a_writer_re_ingests() {
+        let (home, mut index) = open_new();
+        for (n, id) in ["a", "b", "c"].iter().enumerate() {
+            index
+                .replace_session(
+                    &source(id, Tool::ClaudeCode, &format!("/t/{id}.jsonl"), "h"),
+                    &[turn(
+                        0,
+                        Role::User,
+                        &format!("2026-11-0{}T03:00:00Z", n + 1),
+                        None,
+                        &format!("shared words {id}"),
+                    )],
+                )
+                .unwrap();
+        }
+        let q = "\"shared words\"";
+        let quiet: Vec<(String, u32)> = index
+            .search_turns(q, |_| true)
+            .unwrap()
+            .into_iter()
+            .map(|t| (t.session, t.ordinal))
+            .collect();
+        assert_eq!(quiet.len(), 3);
+        let mut writer = Index::open(home.path(), true).unwrap();
+        let mut first = true;
+        let busy: Vec<(String, u32)> = index
+            .search_turns(q, |_| {
+                if first {
+                    first = false;
+                    writer
+                        .replace_session(
+                            &source("c", Tool::ClaudeCode, "/t/c.jsonl", "h2"),
+                            &[turn(
+                                0,
+                                Role::User,
+                                "2026-11-09T03:00:00Z",
+                                None,
+                                "other text",
+                            )],
+                        )
+                        .unwrap();
+                }
+                true
+            })
+            .unwrap()
+            .into_iter()
+            .map(|t| (t.session, t.ordinal))
+            .collect();
+        assert_eq!(busy, quiet);
     }
 
     /// The format-1 schema, as it was written before `turn_keys`.

@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **`hippo recall` is faster for a common word.** It read every match's row to break score ties by time and ran `snippet()` on all of them before applying the limit. It now ranks row ids by score alone, reads times only for tied rows, and builds snippets only for the hits it returns. The order is unchanged, and a full tie (same score and time) now breaks by session id and turn number, so it is the same however the index was built. `search_turns` likewise reads a turn's text only when its caller is about to see it. The index file is not changed.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.
