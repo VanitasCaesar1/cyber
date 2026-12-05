@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **`hippo view strip`, `view map` and `view note` skip the repeats scan.** They computed the repeats figure and threw it away, and the scan reads every turn in the index, so on a large index each call took over a minute. Of the view commands, only `view morning`, which shows the figure, still computes it, and Hippo.app is unchanged. The output of all four commands is unchanged.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.
