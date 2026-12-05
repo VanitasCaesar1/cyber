@@ -65,6 +65,8 @@ pub mod packs;
 pub mod perms;
 pub mod records;
 pub mod redact;
+#[cfg(test)]
+mod redact_reference;
 pub mod resume;
 pub mod rollup;
 pub mod runners;

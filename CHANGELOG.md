@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **Redaction is checked against a frozen copy of itself.** A test now redacts about 330 KB of generated text (5 MB with `--ignored`), including Unicode, UUIDs beside phone and Aadhaar-shaped digits, and every shape in the fixtures, with the live code and a frozen copy of today's rules, and fails at the first byte or counted match that differs. A later speed-up of redaction has to leave its output and its counts as they are; a deliberate rule change has to update the copy with a design doc. Nothing in the shipped binary changes.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.
