@@ -74,7 +74,7 @@ Open an issue first. A new feature or contract starts as a design doc in [`docs/
 - Add a line under *Unreleased* in [`CHANGELOG.md`](CHANGELOG.md) for anything a user would notice.
 - Answer every review comment with a change or a reason. Pull requests are squash-merged; the squash commit takes the pull request's title and description.
 
-Tags and releases are made by the owner.
+Tags and releases are made by the owner. To prepare one, branch `release/<version>` and run `scripts/bump-version.sh <old> <new>`. It rewrites the version in every file that names it (the manifests, both lock files, the plugin lock files, the docs, `install.sh`, the landing page and the issue template) and leaves `CHANGELOG.md` and the other design docs alone. Then write the CHANGELOG section for the new version and run `scripts/release.sh <new> --no-build`. In every mode, including the tag jobs, it fails when a manifest (the app's included) or a hippo crate in `Cargo.lock` or `app/Cargo.lock` is not the new version. Run by hand as `--no-build` (not in GitHub Actions) it also fails when the CHANGELOG section is missing or has no entries, or when a file outside the CHANGELOG, the lock files, design docs and Rust comments still names the previous version. The script can edit `app/Cargo.lock` but cannot always check it offline, so run `cargo metadata --locked` in `app/` before you push.
 
 ## Style
 

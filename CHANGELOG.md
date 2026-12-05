@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **Releases have a version script and a stricter check.** `scripts/bump-version.sh <old> <new>` moves the version in every file that names it, and `scripts/release.sh <new> --no-build` now also stops when the app's version or a hippo crate in either lock file is wrong, and (run by hand) when the CHANGELOG section for the release is missing or empty or any file still names the previous version, so a mismatch fails before the tag instead of in the tag build.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.
