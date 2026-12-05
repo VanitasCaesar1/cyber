@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **A generator of synthetic history for benchmarks.** `hippo-bench gen --scale S|M|L --seed N <dir>` (a new crate that is never published) writes Claude Code transcripts with sub-agent folders, Codex rollouts and an OpenCode database, all invented and marked synthetic, with failing tool calls, corrections and secret-shaped strings for redaction to remove. The same scale and seed always give the same bytes, so a speed-up can be measured on the same history before and after. Nothing in hippo itself changes.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.
