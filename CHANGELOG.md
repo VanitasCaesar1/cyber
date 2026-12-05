@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- **`hippo ingest --full` silently dropped sessions whose transcript was gone.** Agents delete old transcripts, and `--full` rebuilds the index from the files on disk, so it lost every such session; the index can hold the only copy. It now counts the parsed sessions whose transcript no longer exists and refuses, changing nothing, printing how many (by tool, with their dates). `hippo ingest --full --drop-missing` rebuilds anyway. It checks again after reading the files and before the swap, so it also refuses when a session would be lost for another reason (a transcript root removed from the config, a file that no longer parses, a transcript deleted while the rebuild ran), and it refuses, rather than going on, when it cannot read the index to check. It also refuses when the disk beside the index has less free space than the index's size plus a tenth. The index format is unchanged. The docs no longer call the index a cache you can delete, and the index-format error no longer sends you to `--full` without saying what it drops.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.

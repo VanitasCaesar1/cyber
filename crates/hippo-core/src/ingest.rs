@@ -32,6 +32,13 @@
 //! it stay. One bad file does not stop an ingest of gigabytes. A failed
 //! `derive` is a warning as well. An index error ends the ingest.
 //!
+//! `full` first checks that it loses nothing and has the disk it needs
+//! ([`crate::full_guard`]): it refuses, changing nothing, when the index
+//! holds parsed sessions whose transcript no longer exists (agents delete
+//! old transcripts, and the index may hold the only copy), unless the person
+//! asked to drop them ([`ingest_full_dropping_missing`]), and when the free
+//! space beside the index is less than the index's size plus a tenth.
+//!
 //! With `full` the sessions are written into a new index that
 //! [`Index::rebuild`] swaps in at the end, and every file is parsed. (That
 //! index starts empty, so a file that fails to parse has no old rows in it.)
@@ -145,6 +152,18 @@ pub fn ingest(cfg: &Config, ws: Option<&Workspace>, full: bool) -> Result<Ingest
     ingest_with(cfg, ws, full, &adapters::all())
 }
 
+/// A full ingest that a person asked to drop the indexed sessions whose
+/// transcripts no longer exist (`hippo ingest --full --drop-missing`),
+/// calling `on` after each file when it is given. [`ingest`] with `full`
+/// refuses in that case ([`Error::FullIngestRefused`]).
+pub fn ingest_full_dropping_missing(
+    cfg: &Config,
+    ws: Option<&Workspace>,
+    on: Option<&mut dyn FnMut(&Progress)>,
+) -> Result<IngestSummary> {
+    run_with(cfg, ws, true, true, &adapters::all(), on)
+}
+
 /// [`ingest`], calling `on` after each file.
 pub fn ingest_with_progress(
     cfg: &Config,
@@ -172,6 +191,17 @@ fn run(
     ws: Option<&Workspace>,
     full: bool,
     adapters: &[Box<dyn Adapter>],
+    on: Option<&mut dyn FnMut(&Progress)>,
+) -> Result<IngestSummary> {
+    run_with(cfg, ws, full, false, adapters, on)
+}
+
+fn run_with(
+    cfg: &Config,
+    ws: Option<&Workspace>,
+    full: bool,
+    drop_missing: bool,
+    adapters: &[Box<dyn Adapter>],
     mut on: Option<&mut dyn FnMut(&Progress)>,
 ) -> Result<IngestSummary> {
     fs::create_dir_all(&cfg.home).map_err(|e| Error::io_at(&cfg.home, e))?;
@@ -191,8 +221,18 @@ fn run(
     // From here the lock is held until `lock` drops, at the end.
 
     let counts = if full {
+        crate::full_guard::check(&cfg.home, drop_missing)?;
         Index::rebuild(&cfg.home, |index| {
-            walk(cfg, ws, adapters, full, index, &HashMap::new(), on.take())
+            let counts = walk(cfg, ws, adapters, full, index, &HashMap::new(), on.take())?;
+            // The early check saw only which transcripts exist. Count what
+            // the rebuild really lost before it is swapped in.
+            if !drop_missing {
+                let lost = index.sessions_lost_from(&cfg.home.join(crate::index::FILE_NAME))?;
+                if lost > 0 {
+                    return Err(crate::full_guard::refusal_for_lost(lost));
+                }
+            }
+            Ok(counts)
         })?
     } else {
         let mut index = Index::open(&cfg.home, true)?;
@@ -1061,8 +1101,9 @@ mod tests {
         fs::remove_file(env.root.join("c.fake")).unwrap();
 
         // Every file is parsed again, and the records they derive are the
-        // ones already written.
-        assert_eq!(env.ingest(true), done(2, 0, 0));
+        // ones already written. The person asked to drop what is gone.
+        let summary = run_with(&env.cfg, Some(&env.ws), true, true, &env.adapters, None).unwrap();
+        assert_eq!(summary, done(2, 0, 0));
         assert_eq!(
             env.home_files(),
             [
@@ -1119,9 +1160,96 @@ mod tests {
         drop(conn);
 
         let err = ingest_with(&env.cfg, Some(&env.ws), false, &env.adapters).unwrap_err();
-        assert!(err.to_string().contains("run hippo ingest --full"), "{err}");
+        assert!(
+            err.to_string().contains("rebuild with hippo ingest --full"),
+            "{err}"
+        );
         assert_eq!(env.ingest(true), done(3, 0, 0));
         assert_eq!(env.ingest(false), done(0, 3, 0));
+    }
+
+    #[test]
+    fn a_full_ingest_refuses_to_drop_sessions_whose_transcript_is_gone() {
+        let env = Env::new();
+        env.three_files();
+        env.ingest(false);
+        fs::remove_file(env.root.join("a.fake")).unwrap();
+        let before = fs::read(env.cfg.home.join("index.sqlite")).unwrap();
+
+        let err = ingest_with(&env.cfg, Some(&env.ws), true, &env.adapters).unwrap_err();
+        assert!(matches!(err, Error::FullIngestRefused(_)), "{err}");
+        let message = err.to_string();
+        assert!(
+            message.contains("would drop 1 indexed session "),
+            "{message}"
+        );
+        assert!(message.contains("--drop-missing"), "{message}");
+        // Nothing changed: the index is the same file and still finds the session.
+        assert_eq!(fs::read(env.cfg.home.join("index.sqlite")).unwrap(), before);
+        assert_eq!(env.index().recall("alpha", 20, false).unwrap().len(), 2);
+        assert!(!env.cfg.home.join("index.sqlite.tmp").exists());
+
+        // A plain ingest is not refused and keeps the session.
+        env.ingest(false);
+        assert_eq!(env.index().recall("alpha", 20, false).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_full_ingest_refuses_when_a_root_was_removed_from_the_config() {
+        let env = Env::new();
+        env.three_files();
+        env.ingest(false);
+        let before = fs::read(env.cfg.home.join("index.sqlite")).unwrap();
+        // The files all exist, but no adapter root covers them any more.
+        let elsewhere = env.dir.path().join("elsewhere");
+        fs::create_dir_all(&elsewhere).unwrap();
+        let adapters: Vec<Box<dyn Adapter>> = vec![Box::new(Fake::new(vec![elsewhere]))];
+        let err = ingest_with(&env.cfg, Some(&env.ws), true, &adapters).unwrap_err();
+        assert!(matches!(err, Error::FullIngestRefused(_)), "{err}");
+        assert!(
+            err.to_string().contains("would drop 3 indexed sessions"),
+            "{err}"
+        );
+        assert_eq!(fs::read(env.cfg.home.join("index.sqlite")).unwrap(), before);
+        assert!(!env.cfg.home.join("index.sqlite.tmp").exists());
+    }
+
+    #[test]
+    fn a_full_ingest_refuses_when_a_file_no_longer_parses() {
+        let env = Env::new();
+        env.three_files();
+        write(
+            &env.root.join("flaky.fake"),
+            "sess-flaky",
+            "claude-code",
+            &[("user", "2026-11-08T06:00:00Z", "", "flaky words")],
+        );
+        env.ingest(false);
+        let before = fs::read(env.cfg.home.join("index.sqlite")).unwrap();
+        env.broken.set(true);
+        let err = ingest_with(&env.cfg, Some(&env.ws), true, &env.adapters).unwrap_err();
+        assert!(matches!(err, Error::FullIngestRefused(_)), "{err}");
+        assert_eq!(fs::read(env.cfg.home.join("index.sqlite")).unwrap(), before);
+        assert!(!env.cfg.home.join("index.sqlite.tmp").exists());
+    }
+
+    #[test]
+    fn a_full_ingest_with_drop_missing_drops_them() {
+        let env = Env::new();
+        env.three_files();
+        env.ingest(false);
+        fs::remove_file(env.root.join("a.fake")).unwrap();
+        let summary = run_with(&env.cfg, Some(&env.ws), true, true, &env.adapters, None).unwrap();
+        assert_eq!(summary, done(2, 0, 0));
+        assert_eq!(env.index().recall("alpha", 20, false).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn a_full_ingest_is_not_refused_when_every_transcript_exists() {
+        let env = Env::new();
+        env.three_files();
+        env.ingest(false);
+        assert_eq!(env.ingest(true), done(3, 0, 0));
     }
 
     #[test]
@@ -1575,8 +1703,12 @@ mod tests {
 
         // Still broken, a full ingest records the failure in the new index.
         drop(index);
+        // That drops the session it indexed before, so it needs the flag.
         env.broken.set(true);
-        assert_eq!(env.ingest(true), done(3, 1, 0));
+        let err = ingest_with(&env.cfg, Some(&env.ws), true, &env.adapters).unwrap_err();
+        assert!(matches!(err, Error::FullIngestRefused(_)), "{err}");
+        let summary = run_with(&env.cfg, Some(&env.ws), true, true, &env.adapters, None).unwrap();
+        assert_eq!(summary, done(3, 1, 0));
         let index = env.index();
         assert_eq!(index.failed_files().unwrap().len(), 1);
         assert!(!index.exists("sess-flaky", 0).unwrap());
