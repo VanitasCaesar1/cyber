@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **Ingest reads Claude Code transcripts faster.** The check that decides whether a file holding a `queued_command` attachment needs a second read compared 16 bytes at every offset of every file; it now uses the vectorised search `aho-corasick` already provides (about 9x faster on a 10 MB file), so the same files are marked and the index is unchanged.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.
