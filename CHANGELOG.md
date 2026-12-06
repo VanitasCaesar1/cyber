@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Fixed
 
 - **Hippo.app's reload no longer waits for Morning's repeats figure.** Every reload computed `hippo stats repeats` first, a scan of every person-typed turn in the index that takes about 70 seconds on a 6 GB one, and the window showed nothing new until it ended (and again each time it came to the front). Morning, Agents and the rest now show as soon as the files are read; the figure is computed after, in the background, and again after an ingest, `hippo lessons scan` or a new day, showing the last one meanwhile. Until the first arrives, its card shows its shape after 200 ms and keeps its room; if it cannot be computed, nothing shows, as before, and it is not tried again until one of those happens. `hippo view morning` is unchanged.
+- **Morning's repeats card keeps its words inside it.** In a narrow window or at a large text size, the line under the figure ("four weeks ago: not in the groups yet; hippo lessons backfill adds your history") ran past the card's right edge, or was cut at it. It now wraps inside the card.
 
 ## [0.8.6] - 2026-11-27
 

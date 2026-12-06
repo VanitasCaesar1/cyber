@@ -428,7 +428,11 @@ impl Shell {
                     .child(r.figure.clone()),
             ))
             .child(
+                // The rest of the card's width, so a line longer than that
+                // wraps inside the card instead of running past its edge.
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .gap(look.px(2.))
