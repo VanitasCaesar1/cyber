@@ -1,0 +1,63 @@
+name: compat
+
+# An older hippo must still read the index a newer one writes, and the other
+# way round (scripts/compat-check.sh). The older hippo is the v0.8.6 release,
+# fetched from this repository's release by a pinned URL and sha256. When 0.9.0
+# ships, add it as a second old version.
+
+on:
+  pull_request:
+    paths:
+      - "crates/hippo-core/**"
+      - "crates/hippo/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "fixtures/eval/**"
+      - "scripts/compat-check.sh"
+      - ".github/workflows/compat.yml"
+  push:
+    branches: [main]
+    paths:
+      - "crates/hippo-core/**"
+      - "crates/hippo/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "fixtures/eval/**"
+      - "scripts/compat-check.sh"
+      - ".github/workflows/compat.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OLD_VERSION: 0.8.6
+  OLD_ASSET: hippo-0.8.6-x86_64-unknown-linux-musl.tar.gz
+  OLD_SHA256: 2d85c3861ad5ee67ed2c16a92f06c7e8e322d2bae3d43aa7a5d82d9160c39a8a
+
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked -p hippo
+      - name: Fetch the released hippo
+        run: |
+          dir="$RUNNER_TEMP/old"
+          mkdir -p "$dir"
+          curl --fail --silent --show-error --location --retry 3 \
+            -o "$dir/hippo.tar.gz" \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${OLD_VERSION}/${OLD_ASSET}"
+          echo "${OLD_SHA256}  $dir/hippo.tar.gz" | sha256sum --check -
+          tar -xzf "$dir/hippo.tar.gz" -C "$dir" --strip-components=1
+          "$dir/hippo" --version
+          echo "OLD_HIPPO=$dir/hippo" >> "$GITHUB_ENV"
+      - run: command -v sqlite3 || { sudo apt-get update && sudo apt-get install -y sqlite3; }
+      - run: scripts/compat-check.sh "$OLD_HIPPO" target/debug/hippo
