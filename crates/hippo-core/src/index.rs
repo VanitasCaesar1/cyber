@@ -96,6 +96,19 @@ const RANK_SQL: &str =
 /// `MATCH` stays so `snippet()` knows the query.
 const RECALL_ROW_SQL: &str = "SELECT session_id, ordinal, role, ts, tool_name, snippet(turns, 5, '', '', '…', 24) FROM turns WHERE turns MATCH ?1 AND rowid = ?2";
 
+/// The tokenizer clause of the `turns` table in [`DDL`].
+const TURNS_TOKENIZER: &str = "tokenize='unicode61 remove_diacritics 2'";
+
+/// The failed tool results, by a scan of every turn. Column 5 of `turns` is
+/// `text`.
+const FAILED_RESULTS_SCAN_SQL: &str = "SELECT session_id, CAST(ordinal AS INTEGER), role, ts, tool_name, substr(text, 1, ?2) FROM turns WHERE role = 'tool' AND ts >= ?1 AND (substr(text, 1, 10) = 'Exit code ' OR substr(text, 1, 11) = 'Exit code: ' OR substr(text, 1, 16) = '<tool_use_error>') ORDER BY session_id, CAST(ordinal AS INTEGER)";
+
+/// The same, with an FTS5 initial-token prefilter. With unicode61 every text
+/// the `substr` tests accept begins with the tokens `exit code` or `tool use
+/// error` (case folded; `<`, `_` and `:` separate tokens), so the match only
+/// drops rows the `substr` tests would drop too.
+const FAILED_RESULTS_PREFILTERED_SQL: &str = "SELECT session_id, CAST(ordinal AS INTEGER), role, ts, tool_name, substr(text, 1, ?2) FROM turns WHERE turns MATCH 'text: ^\"exit code\" OR text: ^\"tool use error\"' AND role = 'tool' AND ts >= ?1 AND (substr(text, 1, 10) = 'Exit code ' OR substr(text, 1, 11) = 'Exit code: ' OR substr(text, 1, 16) = '<tool_use_error>') ORDER BY session_id, CAST(ordinal AS INTEGER)";
+
 /// One indexable turn. Its text is [`Redacted`], so a turn cannot be built
 /// from raw transcript text (Invariant 2):
 ///
@@ -1063,18 +1076,51 @@ impl Index {
     /// The tool results at or after `since` that report a failure, the
     /// first `max_chars` characters of each: text starting `Exit code `
     /// (Claude Code), `Exit code: ` (Codex) or `<tool_use_error>`. Whether
-    /// the exit code is 0 is left to the caller. One scan of the turns.
+    /// the exit code is 0 is left to the caller.
+    ///
+    /// The exact `substr`, role and time tests decide what is returned. When
+    /// the turns table uses the tokenizer hippo creates it with, an FTS5
+    /// initial-token query (`^"exit code"`, `^"tool use error"`) first
+    /// narrows the rows to the few that begin with those tokens, so the
+    /// query reads those rows instead of every turn. Any other tokenizer
+    /// gets the scan of every turn.
     pub fn failed_results_since(
         &self,
         since: OffsetDateTime,
         max_chars: usize,
     ) -> Result<Vec<SessionTurn>> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT session_id, CAST(ordinal AS INTEGER), role, ts, tool_name, substr(text, 1, ?2) FROM turns WHERE role = 'tool' AND ts >= ?1 AND (substr(text, 1, 10) = 'Exit code ' OR substr(text, 1, 11) = 'Exit code: ' OR substr(text, 1, 16) = '<tool_use_error>') ORDER BY session_id, CAST(ordinal AS INTEGER)",
-        )?;
+        let sql = if self.turns_tokenizer_is_ours()? {
+            FAILED_RESULTS_PREFILTERED_SQL
+        } else {
+            FAILED_RESULTS_SCAN_SQL
+        };
+        self.failed_results_with(sql, since, max_chars)
+    }
+
+    fn failed_results_with(
+        &self,
+        sql: &str,
+        since: OffsetDateTime,
+        max_chars: usize,
+    ) -> Result<Vec<SessionTurn>> {
+        let mut stmt = self.conn.prepare_cached(sql)?;
         let max = i64::try_from(max_chars).unwrap_or(i64::MAX);
         let rows = stmt.query_map(params![format_ts(since)?, max], session_turn_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Whether `turns` was created with the tokenizer in [`DDL`], the one
+    /// whose tokens the initial-token prefilter relies on.
+    fn turns_tokenizer_is_ours(&self) -> Result<bool> {
+        let sql: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'turns'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(sql.is_some_and(|sql| sql.contains(TURNS_TOKENIZER)))
     }
 
     /// Up to `n` turns of `session` before `ordinal`, nearest first, each
@@ -1568,6 +1614,156 @@ mod tests {
         let counts = index.turn_counts().unwrap();
         assert_eq!(counts.len(), 2);
         assert_eq!((counts["s1"], counts["s2"]), (2, 1));
+    }
+
+    /// Synthetic tool results, one per way a text can start, in a session
+    /// with a person's turn and an old failure around them.
+    fn failed_result_fixture(index: &mut Index) {
+        let texts: [(Role, &str, &str); 24] = [
+            (Role::Tool, "2026-11-08T03:00:00Z", "Exit code 1\nboom"),
+            (Role::Tool, "2026-11-08T03:00:01Z", "Exit code 0\nfine"),
+            (
+                Role::Tool,
+                "2026-11-08T03:00:02Z",
+                "Exit code: 2\nCodex style",
+            ),
+            (
+                Role::Tool,
+                "2026-11-08T03:00:03Z",
+                "<tool_use_error>File not found</tool_use_error>",
+            ),
+            (Role::Tool, "2026-11-08T03:00:04Z", "<tool_use_error>"),
+            // The folded case and the other spellings the substr tests refuse.
+            (Role::Tool, "2026-11-08T03:00:05Z", "exit code 1 lower case"),
+            (Role::Tool, "2026-11-08T03:00:06Z", "EXIT CODE 1 upper case"),
+            (Role::Tool, "2026-11-08T03:00:07Z", "Exit Code 1 title case"),
+            (Role::Tool, "2026-11-08T03:00:08Z", "<TOOL_USE_ERROR>upper"),
+            (Role::Tool, "2026-11-08T03:00:09Z", "Exit code"),
+            (Role::Tool, "2026-11-08T03:00:10Z", "Exit code\n1"),
+            (Role::Tool, "2026-11-08T03:00:11Z", "Exit codes: 3"),
+            (Role::Tool, "2026-11-08T03:00:12Z", "Exit code:2 no space"),
+            // Whitespace or markup before the marker, the marker mid-text.
+            (
+                Role::Tool,
+                "2026-11-08T03:00:13Z",
+                " Exit code 1 leading space",
+            ),
+            (
+                Role::Tool,
+                "2026-11-08T03:00:14Z",
+                "\nExit code 1 leading newline",
+            ),
+            (
+                Role::Tool,
+                "2026-11-08T03:00:15Z",
+                "```\nExit code 1 in a fence",
+            ),
+            (Role::Tool, "2026-11-08T03:00:16Z", "> Exit code 1 quoted"),
+            (
+                Role::Tool,
+                "2026-11-08T03:00:17Z",
+                "The run said Exit code 1 and <tool_use_error> later",
+            ),
+            (
+                Role::Tool,
+                "2026-11-08T03:00:18Z",
+                "<tool_use_errors>plural",
+            ),
+            (
+                Role::Tool,
+                "2026-11-08T03:00:19Z",
+                "<tool use error> spaces",
+            ),
+            // Not a tool result.
+            (
+                Role::User,
+                "2026-11-08T03:00:20Z",
+                "Exit code 1 typed by a person",
+            ),
+            (
+                Role::Assistant,
+                "2026-11-08T03:00:21Z",
+                "<tool_use_error>quoted",
+            ),
+            // Outside the window, and a late one.
+            (Role::Tool, "2026-10-01T00:00:00Z", "Exit code 1 long ago"),
+            (Role::Tool, "2026-11-20T00:00:00Z", "Exit code: 9 later"),
+        ];
+        let turns: Vec<Turn> = texts
+            .iter()
+            .enumerate()
+            .map(|(i, (role, ts, text))| turn(i as u32, *role, ts, Some("Bash"), text))
+            .collect();
+        index
+            .replace_session(&source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h1"), &turns)
+            .unwrap();
+        index
+            .replace_session(&source("s0", Tool::Codex, "/t/s0.jsonl", "h0"), &turns[..4])
+            .unwrap();
+    }
+
+    #[test]
+    fn the_prefilter_returns_what_the_scan_returns_for_failed_results() {
+        let (_home, mut index) = open_new();
+        failed_result_fixture(&mut index);
+        assert!(index.turns_tokenizer_is_ours().unwrap());
+        let since = at("2026-11-01T00:00:00Z");
+        let scan = index
+            .failed_results_with(FAILED_RESULTS_SCAN_SQL, since, 4000)
+            .unwrap();
+        let fast = index.failed_results_since(since, 4000).unwrap();
+        assert_eq!(fast, scan);
+        // The ones the substr tests accept, in session then ordinal order.
+        let got: Vec<(&str, u32)> = fast
+            .iter()
+            .map(|t| (t.session.as_str(), t.ordinal))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("s0", 0),
+                ("s0", 1),
+                ("s0", 2),
+                ("s0", 3),
+                ("s1", 0),
+                ("s1", 1),
+                ("s1", 2),
+                ("s1", 3),
+                ("s1", 4),
+                ("s1", 23),
+            ]
+        );
+        // The cut applies to the text, and an earlier `since` adds the old one.
+        assert_eq!(
+            index.failed_results_since(since, 6).unwrap()[0].text,
+            "Exit c"
+        );
+        let all = index
+            .failed_results_since(at("2026-01-01T00:00:00Z"), 4000)
+            .unwrap();
+        assert_eq!(all.len(), 11);
+        assert!(all.iter().any(|t| t.text == "Exit code 1 long ago"));
+    }
+
+    #[test]
+    fn another_tokenizer_gets_the_scan_for_failed_results() {
+        let (_home, mut index) = open_new();
+        failed_result_fixture(&mut index);
+        let since = at("2026-11-01T00:00:00Z");
+        let expected = index.failed_results_since(since, 4000).unwrap();
+        // The same rows in a table made with the ascii tokenizer, which does
+        // not fold case or split on `_` the way the prefilter assumes.
+        index
+            .conn
+            .execute_batch(
+                "ALTER TABLE turns RENAME TO turns_old;
+                 CREATE VIRTUAL TABLE turns USING fts5(session_id UNINDEXED, ordinal UNINDEXED, role UNINDEXED, ts UNINDEXED, tool_name UNINDEXED, text, tokenize='ascii');
+                 INSERT INTO turns(rowid, session_id, ordinal, role, ts, tool_name, text) SELECT rowid, session_id, ordinal, role, ts, tool_name, text FROM turns_old;
+                 DROP TABLE turns_old;",
+            )
+            .unwrap();
+        assert!(!index.turns_tokenizer_is_ours().unwrap());
+        assert_eq!(index.failed_results_since(since, 4000).unwrap(), expected);
     }
 
     #[test]
