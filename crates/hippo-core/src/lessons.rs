@@ -33,7 +33,7 @@ use crate::index::Index;
 use crate::notes::{self, Notes};
 use crate::records::{self, ProposalKind, Verdict};
 use crate::rollup::Rollup;
-use crate::util::{hex, json_files, sha256, write_atomic};
+use crate::util::{hex, json_files, sha256, write_atomic, write_atomic_relaxed};
 
 /// A lesson's kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -880,7 +880,7 @@ pub fn mark_asked(home: &Path, ids: &[Ulid], now: OffsetDateTime) {
         asked.insert(id.to_string(), stamp.clone());
     }
     if let Ok(bytes) = serde_json::to_vec(&asked) {
-        let _ = write_atomic(&asked_path(home), &bytes);
+        let _ = write_atomic_relaxed(&asked_path(home), &bytes);
     }
 }
 
