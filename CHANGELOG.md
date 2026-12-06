@@ -6,9 +6,9 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
-- **A `profiling` build profile.** `cargo build --profile profiling -p hippo` builds the release code with line tables and symbols kept, so `sample`, Instruments and `perf` name Rust and SQLite functions instead of showing addresses. Releases still build with `--release`, unchanged.
 - **A check that an older hippo still reads the index, and a newer one reads an older index.** `scripts/compat-check.sh <old> <new>` builds a throwaway home from the eval fixtures and runs four cases: the new binary ingests and the old one runs recall, stats, doctor, view and ingest on that index and finds the same hits; the old one writes and the new one opens it; the new one, after the old one ingested a changed transcript, finds what a fresh `ingest --full` finds; and a file whose size and date did not move, edited by the old one and put back, is not skipped by the new one. After every ingest the index's `user_version` must still be 2. The `compat` workflow runs it on pull requests that touch the core or the CLI, against the v0.8.6 release binary pinned by sha256.
 - **A generator of synthetic history for benchmarks.** `hippo-bench gen --scale S|M|L --seed N <dir>` (a new crate that is never published) writes Claude Code transcripts with sub-agent folders, Codex rollouts and an OpenCode database, all invented and marked synthetic, with failing tool calls, corrections and secret-shaped strings for redaction to remove. The same scale and seed always give the same bytes, so a speed-up can be measured on the same history before and after. Nothing in hippo itself changes.
+- **A `profiling` build profile.** `cargo build --profile profiling -p hippo` builds the release code with line tables and symbols kept, so `sample`, Instruments and `perf` name Rust and SQLite functions instead of showing addresses. Releases still build with `--release`, unchanged.
 
 ### Changed
 
