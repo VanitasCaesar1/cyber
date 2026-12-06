@@ -1,11 +1,20 @@
 name: app
 
 # Hippo.app lives in its own Cargo workspace, app/. It builds on macOS only and
-# is checked here, apart from the engine's ci.yml, so engine pull requests do
-# not wait for a macOS build of GPUI.
+# is checked here, apart from the engine's ci.yml. It compiles against
+# hippo-core, hippo-view and hippo-theme, so a pull request that changes those
+# crates runs it too: an engine change that breaks the app shows on the pull
+# request, not on main after the merge.
 on:
   pull_request:
-    paths: ["app/**", ".github/workflows/app.yml"]
+    paths:
+      - "app/**"
+      - "crates/hippo-core/**"
+      - "crates/hippo-view/**"
+      - "crates/hippo-theme/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/app.yml"
   push:
     branches: [main]
     paths: ["app/**", "crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/app.yml"]

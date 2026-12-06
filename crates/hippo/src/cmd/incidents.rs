@@ -124,10 +124,10 @@ fn counted_since(config: &Config) -> Option<String> {
     let index = hippo_core::index::Index::open(&config.home, false).ok()?;
     match index.redactions_since().ok()?? {
         since if since.is_empty() => Some(
-            "secret-to-model counts sessions ingested by hippo 0.5.0 or later; run hippo ingest, and hippo ingest --full to count older ones.".to_owned(),
+            "secret-to-model counts sessions ingested by hippo 0.5.0 or later; run hippo ingest, and hippo ingest --full to count older ones (it refuses when that would drop sessions whose transcripts are gone).".to_owned(),
         ),
         since => Some(format!(
-            "secret-to-model counts sessions ingested since {}; hippo ingest --full counts the older ones.",
+            "secret-to-model counts sessions ingested since {}; hippo ingest --full counts the older ones (it refuses when that would drop sessions whose transcripts are gone).",
             since.get(..10).unwrap_or(&since)
         )),
     }
