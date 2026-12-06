@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- **Brief's repository menu fits the window.** On a day with sessions in dozens of folders the menu grew taller than the window and ran off its top. It now lists hippo's workspace and the seven folders worked in most recently.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.

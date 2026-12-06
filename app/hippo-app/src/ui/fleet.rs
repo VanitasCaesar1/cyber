@@ -1501,7 +1501,7 @@ fn sub_line(r: &Row) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::path::PathBuf;
 
     use hippo_view::fleet::Claims;
@@ -1512,7 +1512,8 @@ mod tests {
 
     const NOW: OffsetDateTime = datetime!(2026-11-18 14:00 UTC);
 
-    fn row(state: State) -> Row {
+    /// A session row in a fixed state, for tests here and in Brief.
+    pub(in crate::ui) fn row(state: State) -> Row {
         Row {
             id: "s1".into(),
             title: "Get the release branch ready to merge".into(),
