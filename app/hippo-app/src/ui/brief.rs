@@ -337,28 +337,18 @@ impl Shell {
         cx.notify();
     }
 
-    /// The repositories Brief offers: hippo's workspace, then today's
-    /// sessions' working directories, newest first.
+    /// The repositories Brief offers: see [`brief_repos`].
     fn brief_repos(&self) -> Vec<PathBuf> {
-        let mut out: Vec<PathBuf> = Vec::new();
-        if let Some(w) = self.loaded.as_ref().and_then(|l| l.setup.workspace()) {
-            out.push(w.root.clone());
-        }
-        let home = hippo_core::config::user_home();
-        if let Some(f) = self.loaded.as_ref().and_then(|l| l.fleet.as_ref()) {
-            let mut rows: Vec<_> = f.rows.iter().collect();
-            rows.sort_by_key(|r| std::cmp::Reverse(r.last));
-            for r in rows {
-                if let Some(c) = &r.cwd
-                    && Some(c) != home.as_ref()
-                    && !out.contains(c)
-                    && c.is_dir()
-                {
-                    out.push(c.clone());
-                }
-            }
-        }
-        out
+        let loaded = self.loaded.as_ref();
+        brief_repos(
+            loaded
+                .and_then(|l| l.setup.workspace())
+                .map(|w| w.root.as_path()),
+            hippo_core::config::user_home().as_deref(),
+            loaded
+                .and_then(|l| l.fleet.as_ref())
+                .map_or(&[], |f| &f.rows),
+        )
     }
 
     /// Builds the brief for the Ask bar's text, in the background.
@@ -1328,6 +1318,34 @@ impl Shell {
     }
 }
 
+/// How many repositories Brief's menu lists. A busy day touches dozens of
+/// folders, and a menu that long ran past the top of the window; eight
+/// rows fit the shortest window (520 points) up to nearly twice the
+/// default text size.
+const BRIEF_REPOS: usize = 8;
+
+/// The repositories Brief offers: hippo's workspace, then the working
+/// directories of today's sessions, newest first, leaving out the home
+/// folder and any that are gone; at most [`BRIEF_REPOS`].
+fn brief_repos(
+    workspace: Option<&Path>,
+    home: Option<&Path>,
+    rows: &[hippo_view::fleet::Row],
+) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = workspace.map(Path::to_path_buf).into_iter().collect();
+    let mut rows: Vec<_> = rows.iter().collect();
+    rows.sort_by_key(|r| std::cmp::Reverse(r.last));
+    for c in rows.into_iter().filter_map(|r| r.cwd.as_ref()) {
+        if out.len() == BRIEF_REPOS {
+            break;
+        }
+        if Some(c.as_path()) != home && !out.contains(c) && c.is_dir() {
+            out.push(c.clone());
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod step6_tests {
     use super::*;
@@ -1378,6 +1396,53 @@ mod step6_tests {
         assert_eq!(lines.collect::<Vec<_>>().join("\n"), block);
         assert!(!script.exists());
         assert!(!script.with_file_name("brief.txt").exists());
+    }
+
+    /// Brief's repository menu: the workspace first, then today's
+    /// folders newest first, once each, without the home folder or one
+    /// that is gone, and never more than fit the shortest window.
+    #[test]
+    #[allow(clippy::disallowed_methods)]
+    fn brief_lists_the_workspace_then_the_newest_folders_up_to_its_limit() {
+        use hippo_view::fleet::State;
+        let tmp = tempfile::tempdir().unwrap();
+        let (ws, home) = (tmp.path().join("ws"), tmp.path().join("home"));
+        let at = |i: i64| time::OffsetDateTime::UNIX_EPOCH + time::Duration::minutes(i);
+        let mut rows = Vec::new();
+        for i in 0..30 {
+            let d = tmp.path().join(format!("repo{i:02}"));
+            std::fs::create_dir(&d).unwrap();
+            let mut r = crate::ui::fleet::tests::row(State::Live);
+            r.cwd = Some(d);
+            r.last = Some(at(i));
+            rows.push(r);
+        }
+        // The home folder, a folder that is gone and a repeat, all newest.
+        for (i, cwd) in [&home, &tmp.path().join("gone"), &tmp.path().join("repo29")]
+            .into_iter()
+            .enumerate()
+        {
+            std::fs::create_dir_all(&home).unwrap();
+            let mut r = crate::ui::fleet::tests::row(State::Live);
+            r.cwd = Some(cwd.clone());
+            r.last = Some(at(100 + i as i64));
+            rows.push(r);
+        }
+        let got = brief_repos(Some(&ws), Some(&home), &rows);
+        let names: Vec<_> = got
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "ws", "repo29", "repo28", "repo27", "repo26", "repo25", "repo24", "repo23"
+            ]
+        );
+        assert_eq!(got.len(), BRIEF_REPOS);
+        // No workspace and a quiet day: what there is.
+        assert_eq!(brief_repos(None, Some(&home), &rows[..2]).len(), 2);
+        assert!(brief_repos(None, None, &[]).is_empty());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for looking. hippo is one person's project at version 0.2.0. The core, CLI, dreaming, eval, packs and the desktop app are built. What helps most now: packs for the notes your team keeps, adapters for agents hippo does not read yet, docs that are wrong or unclear, and bug reports from machines that are not mine.
+Thanks for looking. hippo is one person's project. The core, CLI, dreaming, eval, packs and the desktop app are built. What helps most now: packs for the notes your team keeps, adapters for agents hippo does not read yet, docs that are wrong or unclear, and bug reports from machines that are not mine.
 
 ## Get it running
 
@@ -12,6 +12,8 @@ cd hippo
 cargo build -p hippo
 scripts/first-run-check.sh
 ```
+
+To profile hippo, build with `cargo build --profile profiling -p hippo`; the [contributing page on the docs site](docs/site/src/contributing.md#profiling) says how to sample it.
 
 `first-run-check.sh` walks a new user's first run on synthetic data in a temporary home and fails on any dead end. It sends nothing anywhere and touches nothing outside its temporary folder.
 
@@ -33,41 +35,49 @@ Hippo.app (macOS only) runs against the same synthetic home. Build it and start 
 ## Where to start
 
 - **A pack.** A pack lives in your own public GitHub repository, and a pull request here adds one entry file that pins it. Read [`registry/README.md`](registry/README.md) and [Writing a pack](docs/site/src/writing-packs.md). No pack by another author exists yet, so the first one will find the rough edges.
-- **An adapter.** hippo reads Claude Code and Codex transcripts, DeepSeek Harness (dsh) session logs ([its design](docs/designs/dsh-adapter.md) shows what an adapter decides) OpenCode's database ([its design](docs/designs/opencode-adapter.md) covers a database that holds many sessions) , Muse Code session logs ([its design](docs/designs/muse-adapter.md) covers a closed-source tool) and Command Code sessions. Cursor and Gemini folders are detected but not read. Open an issue first to agree on the record shape. A new adapter comes with a redaction test.
+- **An adapter.** hippo reads Claude Code and Codex transcripts, DeepSeek Harness (dsh) session logs ([its design](docs/designs/dsh-adapter.md) shows what an adapter decides), OpenCode's database ([its design](docs/designs/opencode-adapter.md) covers a database that holds many sessions), Muse Code session logs ([its design](docs/designs/muse-adapter.md) covers a closed-source tool) and Command Code sessions. Cursor and Gemini folders are detected but not read. Open an issue first to agree on the record shape. A new adapter comes with a redaction test.
 - **Docs.** The docs site's source is [`docs/site/src/`](docs/site/src/SUMMARY.md). If a page says one thing and hippo does another, that is a bug in one of them.
 - Issues labelled [`good first issue`](https://github.com/VanitasCaesar1/hippo/labels/good%20first%20issue) or [`help wanted`](https://github.com/VanitasCaesar1/hippo/labels/help%20wanted), when there are any.
 
 Read the [roadmap](ROADMAP.md) and [Architecture](docs/site/src/architecture.md) before a larger change.
 
-## Reporting a bug
+## Issues
 
-Open an issue with the bug template. Include:
-
-- `hippo --version`, your OS and CPU, and how you installed hippo.
-- Which agent and version wrote the transcripts.
-- The output of `hippo doctor`. It prints paths on your machine; edit out anything you do not want public.
-- What you ran, what happened and what you expected.
-
-Never paste transcripts, notes, keys or tokens into an issue. If a bug only shows with real data, describe its shape or make up a small file that shows it.
-
-Security problems go through private vulnerability reporting, not issues. See [`SECURITY.md`](SECURITY.md).
+- One problem or request per issue. Search open and closed issues first, and add to an existing one rather than opening a duplicate.
+- Use the templates. A bug needs what happened, what you expected, the steps, `hippo --version`, your OS and CPU, how you installed hippo, which agent and version wrote the transcripts, and the output of `hippo doctor`. `doctor` prints paths on your machine; edit out anything you do not want public. A feature request starts with the problem it solves.
+- The title states the problem ("doctor says ok while launchd cannot start the job"), not the fix.
+- Never paste transcripts, notes, keys or tokens into an issue. If a bug only shows with real data, describe its shape or make up a small file that shows it.
+- Labels: the template sets the kind (`bug`, `enhancement` or `maintenance`) and `triage: pending`. Triage then adds one or more `area:` labels, an `os:` label when it is platform specific and an `urgency:` label for bugs, and moves `triage:` on to `needs info`, `needs human` or `reviewed`. `upstream` marks a fix that needs a change in an agent hippo reads, `regression` a break in a released version, and `agent-able` an issue a coding agent can check on its own.
+- Security problems go through private vulnerability reporting ("Report a vulnerability" on the Security tab), not issues. See [`SECURITY.md`](SECURITY.md).
 
 ## Before a large change
 
 Open an issue first. A new feature or contract starts as a design doc in [`docs/designs/`](docs/designs/README.md), written for a public reader and reviewed before the code. Record formats, the pack format and the security model change only through one.
 
+## Branches and commits
+
+- Branch from an up-to-date `main`, named `<area>/<short-topic>`: `fix/doctor-launchd-state`, `docs/contributing-rules`, `site/demo-strip`.
+- Every commit builds and passes the checks below. The subject says what changed in the repo's style, `area: what changed` in lower case (for example `doctor: a launchd job that cannot start is a problem`), in 72 characters or fewer. The body says why.
+- Commits carry your own Git identity. If an AI tool helped, you are still the author: no AI `Co-authored-by` trailer, and no "Generated with" line in commits or pull request descriptions.
+- Fold fix-up commits in before you ask for review; a pull request should not carry "wip" or "fix typo" commits.
+- Never commit `.env` files, keys, tokens, a `~/.hippo` home or anything from your own agents' history.
+
 ## Pull requests
 
-- One change per pull request, small enough to review in one sitting.
-- Branch from `main`. Pull requests from contributors are squash-merged.
-- `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked` must pass. CI runs the same commands on Linux and macOS, plus `gitleaks` and `cargo deny check`.
+- **One change per pull request.** A feature, a fix, a refactor or a docs change, never a mix, small enough to review in one sitting. If your branch holds two changes, split it into two pull requests.
+- If a pull request needs another one's code, base it on that branch and say so at the top ("Stacked on #3"). Say when one must merge after another.
+- Fill in the template: what changed and why, the commands you ran, and what you did not verify. A pass on Linux or in CI is not a pass on a Mac with real agents, so say which it was. Link the issue with `Fixes #n` or the design doc.
+- `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked` must pass. CI runs the same commands on Linux and macOS, plus `gitleaks` and `cargo deny check`. If a check fails for a reason unrelated to your change, say so in the pull request.
 - For a change under `app/` (Hippo.app), run `cargo fmt --all --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked` and `cargo deny check` in `app/` on a Mac, and look at the running window on the synthetic home.
 - A change to what a new user sees (`hippo` alone, `start`, `init`, `doctor`, errors and empty results) also runs `scripts/first-run-check.sh` after `cargo build -p hippo`.
+- A change to `index.sqlite` (tables, `user_version`, what a binary writes there) also runs `scripts/compat-check.sh <old-hippo> target/debug/hippo` against the latest release's binary: an older hippo must still read the index. The `compat` workflow runs it on Linux.
 - New adapters include a redaction test. New record formats include a round-trip test.
-- Describe what changed and why in the pull request. Link the issue or design doc.
 - A change that moves the eval numbers updates the pinned lines in `crates/hippo/tests/eval.rs` and says why in the pull request. Answers in `fixtures/eval/set.toml` are never changed to match output.
 - Before merging a change to `crates/hippo-core/packs/core/`, a maintainer runs `cargo run --release -p hippo -- eval fixtures/eval --with-model`, with `model_command` pinned to the latest baseline's `--model`, and compares the `dreaming:` line with that baseline in `docs/eval/`. CI does not measure prompts or personas.
 - Add a line under *Unreleased* in [`CHANGELOG.md`](CHANGELOG.md) for anything a user would notice.
+- Answer every review comment with a change or a reason. Pull requests are squash-merged; the squash commit takes the pull request's title and description.
+
+Tags and releases are made by the owner. To prepare one, branch `release/<version>` and run `scripts/bump-version.sh <old> <new>`. It rewrites the version in every file that names it (the manifests, both lock files, the plugin lock files, the docs, `install.sh`, the landing page and the issue template) and leaves `CHANGELOG.md` and the other design docs alone. Then write the CHANGELOG section for the new version and run `scripts/release.sh <new> --no-build`. In every mode, including the tag jobs, it fails when a manifest (the app's included) or a hippo crate in `Cargo.lock` or `app/Cargo.lock` is not the new version. Run by hand as `--no-build` (not in GitHub Actions) it also fails when the CHANGELOG section is missing or has no entries, or when a file outside the CHANGELOG, the lock files, design docs and Rust comments still names the previous version. The script can edit `app/Cargo.lock` but cannot always check it offline, so run `cargo metadata --locked` in `app/` before you push.
 
 ## Style
 

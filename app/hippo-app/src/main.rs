@@ -262,7 +262,7 @@ fn main() {
                 cx.new(|cx| {
                     let mut shell = ui::Shell::new(installation, prefs_path, window, cx);
                     if let Some(loaded) = preloaded {
-                        shell.preload(loaded);
+                        shell.preload(loaded, cx);
                     }
                     if let Some(v) = view.as_deref() {
                         shell.open_section_named(v);

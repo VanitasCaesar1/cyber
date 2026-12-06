@@ -2,7 +2,8 @@
 # Builds hippo's release binaries and publishes nothing.
 #
 #   scripts/release.sh <version> [target]…
-#   scripts/release.sh <version> --no-build    # only check and fill the formula
+#   scripts/release.sh <version> --no-build    # the preflight: check every place the version
+#                                              # lives and the CHANGELOG, fill the formula
 #
 # Targets: aarch64-apple-darwin and x86_64-apple-darwin (built on macOS with
 # cargo), x86_64-unknown-linux-musl and aarch64-unknown-linux-musl (static,
@@ -61,6 +62,53 @@ fi
 # The docs name the version in two places; both must be this release's.
 grep -qx "hippo $version" "$root/docs/site/src/install.md" || die "install.md's sample --version output is not hippo $version"
 grep -q "at version $version\." "$root/docs/site/src/limits.md" || die "limits.md does not say version $version"
+# The app is its own workspace, and its tag build is the last place to learn its
+# version is wrong. Check it here, before the tag.
+app_toml=$root/app/hippo-app/Cargo.toml
+if [ -f "$app_toml" ]; then
+  av=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' "$app_toml")
+  [ "$version" = "$av" ] || die "version $version is not the app's ($av in app/hippo-app/Cargo.toml)"
+fi
+# The release builds use --locked, so hippo's own entries in both lock files
+# must be this version. Checked by name, offline: a lock file nobody
+# regenerated fails here, before the tag, not in the tag build.
+for lock in Cargo.lock app/Cargo.lock; do
+  [ -f "$root/$lock" ] || continue
+  bad=$(V=$version perl -0ne 'while (/\nname = "(hippo[-a-z]*)"\nversion = "([^"]+)"/g) { print "$1 $2\n" if $2 ne $ENV{V} }' "$root/$lock")
+  [ -z "$bad" ] || { echo "$bad" >&2; die "$lock names the hippo crates above at the wrong version (want $version; run scripts/bump-version.sh)"; }
+done
+# The preflight is `--no-build` run by a person. The tag jobs in release.yml
+# (GITHUB_ACTIONS is set) keep the equality checks above and skip what follows:
+# the CHANGELOG check and the repo-wide prose check, because new text that names
+# the previous version must not break a build after the tag is public.
+changelog=$root/CHANGELOG.md
+if [ "$build" = no ] && [ -z "${GITHUB_ACTIONS:-}" ] && [ -f "$changelog" ]; then
+  # The CHANGELOG must have a section for this release with at least one entry.
+  grep -qF "## [$version]" "$changelog" || die "CHANGELOG.md has no section for $version"
+  entries=$(awk -v h="## [$version]" 'index($0, h) == 1 { on = 1; next } /^## \[/ { on = 0 } on && /^- /' "$changelog" | wc -l | tr -d ' ')
+  [ "$entries" -gt 0 ] || die "the CHANGELOG.md section for $version has no entries"
+  # The version before this one is the next heading down. No file outside
+  # CHANGELOG.md, the lock files (their hippo crates are checked above by name;
+  # the pathspec skips them because a third-party crate may share the number)
+  # and the allowed cases below may still name it as a whole version;
+  # scripts/bump-version.sh moves them all.
+  previous=$(sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' "$changelog" | grep -vx "$version" | head -n 1)
+  if [ -n "$previous" ] && command -v git >/dev/null 2>&1 && git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
+    stale=$(git -C "$root" grep -n -F "$previous" -- . ':!CHANGELOG.md' ':!Cargo.lock' ':!app/Cargo.lock' ':!scripts/bump-version.sh' |
+      OLD=$previous perl -ne 'BEGIN { $o = quotemeta $ENV{OLD} }
+        next unless /(?<![0-9.])$o(?![0-9]|\.[0-9])/;
+        # Allowed on purpose: a design doc that says when something was decided
+        # (the two plugin designs show an install pin, which is bumped), and a
+        # Rust comment that says since when something is so.
+        next if m{^docs/designs/(?!(?:dsh|opencode)-plugin\.md:)};
+        next if m{^[^:]+\.rs:[0-9]+:\s*//};
+        print' | cut -c1-160 || true)
+    if [ -n "$stale" ]; then
+      echo "$stale" >&2
+      die "the files above still name version $previous (run scripts/bump-version.sh $previous $version)"
+    fi
+  fi
+fi
 
 dist=${HIPPO_DIST_DIR:-$root/../hippo-dist/$version}
 mkdir -p "$dist"
