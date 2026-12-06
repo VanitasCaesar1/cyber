@@ -89,6 +89,11 @@ pub struct Listed {
     pub modified: Option<OffsetDateTime>,
 }
 
+/// Every id an adapter's `revision` can return, as one string. Change it
+/// with any such id: the ingest keys its stat pre-check on it, so a build
+/// whose parser changed reads every file once more, release or not.
+pub const PARSER_REVISIONS: &str = "claude-code:queued-1";
+
 /// Reads one tool's transcripts.
 pub trait Adapter {
     fn tool(&self) -> Tool;
@@ -277,6 +282,15 @@ mod tests {
     use crate::redact::redact;
 
     const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures");
+
+    #[test]
+    fn parser_revisions_name_every_revision_id() {
+        let id = claude_code::revision(b"{\"type\":\"queued_command\"}").unwrap();
+        assert!(
+            PARSER_REVISIONS.contains(id),
+            "add {id} to PARSER_REVISIONS"
+        );
+    }
 
     /// The redaction kinds, in the order they are applied.
     const KINDS: [&str; 10] = [
