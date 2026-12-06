@@ -1,0 +1,56 @@
+/* hippo web theme contract 1: the site theme. The registry's pages and the
+   documentation use it in place of the built-in auto theme, so they share
+   the landing page's colours and type (docs/site/landing.css). It is a
+   theme like any shared one: values only, and hippo-registry build refuses
+   it unless it passes the shared theme rules and their contrast floors. */
+:root {
+  --hp-page-bg: #fafafa;
+  --hp-content-bg: #fafafa;
+  --hp-text: #0a0a0a;
+  --hp-muted: #52525b;
+  --hp-link: #0a0a0a;
+  --hp-link-visited: #52525b;
+  --hp-bar-bg: #fafafa;
+  --hp-bar-text: #0a0a0a;
+  --hp-bar-focus: #0a0a0a;
+  --hp-vote: #6b6b73;
+  --hp-focus: #0a0a0a;
+  --hp-rule: #e4e4e7;
+  --hp-code-bg: #f1f1f3;
+  --hp-input-bg: #ffffff;
+  --hp-input-text: #0a0a0a;
+  --hp-input-border: #85858d;
+  --hp-error: #b91c1c;
+  --hp-font: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --hp-font-mono: ui-monospace, Menlo, Consolas, monospace;
+  --hp-size-title: 1rem;
+  --hp-size-text: 0.9375rem;
+  --hp-size-meta: 0.8125rem;
+  --hp-line: 1.5;
+  --hp-content-width: 1184px;
+  --hp-indent: 24px;
+  --hp-mark-size: 24px;
+  --hp-color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --hp-page-bg: #0a0a0a;
+    --hp-content-bg: #0a0a0a;
+    --hp-text: #ededed;
+    --hp-muted: #a1a1a1;
+    --hp-link: #ededed;
+    --hp-link-visited: #a1a1a1;
+    --hp-bar-bg: #0a0a0a;
+    --hp-bar-text: #ededed;
+    --hp-bar-focus: #c8f031;
+    --hp-vote: #8c8c8c;
+    --hp-focus: #ededed;
+    --hp-rule: #262626;
+    --hp-code-bg: #161616;
+    --hp-input-bg: #181818;
+    --hp-input-text: #ededed;
+    --hp-input-border: #8c8c8c;
+    --hp-error: #f87171;
+    --hp-color-scheme: dark;
+  }
+}

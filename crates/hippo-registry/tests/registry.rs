@@ -89,11 +89,13 @@ impl Repo {
         fs::write(root.join("registry/packs/.gitkeep"), "").unwrap();
         fs::write(root.join("registry/reviews/.gitkeep"), "").unwrap();
         fs::create_dir_all(root.join("registry/site")).unwrap();
-        fs::copy(
-            source_root().join("registry/site/registry.css"),
-            root.join("registry/site/registry.css"),
-        )
-        .unwrap();
+        for css in ["registry.css", "theme.css"] {
+            fs::copy(
+                source_root().join("registry/site").join(css),
+                root.join("registry/site").join(css),
+            )
+            .unwrap();
+        }
         for pack in std::iter::once(&PACK).chain(more) {
             copy_dir(
                 &source_root().join("packs").join(pack),
@@ -442,7 +444,11 @@ fn build_writes_the_site_and_a_pack_page_holds_every_file() {
     }
     assert_eq!(
         fs::read_to_string(out.join("hippo.css")).unwrap(),
-        format!("{}{}", hippo_theme::BASE_CSS, hippo_theme::AUTO_CSS)
+        format!(
+            "{}{}",
+            hippo_theme::BASE_CSS,
+            fs::read_to_string(source_root().join("registry/site/theme.css")).unwrap()
+        )
     );
     assert_eq!(
         fs::read_to_string(out.join("registry.css")).unwrap(),
@@ -787,4 +793,28 @@ fn the_pages_use_only_contract_classes_and_properties() {
             );
         }
     }
+}
+
+#[test]
+fn the_site_theme_is_a_theme_any_member_could_share() {
+    // It sets the look of the registry and the documentation, so it is held
+    // to what a shared theme may do: values only, within the contrast floors.
+    let css = fs::read_to_string(source_root().join("registry/site/theme.css")).unwrap();
+    hippo_theme::check_theme_pack_css(&css).unwrap();
+}
+
+#[test]
+fn build_refuses_a_site_theme_that_breaks_the_shared_rules() {
+    let repo = Repo::with_packs(&[]);
+    fs::write(
+        repo.root().join("registry/site/theme.css"),
+        ":root { --hp-text: #fafafa; --hp-content-bg: #ffffff; }\n",
+    )
+    .unwrap();
+    let out = repo.root().join("out");
+    let output = repo.run(&["build", "--offline", "--out", out.to_str().unwrap()]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("registry/site/theme.css:1:"), "{stderr}");
+    assert!(!out.exists());
 }

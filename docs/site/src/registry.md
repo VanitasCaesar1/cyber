@@ -47,7 +47,7 @@ This runs the same checks, then writes into `registry/out/`:
 
 - `index.json`, the list of packs that `hippo add` reads;
 - `packs.html`, `themes.html` and one `packs/<name>.html` page for each pack, and, with `--landing <file>`, that HTML fragment in the same page frame as `index.html` (the site's landing page);
-- `hippo.css`, `registry.css` and `icon.svg`.
+- `hippo.css` (the contract's base stylesheet, then the site theme `registry/site/theme.css`, which must pass the [shared theme rules](https://github.com/VanitasCaesar1/hippo/blob/main/docs/themes.md#shared-theme-rules)), `registry.css` and `icon.svg`.
 
 The pages use Hacker News's dense layout. They hold no JavaScript and load nothing from another host. Every file of a pack is shown as text. Add `--offline` to skip the GitHub owner check and the entries outside this repository.
 

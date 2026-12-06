@@ -1,6 +1,6 @@
 # Themes
 
-hippo's web pages take their look from one stylesheet, which is the web theme contract. The registry site and this documentation both use it. A theme changes the look by setting the contract's custom properties, such as `--hp-page-bg` and `--hp-text`. The full list of properties, class names and rules is in [`docs/themes.md`](https://github.com/VanitasCaesar1/hippo/blob/main/docs/themes.md) in the repository. This page does not repeat it.
+hippo's web pages take their look from one stylesheet, which is the web theme contract. The registry site and this documentation both use it, with the site theme `registry/site/theme.css`, which gives them the landing page's colours and type. A theme changes the look by setting the contract's custom properties, such as `--hp-page-bg` and `--hp-text`. The full list of properties, class names and rules is in [`docs/themes.md`](https://github.com/VanitasCaesar1/hippo/blob/main/docs/themes.md) in the repository. This page does not repeat it.
 
 The stylesheet and its checks are in the `hippo-theme` crate. No site that lets a reader pick a theme is running: the feed, which would do that, is not deployed ([Limits](limits.md)).
 
