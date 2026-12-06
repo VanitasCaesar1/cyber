@@ -52,6 +52,7 @@ pub mod doctor;
 pub mod dream;
 pub mod error;
 pub mod eval;
+mod full_guard;
 pub mod guard;
 pub mod hooks;
 pub mod incidents;
