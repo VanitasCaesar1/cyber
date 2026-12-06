@@ -4,8 +4,12 @@ On macOS, `hippo schedule` installs two launchd jobs for the current user. There
 
 | Job label | Runs | When |
 |---|---|---|
-| `dev.hippo.ingest` | `hippo ingest` | Once when loaded, then every `ingest_interval_minutes` (10 by default), at background priority |
+| `dev.hippo.ingest` | `hippo ingest` | Once when loaded, then every `ingest_interval_minutes` (10 by default) |
 | `dev.hippo.dream` | `hippo dream` | Daily at `dream_at` (`03:30` by default). It does not run when loaded. |
+
+Both jobs run at background priority, so they stay out of the way of the agents you are working with. On macOS the job files set `Nice` 10 and `ProcessType` `Background`, which also slows the job's disk and network use and, on Apple silicon, keeps it on the efficiency cores; the model command the dreaming job starts inherits this. A job in the background can take longer when the Mac is busy. Each model call is still stopped after 600 s, or after a runner's [`timeout_secs`](configuration.md).
+
+A job file written by an older hippo has no `ProcessType`. `hippo doctor` says so in the `launchd` row; run `hippo schedule install` once to rewrite it.
 
 ## Install
 
@@ -40,7 +44,7 @@ dev.hippo.ingest: launchctl print exit status 0
 dev.hippo.dream: launchctl print exit status 0
 ```
 
-`status` prints the exit status of `launchctl print` for each job. 0 means launchd knows the job. Any other number means it does not. `hippo doctor` has a `launchd` row that is a problem when either job's file is missing from `~/Library/LaunchAgents`.
+`status` prints the exit status of `launchctl print` for each job. 0 means launchd knows the job. Any other number means it does not. `hippo doctor` has a `launchd` row that warns when either job's file is missing from `~/Library/LaunchAgents` or was written by an older hippo, and is a problem when launchd cannot start a job.
 
 ## Uninstall
 
@@ -76,6 +80,6 @@ and click Allow.
 
 ## Other systems
 
-On Linux and other systems, `hippo schedule install` writes nothing. It prints, for the same two jobs, a crontab block to add with `crontab -e` and a systemd user timer pair (a `.service` and a `.timer` for each job, to save under `~/.config/systemd/user/`), with the commands that enable the timers. Choose one. The jobs use the same binary path, environment, interval, time and log files as on macOS, and `--job ingest` or `--job dream` prints one job only. Without a notes folder it prints the ingest job only.
+On Linux and other systems, `hippo schedule install` writes nothing. It prints, for the same two jobs, a crontab block to add with `crontab -e` and a systemd user timer pair (a `.service` and a `.timer` for each job, to save under `~/.config/systemd/user/`), with the commands that enable the timers. Choose one. Both lower the jobs' priority: the systemd services get `Nice=10`, best-effort IO at its lowest priority and `CPUWeight=20`, and the cron lines run the job under `nice -n 10` (and `ionice -c2 -n7` on Linux, which is not on every system). On Linux these weigh the job against other processes in its own group, so they do less than macOS's background mode. The jobs use the same binary path, environment, interval, time and log files as on macOS, and `--job ingest` or `--job dream` prints one job only. Without a notes folder it prints the ingest job only.
 
 `hippo schedule status` prints the commands that check cron and systemd, `crontab -l | grep hippo` and `systemctl --user list-timers 'hippo-*'`, because hippo cannot see them. `hippo schedule uninstall` prints the commands that remove what you added. All three exit 0. Off macOS, `hippo doctor` cannot see cron or systemd either: an index older than three ingest intervals is a warning that names `hippo schedule`, not a problem.

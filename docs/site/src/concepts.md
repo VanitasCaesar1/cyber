@@ -4,14 +4,14 @@
 
 | Layer | What it is | Where it lives |
 |---|---|---|
-| Transcripts | What your agents said and did, indexed turn by turn | `$HIPPO_HOME/index.sqlite`, rebuilt from the transcript files at any time |
+| Transcripts | What your agents said and did, indexed turn by turn | `$HIPPO_HOME/index.sqlite`, built from the transcript files; it can hold the only copy of sessions whose transcripts agents deleted, so do not delete it |
 | Notes | Markdown files you and your agents edit | `notes_dir` in your workspace |
 | Wiki | The `[[links]]` between notes | In the notes themselves |
 | Injected context | A compiled block of text for the start of a session | Printed by `hippo context` and the hooks; never stored |
 
 Dreaming moves information between the layers: it checks notes against transcripts and appends what finished sessions learned.
 
-Files are the contract. Everything hippo writes is Markdown, JSON or the SQLite index, and the index is the only one of those that cannot be edited by hand. You can delete the index and rebuild it with `hippo ingest --full`.
+Files are the contract. Everything hippo writes is Markdown, JSON or the SQLite index, and the index is the only one of those that cannot be edited by hand. It is built from the transcripts, but it can hold the only copy of a session whose transcript the agent has deleted, so do not delete it. `hippo ingest --full` rebuilds it from the transcripts that exist and refuses when that would drop sessions (`--drop-missing` says you accept that).
 
 ## Notes and frontmatter
 

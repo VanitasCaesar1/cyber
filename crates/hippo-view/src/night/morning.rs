@@ -40,7 +40,8 @@ pub struct Morning {
     pub pass: Option<Pass>,
     /// The first figure: repeats of a rule the person already gave, per
     /// 100 sessions, this week and four weeks ago (`hippo stats repeats`);
-    /// `None` when it could not be computed.
+    /// `None` until it is computed (`night::load` leaves it out: the scan
+    /// behind it is slow) and when it could not be.
     pub repeats: Option<Repeats>,
     pub figures: Figures,
     /// Pending rules, newest evidence first.
@@ -105,6 +106,19 @@ pub struct Repeats {
 }
 
 impl Repeats {
+    /// The shape of the figure before it is known: the words as they will
+    /// read and a figure and comparison as wide as a typical one, for a
+    /// placeholder that takes the figure's room.
+    pub fn placeholder() -> Repeats {
+        Repeats {
+            this_week: None,
+            four_weeks_ago: None,
+            figure: "00.0".to_owned(),
+            words: "repeats per 100 sessions this week".to_owned(),
+            then: "00.0 four weeks ago".to_owned(),
+        }
+    }
+
     pub fn of(r: &hippo_core::lessons::repeats::Report) -> Repeats {
         let (this, before) = r.headline();
         let fmt = |v: Option<f64>| v.map_or_else(|| "–".to_owned(), |x| format!("{x:.1}"));
