@@ -1,0 +1,67 @@
+<!doctype html>
+<!-- hippo's share card for the site (docs/assets/card-site.png): a bento grid,
+     1200 x 630, rendered at 2x with Playwright WebKit. Colours are
+     brand/tokens.json's dark set and its lime. Fonts: Geist and Geist Mono
+     (SIL Open Font License), from Google Fonts. -->
+<html lang="en"><head><meta charset="utf-8"><title>hippo share card</title>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800;900&family=Geist+Mono:wght@400;500;600&display=block" rel="stylesheet">
+<style>
+:root{--canvas:#0A0A0A;--surface:#121212;--raised:#181818;--line:rgba(255,255,255,.09);--text:#EDEDED;--muted:#A1A1A1;--faint:#828282;--you:#C8F031;--ink:#0F1400;--you-text:#D9F77A;--ok:#4ADE80}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1200px;height:630px;overflow:hidden;background:var(--canvas)}
+body{font-family:Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased;color:var(--text);padding:24px;
+display:grid;grid-template-columns:600px 1fr 1fr;grid-template-rows:1fr 1fr;gap:14px}
+.t{border-radius:28px;position:relative;overflow:hidden}
+.mono{font-family:"Geist Mono",monospace}
+/* hero */
+.hero{grid-row:1/3;background:var(--you);color:var(--ink);padding:40px 44px}
+.brand{display:flex;align-items:center;gap:12px}
+.brand svg{width:46px;height:37px;color:var(--ink)}
+.brand b{font-size:27px;font-weight:800;letter-spacing:-.02em}
+h1{margin-top:52px;font-size:96px;line-height:.94;font-weight:900;letter-spacing:-.05em}
+.sub{text-wrap:balance;position:absolute;left:44px;right:44px;bottom:40px;font-size:21px;line-height:1.35;font-weight:500;color:#2B3A00}
+/* terminal */
+.term{grid-column:2/4;background:var(--surface);border:1px solid var(--line);padding:20px 26px}
+.bar{display:flex;gap:7px;align-items:center;font-size:14px;color:var(--faint)}
+.bar i{width:11px;height:11px;border-radius:50%;background:#2c2c2c}
+.bar span{margin-left:8px}
+.lines{margin-top:14px;font-size:18px;line-height:1.6}
+.dim{color:var(--faint)} .r{color:var(--you-text)}
+.chip{display:inline-block;font-size:13px;color:var(--you-text);border:1px solid rgba(200,240,49,.45);background:rgba(200,240,49,.1);border-radius:999px;padding:1px 10px;margin-left:6px;vertical-align:2px}
+.next{margin-top:18px;padding-top:16px;border-top:1px dashed rgba(255,255,255,.12)}
+/* agents */
+.agents{background:var(--raised);border:1px solid var(--line);padding:24px 26px;
+background-image:radial-gradient(rgba(255,255,255,.07) 1px,transparent 1.3px);background-size:18px 18px}
+.lbl{font-size:16px;color:var(--muted);font-weight:500}
+.list{margin-top:12px;font-size:20px;font-weight:600;line-height:1.5;letter-spacing:-.01em}
+.list span{color:var(--you);margin-right:10px}
+.more{color:var(--faint);font-weight:500}
+/* local */
+.local{background:#EDEDED;color:var(--ink);padding:24px 26px;display:flex;flex-direction:column;justify-content:space-between}
+.big{font-size:44px;line-height:.98;font-weight:900;letter-spacing:-.04em}
+.small{font-size:16px;color:#3a3a3a;font-weight:500;line-height:1.35}
+</style></head><body>
+<div class="t hero">
+ <div class="brand"><svg viewBox="58 59 383 248" aria-hidden="true"><g transform="translate(0,387) scale(.1,-.1)" fill="currentColor"><path d="M2167 3229 c-294 -28 -582 -125 -766 -257 -41 -30 -81 -56 -87 -59 -19 -7 -144 45 -248 103 -176 98 -282 107 -364 31 -59 -55 -90 -196 -63 -280 29 -85 144 -147 304 -162 42 -4 77 -9 77 -11 0 -2 -24 -41 -54 -87 -270 -414 -391 -1001 -241 -1174 52 -60 62 -32 68 202 13 470 192 876 528 1200 202 195 395 288 719 347 138 25 453 31 560 10 269 -53 448 -177 528 -369 31 -73 31 -73 -43 -73 -205 0 -478 -48 -637 -112 -116 -47 -298 -146 -298 -163 0 -35 32 -31 261 38 390 118 871 141 1289 62 124 -24 350 -84 390 -105 122 -63 155 -177 148 -512 -5 -198 -7 -218 -31 -285 -105 -293 -387 -427 -892 -426 -566 1 -953 119 -1134 345 -100 124 -141 229 -189 478 -4 21 -14 36 -24 38 -26 5 -42 -66 -41 -183 1 -207 104 -400 288 -542 76 -58 76 -58 68 -98 -33 -166 5 -213 212 -266 220 -55 287 -39 320 75 19 65 6 62 180 41 66 -8 201 -15 301 -15 181 0 181 0 197 -60 30 -106 80 -130 237 -112 118 14 177 34 227 76 38 34 38 34 41 129 4 96 4 96 68 138 131 85 236 233 280 394 25 91 31 469 10 593 -39 226 -100 286 -363 358 -220 61 -362 86 -573 105 -97 9 -140 17 -140 25 0 7 -2 19 -5 27 -5 11 9 14 69 14 258 2 372 356 150 464 -72 34 -113 24 -184 -48 -32 -32 -89 -75 -128 -96 -70 -37 -70 -37 -139 14 -206 157 -514 223 -876 188z m1287 -185 c58 -57 6 -194 -80 -210 -46 -9 -162 14 -173 34 -7 13 6 26 67 63 43 26 95 65 117 87 47 46 49 47 69 26z m-2463 -134 c47 -27 113 -62 147 -77 61 -28 61 -28 31 -62 -29 -32 -35 -34 -113 -38 -101 -7 -215 11 -258 41 -32 21 -33 24 -33 90 0 124 67 138 226 46z m1490 -1774 c35 -13 99 -32 142 -42 77 -18 77 -18 77 -51 0 -38 5 -37 -96 -18 -180 34 -221 59 -198 119 8 20 0 20 75 -8z m1395 -61 c21 -54 -15 -77 -151 -99 -97 -15 -100 -15 -110 26 -6 23 -3 28 17 32 12 3 66 16 118 29 119 30 119 30 126 12z M2736 2889 c-50 -59 -24 -172 45 -194 30 -10 78 14 94 46 58 112 -62 240 -139 148z M2193 2865 c-52 -36 -54 -141 -4 -194 68 -73 159 -11 149 101 -9 88 -84 136 -145 93z M3895 2333 c-87 -17 -125 -56 -125 -128 0 -150 273 -228 351 -101 65 107 -82 256 -226 229z M2522 2308 c-142 -25 -228 -180 -145 -263 82 -81 251 -33 312 88 54 109 -31 199 -167 175z"/></g></svg><b>hippo</b></div>
+ <h1>Many agents,<br>One brain.</h1>
+ <p class="sub">hippo learns your rules from what you correct, checks them, and gives them to every agent you use.</p>
+</div>
+<div class="t term mono">
+ <div class="bar"><i></i><i></i><i></i><span>claude, ~/api, Monday</span></div>
+ <div class="lines">
+  <div class="dim">› npm install</div>
+  <div>you: no. use pnpm here, never npm</div>
+  <div class="r">✓ Use pnpm here, never npm<span class="chip">checked by a second model</span></div>
+ </div>
+ <div class="next"><div class="bar"><i></i><i></i><i></i><span>codex, ~/api, Thursday</span></div>
+  <div class="lines" style="margin-top:12px"><div class="dim">› pnpm install <span style="color:var(--ok)">✓</span></div></div></div>
+</div>
+<div class="t agents">
+ <div class="lbl">Every next session starts with it</div>
+ <div class="list"><div><span>✓</span>Claude Code</div><div><span>✓</span>Codex</div><div><span>✓</span>Cursor</div><div><span>✓</span>Gemini CLI <span class="more">+4</span></div></div>
+</div>
+<div class="t local">
+ <div class="big">Local.<br>Open<br>source.</div>
+ <div class="small">Your machine, your files. MIT.</div>
+</div>
+</body></html>
