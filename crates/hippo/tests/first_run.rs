@@ -334,3 +334,30 @@ fn the_card_shows_numbers_and_a_date_and_no_names() {
     assert_eq!(out.status.code(), Some(1), "{said}");
     assert!(said.contains("no session on 2001-01-01"), "{said}");
 }
+
+#[test]
+fn drop_missing_needs_full() {
+    let home = home_with_history();
+    let out = hippo(home.path(), &["ingest", "--drop-missing"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+}
+
+#[test]
+fn a_full_ingest_refuses_to_drop_deleted_transcripts_and_changes_nothing() {
+    let home = home_with_history();
+    assert!(hippo(home.path(), &["start", "--yes"]).status.success());
+    let index = home.path().join(".hippo/index.sqlite");
+    assert!(index.is_file());
+    fs::remove_file(
+        home.path()
+            .join(".claude/projects/-work-example/synthetic.jsonl"),
+    )
+    .unwrap();
+    let before = fs::read(&index).unwrap();
+    let out = hippo(home.path(), &["ingest", "--full"]);
+    let said = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(said.contains("would drop 1 indexed session"), "{said}");
+    assert!(said.contains("--drop-missing"), "{said}");
+    assert_eq!(fs::read(&index).unwrap(), before);
+}

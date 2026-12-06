@@ -1,4 +1,4 @@
-//! `hippo ingest [--full] [--progress]`: prints `indexed <n> files, skipped
+//! `hippo ingest [--full [--drop-missing]] [--progress]`: prints `indexed <n> files, skipped
 //! <m>, derived <k> sessions`, or `ingest already running` and exits 0.
 //! With `--progress`, one JSON object per file goes to stderr as it is read
 //! (`hippo_core::ingest::Progress`).
@@ -14,6 +14,9 @@ pub struct Args {
     /// Build a new index from every transcript and swap it in
     #[arg(long)]
     full: bool,
+    /// With --full, drop the indexed sessions whose transcript no longer exists
+    #[arg(long, requires = "full")]
+    drop_missing: bool,
     /// Write one JSON line per file to stderr as it is read
     #[arg(long)]
     progress: bool,
@@ -21,15 +24,17 @@ pub struct Args {
 
 pub fn run(args: Args) -> Result<ExitCode> {
     let (config, workspace) = super::load_history()?;
-    let summary = if args.progress {
-        let mut stderr = std::io::stderr().lock();
-        ingest::ingest_with_progress(&config, workspace.as_ref(), args.full, &mut |p| {
-            if let Ok(line) = serde_json::to_string(p) {
-                let _ = writeln!(stderr, "{line}");
-            }
-        })?
-    } else {
-        ingest::ingest(&config, workspace.as_ref(), args.full)?
+    let mut report = |p: &ingest::Progress| {
+        if let Ok(line) = serde_json::to_string(p) {
+            let _ = writeln!(std::io::stderr().lock(), "{line}");
+        }
+    };
+    let ws = workspace.as_ref();
+    let summary = match (args.progress, args.drop_missing) {
+        (true, true) => ingest::ingest_full_dropping_missing(&config, ws, Some(&mut report))?,
+        (false, true) => ingest::ingest_full_dropping_missing(&config, ws, None)?,
+        (true, false) => ingest::ingest_with_progress(&config, ws, args.full, &mut report)?,
+        (false, false) => ingest::ingest(&config, ws, args.full)?,
     };
     println!("{summary}");
     if let ingest::IngestSummary::Done {

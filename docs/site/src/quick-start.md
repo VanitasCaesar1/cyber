@@ -86,6 +86,8 @@ Sessions you indexed in step 1 have no session records yet. Give them records:
 hippo ingest --full
 ```
 
+If you have used an agent for a long time, `--full` may refuse: agents delete old transcripts, and a full ingest would drop the sessions in the index whose transcripts are gone. It prints how many and changes nothing. Skip this step then, or pass `--drop-missing` if you accept losing them.
+
 ```text
 indexed 3 files, skipped 0, derived 3 sessions
 ```
