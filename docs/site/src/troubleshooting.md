@@ -55,7 +55,7 @@ Status is `ok`, `warn` or `problem`. `doctor` exits 1 if any row is a `problem`,
 
 **`index | problem`: `no index; run hippo ingest`, or a stale index.** Run `hippo ingest`. If scheduled ingests stopped, look at `$HIPPO_HOME/logs/dev.hippo.ingest.log`. On a Mac with the workspace or transcripts on an external volume, a launchd job may be waiting on the "removable volume" prompt; see [Scheduling](scheduling.md#the-removable-volume-prompt).
 
-**`index` fails with a message about the index format.** The index is of a format hippo cannot read. The message names the fix, `hippo ingest --full`, which rebuilds the index from the transcripts.
+**`index` fails with a message about the index format.** The index is of a format hippo cannot read. Use the hippo version that wrote it, or run `hippo ingest --full`, which rebuilds the index from the transcripts on disk. It refuses, and changes nothing, when the index holds sessions whose transcripts are gone; it says how many, and `--drop-missing` rebuilds anyway and loses them.
 
 **`sessions | problem`.** Agents are ending sessions without notes, a handoff or a reason. The `session-end` hook alone always records `unspecified`. Ask agents to run `hippo session end --handoff <file>` or `--no-change <reason>` before they finish, in your own instruction files.
 

@@ -275,6 +275,44 @@ fn hooks_print_context_and_never_fail_the_session() {
 }
 
 #[test]
+fn a_session_start_whose_compile_fails_still_leaves_the_started_record() {
+    let hippo = Hippo::init();
+    let out = hippo.run(&["config", "set", "budget_bytes", "10", "--yes"], None);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let app = hippo.workspace.join("app");
+    fs::create_dir(&app).unwrap();
+    let cwd = Value::from(app.display().to_string());
+
+    // Claude Code: one error line, exit 0, and the record as `session start` writes it.
+    let start = r#"{"session_id":"f1","hook_event_name":"SessionStart","source":"startup"}"#;
+    let out = hippo.run(&["hook", "session-start"], Some(start));
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(stdout(&out), "");
+    let err = stderr(&out);
+    assert!(err.starts_with("hippo hook: context over budget"), "{err}");
+    assert_eq!(err.lines().count(), 1, "{err}");
+    let record = hippo.session("f1");
+    assert_eq!(record["derived"], false);
+    assert_eq!(record["ended"], Value::Null);
+    assert_eq!(record["context_bytes_at_start"], 0);
+    assert!(record.get("context_start").is_none_or(Value::is_null));
+
+    // Codex and Gemini go through the second compile site.
+    let start = format!(
+        r#"{{"session_id":"f2","cwd":{cwd},"hook_event_name":"SessionStart","source":"startup"}}"#
+    );
+    let out = hippo.run(&["hook", "session-start", "--agent", "codex"], Some(&start));
+    assert!(out.status.success(), "{}", stderr(&out));
+    let err = stderr(&out);
+    assert!(err.starts_with("hippo hook: context over budget"), "{err}");
+    let record = hippo.session("codex-f2");
+    assert_eq!(record["tool"], "codex");
+    assert_eq!(record["derived"], false);
+    assert_eq!(record["context_bytes_at_start"], 0);
+    assert!(record.get("context_start").is_none_or(Value::is_null));
+}
+
+#[test]
 fn codex_hooks_act_only_in_the_workspace_and_answer_in_json() {
     let hippo = Hippo::init();
     fs::write(

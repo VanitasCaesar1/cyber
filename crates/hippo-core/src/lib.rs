@@ -52,6 +52,7 @@ pub mod doctor;
 pub mod dream;
 pub mod error;
 pub mod eval;
+mod full_guard;
 pub mod guard;
 pub mod hooks;
 pub mod incidents;
@@ -65,6 +66,8 @@ pub mod packs;
 pub mod perms;
 pub mod records;
 pub mod redact;
+#[cfg(test)]
+mod redact_reference;
 pub mod resume;
 pub mod rollup;
 pub mod runners;

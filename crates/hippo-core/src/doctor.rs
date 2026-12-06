@@ -742,7 +742,7 @@ fn secrets_check(index: Option<&Index>) -> Check {
             "secrets",
             Status::Ok,
             format!(
-                "secret-to-model counts sessions ingested since {}; hippo ingest --full counts the older ones once",
+                "secret-to-model counts sessions ingested since {}; hippo ingest --full counts the older ones once (it refuses when that would drop sessions whose transcripts are gone)",
                 s.get(..10).unwrap_or(&s)
             ),
         ),
