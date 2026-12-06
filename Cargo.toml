@@ -58,3 +58,8 @@ crc32fast = "1.5.4"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+[profile.profiling]
+inherits = "release"
+debug = "line-tables-only"
+strip = "none"
