@@ -4,10 +4,11 @@
 //! feed. The panel is what a new session starts with.
 
 use gpui::{AnyElement, Context, FontWeight, Pixels, Window, div, prelude::*, px};
-use hippo_view::night::morning::{Fix, Morning, RuleCard, Said};
+use hippo_view::night::morning::{Fix, Morning, Repeats, RuleCard, Said};
 
 use super::kit::{self, Btn, Nt, Tone, Wire};
 use super::{EDGE, Sel};
+use crate::state::Skeleton;
 use crate::ui::Shell;
 use crate::ui::theme::Look;
 
@@ -286,7 +287,8 @@ impl Shell {
                     .text_color(t.muted)
                     .child(m.lead.clone()),
             );
-        let figures = self.render_figures(look, t, &m, narrow || inner < 760.);
+        let skeleton = self.repeats.skeleton(std::time::Instant::now());
+        let figures = self.render_figures(look, t, &m, narrow || inner < 760., skeleton);
         let kept = self.render_kept_for_you(look, t, &m, cx);
         let strip_el = self.render_strip(look, t, &strip, inner, window);
         let body = if narrow {
@@ -410,7 +412,14 @@ impl Shell {
     }
 
     /// B's four figures, in a row or two by two.
-    fn render_figures(&self, look: &Look, t: &Nt, m: &Morning, two: bool) -> AnyElement {
+    fn render_figures(
+        &self,
+        look: &Look,
+        t: &Nt,
+        m: &Morning,
+        two: bool,
+        skeleton: Skeleton,
+    ) -> AnyElement {
         let f = &m.figures;
         let cell = |n: usize, words: &str, color| {
             kit::card(look, t)
@@ -495,8 +504,26 @@ impl Shell {
                 .child(d)
                 .into_any_element()
         };
-        let Some(r) = &m.repeats else {
-            return grid;
+        // While the figure is being computed its card is drawn with the
+        // words it will have, as blocks, after 200 ms; before that the card
+        // keeps its room unseen, so nothing moves when the figure arrives.
+        let (r, blocks, seen) = match (&m.repeats, skeleton) {
+            (Some(r), _) => (r.clone(), false, true),
+            (None, Skeleton::Hidden) => (Repeats::placeholder(), true, false),
+            (None, Skeleton::Shown) => (Repeats::placeholder(), true, true),
+            // Failed for this key, or nothing asked: no card, no room.
+            (None, Skeleton::None) => return grid,
+        };
+        // A block: the text's own box, filled, with the text not drawn.
+        let redact = |d: gpui::Div| {
+            if blocks {
+                d.self_start()
+                    .rounded(look.px(4.))
+                    .bg(t.faint.opacity(0.18))
+                    .text_color(gpui::transparent_black())
+            } else {
+                d
+            }
         };
         // The first figure: how often the person repeats a rule they
         // already gave (`hippo stats repeats`).
@@ -505,30 +532,35 @@ impl Shell {
             .items_center()
             .gap(look.px(14.))
             .p(look.px(16.))
-            .child(
+            .opacity(if seen { 1. } else { 0. })
+            .child(redact(
                 div()
+                    // As wide as "00.0" (tabular digits), so the words start
+                    // at the same x with the placeholder and with the figure.
+                    .flex_shrink_0()
+                    .min_w(look.text(58.))
                     .text_size(look.text(26.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(t.text)
                     .child(r.figure.clone()),
-            )
+            ))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(look.px(2.))
-                    .child(
+                    .child(redact(
                         div()
                             .text_size(look.text(13.))
                             .text_color(t.text)
                             .child(r.words.clone()),
-                    )
-                    .child(
+                    ))
+                    .child(redact(
                         div()
                             .text_size(look.text(13.))
                             .text_color(t.muted)
                             .child(r.then.clone()),
-                    ),
+                    )),
             );
         div()
             .flex()
