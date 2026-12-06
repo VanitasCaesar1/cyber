@@ -81,7 +81,14 @@ struct Loaded {
     offset: UtcOffset,
 }
 
-fn load() -> Result<Loaded> {
+/// Whether a view command shows the repeats figure. Only `view morning`
+/// does, and the scan behind it reads every turn in the index, which is most
+/// of the time any other view command takes.
+fn wants_repeats(command: &Command) -> bool {
+    matches!(command, Command::Morning { .. })
+}
+
+fn load(with_repeats: bool) -> Result<Loaded> {
     let (config, ws) = super::load()?;
     let now = OffsetDateTime::now_utc();
     let offset = usage::local_offset_at(now);
@@ -95,7 +102,11 @@ fn load() -> Result<Loaded> {
         .iter()
         .map(|r| (r.path.clone(), r.title.clone()))
         .collect();
-    let repeats = hippo_core::lessons::repeats::from_home(&config, Some(&ws), 6, now).ok();
+    let repeats = if with_repeats {
+        hippo_core::lessons::repeats::from_home(&config, Some(&ws), 6, now).ok()
+    } else {
+        None
+    };
     Ok(Loaded {
         ws,
         history,
@@ -170,9 +181,10 @@ fn print_json<T: serde::Serialize>(value: &T) -> Result<()> {
 }
 
 pub fn run(command: Command) -> Result<ExitCode> {
+    let with_repeats = wants_repeats(&command);
     match command {
         Command::Morning { json } => {
-            let l = load()?;
+            let l = load(with_repeats)?;
             let m = morning_of(&l);
             if json {
                 print_json(&m)?;
@@ -181,7 +193,7 @@ pub fn run(command: Command) -> Result<ExitCode> {
             }
         }
         Command::Strip { json } => {
-            let l = load()?;
+            let l = load(with_repeats)?;
             let m = morning_of(&l);
             let pass = m.pass.as_ref().map(|p| (p.started, p.ended));
             let s = strip::build(l.rollup.as_ref(), pass, l.now, l.offset);
@@ -199,7 +211,7 @@ pub fn run(command: Command) -> Result<ExitCode> {
             arrangement,
             view,
         } => {
-            let l = load()?;
+            let l = load(with_repeats)?;
             let mut m = map_of(&l);
             if let Some((w, h)) = view {
                 m = m.fitted(w, h);
@@ -244,7 +256,7 @@ pub fn run(command: Command) -> Result<ExitCode> {
             }
         }
         Command::Note { path, json } => {
-            let l = load()?;
+            let l = load(with_repeats)?;
             let m = map_of(&l);
             let Some(p) = note::build(
                 &note::Inputs {
@@ -486,4 +498,24 @@ fn sparkline(beats: &[u32], corrections: &[usize]) -> String {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_morning_computes_the_repeats_scan() {
+        assert!(wants_repeats(&Command::Morning { json: true }));
+        assert!(!wants_repeats(&Command::Strip { json: true }));
+        assert!(!wants_repeats(&Command::Map {
+            json: true,
+            arrangement: None,
+            view: None,
+        }));
+        assert!(!wants_repeats(&Command::Note {
+            path: PathBuf::from("notes/a.md"),
+            json: true,
+        }));
+    }
 }

@@ -1,5 +1,8 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
-  - name: Security report
+  - name: Documentation
+    url: https://vanitascaesar1.github.io/hippo/
+    about: Install, first run, packs, the app, and the known limits.
+  - name: Report a security problem
     url: https://github.com/VanitasCaesar1/hippo/security/advisories/new
-    about: Report a vulnerability privately
+    about: Report it privately to the owner, not in a public issue.

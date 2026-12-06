@@ -228,7 +228,7 @@ Writes `$HIPPO_HOME/config.toml` and, if it does not exist, the workspace's `.hi
 
 Whenever it writes or keeps a workspace, `init` adds the lines that are missing (and only those) to `.hippo/.gitignore` (`snapshots/`, `sessions/`, `reports/`, `dream-state.json`), the workspace's `.gitignore` (`/<log_path>`) and its `.gitattributes` (`/<notes_dir>/**/*.md merge=union`), printing `updated <path>` for a file that gained lines. See [Sharing a brain in a team](sharing.md).
 
-If the notes folder does not exist, `init` creates it (`created <dir>/ (it did not exist)`). If the entry note does not exist, it writes a starter entry note you can edit (`wrote <note> (a starter entry note: edit it)`). It never overwrites a file. When you add a workspace to a history-only setup whose index already holds sessions, it prints `<n> sessions are indexed (sub-agents included): run hippo ingest --full to give the ones that belong to this workspace a session record`.
+If the notes folder does not exist, `init` creates it (`created <dir>/ (it did not exist)`). If the entry note does not exist, it writes a starter entry note you can edit (`wrote <note> (a starter entry note: edit it)`). It never overwrites a file. When you add a workspace to a history-only setup whose index already holds sessions, it prints `<n> sessions are indexed (sub-agents included): run hippo ingest --full to give the ones that belong to this workspace a session record (...)`, where the note in brackets says that `--full` refuses when it would drop sessions whose transcripts agents deleted.
 
 ## hippo add
 
@@ -255,7 +255,8 @@ Walks `transcript_roots`, indexes every transcript whose content changed, and cr
 
 | Flag | Meaning |
 |---|---|
-| `--full` | Build a new index from every transcript and swap it in. Use it to rebuild the index from scratch, or to give already-indexed sessions their records after you add a workspace. |
+| `--full` | Build a new index from every transcript and swap it in. Use it to give already-indexed sessions their records after you add a workspace, or to repair an index. It refuses, and changes nothing, when the index holds parsed sessions whose transcript no longer exists (it prints how many, by tool, and their dates), and when the disk beside the index has less free space than the index's size plus a tenth. |
+| `--drop-missing` | With `--full`, rebuild even though those sessions will be dropped from the index. The index may hold the only copy of them. Type it yourself. |
 | `--progress` | Write one JSON line per file to stderr as it is read. |
 
 A transcript that fails to parse is recorded, skipped until it changes, and shown by `hippo doctor`. A line that is not valid JSON is skipped with a warning. Redaction runs before any text is indexed ([Security and privacy](security.md)).

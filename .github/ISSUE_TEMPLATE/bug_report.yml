@@ -1,0 +1,83 @@
+name: Bug report
+description: Something in hippo does not work as the docs say.
+labels: [bug, "triage: pending"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One problem per issue, and please search open and closed issues first.
+        Never paste transcripts, notes, keys or tokens. If a bug only shows with real data, describe its shape or make up a small file that shows it.
+        A security problem (a secret reaching the index, a pack that runs code, a write without a review) goes to the owner privately: use "Report a vulnerability" on the Security tab instead.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you saw, including any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. hippo ingest
+        2. hippo dream --dry-run
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: hippo version
+      description: The output of `hippo --version`, and Hippo.app's version if the app is involved.
+      placeholder: hippo 0.8.6
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed with
+      options:
+        - install.sh
+        - Homebrew formula
+        - cargo install
+        - Built from source
+        - A Claude Code or Codex plugin
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: OS
+      multiple: true
+      options:
+        - macOS on Apple silicon
+        - macOS on Intel
+        - Linux x86_64
+        - Linux arm64
+    validations:
+      required: true
+  - type: input
+    id: agents
+    attributes:
+      label: Agents involved
+      description: Which agents wrote the transcripts, and their versions.
+      placeholder: Claude Code and Codex, with their versions
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of hippo doctor
+      description: It prints paths on your machine. Edit out anything you do not want public.
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The relevant lines from the job's log or the command's output, with anything private removed.
+      render: text

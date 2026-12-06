@@ -16,3 +16,8 @@ async-task = { git = "https://github.com/zed-industries/async-task.git", rev = "
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+[profile.profiling]
+inherits = "release"
+debug = "line-tables-only"
+strip = "none"
