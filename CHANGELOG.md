@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **Ranking the notes for a task does less work.** `hippo context --task`, the first-prompt hook and `hippo brief` made a map of all the words in each note's title, headings, path and first 32 KB, to look up the few stems the task has. They now count only those stems, in one pass over each note, so no map is built per note. The picks and their scores are unchanged, bit for bit; a test compares the new scorer with the old one on generated notes. On a 6 GB index, `hippo context --parts optional --task` went from 32 ms to 24 ms (median of 25 runs).
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.
