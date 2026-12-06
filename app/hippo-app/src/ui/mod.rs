@@ -2793,6 +2793,7 @@ mod tests {
     /// window, 16 points clear of its sides (`picker::MARGIN`,
     /// `popover::MARGIN`); the pickers and sheets on a dimmed backdrop.
     #[gpui::test]
+    #[allow(clippy::disallowed_methods)]
     fn every_overlay_fits_a_760_point_window(cx: &mut TestAppContext) {
         use crate::actions::{Find, SelectTheme};
         setup_globals(cx);
@@ -2855,6 +2856,28 @@ mod tests {
         fits(&mut vcx, "finder", "picker", picker::MARGIN);
         vcx.simulate_keystrokes("escape");
         vcx.run_until_parked();
+        // A busy day: sessions in 30 folders, so Brief's repository menu
+        // has more than a window's height of rows to offer.
+        let folders = tempfile::tempdir().unwrap();
+        let rows = (0..30)
+            .map(|i| {
+                let d = folders.path().join(format!("repo{i:02}"));
+                std::fs::create_dir(&d).unwrap();
+                let mut r = crate::ui::fleet::tests::row(hippo_view::fleet::State::Live);
+                r.cwd = Some(d);
+                r
+            })
+            .collect();
+        root.update(&mut vcx, |s, _| {
+            s.loaded.as_mut().unwrap().fleet = Some(hippo_view::fleet::Fleet {
+                rows,
+                headroom: Vec::new(),
+                use_next: None,
+                signed_out: Vec::new(),
+                usage_cached: false,
+                drains: Vec::new(),
+            });
+        });
         // Every menu this home draws.
         let mut menus_drawn = 0;
         for (pop, section) in menus() {
