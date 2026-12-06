@@ -3,7 +3,7 @@
 //! the pass applied and what its reviewer rejected); below 900 points, a
 //! feed. The panel is what a new session starts with.
 
-use gpui::{AnyElement, Context, FontWeight, div, prelude::*};
+use gpui::{AnyElement, Context, FontWeight, Pixels, Window, div, prelude::*, px};
 use hippo_view::night::morning::{Fix, Morning, Repeats, RuleCard, Said};
 
 use super::kit::{self, Btn, Nt, Tone, Wire};
@@ -124,6 +124,123 @@ pub fn wire_points(c: &Columns) -> Vec<Vec<(f32, f32)>> {
     out
 }
 
+/// Where the Night label goes under the strip, in pixels from its left
+/// edge, and whether it keeps only the time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NightLabel {
+    pub x: f32,
+    pub short: bool,
+}
+
+/// Places the Night label. `ideal` is where the night begins (today's
+/// midnight on the strip); the label is slid left until it ends `gap`
+/// before the Morning label, which is flush right. `full` and `short` are
+/// the label's measured widths with and without "pass at"; when the full
+/// one would not fit whole, the short one is used, and when not even that
+/// fits there is no Night label rather than one drawn over Morning. All
+/// lengths are in pixels.
+pub fn place_night(
+    ideal: f32,
+    width: f32,
+    full: f32,
+    short: f32,
+    morning: f32,
+    gap: f32,
+) -> Option<NightLabel> {
+    let room = width - morning - gap;
+    let (w, short_form) = if full <= room {
+        (full, false)
+    } else if short <= room {
+        (short, true)
+    } else {
+        return None;
+    };
+    Some(NightLabel {
+        x: ideal.clamp(0., room - w),
+        short: short_form,
+    })
+}
+
+/// The measured widths of the strip's labels, in pixels.
+#[derive(Debug, Clone, Copy)]
+pub struct LabelWidths {
+    /// "Night" and its time with "pass at".
+    pub night: f32,
+    /// "Night" and the time alone.
+    pub night_short: f32,
+    /// "Morning" and its time.
+    pub morning: f32,
+    /// The word "Day" alone, the least the Day label can show.
+    pub day: f32,
+}
+
+/// Where the strip's labels go.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StripLabels {
+    pub night: Option<NightLabel>,
+    /// The Day label's widest, in pixels, or `None` when not even the word
+    /// "Day" fits before the Night label.
+    pub day: Option<f32>,
+}
+
+/// Lays out the strip's labels in a row `width` points wide, where the
+/// night begins at `at` (0 to 1) along it. `px` turns points into the
+/// window's pixels, as [`Look::px`] does; the label widths are already in
+/// pixels.
+pub fn strip_labels(px: impl Fn(f32) -> f32, at: f32, width: f32, w: LabelWidths) -> StripLabels {
+    let apart = px(12.);
+    let row = px(width);
+    let night = place_night(
+        px(at * width),
+        row,
+        w.night,
+        w.night_short,
+        w.morning,
+        apart,
+    );
+    let room = match night {
+        Some(n) => n.x - apart,
+        None => row - w.morning - apart,
+    };
+    StripLabels {
+        night,
+        day: (room >= w.day).then_some(room),
+    }
+}
+
+/// `pass at 03:30` as `03:30`; `no pass` as it is.
+fn night_short(night: &str) -> &str {
+    night.strip_prefix("pass at ").unwrap_or(night)
+}
+
+/// The width of `text` in the window's text system at the theme's font,
+/// with the tabular figures the whole window draws with.
+fn measure(window: &Window, look: &Look, text: &str, size: Pixels, weight: FontWeight) -> f32 {
+    let font = gpui::Font {
+        weight,
+        features: gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".to_owned(), 1)])),
+        ..gpui::font(
+            look.font_family
+                .clone()
+                .unwrap_or_else(|| ".SystemUIFont".to_string()),
+        )
+    };
+    let run = gpui::TextRun {
+        len: text.len(),
+        font,
+        color: gpui::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    f32::from(
+        window
+            .text_system()
+            .shape_line(text.to_owned().into(), size, &[run], None)
+            .width,
+    )
+}
+
 impl Shell {
     pub(crate) fn render_morning(
         &mut self,
@@ -131,7 +248,7 @@ impl Shell {
         t: &Nt,
         left_w: f32,
         narrow: bool,
-        _panel_w: f32,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(m) = self
@@ -173,7 +290,7 @@ impl Shell {
         let skeleton = self.repeats.skeleton(std::time::Instant::now());
         let figures = self.render_figures(look, t, &m, narrow || inner < 760., skeleton);
         let kept = self.render_kept_for_you(look, t, &m, cx);
-        let strip_el = self.render_strip(look, t, &strip, inner);
+        let strip_el = self.render_strip(look, t, &strip, inner, window);
         let body = if narrow {
             self.render_morning_feed(look, t, &m, cx)
         } else {
@@ -458,15 +575,38 @@ impl Shell {
             .into_any_element()
     }
 
-    /// The strip and its three labels.
+    /// The strip and its three labels. The Night label sits where the
+    /// night begins, slid left until it ends a gap before the Morning
+    /// label; when both cannot fit whole it keeps only the time.
     fn render_strip(
         &self,
         look: &Look,
         t: &Nt,
         s: &hippo_view::night::strip::Strip,
         width: f32,
+        window: &Window,
     ) -> AnyElement {
-        let night_x = (s.x(s.night_start) * width).clamp(0., (width - 220.).max(0.));
+        let size = look.text(13.5);
+        let gap = f32::from(look.px(6.));
+        let label = |head: &str, tail: &str| {
+            measure(window, look, head, size, FontWeight::SEMIBOLD)
+                + gap
+                + measure(window, look, tail, size, FontWeight::NORMAL)
+        };
+        let short = night_short(&s.night);
+        // `width` is in the window's units; the strip's own length, the
+        // night's place on it and the gaps all scale with them.
+        let at = strip_labels(
+            |p| f32::from(look.px(p)),
+            s.x(s.night_start),
+            width,
+            LabelWidths {
+                night: label("Night", &s.night),
+                night_short: label("Night", short),
+                morning: label("Morning", &s.morning),
+                day: measure(window, look, "Day", size, FontWeight::SEMIBOLD),
+            },
+        );
         div()
             .flex()
             .flex_col()
@@ -476,31 +616,44 @@ impl Shell {
                 div()
                     .relative()
                     .h(look.px(20.))
-                    .text_size(look.text(13.5))
-                    .child(
+                    .text_size(size)
+                    .children(at.day.map(|room| {
+                        // The Day label gives way to the Night one: it is cut
+                        // with an ellipsis where the row is too narrow for both,
+                        // and left out where not even "Day" fits.
                         div()
                             .absolute()
                             .left_0()
+                            .max_w(px(room))
+                            .overflow_hidden()
                             .flex()
                             .gap(look.px(6.))
                             .child(
                                 div()
+                                    .flex_shrink_0()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(t.text)
                                     .child("Day"),
                             )
-                            .child(div().text_color(t.muted).child(s.day.clone())),
-                    )
-                    .child(
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_color(t.muted)
+                                    .child(s.day.clone()),
+                            )
+                    }))
+                    .children(at.night.map(|spot| {
+                        let text = if spot.short { short } else { &s.night };
                         div()
                             .absolute()
-                            .left(look.px(night_x))
+                            .left(px(spot.x))
                             .flex()
                             .gap(look.px(6.))
                             .text_color(t.night)
                             .child(div().font_weight(FontWeight::SEMIBOLD).child("Night"))
-                            .child(s.night.clone()),
-                    )
+                            .child(text.to_owned())
+                    }))
                     .child(
                         div()
                             .absolute()
@@ -1324,6 +1477,110 @@ impl Shell {
 mod tests {
     use super::*;
     use hippo_view::night::morning::Figures;
+
+    #[test]
+    fn the_night_label_stays_where_the_night_begins_when_there_is_room() {
+        let at = place_night(200., 1000., 130., 60., 99., 12.);
+        assert_eq!(
+            at,
+            Some(NightLabel {
+                x: 200.,
+                short: false
+            })
+        );
+    }
+
+    #[test]
+    fn a_night_near_the_right_edge_slides_the_label_clear_of_morning() {
+        // The old fixed reserve of 220 left 99 + 130 of labels overlapping
+        // in 700 points: a pass at the very right edge.
+        let at = place_night(698., 700., 130., 60., 99., 12.).unwrap();
+        assert!(!at.short);
+        assert_eq!(at.x, 700. - 99. - 12. - 130.);
+        assert!(at.x + 130. + 12. <= 700. - 99.);
+    }
+
+    #[test]
+    fn when_both_cannot_fit_whole_the_label_keeps_only_the_time() {
+        let at = place_night(300., 230., 130., 60., 99., 12.).unwrap();
+        assert!(at.short);
+        assert!(at.x + 60. + 12. <= 230. - 99.);
+        // Not even the short one fits: no Night label over Morning.
+        assert_eq!(place_night(100., 150., 130., 60., 99., 12.), None);
+    }
+
+    #[test]
+    fn the_night_label_never_runs_into_morning_and_is_cut_only_when_it_must_be() {
+        let (w, sh, m, g) = (130., 60., 99., 12.);
+        for width in (100..1400).step_by(37) {
+            let width = width as f32;
+            for ideal in (0..=width as usize).step_by(11) {
+                match place_night(ideal as f32, width, w, sh, m, g) {
+                    Some(at) => {
+                        let own = if at.short { sh } else { w };
+                        assert!(at.x >= 0.);
+                        assert!(at.x + own + g <= width - m, "{width} {ideal}");
+                        assert_eq!(at.short, width < w + g + m, "{width} {ideal}");
+                    }
+                    None => assert!(width < sh + g + m, "{width} {ideal}"),
+                }
+            }
+        }
+    }
+
+    /// The labels at a text scale, measured as if their widths grow with it.
+    fn labels_at(scale: f32, at: f32, width: f32) -> (StripLabels, f32, LabelWidths) {
+        let px = |p: f32| crate::ui::theme::scaled(p, 13., scale);
+        let widths = LabelWidths {
+            night: 134. * scale,
+            night_short: 82. * scale,
+            morning: 101. * scale,
+            day: 28. * scale,
+        };
+        (strip_labels(px, at, width, widths), px(width), widths)
+    }
+
+    #[test]
+    fn a_pass_just_past_midnight_clears_morning_at_every_text_scale() {
+        // The regression: a pass at 00:44 seen at 00:52, the night beginning
+        // about 0.97 of the way along a 720-point row.
+        for scale in [0.8, 1.0, 1.5, 2.0] {
+            let (at, row, w) = labels_at(scale, 0.97, 720.);
+            let apart = crate::ui::theme::scaled(12., 13., scale);
+            let night = at.night.expect("the night label fits");
+            assert!(!night.short, "{scale}");
+            assert_eq!(night.x, row - w.morning - apart - w.night, "{scale}");
+            // Day ends a gap before Night.
+            assert_eq!(at.day, Some(night.x - apart), "{scale}");
+        }
+    }
+
+    #[test]
+    fn early_in_the_night_the_label_stays_where_the_night_begins() {
+        for scale in [0.8, 1.0, 2.0] {
+            let (at, row, _) = labels_at(scale, 0.5, 720.);
+            let night = at.night.unwrap();
+            assert_eq!(night.x, crate::ui::theme::scaled(0.5 * 720., 13., scale));
+            assert!(night.x < row / 2. + 1.);
+        }
+    }
+
+    #[test]
+    fn in_a_row_too_narrow_for_night_day_still_ends_before_morning() {
+        let (at, row, w) = labels_at(1.0, 0.97, 180.);
+        assert_eq!(at.night, None);
+        let room = at.day.unwrap();
+        assert!(room + 12. + w.morning <= row);
+        // Narrower still, not even "Day" fits and it is left out.
+        let (at, _, _) = labels_at(1.0, 0.97, 130.);
+        assert_eq!((at.night, at.day), (None, None));
+    }
+
+    #[test]
+    fn the_short_form_drops_pass_at() {
+        assert_eq!(night_short("pass at 03:30"), "03:30");
+        assert_eq!(night_short("no pass"), "no pass");
+    }
 
     fn morning(rules: usize, ev: usize, applied: usize, rejected: usize) -> Morning {
         let said = |k: usize| Said {

@@ -171,11 +171,12 @@ fn notification(record: &Value) -> Option<&str> {
 /// a file holding a `queued_command` attachment is read
 /// again once by an ingest that knows them.
 pub fn revision(bytes: &[u8]) -> Option<&'static str> {
-    const NEEDLE: &[u8] = b"\"queued_command\"";
-    bytes
-        .windows(NEEDLE.len())
-        .any(|w| w == NEEDLE)
-        .then_some("queued-1")
+    static NEEDLE: std::sync::LazyLock<aho_corasick::AhoCorasick> =
+        std::sync::LazyLock::new(|| {
+            aho_corasick::AhoCorasick::new([b"\"queued_command\"".as_slice()])
+                .expect("one literal pattern builds")
+        });
+    NEEDLE.is_match(bytes).then_some("queued-1")
 }
 
 /// Adds the turn for one `message.content` block, if it makes one.
@@ -330,6 +331,107 @@ mod tests {
         let bytes = fs::read(&path).unwrap();
         assert_eq!(revision(&bytes), Some("queued-1"));
         assert_eq!(revision(b"{\"type\":\"user\"}"), None);
+    }
+
+    /// The scan the vectorised search replaced, kept as the oracle.
+    fn revision_by_windows(bytes: &[u8]) -> Option<&'static str> {
+        const NEEDLE: &[u8] = b"\"queued_command\"";
+        bytes
+            .windows(NEEDLE.len())
+            .any(|w| w == NEEDLE)
+            .then_some("queued-1")
+    }
+
+    #[test]
+    fn revision_finds_the_needle_wherever_it_sits() {
+        const NEEDLE: &[u8] = b"\"queued_command\"";
+        let filler = |n: usize| vec![b'x'; n];
+        let with_at = |len: usize, at: usize| {
+            let mut v = filler(len);
+            v[at..at + NEEDLE.len()].copy_from_slice(NEEDLE);
+            v
+        };
+        let len = 200;
+        let hits = [
+            with_at(len, 0),
+            with_at(len, len - NEEDLE.len()),
+            // Straddles the 64-byte boundary.
+            with_at(len, 60),
+            with_at(len, 56),
+            with_at(len, 63),
+            with_at(len, 64),
+            NEEDLE.to_vec(),
+        ];
+        for h in &hits {
+            assert_eq!(revision(h), Some("queued-1"));
+            assert_eq!(revision(h), revision_by_windows(h));
+        }
+        let misses = [
+            Vec::new(),
+            filler(len),
+            // A prefix of the needle at the very end.
+            [filler(len), NEEDLE[..NEEDLE.len() - 1].to_vec()].concat(),
+            [filler(len), NEEDLE[..8].to_vec()].concat(),
+            // One byte wrong at the start and at the end.
+            [filler(70), b"\"queued_commanD\"".to_vec(), filler(70)].concat(),
+            [filler(70), b"Xqueued_command\"".to_vec(), filler(70)].concat(),
+            // The needle without its quotes.
+            b"queued_command".to_vec(),
+        ];
+        for m in &misses {
+            assert_eq!(revision(m), None);
+            assert_eq!(revision(m), revision_by_windows(m));
+        }
+        // Every offset of a small buffer agrees with the old scan.
+        for at in 0..=(80 - NEEDLE.len()) {
+            let v = with_at(80, at);
+            assert_eq!(revision(&v), revision_by_windows(&v));
+            assert_eq!(
+                revision(&v[..v.len() - 1]),
+                revision_by_windows(&v[..v.len() - 1])
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "timing harness: cargo test --release -p hippo-core revision_timing -- --ignored --nocapture"]
+    fn revision_timing() {
+        use std::time::Instant;
+        let line = b"{\"type\":\"user\",\"message\":{\"content\":\"queued and command words, no match here\"}}\n";
+        for mb in [10usize, 100] {
+            let mut buf = Vec::with_capacity((mb << 20) + 32);
+            while buf.len() < mb << 20 {
+                buf.extend_from_slice(line);
+            }
+            for with_match in [false, true] {
+                if with_match {
+                    buf.extend_from_slice(b"\"queued_command\"");
+                }
+                for round in 0..4 {
+                    let time_old = || {
+                        let t = Instant::now();
+                        let r =
+                            std::hint::black_box(revision_by_windows(std::hint::black_box(&buf)));
+                        (r, t.elapsed())
+                    };
+                    let time_new = || {
+                        let t = Instant::now();
+                        let r = std::hint::black_box(revision(std::hint::black_box(&buf)));
+                        (r, t.elapsed())
+                    };
+                    // Alternate which scan runs first.
+                    let ((a, old), (b, new)) = if round % 2 == 0 {
+                        let o = time_old();
+                        (o, time_new())
+                    } else {
+                        let n = time_new();
+                        (time_old(), n)
+                    };
+                    assert_eq!(a, b);
+                    eprintln!("{mb} MB match {with_match}: windows {old:?}, aho-corasick {new:?}");
+                }
+            }
+        }
     }
 
     #[test]

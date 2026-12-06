@@ -17,7 +17,7 @@
 //! no index is read or written.
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -411,29 +411,36 @@ const STOP: &[&str] = &[
 /// for words long enough to keep a root. Applied to task and note words
 /// alike, so "releases", "released" and "release" all match.
 pub fn stem(word: &str) -> String {
+    let mut out = String::new();
+    stem_into(word, &mut out);
+    out
+}
+
+/// [`stem`] into `out`, which is cleared first, so a loop reuses one buffer.
+fn stem_into(word: &str, out: &mut String) {
+    out.clear();
+    out.push_str(word);
     let n = word.chars().count();
-    let mut w = word.to_owned();
-    if n > 4 && w.ends_with("ies") {
-        w.truncate(w.len() - 3);
-        w.push('y');
+    if n > 4 && out.ends_with("ies") {
+        out.truncate(out.len() - 3);
+        out.push('y');
     } else if n > 3
-        && w.ends_with('s')
-        && !w.ends_with("ss")
-        && !w.ends_with("us")
-        && !w.ends_with("is")
+        && out.ends_with('s')
+        && !out.ends_with("ss")
+        && !out.ends_with("us")
+        && !out.ends_with("is")
     {
-        w.pop();
+        out.pop();
     }
-    let n = w.chars().count();
-    if n > 5 && w.ends_with("ing") {
-        w.truncate(w.len() - 3);
-    } else if n > 4 && w.ends_with("ed") {
-        w.truncate(w.len() - 2);
+    let n = out.chars().count();
+    if n > 5 && out.ends_with("ing") {
+        out.truncate(out.len() - 3);
+    } else if n > 4 && out.ends_with("ed") {
+        out.truncate(out.len() - 2);
     }
-    if w.chars().count() >= 6 && w.ends_with('e') {
-        w.pop();
+    if out.chars().count() >= 6 && out.ends_with('e') {
+        out.pop();
     }
-    w
 }
 
 /// Lower-cased words of `text`: runs of letters and digits.
@@ -443,15 +450,41 @@ fn words(text: &str) -> impl Iterator<Item = String> + '_ {
         .map(str::to_lowercase)
 }
 
-/// A note's stems, counted.
-fn counts(text: &str, min_chars: usize) -> HashMap<String, u32> {
-    let mut out = HashMap::new();
-    for w in words(text) {
-        if w.chars().count() >= min_chars {
-            *out.entry(stem(&w)).or_insert(0) += 1;
+/// Counts, in one pass over `text`, the words of `min_chars` characters or
+/// more (lower-cased, as [`words`] gives them), and adds to `tf[i]` each
+/// word whose stem is `stems[i]`. Returns the number of those words. No
+/// map is built, and an ASCII word is not allocated; the buffers are reused.
+fn count_terms(
+    text: &str,
+    min_chars: usize,
+    stems: &[String],
+    tf: &mut [u32],
+    lower: &mut String,
+    stemmed: &mut String,
+) -> usize {
+    let mut total = 0;
+    for w in text.split(|c: char| !c.is_alphanumeric()) {
+        if w.is_empty() {
+            continue;
+        }
+        lower.clear();
+        let chars = if w.is_ascii() {
+            lower.extend(w.bytes().map(|b| char::from(b.to_ascii_lowercase())));
+            w.len()
+        } else {
+            lower.push_str(&w.to_lowercase());
+            lower.chars().count()
+        };
+        if chars < min_chars {
+            continue;
+        }
+        total += 1;
+        stem_into(lower, stemmed);
+        if let Some(i) = stems.iter().position(|s| s == stemmed) {
+            tf[i] += 1;
         }
     }
-    out
+    total
 }
 
 /// The task's terms: `(stem, word as written)`, in task order, without
@@ -497,10 +530,11 @@ fn has_phrase(text: &str, phrase: &[String]) -> bool {
 struct Doc<'a> {
     path: &'a Path,
     updated: Option<Date>,
-    title: HashMap<String, u32>,
-    headings: HashMap<String, u32>,
-    path_words: HashMap<String, u32>,
-    body: HashMap<String, u32>,
+    /// Term frequencies, one per task term, in task order.
+    title: Vec<u32>,
+    headings: Vec<u32>,
+    path_words: Vec<u32>,
+    body: Vec<u32>,
     body_len: usize,
     names_repo: bool,
 }
@@ -538,6 +572,9 @@ pub fn rank(
     if terms.is_empty() && repo_phrase.is_empty() {
         return Vec::new();
     }
+    let stems: Vec<String> = terms.iter().map(|(s, _)| s.clone()).collect();
+    let mut lower = String::new();
+    let mut stemmed = String::new();
     let docs: Vec<Doc<'_>> = notes
         .notes
         .iter()
@@ -546,17 +583,29 @@ pub fn rank(
             let title = note.title();
             let body = body_text(note, params.body_bytes);
             let path_words = path_text(path);
-            let body_counts = counts(&body, params.min_chars);
+            let mut tally = |text: &str| {
+                let mut tf = vec![0u32; stems.len()];
+                let total = count_terms(
+                    text,
+                    params.min_chars,
+                    &stems,
+                    &mut tf,
+                    &mut lower,
+                    &mut stemmed,
+                );
+                (tf, total)
+            };
+            let (body_tf, body_len) = tally(&body);
             Doc {
                 path,
                 updated: note.frontmatter.updated,
                 names_repo: has_phrase(&title, &repo_phrase)
                     || has_phrase(&path_words, &repo_phrase),
-                title: counts(&title, params.min_chars),
-                headings: counts(&note.headings().join("\n"), params.min_chars),
-                path_words: counts(&path_words, params.min_chars),
-                body_len: body_counts.values().map(|n| *n as usize).sum(),
-                body: body_counts,
+                title: tally(&title).0,
+                headings: tally(&note.headings().join("\n")).0,
+                path_words: tally(&path_words).0,
+                body: body_tf,
+                body_len,
             }
         })
         .collect();
@@ -566,16 +615,12 @@ pub fn rank(
     let n = docs.len() as f64;
     let avg_body = (docs.iter().map(|d| d.body_len).sum::<usize>() as f64 / n).max(1.0);
     let idf = |df: usize| (1.0 + (n - df as f64 + 0.5) / (df as f64 + 0.5)).ln();
-    let term_idf: Vec<f64> = terms
-        .iter()
-        .map(|(stem, _)| {
+    let term_idf: Vec<f64> = (0..terms.len())
+        .map(|i| {
             let df = docs
                 .iter()
                 .filter(|d| {
-                    d.title.contains_key(stem)
-                        || d.headings.contains_key(stem)
-                        || d.path_words.contains_key(stem)
-                        || d.body.contains_key(stem)
+                    d.title[i] > 0 || d.headings[i] > 0 || d.path_words[i] > 0 || d.body[i] > 0
                 })
                 .count();
             idf(df)
@@ -588,12 +633,11 @@ pub fn rank(
         let norm = 1.0 - params.b + params.b * d.body_len as f64 / avg_body;
         let mut score = 0.0;
         let mut matched: Vec<(f64, &str)> = Vec::new();
-        for ((stem, word), idf) in terms.iter().zip(&term_idf) {
-            let tf = |m: &HashMap<String, u32>| f64::from(m.get(stem).copied().unwrap_or(0));
-            let weighted = params.title * tf(&d.title)
-                + params.headings * tf(&d.headings)
-                + params.path * tf(&d.path_words)
-                + params.body * tf(&d.body) / norm;
+        for (i, ((_, word), idf)) in terms.iter().zip(&term_idf).enumerate() {
+            let weighted = params.title * f64::from(d.title[i])
+                + params.headings * f64::from(d.headings[i])
+                + params.path * f64::from(d.path_words[i])
+                + params.body * f64::from(d.body[i]) / norm;
             if weighted > 0.0 {
                 let s = idf * weighted * (params.k1 + 1.0) / (weighted + params.k1);
                 score += s;
@@ -919,5 +963,305 @@ mod tests {
         assert!(pick(4.9, &["fleet"], false).is_weak(10.0));
         assert!(pick(10.0, &[], false).is_weak(10.0));
         assert!(!pick(1.0, &[], true).is_weak(10.0));
+    }
+
+    /// The scorer as it was before it counted only the task's stems: a map
+    /// of every word's count per field. Frozen here as the parity oracle.
+    mod frozen {
+        use super::super::*;
+        use std::collections::HashMap;
+
+        pub fn stem(word: &str) -> String {
+            let n = word.chars().count();
+            let mut w = word.to_owned();
+            if n > 4 && w.ends_with("ies") {
+                w.truncate(w.len() - 3);
+                w.push('y');
+            } else if n > 3
+                && w.ends_with('s')
+                && !w.ends_with("ss")
+                && !w.ends_with("us")
+                && !w.ends_with("is")
+            {
+                w.pop();
+            }
+            let n = w.chars().count();
+            if n > 5 && w.ends_with("ing") {
+                w.truncate(w.len() - 3);
+            } else if n > 4 && w.ends_with("ed") {
+                w.truncate(w.len() - 2);
+            }
+            if w.chars().count() >= 6 && w.ends_with('e') {
+                w.pop();
+            }
+            w
+        }
+
+        fn counts(text: &str, min_chars: usize) -> HashMap<String, u32> {
+            let mut out = HashMap::new();
+            for w in words(text) {
+                if w.chars().count() >= min_chars {
+                    *out.entry(stem(&w)).or_insert(0) += 1;
+                }
+            }
+            out
+        }
+
+        struct Doc<'a> {
+            path: &'a Path,
+            updated: Option<Date>,
+            title: HashMap<String, u32>,
+            headings: HashMap<String, u32>,
+            path_words: HashMap<String, u32>,
+            body: HashMap<String, u32>,
+            body_len: usize,
+            names_repo: bool,
+        }
+
+        fn has_phrase(text: &str, phrase: &[String]) -> bool {
+            if phrase.is_empty() {
+                return false;
+            }
+            let ws: Vec<String> = words(text).map(|w| stem(&w)).collect();
+            ws.windows(phrase.len()).any(|win| win == phrase)
+        }
+
+        pub fn rank(
+            notes: &Notes,
+            task: &str,
+            repo: Option<&str>,
+            skip: &[PathBuf],
+            params: &Params,
+        ) -> Vec<Pick> {
+            let terms = terms(task, params);
+            let repo_phrase: Vec<String> = repo
+                .map(|r| words(r).map(|w| stem(&w)).collect())
+                .unwrap_or_default();
+            if terms.is_empty() && repo_phrase.is_empty() {
+                return Vec::new();
+            }
+            let docs: Vec<Doc<'_>> = notes
+                .notes
+                .iter()
+                .filter(|(path, _)| !skip.iter().any(|s| s == *path))
+                .map(|(path, note)| {
+                    let title = note.title();
+                    let body = body_text(note, params.body_bytes);
+                    let path_words = path_text(path);
+                    let body_counts = counts(&body, params.min_chars);
+                    Doc {
+                        path,
+                        updated: note.frontmatter.updated,
+                        names_repo: has_phrase(&title, &repo_phrase)
+                            || has_phrase(&path_words, &repo_phrase),
+                        title: counts(&title, params.min_chars),
+                        headings: counts(&note.headings().join("\n"), params.min_chars),
+                        path_words: counts(&path_words, params.min_chars),
+                        body_len: body_counts.values().map(|n| *n as usize).sum(),
+                        body: body_counts,
+                    }
+                })
+                .collect();
+            if docs.is_empty() {
+                return Vec::new();
+            }
+            let n = docs.len() as f64;
+            let avg_body = (docs.iter().map(|d| d.body_len).sum::<usize>() as f64 / n).max(1.0);
+            let idf = |df: usize| (1.0 + (n - df as f64 + 0.5) / (df as f64 + 0.5)).ln();
+            let term_idf: Vec<f64> = terms
+                .iter()
+                .map(|(stem, _)| {
+                    let df = docs
+                        .iter()
+                        .filter(|d| {
+                            d.title.contains_key(stem)
+                                || d.headings.contains_key(stem)
+                                || d.path_words.contains_key(stem)
+                                || d.body.contains_key(stem)
+                        })
+                        .count();
+                    idf(df)
+                })
+                .collect();
+            let repo_idf = idf(docs.iter().filter(|d| d.names_repo).count());
+            let mut picks: Vec<(Pick, Option<Date>)> = Vec::new();
+            for d in &docs {
+                let norm = 1.0 - params.b + params.b * d.body_len as f64 / avg_body;
+                let mut score = 0.0;
+                let mut matched: Vec<(f64, &str)> = Vec::new();
+                for ((stem, word), idf) in terms.iter().zip(&term_idf) {
+                    let tf =
+                        |m: &HashMap<String, u32>| f64::from(m.get(stem).copied().unwrap_or(0));
+                    let weighted = params.title * tf(&d.title)
+                        + params.headings * tf(&d.headings)
+                        + params.path * tf(&d.path_words)
+                        + params.body * tf(&d.body) / norm;
+                    if weighted > 0.0 {
+                        let s = idf * weighted * (params.k1 + 1.0) / (weighted + params.k1);
+                        score += s;
+                        matched.push((s, word));
+                    }
+                }
+                if d.names_repo {
+                    let w = params.repo;
+                    score += repo_idf * w * (params.k1 + 1.0) / (w + params.k1);
+                }
+                if score <= 0.0 {
+                    continue;
+                }
+                matched.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
+                picks.push((
+                    Pick {
+                        path: d.path.to_path_buf(),
+                        score,
+                        words: matched.into_iter().map(|(_, w)| w.to_owned()).collect(),
+                        names_repo: d.names_repo,
+                    },
+                    d.updated,
+                ));
+            }
+            picks.sort_by(|(a, ad), (b, bd)| {
+                b.score
+                    .partial_cmp(&a.score)
+                    .unwrap_or(Ordering::Equal)
+                    .then_with(|| super::super::super::newest_first(*ad, *bd))
+                    .then_with(|| a.path.cmp(&b.path))
+            });
+            let best = picks.first().map_or(0.0, |(p, _)| p.score);
+            let floor = params.min_score * idf(1);
+            picks
+                .into_iter()
+                .map(|(p, _)| p)
+                .filter(|p| p.score >= floor && p.score >= params.min_share * best)
+                .take(LIMIT)
+                .collect()
+        }
+    }
+
+    #[test]
+    fn counting_only_the_task_stems_ranks_exactly_as_the_full_count_did() {
+        // Words with Unicode (Greek final sigma, a dotted capital I, sharp s,
+        // accents), short words, digits, and one root in several forms.
+        const POOL: &[&str] = &[
+            "release",
+            "releases",
+            "released",
+            "releasing",
+            "policy",
+            "policies",
+            "status",
+            "shortcut",
+            "shortcuts",
+            "deploy",
+            "deploying",
+            "deployed",
+            "queue",
+            "queues",
+            "ΟΔΟΣ",
+            "οδός",
+            "İstanbul",
+            "istanbul",
+            "Straße",
+            "STRASSE",
+            "café",
+            "CAFÉ",
+            "naïve",
+            "ǅungla",
+            "tern",
+            "acme",
+            "store",
+            "a",
+            "an",
+            "io",
+            "id",
+            "İd",
+            "İo",
+            "go",
+            "42",
+            "2024",
+            "the",
+            "and",
+            "of",
+            "x1",
+            "mixedCase",
+            "snake_case",
+            "kebab-case",
+        ];
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let mut text = |count: usize, sep: &str| {
+            (0..count)
+                .map(|_| POOL[next(POOL.len())])
+                .collect::<Vec<_>>()
+                .join(sep)
+        };
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..60 {
+            let folder = ["", "tern/", "acme-store/", "ΟΔΟΣ/"][i % 4];
+            let p = dir
+                .path()
+                .join(format!("{folder}note-{i}-{}.md", text(1, "")));
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            let long = if i % 7 == 0 { 400 } else { 40 };
+            fs::write(
+                p,
+                format!(
+                    "# {}\n\n{}\n\n## {}\n\n{}\n",
+                    text(3, " "),
+                    text(long, " "),
+                    text(2, " "),
+                    text(long / 2, "\n")
+                ),
+            )
+            .unwrap();
+        }
+        let scanned = Notes::scan(dir.path()).unwrap();
+        assert!(scanned.notes.len() >= 50);
+        let tasks = [
+            "release the shortcuts and deploying policies",
+            "the ΟΔΟΣ and οδός of İstanbul with Straße",
+            "café CAFÉ naïve queue status",
+            "a an io id go 42 2024",
+            "İd İo İd queue",
+            "releases released releasing release",
+            "tern acme store deploy",
+            "ǅungla x1 mixedCase snake_case kebab-case",
+        ];
+        let skip = [scanned.notes.keys().nth(1).unwrap().clone()];
+        let mut compared = 0;
+        for params in [
+            Params::default(),
+            Params {
+                min_chars: 2,
+                body_bytes: 300,
+                min_score: 0.0,
+                min_share: 0.0,
+                ..Params::default()
+            },
+        ] {
+            for task in tasks {
+                for repo in [None, Some("tern"), Some("acme-store"), Some("ΟΔΟΣ")] {
+                    for skip in [&[][..], &skip[..]] {
+                        let new = rank(&scanned, task, repo, skip, &params);
+                        let old = frozen::rank(&scanned, task, repo, skip, &params);
+                        assert_eq!(new.len(), old.len(), "{task} {repo:?}");
+                        for (a, b) in new.iter().zip(&old) {
+                            assert_eq!(a.path, b.path, "{task} {repo:?}");
+                            assert_eq!(a.score.to_bits(), b.score.to_bits(), "{task} {repo:?}");
+                            assert_eq!(a.words, b.words);
+                            assert_eq!(a.names_repo, b.names_repo);
+                        }
+                        assert!(new.iter().all(|p| !skip.contains(&p.path)));
+                        compared += new.len();
+                    }
+                }
+            }
+        }
+        assert!(compared > 100, "the test must rank something: {compared}");
     }
 }
