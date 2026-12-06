@@ -2,6 +2,8 @@
 
 Status: step 1 shipped in v0.6.0; the rest is later ([rollout](#rollout)). Revised 12 November 2026. Shared rules (version floor, local accept, hardening gate, release plan) are in [common.md](common.md).
 
+For teams on an org hub, [org-brain.md](org-brain.md) replaces option A and takes the place of option B. Their notes, files and team rules live on the hub, not in `.hippo/inbox/` or committed notes. The non-goal on accounts, roles and permissions does not apply to them; real-time collaboration on notes stays a non-goal there too. Git sharing is unchanged for everyone else.
+
 ## The problem
 
 A team can share one hippo workspace today, through git ([Sharing a brain in a team](../site/src/sharing.md)). The notes, the packs, proposals, receipts and reviews are committed; session records, dream state, reports and snapshots stay with each person; `hippo init` writes the ignore rules, and a test (`crates/hippo/tests/team.rs`) runs two people through clone, dream, commit and pull.
@@ -281,7 +283,7 @@ Part of the joint plan in [common.md](common.md#release-plan).
 2. **Later, when a team asks:** quotes (`share_lessons = "rules+quotes"`).
 3. **Later, when a team reports note conflicts from dreaming:** the team dreamer.
 4. **Later, unscheduled:** templates and the registry entry kind.
-5. Option B only on its triggers, as a separate binary.
+5. Option B only on its triggers, as a separate binary. For orgs, that is [org-brain.md](org-brain.md).
 
 ## Alternatives
 

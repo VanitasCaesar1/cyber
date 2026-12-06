@@ -40,6 +40,7 @@ The text lives in `ROADMAP.md` at the root of the repository, and the docs site 
 - **The shared Inbox in Hippo.app,** with who saw and who decided, and the Share dialog.
 - **`[secrets]` references** and the guard's secrets rules ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/secrets.md#rollout)).
 - **More runner presets.** Codex, Muse and OpenCode as checked `command` recipes, then presets; a reviewer on another vendor ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/runners.md#rollout)).
+- **The org brain.** One brain for an organisation's people and agents: team and shared brains on a hub, plans that reach running sessions, shared files in an S3-compatible bucket, and access between teams by request. For use inside the maintainer's own organisation first; not released ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/org-brain.md)).
 
 - **Checking the Cursor and Gemini CLI adapters on real sessions.** Cursor's transcripts were confirmed by their structure only, and Gemini CLI's format comes from its source; both need a run against real history, as Codex's hooks had.
 - **History from more agents.** Windsurf, Zed and other MCP clients use hippo's tools but their own sessions are not read. An adapter needs a redaction test before it lands.
@@ -51,6 +52,6 @@ The text lives in `ROADMAP.md` at the root of the repository, and the docs site 
 
 ## Ideas
 
-- **Hosted dreaming, live team sync of a shared brain, and private packs.** Not designed in public yet. Today a team shares a brain through git ([Sharing a brain in a team](https://vanitascaesar1.github.io/hippo/docs/sharing.html)).
+- **Hosted dreaming and private packs.** Not designed in public yet.
 
 To suggest something, open an issue. A new feature or contract starts as a design doc in [`docs/designs/`](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/README.md) before any code.
