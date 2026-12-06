@@ -126,10 +126,15 @@ fn index_bytes(index: &Index) -> anyhow::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Writes the pages, `hippo.css` (the contract's base stylesheet, then its
-/// `auto` theme), `registry.css` and the page icon. Pages of packs that are
+/// Writes the pages, `hippo.css` (the contract's base stylesheet, then the
+/// site theme), `registry.css` and the page icon. Pages of packs that are
 /// no longer listed are removed from `packs/`.
-fn write_site(out: &Path, pages: &[(String, String)], registry_css: &str) -> anyhow::Result<()> {
+fn write_site(
+    out: &Path,
+    pages: &[(String, String)],
+    theme_css: &str,
+    registry_css: &str,
+) -> anyhow::Result<()> {
     let packs = out.join("packs");
     fs::create_dir_all(&packs).with_context(|| format!("creating {}", packs.display()))?;
     for item in fs::read_dir(&packs).with_context(|| format!("reading {}", packs.display()))? {
@@ -147,7 +152,7 @@ fn write_site(out: &Path, pages: &[(String, String)], registry_css: &str) -> any
     }
     write(
         "hippo.css",
-        &format!("{}{}", hippo_theme::BASE_CSS, hippo_theme::AUTO_CSS),
+        &format!("{}{}", hippo_theme::BASE_CSS, theme_css),
     )?;
     write("registry.css", registry_css)?;
     write("icon.svg", hippo_theme::ICON_SVG)
@@ -179,6 +184,13 @@ pub fn run(root: &Path, args: &Args) -> anyhow::Result<ExitCode> {
     let css_path = root.join("registry/site/registry.css");
     let registry_css =
         fs::read_to_string(&css_path).with_context(|| format!("reading {}", css_path.display()))?;
+    // The site theme is held to the rules of a shared theme: values only, and
+    // the contrast floors in both schemes.
+    let theme_path = root.join("registry/site/theme.css");
+    let theme_css = fs::read_to_string(&theme_path)
+        .with_context(|| format!("reading {}", theme_path.display()))?;
+    hippo_theme::check_theme_pack_css(&theme_css)
+        .map_err(|error| anyhow::anyhow!("registry/site/{error}"))?;
     fs::create_dir_all(&args.out).with_context(|| format!("creating {}", args.out.display()))?;
     let path = args.out.join("index.json");
     fs::write(&path, index_bytes(&index)?)
@@ -191,7 +203,7 @@ pub fn run(root: &Path, args: &Args) -> anyhow::Result<ExitCode> {
         None => None,
     };
     let pages = site::pages(&assessment.settings, &index, &listed, landing.as_deref());
-    write_site(&args.out, &pages, &registry_css)?;
+    write_site(&args.out, &pages, &theme_css, &registry_css)?;
     println!(
         "{} listed: {} first-party, {} by other owners",
         index.counts.listed, index.counts.first_party, index.counts.other_owners

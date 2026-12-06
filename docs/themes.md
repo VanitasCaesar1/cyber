@@ -2,7 +2,7 @@
 
 hippo's web pages (the feed and the registry site) share one stylesheet from the `hippo-theme` crate. A theme changes the look by setting the contract's custom properties. The contract is below: every property, every class name, the layer order and the rules for themes. The stylesheet itself is `crates/hippo-theme/css/base.css`.
 
-The feed is not deployed, so nothing serves these pages yet; the registry site and the documentation site use the contract today.
+The feed is not deployed, so nothing serves these pages yet; the registry site and the documentation site use the contract today. They use the site theme, `registry/site/theme.css`, which gives them the landing page's colours and type. It is held to the same [shared theme rules](#shared-theme-rules) as any theme pack: `hippo-registry build` refuses it otherwise.
 
 ## Personal CSS
 
