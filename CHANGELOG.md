@@ -4,9 +4,6 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
-### Changed
-
-- **The lessons scan finds failed tool results through the index.** `failed_results_since` read every turn to find the few that start `Exit code` or `<tool_use_error>`; it now asks the full-text index for turns that begin with those words first, and keeps its exact tests on the text, the role and the time, so it returns the same results. On an index made by another tokenizer it reads every turn as before. Nothing in the index changes.
 ### Added
 
 - **A check that an older hippo still reads the index, and a newer one reads an older index.** `scripts/compat-check.sh <old> <new>` builds a throwaway home from the eval fixtures and runs four cases: the new binary ingests and the old one runs recall, stats, doctor, view and ingest on that index and finds the same hits; the old one writes and the new one opens it; the new one, after the old one ingested a changed transcript, finds what a fresh `ingest --full` finds; and a file whose size and date did not move, edited by the old one and put back, is not skipped by the new one. After every ingest the index's `user_version` must still be 2. The `compat` workflow runs it on pull requests that touch the core or the CLI, against the v0.8.6 release binary pinned by sha256.
@@ -22,6 +19,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - **Redaction is checked against a frozen copy of itself.** A test now redacts about 330 KB of generated text (5 MB with `--ignored`), including Unicode, UUIDs beside phone and Aadhaar-shaped digits, and every shape in the fixtures, with the live code and a frozen copy of today's rules, and fails at the first byte or counted match that differs. A later speed-up of redaction has to leave its output and its counts as they are; a deliberate rule change has to update the copy with a design doc. Nothing in the shipped binary changes.
 - **The session-start hook writes the session record once.** It wrote the record, compiled the context, then wrote the record again with the context's size and text; it now compiles first and saves once, so the hook does one flush to disk fewer. The record on disk is the same, and a failed compile still leaves the started record.
 - **Hook state is written with a cheaper sync on macOS.** A running session's record, its topic state and `lessons-asked.json` now use `fsync` instead of a full flush to the drive (`F_FULLFSYNC`, about 4 ms on the internal disk and more on a USB one), so each hook is faster. The files are byte for byte the same. After a power cut, not a crash, the newest of these writes can be lost, and the next hook or ingest writes it again. A session's end, with its handoff, is still fully flushed, as are notes, receipts, snapshots, proposals, packs, guard files, config, and dreaming and ingest state. Linux is unchanged.
+- **The lessons scan finds failed tool results through the index.** `failed_results_since` read every turn to find the few that start `Exit code` or `<tool_use_error>`; it now asks the full-text index for turns that begin with those words first, and keeps its exact tests on the text, the role and the time, so it returns the same results. On an index made by another tokenizer it reads every turn as before. Nothing in the index changes.
 
 ### Fixed
 
