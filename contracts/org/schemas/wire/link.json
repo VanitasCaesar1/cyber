@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wire/link.json",
+  "title": "A download link",
+  "type": "object",
+  "properties": {
+    "url": {
+      "$ref": "../common.json#/$defs/https_url"
+    },
+    "expires_at": {
+      "$ref": "../common.json#/$defs/time"
+    }
+  },
+  "required": [
+    "url",
+    "expires_at"
+  ],
+  "additionalProperties": false
+}

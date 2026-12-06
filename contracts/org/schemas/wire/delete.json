@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wire/delete.json",
+  "title": "Deletes a note or file",
+  "type": "object",
+  "properties": {
+    "request_id": {
+      "$ref": "../common.json#/$defs/ulid"
+    },
+    "stream": {
+      "allOf": [
+        {
+          "$ref": "../common.json#/$defs/stream"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:team|member):"
+        }
+      ]
+    },
+    "path": {
+      "$ref": "../common.json#/$defs/path"
+    },
+    "base_version": {
+      "$ref": "../common.json#/$defs/count"
+    },
+    "drafted_by": {
+      "$ref": "../common.json#/$defs/drafted_by"
+    }
+  },
+  "required": [
+    "request_id",
+    "stream",
+    "path",
+    "base_version",
+    "drafted_by"
+  ],
+  "additionalProperties": false
+}

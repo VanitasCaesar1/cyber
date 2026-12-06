@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "local/export.json",
+  "title": "export.json at the top of hippo org export's output",
+  "type": "object",
+  "properties": {
+    "protocol": {
+      "$ref": "../common.json#/$defs/protocol"
+    },
+    "api": {
+      "$ref": "../common.json#/$defs/count"
+    },
+    "org_id": {
+      "$ref": "../common.json#/$defs/ulid"
+    },
+    "stream": {
+      "allOf": [
+        {
+          "$ref": "../common.json#/$defs/stream"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:team|member):"
+        }
+      ]
+    },
+    "head": {
+      "$ref": "../common.json#/$defs/count"
+    },
+    "exported_at": {
+      "$ref": "../common.json#/$defs/time"
+    }
+  },
+  "required": [
+    "protocol",
+    "api",
+    "org_id",
+    "stream",
+    "head",
+    "exported_at"
+  ],
+  "additionalProperties": false
+}

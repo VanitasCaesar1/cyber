@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "local/manifest.json",
+  "title": "$HIPPO_HOME/mirror/<org_id>/<folder>/manifest.json",
+  "type": "object",
+  "properties": {
+    "protocol": {
+      "$ref": "../common.json#/$defs/protocol"
+    },
+    "api": {
+      "$ref": "../common.json#/$defs/count"
+    },
+    "stream": {
+      "allOf": [
+        {
+          "$ref": "../common.json#/$defs/stream"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:team|member):"
+        }
+      ]
+    },
+    "seq": {
+      "$ref": "../common.json#/$defs/count"
+    },
+    "synced_at": {
+      "$ref": "../common.json#/$defs/time"
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "allOf": [
+          {
+            "$ref": "../wire/result.json#/$defs/tagged_open"
+          },
+          {
+            "if": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "not": {
+                    "const": "file"
+                  }
+                }
+              }
+            },
+            "then": {
+              "type": "object",
+              "properties": {
+                "remote": {
+                  "const": false
+                }
+              }
+            }
+          }
+        ],
+        "properties": {
+          "remote": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "remote"
+        ],
+        "unevaluatedProperties": false
+      }
+    }
+  },
+  "required": [
+    "protocol",
+    "api",
+    "stream",
+    "seq",
+    "synced_at",
+    "entries"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,121 @@
+{
+  "cases": [
+    {
+      "input": "https://github.com/Acme/API.git",
+      "output": "github.com/acme/api"
+    },
+    {
+      "input": "http://git.example.com/acme/api",
+      "output": "git.example.com/acme/api"
+    },
+    {
+      "input": "ssh://git@github.com:22/acme/api.git",
+      "output": "github.com/acme/api"
+    },
+    {
+      "input": "git://git.example.com/acme/api.git",
+      "output": "git.example.com/acme/api"
+    },
+    {
+      "input": "git@github.com:acme/api.git",
+      "output": "github.com/acme/api"
+    },
+    {
+      "input": "github.com:acme/api",
+      "output": "github.com/acme/api"
+    },
+    {
+      "input": "https://user:pass@gitlab.example.com/group/sub/api.git/",
+      "output": "gitlab.example.com/group/sub/api"
+    },
+    {
+      "input": "https://github.com/acme/api/",
+      "output": "github.com/acme/api"
+    },
+    {
+      "input": "https://github.com/acme/api.git/",
+      "output": "github.com/acme/api"
+    },
+    {
+      "input": "HTTPS://GitHub.com/acme/api",
+      "output": "github.com/acme/api"
+    },
+    {
+      "input": "https://github.com/acme/API.GIT",
+      "output": "github.com/acme/api"
+    },
+    {
+      "input": "https://[2001:db8::1]/acme/api",
+      "output": "[2001:db8::1]/acme/api"
+    },
+    {
+      "input": "ssh://git@[2001:db8::1]:2222/acme/api.git",
+      "output": "[2001:db8::1]/acme/api"
+    },
+    {
+      "input": "git@[::1]:acme/api.git",
+      "output": "[::1]/acme/api"
+    },
+    {
+      "input": "git@example.com:/srv/git/api.git",
+      "output": "example.com/srv/git/api"
+    },
+    {
+      "input": " https://github.com/acme/api\n",
+      "output": "github.com/acme/api"
+    },
+    {
+      "input": "ssh://a@b@example.com/acme/api",
+      "output": "example.com/acme/api"
+    },
+    {
+      "input": "a@b@example.com:acme/api",
+      "output": "example.com/acme/api"
+    },
+    {
+      "input": "git@example.com:acme/api@v2",
+      "output": "example.com/acme/api@v2"
+    },
+    {
+      "input": "1:acme/api",
+      "output": "1/acme/api"
+    },
+    {
+      "input": "é:acme/api",
+      "output": "é/acme/api"
+    },
+    {
+      "input": "https://[::ffff:192.0.2.1]/acme/api",
+      "output": "[::ffff:192.0.2.1]/acme/api"
+    }
+  ],
+  "refused": [
+    "",
+    "file:///home/shu/api.git",
+    "/home/shu/api",
+    "../api",
+    "https://github.com/acme/api?tab=readme",
+    "https://github.com/acme/api#readme",
+    "https://github.com",
+    "ftp://example.com/acme/api",
+    "C:\\Users\\shu\\api",
+    "ssh://git@github.com:acme/api.git",
+    "https://github.com/acme/a pi",
+    "https://[2001:db8::1/acme/api",
+    "C:/Users/shu/api",
+    "[myhost:123]:src",
+    "[git@github.com]:acme/api",
+    "https://[github.com]/acme/api",
+    "https://github.com:/acme/api",
+    "https://example.com/acme/api.git.git",
+    "https://example.com/acme//api",
+    "https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "https://[cafe]/acme/api",
+    "https://[1.2.3.4]/acme/api",
+    "git@[.]:acme/api",
+    "https://a]b/acme/api",
+    "git@ex[am]ple.com:acme/api",
+    "https://[fe80::1%25eth0]/acme/api",
+    "c:acme/api"
+  ]
+}

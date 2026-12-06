@@ -1,0 +1,22 @@
+{
+  "protocol": "HIPPO_V1",
+  "id": "01J000000000000000000000F4",
+  "brain": "member:01J00000000000000000000051",
+  "seq": 4,
+  "version": 3,
+  "base_version": 2,
+  "written_at": "2026-11-27T13:04:00.000Z",
+  "author": "01J000000000000000000000D1",
+  "via": "hub",
+  "drafted_by": "person",
+  "hippo_version": "hub-0.1.0",
+  "path": "screens/home.png",
+  "deleted": false,
+  "content_type": "image/png",
+  "scan": "unscanned",
+  "purged": {
+    "at": "2026-11-27T13:10:00.000Z",
+    "by": "01J000000000000000000000D1"
+  },
+  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}

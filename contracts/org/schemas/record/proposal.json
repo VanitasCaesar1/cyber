@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "record/proposal.json",
+  "title": "A change to a plan from someone other than its owner",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.json"
+    }
+  ],
+  "properties": {
+    "brain": {
+      "type": "string",
+      "pattern": "^team:"
+    },
+    "plan_id": {
+      "$ref": "../common.json#/$defs/ulid"
+    },
+    "plan_base_version": {
+      "$ref": "../common.json#/$defs/count"
+    },
+    "sha256": {
+      "$ref": "../common.json#/$defs/sha256"
+    },
+    "size": {
+      "$ref": "../common.json#/$defs/count"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "pattern": "^[^\\ud800-\\udfff]*$"
+    },
+    "state": {
+      "enum": [
+        "open",
+        "accepted",
+        "declined",
+        "withdrawn"
+      ]
+    },
+    "decided_by": {
+      "$ref": "../common.json#/$defs/member_id"
+    },
+    "result_version": {
+      "$ref": "../common.json#/$defs/count"
+    }
+  },
+  "required": [
+    "plan_id",
+    "plan_base_version",
+    "sha256",
+    "size",
+    "state"
+  ],
+  "unevaluatedProperties": false
+}

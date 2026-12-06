@@ -1,0 +1,7 @@
+{
+  "code": "forbidden",
+  "message": "No.",
+  "kinds": [
+    "aws"
+  ]
+}

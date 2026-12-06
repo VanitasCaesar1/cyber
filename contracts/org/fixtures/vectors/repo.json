@@ -1,0 +1,23 @@
+{
+  "valid": [
+    "github.com/acme/api",
+    "[2001:db8::1]/acme/api",
+    "example.com/équipe/api",
+    "example.com/srv/git/api",
+    "example.com/😀/api",
+    "example.com/acme/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ],
+  "refused": [
+    "github.com/Acme/api",
+    "github.com/acme/api.git",
+    "github.com/acme/api/",
+    "github.com",
+    "github.com/acme\\api",
+    "github.com/acme/a﻿b",
+    "github.com/acme/Ⓐ",
+    "https://github.com/acme/api",
+    "github.com//api",
+    "github.com/acme/a b",
+    "example.com/ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+  ]
+}

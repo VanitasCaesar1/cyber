@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "envelope.json",
+  "title": "The envelope every record carries (org-brain.md, The record envelope)",
+  "type": "object",
+  "properties": {
+    "protocol": {
+      "$ref": "common.json#/$defs/protocol"
+    },
+    "id": {
+      "$ref": "common.json#/$defs/ulid"
+    },
+    "brain": {
+      "$ref": "common.json#/$defs/stream"
+    },
+    "seq": {
+      "type": "integer",
+      "$ref": "common.json#/$defs/count",
+      "minimum": 1
+    },
+    "version": {
+      "type": "integer",
+      "$ref": "common.json#/$defs/count",
+      "minimum": 1
+    },
+    "base_version": {
+      "$ref": "common.json#/$defs/nullable_count"
+    },
+    "written_at": {
+      "$ref": "common.json#/$defs/time"
+    },
+    "author": {
+      "$ref": "common.json#/$defs/member_id"
+    },
+    "via": {
+      "$ref": "common.json#/$defs/via"
+    },
+    "drafted_by": {
+      "$ref": "common.json#/$defs/drafted_by"
+    },
+    "request_id": {
+      "$ref": "common.json#/$defs/ulid"
+    },
+    "hippo_version": {
+      "$ref": "common.json#/$defs/hippo_version"
+    }
+  },
+  "required": [
+    "protocol",
+    "id",
+    "brain",
+    "seq",
+    "version",
+    "base_version",
+    "written_at",
+    "author",
+    "via",
+    "drafted_by",
+    "hippo_version"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "via": {
+            "const": "hub"
+          }
+        },
+        "required": [
+          "via"
+        ]
+      },
+      "then": {
+        "not": {
+          "required": [
+            "request_id"
+          ]
+        },
+        "properties": {
+          "drafted_by": {
+            "const": "person"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "via": {
+            "type": "string",
+            "pattern": "^(?:hub|hub-page|mcp:.*)$"
+          }
+        },
+        "required": [
+          "via"
+        ]
+      },
+      "then": {
+        "properties": {
+          "hippo_version": {
+            "type": "string",
+            "pattern": "^hub-"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "hippo_version": {
+            "not": {
+              "type": "string",
+              "pattern": "^hub-"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wire/put.json",
+  "title": "Starts a note or file write",
+  "type": "object",
+  "properties": {
+    "request_id": {
+      "$ref": "../common.json#/$defs/ulid"
+    },
+    "stream": {
+      "allOf": [
+        {
+          "$ref": "../common.json#/$defs/stream"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:team|member):"
+        }
+      ]
+    },
+    "path": {
+      "$ref": "../common.json#/$defs/path"
+    },
+    "base_version": {
+      "$ref": "../common.json#/$defs/nullable_count"
+    },
+    "sha256": {
+      "$ref": "../common.json#/$defs/sha256"
+    },
+    "size": {
+      "$ref": "../common.json#/$defs/count"
+    },
+    "content_type": {
+      "$ref": "../common.json#/$defs/content_type"
+    },
+    "drafted_by": {
+      "$ref": "../common.json#/$defs/drafted_by"
+    }
+  },
+  "required": [
+    "request_id",
+    "stream",
+    "path",
+    "base_version",
+    "sha256",
+    "size",
+    "drafted_by"
+  ],
+  "additionalProperties": false,
+  "if": {
+    "properties": {
+      "path": {
+        "type": "string",
+        "pattern": "\\.md$"
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "required": [
+        "content_type"
+      ]
+    }
+  },
+  "else": {
+    "required": [
+      "content_type"
+    ]
+  }
+}

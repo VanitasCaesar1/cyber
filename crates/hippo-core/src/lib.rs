@@ -39,6 +39,8 @@
 //! - [`dream`]: the nightly run, from the window to the report, and
 //!   [`revert`](dream::revert).
 //! - [`eval`]: `hippo eval`, the three suites over a synthetic set.
+//! - [`org`]: the org brain's shared contracts with the hub, as typed
+//!   shapes (`contracts/org/`).
 
 pub mod accept;
 pub mod adapters;
@@ -62,6 +64,7 @@ pub mod lessons;
 pub mod log_notes;
 pub mod model;
 pub mod notes;
+pub mod org;
 pub mod packs;
 pub mod perms;
 pub mod records;

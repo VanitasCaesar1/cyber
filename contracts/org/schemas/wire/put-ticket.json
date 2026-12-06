@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wire/put-ticket.json",
+  "title": "The hub's answer to a put",
+  "type": "object",
+  "properties": {
+    "request_id": {
+      "$ref": "../common.json#/$defs/ulid"
+    },
+    "upload": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "url": {
+              "$ref": "../common.json#/$defs/https_url"
+            },
+            "method": {
+              "const": "PUT"
+            },
+            "headers": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[^\\ud800-\\udfff]*$"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^[^\\ud800-\\udfff]*$"
+              }
+            },
+            "expires_at": {
+              "$ref": "../common.json#/$defs/time"
+            }
+          },
+          "required": [
+            "url",
+            "method",
+            "headers",
+            "expires_at"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": [
+    "request_id",
+    "upload"
+  ],
+  "additionalProperties": false
+}

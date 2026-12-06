@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wire/error.json",
+  "title": "What went wrong",
+  "type": "object",
+  "properties": {
+    "code": {
+      "enum": [
+        "unauthorized",
+        "forbidden",
+        "not_found",
+        "conflict",
+        "exists",
+        "too_large",
+        "refused_secret",
+        "api_mismatch",
+        "read_only",
+        "invalid"
+      ]
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "pattern": "^[^\\ud800-\\udfff]*$"
+    },
+    "current": {
+      "type": "object",
+      "$ref": "result.json",
+      "properties": {
+        "kind": {
+          "enum": [
+            "note",
+            "file"
+          ]
+        }
+      }
+    },
+    "api": {
+      "$ref": "../common.json#/$defs/count"
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 20,
+        "pattern": "^[^\\ud800-\\udfff]*$"
+      }
+    }
+  },
+  "required": [
+    "code",
+    "message"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "conflict"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "current"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "current"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "api_mismatch"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "api"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "api"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "refused_secret"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "kinds"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "kinds"
+          ]
+        }
+      }
+    }
+  ]
+}

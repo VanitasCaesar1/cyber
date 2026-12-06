@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wire/result.json",
+  "title": "{kind, record}: a record with its kind",
+  "$defs": {
+    "tagged_open": {
+      "type": "object",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "note"
+            },
+            "record": {
+              "$ref": "../record/note.json"
+            }
+          },
+          "required": [
+            "kind",
+            "record"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "file"
+            },
+            "record": {
+              "$ref": "../record/file.json"
+            }
+          },
+          "required": [
+            "kind",
+            "record"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "proposal"
+            },
+            "record": {
+              "$ref": "../record/proposal.json"
+            }
+          },
+          "required": [
+            "kind",
+            "record"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "rule"
+            },
+            "record": {
+              "$ref": "../record/rule.json"
+            }
+          },
+          "required": [
+            "kind",
+            "record"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "inbox_message"
+            },
+            "record": {
+              "$ref": "../record/inbox-message.json"
+            }
+          },
+          "required": [
+            "kind",
+            "record"
+          ]
+        }
+      ]
+    }
+  },
+  "type": "object",
+  "$ref": "#/$defs/tagged_open",
+  "unevaluatedProperties": false
+}

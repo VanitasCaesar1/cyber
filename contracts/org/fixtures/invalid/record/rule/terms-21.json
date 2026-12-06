@@ -1,0 +1,43 @@
+{
+  "protocol": "HIPPO_V1",
+  "id": "01J000000000000000000000Q1",
+  "brain": "team:platform",
+  "seq": 20,
+  "version": 1,
+  "base_version": null,
+  "written_at": "2026-11-27T13:04:00.000Z",
+  "author": "01J00000000000000000000051",
+  "via": "cli",
+  "drafted_by": "person",
+  "hippo_version": "0.9.0",
+  "title": "Previews use staging",
+  "rule": "Previews run against staging, never production.",
+  "terms": [
+    "t0",
+    "t1",
+    "t2",
+    "t3",
+    "t4",
+    "t5",
+    "t6",
+    "t7",
+    "t8",
+    "t9",
+    "t10",
+    "t11",
+    "t12",
+    "t13",
+    "t14",
+    "t15",
+    "t16",
+    "t17",
+    "t18",
+    "t19",
+    "t20"
+  ],
+  "scope": {
+    "team": true
+  },
+  "state": "pending",
+  "source": "direct"
+}

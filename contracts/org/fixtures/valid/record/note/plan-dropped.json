@@ -1,0 +1,29 @@
+{
+  "protocol": "HIPPO_V1",
+  "id": "01J000000000000000000000N2",
+  "brain": "team:platform",
+  "seq": 7,
+  "version": 3,
+  "base_version": 2,
+  "written_at": "2026-11-27T13:04:00.000Z",
+  "author": "01J00000000000000000000051",
+  "via": "cli",
+  "drafted_by": "agent",
+  "hippo_version": "0.9.0",
+  "request_id": "01J000000000000000000000R7",
+  "path": "plans/launch.md",
+  "deleted": false,
+  "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "size": 4096,
+  "plan": {
+    "owner": "01J000000000000000000000D1",
+    "status": "dropped",
+    "repos": [
+      "github.com/acme/api"
+    ],
+    "members": [
+      "01J00000000000000000000051",
+      "01J000000000000000000000A5"
+    ]
+  }
+}

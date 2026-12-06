@@ -1,0 +1,14 @@
+{
+  "protocol": "HIPPO_V1",
+  "api": 1,
+  "version": 1,
+  "members": [],
+  "teams": [
+    {
+      "slug": "platform",
+      "description": "",
+      "members": null
+    }
+  ],
+  "repos": []
+}
