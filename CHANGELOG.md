@@ -4,9 +4,6 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
-### Changed
-
-- **Releases have a version script and a stricter check.** `scripts/bump-version.sh <old> <new>` moves the version in every file that names it, and `scripts/release.sh <new> --no-build` now also stops when the app's version or a hippo crate in either lock file is wrong, and (run by hand) when the CHANGELOG section for the release is missing or empty or any file still names the previous version, so a mismatch fails before the tag instead of in the tag build.
 ### Added
 
 - **A check that an older hippo still reads the index, and a newer one reads an older index.** `scripts/compat-check.sh <old> <new>` builds a throwaway home from the eval fixtures and runs four cases: the new binary ingests and the old one runs recall, stats, doctor, view and ingest on that index and finds the same hits; the old one writes and the new one opens it; the new one, after the old one ingested a changed transcript, finds what a fresh `ingest --full` finds; and a file whose size and date did not move, edited by the old one and put back, is not skipped by the new one. After every ingest the index's `user_version` must still be 2. The `compat` workflow runs it on pull requests that touch the core or the CLI, against the v0.8.6 release binary pinned by sha256.
@@ -26,6 +23,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - **The lessons scan finds failed tool results through the index.** `failed_results_since` read every turn to find the few that start `Exit code` or `<tool_use_error>`; it now asks the full-text index for turns that begin with those words first, and keeps its exact tests on the text, the role and the time, so it returns the same results. On an index made by another tokenizer it reads every turn as before. Nothing in the index changes.
 - **The lessons pass reads your corrections once.** It read the turns of the scan window (7 days by default) for corrections it then threw away, before reading the 30 days it groups (all time for `hippo lessons backfill`). The lessons it finds and the session count it records are unchanged; `hippo lessons candidates` is unaffected.
 - **Every scheduled job runs at background priority.** On macOS only the ingest job did, and the cron lines had none. The launchd file for `dev.hippo.dream` now sets `Nice` 10 and `ProcessType` `Background`, both systemd services get `Nice=10`, best-effort IO at priority 7 and `CPUWeight=20`, and the printed cron lines run under `nice -n 10` (and `ionice -c2 -n7` on Linux). `hippo doctor` warns when an installed job file has no `ProcessType`; run `hippo schedule install` to rewrite them.
+- **Releases have a version script and a stricter check.** `scripts/bump-version.sh <old> <new>` moves the version in every file that names it, and `scripts/release.sh <new> --no-build` now also stops when the app's version or a hippo crate in either lock file is wrong, and (run by hand) when the CHANGELOG section for the release is missing or empty or any file still names the previous version, so a mismatch fails before the tag instead of in the tag build.
 
 ### Fixed
 
