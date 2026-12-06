@@ -85,6 +85,8 @@ pub struct Shell {
     /// `None` until the first reload ends.
     pub(crate) loaded: Option<Loaded>,
     reloader: Reloader,
+    /// Morning's repeats figure, computed after a reload shows.
+    pub(crate) repeats: state::RepeatsFigure,
     focus: FocusHandle,
     pub(crate) dock_focus: FocusHandle,
     pub(crate) pane_focus: FocusHandle,
@@ -319,6 +321,7 @@ impl Shell {
             installation,
             loaded: None,
             reloader: Reloader::default(),
+            repeats: state::RepeatsFigure::default(),
             focus,
             dock_focus: cx.focus_handle().tab_stop(true),
             pane_focus: cx.focus_handle().tab_stop(true),
@@ -804,9 +807,132 @@ impl Shell {
     }
 
     /// Dev-only: what a reload read, before the first frame (screenshots).
-    pub fn preload(&mut self, loaded: Loaded) {
+    pub fn preload(&mut self, loaded: Loaded, cx: &mut Context<Self>) {
         self.loaded = Some(loaded);
         self.decide_onboarding();
+        // The first frame has the figure, as it always had. With
+        // HIPPO_APP_DEV_REPEATS_DELAY (seconds) it is held back instead, and
+        // the first frame has the placeholder as it is after 200 ms (a
+        // window in the background is drawn once, so it cannot wait for it).
+        if repeats_delay().is_some() {
+            let now = OffsetDateTime::now_utc();
+            if let Some(loaded) = self.loaded.as_ref()
+                && let hippo_view::setup::Setup::Ready { cfg, .. } = &loaded.setup
+            {
+                let key = state::RepeatsKey::of(cfg, loaded.status.as_ref(), now);
+                let since = std::time::Instant::now()
+                    .checked_sub(state::REPEATS_SKELETON_AFTER * 2)
+                    .unwrap_or_else(std::time::Instant::now);
+                if self.repeats.ask(key.clone(), since) == state::Ask::Start {
+                    self.start_repeats(key, now, cx);
+                }
+            }
+            return;
+        }
+        let now = OffsetDateTime::now_utc();
+        if let Some(loaded) = self.loaded.as_mut()
+            && let hippo_view::setup::Setup::Ready { cfg, ws } = &loaded.setup
+            && let Some(night) = loaded.night.as_mut()
+        {
+            let key = state::RepeatsKey::of(cfg, loaded.status.as_ref(), now);
+            let report = hippo_view::night::repeats(cfg, ws, now);
+            self.repeats.ask(key.clone(), std::time::Instant::now());
+            self.repeats.finish(key, report.clone());
+            night.set_repeats(report.as_ref());
+        }
+    }
+
+    /// Morning's repeats figure after a reload: the one computed for the
+    /// same index and groups is used again; else it is computed in the
+    /// background, apart from the reload, which shows everything else at
+    /// once (`hippo stats repeats` scans every turn in the index).
+    fn sync_repeats(&mut self, cx: &mut Context<Self>) {
+        let now = OffsetDateTime::now_utc();
+        let Some(loaded) = self.loaded.as_mut() else {
+            return;
+        };
+        let (hippo_view::setup::Setup::Ready { cfg, .. }, Some(night)) =
+            (&loaded.setup, loaded.night.as_mut())
+        else {
+            return;
+        };
+        let key = state::RepeatsKey::of(cfg, loaded.status.as_ref(), now);
+        match self.repeats.ask(key.clone(), std::time::Instant::now()) {
+            state::Ask::Have(report) => night.set_repeats(Some(&report)),
+            // A newer key computes: the last good report stays up, and the
+            // placeholder is only for a figure never seen.
+            state::Ask::Wait => night.set_repeats(self.repeats.last()),
+            state::Ask::Start => {
+                night.set_repeats(self.repeats.last());
+                self.start_repeats(key, now, cx)
+            }
+            // Failed for this key: no card, from the first frame.
+            state::Ask::Failed => {}
+        }
+        self.wake_skeleton(cx);
+    }
+
+    /// Draws again when the placeholder is due, 200 ms after the figure
+    /// started to be waited for.
+    fn wake_skeleton(&mut self, cx: &mut Context<Self>) {
+        // Counted from when the figure was first waited for, not from this
+        // reload.
+        let Some(wait) = self.repeats.skeleton_in(std::time::Instant::now()) else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            this.update(cx, |_, cx| cx.notify()).ok();
+        })
+        .detach();
+    }
+
+    fn start_repeats(
+        &mut self,
+        key: state::RepeatsKey,
+        now: OffsetDateTime,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(hippo_view::setup::Setup::Ready { cfg, ws }) =
+            self.loaded.as_ref().map(|l| l.setup.clone())
+        else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let report = cx
+                .background_executor()
+                .spawn(async move {
+                    // Dev-only: HIPPO_APP_DEV_REPEATS_DELAY (seconds) holds
+                    // the figure back, to capture the placeholder.
+                    if let Some(delay) = repeats_delay() {
+                        std::thread::sleep(delay);
+                    }
+                    // A panic is a failure, not a computation that never ends.
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        hippo_view::night::repeats(&cfg, &ws, now)
+                    }))
+                    .unwrap_or(None)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                match this.repeats.finish(key, report.clone()) {
+                    state::Finished::Show(report) => {
+                        if let Some(night) = this.loaded.as_mut().and_then(|l| l.night.as_mut()) {
+                            night.set_repeats(report.as_ref());
+                        }
+                    }
+                    state::Finished::Start(next, shown) => {
+                        if let Some(night) = this.loaded.as_mut().and_then(|l| l.night.as_mut()) {
+                            night.set_repeats(shown.as_ref());
+                        }
+                        this.start_repeats(next, OffsetDateTime::now_utc(), cx)
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub fn reload(&mut self, cx: &mut Context<Self>) {
@@ -860,6 +986,7 @@ impl Shell {
                 }
                 this.loaded = Some(loaded);
                 this.decide_onboarding();
+                this.sync_repeats(cx);
                 this.note_views.clear();
                 this.note_pages.clear();
                 let kept: Vec<(String, gpui::ListOffset)> = this
@@ -1613,6 +1740,14 @@ impl Render for Shell {
                 )
             })
     }
+}
+
+/// HIPPO_APP_DEV_REPEATS_DELAY: seconds to hold the repeats figure back, for
+/// screenshots. Unset, empty, negative, not a number or too large is unset.
+fn repeats_delay() -> Option<std::time::Duration> {
+    let v = std::env::var("HIPPO_APP_DEV_REPEATS_DELAY").ok()?;
+    let secs = v.trim().parse::<f32>().ok()?;
+    std::time::Duration::try_from_secs_f32(secs).ok()
 }
 
 /// The window's options: 1200 by 800 points, centred, at least 760 by 520, with the

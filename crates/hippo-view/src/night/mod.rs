@@ -264,6 +264,12 @@ pub struct Night {
 }
 
 impl Night {
+    /// Fills in Morning's repeats figure from the report [`repeats`] made,
+    /// or takes it away with `None`.
+    pub fn set_repeats(&mut self, report: Option<&hippo_core::lessons::repeats::Report>) {
+        self.morning.repeats = report.map(morning::Repeats::of);
+    }
+
     /// Guard, leaving out what `dismissed` names.
     pub fn guard(
         &self,
@@ -283,12 +289,38 @@ impl Night {
     }
 }
 
-/// Reads what [`Night`] holds. Blocks; writes nothing.
+/// The repeats report Morning's first figure comes from: `hippo stats
+/// repeats`' six weeks. It scans every person-typed turn in the index, which
+/// takes over a minute on a large one, so [`load`] does not call it: a
+/// reader asks for it separately and fills the figure in with
+/// [`Night::set_repeats`]. `None` when it could not be computed.
+pub fn repeats(
+    cfg: &hippo_core::config::Config,
+    ws: &hippo_core::config::Workspace,
+    now: OffsetDateTime,
+) -> Option<hippo_core::lessons::repeats::Report> {
+    hippo_core::lessons::repeats::from_home(cfg, Some(ws), 6, now).ok()
+}
+
+/// Reads what [`Night`] holds, without Morning's repeats figure
+/// (`morning.repeats` is `None`: see [`repeats`]). Blocks; writes nothing.
 pub fn load(
     cfg: &hippo_core::config::Config,
     ws: &hippo_core::config::Workspace,
     now: OffsetDateTime,
     offset: UtcOffset,
+) -> hippo_core::error::Result<Night> {
+    load_with(cfg, ws, now, offset, None)
+}
+
+/// [`load`], and with `Some(compute)` the repeats figure from what it
+/// returns. `compute` runs once, and only when it is given.
+pub fn load_with(
+    cfg: &hippo_core::config::Config,
+    ws: &hippo_core::config::Workspace,
+    now: OffsetDateTime,
+    offset: UtcOffset,
+    compute: Option<&dyn Fn() -> Option<hippo_core::lessons::repeats::Report>>,
 ) -> hippo_core::error::Result<Night> {
     use std::collections::{BTreeSet, HashMap};
     use std::path::PathBuf;
@@ -302,7 +334,7 @@ pub fn load(
         .iter()
         .map(|r| (r.path.clone(), r.title.clone()))
         .collect();
-    let repeats = hippo_core::lessons::repeats::from_home(cfg, Some(ws), 6, now).ok();
+    let repeats = compute.and_then(|compute| compute());
     let morning = morning::build(&morning::Inputs {
         ws,
         history: &history,

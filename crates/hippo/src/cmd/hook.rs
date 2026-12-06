@@ -134,21 +134,30 @@ fn hook(command: Command) -> Result<()> {
         // Start the session, print parts 1 to 4 and the rules, and record
         // their size.
         Command::SessionStart { .. } => {
-            let session = sessions::start(&workspace, Tool::ClaudeCode, id, None)?;
-            let mut compiled = context::compile(
+            // One write of the record, after the compile; a compile error
+            // still leaves the started record.
+            let pending = sessions::begin(&workspace, Tool::ClaudeCode, id, None)?;
+            let compiled = context::compile(
                 &workspace,
                 None,
                 None,
                 None,
-                Some(&session),
+                Some(pending.session()),
                 workspace.budget_bytes,
                 PartSelection::Required,
-            )?;
+            );
+            let mut compiled = match compiled {
+                Ok(compiled) => compiled,
+                Err(err) => {
+                    pending.save_started()?;
+                    return Err(err.into());
+                }
+            };
             let rules = add_rules(&cfg, &workspace, &mut compiled);
             add_ask(&cfg, &workspace, &mut compiled);
             let text = compiled.text();
             print!("{text}");
-            sessions::set_context_start(&workspace, id, compiled.bytes, Some(&text))?;
+            pending.finish(compiled.bytes, &text)?;
             started(&cfg, id, "claude-code", rules, text.len());
         }
         // On the first prompt only: parts 5 and 6 within what is left of
@@ -283,23 +292,30 @@ fn codex_hook(command: Command, agent: Hooked) -> Result<()> {
     let Some(cwd) = cwd else { return Ok(()) };
     match command {
         Command::SessionStart { .. } => {
-            let session = sessions::start(&workspace, agent.tool(), &id, None)?;
-            let mut compiled = context::compile(
+            let pending = sessions::begin(&workspace, agent.tool(), &id, None)?;
+            let compiled = context::compile(
                 &workspace,
                 None,
                 None,
                 None,
-                Some(&session),
+                Some(pending.session()),
                 workspace.budget_bytes,
                 PartSelection::Required,
-            )?;
+            );
+            let mut compiled = match compiled {
+                Ok(compiled) => compiled,
+                Err(err) => {
+                    pending.save_started()?;
+                    return Err(err.into());
+                }
+            };
             let rules = add_rules(&config, &workspace, &mut compiled);
             if input.get("agent_id").is_none_or(Value::is_null) {
                 add_ask(&config, &workspace, &mut compiled);
             }
             let text = compiled.text();
             print_codex_context("SessionStart", &text);
-            sessions::set_context_start(&workspace, &id, compiled.bytes, Some(&text))?;
+            pending.finish(compiled.bytes, &text)?;
             started(&config, &id, agent.tool().as_str(), rules, text.len());
         }
         Command::Prompt { .. } => {

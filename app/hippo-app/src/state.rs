@@ -433,6 +433,176 @@ impl Reloader {
     }
 }
 
+/// What Morning's repeats figure is computed from. `hippo stats repeats`
+/// reads every person-typed turn in the index, over a minute on a large one,
+/// so the app computes it once per key and not on every reload: ingest
+/// rewrites the index, `hippo lessons scan` rewrites the groups, and the
+/// weeks move on with the day.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepeatsKey {
+    ingest: Option<OffsetDateTime>,
+    groups: Option<SystemTime>,
+    day: time::Date,
+}
+
+impl RepeatsKey {
+    pub fn new(
+        ingest: Option<OffsetDateTime>,
+        groups: Option<SystemTime>,
+        day: time::Date,
+    ) -> RepeatsKey {
+        RepeatsKey {
+            ingest,
+            groups,
+            day,
+        }
+    }
+
+    /// The key for a home at `now`: the last ingest the status already
+    /// holds, the groups file's modification time, and the UTC day.
+    pub fn of(cfg: &Config, status: Option<&Status>, now: OffsetDateTime) -> RepeatsKey {
+        let groups = std::fs::metadata(hippo_core::lessons::groups::Store::path(&cfg.home))
+            .and_then(|m| m.modified())
+            .ok();
+        RepeatsKey::new(status.and_then(|s| s.last_ingest), groups, now.date())
+    }
+}
+
+/// How long the figure may take before its placeholder shows, so a fast
+/// computation does not flash one.
+pub const REPEATS_SKELETON_AFTER: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// What Morning draws where the repeats figure goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Skeleton {
+    /// Nothing is pending.
+    None,
+    /// Pending, not yet long enough for a placeholder: the room is kept.
+    Hidden,
+    /// Pending: the figure's shape.
+    Shown,
+}
+
+/// What a reload does about the repeats figure.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ask {
+    /// Computed already for this key: show it.
+    Have(hippo_core::lessons::repeats::Report),
+    /// A computation is running; its end shows the figure. Until then the
+    /// last good report (see [`RepeatsFigure::last`]) is shown, if any.
+    Wait,
+    /// Start the computation now.
+    Start,
+    /// The computation for this key failed: nothing is shown, no placeholder
+    /// and no room kept, and it is not computed again until the key changes.
+    Failed,
+}
+
+/// What the end of a computation means.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Finished {
+    /// It was for the key the window wants: show this (`None`: it failed,
+    /// and nothing is shown).
+    Show(Option<hippo_core::lessons::repeats::Report>),
+    /// A newer key is wanted: start its computation now. The report is the
+    /// last good one, to show on the window's Night meanwhile (`None`: there
+    /// is none, and the placeholder shows).
+    Start(RepeatsKey, Option<hippo_core::lessons::repeats::Report>),
+}
+
+/// Morning's repeats figure, apart from the reload: one computation runs at
+/// a time, the last report is kept for its key, and the placeholder waits
+/// [`REPEATS_SKELETON_AFTER`].
+#[derive(Debug, Clone, Default)]
+pub struct RepeatsFigure {
+    done: Option<(RepeatsKey, hippo_core::lessons::repeats::Report)>,
+    running: Option<RepeatsKey>,
+    wanted: Option<RepeatsKey>,
+    failed: Option<RepeatsKey>,
+    since: Option<std::time::Instant>,
+}
+
+impl RepeatsFigure {
+    /// A reload ended with `key`.
+    pub fn ask(&mut self, key: RepeatsKey, now: std::time::Instant) -> Ask {
+        self.wanted = Some(key.clone());
+        if let Some((k, report)) = &self.done
+            && *k == key
+        {
+            self.since = None;
+            return Ask::Have(report.clone());
+        }
+        if self.failed.as_ref() == Some(&key) {
+            self.since = None;
+            return Ask::Failed;
+        }
+        // The placeholder is only for a figure never seen: while a newer key
+        // computes, the last good report stays up.
+        if self.done.is_none() {
+            self.since.get_or_insert(now);
+        }
+        if self.running.is_some() {
+            return Ask::Wait;
+        }
+        self.running = Some(key);
+        Ask::Start
+    }
+
+    /// The last good report, whatever its key.
+    pub fn last(&self) -> Option<&hippo_core::lessons::repeats::Report> {
+        self.done.as_ref().map(|(_, r)| r)
+    }
+
+    /// The computation for `key` ended with `report`. A failure is
+    /// remembered for its key, which is not asked for again until it changes.
+    pub fn finish(
+        &mut self,
+        key: RepeatsKey,
+        report: Option<hippo_core::lessons::repeats::Report>,
+    ) -> Finished {
+        self.running = None;
+        if let Some(r) = &report {
+            self.done = Some((key.clone(), r.clone()));
+            self.failed = None;
+        } else {
+            self.failed = Some(key.clone());
+        }
+        match self.wanted.clone() {
+            Some(wanted) if wanted != key => {
+                self.running = Some(wanted.clone());
+                let shown = self.last().cloned();
+                if shown.is_none() {
+                    self.since.get_or_insert(std::time::Instant::now());
+                }
+                Finished::Start(wanted, shown)
+            }
+            _ => {
+                self.since = None;
+                Finished::Show(report)
+            }
+        }
+    }
+
+    /// How long until the placeholder is due, when it is hidden for now.
+    pub fn skeleton_in(&self, now: std::time::Instant) -> Option<std::time::Duration> {
+        match (self.skeleton(now), self.since) {
+            (Skeleton::Hidden, Some(t)) => {
+                Some(REPEATS_SKELETON_AFTER.saturating_sub(now.duration_since(t)))
+            }
+            _ => None,
+        }
+    }
+
+    /// What to draw in the figure's place at `now`.
+    pub fn skeleton(&self, now: std::time::Instant) -> Skeleton {
+        match self.since {
+            None => Skeleton::None,
+            Some(t) if now.duration_since(t) < REPEATS_SKELETON_AFTER => Skeleton::Hidden,
+            Some(_) => Skeleton::Shown,
+        }
+    }
+}
+
 /// The selected item of each section, by id (a note's path), kept across
 /// reloads.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -912,6 +1082,134 @@ mod tests {
         assert!(r.finish(), "the waiting reload starts");
         assert!(!r.finish());
         assert!(!r.running());
+    }
+
+    fn key(n: i64) -> RepeatsKey {
+        RepeatsKey::new(
+            Some(OffsetDateTime::UNIX_EPOCH + time::Duration::hours(n)),
+            None,
+            time::macros::date!(2026 - 11 - 08),
+        )
+    }
+
+    fn report() -> hippo_core::lessons::repeats::Report {
+        hippo_core::lessons::repeats::Report {
+            weeks: Vec::new(),
+            breakdown: Vec::new(),
+            covered_from: None,
+            backfilled: true,
+        }
+    }
+
+    #[test]
+    fn the_repeats_are_computed_once_per_key_and_not_on_every_reload() {
+        let t0 = std::time::Instant::now();
+        let mut r = RepeatsFigure::default();
+        assert_eq!(r.ask(key(1), t0), Ask::Start);
+        assert_eq!(r.ask(key(1), t0), Ask::Wait, "a reload while it runs");
+        assert_eq!(
+            r.finish(key(1), Some(report())),
+            Finished::Show(Some(report()))
+        );
+        // Nothing changed in the index since: the report is reused.
+        assert_eq!(r.ask(key(1), t0), Ask::Have(report()));
+        assert_eq!(r.ask(key(1), t0), Ask::Have(report()));
+        // An ingest changed it: computed again.
+        assert_eq!(r.ask(key(2), t0), Ask::Start);
+    }
+
+    #[test]
+    fn one_computation_runs_at_a_time_and_a_newer_key_follows_it() {
+        let t0 = std::time::Instant::now();
+        let mut r = RepeatsFigure::default();
+        assert_eq!(r.ask(key(1), t0), Ask::Start);
+        // The index changed while it ran: no second scan beside the first.
+        assert_eq!(r.ask(key(2), t0), Ask::Wait);
+        // The first ends for a key nobody wants now: it is not shown, and the
+        // newer key starts.
+        assert_eq!(
+            r.finish(key(1), Some(report())),
+            Finished::Start(key(2), Some(report()))
+        );
+        assert_eq!(
+            r.finish(key(2), Some(report())),
+            Finished::Show(Some(report()))
+        );
+    }
+
+    #[test]
+    fn a_failed_key_shows_nothing_and_is_not_tried_again_but_a_new_key_is() {
+        let t0 = std::time::Instant::now();
+        let later = t0 + std::time::Duration::from_secs(5);
+        let mut r = RepeatsFigure::default();
+        assert_eq!(r.ask(key(1), t0), Ask::Start);
+        assert_eq!(r.finish(key(1), None), Finished::Show(None));
+        assert_eq!(r.skeleton(later), Skeleton::None);
+        // The next reload, same key: no scan, no placeholder, no room kept.
+        assert_eq!(r.ask(key(1), later), Ask::Failed);
+        assert_eq!(r.ask(key(1), later), Ask::Failed);
+        assert_eq!(r.skeleton(later), Skeleton::None);
+        // The index changed: tried again.
+        assert_eq!(r.ask(key(2), later), Ask::Start);
+        assert_eq!(
+            r.finish(key(2), Some(report())),
+            Finished::Show(Some(report()))
+        );
+        assert_eq!(r.ask(key(2), later), Ask::Have(report()));
+    }
+
+    #[test]
+    fn a_newer_key_keeps_the_earlier_report_up_without_a_placeholder() {
+        let t0 = std::time::Instant::now();
+        let later = t0 + std::time::Duration::from_secs(5);
+        let much_later = t0 + std::time::Duration::from_secs(10);
+        let mut r = RepeatsFigure::default();
+        // Nothing yet: the placeholder is for this.
+        assert_eq!(r.ask(key(1), t0), Ask::Start);
+        assert_eq!(r.skeleton(later), Skeleton::Shown);
+        r.finish(key(1), Some(report()));
+        // An ingest that changed nothing still makes a new key.
+        assert_eq!(r.ask(key(2), later), Ask::Start);
+        assert_eq!(r.last(), Some(&report()), "the earlier report is shown");
+        assert_eq!(r.skeleton(much_later), Skeleton::None);
+        assert_eq!(r.ask(key(2), later), Ask::Wait);
+        assert_eq!(r.last(), Some(&report()));
+        assert_eq!(r.skeleton(much_later), Skeleton::None);
+    }
+
+    #[test]
+    fn a_finished_report_reaches_the_window_when_a_newer_key_started() {
+        let t0 = std::time::Instant::now();
+        let mut r = RepeatsFigure::default();
+        assert_eq!(r.ask(key(1), t0), Ask::Start);
+        assert_eq!(r.ask(key(2), t0), Ask::Wait);
+        // The window's Night is not given the report by Show: Start carries it.
+        assert_eq!(
+            r.finish(key(1), Some(report())),
+            Finished::Start(key(2), Some(report()))
+        );
+        // A failure with nothing earlier carries nothing: the placeholder stays.
+        let mut r = RepeatsFigure::default();
+        r.ask(key(1), t0);
+        r.ask(key(2), t0);
+        assert_eq!(r.finish(key(1), None), Finished::Start(key(2), None));
+    }
+
+    #[test]
+    fn the_placeholder_waits_200_ms_and_goes_when_the_figure_arrives() {
+        let t0 = std::time::Instant::now();
+        let ms = std::time::Duration::from_millis;
+        let mut r = RepeatsFigure::default();
+        assert_eq!(r.skeleton(t0), Skeleton::None);
+        r.ask(key(1), t0);
+        assert_eq!(r.skeleton(t0), Skeleton::Hidden);
+        assert_eq!(r.skeleton(t0 + ms(199)), Skeleton::Hidden);
+        assert_eq!(r.skeleton(t0 + ms(200)), Skeleton::Shown);
+        // A reload while it runs does not start the wait again.
+        r.ask(key(1), t0 + ms(5000));
+        assert_eq!(r.skeleton(t0 + ms(5000)), Skeleton::Shown);
+        r.finish(key(1), Some(report()));
+        assert_eq!(r.skeleton(t0 + ms(5001)), Skeleton::None);
     }
 
     #[test]
