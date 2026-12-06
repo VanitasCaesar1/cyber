@@ -48,10 +48,12 @@
 //! [`Index::rebuild`] swaps in at the end, and every file is parsed. (That
 //! index starts empty, so a file that fails to parse has no old rows in it.)
 //! Then [`crate::rollup::refresh`] brings the rollup up to date, a warning
-//! when it fails. Without `full` it is also refreshed every
-//! [`ROLLUP_EVERY`] files, so a reader can build a home from what is read so
-//! far. The last step is `ingest-state.json`. [`ingest_with_progress`]
-//! reports each file as it goes ([`Progress`]).
+//! when it fails. Without `full` that happens only when the tick indexed or
+//! removed a file, an earlier refresh did not finish (`rollup.pending`), or
+//! the rollup is missing or in another format. It is also refreshed every
+//! [`ROLLUP_EVERY`] files that indexed something, so a reader can build a
+//! home from what is read so far. The last step is `ingest-state.json`.
+//! [`ingest_with_progress`] reports each file as it goes ([`Progress`]).
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -94,8 +96,13 @@ static PARSER: std::sync::LazyLock<String> =
 
 /// The working directory of model runs, in `$HIPPO_HOME`; never read.
 const MODEL_RUNS_DIR: &str = "model-runs";
-/// Files between two refreshes of the rollup during an ingest.
+/// Files between two refreshes of the rollup during an ingest, counted
+/// only when files were indexed since the last refresh.
 pub const ROLLUP_EVERY: u64 = 250;
+/// Set in `$HIPPO_HOME` once an ingest has indexed a file, and cleared only
+/// when the end-of-run refresh of the rollup succeeds. While it is there,
+/// the next ingest refreshes the rollup even if it indexes nothing.
+const ROLLUP_PENDING: &str = "rollup.pending";
 
 /// Where an ingest is, after a file: what the reading screen shows.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -290,16 +297,37 @@ fn run_with(
     }
 
     // The rollup is a cache: a failure to refresh it is a warning, and the
-    // next ingest tries again.
-    match Index::open(&cfg.home, false)
-        .and_then(|index| crate::rollup::refresh(&cfg.home, ws, &index))
+    // next ingest tries again, because `rollup.pending` stays until a
+    // refresh finishes. A tick that indexed nothing leaves a rollup that is
+    // there, in this binary's format and in step with the index as it is.
+    // (That skips linking delegated tasks to child sessions as well: a link
+    // T3 Code records late waits for the next tick that indexes a file.)
+    let pending = cfg.home.join(ROLLUP_PENDING);
+    if full
+        || counts.indexed > 0
+        || counts.removed > 0
+        || counts.failed > 0
+        || pending.exists()
+        || !rollup_usable(&cfg.home)
     {
-        Ok(done) => tracing::debug!(
-            updated = done.updated,
-            removed = done.removed,
-            "rollup refreshed"
-        ),
-        Err(err) => tracing::warn!("cannot refresh the rollup: {err}"),
+        mark_rollup_pending(&pending);
+        match Index::open(&cfg.home, false)
+            .and_then(|index| crate::rollup::refresh(&cfg.home, ws, &index))
+        {
+            Ok(done) => {
+                tracing::debug!(
+                    updated = done.updated,
+                    removed = done.removed,
+                    "rollup refreshed"
+                );
+                if let Err(err) = fs::remove_file(&pending) {
+                    if err.kind() != std::io::ErrorKind::NotFound {
+                        tracing::warn!("cannot clear {}: {err}", pending.display());
+                    }
+                }
+            }
+            Err(err) => tracing::warn!("cannot refresh the rollup: {err}"),
+        }
     }
     // The usage cache likewise (`usage`): numbers only, for headroom.
     let now = OffsetDateTime::now_utc();
@@ -329,12 +357,32 @@ fn run_with(
     })
 }
 
+/// Records that the rollup may be behind the index. A failure to write it
+/// is a warning: the rollup is a cache.
+fn mark_rollup_pending(path: &Path) {
+    if path.exists() {
+        return;
+    }
+    if let Err(err) = fs::write(path, b"") {
+        tracing::warn!("cannot write {}: {err}", path.display());
+    }
+}
+
+/// Whether `<home>/rollup.sqlite` exists in this binary's format, so that
+/// an ingest that changed nothing can leave it alone.
+fn rollup_usable(home: &Path) -> bool {
+    matches!(crate::rollup::Rollup::open(home), Ok(Some(_)))
+}
+
 #[derive(Debug, Default)]
 struct Counts {
     indexed: u64,
     skipped: u64,
     derived: u64,
     removed: u64,
+    /// Files the index held that failed to parse this time: the rollup
+    /// leaves failed transcripts out, so it has to drop their sessions.
+    failed: u64,
 }
 
 /// Removes every derived record in `ws` whose session the index holds and
@@ -369,7 +417,7 @@ fn sweep(ws: &Workspace, index: &Index, adapters: &[Box<dyn Adapter>]) -> Result
 /// Lists every file an adapter claims under its roots, then ingests each,
 /// newest first, into `index`. `known` maps the transcript paths the index
 /// holds to their hashes. Without `full`, the rollup is refreshed every
-/// [`ROLLUP_EVERY`] files.
+/// [`ROLLUP_EVERY`] files, when files were indexed since the last refresh.
 fn walk(
     cfg: &Config,
     ws: Option<&Workspace>,
@@ -501,6 +549,8 @@ fn walk(
             ..Counts::default()
         },
     };
+    // How many files had been indexed at the last refresh of the rollup.
+    let mut refreshed_at = 0;
     for found in files {
         run.file(
             adapters[found.adapter].as_ref(),
@@ -519,11 +569,23 @@ fn walk(
         progress.path = found.path;
         progress.modified = found.modified;
         progress.rollup = false;
+        if run.counts.indexed > 0 || run.counts.failed > 0 {
+            // From the first file on, a run that dies leaves the marker.
+            mark_rollup_pending(&cfg.home.join(ROLLUP_PENDING));
+        }
         let last = progress.files_done == progress.files_total;
-        if !full && !last && progress.files_done.is_multiple_of(ROLLUP_EVERY) {
-            // A cache: a failure here is a warning, as at the end.
+        if !full
+            && !last
+            && progress.files_done.is_multiple_of(ROLLUP_EVERY)
+            && run.counts.indexed > refreshed_at
+        {
+            // A cache: a failure here is a warning, as at the end. Only
+            // when files were indexed since the last refresh.
             match crate::rollup::refresh(&cfg.home, ws, run.index) {
-                Ok(_) => progress.rollup = true,
+                Ok(_) => {
+                    progress.rollup = true;
+                    refreshed_at = run.counts.indexed;
+                }
                 Err(err) => tracing::warn!("cannot refresh the rollup: {err}"),
             }
         }
@@ -701,6 +763,9 @@ impl Run<'_> {
                 self.index
                     .record_failure(adapter.tool(), path, &hash, &message)?;
                 self.remember(path, stat, &hash, false);
+                if self.known.contains_key(stored.as_ref()) {
+                    self.counts.failed += 1;
+                }
                 self.counts.skipped += 1;
                 return Ok(());
             }
@@ -2189,6 +2254,120 @@ mod tests {
             .recall("anything", 20, false)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn a_tick_that_indexed_nothing_leaves_the_rollup_alone() {
+        let env = Env::new();
+        env.three_files();
+        assert_eq!(env.ingest(false), done(3, 0, 3));
+        // Drop a session from the rollup behind ingest's back: a refresh
+        // would bring it back, so its absence shows no refresh ran.
+        let path = env.cfg.home.join("rollup.sqlite");
+        let drop_a = || {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute("DELETE FROM sessions WHERE id = 'sess-a'", [])
+                .unwrap();
+        };
+        drop_a();
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+        let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
+        assert!(rollup.session("sess-a").unwrap().is_none());
+        drop(rollup);
+        // A full ingest refreshes it.
+        env.ingest(true);
+        let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
+        assert!(rollup.session("sess-a").unwrap().is_some());
+        drop(rollup);
+        // So does a missing file, with nothing to index.
+        crate::rollup::remove(&env.cfg.home).unwrap();
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+        let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
+        assert!(rollup.session("sess-a").unwrap().is_some());
+    }
+
+    #[test]
+    fn a_refresh_that_did_not_finish_is_finished_by_a_tick_that_changed_nothing() {
+        let env = Env::new();
+        env.three_files();
+        assert_eq!(env.ingest(false), done(3, 0, 3));
+        assert!(!env.cfg.home.join(ROLLUP_PENDING).exists());
+        // A run that indexed files and died before its refresh finished:
+        // the marker is there and the rollup is missing a session.
+        let path = env.cfg.home.join("rollup.sqlite");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute("DELETE FROM sessions WHERE id = 'sess-a'", [])
+            .unwrap();
+        drop(conn);
+        fs::write(env.cfg.home.join(ROLLUP_PENDING), b"").unwrap();
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+        let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
+        assert!(rollup.session("sess-a").unwrap().is_some());
+        drop(rollup);
+        assert!(!env.cfg.home.join(ROLLUP_PENDING).exists());
+    }
+
+    #[test]
+    fn a_rollup_in_another_format_is_rebuilt_by_a_tick_that_changed_nothing() {
+        let env = Env::new();
+        env.three_files();
+        assert_eq!(env.ingest(false), done(3, 0, 3));
+        let path = env.cfg.home.join("rollup.sqlite");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch("PRAGMA user_version = 14").unwrap();
+        drop(conn);
+        assert!(crate::rollup::Rollup::open(&env.cfg.home)
+            .unwrap()
+            .is_none());
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+        let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
+        assert!(rollup.session("sess-a").unwrap().is_some());
+    }
+
+    #[test]
+    fn the_rollup_is_refreshed_every_so_many_files_only_when_something_was_indexed() {
+        let env = Env::new();
+        for n in 0..=ROLLUP_EVERY {
+            write(
+                &env.root.join(format!("s{n}.fake")),
+                &format!("sess-{n}"),
+                "claude-code",
+                &[("user", "2026-11-08T03:00:00Z", "", "a question")],
+            );
+        }
+        let rollups = |env: &Env| {
+            let mut at = Vec::new();
+            let mut on = |p: &Progress| {
+                if p.rollup {
+                    at.push(p.files_done);
+                }
+            };
+            run(&env.cfg, Some(&env.ws), false, &env.adapters, Some(&mut on)).unwrap();
+            at
+        };
+        // A first run refreshes at file 250, before the last file.
+        assert_eq!(rollups(&env), vec![ROLLUP_EVERY]);
+        // A second run changes nothing, so no refresh happens at all.
+        assert!(rollups(&env).is_empty());
+    }
+
+    #[test]
+    fn a_file_that_now_fails_to_parse_leaves_the_rollup_by_a_tick_that_indexed_nothing() {
+        let env = Env::new();
+        env.three_files();
+        assert_eq!(env.ingest(false), done(3, 0, 3));
+        let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
+        assert!(rollup.session("sess-a").unwrap().is_some());
+        drop(rollup);
+        // a.fake changes and no longer parses: nothing is indexed, but the
+        // rollup, which leaves failed transcripts out, must drop sess-a.
+        fs::write(env.root.join("a.fake"), "not a transcript at all").unwrap();
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+        let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
+        assert!(rollup.session("sess-a").unwrap().is_none());
+        assert!(rollup.session("sess-b").unwrap().is_some());
+        drop(rollup);
+        assert!(!env.cfg.home.join(ROLLUP_PENDING).exists());
     }
 
     #[test]
