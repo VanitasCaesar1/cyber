@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- **Hippo.app's Agents cards: "resets 02:45" no longer runs past the card's edge.** In a card as narrow as 280 points the 5-hour meter's row (label, bars, percentage, reset) was wider than the card, so the reset time was cut off or spilled out, more so with a weekday ("resets Mon 07:01"). The reset is now on its own line under the bars, and the bars of both meters line up.
+
 ## [0.8.6] - 2026-11-27
 
 `hippo doctor` sees a failed night.
