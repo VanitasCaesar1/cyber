@@ -570,7 +570,15 @@ fn no_page_runs_script_or_reaches_another_host() {
     let all = pages(&out);
     assert_eq!(all.len(), 5);
     for (path, html) in &all {
-        let lower = html.to_ascii_lowercase();
+        let mut lower = html.to_ascii_lowercase();
+        // The landing page runs one script of its own, glass.js, from the
+        // site itself; its CSP allows that and nothing else.
+        if path.ends_with("index.html") {
+            let own = "<script src=\"glass.js\" defer></script>";
+            assert_eq!(lower.matches(own).count(), 1, "{path}");
+            assert!(lower.contains("script-src 'self'"), "{path}");
+            lower = lower.replace(own, "");
+        }
         assert!(!lower.contains("<script"), "{path}");
         assert!(!lower.contains("javascript:"), "{path}");
         assert!(
