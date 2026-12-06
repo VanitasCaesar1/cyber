@@ -885,7 +885,7 @@ impl Shell {
         let view_h = vh - TOP_H;
         let scrolls = narrow || !matches!(tab, Tab::Brain);
         let body = match tab {
-            Tab::Morning => self.render_morning(look, &t, left_w, narrow, panel_w, cx),
+            Tab::Morning => self.render_morning(look, &t, left_w, narrow, window, cx),
             Tab::Brain => self.render_brain(look, &t, left_w, view_h, narrow, cx),
             Tab::Agents => self.render_agents(look, &t, left_w, narrow, cx),
             Tab::Guard => self.render_guard(look, &t, left_w, narrow, cx),
