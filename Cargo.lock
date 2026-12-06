@@ -578,6 +578,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hippo-bench"
+version = "0.8.6"
+dependencies = [
+ "anyhow",
+ "clap",
+ "hippo-core",
+ "rusqlite",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "walkdir",
+]
+
+[[package]]
 name = "hippo-core"
 version = "0.8.6"
 dependencies = [

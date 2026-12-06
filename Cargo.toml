@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/hippo-core", "crates/hippo", "crates/hippo-registry", "crates/hippo-theme", "crates/hippo-view", "crates/hippo-feed"]
+members = ["crates/hippo-core", "crates/hippo", "crates/hippo-registry", "crates/hippo-theme", "crates/hippo-view", "crates/hippo-feed", "crates/hippo-bench"]
 
 [workspace.package]
 version = "0.8.6"

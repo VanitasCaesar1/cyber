@@ -24,7 +24,7 @@ Thanks for looking. The most useful contributions right now are packs, adapters 
 
 ## Principles
 
-1. Files are the contract. The index can always be rebuilt from them.
+1. Files are the contract. The index is built from transcripts, but it can hold the only copy of sessions whose transcripts agents deleted, so it is never deleted; `hippo ingest --full` refuses to drop them without `--drop-missing`.
 2. Copy and own. Packs are source you keep and edit; hippo tracks where they came from.
 3. Nothing promotes or publishes without a fresh-context review.
 4. Measure it. An eval harness ships in the box.

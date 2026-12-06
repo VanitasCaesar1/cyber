@@ -62,6 +62,11 @@ pub enum Error {
     #[error("{0}")]
     ModelLimit(String),
 
+    /// `hippo ingest --full` would lose data or cannot run: the message says
+    /// what and how to go on. Nothing was changed.
+    #[error("{0}")]
+    FullIngestRefused(String),
+
     /// The transcript index does not exist.
     #[error("no index; run hippo ingest")]
     MissingIndex,
