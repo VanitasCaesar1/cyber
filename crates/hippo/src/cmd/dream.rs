@@ -101,7 +101,7 @@ fn explain_nothing(report: &std::path::Path) {
     }
     println!(
         "dreaming works on notes that the window's sessions touched or cited (the first run's window is the last 24 hours); \
-         sessions indexed before the notes folder existed get records with hippo ingest --full"
+         sessions indexed before the notes folder existed get records with hippo ingest --full (which refuses when that would drop sessions whose transcripts are gone)"
     );
 }
 
