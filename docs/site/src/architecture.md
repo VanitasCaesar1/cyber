@@ -34,6 +34,7 @@ Reading goes up the layers: an agent starts from the injected context, which is 
 | `crates/hippo-registry` | Checks the pack registry's entries, reviews a pack and builds the registry index |
 | `crates/hippo-theme` | The web theme contract: the base stylesheet, built-in themes and the checks for custom CSS |
 | `crates/hippo-feed` | A community site for packs; built and tested, not deployed |
+| `crates/hippo-bench` | Not shipped: a generator of synthetic transcript history at three sizes, for benchmarks and guards |
 | `app/` | `Hippo.app`, its own Cargo workspace, macOS only |
 
 The engine makes no network calls of its own. Data leaves the machine only through two kinds of child process: the model command, and `git` fetching a pack ([Security and privacy](security.md)).
