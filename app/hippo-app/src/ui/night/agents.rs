@@ -139,12 +139,13 @@ impl Shell {
                 } else {
                     t.text
                 };
-                div()
+                let row = div()
                     .flex()
                     .items_center()
                     .gap(look.px(10.))
                     .child(
                         div()
+                            .flex_shrink_0()
                             .w(look.px(56.))
                             .text_size(look.text(13.))
                             .text_color(t.muted)
@@ -172,9 +173,20 @@ impl Shell {
                             } else {
                                 "no data".to_owned()
                             }),
-                    )
+                    );
+                // The reset goes on its own line under the bars: a card can
+                // be as narrow as 280 points, which a row of label, bars,
+                // percentage and "resets Wed 02:21" does not fit.
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(look.px(4.))
+                    .child(row)
                     .children(reset.map(|r| {
                         div()
+                            .ml(look.px(66.))
+                            .min_w_0()
+                            .truncate()
                             .text_size(look.text(13.))
                             .text_color(t.muted)
                             .child(format!(
