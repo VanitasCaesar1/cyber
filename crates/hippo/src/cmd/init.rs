@@ -123,7 +123,7 @@ fn records_hint(_root: &Path) {
     let n = index.turn_counts().map_or(0, |c| c.len());
     if n > 0 {
         println!(
-            "{n} sessions are indexed (sub-agents included): run hippo ingest --full to give the ones that belong to this workspace a session record"
+            "{n} sessions are indexed (sub-agents included): run hippo ingest --full to give the ones that belong to this workspace a session record (it refuses when that would drop sessions whose transcripts agents deleted, so on an old index these records cost that history)"
         );
     }
 }
