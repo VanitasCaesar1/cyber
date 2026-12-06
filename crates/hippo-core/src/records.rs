@@ -19,7 +19,7 @@ use ulid::Ulid;
 use crate::config::Workspace;
 use crate::error::{Error, Result};
 use crate::notes::NOTE_TYPES;
-use crate::util::{hex, json_files, sha256, write_atomic};
+use crate::util::{hex, json_files, sha256, write_atomic, write_atomic_relaxed};
 use crate::PROTOCOL;
 
 /// The tool a session ran in.
@@ -455,6 +455,17 @@ fn save_record<T: Serialize>(record: &T, path: &Path) -> Result<()> {
     write_atomic(path, &encode(record)?)
 }
 
+/// Session records use the relaxed write while the session runs: the next
+/// hook or ingest rewrites one a power loss took (see
+/// [`write_atomic_relaxed`]). A session's end, with its handoff, is saved
+/// with [`Session::save_durable`], because nothing writes it again.
+fn save_session_record(record: &Session, path: &Path) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| Error::io_at(parent, e))?;
+    }
+    write_atomic_relaxed(path, &encode(record)?)
+}
+
 fn save_shared_record<T: Serialize>(record: &T, path: &Path) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| Error::io_at(parent, e))?;
@@ -484,7 +495,17 @@ macro_rules! json_records {
     )*};
 }
 
-json_records!(save_record: Session, DreamState, IngestState);
+json_records!(save_session_record: Session);
+
+impl Session {
+    /// Writes the record with the full flush, as [`save_record`] does. For
+    /// the write nothing redoes: a session's end, which carries the
+    /// handoff the agent wrote.
+    pub fn save_durable(&self, path: &Path) -> Result<()> {
+        save_record(self, path)
+    }
+}
+json_records!(save_record: DreamState, IngestState);
 json_records!(save_shared_record: Proposal, Receipt);
 
 /// One record file of a list: its path, and the record or the text of the
@@ -1023,6 +1044,76 @@ mod tests {
         assert!(list_sessions(&ws).unwrap().is_empty());
         assert!(list_proposals(&ws).unwrap().is_empty());
         assert!(list_receipts(&ws).unwrap().is_empty());
+    }
+
+    /// Pins which writers take the relaxed path: hook state, the asked
+    /// file and session records. Everything else stays fully synced.
+    #[test]
+    fn only_hook_state_asked_file_and_sessions_write_relaxed() {
+        use crate::util::WRITES;
+        let dir = tempfile::tempdir().unwrap();
+        let counts = || WRITES.with(|w| w.get());
+        WRITES.with(|w| w.set((0, 0)));
+
+        let session: Session = load_record(&fixture("session-declared.json")).unwrap();
+        session.save(&dir.path().join("s.json")).unwrap();
+        assert_eq!(counts(), (0, 1), "session record");
+
+        crate::context::topic::Topic::default()
+            .save(dir.path(), "s1")
+            .unwrap();
+        assert_eq!(counts(), (0, 2), "topic state");
+
+        crate::lessons::mark_asked(dir.path(), &[Ulid::generate()], OffsetDateTime::now_utc());
+        assert_eq!(counts(), (0, 3), "lessons-asked.json");
+
+        DreamState::default()
+            .save(&dir.path().join("dream.json"))
+            .unwrap();
+        assert_eq!(counts(), (1, 3), "dream state stays fully synced");
+
+        session.save_durable(&dir.path().join("s.json")).unwrap();
+        assert_eq!(counts(), (2, 3), "a session's end stays fully synced");
+    }
+
+    /// The relaxed write is called from exactly the three places its doc
+    /// comment allows; a new caller has to be added here on purpose.
+    #[test]
+    fn the_relaxed_write_has_only_its_three_callers() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut callers = Vec::new();
+        let mut stack = vec![src.clone()];
+        while let Some(dir) = stack.pop() {
+            for entry in fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = fs::read_to_string(&path).unwrap();
+                    // Built from pieces so this test does not count itself.
+                    let call = concat!("write_atomic_", "relaxed(");
+                    let def = concat!("fn write_atomic_", "relaxed(");
+                    let calls = text.matches(call).count() - text.matches(def).count();
+                    for _ in 0..calls {
+                        let rel = path.strip_prefix(&src).unwrap();
+                        callers.push(rel.to_string_lossy().replace('\\', "/"));
+                    }
+                }
+            }
+        }
+        callers.sort();
+        assert_eq!(
+            callers,
+            // util.rs twice: its own tests of the relaxed write.
+            [
+                "context/topic.rs",
+                "lessons.rs",
+                "records.rs",
+                "util.rs",
+                "util.rs"
+            ],
+            "write_atomic_relaxed callers"
+        );
     }
 
     #[test]

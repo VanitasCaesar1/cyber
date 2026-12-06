@@ -337,7 +337,9 @@ fn end_at(
         None if notes.is_empty() && handoff.is_none() => Some("unspecified".to_owned()),
         None => None,
     };
-    record.save(&path)?;
+    // Fully flushed: no later hook or ingest writes a declared session's
+    // end again, and its handoff exists nowhere else.
+    record.save_durable(&path)?;
     Ok(record)
 }
 
@@ -358,7 +360,7 @@ pub fn end_with_derived_handoff(
     record.handoff = Some(handoff.to_owned());
     record.handoff_derived = true;
     record.no_change_reason = None;
-    record.save(&path)?;
+    record.save_durable(&path)?;
     Ok(record)
 }
 
@@ -1134,6 +1136,26 @@ mod tests {
         // Dropped without a save, nothing is written.
         let _ = begin_at(&new_ws, Tool::ClaudeCode, "other", None, at(START)).unwrap();
         assert!(!record_path(&new_ws, "other").exists());
+    }
+
+    /// A running session's record takes the relaxed write; its end, which
+    /// carries the handoff, takes the full flush (see `util::Durability`).
+    #[test]
+    fn a_sessions_end_is_fully_flushed_and_its_start_is_not() {
+        use crate::util::WRITES;
+        let dir = tempfile::tempdir().unwrap();
+        let ws = workspace(dir.path());
+        let counts = || WRITES.with(|w| w.get());
+        WRITES.with(|w| w.set((0, 0)));
+
+        start(&ws, Tool::ClaudeCode, "ab12", Some("fix the retry")).unwrap();
+        assert_eq!(counts(), (0, 1), "start");
+        end(&ws, "ab12", &[], Some("Fixed the retry."), None).unwrap();
+        assert_eq!(counts(), (1, 1), "end with a handoff");
+
+        start(&ws, Tool::Codex, "cd34", None).unwrap();
+        end_with_derived_handoff(&ws, "cd34", Some("Done.")).unwrap();
+        assert_eq!(counts(), (2, 2), "Codex end with a derived handoff");
     }
 
     #[test]

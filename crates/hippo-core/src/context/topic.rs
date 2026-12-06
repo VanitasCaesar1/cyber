@@ -16,7 +16,7 @@ use time::OffsetDateTime;
 use ulid::Ulid;
 
 use crate::error::{Error, Result};
-use crate::util::write_atomic;
+use crate::util::write_atomic_relaxed;
 
 /// The fewest key terms a prompt needs to be a new topic.
 pub const MIN_TERMS: usize = 3;
@@ -70,7 +70,7 @@ impl Topic {
     pub fn save(&self, home: &Path, session: &str) -> Result<()> {
         let d = dir(home);
         fs::create_dir_all(&d).map_err(|e| Error::io_at(&d, e))?;
-        write_atomic(&path(home, session), &serde_json::to_vec(self)?)
+        write_atomic_relaxed(&path(home, session), &serde_json::to_vec(self)?)
     }
 
     /// Counts a prompt with `terms` and says whether it is a new topic:
