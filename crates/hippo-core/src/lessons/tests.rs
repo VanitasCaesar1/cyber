@@ -390,6 +390,49 @@ fn replayed_and_copied_transcripts_are_not_new_corrections() {
 }
 
 #[test]
+fn the_scan_reads_failures_and_sessions_without_the_corrections_scan() {
+    // scan_with takes failures and the session count from these two calls
+    // and scans corrections once, over its own window. They must agree with
+    // `find`, which `hippo lessons candidates` still uses.
+    let s = scene();
+    let index = s.index();
+    let rollup = Rollup::open(&s.cfg.home).unwrap().unwrap();
+    let since = OffsetDateTime::now_utc() - Duration::days(1);
+    let offset = time::UtcOffset::UTC;
+    let found = detect::find(&index, &rollup, since, offset).unwrap();
+    assert!(!found.failures.is_empty() && found.sessions > 0);
+    assert_eq!(
+        detect::failures(&index, &rollup, since, offset).unwrap(),
+        found.failures
+    );
+    assert_eq!(
+        detect::session_count(&rollup, since).unwrap(),
+        found.sessions
+    );
+
+    // And scan_with reads the person's turns once, not twice, and records
+    // the same session count and candidates.
+    let before = crate::index::USER_TURN_SCANS.with(std::cell::Cell::get);
+    let opts = ScanOptions {
+        days: 1,
+        dry_run: true,
+        backfill: false,
+        max_calls: 0,
+        places: memory::Places {
+            user_home: None,
+            claude_config_dir: None,
+            codex_home: None,
+        },
+    };
+    let out = scan_with(&s.cfg, &s.ws, &opts).unwrap();
+    let scans = crate::index::USER_TURN_SCANS.with(std::cell::Cell::get) - before;
+    assert_eq!(scans, 1, "scan_with scans user turns once");
+    assert_eq!(out.state.sessions, found.sessions);
+    assert_eq!(found.failures.len(), 1);
+    assert_eq!(out.state.candidates, 2);
+}
+
+#[test]
 fn scan_keep_revert_and_dismiss() {
     let s = scene();
     says(

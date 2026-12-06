@@ -33,7 +33,7 @@ use crate::index::Index;
 use crate::notes::{self, Notes};
 use crate::records::{self, ProposalKind, Verdict};
 use crate::rollup::Rollup;
-use crate::util::{hex, json_files, sha256, write_atomic};
+use crate::util::{hex, json_files, sha256, write_atomic, write_atomic_relaxed};
 
 /// A lesson's kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -880,7 +880,7 @@ pub fn mark_asked(home: &Path, ids: &[Ulid], now: OffsetDateTime) {
         asked.insert(id.to_string(), stamp.clone());
     }
     if let Ok(bytes) = serde_json::to_vec(&asked) {
-        let _ = write_atomic(&asked_path(home), &bytes);
+        let _ = write_atomic_relaxed(&asked_path(home), &bytes);
     }
 }
 
@@ -1434,14 +1434,17 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
     let days = opts.days;
     let dry_run = opts.dry_run;
     let since = now - time::Duration::days(i64::from(days.clamp(1, 30)));
-    let found = detect::find(&index, &rollup, since, offset)?;
+    // Corrections are scanned once, below, over their own window; the `days`
+    // window only needs the repeated failures and the session count.
+    let sessions = detect::session_count(&rollup, since)?;
+    let failures = detect::failures(&index, &rollup, since, offset)?;
     let notes = Notes::scan(&ws.notes_root())?;
     let mut records = list(&cfg.home)?;
     let mut out = Scanned {
         state: State {
             at: Some(now),
             days,
-            sessions: found.sessions,
+            sessions,
             ..State::default()
         },
         ..Scanned::default()
@@ -1567,8 +1570,8 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
         c.reverses = reversed(&store, &records, g).map(|(_, rule)| rule);
         clusters.push((Some(g.id), c));
     }
-    out.state.candidates = clusters.len() + found.failures.len();
-    clusters.extend(found.failures.into_iter().map(|c| (None, c)));
+    out.state.candidates = clusters.len() + failures.len();
+    clusters.extend(failures.into_iter().map(|c| (None, c)));
 
     // The shared Inbox, when it is in force: a correction the team already
     // has is counted, not drafted.

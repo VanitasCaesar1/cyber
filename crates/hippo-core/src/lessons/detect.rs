@@ -87,11 +87,26 @@ pub fn find(
     offset: UtcOffset,
 ) -> Result<Found> {
     let (sessions, corrections) = corrections(index, rollup, since)?;
-    let mut found = Found {
+    Ok(Found {
         sessions,
-        ..Found::default()
-    };
-    found.corrections = cluster_corrections(corrections, offset);
+        corrections: cluster_corrections(corrections, offset),
+        failures: failures(index, rollup, since, offset)?,
+    })
+}
+
+/// How many person-started top-level sessions the rollup has since
+/// `since`. The same number [`corrections`] returns, without scanning turns.
+pub fn session_count(rollup: &Rollup, since: OffsetDateTime) -> Result<usize> {
+    Ok(people_sessions(rollup, since)?.len())
+}
+
+/// The repeated failures since `since`, clustered by day in `offset`.
+pub fn failures(
+    index: &Index,
+    rollup: &Rollup,
+    since: OffsetDateTime,
+    offset: UtcOffset,
+) -> Result<Vec<Cluster>> {
     let people = people_sessions(rollup, since)?;
 
     let mut failures: Vec<(Evidence, String)> = Vec::new();
@@ -112,8 +127,7 @@ pub fn find(
         ev.session = turn.session.clone();
         failures.push((ev, sig));
     }
-    found.failures = cluster_failures(failures, offset);
-    Ok(found)
+    Ok(cluster_failures(failures, offset))
 }
 
 /// The person's corrections since `since`, one per turn, each with its key

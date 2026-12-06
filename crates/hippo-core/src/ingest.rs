@@ -14,7 +14,12 @@
 //! file:
 //!
 //! 1. Files under `$HIPPO_HOME/model-runs/` are never read.
-//! 2. The file is hashed (SHA-256, followed by `+<revision>` when the
+//! 2. Unless `full`, a file whose size, modification time (nanoseconds) and
+//!    inode are those `file_stats` holds for its path, judged with the
+//!    same parser revisions, whose recorded hash is still the one the index
+//!    holds (or that is never indexed), is skipped without being read. A
+//!    file modified in the last two seconds is never remembered. Otherwise
+//!    the file is hashed (SHA-256, followed by `+<revision>` when the
 //!    adapter needs a newer parser for its bytes); a session in a database
 //!    takes its stamp as its hash, and the database is not read. Unless
 //!    `full`, a file whose hash is the one the index holds for its path is
@@ -32,14 +37,23 @@
 //! it stay. One bad file does not stop an ingest of gigabytes. A failed
 //! `derive` is a warning as well. An index error ends the ingest.
 //!
+//! `full` first checks that it loses nothing and has the disk it needs
+//! ([`crate::full_guard`]): it refuses, changing nothing, when the index
+//! holds parsed sessions whose transcript no longer exists (agents delete
+//! old transcripts, and the index may hold the only copy), unless the person
+//! asked to drop them ([`ingest_full_dropping_missing`]), and when the free
+//! space beside the index is less than the index's size plus a tenth.
+//!
 //! With `full` the sessions are written into a new index that
 //! [`Index::rebuild`] swaps in at the end, and every file is parsed. (That
 //! index starts empty, so a file that fails to parse has no old rows in it.)
 //! Then [`crate::rollup::refresh`] brings the rollup up to date, a warning
-//! when it fails. Without `full` it is also refreshed every
-//! [`ROLLUP_EVERY`] files, so a reader can build a home from what is read so
-//! far. The last step is `ingest-state.json`. [`ingest_with_progress`]
-//! reports each file as it goes ([`Progress`]).
+//! when it fails. Without `full` that happens only when the tick indexed or
+//! removed a file, an earlier refresh did not finish (`rollup.pending`), or
+//! the rollup is missing or in another format. It is also refreshed every
+//! [`ROLLUP_EVERY`] files that indexed something, so a reader can build a
+//! home from what is read so far. The last step is `ingest-state.json`.
+//! [`ingest_with_progress`] reports each file as it goes ([`Progress`]).
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -52,7 +66,7 @@ use walkdir::WalkDir;
 use crate::adapters::{self, Adapter, Parsed};
 use crate::config::{Config, Workspace};
 use crate::error::{Error, Result};
-use crate::index::{Index, SessionSource, Turn};
+use crate::index::{FileStat, Index, SessionSource, Turn};
 use crate::records::IngestState;
 use crate::redact::redact;
 use crate::sessions;
@@ -62,10 +76,33 @@ use crate::util::{hex, sha256};
 const LOCK_FILE: &str = "ingest.lock";
 /// The last ingest's time and counts, in `$HIPPO_HOME`.
 const STATE_FILE: &str = "ingest-state.json";
+/// A file modified this recently is not trusted by the stat pre-check: a
+/// second write could leave the same modification time.
+const RECENT_NS: i64 = 2_000_000_000;
+
+/// The shape of what the stat pre-check remembers. Change it when the
+/// meaning of a `file_stats` row changes, so every file is read once more.
+const STAT_SCHEMA: &str = "stat-1";
+
+/// The stamp a file's stat was judged with: [`STAT_SCHEMA`] and the
+/// adapters' revision ids ([`adapters::PARSER_REVISIONS`]). It leaves out
+/// the hippo version on purpose. A file whose hash is unchanged was never
+/// parsed again by a new release (the hash skip), so a release need not
+/// read every file; and two builds of different versions on one home (a
+/// development build beside the installed one, or the app's CLI beside
+/// cargo's) would otherwise undo each other's rows on every tick.
+static PARSER: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| format!("{STAT_SCHEMA}/{}", adapters::PARSER_REVISIONS));
+
 /// The working directory of model runs, in `$HIPPO_HOME`; never read.
 const MODEL_RUNS_DIR: &str = "model-runs";
-/// Files between two refreshes of the rollup during an ingest.
+/// Files between two refreshes of the rollup during an ingest, counted
+/// only when files were indexed since the last refresh.
 pub const ROLLUP_EVERY: u64 = 250;
+/// Set in `$HIPPO_HOME` once an ingest has indexed a file, and cleared only
+/// when the end-of-run refresh of the rollup succeeds. While it is there,
+/// the next ingest refreshes the rollup even if it indexes nothing.
+const ROLLUP_PENDING: &str = "rollup.pending";
 
 /// Where an ingest is, after a file: what the reading screen shows.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -145,6 +182,18 @@ pub fn ingest(cfg: &Config, ws: Option<&Workspace>, full: bool) -> Result<Ingest
     ingest_with(cfg, ws, full, &adapters::all())
 }
 
+/// A full ingest that a person asked to drop the indexed sessions whose
+/// transcripts no longer exist (`hippo ingest --full --drop-missing`),
+/// calling `on` after each file when it is given. [`ingest`] with `full`
+/// refuses in that case ([`Error::FullIngestRefused`]).
+pub fn ingest_full_dropping_missing(
+    cfg: &Config,
+    ws: Option<&Workspace>,
+    on: Option<&mut dyn FnMut(&Progress)>,
+) -> Result<IngestSummary> {
+    run_with(cfg, ws, true, true, &adapters::all(), on)
+}
+
 /// [`ingest`], calling `on` after each file.
 pub fn ingest_with_progress(
     cfg: &Config,
@@ -172,6 +221,17 @@ fn run(
     ws: Option<&Workspace>,
     full: bool,
     adapters: &[Box<dyn Adapter>],
+    on: Option<&mut dyn FnMut(&Progress)>,
+) -> Result<IngestSummary> {
+    run_with(cfg, ws, full, false, adapters, on)
+}
+
+fn run_with(
+    cfg: &Config,
+    ws: Option<&Workspace>,
+    full: bool,
+    drop_missing: bool,
+    adapters: &[Box<dyn Adapter>],
     mut on: Option<&mut dyn FnMut(&Progress)>,
 ) -> Result<IngestSummary> {
     fs::create_dir_all(&cfg.home).map_err(|e| Error::io_at(&cfg.home, e))?;
@@ -191,8 +251,18 @@ fn run(
     // From here the lock is held until `lock` drops, at the end.
 
     let counts = if full {
+        crate::full_guard::check(&cfg.home, drop_missing)?;
         Index::rebuild(&cfg.home, |index| {
-            walk(cfg, ws, adapters, full, index, &HashMap::new(), on.take())
+            let counts = walk(cfg, ws, adapters, full, index, &HashMap::new(), on.take())?;
+            // The early check saw only which transcripts exist. Count what
+            // the rebuild really lost before it is swapped in.
+            if !drop_missing {
+                let lost = index.sessions_lost_from(&cfg.home.join(crate::index::FILE_NAME))?;
+                if lost > 0 {
+                    return Err(crate::full_guard::refusal_for_lost(lost));
+                }
+            }
+            Ok(counts)
         })?
     } else {
         let mut index = Index::open(&cfg.home, true)?;
@@ -227,16 +297,37 @@ fn run(
     }
 
     // The rollup is a cache: a failure to refresh it is a warning, and the
-    // next ingest tries again.
-    match Index::open(&cfg.home, false)
-        .and_then(|index| crate::rollup::refresh(&cfg.home, ws, &index))
+    // next ingest tries again, because `rollup.pending` stays until a
+    // refresh finishes. A tick that indexed nothing leaves a rollup that is
+    // there, in this binary's format and in step with the index as it is.
+    // (That skips linking delegated tasks to child sessions as well: a link
+    // T3 Code records late waits for the next tick that indexes a file.)
+    let pending = cfg.home.join(ROLLUP_PENDING);
+    if full
+        || counts.indexed > 0
+        || counts.removed > 0
+        || counts.failed > 0
+        || pending.exists()
+        || !rollup_usable(&cfg.home)
     {
-        Ok(done) => tracing::debug!(
-            updated = done.updated,
-            removed = done.removed,
-            "rollup refreshed"
-        ),
-        Err(err) => tracing::warn!("cannot refresh the rollup: {err}"),
+        mark_rollup_pending(&pending);
+        match Index::open(&cfg.home, false)
+            .and_then(|index| crate::rollup::refresh(&cfg.home, ws, &index))
+        {
+            Ok(done) => {
+                tracing::debug!(
+                    updated = done.updated,
+                    removed = done.removed,
+                    "rollup refreshed"
+                );
+                if let Err(err) = fs::remove_file(&pending) {
+                    if err.kind() != std::io::ErrorKind::NotFound {
+                        tracing::warn!("cannot clear {}: {err}", pending.display());
+                    }
+                }
+            }
+            Err(err) => tracing::warn!("cannot refresh the rollup: {err}"),
+        }
     }
     // The usage cache likewise (`usage`): numbers only, for headroom.
     let now = OffsetDateTime::now_utc();
@@ -266,12 +357,32 @@ fn run(
     })
 }
 
+/// Records that the rollup may be behind the index. A failure to write it
+/// is a warning: the rollup is a cache.
+fn mark_rollup_pending(path: &Path) {
+    if path.exists() {
+        return;
+    }
+    if let Err(err) = fs::write(path, b"") {
+        tracing::warn!("cannot write {}: {err}", path.display());
+    }
+}
+
+/// Whether `<home>/rollup.sqlite` exists in this binary's format, so that
+/// an ingest that changed nothing can leave it alone.
+fn rollup_usable(home: &Path) -> bool {
+    matches!(crate::rollup::Rollup::open(home), Ok(Some(_)))
+}
+
 #[derive(Debug, Default)]
 struct Counts {
     indexed: u64,
     skipped: u64,
     derived: u64,
     removed: u64,
+    /// Files the index held that failed to parse this time: the rollup
+    /// leaves failed transcripts out, so it has to drop their sessions.
+    failed: u64,
 }
 
 /// Removes every derived record in `ws` whose session the index holds and
@@ -306,7 +417,7 @@ fn sweep(ws: &Workspace, index: &Index, adapters: &[Box<dyn Adapter>]) -> Result
 /// Lists every file an adapter claims under its roots, then ingests each,
 /// newest first, into `index`. `known` maps the transcript paths the index
 /// holds to their hashes. Without `full`, the rollup is refreshed every
-/// [`ROLLUP_EVERY`] files.
+/// [`ROLLUP_EVERY`] files, when files were indexed since the last refresh.
 fn walk(
     cfg: &Config,
     ws: Option<&Workspace>,
@@ -356,6 +467,7 @@ fn walk(
                             bytes: 0,
                             modified: l.modified,
                             stamp: Some(l.stamp),
+                            stat: None,
                         }));
                         continue;
                     }
@@ -374,6 +486,7 @@ fn walk(
                     None => {}
                 }
                 let meta = entry.metadata().ok();
+                let stat = meta.as_ref().and_then(trusted_stat);
                 files.push(Found {
                     adapter: which,
                     root: root.clone(),
@@ -383,6 +496,7 @@ fn walk(
                         .and_then(|m| m.modified().ok())
                         .map(OffsetDateTime::from),
                     stamp: None,
+                    stat,
                 });
             }
         }
@@ -404,25 +518,50 @@ fn walk(
         rollup: false,
     };
     let scope = ws.map(sessions::Scope::new).transpose()?;
+    let stats = index.file_stats()?;
+    // Rows for files that are gone are dropped at the end.
+    let present: HashSet<String> = files
+        .iter()
+        .filter(|f| f.stamp.is_none())
+        .map(|f| f.path.to_string_lossy().into_owned())
+        .collect();
+    // Only a path the disk reports as missing: a walk error or an unmounted
+    // root must not cost the next tick a read of every file under it.
+    let gone: Vec<String> = stats
+        .keys()
+        .filter(|k| !present.contains(*k))
+        .filter(|k| {
+            fs::symlink_metadata(k).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        })
+        .cloned()
+        .collect();
     let mut run = Run {
         ws,
         own_runs: [cfg.home.join(MODEL_RUNS_DIR), cfg.home.join("review-runs")],
         scope: scope.as_ref(),
         full,
         known,
+        stats: &stats,
+        pending: Vec::new(),
         index,
         counts: Counts {
             skipped: unreadable,
             ..Counts::default()
         },
     };
+    // How many files had been indexed at the last refresh of the rollup.
+    let mut refreshed_at = 0;
     for found in files {
         run.file(
             adapters[found.adapter].as_ref(),
             &found.root,
             &found.path,
             found.stamp.as_deref(),
+            found.stat,
         )?;
+        if run.pending.len() >= STATS_BATCH {
+            run.flush_stats(&[]);
+        }
         progress.files_done += 1;
         progress.bytes_done += found.bytes;
         progress.indexed = run.counts.indexed;
@@ -430,11 +569,23 @@ fn walk(
         progress.path = found.path;
         progress.modified = found.modified;
         progress.rollup = false;
+        if run.counts.indexed > 0 || run.counts.failed > 0 {
+            // From the first file on, a run that dies leaves the marker.
+            mark_rollup_pending(&cfg.home.join(ROLLUP_PENDING));
+        }
         let last = progress.files_done == progress.files_total;
-        if !full && !last && progress.files_done.is_multiple_of(ROLLUP_EVERY) {
-            // A cache: a failure here is a warning, as at the end.
+        if !full
+            && !last
+            && progress.files_done.is_multiple_of(ROLLUP_EVERY)
+            && run.counts.indexed > refreshed_at
+        {
+            // A cache: a failure here is a warning, as at the end. Only
+            // when files were indexed since the last refresh.
             match crate::rollup::refresh(&cfg.home, ws, run.index) {
-                Ok(_) => progress.rollup = true,
+                Ok(_) => {
+                    progress.rollup = true;
+                    refreshed_at = run.counts.indexed;
+                }
                 Err(err) => tracing::warn!("cannot refresh the rollup: {err}"),
             }
         }
@@ -442,8 +593,12 @@ fn walk(
             on(&progress);
         }
     }
+    run.flush_stats(&gone);
     Ok(run.counts)
 }
+
+/// How many remembered stats are saved at once.
+const STATS_BATCH: usize = 200;
 
 /// A file to ingest, found under one of an adapter's roots.
 struct Found {
@@ -455,6 +610,31 @@ struct Found {
     /// For a session inside a file that holds many, its stamp, which
     /// stands in for the hash of its bytes.
     stamp: Option<String>,
+    /// Size, modification time and inode, when the file is old enough to
+    /// trust them (`trusted_stat`).
+    stat: Option<(u64, i64, u64)>,
+}
+
+/// The size, modification time (nanoseconds) and inode of a file, or
+/// `None` when it was modified in the last [`RECENT_NS`] or in the future.
+fn trusted_stat(meta: &fs::Metadata) -> Option<(u64, i64, u64)> {
+    let mtime = meta.modified().ok()?;
+    let ns = match mtime.duration_since(std::time::UNIX_EPOCH) {
+        Ok(d) => i64::try_from(d.as_nanos()).ok()?,
+        Err(_) => return None,
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_nanos()).ok())?;
+    if now.saturating_sub(ns) < RECENT_NS {
+        return None;
+    }
+    #[cfg(unix)]
+    let inode = std::os::unix::fs::MetadataExt::ino(meta);
+    #[cfg(not(unix))]
+    let inode = 0;
+    Some((meta.len(), ns, inode))
 }
 
 struct Run<'a> {
@@ -468,11 +648,61 @@ struct Run<'a> {
     scope: Option<&'a sessions::Scope>,
     full: bool,
     known: &'a HashMap<String, String>,
+    /// What the last ticks remembered of each file (`Index::file_stats`).
+    stats: &'a HashMap<String, FileStat>,
+    /// Stats to save: files judged since the last flush.
+    pending: Vec<(String, FileStat)>,
     index: &'a mut Index,
     counts: Counts,
 }
 
 impl Run<'_> {
+    /// Saves the stats gathered so far and drops the rows of `gone`. A
+    /// cache: a failure is a warning, and the next tick reads the files.
+    fn flush_stats(&mut self, gone: &[String]) {
+        let pending = std::mem::take(&mut self.pending);
+        if let Err(err) = self.index.save_file_stats(&pending, gone) {
+            tracing::warn!("cannot save the file stats: {err}");
+        }
+    }
+
+    /// Remembers `stat` for `path`, judged with `hash`.
+    fn remember(&mut self, path: &Path, stat: Option<(u64, i64, u64)>, hash: &str, ignored: bool) {
+        let Some((size, mtime_ns, inode)) = stat else {
+            return;
+        };
+        let key = path.to_string_lossy().into_owned();
+        let row = FileStat {
+            size,
+            mtime_ns,
+            inode,
+            hash: hash.to_owned(),
+            parser: PARSER.clone(),
+            ignored,
+        };
+        if self.stats.get(&key) != Some(&row) {
+            self.pending.push((key, row));
+        }
+    }
+
+    /// Whether `stat` is what the last tick saw of `path` and its verdict
+    /// still stands: the index holds the hash it was judged with, or the
+    /// file is one that is never indexed.
+    fn unchanged(&self, path: &Path, stat: Option<(u64, i64, u64)>) -> bool {
+        let Some((size, mtime_ns, inode)) = stat else {
+            return false;
+        };
+        let key = path.to_string_lossy();
+        let Some(row) = self.stats.get(key.as_ref()) else {
+            return false;
+        };
+        row.size == size
+            && row.mtime_ns == mtime_ns
+            && row.inode == inode
+            && row.parser == *PARSER
+            && (row.ignored || self.known.get(key.as_ref()) == Some(&row.hash))
+    }
+
     /// Ingests one transcript file, or one session of a file that holds
     /// many (`stamp` is then its stamp), or skips it.
     fn file(
@@ -481,7 +711,15 @@ impl Run<'_> {
         root: &Path,
         path: &Path,
         stamp: Option<&str>,
+        stat: Option<(u64, i64, u64)>,
     ) -> Result<()> {
+        // Size, modification time and inode as the last tick saw them: no
+        // need to read the file. `full` always reads.
+        if !self.full && stamp.is_none() && self.unchanged(path, stat) {
+            self.counts.skipped += 1;
+            return Ok(());
+        }
+        let stat = if stamp.is_none() { stat } else { None };
         let read = match stamp {
             Some(stamp) => Ok(stamp.to_owned()),
             None => fs::read(path).map(|bytes| match adapter.revision(&bytes) {
@@ -502,6 +740,7 @@ impl Run<'_> {
         };
         let stored = path.to_string_lossy();
         if !self.full && self.known.get(stored.as_ref()) == Some(&hash) {
+            self.remember(path, stat, &hash, false);
             self.counts.skipped += 1;
             return Ok(());
         }
@@ -523,12 +762,17 @@ impl Run<'_> {
                 );
                 self.index
                     .record_failure(adapter.tool(), path, &hash, &message)?;
+                self.remember(path, stat, &hash, false);
+                if self.known.contains_key(stored.as_ref()) {
+                    self.counts.failed += 1;
+                }
                 self.counts.skipped += 1;
                 return Ok(());
             }
         };
         if let Some(cwd) = adapter.cwd(&id, path) {
             if self.own_runs.iter().any(|dir| cwd.starts_with(dir)) {
+                self.remember(path, stat, &hash, true);
                 self.counts.skipped += 1;
                 return Ok(());
             }
@@ -545,6 +789,7 @@ impl Run<'_> {
         self.index
             .replace_session_with(&source, &turns, &redactions)?;
         self.counts.indexed += 1;
+        self.remember(path, stat, &hash, false);
         let (Some(ws), Some(scope)) = (self.ws, self.scope) else {
             return Ok(());
         };
@@ -993,6 +1238,283 @@ mod tests {
         assert_eq!(env.index().recall("alpha", 20, false).unwrap().len(), 2);
     }
 
+    /// Dates every transcript an hour back, so the stat pre-check trusts it.
+    fn age(env: &Env) {
+        let when = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        for name in ["a.fake", "nested/dir/b.fake", "c.fake"] {
+            let file = fs::OpenOptions::new()
+                .write(true)
+                .open(env.root.join(name))
+                .unwrap();
+            file.set_modified(when).unwrap();
+        }
+    }
+
+    fn stat_rows(env: &Env) -> usize {
+        env.index().file_stats().unwrap().len()
+    }
+
+    #[test]
+    fn a_file_the_last_tick_saw_is_not_read_again() {
+        let env = Env::new();
+        env.three_files();
+        age(&env);
+        env.ingest(false);
+        assert_eq!(stat_rows(&env), 3);
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+
+        // The proof that the file is not read: a change that keeps the size,
+        // the modification time and the inode is not seen by a plain tick,
+        // and is by a full one.
+        let path = env.root.join("c.fake");
+        let before = fs::metadata(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap().replace("gamma", "omega");
+        let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        use std::io::Write;
+        (&file).write_all(text.as_bytes()).unwrap();
+        file.set_modified(before.modified().unwrap()).unwrap();
+        drop(file);
+        assert_eq!(fs::metadata(&path).unwrap().len(), before.len());
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+        assert!(env.index().recall("omega", 20, false).unwrap().is_empty());
+        assert_eq!(env.ingest(true), done(3, 0, 1));
+        assert_eq!(env.index().recall("omega", 20, false).unwrap().len(), 2);
+        assert_eq!(stat_rows(&env), 3);
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+    }
+
+    #[test]
+    fn a_touched_file_is_skipped_by_its_hash_and_remembered() {
+        let env = Env::new();
+        env.three_files();
+        age(&env);
+        env.ingest(false);
+        let parses = env.parses.get();
+        let path = env.root.join("a.fake");
+        let old = env.index().file_stats().unwrap();
+        let key = path.to_string_lossy().into_owned();
+
+        let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60))
+            .unwrap();
+        drop(file);
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+        assert_eq!(env.parses.get(), parses);
+        let new = env.index().file_stats().unwrap();
+        assert_ne!(new[&key].mtime_ns, old[&key].mtime_ns);
+        assert_eq!(new[&key].hash, old[&key].hash);
+    }
+
+    #[test]
+    fn a_changed_file_with_the_same_size_is_indexed_when_its_time_moved() {
+        let env = Env::new();
+        env.three_files();
+        age(&env);
+        env.ingest(false);
+        let path = env.root.join("c.fake");
+        let text = fs::read_to_string(&path).unwrap().replace("gamma", "omega");
+        fs::write(&path, text).unwrap();
+        set_mtime(&path, 1800);
+        assert_eq!(env.ingest(false), done(1, 2, 1));
+        assert_eq!(env.index().recall("omega", 20, false).unwrap().len(), 2);
+    }
+
+    fn set_mtime(path: &Path, secs_back: u64) {
+        let file = fs::OpenOptions::new().write(true).open(path).unwrap();
+        file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(secs_back))
+            .unwrap();
+    }
+
+    #[test]
+    fn a_file_renamed_over_the_old_one_is_read_though_size_and_time_match() {
+        let env = Env::new();
+        env.three_files();
+        age(&env);
+        env.ingest(false);
+        let path = env.root.join("c.fake");
+        let before = fs::metadata(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap().replace("gamma", "omega");
+        let other = env.root.join("c.tmp");
+        fs::write(&other, text).unwrap();
+        let file = fs::OpenOptions::new().write(true).open(&other).unwrap();
+        file.set_modified(before.modified().unwrap()).unwrap();
+        drop(file);
+        fs::rename(&other, &path).unwrap();
+        let after = fs::metadata(&path).unwrap();
+        assert_eq!(after.len(), before.len());
+        assert_eq!(after.modified().unwrap(), before.modified().unwrap());
+        assert_eq!(env.ingest(false), done(1, 2, 1));
+        assert_eq!(env.index().recall("omega", 20, false).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_file_that_grew_is_read_though_its_time_was_restored() {
+        let env = Env::new();
+        env.three_files();
+        age(&env);
+        env.ingest(false);
+        let path = env.root.join("c.fake");
+        let before = fs::metadata(&path).unwrap().modified().unwrap();
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str("user\t2026-11-08T06:00:00Z\t\tomega words\n");
+        fs::write(&path, text).unwrap();
+        let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_modified(before).unwrap();
+        drop(file);
+        assert_eq!(env.ingest(false), done(1, 2, 1));
+        assert_eq!(env.index().recall("omega", 20, false).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_failed_file_is_not_read_again_until_it_changes() {
+        let env = Env::new();
+        env.three_files();
+        let flaky = env.root.join("flaky.fake");
+        write(
+            &flaky,
+            "sess-flaky",
+            "claude-code",
+            &[("user", "2026-11-08T06:00:00Z", "", "flaky words")],
+        );
+        age(&env);
+        set_mtime(&flaky, 3600);
+        env.broken.set(true);
+        env.ingest(false);
+        assert_eq!(env.index().failed_files().unwrap().len(), 1);
+        assert_eq!(stat_rows(&env), 4);
+        let parses = env.parses.get();
+        assert_eq!(env.ingest(false), done(0, 4, 0));
+        assert_eq!(env.parses.get(), parses);
+        // The file changes and the adapter works again: it is parsed.
+        write(
+            &flaky,
+            "sess-flaky",
+            "claude-code",
+            &[("user", "2026-11-08T06:00:00Z", "", "flaky words, fixed")],
+        );
+        set_mtime(&flaky, 1800);
+        env.broken.set(false);
+        env.ingest(false);
+        assert_eq!(env.parses.get(), parses + 1);
+        assert_eq!(env.index().recall("fixed", 20, false).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_file_of_a_model_run_is_remembered_and_not_parsed_again() {
+        let env = Env::new();
+        env.three_files();
+        let run = env.root.join("run.fake");
+        let cwd = env.cfg.home.join("review-runs/x");
+        fs::write(
+            &run,
+            format!(
+                "own-run\tclaude-code\t2026-11-08T02:59:00Z\t{}\nuser\t2026-11-08T07:00:00Z\t\tfrom a review run\n",
+                cwd.display()
+            ),
+        )
+        .unwrap();
+        age(&env);
+        set_mtime(&run, 3600);
+        env.ingest(false);
+        assert!(!env.index().exists("own-run", 0).unwrap());
+        assert_eq!(stat_rows(&env), 4);
+        let parses = env.parses.get();
+        assert_eq!(env.ingest(false), done(0, 4, 0));
+        assert_eq!(env.parses.get(), parses);
+    }
+
+    #[test]
+    fn a_new_parser_reads_every_file_once() {
+        let env = Env::new();
+        env.three_files();
+        age(&env);
+        env.ingest(false);
+        let conn = rusqlite::Connection::open(env.cfg.home.join("index.sqlite")).unwrap();
+        conn.execute("UPDATE file_stats SET parser = 'older'", [])
+            .unwrap();
+        drop(conn);
+        let parses = env.parses.get();
+        // Read and hashed, found unchanged by its hash, remembered anew.
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+        let rows = env.index().file_stats().unwrap();
+        assert!(rows.values().all(|r| r.parser == *PARSER));
+        assert_eq!(env.parses.get(), parses);
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+    }
+
+    #[test]
+    fn the_stat_stamp_leaves_out_the_hippo_version() {
+        // A version in the stamp would make every release read every file,
+        // and two builds on one home undo each other's rows each tick.
+        assert!(!PARSER.contains(env!("CARGO_PKG_VERSION")), "{}", *PARSER);
+        assert!(PARSER.starts_with(STAT_SCHEMA));
+        assert!(PARSER.ends_with(adapters::PARSER_REVISIONS));
+    }
+
+    #[test]
+    fn an_index_without_the_stats_table_gets_one() {
+        let env = Env::new();
+        env.three_files();
+        age(&env);
+        env.ingest(false);
+        let conn = rusqlite::Connection::open(env.cfg.home.join("index.sqlite")).unwrap();
+        conn.execute("DROP TABLE file_stats", []).unwrap();
+        drop(conn);
+        assert_eq!(stat_rows(&env), 0);
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+        assert_eq!(stat_rows(&env), 3);
+    }
+
+    #[test]
+    fn a_file_just_written_is_not_trusted_and_a_gone_file_is_forgotten() {
+        let env = Env::new();
+        env.three_files();
+        env.ingest(false);
+        assert_eq!(stat_rows(&env), 0);
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+        age(&env);
+        env.ingest(false);
+        assert_eq!(stat_rows(&env), 3);
+        fs::remove_file(env.root.join("c.fake")).unwrap();
+        env.ingest(false);
+        assert_eq!(stat_rows(&env), 2);
+    }
+
+    #[test]
+    fn a_stat_row_is_not_trusted_when_the_index_holds_another_hash() {
+        let env = Env::new();
+        env.three_files();
+        age(&env);
+        env.ingest(false);
+        // An older binary ingested a different file at this path since: the
+        // index's hash is no longer the one the stat row was judged with.
+        let conn = rusqlite::Connection::open(env.cfg.home.join("index.sqlite")).unwrap();
+        conn.execute(
+            "UPDATE sessions SET file_hash = 'stale' WHERE id = 'sess-a'",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        assert_eq!(env.ingest(false), done(1, 2, 0));
+    }
+
+    #[test]
+    fn the_stats_table_leaves_the_index_format_at_2() {
+        let env = Env::new();
+        env.three_files();
+        age(&env);
+        env.ingest(false);
+        let conn = rusqlite::Connection::open(env.cfg.home.join("index.sqlite")).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 2);
+        drop(conn);
+        // 0.8.6's `open_at` checks only `user_version`, so it opens this
+        // index; here the current reader recalls from it.
+        assert_eq!(env.index().recall("alpha", 20, false).unwrap().len(), 2);
+    }
+
     #[test]
     fn a_changed_file_is_indexed_again() {
         let env = Env::new();
@@ -1061,8 +1583,9 @@ mod tests {
         fs::remove_file(env.root.join("c.fake")).unwrap();
 
         // Every file is parsed again, and the records they derive are the
-        // ones already written.
-        assert_eq!(env.ingest(true), done(2, 0, 0));
+        // ones already written. The person asked to drop what is gone.
+        let summary = run_with(&env.cfg, Some(&env.ws), true, true, &env.adapters, None).unwrap();
+        assert_eq!(summary, done(2, 0, 0));
         assert_eq!(
             env.home_files(),
             [
@@ -1119,9 +1642,96 @@ mod tests {
         drop(conn);
 
         let err = ingest_with(&env.cfg, Some(&env.ws), false, &env.adapters).unwrap_err();
-        assert!(err.to_string().contains("run hippo ingest --full"), "{err}");
+        assert!(
+            err.to_string().contains("rebuild with hippo ingest --full"),
+            "{err}"
+        );
         assert_eq!(env.ingest(true), done(3, 0, 0));
         assert_eq!(env.ingest(false), done(0, 3, 0));
+    }
+
+    #[test]
+    fn a_full_ingest_refuses_to_drop_sessions_whose_transcript_is_gone() {
+        let env = Env::new();
+        env.three_files();
+        env.ingest(false);
+        fs::remove_file(env.root.join("a.fake")).unwrap();
+        let before = fs::read(env.cfg.home.join("index.sqlite")).unwrap();
+
+        let err = ingest_with(&env.cfg, Some(&env.ws), true, &env.adapters).unwrap_err();
+        assert!(matches!(err, Error::FullIngestRefused(_)), "{err}");
+        let message = err.to_string();
+        assert!(
+            message.contains("would drop 1 indexed session "),
+            "{message}"
+        );
+        assert!(message.contains("--drop-missing"), "{message}");
+        // Nothing changed: the index is the same file and still finds the session.
+        assert_eq!(fs::read(env.cfg.home.join("index.sqlite")).unwrap(), before);
+        assert_eq!(env.index().recall("alpha", 20, false).unwrap().len(), 2);
+        assert!(!env.cfg.home.join("index.sqlite.tmp").exists());
+
+        // A plain ingest is not refused and keeps the session.
+        env.ingest(false);
+        assert_eq!(env.index().recall("alpha", 20, false).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_full_ingest_refuses_when_a_root_was_removed_from_the_config() {
+        let env = Env::new();
+        env.three_files();
+        env.ingest(false);
+        let before = fs::read(env.cfg.home.join("index.sqlite")).unwrap();
+        // The files all exist, but no adapter root covers them any more.
+        let elsewhere = env.dir.path().join("elsewhere");
+        fs::create_dir_all(&elsewhere).unwrap();
+        let adapters: Vec<Box<dyn Adapter>> = vec![Box::new(Fake::new(vec![elsewhere]))];
+        let err = ingest_with(&env.cfg, Some(&env.ws), true, &adapters).unwrap_err();
+        assert!(matches!(err, Error::FullIngestRefused(_)), "{err}");
+        assert!(
+            err.to_string().contains("would drop 3 indexed sessions"),
+            "{err}"
+        );
+        assert_eq!(fs::read(env.cfg.home.join("index.sqlite")).unwrap(), before);
+        assert!(!env.cfg.home.join("index.sqlite.tmp").exists());
+    }
+
+    #[test]
+    fn a_full_ingest_refuses_when_a_file_no_longer_parses() {
+        let env = Env::new();
+        env.three_files();
+        write(
+            &env.root.join("flaky.fake"),
+            "sess-flaky",
+            "claude-code",
+            &[("user", "2026-11-08T06:00:00Z", "", "flaky words")],
+        );
+        env.ingest(false);
+        let before = fs::read(env.cfg.home.join("index.sqlite")).unwrap();
+        env.broken.set(true);
+        let err = ingest_with(&env.cfg, Some(&env.ws), true, &env.adapters).unwrap_err();
+        assert!(matches!(err, Error::FullIngestRefused(_)), "{err}");
+        assert_eq!(fs::read(env.cfg.home.join("index.sqlite")).unwrap(), before);
+        assert!(!env.cfg.home.join("index.sqlite.tmp").exists());
+    }
+
+    #[test]
+    fn a_full_ingest_with_drop_missing_drops_them() {
+        let env = Env::new();
+        env.three_files();
+        env.ingest(false);
+        fs::remove_file(env.root.join("a.fake")).unwrap();
+        let summary = run_with(&env.cfg, Some(&env.ws), true, true, &env.adapters, None).unwrap();
+        assert_eq!(summary, done(2, 0, 0));
+        assert_eq!(env.index().recall("alpha", 20, false).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn a_full_ingest_is_not_refused_when_every_transcript_exists() {
+        let env = Env::new();
+        env.three_files();
+        env.ingest(false);
+        assert_eq!(env.ingest(true), done(3, 0, 0));
     }
 
     #[test]
@@ -1575,8 +2185,12 @@ mod tests {
 
         // Still broken, a full ingest records the failure in the new index.
         drop(index);
+        // That drops the session it indexed before, so it needs the flag.
         env.broken.set(true);
-        assert_eq!(env.ingest(true), done(3, 1, 0));
+        let err = ingest_with(&env.cfg, Some(&env.ws), true, &env.adapters).unwrap_err();
+        assert!(matches!(err, Error::FullIngestRefused(_)), "{err}");
+        let summary = run_with(&env.cfg, Some(&env.ws), true, true, &env.adapters, None).unwrap();
+        assert_eq!(summary, done(3, 1, 0));
         let index = env.index();
         assert_eq!(index.failed_files().unwrap().len(), 1);
         assert!(!index.exists("sess-flaky", 0).unwrap());
@@ -1640,6 +2254,120 @@ mod tests {
             .recall("anything", 20, false)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn a_tick_that_indexed_nothing_leaves_the_rollup_alone() {
+        let env = Env::new();
+        env.three_files();
+        assert_eq!(env.ingest(false), done(3, 0, 3));
+        // Drop a session from the rollup behind ingest's back: a refresh
+        // would bring it back, so its absence shows no refresh ran.
+        let path = env.cfg.home.join("rollup.sqlite");
+        let drop_a = || {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute("DELETE FROM sessions WHERE id = 'sess-a'", [])
+                .unwrap();
+        };
+        drop_a();
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+        let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
+        assert!(rollup.session("sess-a").unwrap().is_none());
+        drop(rollup);
+        // A full ingest refreshes it.
+        env.ingest(true);
+        let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
+        assert!(rollup.session("sess-a").unwrap().is_some());
+        drop(rollup);
+        // So does a missing file, with nothing to index.
+        crate::rollup::remove(&env.cfg.home).unwrap();
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+        let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
+        assert!(rollup.session("sess-a").unwrap().is_some());
+    }
+
+    #[test]
+    fn a_refresh_that_did_not_finish_is_finished_by_a_tick_that_changed_nothing() {
+        let env = Env::new();
+        env.three_files();
+        assert_eq!(env.ingest(false), done(3, 0, 3));
+        assert!(!env.cfg.home.join(ROLLUP_PENDING).exists());
+        // A run that indexed files and died before its refresh finished:
+        // the marker is there and the rollup is missing a session.
+        let path = env.cfg.home.join("rollup.sqlite");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute("DELETE FROM sessions WHERE id = 'sess-a'", [])
+            .unwrap();
+        drop(conn);
+        fs::write(env.cfg.home.join(ROLLUP_PENDING), b"").unwrap();
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+        let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
+        assert!(rollup.session("sess-a").unwrap().is_some());
+        drop(rollup);
+        assert!(!env.cfg.home.join(ROLLUP_PENDING).exists());
+    }
+
+    #[test]
+    fn a_rollup_in_another_format_is_rebuilt_by_a_tick_that_changed_nothing() {
+        let env = Env::new();
+        env.three_files();
+        assert_eq!(env.ingest(false), done(3, 0, 3));
+        let path = env.cfg.home.join("rollup.sqlite");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch("PRAGMA user_version = 14").unwrap();
+        drop(conn);
+        assert!(crate::rollup::Rollup::open(&env.cfg.home)
+            .unwrap()
+            .is_none());
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+        let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
+        assert!(rollup.session("sess-a").unwrap().is_some());
+    }
+
+    #[test]
+    fn the_rollup_is_refreshed_every_so_many_files_only_when_something_was_indexed() {
+        let env = Env::new();
+        for n in 0..=ROLLUP_EVERY {
+            write(
+                &env.root.join(format!("s{n}.fake")),
+                &format!("sess-{n}"),
+                "claude-code",
+                &[("user", "2026-11-08T03:00:00Z", "", "a question")],
+            );
+        }
+        let rollups = |env: &Env| {
+            let mut at = Vec::new();
+            let mut on = |p: &Progress| {
+                if p.rollup {
+                    at.push(p.files_done);
+                }
+            };
+            run(&env.cfg, Some(&env.ws), false, &env.adapters, Some(&mut on)).unwrap();
+            at
+        };
+        // A first run refreshes at file 250, before the last file.
+        assert_eq!(rollups(&env), vec![ROLLUP_EVERY]);
+        // A second run changes nothing, so no refresh happens at all.
+        assert!(rollups(&env).is_empty());
+    }
+
+    #[test]
+    fn a_file_that_now_fails_to_parse_leaves_the_rollup_by_a_tick_that_indexed_nothing() {
+        let env = Env::new();
+        env.three_files();
+        assert_eq!(env.ingest(false), done(3, 0, 3));
+        let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
+        assert!(rollup.session("sess-a").unwrap().is_some());
+        drop(rollup);
+        // a.fake changes and no longer parses: nothing is indexed, but the
+        // rollup, which leaves failed transcripts out, must drop sess-a.
+        fs::write(env.root.join("a.fake"), "not a transcript at all").unwrap();
+        assert_eq!(env.ingest(false), done(0, 3, 0));
+        let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
+        assert!(rollup.session("sess-a").unwrap().is_none());
+        assert!(rollup.session("sess-b").unwrap().is_some());
+        drop(rollup);
+        assert!(!env.cfg.home.join(ROLLUP_PENDING).exists());
     }
 
     #[test]
