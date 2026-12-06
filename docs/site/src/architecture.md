@@ -53,6 +53,10 @@ Four rules hold everywhere in the engine, and the code refers to them by number:
 
 After indexing, ingest brings the **rollup** up to date when the tick indexed a file (a tick that changed nothing leaves it alone, unless it is missing, in another format, or an earlier refresh did not finish, which a `rollup.pending` file in the home records): `rollup.sqlite` holds per-session facts computed from the index (work time, edits, pull requests, waits, claims and their evidence, incidents). It is a cache. When its format changes, the old file is deleted and rebuilt at the next ingest. The overview, `fleet`, `incidents`, `xray`, `card` and the app read it.
 
+### Recall order
+
+`hippo recall` returns the best matches first: lowest `bm25` score, then the newest turn, then the session id and the turn's ordinal, so a full tie is stable however the index was built. It first lists every match's row id and score by `bm25` alone, which the full-text index answers without reading the turns' content (it reads only the index and each match's size). It reads a turn's `ts` only for rows that tie at a score the limit reaches. Then it runs `snippet()` and reads the columns for only the rows that survive the limit (at most 200). A common word therefore costs one ranking pass, not one snippet and one row read per match.
+
 ## Sessions, and which ones belong to a workspace
 
 A session is one run of an agent, and the workspace keeps a JSON record of it in `.hippo/sessions/<id>.json`.
