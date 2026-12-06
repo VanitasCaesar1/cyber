@@ -80,6 +80,12 @@ pub const OPENING_WINDOW: i64 = 12;
 /// The most sessions one format-1 scan of [`Index::turns`] looks for.
 const SCAN_CHUNK: usize = 500;
 
+#[cfg(test)]
+thread_local! {
+    /// How many times this test thread has run [`Index::user_turns_since`].
+    pub(crate) static USER_TURN_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The recall order: best bm25 first, then newest, then session id and
 /// ordinal, so a full tie is stable however the index was built (row ids
 /// depend on ingest history). Written in `docs/site/src/architecture.md`
@@ -1065,6 +1071,8 @@ impl Index {
         since: OffsetDateTime,
         max_chars: usize,
     ) -> Result<Vec<SessionTurn>> {
+        #[cfg(test)]
+        USER_TURN_SCANS.with(|n| n.set(n.get() + 1));
         let mut stmt = self.conn.prepare_cached(
             "SELECT session_id, CAST(ordinal AS INTEGER), role, ts, tool_name, text FROM turns WHERE role = 'user' AND ts >= ?1 AND length(text) <= ?2 ORDER BY session_id, CAST(ordinal AS INTEGER)",
         )?;
