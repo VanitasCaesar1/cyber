@@ -332,7 +332,7 @@ Every goal has a journey below; CUJ 8 covers "prompts never wait on the network"
 *   **Then**:
     *   The bytes go straight to the bucket, and the files are recorded in the team brain.
     *   Within 10 seconds every platform team member's mirror has their records.
-    *   The screenshots' bytes follow. The PDF's sidecar is marked `remote`, because it is over 5 MB.
+    *   The screenshots' bytes follow. The PDF's manifest entry is marked `remote`, because it is over 5 MB.
     *   Shu's open session in `api` gets a count of new files in its next pointer.
     *   To get the PDF, his agent calls `file_link`, or Shu runs `hippo files get`.
 
@@ -486,7 +486,7 @@ Every goal has a journey below; CUJ 8 covers "prompts never wait on the network"
 
 *   **Adding a member to a team is a wide action.** It opens every teammate's shared brain to them. The team gets a Message naming who was added and by whom.
 *   **Leaving and removal.** A member can leave a team on a hub page, and a leader or admin can remove one. Neither is a wide action, because both narrow what someone can read. Both are logged.
-*   **Repositories.** A repository has at most one owning team, matched by its normalised `origin` remote URL. `org-hub.md` sets the normalising rule.
+*   **Repositories.** A repository has at most one owning team, matched by its normalised `origin` remote URL. [org-contracts.md](org-contracts.md#shared-definitions-commonjson) sets the normalising rule.
 
 ### Who can read and write what
 
@@ -643,7 +643,7 @@ Every record on the hub, and every file in the mirror, carries this envelope bes
 |---|---|
 | `protocol` | `HIPPO_V1`, as today |
 | `id` | A ULID minted by the hub |
-| `brain` | `team:<slug>`, or `member:<member id>` for a shared brain |
+| `brain` | `team:<slug>`, `member:<member id>` for a shared brain, or `inbox:<member id>` for a Message inbox |
 | `seq` | The brain's sequence number, given when the write commits. Clients order by `seq`, never by clocks. |
 | `version`, `base_version` | This record's version, and the version the writer saw. An empty `base_version` means a new path. |
 | `written_at` | The hub's time of the write, RFC 3339 UTC. Shown to people; never used for ordering. |
@@ -653,7 +653,7 @@ Every record on the hub, and every file in the mirror, carries this envelope bes
 | `request_id` | The client's id for the request, which makes retries safe |
 | `hippo_version` | The writer's hippo version, as `common.md` rule 2 requires. For writes from hub pages or remote clients, the hub's version, prefixed `hub-`. |
 
-The envelope is never written into a note's Markdown. It lives in a sidecar (`<name>.hippo.json`) in the mirror, and in D1 on the hub.
+The envelope is never written into a note's Markdown. It lives in the mirror's `manifest.json`, in the export's `.hippo.json` sidecars, and in D1 on the hub.
 
 ### Writes: order, versions and retries
 
@@ -750,17 +750,17 @@ The envelope is never written into a note's Markdown. It lives in a sidecar (`<n
 ### The mirror and hippo-sync
 
 *   **What is mirrored**, for each member:
-    *   their team brains, their teammates' shared brains and their own shared brain, each under `$HIPPO_HOME/mirror/<org>/<brain>/` with their sidecars;
+    *   their team brains, their teammates' shared brains and their own shared brain, each under `$HIPPO_HOME/mirror/<org>/<brain>/`, as a `manifest.json` and content-named objects ([org-contracts.md](org-contracts.md#files-on-the-members-machine));
     *   their own Message inbox, under `$HIPPO_HOME/org/inbox/`.
 *   **Files.**
     *   Files up to 5 MB are mirrored, until the mirror reaches its cap (2 GB by default, set in `config.toml`).
-    *   Past the cap, and for larger files, the sidecar is marked `remote` and no bytes are kept.
+    *   Past the cap, and for larger files, the manifest entry is marked `remote` and no bytes are kept.
     *   `hippo files get` downloads a `remote` file into `$HIPPO_HOME/org/files/`. It refuses a file the member can read only under access.
     *   That folder is cleared for a brain when the brain's mirror is deleted, and cleared completely by `hippo org leave`.
 *   **Nothing read under access is mirrored or cached.**
 *   **Consistency.**
     *   `hippo-sync` applies a batch of changes, then replaces the brain's `manifest.json` in one step. The manifest lists every path, version and hash.
-    *   Hooks read the manifest, so they never see a note from one version beside a sidecar from another.
+    *   Hooks read the manifest, so they never see a note from one batch beside a record from another.
     *   `hippo-sync` checks the hashes of the files in each batch, and of the whole mirror at start and in `hippo doctor`. It fetches again any file that was edited, and `hippo doctor` reports the edit.
 *   **Catching up.**
     *   `hippo-sync` keeps the last `seq` it applied for each brain. On reconnect, it asks for everything after that.
@@ -985,7 +985,7 @@ Three things here can't be tested: the storage-provider row, the trusted-credent
 | Note body | 1 MB | Write refused | `org-hub.md` |
 | Message text | 8 KB | Write refused | `org-hub.md` |
 | File | The bucket's single-upload limit (just under 5 GiB on R2); 1 GiB from a hub page | Upload refused | `org-hub.md` |
-| Mirrored file | 5 MB; mirror cap 2 GB | Sidecar marked `remote` | `org-sync.md` |
+| Mirrored file | 5 MB; mirror cap 2 GB | Manifest entry marked `remote` | `org-sync.md` |
 | Agent-drafted writes | Per member per hour: 20 one-person Messages, 60 writes | Wide action | `org-hub.md` |
 | Access duration | 7 days by default, 30 at most | Request refused | `org-access.md` |
 | Mirror without confirmed membership | 14 days | Mirror deleted | `org-sync.md` |
@@ -1010,7 +1010,7 @@ Each child design:
 
 | # | Design | What it owns | Needs |
 |---|---|---|---|
-| 1 | `org-contracts.md` | The envelope and records defined here, as schemas<br>The mirror layout, with manifest and sidecars<br>The export layout<br>Golden fixtures<br>The network test, in its first pull request | this design |
+| 1 | `org-contracts.md` | The envelope, the records and the bodies `hippo-sync` exchanges, as schemas<br>The mirror layout and its manifest<br>The export layout<br>Golden fixtures<br>The network test, in its first pull request | this design |
 | 2 | `org-hub.md` | The Worker: sign-in through Lullaby, its webhooks and events check, OAuth, the client allow-list, passkey confirmation, token lifetimes<br>Data: the D1 schema, the write path and hourly limits, the bucket and its checksum tests, Durable Objects, the queue<br>The secret check, purge, backups and the bucket move<br>Hub pages: sign-in, Tokens, Confirmations and Files, plus minimal Teams pages and a seed command for tests<br>`hub/` itself, its `AGENTS.md` bullet and the `hub` CI job | 1 |
 | 3 | `org-sync.md` | `hippo-sync` and its subcommands<br>`hippo org join`, `leave`, `status`, `export`<br>`hippo files`<br>The mirror, manifest, cap and time-to-live<br>The outbox and the Message inbox<br>Adding the hub tools to agents as remote MCP servers (`hippo mcp install` writes local stdio entries only today)<br>launchd, and a new systemd user unit<br>`install.sh`, the release workflow and `install.json`<br>The guard's self-protection additions<br>`hippo doctor` rows<br>The `org-e2e` CI job | 1, 2 |
 | 4 | `org-context.md` | The org hooks: installing them machine-wide, their session state, and the `team` and `pointer` injection-log events<br>The team part of the start block<br>Pointers<br>Interactive-session detection<br>The mirror as a source for `hippo context`, `ask` and `recall` | 1, 3 |
@@ -1295,10 +1295,7 @@ Step 0 changes only documents. The `AGENTS.md` bullet below lands later, in the 
 *   **`hub/`** passes the commands in the `AGENTS.md` bullet above, in the `hub` job that `org-hub.md` adds to `.github/workflows/ci.yml` (Linux, Node 24).
 *   **CI jobs.** `contracts/org/` lands with `org-contracts.md`, before `hub/` exists; until then only the Rust tests parse its fixtures. `org-sync.md` adds the `org-e2e` job.
 *   **Tests for the tables.** Every cell of the read/write table, and every row of the wide-action, Message-state, text-path, limits and threat-model tables, has a test in the child design [Coverage](#coverage) names.
-*   **The network test** lands first, in `org-contracts.md`'s first pull request, before any network code exists.
-    *   It runs `cargo tree --locked -e normal` for `hippo-core`, `hippo` and `hippo-view`, and in `app/` for its crates.
-    *   It fails if any of these crates appears: `reqwest`, `hyper`, `h2`, `ureq`, `isahc`, `curl`, `attohttpc`, `surf`, `tungstenite`, `tokio-tungstenite`, `async-tungstenite`.
-    *   `hippo-sync` and `hippo-feed` (the community feed server) are not checked.
+*   **The network test** lands first, in `org-contracts.md`'s first code pull request, before any network code exists. It reads `Cargo.lock` and `app/Cargo.lock` and walks from every workspace member except `hippo-feed` (the community feed server) and `hippo-sync`, failing on the crates [org-contracts.md](org-contracts.md#the-network-test) lists.
 
 ### Coverage
 
