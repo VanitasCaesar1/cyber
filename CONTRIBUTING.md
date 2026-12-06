@@ -13,6 +13,8 @@ cargo build -p hippo
 scripts/first-run-check.sh
 ```
 
+To profile hippo, build with `cargo build --profile profiling -p hippo`; the [contributing page on the docs site](docs/site/src/contributing.md#profiling) says how to sample it.
+
 `first-run-check.sh` walks a new user's first run on synthetic data in a temporary home and fails on any dead end. It sends nothing anywhere and touches nothing outside its temporary folder.
 
 To poke at hippo by hand without touching your own agents' history or `~/.hippo`, point `HOME` and `HIPPO_HOME` at a scratch folder and build a synthetic home there:
@@ -68,13 +70,14 @@ Open an issue first. A new feature or contract starts as a design doc in [`docs/
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked` must pass. CI runs the same commands on Linux and macOS, plus `gitleaks` and `cargo deny check`. If a check fails for a reason unrelated to your change, say so in the pull request.
 - For a change under `app/` (Hippo.app), run `cargo fmt --all --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked` and `cargo deny check` in `app/` on a Mac, and look at the running window on the synthetic home.
 - A change to what a new user sees (`hippo` alone, `start`, `init`, `doctor`, errors and empty results) also runs `scripts/first-run-check.sh` after `cargo build -p hippo`.
+- A change to `index.sqlite` (tables, `user_version`, what a binary writes there) also runs `scripts/compat-check.sh <old-hippo> target/debug/hippo` against the latest release's binary: an older hippo must still read the index. The `compat` workflow runs it on Linux.
 - New adapters include a redaction test. New record formats include a round-trip test.
 - A change that moves the eval numbers updates the pinned lines in `crates/hippo/tests/eval.rs` and says why in the pull request. Answers in `fixtures/eval/set.toml` are never changed to match output.
 - Before merging a change to `crates/hippo-core/packs/core/`, a maintainer runs `cargo run --release -p hippo -- eval fixtures/eval --with-model`, with `model_command` pinned to the latest baseline's `--model`, and compares the `dreaming:` line with that baseline in `docs/eval/`. CI does not measure prompts or personas.
 - Add a line under *Unreleased* in [`CHANGELOG.md`](CHANGELOG.md) for anything a user would notice.
 - Answer every review comment with a change or a reason. Pull requests are squash-merged; the squash commit takes the pull request's title and description.
 
-Tags and releases are made by the owner.
+Tags and releases are made by the owner. To prepare one, branch `release/<version>` and run `scripts/bump-version.sh <old> <new>`. It rewrites the version in every file that names it (the manifests, both lock files, the plugin lock files, the docs, `install.sh`, the landing page and the issue template) and leaves `CHANGELOG.md` and the other design docs alone. Then write the CHANGELOG section for the new version and run `scripts/release.sh <new> --no-build`. In every mode, including the tag jobs, it fails when a manifest (the app's included) or a hippo crate in `Cargo.lock` or `app/Cargo.lock` is not the new version. Run by hand as `--no-build` (not in GitHub Actions) it also fails when the CHANGELOG section is missing or has no entries, or when a file outside the CHANGELOG, the lock files, design docs and Rust comments still names the previous version. The script can edit `app/Cargo.lock` but cannot always check it offline, so run `cargo metadata --locked` in `app/` before you push.
 
 ## Style
 

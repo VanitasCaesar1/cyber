@@ -1,9 +1,11 @@
 //! The transcript index: SQLite full-text search over redacted turns, kept
 //! in `<home>/index.sqlite`.
 //!
-//! The file is an observation, not a record: it can be deleted and rebuilt
-//! from the transcripts at any time (`hippo ingest --full`, which is
-//! [`Index::rebuild`]). `sessions` has one row per transcript file, and
+//! The file is an observation, not a record, but it can hold the only copy
+//! of a session: agents delete old transcripts, and a rebuild from the
+//! transcripts on disk (`hippo ingest --full`, which is [`Index::rebuild`])
+//! drops those sessions, so it refuses unless told to
+//! ([`crate::full_guard`]). `sessions` has one row per transcript file, and
 //! `turns` is an FTS5 table over the turns' `text`, the other fields of a
 //! turn stored beside it unindexed. The file is in WAL mode with
 //! `user_version` 2. `turn_keys` maps a session's turns, by ordinal, to
@@ -78,8 +80,40 @@ pub const OPENING_WINDOW: i64 = 12;
 /// The most sessions one format-1 scan of [`Index::turns`] looks for.
 const SCAN_CHUNK: usize = 500;
 
-/// The recall query, as the design gives it. Column 5 of `turns` is `text`.
-const RECALL_SQL: &str = "SELECT session_id, ordinal, role, ts, tool_name, snippet(turns, 5, '', '', '…', 24), bm25(turns) FROM turns WHERE turns MATCH ?1 ORDER BY bm25(turns), ts DESC LIMIT ?2";
+#[cfg(test)]
+thread_local! {
+    /// How many times this test thread has run [`Index::user_turns_since`].
+    pub(crate) static USER_TURN_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The recall order: best bm25 first, then newest, then session id and
+/// ordinal, so a full tie is stable however the index was built (row ids
+/// depend on ingest history). Written in `docs/site/src/architecture.md`
+/// ("Recall order"). Step one lists every match's row id and score by bm25
+/// alone, which the full-text index answers without reading the turns'
+/// content (it reads only the index and each match's size); the tie keys
+/// are read only for rows that tie ([`settle_group`]). Step two, below,
+/// runs `snippet()` for the rows that survive `LIMIT`. Column 5 of `turns`
+/// is `text`.
+const RANK_SQL: &str =
+    "SELECT rowid, bm25(turns) FROM turns WHERE turns MATCH ?1 ORDER BY bm25(turns)";
+
+/// Step two of recall: one ranked row's columns, with the snippet. The
+/// `MATCH` stays so `snippet()` knows the query.
+const RECALL_ROW_SQL: &str = "SELECT session_id, ordinal, role, ts, tool_name, snippet(turns, 5, '', '', '…', 24) FROM turns WHERE turns MATCH ?1 AND rowid = ?2";
+
+/// The tokenizer clause of the `turns` table in [`DDL`].
+const TURNS_TOKENIZER: &str = "tokenize='unicode61 remove_diacritics 2'";
+
+/// The failed tool results, by a scan of every turn. Column 5 of `turns` is
+/// `text`.
+const FAILED_RESULTS_SCAN_SQL: &str = "SELECT session_id, CAST(ordinal AS INTEGER), role, ts, tool_name, substr(text, 1, ?2) FROM turns WHERE role = 'tool' AND ts >= ?1 AND (substr(text, 1, 10) = 'Exit code ' OR substr(text, 1, 11) = 'Exit code: ' OR substr(text, 1, 16) = '<tool_use_error>') ORDER BY session_id, CAST(ordinal AS INTEGER)";
+
+/// The same, with an FTS5 initial-token prefilter. With unicode61 every text
+/// the `substr` tests accept begins with the tokens `exit code` or `tool use
+/// error` (case folded; `<`, `_` and `:` separate tokens), so the match only
+/// drops rows the `substr` tests would drop too.
+const FAILED_RESULTS_PREFILTERED_SQL: &str = "SELECT session_id, CAST(ordinal AS INTEGER), role, ts, tool_name, substr(text, 1, ?2) FROM turns WHERE turns MATCH 'text: ^\"exit code\" OR text: ^\"tool use error\"' AND role = 'tool' AND ts >= ?1 AND (substr(text, 1, 10) = 'Exit code ' OR substr(text, 1, 11) = 'Exit code: ' OR substr(text, 1, 16) = '<tool_use_error>') ORDER BY session_id, CAST(ordinal AS INTEGER)";
 
 /// One indexable turn. Its text is [`Redacted`], so a turn cannot be built
 /// from raw transcript text (Invariant 2):
@@ -123,6 +157,32 @@ pub struct Redaction {
 const REDACTIONS_DDL: &str = "\
 CREATE TABLE IF NOT EXISTS redactions(session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, n INTEGER NOT NULL, role TEXT NOT NULL, kind TEXT NOT NULL, example INTEGER NOT NULL, call INTEGER, PRIMARY KEY(session_id, ordinal, n)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS index_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;";
+
+/// What ingest remembers of a transcript file between ticks, so a file
+/// whose size, modification time and inode are as they were is not read
+/// and hashed again. The table is additive: `user_version` stays 2, and an
+/// older binary neither reads nor needs it. A row is trusted only while
+/// the index still holds the same `hash` for the path (an older binary that
+/// ingested the file since would have changed it), or `ignored` is set (a
+/// file of hippo's own model runs, which is never indexed).
+const FILE_STATS_DDL: &str = "\
+CREATE TABLE IF NOT EXISTS file_stats(path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, inode INTEGER NOT NULL, hash TEXT NOT NULL, parser TEXT NOT NULL, ignored INTEGER NOT NULL) WITHOUT ROWID;";
+
+/// A row of `file_stats`: the file as it was when ingest last judged it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileStat {
+    pub size: u64,
+    /// Modification time, in nanoseconds since the Unix epoch.
+    pub mtime_ns: i64,
+    /// The inode, or 0 where the platform has none.
+    pub inode: u64,
+    /// The hash ingest stored for the file (with its parser revision).
+    pub hash: String,
+    /// The parser revisions it was judged with: a parser change looks again.
+    pub parser: String,
+    /// The file was left out (hippo's own model run), not indexed.
+    pub ignored: bool,
+}
 
 impl Turn {
     /// The indexable form of a parsed turn: its text, and its tool name
@@ -308,6 +368,7 @@ impl Index {
             if create {
                 tune_for_writing(&conn)?;
                 ensure_redactions(&conn, false)?;
+                conn.execute_batch(FILE_STATS_DDL)?;
             }
         } else if version == FORMAT_1 {
             if create {
@@ -316,6 +377,7 @@ impl Index {
                 tx.execute_batch(UPGRADE_1_TO_2)?;
                 tx.commit()?;
                 ensure_redactions(&conn, false)?;
+                conn.execute_batch(FILE_STATS_DDL)?;
                 format = FORMAT_VERSION;
             }
         } else if version == 0 && empty {
@@ -327,10 +389,11 @@ impl Index {
             tx.execute_batch(DDL)?;
             tx.commit()?;
             ensure_redactions(&conn, true)?;
+            conn.execute_batch(FILE_STATS_DDL)?;
             format = FORMAT_VERSION;
         } else {
             let message = format!(
-                "{}: index format {version}, expected 1 or 2; run hippo ingest --full",
+                "{}: index format {version}, expected 1 or 2; it was written by another version of hippo. Use that version, or rebuild with hippo ingest --full (it refuses when that would drop sessions whose transcripts are gone)",
                 path.display()
             );
             return Err(Error::Io(io::Error::new(
@@ -383,6 +446,12 @@ impl Index {
         remove_if_exists(&with_suffix(&temp, "-shm"))?;
         fs::rename(&temp, &target).map_err(|e| Error::io_at(&target, e))?;
         Ok(value)
+    }
+
+    /// How many sessions the index at `old` has that this one lacks, for the
+    /// check [`crate::full_guard`] makes before a rebuild swaps in.
+    pub(crate) fn sessions_lost_from(&self, old: &Path) -> Result<u64> {
+        crate::full_guard::lost_in_rebuild(&self.conn, old)
     }
 
     /// Checkpoints the write-ahead log into the file, leaves WAL mode and
@@ -591,6 +660,71 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// What ingest remembered of each transcript file, by path as stored.
+    /// An index with no `file_stats` table gives none.
+    pub fn file_stats(&self) -> Result<HashMap<String, FileStat>> {
+        let has: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'file_stats')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has {
+            return Ok(HashMap::new());
+        }
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT path, size, mtime_ns, inode, hash, parser, ignored FROM file_stats",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                FileStat {
+                    size: row.get::<_, i64>(1)? as u64,
+                    mtime_ns: row.get(2)?,
+                    inode: row.get::<_, i64>(3)? as u64,
+                    hash: row.get(4)?,
+                    parser: row.get(5)?,
+                    ignored: row.get(6)?,
+                },
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Stores `stats` (replacing a path's row) and removes the rows of the
+    /// paths in `gone`, in one transaction. A reader-opened or older index
+    /// with no table is left alone.
+    pub fn save_file_stats(&mut self, stats: &[(String, FileStat)], gone: &[String]) -> Result<()> {
+        if self.format != FORMAT_VERSION || (stats.is_empty() && gone.is_empty()) {
+            return Ok(());
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        {
+            let mut put = tx.prepare_cached(
+                "INSERT OR REPLACE INTO file_stats(path, size, mtime_ns, inode, hash, parser, ignored) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for (path, s) in stats {
+                put.execute(params![
+                    path,
+                    s.size as i64,
+                    s.mtime_ns,
+                    s.inode as i64,
+                    s.hash,
+                    s.parser,
+                    s.ignored
+                ])?;
+            }
+            let mut del = tx.prepare_cached("DELETE FROM file_stats WHERE path = ?1")?;
+            for path in gone {
+                del.execute([path])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Every parsed session's file hash, tool and transcript path, by id:
     /// what the rollup compares with to find the sessions to compute again
     /// (`crate::rollup::refresh`). Transcripts that failed are left out.
@@ -622,22 +756,25 @@ impl Index {
         };
         // One snapshot for both statements, so every hit's session is there.
         let snapshot = self.conn.unchecked_transaction()?;
-        let mut hits = {
-            let mut stmt = snapshot.prepare_cached(RECALL_SQL)?;
-            let rows = stmt.query_map(params![query, limit], |row| {
-                Ok(Hit {
-                    session: row.get(0)?,
-                    tool: String::new(),
-                    ordinal: row.get(1)?,
-                    role: row.get(2)?,
-                    ts: row.get(3)?,
-                    tool_name: row.get(4)?,
-                    snippet: row.get(5)?,
-                    score: row.get(6)?,
-                })
-            })?;
-            rows.collect::<rusqlite::Result<Vec<Hit>>>()?
-        };
+        let ranked = ranked_top(&snapshot, query, limit as usize)?;
+        let mut hits = Vec::with_capacity(ranked.len());
+        {
+            let mut stmt = snapshot.prepare_cached(RECALL_ROW_SQL)?;
+            for (rowid, score) in ranked {
+                hits.push(stmt.query_row(params![query, rowid], |row| {
+                    Ok(Hit {
+                        session: row.get(0)?,
+                        tool: String::new(),
+                        ordinal: row.get(1)?,
+                        role: row.get(2)?,
+                        ts: row.get(3)?,
+                        tool_name: row.get(4)?,
+                        snippet: row.get(5)?,
+                        score,
+                    })
+                })?);
+            }
+        }
         let mut tool_of = snapshot.prepare_cached("SELECT tool FROM sessions WHERE id = ?1")?;
         for hit in &mut hits {
             hit.tool = tool_of.query_row([&hit.session], |row| row.get(0))?;
@@ -934,6 +1071,8 @@ impl Index {
         since: OffsetDateTime,
         max_chars: usize,
     ) -> Result<Vec<SessionTurn>> {
+        #[cfg(test)]
+        USER_TURN_SCANS.with(|n| n.set(n.get() + 1));
         let mut stmt = self.conn.prepare_cached(
             "SELECT session_id, CAST(ordinal AS INTEGER), role, ts, tool_name, text FROM turns WHERE role = 'user' AND ts >= ?1 AND length(text) <= ?2 ORDER BY session_id, CAST(ordinal AS INTEGER)",
         )?;
@@ -945,18 +1084,51 @@ impl Index {
     /// The tool results at or after `since` that report a failure, the
     /// first `max_chars` characters of each: text starting `Exit code `
     /// (Claude Code), `Exit code: ` (Codex) or `<tool_use_error>`. Whether
-    /// the exit code is 0 is left to the caller. One scan of the turns.
+    /// the exit code is 0 is left to the caller.
+    ///
+    /// The exact `substr`, role and time tests decide what is returned. When
+    /// the turns table uses the tokenizer hippo creates it with, an FTS5
+    /// initial-token query (`^"exit code"`, `^"tool use error"`) first
+    /// narrows the rows to the few that begin with those tokens, so the
+    /// query reads those rows instead of every turn. Any other tokenizer
+    /// gets the scan of every turn.
     pub fn failed_results_since(
         &self,
         since: OffsetDateTime,
         max_chars: usize,
     ) -> Result<Vec<SessionTurn>> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT session_id, CAST(ordinal AS INTEGER), role, ts, tool_name, substr(text, 1, ?2) FROM turns WHERE role = 'tool' AND ts >= ?1 AND (substr(text, 1, 10) = 'Exit code ' OR substr(text, 1, 11) = 'Exit code: ' OR substr(text, 1, 16) = '<tool_use_error>') ORDER BY session_id, CAST(ordinal AS INTEGER)",
-        )?;
+        let sql = if self.turns_tokenizer_is_ours()? {
+            FAILED_RESULTS_PREFILTERED_SQL
+        } else {
+            FAILED_RESULTS_SCAN_SQL
+        };
+        self.failed_results_with(sql, since, max_chars)
+    }
+
+    fn failed_results_with(
+        &self,
+        sql: &str,
+        since: OffsetDateTime,
+        max_chars: usize,
+    ) -> Result<Vec<SessionTurn>> {
+        let mut stmt = self.conn.prepare_cached(sql)?;
         let max = i64::try_from(max_chars).unwrap_or(i64::MAX);
         let rows = stmt.query_map(params![format_ts(since)?, max], session_turn_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Whether `turns` was created with the tokenizer in [`DDL`], the one
+    /// whose tokens the initial-token prefilter relies on.
+    fn turns_tokenizer_is_ours(&self) -> Result<bool> {
+        let sql: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'turns'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(sql.is_some_and(|sql| sql.contains(TURNS_TOKENIZER)))
     }
 
     /// Up to `n` turns of `session` before `ordinal`, nearest first, each
@@ -1219,28 +1391,92 @@ impl Index {
         query: &str,
         mut keep: impl FnMut(&SessionTurn) -> bool,
     ) -> Result<Vec<SessionTurn>> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT session_id, ordinal, role, ts, tool_name, text FROM turns \
-             WHERE turns MATCH ?1 ORDER BY bm25(turns), ts DESC",
+        // Rank row ids first, so no sort carries every match's text; read a
+        // turn's text only when `keep` is about to see it.
+        // One snapshot for the whole walk, so a writer that re-ingests a
+        // session meanwhile cannot move or reuse a ranked row id.
+        let snapshot = self.conn.unchecked_transaction()?;
+        let mut ids: Vec<(i64, f64)> = rank_all(&snapshot, query)?;
+        let mut start = 0;
+        let mut stmt = snapshot.prepare_cached(
+            "SELECT session_id, ordinal, role, ts, tool_name, text FROM turns WHERE rowid = ?1",
         )?;
-        let mut rows = stmt.query([query])?;
         let mut turns = Vec::new();
-        while let Some(row) = rows.next()? {
-            let turn = SessionTurn {
-                session: row.get(0)?,
-                ordinal: row.get(1)?,
-                role: row.get(2)?,
-                ts: row.get(3)?,
-                tool_name: row.get(4)?,
-                text: row.get(5)?,
-            };
-            if !keep(&turn) {
-                break;
+        'search: while start < ids.len() {
+            let end = settle_group(&snapshot, &mut ids, start)?;
+            for &(id, _) in &ids[start..end] {
+                let turn = stmt.query_row([id], |row| {
+                    Ok(SessionTurn {
+                        session: row.get(0)?,
+                        ordinal: row.get(1)?,
+                        role: row.get(2)?,
+                        ts: row.get(3)?,
+                        tool_name: row.get(4)?,
+                        text: row.get(5)?,
+                    })
+                })?;
+                if !keep(&turn) {
+                    break 'search;
+                }
+                turns.push(turn);
             }
-            turns.push(turn);
+            start = end;
         }
         Ok(turns)
     }
+}
+
+/// Every match's `(rowid, bm25)`, best score first. Ties are in no
+/// particular order; [`settle_group`] orders them.
+fn rank_all(conn: &Connection, query: &str) -> Result<Vec<(i64, f64)>> {
+    let mut stmt = conn.prepare_cached(RANK_SQL)?;
+    let rows = stmt.query_map([query], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Orders the run of equal scores that starts at `ids[start]` by newest
+/// `ts`, then session id, then ordinal, reading them only when the run has
+/// more than one row. Returns where the run ends.
+fn settle_group(conn: &Connection, ids: &mut [(i64, f64)], start: usize) -> Result<usize> {
+    let score = ids[start].1;
+    let end = start + ids[start..].iter().take_while(|(_, s)| *s == score).count();
+    if end - start > 1 {
+        let mut key_of =
+            conn.prepare_cached("SELECT ts, session_id, ordinal FROM turns WHERE rowid = ?1")?;
+        let mut keyed = Vec::with_capacity(end - start);
+        for &(id, s) in &ids[start..end] {
+            let (ts, session, ordinal) = key_of.query_row([id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            })?;
+            keyed.push((ts, session, ordinal, id, s));
+        }
+        keyed.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| a.2.cmp(&b.2))
+        });
+        for (slot, (_, _, _, id, s)) in ids[start..end].iter_mut().zip(keyed) {
+            *slot = (id, s);
+        }
+    }
+    Ok(end)
+}
+
+/// The best `n` matches in recall order: best score, then newest, then
+/// session id and ordinal. The tie keys are read only for the rows tied
+/// at a score the cut reaches.
+fn ranked_top(conn: &Connection, query: &str, n: usize) -> Result<Vec<(i64, f64)>> {
+    let mut ids = rank_all(conn, query)?;
+    let mut start = 0;
+    while start < ids.len() && start < n {
+        start = settle_group(conn, &mut ids, start)?;
+    }
+    ids.truncate(n);
+    Ok(ids)
 }
 
 /// WAL mode, so readers and the one writer do not block each other, and
@@ -1386,6 +1622,156 @@ mod tests {
         let counts = index.turn_counts().unwrap();
         assert_eq!(counts.len(), 2);
         assert_eq!((counts["s1"], counts["s2"]), (2, 1));
+    }
+
+    /// Synthetic tool results, one per way a text can start, in a session
+    /// with a person's turn and an old failure around them.
+    fn failed_result_fixture(index: &mut Index) {
+        let texts: [(Role, &str, &str); 24] = [
+            (Role::Tool, "2026-11-08T03:00:00Z", "Exit code 1\nboom"),
+            (Role::Tool, "2026-11-08T03:00:01Z", "Exit code 0\nfine"),
+            (
+                Role::Tool,
+                "2026-11-08T03:00:02Z",
+                "Exit code: 2\nCodex style",
+            ),
+            (
+                Role::Tool,
+                "2026-11-08T03:00:03Z",
+                "<tool_use_error>File not found</tool_use_error>",
+            ),
+            (Role::Tool, "2026-11-08T03:00:04Z", "<tool_use_error>"),
+            // The folded case and the other spellings the substr tests refuse.
+            (Role::Tool, "2026-11-08T03:00:05Z", "exit code 1 lower case"),
+            (Role::Tool, "2026-11-08T03:00:06Z", "EXIT CODE 1 upper case"),
+            (Role::Tool, "2026-11-08T03:00:07Z", "Exit Code 1 title case"),
+            (Role::Tool, "2026-11-08T03:00:08Z", "<TOOL_USE_ERROR>upper"),
+            (Role::Tool, "2026-11-08T03:00:09Z", "Exit code"),
+            (Role::Tool, "2026-11-08T03:00:10Z", "Exit code\n1"),
+            (Role::Tool, "2026-11-08T03:00:11Z", "Exit codes: 3"),
+            (Role::Tool, "2026-11-08T03:00:12Z", "Exit code:2 no space"),
+            // Whitespace or markup before the marker, the marker mid-text.
+            (
+                Role::Tool,
+                "2026-11-08T03:00:13Z",
+                " Exit code 1 leading space",
+            ),
+            (
+                Role::Tool,
+                "2026-11-08T03:00:14Z",
+                "\nExit code 1 leading newline",
+            ),
+            (
+                Role::Tool,
+                "2026-11-08T03:00:15Z",
+                "```\nExit code 1 in a fence",
+            ),
+            (Role::Tool, "2026-11-08T03:00:16Z", "> Exit code 1 quoted"),
+            (
+                Role::Tool,
+                "2026-11-08T03:00:17Z",
+                "The run said Exit code 1 and <tool_use_error> later",
+            ),
+            (
+                Role::Tool,
+                "2026-11-08T03:00:18Z",
+                "<tool_use_errors>plural",
+            ),
+            (
+                Role::Tool,
+                "2026-11-08T03:00:19Z",
+                "<tool use error> spaces",
+            ),
+            // Not a tool result.
+            (
+                Role::User,
+                "2026-11-08T03:00:20Z",
+                "Exit code 1 typed by a person",
+            ),
+            (
+                Role::Assistant,
+                "2026-11-08T03:00:21Z",
+                "<tool_use_error>quoted",
+            ),
+            // Outside the window, and a late one.
+            (Role::Tool, "2026-10-01T00:00:00Z", "Exit code 1 long ago"),
+            (Role::Tool, "2026-11-20T00:00:00Z", "Exit code: 9 later"),
+        ];
+        let turns: Vec<Turn> = texts
+            .iter()
+            .enumerate()
+            .map(|(i, (role, ts, text))| turn(i as u32, *role, ts, Some("Bash"), text))
+            .collect();
+        index
+            .replace_session(&source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h1"), &turns)
+            .unwrap();
+        index
+            .replace_session(&source("s0", Tool::Codex, "/t/s0.jsonl", "h0"), &turns[..4])
+            .unwrap();
+    }
+
+    #[test]
+    fn the_prefilter_returns_what_the_scan_returns_for_failed_results() {
+        let (_home, mut index) = open_new();
+        failed_result_fixture(&mut index);
+        assert!(index.turns_tokenizer_is_ours().unwrap());
+        let since = at("2026-11-01T00:00:00Z");
+        let scan = index
+            .failed_results_with(FAILED_RESULTS_SCAN_SQL, since, 4000)
+            .unwrap();
+        let fast = index.failed_results_since(since, 4000).unwrap();
+        assert_eq!(fast, scan);
+        // The ones the substr tests accept, in session then ordinal order.
+        let got: Vec<(&str, u32)> = fast
+            .iter()
+            .map(|t| (t.session.as_str(), t.ordinal))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("s0", 0),
+                ("s0", 1),
+                ("s0", 2),
+                ("s0", 3),
+                ("s1", 0),
+                ("s1", 1),
+                ("s1", 2),
+                ("s1", 3),
+                ("s1", 4),
+                ("s1", 23),
+            ]
+        );
+        // The cut applies to the text, and an earlier `since` adds the old one.
+        assert_eq!(
+            index.failed_results_since(since, 6).unwrap()[0].text,
+            "Exit c"
+        );
+        let all = index
+            .failed_results_since(at("2026-01-01T00:00:00Z"), 4000)
+            .unwrap();
+        assert_eq!(all.len(), 11);
+        assert!(all.iter().any(|t| t.text == "Exit code 1 long ago"));
+    }
+
+    #[test]
+    fn another_tokenizer_gets_the_scan_for_failed_results() {
+        let (_home, mut index) = open_new();
+        failed_result_fixture(&mut index);
+        let since = at("2026-11-01T00:00:00Z");
+        let expected = index.failed_results_since(since, 4000).unwrap();
+        // The same rows in a table made with the ascii tokenizer, which does
+        // not fold case or split on `_` the way the prefilter assumes.
+        index
+            .conn
+            .execute_batch(
+                "ALTER TABLE turns RENAME TO turns_old;
+                 CREATE VIRTUAL TABLE turns USING fts5(session_id UNINDEXED, ordinal UNINDEXED, role UNINDEXED, ts UNINDEXED, tool_name UNINDEXED, text, tokenize='ascii');
+                 INSERT INTO turns(rowid, session_id, ordinal, role, ts, tool_name, text) SELECT rowid, session_id, ordinal, role, ts, tool_name, text FROM turns_old;
+                 DROP TABLE turns_old;",
+            )
+            .unwrap();
+        assert!(!index.turns_tokenizer_is_ours().unwrap());
+        assert_eq!(index.failed_results_since(since, 4000).unwrap(), expected);
     }
 
     #[test]
@@ -1664,6 +2050,85 @@ mod tests {
         assert_eq!(hits[0].tool_name.as_deref(), Some("Bash"));
         assert_eq!(hits[0].tool, "codex");
         assert!(index.recall("terraform", 20, false).unwrap().is_empty());
+    }
+
+    /// The recall query before the two-step change, kept to prove the order.
+    const OLD_RECALL_SQL: &str = "SELECT session_id, ordinal, role, ts, tool_name, snippet(turns, 5, '', '', '…', 24), bm25(turns) FROM turns WHERE turns MATCH ?1 ORDER BY bm25(turns), ts DESC LIMIT ?2";
+
+    type Row = (String, u32, String, String, Option<String>, String, f64);
+
+    #[test]
+    fn two_step_recall_keeps_the_one_step_order_and_snippets() {
+        let (_home, mut index) = open_new();
+        // Eight sessions: equal text at different times (ties on bm25 that
+        // `ts DESC` breaks), and longer or shorter turns around them.
+        for n in 0..8u32 {
+            let ts = format!("2026-11-0{}T03:00:00Z", 1 + (n * 5) % 8);
+            let longer = format!("retry {}", "pad ".repeat(n as usize));
+            index
+                .replace_session(
+                    &source(&format!("s{n}"), Tool::ClaudeCode, "/t/x.jsonl", "h"),
+                    &[
+                        turn(0, Role::User, &ts, None, "invoice webhook retry"),
+                        turn(1, Role::Assistant, &ts, None, &longer),
+                        turn(2, Role::Tool, &ts, Some("Bash"), "retry retry retry"),
+                    ],
+                )
+                .unwrap();
+        }
+        for query in ["\"invoice webhook retry\"", "\"retry\"", "retry OR invoice"] {
+            for limit in [1usize, 3, 7, 50] {
+                let two = index.recall(query, limit, true).unwrap();
+                let mut stmt = index.conn.prepare(OLD_RECALL_SQL).unwrap();
+                let one: Vec<Row> = stmt
+                    .query_map(params![query, limit as i64], |r| {
+                        Ok((
+                            r.get(0)?,
+                            r.get(1)?,
+                            r.get(2)?,
+                            r.get(3)?,
+                            r.get(4)?,
+                            r.get(5)?,
+                            r.get(6)?,
+                        ))
+                    })
+                    .unwrap()
+                    .collect::<rusqlite::Result<_>>()
+                    .unwrap();
+                let two: Vec<_> = two
+                    .into_iter()
+                    .map(|h| {
+                        (
+                            h.session,
+                            h.ordinal,
+                            h.role,
+                            h.ts,
+                            h.tool_name,
+                            h.snippet,
+                            h.score,
+                        )
+                    })
+                    .collect();
+                assert_eq!(one, two, "query {query}, limit {limit}");
+            }
+            // `search_turns` walks the same order, to the end.
+            let mut stmt = index
+                .conn
+                .prepare("SELECT session_id, ordinal FROM turns WHERE turns MATCH ?1 ORDER BY bm25(turns), ts DESC")
+                .unwrap();
+            let old: Vec<(String, u32)> = stmt
+                .query_map([query], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
+            let new: Vec<(String, u32)> = index
+                .search_turns(query, |_| true)
+                .unwrap()
+                .into_iter()
+                .map(|t| (t.session, t.ordinal))
+                .collect();
+            assert_eq!(old, new, "search_turns, query {query}");
+        }
     }
 
     #[test]
@@ -2367,7 +2832,7 @@ mod tests {
                     let message = err.to_string();
                     assert!(
                         message
-                            .ends_with("index format 3, expected 1 or 2; run hippo ingest --full"),
+                            .contains("index format 3, expected 1 or 2; it was written by another version of hippo"),
                         "{message}"
                     );
                     assert!(message.contains(FILE_NAME), "{message}");
@@ -2575,6 +3040,89 @@ mod tests {
             .search_turns("\"absent\"", |_| true)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn a_full_tie_breaks_by_session_id_whatever_the_write_order() {
+        let (_home, mut index) = open_new();
+        // Written "second" first, so a row-id order would put it first.
+        for id in ["second", "first"] {
+            index
+                .replace_session(
+                    &source(id, Tool::ClaudeCode, &format!("/t/{id}.jsonl"), "h"),
+                    &[turn(
+                        0,
+                        Role::User,
+                        "2026-11-08T03:00:00Z",
+                        None,
+                        "tied words",
+                    )],
+                )
+                .unwrap();
+        }
+        for limit in [1usize, 2] {
+            let hits = index.recall("\"tied words\"", limit, true).unwrap();
+            assert_eq!(hits.len(), limit);
+            assert_eq!(hits[0].session, "first");
+        }
+        let walked = index.search_turns("\"tied words\"", |_| true).unwrap();
+        let ids: Vec<&str> = walked.iter().map(|t| t.session.as_str()).collect();
+        assert_eq!(ids, ["first", "second"]);
+        let one = index.search_turns("\"tied words\"", |_| false).unwrap();
+        assert!(one.is_empty());
+    }
+
+    #[test]
+    fn search_turns_reads_one_snapshot_while_a_writer_re_ingests() {
+        let (home, mut index) = open_new();
+        for (n, id) in ["a", "b", "c"].iter().enumerate() {
+            index
+                .replace_session(
+                    &source(id, Tool::ClaudeCode, &format!("/t/{id}.jsonl"), "h"),
+                    &[turn(
+                        0,
+                        Role::User,
+                        &format!("2026-11-0{}T03:00:00Z", n + 1),
+                        None,
+                        &format!("shared words {id}"),
+                    )],
+                )
+                .unwrap();
+        }
+        let q = "\"shared words\"";
+        let quiet: Vec<(String, u32)> = index
+            .search_turns(q, |_| true)
+            .unwrap()
+            .into_iter()
+            .map(|t| (t.session, t.ordinal))
+            .collect();
+        assert_eq!(quiet.len(), 3);
+        let mut writer = Index::open(home.path(), true).unwrap();
+        let mut first = true;
+        let busy: Vec<(String, u32)> = index
+            .search_turns(q, |_| {
+                if first {
+                    first = false;
+                    writer
+                        .replace_session(
+                            &source("c", Tool::ClaudeCode, "/t/c.jsonl", "h2"),
+                            &[turn(
+                                0,
+                                Role::User,
+                                "2026-11-09T03:00:00Z",
+                                None,
+                                "other text",
+                            )],
+                        )
+                        .unwrap();
+                }
+                true
+            })
+            .unwrap()
+            .into_iter()
+            .map(|t| (t.session, t.ordinal))
+            .collect();
+        assert_eq!(busy, quiet);
     }
 
     /// The format-1 schema, as it was written before `turn_keys`.

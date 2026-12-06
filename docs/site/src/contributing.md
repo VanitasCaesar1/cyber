@@ -24,7 +24,7 @@ Thanks for looking. The most useful contributions right now are packs, adapters 
 
 ## Principles
 
-1. Files are the contract. The index can always be rebuilt from them.
+1. Files are the contract. The index is built from transcripts, but it can hold the only copy of sessions whose transcripts agents deleted, so it is never deleted; `hippo ingest --full` refuses to drop them without `--drop-missing`.
 2. Copy and own. Packs are source you keep and edit; hippo tracks where they came from.
 3. Nothing promotes or publishes without a fresh-context review.
 4. Measure it. An eval harness ships in the box.
@@ -53,6 +53,21 @@ brand/                         mark and icon
 ```
 
 Security problems go through private vulnerability reporting, not issues. See [Security and privacy](security.md#reporting-a-vulnerability).
+
+## Profiling
+
+Released binaries (`scripts/release.sh`) have their symbols stripped, and a local `--release` build keeps no line tables, so a profiler shows bare addresses or loses inlined frames and source lines. The `profiling` profile is the release build with the same optimisation settings, plus line tables and symbols:
+
+```sh
+cargo build --profile profiling -p hippo
+```
+
+The binary is `target/profiling/hippo`. Run it against a throwaway `HIPPO_HOME`, never your real one.
+
+- **macOS.** For a short command, `xcrun xctrace record --template 'Time Profiler' --launch -- target/profiling/hippo recall <word>`. For a long run such as `hippo ingest --full`, start it and run `sample <pid> 5 -file /tmp/hippo.txt` from another terminal. On macOS the debug info stays in the object files under `target/`, so do not `cargo clean` between building and profiling.
+- **Linux.** `perf record --call-graph dwarf -- target/profiling/hippo recall <word>`, then `perf report`. The release profile does not keep frame pointers, so the default `-g` call graphs would be wrong.
+
+The profile does not change `scripts/release.sh` or the release workflow, which keep building `--release`. `app/` has the same profile in its own `Cargo.toml`.
 
 ## Licence
 

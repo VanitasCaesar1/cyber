@@ -60,12 +60,88 @@ fn create_private(path: &Path, new_only: bool) -> io::Result<File> {
     options.open(path)
 }
 
+/// How hard a write works to survive a power loss.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Durability {
+    /// `File::sync_all`. On macOS that is `fcntl(F_FULLFSYNC)`, which asks
+    /// the drive to empty its own cache and costs milliseconds. Every file
+    /// hippo cannot rebuild uses this.
+    Full,
+    /// Plain `fsync(2)` on Apple platforms. Elsewhere it is `Full`, which
+    /// on Linux is already `fsync`. Only for state the next hook or ingest
+    /// rewrites: see [`write_atomic_relaxed`].
+    Relaxed,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Writes made on this thread, `(full, relaxed)`, so a test can pin
+    /// which files take which path.
+    pub(crate) static WRITES: std::cell::Cell<(usize, usize)> =
+        const { std::cell::Cell::new((0, 0)) };
+}
+
 /// Replaces `path` with `bytes` atomically. A hidden temporary file beside
 /// it, `.<name>.tmp` (for a record, `.<id>.json.tmp`), is created 0600,
 /// written and synced, takes the old file's permissions when there was
 /// one (so a write never widens them), and is renamed over `path`. A
 /// reader sees the old bytes or the new ones, never a mix.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    write_atomic_with(path, bytes, Durability::Full)
+}
+
+/// [`write_atomic`] with a plain `fsync` instead of a full flush: the same
+/// bytes, the same temporary file and rename, only a cheaper sync.
+///
+/// Only these files may use it, because a power loss can cost them the
+/// latest write and the next hook or ingest rewrites them:
+///
+/// - the hook state of a session (`context/topic.rs`);
+/// - `lessons-asked.json` (`lessons::mark_asked`);
+/// - session records while the session runs (`Session::save`). A session's
+///   end, which carries its handoff, uses `Session::save_durable`.
+///
+/// The rename was never durable either, since the directory is not synced
+/// after it. Notes, receipts, snapshots, proposals, packs, guard files,
+/// config, dreaming and ingest state keep [`write_atomic`].
+pub(crate) fn write_atomic_relaxed(path: &Path, bytes: &[u8]) -> Result<()> {
+    write_atomic_with(path, bytes, Durability::Relaxed)
+}
+
+fn sync(file: &File, durability: Durability) -> io::Result<()> {
+    #[cfg(test)]
+    WRITES.with(|w| {
+        let (full, relaxed) = w.get();
+        w.set(match durability {
+            Durability::Full => (full + 1, relaxed),
+            Durability::Relaxed => (full, relaxed + 1),
+        });
+    });
+    match durability {
+        Durability::Full => file.sync_all(),
+        // std's sync_all is F_FULLFSYNC here; ask for a plain fsync,
+        // retried on EINTR as std does.
+        #[cfg(target_vendor = "apple")]
+        Durability::Relaxed => {
+            use std::os::fd::AsRawFd as _;
+            loop {
+                // SAFETY: the descriptor belongs to `file`, which outlives the call.
+                if unsafe { libc::fsync(file.as_raw_fd()) } == 0 {
+                    return Ok(());
+                }
+                let err = io::Error::last_os_error();
+                if err.kind() != io::ErrorKind::Interrupted {
+                    return Err(err);
+                }
+            }
+        }
+        // Elsewhere sync_all is already fsync (Linux) or the only choice.
+        #[cfg(not(target_vendor = "apple"))]
+        Durability::Relaxed => file.sync_all(),
+    }
+}
+
+fn write_atomic_with(path: &Path, bytes: &[u8], durability: Durability) -> Result<()> {
     let Some(temp) = temp_beside(path) else {
         let err = io::Error::new(io::ErrorKind::InvalidInput, "not a file path");
         return Err(Error::io_at(path, err));
@@ -78,7 +154,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
             if let Some(permissions) = permissions {
                 file.set_permissions(permissions)?;
             }
-            file.sync_all()
+            sync(&file, durability)
         })
         .and_then(|()| fs::rename(&temp, path));
     if let Err(err) = written {
@@ -185,6 +261,36 @@ mod tests {
             let mode = fs::metadata(&path).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+    }
+
+    #[test]
+    fn write_atomic_relaxed_writes_the_same_bytes_and_replaces() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.json");
+        fs::write(&path, "old\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        WRITES.with(|w| w.set((0, 0)));
+        write_atomic_relaxed(&path, b"new\n").unwrap();
+        assert_eq!(WRITES.with(|w| w.get()), (0, 1));
+        assert_eq!(fs::read(&path).unwrap(), b"new\n");
+        assert!(!temp_beside(&path).unwrap().exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        let fresh = dir.path().join("fresh.json");
+        write_atomic_relaxed(&fresh, b"{}").unwrap();
+        assert_eq!(fs::read(&fresh).unwrap(), b"{}");
+        write_atomic(&path, b"full\n").unwrap();
+        assert_eq!(WRITES.with(|w| w.get()), (1, 2));
     }
 
     #[test]

@@ -42,7 +42,7 @@ Status is `ok`, `warn` or `problem`. `doctor` exits 1 if any row is a `problem`,
 | `receipts` | a dreamed note matches neither hash of its newest applied receipt, within 24 hours of the change | the same mismatch found later than 24 hours after the change |
 | `snapshots` | a snapshot directory has no receipt (reports its total size) | |
 | `proposals` | | a proposal has no receipt, meaning its review failed |
-| `launchd` | launchd could not start an installed job (`launchctl print` says `job state = spawn failed`, or names a `last exit reason` such as `OS_REASON_CODESIGNING`), or its last run exited with a nonzero code (a job launchd has not loaded, or loaded from another file, is not judged) | one job file is missing from `~/Library/LaunchAgents` (macOS only). Neither installed is `ok` (`not set up yet:`) |
+| `launchd` | launchd could not start an installed job (`launchctl print` says `job state = spawn failed`, or names a `last exit reason` such as `OS_REASON_CODESIGNING`), or its last run exited with a nonzero code (a job launchd has not loaded, or loaded from another file, is not judged) | one job file is missing from `~/Library/LaunchAgents` (macOS only), or an installed job file was written by an older hippo and lacks background priority (run `hippo schedule install` once). Neither installed is `ok` (`not set up yet:`) |
 | `sessions` | | more than half of the declared sessions that ended in the last 7 days left no trace: they ended `unspecified` (no notes, handoff or reason given to hippo) and their transcripts show neither a note edit nor a session-end command run in a shell (such as your own tool's `session-end`) |
 | `session records` | | a record cannot be read, an indexed session has no record (the detail names `hippo ingest --full`), or a derived record has no indexed session |
 | `model` | | `model_command` is empty, its program is not on `PATH` (then it is not run), or, with `--model`, the run failed. Without `--model` the row is `ok` and says `not checked` |
@@ -55,7 +55,7 @@ Status is `ok`, `warn` or `problem`. `doctor` exits 1 if any row is a `problem`,
 
 **`index | problem`: `no index; run hippo ingest`, or a stale index.** Run `hippo ingest`. If scheduled ingests stopped, look at `$HIPPO_HOME/logs/dev.hippo.ingest.log`. On a Mac with the workspace or transcripts on an external volume, a launchd job may be waiting on the "removable volume" prompt; see [Scheduling](scheduling.md#the-removable-volume-prompt).
 
-**`index` fails with a message about the index format.** The index is of a format hippo cannot read. The message names the fix, `hippo ingest --full`, which rebuilds the index from the transcripts.
+**`index` fails with a message about the index format.** The index is of a format hippo cannot read. Use the hippo version that wrote it, or run `hippo ingest --full`, which rebuilds the index from the transcripts on disk. It refuses, and changes nothing, when the index holds sessions whose transcripts are gone; it says how many, and `--drop-missing` rebuilds anyway and loses them.
 
 **`sessions | problem`.** Agents are ending sessions without notes, a handoff or a reason. The `session-end` hook alone always records `unspecified`. Ask agents to run `hippo session end --handoff <file>` or `--no-change <reason>` before they finish, in your own instruction files.
 
