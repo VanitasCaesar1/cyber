@@ -1,9 +1,11 @@
 //! The transcript index: SQLite full-text search over redacted turns, kept
 //! in `<home>/index.sqlite`.
 //!
-//! The file is an observation, not a record: it can be deleted and rebuilt
-//! from the transcripts at any time (`hippo ingest --full`, which is
-//! [`Index::rebuild`]). `sessions` has one row per transcript file, and
+//! The file is an observation, not a record, but it can hold the only copy
+//! of a session: agents delete old transcripts, and a rebuild from the
+//! transcripts on disk (`hippo ingest --full`, which is [`Index::rebuild`])
+//! drops those sessions, so it refuses unless told to
+//! ([`crate::full_guard`]). `sessions` has one row per transcript file, and
 //! `turns` is an FTS5 table over the turns' `text`, the other fields of a
 //! turn stored beside it unindexed. The file is in WAL mode with
 //! `user_version` 2. `turn_keys` maps a session's turns, by ordinal, to
@@ -359,7 +361,7 @@ impl Index {
             format = FORMAT_VERSION;
         } else {
             let message = format!(
-                "{}: index format {version}, expected 1 or 2; run hippo ingest --full",
+                "{}: index format {version}, expected 1 or 2; it was written by another version of hippo. Use that version, or rebuild with hippo ingest --full (it refuses when that would drop sessions whose transcripts are gone)",
                 path.display()
             );
             return Err(Error::Io(io::Error::new(
@@ -412,6 +414,12 @@ impl Index {
         remove_if_exists(&with_suffix(&temp, "-shm"))?;
         fs::rename(&temp, &target).map_err(|e| Error::io_at(&target, e))?;
         Ok(value)
+    }
+
+    /// How many sessions the index at `old` has that this one lacks, for the
+    /// check [`crate::full_guard`] makes before a rebuild swaps in.
+    pub(crate) fn sessions_lost_from(&self, old: &Path) -> Result<u64> {
+        crate::full_guard::lost_in_rebuild(&self.conn, old)
     }
 
     /// Checkpoints the write-ahead log into the file, leaves WAL mode and
@@ -2461,7 +2469,7 @@ mod tests {
                     let message = err.to_string();
                     assert!(
                         message
-                            .ends_with("index format 3, expected 1 or 2; run hippo ingest --full"),
+                            .contains("index format 3, expected 1 or 2; it was written by another version of hippo"),
                         "{message}"
                     );
                     assert!(message.contains(FILE_NAME), "{message}");

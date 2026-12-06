@@ -128,7 +128,7 @@ Pass and persona files are text, and hippo never executes anything a pack contai
 
 | Where | What |
 |---|---|
-| `$HIPPO_HOME/index.sqlite` | Redacted transcript turns. Rebuildable. Never committed. |
+| `$HIPPO_HOME/index.sqlite` | Redacted transcript turns. Built from the transcripts, but can hold the only copy of deleted ones: do not delete it. Never committed. |
 | `$HIPPO_HOME/` other files | `config.toml`, `ingest.lock`, `ingest-state.json`, `logs/`, `model-runs/<ulid>/` (one per model call, removed when it ends), `runners/<name>.canary` (a runner's last canary result) |
 | `$HIPPO_HOME/index.sqlite`, table `file_stats` | Per transcript path: its size, modification time, inode, the hash ingest stored for it and the parser revisions it was judged with. Lets a tick skip a file that has not changed without reading it. No transcript text. |
 | `$HIPPO_HOME/index.sqlite`, table `redactions` | One row per match redaction replaced in an indexed turn: the session, the turn, its role (your message, the agent's reply, a tool call or result), the kind, whether it is a published example key, and for a tool result the call that produced it. Never the value, a hash of it or its length. `secret-to-model` is built from it. Written for text ingested by hippo 0.5.0 or later. |

@@ -4,7 +4,7 @@ This page is for someone who wants to know how hippo works inside before reading
 
 ## Files are the contract
 
-hippo is a command-line program (`hippo`), a desktop app for macOS (`Hippo.app`) and a set of plain files. Everything a person or an agent needs to read is a file: Markdown notes, JSON records, TOML settings and pass files. The one exception is the SQLite index, and it can be rebuilt from the transcripts at any time with `hippo ingest --full`. Changing the shape of a record, a pass file, a pack manifest or a report is a change to the contract, not a refactor.
+hippo is a command-line program (`hippo`), a desktop app for macOS (`Hippo.app`) and a set of plain files. Everything a person or an agent needs to read is a file: Markdown notes, JSON records, TOML settings and pass files. The one exception is the SQLite index. It is built from the transcripts, but it is not only a cache: agents delete old transcripts, and the index can hold the only copy of those sessions. `hippo ingest --full` rebuilds it from the transcripts on disk, so it refuses when that would drop such sessions, unless you pass `--drop-missing`. Changing the shape of a record, a pass file, a pack manifest or a report is a change to the contract, not a refactor.
 
 There are two places on disk:
 
