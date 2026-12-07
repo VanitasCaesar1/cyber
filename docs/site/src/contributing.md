@@ -40,7 +40,6 @@ crates/hippo                   the CLI
 crates/hippo-theme             the web theme contract: stylesheet, built-in themes, CSS checks
 crates/hippo-view              the data behind the desktop app's panels (no window code)
 crates/hippo-registry          the registry tool: check, review, build the index and the site
-crates/hippo-feed              the community feed server (not deployed)
 app/                           Hippo.app, a macOS window on GPUI in its own Cargo workspace
 packs/                         first-party packs
 registry/                      the registry: entries, pack reviews, settings

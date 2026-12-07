@@ -19,8 +19,6 @@ Everything here is synthetic: invented for these tests, and copied from no real 
 | `opencode/` | SQL that builds OpenCode databases: the schema, seven sessions, and one database of a future schema | adapter, ingest, detect, doctor, Fleet and first-run tests |
 | `eval/` | A synthetic eval set: notes, transcripts and the questions and answers of `set.toml` | `hippo eval`, `crates/hippo/tests/eval.rs` |
 | `eval/remember.toml` | The remember suite's synthetic history and answer key: planted rules, the sessions that say and need them, an account memory ([remember.md](../docs/designs/remember.md#eval)) | `hippo eval`, `crates/hippo/tests/eval.rs` |
-| `feed/` | The feed's registry fixtures: two index files and the raw `theme.css` files (see below) | `hippo-feed`'s `registry.rs` tests and, later, `tests/registry.rs` |
-| `feed/api/` | Golden files of the read-only API: `posts.json` (the front list) and `post.json` (the post of `glossary-terms`), written from the actual output with `HIPPO_UPDATE_GOLDEN=1` and checked by hand; the server's address is written `https://feed.example` | `hippo-feed`'s `tests/api.rs` |
 | `stub-model/` | `model.sh`, a stand-in model and reviewer that print canned replies | `crates/hippo/tests/dream_stub_model.rs` |
 
 ## Transcripts
@@ -76,14 +74,6 @@ The Codex adapter follows a mapping of Codex's rollout format. The field names w
 - `demo` and `lessons` are for `app/scripts/demo-home.sh`: the demo's dreaming runs and its lessons pass (drafter and reviewer), each reading the prompt to choose a reply.
 
 Every proposal but `eval`'s cites turn `stub-1` 1, the assistant line "I'll ask a sub-agent where the sender sleeps between retries." The file must stay executable.
-
-## Feed registry
-
-All synthetic: invented owners, repositories, commits and hashes.
-
-- `feed/registry-index.json` is a registry index (`HIPPO_V1`) of fifteen entries, with extra fields (`generated`, `counts`, `review.verdict`, the passes' `per_note`, `desktop_theme_format`) that the feed ignores. Ten pass the entry rules and are listed: `glossary-terms` and `decision-log` (owner `ada`, id 1001); `review-dates` (owner `grace`, id 1002, maintainers `grace` and `linus`); `stale-links` and `handoff-check` (first-party owner `hippo-demo`, id 9001); and five theme packs by `grace`: `night-ink` (its web theme passes), `desk-only` (a desktop theme only), `future-theme` (`theme_contract` 2), `bad-hash` (its `theme.css` does not match the index's `sha256`) and `bad-rules` (its `theme.css` has a selector other than `:root`). Five fail: `copyleft-notes` (licence `GPL-3.0-only`), `-oops` (a name starting with a hyphen), `short-hash` (a 63-digit `pack_hash`), and two entries named `twin`, which both fail.
-- `feed/registry-index-2.json` is the same index with `night-ink` at version 1.1.0, a new commit and `pack_hash`, whose `theme.css` hashes correctly but fails the theme rules (text and background contrast).
-- `feed/raw/<owner>/<repository>/<commit>/<path>/theme.css` are the stylesheets at the paths `FEED_RAW_URL` uses, for `night-ink` (1.0.0 and 1.1.0), `bad-hash` and `bad-rules`. `desk-only` and `future-theme` have none, because the feed never fetches them.
 
 ## Adding a fixture
 

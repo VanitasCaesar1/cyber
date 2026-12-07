@@ -106,8 +106,6 @@ hippo's own code opens no connection; none of the CLI's or Hippo.app's crates de
 
 Hosts that appear in hippo's code: `github.com` (release downloads and pack and pull-request links), `www.apple.com` (the doctype line of a launchd plist; never fetched), and `example.com` in placeholders. There is no telemetry, no crash reporting and no update check.
 
-`crates/hippo-feed` is a separate web server for a hosted pack feed; it is not part of the `hippo` binary or Hippo.app and is not installed by any of the above.
-
 ## Agent memories hippo can read
 
 `hippo lessons sources` lists the rules files and memories of your agents that hippo finds by name: each Claude Code account's `CLAUDE.md` and its auto-memory files, `$CODEX_HOME/AGENTS.md`, `~/.cursor/rules/`, `~/.gemini/GEMINI.md`. Listing them reads folder names only. hippo reads a source's files only after you turn it on (`hippo lessons sources --on <id>`, in a terminal; the guard blocks an agent's attempt), never writes them, and sends their rule lines, redacted, only to your lessons and review runners, as it sends transcript quotes ([remember.md](designs/remember.md#rules-from-where-they-already-live)).

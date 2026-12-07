@@ -1,9 +1,9 @@
 //! hippo's engine has no network code (docs/designs/org-contracts.md, "The
 //! network test"). This reads `Cargo.lock` and `app/Cargo.lock` and walks
-//! the dependency graph from every workspace member except the ones that
-//! are meant to talk to a network (`hippo-feed`, the community feed
-//! server, and `hippo-sync`), and fails if any of them reaches an HTTP or
-//! WebSocket crate. It needs no network and runs no `cargo` subcommand.
+//! the dependency graph from every workspace member except the one that
+//! is meant to talk to a network (`hippo-sync`), and fails if any of the
+//! others reaches an HTTP or WebSocket crate. It needs no network and
+//! runs no `cargo` subcommand.
 //!
 //! A lockfile lists a member's normal, build and dev dependencies
 //! together, so a networked test-only crate fails it too. Crates that only
@@ -68,7 +68,7 @@ fn is_banned(name: &str) -> bool {
 }
 
 /// Workspace members that are meant to use the network.
-const EXEMPT: [&str; 2] = ["hippo-feed", "hippo-sync"];
+const EXEMPT: [&str; 1] = ["hippo-sync"];
 
 /// One `[[package]]` of a lockfile.
 struct Package {
@@ -249,7 +249,7 @@ fn the_engine_reaches_no_network_crate() {
     }
     assert!(
         problems.is_empty(),
-        "these workspace members reach a network crate; only hippo-feed and hippo-sync may:\n{}",
+        "these workspace members reach a network crate; only hippo-sync may:\n{}",
         problems.join("\n")
     );
 }

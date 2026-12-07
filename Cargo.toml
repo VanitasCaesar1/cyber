@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/hippo-core", "crates/hippo", "crates/hippo-registry", "crates/hippo-theme", "crates/hippo-view", "crates/hippo-feed", "crates/hippo-bench"]
+members = ["crates/hippo-core", "crates/hippo", "crates/hippo-registry", "crates/hippo-theme", "crates/hippo-view", "crates/hippo-bench"]
 
 [workspace.package]
 version = "0.8.6"
@@ -37,16 +37,6 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tempfile = "3.27.0"
 wait-timeout = "0.2.1"
-axum = "0.8.9"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync"] }
-maud = { version = "0.27.0", features = ["axum"] }
-url = "2.5.8"
-ureq = "3.5.1"
-governor = "0.10.4"
-serde_urlencoded = "0.7.1"
-getrandom = "0.4.3"
-base64 = { version = "0.23.1", default-features = false, features = ["std"] }
-pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 # The card: anti-aliased fills, and the PNG's zlib
 # stream and checksums. The fonts are read by crates/hippo/src/card/font.rs.
 tiny-skia = { version = "0.11.4", default-features = false, features = ["std", "simd"] }

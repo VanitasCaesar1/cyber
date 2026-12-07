@@ -1,7 +1,7 @@
 //! The hippo web theme contract, version 1.
 //!
-//! hippo's web pages (the feed and the registry's static site) share one
-//! stylesheet. This crate holds that stylesheet, the built-in themes, the
+//! hippo's web pages (the registry's static site and the documentation) share
+//! one stylesheet. This crate holds that stylesheet, the built-in themes, the
 //! hippo mark, the lists of custom properties, class names and page names that
 //! themes may rely on, and the checks that decide whether a piece of custom CSS
 //! is acceptable. It has no dependencies.

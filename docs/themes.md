@@ -1,12 +1,12 @@
 # Writing a web theme
 
-hippo's web pages (the feed and the registry site) share one stylesheet from the `hippo-theme` crate. A theme changes the look by setting the contract's custom properties. The contract is below: every property, every class name, the layer order and the rules for themes. The stylesheet itself is `crates/hippo-theme/css/base.css`.
+hippo's web pages (the registry site and the documentation) share one stylesheet from the `hippo-theme` crate. A theme changes the look by setting the contract's custom properties. The contract is below: every property, every class name, the layer order and the rules for themes. The stylesheet itself is `crates/hippo-theme/css/base.css`.
 
-The feed is not deployed, so nothing serves these pages yet; the registry site and the documentation site use the contract today. They use the site theme, `registry/site/theme.css`, which gives them the landing page's colours and type. It is held to the same [shared theme rules](#shared-theme-rules) as any theme pack: `hippo-registry build` refuses it otherwise.
+The contract still names the pages of a community feed (below). The feed was never deployed and is removed; its page names stay so that the contract's version, and every theme pack that declares it, stays valid. The registry site and the documentation site use the contract today. They use the site theme, `registry/site/theme.css`, which gives them the landing page's colours and type. It is held to the same [shared theme rules](#shared-theme-rules) as any theme pack: `hippo-registry build` refuses it otherwise.
 
 ## Personal CSS
 
-Personal CSS is for you alone. On the feed you save it in settings, and only you see it. It may be any CSS: set the contract's properties, or write rules against the contract's class names. It is accepted when it is valid UTF-8, at most 64 KiB and holds no control characters other than tab and line breaks. Settings, sign-in, moderation and admin pages ignore it, so you can always undo a mistake.
+Personal CSS is for you alone. No page saves it today; the rules are kept for a site that would. It may be any CSS: set the contract's properties, or write rules against the contract's class names. It is accepted when it is valid UTF-8, at most 64 KiB and holds no control characters other than tab and line breaks. A site that saves it ignores it on settings, sign-in, moderation and admin pages, so you can always undo a mistake.
 
 A small example that makes the text larger and the page background a flat grey:
 
@@ -38,7 +38,7 @@ The pack's manifest and review are described in [Packs](site/src/packs.md) and [
 
 ## Trying a theme locally
 
-You can look at the stylesheet by itself: `BASE_CSS` (which is also the `default` theme), `DARK_CSS` and `AUTO_CSS` are plain strings in the crate. When the feed runs, paste a theme's values into your personal CSS in settings to try them, then open the pages at 360 pixels wide and look for anything that scrolls sideways or is hard to read.
+You can look at the stylesheet by itself: `BASE_CSS` (which is also the `default` theme), `DARK_CSS` and `AUTO_CSS` are plain strings in the crate. Open a page that uses the theme at 360 pixels wide and look for anything that scrolls sideways or is hard to read.
 
 ## Layers
 
@@ -46,7 +46,7 @@ A page links, in this order, all from its own origin:
 
 1. `base.css`: the layout of every contract class, reading only contract properties. Its `:root` block gives every property the `default` theme's value.
 2. At most one theme: none for `default`, since `base.css` already holds its values; `dark.css`; `auto.css`; or a theme pack's `theme.css`. A theme sets custom properties under `:root`, and a property it leaves alone keeps the `default` value from `base.css`. A built-in theme may also add rules; a theme pack may not ([Shared theme rules](#shared-theme-rules)).
-3. On the feed, for a signed-in member who has saved some, their personal CSS.
+3. Personal CSS, for a site that lets a reader save some. None does today.
 
 The later layer wins where they disagree. Pages contain no `<style>` element and no `style` attribute, which `style-src 'self'` would refuse anyway. The URLs of the base stylesheet and the built-in themes carry `?v=` and the first 12 hex digits of the file's SHA-256, and a theme pack's URL is versioned by the pack hash in its path, so these can be cached for a year and a release changes the URL. Personal CSS is revalidated on each use instead ([Personal CSS](#personal-css)).
 

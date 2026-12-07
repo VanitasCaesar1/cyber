@@ -23,9 +23,8 @@ What is built today:
 - the registry: entries, a fresh-context review of each listed pack, and the `hippo-registry` tool that checks them and builds an index and a static site on your machine. All 26 first-party packs are listed ([The registry](registry.md));
 - three theme packs and the web theme contract they follow ([Themes](themes.md));
 - the desktop app, Hippo.app: macOS only and early, with Home, Fleet, Incidents, Memory, Ask and the Inbox ([`app/README.md`](https://github.com/VanitasCaesar1/hippo/blob/main/app/README.md));
-- the foundation of the community feed, `hippo-feed`: a server crate, a database schema and deployment files. It is not deployed and nothing is live.
 
-What is not built: reading a registry index by URL, a hosted feed, and adapters for tools other than Claude Code, Codex, dsh, OpenCode, Muse Code, Command Code, Cursor and Gemini CLI (any MCP client can still use hippo through `hippo mcp`). Every pack so far is by the project's author; packs by others are welcome. This documentation describes only what the code does today. [Limits and known gaps](limits.md) lists what to watch for.
+What is not built: reading a registry index by URL, and adapters for tools other than Claude Code, Codex, dsh, OpenCode, Muse Code, Command Code, Cursor and Gemini CLI (any MCP client can still use hippo through `hippo mcp`). Every pack so far is by the project's author; packs by others are welcome. This documentation describes only what the code does today. [Limits and known gaps](limits.md) lists what to watch for.
 
 ## What it does
 
