@@ -19,6 +19,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::index::StoredTurn;
+use crate::scope::origin_url;
 
 use super::changes;
 use super::{is_call, is_edit_tool, pull_urls};
@@ -148,24 +149,6 @@ fn repo_at(main: &Path) -> Repo {
         _ => None,
     };
     Repo { name, github }
-}
-
-/// The `url` of `[remote "origin"]` in a git config.
-fn origin_url(config: &str) -> Option<String> {
-    let mut inside = false;
-    for line in config.lines() {
-        let t = line.trim();
-        if t.starts_with('[') {
-            inside = t == "[remote \"origin\"]";
-        } else if inside {
-            if let Some((k, v)) = t.split_once('=') {
-                if k.trim() == "url" {
-                    return Some(v.trim().to_owned());
-                }
-            }
-        }
-    }
-    None
 }
 
 /// `(owner, name)` of a remote URL: `git@host:owner/name.git`,

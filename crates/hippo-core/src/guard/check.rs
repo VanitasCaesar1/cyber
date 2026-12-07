@@ -501,35 +501,25 @@ fn fresh_clone_run(compiled: &Compiled, in_ws: bool, script: &str, cwd: &Path) -
     None
 }
 
-/// The `url` of `[remote "origin"]` in a git config, as `host/path`.
+/// The `url` of `[remote "origin"]` in a git config, as `host/path`: the
+/// shared reader's value ([`crate::scope::origin_url`]) when it is a remote
+/// source, with the scheme, user and `.git` stripped, so allow entries
+/// match as they always did.
 fn origin_url(config: &str) -> Option<String> {
-    let mut in_origin = false;
-    for line in config.lines() {
-        let t = line.trim();
-        if t.starts_with('[') {
-            in_origin = t == "[remote \"origin\"]";
-            continue;
-        }
-        if in_origin {
-            if let Some(url) = t.strip_prefix("url").map(str::trim_start) {
-                let url = url.strip_prefix('=')?.trim();
-                if !kinds::remote_source(url) {
-                    return None;
-                }
-                let u = url
-                    .trim_start_matches("https://")
-                    .trim_start_matches("http://")
-                    .trim_start_matches("ssh://")
-                    .trim_start_matches("git://");
-                let u = match u.split_once('@') {
-                    Some((_, rest)) => rest.replacen(':', "/", 1),
-                    None => u.to_owned(),
-                };
-                return Some(u.trim_end_matches('/').trim_end_matches(".git").to_owned());
-            }
-        }
+    let url = crate::scope::origin_url(config)?;
+    if !kinds::remote_source(&url) {
+        return None;
     }
-    None
+    let u = url
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_start_matches("ssh://")
+        .trim_start_matches("git://");
+    let u = match u.split_once('@') {
+        Some((_, rest)) => rest.replacen(':', "/", 1),
+        None => u.to_owned(),
+    };
+    Some(u.trim_end_matches('/').trim_end_matches(".git").to_owned())
 }
 
 /// `~` and `$HOME` written as the home folder.
