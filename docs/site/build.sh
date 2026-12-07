@@ -5,7 +5,8 @@
 #   index.html               the landing page (docs/site/landing.html)
 #   packs.html, themes.html  the registry's lists; packs/<name>.html, index.json
 #   hippo.css, registry.css, icon.svg
-#   landing.css              the landing page's own stylesheet
+#   landing.css, landing.js  the landing page's own stylesheet and script
+#   fonts/                   its three faces (SIL OFL), with their licences
 #   glass.js, glass.css      the landing page's Liquid Glass components,
 #                            built from glass/ into glass/dist (committed)
 #   assets/                  the files of docs/assets/ (the card image and
@@ -21,12 +22,12 @@
 # link is relative, so the site works under the /hippo/ prefix and from a
 # folder on disk. Builds nothing that runs JavaScript but two pages' own
 # files under script-src 'self': the live demo (demo.html) and the landing
-# page's glass (index.html, glass.js, which works without it), and loads
-# a font or calls another host. It fails if a page says otherwise, has no
-# Content-Security-Policy that starts with default-src 'none' and names no
-# host, has an <img> without alt, width or height, or links (href, src or
-# srcset) a file of the site that does not exist, and if no page uses a
-# file of assets/.
+# page's (index.html: glass.js and landing.js, which it works without), and
+# nothing that loads a font from another host or calls one. It fails if a
+# page says otherwise, has no Content-Security-Policy that starts with
+# default-src 'none' and names no host, has an <img> without alt, width or
+# height, or links (href, src or srcset) a file of the site that does not
+# exist, and if no page uses a file of assets/.
 set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -55,7 +56,10 @@ mkdir -p "$out/assets"
 # README's and the design docs' images. The checks below fail if no page
 # uses one of these files.
 find "$root/docs/assets" -maxdepth 1 -type f ! -name '.*' -exec cp {} "$out/assets/" \;
-cp "$root/docs/site/landing.css" "$out/landing.css"
+cp "$root/docs/site/landing.css" "$root/docs/site/landing.js" "$out/"
+# The landing page's faces and their licences, served from the site itself.
+mkdir -p "$out/fonts"
+cp "$root"/docs/site/fonts/*.woff2 "$root"/docs/site/fonts/*-OFL.txt "$out/fonts/"
 # The landing page's glass, built by `npm run build` in docs/site/glass and
 # committed, so the site's build needs no npm.
 cp "$root/docs/site/glass/dist/glass.js" "$root/docs/site/glass/dist/glass.css" "$out/"
