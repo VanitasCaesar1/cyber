@@ -26,8 +26,8 @@ hippo reads every session your coding agents leave on your machine, turns what y
 <br>
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/app-morning-light.jpg">
-  <img src="docs/assets/app-morning-dark.jpg" alt="Morning in Hippo.app: last night's pass read 58 sessions, drafted 4 rules waiting for you, fixed 4 notes and had 2 fixes rejected by the second model; on the right, the notes every new session now starts with" width="100%">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/app-morning-light.jpg">
+  <img src="docs/assets/readme/app-morning-dark.jpg" alt="Morning in Hippo.app: last night's pass read 58 sessions, drafted 4 rules waiting for you, fixed 4 notes and had 2 fixes rejected by the second model; on the right, the notes every new session now starts with" width="100%">
 </picture>
 
 <p align="center"><sub>Morning in Hippo.app, on the synthetic demo home in this repository. <a href="https://vanitascaesar1.github.io/hippo/demo.html">Try it in your browser.</a></sub></p>
@@ -80,7 +80,7 @@ Taken from the synthetic demo project in this repository (`app/scripts/demo-home
 </tr>
 <tr>
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/app-agents-light.jpg"><img src="docs/assets/readme/app-agents-dark.jpg" alt="Agents in Hippo.app: accounts with their usage meters, and the sessions waiting on you" width="100%"></picture><br>Agents in Hippo.app: who waits on you, who is working, and which account runs dry before its reset.</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/app-brain-light.jpg"><img src="docs/assets/app-brain-dark.jpg" alt="Brain in Hippo.app: the notes as a map" width="100%"></picture><br>Brain in Hippo.app: the notes as a map, with what was fixed last night, what waits and what went stale, and the selected note's links.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/app-brain-light.jpg"><img src="docs/assets/readme/app-brain-dark.jpg" alt="Brain in Hippo.app: the notes as a map" width="100%"></picture><br>Brain in Hippo.app: the notes as a map, with what was fixed last night, what waits and what went stale, and the selected note's links.</td>
 </tr>
 </table>
 
