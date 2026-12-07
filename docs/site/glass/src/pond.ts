@@ -2,7 +2,7 @@
 // background). With it, the same dots become the surface of a pond: now and then a
 // ripple runs through them, the way the hippocampus replays the day in sleep. A
 // ripple that starts again where an earlier one started is a correction said twice;
-// that dot turns lime and stays, a rule kept. A tap on the pond drops a ripple too.
+// that dot takes the page's --you and stays, a rule kept. A tap on the pond drops a ripple too.
 //
 // It draws on a 2D canvas behind the hero's words, so the clear glass above it bends
 // the ripples as they pass. It stops when the hero is off screen or the tab is hidden,
@@ -13,7 +13,7 @@ const SPEED = 80 // px a second
 const BAND = 26 // how wide a ripple's crest is, px
 const EVERY = 2.8 // seconds between the pond's own ripples
 const AGAIN = 0.5 // how often a ripple starts where a recent one did
-const RULES = 7 // lime dots kept at once
+const RULES = 7 // --you dots kept at once
 const FADE = 0.55 // the ground fades into the page below this share of the hero
 
 type Ripple = { x: number; y: number; t0: number; amp: number }
@@ -40,7 +40,8 @@ export function startPond(hero: HTMLElement) {
   let h = 0
   let dpr = 1
   let dot: [number, number, number, number] = [255, 255, 255, 0.09]
-  let lime = '#C8F031'
+  // The page's --you, else the text colour, so a page without the tokens looks plain.
+  let you = ''
   let base: HTMLCanvasElement | null = null
   let ripples: Ripple[] = []
   let rules: Rule[] = []
@@ -75,7 +76,7 @@ export function startPond(hero: HTMLElement) {
   const measure = () => {
     const st = getComputedStyle(document.documentElement)
     dot = parse(st.getPropertyValue('--dot').trim() || 'rgba(255,255,255,.09)')
-    lime = st.getPropertyValue('--you').trim() || lime
+    you = st.getPropertyValue('--you').trim() || st.color
     w = hero.clientWidth
     h = hero.clientHeight
     dpr = Math.min(2, devicePixelRatio || 1)
@@ -153,10 +154,10 @@ export function startPond(hero: HTMLElement) {
       }
     }
 
-    // The rules: lime dots that come in, stay, and leave when a newer one pushes them out.
+    // The rules: --you dots that come in, stay, and leave when a newer one pushes them out.
     rules = rules.filter((r) => !r.gone || now - r.gone < 1.2)
-    ctx.fillStyle = lime
-    ctx.strokeStyle = lime
+    ctx.fillStyle = you
+    ctx.strokeStyle = you
     for (const r of rules) {
       const inT = Math.min(1, (now - r.t0) / 0.6)
       const out = r.gone ? Math.max(0, 1 - (now - r.gone) / 1.2) : 1

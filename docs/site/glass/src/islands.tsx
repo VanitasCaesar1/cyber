@@ -20,7 +20,8 @@ const Html = ({ html, as: Tag = 'span', className }: { html: string; as?: 'span'
   <Tag className={className} dangerouslySetInnerHTML={{ __html: html }} />
 )
 
-const LIME = 'bg-[#C8F031] text-[#0F1400]'
+// The primary link takes its fill and ink from the page that hosts it.
+const PRIMARY = 'bg-[var(--you)] text-[var(--you-ink)]'
 
 export function Nav({ items }: { items: Link[] }) {
   const pages = items.filter((l) => !l.btn)
@@ -54,7 +55,7 @@ export function Cta({ items }: { items: Link[] }) {
   return (
     <div className="g-row">
       {items.map((l) => (
-        <GlassButton key={l.href} asChild size="lg" material={l.go ? 'tinted' : 'clear'} className={l.go ? LIME : ''}>
+        <GlassButton key={l.href} asChild size="lg" material={l.go ? 'tinted' : 'clear'} className={l.go ? PRIMARY : ''}>
           <a href={l.href}>
             <Html html={l.html} className="g-label" />
           </a>
