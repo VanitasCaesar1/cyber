@@ -10,7 +10,7 @@
 # fixtures (fixtures/eval), so nothing is read from or written to a real home.
 # Four scenarios run against it.
 #
-#   1. NEW writes the index, OLD reads it: recall, stats, doctor, view and
+#   1. NEW writes the index, OLD reads it: recall, stats, doctor, brief and
 #      ingest all exit 0, and OLD finds the same hits as NEW (the same
 #      session and turn for every query; scores and snippets are not
 #      compared, they are each binary's own ranking).
@@ -174,7 +174,7 @@ reads() {
   same_recall "$sc" "$label: recall" "$bin" "$expected"
   ok "$bin" "$sc" stats repeats
   ok "$bin" "$sc" doctor
-  ok "$bin" "$sc" view morning
+  ok "$bin" "$sc" brief --task thumbnail
   before=$(sessions "$sc")
   ok "$bin" "$sc" ingest
   [ "$before" = "$(sessions "$sc")" ] || fail "ingest changed the sessions table ($label)"

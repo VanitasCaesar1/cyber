@@ -17,7 +17,7 @@
 # that note's planted error, quoting turn 7 of session eval-01 in
 # fixtures/eval/transcripts; for any other note it replies `[]`.
 #
-# The `demo` scenario is for app/scripts/demo-home.sh. It reads the prompt
+# The `demo` scenario is for scripts/demo-home.sh. It reads the prompt
 # and proposes one change per eval note, each quoting its session's turn;
 # Sharing links' change quotes nothing, so it fails validation. As the
 # reviewer it rejects the Auth sessions and Search index changes and
@@ -63,7 +63,7 @@ if [ "$HIPPO_STUB_SCENARIO" = demo ]; then
   esac
   exit 0
 fi
-# The `lessons` scenario is for app/scripts/demo-home.sh's lessons pass. As
+# The `lessons` scenario is for scripts/demo-home.sh's lessons pass. As
 # the drafter it reads the prompt: the correction batch gets a staging rule
 # for its first item, a toolbar rule for its second (a new note) and no
 # lesson for the rest; the failure batch gets a zsh glob rule and a BSD

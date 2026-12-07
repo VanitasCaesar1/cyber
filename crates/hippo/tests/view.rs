@@ -1,7 +1,6 @@
-//! `hippo view …`, `hippo brief --json` and `hippo fleet --json` as the
-//! night map reads them: on an empty workspace everywhere, and on the
-//! synthetic demo home (`app/scripts/demo-home.sh`, macOS only: it uses
-//! BSD `date`).
+//! `hippo view …` as the night map reads it: on an empty workspace
+//! everywhere, and on the synthetic demo home (`scripts/demo-home.sh`, macOS
+//! only: it uses BSD `date`). `brief` and `fleet` are tested in `brief.rs`.
 
 use std::fs;
 use std::path::Path;
@@ -121,10 +120,7 @@ fn the_demo_home_fills_every_view() {
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let user = tempfile::tempdir().unwrap();
     let demo = fs::canonicalize(dir.path()).unwrap().join("demo");
-    let script = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../app/scripts/demo-home.sh"
-    );
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/demo-home.sh");
     let out = Command::new("sh")
         .arg(script)
         .arg(&demo)
@@ -202,17 +198,4 @@ fn the_demo_home_fills_every_view() {
     assert_eq!(c["rules_waiting"], 4);
     assert_eq!(c["guard_important"], 2);
     assert!(c["indexed"].is_string());
-
-    let b = v(&[
-        "brief",
-        "--task",
-        "Run a preview of the album page",
-        "--json",
-    ]);
-    assert!(!b["parts"]["required"].as_array().unwrap().is_empty());
-    assert_eq!(b["parts"]["waiting"].as_array().unwrap().len(), 4);
-    assert!(b["reaches"].is_array());
-
-    let f = v(&["fleet", "--json"]);
-    assert!(!f["recent"].as_array().unwrap().is_empty());
 }

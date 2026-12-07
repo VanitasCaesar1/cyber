@@ -73,7 +73,7 @@ The Codex adapter follows a mapping of Codex's rollout format. The field names w
 - `dup` replaces `notes`, which occurs twice in that note;
 - `unparsable` replies `not json`;
 - `eval` is for `hippo eval --with-model` (as the pass model, not the reviewer). It reads the prompt and, when the prompt lists `notes/Backups.md`, replies with one `replace` of that note's planted error ("Nightly backups are kept for 14 days." becomes "Backups are now kept for 30 days after the retention change."), quoting turn 7 of session `eval-01` in `eval/transcripts`. For every other note it replies `[]`;
-- `demo` and `lessons` are for `app/scripts/demo-home.sh`: the demo's dreaming runs and its lessons pass (drafter and reviewer), each reading the prompt to choose a reply.
+- `demo` and `lessons` are for `scripts/demo-home.sh`: the demo's dreaming runs and its lessons pass (drafter and reviewer), each reading the prompt to choose a reply.
 
 Every proposal but `eval`'s cites turn `stub-1` 1, the assistant line "I'll ask a sub-agent where the sender sleeps between retries." The file must stay executable.
 

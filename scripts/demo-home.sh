@@ -2,7 +2,7 @@
 # Build a synthetic, self-contained hippo home and workspace for trying
 # Hippo.app and for taking screenshots.
 #
-#   app/scripts/demo-home.sh <dir>
+#   scripts/demo-home.sh <dir>
 #   HIPPO_HOME=<dir>/home hippo ...        # or open Hippo.app with the same env
 #
 # Layout under <dir> (which must not exist or must be empty):
@@ -104,7 +104,7 @@ command -v "$HIPPO_BIN" >/dev/null 2>&1 || {
   exit 2
 }
 
-root=$(cd "$(dirname "$0")/../.." && pwd)
+root=$(cd "$(dirname "$0")/.." && pwd)
 fixtures=$root/fixtures
 [ -d "$fixtures/eval/notes" ] || {
   echo "demo-home.sh: $fixtures/eval not found" >&2

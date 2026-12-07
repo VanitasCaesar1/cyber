@@ -1,5 +1,5 @@
 //! The shelves, the hand-made marks and the counts, on a synthetic fleet
-//! shaped like the demo home's (`app/scripts/demo-home.sh`).
+//! shaped like the demo home's (`scripts/demo-home.sh`).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

@@ -14,7 +14,7 @@
 # temporary directory is read or written (it never runs `hippo schedule`
 # or `hippo hooks`, which would touch launchd or an agent's settings).
 #
-# The synthetic history comes from `app/scripts/demo-home.sh` on macOS
+# The synthetic history comes from `scripts/demo-home.sh` on macOS
 # (sessions from today, sub-agents, corrections, several profiles), and
 # from `fixtures/` elsewhere.
 
@@ -88,7 +88,7 @@ mkdir -p "$home/.claude/projects/-work-tern" "$home/.codex/sessions"
 if [ "$(uname)" = Darwin ]; then
   demo=$tmp/demo
   mkdir -p "$demo" "$tmp/demo-user"
-  HOME=$tmp/demo-user HIPPO_BIN=$bin sh "$root/app/scripts/demo-home.sh" "$demo" >/dev/null
+  HOME=$tmp/demo-user HIPPO_BIN=$bin sh "$root/scripts/demo-home.sh" "$demo" >/dev/null
   cp -R "$demo/profiles/.claude/." "$home/.claude/"
   cp -R "$demo/profiles/.claude-work" "$home/.claude-work"
   cp -R "$demo/transcripts/claude-code/." "$home/.claude/projects/-work-tern/"
