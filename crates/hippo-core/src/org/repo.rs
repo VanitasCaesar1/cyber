@@ -2,9 +2,11 @@
 //! org hooks and the hub both follow (`contracts/org/fixtures/vectors/
 //! repo-url.json` holds the cases).
 //!
-//! hippo reads origins in two other places with their own rules
-//! (`guard::check` for allow entries and `rollup::work`). They are left
-//! alone: changing them would change what existing allow entries match.
+//! The one reader of a git config's `origin` URL is `scope::origin_url`;
+//! `scope` normalises it with [`normalise`] for a session's repository key.
+//! `guard::check` (for allow entries) and `rollup::work` (for a project's
+//! name) read the same raw value but keep their own rules on top of it, so
+//! changing `normalise` doesn't change what existing allow entries match.
 
 use super::common::{is_space, Repo};
 use super::ContractError;
