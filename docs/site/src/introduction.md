@@ -17,7 +17,7 @@ What is built today:
 - the core library and the command line: ingest, recall, context, sessions, hooks, the session log, doctor and the core set of dreaming passes;
 - dreaming with the `verify` and `consolidate` passes, the isolated reviewer, proposals, receipts, snapshots and revert;
 - the two macOS launchd jobs (`hippo schedule`), and printed cron and systemd lines elsewhere;
-- the overview, `fleet`, `incidents`, `xray` and `card`, which read your agents' day from the index;
+- the overview, `fleet`, `incidents` and `xray`, which read your agents' day from the index;
 - `hippo eval`, which measures context, recall and dreaming on a synthetic question set;
 - packs: the pack format, note filters, hippo's own reviewer for passes outside the core pack, `hippo add` with a review, `hippo packs check`, `test`, `list`, `diff`, `update` and `remove`, and 23 first-party pass packs ([Packs](packs.md));
 - the registry: entries, a fresh-context review of each listed pack, and the `hippo-registry` tool that checks them and builds an index and a static site on your machine. All 26 first-party packs are listed ([The registry](registry.md));

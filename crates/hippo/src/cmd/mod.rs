@@ -4,7 +4,6 @@ pub mod accept;
 pub mod add;
 pub mod ask;
 pub mod brief;
-pub mod card;
 pub mod context;
 pub mod detect;
 pub mod doctor;

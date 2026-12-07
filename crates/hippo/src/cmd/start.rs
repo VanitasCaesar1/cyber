@@ -433,10 +433,6 @@ pub fn overview(config: &Config, ws: Option<&Workspace>) -> Result<()> {
         "hippo ask --sources-only \"<question>\"".into(),
         "has an agent already solved it? ranked past sessions",
     ));
-    next.push((
-        "hippo card".into(),
-        "the day as one image to share: numbers and a date, no names",
-    ));
     let width = next.iter().map(|(c, _)| c.len()).max().unwrap_or(0);
     for (command, why) in next {
         println!("  {command:<width$}  {why}");
