@@ -5,7 +5,7 @@
 // Nothing here loads anything: no fetch, no font, no image from another host.
 //
 //   nav     the header's links, each a glass button
-//   cta     the hero's two links: a lime glass button and a clear one
+//   cta     the hero's two links: a glass button in the page's --you and a clear one
 //   copy    a copy button at the end of a command line (an empty span in the HTML)
 //   install the install methods: glass tabs over one card of commands
 //   cards   a list of cards, each a glass card
@@ -71,7 +71,7 @@ function start() {
       mount(el, <Links label={el.getAttribute('aria-label') ?? 'Links'} items={links(el)} />)
     } else if (kind === 'badge') {
       const word = el.textContent?.trim()
-      if (word) mount(el, <GlassBadge className="g-badge w-20! bg-[#C8F031]! text-[#0F1400]" dotColor="#0F1400">{word}</GlassBadge>)
+      if (word) mount(el, <GlassBadge className="g-badge w-20! bg-[var(--you)]! text-[var(--you-ink)]">{word}</GlassBadge>)
     } else if (kind === 'faq') {
       const items = [...el.querySelectorAll('details')].map((d) => ({
         q: d.querySelector('summary')?.textContent?.trim() ?? '',
