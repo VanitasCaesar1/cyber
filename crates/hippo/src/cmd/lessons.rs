@@ -498,7 +498,7 @@ fn list(as_json: bool, all: bool) -> Result<ExitCode> {
             "{} {:<10} {:<9} seen in {} sessions: {}{target}",
             l.id,
             l.kind.as_str(),
-            serde_json::to_value(l.status)?.as_str().unwrap_or(""),
+            l.status.as_str(),
             l.seen.sessions,
             l.title
         )?;
