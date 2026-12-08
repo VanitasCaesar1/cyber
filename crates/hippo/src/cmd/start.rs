@@ -7,7 +7,6 @@
 //! ingest interval, then prints the overview: the last active day, read from
 //! the rollup and the index, no model call.
 
-use std::collections::HashMap;
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -295,7 +294,7 @@ pub fn overview(config: &Config, ws: Option<&Workspace>) -> Result<()> {
     };
     let ids: Vec<String> = index.sources()?.into_keys().collect();
     let short = |id: &str| super::short_id(id, &ids);
-    let day = replay::load(&rollup, &index, date, offset, now, &HashMap::new())?;
+    let day = replay::load(&rollup, &index, date, offset)?;
     let line = &day.line;
     let (start, end) = rollup::day_range(date, offset);
     let sessions = rollup.sessions_in(start, end)?;

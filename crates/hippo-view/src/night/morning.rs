@@ -538,7 +538,7 @@ fn pass_of(inp: &Inputs<'_>, run: &Run) -> Pass {
         .digest
         .iter()
         .flat_map(|d| &d.checked)
-        .filter_map(|c| c.note.as_deref())
+        .map(String::as_str)
         .collect();
     let report = run
         .report
