@@ -342,7 +342,7 @@ fn launchctl_print(label: &str) -> Option<String> {
 impl Env {
     fn current() -> Env {
         let launch_agents = if cfg!(target_os = "macos") {
-            home::home_dir().map(|home| home.join("Library").join("LaunchAgents"))
+            crate::config::user_home().map(|home| home.join("Library").join("LaunchAgents"))
         } else {
             None
         };
