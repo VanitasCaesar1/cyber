@@ -12,7 +12,8 @@
 //! `hooked-elsewhere`, under `cursor`), and whether the agent's whole
 //! transcript folder is in `exclude_roots` (`skipped`, `excluded`). A start
 //! then claims `hook-state/claims/<session>.start-<source>`, so two copies
-//! of the hook answering one start give one block, and resolves the
+//! of the hook answering one start give one block (the OpenCode and dsh
+//! starts excepted, below), and resolves the
 //! session's folder (`scope::resolve`, under a one-second deadline): the
 //! workspace serves it when the folder, or its repository's main root, is
 //! under the workspace's folder. A served start gets the workspace's block
@@ -31,7 +32,9 @@
 //! it. `--agent cursor` answers Cursor's `sessionStart` with
 //! `{"additional_context": …}`, from the first of the input's
 //! `workspace_roots` the workspace serves. `--agent opencode` and `dsh` are
-//! their plugins' start: the raw block, read-only, with no session record.
+//! their plugins' start: the raw block, read-only, with no session record
+//! and no start claim, since the plugin is the only copy and asks once per
+//! start itself.
 //!
 //! A prompt passes over a sub-agent, resolves, and in a served workspace
 //! claims the prompt (a keyed hash of its text), then, as before, records
