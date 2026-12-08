@@ -655,22 +655,6 @@ pub fn text_enables_plugin(text: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Whether the Claude Code settings file at `path` has a `SessionStart`
-/// hook that runs `hippo hook session-start` (the plugin's `--plugin`
-/// form does not count). A missing or unreadable file does not have it.
-pub fn file_runs_session_start(path: &Path) -> bool {
-    fs::read_to_string(path).is_ok_and(|t| text_runs_session_start(&t))
-}
-
-/// Whether the Claude Code settings file at `path` has hippo's user hook,
-/// `hippo hook session-start --rules-only`.
-pub fn file_runs_rules_only(path: &Path) -> bool {
-    matches!(read(path), Ok(Some(tree)) if tree
-        .get("hooks")
-        .and_then(|h| h.get("SessionStart"))
-        .is_some_and(|e| e.runs("hook session-start --rules-only")))
-}
-
 /// What [`install_file`] changed: the events whose hook it added, and those
 /// whose existing hippo hook it pointed at the binary.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1152,9 +1136,6 @@ mod tests {
 
     #[test]
     fn a_text_runs_session_start_only_with_the_workspace_hook() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.json");
-        assert!(!file_runs_session_start(&path), "a missing file");
         let hook = |command: &str| {
             format!(
                 r#"{{"hooks": {{"SessionStart": [{{"hooks": [{{"type": "command", "command": {}}}]}}]}}}}"#,
@@ -1172,8 +1153,6 @@ mod tests {
             ("[1, 2]".to_owned(), false),
         ] {
             assert_eq!(text_runs_session_start(&text), has, "{text}");
-            fs::write(&path, &text).unwrap();
-            assert_eq!(file_runs_session_start(&path), has, "{text}");
         }
     }
 

@@ -31,13 +31,31 @@ pub enum AgentArg {
     Cursor,
     /// Gemini CLI: ~/.gemini/settings.json
     Gemini,
+    /// OpenCode: its plugin runs `hippo hook session-start --agent opencode`
+    Opencode,
+    /// dsh: its plugin runs `hippo hook session-start --agent dsh`
+    Dsh,
+}
+
+impl From<AgentArg> for hooks::RowAgent {
+    fn from(agent: AgentArg) -> Self {
+        match agent {
+            AgentArg::ClaudeCode => hooks::RowAgent::ClaudeCode,
+            AgentArg::Codex => hooks::RowAgent::Codex,
+            AgentArg::Cursor => hooks::RowAgent::Cursor,
+            AgentArg::Gemini => hooks::RowAgent::Gemini,
+            AgentArg::Opencode => hooks::RowAgent::OpenCode,
+            AgentArg::Dsh => hooks::RowAgent::Dsh,
+        }
+    }
 }
 
 #[derive(clap::Args)]
 pub struct Target {
     /// The agent: claude-code (the workspace's .claude/settings.local.json),
     /// codex ($CODEX_HOME/hooks.json, for every Codex session), cursor
-    /// (~/.cursor/hooks.json) or gemini (~/.gemini/settings.json)
+    /// (~/.cursor/hooks.json) or gemini (~/.gemini/settings.json); opencode
+    /// and dsh have no hook file, since their plugins install themselves
     #[arg(long, value_enum, default_value_t)]
     agent: AgentArg,
     /// The workspace, for Claude Code; the configured one when not given
@@ -119,6 +137,9 @@ fn file(target: Target) -> Result<(PathBuf, Agent)> {
             let path = hooks::gemini_settings_path(&hooks::AgentDirs::from_env())
                 .ok_or_else(|| anyhow!("cannot find the home directory; set HOME"))?;
             Ok((path, Agent::Gemini))
+        }
+        AgentArg::Opencode | AgentArg::Dsh => {
+            bail!("the plugin installs itself; there is no hook file to change")
         }
     }
 }
@@ -234,4 +255,22 @@ pub fn run(command: Command) -> Result<ExitCode> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AgentArg;
+    use clap::ValueEnum;
+    use hippo_core::hooks::RowAgent;
+
+    #[test]
+    fn every_agent_flag_names_the_row_agent_of_the_same_name() {
+        for arg in AgentArg::value_variants() {
+            let name = arg.to_possible_value().unwrap().get_name().to_owned();
+            let row = RowAgent::from(*arg);
+            assert_eq!(serde_json::to_value(row).unwrap(), name.as_str(), "{name}");
+            assert_eq!(row.as_str(), name);
+        }
+        assert_eq!(AgentArg::value_variants().len(), RowAgent::ALL.len());
+    }
 }

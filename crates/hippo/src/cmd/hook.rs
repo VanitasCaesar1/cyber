@@ -1,71 +1,80 @@
-//! `hippo hook session-start|prompt|session-end`, run by Claude Code hooks
-//! with the hook's JSON on stdin (`session_id`, and `prompt` for
-//! `UserPromptSubmit`). A hook never fails the agent's session: on any
-//! error it prints one line to stderr and exits 0.
+//! `hippo hook session-start|prompt|session-end`, run by the agents' hooks
+//! with the hook's JSON on stdin (`session_id`, `cwd`, `source`, and
+//! `prompt` for a prompt). A hook never harms the session: whatever goes
+//! wrong, it prints nothing on stdout or stderr and exits 0, and it says
+//! what happened in one line of the hook log,
+//! `$HIPPO_HOME/logs/hooks-<yyyy-mm>.jsonl` (`docs/designs/coverage.md`).
 //!
-//! `hippo hook session-start --plugin` is the Claude Code plugin's hook:
-//! silent unless there are notes to give and no
-//! workspace hook gives them already, and read-only.
+//! Every run checks, in order: `HIPPO_RUNNER` (a model run hippo started:
+//! nothing at all), `config.toml` (none: `skipped`, `no-config`), the
+//! home's `format.json` (newer than this engine: `engine-too-old`), on
+//! Claude Code's path a call from cursor-agent (`skipped`,
+//! `hooked-elsewhere`, under `cursor`), and whether the agent's whole
+//! transcript folder is in `exclude_roots` (`skipped`, `excluded`). A start
+//! then claims `hook-state/claims/<session>.start-<source>`, so two copies
+//! of the hook answering one start give one block, and resolves the
+//! session's folder (`scope::resolve`, under a one-second deadline): the
+//! workspace serves it when the folder, or its repository's main root, is
+//! under the workspace's folder. A served start gets the workspace's block
+//! and, for Claude Code, Codex and Gemini CLI, a session record; any other
+//! gets the machine rules, or nothing.
 //!
-//! With `--agent codex` each is a Codex hook (`$CODEX_HOME/hooks.json`,
-//! which runs for every Codex session): it acts only for a session whose
-//! `cwd` is in the workspace, records it as `codex-<session_id>`, the id
-//! the Codex adapter gives the same session, and prints Codex's JSON hook
-//! output.
+//! `--plugin` (hippo's Claude Code plugin) and `--rules-only` (the Claude
+//! Code user hook) resolve first and stand down, before claiming, when the
+//! session's own profile or a project settings file on the way up from its
+//! folder runs the full hook, and `--rules-only` also when the profile
+//! enables hippo's plugin.
 //!
-//! With `--agent gemini` each is a Gemini CLI hook (`~/.gemini/settings.json`):
-//! as for Codex, with `gemini-<session_id>` and `BeforeAgent` for the
-//! prompt.
+//! With `--agent codex` or `gemini` the output is the agent's JSON
+//! (`hookSpecificOutput.additionalContext`), and the session is
+//! `codex-<session_id>` or `gemini-<session_id>`, the id the adapter gives
+//! it. `--agent cursor` answers Cursor's `sessionStart` with
+//! `{"additional_context": …}`, from the first of the input's
+//! `workspace_roots` the workspace serves. `--agent opencode` and `dsh` are
+//! their plugins' start: the raw block, read-only, with no session record.
 //!
-//! With `--agent cursor`, `session-start` is a Cursor `sessionStart` hook
-//! (`~/.cursor/hooks.json`): read-only, it prints the required parts as
-//! `{"additional_context": …}` when one of the input's `workspace_roots` is
-//! in the workspace, and the machine rules otherwise. Cursor has no prompt
-//! hook that adds context, and hippo writes no session record for it:
-//! ingest reads the session from its transcript.
-//!
-//! Every start block carries the kept rules (`docs/designs/remember.md`).
-//! Outside the workspace the Codex, Gemini CLI and Cursor hooks and the
-//! plugin's print the machine rules only, and `hippo hook session-start
-//! --rules-only` (the Claude Code user hook, `hippo hooks install --user`)
-//! does the same. A later prompt of a long session gets the notes and
-//! rules of a new topic when the topic changes. Each output is logged in
-//! the hook log, `$HIPPO_HOME/logs/hooks-<yyyy-mm>.jsonl`.
+//! A prompt passes over a sub-agent, resolves, and in a served workspace
+//! claims the prompt (a keyed hash of its text), then, as before, records
+//! the first prompt as the task with the relevant notes, and gives a later
+//! prompt the notes and rules of a new topic. A session end ends the
+//! record, if there is one.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::{Duration, Instant, SystemTime};
 
-use anyhow::{anyhow, Result};
-use hippo_core::config::{Config, Workspace};
+use hippo_core::config::{self, Config, Workspace};
 use hippo_core::context::topic::{self, Topic};
 use hippo_core::context::{self, Compiled, PartSelection};
-use hippo_core::hook_log::{self, Event, HookRun};
-use hippo_core::hooks;
-use hippo_core::lessons;
+use hippo_core::error::Error as CoreError;
+use hippo_core::hook_log::{
+    self, Claim, ClaimOf, Event, HookRun, IdSource, LoggedScope, Outcome, ScopeKind, Why,
+};
+use hippo_core::hooks::{self, AgentDirs, RowAgent};
 use hippo_core::records::Tool;
-use hippo_core::sessions;
+use hippo_core::scope::{self, Resolved, Where};
+use hippo_core::{adapters, guard, lessons, sessions};
 use serde_json::Value;
 
 use super::hooks::AgentArg;
-use super::one_line;
 
 #[derive(clap::Subcommand)]
 pub enum Command {
     /// SessionStart: start the session and print the required context
     SessionStart {
         /// As the Claude Code plugin's hook: print the required context
-        /// read-only, and nothing at all when there is no notes folder, the
-        /// session is outside the workspace, or a workspace hook already
-        /// prints it
+        /// read-only, and nothing at all when a hook in the session's
+        /// profile or folder already prints it
         #[arg(long, conflicts_with = "agent")]
         plugin: bool,
-        /// Print only the kept rules: the machine rules outside the
-        /// workspace, and nothing inside it when a workspace hook gives the
-        /// whole block (the Claude Code user hook)
+        /// Print only the kept rules (the Claude Code user hook): nothing
+        /// when the full hook or hippo's plugin gives the session its block
         #[arg(long, conflicts_with = "plugin")]
         rules_only: bool,
-        /// The agent running the hook: claude-code, codex, cursor or gemini
+        /// The agent running the hook: claude-code, codex, cursor, gemini,
+        /// opencode or dsh
         #[arg(long, value_enum, default_value_t)]
         agent: AgentArg,
     },
@@ -93,123 +102,519 @@ impl Command {
             | Command::SessionEnd { agent } => *agent,
         }
     }
+
+    fn is_start(&self) -> bool {
+        matches!(self, Command::SessionStart { .. })
+    }
+
+    /// The event a run logs until it knows better: the plugin's becomes
+    /// `rules-only` outside a served workspace, a prompt's `topic` when it
+    /// gives a new topic.
+    fn event(&self) -> Event {
+        match self {
+            Command::SessionStart {
+                rules_only: true, ..
+            } => Event::RulesOnly,
+            Command::SessionStart { .. } => Event::Start,
+            Command::Prompt { .. } => Event::Prompt,
+            Command::SessionEnd { .. } => Event::SessionEnd,
+        }
+    }
+}
+
+/// The most stdin a hook reads.
+const INPUT_LIMIT: u64 = 1 << 20;
+
+/// How long a hook waits for a read of the session's folder, or of the
+/// workspace's path.
+const DEADLINE: Duration = Duration::from_secs(1);
+
+/// Why a run failed: one variant per `why` the log can hold, so the run
+/// knows the category without reading a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HookError {
+    /// stdin unreadable, unparseable or over 1 MiB, no usable folder, or a
+    /// session id a record refuses.
+    Input,
+    /// `config.toml`, or a served run's `hippo.toml`, fails to load or
+    /// refuses this hippo.
+    Config,
+    /// The home can't be read, or the claim can't be made.
+    Home,
+    /// The block is over its size budget.
+    Budget,
+    /// Reading the session's folder took over [`DEADLINE`].
+    Timeout,
+    /// Any other error from a record, the index or the workspace.
+    Io,
+}
+
+impl HookError {
+    fn why(self) -> Why {
+        match self {
+            HookError::Input => Why::Input,
+            HookError::Config => Why::Config,
+            HookError::Home => Why::Home,
+            HookError::Budget => Why::Budget,
+            HookError::Timeout => Why::Timeout,
+            HookError::Io => Why::Io,
+        }
+    }
+}
+
+impl From<CoreError> for HookError {
+    /// Where the variant tells the cause; a config load maps its errors to
+    /// [`HookError::Config`] at the call.
+    fn from(err: CoreError) -> Self {
+        match err {
+            CoreError::OverBudget { .. } => HookError::Budget,
+            CoreError::InvalidSessionId(_) => HookError::Input,
+            CoreError::Toml(_) | CoreError::Refused(_) => HookError::Config,
+            _ => HookError::Io,
+        }
+    }
+}
+
+/// How a run that didn't fail ended.
+#[derive(Debug, PartialEq, Eq)]
+enum Ending {
+    /// What to print on stdout; [`HookRun::bytes`] holds the block's size.
+    Printed(String),
+    /// Nothing in scope to give.
+    Empty,
+    Skipped(Why),
+    EngineTooOld,
+}
+
+/// The log line as the run learns it: filled as the checks pass, so a run
+/// that fails or panics half-way still logs what it knew.
+struct Draft {
+    /// The home the line goes to, once known.
+    home: Option<PathBuf>,
+    /// Whether the run may create `logs/`: not when there is no config.
+    create_logs: bool,
+    /// Whether a start passed the `format.json` check, and so sweeps.
+    sweep: bool,
+    run: HookRun,
 }
 
 pub fn run(command: Command) -> ExitCode {
-    if let Command::SessionStart { plugin: true, .. } = command {
-        // Silent on every error: a plugin hook runs in every session.
-        let _ = plugin_session_start();
+    // hippo's own model runs: nothing at all, not even a line.
+    if std::env::var_os(hippo_core::model::RUNNER_ENV).is_some_and(|v| !v.is_empty()) {
         return ExitCode::SUCCESS;
     }
-    if let Command::SessionStart {
-        rules_only: true, ..
-    } = command
+    // Only the start of OpenCode, dsh and Cursor goes through the hook.
+    if !command.is_start()
+        && matches!(
+            command.agent(),
+            AgentArg::Opencode | AgentArg::Dsh | AgentArg::Cursor
+        )
     {
-        if let Err(err) = rules_only_session_start() {
-            eprintln!("hippo hook: {}", one_line(&format!("{err:#}")));
-        }
         return ExitCode::SUCCESS;
     }
-    let result = match command.agent() {
-        AgentArg::ClaudeCode => hook(command),
-        AgentArg::Codex => codex_hook(command, Hooked::Codex),
-        AgentArg::Gemini => codex_hook(command, Hooked::Gemini),
-        AgentArg::Cursor => cursor_hook(command),
+    panic::set_hook(Box::new(|_| {}));
+    let begun = Instant::now();
+    let mut draft = Draft {
+        home: None,
+        create_logs: true,
+        sweep: false,
+        run: HookRun::new(
+            time::OffsetDateTime::now_utc(),
+            RowAgent::from(command.agent()).as_str(),
+            "",
+            command.event(),
+        ),
     };
-    if let Err(err) = result {
-        eprintln!("hippo hook: {}", one_line(&format!("{err:#}")));
-    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| serve(&command, &mut draft)));
+    finish(result, draft, begun);
     ExitCode::SUCCESS
 }
 
-fn hook(command: Command) -> Result<()> {
-    let mut stdin = String::new();
-    io::stdin().read_to_string(&mut stdin)?;
-    let input: Value = serde_json::from_str(&stdin)?;
-    let id = input
-        .get("session_id")
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow!("the hook input has no session_id"))?;
-    let (cfg, workspace) = super::load()?;
-    match command {
-        // Start the session, print parts 1 to 4 and the rules, and record
-        // their size.
-        Command::SessionStart { .. } => {
-            // One write of the record, after the compile; a compile error
-            // still leaves the started record.
-            let pending = sessions::begin(&workspace, Tool::ClaudeCode, id, None)?;
-            let compiled = context::compile(
-                &workspace,
-                None,
-                None,
-                None,
-                Some(pending.session()),
-                workspace.budget_bytes,
-                PartSelection::Required,
-            );
-            let mut compiled = match compiled {
-                Ok(compiled) => compiled,
-                Err(err) => {
-                    pending.save_started()?;
-                    return Err(err.into());
-                }
-            };
-            let rules = add_rules(&cfg, &workspace, &mut compiled);
-            add_ask(&cfg, &workspace, &mut compiled);
-            let text = compiled.text();
-            print!("{text}");
-            pending.finish(compiled.bytes, &text)?;
-            started(&cfg, id, "claude-code", rules, text.len());
-        }
-        // On the first prompt only: parts 5 and 6 within what is left of
-        // the budget, then the prompt becomes the task.
-        Command::Prompt { .. } => {
-            let Some(session) = sessions::get(&workspace, id)? else {
-                return Ok(());
-            };
-            let prompt = input
-                .get("prompt")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            if session.task_seen {
-                if let Some(text) = new_topic(&cfg, &workspace, id, "claude-code", prompt)? {
-                    print!("{text}");
-                }
-                return Ok(());
-            }
-            // The repository the session works in: the hook's `cwd`, else
-            // this process's directory.
-            let cwd = input
-                .get("cwd")
-                .and_then(Value::as_str)
-                .map(std::path::PathBuf::from)
-                .or_else(|| std::env::current_dir().ok());
-            let repo = cwd.and_then(|dir| context::rank::repo_name(&dir, &workspace.root));
-            let budget = workspace
-                .budget_bytes
-                .saturating_sub(session.context_bytes_at_start);
-            let compiled = context::compile(
-                &workspace,
-                None,
-                Some(prompt),
-                repo.as_deref(),
-                None,
-                budget,
-                PartSelection::Optional,
-            )?;
-            let text = compiled.text();
-            print!("{text}");
-            for line in compiled.omitted_lines() {
-                eprintln!("{line}");
-            }
-            sessions::set_task_seen_and_context(&workspace, id, prompt, Some(&text))?;
-            first_prompt(&cfg, id, "claude-code", prompt, &compiled, text.len());
-        }
-        Command::SessionEnd { .. } => {
-            sessions::end(&workspace, id, &[], None, None)?;
+/// Prints what a run gave, once, then writes its line and sweeps.
+fn finish(
+    result: std::thread::Result<Result<Ending, HookError>>,
+    mut draft: Draft,
+    begun: Instant,
+) {
+    let (outcome, why, out) = ending(result);
+    if out.is_none() {
+        draft.run.rules.clear();
+        draft.run.notes.clear();
+        draft.run.bytes = 0;
+    }
+    if let Some(out) = out {
+        let mut stdout = io::stdout().lock();
+        let _ = stdout.write_all(out.as_bytes());
+        let _ = stdout.flush();
+    }
+    draft.run.outcome = outcome;
+    draft.run.why = why;
+    draft.run.ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
+    if let Some(home) = &draft.home {
+        hook_log::append(home, &draft.run, draft.create_logs);
+        if draft.sweep {
+            let _ = panic::catch_unwind(|| hook_log::sweep(home, SystemTime::now()));
         }
     }
-    Ok(())
+}
+
+/// The outcome, the reason and what to print, for a run's result.
+fn ending(
+    result: std::thread::Result<Result<Ending, HookError>>,
+) -> (Outcome, Option<Why>, Option<String>) {
+    match result {
+        Ok(Ok(Ending::Printed(out))) => (Outcome::Delivered, None, Some(out)),
+        Ok(Ok(Ending::Empty)) => (Outcome::Empty, None, None),
+        Ok(Ok(Ending::Skipped(why))) => (Outcome::Skipped, Some(why), None),
+        Ok(Ok(Ending::EngineTooOld)) => (Outcome::EngineTooOld, None, None),
+        Ok(Err(err)) => (Outcome::Error, Some(err.why()), None),
+        Err(_) => (Outcome::Error, Some(Why::Panic), None),
+    }
+}
+
+/// The run: its checks, then its agent's path.
+fn serve(command: &Command, d: &mut Draft) -> Result<Ending, HookError> {
+    let dirs = AgentDirs::from_env();
+    d.home = hippo_home(&dirs);
+    let input = read_input();
+    let agent = command.agent();
+    name_session(agent, input.as_ref().ok(), d);
+    if agent == AgentArg::ClaudeCode {
+        d.run.profile = input
+            .as_ref()
+            .ok()
+            .and_then(|i| claude_profile(i, &dirs))
+            .map(|p| profile_name(&p));
+    } else {
+        d.run.profile = Some(RowAgent::from(agent).as_str().to_owned());
+    }
+    let home = d.home.clone().ok_or(HookError::Home)?;
+    let cfg = match Config::load_quiet_in(&home) {
+        Ok(cfg) => cfg,
+        Err(CoreError::NotSetUp(_)) => {
+            d.create_logs = false;
+            return Ok(Ending::Skipped(Why::NoConfig));
+        }
+        Err(_) => return Err(HookError::Config),
+    };
+    let input = input?;
+    if config::home_format(&home).format > config::HOME_FORMAT {
+        return Ok(Ending::EngineTooOld);
+    }
+    d.sweep = command.is_start();
+    let run = Run {
+        cfg: &cfg,
+        dirs: &dirs,
+        input: &input,
+    };
+    match agent {
+        AgentArg::ClaudeCode => run.claude_code(command, d),
+        AgentArg::Codex => run.codex(command, Hooked::Codex, d),
+        AgentArg::Gemini => run.codex(command, Hooked::Gemini, d),
+        AgentArg::Cursor => run.cursor(d),
+        AgentArg::Opencode => run.plugin_start(RowAgent::OpenCode, d),
+        AgentArg::Dsh => run.plugin_start(RowAgent::Dsh, d),
+    }
+}
+
+/// `$HIPPO_HOME` when set and not empty, else `~/.hippo`.
+fn hippo_home(dirs: &AgentDirs) -> Option<PathBuf> {
+    match std::env::var_os("HIPPO_HOME") {
+        Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
+        _ => dirs.user_home.as_ref().map(|h| h.join(".hippo")),
+    }
+}
+
+/// stdin, read to its end, as JSON: up to [`INPUT_LIMIT`] bytes.
+fn read_input() -> Result<Value, HookError> {
+    let mut bytes = Vec::new();
+    io::stdin()
+        .take(INPUT_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| HookError::Input)?;
+    if bytes.len() as u64 > INPUT_LIMIT {
+        return Err(HookError::Input);
+    }
+    serde_json::from_slice(&bytes).map_err(|_| HookError::Input)
+}
+
+fn text<'a>(input: &'a Value, key: &str) -> Option<&'a str> {
+    input
+        .get(key)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+}
+
+/// A random id for an input with none: it joins nothing, takes no claim
+/// and begins no record.
+fn generated() -> String {
+    ulid::Ulid::generate().to_string().to_lowercase()
+}
+
+/// Fills the line's session, its source and the input's `source`, as the
+/// agent's adapter names the session.
+fn name_session(agent: AgentArg, input: Option<&Value>, d: &mut Draft) {
+    let raw = input.and_then(|i| text(i, "session_id"));
+    d.run.source = input.and_then(|i| text(i, "source")).map(str::to_owned);
+    let (session, source) = match agent {
+        AgentArg::ClaudeCode => match raw {
+            Some(raw) => (raw.to_owned(), IdSource::Input),
+            None => (generated(), IdSource::Generated),
+        },
+        AgentArg::Cursor => cursor_id(input),
+        _ => {
+            let name = RowAgent::from(agent).as_str();
+            match raw.and_then(|raw| adapters::session_id(name, raw)) {
+                Some(id) => (id, IdSource::Input),
+                None => (generated(), IdSource::Generated),
+            }
+        }
+    };
+    d.run.session = session;
+    d.run.id_source = source;
+}
+
+/// Cursor's session: its `session_id`, else its `conversation_id`, as
+/// `cursor-<id>`.
+fn cursor_id(input: Option<&Value>) -> (String, IdSource) {
+    let named = |key: &str| {
+        input
+            .and_then(|i| text(i, key))
+            .and_then(|raw| adapters::session_id("cursor", raw))
+    };
+    if let Some(id) = named("session_id") {
+        (id, IdSource::Input)
+    } else if let Some(id) = named("conversation_id") {
+        (id, IdSource::ConversationId)
+    } else {
+        (generated(), IdSource::Generated)
+    }
+}
+
+/// The Claude Code profile a session runs in: the folder above the
+/// `projects` folder its `transcript_path` is in, else `$CLAUDE_CONFIG_DIR`,
+/// else `~/.claude`.
+fn claude_profile(input: &Value, dirs: &AgentDirs) -> Option<PathBuf> {
+    text(input, "transcript_path")
+        .and_then(|t| hooks::claude_profile_dir(Path::new(t)))
+        .or_else(|| hooks::default_claude_profile(dirs))
+}
+
+/// A profile's name: `default` for `~/.claude`, the suffix for
+/// `~/.claude-<name>`, else the folder's name.
+fn profile_name(dir: &Path) -> String {
+    hippo_core::rollup::profile_of("claude-code", dir)
+        .or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| dir.display().to_string())
+}
+
+/// The session's folder: the input's `cwd`, else `CLAUDE_PROJECT_DIR`,
+/// else this process's folder.
+fn session_folder(input: &Value) -> Result<PathBuf, HookError> {
+    text(input, "cwd")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("CLAUDE_PROJECT_DIR")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        })
+        .or_else(|| std::env::current_dir().ok())
+        .ok_or(HookError::Input)
+}
+
+/// Where a session is, and whether a hook nearer to it already gives its
+/// block.
+struct Place {
+    resolved: Resolved,
+    /// Set by the stand-down walk: the profile or a project settings file
+    /// on the way up runs the full hook (or, for rules-only, the profile
+    /// enables hippo's plugin).
+    hooked: bool,
+}
+
+impl Place {
+    fn served(&self) -> bool {
+        self.resolved.workspace.is_some()
+    }
+
+    fn kind(&self) -> ScopeKind {
+        match self.resolved.at {
+            Where::Repository(_) => ScopeKind::Repository,
+            Where::Workspace => ScopeKind::Workspace,
+            Where::Person => ScopeKind::Person,
+        }
+    }
+
+    /// The repository the first prompt names: the main root's folder name,
+    /// or none when it is the workspace's own folder.
+    fn repo(&self) -> Option<String> {
+        let root = self.resolved.main_root.as_deref()?;
+        if self.resolved.workspace.as_deref() == Some(root) {
+            return None;
+        }
+        root.file_name().map(|n| n.to_string_lossy().into_owned())
+    }
+}
+
+/// What the stand-down walk checks: the profile's settings file, and
+/// whether a profile that enables hippo's plugin also stands the run down.
+struct Walk {
+    profile_settings: Option<PathBuf>,
+    plugin_too: bool,
+}
+
+impl Walk {
+    fn hooked(&self, resolved: &Resolved, workspace: Option<&Path>, home: Option<&Path>) -> bool {
+        let reads = |f: &Path, plugin: bool| {
+            scope::read_small(f).is_some_and(|t| {
+                hooks::text_runs_session_start(&t) || (plugin && hooks::text_enables_plugin(&t))
+            })
+        };
+        if let Some(f) = &self.profile_settings {
+            if reads(f, self.plugin_too) {
+                return true;
+            }
+        }
+        project_settings(resolved, workspace, home)
+            .iter()
+            .any(|f| reads(f, false))
+    }
+}
+
+/// The project settings files Claude Code reads for a session:
+/// `.claude/settings.json` and `.claude/settings.local.json` of each folder
+/// from the session's up to its checkout's top (the folder itself outside a
+/// repository), on to the workspace's folder when that is an ancestor of
+/// it, and never at or above `$HOME`.
+fn project_settings(
+    resolved: &Resolved,
+    workspace: Option<&Path>,
+    home: Option<&Path>,
+) -> Vec<PathBuf> {
+    let Some(folder) = resolved.folder.as_deref() else {
+        return Vec::new();
+    };
+    let mut top = resolved
+        .checkout
+        .as_deref()
+        .filter(|c| folder.starts_with(c))
+        .unwrap_or(folder);
+    if let Some(ws) = workspace {
+        if folder.starts_with(ws) && top.starts_with(ws) {
+            top = ws;
+        }
+    }
+    let home = home.map(|h| h.canonicalize().unwrap_or_else(|_| h.to_path_buf()));
+    let mut files = Vec::new();
+    for at in folder.ancestors() {
+        if home.as_deref().is_some_and(|h| h.starts_with(at)) {
+            break;
+        }
+        files.push(at.join(".claude/settings.json"));
+        files.push(at.join(".claude/settings.local.json"));
+        if at == top {
+            break;
+        }
+    }
+    files
+}
+
+/// The configured workspace's canonical folder, read under the deadline:
+/// none when it is missing, can't be read in time, or isn't configured.
+fn workspace_path(cfg: &Config) -> Option<PathBuf> {
+    let cfg = cfg.clone();
+    scope::within(move || scope::canonical_workspace(&cfg), DEADLINE)
+        .ok()
+        .flatten()
+}
+
+/// Resolves the session's folder, and walks for a nearer hook when asked,
+/// all under the deadline.
+fn locate(
+    cfg: &Config,
+    dirs: &AgentDirs,
+    folder: PathBuf,
+    walk: Option<Walk>,
+) -> Result<Place, HookError> {
+    locate_with(cfg, dirs, walk, move |ws, home| {
+        scope::resolve(ws, &folder, home)
+    })
+}
+
+/// [`locate`] for Cursor's several roots.
+fn locate_roots(cfg: &Config, dirs: &AgentDirs, roots: Vec<PathBuf>) -> Result<Place, HookError> {
+    locate_with(cfg, dirs, None, move |ws, home| {
+        scope::resolve_roots(ws, &roots, home)
+    })
+}
+
+fn locate_with(
+    cfg: &Config,
+    dirs: &AgentDirs,
+    walk: Option<Walk>,
+    resolve: impl FnOnce(Option<&Path>, Option<&Path>) -> Resolved + Send + 'static,
+) -> Result<Place, HookError> {
+    let workspace = workspace_path(cfg);
+    let home = dirs.user_home.clone();
+    deadline(DEADLINE, move || {
+        let resolved = resolve(workspace.as_deref(), home.as_deref());
+        let hooked =
+            walk.is_some_and(|w| w.hooked(&resolved, workspace.as_deref(), home.as_deref()));
+        Place { resolved, hooked }
+    })
+}
+
+/// `f` on a second thread, or [`HookError::Timeout`] past `limit`.
+fn deadline<T: Send + 'static>(
+    limit: Duration,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, HookError> {
+    scope::within(f, limit).map_err(|_| HookError::Timeout)
+}
+
+/// The served workspace, loaded only once a run is found served.
+fn load_workspace(cfg: &Config) -> Result<Workspace, HookError> {
+    Workspace::load(cfg).map_err(|_| HookError::Config)
+}
+
+/// Takes the claim of `of`, unless the session's id is generated: `Some`
+/// when another run took it within the window, and the run stops.
+fn claim(cfg: &Config, d: &Draft, of: ClaimOf) -> Result<Option<Ending>, HookError> {
+    if d.run.id_source == IdSource::Generated {
+        return Ok(None);
+    }
+    match hook_log::claim(&cfg.home, &d.run.session, of, SystemTime::now()) {
+        Ok(Claim::New) => Ok(None),
+        Ok(Claim::Taken) => Ok(Some(Ending::Skipped(Why::Claimed))),
+        Err(_) => Err(HookError::Home),
+    }
+}
+
+fn start_claim(cfg: &Config, d: &Draft) -> Result<Option<Ending>, HookError> {
+    claim(
+        cfg,
+        d,
+        ClaimOf::Start(hook_log::source_token(d.run.source.as_deref())),
+    )
+}
+
+/// A sub-agent's input carries `agent_id`.
+fn is_subagent(input: &Value) -> bool {
+    input.get("agent_id").is_some_and(|v| !v.is_null())
+}
+
+/// `out` to print for a block of `text`, or nothing when the block is
+/// empty; the line's size is the block's.
+fn deliver(d: &mut Draft, text: &str, out: impl FnOnce(&str) -> String) -> Ending {
+    if text.trim().is_empty() {
+        return Ending::Empty;
+    }
+    d.run.bytes = text.len();
+    Ending::Printed(out(text))
+}
+
+fn raw(text: &str) -> String {
+    text.to_owned()
 }
 
 /// An agent whose hooks work as Codex's do: JSON on stdin with
@@ -230,9 +635,11 @@ impl Hooked {
         }
     }
 
-    /// The session id hippo and the agent's adapter give the session.
-    fn id(self, raw: &str) -> String {
-        format!("{}-{raw}", self.tool().as_str())
+    fn row(self) -> RowAgent {
+        match self {
+            Hooked::Codex => RowAgent::Codex,
+            Hooked::Gemini => RowAgent::Gemini,
+        }
     }
 
     fn prompt_event(self) -> &'static str {
@@ -243,229 +650,423 @@ impl Hooked {
     }
 }
 
-/// A Codex or Gemini CLI hook. Nothing is printed or written unless hippo
-/// has a workspace and the session's `cwd` is in it; a sub-agent's prompt,
-/// a later prompt, and a session hippo did not start are passed over.
-fn codex_hook(command: Command, agent: Hooked) -> Result<()> {
-    let mut stdin = String::new();
-    io::stdin().read_to_string(&mut stdin)?;
-    let input: Value = serde_json::from_str(&stdin)?;
-    let raw = input
-        .get("session_id")
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow!("the hook input has no session_id"))?;
-    let config = match Config::load() {
-        Ok(config) => config,
-        Err(hippo_core::error::Error::NotSetUp(_)) => return Ok(()),
-        Err(err) => return Err(err.into()),
-    };
-    let id = agent.id(raw);
-    let cwd = input.get("cwd").and_then(Value::as_str).map(PathBuf::from);
-    let workspace = match &config.workspace {
-        Some(_) => Some(Workspace::load(&config)?),
-        None => None,
-    };
-    let inside = match (&workspace, &cwd) {
-        (Some(ws), Some(cwd)) => canonical(cwd).starts_with(canonical(&ws.root)),
-        _ => false,
-    };
-    let (Some(workspace), true) = (workspace, inside) else {
-        // Outside the workspace: the machine rules at the start, nothing
-        // else.
-        let top = input.get("agent_id").is_none_or(Value::is_null);
-        if matches!(command, Command::SessionStart { .. }) && top {
-            let (text, rules) = machine_rules(&config);
-            print_codex_context("SessionStart", &text);
-            if !text.is_empty() {
-                log_injection(
-                    &config,
-                    &id,
-                    agent.tool().as_str(),
-                    "rules-only",
-                    rules,
-                    Vec::new(),
-                    text.len(),
-                );
-            }
-        }
-        return Ok(());
-    };
-    let Some(cwd) = cwd else { return Ok(()) };
-    match command {
-        Command::SessionStart { .. } => {
-            let pending = sessions::begin(&workspace, agent.tool(), &id, None)?;
-            let compiled = context::compile(
-                &workspace,
-                None,
-                None,
-                None,
-                Some(pending.session()),
-                workspace.budget_bytes,
-                PartSelection::Required,
-            );
-            let mut compiled = match compiled {
-                Ok(compiled) => compiled,
-                Err(err) => {
-                    pending.save_started()?;
-                    return Err(err.into());
-                }
-            };
-            let rules = add_rules(&config, &workspace, &mut compiled);
-            if input.get("agent_id").is_none_or(Value::is_null) {
-                add_ask(&config, &workspace, &mut compiled);
-            }
-            let text = compiled.text();
-            print_codex_context("SessionStart", &text);
-            pending.finish(compiled.bytes, &text)?;
-            started(&config, &id, agent.tool().as_str(), rules, text.len());
-        }
-        Command::Prompt { .. } => {
-            if input.get("agent_id").is_some_and(|v| !v.is_null()) {
-                return Ok(());
-            }
-            let Some(session) = sessions::get(&workspace, &id)? else {
-                return Ok(());
-            };
-            if session.derived {
-                return Ok(());
-            }
-            let prompt = input
-                .get("prompt")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            if session.task_seen {
-                if let Some(text) =
-                    new_topic(&config, &workspace, &id, agent.tool().as_str(), prompt)?
-                {
-                    print_codex_context(agent.prompt_event(), &text);
-                }
-                return Ok(());
-            }
-            let repo = context::rank::repo_name(&cwd, &workspace.root);
-            let budget = workspace
-                .budget_bytes
-                .saturating_sub(session.context_bytes_at_start);
-            let compiled = context::compile(
-                &workspace,
-                None,
-                Some(prompt),
-                repo.as_deref(),
-                None,
-                budget,
-                PartSelection::Optional,
-            )?;
-            let text = compiled.text();
-            print_codex_context(agent.prompt_event(), &text);
-            for line in compiled.omitted_lines() {
-                eprintln!("{line}");
-            }
-            sessions::set_task_seen_and_context(&workspace, &id, prompt, Some(&text))?;
-            first_prompt(
-                &config,
-                &id,
-                agent.tool().as_str(),
-                prompt,
-                &compiled,
-                text.len(),
-            );
-        }
-        Command::SessionEnd { .. } => {
-            let Some(session) = sessions::get(&workspace, &id)? else {
-                return Ok(());
-            };
-            if session.derived {
-                return Ok(());
-            }
-            let handoff = input
-                .get("transcript_path")
-                .and_then(Value::as_str)
-                .and_then(|path| last_assistant_text(agent, Path::new(path)));
-            sessions::end_with_derived_handoff(&workspace, &id, handoff.as_deref())?;
-        }
-    }
-    Ok(())
+/// How a path prints a block: raw (Claude Code), or as Codex's JSON for
+/// an event.
+#[derive(Clone, Copy)]
+enum Printer {
+    Raw,
+    Codex(&'static str),
 }
 
-/// A Cursor hook: `session-start` prints the required parts as Cursor's
-/// `sessionStart` output when a workspace root of the session is in
-/// hippo's workspace; everything else does nothing.
-fn cursor_hook(command: Command) -> Result<()> {
-    if !matches!(command, Command::SessionStart { .. }) {
-        return Ok(());
+impl Printer {
+    fn print(self, d: &mut Draft, text: &str) -> Ending {
+        match self {
+            Printer::Raw => deliver(d, text, raw),
+            Printer::Codex(event) => deliver(d, text, |t| codex_context(event, t)),
+        }
     }
-    let mut stdin = String::new();
-    io::stdin().read_to_string(&mut stdin)?;
-    let input: Value = serde_json::from_str(&stdin)?;
-    let config = match Config::load() {
-        Ok(config) => config,
-        Err(hippo_core::error::Error::NotSetUp(_)) => return Ok(()),
-        Err(err) => return Err(err.into()),
-    };
-    let session = input
-        .get("session_id")
-        .or_else(|| input.get("conversation_id"))
-        .and_then(Value::as_str)
-        .map(|s| format!("cursor-{s}"))
-        .unwrap_or_else(|| "cursor".to_owned());
-    let workspace = match &config.workspace {
-        Some(_) => Some(Workspace::load(&config)?),
-        None => None,
-    };
-    let inside = workspace.as_ref().is_some_and(|ws| {
-        let root = canonical(&ws.root);
-        input
+}
+
+/// Codex's hook output for `event`: JSON, so a block that starts with `[`
+/// or `{` is not mistaken for broken JSON output.
+fn codex_context(event: &str, text: &str) -> String {
+    let output = serde_json::json!({
+        "hookSpecificOutput": {"hookEventName": event, "additionalContext": text}
+    });
+    format!("{output}\n")
+}
+
+/// The checks passed: what every path reads.
+struct Run<'a> {
+    cfg: &'a Config,
+    dirs: &'a AgentDirs,
+    input: &'a Value,
+}
+
+impl Run<'_> {
+    fn excluded(&self, agent: RowAgent, dir: Option<&Path>) -> bool {
+        hooks::is_excluded(self.cfg, self.dirs, agent, dir)
+    }
+
+    /// The Claude Code path: the full hook, the plugin and rules-only.
+    fn claude_code(&self, command: &Command, d: &mut Draft) -> Result<Ending, HookError> {
+        if guard::payload_agent("claude-code", self.input) == "cursor" {
+            let (session, source) = cursor_id(Some(self.input));
+            d.run.agent = RowAgent::Cursor.as_str().to_owned();
+            d.run.profile = Some(RowAgent::Cursor.as_str().to_owned());
+            d.run.session = session;
+            d.run.id_source = source;
+            return Ok(Ending::Skipped(Why::HookedElsewhere));
+        }
+        let profile = claude_profile(self.input, self.dirs);
+        if self.excluded(RowAgent::ClaudeCode, profile.as_deref()) {
+            return Ok(Ending::Skipped(Why::Excluded));
+        }
+        let folder = session_folder(self.input)?;
+        match command {
+            Command::SessionStart { plugin: true, .. } => {
+                self.plugin(profile.as_deref(), folder, d)
+            }
+            Command::SessionStart {
+                rules_only: true, ..
+            } => self.rules_only(profile.as_deref(), folder, d),
+            Command::SessionStart { .. } => {
+                if let Some(end) = start_claim(self.cfg, d)? {
+                    return Ok(end);
+                }
+                let place = locate(self.cfg, self.dirs, folder, None)?;
+                d.run.scope = Some(LoggedScope { kind: place.kind() });
+                if !place.served() {
+                    let (text, rules) = machine_rules(self.cfg);
+                    d.run.rules = ids(&rules);
+                    return Ok(deliver(d, &text, raw));
+                }
+                self.start_record(Tool::ClaudeCode, true, Printer::Raw, d)
+            }
+            Command::Prompt { .. } => self.prompt(None, folder, Printer::Raw, d),
+            Command::SessionEnd { .. } => self.end(None, folder, d),
+        }
+    }
+
+    /// A served start of Claude Code, Codex or Gemini CLI: the workspace's
+    /// required parts and rules (and the ask about pending rules, for a
+    /// top-level session), and a session record unless the id is
+    /// generated.
+    fn start_record(
+        &self,
+        tool: Tool,
+        ask: bool,
+        printer: Printer,
+        d: &mut Draft,
+    ) -> Result<Ending, HookError> {
+        let ws = load_workspace(self.cfg)?;
+        let generated = d.run.id_source == IdSource::Generated;
+        let pending = if generated {
+            None
+        } else {
+            Some(sessions::begin(&ws, tool, &d.run.session, None)?)
+        };
+        // One write of the record, after the compile; a compile error
+        // still leaves the started record.
+        let compiled = context::compile(
+            &ws,
+            None,
+            None,
+            None,
+            pending.as_ref().map(|p| p.session()),
+            ws.budget_bytes,
+            PartSelection::Required,
+        );
+        let mut compiled = match compiled {
+            Ok(compiled) => compiled,
+            Err(err) => {
+                if let Some(pending) = pending {
+                    pending.save_started()?;
+                }
+                return Err(err.into());
+            }
+        };
+        let rules = add_rules(self.cfg, &ws, &mut compiled);
+        if ask {
+            add_ask(self.cfg, &ws, &mut compiled);
+        }
+        let text = compiled.text();
+        if let Some(pending) = pending {
+            pending.finish(compiled.bytes, &text)?;
+            // The session's topic state begins with the rules it carries.
+            let state = Topic {
+                rules: rules.clone(),
+                ..Topic::default()
+            };
+            let _ = state.save(&self.cfg.home, &d.run.session);
+        }
+        d.run.rules = ids(&rules);
+        Ok(printer.print(d, &text))
+    }
+
+    /// hippo's Claude Code plugin: the workspace's required parts with its
+    /// rules where the workspace serves the session (`start`), the machine
+    /// rules elsewhere (`rules-only`), read-only; it stands down for the
+    /// full hook.
+    fn plugin(
+        &self,
+        profile: Option<&Path>,
+        folder: PathBuf,
+        d: &mut Draft,
+    ) -> Result<Ending, HookError> {
+        let walk = Walk {
+            profile_settings: profile.map(hooks::claude_settings_path),
+            plugin_too: false,
+        };
+        let place = locate(self.cfg, self.dirs, folder, Some(walk))?;
+        d.run.scope = Some(LoggedScope { kind: place.kind() });
+        d.run.event = if place.served() {
+            Event::Start
+        } else {
+            Event::RulesOnly
+        };
+        if place.hooked {
+            return Ok(Ending::Skipped(Why::HookedElsewhere));
+        }
+        if let Some(end) = start_claim(self.cfg, d)? {
+            return Ok(end);
+        }
+        if !place.served() {
+            let (text, rules) = machine_rules(self.cfg);
+            d.run.rules = ids(&rules);
+            return Ok(deliver(d, &text, raw));
+        }
+        let ws = load_workspace(self.cfg)?;
+        let text = required_block(self.cfg, &ws, d)?;
+        Ok(deliver(d, &text, raw))
+    }
+
+    /// The Claude Code user hook: every kept rule where the workspace
+    /// serves the session, the machine rules elsewhere; it stands down for
+    /// the full hook and for hippo's plugin.
+    fn rules_only(
+        &self,
+        profile: Option<&Path>,
+        folder: PathBuf,
+        d: &mut Draft,
+    ) -> Result<Ending, HookError> {
+        let walk = Walk {
+            profile_settings: profile.map(hooks::claude_settings_path),
+            plugin_too: true,
+        };
+        let place = locate(self.cfg, self.dirs, folder, Some(walk))?;
+        d.run.scope = Some(LoggedScope { kind: place.kind() });
+        if place.hooked {
+            return Ok(Ending::Skipped(Why::HookedElsewhere));
+        }
+        if let Some(end) = start_claim(self.cfg, d)? {
+            return Ok(end);
+        }
+        let (text, rules) = if place.served() {
+            let ws = load_workspace(self.cfg)?;
+            let rules = lessons::kept_rules(&self.cfg.home, Some(&ws));
+            let refs: Vec<&lessons::Rule> = rules.iter().collect();
+            let (t, ids) = context::rules_text(&refs, self.cfg.remember.rules_budget());
+            (if t.is_empty() { t } else { t + "\n" }, ids)
+        } else {
+            machine_rules(self.cfg)
+        };
+        d.run.rules = ids(&rules);
+        Ok(deliver(d, &text, raw))
+    }
+
+    /// A Codex or Gemini CLI hook.
+    fn codex(&self, command: &Command, agent: Hooked, d: &mut Draft) -> Result<Ending, HookError> {
+        let home = match agent {
+            Hooked::Codex => self.dirs.codex_home.as_deref(),
+            Hooked::Gemini => None,
+        };
+        if self.excluded(agent.row(), home) {
+            return Ok(Ending::Skipped(Why::Excluded));
+        }
+        let folder = session_folder(self.input)?;
+        let top = !is_subagent(self.input);
+        match command {
+            Command::SessionStart { .. } => {
+                if let Some(end) = start_claim(self.cfg, d)? {
+                    return Ok(end);
+                }
+                let place = locate(self.cfg, self.dirs, folder, None)?;
+                d.run.scope = Some(LoggedScope { kind: place.kind() });
+                let printer = Printer::Codex("SessionStart");
+                if place.served() {
+                    return self.start_record(agent.tool(), top, printer, d);
+                }
+                // Outside a served workspace: the machine rules, to a
+                // top-level session.
+                if !top {
+                    return Ok(Ending::Empty);
+                }
+                let (text, rules) = machine_rules(self.cfg);
+                d.run.rules = ids(&rules);
+                Ok(printer.print(d, &text))
+            }
+            Command::Prompt { .. } => {
+                self.prompt(Some(agent), folder, Printer::Codex(agent.prompt_event()), d)
+            }
+            Command::SessionEnd { .. } => self.end(Some(agent), folder, d),
+        }
+    }
+
+    /// A prompt: passed over in a sub-agent, nothing outside a served
+    /// workspace; inside it, claimed, then the first prompt records the
+    /// task with the relevant notes, and a later one gives a new topic's
+    /// notes and rules.
+    fn prompt(
+        &self,
+        agent: Option<Hooked>,
+        folder: PathBuf,
+        printer: Printer,
+        d: &mut Draft,
+    ) -> Result<Ending, HookError> {
+        if is_subagent(self.input) {
+            return Ok(Ending::Empty);
+        }
+        let place = locate(self.cfg, self.dirs, folder, None)?;
+        d.run.scope = Some(LoggedScope { kind: place.kind() });
+        if !place.served() {
+            return Ok(Ending::Empty);
+        }
+        let prompt = text(self.input, "prompt").unwrap_or_default();
+        if let Some(end) = claim(self.cfg, d, ClaimOf::Prompt(prompt))? {
+            return Ok(end);
+        }
+        let ws = load_workspace(self.cfg)?;
+        let id = d.run.session.clone();
+        let Some(session) = sessions::get(&ws, &id)? else {
+            return Ok(Ending::Empty);
+        };
+        if agent.is_some() && session.derived {
+            return Ok(Ending::Empty);
+        }
+        // A later prompt: a new topic's notes and rules, if any. The first
+        // prompt is told by the record's `task_seen`, not the topic state,
+        // which is swept after 14 days.
+        if session.task_seen {
+            let Some(t) = topic::next(self.cfg, &ws, &id, prompt)? else {
+                return Ok(Ending::Empty);
+            };
+            d.run.event = Event::Topic;
+            d.run.rules = ids(&t.rules);
+            d.run.notes = t.notes;
+            return Ok(printer.print(d, &t.text));
+        }
+        // The first prompt: parts 5 and 6 within what is left of the
+        // budget, then the prompt becomes the task.
+        let budget = ws
+            .budget_bytes
+            .saturating_sub(session.context_bytes_at_start);
+        let repo = place.repo();
+        let compiled = context::compile(
+            &ws,
+            None,
+            Some(prompt),
+            repo.as_deref(),
+            None,
+            budget,
+            PartSelection::Optional,
+        )?;
+        let text = compiled.text();
+        sessions::set_task_seen_and_context(&ws, &id, prompt, Some(&text))?;
+        first_prompt(self.cfg, &id, prompt, &compiled);
+        d.run.notes.clone_from(&compiled.relevant);
+        Ok(printer.print(d, &text))
+    }
+
+    /// A session end: the record ends, if there is one (for Codex and
+    /// Gemini CLI, with the last assistant message as a derived handoff).
+    fn end(
+        &self,
+        agent: Option<Hooked>,
+        folder: PathBuf,
+        d: &mut Draft,
+    ) -> Result<Ending, HookError> {
+        let place = locate(self.cfg, self.dirs, folder, None)?;
+        d.run.scope = Some(LoggedScope { kind: place.kind() });
+        if !place.served() {
+            return Ok(Ending::Empty);
+        }
+        let ws = load_workspace(self.cfg)?;
+        let id = d.run.session.clone();
+        let Some(session) = sessions::get(&ws, &id)? else {
+            return Ok(Ending::Empty);
+        };
+        match agent {
+            None => {
+                sessions::end(&ws, &id, &[], None, None)?;
+            }
+            Some(agent) => {
+                if session.derived {
+                    return Ok(Ending::Empty);
+                }
+                let handoff = text(self.input, "transcript_path")
+                    .and_then(|path| last_assistant_text(agent, Path::new(path)));
+                sessions::end_with_derived_handoff(&ws, &id, handoff.as_deref())?;
+            }
+        }
+        Ok(Ending::Empty)
+    }
+
+    /// Cursor's `sessionStart`: the workspace's required parts and rules
+    /// for the first of its roots the workspace serves, the machine rules
+    /// otherwise; read-only.
+    fn cursor(&self, d: &mut Draft) -> Result<Ending, HookError> {
+        if self.excluded(RowAgent::Cursor, None) {
+            return Ok(Ending::Skipped(Why::Excluded));
+        }
+        if let Some(end) = start_claim(self.cfg, d)? {
+            return Ok(end);
+        }
+        let roots: Vec<PathBuf> = self
+            .input
             .get("workspace_roots")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
-            .any(|dir| canonical(Path::new(dir)).starts_with(&root))
-    });
-    let (text, rules, event) = match (workspace, inside) {
-        (Some(workspace), true) => {
-            let mut compiled = context::compile(
-                &workspace,
-                None,
-                None,
-                None,
-                None,
-                workspace.budget_bytes,
-                PartSelection::Required,
-            )?;
-            let rules = add_rules(&config, &workspace, &mut compiled);
-            (compiled.text(), rules, "start")
-        }
-        _ => {
-            let (text, rules) = machine_rules(&config);
-            (text, rules, "rules-only")
-        }
-    };
-    if !text.trim().is_empty() {
-        println!("{}", serde_json::json!({ "additional_context": text }));
-        log_injection(
-            &config,
-            &session,
-            "cursor",
-            event,
-            rules,
-            Vec::new(),
-            text.len(),
-        );
+            .map(PathBuf::from)
+            .collect();
+        let place = locate_roots(self.cfg, self.dirs, roots)?;
+        d.run.scope = Some(LoggedScope { kind: place.kind() });
+        let text = if place.served() {
+            let ws = load_workspace(self.cfg)?;
+            required_block(self.cfg, &ws, d)?
+        } else {
+            let (text, rules) = machine_rules(self.cfg);
+            d.run.rules = ids(&rules);
+            text
+        };
+        Ok(deliver(d, &text, |t| {
+            format!("{}\n", serde_json::json!({ "additional_context": t }))
+        }))
     }
-    Ok(())
+
+    /// The OpenCode and dsh plugins' start: the workspace's required parts
+    /// and rules where it serves the session, the machine rules elsewhere,
+    /// raw; no record and no ask, since those plugins send no prompt or
+    /// session end.
+    fn plugin_start(&self, agent: RowAgent, d: &mut Draft) -> Result<Ending, HookError> {
+        if self.excluded(agent, None) {
+            return Ok(Ending::Skipped(Why::Excluded));
+        }
+        let folder = session_folder(self.input)?;
+        if let Some(end) = start_claim(self.cfg, d)? {
+            return Ok(end);
+        }
+        let place = locate(self.cfg, self.dirs, folder, None)?;
+        d.run.scope = Some(LoggedScope { kind: place.kind() });
+        let text = if place.served() {
+            let ws = load_workspace(self.cfg)?;
+            required_block(self.cfg, &ws, d)?
+        } else {
+            let (text, rules) = machine_rules(self.cfg);
+            d.run.rules = ids(&rules);
+            text
+        };
+        Ok(deliver(d, &text, raw))
+    }
 }
 
-/// Prints `text` as Codex's hook output for `event`: JSON, so a block
-/// that starts with `[` or `{` is not mistaken for broken JSON output.
-/// Nothing is printed for an empty text.
-fn print_codex_context(event: &str, text: &str) {
-    if text.trim().is_empty() {
-        return;
-    }
-    let output = serde_json::json!({
-        "hookSpecificOutput": {"hookEventName": event, "additionalContext": text}
-    });
-    println!("{output}");
+/// The workspace's required parts with its rules, read-only: what the
+/// plugins and Cursor give a served session.
+fn required_block(cfg: &Config, ws: &Workspace, d: &mut Draft) -> Result<String, HookError> {
+    let mut compiled = context::compile(
+        ws,
+        None,
+        None,
+        None,
+        None,
+        ws.budget_bytes,
+        PartSelection::Required,
+    )?;
+    let rules = add_rules(cfg, ws, &mut compiled);
+    d.run.rules = ids(&rules);
+    Ok(compiled.text())
 }
 
 /// The last assistant message of the Codex or Gemini CLI transcript at
@@ -486,141 +1087,12 @@ fn last_assistant_text(agent: Hooked, path: &Path) -> Option<String> {
     Some(hippo_core::redact::redact(&turn.text).as_str().to_owned())
 }
 
-/// The plugin's session start: the required parts, read-only, when hippo
-/// has a workspace, the session's directory is in it, and no settings file
-/// Claude Code reads for it already runs `hippo hook session-start`.
-fn plugin_session_start() -> Result<()> {
-    let mut stdin = String::new();
-    io::stdin().read_to_string(&mut stdin)?;
-    let input: Value = serde_json::from_str(&stdin).unwrap_or(Value::Null);
-    let config = Config::load()?;
-    let session = input
-        .get("session_id")
-        .and_then(Value::as_str)
-        .unwrap_or("plugin")
-        .to_owned();
-    let dir = input
-        .get("cwd")
-        .and_then(Value::as_str)
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("CLAUDE_PROJECT_DIR").map(PathBuf::from))
-        .or_else(|| std::env::current_dir().ok())
-        .ok_or_else(|| anyhow!("no session directory"))?;
-    let dir = canonical(&dir);
-    let workspace = match &config.workspace {
-        Some(_) => Some(Workspace::load(&config)?),
-        None => None,
-    };
-    let Some(workspace) = workspace.filter(|ws| dir.starts_with(canonical(&ws.root))) else {
-        // Outside the workspace: the machine rules, unless the user hook
-        // gives them.
-        if user_settings().is_some_and(|f| hooks::file_runs_rules_only(&f)) {
-            return Ok(());
-        }
-        let (text, rules) = machine_rules(&config);
-        print!("{text}");
-        if !text.is_empty() {
-            log_injection(
-                &config,
-                &session,
-                "plugin",
-                "rules-only",
-                rules,
-                Vec::new(),
-                text.len(),
-            );
-        }
-        return Ok(());
-    };
-    let root = canonical(&workspace.root);
-    if already_hooked(&dir, &root) {
-        return Ok(());
-    }
-    let mut compiled = context::compile(
-        &workspace,
-        None,
-        None,
-        None,
-        None,
-        workspace.budget_bytes,
-        PartSelection::Required,
-    )?;
-    let rules = add_rules(&config, &workspace, &mut compiled);
-    let text = compiled.text();
-    print!("{text}");
-    log_injection(
-        &config,
-        &session,
-        "plugin",
-        "start",
-        rules,
-        Vec::new(),
-        text.len(),
-    );
-    Ok(())
-}
-
-/// The Claude Code user hook (`hippo hooks install --user`): the machine
-/// rules outside the workspace; inside it, nothing when a workspace hook
-/// gives the whole block, else every kept rule. No session record.
-fn rules_only_session_start() -> Result<()> {
-    let mut stdin = String::new();
-    io::stdin().read_to_string(&mut stdin)?;
-    let input: Value = serde_json::from_str(&stdin).unwrap_or(Value::Null);
-    let config = match Config::load() {
-        Ok(config) => config,
-        Err(hippo_core::error::Error::NotSetUp(_)) => return Ok(()),
-        Err(err) => return Err(err.into()),
-    };
-    let session = input
-        .get("session_id")
-        .and_then(Value::as_str)
-        .unwrap_or("user-hook")
-        .to_owned();
-    let dir = input
-        .get("cwd")
-        .and_then(Value::as_str)
-        .map(PathBuf::from)
-        .or_else(|| std::env::current_dir().ok())
-        .map(|d| canonical(&d));
-    let workspace = match &config.workspace {
-        Some(_) => Workspace::load(&config).ok(),
-        None => None,
-    };
-    let inside = match (&workspace, &dir) {
-        (Some(ws), Some(dir)) => dir.starts_with(canonical(&ws.root)),
-        _ => false,
-    };
-    let (text, rules) = match (&workspace, inside, &dir) {
-        (Some(ws), true, Some(dir)) => {
-            let root = canonical(&ws.root);
-            if already_hooked(dir, &root) {
-                return Ok(());
-            }
-            let rules = lessons::kept_rules(&config.home, Some(ws));
-            let refs: Vec<&lessons::Rule> = rules.iter().collect();
-            let (t, ids) = context::rules_text(&refs, config.remember.rules_budget());
-            (if t.is_empty() { t } else { t + "\n" }, ids)
-        }
-        _ => machine_rules(&config),
-    };
-    print!("{text}");
-    if !text.is_empty() {
-        log_injection(
-            &config,
-            &session,
-            "claude-code",
-            "rules-only",
-            rules,
-            Vec::new(),
-            text.len(),
-        );
-    }
-    Ok(())
-}
-
 // ---------------------------------------------------------------------------
-// Rules, topics and the delivery log
+// Rules and topics
+
+fn ids(rules: &[ulid::Ulid]) -> Vec<String> {
+    rules.iter().map(ToString::to_string).collect()
+}
 
 /// Adds the kept rules to a workspace start block; their ids.
 fn add_rules(cfg: &Config, ws: &Workspace, compiled: &mut Compiled) -> Vec<ulid::Ulid> {
@@ -651,57 +1123,9 @@ fn machine_rules(cfg: &Config) -> (String, Vec<ulid::Ulid>) {
     (text + "\n", ids)
 }
 
-/// Logs a delivery in the hook log; a hook never fails on it. The
-/// plugin's runs are Claude Code's.
-fn log_injection(
-    cfg: &Config,
-    session: &str,
-    agent: &str,
-    event: &str,
-    rules: Vec<ulid::Ulid>,
-    notes: Vec<PathBuf>,
-    bytes: usize,
-) {
-    let agent = if agent == "plugin" {
-        "claude-code"
-    } else {
-        agent
-    };
-    let mut run = HookRun::new(
-        time::OffsetDateTime::now_utc(),
-        agent,
-        session,
-        Event::from(event),
-    );
-    run.rules = rules.iter().map(ToString::to_string).collect();
-    run.notes = notes;
-    run.bytes = bytes;
-    hook_log::append(&cfg.home, &run, true);
-}
-
-/// After a start block: the session's topic state begins with the rules it
-/// carries, old state, claims and log months are swept, and the delivery
-/// is logged.
-fn started(cfg: &Config, session: &str, agent: &str, rules: Vec<ulid::Ulid>, bytes: usize) {
-    hook_log::sweep(&cfg.home, std::time::SystemTime::now());
-    let state = Topic {
-        rules: rules.clone(),
-        ..Topic::default()
-    };
-    let _ = state.save(&cfg.home, session);
-    log_injection(cfg, session, agent, "start", rules, Vec::new(), bytes);
-}
-
 /// After the first prompt's notes: they join the topic state, with the
 /// prompt's terms.
-fn first_prompt(
-    cfg: &Config,
-    session: &str,
-    agent: &str,
-    prompt: &str,
-    compiled: &Compiled,
-    bytes: usize,
-) {
+fn first_prompt(cfg: &Config, session: &str, prompt: &str, compiled: &Compiled) {
     let mut state = Topic::load(&cfg.home, session).unwrap_or_default();
     state.changed(
         &lessons::detect::key_terms(prompt),
@@ -709,60 +1133,205 @@ fn first_prompt(
     );
     state.notes.extend(compiled.relevant.iter().cloned());
     let _ = state.save(&cfg.home, session);
-    if bytes > 0 {
-        log_injection(
-            cfg,
-            session,
-            agent,
-            "prompt",
-            Vec::new(),
-            compiled.relevant.clone(),
-            bytes,
-        );
-    }
 }
 
-/// A later prompt: the notes and rules of a new topic
-/// ([`topic::next`]), logged when there are any.
-fn new_topic(
-    cfg: &Config,
-    ws: &Workspace,
-    session: &str,
-    agent: &str,
-    prompt: &str,
-) -> Result<Option<String>> {
-    let Some(t) = topic::next(cfg, ws, session, prompt)? else {
-        return Ok(None);
-    };
-    log_injection(cfg, session, agent, "topic", t.rules, t.notes, t.text.len());
-    Ok(Some(t.text))
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// The user's Claude Code `settings.json` (`$CLAUDE_CONFIG_DIR`, else
-/// `~/.claude`).
-fn user_settings() -> Option<PathBuf> {
-    hooks::default_claude_profile(&hooks::AgentDirs::from_env())
-        .map(|d| hooks::claude_settings_path(&d))
-}
-
-fn canonical(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
-}
-
-/// Whether a settings file Claude Code reads for a session in `dir` already
-/// runs `hippo hook session-start`: `.claude/settings.json` and
-/// `.claude/settings.local.json` of every folder from `dir` up to the
-/// workspace `root`, and the user's `settings.json` (`$CLAUDE_CONFIG_DIR`,
-/// else `~/.claude`).
-fn already_hooked(dir: &Path, root: &Path) -> bool {
-    let mut files = Vec::new();
-    for folder in dir.ancestors() {
-        files.push(folder.join(".claude/settings.json"));
-        files.push(folder.join(".claude/settings.local.json"));
-        if folder == root {
-            break;
+    fn draft() -> Draft {
+        Draft {
+            home: None,
+            create_logs: true,
+            sweep: false,
+            run: HookRun::new(
+                time::OffsetDateTime::now_utc(),
+                "codex",
+                "codex-s",
+                Event::Start,
+            ),
         }
     }
-    files.extend(user_settings());
-    files.iter().any(|f| hooks::file_runs_session_start(f))
+
+    #[test]
+    fn a_read_past_the_deadline_is_a_timeout_logged_with_nothing_printed() {
+        let slow = deadline(Duration::from_millis(20), || {
+            std::thread::sleep(Duration::from_millis(400));
+            1
+        });
+        assert_eq!(slow, Err(HookError::Timeout));
+        let quick = deadline(Duration::from_secs(5), || 2);
+        assert_eq!(quick, Ok(2));
+        let (outcome, why, out) = ending(Ok(slow.map(|_| Ending::Empty)));
+        assert_eq!(outcome, Outcome::Error);
+        assert_eq!(why, Some(Why::Timeout));
+        assert_eq!(out, None);
+    }
+
+    #[test]
+    fn a_missing_workspace_path_is_no_workspace_not_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg: Config = toml::from_str("").unwrap();
+        cfg.workspace = Some(dir.path().join("gone"));
+        assert_eq!(workspace_path(&cfg), None);
+        cfg.workspace = None;
+        assert_eq!(workspace_path(&cfg), None);
+        cfg.workspace = Some(dir.path().to_path_buf());
+        assert_eq!(
+            workspace_path(&cfg),
+            Some(dir.path().canonicalize().unwrap())
+        );
+    }
+
+    #[test]
+    fn every_ending_logs_its_outcome_and_only_a_delivery_prints() {
+        let cases = [
+            (
+                Ok(Ok(Ending::Printed("block".into()))),
+                Outcome::Delivered,
+                None,
+                true,
+            ),
+            (Ok(Ok(Ending::Empty)), Outcome::Empty, None, false),
+            (
+                Ok(Ok(Ending::Skipped(Why::Claimed))),
+                Outcome::Skipped,
+                Some(Why::Claimed),
+                false,
+            ),
+            (
+                Ok(Ok(Ending::EngineTooOld)),
+                Outcome::EngineTooOld,
+                None,
+                false,
+            ),
+            (
+                Ok(Err(HookError::Budget)),
+                Outcome::Error,
+                Some(Why::Budget),
+                false,
+            ),
+        ];
+        for (result, outcome, why, prints) in cases {
+            let (o, w, out) = ending(result);
+            assert_eq!((o, w, out.is_some()), (outcome, why, prints));
+        }
+        let panicked = panic::catch_unwind(|| -> Result<Ending, HookError> { panic!("boom") });
+        assert_eq!(ending(panicked).1, Some(Why::Panic));
+    }
+
+    #[test]
+    fn core_errors_map_to_their_reason() {
+        let over = CoreError::OverBudget {
+            required_bytes: 2,
+            budget: 1,
+        };
+        assert_eq!(HookError::from(over), HookError::Budget);
+        assert_eq!(
+            HookError::from(CoreError::InvalidSessionId("../x".into())),
+            HookError::Input
+        );
+        assert_eq!(
+            HookError::from(CoreError::Refused("newer".into())),
+            HookError::Config
+        );
+        assert_eq!(HookError::from(CoreError::MissingIndex), HookError::Io);
+        assert_eq!(
+            HookError::from(CoreError::Io(io::Error::other("x"))),
+            HookError::Io
+        );
+    }
+
+    #[test]
+    fn an_empty_block_is_empty_and_a_delivery_records_its_size() {
+        let mut d = draft();
+        assert_eq!(deliver(&mut d, "  \n", raw), Ending::Empty);
+        assert_eq!(d.run.bytes, 0);
+        let out = Printer::Codex("SessionStart").print(&mut d, "[rules]");
+        assert_eq!(d.run.bytes, 7);
+        let Ending::Printed(out) = out else {
+            panic!("{out:?}")
+        };
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["hookSpecificOutput"]["additionalContext"], "[rules]");
+    }
+
+    #[test]
+    fn the_walk_climbs_to_the_checkout_then_the_workspace_and_never_reaches_home() {
+        let resolved = |folder: &str, checkout: Option<&str>| Resolved {
+            at: Where::Person,
+            workspace: None,
+            folder: Some(PathBuf::from(folder)),
+            main_root: None,
+            checkout: checkout.map(PathBuf::from),
+        };
+        let folders = |files: Vec<PathBuf>| {
+            let mut f: Vec<PathBuf> = files
+                .into_iter()
+                .map(|p| p.parent().unwrap().parent().unwrap().to_path_buf())
+                .collect();
+            f.dedup();
+            f
+        };
+        let p = |s: &str| PathBuf::from(s);
+        // In a repository: up to its top.
+        let r = resolved("/w/repo/src/a", Some("/w/repo"));
+        assert_eq!(
+            folders(project_settings(&r, None, None)),
+            [p("/w/repo/src/a"), p("/w/repo/src"), p("/w/repo")]
+        );
+        // On to the workspace's folder when it is an ancestor.
+        assert_eq!(
+            folders(project_settings(&r, Some(Path::new("/w")), None)),
+            [p("/w/repo/src/a"), p("/w/repo/src"), p("/w/repo"), p("/w")]
+        );
+        // A worktree outside the workspace stops at its own top.
+        let t = resolved("/t/wt/x", Some("/t/wt"));
+        assert_eq!(
+            folders(project_settings(&t, Some(Path::new("/w")), None)),
+            [p("/t/wt/x"), p("/t/wt")]
+        );
+        // No repository: the folder alone.
+        let n = resolved("/w/notes/a", None);
+        assert_eq!(folders(project_settings(&n, None, None)), [p("/w/notes/a")]);
+        // Never at or above $HOME.
+        let h = resolved("/home/me", None);
+        assert!(project_settings(&h, None, Some(Path::new("/home/me"))).is_empty());
+        let under = resolved("/home/me/repo/a", Some("/home/me/repo"));
+        assert_eq!(
+            folders(project_settings(
+                &under,
+                Some(Path::new("/home")),
+                Some(Path::new("/home/me"))
+            )),
+            [p("/home/me/repo/a"), p("/home/me/repo")]
+        );
+    }
+
+    #[test]
+    fn the_first_prompt_names_the_main_root_unless_it_is_the_workspace() {
+        let place = |main: Option<&str>, ws: Option<&str>| Place {
+            resolved: Resolved {
+                at: Where::Workspace,
+                workspace: ws.map(PathBuf::from),
+                folder: None,
+                main_root: main.map(PathBuf::from),
+                checkout: None,
+            },
+            hooked: false,
+        };
+        assert_eq!(
+            place(Some("/w/app"), Some("/w")).repo().as_deref(),
+            Some("app")
+        );
+        assert_eq!(place(Some("/w"), Some("/w")).repo(), None);
+        assert_eq!(place(None, Some("/w")).repo(), None);
+    }
+
+    #[test]
+    fn a_profile_is_named_as_the_rollup_names_it() {
+        assert_eq!(profile_name(Path::new("/u/.claude")), "default");
+        assert_eq!(profile_name(Path::new("/u/.claude-work")), "work");
+        assert_eq!(profile_name(Path::new("/u/profiles/alt")), "alt");
+    }
 }
