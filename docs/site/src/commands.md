@@ -26,7 +26,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`incidents`](#hippo-incidents) | What went wrong, which agent did it, at which step |
 | [`xray`](#hippo-xray) | What context a session was given and used |
 | [`show`](#hippo-show) | Print a session, a day, a proposal or a note's receipts |
-| [`view`](#hippo-view) | What Hippo.app's Morning, Brain and Guard show, as text or JSON |
+| [`view`](#hippo-view) | The night's Morning, Brain and Guard, as text or JSON |
 | [`resume`](#hippo-resume) | Print the command that resumes a session, with a short handoff |
 | [`brief`](#hippo-brief) | The start block for a new agent on a task |
 | [`card`](#hippo-card) | The day as one image to share: numbers and a date, no names |
@@ -132,7 +132,7 @@ Without `--sources-only` it runs your `model_command` ([Security and privacy](se
 hippo fleet [--json]
 ```
 
-Today's sessions: live, stopped at a usage limit, or finished, and the headroom left on each Claude profile. With no session today it says so and names `hippo show day <date>`. `--json` prints one JSON object; its `recent` lists the last five finished sessions, each with one line on how it ended (`Merged #212.`, `Done. "Typecheck is clean." has no run behind it.`) and a `mark` (`ok`, `unverified`, `bad` or empty), as Hippo.app's Agents view shows them.
+Today's sessions: live, stopped at a usage limit, or finished, and the headroom left on each Claude profile. With no session today it says so and names `hippo show day <date>`. `--json` prints one JSON object; its `recent` lists the last five finished sessions, each with one line on how it ended (`Merged #212.`, `Done. "Typecheck is clean." has no run behind it.`) and a `mark` (`ok`, `unverified`, `bad` or empty), as `hippo fleet` shows them.
 
 ## hippo incidents
 
@@ -357,7 +357,7 @@ hippo view guard [--days N] [--json]
 hippo view counts [--json]
 ```
 
-Read-only. The models behind Hippo.app's views ([the night map](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/app-night-map.md)): `--json` prints what the app draws, and the site's live demo is generated from it. Text output is a short summary of the same.
+Read-only. The night's models ([the night map](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/app-night-map.md)): `--json` prints what a reader draws, and the site's live demo is generated from it. Text output is a short summary of the same.
 
 | Subcommand | What it holds |
 |---|---|
@@ -404,7 +404,7 @@ Shows or changes one setting in `config.toml` or `.hippo/hippo.toml`. It prints 
 
 | Subcommand | Does |
 |---|---|
-| `show` | Prints the settings the desktop app's Settings reads. |
+| `show` | Prints every setting with its value and where it comes from. |
 | `set` | Sets `ingest_interval_minutes`, `dream_at`, `budget_bytes`, `lessons` (`on` or `off`), `snapshot_keep_days`, `model_command`, `member`, `share_lessons`, `auto_keep` (`on` keeps a reviewed rule seen in 3 or more sessions without asking; `hippo lessons undo` takes it back), `rules_budget_bytes` or `reinject_every`; `role.<role> <runner>` and `fallback.<role> 'a,b'` set [runners](#hippo-runners)' roles; `guard.fail`, `guard.timeout_ms`, `guard_note`, `team.inbox` and `min_hippo_version` set the security settings, which also raises `min_hippo_version` to 0.6.0 and adds `workspace_id` (a loosening then waits for [`hippo accept`](#hippo-accept)). `share_lessons` other than `off`, `auto_keep` and `memory_sources` need you at a terminal. |
 | `unset` | Removes a key's line, so its default applies. |
 | `add`, `remove` | Add or remove a value of a list: `transcript_roots`, `exclude_roots`, `required_notes`, `passes_off`. |
@@ -468,7 +468,7 @@ hippo accept
 hippo accept --list
 ```
 
-Accepts, on this machine, the security settings in `.hippo/hippo.toml` and the guard rules that a change has loosened ([the accept rule](security.md#the-accept-rule)). It lists each one (the value in force and the value in the file) and asks. It needs a terminal on stdin and stdout and refuses when an agent's marker is in its environment; there is no `--yes`. `--list` only lists, and anyone may run it. `hippo guard accept` is the same command. Hippo.app's Settings › Health has the same as Accept… on the `accept` row.
+Accepts, on this machine, the security settings in `.hippo/hippo.toml` and the guard rules that a change has loosened ([the accept rule](security.md#the-accept-rule)). It lists each one (the value in force and the value in the file) and asks. It needs a terminal on stdin and stdout and refuses when an agent's marker is in its environment; there is no `--yes`. `--list` only lists, and anyone may run it. `hippo guard accept` is the same command.
 
 ## hippo guard
 
@@ -508,16 +508,6 @@ hippo mcp install --client <cursor|claude-desktop|gemini|windsurf|zed|vscode|cla
 ```
 
 `hippo mcp` is an MCP server over stdio, started by an MCP client such as Cursor, Gemini CLI or Zed. Its tools are `hippo_context`, `hippo_recall`, `hippo_ask`, `hippo_day` and `hippo_incidents`, each returning the text of the matching command, redacted; `--allow-write` adds `hippo_note_correction`, which queues a correction to the Inbox after a fresh-context review. `hippo mcp install` prints the client's configuration entry for hippo, and with `--write` merges it into the client's file after a backup. See [Any MCP client](mcp.md).
-
-## hippo app
-
-```text
-hippo app install [--version <version>] [--dir <folder>]
-hippo app uninstall
-hippo app status
-```
-
-Hippo.app on macOS ([Install › Hippo.app](install.md#hippoapp-macos)). `install` downloads `Hippo-<version>-macos.tar.gz` and its `.sha256` from the GitHub release of this hippo's version (or `--version`) with `curl`, refuses it unless the checksum matches and the bundle inside is that version, puts `Hippo.app` in `~/Applications` (or `--dir`), replacing the one there, and records it under `app` in `~/.hippo/install.json`. `HIPPO_BASE_URL` names another folder of release files, as for `install.sh`. `status` prints the recorded version and path and exits 1 when the bundle's binary is no longer the one checked; `hippo doctor` shows the same as its `app` row. `uninstall` removes the recorded bundle and its record, and nothing it did not install. hippo never changes a file's quarantine attribute. Elsewhere than macOS each exits 1.
 
 ## hippo hook
 

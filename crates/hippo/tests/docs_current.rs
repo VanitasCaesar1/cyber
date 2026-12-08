@@ -13,10 +13,11 @@ use std::process::Command;
 /// per line with a trailing comma, so that a pull request that adds or
 /// reverts a name touches no other pull request's lines.
 #[rustfmt::skip]
-const REMOVED: [&str; 3] = [
+const REMOVED: [&str; 4] = [
     "hippo-feed",
     "hippo_feed",
     "feed-local",
+    "app/hippo-app",
 ];
 
 /// Folders whose files are not read, relative to the root, with a trailing

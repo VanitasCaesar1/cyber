@@ -5,8 +5,7 @@
 The agents hippo knows are `KNOWN` in crates/hippo-view/src/night/mod.rs
 (code, tool, name, mark file). For each one this checks:
 
-- brand/agents/<file>.svg exists, and Hippo.app's copy
-  (app/hippo-app/icons/agent-<file>.svg) is the same file;
+- brand/agents/<file>.svg exists;
 - the live demo (docs/site/demo/demo.js) draws its code with exactly that
   mark from one table assigned once, and knows no code hippo does not;
 - every agent mark on the landing page (`<i class="ag" title="<name>">`)
@@ -54,9 +53,6 @@ for code, _tool, name, stem in known:
     marks[stem] = inner(text)
     if not marks[stem]:
         fail(f"{name}: {brand.relative_to(root)} has no drawing")
-    app = root / "app/hippo-app/icons" / f"agent-{stem}.svg"
-    if not app.is_file() or app.read_bytes() != brand.read_bytes():
-        fail(f"{name}: {app.relative_to(root)} is not the same file as {brand.relative_to(root)}")
 
 # The live demo's marks.
 demo = (root / "docs/site/demo/demo.js").read_text()
@@ -113,4 +109,4 @@ if errors:
     for e in errors:
         print(f"error: {e}", file=sys.stderr)
     sys.exit(1)
-print(f"agent marks: {len(known)} known agents, each drawn with its own mark in brand/, the app, the demo ({len(agents)} agents in its data) and the landing page ({seen} marks)")
+print(f"agent marks: {len(known)} known agents, each drawn with its own mark in brand/, the demo ({len(agents)} agents in its data) and the landing page ({seen} marks)")

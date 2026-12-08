@@ -143,7 +143,7 @@ impl Agent {
 
 /// The folders the agents keep their settings in: the user's home,
 /// `$CLAUDE_CONFIG_DIR` and Codex's home. The CLI fills it once from its
-/// environment ([`AgentDirs::from_env`]); tests, the demo and Hippo.app
+/// environment ([`AgentDirs::from_env`]); tests and the demo
 /// pass their own, so nothing below reads the process's environment.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct AgentDirs {

@@ -604,7 +604,7 @@ fn check(file: File, text: &str, ws_root: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-/// What `hippo config show` prints: the settings Hippo.app's Settings reads.
+/// What `hippo config show` prints: the settings a desktop app's Settings reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Shown {
     pub config: PathBuf,

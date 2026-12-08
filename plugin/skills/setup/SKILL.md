@@ -25,6 +25,4 @@ Set up hippo for the user, in this order. Keep your messages short.
 
 6. **Nightly, only on a yes.** Ask whether hippo should run on a schedule: ingest every 10 minutes, and the night pass at 03:30, which runs the user's own `claude` CLI to draft note fixes and rules and a second call to check each one. Run `hippo schedule install` only if they say yes. Otherwise nothing runs on its own.
 
-7. **The app, on macOS, only on a yes.** If `hippo app` exists (`hippo app --help` succeeds), ask whether to install Hippo.app; on a yes, run `hippo app install` and show what it printed.
-
-8. **Done.** Say: start a new session in this project and it begins with hippo's start block. Then run `hippo` and show the overview it prints (the last active day). Add two lines: `/hippo:ask <question>` asks whether an agent already solved something, and `/hippo:day` shows a day's work.
+7. **Done.** Say: start a new session in this project and it begins with hippo's start block. Then run `hippo` and show the overview it prints (the last active day). Add two lines: `/hippo:ask <question>` asks whether an agent already solved something, and `/hippo:day` shows a day's work.

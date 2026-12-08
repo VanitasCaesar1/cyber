@@ -204,7 +204,7 @@ pub fn accept_check(pending: &crate::accept::Pending) -> Check {
         "accept",
         Status::Warn,
         format!(
-            "{}; the stricter values stay in force until you run hippo accept (or Accept in the app)",
+            "{}; the stricter values stay in force until you run hippo accept",
             parts.join("; ")
         ),
     )

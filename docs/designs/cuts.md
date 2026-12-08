@@ -18,6 +18,8 @@ hippo 1.0 is about one thing: the memory a person's coding agents start from. Th
 
 Today's desktop app in `app/` is not removed here. The new app replaces it in place ([desktop.md](desktop.md)), so there is always one app to install.
 
+**Amended 2026-12-08.** The maintainer decided to remove today's app now rather than keep it until the new one ships: 1.0 has no desktop app, and the new one comes with 1.1. Pull request 5 removes `app/`, its CI and release jobs, `hippo app` and `install.sh --app`'s download; the `hippo-view` modules only the app used go in pull request 6. `hippo app install` returns with the new app. The paragraphs below keep their words as they were decided.
+
 ## The Problem
 
 *   **Code that ships no feature still costs.** `hippo-feed` is 33 558 lines with its own web server, async runtime, TLS stack and rate limiter. It was never deployed, but every `cargo build --workspace`, `cargo clippy`, `cargo test` and `cargo deny check` compiles and audits it, and every dependency it pulls in is one more advisory to track. It is the only user of `tokio`, `axum`, `rustls`, `ring` and 111 other packages.
@@ -45,6 +47,8 @@ Today's desktop app in `app/` is not removed here. The new app replaces it in pl
 ## Open Questions
 
 None open. The compat check's replacement for `view morning` is `ok "$bin" "$sc" brief --task thumbnail`: `--task` is required on 0.8.6 as on `main`, `thumbnail` is a word in `fixtures/eval/set.toml` and `notes/Thumbnail pipeline.md`, and pull request 3 proves the command against the 0.8.6 release by running the `compat` workflow.
+
+Decided on 2026-12-08: today's app goes now, in its own pull request, not with the new app (see the amendment in the Overview).
 
 Decided: `hippo card` goes, in its own pull request so it can be reverted alone (the parent's open question, answered by the founder on 2026-12-07). The demo, the app screenshots and `hippo view` go together after Stage 5's recording is on the landing page; the feed, `hippo card`, the script move and the compat swap don't wait.
 
@@ -222,6 +226,16 @@ Stacked on pull requests 1 and 3 (the docs check, and the tests that outlive `vi
 *   **Docs check**: add `hippo view`, `#hippo-view`, `demo.html`, `demo-data.sh` and `live demo`.
 *   **Documents**: `docs/site/src/commands.md` line 3 (the count, 28 becomes 27), line 29 (index row) and lines 349–372 (its line 360 names the live demo); `registry.md` line 56 and `contributing.md` line 78 (the live demo); `brand/tokens.json` line 2 and `brand/agents/README.md` line 3; `ROADMAP.md` line 46 (Stage 6 done, worded as in [The docs check](#technical-plan)); `CHANGELOG.md` under "Removed".
 *   **Not removed here**: `brief --json`'s `reaches` (`cmd/brief.rs` line 32), whose only reader today is the demo; `coverage.md` (in review, not yet on main) rebuilds it from a `Delivery`, and the new app reads it.
+
+### Pull request 5: today's desktop app (amended 2026-12-08)
+
+*   **Delete** `app/`, `.github/workflows/app.yml` and `app-release-check.yml`, `crates/hippo/src/cmd/app.rs`, `crates/hippo-core/src/app_install.rs`, `crates/hippo/tests/app.rs` and the app screenshots under `docs/assets/readme/`.
+*   **`release.yml`** loses its app job; **`install.sh --app`** still parses and installs the CLI alone, saying the app is retired; `scripts/release.sh`, `bump-version.sh` and the site's token and agent-mark checks stop reading `app/`.
+*   **Docs**: every page that described the app as present says it is retired, or loses the line; the live demo stays, called a replica of the retired app, until pull request 4. The docs check adds `app/hippo-app`.
+
+### Pull request 6: `hippo-view`'s app-only modules
+
+*   **Delete** the `hippo-view` modules that nothing but the app read once pull request 5 merges, with their tests.
 
 ### Verification
 

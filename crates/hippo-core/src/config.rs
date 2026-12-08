@@ -51,7 +51,7 @@ pub struct Config {
     pub transcript_roots: Vec<String>,
     /// Directories a `transcript_roots` pattern matches that are skipped,
     /// with everything below them: a profile turned
-    /// off in the app. `~` expanded.
+    /// off. `~` expanded.
     #[serde(default)]
     pub exclude_roots: Vec<String>,
     /// The argv hippo runs a model with; the element `{system_prompt}` is

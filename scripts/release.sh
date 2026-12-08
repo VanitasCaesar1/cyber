@@ -62,17 +62,10 @@ fi
 # The docs name the version in two places; both must be this release's.
 grep -qx "hippo $version" "$root/docs/site/src/install.md" || die "install.md's sample --version output is not hippo $version"
 grep -q "at version $version\." "$root/docs/site/src/limits.md" || die "limits.md does not say version $version"
-# The app is its own workspace, and its tag build is the last place to learn its
-# version is wrong. Check it here, before the tag.
-app_toml=$root/app/hippo-app/Cargo.toml
-if [ -f "$app_toml" ]; then
-  av=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' "$app_toml")
-  [ "$version" = "$av" ] || die "version $version is not the app's ($av in app/hippo-app/Cargo.toml)"
-fi
-# The release builds use --locked, so hippo's own entries in both lock files
+# The release builds use --locked, so hippo's own entries in the lock file
 # must be this version. Checked by name, offline: a lock file nobody
 # regenerated fails here, before the tag, not in the tag build.
-for lock in Cargo.lock app/Cargo.lock; do
+for lock in Cargo.lock; do
   [ -f "$root/$lock" ] || continue
   bad=$(V=$version perl -0ne 'while (/\nname = "(hippo[-a-z]*)"\nversion = "([^"]+)"/g) { print "$1 $2\n" if $2 ne $ENV{V} }' "$root/$lock")
   [ -z "$bad" ] || { echo "$bad" >&2; die "$lock names the hippo crates above at the wrong version (want $version; run scripts/bump-version.sh)"; }
@@ -94,7 +87,7 @@ if [ "$build" = no ] && [ -z "${GITHUB_ACTIONS:-}" ] && [ -f "$changelog" ]; the
   # scripts/bump-version.sh moves them all.
   previous=$(sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' "$changelog" | grep -vx "$version" | head -n 1)
   if [ -n "$previous" ] && command -v git >/dev/null 2>&1 && git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
-    stale=$(git -C "$root" grep -n -F "$previous" -- . ':!CHANGELOG.md' ':!Cargo.lock' ':!app/Cargo.lock' ':!scripts/bump-version.sh' |
+    stale=$(git -C "$root" grep -n -F "$previous" -- . ':!CHANGELOG.md' ':!Cargo.lock' ':!scripts/bump-version.sh' |
       OLD=$previous perl -ne 'BEGIN { $o = quotemeta $ENV{OLD} }
         next unless /(?<![0-9.])$o(?![0-9]|\.[0-9])/;
         # Allowed on purpose: a design doc that says when something was decided

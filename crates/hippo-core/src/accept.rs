@@ -12,7 +12,7 @@
 //!   accepted value;
 //! - looser: the accepted value stays in force, and the setting is listed
 //!   as waiting, for `doctor`, `hippo guard status` and the app, until the
-//!   person runs `hippo accept` (or presses Accept in the app).
+//!   person runs `hippo accept`.
 //!
 //! With no accepted file, every setting is compared with its default, so a
 //! cloned workspace whose file loosens a setting waits too.
@@ -502,7 +502,7 @@ pub fn person_refusal(command: &str) -> Option<String> {
     }
     if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
         return Some(format!(
-            "{command} asks a question and needs a terminal on stdin and stdout; run it yourself in a terminal (or use Hippo.app)."
+            "{command} asks a question and needs a terminal on stdin and stdout; run it yourself in a terminal."
         ));
     }
     None

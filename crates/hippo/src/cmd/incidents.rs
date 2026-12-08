@@ -327,8 +327,7 @@ fn head(kind: &str, cause: &str) -> String {
     }
 }
 
-/// What the agent said, as the app shows it (`hippo-app`'s
-/// `incidents::said_text`): a Markdown image link `![alt](path)` reads as
+/// What the agent said, as it is shown: a Markdown image link `![alt](path)` reads as
 /// the file's name, or its alt text when the path has none.
 fn said_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len());

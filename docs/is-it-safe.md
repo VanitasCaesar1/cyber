@@ -2,7 +2,7 @@
 
 hippo puts hooks in your agents, can serve an MCP server, runs a binary on a schedule if you ask, and runs a model at night. This page lists exactly what each of those does, so you can decide. It is kept true by a test, `crates/hippo/tests/is_it_safe.rs`, which fails when the code gains a hook, an MCP tool, a program it starts or an outbound host that this page does not name.
 
-Short version: hippo's own code has no HTTP client and opens no network connection. Everything it writes is under `~/.hippo`, your project's `.hippo/` and notes folder, and the agent settings files listed below. Data leaves your machine only through the model command you configure (by default your own `claude -p`, with no tools), `git` when you fetch a pack, and `curl` when you install hippo or Hippo.app.
+Short version: hippo's own code has no HTTP client and opens no network connection. Everything it writes is under `~/.hippo`, your project's `.hippo/` and notes folder, and the agent settings files listed below. Data leaves your machine only through the model command you configure (by default your own `claude -p`, with no tools), `git` when you fetch a pack, and `curl` when you install hippo.
 
 ## Hooks
 
@@ -74,15 +74,12 @@ hippo starts no program from a hook except itself. The commands below start othe
 |---|---|---|
 | The model command (`claude` by default) | `hippo dream` (also `--dry-run` and the scheduled one), `lessons scan`, `lessons propose`, `ask` without `--sources-only`, the pack review in `add` and `packs update`, `eval --with-model`, `doctor --model`, MCP `hippo_note_correction` | The night pass, rule drafts, their reviews and written answers |
 | `sandbox-exec` (macOS) or `bwrap` (Linux) | the model command | A file sandbox around it (see below) |
-| `git` | `hippo add` and `packs update` from a URL; `doctor`; team lessons; Hippo.app's Brief | Fetching a pack over https with hooks off (`init --bare`, `fetch --depth 1`, `ls-tree`, `cat-file`, `diff --no-index`); `rev-parse`, `ls-files`, `check-ignore` for checks; `log -1` and `config user.email` to say who shared a lesson; `remote get-url` |
+| `git` | `hippo add` and `packs update` from a URL; `doctor`; team lessons | Fetching a pack over https with hooks off (`init --bare`, `fetch --depth 1`, `ls-tree`, `cat-file`, `diff --no-index`); `rev-parse`, `ls-files`, `check-ignore` for checks; `log -1` and `config user.email` to say who shared a lesson; `remote get-url` |
 | `launchctl`, `id` | `hippo schedule install`, `uninstall`, `status`; `hippo doctor`; `install.sh` | Loading and unloading the two launchd jobs, `dev.hippo.ingest` and `dev.hippo.dream`, for your user; `doctor` reads each installed job's state (`launchctl print`); `install.sh` reloads a job that runs the binary it replaced |
-| `plutil` | `hippo add`, Hippo.app, `install.sh` | Reading which binary the scheduled night pass runs |
-| `curl`, `tar`, `pgrep` | `hippo app install` | Downloading Hippo.app, unpacking it, telling you to reopen it if it is running |
-| hippo itself | `hippo setup` (`init`, `hooks install`, `ingest`), Hippo.app (the commands behind its buttons) | Running hippo's own steps |
-| `open`, `ps`, `lsof`, `defaults`, `kill` | Hippo.app | Opening a session's thread, terminal or T3 Code; finding a running Codex session's folder; reading Reduce motion; stopping a hippo command it started that ran past its time limit |
-| `claude` or `codex`, in Terminal | Hippo.app's Brief and Guard's Fix with, when you press the button | A new session started with the brief it showed you first |
+| `plutil` | `hippo add`, `install.sh` | Reading which binary the scheduled night pass runs |
+| hippo itself | `hippo setup` (`init`, `hooks install`, `ingest`) | Running hippo's own steps |
 
-Programs hippo starts by a name it does not hard-code: the model command and any `[runners]` you configure (`model.rs`), the hippo binary (`setup.rs`, and the app's `cli.rs`, which also runs the `plutil` it is given).
+Programs hippo starts by a name it does not hard-code: the model command and any `[runners]` you configure (`model.rs`), the hippo binary (`setup.rs`).
 
 ### The model call
 
@@ -98,11 +95,11 @@ What the model is sent: excerpts of the day's sessions (redacted at index time, 
 
 ## Network
 
-hippo's own code opens no connection; none of the CLI's or Hippo.app's crates depend on an HTTP client. Through the programs above:
+hippo's own code opens no connection; none of the CLI's crates depend on an HTTP client. Through the programs above:
 
 - **The model command** reaches its provider (Anthropic for `claude`), under your login.
 - **`git`** reaches the pack's host over https only (`protocol.allow=never`, `https` allowed).
-- **`curl`** reaches `github.com` (and the release-asset hosts it redirects to) for `hippo app install`; `install.sh` reaches `github.com` and `raw.githubusercontent.com`.
+- **`curl`**, in `install.sh` only, reaches `github.com` and `raw.githubusercontent.com`.
 
 Hosts that appear in hippo's code: `github.com` (release downloads and pack and pull-request links), `www.apple.com` (the doctype line of a launchd plist; never fetched), and `example.com` in placeholders. There is no telemetry, no crash reporting and no update check.
 
@@ -115,13 +112,12 @@ Hosts that appear in hippo's code: `github.com` (release downloads and pack and 
 - The hooks files above, merged with what is there (written atomically; a file that is not a JSON object is refused and left alone). `hippo hooks uninstall` removes only hippo's entries.
 - `~/Library/LaunchAgents/dev.hippo.ingest.plist` and `dev.hippo.dream.plist`, by `hippo schedule install` only.
 - MCP client files, by `hippo mcp install --write` only, with a backup.
-- `~/Applications/Hippo.app` (or `--dir`), by `hippo app install` only.
 - `~/.local/bin/hippo`, by `install.sh`.
 - In your project, by `hippo init` (and `hippo setup`): the notes folder and a starter entry note if missing, `.hippo/` with its own `.gitignore`, one line in `.gitignore` and one in `.gitattributes`.
 
 ## Checksums
 
-`install.sh` checks the downloaded release against its published `.sha256` before installing, then records in `~/.hippo/install.json` (mode 0600) the version, the binary's path and its sha256, and the asset's sha256. `hippo app install` adds an `app` entry with the bundle's path and its binary's sha256. `hippo doctor` compares both with what is on disk (its `install` and `app` rows), and warns when a hook or `bin-path` names a different binary.
+`install.sh` checks the downloaded release against its published `.sha256` before installing, then records in `~/.hippo/install.json` (mode 0600) the version, the binary's path and its sha256, and the asset's sha256. `hippo doctor` compares it with what is on disk (its `install` row), and warns when a hook or `bin-path` names a different binary.
 
 To check by hand:
 
@@ -130,8 +126,6 @@ shasum -a 256 ~/.local/bin/hippo            # compare with "sha256" in ~/.hippo/
 curl -fsSL https://github.com/VanitasCaesar1/hippo/releases/download/v<version>/hippo-<version>-<target>.tar.gz.sha256
 hippo doctor
 ```
-
-Hippo.app is signed ad hoc and not notarised: the checksum, not Apple, is what says it is the release's ([app-download.md](designs/app-download.md)).
 
 ## What hippo never does
 

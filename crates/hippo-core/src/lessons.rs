@@ -2071,8 +2071,7 @@ pub fn share_lessons(
 /// The person's consent, given: writes `member` and
 /// `share_lessons = "rules"` to `config.toml`, then shares `lessons`
 /// ([`share_lessons`]). `hippo lessons share` calls it after its terminal
-/// question, Hippo.app after its Share dialog; both show
-/// [`team::consent`] first. Returns the directories written.
+/// question, which shows [`team::consent`] first. Returns the directories written.
 pub fn share_with_consent(
     cfg: &mut Config,
     ws: &Workspace,

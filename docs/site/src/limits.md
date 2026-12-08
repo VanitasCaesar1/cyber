@@ -7,7 +7,7 @@ hippo is early software at version 0.8.6. This page lists what you should expect
 - **Eight tools.** Only Claude Code and Codex transcripts, DeepSeek Harness (dsh) session logs, OpenCode's database, Muse Code session logs, Command Code sessions, Cursor agent transcripts and Gemini CLI sessions are read. Other agents can use hippo through its [MCP server](mcp.md), but their history is not indexed.
 - **One workspace per configuration.** `config.toml` names one workspace.
 - **Sharing a brain is through git.** Several people can commit one workspace; `hippo init` keeps per-person state out of git. Nothing syncs live, each person's dreaming learns only from their own sessions, and `hippo revert` works only on the machine that dreamed the change (git is the undo elsewhere). See [Sharing a brain in a team](sharing.md).
-- **The desktop app is macOS only and early.** Hippo.app (in `app/`; `hippo app install` downloads it, ad-hoc signed and not notarised) has been checked on synthetic data, not in daily use. Everything it shows is also on the command line.
+- **No desktop app.** The first one, Hippo.app, is retired; a new one comes with 1.1. Everything is on the command line.
 - **Hooks only for Claude Code, Codex and Gemini CLI, and a start hook for Cursor.** dsh, OpenCode, Muse Code, Command Code and Cursor sessions are always derived records: no task, no declared notes, and so is a Codex session that did not run hippo's hooks. Nothing should depend on one being declared. The [dsh plugin](https://github.com/VanitasCaesar1/hippo/tree/main/plugins/dsh) gives a dsh session the start block, and the [OpenCode plugin](https://github.com/VanitasCaesar1/hippo/tree/main/plugins/opencode) an OpenCode session, but neither records anything.
 - **Codex runs hippo's hooks only once you trust them.** `hippo hooks install --agent codex` writes them to `$CODEX_HOME/hooks.json`; Codex lists them for review at its next start, and skips them until you trust them there or with `/hooks`. `codex exec` shows no review. A Codex session started before that is read by ingest as before. Windows is not tried.
 - **Scheduling is installed only on macOS** (launchd). Elsewhere `hippo schedule install` prints cron and systemd lines for you to install; hippo cannot see whether they run.
@@ -59,13 +59,11 @@ Redaction is best-effort pattern matching, in both directions: it can miss a sec
 - **One call at a time.** A clone is followed within one call, and across calls only through the disk: a git repository outside the workspace created in the last day. A clone older than a day, or code run from elsewhere, is not counted.
 - **`guard test` cannot tell where a session ran.** The index does not keep a session's folder, so the test applies the team note's rules to every call.
 - **Not a boundary.** An agent with a shell can remove the hook, unset its markers or edit hippo's files with a tool the guard does not see. The accept rule's terminal and marker checks stop casual and injected attempts, not a determined one.
-- **No guard in the desktop app yet.** Hippo.app shows the guard's rows in Settings › Health and accepts there; it has no guard panel per agent.
 
 ## Teams
 
 - **Corrections only, no quotes.** The shared Inbox shares correction lessons whose evidence all ran in the workspace, with no quotes. Failure lessons stay local: their signatures carry paths and commands from a person's machine.
 - **A session's folder must be known.** A session whose transcript does not name its folder counts as outside the workspace, so its lessons stay local.
-- **Hippo.app does not show shared lessons yet.** `hippo lessons` does.
 - **Git is the transport.** Nothing syncs until people pull and push; two people who scan before pulling can make two entries for one lesson, which `dismiss --reason duplicate --of` links.
 
 ## Dreaming
@@ -93,7 +91,7 @@ Redaction is best-effort pattern matching, in both directions: it can miss a sec
 - **No registry lookup by URL.** The 26 first-party packs are listed in the registry. Download `index.json` from the site or build it from a checkout; `hippo add <name> --registry <index.json>` reads a file on your disk ([The registry](registry.md)). Without one, `hippo add` takes a path or a git URL.
 - **No pack by another author.** Every pack so far is by the project's author.
 - **A review is a model's review.** A pack is listed only with a fresh-context review. It is a language model's judgement and not a guarantee.
-- **Web themes load nowhere yet.** The three theme packs install with `hippo add`, and Hippo.app's theme picker lists their desktop themes, but no running site offers their web themes ([Themes](themes.md)).
+- **Web themes load nowhere yet.** The three theme packs install with `hippo add`, but no running site offers their web themes, and no desktop app reads their desktop themes until 1.1 ([Themes](themes.md)).
 - **A pack's reviewer is hippo's, not the pack's.** A pass outside the core pack is reviewed by hippo's own persona, and the pack's persona can only add reasons to reject. Its appends are capped at 2,048 bytes.
 - **Validation is pattern matching.** `hippo packs check` warns about links, shell-shaped text and phrases that look like prompt injection. It cannot tell whether a prompt is wise. Read a pack's prompt before you copy it.
 

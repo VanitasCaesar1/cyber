@@ -1,4 +1,4 @@
-/* The live demo: a web replica of Hippo.app's Morning and Brain (the night
+/* The live demo: a web replica of the retired Hippo.app's Morning and Brain (the night
    map, docs/designs/app-night-map.md), in Hippo.app's tokens (graphite and
    lime). Colours have four meanings: lime is you, the night colour
    (near-white in dark, near-black in light) is the night and the
@@ -155,7 +155,7 @@ h2 { font-size: 22px; line-height: 1.2; font-weight: 700; }
 .bullet.hollow::before { background: none; border: 1.5px solid var(--you-mark); }
 .group-label { color: var(--muted); font-size: 13px; margin: 18px 0 8px; }
 
-/* Brain: the same map as Hippo.app (app/hippo-app/src/ui/night/brain.rs).
+/* Brain: the same map as the retired Hippo.app drew.
    Its controls sit in the header; the map runs to the panel and ends above
    the Ask bar, so nothing floats over it. */
 .mhead { box-sizing: border-box; height: 128px; margin: -26px 0 0 -28px; padding: 14px 28px 0 28px; display: flex; flex-direction: column; gap: 6px; background: var(--canvas); border-bottom: 1px solid var(--line); position: relative; z-index: 7; }
@@ -302,7 +302,7 @@ h2 { font-size: 22px; line-height: 1.2; font-weight: 700; }
 .world .slot.round { border-radius: 18px; }
 @media (prefers-reduced-motion: reduce) { .world .blk, .world .slot { transition: none !important; } }
 
-/* The panel at Hippo.app's sizes (app/hippo-app/src/ui/night/brain.rs, render_note_panel). */
+/* The panel at the retired Hippo.app's sizes. */
 .panel { font-size: 14px; line-height: 1.5; }
 .panel h2 { font-size: 22px; line-height: 27px; }
 .panel .pending p { font-size: 14.5px; line-height: 21px; }

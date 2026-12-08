@@ -132,7 +132,7 @@ fn agent_may_decide(cfg: &hippo_core::config::Config, id: &str) -> Result<()> {
         return Ok(());
     }
     anyhow::bail!(
-        "{id}: hippo did not ask the person about this rule in the last 24 hours, and an agent may only record their answer. Keep or dismiss it yourself in a terminal or in Hippo.app."
+        "{id}: hippo did not ask the person about this rule in the last 24 hours, and an agent may only record their answer. Keep or dismiss it yourself in a terminal."
     )
 }
 

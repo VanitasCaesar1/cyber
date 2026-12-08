@@ -943,7 +943,7 @@ fn a_lesson_from_another_project_stays_local_and_off_shares_nothing() {
         "{:?}",
         scanned.notes
     );
-    // Sharing it, as `hippo lessons share` and Hippo.app's Share do after
+    // Sharing it, as `hippo lessons share` does after
     // the person's yes: the handle and the setting go to config.toml.
     let ready = shareable(&carol, &ws).unwrap();
     assert_eq!(ready.len(), 1);

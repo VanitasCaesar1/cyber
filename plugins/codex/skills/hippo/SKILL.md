@@ -35,9 +35,7 @@ When the user asks to set hippo up, or a command says hippo is not set up:
 
 5. **Nightly, only on a yes.** Ask whether hippo should run on a schedule: ingest every 10 minutes and the night pass at 03:30, which calls the user's own `claude` CLI to draft note fixes and rules and a second call to check each one. Run `hippo schedule install` only if they say yes. Without it, nothing runs on its own.
 
-6. **The app, on macOS, only on a yes.** If `hippo app --help` succeeds, ask whether to install Hippo.app; on a yes, run `hippo app install` and show what it printed.
-
-7. **Done.** Tell the user: Codex lists hippo's three hooks for review the next time it starts; trust them there (or with `/hooks`), then start a new Codex session in this project and it begins with hippo's start block.
+6. **Done.** Tell the user: Codex lists hippo's three hooks for review the next time it starts; trust them there (or with `/hooks`), then start a new Codex session in this project and it begins with hippo's start block.
 
 ## Ask
 
