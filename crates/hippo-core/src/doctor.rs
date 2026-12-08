@@ -26,7 +26,8 @@
 //! only); one of the two launchd jobs missing; an old index or dreaming
 //! success with no job to refresh it; the result of a one-word
 //! `model_command` run, sent only with `hippo doctor --model`. The size of
-//! `snapshots/` is reported.
+//! `snapshots/` is reported. A `workspace path` row warns when `config.toml`
+//! names the workspace by a path that is not the folder's canonical one.
 //!
 //! The `coverage` row: the share of sessions that got their memory over
 //! the last 14 days (`coverage::report`), a warning while a hook gap is
@@ -341,20 +342,40 @@ impl Env {
     }
 }
 
-fn run_with(cfg: &Config, ws: &Workspace, env: &Env) -> Report {
-    let mut checks = vec![
+/// `workspace path`: the path `config.toml` holds is not the folder's own
+/// canonical path (a hand edit, or a symlink repointed since), which the
+/// hooks and the coverage report compare folders against. A folder that is
+/// missing is not this row's warning: the volume may be asleep. No row when
+/// the path is right.
+fn workspace_path_check(workspace: &Path) -> Option<Check> {
+    let canonical = fs::canonicalize(workspace).ok()?;
+    (canonical != workspace).then(|| {
         row(
-            "config",
-            Status::Ok,
+            "workspace path",
+            Status::Warn,
             format!(
-                "{}; workspace {}",
-                cfg.home.join("config.toml").display(),
-                ws.root.display()
+                "config.toml names {}, which resolves to {}; write {} there",
+                workspace.display(),
+                canonical.display(),
+                canonical.display()
             ),
+        )
+    })
+}
+
+fn run_with(cfg: &Config, ws: &Workspace, env: &Env) -> Report {
+    let mut checks = vec![row(
+        "config",
+        Status::Ok,
+        format!(
+            "{}; workspace {}",
+            cfg.home.join("config.toml").display(),
+            ws.root.display()
         ),
-        notes_dir_check(ws),
-        linter_check(ws),
-    ];
+    )];
+    checks.extend(cfg.workspace.as_deref().and_then(workspace_path_check));
+    checks.push(notes_dir_check(ws));
+    checks.push(linter_check(ws));
     let (index_row, index) = index_check(cfg, env);
     checks.push(index_row);
     checks.push(parse_failures_check(index.as_ref()));
@@ -1877,9 +1898,11 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let entry = "---\ntype: policy\n---\n# Start\n\nRead this first.\n";
         write(&root.path().join("notes/START HERE.md"), entry);
+        // Where `hippo init` writes it: the canonical path.
+        let canonical = root.path().canonicalize().unwrap();
         let cfg = Config {
             home: home.path().to_path_buf(),
-            workspace: Some(root.path().to_path_buf()),
+            workspace: Some(canonical.clone()),
             transcript_roots: Vec::new(),
             exclude_roots: Vec::new(),
             model_command: Vec::new(),
@@ -1894,7 +1917,7 @@ mod tests {
             runners: Default::default(),
         };
         let ws = Workspace {
-            root: root.path().to_path_buf(),
+            root: canonical,
             notes_dir: "notes".into(),
             entry_note: "notes/START HERE.md".into(),
             required_notes: Vec::new(),
@@ -2056,6 +2079,36 @@ mod tests {
                 .join("sessions")
                 .join(format!("{}.json", record.id));
         record.save(&path).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_workspace_path_that_is_not_canonical_is_a_warning() {
+        let mut s = setup();
+        // The canonical path, as `init` writes it: no row.
+        let r = report(&s);
+        assert!(r.check("workspace path").is_none(), "{r}");
+
+        // A symlink to the workspace, as a hand edit or a repointed link.
+        let link = s._home.path().join("link-to-workspace");
+        std::os::unix::fs::symlink(&s.ws.root, &link).unwrap();
+        s.cfg.workspace = Some(link.clone());
+        let r = report(&s);
+        assert_eq!(status(&r, "workspace path"), Status::Warn, "{r}");
+        let canonical = s.ws.root.display().to_string();
+        assert_eq!(
+            detail(&r, "workspace path"),
+            format!(
+                "config.toml names {}, which resolves to {canonical}; write {canonical} there",
+                link.display()
+            )
+        );
+        let names: Vec<&str> = r.checks.iter().map(|c| c.name).collect();
+        assert_eq!(names[..2], ["config", "workspace path"], "{r}");
+
+        // A folder that is missing is not this row's warning.
+        s.cfg.workspace = Some(s._home.path().join("asleep"));
+        assert!(report(&s).check("workspace path").is_none());
     }
 
     #[test]
