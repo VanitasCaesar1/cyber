@@ -608,7 +608,8 @@ mod tests {
         let bin = dir.path().join("hippo-bin");
         fs::write(&bin, "x").unwrap();
         for agent in agents {
-            for program in [dir.path().join("gone"), PathBuf::from("hippo")] {
+            // A binary named hippo that is gone, and one found through PATH.
+            for program in [dir.path().join("gone/hippo"), PathBuf::from("hippo")] {
                 let file = dir.path().join(format!("{agent:?}.json"));
                 hooks::install_file(&file, agent, program.to_str().unwrap()).unwrap();
                 let check = hooks_check(None, &[(file.clone(), agent)], &[]);
