@@ -7,7 +7,7 @@
 
 # hippo
 
-**Your coding agents learn while you sleep.**
+**Say it twice. Never again.**
 
 hippo reads every session your coding agents leave on your machine, turns what you had to correct<br>into rules a second model checks against what happened, and starts each new session with the notes its task needs.
 
