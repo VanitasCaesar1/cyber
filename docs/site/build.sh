@@ -35,7 +35,7 @@ out="$root/docs/site/out"
 cd "$root"
 
 # Every agent hippo knows is drawn with its own mark (brand/agents/) in the
-# app, the live demo and the landing page, never as letters or a terminal.
+# live demo and the landing page, never as letters or a terminal.
 python3 -I "$root/docs/site/check-agent-marks.py" "$root"
 node "$root/docs/site/check-demo-render.mjs" "$root"
 

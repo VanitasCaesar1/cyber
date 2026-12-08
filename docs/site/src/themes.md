@@ -22,7 +22,7 @@ Nothing saves personal CSS today. A small example, in the contract's terms:
 A theme pack shares a look with other people, so it is limited to values. It is a pack with `kind = "theme"` in `pack.toml`. It holds only `pack.toml`, `README.md`, a licence, and one or both of:
 
 - `theme.css`, a web theme under the contract;
-- `theme.json`, a theme for the desktop app, in the desktop theme format.
+- `theme.json`, a theme for a desktop app, in the desktop theme format (no app reads it until the new one in 1.1).
 
 It has no passes, prompts, personas or fixture tests. The theme rules are its checks.
 

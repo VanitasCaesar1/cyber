@@ -41,7 +41,7 @@ The text lives in `ROADMAP.md` at the root of the repository, and the docs site 
 3. **One memory per person.** One `$HIPPO_HOME` for every profile and agent, with repositories as scopes; today's separate homes merged, with a dry run and an undo.
 4. **Rules that don't pile up.** A rule a second model confirms, backed by your own words in three sessions and naming nothing safety-related, is kept without waiting, shown in a daily digest with its undo. Every other rule waits for you.
 5. **The first ten minutes.** One command from install to the first kept rule, drafted from the history already on the machine.
-6. **Cuts.** The community feed, `hippo card` and the first desktop app (Hippo.app) are removed. `hippo view` and the site's live demo go next; packs and the registry are frozen.
+6. **Cuts.** The community feed and the first desktop app (Hippo.app) are removed. `hippo card`, `hippo view` and the site's live demo go next; packs and the registry are frozen.
 7. **Backup and restore.** An encrypted backup in the restic format, in a folder or a bucket you own, with a recovery key you keep; `hippo forget` that reaches the backup; a restore drill in CI.
 8. **Speed.** A measured baseline and budgets that CI holds.
 9. **Memory beyond corrections.** Facts, decisions and open work, each with its own gate; nightly upkeep that finds duplicates, contradictions and facts the code has outgrown; proposed fixes to `CLAUDE.md`, `AGENTS.md` and the agents' own memory, which only you apply.
@@ -60,7 +60,7 @@ The text lives in `ROADMAP.md` at the root of the repository, and the docs site 
 - **History from more agents.** Windsurf, Zed and other MCP clients use hippo's tools but their own sessions are not read. An adapter needs a redaction test before it lands.
 - **Measuring whether dreaming helps.** `hippo eval` measures a small invented set. It does not show whether the nightly pass makes an agent's work better on real notes. I want a measurement that does, before claiming it. 1.0's repeats audit and its two readings are the first step.
 - **Packs by other authors.** The registry takes outside entries today ([`registry/README.md`](https://github.com/VanitasCaesar1/hippo/blob/main/registry/README.md)). None exists yet.
-- **Signed and notarised macOS builds.** Planned for 1.1's desktop app, under the Treato developer team. Today the release binaries are not signed with a Developer ID or notarised; `install.sh` fetches them with curl, so they run.
+- **Signed and notarised macOS builds.** Planned for 1.1's desktop app. Today the release binaries are not signed with a Developer ID or notarised; `install.sh` fetches them with curl, so they run.
 
 ## Ideas
 

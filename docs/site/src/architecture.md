@@ -99,7 +99,7 @@ A pack is a directory of passes, prompts, reviewer personas, note templates and 
 
 Before a pack is written, it is reviewed once in a fresh context: a persona that ships inside hippo reads the pack's files as untrusted data and confirms only a pack that does what its README says and nothing else. The verdict goes into `origin.json`; a rejection stops the add. Listed packs are reviewed the same way in the [registry](registry.md), with the review stored under `registry/reviews/` and pinned to exactly the content it read.
 
-Themes for the desktop app and the web pages are packs too: a `theme.json` and a `theme.css` instead of passes ([Themes](themes.md)).
+Themes for a desktop app and for the web pages are packs too: a `theme.json` and a `theme.css` instead of passes ([Themes](themes.md)).
 
 ## What is shared and what is per person
 

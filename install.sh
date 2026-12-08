@@ -25,7 +25,7 @@ app=no
 for arg in "$@"; do
   case $arg in
     --app) app=yes ;;
-    *) printf 'install.sh: unknown option %s (it takes none)\n' "$arg" >&2; exit 2 ;;
+    *) printf 'install.sh: unknown option %s (the only one is --app, now retired)\n' "$arg" >&2; exit 2 ;;
   esac
 done
 

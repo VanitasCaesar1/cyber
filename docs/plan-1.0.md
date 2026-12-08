@@ -15,7 +15,7 @@ The order, the pull requests and the proof for each stage of hippo 1.0, from tod
 | 3 | One memory per person | No design. |
 | 4 | Rules that don't pile up | No design. |
 | 5 | The first ten minutes | No design. |
-| 6 | Cuts (`cuts.md`) | Design #168 merged. Cuts PRs #169, #170, #171 open. PR 4 waits for Stage 5. |
+| 6 | Cuts (`cuts.md`) | Design #168 merged. Cuts PRs #169 and #170 merged, #171 open, 6.5 (the app) in review. PR 4 waits for Stage 5. |
 | 7 | Backup and restore | No design. |
 | 8 | Speed | No design, no baseline. |
 | 9 | Memory beyond corrections | No design. |

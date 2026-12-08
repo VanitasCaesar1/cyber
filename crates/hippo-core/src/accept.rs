@@ -401,7 +401,7 @@ pub fn apply(home: &Path, ws: &mut Workspace) {
 }
 
 /// Accepts every setting of `ws` as its file sets it: what `hippo accept`
-/// and the app's Accept write. `ws` is the workspace as loaded, so its
+/// writes. `ws` is the workspace as loaded, so its
 /// file values are those [`apply`] saw.
 pub fn accept_settings(home: &Path, ws: &Workspace) -> Result<()> {
     let key = key(Some(ws));
@@ -436,8 +436,8 @@ pub fn pending(cfg: &Config, ws: Option<&Workspace>) -> Result<Pending> {
     })
 }
 
-/// Accepts everything that waits: what `hippo accept` and the app's Accept
-/// call after the person said yes.
+/// Accepts everything that waits: what `hippo accept` calls
+/// after the person said yes.
 pub fn accept_all(cfg: &Config, ws: Option<&Workspace>) -> Result<()> {
     if let Some(ws) = ws {
         accept_settings(&cfg.home, ws)?;

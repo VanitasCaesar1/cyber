@@ -18,7 +18,7 @@ hippo 1.0 is about one thing: the memory a person's coding agents start from. Th
 
 Today's desktop app in `app/` is not removed here. The new app replaces it in place ([desktop.md](desktop.md)), so there is always one app to install.
 
-**Amended 2026-12-08.** The maintainer decided to remove today's app now rather than keep it until the new one ships: 1.0 has no desktop app, and the new one comes with 1.1. Pull request 5 removes `app/`, its CI and release jobs, `hippo app` and `install.sh --app`'s download; the `hippo-view` modules only the app used go in pull request 6. `hippo app install` returns with the new app. The paragraphs below keep their words as they were decided.
+**Amended 2026-12-08.** The maintainer decided to remove today's app now rather than keep it until the new one ships: 1.0 has no desktop app, and the new one comes with 1.1. Pull request 5 removes `app/`, its CI and release jobs, `hippo app` and `install.sh --app`'s download; the `hippo-view` modules only the app used go in pull request 6. `hippo app install` returns with the new app. This replaces four of pull request 4's instructions above: `cmd/app.rs` is gone, so its line 40 needs no edit; `check-tokens.mjs` has no app to compare once the demo goes, so pull request 4 deletes it with the demo and its step in `build.sh`, and the new app's design writes its own check ([`desktop.md`](desktop.md)); `check-agent-marks.py`'s final message names `brand/` and the landing page, not the app; and `night-report.png`, which this pull request makes the README's hero, stays until the recording replaces it, so pull request 4 deletes it only when it replaces the README's hero image. The paragraphs below keep their words as they were decided.
 
 ## The Problem
 
