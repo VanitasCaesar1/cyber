@@ -52,7 +52,9 @@
 //! removed a file, an earlier refresh did not finish (`rollup.pending`), or
 //! the rollup is missing or in another format. It is also refreshed every
 //! [`ROLLUP_EVERY`] files that indexed something, so a reader can build a
-//! home from what is read so far. The last step is `ingest-state.json`.
+//! home from what is read so far. A tick whose last such refresh covered
+//! every file it indexed or failed, and removed nothing, does not refresh
+//! again at the end. The last step is `ingest-state.json`.
 //! [`ingest_with_progress`] reports each file as it goes ([`Progress`]).
 
 use std::collections::{HashMap, HashSet};
@@ -99,6 +101,12 @@ const MODEL_RUNS_DIR: &str = "model-runs";
 /// Files between two refreshes of the rollup during an ingest, counted
 /// only when files were indexed since the last refresh.
 pub const ROLLUP_EVERY: u64 = 250;
+
+#[cfg(test)]
+thread_local! {
+    /// How many rollup refreshes this thread's ticks have started.
+    static REFRESHES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
 /// Set in `$HIPPO_HOME` once an ingest has indexed a file, and cleared only
 /// when the end-of-run refresh of the rollup succeeds. While it is there,
 /// the next ingest refreshes the rollup even if it indexes nothing.
@@ -304,8 +312,16 @@ fn run_with(
     // there, in this binary's format and in step with the index as it is.
     // (That skips linking delegated tasks to child sessions as well: a link
     // T3 Code records late waits for the next tick that indexes a file.)
+    // A refresh during the walk that already covered every indexed and
+    // failed file, with nothing removed during the tick, is not repeated.
     let pending = cfg.home.join(ROLLUP_PENDING);
-    if full
+    let covered = !full
+        && counts.refreshed_at == Some((counts.indexed, counts.failed))
+        && counts.removed == 0
+        && rollup_usable(&cfg.home);
+    if covered {
+        clear_rollup_pending(&pending);
+    } else if full
         || counts.indexed > 0
         || counts.removed > 0
         || counts.failed > 0
@@ -313,6 +329,8 @@ fn run_with(
         || !rollup_usable(&cfg.home)
     {
         mark_rollup_pending(&pending);
+        #[cfg(test)]
+        REFRESHES.with(|n| n.set(n.get() + 1));
         match Index::open(&cfg.home, false)
             .and_then(|index| crate::rollup::refresh(&cfg.home, ws, &index))
         {
@@ -322,11 +340,7 @@ fn run_with(
                     removed = done.removed,
                     "rollup refreshed"
                 );
-                if let Err(err) = fs::remove_file(&pending) {
-                    if err.kind() != std::io::ErrorKind::NotFound {
-                        tracing::warn!("cannot clear {}: {err}", pending.display());
-                    }
-                }
+                clear_rollup_pending(&pending);
             }
             Err(err) => tracing::warn!("cannot refresh the rollup: {err}"),
         }
@@ -359,6 +373,15 @@ fn run_with(
     })
 }
 
+/// Removes the marker once the rollup is up to date.
+fn clear_rollup_pending(path: &Path) {
+    if let Err(err) = fs::remove_file(path) {
+        if err.kind() != std::io::ErrorKind::NotFound {
+            tracing::warn!("cannot clear {}: {err}", path.display());
+        }
+    }
+}
+
 /// Records that the rollup may be behind the index. A failure to write it
 /// is a warning: the rollup is a cache.
 fn mark_rollup_pending(path: &Path) {
@@ -385,6 +408,9 @@ struct Counts {
     /// Files the index held that failed to parse this time: the rollup
     /// leaves failed transcripts out, so it has to drop their sessions.
     failed: u64,
+    /// The `(indexed, failed)` counts at the walk's last refresh of the
+    /// rollup, if it made one.
+    refreshed_at: Option<(u64, u64)>,
 }
 
 /// Removes every derived record in `ws` whose session the index holds and
@@ -555,6 +581,8 @@ fn walk(
     };
     // How many files had been indexed at the last refresh of the rollup.
     let mut refreshed_at = 0;
+    let pending = cfg.home.join(ROLLUP_PENDING);
+    let mut marked = false;
     for found in files {
         run.file(
             adapters[found.adapter].as_ref(),
@@ -573,9 +601,10 @@ fn walk(
         progress.path = found.path;
         progress.modified = found.modified;
         progress.rollup = false;
-        if run.counts.indexed > 0 || run.counts.failed > 0 {
+        if !marked && (run.counts.indexed > 0 || run.counts.failed > 0) {
             // From the first file on, a run that dies leaves the marker.
-            mark_rollup_pending(&cfg.home.join(ROLLUP_PENDING));
+            mark_rollup_pending(&pending);
+            marked = true;
         }
         let last = progress.files_done == progress.files_total;
         if !full
@@ -585,10 +614,13 @@ fn walk(
         {
             // A cache: a failure here is a warning, as at the end. Only
             // when files were indexed since the last refresh.
+            #[cfg(test)]
+            REFRESHES.with(|n| n.set(n.get() + 1));
             match crate::rollup::refresh(&cfg.home, ws, run.index) {
                 Ok(_) => {
                     progress.rollup = true;
                     refreshed_at = run.counts.indexed;
+                    run.counts.refreshed_at = Some((run.counts.indexed, run.counts.failed));
                 }
                 Err(err) => tracing::warn!("cannot refresh the rollup: {err}"),
             }
@@ -2443,6 +2475,73 @@ mod tests {
         assert_eq!(rollups(&env), vec![ROLLUP_EVERY]);
         // A second run changes nothing, so no refresh happens at all.
         assert!(rollups(&env).is_empty());
+    }
+
+    /// Runs a tick and returns how many rollup refreshes it started.
+    fn refreshes_in_a_tick(env: &Env) -> u32 {
+        REFRESHES.with(|n| n.set(0));
+        run(&env.cfg, Some(&env.ws), false, &env.adapters, None).unwrap();
+        REFRESHES.with(|n| n.get())
+    }
+
+    fn many_files(env: &Env) {
+        for n in 0..=ROLLUP_EVERY + 1 {
+            write(
+                &env.root.join(format!("s{n}.fake")),
+                &format!("sess-{n}"),
+                "claude-code",
+                &[("user", "2026-11-08T03:00:00Z", "", "a question")],
+            );
+        }
+        env.ingest(false);
+    }
+
+    #[test]
+    fn an_incremental_tick_indexing_one_file_among_many_refreshes_once() {
+        let env = Env::new();
+        many_files(&env);
+        // One new file; the newest, so it is read among the first
+        // ROLLUP_EVERY, and the refresh at file 250 covers it.
+        write(
+            &env.root.join("new.fake"),
+            "sess-new",
+            "claude-code",
+            &[("user", "2026-11-08T03:00:00Z", "", "a question")],
+        );
+        assert_eq!(refreshes_in_a_tick(&env), 1);
+        assert!(!env.cfg.home.join(ROLLUP_PENDING).exists());
+        let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
+        assert!(rollup.session("sess-new").unwrap().is_some());
+    }
+
+    #[test]
+    fn a_file_indexed_after_the_walk_refresh_is_refreshed_at_the_end() {
+        let env = Env::new();
+        many_files(&env);
+        write(
+            &env.root.join("new.fake"),
+            "sess-new",
+            "claude-code",
+            &[("user", "2026-11-08T03:00:00Z", "", "a question")],
+        );
+        // An old file is read last, after the refresh at file 250.
+        let old = env.root.join("old.fake");
+        write(
+            &old,
+            "sess-old",
+            "claude-code",
+            &[("user", "2026-11-08T03:00:00Z", "", "a question")],
+        );
+        fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        assert_eq!(refreshes_in_a_tick(&env), 2);
+        assert!(!env.cfg.home.join(ROLLUP_PENDING).exists());
+        let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
+        assert!(rollup.session("sess-old").unwrap().is_some());
     }
 
     #[test]
