@@ -811,6 +811,28 @@ fn recorded_files_outside_todays_folders_are_still_found() {
 }
 
 #[test]
+fn a_named_agent_gets_its_default_file_beside_recorded_ones() {
+    let mut w = world();
+    let elsewhere = w.base.join("codex");
+    fs::create_dir_all(&elsewhere).unwrap();
+    w.dirs.codex_home = Some(elsewhere.clone());
+    w.install(&[RowAgent::Codex]);
+    w.dirs.codex_home = Some(w.user.join(".codex"));
+    assert!(!w.user.join(".codex").exists());
+
+    // Not named: only the recorded file, and no ~/.codex.
+    w.install(&[]);
+    assert!(!w.user.join(".codex").exists());
+
+    // Named: ~/.codex is created and hooked, the recorded file kept.
+    let report = w.install(&[RowAgent::Codex]);
+    let default = codex_hooks_path(&w.user.join(".codex"));
+    assert!(report.written.contains(&default), "{report:#?}");
+    assert!(report.unchanged.contains(&codex_hooks_path(&elsewhere)));
+    assert_eq!(w.state_of(&default), RowState::Installed);
+}
+
+#[test]
 fn the_report_and_rows_serialise_as_the_cli_surface_says() {
     let w = world();
     let profile = w.profile(".claude");
@@ -951,7 +973,7 @@ fn only_a_confirmed_install_covering_claude_code_removes_the_workspace_copy() {
     assert!(asked
         .kept_copies
         .iter()
-        .all(|c| c.file == copy && c.why.is_none() && !c.removable));
+        .all(|c| c.file == copy && c.why.is_none() && c.removable));
     assert!(holds_hippo(&copy));
 
     // A dry run lists what it would remove and writes nothing.
@@ -1038,6 +1060,6 @@ fn an_uninstall_lists_the_copies_it_leaves() {
     assert!(report
         .kept_copies
         .iter()
-        .all(|c| c.file == copy && !c.removable));
+        .all(|c| c.file == copy && c.removable));
     assert!(holds_hippo(&copy));
 }

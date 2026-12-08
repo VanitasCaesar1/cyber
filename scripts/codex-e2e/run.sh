@@ -49,7 +49,7 @@ printf '# Start here\n\nE2E-START: this workspace builds with pnpm and ships on 
 printf '# Thumbnails\n\nE2E-RELEVANT: thumbnails are made at 320 and 640 pixels.\n' >"$ws/notes/Thumbnails.md"
 (cd "$ws" && hippo init --notes-dir notes --entry-note "notes/START HERE.md" >/dev/null)
 hippo hooks install --agent codex >"$scratch/install.txt"
-hippo hooks status --agent codex | grep -c installed | grep -qx 3 || { echo "e2e: FAIL: hooks not installed" >&2; exit 1; }
+hippo hooks status --agent codex | grep -c installed | grep -qx 1 || { echo "e2e: FAIL: hooks not installed" >&2; exit 1; }
 
 # The canned model.
 export FAKE_LLM_LOG="$scratch/requests.jsonl"

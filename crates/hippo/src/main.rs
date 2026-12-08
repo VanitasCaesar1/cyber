@@ -97,7 +97,7 @@ fn grouped_help(cmd: &clap::Command) -> String {
 enum Command {
     /// Find your agents' history and index it (history only); --yes skips the question
     Start(cmd::start::Args),
-    /// Set hippo up for one agent: notes folder, its hooks, the first index; prints the steps, runs them with --yes
+    /// Set hippo up: notes folder, every agent's hooks (or one with --agent), the first index; prints the steps, runs them with --yes
     Setup(cmd::setup::Args),
     /// Write $HIPPO_HOME/config.toml and the workspace's .hippo/
     Init(cmd::init::Args),
@@ -131,7 +131,7 @@ enum Command {
     /// Run as a Claude Code hook, reading the hook's JSON on stdin
     #[command(subcommand)]
     Hook(cmd::hook::Command),
-    /// Install or check the three Claude Code hooks in the workspace's .claude/settings.json
+    /// Install, remove or check hippo's hooks in every agent's user-level settings (--workspace: a project copy)
     #[command(subcommand)]
     Hooks(cmd::hooks::Command),
     /// Show or change one setting in config.toml or hippo.toml; prints the change, writes it with --yes
