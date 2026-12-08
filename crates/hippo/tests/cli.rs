@@ -1827,7 +1827,7 @@ fn a_codex_hook_in_a_worktree_outside_the_workspace_gets_its_repositorys_block()
 }
 
 #[test]
-fn the_opencode_and_dsh_starts_are_read_only_and_claimed() {
+fn the_opencode_and_dsh_starts_are_read_only_and_answer_a_retry() {
     let hippo = Hippo::init();
     hippo.machine_rule();
     let sub = hippo.workspace.join("app/src");
@@ -1847,12 +1847,21 @@ fn the_opencode_and_dsh_starts_are_read_only_and_claimed() {
             [agent, id.as_str(), "start", "delivered"]
         );
         assert_eq!(line["source"], Value::Null);
-        // A second process asking for the same start within seconds.
+        // The plugin asking again within seconds (a cancelled call sent
+        // again, a quick restart) still gets the block: no claim.
+        let before = hippo.lines().len();
+        let again = hippo.hook(&["session-start", "--agent", agent], &input, &[]);
+        assert_eq!(again, out);
+        assert_eq!(hippo.lines().len(), before + 1);
+        let line = hippo.last();
         assert_eq!(
-            hippo.hook(&["session-start", "--agent", agent], &input, &[]),
-            ""
+            line_of(&line, &["session", "outcome"]),
+            [id.as_str(), "delivered"]
         );
-        assert_eq!(hippo.last()["why"], "claimed");
+        let claims = fs::read_dir(hippo.home.path().join("hook-state/claims"))
+            .map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>())
+            .unwrap_or_default();
+        assert!(claims.is_empty(), "{claims:?}");
         // Outside the workspace: person rules.
         let input = serde_json::json!({"session_id": format!("ses_{agent}2"), "cwd": elsewhere});
         let out = hippo.hook(&["session-start", "--agent", agent], &input, &[]);
