@@ -67,3 +67,58 @@ fn a_report_that_cannot_be_computed_shows_no_figure() {
     let cfg = hippo_core::config::Config::load_in(&env.home).unwrap();
     assert!(night::repeats(&cfg, &ws, datetime!(2026-11-08 12:00 UTC)).is_none());
 }
+
+/// A workspace with two linked notes and no night pass: every model says so
+/// plainly. No binary and no demo home, so this runs on every OS.
+#[test]
+fn an_empty_workspace_says_no_pass_has_run() {
+    let env = common::env();
+    common::note(
+        &env,
+        "brain/START HERE.md",
+        "# Start here\n\nRead [[Other]].\n",
+    );
+    common::note(&env, "brain/Other.md", "# Other\n\nThe other note.\n");
+    let ws = common::workspace(&env);
+    let cfg = hippo_core::config::Config::load_in(&env.home).unwrap();
+    let now = datetime!(2026-11-08 12:00 UTC);
+    let night = night::load(&cfg, &ws, now, UtcOffset::UTC).unwrap();
+
+    let m = serde_json::to_value(&night.morning).unwrap();
+    assert_eq!(m["headline"], "hippo has not run a night pass yet");
+    assert!(m["pass"].is_null());
+    assert_eq!(m["figures"]["rules_waiting"], 0);
+
+    let map = serde_json::to_value(&night.map).unwrap();
+    assert_eq!(map["notes"].as_array().unwrap().len(), 2);
+    assert_eq!(map["edges"].as_array().unwrap().len(), 1);
+    assert_eq!(map["mid"]["cards"].as_array().unwrap().len(), 2);
+    // No line at rest; each of the two notes has the one link as its own.
+    let focus = map["mid"]["focus"].as_array().unwrap();
+    assert_eq!(focus.len(), 2);
+    assert!(focus.iter().all(|f| f[1].as_array().unwrap().len() == 1));
+
+    let history = hippo_core::dream::history(&ws).unwrap();
+    let panel = night::note::build(
+        &night::note::Inputs {
+            ws: &ws,
+            map: &night.map,
+            history: Some(&history),
+            lessons: &[],
+            rollup: None,
+            now,
+            offset: UtcOffset::UTC,
+        },
+        std::path::Path::new("brain/Other.md"),
+    )
+    .unwrap();
+    let panel = serde_json::to_value(&panel).unwrap();
+    assert_eq!(panel["title"], "Other");
+    assert_eq!(panel["links_in"][0][1], "Start here");
+
+    let g = night.guard(&|_| false, now, UtcOffset::UTC);
+    assert_eq!(
+        serde_json::to_value(&g).unwrap()["headline"],
+        "Nothing to look at"
+    );
+}

@@ -21,7 +21,7 @@ To poke at hippo by hand without touching your own agents' history or `~/.hippo`
 
 ```sh
 scratch=$(mktemp -d)
-HOME=$scratch HIPPO_BIN=$PWD/target/debug/hippo app/scripts/demo-home.sh "$scratch/demo"
+HOME=$scratch HIPPO_BIN=$PWD/target/debug/hippo scripts/demo-home.sh "$scratch/demo"
 export HOME=$scratch HIPPO_HOME=$scratch/demo/home
 target/debug/hippo            # the overview
 target/debug/hippo doctor

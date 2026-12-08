@@ -67,7 +67,7 @@ Every session starts from zero, and each agent keeps its own memory, if any. You
 
 ## See it in action
 
-Taken from the synthetic demo project in this repository (`app/scripts/demo-home.sh`), not anyone's real work. The app screenshots follow your light or dark setting.
+Taken from the synthetic demo project in this repository (`scripts/demo-home.sh`), not anyone's real work. The app screenshots follow your light or dark setting.
 
 <table>
 <tr>

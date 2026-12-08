@@ -26,7 +26,7 @@ The app finds hippo the way the nightly jobs do: the `hippo` binary and `HIPPO_H
 
 ```sh
 cargo build -p hippo
-HIPPO_BIN=target/debug/hippo app/scripts/demo-home.sh /tmp/hippo-demo
+HIPPO_BIN=target/debug/hippo scripts/demo-home.sh /tmp/hippo-demo
 HIPPO_HOME=/tmp/hippo-demo/home PATH=$PWD/target/debug:$PATH app/target/release/hippo-app
 ```
 
