@@ -35,8 +35,7 @@ export function startHero(hero: HTMLElement) {
   const seal = $('[data-seal]')
   const ring = $<SVGSVGElement>('.seal-ring')
   const mark = $<SVGSVGElement>('.seal-mark')
-  const cap = $('.mt-cap')
-  if (!back || !rim || !moon || !frame || !still || !seal || !ring || !mark || !cap) return
+  if (!back || !rim || !moon || !frame || !still || !seal || !ring || !mark) return
 
   // The starting state, set in the same frame that turns off the CSS fallback (landing.css: .hero:not([data-motion])).
   const set = (els: (Element | null)[], style: Partial<Record<string, string>>) =>
@@ -44,7 +43,7 @@ export function startHero(hero: HTMLElement) {
   set(lines, { opacity: '0', transform: 'translateY(.3em)', filter: 'blur(10px)' })
   set(words, { opacity: '0', transform: 'translateY(16px)' })
   set([moon], { opacity: '0', transform: 'scale(.86)' })
-  set([back, cap], { opacity: '0' })
+  set([back], { opacity: '0' })
   set([seal], { opacity: '0', transform: 'scale(1.7) rotate(-28deg)' })
   for (const p of [rim, ...stars, ...hills]) p.style.transformBox = 'fill-box'
   rim.style.transformOrigin = '50% 50%'
@@ -89,7 +88,6 @@ export function startHero(hero: HTMLElement) {
     setTimeout(() => video.removeEventListener('canplaythrough', walk), 2500)
   })
   animate(seal, { opacity: 1, scale: [1.7, 1], rotate: [-28, 0] }, { type: spring, stiffness: 320, damping: 17, delay: 1.05 })
-  animate(cap, { opacity: [0, 1], y: [14, 0] }, { duration: 0.7, ease: EXPO, delay: 1.3 })
 
   // Pointing at the window walks the hippo out again, once it has finished.
   hover(fig, () => {
@@ -124,7 +122,7 @@ export function startHero(hero: HTMLElement) {
     const py = motionValue(0)
     const sx = springValue(px, { stiffness: 120, damping: 20 })
     const sy = springValue(py, { stiffness: 120, damping: 20 })
-    const layers: [HTMLElement | SVGElement, number][] = [[back, 6], [moon, 12], [seal, 22], [cap, 8]]
+    const layers: [HTMLElement | SVGElement, number][] = [[back, 6], [moon, 12], [seal, 22]]
     const lean = () => {
       for (const [el, k] of layers) el.style.translate = `${(sx.get() * k).toFixed(2)}px ${(sy.get() * k).toFixed(2)}px`
     }
