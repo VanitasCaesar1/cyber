@@ -1021,15 +1021,16 @@ impl Run<'_> {
     /// The OpenCode and dsh plugins' start: the workspace's required parts
     /// and rules where it serves the session, the machine rules elsewhere,
     /// raw; no record and no ask, since those plugins send no prompt or
-    /// session end.
+    /// session end, and no start claim, since the plugin is the only copy.
     fn plugin_start(&self, agent: RowAgent, d: &mut Draft) -> Result<Ending, HookError> {
         if self.excluded(agent, None) {
             return Ok(Ending::Skipped(Why::Excluded));
         }
         let folder = session_folder(self.input)?;
-        if let Some(end) = start_claim(self.cfg, d)? {
-            return Ok(end);
-        }
+        // No start claim: these agents have only hippo's plugin, which asks
+        // once per session start, and a retry within the claim's window (a
+        // cancelled call, a quick restart) must still get its block
+        // (coverage.md, amended 2026-12-08).
         let place = locate(self.cfg, self.dirs, folder, None)?;
         d.run.scope = Some(LoggedScope { kind: place.kind() });
         let text = if place.served() {
