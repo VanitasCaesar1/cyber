@@ -216,7 +216,7 @@ pub fn accept_check(pending: &crate::accept::Pending) -> Check {
 pub fn guard_check(
     cfg: &crate::config::Config,
     ws: Option<&Workspace>,
-    user_home: Option<&Path>,
+    dirs: &crate::hooks::AgentDirs,
 ) -> Check {
     use crate::hooks::GuardAgent;
     let compiled = match crate::guard::current(cfg, ws) {
@@ -229,9 +229,7 @@ pub fn guard_check(
             )
         }
     };
-    let targets = user_home
-        .map(|h| crate::guard::install::targets(h, &GuardAgent::ALL))
-        .unwrap_or_default();
+    let targets = crate::guard::install::targets(dirs, &GuardAgent::ALL);
     let mut installed = Vec::new();
     let mut missing = Vec::new();
     let mut stale_fail = Vec::new();

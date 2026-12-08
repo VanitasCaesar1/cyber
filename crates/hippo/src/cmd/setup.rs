@@ -1,12 +1,13 @@
 //! `hippo setup [--agent claude-code|codex] [--workspace <dir>]
-//! [--notes-dir <rel>] [--entry-note <rel>] [--yes]`: the whole first run
-//! for one agent, the command the Claude Code plugin's `/hippo:setup` and
-//! the Codex plugin's `$hippo` run.
+//! [--notes-dir <rel>] [--entry-note <rel>] [--yes]`: the whole first run,
+//! the command the Claude Code plugin's `/hippo:setup` and the Codex
+//! plugin's `$hippo` run.
 //!
 //! Without `--yes` it prints the plan and writes nothing. With `--yes` it
 //! runs, as this same binary: `hippo init` (unless the workspace is
-//! already hippo's), `hippo hooks install` for the agent, and `hippo
-//! ingest`, stopping at the first that fails. It never schedules anything:
+//! already hippo's), `hippo hooks install --all --yes` (every agent's
+//! user-level hooks, narrowed by `--agent`), and `hippo ingest`, stopping
+//! at the first that fails. It never schedules anything:
 //! it ends by naming `hippo schedule install`, which the plugins run only
 //! after the person says yes, and on macOS `hippo app install`.
 //!
@@ -17,11 +18,12 @@ use std::process::{Command, ExitCode};
 
 use anyhow::{bail, Context as _, Result};
 use hippo_core::config::Config;
+use hippo_core::hooks::{RowAgent, RowState};
 
 /// The agent the setup is for.
 #[derive(clap::ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SetupAgent {
-    /// Claude Code: the workspace's .claude/settings.local.json
+    /// Claude Code: every profile's settings.json
     #[default]
     ClaudeCode,
     /// Codex: $CODEX_HOME/hooks.json (~/.codex/hooks.json)
@@ -46,9 +48,9 @@ impl SetupAgent {
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// The agent this runs in: its hooks are the ones installed
-    #[arg(long, value_enum, default_value_t)]
-    agent: SetupAgent,
+    /// Only this agent's hooks; without it, every agent found on this machine
+    #[arg(long, value_enum)]
+    agent: Option<SetupAgent>,
     /// The project; the enclosing Git repository's root, else the current directory
     #[arg(long)]
     workspace: Option<PathBuf>,
@@ -104,18 +106,27 @@ fn plan(args: &Args, config: Option<&Config>, root: &Path) -> Result<Vec<Step>> 
         }),
     }
     let hooks_file = match args.agent {
-        SetupAgent::ClaudeCode => format!("{}/.claude/settings.local.json", root.display()),
-        SetupAgent::Codex => "$CODEX_HOME/hooks.json (~/.codex/hooks.json)".to_owned(),
+        None => "each agent's user-level settings (every Claude Code profile's settings.json, ~/.codex/hooks.json, ~/.gemini/settings.json, ~/.cursor/hooks.json, for the agents on this machine)",
+        Some(SetupAgent::ClaudeCode) => "every Claude Code profile's settings.json (~/.claude, ~/.claude-*)",
+        Some(SetupAgent::Codex) => "$CODEX_HOME/hooks.json (~/.codex/hooks.json)",
+    };
+    let mut hooks = vec!["hooks".into(), "install".into(), "--all".into()];
+    if let Some(agent) = args.agent {
+        hooks.extend(["--agent".into(), agent.arg().into()]);
+    }
+    hooks.push("--yes".into());
+    let copy = if args.agent == Some(SetupAgent::Codex) {
+        String::new()
+    } else {
+        format!(
+            " and removes hippo's exact project copy from {}/.claude/settings.local.json",
+            root.display()
+        )
     };
     steps.push(Step {
-        args: vec![
-            "hooks".into(),
-            "install".into(),
-            "--agent".into(),
-            args.agent.arg().into(),
-        ],
+        args: hooks,
         what: format!(
-            "adds the session-start, prompt and session-end hooks to {hooks_file}; they act only for sessions in this project"
+            "adds the session-start, prompt and session-end hooks to {hooks_file}{copy}; they act for sessions in any folder, and give the workspace's notes only where the workspace serves them"
         ),
     });
     steps.push(Step {
@@ -171,7 +182,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
     let root = project(&args)?;
     let config = Config::load().ok();
     let steps = plan(&args, config.as_ref(), &root)?;
-    let agent = args.agent.name();
+    let agent = args.agent.unwrap_or_default().name();
     if !args.yes {
         println!("hippo setup for {agent} in {}:", root.display());
         if config.as_ref().and_then(|c| c.workspace.as_ref()).is_some() && steps.len() == 2 {
@@ -201,11 +212,29 @@ pub fn run(args: Args) -> Result<ExitCode> {
         }
     }
     println!();
-    println!(
-        "Ready. Start a new {agent} session in {}: it begins with hippo's start block.",
-        root.display()
+    let rows = hippo_core::hooks::status_all(
+        &hippo_core::config::home(),
+        &hippo_core::hooks::AgentDirs::from_env(),
+        &Config::load()?,
     );
-    if args.agent == SetupAgent::Codex {
+    let installed = |agent: RowAgent| {
+        rows.iter()
+            .any(|r| r.agent == agent && r.state == RowState::Installed)
+    };
+    let codex = rows
+        .iter()
+        .any(|r| r.agent == RowAgent::Codex && r.file.is_some());
+    match args.agent {
+        Some(SetupAgent::Codex) if installed(RowAgent::Codex) => println!(
+            "Ready. Start a new Codex session: in this workspace or any repository it serves, it begins with hippo's start block."
+        ),
+        Some(SetupAgent::Codex) => println!("Ready."),
+        _ if installed(RowAgent::ClaudeCode) => println!(
+            "Ready. Start a new Claude Code session: in this workspace or any repository it serves, it begins with hippo's start block."
+        ),
+        _ => println!("Ready."),
+    }
+    if codex && args.agent != Some(SetupAgent::ClaudeCode) {
         println!("Codex lists hippo's three hooks for review at its next start; they run once you trust them there (or with /hooks).");
     }
     println!("Not set up: the nightly schedule. `hippo schedule install` indexes every 10 minutes and runs the night pass at 03:30 with your claude CLI; nothing runs on its own until you do that.");
@@ -218,7 +247,7 @@ mod tests {
 
     fn args(agent: SetupAgent) -> Args {
         Args {
-            agent,
+            agent: Some(agent),
             workspace: None,
             notes_dir: None,
             entry_note: None,
@@ -234,7 +263,7 @@ mod tests {
             lines,
             [
                 "hippo init --workspace /work/tern --notes-dir notes --entry-note 'notes/START HERE.md'",
-                "hippo hooks install --agent codex",
+                "hippo hooks install --all --agent codex --yes",
                 "hippo ingest",
             ]
         );
@@ -247,9 +276,29 @@ mod tests {
         let steps = plan(&a, None, Path::new("/work/tern")).unwrap();
         assert!(command_line(&steps[0])
             .ends_with("--notes-dir docs/agents --entry-note 'docs/agents/START HERE.md'"));
-        assert!(steps[1]
-            .what
-            .contains("/work/tern/.claude/settings.local.json"));
+        assert!(
+            steps[1]
+                .what
+                .contains("every Claude Code profile's settings.json")
+                && steps[1]
+                    .what
+                    .contains("removes hippo's exact project copy from /work/tern/.claude/settings.local.json"),
+            "{}",
+            steps[1].what
+        );
+    }
+
+    #[test]
+    fn without_an_agent_every_agent_is_hooked() {
+        let mut a = args(SetupAgent::Codex);
+        a.agent = None;
+        let steps = plan(&a, None, Path::new("/w")).unwrap();
+        assert_eq!(command_line(&steps[1]), "hippo hooks install --all --yes");
+        assert!(
+            steps[1].what.contains("~/.codex/hooks.json"),
+            "{}",
+            steps[1].what
+        );
     }
 
     #[test]

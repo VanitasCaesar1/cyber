@@ -158,6 +158,10 @@ fn install_writes_each_claude_account_and_never_a_workspace_settings_file() {
     for account in [".claude", ".claude-work"] {
         fs::create_dir_all(s.home().join(account)).unwrap();
     }
+    // `~/.claude-work` counts as a profile once it holds `projects/`; an
+    // empty `~/.claude-old` is no profile and gets nothing.
+    fs::create_dir_all(s.home().join(".claude-work/projects")).unwrap();
+    fs::create_dir_all(s.home().join(".claude-old")).unwrap();
     fs::write(
         s.home().join(".claude/settings.json"),
         "{\n  \"model\": \"x\",\n  \"hooks\": {\n    \"Stop\": []\n  }\n}\n",
@@ -175,6 +179,7 @@ fn install_writes_each_claude_account_and_never_a_workspace_settings_file() {
     assert!(shown.contains(".claude-work/settings.json: add"), "{shown}");
     assert!(shown.contains("nothing written"), "{shown}");
     assert!(!s.home().join(".claude-work/settings.json").exists());
+    assert!(!shown.contains(".claude-old"), "{shown}");
 
     let out = s.run(&["guard", "install", "--yes"], None);
     assert!(out.status.success(), "{}", text(&out.stderr));
@@ -198,6 +203,7 @@ fn install_writes_each_claude_account_and_never_a_workspace_settings_file() {
         assert_eq!(entry["hooks"][0]["timeout"], 3);
         assert!(entry["hooks"][0].get("onFailure").is_none());
     }
+    assert!(!s.home().join(".claude-old/settings.json").exists());
     let first = read(&s.home().join(".claude/settings.json"));
     assert!(first.starts_with("{\n  \"model\": \"x\""), "{first}");
     assert_eq!(read(&s.ws.join(".claude/settings.json")), "{}\n");

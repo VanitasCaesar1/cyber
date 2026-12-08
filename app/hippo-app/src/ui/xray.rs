@@ -1143,12 +1143,7 @@ fn read_xray(
         .as_ref()
         .map(|r| sub_titles(r, id))
         .unwrap_or_default();
-    let client = match (origin.client(), tool.as_str()) {
-        (Some(c), _) if c.eq_ignore_ascii_case("terminal") => "Terminal".to_owned(),
-        (Some(c), _) => c.to_owned(),
-        (None, "codex") => "Codex".to_owned(),
-        (None, _) => "Claude Code".to_owned(),
-    };
+    let client = client_label(origin.client(), &tool);
     let turn = if path.as_os_str().is_empty() {
         Default::default()
     } else {
@@ -1201,6 +1196,23 @@ fn sub_titles(rollup: &hippo_core::rollup::Rollup, id: &str) -> HashMap<String, 
     out
 }
 
+/// The X-ray's Tool row: the client the transcript names, in sentence
+/// case (`terminal` and Codex's `editor` start with a capital), else the
+/// agent.
+fn client_label(client: Option<&str>, tool: &str) -> String {
+    match (client, tool) {
+        (Some(c), _) => {
+            let mut chars = c.chars();
+            chars
+                .next()
+                .map(|first| first.to_uppercase().chain(chars).collect())
+                .unwrap_or_default()
+        }
+        (None, "codex") => "Codex".to_owned(),
+        (None, _) => "Claude Code".to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1233,5 +1245,17 @@ mod tests {
             short_command("claude --resume 4c1e0000", 12),
             "claude --re…"
         );
+    }
+
+    #[test]
+    fn the_tool_row_names_the_client_in_sentence_case() {
+        assert_eq!(super::client_label(Some("terminal"), "codex"), "Terminal");
+        assert_eq!(super::client_label(Some("editor"), "codex"), "Editor");
+        assert_eq!(
+            super::client_label(Some("T3 Code"), "claude-code"),
+            "T3 Code"
+        );
+        assert_eq!(super::client_label(None, "codex"), "Codex");
+        assert_eq!(super::client_label(None, "claude-code"), "Claude Code");
     }
 }

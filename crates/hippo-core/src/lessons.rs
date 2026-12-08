@@ -60,8 +60,11 @@ impl Kind {
 }
 
 /// Where a lesson is in its life.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+///
+/// A status this hippo doesn't know, written by a newer one, loads as
+/// [`Status::Unknown`] with the raw value and is written back as it was: it
+/// is never delivered, never reopened and never overwritten.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
     /// Confirmed by the reviewer, waiting in the Inbox.
     Pending,
@@ -72,15 +75,50 @@ pub enum Status {
     Declined,
     /// The reviewer rejected the draft.
     Rejected,
+    /// A status from a newer hippo, as written.
+    Unknown(String),
 }
 
 impl Status {
-    /// Dismissed, declined or rejected: reopens after 3 more sessions.
-    pub fn closed(self) -> bool {
+    /// Dismissed, declined or rejected: reopens after 3 more sessions. An
+    /// unknown status is not closed, so it never reopens.
+    pub fn closed(&self) -> bool {
         matches!(
             self,
             Status::Dismissed | Status::Declined | Status::Rejected
         )
+    }
+
+    /// The value as written to a record.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Status::Pending => "pending",
+            Status::Kept => "kept",
+            Status::Dismissed => "dismissed",
+            Status::Declined => "declined",
+            Status::Rejected => "rejected",
+            Status::Unknown(raw) => raw,
+        }
+    }
+}
+
+impl Serialize for Status {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for Status {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let raw = String::deserialize(d)?;
+        Ok(match raw.as_str() {
+            "pending" => Status::Pending,
+            "kept" => Status::Kept,
+            "dismissed" => Status::Dismissed,
+            "declined" => Status::Declined,
+            "rejected" => Status::Rejected,
+            _ => Status::Unknown(raw),
+        })
     }
 }
 
@@ -172,14 +210,46 @@ pub enum Keeper {
 }
 
 /// Where a rule applies.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+///
+/// A scope from a newer hippo loads as [`Scope::Unknown`] with the raw value,
+/// is written back as it was, and its rule is not delivered.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Scope {
     /// How the person wants agents to work anywhere: delivered in every
     /// session, inside the workspace or not.
     Machine,
     /// About the workspace's code, notes or product.
     Workspace,
+    /// A scope from a newer hippo, as written.
+    Unknown(String),
+}
+
+impl Scope {
+    /// The value as written to a record.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Scope::Machine => "machine",
+            Scope::Workspace => "workspace",
+            Scope::Unknown(raw) => raw,
+        }
+    }
+}
+
+impl Serialize for Scope {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for Scope {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let raw = String::deserialize(d)?;
+        Ok(match raw.as_str() {
+            "machine" => Scope::Machine,
+            "workspace" => Scope::Workspace,
+            _ => Scope::Unknown(raw),
+        })
+    }
 }
 
 /// A lesson's place among the person's rules (`docs/designs/remember.md`):
@@ -572,6 +642,11 @@ pub fn kept_rules(home: &Path, ws: Option<&Workspace>) -> Vec<Rule> {
     let mut kept: Vec<(Rule, OffsetDateTime)> = Vec::new();
     for l in list(home).unwrap_or_default() {
         if l.status != Status::Kept || l.links.superseded_by.is_some() || l.rule.trim().is_empty() {
+            continue;
+        }
+        // A scope from a newer hippo is not delivered: this one can't tell
+        // where the rule applies.
+        if matches!(l.links.scope, Some(Scope::Unknown(_))) {
             continue;
         }
         let machine = l.links.scope == Some(Scope::Machine) || l.target.is_none();
@@ -1381,7 +1456,7 @@ pub fn scan(cfg: &Config, ws: &Workspace, days: u32, dry_run: bool) -> Result<Sc
             dry_run,
             backfill: false,
             max_calls: groups::MATCH_CALLS_PER_RUN,
-            places: memory::Places::here(),
+            places: crate::hooks::AgentDirs::from_env(),
         },
     )
 }
@@ -1411,8 +1486,9 @@ pub fn wants_draft(g: &groups::Group, l: Option<&Lesson>, now: OffsetDateTime) -
             .collect::<BTreeSet<_>>()
             .len()
     };
-    match l.status {
-        Status::Pending | Status::Kept => false,
+    match &l.status {
+        // A status from a newer hippo is not this one's to reopen.
+        Status::Pending | Status::Kept | Status::Unknown(_) => false,
         Status::Declined | Status::Rejected => {
             l.links.drafts.unwrap_or(1) < MAX_DRAFTS && since(l.updated) >= 1
         }
@@ -1969,7 +2045,7 @@ pub fn share_lessons(
     for lesson in lessons {
         let mut lesson = lesson.clone();
         let dir = team::share(ws, member, &lesson)?;
-        if let (Status::Kept, Some(kept)) = (lesson.status, &lesson.kept) {
+        if let (Status::Kept, Some(kept)) = (&lesson.status, &lesson.kept) {
             team::decide(
                 ws,
                 member,

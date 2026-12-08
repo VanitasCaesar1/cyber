@@ -81,6 +81,16 @@ impl Hippo {
 
     /// [`Hippo::run`] with no agent marker but those in `env`.
     fn run_env(&self, args: &[&str], stdin: Option<&str>, env: &[(&str, &str)]) -> Output {
+        self.spawn(args, stdin, env).wait_with_output().unwrap()
+    }
+
+    /// [`Hippo::run_env`], without waiting for it to end.
+    fn spawn(
+        &self,
+        args: &[&str],
+        stdin: Option<&str>,
+        env: &[(&str, &str)],
+    ) -> std::process::Child {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_hippo"));
         for (marker, _) in hippo_core::accept::AGENT_MARKERS {
             cmd.env_remove(marker);
@@ -93,6 +103,10 @@ impl Hippo {
             .env_remove("CODEX_HOME")
             .env_remove("CLAUDE_CONFIG_DIR")
             .env_remove("RUST_LOG")
+            // A hook with no `cwd` resolves this folder: the workspace, not
+            // cargo's, which is inside the hippo checkout.
+            .env_remove("CLAUDE_PROJECT_DIR")
+            .current_dir(&self.workspace)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -103,7 +117,7 @@ impl Hippo {
             input.write_all(text.as_bytes()).unwrap();
         }
         drop(input);
-        child.wait_with_output().unwrap()
+        child
     }
 
     fn session(&self, id: &str) -> Value {
@@ -118,6 +132,37 @@ fn stdout(out: &Output) -> String {
 
 fn stderr(out: &Output) -> String {
     String::from_utf8(out.stderr.clone()).unwrap()
+}
+
+/// Every line of the hook log under `home`, oldest month first.
+fn hook_lines(home: &Path) -> Vec<Value> {
+    let Ok(entries) = fs::read_dir(home.join("logs")) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("hooks-") && n.ends_with(".jsonl"))
+        })
+        .collect();
+    files.sort();
+    files
+        .iter()
+        .flat_map(|f| {
+            fs::read_to_string(f)
+                .unwrap()
+                .lines()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect::<Vec<Value>>()
+        })
+        .collect()
+}
+
+/// The last line of the hook log under `home`.
+fn last_line(home: &Path) -> Value {
+    hook_lines(home).pop().expect("a hook-log line")
 }
 
 #[test]
@@ -259,18 +304,43 @@ fn hooks_print_context_and_never_fail_the_session() {
     );
     assert!(out.status.success());
     assert_eq!((stdout(&out), stderr(&out)), (String::new(), String::new()));
+    let line = last_line(hippo.home.path());
+    assert_eq!(
+        (&line["event"], &line["outcome"], &line["session"]),
+        (
+            &Value::from("prompt"),
+            &Value::from("empty"),
+            &Value::from("nobody")
+        )
+    );
 
-    // Errors print one line and still exit 0.
+    // A session end with no session id gets a generated one, and ends
+    // nothing.
+    let out = hippo.run(
+        &["hook", "session-end"],
+        Some(r#"{"hook_event_name":"SessionEnd"}"#),
+    );
+    assert!(out.status.success());
+    assert_eq!((stdout(&out), stderr(&out)), (String::new(), String::new()));
+    let line = last_line(hippo.home.path());
+    assert_eq!(line["event"], "session-end");
+    assert_eq!(line["outcome"], "empty");
+    assert_eq!(line["id_source"], "generated");
+
+    // Errors print nothing anywhere, exit 0, and log their reason.
     for (hook, input) in [
         ("session-start", "not json"),
-        ("session-end", r#"{"hook_event_name":"SessionEnd"}"#),
         ("session-start", r#"{"session_id":"../escape"}"#),
     ] {
         let out = hippo.run(&["hook", hook], Some(input));
         assert!(out.status.success(), "{hook} {input}");
-        let err = stderr(&out);
-        assert!(err.starts_with("hippo hook: "), "{err}");
-        assert_eq!(err.lines().count(), 1, "{err}");
+        assert_eq!((stdout(&out), stderr(&out)), (String::new(), String::new()));
+        let line = last_line(hippo.home.path());
+        assert_eq!(
+            (&line["outcome"], &line["why"]),
+            (&Value::from("error"), &Value::from("input")),
+            "{input}"
+        );
     }
 }
 
@@ -283,14 +353,13 @@ fn a_session_start_whose_compile_fails_still_leaves_the_started_record() {
     fs::create_dir(&app).unwrap();
     let cwd = Value::from(app.display().to_string());
 
-    // Claude Code: one error line, exit 0, and the record as `session start` writes it.
+    // Claude Code: nothing printed, exit 0, a `budget` line, and the
+    // record as `session start` writes it.
     let start = r#"{"session_id":"f1","hook_event_name":"SessionStart","source":"startup"}"#;
     let out = hippo.run(&["hook", "session-start"], Some(start));
     assert!(out.status.success(), "{}", stderr(&out));
-    assert_eq!(stdout(&out), "");
-    let err = stderr(&out);
-    assert!(err.starts_with("hippo hook: context over budget"), "{err}");
-    assert_eq!(err.lines().count(), 1, "{err}");
+    assert_eq!((stdout(&out), stderr(&out)), (String::new(), String::new()));
+    assert_eq!(last_line(hippo.home.path())["why"], "budget");
     let record = hippo.session("f1");
     assert_eq!(record["derived"], false);
     assert_eq!(record["ended"], Value::Null);
@@ -303,8 +372,12 @@ fn a_session_start_whose_compile_fails_still_leaves_the_started_record() {
     );
     let out = hippo.run(&["hook", "session-start", "--agent", "codex"], Some(&start));
     assert!(out.status.success(), "{}", stderr(&out));
-    let err = stderr(&out);
-    assert!(err.starts_with("hippo hook: context over budget"), "{err}");
+    assert_eq!((stdout(&out), stderr(&out)), (String::new(), String::new()));
+    let line = last_line(hippo.home.path());
+    assert_eq!(
+        (&line["agent"], &line["why"]),
+        (&Value::from("codex"), &Value::from("budget"))
+    );
     let record = hippo.session("codex-f2");
     assert_eq!(record["tool"], "codex");
     assert_eq!(record["derived"], false);
@@ -333,7 +406,7 @@ fn codex_hooks_act_only_in_the_workspace_and_answer_in_json() {
     // Install, idempotent, then status, in the scratch ~/.codex.
     let out = hippo.run(&["hooks", "install", "--agent", "codex"], None);
     assert!(
-        stdout(&out).contains("added SessionStart, UserPromptSubmit, SessionEnd"),
+        stdout(&out).contains("installed   ~/.codex/hooks.json\n"),
         "{}",
         stdout(&out)
     );
@@ -350,7 +423,21 @@ fn codex_hooks_act_only_in_the_workspace_and_answer_in_json() {
     );
     assert_eq!(hooks["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 3);
     let out = hippo.run(&["hooks", "install", "--agent", "codex"], None);
-    assert!(stdout(&out).contains("already there"), "{}", stdout(&out));
+    assert!(
+        stdout(&out).contains("unchanged   ~/.codex/hooks.json\n"),
+        "{}",
+        stdout(&out)
+    );
+    let out = hippo.run(&["hooks", "status", "--agent", "codex"], None);
+    assert_eq!(
+        stdout(&out)
+            .lines()
+            .filter(|l| l.contains("installed"))
+            .count(),
+        1,
+        "{}",
+        stdout(&out)
+    );
     let out = hippo.run(
         &["hooks", "install", "--agent", "codex", "--workspace", "/x"],
         None,
@@ -460,7 +547,11 @@ fn codex_hooks_act_only_in_the_workspace_and_answer_in_json() {
 
     // Uninstall leaves an empty hooks object.
     let out = hippo.run(&["hooks", "uninstall", "--agent", "codex"], None);
-    assert!(stdout(&out).contains("removed SessionStart, UserPromptSubmit, SessionEnd"));
+    assert!(
+        stdout(&out).contains("removed     ~/.codex/hooks.json\n"),
+        "{}",
+        stdout(&out)
+    );
     assert_eq!(
         fs::read_to_string(&file).unwrap(),
         "{\n  \"hooks\": {}\n}\n"
@@ -490,7 +581,7 @@ fn gemini_hooks_act_only_in_the_workspace_and_answer_in_json() {
     fs::write(&file, r#"{"mcpServers": {"x": {"command": "x"}}}"#).unwrap();
     let out = hippo.run(&["hooks", "install", "--agent", "gemini"], None);
     assert!(
-        stdout(&out).contains("added SessionStart, BeforeAgent, SessionEnd"),
+        stdout(&out).contains("installed   ~/.gemini/settings.json\n"),
         "{}",
         stdout(&out)
     );
@@ -1110,11 +1201,18 @@ fn the_plugin_hook_is_silent_unless_it_has_notes_to_give_and_nobody_gave_them() 
     let claude = tempfile::tempdir().unwrap();
     let elsewhere = tempfile::tempdir().unwrap();
     let elsewhere = fs::canonicalize(elsewhere.path()).unwrap();
-    let input = |cwd: &std::path::Path| {
+    // Each start is a session of its own: a second answer to one start
+    // within seconds is claimed.
+    let n = std::cell::Cell::new(0);
+    let with_id = |id: &str, cwd: &std::path::Path| {
         format!(
-            r#"{{"session_id":"p1","hook_event_name":"SessionStart","source":"startup","cwd":{}}}"#,
+            r#"{{"session_id":"{id}","hook_event_name":"SessionStart","source":"startup","cwd":{}}}"#,
             Value::from(cwd.display().to_string())
         )
+    };
+    let input = |cwd: &std::path::Path| {
+        n.set(n.get() + 1);
+        with_id(&format!("p{}", n.get()), cwd)
     };
     let silent = |out: &Output, what: &str| {
         assert!(out.status.success(), "{what}");
@@ -1183,12 +1281,35 @@ fn the_plugin_hook_is_silent_unless_it_has_notes_to_give_and_nobody_gave_them() 
         );
         assert_eq!(stderr(&out), "");
     }
-    assert!(!ws.join(".hippo/sessions/p1.json").exists());
+    assert!(
+        !ws.join(".hippo/sessions").exists()
+            || fs::read_dir(ws.join(".hippo/sessions"))
+                .unwrap()
+                .next()
+                .is_none()
+    );
+    let line = last_line(hippo.home.path());
+    assert_eq!(
+        (&line["agent"], &line["event"], &line["outcome"]),
+        (
+            &Value::from("claude-code"),
+            &Value::from("start"),
+            &Value::from("delivered")
+        )
+    );
+    // A second copy answering the same start within seconds stays quiet.
+    let again = format!("p{}", n.get());
+    silent(
+        &run(&elsewhere, &with_id(&again, &sub)),
+        "the same start again",
+    );
+    assert_eq!(last_line(hippo.home.path())["why"], "claimed");
     // Without a cwd in the input, the process's directory counts.
-    let out = run(&ws, r#"{"session_id":"p1"}"#);
+    let out = run(&ws, r#"{"session_id":"p-no-cwd"}"#);
     assert_eq!(stdout(&out).trim_end(), block.trim_end());
-    // Input that is not JSON is the same as no cwd.
+    // Input that is not JSON prints nothing and logs an input error.
     silent(&run(&elsewhere, "not json"), "not json, outside");
+    assert_eq!(last_line(hippo.home.path())["why"], "input");
 
     // A settings file that already runs the workspace hook silences it.
     let hook = r#"{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "hippo hook session-start"}]}]}}"#;
@@ -1353,17 +1474,13 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
     );
     assert!(!text.contains("linter"), "{text}");
 
-    // The Claude Code user hook: machine rules outside, everything inside
-    // until the workspace hook is there, then nothing.
-    let out = hippo.run(&["hooks", "install", "--user"], None);
-    assert!(out.status.success(), "{}", stderr(&out));
-    let settings =
-        fs::read_to_string(hippo.user_home.path().join(".claude/settings.json")).unwrap();
-    assert!(
-        settings.contains("hook session-start --rules-only"),
-        "{settings}"
-    );
-    let at = |dir: &Path| serde_json::json!({"session_id": "u1", "cwd": dir}).to_string();
+    // The rules-only hook, with no profile settings file yet: machine rules
+    // outside the workspace, everything inside.
+    let u = std::cell::Cell::new(0);
+    let at = |dir: &Path| {
+        u.set(u.get() + 1);
+        serde_json::json!({"session_id": format!("u{}", u.get()), "cwd": dir}).to_string()
+    };
     let out = hippo.run(
         &["hook", "session-start", "--rules-only"],
         Some(&at(elsewhere.path())),
@@ -1378,12 +1495,23 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
         Some(&at(&hippo.workspace)),
     );
     assert!(stdout(&out).contains("linter"), "{}", stdout(&out));
-    assert!(hippo.run(&["hooks", "install"], None).status.success());
-    let out = hippo.run(
-        &["hook", "session-start", "--rules-only"],
-        Some(&at(&hippo.workspace)),
-    );
-    assert_eq!(stdout(&out), "");
+
+    // `--user` installs the full hook in the profile, ~/.claude, so the
+    // rules-only hook stands aside inside the workspace and out.
+    let out = hippo.run(&["hooks", "install", "--user"], None);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let settings =
+        fs::read_to_string(hippo.user_home.path().join(".claude/settings.json")).unwrap();
+    assert!(settings.contains("hook session-start\""), "{settings}");
+    assert!(settings.contains("hook prompt\""), "{settings}");
+    assert!(!settings.contains("--rules-only"), "{settings}");
+    for dir in [elsewhere.path(), hippo.workspace.as_path()] {
+        let out = hippo.run(&["hook", "session-start", "--rules-only"], Some(&at(dir)));
+        assert_eq!(stdout(&out), "", "{}", dir.display());
+        let line = last_line(hippo.home.path());
+        assert_eq!(line["outcome"], "skipped", "{line}");
+        assert_eq!(line["why"], "hooked-elsewhere", "{line}");
+    }
 
     // A long session: with a small Rules budget the Android rule is cut at
     // the start, and a prompt on Android later brings it.
@@ -1404,18 +1532,47 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
         stdout(&hippo.run(&["hook", "prompt"], Some(&input)))
     };
     prompt("fix the checkout page totals");
-    for _ in 0..5 {
-        assert_eq!(prompt("the checkout page totals are still wrong"), "");
+    // Distinct texts: the same text twice within seconds is one prompt.
+    for i in 0..5 {
+        assert_eq!(
+            prompt(&format!("the checkout page totals are still wrong {i}")),
+            ""
+        );
     }
     let topic = prompt("now set up the android release build with gradle signing");
     assert!(
         topic.starts_with("For the new topic:\n- Build the Android app with the gradle wrapper"),
         "{topic}"
     );
-    // The delivery log names each output, never the prompt.
-    let log = fs::read_to_string(hippo.home.path().join("logs/injections.jsonl")).unwrap();
-    assert!(log.contains("\"event\":\"topic\"") && log.contains("01JE0000000000000000000002"));
-    assert!(!log.contains("signing"));
+    // The hook log names each output, never the prompt.
+    let logs = hippo.home.path().join("logs");
+    let log: String = fs::read_dir(&logs)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("hooks-") && n.ends_with(".jsonl"))
+        })
+        .map(|p| fs::read_to_string(p).unwrap())
+        .collect();
+    let topic_line = log
+        .lines()
+        .find(|l| l.contains("\"event\":\"topic\""))
+        .unwrap_or_else(|| panic!("no topic line in {log}"));
+    assert!(
+        topic_line.contains("01JE0000000000000000000002"),
+        "{topic_line}"
+    );
+    assert!(
+        topic_line.contains("\"outcome\":\"delivered\""),
+        "{topic_line}"
+    );
+    assert!(
+        !log.contains("signing") && !log.contains("checkout"),
+        "{log}"
+    );
+    assert!(!logs.join("injections.jsonl").exists());
 }
 
 /// A pending lesson's record, kept into `notes/Agent rules.md`.
@@ -1529,4 +1686,683 @@ fn the_start_block_asks_once_and_an_agent_records_only_that_answer() {
     )
     .unwrap();
     assert_eq!(record["status"], "dismissed");
+}
+
+// ---------------------------------------------------------------------------
+// The hook's checks, claims and scopes (docs/designs/coverage.md, PR 5)
+
+const FULL_HOOK: &str = r#"{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "hippo hook session-start"}]}]}}"#;
+const BLOCK: &str = "# Start here\n\nRead the protocol first.\n";
+const PNPM: &str = "Use pnpm in every repository, never npm.";
+
+impl Hippo {
+    fn lines(&self) -> Vec<Value> {
+        hook_lines(self.home.path())
+    }
+
+    fn last(&self) -> Value {
+        last_line(self.home.path())
+    }
+
+    /// Runs a hook with `input` (JSON) on stdin and the extra `env`; its
+    /// stdout, after checking it exited 0 and wrote nothing on stderr.
+    fn hook(&self, args: &[&str], input: &Value, env: &[(&str, &str)]) -> String {
+        let mut all = vec!["hook"];
+        all.extend_from_slice(args);
+        let out = self.run_env(&all, Some(&input.to_string()), env);
+        assert!(out.status.success(), "{args:?}");
+        assert_eq!(stderr(&out), "", "{args:?} {input}");
+        stdout(&out)
+    }
+
+    /// A machine rule, given in every session.
+    fn machine_rule(&self) {
+        kept_rule(
+            self,
+            "01JE0000000000000000000001",
+            PNPM,
+            &["pnpm", "npm"],
+            3,
+            "machine",
+            None,
+        );
+    }
+
+    /// Puts `line` first in `config.toml`, where a top-level key belongs.
+    fn config_line(&self, line: &str) {
+        let path = self.home.path().join("config.toml");
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(&path, format!("{line}\n{text}")).unwrap();
+    }
+
+    /// The claim files of `session`.
+    fn claims(&self, session: &str) -> Vec<String> {
+        let dir = self.home.path().join("hook-state/claims");
+        let Ok(entries) = fs::read_dir(dir) else {
+            return Vec::new();
+        };
+        entries
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(&format!("{session}.")))
+            .collect()
+    }
+
+    /// The session records in the workspace.
+    fn records(&self) -> usize {
+        fs::read_dir(self.workspace.join(".hippo/sessions"))
+            .map(|d| d.count())
+            .unwrap_or(0)
+    }
+}
+
+/// A git repository at `at` whose `origin` is on GitHub.
+fn git_repo(at: &Path) {
+    fs::create_dir_all(at.join(".git")).unwrap();
+    fs::write(
+        at.join(".git/config"),
+        "[remote \"origin\"]\n\turl = https://github.com/acme/app.git\n",
+    )
+    .unwrap();
+}
+
+/// A worktree of `main` at `wt`, linked as git links one.
+fn git_worktree(wt: &Path, main: &Path, name: &str) {
+    let git = main.join(".git/worktrees").join(name);
+    fs::create_dir_all(&git).unwrap();
+    fs::create_dir_all(wt).unwrap();
+    fs::write(wt.join(".git"), format!("gitdir: {}\n", git.display())).unwrap();
+    fs::write(
+        git.join("gitdir"),
+        format!("{}\n", wt.join(".git").display()),
+    )
+    .unwrap();
+    fs::write(git.join("commondir"), "../..\n").unwrap();
+}
+
+fn tmp() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fs::canonicalize(dir.path()).unwrap();
+    (dir, path)
+}
+
+fn start(id: &str, cwd: &Path) -> Value {
+    serde_json::json!({"session_id": id, "cwd": cwd, "hook_event_name": "SessionStart", "source": "startup"})
+}
+
+/// A Claude Code transcript path in `profile`.
+fn transcript(profile: &Path, id: &str) -> PathBuf {
+    profile.join(format!("projects/-work/{id}.jsonl"))
+}
+
+fn line_of<'a>(line: &'a Value, keys: &[&str]) -> Vec<&'a Value> {
+    keys.iter().map(|k| &line[*k]).collect()
+}
+
+#[test]
+fn a_codex_hook_in_a_worktree_outside_the_workspace_gets_its_repositorys_block() {
+    let hippo = Hippo::init();
+    let main = hippo.workspace.join("app");
+    git_repo(&main);
+    let (_keep, outside) = tmp();
+    let wt = outside.join("app-feature");
+    git_worktree(&wt, &main, "app-feature");
+    let out = hippo.hook(
+        &["session-start", "--agent", "codex"],
+        &start("w1", &wt),
+        &[],
+    );
+    let v: Value = serde_json::from_str(out.trim()).unwrap();
+    let text = v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(text.starts_with(BLOCK), "{text}");
+    assert_eq!(hippo.session("codex-w1")["tool"], "codex");
+    let line = hippo.last();
+    assert_eq!(
+        line_of(&line, &["agent", "session", "event", "outcome", "profile"]),
+        ["codex", "codex-w1", "start", "delivered", "codex"]
+    );
+    assert_eq!(line["scope"]["kind"], "repository");
+    assert_eq!(line["source"], "startup");
+}
+
+#[test]
+fn the_opencode_and_dsh_starts_are_read_only_and_claimed() {
+    let hippo = Hippo::init();
+    hippo.machine_rule();
+    let sub = hippo.workspace.join("app/src");
+    fs::create_dir_all(&sub).unwrap();
+    let (_keep, elsewhere) = tmp();
+    for agent in ["opencode", "dsh"] {
+        let input = serde_json::json!({"session_id": format!("ses_{agent}1"), "cwd": sub});
+        let out = hippo.hook(&["session-start", "--agent", agent], &input, &[]);
+        assert!(out.starts_with(BLOCK), "{out}");
+        assert!(out.contains(PNPM), "{out}");
+        assert!(!out.contains("session:"), "{out}");
+        assert_eq!(hippo.records(), 0);
+        let line = hippo.last();
+        let id = hippo_core::adapters::session_id(agent, &format!("ses_{agent}1")).unwrap();
+        assert_eq!(
+            line_of(&line, &["agent", "session", "event", "outcome"]),
+            [agent, id.as_str(), "start", "delivered"]
+        );
+        assert_eq!(line["source"], Value::Null);
+        // A second process asking for the same start within seconds.
+        assert_eq!(
+            hippo.hook(&["session-start", "--agent", agent], &input, &[]),
+            ""
+        );
+        assert_eq!(hippo.last()["why"], "claimed");
+        // Outside the workspace: person rules.
+        let input = serde_json::json!({"session_id": format!("ses_{agent}2"), "cwd": elsewhere});
+        let out = hippo.hook(&["session-start", "--agent", agent], &input, &[]);
+        assert!(
+            out.contains(PNPM) && !out.contains("Read the protocol"),
+            "{out}"
+        );
+        let line = hippo.last();
+        assert_eq!(
+            line_of(&line, &["event", "outcome"]),
+            ["start", "delivered"]
+        );
+        assert_eq!(line["scope"]["kind"], "person");
+        // Only their start goes through the hook.
+        let before = hippo.lines().len();
+        assert_eq!(hippo.hook(&["prompt", "--agent", agent], &input, &[]), "");
+        assert_eq!(
+            hippo.hook(&["session-end", "--agent", agent], &input, &[]),
+            ""
+        );
+        assert_eq!(hippo.lines().len(), before);
+    }
+}
+
+#[test]
+fn a_start_with_no_session_id_prints_the_block_and_records_nothing() {
+    let hippo = Hippo::init();
+    let input = serde_json::json!({"hook_event_name": "SessionStart", "source": "startup"});
+    for _ in 0..2 {
+        let out = hippo.hook(&["session-start"], &input, &[]);
+        assert!(out.starts_with(BLOCK), "{out}");
+        assert!(!out.contains("session:"), "{out}");
+        let line = hippo.last();
+        assert_eq!(
+            line_of(&line, &["id_source", "outcome"]),
+            ["generated", "delivered"]
+        );
+    }
+    assert_eq!(hippo.records(), 0);
+    let claims = hippo.home.path().join("hook-state/claims");
+    let starts = fs::read_dir(&claims)
+        .map(|d| {
+            d.filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .contains(".start-")
+            })
+            .count()
+        })
+        .unwrap_or(0);
+    assert_eq!(starts, 0, "a generated id takes no claim");
+}
+
+#[test]
+fn claude_code_outside_any_served_folder_gets_person_rules_and_no_record() {
+    let hippo = Hippo::init();
+    hippo.machine_rule();
+    let (_keep, elsewhere) = tmp();
+    let out = hippo.hook(&["session-start"], &start("x1", &elsewhere), &[]);
+    assert!(
+        out.contains(PNPM) && !out.contains("Read the protocol"),
+        "{out}"
+    );
+    assert_eq!(hippo.records(), 0);
+    let line = hippo.last();
+    assert_eq!(
+        line_of(&line, &["event", "outcome"]),
+        ["start", "delivered"]
+    );
+    assert_eq!(line["scope"]["kind"], "person");
+    // A repository outside the workspace is not served either.
+    let repo = elsewhere.join("tool");
+    git_repo(&repo);
+    let out = hippo.hook(&["session-start"], &start("x2", &repo), &[]);
+    assert!(
+        out.contains(PNPM) && !out.contains("Read the protocol"),
+        "{out}"
+    );
+    assert_eq!(hippo.last()["scope"]["kind"], "repository");
+    // A prompt and an end there cost a resolve and a line, and no claim.
+    let prompt = serde_json::json!({"session_id": "x1", "cwd": elsewhere, "prompt": "hello"});
+    assert_eq!(hippo.hook(&["prompt"], &prompt, &[]), "");
+    let line = hippo.last();
+    assert_eq!(line_of(&line, &["event", "outcome"]), ["prompt", "empty"]);
+    assert!(hippo.claims("x1").iter().all(|c| !c.contains(".prompt-")));
+    assert_eq!(hippo.hook(&["session-end"], &prompt, &[]), "");
+    let line = hippo.last();
+    assert_eq!(
+        line_of(&line, &["event", "outcome"]),
+        ["session-end", "empty"]
+    );
+}
+
+#[test]
+fn each_start_of_a_session_gets_its_block_and_two_copies_of_one_start_give_one() {
+    let hippo = Hippo::init();
+    let ws = hippo.workspace.clone();
+    let with =
+        |id: &str, source: &str| serde_json::json!({"session_id": id, "cwd": ws, "source": source});
+    assert!(hippo
+        .hook(&["session-start"], &with("s1", "startup"), &[])
+        .starts_with(BLOCK));
+    // A resume within seconds of the startup is a start of its own.
+    assert!(hippo
+        .hook(&["session-start"], &with("s1", "resume"), &[])
+        .starts_with(BLOCK));
+    assert!(hippo
+        .hook(&["session-start"], &with("s1", "compact"), &[])
+        .starts_with(BLOCK));
+    // The same compact answered twice within seconds: once.
+    assert_eq!(
+        hippo.hook(&["session-start"], &with("s1", "compact"), &[]),
+        ""
+    );
+    assert_eq!(hippo.last()["why"], "claimed");
+    // A later compact, past the window, gets the block again: the claim
+    // holds the time it was taken.
+    let claim = hippo.home.path().join("hook-state/claims/s1.start-compact");
+    fs::write(&claim, "1000").unwrap();
+    assert!(hippo
+        .hook(&["session-start"], &with("s1", "compact"), &[])
+        .starts_with(BLOCK));
+    // Two copies racing on one start, and on a later compact: one block each.
+    for source in ["startup", "compact"] {
+        let input = with("s2", source).to_string();
+        let children: Vec<_> = (0..2)
+            .map(|_| hippo.spawn(&["hook", "session-start"], Some(&input), &[]))
+            .collect();
+        let printed: Vec<String> = children
+            .into_iter()
+            .map(|c| stdout(&c.wait_with_output().unwrap()))
+            .collect();
+        assert_eq!(
+            printed.iter().filter(|p| p.starts_with(BLOCK)).count(),
+            1,
+            "{source}: {printed:?}"
+        );
+        assert_eq!(printed.iter().filter(|p| p.is_empty()).count(), 1);
+    }
+}
+
+#[test]
+fn rules_only_stands_down_for_the_full_hook_and_the_plugin_in_its_own_profile() {
+    let hippo = Hippo::init();
+    hippo.machine_rule();
+    let home = hippo.user_home.path();
+    let (_keep, elsewhere) = tmp();
+    // The default profile runs the full hook.
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    fs::write(home.join(".claude/settings.json"), FULL_HOOK).unwrap();
+    let out = hippo.hook(
+        &["session-start", "--rules-only"],
+        &start("ro1", &elsewhere),
+        &[],
+    );
+    assert_eq!(out, "");
+    let line = hippo.last();
+    assert_eq!(
+        line_of(&line, &["event", "outcome", "why", "profile"]),
+        ["rules-only", "skipped", "hooked-elsewhere", "default"]
+    );
+    assert!(
+        hippo.claims("ro1").is_empty(),
+        "a stand-down takes no claim"
+    );
+    // Another profile, without it: the rules.
+    let client = home.join(".claude-client");
+    fs::create_dir_all(&client).unwrap();
+    fs::write(client.join("settings.json"), "{}").unwrap();
+    let mut input = start("ro2", &elsewhere);
+    input["transcript_path"] = Value::from(transcript(&client, "ro2").display().to_string());
+    let out = hippo.hook(&["session-start", "--rules-only"], &input, &[]);
+    assert!(out.contains(PNPM), "{out}");
+    assert_eq!(hippo.last()["profile"], "client");
+    // A profile that enables hippo's plugin: the plugin gives the block.
+    let plugged = home.join(".claude-pl");
+    fs::create_dir_all(&plugged).unwrap();
+    fs::write(
+        plugged.join("settings.json"),
+        r#"{"enabledPlugins": {"hippo@hippo": true}}"#,
+    )
+    .unwrap();
+    let mut input = start("ro3", &hippo.workspace);
+    input["transcript_path"] = Value::from(transcript(&plugged, "ro3").display().to_string());
+    assert_eq!(
+        hippo.hook(&["session-start", "--rules-only"], &input, &[]),
+        ""
+    );
+    assert_eq!(hippo.last()["why"], "hooked-elsewhere");
+    let out = hippo.hook(&["session-start", "--plugin"], &input, &[]);
+    assert!(out.starts_with(BLOCK), "{out}");
+    let line = hippo.last();
+    assert_eq!(
+        line_of(&line, &["agent", "event", "outcome", "profile"]),
+        ["claude-code", "start", "delivered", "pl"]
+    );
+    // A project settings file on the way up holds the full hook.
+    let (_keep2, project) = tmp();
+    fs::create_dir_all(project.join(".claude")).unwrap();
+    fs::write(project.join(".claude/settings.local.json"), FULL_HOOK).unwrap();
+    let mut input = start("ro4", &project);
+    input["transcript_path"] = Value::from(transcript(&client, "ro4").display().to_string());
+    assert_eq!(
+        hippo.hook(&["session-start", "--rules-only"], &input, &[]),
+        ""
+    );
+    assert_eq!(hippo.last()["why"], "hooked-elsewhere");
+}
+
+#[test]
+fn the_stand_down_walk_stays_in_the_checkout_and_below_home() {
+    let hippo = Hippo::init();
+    hippo.machine_rule();
+    let home = hippo.user_home.path();
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    fs::write(home.join(".claude/settings.json"), FULL_HOOK).unwrap();
+    let client = home.join(".claude-client");
+    fs::create_dir_all(&client).unwrap();
+    fs::write(
+        client.join("settings.json"),
+        r#"{"enabledPlugins": {"hippo@hippo": true}}"#,
+    )
+    .unwrap();
+    // A T3-style worktree outside the workspace, of a repository it serves.
+    let main = hippo.workspace.join("app");
+    git_repo(&main);
+    let (_keep, outside) = tmp();
+    let wt = outside.join("t3-wt");
+    git_worktree(&wt, &main, "t3-wt");
+    let mut input = start("t1", &wt);
+    input["transcript_path"] = Value::from(transcript(&client, "t1").display().to_string());
+    let out = hippo.hook(&["session-start", "--plugin"], &input, &[]);
+    assert!(out.starts_with(BLOCK), "{out}");
+    assert_eq!(hippo.last()["scope"]["kind"], "repository");
+    // A session in $HOME: ~/.claude/settings.json is a profile's file, not
+    // a project's.
+    let mut input = start("t2", home);
+    input["transcript_path"] = Value::from(transcript(&client, "t2").display().to_string());
+    let out = hippo.hook(&["session-start", "--plugin"], &input, &[]);
+    assert!(out.contains(PNPM), "{out}");
+    let line = hippo.last();
+    assert_eq!(
+        line_of(&line, &["event", "outcome"]),
+        ["rules-only", "delivered"]
+    );
+}
+
+#[test]
+fn a_plugin_start_stands_down_for_a_project_copy_and_logs_where_it_served() {
+    let hippo = Hippo::init();
+    hippo.machine_rule();
+    let repo = hippo.workspace.join("app");
+    git_repo(&repo);
+    let src = repo.join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(repo.join(".claude")).unwrap();
+    fs::write(repo.join(".claude/settings.json"), FULL_HOOK).unwrap();
+    assert_eq!(
+        hippo.hook(&["session-start", "--plugin"], &start("pc1", &src), &[]),
+        ""
+    );
+    assert_eq!(hippo.last()["why"], "hooked-elsewhere");
+    let out = hippo.hook(
+        &["session-start", "--plugin"],
+        &start("pc2", &hippo.workspace),
+        &[],
+    );
+    assert!(out.starts_with(BLOCK), "{out}");
+    let line = hippo.last();
+    assert_eq!(
+        line_of(&line, &["agent", "event", "profile"]),
+        ["claude-code", "start", "default"]
+    );
+    let (_keep, elsewhere) = tmp();
+    let out = hippo.hook(
+        &["session-start", "--plugin"],
+        &start("pc3", &elsewhere),
+        &[],
+    );
+    assert!(out.contains(PNPM), "{out}");
+    assert_eq!(hippo.last()["event"], "rules-only");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_served_folder_whose_git_is_a_fifo_still_gets_its_first_prompt() {
+    let hippo = Hippo::init();
+    fs::write(
+        hippo.workspace.join("notes/Retry policy.md"),
+        "# Retry policy\n\nRetries back off.\n",
+    )
+    .unwrap();
+    let app = hippo.workspace.join("fifo-app");
+    fs::create_dir_all(&app).unwrap();
+    let made = Command::new("mkfifo")
+        .arg(app.join(".git"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    assert!(hippo
+        .hook(&["session-start"], &start("ff1", &app), &[])
+        .starts_with(BLOCK));
+    let prompt = serde_json::json!({"session_id": "ff1", "cwd": app, "prompt": "the retry policy"});
+    let begun = std::time::Instant::now();
+    let out = hippo.hook(&["prompt"], &prompt, &[]);
+    assert!(begun.elapsed() < std::time::Duration::from_secs(10));
+    assert!(out.contains("Retry policy"), "{out}");
+    let line = hippo.last();
+    assert_eq!(
+        line_of(&line, &["event", "outcome"]),
+        ["prompt", "delivered"]
+    );
+    assert_eq!(line["scope"]["kind"], "workspace");
+    // The same prompt from a second copy of the hook: once.
+    assert_eq!(hippo.hook(&["prompt"], &prompt, &[]), "");
+    assert_eq!(hippo.last()["why"], "claimed");
+}
+
+#[test]
+fn a_cursor_call_through_claude_codes_hooks_is_left_to_cursor() {
+    let hippo = Hippo::init();
+    let mut input = start("cv1", &hippo.workspace);
+    input["cursor_version"] = Value::from("1.7.0");
+    assert_eq!(hippo.hook(&["session-start"], &input, &[]), "");
+    let line = hippo.last();
+    assert_eq!(
+        line_of(&line, &["agent", "session", "outcome", "why"]),
+        ["cursor", "cursor-cv1", "skipped", "hooked-elsewhere"]
+    );
+    assert_eq!(hippo.records(), 0);
+}
+
+#[test]
+fn an_excluded_transcript_folder_stops_the_hook_before_it_claims() {
+    let hippo = Hippo::init();
+    let home = hippo.user_home.path();
+    let off = home.join(".claude-off");
+    let one_project = home.join(".claude/projects/-work");
+    hippo.config_line(&format!(
+        "exclude_roots = [{}, {}, \"~/.dsh/sessions\", {}]",
+        Value::from(off.display().to_string()),
+        Value::from(home.join(".codex/sessions").display().to_string()),
+        Value::from(one_project.display().to_string()),
+    ));
+    let ws = hippo.workspace.clone();
+    let mut input = start("e1", &ws);
+    input["transcript_path"] = Value::from(transcript(&off, "e1").display().to_string());
+    assert_eq!(hippo.hook(&["session-start"], &input, &[]), "");
+    assert_eq!(hippo.last()["why"], "excluded");
+    assert_eq!(hippo.records(), 0);
+    assert!(hippo.claims("e1").is_empty());
+    assert_eq!(
+        hippo.hook(
+            &["session-start", "--agent", "codex"],
+            &start("e2", &ws),
+            &[]
+        ),
+        ""
+    );
+    assert_eq!(
+        line_of(&hippo.last(), &["agent", "why"]),
+        ["codex", "excluded"]
+    );
+    assert_eq!(
+        hippo.hook(&["session-start", "--agent", "dsh"], &start("e3", &ws), &[]),
+        ""
+    );
+    assert_eq!(
+        line_of(&hippo.last(), &["agent", "why"]),
+        ["dsh", "excluded"]
+    );
+    // An entry for one project inside a profile's projects excludes nothing.
+    let mut input = start("e4", &ws);
+    input["transcript_path"] = Value::from(
+        transcript(&home.join(".claude"), "e4")
+            .display()
+            .to_string(),
+    );
+    assert!(hippo
+        .hook(&["session-start"], &input, &[])
+        .starts_with(BLOCK));
+    assert_eq!(hippo.last()["outcome"], "delivered");
+}
+
+#[test]
+fn a_hook_never_writes_to_stderr_even_with_debug_logging() {
+    let hippo = Hippo::init();
+    let ws = hippo.workspace.clone();
+    let codex = |args: &[&str], input: &Value| {
+        let mut all = vec!["hook"];
+        all.extend_from_slice(args);
+        all.extend_from_slice(&["--agent", "codex"]);
+        hippo.run_env(&all, Some(&input.to_string()), &[("RUST_LOG", "debug")])
+    };
+    let out = codex(&["session-start"], &start("dbg1", &ws));
+    assert!(out.status.success());
+    assert_eq!(stderr(&out), "");
+    // A rollout whose response_item has no timestamp makes the adapter warn.
+    let rollout = ws.join("rollout-2026-11-01T09-00-00-dbg1.jsonl");
+    fs::write(
+        &rollout,
+        "{\"type\":\"session_meta\",\"timestamp\":\"2026-11-01T09:00:00Z\",\"payload\":{\"id\":\"dbg1\",\"timestamp\":\"2026-11-01T09:00:00Z\",\"cwd\":\"/w\"}}\n\
+         {\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"done\"}]}}\n",
+    )
+    .unwrap();
+    let mut end = start("dbg1", &ws);
+    end["transcript_path"] = Value::from(rollout.display().to_string());
+    let out = codex(&["session-end"], &end);
+    assert!(out.status.success());
+    assert_eq!((stdout(&out), stderr(&out)), (String::new(), String::new()));
+    assert!(hippo.session("codex-dbg1")["ended"].is_string());
+}
+
+#[test]
+fn a_model_run_a_newer_home_and_no_home_leave_the_session_alone() {
+    let hippo = Hippo::init();
+    let ws = hippo.workspace.clone();
+    let before = hippo.lines().len();
+    let out = hippo.hook(
+        &["session-start"],
+        &start("m1", &ws),
+        &[("HIPPO_RUNNER", "1")],
+    );
+    assert_eq!(out, "");
+    assert_eq!(hippo.lines().len(), before, "a model run logs nothing");
+    fs::write(
+        hippo.home.path().join("format.json"),
+        r#"{"format": 99, "engine": "9.0.0"}"#,
+    )
+    .unwrap();
+    assert_eq!(hippo.hook(&["session-start"], &start("m2", &ws), &[]), "");
+    assert_eq!(hippo.last()["outcome"], "engine-too-old");
+    assert_eq!(hippo.records(), 0);
+    // No config at all: nothing printed, and no home made.
+    let (_keep, nowhere) = tmp();
+    let home = nowhere.join("hippo-home");
+    let out = Command::new(env!("CARGO_BIN_EXE_hippo"))
+        .args(["hook", "session-start"])
+        .env("HIPPO_HOME", &home)
+        .env("HOME", hippo.user_home.path())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!((stdout(&out), stderr(&out)), (String::new(), String::new()));
+    assert!(!home.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_broken_config_or_home_logs_its_reason_and_prints_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let hippo = Hippo::init();
+    let ws = hippo.workspace.clone();
+    let config = hippo.home.path().join("config.toml");
+    let good = fs::read_to_string(&config).unwrap();
+    fs::write(&config, "workspace = [not toml").unwrap();
+    assert_eq!(hippo.hook(&["session-start"], &start("b1", &ws), &[]), "");
+    assert_eq!(
+        line_of(&hippo.last(), &["outcome", "why"]),
+        ["error", "config"]
+    );
+    fs::write(&config, good).unwrap();
+    // hook-state can't be written, logs/ can.
+    let state = hippo.home.path().join("hook-state");
+    fs::create_dir_all(&state).unwrap();
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o500)).unwrap();
+    let out = hippo.hook(&["session-start"], &start("b2", &ws), &[]);
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(out, "");
+    assert_eq!(
+        line_of(&hippo.last(), &["outcome", "why"]),
+        ["error", "home"]
+    );
+    // A home that can't be read at all: nothing anywhere.
+    fs::set_permissions(hippo.home.path(), fs::Permissions::from_mode(0o000)).unwrap();
+    let out = hippo.run(
+        &["hook", "session-start"],
+        Some(&start("b3", &ws).to_string()),
+    );
+    fs::set_permissions(hippo.home.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(out.status.success());
+    assert_eq!((stdout(&out), stderr(&out)), (String::new(), String::new()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_missing_workspace_folder_is_no_workspace_and_a_symlinked_one_still_serves() {
+    let hippo = Hippo::init();
+    hippo.machine_rule();
+    let config = hippo.home.path().join("config.toml");
+    let text = fs::read_to_string(&config).unwrap();
+    let ws = hippo.workspace.display().to_string();
+    let (_keep, other) = tmp();
+    // A symlink to the workspace, as the configured path.
+    let link = other.join("ws-link");
+    std::os::unix::fs::symlink(&hippo.workspace, &link).unwrap();
+    fs::write(&config, text.replace(&ws, &link.display().to_string())).unwrap();
+    let out = hippo.hook(&["session-start"], &start("l1", &hippo.workspace), &[]);
+    assert!(out.starts_with(BLOCK), "{out}");
+    assert_eq!(hippo.last()["scope"]["kind"], "workspace");
+    // A configured folder that is gone: person rules, not an error.
+    let gone = other.join("gone");
+    fs::write(&config, text.replace(&ws, &gone.display().to_string())).unwrap();
+    let out = hippo.hook(&["session-start"], &start("l2", &other), &[]);
+    assert!(out.contains(PNPM), "{out}");
+    assert_eq!(
+        line_of(&hippo.last(), &["outcome", "event"]),
+        ["delivered", "start"]
+    );
 }

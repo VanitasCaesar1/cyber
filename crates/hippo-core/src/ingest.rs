@@ -254,6 +254,8 @@ fn run_with(
         crate::full_guard::check(&cfg.home, drop_missing)?;
         Index::rebuild(&cfg.home, |index| {
             let counts = walk(cfg, ws, adapters, full, index, &HashMap::new(), on.take())?;
+            // Each session keeps the scope it was first given.
+            index.keep_scopes_from(&cfg.home.join(crate::index::FILE_NAME))?;
             // The early check saw only which transcripts exist. Count what
             // the rebuild really lost before it is swapped in.
             if !drop_missing {
@@ -535,10 +537,12 @@ fn walk(
         })
         .cloned()
         .collect();
+    let user_home = crate::config::user_home();
     let mut run = Run {
         ws,
         own_runs: [cfg.home.join(MODEL_RUNS_DIR), cfg.home.join("review-runs")],
         scope: scope.as_ref(),
+        user_home: user_home.as_deref(),
         full,
         known,
         stats: &stats,
@@ -646,6 +650,9 @@ struct Run<'a> {
     own_runs: [PathBuf; 2],
     /// Which sessions belong to `ws`.
     scope: Option<&'a sessions::Scope>,
+    /// The account's home, where the repository search for a session's
+    /// scope stops.
+    user_home: Option<&'a Path>,
     full: bool,
     known: &'a HashMap<String, String>,
     /// What the last ticks remembered of each file (`Index::file_stats`).
@@ -770,7 +777,8 @@ impl Run<'_> {
                 return Ok(());
             }
         };
-        if let Some(cwd) = adapter.cwd(&id, path) {
+        let cwd = adapter.cwd(&id, path);
+        if let Some(cwd) = &cwd {
             if self.own_runs.iter().any(|dir| cwd.starts_with(dir)) {
                 self.remember(path, stat, &hash, true);
                 self.counts.skipped += 1;
@@ -788,6 +796,19 @@ impl Run<'_> {
         };
         self.index
             .replace_session_with(&source, &turns, &redactions)?;
+        // The session's scope, resolved now while its folder most likely
+        // still exists; a session that has a row keeps it.
+        let stored = match &cwd {
+            Some(cwd) => crate::scope::stored(cwd, self.user_home),
+            None => crate::scope::StoredScope {
+                kind: "unknown".to_owned(),
+                key: None,
+                folder: None,
+                root: None,
+                resolved_at: OffsetDateTime::now_utc(),
+            },
+        };
+        self.index.put_scope(&id, &stored)?;
         self.counts.indexed += 1;
         self.remember(path, stat, &hash, false);
         let (Some(ws), Some(scope)) = (self.ws, self.scope) else {
@@ -795,7 +816,6 @@ impl Run<'_> {
         };
         // Only a session that belongs gets a record in the workspace; one
         // that does not loses a derived record it had.
-        let cwd = adapter.cwd(&id, path);
         if !scope.belongs(self.index, &id, cwd.as_deref())? {
             if sessions::is_valid_id(&id) && sessions::remove_derived(ws, &id)? {
                 self.counts.removed += 1;
@@ -1724,6 +1744,80 @@ mod tests {
         let summary = run_with(&env.cfg, Some(&env.ws), true, true, &env.adapters, None).unwrap();
         assert_eq!(summary, done(2, 0, 0));
         assert_eq!(env.index().recall("alpha", 20, false).unwrap().len(), 0);
+    }
+
+    /// A transcript that ran in `cwd`.
+    fn write_in(path: &Path, id: &str, cwd: &Path) {
+        let text = format!(
+            "{id}\tclaude-code\t2026-11-08T02:59:00Z\t{}\nuser\t2026-11-08T03:00:00Z\t\tworktree words\n",
+            cwd.display()
+        );
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn a_full_ingest_keeps_the_scope_of_a_deleted_worktree() {
+        let env = Env::new();
+        let base = fs::canonicalize(env.dir.path()).unwrap();
+        // A repository with a remote, and a worktree of it, as git writes them.
+        let main = base.join("repos/app");
+        fs::create_dir_all(main.join(".git")).unwrap();
+        fs::write(
+            main.join(".git/config"),
+            "[remote \"origin\"]\n\turl = https://example.org/acme/app.git\n",
+        )
+        .unwrap();
+        let wt = base.join("worktrees/feature");
+        let admin = main.join(".git/worktrees/feature");
+        fs::create_dir_all(&admin).unwrap();
+        fs::create_dir_all(&wt).unwrap();
+        fs::write(wt.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
+        fs::write(
+            admin.join("gitdir"),
+            format!("{}\n", wt.join(".git").display()),
+        )
+        .unwrap();
+        fs::write(admin.join("commondir"), "../..\n").unwrap();
+        write_in(&env.root.join("w.fake"), "sess-w", &wt);
+        env.three_files();
+        env.ingest(false);
+
+        let first = env.index().scopes().unwrap();
+        let row = first["sess-w"].clone();
+        assert_eq!(row.kind, "repository-remote");
+        assert_eq!(row.folder.as_deref(), Some(wt.as_path()));
+        assert_eq!(row.root.as_deref(), Some(main.as_path()));
+        let key = row.key.clone().unwrap();
+        assert!(key.contains("acme/app"), "{key}");
+        // A session that ran in a plain folder is keyed by it.
+        assert_eq!(first["sess-a"].kind, "folder");
+        assert_eq!(first.len(), 4);
+
+        // The worktree is removed, as `git worktree remove` does.
+        fs::remove_dir_all(&wt).unwrap();
+        fs::remove_dir_all(&admin).unwrap();
+        // A fresh resolve would now say `folder`; the rebuild keeps the
+        // first answer.
+        assert_eq!(crate::scope::stored(&wt, None).kind, "folder");
+        assert_eq!(env.ingest(true), done(4, 0, 0));
+        let rebuilt = env.index().scopes().unwrap();
+        assert_eq!(rebuilt, first);
+    }
+
+    #[test]
+    fn a_session_a_full_ingest_drops_leaves_no_scope_row() {
+        let env = Env::new();
+        env.three_files();
+        env.ingest(false);
+        assert!(env.index().scopes().unwrap().contains_key("sess-a"));
+        fs::remove_file(env.root.join("a.fake")).unwrap();
+        let summary = run_with(&env.cfg, Some(&env.ws), true, true, &env.adapters, None).unwrap();
+        assert_eq!(summary, done(2, 0, 0));
+        let scopes = env.index().scopes().unwrap();
+        let mut ids: Vec<&str> = scopes.keys().map(String::as_str).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["codex-c", "sess-b"]);
     }
 
     #[test]

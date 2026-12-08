@@ -73,11 +73,25 @@ impl Setup {
         child.wait_with_output().unwrap()
     }
 
-    fn start(&self, roots: &[&Path]) -> String {
+    /// The last line of the hook log.
+    fn last_line(&self) -> Value {
+        let logs = self.home.path().join("logs");
+        let mut files: Vec<PathBuf> = fs::read_dir(&logs)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
+            .collect();
+        files.sort();
+        let text = fs::read_to_string(files.last().unwrap()).unwrap();
+        serde_json::from_str(text.lines().last().unwrap()).unwrap()
+    }
+
+    /// A `sessionStart` of session `id` with `roots`; what it printed.
+    fn start(&self, id: &str, roots: &[&Path]) -> String {
         let input = serde_json::json!({
-            "conversation_id": "c1",
+            "conversation_id": id,
             "generation_id": "g1",
-            "session_id": "c1",
+            "session_id": id,
             "hook_event_name": "sessionStart",
             "workspace_roots": roots.iter().map(|r| r.display().to_string()).collect::<Vec<_>>(),
             "transcript_path": null,
@@ -101,15 +115,47 @@ fn the_start_block_goes_only_to_a_session_in_the_workspace() {
     let s = Setup::new();
     let sub = s.workspace.join("app");
     fs::create_dir_all(&sub).unwrap();
-    let out = s.start(&[&sub]);
+    let out = s.start("c1", &[&sub]);
     let value: Value = serde_json::from_str(out.trim()).unwrap();
     assert!(value["additional_context"]
         .as_str()
         .unwrap()
         .contains("Read the protocol first."));
+    let line = s.last_line();
+    assert_eq!(
+        (
+            &line["agent"],
+            &line["session"],
+            &line["event"],
+            &line["outcome"]
+        ),
+        (
+            &Value::from("cursor"),
+            &Value::from("cursor-c1"),
+            &Value::from("start"),
+            &Value::from("delivered")
+        )
+    );
+    assert_eq!(line["scope"]["kind"], "workspace");
+    // A second answer to the same start within seconds is claimed.
+    assert_eq!(s.start("c1", &[&sub]), "");
+    assert_eq!(s.last_line()["why"], "claimed");
+    // The first root the workspace serves wins, wherever it is in the list.
     let elsewhere = tempfile::tempdir().unwrap();
-    assert_eq!(s.start(&[elsewhere.path()]), "");
-    assert_eq!(s.start(&[]), "");
+    let out = s.start("c2", &[elsewhere.path(), &sub]);
+    assert!(out.contains("Read the protocol first."), "{out}");
+    // Outside the workspace, and with no roots: the machine rules, here none.
+    assert_eq!(s.start("c3", &[elsewhere.path()]), "");
+    let line = s.last_line();
+    assert_eq!(
+        (&line["event"], &line["outcome"], &line["scope"]["kind"]),
+        (
+            &Value::from("start"),
+            &Value::from("empty"),
+            &Value::from("person")
+        )
+    );
+    assert_eq!(s.start("c4", &[]), "");
     // Read-only: no session record.
     assert!(
         !s.workspace.join(".hippo/sessions").exists()
@@ -139,16 +185,24 @@ fn install_writes_cursors_hooks_file_in_home() {
         command.starts_with('/') && command.ends_with("/hippo hook session-start --agent cursor"),
         "{command}"
     );
+    // One row for the file, then, after an uninstall narrowed to Cursor,
+    // the person's no: `off`, not `missing`.
+    let row = |out: &std::process::Output| {
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .find(|l| l.starts_with("cursor "))
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+    };
     let status = s.run(&["hooks", "status", "--agent", "cursor"], None);
     assert_eq!(
-        String::from_utf8_lossy(&status.stdout),
-        "sessionStart: installed\n"
+        row(&status).as_deref(),
+        Some("cursor installed ~/.cursor/hooks.json")
     );
     let out = s.run(&["hooks", "uninstall", "--agent", "cursor"], None);
     assert!(out.status.success());
     let status = s.run(&["hooks", "status", "--agent", "cursor"], None);
     assert_eq!(
-        String::from_utf8_lossy(&status.stdout),
-        "sessionStart: missing\n"
+        row(&status).as_deref(),
+        Some("cursor off ~/.cursor/hooks.json")
     );
 }

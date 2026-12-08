@@ -5,14 +5,13 @@
 //! count, the key terms of the prompts since the last injection, and the
 //! notes and rules already given. [`Topic::changed`] decides from the
 //! prompt's terms alone, so a prompt that is not a new topic costs no notes
-//! scan. `$HIPPO_HOME/logs/injections.jsonl` gets one line per hook output.
+//! scan. What each hook run gave is in the hook log ([`crate::hook_log`]).
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
 use ulid::Ulid;
 
 use crate::error::{Error, Result};
@@ -99,14 +98,18 @@ impl Topic {
     }
 }
 
-/// Removes state files not changed for [`KEEP_DAYS`] days. Errors are
-/// ignored: this runs inside a hook.
+/// Removes state files not changed for [`KEEP_DAYS`] days, passing over
+/// folders (`claims/`, which [`crate::hook_log::sweep`] cleans). Errors
+/// are ignored: this runs inside a hook.
 pub fn sweep(home: &Path, now: std::time::SystemTime) {
     let Ok(entries) = fs::read_dir(dir(home)) else {
         return;
     };
     let limit = std::time::Duration::from_secs(u64::try_from(KEEP_DAYS).unwrap_or(14) * 86_400);
     for e in entries.flatten() {
+        if !e.file_type().is_ok_and(|t| t.is_file()) {
+            continue;
+        }
         let old = e
             .metadata()
             .and_then(|m| m.modified())
@@ -198,52 +201,6 @@ pub fn next(
     }))
 }
 
-/// One hook output, as `injections.jsonl` records it: never the prompt.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Injection {
-    #[serde(with = "time::serde::rfc3339")]
-    pub at: OffsetDateTime,
-    pub session: String,
-    /// `claude-code`, `codex`, `gemini`, `cursor`, `plugin`.
-    pub agent: String,
-    /// `start`, `rules-only`, `prompt` or `topic`.
-    pub event: String,
-    #[serde(default)]
-    pub rules: Vec<Ulid>,
-    #[serde(default)]
-    pub notes: Vec<PathBuf>,
-    pub bytes: usize,
-}
-
-/// `$HIPPO_HOME/logs/injections.jsonl`.
-pub fn log_path(home: &Path) -> PathBuf {
-    home.join("logs").join("injections.jsonl")
-}
-
-/// Appends `i` to the delivery log.
-pub fn log(home: &Path, i: &Injection) -> Result<()> {
-    use std::io::Write as _;
-    let p = log_path(home);
-    if let Some(d) = p.parent() {
-        fs::create_dir_all(d).map_err(|e| Error::io_at(d, e))?;
-    }
-    let mut f = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&p)
-        .map_err(|e| Error::io_at(&p, e))?;
-    writeln!(f, "{}", serde_json::to_string(i)?).map_err(|e| Error::io_at(&p, e))
-}
-
-/// Every line of the delivery log that reads; a missing log is none.
-pub fn read_log(home: &Path) -> Vec<Injection> {
-    fs::read_to_string(log_path(home))
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn state_and_log_round_trip_and_old_state_is_swept() {
+    fn state_round_trips_and_old_state_is_swept() {
         let home = tempfile::tempdir().unwrap();
         let mut s = Topic::default();
         s.notes.push(PathBuf::from("notes/A.md"));
@@ -279,17 +236,5 @@ mod tests {
             std::time::SystemTime::now() + std::time::Duration::from_secs(15 * 86_400),
         );
         assert_eq!(Topic::load(home.path(), "codex-a/b"), None);
-        let i = Injection {
-            at: OffsetDateTime::UNIX_EPOCH,
-            session: "s1".into(),
-            agent: "claude-code".into(),
-            event: "start".into(),
-            rules: vec![Ulid::nil()],
-            notes: vec![],
-            bytes: 10,
-        };
-        log(home.path(), &i).unwrap();
-        log(home.path(), &i).unwrap();
-        assert_eq!(read_log(home.path()), vec![i.clone(), i]);
     }
 }

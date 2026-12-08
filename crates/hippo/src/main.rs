@@ -97,7 +97,7 @@ fn grouped_help(cmd: &clap::Command) -> String {
 enum Command {
     /// Find your agents' history and index it (history only); --yes skips the question
     Start(cmd::start::Args),
-    /// Set hippo up for one agent: notes folder, its hooks, the first index; prints the steps, runs them with --yes
+    /// Set hippo up: notes folder, every agent's hooks (or one with --agent), the first index; prints the steps, runs them with --yes
     Setup(cmd::setup::Args),
     /// Write $HIPPO_HOME/config.toml and the workspace's .hippo/
     Init(cmd::init::Args),
@@ -131,7 +131,7 @@ enum Command {
     /// Run as a Claude Code hook, reading the hook's JSON on stdin
     #[command(subcommand)]
     Hook(cmd::hook::Command),
-    /// Install or check the three Claude Code hooks in the workspace's .claude/settings.json
+    /// Install, remove or check hippo's hooks in every agent's user-level settings (--workspace: a project copy)
     #[command(subcommand)]
     Hooks(cmd::hooks::Command),
     /// Show or change one setting in config.toml or hippo.toml; prints the change, writes it with --yes
@@ -185,17 +185,23 @@ fn main() -> ExitCode {
     // Everything hippo creates is the person's alone: 0700 directories and
     // 0600 files (docs/designs/common.md, rule 4).
     hippo_core::perms::private_umask();
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .init();
     let mut command = Cli::command();
     let groups = grouped_help(&command);
     command = command.help_template(format!(
         "{{before-help}}{{about-with-newline}}\n{{usage-heading}} {{usage}}\n{groups}\nOptions:\n{{options}}{{after-help}}"
     ));
     let cli = Cli::from_arg_matches(&command.get_matches()).unwrap_or_else(|e| e.exit());
+    // A hook's stderr is the agent's: nothing a library logs may reach it,
+    // whatever RUST_LOG says (docs/designs/coverage.md, Goal 7).
+    let filter = if matches!(cli.command, Some(Command::Hook(_))) {
+        EnvFilter::new("off")
+    } else {
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"))
+    };
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .init();
     let Some(command) = cli.command else {
         return finish(cmd::start::bare());
     };
