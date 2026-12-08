@@ -224,6 +224,45 @@ pub(crate) fn lost_in_rebuild(conn: &Connection, old: &Path) -> Result<u64> {
     run().map_err(|e| unreadable(old, &e))
 }
 
+/// Copies the old index's scope rows into the index being built (`new`,
+/// open on `conn`) for every session both hold, replacing the rows the
+/// walk wrote. No old index, or one without the table, changes nothing.
+/// An old index that can't be read (a rebuild `--drop-missing` forced)
+/// keeps the fresh rows with a warning: only a failed write is an error.
+pub(crate) fn keep_scopes(conn: &Connection, old: &Path) -> Result<()> {
+    if !old.is_file() {
+        return Ok(());
+    }
+    let uri = format!("file:{}?mode=ro", uri_escape(old));
+    if let Err(err) = conn.execute("ATTACH DATABASE ?1 AS old", [&uri]) {
+        tracing::warn!(path = %old.display(), "cannot read the old index's scopes: {err}");
+        return Ok(());
+    }
+    let has = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM old.sqlite_master WHERE name = 'session_scopes')",
+        [],
+        |row| row.get::<_, bool>(0),
+    );
+    let copied = match has {
+        Ok(true) => conn
+            .execute(
+                "INSERT OR REPLACE INTO main.session_scopes \
+                 SELECT s.* FROM old.session_scopes s \
+                 WHERE s.session_id IN (SELECT id FROM main.sessions)",
+                [],
+            )
+            .map(drop)
+            .map_err(Error::from),
+        Ok(false) => Ok(()),
+        Err(err) => {
+            tracing::warn!(path = %old.display(), "cannot read the old index's scopes: {err}");
+            Ok(())
+        }
+    };
+    let _ = conn.execute("DETACH DATABASE old", []);
+    copied
+}
+
 /// Percent-escapes a path for a SQLite `file:` URI.
 fn uri_escape(path: &Path) -> String {
     use std::os::unix::ffi::OsStrExt;
