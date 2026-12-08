@@ -56,11 +56,19 @@ impl Machine {
         for (k, v) in env {
             cmd.env(k, v);
         }
-        cmd.args(args)
-            .current_dir(&self.home)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
+        cmd.args(args).current_dir(&self.home).stdin(Stdio::null());
+        // A binary `copy_of_hippo` just wrote can be busy for a moment on
+        // Linux: another test's child, forked while the copy's write handle
+        // was open, holds it until it execs. Try again for up to a second.
+        for _ in 0..50 {
+            match cmd.output() {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(std::time::Duration::from_millis(20))
+                }
+                out => return out.unwrap(),
+            }
+        }
+        cmd.output().unwrap()
     }
 
     fn run(&self, args: &[&str]) -> Output {
