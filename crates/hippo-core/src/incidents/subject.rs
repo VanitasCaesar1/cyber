@@ -521,12 +521,25 @@ fn descendants(conn: &Connection, id: &str) -> Result<Vec<(String, bool)>> {
     Ok(out)
 }
 
+/// What a session's row holds that no time cut changes: its first and last
+/// turn, its title as a unit and its profile; `None` when it has no row.
+type Base = Option<(
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+)>;
+
 /// What [`subject`] reads with: the index, the rollup being rebuilt and
-/// the rare-word cache.
+/// the rare-word cache. The rollup does not change while a rebuild reads
+/// it, so the sessions below a session and each session's [`Base`] are
+/// read once per `Reader`, not once per correction.
 pub struct Reader<'a> {
     pub index: &'a Index,
     pub conn: &'a Connection,
     pub rarity: Rarity<'a>,
+    below: HashMap<String, Vec<(String, bool)>>,
+    bases: HashMap<String, Base>,
 }
 
 impl<'a> Reader<'a> {
@@ -535,7 +548,42 @@ impl<'a> Reader<'a> {
             index,
             conn,
             rarity: Rarity::new(index),
+            below: HashMap::new(),
+            bases: HashMap::new(),
         }
+    }
+
+    /// [`descendants`] of `id`, read once.
+    fn below(&mut self, id: &str) -> Result<&[(String, bool)]> {
+        if !self.below.contains_key(id) {
+            let list = descendants(self.conn, id)?;
+            self.below.insert(id.to_owned(), list);
+        }
+        Ok(&self.below[id])
+    }
+
+    /// The [`Base`] of session `id`, read once.
+    fn base(&mut self, id: &str) -> Result<&Base> {
+        if !self.bases.contains_key(id) {
+            let conn = self.conn;
+            let facts: Option<UnitFacts> = conn
+                .query_row(
+                    "SELECT first_turn, last_turn, tool, transcript_path FROM sessions WHERE id = ?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()?;
+            let base = facts.map(|(first, last, tool, path)| {
+                (
+                    first,
+                    last,
+                    title_of(conn, id),
+                    profile_of(&tool, std::path::Path::new(&path)),
+                )
+            });
+            self.bases.insert(id.to_owned(), base);
+        }
+        Ok(&self.bases[id])
     }
 }
 
@@ -604,7 +652,7 @@ fn request(r: &mut Reader<'_>, c: &Step, project: Option<&str>) -> Option<Reques
         .iter()
         .map(|t| (s.to_owned(), (*t).clone()))
         .collect();
-    for (child, _) in descendants(r.conn, s).unwrap_or_default() {
+    for (child, _) in r.below(s).map(<[_]>::to_vec).unwrap_or_default() {
         if let Ok(marks) = index.turn_marks(&child, start, c.at) {
             window.extend(marks.into_iter().map(|t| (child.clone(), t)));
         }
@@ -731,20 +779,14 @@ type UnitFacts = (Option<String>, Option<String>, String, String);
 /// A unit's names before `before` (and, for another session's work, at or
 /// after `since`); `None` when it had none then.
 fn unit(
-    conn: &Connection,
+    r: &mut Reader<'_>,
     id: &str,
     relation: Relation,
     since: Option<OffsetDateTime>,
     before: OffsetDateTime,
 ) -> Result<Option<Unit>> {
-    let facts: Option<UnitFacts> = conn
-        .query_row(
-            "SELECT first_turn, last_turn, tool, transcript_path FROM sessions WHERE id = ?1",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )
-        .optional()?;
-    let Some((first, last, tool, path)) = facts else {
+    let conn = r.conn;
+    let Some((first, last, title, profile)) = r.base(id)?.clone() else {
         return Ok(None);
     };
     let Some(first) = first.as_deref().and_then(parse_ts) else {
@@ -760,7 +802,6 @@ fn unit(
     }
     let lo = fmt(since.unwrap_or(OffsetDateTime::UNIX_EPOCH));
     let hi = fmt(before);
-    let title = title_of(conn, id);
     let mut names = Vec::new();
     if let Some(t) = &title {
         names.push(Name {
@@ -824,7 +865,7 @@ fn unit(
         session: id.to_owned(),
         title,
         relation,
-        profile: profile_of(&tool, std::path::Path::new(&path)),
+        profile,
         names,
     }))
 }
@@ -834,24 +875,24 @@ fn unit(
 /// top-level sessions with work in the [`EARLIER_DAYS`] days before, each
 /// with everything below it.
 fn units(
-    conn: &Connection,
+    r: &mut Reader<'_>,
     root: &str,
     project: Option<&str>,
     at: OffsetDateTime,
 ) -> Result<Vec<Unit>> {
     let mut out = Vec::new();
     let mut seen: HashSet<String> = HashSet::from([root.to_owned()]);
-    if let Some(u) = unit(conn, root, Relation::Own, None, at)? {
+    if let Some(u) = unit(r, root, Relation::Own, None, at)? {
         out.push(u);
     }
-    for (id, delegated) in descendants(conn, root)? {
+    for (id, delegated) in r.below(root)?.to_vec() {
         seen.insert(id.clone());
         let rel = if delegated {
             Relation::Delegated
         } else {
             Relation::SubAgent
         };
-        if let Some(u) = unit(conn, &id, rel, None, at)? {
+        if let Some(u) = unit(r, &id, rel, None, at)? {
             out.push(u);
         }
     }
@@ -860,7 +901,7 @@ fn units(
     };
     let since = at - Duration::days(EARLIER_DAYS);
     let others: Vec<String> = {
-        let mut stmt = conn.prepare_cached(
+        let mut stmt = r.conn.prepare_cached(
             "SELECT s.id FROM sessions s WHERE s.project = ?1 AND s.parent IS NULL AND s.automated = 0 AND s.first_turn < ?2 AND s.last_turn >= ?3 AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.child = s.id AND t.kind = 'delegate') ORDER BY s.first_turn",
         )?;
         let rows = stmt.query_map(params![project, fmt(at), fmt(since)], |r| r.get(0))?;
@@ -870,14 +911,14 @@ fn units(
         if !seen.insert(top.clone()) {
             continue;
         }
-        if let Some(u) = unit(conn, &top, Relation::Other, Some(since), at)? {
+        if let Some(u) = unit(r, &top, Relation::Other, Some(since), at)? {
             out.push(u);
         }
-        for (id, _) in descendants(conn, &top)? {
+        for (id, _) in r.below(&top)?.to_vec() {
             if !seen.insert(id.clone()) {
                 continue;
             }
-            if let Some(u) = unit(conn, &id, Relation::Other, Some(since), at)? {
+            if let Some(u) = unit(r, &id, Relation::Other, Some(since), at)? {
                 out.push(u);
             }
         }
@@ -1064,7 +1105,7 @@ pub fn subject(r: &mut Reader<'_>, c: &Step, root: &str, project: Option<&str>) 
         };
     }
     let typed = typed_terms(&c.text, project);
-    let units = units(r.conn, root, project, c.at).unwrap_or_default();
+    let units = units(r, root, project, c.at).unwrap_or_default();
     let mut candidates = earlier(&units, &typed);
     if !candidates.is_empty() {
         for cand in &mut candidates {
