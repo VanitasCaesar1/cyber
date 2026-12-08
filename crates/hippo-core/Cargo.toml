@@ -23,7 +23,6 @@ aho-corasick.workspace = true
 walkdir.workspace = true
 glob.workspace = true
 ruzstd.workspace = true
-home.workspace = true
 libc.workspace = true
 sha2.workspace = true
 tracing.workspace = true

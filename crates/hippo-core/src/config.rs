@@ -1123,7 +1123,7 @@ pub(crate) fn expand_tilde(value: &str) -> String {
 
 /// The account's home directory, if it has one.
 pub fn user_home() -> Option<PathBuf> {
-    home::home_dir()
+    std::env::home_dir()
 }
 
 fn require_user_home() -> PathBuf {
