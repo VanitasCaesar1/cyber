@@ -167,6 +167,77 @@ impl AgentDirs {
     }
 }
 
+/// An agent as the coverage rows and the hook log name it: one row per
+/// Claude Code profile, Codex home, and the other agents' one each.
+/// Serialised as the CLI's `--agent` values and the log's `agent` strings.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, Deserialize,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum RowAgent {
+    ClaudeCode,
+    Codex,
+    Cursor,
+    Gemini,
+    #[serde(rename = "opencode")]
+    OpenCode,
+    Dsh,
+}
+
+impl RowAgent {
+    pub const ALL: [RowAgent; 6] = [
+        RowAgent::ClaudeCode,
+        RowAgent::Codex,
+        RowAgent::Cursor,
+        RowAgent::Gemini,
+        RowAgent::OpenCode,
+        RowAgent::Dsh,
+    ];
+
+    /// The name in the hook log and on the command line.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RowAgent::ClaudeCode => "claude-code",
+            RowAgent::Codex => "codex",
+            RowAgent::Cursor => "cursor",
+            RowAgent::Gemini => "gemini",
+            RowAgent::OpenCode => "opencode",
+            RowAgent::Dsh => "dsh",
+        }
+    }
+}
+
+/// Whether `agent`'s transcript folder is in `exclude_roots`, so the hook
+/// stands aside and ingest reads nothing there. The folder is
+/// `<dir>/projects` for Claude Code (`dir` the profile folder),
+/// `<dir>/sessions` for Codex (`dir` its home), and the adapter's default
+/// root for the others, expanded against `dirs.user_home`. An entry at the
+/// folder or above it excludes it; one deeper, for one project, doesn't.
+/// A folder that can't be named (no `dir`, no home) is not excluded.
+pub fn is_excluded(
+    cfg: &crate::config::Config,
+    dirs: &AgentDirs,
+    agent: RowAgent,
+    dir: Option<&Path>,
+) -> bool {
+    use crate::adapters::{cursor, dsh, gemini, opencode};
+    let home = dirs.user_home.as_deref();
+    let root = |r: &str| crate::config::expand_tilde_in(r, home);
+    let folder = match agent {
+        RowAgent::ClaudeCode => dir.map(|d| d.join("projects")),
+        RowAgent::Codex => dir.map(|d| d.join("sessions")),
+        RowAgent::Gemini => root(gemini::DEFAULT_ROOT),
+        RowAgent::Cursor => root(cursor::DEFAULT_ROOT),
+        RowAgent::OpenCode => root(&opencode::default_root()),
+        RowAgent::Dsh => root(dsh::DEFAULT_ROOT),
+    };
+    let Some(folder) = folder else {
+        return false;
+    };
+    let excluded: Vec<PathBuf> = cfg.exclude_roots.iter().map(PathBuf::from).collect();
+    crate::adapters::is_excluded(&folder, &excluded)
+}
+
 /// A Claude Code profile's user settings: `<profile>/settings.json`.
 pub fn claude_settings_path(profile_dir: &Path) -> PathBuf {
     profile_dir.join("settings.json")
@@ -564,14 +635,31 @@ pub fn command_program(command: &str) -> Option<String> {
     command.split_whitespace().next().map(str::to_owned)
 }
 
+/// Whether the Claude Code settings text `text` has a `SessionStart` hook
+/// that runs `hippo hook session-start` (the plugin's `--plugin` form and
+/// `--rules-only` do not count). Text that isn't a JSON object has none.
+pub fn text_runs_session_start(text: &str) -> bool {
+    matches!(serde_json::from_str::<J>(text), Ok(tree @ J::Object(_)) if tree
+        .get("hooks")
+        .and_then(|h| h.get("SessionStart"))
+        .is_some_and(|e| e.runs(&Agent::ClaudeCode.suffix("session-start"))))
+}
+
+/// Whether the Claude Code settings text `text` enables hippo's plugin:
+/// `enabledPlugins["hippo@hippo"]` is `true`. A false value, a missing
+/// key, another `hippo@<name>` key or text that doesn't parse is not.
+pub fn text_enables_plugin(text: &str) -> bool {
+    serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|v| v.get("enabledPlugins")?.get("hippo@hippo")?.as_bool())
+        .unwrap_or(false)
+}
+
 /// Whether the Claude Code settings file at `path` has a `SessionStart`
 /// hook that runs `hippo hook session-start` (the plugin's `--plugin`
 /// form does not count). A missing or unreadable file does not have it.
 pub fn file_runs_session_start(path: &Path) -> bool {
-    matches!(read(path), Ok(Some(tree)) if tree
-        .get("hooks")
-        .and_then(|h| h.get("SessionStart"))
-        .is_some_and(|e| e.runs(&Agent::ClaudeCode.suffix("session-start"))))
+    fs::read_to_string(path).is_ok_and(|t| text_runs_session_start(&t))
 }
 
 /// Whether the Claude Code settings file at `path` has hippo's user hook,
@@ -1063,7 +1151,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_runs_session_start_only_with_the_workspace_hook() {
+    fn a_text_runs_session_start_only_with_the_workspace_hook() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
         assert!(!file_runs_session_start(&path), "a missing file");
@@ -1077,14 +1165,105 @@ mod tests {
             (hook("hippo hook session-start"), true),
             (hook("/opt/bin/hippo hook session-start "), true),
             (hook("PATH=\"$PATH:$HOME/.local/bin\"; command -v hippo >/dev/null 2>&1 && hippo hook session-start --plugin 2>/dev/null; exit 0"), false),
+            (hook("hippo hook session-start --rules-only"), false),
             (hook("hippo hook prompt"), false),
             (r#"{"hooks": {"SessionEnd": [{"hooks": [{"type": "command", "command": "hippo hook session-start"}]}]}}"#.to_owned(), false),
             ("not json".to_owned(), false),
             ("[1, 2]".to_owned(), false),
         ] {
+            assert_eq!(text_runs_session_start(&text), has, "{text}");
             fs::write(&path, &text).unwrap();
             assert_eq!(file_runs_session_start(&path), has, "{text}");
         }
+    }
+
+    #[test]
+    fn only_hippo_at_hippo_set_true_enables_the_plugin() {
+        for (text, on) in [
+            (r#"{"enabledPlugins": {"hippo@hippo": true}}"#, true),
+            (r#"{"enabledPlugins": {"hippo@hippo": false}}"#, false),
+            (r#"{"enabledPlugins": {"other@x": true}}"#, false),
+            (r#"{"enabledPlugins": {"hippo@other": true}}"#, false),
+            (r#"{"enabledPlugins": {"hippo@hippo": "true"}}"#, false),
+            (r#"{}"#, false),
+            ("not json", false),
+        ] {
+            assert_eq!(text_enables_plugin(text), on, "{text}");
+        }
+    }
+
+    #[test]
+    fn row_agents_carry_the_log_names() {
+        for a in RowAgent::ALL {
+            assert_eq!(serde_json::to_value(a).unwrap(), Value::from(a.as_str()));
+        }
+        assert_eq!(RowAgent::OpenCode.as_str(), "opencode");
+    }
+
+    #[test]
+    fn an_agent_is_excluded_by_its_whole_transcript_folder() {
+        let home = PathBuf::from("/u/me");
+        let dirs = AgentDirs {
+            user_home: Some(home.clone()),
+            claude_config_dir: None,
+            codex_home: Some(home.join(".codex")),
+        };
+        let cfg = |roots: &[&str]| {
+            let mut c = crate::config::Config::defaults_in(Path::new("/h"));
+            c.exclude_roots = roots.iter().map(|r| (*r).to_owned()).collect();
+            c
+        };
+        let work = home.join(".claude-work");
+        let cc =
+            |c: &crate::config::Config| is_excluded(c, &dirs, RowAgent::ClaudeCode, Some(&work));
+        assert!(!cc(&cfg(&[])));
+        assert!(cc(&cfg(&["/u/me/.claude-work"])), "the profile");
+        assert!(
+            cc(&cfg(&["/u/me/.claude-work/projects"])),
+            "its projects folder"
+        );
+        assert!(cc(&cfg(&["/u/me"])), "above it");
+        assert!(
+            !cc(&cfg(&["/u/me/.claude-work/projects/-w-app"])),
+            "one project"
+        );
+        assert!(!cc(&cfg(&["/u/me/.claude"])), "another profile");
+        let codex = |c: &crate::config::Config| {
+            is_excluded(c, &dirs, RowAgent::Codex, dirs.codex_home.as_deref())
+        };
+        assert!(codex(&cfg(&["/u/me/.codex/sessions"])));
+        assert!(!codex(&cfg(&["/u/me/.codex/sessions/2026"])));
+        assert!(is_excluded(
+            &cfg(&["/u/me/.gemini"]),
+            &dirs,
+            RowAgent::Gemini,
+            None
+        ));
+        assert!(is_excluded(
+            &cfg(&["/u/me/.dsh/sessions"]),
+            &dirs,
+            RowAgent::Dsh,
+            None
+        ));
+        assert!(is_excluded(
+            &cfg(&["/u/me/.cursor"]),
+            &dirs,
+            RowAgent::Cursor,
+            None
+        ));
+        // No profile folder, or no home for a default root: not excluded.
+        assert!(!is_excluded(
+            &cfg(&["/"]),
+            &dirs,
+            RowAgent::ClaudeCode,
+            None
+        ));
+        assert!(!is_excluded(
+            &cfg(&["/"]),
+            &AgentDirs::default(),
+            RowAgent::Gemini,
+            None
+        ));
     }
 
     #[test]
