@@ -327,7 +327,8 @@ pub struct SessionDelivery {
     pub reason: Option<coverage::Reason>,
     /// What to do about the miss, and the hippo arguments that do it
     /// (without the leading `hippo`; none when the fix is a thing to
-    /// check); none with `reason`.
+    /// check). None when `reason` is, and for a miss no row holds (an
+    /// automated session's).
     pub fix: Option<(String, Option<Vec<String>>)>,
 }
 
