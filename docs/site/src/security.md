@@ -139,6 +139,7 @@ Pass and persona files are text, and hippo never executes anything a pack contai
 | `<workspace>/.claude/settings.local.json` | Only after `hippo hooks install --workspace <dir>`: hippo's three Claude Code hooks, running hippo by its absolute path. Per person: hippo adds nothing to the shared `.claude/settings.json` |
 | `$HIPPO_HOME/installed-hooks.json` | The files hippo's hooks are in and when each was installed or removed, and where you said no (`hippo hooks uninstall`). Paths and times only, no session data |
 | `$HIPPO_HOME/logs/hooks-<yyyy-mm>.jsonl` | One line per hook run: the session id, agent, profile name, event, the scope's kind (repository, workspace or person), the outcome, the rule ids and note paths given and the time it took. Never a prompt, a folder or a repository's address. Months over 105 weeks old are deleted |
+| `$HIPPO_HOME/cache/rules.json` | The kept rules and the ask's candidates, copied from `lessons/` so a hook need not read every lesson; derived, safe to delete |
 | `$HIPPO_HOME/hook-state/` | A running session's topic state (removed after 14 days) and `claims/`, which stop two copies of a hook answering one start (removed after a day) |
 | `<account>/settings.json` (`~/.claude*`), `~/.gemini/settings.json` | The guard's `PreToolUse` (`BeforeTool`) entry, after `hippo guard install --yes` |
 | `$HIPPO_HOME/accepted/<workspace-id>.toml` | The security settings this machine accepted, and the hash of the guard rules in force |

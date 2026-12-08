@@ -1076,10 +1076,10 @@ mod tests {
         assert_eq!(counts(), (2, 3), "a session's end stays fully synced");
     }
 
-    /// The relaxed write is called from exactly the three places its doc
+    /// The relaxed write is called from exactly the places its doc
     /// comment allows; a new caller has to be added here on purpose.
     #[test]
-    fn the_relaxed_write_has_only_its_three_callers() {
+    fn the_relaxed_write_has_only_its_named_callers() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut callers = Vec::new();
         let mut stack = vec![src.clone()];
@@ -1108,6 +1108,7 @@ mod tests {
             [
                 "context/topic.rs",
                 "lessons.rs",
+                "lessons/rules_cache.rs",
                 "records.rs",
                 "util.rs",
                 "util.rs"

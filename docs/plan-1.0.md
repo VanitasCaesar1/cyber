@@ -249,7 +249,7 @@ All three groups are built in weeks 1 to 4 and installed together at I2, so the 
 | 8.1 | Benches and the 0.8.6 baseline on a named machine, measured in week 0. |
 | 8.2 | `budgets.toml` and the `bench` CI job. Instruction counts miss file I/O, which dominates the hook, so the hook is also timed wall-clock in the job. |
 | 8.3 | `bolero` fuzz targets for the parsers and the redactor, as property tests under `cargo test`; coverage-guided runs nightly, not blocking. |
-| 8.4 | The compiled start block per scope: written when a rule or item changes, read whole by the hook, so a hook run no longer reads every lesson file. Before 4.2 and 9.6, which add to it. |
+| 8.4 | The compiled start block per scope: written when a rule or item changes, read whole by the hook, so a hook run no longer reads every lesson file. A rules-only first step, `cache/rules.json` (`docs/designs/rules-cache.md`), serves the kept rules and the ask; comes before 4.2 and 9.6, which add their own entries to `cache/`. |
 | 8.5 on | One PR per fix the profile points to, each with its before and after numbers: watermarks, PRAGMAs. Index format 3 only if a fix needs it: scope already lives in an added table. |
 
 **Done when:** every budget holds in CI and the maintainer's p95 start time is under budget.

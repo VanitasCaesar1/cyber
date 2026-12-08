@@ -1398,6 +1398,25 @@ fn kept_rule(
 }
 
 #[test]
+fn a_start_with_no_room_for_its_rules_cache_still_prints_the_rules() {
+    let hippo = Hippo::init();
+    kept_rule(
+        &hippo,
+        "01JE0000000000000000000001",
+        "Use pnpm in every repository, never npm.",
+        &["pnpm", "npm"],
+        3,
+        "machine",
+        None,
+    );
+    fs::write(hippo.home.path().join("cache"), "not a folder").unwrap();
+    let start = r#"{"session_id":"r1","hook_event_name":"SessionStart","source":"startup"}"#;
+    let out = hippo.run(&["hook", "session-start"], Some(start));
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(stdout(&out).contains("- Use pnpm in every repository, never npm."));
+}
+
+#[test]
 fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic() {
     let hippo = Hippo::init();
     fs::write(
@@ -1458,6 +1477,12 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
     );
     assert!(!printed.contains("Tuesdays"), "{printed}");
     assert!(printed.ends_with("\n"));
+    // The start left its rules cache, and a second start prints the same.
+    assert!(hippo.home.path().join("cache/rules.json").is_file());
+    let again = r#"{"session_id":"r1b","hook_event_name":"SessionStart","source":"startup"}"#;
+    let second = stdout(&hippo.run(&["hook", "session-start"], Some(again)));
+    let rules = |text: &str| text[text.find("rules (kept").unwrap()..].to_owned();
+    assert_eq!(rules(&second), rules(&printed));
 
     // Outside it, a Codex session gets the machine rules only.
     let elsewhere = tempfile::tempdir().unwrap();

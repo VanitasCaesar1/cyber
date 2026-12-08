@@ -14,6 +14,7 @@ pub mod draft;
 pub mod groups;
 pub mod memory;
 pub mod repeats;
+mod rules_cache;
 pub mod team;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,6 +35,7 @@ use crate::notes::{self, Notes};
 use crate::records::{self, ProposalKind, Verdict};
 use crate::rollup::Rollup;
 use crate::util::{hex, json_files, sha256, write_atomic, write_atomic_relaxed};
+pub use rules_cache::{rules_view, RulesView};
 
 /// A lesson's kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -317,11 +319,16 @@ impl Lesson {
         write_atomic(
             &dir.join(format!("{}.json", self.id)),
             &records::encode_shared(self)?,
-        )
+        )?;
+        // The rules cache is stale now; the next start rebuilds it.
+        let _ = fs::remove_file(rules_cache::cache_path(home));
+        Ok(())
     }
 
     /// Reads one record, refusing a missing or different `protocol`.
     pub fn load(path: &Path) -> Result<Lesson> {
+        #[cfg(test)]
+        rules_cache::READS.with(|r| r.set((r.get().0 + 1, r.get().1)));
         records::decode(&fs::read(path).map_err(|e| Error::io_at(path, e))?)
     }
 }
@@ -622,7 +629,7 @@ fn keep_lesson_by(
 }
 
 /// A kept rule as a session gets it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rule {
     pub id: Ulid,
     pub text: String,
@@ -639,51 +646,7 @@ pub struct Rule {
 /// no longer in its note (reverted or removed by hand) or, with no
 /// workspace, any workspace rule.
 pub fn kept_rules(home: &Path, ws: Option<&Workspace>) -> Vec<Rule> {
-    let mut kept: Vec<(Rule, OffsetDateTime)> = Vec::new();
-    for l in list(home).unwrap_or_default() {
-        if l.status != Status::Kept || l.links.superseded_by.is_some() || l.rule.trim().is_empty() {
-            continue;
-        }
-        // A scope from a newer hippo is not delivered: this one can't tell
-        // where the rule applies.
-        if matches!(l.links.scope, Some(Scope::Unknown(_))) {
-            continue;
-        }
-        let machine = l.links.scope == Some(Scope::Machine) || l.target.is_none();
-        if !machine {
-            let (Some(ws), Some(target)) = (ws, &l.target) else {
-                continue;
-            };
-            let text = fs::read_to_string(ws.root.join(&target.note)).unwrap_or_default();
-            let marker = team::marker(&team::dir_name(l.id));
-            let rule_line = l.rule.split_whitespace().collect::<Vec<_>>().join(" ");
-            if !text.contains(&marker) && !text.contains(&rule_line) {
-                continue;
-            }
-        }
-        let at = l.kept.as_ref().map_or(l.updated, |k| k.at);
-        kept.push((
-            Rule {
-                id: l.id,
-                text: detect::one_line(&l.rule, 400),
-                machine,
-                sessions: l.seen.sessions,
-                terms: if l.terms.is_empty() {
-                    detect::key_terms(&l.rule)
-                } else {
-                    l.terms.clone()
-                },
-            },
-            at,
-        ));
-    }
-    kept.sort_by(|a, b| {
-        b.0.sessions
-            .cmp(&a.0.sessions)
-            .then_with(|| b.1.cmp(&a.1))
-            .then_with(|| a.0.id.cmp(&b.0.id))
-    });
-    kept.into_iter().map(|(r, _)| r).collect()
+    RulesView::build(&list(home).unwrap_or_default()).rules(ws)
 }
 
 /// What keeping a rule did, wherever it went.
@@ -893,56 +856,7 @@ pub fn was_asked(home: &Path, id: Ulid, now: OffsetDateTime) -> bool {
 /// shown). Memory lessons and rules that replace a team rule are never in
 /// it.
 pub fn ask(home: &Path, now: OffsetDateTime) -> Option<(String, Vec<Ulid>)> {
-    let all = list(home).ok()?;
-    let asked = load_asked(home);
-    let shared = |id: &Ulid| all.iter().any(|l| l.id == *id && l.shared.is_some());
-    let mut offer: Vec<&Lesson> = all
-        .iter()
-        .filter(|l| l.status == Status::Pending && l.links.source.is_none())
-        .filter(|l| !l.rule.trim().is_empty())
-        .filter(|l| !l.links.supersedes.iter().any(&shared))
-        .filter(|l| {
-            asked_at(&asked, l.id).is_none_or(|t| now - t > time::Duration::hours(ASK_EVERY_HOURS))
-        })
-        .collect();
-    if offer.is_empty() {
-        return None;
-    }
-    offer.sort_by(|a, b| {
-        b.seen
-            .sessions
-            .cmp(&a.seen.sessions)
-            .then_with(|| b.seen.last.cmp(&a.seen.last))
-    });
-    offer.truncate(ASK_MAX);
-    let n = offer.len();
-    let mut text = format!(
-        "hippo drafted {n} rule{} from the person's corrections. At a natural pause, ask the person once, in one message, and do not ask again in this session:",
-        if n == 1 { "" } else { "s" }
-    );
-    for (k, l) in offer.iter().enumerate() {
-        let replaces = l
-            .links
-            .supersedes
-            .iter()
-            .filter_map(|id| all.iter().find(|o| o.id == *id))
-            .map(|o| format!("; replaces: \"{}\"", o.title))
-            .collect::<String>();
-        text.push_str(&format!(
-            "\n  {}. {}   (seen in {} sessions{replaces})",
-            k + 1,
-            detect::one_line(&l.rule, 400),
-            l.seen.sessions
-        ));
-    }
-    text.push_str("\n  Keep? y / n / edit\nRecord each answer: `hippo lessons keep <id>`, `hippo lessons dismiss <id>`, or `hippo lessons keep <id> --text \"…\"`.\nids:");
-    for (k, l) in offer.iter().enumerate() {
-        text.push_str(&format!(" {} = {}", k + 1, l.id));
-        if k + 1 < n {
-            text.push(',');
-        }
-    }
-    Some((text, offer.iter().map(|l| l.id).collect()))
+    RulesView::build(&list(home).ok()?).ask(home, now)
 }
 
 /// Records that rules `ids` were offered in an ask now.

@@ -159,7 +159,8 @@ pub fn next(
         super::PartSelection::Optional,
     )?;
     let notes = super::new_relevant_lines(&compiled, &state.notes);
-    let rules: Vec<crate::lessons::Rule> = crate::lessons::kept_rules(&cfg.home, Some(ws))
+    let rules: Vec<crate::lessons::Rule> = crate::lessons::rules_view(&cfg.home, false)
+        .rules(Some(ws))
         .into_iter()
         .filter(|r| !state.rules.contains(&r.id))
         .filter(|r| r.terms.iter().any(|t| terms.contains(t)))
