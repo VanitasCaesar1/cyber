@@ -2,10 +2,10 @@
 
 [hippo](https://github.com/VanitasCaesar1/hippo) for [OpenCode](https://github.com/anomalyco/opencode) 2, the way hippo's Claude Code plugin is for Claude Code:
 
-- **A start block.** A top-level OpenCode session gets the block hippo's session-start hook gives, as a Claude Code session does: in a folder hippo's workspace serves, your entry note and required notes, under hippo's byte budget; elsewhere, the rules you kept for every folder. A sub-agent gets none, and when hippo has nothing to give, nothing is added.
+- **A start block.** A top-level OpenCode session gets the block hippo's session-start hook gives, as a Claude Code session does: in a folder hippo's workspace serves, your entry note and required notes, under hippo's byte budget; elsewhere, the rules you kept for every folder. A sub-agent gets none, and when hippo has nothing to give, nothing is added. The plugin asks `hippo hook session-start --agent opencode`, which reads the session's folder and adds a line to hippo's hook log; a hippo too old to know that form is asked the old way (`hippo context`), without a log line.
 - **Two tools the model can call.** `hippo_ask` answers "has an agent on this machine already solved this?" from `hippo ask --sources-only`, with each source's session id. `hippo_day` shows what the agents did today, or on a date, from `hippo show day`.
 
-The plugin only runs the `hippo` binary. It reads nothing of hippo's itself, writes nothing, and opens no network connection. Design: [`docs/designs/opencode-plugin.md`](../../docs/designs/opencode-plugin.md). MIT.
+The plugin only runs the `hippo` binary. It reads nothing of hippo's itself, writes nothing itself (the `hippo` it runs adds its line to the hook log), and opens no network connection. Design: [`docs/designs/opencode-plugin.md`](../../docs/designs/opencode-plugin.md). MIT.
 
 ## Install
 
@@ -23,7 +23,7 @@ The plugin is not on npm. Add it to `plugins` in `~/.config/opencode/opencode.js
 
 `::path:` is npm's syntax for a package in a subfolder of a git repository; OpenCode fetches it into its cache (`$XDG_CACHE_HOME/opencode`) on the next start. The repository holds the built plugin (`lib/`), and its `package.json` has no `build`, `prepare` or install script, so OpenCode installs it without running anything. (npm's installer runs `npm install` in a git dependency that has one of those scripts, and inside OpenCode's single binary that step fails.) From a clone of this repository, use the folder instead: `"plugins": ["/path/to/hippo/plugins/opencode"]`.
 
-Remove the entry to remove the plugin. The plugin runs the path in `$HIPPO_HOME/bin-path` (default `~/.hippo/bin-path`), which `hippo init`, `hippo hooks install` and the installer write, so another program named `hippo` earlier on `PATH` is not the one that runs. Without that file it looks for `hippo` on `PATH`, then in `~/.local/bin` and `~/.cargo/bin`, and `hippo doctor` says so.
+Remove the entry to remove the plugin. To say you don't want hippo in OpenCode, run `hippo hooks uninstall --agent opencode`: it records your no, and `hippo doctor --coverage` stops asking about OpenCode; it does not remove the plugin. The plugin runs the path in `$HIPPO_HOME/bin-path` (default `~/.hippo/bin-path`), which `hippo init`, `hippo hooks install` and the installer write, so another program named `hippo` earlier on `PATH` is not the one that runs. Without that file it looks for `hippo` on `PATH`, then in `~/.local/bin` and `~/.cargo/bin`, and `hippo doctor` says so.
 
 ## What reaches the model
 
@@ -45,7 +45,7 @@ A wrong or unknown option is reported in OpenCode's log, and its default is used
 ## What it does not do
 
 - It gives the start block only, not the notes relevant to your first prompt (which hippo's own Claude Code hooks add).
-- It records nothing in hippo; OpenCode sessions reach hippo when it next ingests, through its OpenCode adapter.
+- It records only that the session started, as one line in hippo's hook log, which `hippo doctor --coverage` counts; the session itself reaches hippo when it next ingests, through its OpenCode adapter.
 - A session is decided once per OpenCode location, at its first request: moving it to another folder later does not change its block.
 - `hippo_day` knows the day as of hippo's last ingest.
 - Not tried on Windows.

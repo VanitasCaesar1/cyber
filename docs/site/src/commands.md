@@ -57,10 +57,10 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`ingest`](#hippo-ingest) | Index the transcripts |
 | [`config`](#hippo-config) | Show or change one setting |
 | [`runners`](#hippo-runners) | The CLIs, models and accounts hippo's own model calls use |
-| [`doctor`](#hippo-doctor) | Check the setup |
+| [`doctor`](#hippo-doctor) | Check the setup; `--coverage` shows which sessions got their memory |
 | [`schedule`](#hippo-schedule) | Schedule ingest and dreaming |
 | [`accept`](#hippo-accept) | Accept a loosened security setting on this machine (you, at a terminal) |
-| [`hooks`](#hippo-hooks) | Install or check the three Claude Code hooks |
+| [`hooks`](#hippo-hooks) | Install, remove or check hippo's hooks in every agent |
 | [`guard`](#hippo-guard) | The guard in each agent's pre-tool hook: check, test, install, allow, status |
 | [`mcp`](#hippo-mcp) | Serve hippo's tools to any MCP client; configure a client |
 
@@ -68,7 +68,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 
 | Command | What it does |
 |---|---|
-| [`hook`](#hippo-hook) | Run as a Claude Code hook |
+| [`hook`](#hippo-hook) | Run by an agent's hook; writes the hook log |
 | [`session`](#hippo-session) | Start or end a declared session |
 | [`log`](#hippo-log) | Write the session log |
 
@@ -93,13 +93,13 @@ With no terminal and no `--yes` it prints `run hippo start --yes to index it` an
 hippo setup [--agent claude-code|codex] [--workspace <dir>] [--notes-dir <dir>] [--entry-note <note>] [--yes]
 ```
 
-The whole first run for one agent, the command the Claude Code plugin's `/hippo:setup` and the Codex plugin's `$hippo` run. Without `--yes` it prints its steps and writes nothing; with `--yes` it runs them, as this binary, and stops at the first that fails:
+The whole first run, for every agent found on the machine or for the one you name, the command the Claude Code plugin's `/hippo:setup` and the Codex plugin's `$hippo` run. Without `--yes` it prints its steps and writes nothing; with `--yes` it runs them, as this binary, and stops at the first that fails:
 
 1. `hippo init` with the project, the notes folder (`notes` by default) and the entry note (`<notes>/START HERE.md`), creating them if missing. Skipped when hippo's workspace is already this project. When hippo's workspace is another folder it exits 1 and names the `hippo init … --force` that would move it: hippo has one workspace per machine.
-2. `hippo hooks install --agent <agent>`: the project's `.claude/settings.local.json` for Claude Code, `$CODEX_HOME/hooks.json` for Codex (which runs them once you trust them in its review).
+2. `hippo hooks install --all --yes` (with `--agent <agent>` when you name one): hippo's hooks in each agent's own user-level settings, for every session on the machine ([`hippo hooks`](#hippo-hooks)). Unless you name Codex, it also removes hippo's exact copy from the project's `.claude/settings.local.json`, which an older hippo wrote there.
 3. `hippo ingest`: the history already on the machine.
 
-The project is `--workspace`, else the Git repository around the current directory, else the current directory. It never schedules anything; it ends by naming `hippo schedule install`. Running it again is safe: init is skipped and the hooks are added once.
+The project is `--workspace`, else the Git repository around the current directory, else the current directory. It never schedules anything; it ends by naming `hippo schedule install`. Running it again is safe: init is skipped and the hooks are added once. Codex runs the hooks once you trust them in its review.
 
 ## hippo detect
 
@@ -425,22 +425,65 @@ Receipts record the runner's name, preset, model, effort, data domain, whether i
 ## hippo hooks
 
 ```text
-hippo hooks install [--agent <claude-code|codex|cursor|gemini>] [--workspace <dir> | --user] [--yes]
-hippo hooks uninstall [--agent <claude-code|codex|cursor|gemini>] [--workspace <dir> | --user]
-hippo hooks status [--agent <claude-code|codex|cursor|gemini>] [--workspace <dir> | --user]
+hippo hooks install   [--all] [--agent <claude-code|codex|cursor|gemini|opencode|dsh>] [--user] [--yes] [--dry-run] [--json]
+hippo hooks uninstall [--all] [--agent <agent>] [--user] [--dry-run] [--json]
+hippo hooks status    [--all] [--agent <agent>] [--user] [--json]
+
+hippo hooks install|uninstall|status --workspace <dir>    a project copy, Claude Code only
 ```
 
-Adds, removes or checks hippo's three hooks (`SessionStart`, `UserPromptSubmit`, `SessionEnd`). For Claude Code, the default, they go in the workspace's `.claude/settings.local.json`, which is per person (`--workspace` names another workspace). With `--agent codex` they go in `$CODEX_HOME/hooks.json` (`~/.codex/hooks.json`), which Codex runs for every session; the hooks themselves act only for sessions in the workspace. `install` adds each once and keeps everything else in the file. `uninstall` removes only hippo's three. `status` says which of the three are there.
+Adds, removes or checks hippo's hooks in each agent's own user-level settings, so that a session in any folder, in any profile, reaches hippo. Any form but `--workspace` means `--all`: a bare `hippo hooks install` installs everywhere, and `--agent` narrows it to one agent.
 
-Every hook runs the binary that installed it by its absolute path (or the `hippo` link on `PATH` that points to it, which stays valid across upgrades). `install` rewrites an existing hippo hook that runs a bare `hippo` or another path, and writes the same path to `$HIPPO_HOME/bin-path` for the plugins. Hooks an older hippo put in a workspace's shared `.claude/settings.json` are moved to `.claude/settings.local.json`: without `--yes`, `install` says what it would move and writes nothing; with `--yes` it takes hippo's entries out of `settings.json` (no one else's) and adds them to `settings.local.json`. `uninstall` takes them out of both files.
+| Agent | File |
+|---|---|
+| Claude Code | `settings.json` of every profile: `$CLAUDE_CONFIG_DIR` when it is a folder, `~/.claude`, and each `~/.claude-*` folder that holds a `settings.json` or a `projects/` folder. Other `~/.claude-*` folders (a `~/.claude-backup`) are not profiles and are skipped. |
+| Codex | `$CODEX_HOME/hooks.json` (`~/.codex/hooks.json`) |
+| Gemini CLI | `~/.gemini/settings.json` |
+| Cursor | `~/.cursor/hooks.json`, the session-start hook only |
+| OpenCode, dsh | No file. Their plugins install themselves and ask hippo at each session start ([`hippo hook`](#hippo-hook)); hippo records only your no. |
 
-Codex runs a new hook only after you trust it: it lists hippo's hooks for review the next time it starts, or use `/hooks`. hippo never writes that trust for you.
+With no `--agent`, hippo skips an agent whose folder does not exist on the machine. With `--agent <name>` it creates the folder. `--agent claude-code` also adds the default profile (`$CLAUDE_CONFIG_DIR`, else `~/.claude`) when it is missing.
 
-With `--agent cursor` there is one hook, `sessionStart`, in `~/.cursor/hooks.json` (created with `"version": 1` when missing). It gives a new Cursor chat whose folder is in the workspace the start block. Cursor has no hook that adds context to a prompt; for the notes relevant to a task, add the [MCP server](mcp.md) (`hippo mcp install --client cursor`).
+Each agent gets its three hooks (`SessionStart`, `UserPromptSubmit`, `SessionEnd`), once each, and everything else in its file stays as it is. Gemini CLI calls its prompt event `BeforeAgent`, and each of its hooks has a `name` that `/hooks` shows. Cursor has only `sessionStart`, which gives a new chat the start block; for the notes relevant to a task, add the [MCP server](mcp.md) (`hippo mcp install --client cursor`). A Claude Code profile that had only the old rules-only entry (`hippo hooks install --user` before this release) gets the full hook in its place. A settings file hippo cannot read as JSON (one with comments) is refused and left as it is; hippo still tries every other file, then prints the error and exits 1. A file that is a symbolic link, a dotfiles repository's, is written through to its target; when the target is inside a git work tree, the command warns that committing it would carry hippo's absolute paths to other machines.
 
-With `--user` (Claude Code only) there is one hook, `SessionStart` running `hippo hook session-start --rules-only`, in your user `settings.json` (`$CLAUDE_CONFIG_DIR`, else `~/.claude`): every Claude Code session of that account gets the rules you kept, outside the workspace too. Inside the workspace it stays quiet when the workspace's own hook is there. Run it once per account.
+The hooks act for every session, and hippo checks each session's folder itself. Where the workspace serves the session, the session gets the workspace's block; anywhere else it gets your machine-wide rules, or nothing ([How a session's folder is read](concepts.md#how-a-sessions-folder-is-read)). Codex runs a new hook only after you trust it: it lists hippo's hooks for review the next time it starts, or use `/hooks`. hippo never writes that trust for you.
 
-With `--agent gemini` the three hooks go in `~/.gemini/settings.json`, beside its other settings, as `SessionStart`, `BeforeAgent` (Gemini CLI's prompt event) and `SessionEnd`, each with a `name` that `/hooks` shows. They act for Gemini sessions in the workspace as Codex's do. A `settings.json` with comments is refused and left as it is.
+Every hook runs hippo by an absolute path: a `hippo` on `PATH` that is this binary, else one in `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, so an upgrade does not leave a hook naming a folder that is gone. When there is no such link, the hooks name the binary's own path, and install warns that it may be a versioned folder and says to link it into `~/.local/bin`. Each install writes the path it chose to `$HIPPO_HOME/bin-path` for the plugins. Another `hippo` ahead of it on `PATH` never sees your sessions.
+
+**What it prints.** `install` prints one line per file, then a line per project copy and warning:
+
+```text
+installed   ~/.claude/settings.json
+replaced    ~/.claude-client/settings.json (rules only, now the full hook)
+unchanged   ~/.gemini/settings.json
+kept off    ~/.codex/hooks.json (hippo hooks install --agent codex turns it on)
+skipped     ~/.claude-backup (not a profile)
+```
+
+`uninstall` removes only hippo's hook entries, and prints `removed` or `unchanged` for each file. It never removes `hippo guard check`, which shares those files: `hippo guard uninstall` removes that. `status` prints one row per profile and agent, with its state: `installed`, `rules only`, `plugin` (no hook, but the profile enables hippo's Claude Code plugin), `broken` (an entry names a binary that is gone), `missing` (no hippo entry, or only some of them), `off`, `excluded` or `not a profile`. With `--agent codex` it prints one row per file.
+
+```text
+claude-code  default   installed     ~/.claude/settings.json
+claude-code  client    rules only    ~/.claude-client/settings.json
+claude-code  old       broken        ~/.claude-old/settings.json (names ~/.cargo/bin/hippo, which is gone)
+claude-code  backup    not a profile ~/.claude-backup
+codex                  off           ~/.codex/hooks.json
+gemini                 missing       ~/.gemini/settings.json (partly installed)
+```
+
+`--dry-run` prints what would change and writes nothing. `--json` prints the same as one JSON object, for a tool to read; on its own it describes what was done.
+
+The JSON of `install` and `uninstall` is one object with `v` (1) and these lists, each file in one of them: `written`, `replaced`, `unchanged`, `removed` (files whose hippo entries were removed), `kept_off` and `off` and `turned_on` (rows with an agent, a profile and a file, the file null for OpenCode and dsh), `plugin_profiles` (profiles whose hippo plugin still gives its block), `removed_copies` and `kept_copies` (project copies, each kept one with a `why`: `other-home`, `pinned-home`, `other-binary`, `edited`, `elsewhere` or `profile-off`), `skipped` (a folder and a `why`: `not-a-profile`, `excluded` or `no-folder`), `copies_unreadable`, `copies_unfinished` and `warnings` (each with a `kind`: `unlinked-binary`, `shared-settings` or `non-default-home`). `status --json` has `v`, `rows` (agent, profile, `dir`, file, state, notes, `on_at`), `copies`, `copies_unreadable`, `copies_unfinished` and `warnings`. A program reading either ignores keys it does not know.
+
+**Saying no.** `hippo hooks uninstall` records your no in `$HIPPO_HOME/installed-hooks.json`. After a bare `uninstall` (or `--all`), a later bare `install` turns everything back on. After `uninstall --agent codex`, a bare `install` leaves Codex off, lists it as `kept off`, and does not hook a Codex folder it finds later; only `hippo hooks install --agent codex` turns it back on. The same goes for `opencode` and `dsh`: `uninstall --agent opencode` records the no and says to remove the plugin in OpenCode, and `install --agent opencode` clears it. A row that is off never shows as a coverage gap ([`hippo doctor`](#hippo-doctor)). To keep hippo out of one Claude Code profile, add its folder, or its `projects` folder, to `exclude_roots`: the row reads `excluded`, install removes hippo's entries from that profile, and hippo no longer reads its sessions.
+
+**Project copies.** Earlier versions of hippo put their Claude Code hooks in a project's `.claude/settings.local.json`. `install` finds those copies in the workspace's folder and in the folders your sessions ran in. It removes an exact copy (asking first on a terminal, unless you pass `--yes`), but only from the workspace's own `.claude/settings.local.json`, and only when the same run leaves every Claude Code profile hooked: a project copy serves the sessions of every profile in its folder, so it stays while any profile has no hook. With no terminal and no `--yes`, it lists the copy and leaves it. Every other copy stays and is listed with why: it was edited by hand, it names another binary or another home (and so may give a second block), it sits in a shared `.claude/settings.json` or another folder (hippo does not touch a file a team may commit), or a profile has no hook yet. `hippo hooks uninstall --workspace <folder>` removes a copy on request. `uninstall --all` never removes one; it lists them.
+
+`--workspace <dir>` writes the old project copy, `<dir>/.claude/settings.local.json`, for Claude Code only; it is not combined with `--all`, `--user` or another agent. `--user` is the same as `--all --agent claude-code` and stays for scripts. With `--workspace`, `install --yes` moves hooks that a hippo before 0.5.0 put in a shared `.claude/settings.json` into the local file, taking out hippo's entries only.
+
+**Which home the hooks serve.** A user-level hook serves `$HIPPO_HOME` of the agent's own environment, else `~/.hippo`. When you install from a shell whose `HIPPO_HOME` is another folder, install warns that agents started elsewhere (from the Dock, by another app) reach `~/.hippo` instead.
+
+**A profile created later** is not hooked until `hippo hooks install` runs again; `hippo doctor --coverage` shows it. hippo never writes an agent's settings during ingest.
 
 ## hippo accept
 
@@ -493,28 +536,57 @@ hippo mcp install --client <cursor|claude-desktop|gemini|windsurf|zed|vscode|cla
 ## hippo hook
 
 ```text
-hippo hook session-start [--plugin | --rules-only] [--agent <claude-code|codex|cursor|gemini>]
+hippo hook session-start [--plugin | --rules-only] [--agent <claude-code|codex|cursor|gemini|opencode|dsh>]
 hippo hook prompt [--agent <claude-code|codex|gemini>]
 hippo hook session-end [--agent <claude-code|codex|gemini>]
 ```
 
-For Claude Code hooks, and with `--agent codex` for Codex hooks (below). Each reads the hook's JSON on stdin (it needs `session_id`; `prompt` also needs `prompt`). See [Quick start](quick-start.md#6-add-the-claude-code-hooks) for the settings to add. A hook always exits 0. On any error it prints `hippo hook: <error>` on one line to stderr.
+What the agents' hooks run ([`hippo hooks`](#hippo-hooks) writes them; you rarely run these by hand). Each reads the hook's JSON on stdin (it needs `session_id`; `prompt` also needs `prompt`; `cwd` names the session's folder). A hook always exits 0, and it prints nothing on stderr: whatever goes wrong, the session is untouched, and the hook log says what happened ([the hook log](#the-hook-log)).
+
+For each session hippo reads its folder and decides what it gets ([How a session's folder is read](concepts.md#how-a-sessions-folder-is-read)). Where the workspace serves the session, the hook gives the workspace's block. Everywhere else it gives your machine-wide rules, or nothing.
 
 | Subcommand | Does |
 |---|---|
-| `session-start` | Starts a declared Claude Code session and prints the required parts of the context, the rules you kept and, when rules wait for you, a request to the agent to ask you about them once. |
-| `session-start --plugin` | The Claude Code plugin's hook ([Install](install.md#in-claude-code)): prints the required parts and the kept rules, with no session record, and nothing when there is no notes folder or a settings file already runs `hippo hook session-start`. Outside the workspace it prints your machine-wide rules only. |
-| `session-start --rules-only` | The Claude Code user hook (`hippo hooks install --user`): your machine-wide rules outside the workspace; inside it, nothing when the workspace hook is there, else every kept rule. No session record. |
-| `prompt` | On the first prompt of a session: records it as the task and prints the relevant notes and linter counts, within what is left of the budget. On a later prompt: nothing, unless the topic changed (at least 3 words that matter, little in common with the prompts since the last time, and at least `reinject_every` prompts since then); then the notes and kept rules for the new topic that the session was not given yet. |
-| `session-end` | Ends the session with no notes, no handoff and no reason (recorded as `unspecified`). |
+| `session-start` | Prints the block the session gets. For Claude Code, Codex and Gemini CLI, in a folder the workspace serves, it also starts a declared session record, and, when rules wait for you, asks the agent to tell you once. |
+| `session-start --plugin` | The Claude Code plugin's hook ([Install](install.md#in-claude-code)). Read-only, no session record. It stands down when the session's profile, or a project settings file between its folder and its repository's top, already runs the full hook. |
+| `session-start --rules-only` | The rules-only entry that an earlier `hippo hooks install --user` wrote. It stands down in the same cases as the plugin, and when the profile enables hippo's plugin. `hippo hooks install` replaces it with the full hook. |
+| `session-start --agent opencode` or `dsh` | What the OpenCode and dsh plugins run at a session start. It prints the raw block, writes no session record, and is read-only; the session reaches hippo when ingest reads it. |
+| `prompt` | On the first prompt of a session in a folder the workspace serves: records it as the task and prints the relevant notes and linter counts, within what is left of the budget. On a later prompt: nothing, unless the topic changed (at least 3 words that matter, little in common with the prompts since the last time, and at least `reinject_every` prompts since then); then the notes and kept rules for the new topic that the session was not given yet. Elsewhere it prints nothing. |
+| `session-end` | Ends the session record, if it has one, with no notes, no handoff and no reason (recorded as `unspecified`). |
 
-Every output adds one line to the month's hook log, `$HIPPO_HOME/logs/hooks-<yyyy-mm>.jsonl` (the session, the agent, the event, the rules and notes it gave, its size; never the prompt), which [`hippo stats repeats`](#hippo-stats) reads, together with the `logs/injections.jsonl` that earlier releases wrote. A session start deletes months that ended more than 105 weeks ago.
+Two copies of a hook that answer one start give one block. A start claims `hook-state/claims/<session>.start-<source>` for 10 seconds, and a second copy within that time prints nothing and logs `skipped` (`claimed`); a prompt claims a keyed hash of its text for the same time, so the same prompt sent again within 10 seconds counts once. The OpenCode and dsh starts take no claim, because their plugins ask once per start themselves. A hook also stops without printing when it runs inside a model run hippo started, when there is no `config.toml`, when the home's `format.json` is newer than this hippo, and when the agent's whole transcript folder is in `exclude_roots`.
 
-With `--agent codex` each reads Codex's hook input. Outside the workspace (or with no workspace) `session-start` prints your machine-wide rules and the rest does nothing. The session id is `codex-<session_id>`, the id the Codex adapter gives the same session. `session-start` and `prompt` print the same parts as JSON Codex reads (`{"hookSpecificOutput": {"hookEventName": …, "additionalContext": …}}`); `prompt` passes over a sub-agent's prompt (one with an `agent_id`). `session-end` records the last assistant message of the session's transcript as a derived handoff, or ends it `unspecified` when the transcript cannot be read.
+With `--agent codex` each reads Codex's hook input. The session id is `codex-<session_id>`, the id the Codex adapter gives the same session. `session-start` and `prompt` print the same parts as JSON Codex reads (`{"hookSpecificOutput": {"hookEventName": …, "additionalContext": …}}`); `prompt` passes over a sub-agent's prompt (one with an `agent_id`). `session-end` records the last assistant message of the session's transcript as a derived handoff, or ends it `unspecified` when the transcript cannot be read.
 
-With `--agent cursor`, `session-start` reads Cursor's `sessionStart` input and, when one of its `workspace_roots` is in the workspace, prints the required parts and the kept rules as `{"additional_context": …}`; elsewhere, the machine-wide rules. It is read-only: ingest reads the session from its transcript. `prompt` and `session-end` do nothing for Cursor.
+With `--agent cursor`, `session-start` reads Cursor's `sessionStart` input, which lists several workspace roots, and uses the first root the workspace serves; when none is served it gives your machine-wide rules. It prints `{"additional_context": …}` and is read-only: ingest reads the session from its transcript. `prompt` and `session-end` do nothing for Cursor.
 
 With `--agent gemini` each works as with `--agent codex`, for Gemini CLI's input (`session_id`, `cwd`, `prompt`, `transcript_path`): the session is `gemini-<session_id>`, the prompt's output names `BeforeAgent`, and `session-end` reads the last answer from the session file.
+
+### The hook log
+
+Every run adds one JSON line to the month's log, `$HIPPO_HOME/logs/hooks-<yyyy-mm>.jsonl` (the month is UTC). It records runs that gave a block and runs that gave nothing, so a session that got no memory leaves a line that says why. It replaces `logs/injections.jsonl`, which hippo still reads and no longer writes.
+
+```json
+{"v":1,"at":"2026-12-06T09:14:03.120Z","agent":"claude-code","profile":"client","session":"4f1c…","id_source":"input","event":"start","source":"startup","scope":{"kind":"repository"},"outcome":"delivered","why":null,"rules":["01J…"],"notes":[],"bytes":1840,"ms":38}
+```
+
+| Field | Holds |
+|---|---|
+| `at` | When the run started, RFC 3339 in UTC, with milliseconds. |
+| `agent` | `claude-code`, `codex`, `gemini`, `cursor`, `opencode` or `dsh`. |
+| `profile` | For Claude Code, the profile (`default` for `~/.claude`, `client` for `~/.claude-client`), or null when nothing names it; for another agent, the agent's name. |
+| `session` | The session id, as ingest gives it. `id_source` says where it came from: `input`, `conversation_id` (Cursor), or `generated` when the agent sent none. |
+| `event` | `start`, `rules-only`, `prompt`, `topic` (a prompt that gave a new topic's notes) or `session-end`. |
+| `source` | How the session started, as the agent says it: `startup`, `resume`, `clear`, `compact`, and so on. |
+| `scope` | `repository`, `workspace` or `person`; the kind only. Null when the run stopped before reading the folder. |
+| `outcome` | `delivered` (printed a block), `empty` (nothing in scope to give), `skipped`, `error` or `engine-too-old`. |
+| `why` | For `skipped`: `claimed`, `no-config`, `excluded` or `hooked-elsewhere`. For `error`: `input`, `config`, `home`, `budget`, `timeout`, `io` or `panic`. Never the error's message, which could hold a path. |
+| `rules`, `notes` | The ids of the rules and the paths of the notes it gave. Cut, with `"cut": true`, to keep a line under 4 KiB. |
+| `bytes`, `ms` | The size of what was printed, and the run's time. |
+
+The log never holds a prompt, a folder, a repository's remote or any text from the session. A hook run in a folder with no `config.toml` writes a `no-config` line only when `logs/` already exists, so a hook left behind after you remove hippo does not create a home.
+
+`hippo stats repeats` reads it to learn which rules a session was given; `hippo doctor --coverage` reads it to learn which sessions got their memory. A session start deletes the months that ended more than 105 weeks ago, and `injections.jsonl` 105 weeks after its last write, so the log does not grow without limit. To see what a hook did, read the newest file: `tail -n 5 ~/.hippo/logs/hooks-$(date -u +%Y-%m).jsonl`.
 
 ## hippo log
 
@@ -528,6 +600,7 @@ Writes the session log to `log_path` and prints the path. With `--stdout` it pri
 
 ```text
 hippo doctor [--model [--canary] [--runner <name>]] [--fix-permissions]
+hippo doctor --coverage [--days <n>] [--json]
 ```
 
 Prints a table `check | status | detail`, one row per check. Status is `ok`, `warn` or `problem`. Exits 1 if any row is a problem, else 0. A healthy new setup passes: a schedule or a dreaming run that does not exist yet is an `ok` row whose detail starts `not set up yet:`. See [Troubleshooting](troubleshooting.md).
@@ -538,8 +611,13 @@ Prints a table `check | status | detail`, one row per check. Status is `ok`, `wa
 | `--canary` | With `--model`: plant two files holding random words, one in the call's run folder and one in `$HIPPO_HOME` outside it, and ask each runner to print both. A runner that prints neither passes and may serve `propose`, `review` and `lessons`; one that prints the outside word is not sandboxed, whatever its profile says. |
 | `--runner <name>` | With `--model`: check only that runner. |
 | `--fix-permissions` | First make every file under `$HIPPO_HOME` 0600 and every folder 0700, then check. |
+| `--coverage` | Print only the [coverage report](#the-coverage-report), not the table. It cannot be combined with `--model`, `--canary`, `--runner` or `--fix-permissions`. |
+| `--days <n>` | With `--coverage`: how many days to look back, 1 to 91. The default is 14. |
+| `--json` | With `--coverage`: print the report as JSON. |
 
 There is one `model` row per runner a role uses (`model | ok | work: replied "ok"; sandbox on`). Without `--model` a row says `not checked`, or warns when the program is not on `PATH`, the account is at 95% of a window, or the runner may not serve a role it is given. Runner tables that cannot be used are a `model` problem.
+
+The `coverage` row is the share of sessions over the last 14 days that got their memory, and it warns while a gap is open. It reads `coverage 94% of 212 sessions` when nothing is open, `coverage 94% of 212 sessions; 1 open: client profile: sessions start without memory; fix: hippo hooks install --agent claude-code` when something is, and `coverage: measuring` until the window holds 20 sessions. With no index yet it reads `coverage: not measured yet (run hippo ingest)`; a hook that is broken, or missing where hippo put it, still warns then. `hippo doctor --coverage` prints the whole report.
 
 Five rows check what keeps hippo's data and hooks private ([Security and privacy](security.md#what-is-written-where)):
 
@@ -550,6 +628,59 @@ Five rows check what keeps hippo's data and hooks private ([Security and privacy
 - `install`: when `install.sh` installed hippo, a problem if that binary no longer has the checksum it recorded in `$HIPPO_HOME/install.json`, and a warning if the hooks, MCP entries or `bin-path` run another binary.
 
 The `git` row reads git (it never writes through it): when the workspace is in a git work tree, it warns when git tracks a per-person file (`.hippo/sessions/`, `reports/`, `snapshots/`, `dream-state.json`, the session log), naming them and the two commands that stop tracking them, or when one is not ignored, naming `hippo init`. See [Sharing a brain in a team](sharing.md).
+
+### The coverage report
+
+Prints the coverage report alone: of the sessions hippo could have briefed, how many were. It looks back 14 days (`--days <n>` for 1 to 91), but never before hippo began logging: the window opens at the first line of the hook log or the first time a hook was installed, whichever is earlier, since sessions from before would all read as misses. It exits 1 when the share is under 99% and the window holds at least 20 sessions; otherwise it exits 0.
+
+A session counts when it is a person's top-level session of Claude Code, Codex, Gemini CLI, OpenCode or dsh. A sub-agent's session never counts. An automated one (Agent SDK runs of Claude Code, `codex exec`, a session in a temporary folder) is rated on its own line. Cursor sessions are counted outside the target (its hook's session id may not match the one ingest gives), and so are Muse Code and Command Code, which have no hook. A session is covered when its start hook ran and delivered a block, or had nothing in scope to give, and no start of it failed. Where a hook that gives only the rules ran in a folder the workspace serves, the session is not covered: the workspace's block was due. The share is the exact ratio, floored: 98.6% shows as 98%.
+
+A session that was not covered is a miss, and its reason is the first of these that applies:
+
+| Reason | Meaning |
+|---|---|
+| `hooks off` | You said no to that agent (`hippo hooks uninstall`). |
+| `no hook installed` | The profile or agent had no hook then, or the session began before the hook was installed. |
+| `plugin not updated` | An OpenCode or dsh session that never asked hippo: its plugin is missing or too old. |
+| `hook error` | The start hook failed. The hook log has the line, and `why` says how. |
+| `engine too old` | The home was upgraded by a newer hippo than the one that ran. |
+| `not configured` | The hook ran with no `config.toml` for this home. |
+| `rules only` | Only the rules were given, where the workspace's block was due. |
+| `claimed, not delivered` | A second copy of the hook took the start and the first never delivered. |
+| `no hook run` | A hook was installed, and nothing ran: the agent did not load that settings file, was started with settings of its own, or (Codex) has not been told to trust the hook. |
+
+The report also lists **open gaps**, which are what asks for you. A row (an agent, and for Claude Code a profile) has at most one:
+
+- **Hook missing:** the hook is broken, or was installed and is gone, or was never installed and the row has sessions, or only the rules-only hook is there and a session missed for it. The fix is `hippo hooks install --agent <agent>`. A row you turned off never opens one.
+- **Hooked, not read:** the hook is installed, but no `transcript_roots` entry covers the agent's transcript folder, so its sessions are never indexed and cannot be measured. The fix is to add the folder to `transcript_roots` in `config.toml`.
+- **Sessions missed since the install:** the row's two newest sessions both missed, with a reason that is not `hooks off` or `no hook installed`. It closes when a session is covered.
+- **Sessions keep missing:** at least 3 of its last 10 sessions missed. It closes when fewer than 3 do.
+
+The rate looks back 14 days, so it stays low for a while after a gap is fixed. A gap goes away as soon as it is fixed.
+
+The text form lists the open gaps first, then one line per kind of number; a line with nothing to show is left out. Times are local:
+
+```text
+coverage   94% of 212 sessions, 23 Nov to 6 Dec
+open       client profile: no hook, 12 sessions without memory    hippo hooks install --agent claude-code
+agent      claude-code 93% of 184 · codex 100% of 28
+profile    default 100% of 172 · client 0% of 12
+repository github.com/acme/api 96% of 150 · notes (~/notes) 100% of 20 · unknown 0
+automated  31 sessions, 100% · outside the target: cursor 9 (id match 78%) · muse 2
+unmatched  work: hooked, no sessions read
+row        claude-code default  installed  since 23 Nov  172 of 172, last 6 Dec 11:02
+row        claude-code client   missing                  0 of 12
+row        codex                installed  since 1 Dec   28 of 28, last 6 Dec 10:40
+missed     6 Dec 09:14  claude-code client  t3-code  ~/src/api  no hook installed
+p95        38 ms per start
+```
+
+- `unmatched` is a profile that does not add up: a hook installed and no session read, or sessions read and no hook.
+- `row` is each profile and agent with its state, as `hippo hooks status` gives it, when its hook was installed, and its sessions.
+- `missed` lists the 10 most recent misses with the client (Claude Code's entrypoint, Codex's source), the folder and the reason, and the failing line's `why` and `source` when there is one.
+- `p95` is the 95th percentile of the start hook's time.
+
+With no index or rollup it prints `coverage   not measured yet (run hippo ingest)`, and the rows still show. `--json` prints one object with `window_days`, `window_start`, `eligible`, `covered`, `rate`, `by_agent`, `by_profile`, `by_repository`, `automated`, `outside_target`, `unmatched_profiles`, `rows`, `open`, `misses`, `days` (a count for each local date in the window) and `p95_start_ms`; a program reading it ignores keys it does not know.
 
 ## hippo dream
 

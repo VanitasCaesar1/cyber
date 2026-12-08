@@ -28,7 +28,7 @@ target/debug/hippo doctor
 target/debug/hippo recall export
 ```
 
-The home's model command is a stub in `fixtures/stub-model/`, so nothing goes to a real model. `hippo ask` still prints its ranked sources; the written answer fails with a stub error, which is expected. Do not run `hippo schedule install` or `hippo hooks install` against a scratch home: they write to launchd and to your agent's settings.
+The home's model command is a stub in `fixtures/stub-model/`, so nothing goes to a real model. `hippo ask` still prints its ranked sources; the written answer fails with a stub error, which is expected. Do not run `hippo schedule install` or `hippo hooks install` against a scratch home: they write to launchd and to your real agents' settings (`HIPPO_HOME` moves only hippo's own files). To try `hippo hooks install`, use `--dry-run`, or point `HOME` (and `CLAUDE_CONFIG_DIR`, `CODEX_HOME`) at a scratch folder as well.
 
 ## Where to start
 

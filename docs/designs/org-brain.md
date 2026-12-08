@@ -91,7 +91,7 @@ Problem 1 covers the second and third, and it is the reason for this design. Pro
 | **Message inbox** | `$HIPPO_HOME/org/inbox/`, the local copy of the Messages sent to one member. Always written "Message inbox", so it is never confused with the lessons Inbox. |
 | **Org hooks** | The session-start, prompt and session-end hooks `hippo org join` installs machine-wide, beside hippo's workspace hooks ([The org hooks](#the-org-hooks)). |
 | **Outbox** | `$HIPPO_HOME/org/outbox/`: records hippo produces on its own and sends to the hub ([Writes](#writes-order-versions-and-retries)). |
-| **Injection log** | `$HIPPO_HOME/logs/injections.jsonl`, where hippo's start and prompt hooks record what they injected: session, agent, event, ids and bytes. The org hooks write to it too, with two new events, `team` and `pointer`. |
+| **Injection log** | Now the hook log, `$HIPPO_HOME/logs/hooks-<yyyy-mm>.jsonl` ([coverage.md](coverage.md#the-hook-log); it replaced `injections.jsonl`), where hippo's hooks record every run and what they injected: session, agent, event, outcome, ids and bytes. The org hooks write to it too, with two new events, `team` and `pointer`. |
 | **Open session** | A session the org hooks saw start and not end, with a prompt in the last 12 hours. The org hooks keep this state themselves ([The org hooks](#the-org-hooks)). |
 | **Proposal** | A change to a plan from someone other than its plan owner, waiting for that owner. A rule waiting for a leader is a **pending rule**. Neither is related to dreaming proposals. |
 | **Access** | (lowercase) A time-limited, read-only permission to read part of another hub brain ([Access](#access)). |

@@ -60,10 +60,22 @@ After indexing, ingest brings the **rollup** up to date when the tick indexed a 
 
 A session is one run of an agent, and the workspace keeps a JSON record of it in `.hippo/sessions/<id>.json`.
 
-- A **declared** record is written by the Claude Code hooks (`SessionStart`, `UserPromptSubmit`, `SessionEnd`) or by `hippo session start` and `end`. It holds the task, the bytes of context the session was given, the notes it touched and a handoff.
+- A **declared** record is written by the Claude Code, Codex and Gemini CLI hooks (`SessionStart`, `UserPromptSubmit`, `SessionEnd`) or by `hippo session start` and `end`. It holds the task, the bytes of context the session was given, the notes it touched and a handoff.
 - A **derived** record is written by ingest for a session with no declared record, but only when that session belongs to the workspace: it ran inside the workspace's folder or one of its git worktrees, or it read, edited or cited one of its notes. Every other session is indexed in `$HIPPO_HOME`, where search and the overview see it, and leaves nothing in the workspace. Ingest removes records an older version wrote for other projects, and says how many.
 
 A handoff names notes with `[[links]]`. Dreaming reads handoffs to learn which notes a session's work bears on.
+
+## Hooks and coverage
+
+hippo's hooks live in each agent's own user-level settings, not in a project, so a session in any folder reaches hippo; `$HIPPO_HOME/installed-hooks.json` records which files hold them and where you said no. Each run of `hippo hook` does five things, in this order, and never prints on stderr or fails the session:
+
+1. It stands down when it runs inside a model run hippo started (`HIPPO_RUNNER`), when there is no `config.toml`, or when the home's `format.json` is newer than this hippo.
+2. For a start, it claims `hook-state/claims/<session>.start-<source>` for 10 seconds, so two copies of a hook answering one start give one block.
+3. It resolves the session's folder to a repository, the workspace or a person, by reading files ([Concepts](concepts.md#how-a-sessions-folder-is-read)), and decides whether the workspace serves it.
+4. It prints the workspace's block for a served session, your machine-wide rules otherwise.
+5. It appends one line to the month's hook log, `logs/hooks-<yyyy-mm>.jsonl`, with the outcome ([the log](commands.md#the-hook-log)).
+
+Ingest, separately, stores each session's resolved scope in the index (`session_scopes`). `hippo doctor --coverage` joins four things over a window: the sessions in the rollup, the hook log, what `hippo hooks status` finds installed now, and the install record, and says which sessions got their block and why the others did not ([the report](commands.md#the-coverage-report)). A session joins its hook line by id: the hook writes the id ingest gives the session (`codex-<id>`, `gemini-<id>`, and so on). Nothing in the report is stored: it is computed from those files each time.
 
 ## Context
 

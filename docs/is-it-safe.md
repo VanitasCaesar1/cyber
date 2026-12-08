@@ -6,13 +6,15 @@ Short version: hippo's own code has no HTTP client and opens no network connecti
 
 ## Hooks
 
-Hooks are added only by commands you run (`hippo setup --yes`, `hippo hooks install`, `hippo guard install --yes`) or by installing the Claude Code plugin. Every hook runs the hippo binary by its absolute path, never a bare `hippo` from `PATH`, and a hook never fails your session: on any error it prints one line to stderr and exits 0. No hook calls a model.
+Hooks are added only by commands you run (`hippo setup --yes`, `hippo hooks install`, `hippo guard install --yes`) or by installing the Claude Code plugin. They go in each agent's own user-level settings, never in a project's, and `hippo hooks uninstall --all` removes them. Every hook runs the hippo binary by its absolute path, never a bare `hippo` from `PATH`, and a hook never fails your session: on any error it prints nothing, exits 0 and leaves a line in the hook log. No hook calls a model.
 
 ### Session hooks (`hippo hooks install`, `hippo setup`)
 
+The hooks are installed everywhere at once: `hippo hooks install` (`--all`, which a bare install means) writes them to every Claude Code profile and to each other agent's file that exists on the machine, `--agent <name>` limits it to one, and `hippo hooks uninstall --all` removes them. It also writes `~/.hippo/installed-hooks.json` (the files hippo wrote to, when, and where you said no) and `~/.hippo/bin-path`. It removes an exact copy of the old project hooks from the workspace's `.claude/settings.local.json`, asking first on a terminal, and lists any other it finds without touching it. A project's `.claude/settings.json` is never written.
+
 | Agent | File | Event | Runs |
 |---|---|---|---|
-| Claude Code | `<project>/.claude/settings.local.json` (personal, not committed; never the shared `settings.json`) | `SessionStart` | `hippo hook session-start` |
+| Claude Code | `settings.json` of every profile: `$CLAUDE_CONFIG_DIR`, `~/.claude`, each `~/.claude-*` that has a `settings.json` or `projects/` | `SessionStart` | `hippo hook session-start` |
 | | | `UserPromptSubmit` | `hippo hook prompt` |
 | | | `SessionEnd` | `hippo hook session-end` |
 | Codex | `$CODEX_HOME/hooks.json` (`~/.codex/hooks.json`); runs only once you trust it in Codex's review | `SessionStart` | `hippo hook session-start --agent codex` |
@@ -22,16 +24,16 @@ Hooks are added only by commands you run (`hippo setup --yes`, `hippo hooks inst
 | | | `BeforeAgent` | `hippo hook prompt --agent gemini` |
 | | | `SessionEnd` | `hippo hook session-end --agent gemini` |
 | Cursor | `~/.cursor/hooks.json` | `sessionStart` | `hippo hook session-start --agent cursor` |
-| Claude Code, user (`hippo hooks install --user`) | `$CLAUDE_CONFIG_DIR/settings.json` (`~/.claude/settings.json`) | `SessionStart` | `hippo hook session-start --rules-only` |
+| Claude Code, rules only (written by an earlier `hippo hooks install --user`; `hippo hooks install` replaces it with the full hook) | `$CLAUDE_CONFIG_DIR/settings.json` (`~/.claude/settings.json`) | `SessionStart` | `hippo hook session-start --rules-only` |
 | Claude Code plugin | `plugin/hooks/hooks.json`, inside the plugin | `SessionStart` | `hippo hook session-start --plugin` (the binary named in `~/.hippo/bin-path`) |
 
 What they read and write:
 
-- **session-start** reads the hook's JSON on stdin (session id, working directory), your notes and `~/.hippo`. It prints the start block (the entry note, the required notes, the rules you kept) for the agent to add to the session. For Claude Code, Codex and Gemini CLI it writes one session record, `<project>/.hippo/sessions/<id>.json`, which is ignored by git, and a small state file, `~/.hippo/hook-state/<id>.json` (prompt count, the words of recent prompts, what was given; removed after 14 days). For a session outside hippo's workspace it prints only your machine-wide rules and writes no record; `--rules-only` does the same for the Claude Code user hook, and prints nothing inside the workspace when the workspace hook is there.
+- **session-start** reads the hook's JSON on stdin (session id, working directory), your notes and `~/.hippo`. It prints the start block (the entry note, the required notes, the rules you kept) for the agent to add to the session. For Claude Code, Codex and Gemini CLI it writes one session record, `<project>/.hippo/sessions/<id>.json`, which is ignored by git, and a small state file, `~/.hippo/hook-state/<id>.json` (prompt count, the words of recent prompts, what was given; removed after 14 days). The hook reads the session's folder, by reading files (it runs no `git`), to decide whether the workspace serves the session. For a session outside hippo's workspace it prints only your machine-wide rules and writes no record. The old `--rules-only` entry does the same, and stands down when the full hook is in the profile.
 - **prompt** on the first prompt prints the notes relevant to the task and adds the task to the same record. On a later prompt it prints something only when the topic changed (new words, at least 5 prompts since the last time): the notes and kept rules for the new topic not given yet.
-- **Every output** adds one line to the month's hook log, `~/.hippo/logs/hooks-<yyyy-mm>.jsonl`: the session id, the agent, the event, which rules and notes it gave and its size, never your prompt or the folder. Months that ended more than 105 weeks ago are deleted at a session start. hippo used to write `~/.hippo/logs/injections.jsonl`; it still reads that file and deletes it 105 weeks after its last write.
+- **Every run**, whether it gave a block or nothing, adds one line to the month's hook log, `~/.hippo/logs/hooks-<yyyy-mm>.jsonl`: the session id, the agent, the profile's name, the event, the kind of scope (repository, workspace or person), the outcome and why, which rules and notes it gave, its size and its time. Never your prompt, the folder or a repository's address. A short-lived file under `~/.hippo/hook-state/claims/` (removed after a day) keeps a second copy of a hook from answering the same start. Months that ended more than 105 weeks ago are deleted at a session start. hippo used to write `~/.hippo/logs/injections.jsonl`; it still reads that file and deletes it 105 weeks after its last write.
 - **session-end** marks the record ended. For Codex and Gemini CLI it reads the session's transcript (read only) to keep the last answer as the handoff.
-- **The Cursor hook and the plugin's hook** print the start block (outside the workspace, the machine rules) and write only the delivery log line. The plugin's hook stays silent when a settings file already runs hippo's own hook, so a session gets the block once.
+- **The Cursor hook and the plugin's hook** print the start block (outside the workspace, the machine rules) and write only the hook log line. The plugin's hook stands down when the session's profile or a project's settings file already runs hippo's own hook, so a session gets the block once.
 
 ### The guard (`hippo guard install --yes`)
 
@@ -49,7 +51,7 @@ Off until you install it. Warn-only: it flags, it does not stop a tool call, exc
 ### The other plugins
 
 - **Codex plugin** (`plugins/codex`): one skill, no hooks and no MCP server. The skill runs hippo's own commands and asks before installing or scheduling anything.
-- **OpenCode and DeepSeek Harness plugins**: read-only. They run `hippo context` for the start block and `hippo ask --sources-only` and `hippo show day` as tools, with `execFile`, never a shell.
+- **OpenCode and DeepSeek Harness plugins**: no hook file; each runs `hippo hook session-start --agent opencode` (or `dsh`) at a session start and prints what it returns. That run is read-only except for its line in the hook log; an older hippo gets `hippo context` instead. They run `hippo ask --sources-only` and `hippo show day` as tools, with `execFile`, never a shell.
 
 ## The MCP server (`hippo mcp`)
 
