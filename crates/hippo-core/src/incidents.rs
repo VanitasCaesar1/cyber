@@ -26,7 +26,7 @@ use time::{Duration, OffsetDateTime, UtcOffset};
 
 use crate::config::Workspace;
 use crate::error::Result;
-use crate::index::Index;
+use crate::index::{Index, StoredTurn};
 use crate::lessons::detect::{key_terms, same_terms};
 use crate::rollup::{parse_ts, row_facts, SessionFacts, Stored, SESSION_COLUMNS};
 use crate::session_meta::{self, TurnKind};
@@ -438,6 +438,11 @@ struct World<'a> {
     notes: HashMap<String, Vec<(String, String)>>,
     kept: Vec<crate::lessons::Lesson>,
     note_text: std::cell::RefCell<HashMap<String, Option<String>>>,
+    /// What [`World::chain`] and [`World::told`] answered, once each.
+    chains: std::cell::RefCell<HashMap<String, Chain>>,
+    tolds: std::cell::RefCell<HashMap<(String, u32), Option<Told>>>,
+    /// A session's tool calls, read once for every needle asked of it.
+    calls: std::cell::RefCell<HashMap<String, std::rc::Rc<Vec<StoredTurn>>>>,
 }
 
 impl World<'_> {
@@ -489,7 +494,31 @@ impl World<'_> {
         by(a, b) || by(b, a)
     }
 
+    /// A session's tool calls, from the index once.
+    /// A read error is returned and not cached.
+    fn calls(&self, session: &str) -> Result<std::rc::Rc<Vec<StoredTurn>>> {
+        if let Some(c) = self.calls.borrow().get(session) {
+            return Ok(c.clone());
+        }
+        let c = std::rc::Rc::new(self.index.calls(session)?);
+        self.calls
+            .borrow_mut()
+            .insert(session.to_owned(), c.clone());
+        Ok(c)
+    }
+
     fn chain(&self, session: &str) -> Chain {
+        if let Some(chain) = self.chains.borrow().get(session) {
+            return chain.clone();
+        }
+        let chain = self.build_chain(session);
+        self.chains
+            .borrow_mut()
+            .insert(session.to_owned(), chain.clone());
+        chain
+    }
+
+    fn build_chain(&self, session: &str) -> Chain {
         let root = self.root(session);
         let f = self.facts(session);
         let rf = self.facts(&root);
@@ -542,12 +571,8 @@ impl World<'_> {
         let needle: String = input.chars().take(60).collect();
         let needle = serde_json::to_string(&needle).ok()?;
         let needle = needle.trim_matches('"');
-        let call = self
-            .index
-            .calls_holding(&s.parent, needle)
-            .ok()?
-            .into_iter()
-            .next()?;
+        let calls = self.calls(&s.parent).ok()?;
+        let call = calls.iter().find(|t| t.text.contains(needle))?;
         let json = call.text.split_once(' ')?.1;
         let v: serde_json::Value = serde_json::from_str(json).ok()?;
         let target = v.get("target")?;
@@ -576,6 +601,16 @@ impl World<'_> {
     /// What the step's session was told before it: the person's newest
     /// request in a top-level session, else the brief its parent gave.
     fn told(&self, session: &str, ordinal: u32) -> Option<Told> {
+        let key = (session.to_owned(), ordinal);
+        if let Some(told) = self.tolds.borrow().get(&key) {
+            return told.clone();
+        }
+        let told = self.find_told(session, ordinal);
+        self.tolds.borrow_mut().insert(key, told.clone());
+        told
+    }
+
+    fn find_told(&self, session: &str, ordinal: u32) -> Option<Told> {
         if let Some(s) = self.started.get(session) {
             if let Some(input) = s.input.as_deref().filter(|i| !i.trim().is_empty()) {
                 return Some(Told {
@@ -586,10 +621,15 @@ impl World<'_> {
                 });
             }
         }
-        let before = self.index.turns_before(session, ordinal, 400, 4000).ok()?;
-        let req = before.iter().find(|t| {
-            session_meta::classify(&t.role, t.tool_name.as_deref(), &t.text) == TurnKind::Request
-        })?;
+        // Newest first, stopping at the request: the turns between it and
+        // the step are all that are read, of the 400 allowed.
+        let req = self
+            .index
+            .newest_turn_before(session, ordinal, ordinal.saturating_sub(400), 4000, |t| {
+                session_meta::classify(&t.role, t.tool_name.as_deref(), &t.text)
+                    == TurnKind::Request
+            })
+            .ok()??;
         let text = session_meta::request_text(&req.text).unwrap_or_else(|| req.text.clone());
         let parent_task = self.started.contains_key(session);
         Some(Told {
@@ -1103,10 +1143,10 @@ pub(crate) fn detect(
                     let needle = serde_json::to_string(&needle).unwrap_or_default();
                     let needle = needle.trim_matches('"');
                     let start = ts(&started) + Duration::seconds(1);
-                    let again = index
-                        .calls_holding(&session, needle)?
+                    let again = w
+                        .calls(&session)?
                         .iter()
-                        .any(|t| ts(&t.ts) > start);
+                        .any(|t| t.text.contains(needle) && ts(&t.ts) > start);
                     if again {
                         continue;
                     }
@@ -1723,6 +1763,9 @@ fn world<'a>(
         notes,
         kept,
         note_text: std::cell::RefCell::new(HashMap::new()),
+        chains: std::cell::RefCell::default(),
+        tolds: std::cell::RefCell::default(),
+        calls: std::cell::RefCell::default(),
     })
 }
 

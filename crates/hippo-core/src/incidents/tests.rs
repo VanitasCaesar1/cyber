@@ -681,6 +681,39 @@ fn a_correction_naming_a_call_of_its_request_is_about_that_step() {
 }
 
 #[test]
+fn a_request_far_back_still_anchors_its_correction() {
+    let home = tempfile::tempdir().unwrap();
+    let mut index = Index::open(home.path(), true).unwrap();
+    // The same session as above, with 450 turns between the call and the
+    // correction: the request is found by stepping back, not by a window.
+    let mut rows: Vec<(Role, i64, Option<&str>, &str)> = vec![
+        (Role::User, 0, None, "get the preview running"),
+        (
+            Role::Tool,
+            1,
+            Some("Bash"),
+            r#"Bash {"command":"runner new --keep","description":"Start the runner again"}"#,
+        ),
+    ];
+    for m in 0..450 {
+        rows.push((Role::Assistant, 2 + m / 10, None, "Still working."));
+    }
+    rows.push((
+        Role::User,
+        60,
+        None,
+        "no, stop starting the runner again and again, reuse it",
+    ));
+    put(&mut index, home.path(), "s1", &rows);
+    refresh_with(home.path(), None, &index, None).unwrap();
+    let list = rebuild_now(home.path(), &index, None);
+    let a = about(&list, "s1");
+    assert_eq!(a.kind, subject::SubjectKind::Step, "{a:#?}");
+    assert_eq!(a.step.as_ref().unwrap().ordinal, 1);
+    assert_eq!(a.matched, ["runner"]);
+}
+
+#[test]
 fn a_correction_naming_earlier_work_lists_it_as_candidates() {
     let home = tempfile::tempdir().unwrap();
     let mut index = Index::open(home.path(), true).unwrap();

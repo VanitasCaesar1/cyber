@@ -1009,10 +1009,20 @@ impl Index {
     /// turn whose text starts with its tool's name and a space), by
     /// ordinal. Tool results are left out.
     pub fn calls_holding(&self, id: &str, needle: &str) -> Result<Vec<StoredTurn>> {
+        self.call_rows(id, Some(needle))
+    }
+
+    /// Every tool call of session `id`, by ordinal: [`Index::calls_holding`]
+    /// without the needle, for a caller that tests many needles in memory.
+    pub fn calls(&self, id: &str) -> Result<Vec<StoredTurn>> {
+        self.call_rows(id, None)
+    }
+
+    fn call_rows(&self, id: &str, needle: Option<&str>) -> Result<Vec<StoredTurn>> {
         if !session_row_exists(&self.conn, id)? {
             return Ok(Vec::new());
         }
-        let filter = "instr(t.text, ?2) > 0 AND t.role = 'tool' AND t.tool_name IS NOT NULL \
+        let filter = "(?2 IS NULL OR instr(t.text, ?2) > 0) AND t.role = 'tool' AND t.tool_name IS NOT NULL \
              AND substr(t.text, 1, length(t.tool_name) + 1) = t.tool_name || ' '";
         let sql = if self.format >= 2 {
             format!("SELECT k.ordinal, t.role, t.ts, t.tool_name, t.text FROM turn_keys k JOIN turns t ON t.rowid = k.turn WHERE k.session_id = ?1 AND {filter} ORDER BY k.ordinal")
@@ -1256,6 +1266,35 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The newest turn of `session` at an ordinal in `lo..ordinal` that
+    /// `pick` accepts, each turn cut to its first `max_chars` characters.
+    /// Turns are stepped newest first and the walk stops at the first one
+    /// picked, so a turn that is far back costs only the turns before it.
+    pub fn newest_turn_before(
+        &self,
+        session: &str,
+        ordinal: u32,
+        lo: u32,
+        max_chars: usize,
+        mut pick: impl FnMut(&SessionTurn) -> bool,
+    ) -> Result<Option<SessionTurn>> {
+        let sql = if self.format >= 2 {
+            "SELECT k.session_id, k.ordinal, t.role, t.ts, t.tool_name, substr(t.text, 1, ?4) FROM turn_keys k JOIN turns t ON t.rowid = k.turn WHERE k.session_id = ?1 AND k.ordinal < ?2 AND k.ordinal >= ?3 ORDER BY k.ordinal DESC"
+        } else {
+            "SELECT session_id, CAST(ordinal AS INTEGER), role, ts, tool_name, substr(text, 1, ?4) FROM turns WHERE session_id = ?1 AND CAST(ordinal AS INTEGER) < ?2 AND CAST(ordinal AS INTEGER) >= ?3 ORDER BY CAST(ordinal AS INTEGER) DESC"
+        };
+        let mut stmt = self.conn.prepare_cached(sql)?;
+        let max = i64::try_from(max_chars).unwrap_or(i64::MAX);
+        let mut rows = stmt.query(params![session, ordinal, lo, max])?;
+        while let Some(row) = rows.next()? {
+            let turn = session_turn_row(row)?;
+            if pick(&turn) {
+                return Ok(Some(turn));
+            }
+        }
+        Ok(None)
+    }
+
     /// The turns of `session` from `start` up to (not including) `end`, by
     /// ordinal, each as a [`TurnMark`]: what a day's lanes and a
     /// correction's step read. A tool call's
@@ -1267,10 +1306,24 @@ impl Index {
         start: OffsetDateTime,
         end: OffsetDateTime,
     ) -> Result<Vec<TurnMark>> {
+        self.turn_marks_between(session, 0, u32::MAX, start, end)
+    }
+
+    /// [`Index::turn_marks`] for the turns at ordinals `lo..hi` only. The
+    /// time bounds live on an unindexed column, so the ordinal bounds are
+    /// what keep the query off the rest of a long session.
+    pub fn turn_marks_between(
+        &self,
+        session: &str,
+        lo: u32,
+        hi: u32,
+        start: OffsetDateTime,
+        end: OffsetDateTime,
+    ) -> Result<Vec<TurnMark>> {
         let source = if self.format >= 2 {
-            "SELECT k.ordinal AS ordinal, t.role AS role, t.ts AS ts, t.tool_name AS tool_name, t.text AS text FROM turn_keys k JOIN turns t ON t.rowid = k.turn WHERE k.session_id = ?1"
+            "SELECT k.ordinal AS ordinal, t.role AS role, t.ts AS ts, t.tool_name AS tool_name, t.text AS text FROM turn_keys k JOIN turns t ON t.rowid = k.turn WHERE k.session_id = ?1 AND k.ordinal >= ?6 AND k.ordinal < ?7"
         } else {
-            "SELECT CAST(ordinal AS INTEGER) AS ordinal, role, ts, tool_name, text FROM turns WHERE session_id = ?1"
+            "SELECT CAST(ordinal AS INTEGER) AS ordinal, role, ts, tool_name, text FROM turns WHERE session_id = ?1 AND CAST(ordinal AS INTEGER) >= ?6 AND CAST(ordinal AS INTEGER) < ?7"
         };
         // A call's input is the text after `<tool> `, when it is JSON.
         let sql = format!(
@@ -1295,7 +1348,9 @@ impl Index {
                 format_ts(start)?,
                 format_ts(end)?,
                 MARK_HEAD as i64,
-                MARK_TAIL as i64
+                MARK_TAIL as i64,
+                lo,
+                hi
             ],
             |row| {
                 let text_field = |i: usize| -> rusqlite::Result<Option<String>> {
@@ -1345,10 +1400,12 @@ impl Index {
         Ok(usize::try_from(n).unwrap_or(0))
     }
 
-    /// How many turns the index holds.
+    /// How many turns the index holds. On a format-2 index this counts the
+    /// full-text table's document sizes, one row per turn in far fewer
+    /// pages than `turn_keys` takes.
     pub fn turn_total(&self) -> Result<u64> {
         let sql = if self.format >= 2 {
-            "SELECT count(*) FROM turn_keys"
+            "SELECT count(*) FROM turns_docsize"
         } else {
             "SELECT count(*) FROM turns"
         };
@@ -1668,7 +1725,7 @@ fn quote_phrase(query: &str) -> String {
 
 /// The one form the index stores a timestamp in: RFC 3339 in UTC with six
 /// fractional digits and `Z`, fixed width so that text order is time order.
-fn format_ts(ts: OffsetDateTime) -> Result<String> {
+pub(crate) fn format_ts(ts: OffsetDateTime) -> Result<String> {
     let fixed = time::macros::format_description!(
         "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:6]Z"
     );
@@ -1962,6 +2019,81 @@ mod tests {
             sql,
             "CREATE INDEX sessions_path ON sessions(transcript_path)"
         );
+    }
+
+    #[test]
+    fn the_lazy_and_bounded_reads_agree_with_the_whole_ones() {
+        let (_home, mut index) = open_new();
+        let mut turns = vec![turn(
+            0,
+            Role::User,
+            "2026-11-10T09:00:00Z",
+            None,
+            "crop the covers",
+        )];
+        for i in 1..=6u32 {
+            let (role, tool, text) = if i % 2 == 0 {
+                (Role::Assistant, None, "ok".to_owned())
+            } else {
+                (
+                    Role::Tool,
+                    Some("Bash"),
+                    format!(r#"Bash {{"command":"run {i}"}}"#),
+                )
+            };
+            turns.push(turn(
+                i,
+                role,
+                &format!("2026-11-10T09:0{i}:00Z"),
+                tool,
+                &text,
+            ));
+        }
+        index
+            .replace_session(&source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h1"), &turns)
+            .unwrap();
+        // The newest match before ordinal 6, within the allowed span.
+        let got = index
+            .newest_turn_before("s1", 6, 0, 4000, |t| t.role == "tool")
+            .unwrap()
+            .unwrap();
+        let all = index.turns_before("s1", 6, 400, 4000).unwrap();
+        assert_eq!(got, *all.iter().find(|t| t.role == "tool").unwrap());
+        assert_eq!(got.ordinal, 5);
+        // The cheap count agrees with the keys after a re-index.
+        index
+            .replace_session(
+                &source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h2"),
+                &turns[..4],
+            )
+            .unwrap();
+        let keys: i64 = index
+            .conn
+            .query_row("SELECT count(*) FROM turn_keys", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(index.turn_total().unwrap(), keys as u64);
+        index
+            .replace_session(&source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h3"), &turns)
+            .unwrap();
+        // The lower bound stops the walk.
+        assert!(index
+            .newest_turn_before("s1", 6, 5, 4000, |t| t.role == "user")
+            .unwrap()
+            .is_none());
+        // Marks bounded by ordinal are the unbounded ones, cut.
+        let (start, end) = (at("2026-11-10T09:00:00Z"), at("2026-11-10T10:00:00Z"));
+        let whole = index.turn_marks("s1", start, end).unwrap();
+        let part = index.turn_marks_between("s1", 2, 5, start, end).unwrap();
+        let cut: Vec<_> = whole
+            .into_iter()
+            .filter(|m| (2..5).contains(&m.ordinal))
+            .collect();
+        assert_eq!(part, cut);
+        // Every call is the needle's calls when the needle is in them all.
+        let calls = index.calls("s1").unwrap();
+        assert_eq!(calls, index.calls_holding("s1", "Bash").unwrap());
+        assert_eq!(calls.len(), 3);
+        assert_eq!(index.calls_holding("s1", "run 3").unwrap().len(), 1);
     }
 
     #[test]

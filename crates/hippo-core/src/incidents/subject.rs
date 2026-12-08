@@ -21,7 +21,7 @@ use time::{Duration, OffsetDateTime};
 
 use super::Step;
 use crate::error::Result;
-use crate::index::{Index, TurnMark};
+use crate::index::{format_ts, Index, TurnMark, MARK_HEAD};
 use crate::lessons::detect;
 use crate::rollup::{is_usage_limit, parse_ts, profile_of};
 use crate::session_meta::{classify, TurnKind};
@@ -249,19 +249,17 @@ impl Subject {
 /// Which words are rare in this home, asked of the index once each.
 pub struct Rarity<'a> {
     index: &'a Index,
-    cap: usize,
+    /// The count a word must stay under to be rare; read on the first
+    /// question, so a run with no correction never counts the index.
+    cap: Option<usize>,
     seen: HashMap<String, bool>,
 }
 
 impl<'a> Rarity<'a> {
     pub fn new(index: &'a Index) -> Rarity<'a> {
-        let total = index.turn_total().unwrap_or(0);
-        let cap = usize::try_from(total / RARE_SHARE)
-            .unwrap_or(usize::MAX)
-            .max(RARE_FLOOR);
         Rarity {
             index,
-            cap,
+            cap: None,
             seen: HashMap::new(),
         }
     }
@@ -272,8 +270,15 @@ impl<'a> Rarity<'a> {
         if let Some(r) = self.seen.get(term) {
             return *r;
         }
-        let n = self.index.turns_holding(term, self.cap).unwrap_or(self.cap);
-        let r = n < self.cap;
+        let index = self.index;
+        let cap = *self.cap.get_or_insert_with(|| {
+            let total = index.turn_total().unwrap_or(0);
+            usize::try_from(total / RARE_SHARE)
+                .unwrap_or(usize::MAX)
+                .max(RARE_FLOOR)
+        });
+        let n = index.turns_holding(term, cap).unwrap_or(cap);
+        let r = n < cap;
         self.seen.insert(term.to_owned(), r);
         r
     }
@@ -354,9 +359,14 @@ fn ts(t: &TurnMark) -> Option<OffsetDateTime> {
 /// A person's own request (not an injection, a notification or relayed
 /// text).
 pub fn is_request(t: &TurnMark) -> bool {
-    t.role == "user"
-        && classify("user", None, &t.head) == TurnKind::Request
-        && !detect::relayed(t.head.trim_start())
+    is_request_text(&t.role, &t.head)
+}
+
+/// [`is_request`] for a turn's role and first characters.
+fn is_request_text(role: &str, head: &str) -> bool {
+    role == "user"
+        && classify("user", None, head) == TurnKind::Request
+        && !detect::relayed(head.trim_start())
 }
 
 /// The words a call is known by: the file an edit changed, its
@@ -540,15 +550,35 @@ struct Request {
 fn request(r: &mut Reader<'_>, c: &Step, project: Option<&str>) -> Option<Request> {
     let index = r.index;
     let s = c.session.as_str();
-    let own = index
-        .turn_marks(s, c.at - WINDOW_CAP, c.at + Duration::seconds(1))
+    let (from, to) = (
+        format_ts(c.at - WINDOW_CAP).ok()?,
+        format_ts(c.at + Duration::seconds(1)).ok()?,
+    );
+    // Find the newest request by stepping back from the correction, then
+    // read only the turns after it, not the whole window. With no request
+    // in the window the walk goes back to ordinal 0 and the read after it
+    // covers the session again: two scans, as before plus one.
+    let req = index
+        .newest_turn_before(s, c.ordinal, 0, MARK_HEAD, |t| {
+            t.ts.as_str() >= from.as_str()
+                && t.ts.as_str() < to.as_str()
+                && is_request_text(&t.role, &t.text)
+                && parse_ts(&t.ts).is_some_and(|at| at < c.at)
+        })
         .ok()?;
-    let before: Vec<&TurnMark> = own.iter().filter(|t| t.ordinal < c.ordinal).collect();
-    let start_k = before
-        .iter()
-        .rposition(|t| is_request(t) && ts(t).is_some_and(|at| at < c.at));
-    let start = start_k
-        .and_then(|k| ts(before[k]))
+    let own = index
+        .turn_marks_between(
+            s,
+            req.as_ref().map_or(0, |t| t.ordinal + 1),
+            c.ordinal,
+            c.at - WINDOW_CAP,
+            c.at + Duration::seconds(1),
+        )
+        .ok()?;
+    let before: Vec<&TurnMark> = own.iter().collect();
+    let start = req
+        .as_ref()
+        .and_then(|t| parse_ts(&t.ts))
         .unwrap_or(c.at - WINDOW_CAP);
     let said = before
         .iter()
@@ -572,7 +602,6 @@ fn request(r: &mut Reader<'_>, c: &Step, project: Option<&str>) -> Option<Reques
     // every session below it in that time.
     let mut window: Vec<(String, TurnMark)> = before
         .iter()
-        .skip(start_k.map_or(0, |k| k + 1))
         .map(|t| (s.to_owned(), (*t).clone()))
         .collect();
     for (child, _) in descendants(r.conn, s).unwrap_or_default() {
