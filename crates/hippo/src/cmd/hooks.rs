@@ -401,7 +401,7 @@ fn status_line(row: &StatusRow) -> String {
     line.trim_end().to_owned()
 }
 
-fn state_word(state: RowState) -> &'static str {
+pub(crate) fn state_word(state: RowState) -> &'static str {
     match state {
         RowState::Installed => "installed",
         RowState::RulesOnly => "rules only",

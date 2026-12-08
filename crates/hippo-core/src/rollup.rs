@@ -1236,7 +1236,45 @@ fn pull_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Pull> {
     })
 }
 
+/// What a read-only look at `<home>/rollup.sqlite` found.
+pub enum Found {
+    /// There is no rollup file.
+    Missing,
+    /// It is of another format: the next `hippo ingest` writes a new one.
+    OtherFormat,
+    Ready(Rollup),
+}
+
 impl Rollup {
+    /// Opens `<home>/rollup.sqlite` to read, read-only, so that closing it
+    /// never checkpoints the WAL or touches the file. `None` when there is
+    /// none or it is of another format; [`Rollup::find_read_only`] tells
+    /// the two apart.
+    pub fn open_read_only(home: &Path) -> Result<Option<Rollup>> {
+        Ok(match Rollup::find_read_only(home)? {
+            Found::Ready(rollup) => Some(rollup),
+            Found::Missing | Found::OtherFormat => None,
+        })
+    }
+
+    /// [`Rollup::open_read_only`], saying why there is no rollup.
+    pub fn find_read_only(home: &Path) -> Result<Found> {
+        let path = home.join(FILE_NAME);
+        if !path.exists() {
+            return Ok(Found::Missing);
+        }
+        let conn = Connection::open_with_flags(
+            &path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        Ok(if version == FORMAT {
+            Found::Ready(Rollup { conn })
+        } else {
+            Found::OtherFormat
+        })
+    }
+
     /// Opens `<home>/rollup.sqlite` to read. `None` when there is none or
     /// it is of another format: a reader then has no rollup until the next
     /// `hippo ingest` writes one. Changes nothing.

@@ -1,0 +1,74 @@
+//! What `hippo doctor` and `hippo doctor --coverage` read, by one path so
+//! the row and the command can't disagree: the report when there is a
+//! rollup and an index to measure from, else the gaps that need no session.
+
+use time::{Duration, OffsetDateTime};
+
+use super::{report, Coverage};
+use crate::config::Config;
+use crate::hooks::{self, AgentDirs};
+use crate::index::Index;
+use crate::rollup::{Found, Rollup};
+
+/// Why there is nothing to measure from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Absent {
+    /// No rollup or no index (or a rollup that can't be read).
+    Missing,
+    /// The rollup is of another format.
+    OtherFormat,
+}
+
+impl Absent {
+    /// What to say, as the text form's first line and the row's detail.
+    pub fn text(self) -> &'static str {
+        match self {
+            Absent::Missing => "not measured yet (run hippo ingest)",
+            Absent::OtherFormat => {
+                "not measured yet (the rollup is from another version; run hippo ingest)"
+            }
+        }
+    }
+}
+
+/// The coverage of a home.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Measure {
+    Measured(Coverage),
+    /// Nothing to measure from: `coverage` is empty but for the rows
+    /// `status_all` gave and the gaps that need no session
+    /// ([`hooks::fallback_gaps`]).
+    NotMeasured {
+        why: Absent,
+        coverage: Coverage,
+    },
+}
+
+/// The report over the last `window` before `now`, or, with no rollup or
+/// index, what can be said without one. Opens the rollup read-only and
+/// writes nothing.
+pub fn measure(
+    cfg: &Config,
+    index: Option<&Index>,
+    dirs: &AgentDirs,
+    window: Duration,
+    now: OffsetDateTime,
+) -> Measure {
+    let rows = hooks::status_all(&cfg.home, dirs, cfg);
+    let why = match (Rollup::find_read_only(&cfg.home), index) {
+        (Ok(Found::Ready(rollup)), Some(index)) => {
+            let installed = hooks::read_installed(&cfg.home);
+            let cov = report(
+                &rollup, index, &cfg.home, dirs, &rows, &installed, cfg, window, now,
+            );
+            return Measure::Measured(cov);
+        }
+        (Ok(Found::OtherFormat), _) => Absent::OtherFormat,
+        _ => Absent::Missing,
+    };
+    let gaps = hooks::fallback_gaps(&rows, cfg, dirs);
+    Measure::NotMeasured {
+        why,
+        coverage: Coverage::unmeasured(window, &rows, &gaps),
+    }
+}
