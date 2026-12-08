@@ -55,20 +55,34 @@ pub fn measure(
     now: OffsetDateTime,
 ) -> Measure {
     let rows = hooks::status_all(&cfg.home, dirs, cfg);
+    let installed = hooks::read_installed(&cfg.home);
+    measure_with(cfg, index, dirs, &rows, &installed, window, now)
+}
+
+/// [`measure`] over the rows and the installed record the caller already
+/// read, so a caller that has them reads them once.
+pub fn measure_with(
+    cfg: &Config,
+    index: Option<&Index>,
+    dirs: &AgentDirs,
+    rows: &[hooks::StatusRow],
+    installed: &hooks::HookRecord,
+    window: Duration,
+    now: OffsetDateTime,
+) -> Measure {
     let why = match (Rollup::find_read_only(&cfg.home), index) {
         (Ok(Found::Ready(rollup)), Some(index)) => {
-            let installed = hooks::read_installed(&cfg.home);
             let cov = report(
-                &rollup, index, &cfg.home, dirs, &rows, &installed, cfg, window, now,
+                &rollup, index, &cfg.home, dirs, rows, installed, cfg, window, now,
             );
             return Measure::Measured(cov);
         }
         (Ok(Found::OtherFormat), _) => Absent::OtherFormat,
         _ => Absent::Missing,
     };
-    let gaps = hooks::fallback_gaps(&rows, cfg, dirs);
+    let gaps = hooks::fallback_gaps(rows, cfg, dirs);
     Measure::NotMeasured {
         why,
-        coverage: Coverage::unmeasured(window, &rows, &gaps),
+        coverage: Coverage::unmeasured(window, rows, &gaps),
     }
 }

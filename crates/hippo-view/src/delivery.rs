@@ -180,8 +180,17 @@ impl Delivery {
 /// reach. Writes nothing.
 pub fn load_rows(home: &Path, dirs: &AgentDirs, cfg: &Config, now: OffsetDateTime) -> Delivery {
     let status = hooks::status_all(home, dirs, cfg);
+    let installed = hooks::read_installed(home);
     let index = Index::open(home, false).ok();
-    of_status(status, Vec::new(), index.as_ref(), dirs, cfg, now)
+    of_status(
+        status,
+        &installed,
+        Vec::new(),
+        index.as_ref(),
+        dirs,
+        cfg,
+        now,
+    )
 }
 
 /// Reads the rows, the project copies and the gaps for the agents' folders
@@ -199,6 +208,7 @@ pub fn load(
     now: OffsetDateTime,
 ) -> Delivery {
     let status = hooks::status_all(home, dirs, cfg);
+    let installed = hooks::read_installed(home);
     let rollup = Rollup::open(home).ok().flatten();
     let index = Index::open(home, false).ok();
     let copies = hooks::project_copies(
@@ -210,13 +220,22 @@ pub fn load(
         &status,
         cli_bin,
     );
-    of_status(status, copies.listed(), index.as_ref(), dirs, cfg, now)
+    of_status(
+        status,
+        &installed,
+        copies.listed(),
+        index.as_ref(),
+        dirs,
+        cfg,
+        now,
+    )
 }
 
 /// The delivery of `status`'s rows: the report's rows when it can be read
-/// (`coverage::measure`, the doctor's own path), else `status`'s.
+/// (`coverage::measure_with`, the doctor's own path), else `status`'s.
 fn of_status(
     status: Vec<hooks::StatusRow>,
+    installed: &hooks::HookRecord,
     copies: Vec<KeptCopy>,
     index: Option<&Index>,
     dirs: &AgentDirs,
@@ -228,7 +247,7 @@ fn of_status(
         .map(Gap::from)
         .collect();
     let window = Duration::days(WINDOW_DAYS);
-    match coverage::measure(cfg, index, dirs, window, now) {
+    match coverage::measure_with(cfg, index, dirs, &status, installed, window, now) {
         Measure::Measured(cov) => Delivery {
             rows: cov.rows.iter().map(|r| Row::of_report(r, dirs)).collect(),
             copies,
