@@ -78,29 +78,8 @@ pub fn state(cfg: &Config, id: &str) -> State {
 }
 
 /// Where to look: the user's home folder, `$CLAUDE_CONFIG_DIR` and
-/// `$CODEX_HOME`.
-#[derive(Debug, Clone, Default)]
-pub struct Places {
-    pub user_home: Option<PathBuf>,
-    pub claude_config_dir: Option<PathBuf>,
-    pub codex_home: Option<PathBuf>,
-}
-
-impl Places {
-    /// This process's places.
-    pub fn here() -> Places {
-        let var = |k: &str| {
-            std::env::var_os(k)
-                .filter(|v| !v.is_empty())
-                .map(PathBuf::from)
-        };
-        Places {
-            user_home: crate::config::user_home(),
-            claude_config_dir: var("CLAUDE_CONFIG_DIR"),
-            codex_home: crate::hooks::codex_home(),
-        }
-    }
-}
+/// Codex's home, the same folders the hooks use.
+pub use crate::hooks::AgentDirs as Places;
 
 /// The sources on this machine, by directory entries only: no file is read.
 pub fn discover(places: &Places) -> Vec<Source> {

@@ -136,14 +136,59 @@ impl Agent {
     }
 }
 
-/// The user's Claude Code `settings.json`: `$CLAUDE_CONFIG_DIR`, else
-/// `~/.claude`.
-pub fn claude_user_settings_path() -> Option<PathBuf> {
-    std::env::var_os("CLAUDE_CONFIG_DIR")
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| crate::config::user_home().map(|h| h.join(".claude")))
-        .map(|d| d.join("settings.json"))
+/// The folders the agents keep their settings in: the user's home,
+/// `$CLAUDE_CONFIG_DIR` and Codex's home. The CLI fills it once from its
+/// environment ([`AgentDirs::from_env`]); tests, the demo and Hippo.app
+/// pass their own, so nothing below reads the process's environment.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct AgentDirs {
+    pub user_home: Option<PathBuf>,
+    /// A non-empty `CLAUDE_CONFIG_DIR`.
+    pub claude_config_dir: Option<PathBuf>,
+    /// A non-empty `CODEX_HOME`, else `<user_home>/.codex`.
+    pub codex_home: Option<PathBuf>,
+}
+
+impl AgentDirs {
+    /// This process's folders.
+    pub fn from_env() -> AgentDirs {
+        let var = |k: &str| {
+            std::env::var_os(k)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        };
+        let user_home = crate::config::user_home();
+        let codex_home = var("CODEX_HOME").or_else(|| user_home.as_ref().map(|h| h.join(".codex")));
+        AgentDirs {
+            claude_config_dir: var("CLAUDE_CONFIG_DIR"),
+            codex_home,
+            user_home,
+        }
+    }
+}
+
+/// A Claude Code profile's user settings: `<profile>/settings.json`.
+pub fn claude_settings_path(profile_dir: &Path) -> PathBuf {
+    profile_dir.join("settings.json")
+}
+
+/// The profile Claude Code uses when nothing names one:
+/// `$CLAUDE_CONFIG_DIR` when set, else `<user_home>/.claude`.
+pub fn default_claude_profile(dirs: &AgentDirs) -> Option<PathBuf> {
+    dirs.claude_config_dir
+        .clone()
+        .or_else(|| dirs.user_home.as_ref().map(|h| h.join(".claude")))
+}
+
+/// The profile folder of a Claude Code transcript: the parent of the
+/// nearest `projects` component above the transcript's folder.
+pub fn claude_profile_dir(transcript: &Path) -> Option<PathBuf> {
+    transcript
+        .parent()?
+        .ancestors()
+        .find(|a| a.file_name().is_some_and(|n| n == "projects"))
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
 }
 
 /// `<workspace>/.claude/settings.local.json`, the person's own Claude Code
@@ -220,23 +265,19 @@ pub fn read_bin_path(home: &Path) -> Option<PathBuf> {
     (!line.is_empty()).then(|| PathBuf::from(line))
 }
 
-/// Codex's home: `$CODEX_HOME` when set and not empty, else `~/.codex`.
-pub fn codex_home() -> Option<PathBuf> {
-    match std::env::var_os("CODEX_HOME") {
-        Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
-        _ => crate::config::user_home().map(|home| home.join(".codex")),
-    }
-}
-
 /// `~/.cursor/hooks.json`, Cursor's user hooks file.
-pub fn cursor_hooks_path() -> Option<PathBuf> {
-    crate::config::user_home().map(|home| home.join(".cursor").join("hooks.json"))
+pub fn cursor_hooks_path(dirs: &AgentDirs) -> Option<PathBuf> {
+    dirs.user_home
+        .as_ref()
+        .map(|home| home.join(".cursor").join("hooks.json"))
 }
 
 /// `~/.gemini/settings.json`, Gemini CLI's user settings, which hold its
 /// hooks.
-pub fn gemini_settings_path() -> Option<PathBuf> {
-    crate::config::user_home().map(|home| home.join(".gemini").join("settings.json"))
+pub fn gemini_settings_path(dirs: &AgentDirs) -> Option<PathBuf> {
+    dirs.user_home
+        .as_ref()
+        .map(|home| home.join(".gemini").join("settings.json"))
 }
 
 /// `<codex home>/hooks.json`, the user layer's hooks file.
@@ -963,6 +1004,63 @@ pub fn guard_remove_plan(path: &Path, agent: GuardAgent) -> Result<GuardPlan> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_profile_folders_come_from_the_dirs_given() {
+        let dirs = AgentDirs {
+            user_home: Some(PathBuf::from("/u/me")),
+            claude_config_dir: None,
+            codex_home: None,
+        };
+        assert_eq!(
+            default_claude_profile(&dirs),
+            Some(PathBuf::from("/u/me/.claude"))
+        );
+        let named = AgentDirs {
+            claude_config_dir: Some(PathBuf::from("/work/claude")),
+            ..dirs.clone()
+        };
+        assert_eq!(
+            default_claude_profile(&named),
+            Some(PathBuf::from("/work/claude"))
+        );
+        assert_eq!(default_claude_profile(&AgentDirs::default()), None);
+        assert_eq!(
+            claude_settings_path(Path::new("/work/claude")),
+            PathBuf::from("/work/claude/settings.json")
+        );
+        assert_eq!(
+            cursor_hooks_path(&dirs),
+            Some(PathBuf::from("/u/me/.cursor/hooks.json"))
+        );
+        assert_eq!(
+            gemini_settings_path(&dirs),
+            Some(PathBuf::from("/u/me/.gemini/settings.json"))
+        );
+        assert_eq!(cursor_hooks_path(&AgentDirs::default()), None);
+    }
+
+    #[test]
+    fn a_transcript_names_its_profile() {
+        assert_eq!(
+            claude_profile_dir(Path::new("/u/me/.claude-work/projects/-w-app/s1.jsonl")),
+            Some(PathBuf::from("/u/me/.claude-work"))
+        );
+        // A sub-agent's transcript, one folder deeper.
+        assert_eq!(
+            claude_profile_dir(Path::new(
+                "/u/me/.claude/projects/-w-app/s1/subagents/agent-a.jsonl"
+            )),
+            Some(PathBuf::from("/u/me/.claude"))
+        );
+        // A folder named `projects` below the session folder doesn't count,
+        // and a path with none names no profile.
+        assert_eq!(
+            claude_profile_dir(Path::new("/u/me/.claude/projects/-w-projects/s.jsonl")),
+            Some(PathBuf::from("/u/me/.claude"))
+        );
+        assert_eq!(claude_profile_dir(Path::new("/tmp/s.jsonl")), None);
+    }
 
     #[test]
     fn a_file_runs_session_start_only_with_the_workspace_hook() {

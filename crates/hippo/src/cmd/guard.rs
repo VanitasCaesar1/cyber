@@ -274,12 +274,15 @@ fn test(days: i64, json: bool) -> Result<ExitCode> {
 }
 
 fn install(agent: GuardAgent, yes: bool, remove: bool) -> Result<ExitCode> {
-    let user_home = config::user_home().ok_or_else(|| anyhow::anyhow!("no home folder"))?;
-    let targets = hippo_core::guard::install::targets(&user_home, &[agent]);
+    let dirs = hooks::AgentDirs::from_env();
+    if dirs.user_home.is_none() {
+        bail!("no home folder");
+    }
+    let targets = hippo_core::guard::install::targets(&dirs, &[agent]);
     if targets.is_empty() {
         match agent {
             GuardAgent::ClaudeCode => bail!(
-                "no Claude Code account folder found (~/.claude, ~/.claude-*, $CLAUDE_CONFIG_DIR)"
+                "no Claude Code profile found ($CLAUDE_CONFIG_DIR, ~/.claude, or a ~/.claude-* folder holding settings.json or projects/)"
             ),
             GuardAgent::Gemini => bail!("no ~/.gemini folder found"),
             GuardAgent::Cursor => bail!("no ~/.cursor folder found"),
@@ -431,8 +434,11 @@ fn allow(what: &str, value: &str, note: bool, yes: bool) -> Result<ExitCode> {
 fn status() -> Result<ExitCode> {
     let (cfg, ws) = load()?;
     let compiled = guard::current(&cfg, ws.as_ref())?;
-    let user_home = config::user_home().ok_or_else(|| anyhow::anyhow!("no home folder"))?;
-    for (agent, path) in hippo_core::guard::install::targets(&user_home, &GuardAgent::ALL) {
+    let dirs = hooks::AgentDirs::from_env();
+    if dirs.user_home.is_none() {
+        anyhow::bail!("no home folder");
+    }
+    for (agent, path) in hippo_core::guard::install::targets(&dirs, &GuardAgent::ALL) {
         let state = match hooks::guard_installed(&path, agent) {
             Ok(Some(command)) => format!("installed: {command}"),
             Ok(None) => "not installed".to_owned(),

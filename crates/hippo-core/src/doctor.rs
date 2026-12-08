@@ -194,14 +194,14 @@ fn run_history(cfg: &Config, env: &Env) -> Report {
 }
 
 /// Codex's, Cursor's and Gemini CLI's hooks files, where they can be found.
-fn user_hook_files() -> Vec<(PathBuf, crate::hooks::Agent)> {
+fn user_hook_files(dirs: &crate::hooks::AgentDirs) -> Vec<(PathBuf, crate::hooks::Agent)> {
     use crate::hooks::{self, Agent};
     let mut out = Vec::new();
-    if let Some(home) = hooks::codex_home() {
-        out.push((hooks::codex_hooks_path(&home), Agent::Codex));
+    if let Some(home) = &dirs.codex_home {
+        out.push((hooks::codex_hooks_path(home), Agent::Codex));
     }
-    out.extend(hooks::cursor_hooks_path().map(|p| (p, Agent::Cursor)));
-    out.extend(hooks::gemini_settings_path().map(|p| (p, Agent::Gemini)));
+    out.extend(hooks::cursor_hooks_path(dirs).map(|p| (p, Agent::Cursor)));
+    out.extend(hooks::gemini_settings_path(dirs).map(|p| (p, Agent::Gemini)));
     out
 }
 
@@ -215,7 +215,7 @@ fn security_checks(cfg: &Config, ws: Option<&Workspace>, env: &Env) -> Vec<Check
         Ok(pending) => out.push(security::accept_check(&pending)),
         Err(err) => out.push(row("accept", Status::Problem, err.to_string())),
     }
-    out.push(security::guard_check(cfg, ws, env.user_home.as_deref()));
+    out.push(security::guard_check(cfg, ws, &env.dirs));
     out.push(security::permissions_check(&cfg.home));
     out.push(security::hooks_check(
         ws,
@@ -267,9 +267,9 @@ struct Env {
     user_hook_files: Vec<(PathBuf, crate::hooks::Agent)>,
     /// The MCP client files that may run hippo's MCP server.
     mcp_files: Vec<PathBuf>,
-    /// The home folder whose agent settings the guard row reads; `None`
-    /// skips them.
-    user_home: Option<PathBuf>,
+    /// The folders whose agent settings the guard and rules rows read;
+    /// [`AgentDirs::default`](crate::hooks::AgentDirs) skips them.
+    dirs: crate::hooks::AgentDirs,
     /// What launchd says about an installed job: `launchctl print
     /// gui/$UID/<label>`'s output, `None` when launchd has no such job
     /// loaded. `None` here (off macOS, and in tests that do not set it)
@@ -304,6 +304,7 @@ impl Env {
         } else {
             None
         };
+        let dirs = crate::hooks::AgentDirs::from_env();
         Env {
             now: OffsetDateTime::now_utc(),
             launch_agents,
@@ -312,11 +313,13 @@ impl Env {
             check_model: false,
             check_canary: false,
             only_runner: None,
-            user_hook_files: user_hook_files(),
-            user_home: crate::config::user_home(),
-            mcp_files: crate::config::user_home()
-                .map(|home| security::mcp_files(&home))
+            user_hook_files: user_hook_files(&dirs),
+            mcp_files: dirs
+                .user_home
+                .as_deref()
+                .map(security::mcp_files)
                 .unwrap_or_default(),
+            dirs,
             #[cfg(target_os = "macos")]
             launchctl_print: Some(Box::new(launchctl_print)),
             #[cfg(not(target_os = "macos"))]
@@ -384,7 +387,7 @@ fn run_with(cfg: &Config, ws: &Workspace, env: &Env) -> Report {
     checks.push(records_check(&records, &unreadable, index.as_ref()));
     checks.push(git_check(ws));
     checks.push(lessons_check(cfg));
-    checks.push(rules_check(cfg, &crate::lessons::memory::Places::here()));
+    checks.push(rules_check(cfg, &env.dirs));
     if let Some(row) = team_check(ws) {
         checks.push(row);
     }
@@ -1867,7 +1870,7 @@ mod tests {
             check_canary: false,
             only_runner: None,
             user_hook_files: Vec::new(),
-            user_home: None,
+            dirs: crate::hooks::AgentDirs::default(),
             mcp_files: Vec::new(),
             launchctl_print: None,
         }

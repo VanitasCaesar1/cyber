@@ -85,7 +85,8 @@ fn file(target: Target) -> Result<(PathBuf, Agent)> {
                 "--user is for Claude Code; the other agents' hooks are already for every session"
             );
         }
-        let path = hooks::claude_user_settings_path()
+        let path = hooks::default_claude_profile(&hooks::AgentDirs::from_env())
+            .map(|d| hooks::claude_settings_path(&d))
             .ok_or_else(|| anyhow!("cannot find the home directory; set HOME"))?;
         return Ok((path, Agent::ClaudeCodeUser));
     }
@@ -98,7 +99,8 @@ fn file(target: Target) -> Result<(PathBuf, Agent)> {
             if target.workspace.is_some() {
                 bail!("--workspace is for Claude Code; Codex's hooks are in $CODEX_HOME/hooks.json, for every session, and hippo checks each session's directory");
             }
-            let home = hooks::codex_home()
+            let home = hooks::AgentDirs::from_env()
+                .codex_home
                 .ok_or_else(|| anyhow!("cannot find Codex's home; set CODEX_HOME or HOME"))?;
             Ok((hooks::codex_hooks_path(&home), Agent::Codex))
         }
@@ -106,7 +108,7 @@ fn file(target: Target) -> Result<(PathBuf, Agent)> {
             if target.workspace.is_some() {
                 bail!("--workspace is for Claude Code; Cursor's hooks are in ~/.cursor/hooks.json, for every session, and hippo checks each session's folders");
             }
-            let path = hooks::cursor_hooks_path()
+            let path = hooks::cursor_hooks_path(&hooks::AgentDirs::from_env())
                 .ok_or_else(|| anyhow!("cannot find the home directory; set HOME"))?;
             Ok((path, Agent::Cursor))
         }
@@ -114,7 +116,7 @@ fn file(target: Target) -> Result<(PathBuf, Agent)> {
             if target.workspace.is_some() {
                 bail!("--workspace is for Claude Code; Gemini CLI's hooks are in ~/.gemini/settings.json, for every session, and hippo checks each session's directory");
             }
-            let path = hooks::gemini_settings_path()
+            let path = hooks::gemini_settings_path(&hooks::AgentDirs::from_env())
                 .ok_or_else(|| anyhow!("cannot find the home directory; set HOME"))?;
             Ok((path, Agent::Gemini))
         }
