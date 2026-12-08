@@ -32,6 +32,20 @@ class Hippo < Formula
     bin.install "hippo"
   end
 
+  def caveats
+    <<~EOS
+      `hippo setup` and `hippo hooks install` add hippo's hooks to every
+      Claude Code profile and agent (~/.claude*/settings.json,
+      ~/.codex/hooks.json, ~/.gemini/settings.json, ~/.cursor/hooks.json),
+      naming #{HOMEBREW_PREFIX}/bin/hippo. Before `brew uninstall hippo`, run
+
+        hippo hooks uninstall --all
+
+      or every agent session shows a hook error until those entries are
+      removed.
+    EOS
+  end
+
   test do
     assert_match version.to_s, shell_output("#{bin}/hippo --version")
   end

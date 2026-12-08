@@ -736,6 +736,8 @@ pub struct KeptCopy {
     pub event: String,
     pub command: String,
     pub why: Option<KeptWhy>,
+    /// An exact copy in the workspace's `settings.local.json`: an install
+    /// that covers Claude Code removes it once confirmed (`--yes`).
     pub removable: bool,
 }
 
@@ -912,8 +914,16 @@ fn install_with(
         }
         let mut mine: Vec<&StatusRow> = rows.iter().filter(|r| r.agent == agent).collect();
         let extra;
-        if mine.iter().all(|r| r.state == RowState::NotAProfile) {
-            match default_file(agent, dirs) {
+        // A named agent always gets its default file (`$CLAUDE_CONFIG_DIR`
+        // or `~/.claude`, `$CODEX_HOME` or `~/.codex`, …), created when
+        // missing, even beside recorded files elsewhere.
+        let has_default = |file: &Path| {
+            mine.iter()
+                .any(|r| r.file.as_deref().is_some_and(|f| same_path(f, file)))
+        };
+        let default = default_file(agent, dirs).filter(|(_, file)| !has_default(file));
+        if named || mine.iter().all(|r| r.state == RowState::NotAProfile) {
+            match default {
                 Some((dir, file)) if named => {
                     extra = StatusRow {
                         agent,

@@ -297,8 +297,14 @@ fn install(agent: GuardAgent, yes: bool, remove: bool) -> Result<ExitCode> {
         }
         Err(_) => (hippo_core::accept::DEFAULT_TIMEOUT_MS, Fail::Open),
     };
-    let bin = hooks::binary_path()?;
+    let (bin, bin_warning) = hooks::chosen_binary(&home)?;
     let bin_text = bin.to_string_lossy().into_owned();
+    if let (Some(hooks::Warning::UnlinkedBinary { path }), false) = (&bin_warning, remove) {
+        println!(
+            "warning: the hook names {}, which may be a versioned folder an upgrade removes; link it into ~/.local/bin and run this again",
+            path.display()
+        );
+    }
     let mut plans = Vec::new();
     for (agent, path) in &targets {
         let plan = if remove {

@@ -185,16 +185,24 @@ fn install_writes_cursors_hooks_file_in_home() {
         command.starts_with('/') && command.ends_with("/hippo hook session-start --agent cursor"),
         "{command}"
     );
+    // One row for the file, then, after an uninstall narrowed to Cursor,
+    // the person's no: `off`, not `missing`.
+    let row = |out: &std::process::Output| {
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .find(|l| l.starts_with("cursor "))
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+    };
     let status = s.run(&["hooks", "status", "--agent", "cursor"], None);
     assert_eq!(
-        String::from_utf8_lossy(&status.stdout),
-        "sessionStart: installed\n"
+        row(&status).as_deref(),
+        Some("cursor installed ~/.cursor/hooks.json")
     );
     let out = s.run(&["hooks", "uninstall", "--agent", "cursor"], None);
     assert!(out.status.success());
     let status = s.run(&["hooks", "status", "--agent", "cursor"], None);
     assert_eq!(
-        String::from_utf8_lossy(&status.stdout),
-        "sessionStart: missing\n"
+        row(&status).as_deref(),
+        Some("cursor off ~/.cursor/hooks.json")
     );
 }

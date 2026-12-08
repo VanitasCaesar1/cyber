@@ -406,7 +406,7 @@ fn codex_hooks_act_only_in_the_workspace_and_answer_in_json() {
     // Install, idempotent, then status, in the scratch ~/.codex.
     let out = hippo.run(&["hooks", "install", "--agent", "codex"], None);
     assert!(
-        stdout(&out).contains("added SessionStart, UserPromptSubmit, SessionEnd"),
+        stdout(&out).contains("installed   ~/.codex/hooks.json\n"),
         "{}",
         stdout(&out)
     );
@@ -423,7 +423,21 @@ fn codex_hooks_act_only_in_the_workspace_and_answer_in_json() {
     );
     assert_eq!(hooks["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 3);
     let out = hippo.run(&["hooks", "install", "--agent", "codex"], None);
-    assert!(stdout(&out).contains("already there"), "{}", stdout(&out));
+    assert!(
+        stdout(&out).contains("unchanged   ~/.codex/hooks.json\n"),
+        "{}",
+        stdout(&out)
+    );
+    let out = hippo.run(&["hooks", "status", "--agent", "codex"], None);
+    assert_eq!(
+        stdout(&out)
+            .lines()
+            .filter(|l| l.contains("installed"))
+            .count(),
+        1,
+        "{}",
+        stdout(&out)
+    );
     let out = hippo.run(
         &["hooks", "install", "--agent", "codex", "--workspace", "/x"],
         None,
@@ -533,7 +547,11 @@ fn codex_hooks_act_only_in_the_workspace_and_answer_in_json() {
 
     // Uninstall leaves an empty hooks object.
     let out = hippo.run(&["hooks", "uninstall", "--agent", "codex"], None);
-    assert!(stdout(&out).contains("removed SessionStart, UserPromptSubmit, SessionEnd"));
+    assert!(
+        stdout(&out).contains("removed     ~/.codex/hooks.json\n"),
+        "{}",
+        stdout(&out)
+    );
     assert_eq!(
         fs::read_to_string(&file).unwrap(),
         "{\n  \"hooks\": {}\n}\n"
@@ -563,7 +581,7 @@ fn gemini_hooks_act_only_in_the_workspace_and_answer_in_json() {
     fs::write(&file, r#"{"mcpServers": {"x": {"command": "x"}}}"#).unwrap();
     let out = hippo.run(&["hooks", "install", "--agent", "gemini"], None);
     assert!(
-        stdout(&out).contains("added SessionStart, BeforeAgent, SessionEnd"),
+        stdout(&out).contains("installed   ~/.gemini/settings.json\n"),
         "{}",
         stdout(&out)
     );
@@ -1456,16 +1474,8 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
     );
     assert!(!text.contains("linter"), "{text}");
 
-    // The Claude Code user hook: machine rules outside, everything inside
-    // until the workspace hook is there, then nothing.
-    let out = hippo.run(&["hooks", "install", "--user"], None);
-    assert!(out.status.success(), "{}", stderr(&out));
-    let settings =
-        fs::read_to_string(hippo.user_home.path().join(".claude/settings.json")).unwrap();
-    assert!(
-        settings.contains("hook session-start --rules-only"),
-        "{settings}"
-    );
+    // The rules-only hook, with no profile settings file yet: machine rules
+    // outside the workspace, everything inside.
     let u = std::cell::Cell::new(0);
     let at = |dir: &Path| {
         u.set(u.get() + 1);
@@ -1485,12 +1495,23 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
         Some(&at(&hippo.workspace)),
     );
     assert!(stdout(&out).contains("linter"), "{}", stdout(&out));
-    assert!(hippo.run(&["hooks", "install"], None).status.success());
-    let out = hippo.run(
-        &["hook", "session-start", "--rules-only"],
-        Some(&at(&hippo.workspace)),
-    );
-    assert_eq!(stdout(&out), "");
+
+    // `--user` installs the full hook in the profile, ~/.claude, so the
+    // rules-only hook stands aside inside the workspace and out.
+    let out = hippo.run(&["hooks", "install", "--user"], None);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let settings =
+        fs::read_to_string(hippo.user_home.path().join(".claude/settings.json")).unwrap();
+    assert!(settings.contains("hook session-start\""), "{settings}");
+    assert!(settings.contains("hook prompt\""), "{settings}");
+    assert!(!settings.contains("--rules-only"), "{settings}");
+    for dir in [elsewhere.path(), hippo.workspace.as_path()] {
+        let out = hippo.run(&["hook", "session-start", "--rules-only"], Some(&at(dir)));
+        assert_eq!(stdout(&out), "", "{}", dir.display());
+        let line = last_line(hippo.home.path());
+        assert_eq!(line["outcome"], "skipped", "{line}");
+        assert_eq!(line["why"], "hooked-elsewhere", "{line}");
+    }
 
     // A long session: with a small Rules budget the Android rule is cut at
     // the start, and a prompt on Android later brings it.

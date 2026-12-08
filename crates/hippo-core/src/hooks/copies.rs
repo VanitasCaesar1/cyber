@@ -77,16 +77,13 @@ impl CopyReport {
         out
     }
 
-    /// The removable copies as kept ones (`removable: false`), for a run
-    /// that leaves them: not confirmed, or an uninstall.
+    /// The removable copies as kept ones, for a run that leaves them (not
+    /// confirmed, or an uninstall): still `removable`, since a confirmed
+    /// install removes them.
     pub(crate) fn removable_as_kept(&self) -> Vec<KeptCopy> {
         self.listed()
             .into_iter()
             .take(self.removable.len())
-            .map(|c| KeptCopy {
-                removable: false,
-                ..c
-            })
             .collect()
     }
 }

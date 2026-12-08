@@ -155,21 +155,31 @@ pub fn print_schedule_warning() {
     }
 }
 
-/// Writes this binary's path to `$HIPPO_HOME/bin-path` for the plugins,
-/// saying so when it changed. A failure is a warning: the plugins then
-/// find hippo through `PATH`, and `doctor` says so.
+/// Writes the path hooks name (`hooks::chosen_binary`: a stable link to
+/// this binary, else its real path) to `$HIPPO_HOME/bin-path` for the
+/// plugins, saying so when it changed, and warning when no stable link
+/// was found. A failure is a warning: the plugins then find hippo through
+/// `PATH`, and `doctor` says so.
 pub fn write_bin_path() {
     let home = hippo_core::config::home();
-    match hippo_core::hooks::binary_path() {
-        Ok(bin) => match hippo_core::hooks::write_bin_path(&home, &bin) {
-            Ok(true) => println!(
-                "wrote {} ({})",
-                hippo_core::hooks::bin_path_file(&home).display(),
-                bin.display()
-            ),
-            Ok(false) => {}
-            Err(e) => eprintln!("hippo: could not write bin-path: {e}"),
-        },
+    match hippo_core::hooks::chosen_binary(&home) {
+        Ok((bin, warning)) => {
+            match hippo_core::hooks::write_bin_path(&home, &bin) {
+                Ok(true) => println!(
+                    "wrote {} ({})",
+                    hippo_core::hooks::bin_path_file(&home).display(),
+                    bin.display()
+                ),
+                Ok(false) => {}
+                Err(e) => eprintln!("hippo: could not write bin-path: {e}"),
+            }
+            if let Some(hippo_core::hooks::Warning::UnlinkedBinary { path }) = warning {
+                println!(
+                    "warning: hippo's hooks will name {}, which may be a versioned folder an upgrade removes; link it into ~/.local/bin",
+                    path.display()
+                );
+            }
+        }
         Err(e) => eprintln!("hippo: could not find this binary's path: {e}"),
     }
 }
