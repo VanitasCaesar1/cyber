@@ -284,7 +284,7 @@ fn serve(command: &Command, d: &mut Draft) -> Result<Ending, HookError> {
             .as_ref()
             .ok()
             .and_then(|i| claude_profile(i, &dirs))
-            .map(|p| profile_name(&p));
+            .map(|p| hooks::profile_name(&p));
     } else {
         d.run.profile = Some(RowAgent::from(agent).as_str().to_owned());
     }
@@ -398,14 +398,6 @@ fn claude_profile(input: &Value, dirs: &AgentDirs) -> Option<PathBuf> {
     text(input, "transcript_path")
         .and_then(|t| hooks::claude_profile_dir(Path::new(t)))
         .or_else(|| hooks::default_claude_profile(dirs))
-}
-
-/// A profile's name: `default` for `~/.claude`, the suffix for
-/// `~/.claude-<name>`, else the folder's name.
-fn profile_name(dir: &Path) -> String {
-    hippo_core::rollup::profile_of("claude-code", dir)
-        .or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_else(|| dir.display().to_string())
 }
 
 /// The session's folder: the input's `cwd`, else `CLAUDE_PROJECT_DIR`,
@@ -1330,8 +1322,8 @@ mod tests {
 
     #[test]
     fn a_profile_is_named_as_the_rollup_names_it() {
-        assert_eq!(profile_name(Path::new("/u/.claude")), "default");
-        assert_eq!(profile_name(Path::new("/u/.claude-work")), "work");
-        assert_eq!(profile_name(Path::new("/u/profiles/alt")), "alt");
+        assert_eq!(hooks::profile_name(Path::new("/u/.claude")), "default");
+        assert_eq!(hooks::profile_name(Path::new("/u/.claude-work")), "work");
+        assert_eq!(hooks::profile_name(Path::new("/u/profiles/alt")), "alt");
     }
 }

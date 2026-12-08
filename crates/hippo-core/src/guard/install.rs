@@ -11,7 +11,7 @@ use crate::hooks::{AgentDirs, GuardAgent};
 
 /// Whether `dir` is a Claude Code profile: it holds `settings.json` or
 /// `projects/`. An empty `~/.claude-*` folder is not one.
-fn is_profile(dir: &Path) -> bool {
+pub(crate) fn is_profile(dir: &Path) -> bool {
     dir.join("settings.json").is_file() || dir.join("projects").is_dir()
 }
 

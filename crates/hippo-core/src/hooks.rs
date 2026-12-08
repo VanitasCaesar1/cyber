@@ -40,6 +40,9 @@ use serde_json::Value;
 
 use crate::error::{Error, Result};
 
+mod all;
+pub use all::*;
+
 /// Each hook event and the `hippo hook` subcommand it runs.
 pub const HOOKS: [(&str, &str); 3] = [
     ("SessionStart", "session-start"),
@@ -288,24 +291,17 @@ pub fn shell_quote(word: &str) -> String {
     }
 }
 
-/// The path hooks and plugins should run: the `hippo` on `PATH` when it is
-/// this binary (a Homebrew or `~/.local/bin` link stays valid across
-/// upgrades, its target does not), this binary's own absolute path
-/// otherwise.
+/// The path hooks and plugins should run: a stable link to this binary
+/// ([`linked_binary`]: on `PATH`, or in `~/.local/bin`, `~/.cargo/bin`,
+/// `/opt/homebrew/bin` or `/usr/local/bin`), which stays valid across
+/// upgrades where its target does not; this binary's own canonical path
+/// otherwise. Writers of `bin-path` use [`chosen_binary`].
 pub fn binary_path() -> io::Result<PathBuf> {
-    let exe = std::env::current_exe()?;
-    let real = fs::canonicalize(&exe).unwrap_or_else(|_| exe.clone());
-    if let Some(paths) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&paths) {
-            let candidate = dir.join("hippo");
-            if candidate.is_absolute()
-                && fs::canonicalize(&candidate).ok().as_deref() == Some(real.as_path())
-            {
-                return Ok(candidate);
-            }
-        }
+    if let Some(linked) = linked_binary()? {
+        return Ok(linked);
     }
-    Ok(real)
+    let exe = std::env::current_exe()?;
+    Ok(fs::canonicalize(&exe).unwrap_or(exe))
 }
 
 /// `$HIPPO_HOME/bin-path`: the binary's absolute path, for the plugins
@@ -680,17 +676,103 @@ pub fn install(workspace: &Path, bin: &str) -> Result<Installed> {
 /// `bin`, creating the file and its folder when missing, and rewrites an
 /// existing hippo hook that runs anything else (a bare `hippo` found on
 /// `PATH`, an old path) to run `bin`. Nothing is written when every hook is
-/// there and runs `bin`.
+/// there and runs `bin`. A file that is a symbolic link is written through
+/// to its target ([`write_target`]).
 pub fn install_file(path: &Path, agent: Agent, bin: &str) -> Result<Installed> {
+    let plan = plan_install(path, agent, bin)?;
+    plan.apply()?;
+    Ok(Installed {
+        added: plan.added,
+        updated: plan.updated,
+    })
+}
+
+/// Plans [`install_file`]: the file's text with `agent`'s hooks added or
+/// pointed at `bin`, and what changed. Writes nothing.
+pub fn plan_install(path: &Path, agent: Agent, bin: &str) -> Result<SettingsPlan> {
+    plan_with(path, |tree| {
+        let done = install_tree(tree, path, agent, bin)?;
+        Ok((done.added, done.updated, Vec::new()))
+    })
+}
+
+/// Plans removing `agent`'s hippo hooks from the file at `path`, as
+/// [`uninstall_file`] does. Writes nothing.
+pub fn plan_uninstall(path: &Path, agent: Agent) -> Result<SettingsPlan> {
+    plan_with(path, |tree| {
+        Ok((Vec::new(), Vec::new(), uninstall_tree(tree, agent)))
+    })
+}
+
+/// Plans removing the hippo hooks of every agent in `agents` from the
+/// file at `path` (Claude Code's full hook and its rules-only entry), as
+/// one plan. Writes nothing.
+pub fn plan_uninstall_all(path: &Path, agents: &[Agent]) -> Result<SettingsPlan> {
+    plan_with(path, |tree| {
+        let mut removed: Events = Vec::new();
+        for &agent in agents {
+            for event in uninstall_tree(tree, agent) {
+                if !removed.contains(&event) {
+                    removed.push(event);
+                }
+            }
+        }
+        Ok((Vec::new(), Vec::new(), removed))
+    })
+}
+
+/// Plans a Claude Code profile's full hook: its rules-only entry, if any,
+/// removed, and the three hooks added or pointed at `bin`.
+pub fn plan_claude_full(path: &Path, bin: &str) -> Result<SettingsPlan> {
+    plan_with(path, |tree| {
+        let removed = uninstall_tree(tree, Agent::ClaudeCodeUser);
+        let done = install_tree(tree, path, Agent::ClaudeCode, bin)?;
+        Ok((done.added, done.updated, removed))
+    })
+}
+
+type Events = Vec<&'static str>;
+
+/// Reads the file at `path` (an empty object when missing), lets `change`
+/// edit the tree, and returns the plan: `none` when it changed nothing.
+fn plan_with(
+    path: &Path,
+    change: impl FnOnce(&mut J) -> Result<(Events, Events, Events)>,
+) -> Result<SettingsPlan> {
     let mut tree = read(path)?.unwrap_or(J::Object(Vec::new()));
+    let (added, updated, removed) = change(&mut tree)?;
+    let mut text = String::new();
+    tree.write(&mut text, 0);
+    text.push('\n');
+    let kind = if !added.is_empty() {
+        "add"
+    } else if !updated.is_empty() {
+        "update"
+    } else if !removed.is_empty() {
+        "remove"
+    } else {
+        "none"
+    };
+    Ok(SettingsPlan {
+        path: path.to_path_buf(),
+        change: kind,
+        text,
+        added,
+        updated,
+        removed,
+    })
+}
+
+/// Adds `agent`'s missing hooks to `tree`, or points them at `bin`.
+fn install_tree(tree: &mut J, path: &Path, agent: Agent, bin: &str) -> Result<Installed> {
     let mut done = Installed::default();
     if agent == Agent::Cursor && tree.get("version").is_none() {
-        if let J::Object(entries) = &mut tree {
+        if let J::Object(entries) = tree {
             entries.insert(0, ("version".into(), J::Scalar(Value::from(1))));
         }
     }
     if tree.get("hooks").is_none() {
-        if let J::Object(entries) = &mut tree {
+        if let J::Object(entries) = tree {
             entries.push(("hooks".into(), J::Object(Vec::new())));
         }
     }
@@ -725,16 +807,6 @@ pub fn install_file(path: &Path, agent: Agent, bin: &str) -> Result<Installed> {
         }
         done.added.push(event);
     }
-    if done.is_empty() {
-        return Ok(done);
-    }
-    let mut text = String::new();
-    tree.write(&mut text, 0);
-    text.push('\n');
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| Error::io_at(dir, e))?;
-    }
-    crate::util::write_atomic(path, text.as_bytes())?;
     Ok(done)
 }
 
@@ -765,12 +837,20 @@ pub fn uninstall(workspace: &Path) -> Result<Vec<&'static str>> {
 /// as it was, and nothing is written when none was there. An entry left
 /// with no hooks, and an event left with no entries, go too.
 pub fn uninstall_file(path: &Path, agent: Agent) -> Result<Vec<&'static str>> {
-    let Some(mut tree) = read(path)? else {
+    if read(path)?.is_none() {
         return Ok(Vec::new());
-    };
+    }
+    let plan = plan_uninstall(path, agent)?;
+    plan.apply()?;
+    Ok(plan.removed)
+}
+
+/// Removes `agent`'s hippo hooks from `tree`; returns the events it
+/// removed one from.
+fn uninstall_tree(tree: &mut J, agent: Agent) -> Vec<&'static str> {
     let mut removed = Vec::new();
     let Some(J::Object(events)) = tree.get_mut("hooks") else {
-        return Ok(removed);
+        return removed;
     };
     for &(event, sub) in agent.events() {
         let wanted = agent.suffix(sub);
@@ -792,15 +872,10 @@ pub fn uninstall_file(path: &Path, agent: Agent) -> Result<Vec<&'static str>> {
             removed.push(event);
         }
     }
-    if removed.is_empty() {
-        return Ok(removed);
+    if !removed.is_empty() {
+        events.retain(|(_, v)| !matches!(v, J::Array(items) if items.is_empty()));
     }
-    events.retain(|(_, v)| !matches!(v, J::Array(items) if items.is_empty()));
-    let mut text = String::new();
-    tree.write(&mut text, 0);
-    text.push('\n');
-    crate::util::write_atomic(path, text.as_bytes())?;
-    Ok(removed)
+    removed
 }
 
 /// An agent whose pre-tool hook can run the guard.
@@ -908,27 +983,64 @@ impl GuardAgent {
     }
 }
 
-/// A planned change to one settings file for the guard.
+/// A planned change to one settings file: hippo's session hooks
+/// ([`plan_install`], [`plan_uninstall`]) or the guard's entry
+/// ([`guard_plan`]). Planning writes nothing; [`SettingsPlan::apply`]
+/// writes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GuardPlan {
+pub struct SettingsPlan {
     pub path: PathBuf,
     /// `add`, `update`, `remove` or `none`.
     pub change: &'static str,
     /// The file's text after the change.
     pub text: String,
+    /// The events whose hook the plan adds, points at the binary, or
+    /// removes. The guard's plans leave them empty.
+    pub added: Vec<&'static str>,
+    pub updated: Vec<&'static str>,
+    pub removed: Vec<&'static str>,
 }
 
-impl GuardPlan {
-    /// Writes the plan, creating the folder when missing.
+/// The guard's plan, a [`SettingsPlan`].
+pub type GuardPlan = SettingsPlan;
+
+impl SettingsPlan {
+    /// Writes the plan through a symbolic link to its target
+    /// ([`write_target`]), creating the folder when missing. A plan that
+    /// changes nothing writes nothing.
     pub fn apply(&self) -> Result<()> {
         if self.change == "none" {
             return Ok(());
         }
-        if let Some(dir) = self.path.parent() {
+        let target = write_target(&self.path);
+        if let Some(dir) = target.parent() {
             fs::create_dir_all(dir).map_err(|e| Error::io_at(dir, e))?;
         }
-        crate::util::write_atomic(&self.path, self.text.as_bytes())
+        crate::util::write_atomic(&target, self.text.as_bytes())
     }
+}
+
+/// The file a write to `path` lands in: `path` itself, or, when it is a
+/// symbolic link (a dotfiles repository's settings), the file it points
+/// to, so the link survives the write. A link whose target is missing
+/// resolves to where it points.
+pub fn write_target(path: &Path) -> PathBuf {
+    let mut at = path.to_path_buf();
+    // A chain of links, followed a bounded number of times.
+    for _ in 0..40 {
+        let is_link = fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink());
+        if !is_link {
+            return at;
+        }
+        let Ok(next) = fs::read_link(&at) else {
+            return at;
+        };
+        at = match at.parent() {
+            Some(dir) if next.is_relative() => dir.join(next),
+            _ => next,
+        };
+    }
+    at
 }
 
 /// Whether the settings file at `path` has hippo's guard entry, and its
@@ -1024,6 +1136,9 @@ pub fn guard_plan(
         path: path.to_path_buf(),
         change,
         text,
+        added: Vec::new(),
+        updated: Vec::new(),
+        removed: Vec::new(),
     })
 }
 
@@ -1033,6 +1148,9 @@ pub fn guard_remove_plan(path: &Path, agent: GuardAgent) -> Result<GuardPlan> {
         path: path.to_path_buf(),
         change: "none",
         text,
+        added: Vec::new(),
+        updated: Vec::new(),
+        removed: Vec::new(),
     };
     let Some(mut tree) = read(path)? else {
         return Ok(none(String::new()));
@@ -1070,6 +1188,9 @@ pub fn guard_remove_plan(path: &Path, agent: GuardAgent) -> Result<GuardPlan> {
         path: path.to_path_buf(),
         change: "remove",
         text,
+        added: Vec::new(),
+        updated: Vec::new(),
+        removed: Vec::new(),
     })
 }
 
