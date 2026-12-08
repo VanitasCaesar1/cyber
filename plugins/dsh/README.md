@@ -2,10 +2,10 @@
 
 [hippo](https://github.com/VanitasCaesar1/hippo) for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`), the way hippo's Claude Code plugin is for Claude Code:
 
-- **A start block.** A new dsh session starts with the block hippo's session-start hook gives, as a Claude Code session does: in a folder hippo's workspace serves, your entry note and required notes, under hippo's byte budget; elsewhere, the rules you kept for every folder. When hippo has nothing to give, nothing is added.
+- **A start block.** A new dsh session starts with the block `hippo hook session-start --agent dsh` gives, as a Claude Code session does (a hippo too old to know that form is asked the old way, `hippo context`): in a folder hippo's workspace serves, your entry note and required notes, under hippo's byte budget; elsewhere, the rules you kept for every folder. When hippo has nothing to give, nothing is added.
 - **Two tools the model can call.** `hippo_ask` answers "has an agent on this machine already solved this?" from `hippo ask --sources-only`, with each source's session id. `hippo_day` shows what the agents did today, or on a date, from `hippo show day`.
 
-The plugin only runs the `hippo` binary. It reads nothing of hippo's itself, writes nothing, and opens no network connection. Design: [`docs/designs/dsh-plugin.md`](../../docs/designs/dsh-plugin.md). MIT.
+The plugin only runs the `hippo` binary. It reads nothing of hippo's itself, writes nothing itself (the `hippo` it runs adds its line to the hook log), and opens no network connection. Design: [`docs/designs/dsh-plugin.md`](../../docs/designs/dsh-plugin.md). MIT.
 
 ## Install
 
@@ -23,7 +23,7 @@ or from a clone of this repository:
 dsh plugin --profile web add /path/to/hippo/plugins/dsh
 ```
 
-The repository holds the built plugin (`lib/`), so installing it runs no build script. Start a new dsh session in your workspace; `dsh --profile web --dump-config` shows a `# == dsh-plugin-hippo` layer. `dsh plugin --profile web remove dsh-plugin-hippo` removes it.
+The repository holds the built plugin (`lib/`), so installing it runs no build script. Start a new dsh session in your workspace; `dsh --profile web --dump-config` shows a `# == dsh-plugin-hippo` layer. `dsh plugin --profile web remove dsh-plugin-hippo` removes it. To say you don't want hippo in dsh, run `hippo hooks uninstall --agent dsh`: it records your no, and `hippo doctor --coverage` stops opening a gap for dsh; it does not remove the plugin. Its sessions still count as `hooks off` misses in the coverage rate; to stop counting new ones, add dsh's transcript folder to `exclude_roots` (`hippo config add exclude_roots <path>`). Sessions hippo has already read stay in the rate until they are older than its 14-day window.
 
 The plugin runs the path in `$HIPPO_HOME/bin-path` (default `~/.hippo/bin-path`), which `hippo init`, `hippo hooks install` and the installer write, so another program named `hippo` earlier on `PATH` is not the one that runs. Without that file it looks for `hippo` on `PATH`, then in `~/.local/bin` and `~/.cargo/bin`, and `hippo doctor` says so.
 

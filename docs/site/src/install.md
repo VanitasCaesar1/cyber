@@ -45,7 +45,7 @@ The repository is also a Claude Code plugin marketplace. In a Claude Code sessio
 /plugin install hippo@hippo
 ```
 
-Then `/hippo:setup` does the first run with no terminal: it installs the binary with the script above if it is missing (after asking you), shows what [`hippo setup`](commands.md#hippo-setup) will do (the notes folder, Claude Code's hooks in the project's personal `.claude/settings.local.json`, the first index) and runs it on your yes, and offers the nightly schedule, which it adds only on a yes. Then a new session in the project starts with hippo's start block. `/hippo:ask <question>` asks whether an agent already solved something, and `/hippo:day [date]` shows a day's work. Once you have a notes folder (`hippo init`), the plugin gives every session in that workspace the start block; it stays silent everywhere else, and when `hippo hooks install` has already added the workspace's own hooks. The plugin's hook runs the binary named in `~/.hippo/bin-path`, and looks on `PATH` only when that file is missing.
+Then `/hippo:setup` does the first run with no terminal: it installs the binary with the script above if it is missing (after asking you), shows what [`hippo setup`](commands.md#hippo-setup) will do (the notes folder, hippo's hooks in each agent's own settings, the first index) and runs it on your yes, and offers the nightly schedule, which it adds only on a yes. Then a new session in the project starts with hippo's start block. `/hippo:ask <question>` asks whether an agent already solved something, and `/hippo:day [date]` shows a day's work. Once you have a notes folder (`hippo init`), the plugin gives every session in that workspace the start block, and every other session your machine-wide rules. It stands down where hippo's own hook is installed (which `hippo setup` does for every profile), so a session gets the block once. The plugin's hook runs the binary named in `~/.hippo/bin-path`, and looks on `PATH` only when that file is missing.
 
 ## In Codex
 
@@ -60,15 +60,18 @@ The app and the CLI share their plugins. The plugin adds one skill, `$hippo`: as
 
 ## In Cursor, Gemini CLI and other agents
 
-Install the binary as above, then give the agent hippo's notes:
+Install the binary as above, then give the agents hippo's notes:
 
 ```sh
-hippo hooks install --agent gemini            # Gemini CLI: start block and first-prompt notes
+hippo hooks install                           # every agent on this machine: Claude Code (every profile), Codex, Gemini CLI, Cursor
+hippo hooks install --agent gemini            # or one agent: Gemini CLI's start block and first-prompt notes
 hippo hooks install --agent cursor            # Cursor: the start block in each new chat
 hippo mcp install --client cursor --write     # any MCP client: hippo's tools (prints the entry without --write)
 ```
 
-`hippo mcp install` takes `cursor`, `claude-desktop`, `gemini`, `windsurf`, `zed`, `vscode` or `claude-code`; [Any MCP client](mcp.md) lists each client's file and what the tools return. Restart the agent afterwards.
+`hippo hooks install` writes into each agent's own settings, so it works from any folder. [`hippo hooks`](commands.md#hippo-hooks) lists every file it touches. `hippo mcp install` takes `cursor`, `claude-desktop`, `gemini`, `windsurf`, `zed`, `vscode` or `claude-code`; [Any MCP client](mcp.md) lists each client's file and what the tools return. Restart the agent afterwards.
+
+OpenCode and dsh have plugins that ask hippo for the start block at each session start; they need no hook file. See [`plugins/opencode`](https://github.com/VanitasCaesar1/hippo/blob/main/plugins/opencode/README.md) and [`plugins/dsh`](https://github.com/VanitasCaesar1/hippo/blob/main/plugins/dsh/README.md).
 
 ## Requirements
 
@@ -84,6 +87,49 @@ Earlier versions had a desktop app, Hippo.app, installed with `hippo app install
 `hippo schedule install` writes launchd jobs that run the absolute path of the binary that ran the install. If you later move or reinstall hippo to another path, run `hippo schedule install` again.
 
 If your workspace or your transcripts are on an external volume, the first launchd run asks for access to "files on a removable volume". See [Scheduling on macOS](scheduling.md) for what that means and how to answer it.
+
+## Removing hippo
+
+Remove its hooks first, while hippo still runs, from a terminal:
+
+```sh
+hippo hooks uninstall --all
+```
+
+It takes hippo's entries out of every agent's settings, keeps everything else in those files, and records your no in `~/.hippo/installed-hooks.json`. It leaves `hippo guard check` entries alone. It also lists any project copy of the hooks it leaves in a project's `.claude/settings.local.json`; `hippo hooks uninstall --workspace <folder>` removes one. Then:
+
+- Remove the guard, if you installed it: `hippo guard uninstall --yes` takes it out of every Claude Code account's `settings.json`. Add `--agent gemini`, `--agent codex` or `--agent cursor` for those agents. Without `--yes` it only lists the files.
+- Remove hippo's MCP server, if you ran `hippo mcp install --write`. There is no `mcp uninstall`: open each client's file from the table below, and delete the `hippo` entry under its servers key (`mcpServers`, or `context_servers` in Zed). For Claude Code, run `claude mcp remove --scope user hippo`. Delete the `*.hippo-backup-*` copies it left beside those files if you don't want them.
+- Remove the scheduled jobs: `hippo schedule uninstall`.
+- Remove the plugins you added: the Claude Code plugin from `/plugin`, the Codex plugin (`codex plugin remove hippo@hippo`, then `codex plugin marketplace remove hippo`), and the OpenCode and dsh plugins ([OpenCode](https://github.com/VanitasCaesar1/hippo/blob/main/plugins/opencode/README.md), [dsh](https://github.com/VanitasCaesar1/hippo/blob/main/plugins/dsh/README.md) say how).
+- Delete the binary (`~/.local/bin/hippo`, or where you installed it) and, if you want to drop its data, `~/.hippo`.
+
+**Why the hooks come first.** Each hook runs hippo by its absolute path. Delete the binary first and every session of every agent you hooked tries to run a program that is gone, at each start, prompt and end. The session carries on without a block and shows a hook error that does not block it, but hippo is no longer there to remove the entries. A Homebrew or `cargo` uninstall does the same, so run `hippo hooks uninstall --all` before `brew uninstall hippo` or `cargo uninstall hippo`.
+
+**If hippo is already gone.** Take the entries out by hand. Open each of these files that exists, find the entries whose command ends in `hippo hook session-start`, `hippo hook prompt` or `hippo hook session-end` (with `--agent codex`, `--agent gemini` or `--agent cursor` after it for those agents, or `session-start --rules-only` for the old rules-only entry), and delete them. Leave the rest of the file as it is.
+
+| Agent | File | Where the entries are |
+|---|---|---|
+| Claude Code | `settings.json` in each profile folder: `~/.claude`, each `~/.claude-*`, and `$CLAUDE_CONFIG_DIR` if you set it | `hooks.SessionStart`, `hooks.UserPromptSubmit` and `hooks.SessionEnd` |
+| Claude Code, older versions | `.claude/settings.local.json` in the project (and, before 0.5.0, `.claude/settings.json`) | the same three |
+| Codex | `~/.codex/hooks.json`, or `$CODEX_HOME/hooks.json` | the same three, each with `--agent codex` |
+| Gemini CLI | `~/.gemini/settings.json` | `hooks.SessionStart`, `hooks.BeforeAgent` and `hooks.SessionEnd`, each named `hippo-session-start`, `hippo-prompt` or `hippo-session-end` |
+| Cursor | `~/.cursor/hooks.json` | `hooks.sessionStart` |
+| MCP: Cursor | `~/.cursor/mcp.json` | `mcpServers.hippo` |
+| MCP: Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, `~/.config/Claude/claude_desktop_config.json` elsewhere | `mcpServers.hippo` |
+| MCP: Gemini CLI | `~/.gemini/settings.json` (the same file as its hooks) | `mcpServers.hippo` |
+| MCP: Windsurf | `~/.codeium/windsurf/mcp_config.json` | `mcpServers.hippo` |
+| MCP: Zed | `~/.config/zed/settings.json` | `context_servers.hippo` |
+| MCP: VS Code (Copilot) | `~/.copilot/mcp-config.json`, or `$COPILOT_HOME/mcp-config.json` | `mcpServers.hippo` |
+| MCP: Claude Code | its own state file, not hippo's to edit | `claude mcp remove --scope user hippo` |
+
+In Claude Code's and Codex's files an entry looks like this; delete the whole group (`{ "hooks": [...] }`) that holds it, unless the group holds another tool's hook too, in which case delete only hippo's:
+
+```json
+{ "hooks": [{ "type": "command", "command": "/Users/you/.local/bin/hippo hook session-start" }] }
+```
+
+`hippo hooks status` shows a row whose entry names a missing binary as `broken`. Cursor's has no group around it: `{ "command": "/Users/you/.local/bin/hippo hook session-start --agent cursor" }`. If a `hooks` list ends up empty, delete it too. Entries that run `hippo guard check` belong to the guard; remove them the same way if you cannot run `hippo guard uninstall`. In the MCP rows, delete only the `hippo` entry under the key and leave the other servers. OpenCode and dsh keep hippo as a plugin entry, not a hook: remove it as their READMEs say.
 
 ## Next
 

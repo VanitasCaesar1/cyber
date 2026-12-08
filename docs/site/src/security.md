@@ -48,7 +48,7 @@ Redaction is best-effort pattern matching. It will miss secrets that do not look
 
 A derived Codex, dsh or OpenCode handoff is redacted in the same way, because it is transcript text written into a record you may commit. So is the handoff the Codex `session-end` hook takes from a Codex transcript.
 
-The Codex hooks put the start block and the relevant notes into the Codex session, which Codex sends to the model provider it is set up with, as it does with every file the agent reads. They give the same text a Claude Code session gets from its hooks, and nothing from other projects.
+The Codex hooks put the start block and the relevant notes into the Codex session, which Codex sends to the model provider it is set up with, as it does with every file the agent reads. They give the same text a Claude Code session gets from its hooks, and nothing from other projects. Because the hooks are user-level, they run in every Codex session; where the workspace does not serve the session's folder they give only your machine-wide rules.
 
 ## What reaches a model, and how it is isolated
 
@@ -135,7 +135,11 @@ Pass and persona files are text, and hippo never executes anything a pack contai
 | `$HIPPO_HOME/index.sqlite`, table `redactions` | One row per match redaction replaced in an indexed turn: the session, the turn, its role (your message, the agent's reply, a tool call or result), the kind, whether it is a published example key, and for a tool result the call that produced it. Never the value, a hash of it or its length. `secret-to-model` is built from it. Written for text ingested by hippo 0.5.0 or later. |
 | `$HIPPO_HOME/bin-path` | The absolute path of the `hippo` binary, written by `hippo init`, `hippo hooks install` and `install.sh`. The Claude Code, dsh and OpenCode plugins run that path, and look on `PATH` only when the file is missing |
 | `$HIPPO_HOME/install.json` | Written by `install.sh` after it checked the release against its published checksum: the version, the binary's path and its sha256. `hippo doctor` compares the binary, and the ones the hooks run, against it |
-| `<workspace>/.claude/settings.local.json` | hippo's three Claude Code hooks, running hippo by its absolute path. Per person: hippo writes nothing to the shared `.claude/settings.json` |
+| `<account>/settings.json` (`~/.claude`, `~/.claude-*`, `$CLAUDE_CONFIG_DIR`), `~/.codex/hooks.json` (`$CODEX_HOME`), `~/.gemini/settings.json`, `~/.cursor/hooks.json` | hippo's session hooks (three for Claude Code, Codex and Gemini CLI, one for Cursor), running hippo by its absolute path, after `hippo hooks install`. Everything else in the file is kept. hippo writes nothing to a project's shared `.claude/settings.json` |
+| `<workspace>/.claude/settings.local.json` | Only after `hippo hooks install --workspace <dir>`: hippo's three Claude Code hooks, running hippo by its absolute path. Per person: hippo adds nothing to the shared `.claude/settings.json` |
+| `$HIPPO_HOME/installed-hooks.json` | The files hippo's hooks are in and when each was installed or removed, and where you said no (`hippo hooks uninstall`). Paths and times only, no session data |
+| `$HIPPO_HOME/logs/hooks-<yyyy-mm>.jsonl` | One line per hook run: the session id, agent, profile name, event, the scope's kind (repository, workspace or person), the outcome, the rule ids and note paths given and the time it took. Never a prompt, a folder or a repository's address. Months over 105 weeks old are deleted |
+| `$HIPPO_HOME/hook-state/` | A running session's topic state (removed after 14 days) and `claims/`, which stop two copies of a hook answering one start (removed after a day) |
 | `<account>/settings.json` (`~/.claude*`), `~/.gemini/settings.json` | The guard's `PreToolUse` (`BeforeTool`) entry, after `hippo guard install --yes` |
 | `$HIPPO_HOME/accepted/<workspace-id>.toml` | The security settings this machine accepted, and the hash of the guard rules in force |
 | `$HIPPO_HOME/guard/` | `machine.toml` (your rules), `compiled.json` (the rules in force and what waits), `log.jsonl` (calls a rule matched, redacted), `failures.jsonl`, `calls/<day>` (a count) |

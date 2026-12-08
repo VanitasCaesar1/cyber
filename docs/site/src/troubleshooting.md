@@ -71,10 +71,35 @@ Status is `ok`, `warn` or `problem`. `doctor` exits 1 if any row is a `problem`,
 
 **`hippo recall` finds nothing for a paraphrase.** Search matches words in order, not meaning. Try a distinctive word or phrase from the turn. With `--raw` you can use FTS5 syntax such as `retry OR backoff`.
 
-**A hook seems to do nothing.** Hooks print errors to stderr and exit 0, so a failure is quiet. Run the hook by hand to see it:
+**`coverage | warn`.** Some of your sessions are not getting hippo's memory. The row names the first open gap and the command that fixes it, for example `coverage 94% of 212 sessions; 1 open: client profile: sessions start without memory; fix: hippo hooks install --agent claude-code`. Run `hippo doctor --coverage` for the whole report: the share of sessions that got their block, one row per profile and agent, the 10 latest sessions that did not, and the reason for each ([the reasons](commands.md#the-coverage-report)). Most gaps are a profile made after you installed (run `hippo hooks install` again), a hook whose binary moved (`hippo hooks install` rewrites it), or Codex waiting for you to trust the hooks (`/hooks` in Codex). `coverage: measuring` means fewer than 20 sessions have been seen yet.
+
+**A hook seems to do nothing.** A hook never prints on stderr and always exits 0, so a failure is quiet, but every run leaves a line in the hook log. Read the newest lines:
 
 ```sh
-echo '{"session_id":"test-1"}' | hippo hook session-start
+tail -n 5 ~/.hippo/logs/hooks-$(date -u +%Y-%m).jsonl
 ```
 
-If it prints `hippo hook: <error>`, the error says what is wrong: no `config.toml` (run `hippo`), no `.hippo/hippo.toml` in the workspace, or hook input without a `session_id`. The hook runs under Claude Code's environment, so `hippo` must be on the `PATH` it uses.
+Each line has an `outcome` and, when it is not `delivered`, a `why`:
+
+- No line at all: the agent did not run the hook (or it ran in a home with no `config.toml` and no `logs/` folder, where it writes nothing). Run `hippo hooks status` to see whether the profile's file has hippo's entries (`installed`), whether another file or setting takes its place (`plugin`, `broken`, `missing`), and, for Codex, whether you have trusted the hooks (`/hooks` in Codex). A profile made after the install has none until you run `hippo hooks install` again. An agent started with settings of its own may not load its user file.
+- `skipped`, `no-config`: no `config.toml` for the home the agent's environment names (run `hippo`; if you set `HIPPO_HOME` in your shell, an agent started from the Dock reads `~/.hippo`).
+- `skipped`, `excluded`: the agent's whole transcript folder is in `exclude_roots`, so hippo stays out of it.
+- `skipped`, `hooked-elsewhere`: the plugin or the old rules-only hook stood down because the full hook is installed, or cursor-agent ran the Claude Code hook (its line reads `cursor`).
+- `skipped`, `claimed`: a second copy of the hook took the start; look for the line of the other copy.
+- `empty`: the hook ran and had nothing to give: no rules kept yet and no workspace notes in scope.
+- `error`: `why` names the category, `input` (the hook's JSON was missing or too large), `config`, `home`, `budget` (the block did not fit), `timeout` (the session's folder took over a second to read, a sleeping volume), `io` or `panic`. A project's `.hippo/hippo.toml` that fails to load shows as `config`.
+- `engine-too-old`: the home was written by a newer hippo than the one on the hook's path. Update hippo.
+
+To try a hook by hand, give it a session in a folder, and read the line it wrote:
+
+```sh
+echo '{"session_id":"test-1","cwd":"'"$PWD"'"}' | hippo hook session-start
+```
+
+It prints the block, or nothing. In the workspace it also writes a declared session record for `test-1`.
+
+**A hook names a binary that is gone (`broken` in `hippo hooks status`).** hippo was moved or removed after it installed its hooks, and each session start, prompt and end tries to run a program that is not there. Run `hippo hooks install`: it rewrites each entry to the path hippo has now. If hippo is gone for good, run it before you remove it next time (`hippo hooks uninstall --all`); with no hippo left, [remove the entries by hand](install.md#removing-hippo).
+
+**`warning ... is written through a link into the git repository ...`.** A settings file hippo wrote is a link into a repository, a dotfiles repository's for example, so hippo's entries sit in a file you may commit. They hold the absolute path of your `hippo`, which another machine pulling that file does not have, so every agent session there shows a hook error. Keep hippo's entries out of the committed file (give each machine its own `settings.json`), or run `hippo hooks uninstall --all` before you commit.
+
+**A project's `.claude/settings.local.json` still has hippo's hooks.** An older hippo put them there. `hippo hooks install` removes an exact copy from the workspace's file, and lists the others with why it kept them: edited by hand, another binary or home (it may give a second block), or a profile that has no hook yet. Remove a copy yourself with `hippo hooks uninstall --workspace <folder>`.

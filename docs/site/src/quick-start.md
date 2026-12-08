@@ -113,9 +113,13 @@ linter: overdue=1 dangling=2
 
 The block starts with the part of your entry note before its first `## ` heading, then lists up to five notes whose title or headings match the task, then counts overdue notes and dangling links. [The context budget](concepts.md#the-context-budget) explains the limit.
 
-## 6. Add the Claude Code hooks
+## 6. Add the hooks
 
-To give every Claude Code session this context, run `hippo hooks install`. It adds three hooks to the workspace's `.claude/settings.local.json`, once each, and keeps everything else in the file. That file is yours alone (the team commits `.claude/settings.json`), and each hook runs hippo by its absolute path, so another program named `hippo` earlier on `PATH` never sees your sessions. `hippo hooks status` checks them. Or add them by hand, with your binary's path (`command -v hippo`):
+To give every session on the machine this context, run `hippo hooks install`. It adds hippo's three hooks to each agent's own settings, once each, and keeps everything else in those files: every Claude Code profile's `settings.json` (`~/.claude`, each `~/.claude-*`, and `$CLAUDE_CONFIG_DIR` when it is set in the shell you run this in; a profile with another name is hooked only then), `~/.codex/hooks.json`, `~/.gemini/settings.json` and `~/.cursor/hooks.json`, for the agents on this machine. (`hippo setup` does this for you.) Nothing goes into your project (unless you pass `--workspace <dir>`), and each hook runs hippo by its absolute path, so another program named `hippo` earlier on `PATH` never sees your sessions. `hippo hooks status` checks them, one row per profile and agent. `--agent <name>` limits any of this to one agent, and `--dry-run` shows what would change.
+
+The hooks run for every session, so hippo reads each session's folder and decides what it gets. A session in the workspace, or in a repository whose main checkout is inside it, gets the workspace's block. A session anywhere else gets your machine-wide rules, or nothing ([How a session's folder is read](concepts.md#how-a-sessions-folder-is-read)).
+
+To add the Claude Code hooks by hand, put this in the profile's `settings.json`, with your binary's path (`command -v hippo`):
 
 ```json
 {
@@ -127,15 +131,15 @@ To give every Claude Code session this context, run `hippo hooks install`. It ad
 }
 ```
 
-hippo before 0.5.0 put these hooks in `.claude/settings.json`. `hippo hooks install` finds them there, says it will move them, and moves them with `--yes`, taking out hippo's entries only.
+Earlier versions of hippo put these hooks in a project's `.claude/settings.local.json`, and before 0.5.0 in `.claude/settings.json`. `hippo hooks install` finds the exact copies in your workspace's `.claude/settings.local.json` and removes them, because the user-level hook replaces them; it asks first on a terminal, and `--yes` skips the question. Copies it leaves are listed with the reason.
 
-- `session-start` records a declared session and prints the required part of the context.
+- `session-start` prints the block, and for a session in the workspace records a declared session.
 - `prompt` records the first prompt as the session's task and prints the relevant notes and the linter counts. On a later prompt it prints the notes and rules of a new topic, when the topic changed.
 - `session-end` ends the session with no further information.
 
-A hook never fails your session. On any error it prints one line to stderr (`hippo hook: <error>`) and exits 0.
+A hook never fails your session, and it never prints on stderr. Each run adds one line to the hook log, `~/.hippo/logs/hooks-<yyyy-mm>.jsonl`, with what it gave or why it gave nothing ([the hook log](commands.md#the-hook-log)). Codex lists the new hooks for review the next time it starts. Trust them there (or later with `/hooks`); until then Codex skips them. A Codex session then starts with the same block, gets the relevant notes on its first prompt, and ends with its last answer as the handoff. For OpenCode and dsh, their plugins ask hippo for the start block ([Install](install.md)).
 
-For Codex, run `hippo hooks install --agent codex`. It adds the same three hooks, with `--agent codex`, to `$CODEX_HOME/hooks.json` (`~/.codex/hooks.json`), which Codex runs for every session; hippo acts only for sessions in the workspace. The next time Codex starts it lists the new hooks for review. Trust them there (or later with `/hooks`); until then Codex skips them. A Codex session then starts with the same block, gets the relevant notes on its first prompt, and ends with its last answer as the handoff.
+To see how many of your sessions got their memory, and why the others did not, run `hippo doctor --coverage`.
 
 ## 7. End sessions with a handoff
 

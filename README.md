@@ -33,7 +33,7 @@ hippo reads every session your coding agents leave on your machine, turns what y
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.sh | sh
-hippo setup --yes          # in your project: a notes folder, your agent's hooks, the first index
+hippo setup --yes          # in your project: a notes folder, hooks in every agent's settings, the first index
 hippo schedule install     # index every 10 minutes, the night pass at 03:30
 ```
 
@@ -98,7 +98,7 @@ Each of these is worth knowing; they answer different questions.
 /plugin install hippo@hippo
 ```
 
-then `/hippo:setup`. It installs the binary if it is missing (after asking), sets up the notes folder and Claude Code's hooks, indexes your history, and offers the nightly schedule. No terminal needed.
+then `/hippo:setup`. It installs the binary if it is missing (after asking), sets up the notes folder and hippo's hooks in your agents, indexes your history, and offers the nightly schedule. No terminal needed.
 
 **Codex plugin.** In the Codex app: Plugins › Add a marketplace › `VanitasCaesar1/hippo`, then **+** on hippo. Or from a terminal:
 
@@ -156,7 +156,7 @@ Ingest reads each agent's transcripts where the agent already writes them and ke
 - `notes/` (or the folder you choose), with `START HERE.md` if you had none: plain Markdown you own.
 - `.hippo/`: the workspace's settings and packs, plus per-person records (sessions, proposals, receipts, snapshots) that its own `.gitignore` keeps out of git.
 - A line in `.gitignore` and one in `.gitattributes` (a union merge for notes). hippo never commits, pushes or adds anything.
-- Claude Code's hooks go in `.claude/settings.local.json`, which is personal and not committed.
+- Nothing in your project's agent settings. hippo's hooks go in each agent's own user-level settings (every Claude Code profile's `settings.json`, `~/.codex/hooks.json`, `~/.gemini/settings.json`, `~/.cursor/hooks.json`), so they act in any folder; `hippo hooks uninstall --all` takes them out. `hippo hooks install` removes an exact older copy from the project's `.claude/settings.local.json`.
 
 ## Privacy
 
@@ -164,7 +164,7 @@ hippo's own code has no HTTP client and sends nothing. Data leaves your machine 
 
 ## Status
 
-One person's project, used daily on macOS on Apple silicon and tested on Linux in CI, not used there day to day. Scheduling is launchd on macOS; elsewhere `hippo schedule install` prints cron and systemd lines. Muse Code and Command Code sessions are read but not given the notes. Whether the night pass makes agents' work better is not measured. No pack by another author exists yet. The full list: [Limits and known gaps](docs/site/src/limits.md).
+One person's project, used daily on macOS on Apple silicon and tested on Linux in CI, not used there day to day. Scheduling is launchd on macOS; elsewhere `hippo schedule install` prints cron and systemd lines. Muse Code and Command Code sessions are read but not given the notes. `hippo doctor --coverage` reports the share of sessions that got their memory and why the rest did not; it is new, with little history behind it. Whether the night pass makes agents' work better is not measured. No pack by another author exists yet. The full list: [Limits and known gaps](docs/site/src/limits.md).
 
 ## Documentation
 

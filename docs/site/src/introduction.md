@@ -38,7 +38,7 @@ transcripts  ->  notes  ->  wiki  ->  injected context
 - **Transcripts.** `hippo ingest` indexes the transcripts of Claude Code, Codex, DeepSeek Harness (dsh), OpenCode, Muse Code, Command Code, Cursor and Gemini CLI into one local search index. `hippo recall` searches every turn. Secrets are redacted before anything enters the index.
 - **Notes.** Plain Markdown files with a little frontmatter. They live in your workspace, and you keep editing them as you do now.
 - **Wiki.** The links between notes (`[[Note name]]`). hippo uses them to find the notes a session touched and to count broken links.
-- **Injected context.** `hippo context` compiles a block of text for the start of a session, under a hard size limit. Claude Code hooks can print it into every session.
+- **Injected context.** `hippo context` compiles a block of text for the start of a session, under a hard size limit. Hooks in your agents can print it into every session.
 - **Dreaming.** `hippo dream` is a run you schedule, usually at night. It asks a model to check your notes against what the sessions actually did and to propose changes. A second model run, a **fresh-context reviewer** that has seen none of the first run's reasoning, must confirm each change before hippo writes it. Every change gets a receipt and a snapshot, and `hippo revert` undoes it.
 
 The reviewer idea comes from the Elephant-Goldfish Model: the run that proposes a change never grades its own work.

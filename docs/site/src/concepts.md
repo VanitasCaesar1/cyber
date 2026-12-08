@@ -50,7 +50,7 @@ A note's **title** is its first line that starts with `# `, or its file name wit
 
 A **session** is one run of an agent. hippo keeps one JSON record per session in `.hippo/sessions/<id>.json`. There are two kinds:
 
-- A **declared** session is written by `hippo session start` or by the Claude Code hooks. Its id is the tool's own session id. A declared session records its task, the bytes of context it was given, the notes it touched, and a handoff. Only `hippo session` and `hippo hook` write a declared record.
+- A **declared** session is written by `hippo session start` or by the Claude Code, Codex and Gemini CLI hooks. Its id is the tool's own session id. A declared session records its task, the bytes of context it was given, the notes it touched, and a handoff. Only `hippo session` and `hippo hook` write a declared record.
 - A **derived** session is created by `hippo ingest` for a transcript that has no declared record, when the session belongs to the workspace: it ran inside the workspace's folder (or one of its git worktrees), or read, edited or cited one of its notes. Sessions of other projects are indexed in `$HIPPO_HOME` but get no record. A derived record has no task and touches no notes. For Codex, dsh, OpenCode, Muse Code and Command Code, the handoff is the last assistant message, and the record marks it as derived. Only ingest writes a derived record. If you later declare a session with the same id, the declared record replaces the derived one.
 
 Session ids may contain letters, digits, `_` and `-`, up to 128 characters, because they become file names. Derived Claude Code ids are the transcript's session id, or `<sessionId>-<file name>` for a nested sub-agent transcript. Derived Codex ids are `codex-<id from the rollout>`. Derived dsh ids are `dsh-<session id>`, or `dsh-<top session id>-agent-<session id>` for a sub-agent; derived OpenCode ids are `opencode-<session id>`, or `opencode-<top session id>-agent-<session id>` for a sub-agent; derived Muse Code ids are `muse-<session id>`, Command Code ids `command-code-<session id>`, and Cursor ids `cursor-<id>`, or `cursor-<id>-agent-<sub-agent id>` for a sub-agent, and Gemini CLI ids `gemini-<session id>`, or `gemini-<parent>-agent-<session id>`. An id with other characters is replaced by a hash of it.
@@ -60,6 +60,20 @@ A declared session ends with `hippo session end`. The three things it can record
 A **handoff** is Markdown that names notes with `[[...]]` links. Dreaming's `consolidate` pass reads the handoffs of ended sessions and proposes to append what they learned to the notes they link.
 
 `hippo log` writes the **session log** from the session records, the index and the receipts: one line per session, newest first, to `log_path` (by default `<notes_dir>/Session log.md`). It is generated, so do not edit it by hand.
+
+## How a session's folder is read
+
+hippo's hooks run for every session on the machine, in any folder, so each hook first decides what that session gets. It reads the session's folder from the hook's input (`cwd`) and answers one of three things:
+
+- **A repository.** The nearest folder above it that holds a `.git`, as a folder or a file. The nearest wins, so a submodule is its own repository. The search stops at your home folder and ignores a `.git` there: a dotfiles repository is not a project.
+- **The workspace.** A folder under the workspace's folder that is in no repository.
+- **A person.** Anything else.
+
+The workspace **serves** a session when the session's folder is under the workspace's folder, or when its repository's main checkout is. So a git worktree that an agent or an app made outside the workspace (a T3 Code or Claude Code worktree, say) still gets the workspace's block, through its main checkout. A session the workspace serves gets the workspace's block: the entry note, the required notes, your kept rules, and, for Claude Code, Codex and Gemini CLI, a declared session record. Any other session gets only your machine-wide rules, or nothing when you have kept none.
+
+To follow a worktree, hippo reads its `.git` file, the `commondir` it points to, and the back-link that git writes in the main checkout's `worktrees/` folder; it accepts the worktree only when the two agree. A folder of untrusted files that carries a `.git` file pointing into another repository therefore does not borrow that repository's memory. hippo reads only plain files under 64 KiB, runs no `git`, and gives up after one second if a folder will not answer (a sleeping external drive), so a session start never waits long and never fails. A folder that no longer exists is treated as no repository.
+
+hippo also gives each repository a key, the label that the [coverage report](commands.md#the-coverage-report) groups by: the repository's `origin` remote, normalised (so an SSH and an HTTPS URL for one repository match), else its main checkout's folder. Ingest stores each session's answer once, in a `session_scopes` table of the index, when it first indexes the session. The key labels; it never decides what a session gets. [Limits](limits.md#finding-a-sessions-repository) lists what the reading does not follow.
 
 ## The context budget
 

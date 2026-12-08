@@ -52,7 +52,7 @@ correction ──▶ group ──▶ rule ──▶ kept ──▶ delivered
 | Group | Every correction that says the same rule, across the whole history | `groups.json` |
 | Rule | A drafted and reviewed lesson for a group | `$HIPPO_HOME/lessons/<id>.json`, status `pending` |
 | Kept | The person said yes | The lesson (`kept`); a `workspace` rule also as a bullet in a workspace note, as today. A `machine` rule is never written to a note |
-| Delivered | The rule was in what a session was given | `$HIPPO_HOME/logs/injections.jsonl`, one line per hook output, with the rule ids |
+| Delivered | The rule was in what a session was given | The hook log, `$HIPPO_HOME/logs/hooks-<yyyy-mm>.jsonl` (`injections.jsonl` before [coverage.md](coverage.md#the-hook-log)), a line per hook run that gave a block, with the rule ids |
 | Superseded | A newer kept rule reverses it | The lesson (status `dismissed`, `superseded_by`); its bullet, if any, is removed by a receipt |
 
 ### Who is the person
@@ -166,7 +166,7 @@ The rules come from `$HIPPO_HOME`, not the workspace, through one function, `les
 
 **Topic change.** The prompt hook now acts on later prompts too. A small per-session state, `$HIPPO_HOME/hook-state/<session>.json`, holds the prompt count, the key terms of the prompts since the last injection, and the notes and rules already given. A later prompt is a new topic when all hold: it has at least 3 key terms; their Jaccard overlap with the terms gathered since the last injection is under 0.2; and at least 5 prompts (`reinject_every`, `config.toml`) passed since the last injection. Only then does the hook scan the notes. It prints, under `For the new topic:`, the kept rules whose words the prompt shares that are not in the start block's Rules section (the ones the budget cut), and the relevant notes not already given. A session the hook did not start, or with no state, is skipped silently. State files older than 14 days are removed at the next session start. Claude Code's `SessionStart` also fires after a compaction (`source: compact`); the hook then prints the start block again, Rules included.
 
-**The delivery log.** Every hook output appends one line to `$HIPPO_HOME/logs/injections.jsonl`: the session id, the agent, the event (`start`, `rules-only`, `topic`), the ids of the rules and the paths of the notes it carried, and its size; never the prompt. It is how `hippo stats repeats` knows what a session was given, for sessions with or without a record.
+**The delivery log.** Every hook output appends one line to the hook log, `$HIPPO_HOME/logs/hooks-<yyyy-mm>.jsonl`, which replaced `injections.jsonl` ([coverage.md](coverage.md#the-hook-log)): the session id, the agent, the event (`start`, `rules-only`, `topic`), the ids of the rules and the paths of the notes it carried, and its size; never the prompt. It is how `hippo stats repeats` knows what a session was given, for sessions with or without a record: it reads the monthly files, counting the `delivered` lines of those three events, and the old `injections.jsonl` while it lasts.
 
 ### Keeping in one keystroke
 

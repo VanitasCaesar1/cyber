@@ -199,7 +199,7 @@
       (p.required.length ? '<p class="group-label">Always</p>' + p.required.map(function (x) { return row(x.title, /^required:/.test(x.id) ? 'required' : x.reason); }).join('') : '') +
       (p.picked.length ? '<p class="group-label">Picked for this task</p>' + p.picked.slice(0, 4).map(function (x) { return row(x.title, x.reason); }).join('') : '') +
       (p.waiting.length ? '<p class="group-label">Not yet: waiting for you</p>' + p.waiting.map(function (w) { return '<p class="bullet hollow">' + esc(w) + '</p>'; }).join('') : '') +
-      '<p class="group-label">Reaches</p>' + (reaches.length ? reaches.map(function (r) { return '<div class="row-note">' + badge(r.agent) + '<span class="t">' + esc(r.agent.name) + '</span><span style="color:var(--faint)">' + esc(r.how) + '</span></div>'; }).join('') : '<p style="color:var(--muted)">Claude Code at session start, once hippo hooks install adds its hook. (The demo home installs none.)</p>') + '</div>';
+      '<p class="group-label">Reaches</p>' + (reaches.length ? reaches.map(function (r) { return '<div class="row-note">' + badge(r.agent) + '<span class="t">' + esc(r.agent.name) + '</span><span style="color:var(--faint)">' + esc(r.how) + '</span></div>'; }).join('') : '<p style="color:var(--muted)">No agent has hippo\'s hook yet; hippo hooks install --all adds it.</p>') + '</div>';
   }
   function drawWires() {
     var flow = app.querySelector('.flow'), svg = flow && flow.querySelector('svg.wires');
