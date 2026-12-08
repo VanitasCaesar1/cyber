@@ -20,8 +20,9 @@
      `hippo incidents` prints there, cut to the command. The weekdays, the
      two agents of the corrections and 03:30 are the page's framing (in the
      demo home both corrections are Claude Code's); 03:30 is the default
-     schedule. The 1.0 cards restate the
-     overview of docs/designs/hippo-1.0.md. "Try the live demo" opens demo.html. -->
+     schedule. The cards of "Stop teaching every agent the same thing"
+     restate the README's Features, all in v0.8.6; its one line on 1.0 links
+     docs/designs/hippo-1.0.md. "Try the live demo" opens demo.html. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -60,7 +61,7 @@
   <nav aria-label="Site">
     <a class="opt" href="docs/index.html">Docs</a>
     <a class="opt wide" href="packs.html">Packs</a>
-    <a class="opt wide" href="#next">1.0</a>
+    <a class="opt wide" href="#next">Why hippo</a>
     <a class="opt wide" href="#compare">Compare</a>
     <a class="opt wide" href="#faq">FAQ</a>
     <a class="opt narrow" href="#install">Install</a>
@@ -216,10 +217,12 @@
   <svg class="next-art" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><circle class="na-sun" cx="1180" cy="260" r="230"/><circle class="na-sun2" cx="1290" cy="690" r="120"/><path class="na-hill" filter="url(#paper)" d="M0 900V760C260 720 520 744 760 780C1000 816 1220 790 1440 740V900Z"/></svg>
   <div class="wrap cols">
     <div class="col-say">
-      <p class="chip-draft">Draft, not built</p><h2 id="next-h">hippo 1.0: one memory for every agent you run</h2>
-      <p class="lead">Everything above ships today in v0.8.6; 1.0 is <a href="https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/hippo-1.0.md">a design open for review</a>, not code yet.</p>
+      <h2 id="next-h">Stop teaching every agent the same thing.</h2>
+      <p class="lead">hippo reads Claude Code, Codex, Cursor and five more. Correct a mistake twice and it drafts the rule; keep it, and your next session starts with it. Free, MIT, on your machine.</p>
+      <p class="next-go"><a class="btn go" href="#install">Install hippo</a></p>
+      <p class="next-more">Coming in 1.0: rules from the history already on your machine, on the first run. <a href="https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/hippo-1.0.md">Read the plan</a></p>
     </div>
-    <ol class="plan" data-glass="cards" aria-label="Planned for 1.0"><li><b>Useful in ten minutes</b><span class="pl-t">The first run reads the history already on your machine and drafts rules from the corrections you keep repeating.</span></li><li><b>Every session gets its notes</b><span class="pl-t">In every profile, folder and worktree, and hippo counts the ones that did not.</span></li><li><b>More than rules</b><span class="pl-t">Facts, decisions and open work too, checked every night for duplicates and what the code has outgrown.</span></li><li><b>A backup you can restore</b><span class="pl-t">Encrypted with a key you keep, and a restore onto a clean machine runs in CI.</span></li><li><b>Rules that pass the gates are kept</b><span class="pl-t">Confirmed by a second model and said in your own words three times; you can revert each one.</span></li></ol>
+    <ol class="plan" data-glass="cards" aria-label="What hippo does"><li><b>Rules from your own corrections</b><span class="pl-t">Each night hippo reads the day’s sessions and drafts a rule from what you had to say twice.</span></li><li><b>Checked by a second model</b><span class="pl-t">A model with a fresh context must confirm every rule and every note fix against the turns it cites, or it is dropped.</span></li><li><b>You decide what sticks</b><span class="pl-t">Rules wait in your Inbox to keep, edit or dismiss. Nothing becomes a rule on its own.</span></li><li><b>Only the notes the task needs</b><span class="pl-t">A new session starts with about 1.5&nbsp;KB of the right notes, under a hard budget, not the whole pile.</span></li><li><b>Private, and every change undoable</b><span class="pl-t">Secrets are redacted before anything is indexed. Every change has a receipt, and <code>hippo revert</code> puts the note back.</span></li></ol>
   </div>
 </section>
 
@@ -243,7 +246,7 @@
     <details name="faq"><summary>Which agents does it work with?<i class="plus" aria-hidden="true"></i></summary><p>It reads sessions from Claude Code, Codex, Cursor, Gemini CLI, DeepSeek Harness, OpenCode, Muse Code and Command Code. The first six get the notes when a session starts. Any other MCP client can ask for the notes through <code>hippo mcp</code>; its history is not read.</p></details>
     <details name="faq"><summary>Can it write something wrong into my notes?<i class="plus" aria-hidden="true"></i></summary><p>It can propose something wrong. A second model that never sees the first one’s reasoning has to confirm each change. On the repository’s eval set that fixed 3 of 7 planted errors and damaged 0 of 8 correct notes. Every applied change has a receipt, and <code>hippo revert</code> undoes it.</p></details>
     <details name="faq"><summary>What does a night cost?<i class="plus" aria-hidden="true"></i></summary><p>It depends on how many sessions the day had. The pass runs under your own agent login, so it counts against that account. <code>hippo dream --dry-run</code> proposes changes without applying any.</p></details>
-    <details name="faq"><summary>Is there an app?<i class="plus" aria-hidden="true"></i></summary><p>Hippo.app, for macOS: <code>hippo app install</code> downloads it, checks its sha256 and puts it in ~/Applications. It is signed ad hoc, not notarised. Everything it shows has a command behind it, so the CLI alone is enough. The live demo is a replica of two of its screens with made-up data. 1.0 plans <a href="#next">a new app</a>, signed and notarised.</p></details>
+    <details name="faq"><summary>Is there an app?<i class="plus" aria-hidden="true"></i></summary><p>Hippo.app, for macOS: <code>hippo app install</code> downloads it, checks its sha256 and puts it in ~/Applications. It is signed ad hoc, not notarised. Everything it shows has a command behind it, so the CLI alone is enough. The live demo is a replica of two of its screens with made-up data. 1.0 plans <a href="https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/hippo-1.0.md">a new app</a>, signed and notarised.</p></details>
     <details name="faq"><summary>How does a team share it?<i class="plus" aria-hidden="true"></i></summary><p>Through git. Notes and receipts are files in the repository; what your own agents did stays ignored. Nothing syncs live.</p></details>
     <details name="faq"><summary>Does it make agents better?<i class="plus" aria-hidden="true"></i></summary><p>That has not been measured. hippo is one person’s project at v0.8.6, used daily on macOS; Linux is tested in CI.</p></details>
     </div>
