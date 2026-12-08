@@ -161,7 +161,8 @@ fn a_usage_limit_ending_is_stopped_and_resumes_on_another_profile() {
             ],
         )
         .unwrap();
-    let rollup = Rollup::in_memory(None, &index, &["stop1".to_owned()]).unwrap();
+    hippo_core::rollup::refresh(&home, None, &index).unwrap();
+    let rollup = Rollup::open(&home).unwrap().unwrap();
     let snap = Snapshot::default();
     let fleet = build(&Inputs {
         now: e.now,

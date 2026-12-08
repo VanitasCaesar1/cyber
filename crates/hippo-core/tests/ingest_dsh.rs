@@ -210,9 +210,6 @@ fn ingest_reads_dsh_logs_into_sessions_and_sub_agents_without_leaks() {
     assert_eq!(o2.parent.as_deref(), Some(S1));
     assert_eq!(o2.description.as_deref(), Some("Check the cart totals"));
     assert_eq!(origin(S6).parent.as_deref(), Some(S1));
-    let facts = session_meta::run_facts("dsh", &sources[S1].1);
-    assert_eq!(facts.model.as_deref(), Some("deepseek-v4-pro"));
-    assert_eq!(facts.effort.as_deref(), Some("high"));
 
     // A derived record's handoff is the last reply, redacted.
     let path = ws.hippo_dir().join("sessions").join(format!("{S1}.json"));

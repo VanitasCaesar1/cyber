@@ -185,13 +185,6 @@ impl Config {
         Self::load_in(&home())
     }
 
-    /// [`Config::load`] for a hook: the home's mode is left alone and
-    /// nothing is printed, so the agent's stderr stays clean and the
-    /// one-time notice waits for the next command that loads the config.
-    pub fn load_quiet() -> Result<Config> {
-        Self::load_quiet_in(&home())
-    }
-
     /// [`Config::load_in`] without tightening the home or printing.
     pub fn load_quiet_in(home: &Path) -> Result<Config> {
         Self::load_with(home, false)

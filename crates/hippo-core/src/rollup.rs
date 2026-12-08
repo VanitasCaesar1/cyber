@@ -220,12 +220,6 @@ impl Ending {
             Ending::Open => "still open",
         }
     }
-
-    /// The ending is a problem worth naming: a limit or an interruption
-    /// the person did not choose is.
-    pub fn is_problem(self) -> bool {
-        matches!(self, Ending::UsageLimit | Ending::RateLimited)
-    }
 }
 
 /// What [`classify`] found.
@@ -766,7 +760,7 @@ pub fn refresh_with(
 ) -> Result<Refreshed> {
     let mut conn = open_for_writing(home)?;
     recompute_if_older(&mut conn)?;
-    let out = refresh_into(&mut conn, ws, index, None)?;
+    let out = refresh_into(&mut conn, ws, index)?;
     let mut linked = 0;
     if let Some(db) = t3 {
         linked = resolve_delegates(&mut conn, index, db)?;
@@ -842,13 +836,8 @@ fn resolve_delegates(conn: &mut Connection, index: &Index, db: &Path) -> Result<
     Ok(linked)
 }
 
-/// [`refresh`] into `conn`; with `only`, for those sessions alone.
-fn refresh_into(
-    conn: &mut Connection,
-    ws: Option<&Workspace>,
-    index: &Index,
-    only: Option<&[String]>,
-) -> Result<Refreshed> {
+/// [`refresh`] into `conn`.
+fn refresh_into(conn: &mut Connection, ws: Option<&Workspace>, index: &Index) -> Result<Refreshed> {
     let current = index.session_hashes()?;
     let stored: HashMap<String, String> = {
         let mut stmt = conn.prepare("SELECT id, file_hash FROM sessions")?;
@@ -871,7 +860,7 @@ fn refresh_into(
         .keys()
         .filter(|id| !current.contains_key(*id))
         .collect();
-    if only.is_none() && !removed.is_empty() {
+    if !removed.is_empty() {
         let tx = conn.transaction()?;
         for id in &removed {
             delete_session(&tx, id)?;
@@ -882,7 +871,6 @@ fn refresh_into(
     let mut changed: Vec<(&String, &(String, String, PathBuf))> = current
         .iter()
         .filter(|(id, (hash, _, _))| stored.get(*id) != Some(hash))
-        .filter(|(id, _)| only.is_none_or(|o| o.contains(id)))
         .collect();
     changed.sort_by(|a, b| a.0.cmp(b.0));
     let mut repos = Repos::new();
@@ -1247,17 +1235,8 @@ pub enum Found {
 
 impl Rollup {
     /// Opens `<home>/rollup.sqlite` to read, read-only, so that closing it
-    /// never checkpoints the WAL or touches the file. `None` when there is
-    /// none or it is of another format; [`Rollup::find_read_only`] tells
-    /// the two apart.
-    pub fn open_read_only(home: &Path) -> Result<Option<Rollup>> {
-        Ok(match Rollup::find_read_only(home)? {
-            Found::Ready(rollup) => Some(rollup),
-            Found::Missing | Found::OtherFormat => None,
-        })
-    }
-
-    /// [`Rollup::open_read_only`], saying why there is no rollup.
+    /// never checkpoints the WAL or touches the file, saying why there is no
+    /// rollup when there is none.
     pub fn find_read_only(home: &Path) -> Result<Found> {
         let path = home.join(FILE_NAME);
         if !path.exists() {
@@ -1289,16 +1268,6 @@ impl Rollup {
         )?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         Ok((version == FORMAT).then_some(Rollup { conn }))
-    }
-
-    /// A rollup in memory for the sessions `ids` alone, computed from
-    /// `index` now: what a reader uses before the first `hippo ingest` that
-    /// writes the file. Slow for many sessions; writes nothing to disk.
-    pub fn in_memory(ws: Option<&Workspace>, index: &Index, ids: &[String]) -> Result<Rollup> {
-        let mut conn = Connection::open_in_memory()?;
-        create(&conn)?;
-        refresh_into(&mut conn, ws, index, Some(ids))?;
-        Ok(Rollup { conn })
     }
 
     /// The incidents at or after `since`, newest first.
@@ -1527,12 +1496,6 @@ impl Rollup {
         self.notes_where("session_id = ?1", id)
     }
 
-    /// The sessions that read or edited `note` (relative to the
-    /// workspace), newest first.
-    pub fn sessions_of_note(&self, note: &Path) -> Result<Vec<NoteSeen>> {
-        self.notes_where("note = ?1", &note.to_string_lossy())
-    }
-
     fn notes_where(&self, filter: &str, value: &str) -> Result<Vec<NoteSeen>> {
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT session_id, note, kind, ts FROM notes WHERE {filter} ORDER BY ts DESC"
@@ -1640,21 +1603,6 @@ impl Rollup {
             });
         }
         Ok(out)
-    }
-
-    /// How many sessions' recorded start blocks carried `note` (relative
-    /// to the workspace), and how many of those ignored it: the Memory
-    /// note page's stats.
-    pub fn note_injections(&self, note: &Path) -> Result<(u32, u32)> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT COUNT(DISTINCT session_id), COUNT(DISTINCT CASE WHEN use = 'ignored' THEN session_id END) FROM context WHERE note = ?1",
-        )?;
-        let (n, ignored): (i64, i64) =
-            stmt.query_row([note.to_string_lossy()], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        Ok((
-            u32::try_from(n).unwrap_or(0),
-            u32::try_from(ignored).unwrap_or(0),
-        ))
     }
 
     /// The person's top-level sessions whose last turn is in `[start,

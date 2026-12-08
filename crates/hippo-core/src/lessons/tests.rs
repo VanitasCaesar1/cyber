@@ -1230,7 +1230,11 @@ fn a_newer_rule_that_reverses_a_kept_one_replaces_it_when_kept() {
     assert_eq!(old.links.superseded_by, Some(new.id));
     // A replaced rule never comes back.
     let store = groups::Store::load(&s.cfg.home).unwrap();
-    let g = store.of_lesson(old.id).unwrap();
+    let g = store
+        .groups
+        .iter()
+        .find(|g| g.lesson == Some(old.id))
+        .unwrap();
     assert!(!wants_draft(g, Some(&old), now + Duration::days(60)));
 }
 

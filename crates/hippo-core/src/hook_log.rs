@@ -412,18 +412,6 @@ pub fn read(home: &Path, since: OffsetDateTime, events: &[Event]) -> Vec<HookRun
     out
 }
 
-/// The time of the first line hippo logged, in the oldest month's file or
-/// the old `injections.jsonl`, whichever is earlier; `None` when neither
-/// holds a line that reads.
-pub fn first_line_at(home: &Path) -> Option<OffsetDateTime> {
-    let monthly = first_monthly_line_at(home);
-    let legacy = first_at(&legacy_path(home));
-    match (monthly, legacy) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    }
-}
-
 /// The time of the first line in the monthly files alone: the moment hippo
 /// began logging hook runs. The old `injections.jsonl` never counts, since
 /// it holds only deliveries, so the coverage window must not open on it.

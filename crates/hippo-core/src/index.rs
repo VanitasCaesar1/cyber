@@ -1137,35 +1137,6 @@ impl Index {
         Ok(out)
     }
 
-    /// [`Index::openings`] for the sessions `ids` only, by their keys; on a
-    /// format-1 index, one scan for all of them.
-    pub fn openings_for(
-        &self,
-        ids: &[&str],
-        n: usize,
-        max_chars: usize,
-    ) -> Result<HashMap<String, Vec<String>>> {
-        if self.format < 2 {
-            let mut all = self.openings(n, max_chars)?;
-            all.retain(|id, _| ids.contains(&id.as_str()));
-            return Ok(all);
-        }
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT substr(t.text, 1, ?3) FROM turn_keys k JOIN turns t ON t.rowid = k.turn WHERE k.session_id = ?1 AND k.ordinal < ?2 AND t.role = 'user' ORDER BY k.ordinal LIMIT ?4",
-        )?;
-        let max = i64::try_from(max_chars).unwrap_or(i64::MAX);
-        let limit = i64::try_from(n).unwrap_or(i64::MAX);
-        let mut out = HashMap::new();
-        for id in ids {
-            let rows = stmt.query_map(params![id, OPENING_WINDOW, max, limit], |row| row.get(0))?;
-            let texts: Vec<String> = rows.collect::<rusqlite::Result<_>>()?;
-            if !texts.is_empty() {
-                out.insert((*id).to_string(), texts);
-            }
-        }
-        Ok(out)
-    }
-
     /// The ids of the sessions with a turn at or after `start` and before
     /// `end`, sorted. It scans the turns, as every lookup by an unindexed
     /// column does.
@@ -2012,9 +1983,6 @@ mod tests {
         assert_eq!(openings.len(), 1, "s2 has no user turn");
         assert_eq!(openings["s1"], vec!["first ask", "second ask"]);
         assert_eq!(index.openings(9, 100).unwrap()["s1"].len(), 3);
-        let some = index.openings_for(&["s1", "s2", "nope"], 2, 10).unwrap();
-        assert_eq!(some.len(), 1);
-        assert_eq!(some["s1"], vec!["first ask", "second ask"]);
         let sources = index.sources().unwrap();
         assert_eq!(
             sources["s2"],

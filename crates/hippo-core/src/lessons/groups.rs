@@ -300,11 +300,6 @@ impl Store {
         self.groups.iter_mut().find(|g| g.id == id)
     }
 
-    /// The group of lesson `lesson`.
-    pub fn of_lesson(&self, lesson: Ulid) -> Option<&Group> {
-        self.groups.iter().find(|g| g.lesson == Some(lesson))
-    }
-
     /// Moves every member of groups `others` into `into` and drops them;
     /// `into` takes the first lesson among them when it has none.
     fn merge(&mut self, into: Ulid, others: &[Ulid]) {

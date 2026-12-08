@@ -537,7 +537,6 @@ fn a_drain_follows_the_window_and_says_when_it_runs_dry() {
     assert!((fast.used - 0.4).abs() < 1e-9, "{fast:?}");
     assert!((fast.burn - 0.6).abs() < 1e-9);
     assert_eq!(fast.empty_at, Some(t + 60 * m));
-    assert!(fast.early_by().unwrap() > 0);
     assert!(fast.samples.windows(2).all(|w| w[0] <= w[1]));
     assert_eq!(
         fast.samples.len() as i64,

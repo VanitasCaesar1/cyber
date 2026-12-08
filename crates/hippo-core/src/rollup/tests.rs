@@ -150,8 +150,6 @@ fn unfinished_is_open_while_recent_and_interrupted_after() {
         Ending::of(Stored::Completed, Some(last), last),
         Ending::Completed
     );
-    assert!(Ending::UsageLimit.is_problem());
-    assert!(!Ending::Open.is_problem());
 }
 
 #[test]
@@ -474,12 +472,13 @@ fn a_read_only_open_says_why_there_is_no_rollup_and_changes_nothing() {
         Rollup::find_read_only(home.path()).unwrap(),
         Found::Missing
     ));
-    assert!(Rollup::open_read_only(home.path()).unwrap().is_none());
 
     refresh(home.path(), None, &index).unwrap();
     let before = rollup_state(home.path());
     {
-        let rollup = Rollup::open_read_only(home.path()).unwrap().unwrap();
+        let Found::Ready(rollup) = Rollup::find_read_only(home.path()).unwrap() else {
+            panic!("no rollup to read");
+        };
         assert_eq!(rollup.session("other-2").unwrap().unwrap().turns, 2);
         // It can't write, whoever else has the file open.
         assert!(rollup.conn.execute_batch("CREATE TABLE t(x)").is_err());
@@ -496,19 +495,15 @@ fn a_read_only_open_says_why_there_is_no_rollup_and_changes_nothing() {
         Rollup::find_read_only(home.path()).unwrap(),
         Found::OtherFormat
     ));
-    assert!(Rollup::open_read_only(home.path()).unwrap().is_none());
     assert_unchanged(&before, &rollup_state(home.path()));
 }
 
 #[test]
-fn no_file_is_no_rollup_and_in_memory_writes_nothing() {
+fn no_file_is_no_rollup() {
     let home = tempfile::tempdir().unwrap();
     let mut index = Index::open(home.path(), true).unwrap();
     two_sessions(&mut index);
     assert!(Rollup::open(home.path()).unwrap().is_none());
-    let memory = Rollup::in_memory(None, &index, &["other-2".to_owned()]).unwrap();
-    assert_eq!(memory.session("other-2").unwrap().unwrap().turns, 2);
-    assert!(memory.session("parent-1").unwrap().is_none());
     assert!(!home.path().join(FILE_NAME).exists());
 }
 
@@ -618,11 +613,6 @@ fn notes_a_session_read_and_edited_are_kept() {
             ("notes/ops/Deploy.md".to_owned(), "edit".to_owned()),
         ]
     );
-    let readers = rollup
-        .sessions_of_note(Path::new("notes/ops/Deploy.md"))
-        .unwrap();
-    assert_eq!(readers.len(), 1);
-    assert_eq!(readers[0].session_id, "s");
 }
 
 #[test]
