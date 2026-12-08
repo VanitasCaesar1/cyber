@@ -98,6 +98,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 ///
 /// - the hook state of a session (`context/topic.rs`);
 /// - `lessons-asked.json` (`lessons::mark_asked`);
+/// - the rules cache (`lessons/rules_cache.rs`);
 /// - session records while the session runs (`Session::save`). A session's
 ///   end, which carries its handoff, uses `Session::save_durable`.
 ///

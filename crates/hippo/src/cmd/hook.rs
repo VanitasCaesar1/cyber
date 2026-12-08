@@ -761,9 +761,10 @@ impl Run<'_> {
                 return Err(err.into());
             }
         };
-        let rules = add_rules(self.cfg, &ws, &mut compiled);
+        let view = lessons::rules_view(&self.cfg.home, true);
+        let rules = add_rules(self.cfg, &view, &ws, &mut compiled);
         if ask {
-            add_ask(self.cfg, &ws, &mut compiled);
+            add_ask(self.cfg, &view, &ws, &mut compiled);
         }
         let text = compiled.text();
         if let Some(pending) = pending {
@@ -839,7 +840,7 @@ impl Run<'_> {
         }
         let (text, rules) = if place.served() {
             let ws = load_workspace(self.cfg)?;
-            let rules = lessons::kept_rules(&self.cfg.home, Some(&ws));
+            let rules = lessons::rules_view(&self.cfg.home, true).rules(Some(&ws));
             let refs: Vec<&lessons::Rule> = rules.iter().collect();
             let (t, ids) = context::rules_text(&refs, self.cfg.remember.rules_budget());
             (if t.is_empty() { t } else { t + "\n" }, ids)
@@ -1060,7 +1061,8 @@ fn required_block(cfg: &Config, ws: &Workspace, d: &mut Draft) -> Result<String,
         ws.budget_bytes,
         PartSelection::Required,
     )?;
-    let rules = add_rules(cfg, ws, &mut compiled);
+    let view = lessons::rules_view(&cfg.home, true);
+    let rules = add_rules(cfg, &view, ws, &mut compiled);
     d.run.rules = ids(&rules);
     Ok(compiled.text())
 }
@@ -1091,16 +1093,21 @@ fn ids(rules: &[ulid::Ulid]) -> Vec<String> {
 }
 
 /// Adds the kept rules to a workspace start block; their ids.
-fn add_rules(cfg: &Config, ws: &Workspace, compiled: &mut Compiled) -> Vec<ulid::Ulid> {
-    let rules = lessons::kept_rules(&cfg.home, Some(ws));
+fn add_rules(
+    cfg: &Config,
+    view: &lessons::RulesView,
+    ws: &Workspace,
+    compiled: &mut Compiled,
+) -> Vec<ulid::Ulid> {
+    let rules = view.rules(Some(ws));
     compiled.add_rules(&rules, true, cfg.remember.rules_budget(), ws.budget_bytes)
 }
 
 /// Adds the ask about pending rules to a top-level session's start block,
 /// when there are rules to ask about and it fits.
-fn add_ask(cfg: &Config, ws: &Workspace, compiled: &mut Compiled) {
+fn add_ask(cfg: &Config, view: &lessons::RulesView, ws: &Workspace, compiled: &mut Compiled) {
     let now = time::OffsetDateTime::now_utc();
-    if let Some((text, ids)) = lessons::ask(&cfg.home, now) {
+    if let Some((text, ids)) = view.ask(&cfg.home, now) {
         if compiled.add_ask(&text, ws.budget_bytes) {
             lessons::mark_asked(&cfg.home, &ids, now);
         }
@@ -1110,7 +1117,7 @@ fn add_ask(cfg: &Config, ws: &Workspace, compiled: &mut Compiled) {
 /// The machine rules alone, as a block, and their ids; empty when there
 /// are none.
 fn machine_rules(cfg: &Config) -> (String, Vec<ulid::Ulid>) {
-    let rules = lessons::kept_rules(&cfg.home, None);
+    let rules = lessons::rules_view(&cfg.home, true).rules(None);
     let refs: Vec<&lessons::Rule> = rules.iter().filter(|r| r.machine).collect();
     let (text, ids) = context::rules_text(&refs, cfg.remember.rules_budget());
     if text.is_empty() {

@@ -7,7 +7,7 @@ hippo has two configuration files and one environment variable.
 | `$HIPPO_HOME/config.toml` | The machine: which workspace, where transcripts are, which model, when to schedule | `hippo start`, `hippo init`, `hippo config` |
 | `<workspace>/.hippo/hippo.toml` | The workspace: where notes are and how big the context may be | `hippo init`, `hippo config` |
 
-`HIPPO_HOME` is the machine directory. If it is unset or empty, hippo uses `~/.hippo`. Besides `config.toml` it holds `index.sqlite`, `ingest.lock`, `ingest-state.json`, `installed-hooks.json` (where hippo's hooks are, and your no), `hook-state/`, `logs/` (the hook log, `hooks-<yyyy-mm>.jsonl`, and the jobs' output) and `model-runs/`.
+`HIPPO_HOME` is the machine directory. If it is unset or empty, hippo uses `~/.hippo`. Besides `config.toml` it holds `index.sqlite`, `ingest.lock`, `ingest-state.json`, `installed-hooks.json` (where hippo's hooks are, and your no), `hook-state/`, `cache/` (the rules cache, `cache/rules.json`: the kept rules and the ask's candidates, rebuilt from `lessons/` whenever it is missing or stale, and safe to delete; delete it after editing a lesson file by hand in an editor that rewrites it in place), `logs/` (the hook log, `hooks-<yyyy-mm>.jsonl`, and the jobs' output) and `model-runs/`.
 
 `.hippo/hippo.toml` is meant to be committed with the workspace, so a new machine that clones the workspace needs only `hippo init` (with no flags) to pick it up.
 

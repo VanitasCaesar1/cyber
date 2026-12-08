@@ -1,0 +1,312 @@
+//! Rules cache tests, on synthetic lessons only.
+
+use std::time::SystemTime;
+
+use serde_json::{json, Value};
+
+use super::*;
+use crate::dream::tests::Setup;
+
+fn lesson(status: &str, title: &str, rule: &str, extra: Value) -> Lesson {
+    let mut record = json!({
+        "id": Ulid::generate().to_string(),
+        "kind": "correction",
+        "key": "k",
+        "title": title,
+        "rule": rule,
+        "target": null,
+        "evidence": [],
+        "seen": {"sessions": 2, "profiles": [], "first": "2026-11-10T10:00:00Z", "last": "2026-11-10T10:00:00Z"},
+        "status": status,
+        "closed_sessions": 0,
+        "created": "2026-11-10T10:00:00Z",
+        "updated": "2026-11-10T10:00:00Z"
+    });
+    for (k, v) in extra.as_object().unwrap() {
+        record[k] = v.clone();
+    }
+    serde_json::from_value(record).expect("a lesson")
+}
+
+/// Makes the folder look untouched for an hour, so the racy rule trusts a
+/// cache written now.
+fn age(home: &Path) {
+    let old = SystemTime::now() - Duration::from_secs(3600);
+    fs::File::open(dir(home))
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+}
+
+fn reads() -> (usize, usize) {
+    READS.with(std::cell::Cell::get)
+}
+
+fn reset() {
+    READS.with(|r| r.set((0, 0)));
+}
+
+/// 400 lessons, 10% kept.
+fn many(home: &Path) {
+    for n in 0..400 {
+        let status = if n % 10 == 0 { "kept" } else { "declined" };
+        lesson(
+            status,
+            &format!("t{n}"),
+            &format!("Rule number {n}."),
+            json!({}),
+        )
+        .save(home)
+        .unwrap();
+    }
+    age(home);
+}
+
+#[test]
+fn a_warm_cache_decodes_no_lesson_and_a_save_a_delete_or_a_new_build_rebuilds_once() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    many(home);
+    reset();
+    let first = view_with(home, "b1", true);
+    assert_eq!(reads().0, 400, "a miss reads every record");
+    assert_eq!(first.rules(None).len(), 40);
+    reset();
+    let served = view_with(home, "b1", true);
+    assert_eq!(reads().0, 0, "a warm cache decodes none");
+    assert_eq!(served, first);
+
+    // A save removes the cache.
+    lesson("kept", "new", "A new rule.", json!({}))
+        .save(home)
+        .unwrap();
+    assert!(!cache_path(home).exists());
+    age(home);
+    reset();
+    assert_eq!(view_with(home, "b1", true).rules(None).len(), 41);
+    assert_eq!(reads().0, 401);
+    reset();
+    view_with(home, "b1", true);
+    assert_eq!(reads().0, 0);
+
+    // A delete by hand shows in the stamp.
+    let gone = json_files(&dir(home)).unwrap().remove(0);
+    fs::remove_file(gone).unwrap();
+    age(home);
+    reset();
+    view_with(home, "b1", true);
+    assert_eq!(reads().0, 400, "a delete is a miss");
+    age(home);
+    view_with(home, "b1", true);
+    reset();
+    view_with(home, "b1", true);
+    assert_eq!(reads().0, 0);
+
+    // Another build, or format, rebuilds.
+    reset();
+    view_with(home, "b2", true);
+    assert_eq!(reads().0, 400, "a new build is a miss");
+}
+
+#[test]
+fn a_cache_inside_the_racy_window_or_with_a_changed_ctime_is_rebuilt() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    for n in 0..5 {
+        lesson("kept", "t", &format!("Rule {n}."), json!({}))
+            .save(home)
+            .unwrap();
+    }
+    // Written now, with the folder changed now: not trusted.
+    view_with(home, "b", true);
+    reset();
+    view_with(home, "b", true);
+    assert_eq!(reads().0, 5, "the racy window is not served");
+
+    // Same mtime, new ctime (a permission change): not the same folder.
+    age(home);
+    view_with(home, "b", true);
+    reset();
+    view_with(home, "b", true);
+    assert_eq!(reads().0, 0);
+    let mode = fs::metadata(dir(home)).unwrap().permissions().mode();
+    fs::set_permissions(dir(home), fs::Permissions::from_mode(mode ^ 0o010)).unwrap();
+    fs::set_permissions(dir(home), fs::Permissions::from_mode(mode)).unwrap();
+    reset();
+    view_with(home, "b", true);
+    assert_eq!(reads().0, 5, "a changed ctime is a miss");
+}
+
+#[test]
+fn the_racy_rule_goes_by_when_the_stamp_was_taken_not_when_the_file_was_written() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    lesson("kept", "t", "A rule.", json!({}))
+        .save(home)
+        .unwrap();
+    // The folder changed a second before the stamp was taken, and the
+    // cache file itself is old: a slow rebuild, not a quiet folder.
+    let near = SystemTime::now() - Duration::from_secs(1);
+    fs::File::open(dir(home))
+        .unwrap()
+        .set_modified(near)
+        .unwrap();
+    view_with(home, "b", true);
+    let long_ago = SystemTime::now() - Duration::from_secs(3600);
+    fs::File::open(cache_path(home))
+        .unwrap()
+        .set_modified(long_ago)
+        .unwrap();
+    reset();
+    view_with(home, "b", true);
+    assert_eq!(reads().0, 1, "a stamp taken inside the window is a miss");
+
+    // A quiet folder is served even from a file written just now.
+    age(home);
+    view_with(home, "b", true);
+    reset();
+    view_with(home, "b", true);
+    assert_eq!(reads().0, 0);
+}
+
+#[test]
+fn a_prompt_miss_a_missing_folder_and_an_unwritable_cache_write_nothing_and_still_answer() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    assert!(view_with(home, "b", true).rules(None).is_empty());
+    assert!(!home.join("cache").exists(), "no lessons folder, no cache");
+
+    lesson("kept", "t", "A rule.", json!({}))
+        .save(home)
+        .unwrap();
+    age(home);
+    assert_eq!(view_with(home, "b", false).rules(None).len(), 1);
+    assert!(!cache_path(home).exists(), "a prompt does not write");
+
+    fs::write(home.join("cache"), "a file where the folder goes").unwrap();
+    assert_eq!(view_with(home, "b", true).rules(None).len(), 1);
+
+    // Garbage, or a file from another format, is a miss.
+    fs::remove_file(home.join("cache")).unwrap();
+    fs::create_dir(home.join("cache")).unwrap();
+    fs::write(cache_path(home), "{not json").unwrap();
+    assert_eq!(view_with(home, "b", true).rules(None).len(), 1);
+    assert!(serde_json::from_slice::<Value>(&fs::read(cache_path(home)).unwrap()).is_ok());
+}
+
+#[test]
+fn the_ask_and_the_rules_from_the_cache_equal_those_from_the_lessons() {
+    let s = Setup::new();
+    let home = s.home.path();
+    let notes = s.workspace.path().join("notes");
+    fs::create_dir_all(&notes).unwrap();
+    let standing = lesson(
+        "kept",
+        "Use pnpm",
+        "Use pnpm,  never npm.",
+        json!({"scope": "workspace", "target": {"note": "notes/A.md"}, "terms": ["pnpm"]}),
+    );
+    let removed = lesson(
+        "kept",
+        "Tabs",
+        "Indent with tabs.",
+        json!({"scope": "workspace", "target": {"note": "notes/A.md"}}),
+    );
+    let machine = lesson("kept", "Be brief", "Answer briefly.", json!({}));
+    fs::write(
+        notes.join("A.md"),
+        format!(
+            "- Use pnpm, never npm. {}\n",
+            team::marker(&team::dir_name(standing.id))
+        ),
+    )
+    .unwrap();
+    // A shared kept rule, a pending lesson replacing it, one replacing a
+    // plain one, a memory lesson, and an ordinary pending one.
+    let shared = lesson("kept", "Shared", "A team rule.", json!({"shared": "L-1"}));
+    let plain = lesson("kept", "Plain", "A plain rule.", json!({}));
+    let over_shared = lesson(
+        "pending",
+        "x",
+        "Reverse the team rule.",
+        json!({"supersedes": [shared.id.to_string()]}),
+    );
+    let over_plain = lesson(
+        "pending",
+        "y",
+        "Reverse the plain rule.",
+        json!({"supersedes": [plain.id.to_string()]}),
+    );
+    let memory = lesson("pending", "m", "From memory.", json!({"source": "mem-1"}));
+    let ordinary = lesson("pending", "o", "Ordinary rule.", json!({}));
+    for l in [
+        &standing,
+        &removed,
+        &machine,
+        &shared,
+        &plain,
+        &over_shared,
+        &over_plain,
+        &memory,
+        &ordinary,
+    ] {
+        l.save(home).unwrap();
+    }
+    age(home);
+    let now = OffsetDateTime::now_utc();
+    let direct = RulesView::build(&list(home).unwrap());
+    let cold = view_with(home, "b", true);
+    assert!(cache_path(home).exists());
+    let cached = view_with(home, "b", true);
+    assert_eq!(cached, direct);
+    for ws in [Some(&s.ws), None] {
+        assert_eq!(cached.rules(ws), kept_rules(home, ws));
+        assert_eq!(cold.rules(ws), kept_rules(home, ws));
+    }
+    let ids: Vec<Ulid> = kept_rules(home, Some(&s.ws)).iter().map(|r| r.id).collect();
+    assert!(
+        ids.contains(&standing.id) && !ids.contains(&removed.id),
+        "{ids:?}"
+    );
+    assert_eq!(
+        kept_rules(home, None).iter().filter(|r| !r.machine).count(),
+        0
+    );
+
+    let (text, offered) = cached.ask(home, now).unwrap();
+    assert_eq!((text.clone(), offered.clone()), ask(home, now).unwrap());
+    assert!(
+        !offered.contains(&over_shared.id),
+        "never replaces a shared rule"
+    );
+    assert!(!offered.contains(&memory.id), "never a memory lesson");
+    assert!(offered.contains(&over_plain.id) && offered.contains(&ordinary.id));
+    assert!(text.contains("; replaces: \"Plain\""), "{text}");
+}
+
+#[test]
+fn kept_rules_read_each_target_note_once() {
+    let s = Setup::new();
+    let home = s.home.path();
+    let notes = s.workspace.path().join("notes");
+    fs::create_dir_all(&notes).unwrap();
+    let mut body = String::new();
+    for n in 0..4 {
+        let l = lesson(
+            "kept",
+            "t",
+            &format!("Rule {n}."),
+            json!({"scope": "workspace", "target": {"note": "notes/Shared.md"}}),
+        );
+        body.push_str(&format!(
+            "- Rule {n}. {}\n",
+            team::marker(&team::dir_name(l.id))
+        ));
+        l.save(home).unwrap();
+    }
+    fs::write(notes.join("Shared.md"), body).unwrap();
+    reset();
+    assert_eq!(kept_rules(home, Some(&s.ws)).len(), 4);
+    assert_eq!(reads().1, 1, "four rules, one note, one read");
+}
