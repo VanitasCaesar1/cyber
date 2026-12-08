@@ -100,7 +100,7 @@ fn open(
 
 /// "Hook missing": a broken row, a missing row the record holds `on`
 /// (whatever its sessions), a never-hooked missing row with eligible
-/// sessions, or a rules-only row with a miss. Only Claude Code, Codex and
+/// sessions, or a rules-only row with a `rules only` miss. Only Claude Code, Codex and
 /// Gemini CLI rows have one.
 fn hook_gap(
     ctx: &Context,
@@ -119,7 +119,18 @@ fn hook_gap(
     let kind = match state {
         RowState::Broken => GapKind::Broken,
         RowState::Missing if row.on_at.is_some() || !list.is_empty() => GapKind::HookMissing,
-        RowState::RulesOnly if n > 0 => GapKind::RulesOnly,
+        // Only a miss that is `rules only` says the full hook was due: a
+        // miss from before the install, or a failure outside a served
+        // scope, is another gap's.
+        RowState::RulesOnly
+            if list.iter().any(|e| {
+                e.miss
+                    .as_ref()
+                    .is_some_and(|m| m.reason == Reason::RulesOnly)
+            }) =>
+        {
+            GapKind::RulesOnly
+        }
         _ => return None,
     };
     let folder = row

@@ -8,34 +8,6 @@ use time::{Date, Duration, OffsetDateTime};
 
 use super::*;
 
-/// What kind of session the report counts it as.
-enum Kind {
-    /// A person's top-level session of an agent in the target.
-    Eligible,
-    /// The same, started by a program: rated apart.
-    Automated,
-    /// A sub-agent's: not counted anywhere but the row's indexed total.
-    Subagent,
-    /// An agent outside the target, counted.
-    Outside,
-}
-
-fn kind_of(session: &SessionFacts) -> Kind {
-    if session.parent.is_some() {
-        return Kind::Subagent;
-    }
-    match session.tool.as_str() {
-        "claude-code" | "codex" | "gemini" | "opencode" | "dsh" => {
-            if session.automated {
-                Kind::Automated
-            } else {
-                Kind::Eligible
-            }
-        }
-        _ => Kind::Outside,
-    }
-}
-
 /// A tally of eligible and covered sessions.
 #[derive(Default, Clone, Copy)]
 struct Tally {
@@ -111,11 +83,11 @@ pub fn report(
     let mut misses: Vec<(Miss, &SessionFacts)> = Vec::new();
 
     for session in &ctx.sessions {
+        let kind = kind_of(session);
         let key = ctx.assigned.get(&session.id);
-        if let Some(key) = key {
+        if let (Kind::Eligible, Some(key)) = (&kind, key) {
             *indexed_in_row.entry(key.clone()).or_default() += 1;
         }
-        let kind = kind_of(session);
         match kind {
             Kind::Subagent => continue,
             Kind::Outside => {
@@ -134,7 +106,7 @@ pub fn report(
         let (covered, miss) = match done.outcome {
             Outcome::Covered => (true, None),
             Outcome::Miss(miss) => (false, Some(miss)),
-            Outcome::Excluded | Outcome::BeforeWindow => continue,
+            Outcome::Excluded | Outcome::OutsideTarget | Outcome::BeforeWindow => continue,
         };
         if matches!(kind, Kind::Automated) {
             automated.add(covered);

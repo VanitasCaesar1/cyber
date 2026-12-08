@@ -122,7 +122,7 @@ impl Reason {
         let shell = format!("run hippo hooks install --agent {agent}");
         match self {
             Reason::NoHookInstalled | Reason::RulesOnly => {
-                if row.installable {
+                if row.installable || row.agent != RowAgent::ClaudeCode {
                     (shell, install())
                 } else {
                     let folder = row
@@ -180,7 +180,12 @@ impl Reason {
                         "check that {agent} loads {} and wasn't started with settings of its own",
                         hooks::shorten(file, ctx.user_home.as_deref())
                     ),
-                    (_, None) => format!("check that {agent} loads the hippo plugin"),
+                    (RowAgent::OpenCode | RowAgent::Dsh, None) => {
+                        format!("check that {agent} loads the hippo plugin")
+                    }
+                    (_, None) => format!(
+                        "check that {agent} loads hippo's hook and wasn't started with settings of its own"
+                    ),
                 },
                 None,
             ),
@@ -218,6 +223,9 @@ pub enum Outcome {
     /// profile or agent out of hippo, so the session is neither covered nor
     /// a miss.
     Excluded,
+    /// The session's tool is outside the target (Cursor, Muse, Command
+    /// Code): it has no hook to measure.
+    OutsideTarget,
     /// It began before the window, or the window has not opened.
     BeforeWindow,
 }
@@ -609,7 +617,7 @@ fn window_start(
         (Some(a), Some(b)) => a.min(b),
         (a, b) => a.or(b)?,
     };
-    Some(began.max(now - window))
+    Some(began.max(now - window).min(now))
 }
 
 /// The row a session belongs to, by key, when one exists.
@@ -626,6 +634,8 @@ fn find_row(rows: &[Row], session: &SessionFacts, lines: &[HookRun]) -> Option<S
                     rows.iter()
                         .find(|r| r.is_profile_at(&folder, Some(&canonical)))
                 }),
+            // No profile folder: the profile the session's own line names,
+            // judged on the finished table, else the unknown profile.
             None => by_logged_name(rows, lines).or_else(|| {
                 rows.iter()
                     .find(|r| r.agent == agent && r.state.is_none() && r.dir.is_none())
@@ -645,8 +655,8 @@ fn find_row(rows: &[Row], session: &SessionFacts, lines: &[HookRun]) -> Option<S
 fn by_logged_name<'a>(rows: &'a [Row], lines: &[HookRun]) -> Option<&'a Row> {
     let name = lines
         .iter()
-        .find(|l| l.agent == RowAgent::ClaudeCode.as_str())
-        .and_then(|l| l.profile.as_deref())?;
+        .filter(|l| l.agent == RowAgent::ClaudeCode.as_str())
+        .find_map(|l| l.profile.as_deref())?;
     let mut named = rows.iter().filter(|r| {
         r.agent == RowAgent::ClaudeCode && r.dir.is_some() && r.profile.as_deref() == Some(name)
     });
@@ -680,7 +690,7 @@ fn add_row(
                     .filter(|r| r.state == RecordState::On)
                     .map(|r| r.at);
                 Row {
-                    profile: Some(hooks::profile_name(&canonical)),
+                    profile: Some(hooks::profile_name(&folder)),
                     dir: Some(canonical),
                     file: Some(file),
                     state: Some(state),
@@ -765,8 +775,26 @@ pub fn context(
         .collect();
 
     let mut table: Vec<Row> = rows.iter().map(Row::from_status).collect();
+    // Only a person's top-level sessions of an agent in the target make a
+    // row or are assigned to one: an automated run with a scratch profile
+    // folder, or a sub-agent, counts only where the report rates it.
+    let eligible: Vec<&SessionFacts> = sessions
+        .iter()
+        .filter(|s| matches!(kind_of(s), Kind::Eligible))
+        .collect();
+    // First every row, found by folder; a Claude Code session with no
+    // profile folder waits for the second pass, which names it from its
+    // own line against the finished table, so the order of the sessions
+    // can't change the answer.
+    for session in &eligible {
+        let folderless = session.tool == RowAgent::ClaudeCode.as_str()
+            && hooks::claude_profile_dir(&session.transcript_path).is_none();
+        if !folderless && find_row(&table, session, &[]).is_none() {
+            add_row(&mut table, session, dirs, installed, cfg, &plugin_seen);
+        }
+    }
     let mut assigned = HashMap::new();
-    for session in &sessions {
+    for session in eligible {
         let own = lines.get(&session.id).map(Vec::as_slice).unwrap_or(&[]);
         let key = find_row(&table, session, own)
             .or_else(|| add_row(&mut table, session, dirs, installed, cfg, &plugin_seen));
@@ -840,6 +868,12 @@ fn folder_of(ctx: &Context, id: &str) -> Option<String> {
 /// whether it got its memory, and if not, why.
 pub fn classify(ctx: &Context, session: &SessionFacts) -> SessionCoverage {
     let lines = ctx.lines_of(&session.id).to_vec();
+    if matches!(kind_of(session), Kind::Outside) {
+        return SessionCoverage {
+            lines,
+            outcome: Outcome::OutsideTarget,
+        };
+    }
     let started = match (session.first_turn, ctx.window_start) {
         (Some(t), Some(start)) if t >= start => t,
         _ => {
@@ -868,7 +902,7 @@ fn decide(
         return Outcome::Covered;
     }
     let Some(agent) = agent_of(&session.tool) else {
-        return Outcome::Covered;
+        return Outcome::OutsideTarget;
     };
     let row = ctx.row_of(session);
     let state = row.and_then(|r| r.state);
@@ -879,7 +913,13 @@ fn decide(
             .find(|l| l.outcome == outcome && (why.is_none() || l.why == why))
     };
 
-    let (reason, line): (Reason, Option<&HookRun>) = if state == Some(RowState::Off) {
+    // A row sessions name that no hook state can be read for (the unknown
+    // profile, an unknown Codex home) has nothing to classify against.
+    let unknown = row.is_some_and(|r| r.state.is_none())
+        && matches!(agent, RowAgent::ClaudeCode | RowAgent::Codex);
+    let (reason, line): (Reason, Option<&HookRun>) = if unknown {
+        (Reason::NoHookRun, None)
+    } else if state == Some(RowState::Off) {
         (Reason::HooksOff, None)
     } else if matches!(state, Some(RowState::Missing | RowState::Broken))
         || on_at.is_some_and(|on| started < on)
@@ -917,6 +957,34 @@ fn decide(
             .map(|w| w.as_str().to_owned()),
         source: line.and_then(|l| l.source.clone()),
     })
+}
+
+/// What kind of session the report counts it as.
+pub(crate) enum Kind {
+    /// A person's top-level session of an agent in the target.
+    Eligible,
+    /// The same, started by a program: rated apart.
+    Automated,
+    /// A sub-agent's: counted nowhere.
+    Subagent,
+    /// An agent outside the target, counted.
+    Outside,
+}
+
+pub(crate) fn kind_of(session: &SessionFacts) -> Kind {
+    if session.parent.is_some() {
+        return Kind::Subagent;
+    }
+    match session.tool.as_str() {
+        "claude-code" | "codex" | "gemini" | "opencode" | "dsh" => {
+            if session.automated {
+                Kind::Automated
+            } else {
+                Kind::Eligible
+            }
+        }
+        _ => Kind::Outside,
+    }
 }
 
 mod report;

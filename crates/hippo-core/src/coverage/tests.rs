@@ -719,6 +719,12 @@ fn hooks_off_and_no_hook_installed_come_first() {
     w.claude("off", &off, ago(5));
     w.claude("none", &none, ago(5));
     w.claude("early", &early, ago(days(2)));
+    // Each session also has a failed start: reasons 1 and 2 beat `hook error`.
+    for (id, hours) in [("off", 5), ("none", 5), ("early", days(2))] {
+        let mut run = w.start("claude-code", id, ago(hours), Ran::Error);
+        run.why = Some(Why::Budget);
+        w.append(&run);
+    }
     let cov = w.report();
     assert_eq!(miss(&cov, "off").reason, Reason::HooksOff);
     assert_eq!(miss(&cov, "none").reason, Reason::NoHookInstalled);
@@ -850,11 +856,19 @@ fn a_session_free_gap_equals_the_fallback_and_a_never_hooked_row_with_no_session
     w.codex_row(RowState::Installed);
     w.cfg.transcript_roots.clear();
     w.open_window(days(2));
+    // A folder only sessions name: its gap needs its sessions.
+    let folder = w.user.join("work/claude");
+    w.claude("f1", &folder, ago(5));
+    w.claude("f2", &folder, ago(4));
     let cov = w.report();
     let fallback = hooks::fallback_gaps(&w.rows, &w.cfg, &w.dirs);
     assert_eq!(fallback.len(), 3);
-    assert_eq!(cov.open.len(), 3);
-    for (open, fb) in cov.open.iter().zip(&fallback) {
+    let keys: Vec<String> = w.rows.iter().map(hooks::row_key).collect();
+    let session_free: Vec<&Open> = cov.open.iter().filter(|g| keys.contains(&g.row)).collect();
+    assert_eq!(session_free.len(), 3);
+    for (open, fb) in session_free.iter().zip(&fallback) {
+        assert_eq!(open.agent, fb.agent);
+        assert_eq!(open.dir, fb.dir);
         assert_eq!(open.row, fb.row);
         assert_eq!(open.sentence, fb.sentence);
         assert_eq!(open.menu, fb.menu);
@@ -862,12 +876,19 @@ fn a_session_free_gap_equals_the_fallback_and_a_never_hooked_row_with_no_session
         assert_eq!(open.command, fb.command);
     }
     assert_eq!(
-        cov.open[0].sentence,
+        session_free[0].sentence,
         "broken profile: the hook's hippo is gone"
     );
-    assert_eq!(cov.open[1].sentence, "gone profile: no hook");
-    assert_eq!(cov.open[2].kind, OpenKind::HookedNotRead);
+    assert_eq!(session_free[1].sentence, "gone profile: no hook");
+    assert_eq!(session_free[2].kind, OpenKind::HookedNotRead);
     assert!(cov.open.iter().all(|g| !g.row.contains("never")));
+    // The folder-only row adds one gap of its own, which the fallback never
+    // gives: session-gated, with no command.
+    let extra: Vec<&Open> = cov.open.iter().filter(|g| !keys.contains(&g.row)).collect();
+    assert_eq!(extra.len(), 1);
+    assert_eq!(extra[0].kind, OpenKind::HookMissing);
+    assert_eq!(extra[0].command, None);
+    assert!(fallback.iter().all(|fb| fb.row != extra[0].row));
 }
 
 #[test]
@@ -1161,7 +1182,7 @@ fn a_codex_session_joins_the_row_holding_its_transcript_and_else_an_unknown_code
 }
 
 #[test]
-fn the_client_is_read_for_the_ten_newest_misses_only() {
+fn the_listed_misses_are_the_ten_newest_with_their_client() {
     let mut w = world();
     w.codex_row(RowState::Installed);
     w.open_window(days(3));
@@ -1171,7 +1192,7 @@ fn the_client_is_read_for_the_ten_newest_misses_only() {
     let cov = w.report();
     assert_eq!(cov.eligible, 12);
     assert_eq!(cov.misses.len(), 10);
-    // Newest first, and the two oldest left out.
+    // Newest first, and the 11th and 12th left out.
     assert_eq!(cov.misses[0].session, "codex-m0");
     assert_eq!(cov.misses[9].session, "codex-m9");
     assert!(cov
@@ -1179,6 +1200,10 @@ fn the_client_is_read_for_the_ten_newest_misses_only() {
         .iter()
         .all(|m| m.client.as_deref() == Some("vscode")));
     assert!(cov.misses.iter().all(|m| m.agent == RowAgent::Codex));
+    assert!(cov
+        .misses
+        .iter()
+        .all(|m| m.session != "codex-m10" && m.session != "codex-m11"));
 }
 
 // -------------------------------------------------------- OpenCode and dsh
@@ -1459,4 +1484,345 @@ fn the_report_writes_nothing() {
     };
     assert_eq!(run().eligible, 1);
     assert_eq!(snapshot(&w.home), before);
+}
+
+// ------------------------------------------------------- review fixes
+
+#[test]
+fn the_logged_name_is_judged_on_the_finished_table_whatever_the_session_order() {
+    for a_first in [true, false] {
+        let mut w = world();
+        let work = w.claude_row(".claude-work", RowState::Installed);
+        w.open_window(days(2));
+        let (a_at, b_at) = if a_first {
+            (ago(10), ago(5))
+        } else {
+            (ago(5), ago(10))
+        };
+        // A has no profile folder, and its own line names `work`.
+        w.session("a", Tool::ClaudeCode, &w.base.join("custom/a.jsonl"), a_at);
+        let mut run = w.start("claude-code", "a", a_at, Ran::Skipped);
+        run.why = Some(Why::HookedElsewhere);
+        run.profile = Some("work".to_owned());
+        w.append(&run);
+        // B runs in a second folder named `work`, so two rows have the name.
+        w.claude("b", &w.user.join("x/work"), b_at);
+        let cov = w.report();
+        let unknown = cov.rows.iter().find(|r| r.state.is_none()).unwrap();
+        assert_eq!(unknown.eligible, Some(1), "a first: {a_first}");
+        let named = cov
+            .rows
+            .iter()
+            .find(|r| r.dir.as_deref() == Some(work.as_path()))
+            .unwrap();
+        assert_eq!(named.eligible, Some(0), "a first: {a_first}");
+    }
+}
+
+#[test]
+fn the_first_line_that_names_a_profile_decides_the_join() {
+    let mut w = world();
+    let work = w.claude_row(".claude-work", RowState::Installed);
+    w.open_window(days(2));
+    w.session(
+        "n",
+        Tool::ClaudeCode,
+        &w.base.join("custom/n.jsonl"),
+        ago(5),
+    );
+    let mut first = w.start("claude-code", "n", ago(5), Ran::Skipped);
+    first.why = Some(Why::HookedElsewhere);
+    w.append(&first);
+    let mut second = w.start(
+        "claude-code",
+        "n",
+        ago(5) + Duration::seconds(1),
+        Ran::Skipped,
+    );
+    second.why = Some(Why::Claimed);
+    second.profile = Some("work".to_owned());
+    w.append(&second);
+    let cov = w.report();
+    assert!(cov.rows.iter().all(|r| r.state.is_some()));
+    let named = cov
+        .rows
+        .iter()
+        .find(|r| r.dir.as_deref() == Some(work.as_path()))
+        .unwrap();
+    assert_eq!(named.eligible, Some(1));
+}
+
+#[test]
+fn an_automated_run_with_a_scratch_profile_and_a_sub_agent_make_no_row() {
+    let mut w = world();
+    let dir = w.claude_row(".claude", RowState::Installed);
+    w.open_window(days(2));
+    let path = w.base.join("sdk-x/projects/p/sdk1.jsonl");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(
+        &path,
+        "{\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"cwd\":\"/work/app\",\"sessionId\":\"sdk1\",\"entrypoint\":\"sdk-cli\"}\n",
+    )
+    .unwrap();
+    w.session("sdk1", Tool::ClaudeCode, &path, ago(5));
+    // A Codex sub-agent, with no Codex row among the rows.
+    w.codex("sub", Some(r#"{"subagent":"review"}"#), ago(4));
+    w.claude("real", &dir, ago(3));
+    w.deliver("claude-code", "real", ago(3));
+    let cov = w.report();
+    assert_eq!((cov.automated.eligible, cov.automated.covered), (1, 0));
+    assert_eq!((cov.eligible, cov.covered), (1, 1));
+    assert_eq!(cov.rows.len(), 1);
+    assert!(cov.unmatched_profiles.is_empty());
+    assert!(cov.misses.is_empty());
+}
+
+#[test]
+fn a_rules_only_row_opens_hook_missing_only_for_a_rules_only_miss() {
+    let mut w = world();
+    let dir = w.claude_row(".claude", RowState::RulesOnly);
+    w.rows[0].on_at = Some(ago(days(2)));
+    let workspace = w.base.join("ws");
+    fs::create_dir_all(workspace.join("api")).unwrap();
+    w.cfg.workspace = Some(workspace.clone());
+    w.open_window(days(5));
+    // Three misses from before the install, each `no hook installed`.
+    for i in 0..3 {
+        w.claude(&format!("pre{i}"), &dir, ago(days(4) + i));
+    }
+    // After it, sessions outside the workspace: rules-only covers them.
+    for i in 0..3 {
+        let id = format!("post{i}");
+        w.claude(&id, &dir, ago(10 + i));
+        w.folder_scope(&id, &w.base.join("elsewhere"));
+        let mut run = w.start("claude-code", &id, ago(10 + i), Ran::Delivered);
+        run.event = Event::RulesOnly;
+        w.append(&run);
+    }
+    // A failed start outside a served scope is not a rules-only miss.
+    w.claude("err", &dir, ago(6));
+    w.folder_scope("err", &w.base.join("elsewhere"));
+    let mut run = w.start("claude-code", "err", ago(6), Ran::Error);
+    run.why = Some(Why::Io);
+    w.append(&run);
+    let cov = w.report();
+    assert_eq!(miss(&cov, "pre0").reason, Reason::NoHookInstalled);
+    assert_eq!(miss(&cov, "err").reason, Reason::HookError);
+    assert!(cov.open.is_empty(), "{:#?}", cov.open);
+    // One served rules-only start opens it, counting every miss.
+    w.claude("served", &dir, ago(2));
+    w.folder_scope("served", &workspace.join("api"));
+    let mut run = w.start("claude-code", "served", ago(2), Ran::Delivered);
+    run.event = Event::RulesOnly;
+    w.append(&run);
+    let cov = w.report();
+    assert_eq!(miss(&cov, "served").reason, Reason::RulesOnly);
+    assert_eq!(cov.open.len(), 1);
+    assert_eq!(cov.open[0].kind, OpenKind::HookMissing);
+    assert_eq!(
+        cov.open[0].sentence,
+        "default profile: rules only, 5 sessions without the workspace's memory"
+    );
+}
+
+#[test]
+fn a_session_left_in_the_unknown_profile_is_a_no_hook_run_whatever_its_lines_say() {
+    let mut w = world();
+    w.claude_row(".claude", RowState::Installed);
+    w.open_window(days(2));
+    w.session(
+        "odd",
+        Tool::ClaudeCode,
+        &w.base.join("custom/odd.jsonl"),
+        ago(5),
+    );
+    let mut run = w.start("claude-code", "odd", ago(5), Ran::Error);
+    run.why = Some(Why::Budget);
+    w.append(&run);
+    let cov = w.report();
+    let m = miss(&cov, "odd");
+    assert_eq!(m.reason, Reason::NoHookRun);
+    assert_eq!(m.why, None);
+    assert_eq!(m.source, None);
+}
+
+#[test]
+fn a_folder_only_row_is_named_from_the_path_as_found() {
+    let mut w = world();
+    w.open_window(days(2));
+    let real = w.base.join("elsewhere/real-claude");
+    fs::create_dir_all(real.join("projects")).unwrap();
+    let link = w.user.join("work-claude");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    w.claude("s", &link, ago(5));
+    let cov = w.report();
+    assert_eq!(cov.rows.len(), 1);
+    assert_eq!(cov.rows[0].profile.as_deref(), Some("work-claude"));
+    assert_eq!(cov.rows[0].dir, Some(real));
+}
+
+#[test]
+fn a_log_line_from_the_future_does_not_give_a_future_window() {
+    let mut w = world();
+    w.claude_row(".claude", RowState::Installed);
+    w.append(&w.start(
+        "claude-code",
+        "later",
+        at(NOW) + Duration::days(2),
+        Ran::Empty,
+    ));
+    let cov = w.report();
+    assert_eq!(cov.window_start, Some(at(NOW)));
+    assert_eq!(cov.days.len(), 1);
+}
+
+#[test]
+fn a_tool_outside_the_target_is_not_classified() {
+    let mut w = world();
+    w.open_window(days(2));
+    w.session("cursor-a", Tool::Cursor, &w.base.join("c/a.jsonl"), ago(5));
+    w.session("muse-a", Tool::Muse, &w.base.join("m/a.jsonl"), ago(5));
+    let ctx = w.context_at(at(NOW));
+    let rollup = Rollup::open(&w.home).unwrap().unwrap();
+    for id in ["cursor-a", "muse-a"] {
+        let facts = rollup.session(id).unwrap().unwrap();
+        assert_eq!(
+            classify(&ctx, &facts).outcome,
+            Outcome::OutsideTarget,
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn a_gemini_row_with_no_status_row_gets_generic_agent_named_fixes() {
+    let mut w = world();
+    w.open_window(days(2));
+    w.session(
+        "gemini-a",
+        Tool::Gemini,
+        &w.user.join(".gemini/tmp/p/chats/a.jsonl"),
+        ago(5),
+    );
+    let cov = w.report();
+    assert_eq!(miss(&cov, "gemini-a").reason, Reason::NoHookRun);
+    let ctx = w.context_at(at(NOW));
+    let row = ctx
+        .rows
+        .iter()
+        .find(|r| r.agent == RowAgent::Gemini)
+        .unwrap();
+    assert_eq!(row.state, None);
+    let (text, command) = Reason::NoHookInstalled.fix(&ctx, row, None);
+    assert_eq!(text, "run hippo hooks install --agent gemini");
+    assert_eq!(
+        command.as_deref(),
+        Some(&["hooks", "install", "--agent", "gemini"].map(String::from)[..])
+    );
+    for reason in [
+        Reason::HooksOff,
+        Reason::NoHookInstalled,
+        Reason::HookError,
+        Reason::EngineTooOld,
+        Reason::NotConfigured,
+        Reason::RulesOnly,
+        Reason::ClaimedNotDelivered,
+        Reason::NoHookRun,
+    ] {
+        let (text, _) = reason.fix(&ctx, row, None);
+        assert!(!text.contains("plugin"), "{reason:?}: {text}");
+        assert!(!text.contains("CLAUDE_CONFIG_DIR"), "{reason:?}: {text}");
+    }
+}
+
+#[test]
+fn a_session_with_no_stored_scope_counts_as_unserved() {
+    let mut w = world();
+    let dir = w.claude_row(".claude", RowState::RulesOnly);
+    let workspace = w.base.join("ws");
+    fs::create_dir_all(&workspace).unwrap();
+    w.cfg.workspace = Some(workspace);
+    w.open_window(days(2));
+    w.claude("noscope", &dir, ago(5));
+    let mut run = w.start("claude-code", "noscope", ago(5), Ran::Delivered);
+    run.event = Event::RulesOnly;
+    w.append(&run);
+    let cov = w.report();
+    assert_eq!((cov.eligible, cov.covered), (1, 1));
+}
+
+#[test]
+fn a_delivery_forgives_a_failure_only_within_ten_seconds_with_the_same_source() {
+    let mut w = world();
+    let dir = w.claude_row(".claude", RowState::Installed);
+    w.open_window(days(2));
+    // (id, the failure, the delivery's distance in seconds and its source)
+    let cases = [
+        ("far", Ran::Error, 11, "startup"),
+        ("far-before", Ran::Error, -11, "startup"),
+        ("other-source", Ran::Error, 9, "resume"),
+        ("near", Ran::Error, 9, "startup"),
+        ("near-old", Ran::EngineTooOld, 5, "startup"),
+    ];
+    for (i, (id, outcome, secs, source)) in cases.iter().enumerate() {
+        let ts = ago(10 + i as i64);
+        w.claude(id, &dir, ts);
+        w.append(&w.start("claude-code", id, ts, outcome.clone()));
+        let mut delivery = w.start(
+            "claude-code",
+            id,
+            ts + Duration::seconds(*secs),
+            Ran::Delivered,
+        );
+        delivery.source = Some((*source).to_owned());
+        w.append(&delivery);
+    }
+    let cov = w.report();
+    assert_eq!(miss(&cov, "far").reason, Reason::HookError);
+    assert_eq!(miss(&cov, "far-before").reason, Reason::HookError);
+    assert_eq!(miss(&cov, "other-source").reason, Reason::HookError);
+    assert!(cov.misses.iter().all(|m| m.session != "near"));
+    assert!(cov.misses.iter().all(|m| m.session != "near-old"));
+    assert_eq!((cov.eligible, cov.covered), (5, 2));
+}
+
+#[test]
+fn the_reasons_are_taken_in_the_order_of_the_ladder() {
+    let mut w = world();
+    let dir = w.claude_row(".claude", RowState::Installed);
+    let workspace = w.base.join("ws");
+    fs::create_dir_all(workspace.join("api")).unwrap();
+    w.cfg.workspace = Some(workspace.clone());
+    w.open_window(days(2));
+    let rules_only = |w: &World, id: &str, ts: OffsetDateTime| {
+        let mut run = w.start("claude-code", id, ts, Ran::Delivered);
+        run.event = Event::RulesOnly;
+        w.append(&run);
+    };
+    let skipped = |w: &World, id: &str, ts: OffsetDateTime, why: Why| {
+        let mut run = w.start("claude-code", id, ts, Ran::Skipped);
+        run.why = Some(why);
+        w.append(&run);
+    };
+    // `error` beats `engine-too-old`.
+    let ts = ago(20);
+    w.claude("error-first", &dir, ts);
+    w.append(&w.start("claude-code", "error-first", ts, Ran::EngineTooOld));
+    w.append(&w.start("claude-code", "error-first", ts, Ran::Error));
+    // `no-config` beats `rules-only`, which beats `claimed`.
+    let ts = ago(21);
+    w.claude("noconfig-first", &dir, ts);
+    w.folder_scope("noconfig-first", &workspace.join("api"));
+    skipped(&w, "noconfig-first", ts, Why::Claimed);
+    rules_only(&w, "noconfig-first", ts);
+    skipped(&w, "noconfig-first", ts, Why::NoConfig);
+    let ts = ago(22);
+    w.claude("rules-first", &dir, ts);
+    w.folder_scope("rules-first", &workspace.join("api"));
+    skipped(&w, "rules-first", ts, Why::Claimed);
+    rules_only(&w, "rules-first", ts);
+    let cov = w.report();
+    assert_eq!(miss(&cov, "error-first").reason, Reason::HookError);
+    assert_eq!(miss(&cov, "noconfig-first").reason, Reason::NotConfigured);
+    assert_eq!(miss(&cov, "rules-first").reason, Reason::RulesOnly);
 }
