@@ -2,7 +2,7 @@
 
 The order, the pull requests and the proof for each stage of hippo 1.0, from today to the tag. [`docs/designs/hippo-1.0.md`](designs/hippo-1.0.md) says what 1.0 is and why; this page says how it gets built, and is kept current as pull requests land.
 
-*   **Written:** 2026-12-08, after coverage PR 7c (#191) merged. Stages 1 and 6 updated 2026-12-09, after #202.
+*   **Written:** 2026-12-08, after coverage PR 7c (#191) merged. Stages 1 and 6 updated 2026-12-09, after #204.
 *   **Kept current by:** the pull request that finishes each item ticks it here.
 *   **Advice:** a fresh-context review of the 1.0 design, the coverage and cuts designs and the code, on 2026-12-08, shaped the order, the splits and the budgets below. Where it disagreed with the 1.0 design, this page says so and names the decision it needs.
 
@@ -10,7 +10,7 @@ The order, the pull requests and the proof for each stage of hippo 1.0, from tod
 
 | Stage | What | State |
 |---|---|---|
-| 1 | Every session gets its memory (`coverage.md`) | Coverage PRs 0 to 8 merged (7d is #195, 8 is #196), and PR 9's report engine (#198) and `doctor --coverage` (#202). PR 10, the docs, is #203, in review. Left: the coverage part of `hippo_view::delivery` (9d), #204, in review. |
+| 1 | Every session gets its memory (`coverage.md`) | Coverage PRs 0 to 8 merged (7d is #195, 8 is #196), and PR 9's report engine (#198) and `doctor --coverage` (#202). PR 10, the docs (#203), and the coverage part of `hippo_view::delivery` (#204) merged. Left: the 14-day measure on the maintainer's machine. |
 | 2 | The repeats audit | Not started. Needs 100 labels from the maintainer, and four weeks of use after Stage 1. |
 | 3 | One memory per person | No design. |
 | 4 | Rules that don't pile up | No design. |
@@ -104,7 +104,7 @@ The real machine is held too: `doctor` warns when the hook log's p95 start time 
 | 9 | `coverage.rs`, `hippo doctor --coverage` and the doctor row, and coverage in `delivery`. The app's part (the rate on Home, gap rows in the menu bar, the x-ray's reasons) waits for the new app (decision 2). | A test per miss reason; the parity test between `delivery` and `doctor --coverage --json`; first-run-check's doctor runs stay green. |
 | 10 | Docs: the ten site pages, README, `install.md` (uninstall before removing hippo), CHANGELOG. | `tests/docs_current.rs`. |
 
-**State:** 7d (#195), 8 (#196), 9's report engine (#198) and `doctor --coverage` (#202) are merged. 10 is #203, in review. What is left of 9 is the coverage part of `hippo_view::delivery` (9d), #204, in review.
+**State:** 7d (#195), 8 (#196), 9's report engine (#198) and `doctor --coverage` (#202) are merged. So are 10, the docs (#203), and the rest of 9, the coverage part of `hippo_view::delivery` (#204). What is left is the proof: 14 days of `doctor --coverage` at 99% or more on the maintainer's machine.
 
 **Risk:** a user-level hook gives two blocks, or misses a profile. **Done when:** setup-e2e passes with two profiles and a worktree (it does since #191), and `doctor --coverage` reads 99% or more over 14 days on the maintainer's machine, counted from I1 (coverage PRs 8 and 9 installed), with the p95 start time recorded. `coverage.md` asks for the 14 days after "one release"; counting from I1 instead lets the window close before the tag, and the parent revision records it.
 
