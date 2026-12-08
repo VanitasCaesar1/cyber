@@ -40,7 +40,7 @@ rmSync(out, { recursive: true, force: true })
 if (blocks.length === 0) throw new Error('csp.mjs: the islands created no <style> block; is react/jsx-runtime still recorded?')
 const hashes = [...new Set(blocks.map((b) => `'sha256-${createHash('sha256').update(b, 'utf8').digest('base64')}'`))].sort()
 
-const csp = `default-src 'none'; script-src 'self'; style-src 'self' ${hashes.join(' ')}; img-src 'self' data:; font-src 'self'`
+const csp = `default-src 'none'; script-src 'self'; style-src 'self' ${hashes.join(' ')}; img-src 'self' data:; media-src 'self'; font-src 'self'`
 const page = here('../landing.html')
 const before = readFileSync(page, 'utf8')
 const meta = /<meta http-equiv="Content-Security-Policy" content="[^"]*">/

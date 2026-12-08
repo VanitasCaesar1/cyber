@@ -1343,3 +1343,124 @@ fn auto_keep_keeps_a_rule_seen_in_three_sessions_with_who_kept_it() {
     assert_eq!(rules.len(), 1);
     assert!(!rules[0].machine);
 }
+
+/// A lesson record as a newer hippo may write it.
+fn newer_lesson(status: &str, scope: Option<&str>) -> Lesson {
+    let mut record = json!({
+        "id": Ulid::generate().to_string(),
+        "kind": "correction",
+        "key": "k",
+        "title": "Use pnpm",
+        "rule": "Use pnpm, never npm.",
+        "target": null,
+        "evidence": [{"session": "s1", "ordinal": 3, "at": "2026-11-10T10:00:00Z", "quote": "q"}],
+        "seen": {"sessions": 5, "profiles": [], "first": "2026-11-10T10:00:00Z", "last": "2026-11-10T10:00:00Z"},
+        "status": status,
+        "closed_sessions": 0,
+        "created": "2026-11-10T10:00:00Z",
+        "updated": "2026-11-10T10:00:00Z"
+    });
+    if let Some(scope) = scope {
+        record["scope"] = json!(scope);
+    }
+    serde_json::from_value(record).expect("a lesson")
+}
+
+#[test]
+fn a_status_and_a_scope_from_a_newer_hippo_keep_their_raw_value() {
+    for raw in ["pending", "kept", "dismissed", "declined", "rejected"] {
+        let status: Status = serde_json::from_value(json!(raw)).unwrap();
+        assert!(!matches!(status, Status::Unknown(_)), "{raw}");
+        assert_eq!(serde_json::to_value(&status).unwrap(), json!(raw));
+    }
+    for raw in ["machine", "workspace"] {
+        let scope: Scope = serde_json::from_value(json!(raw)).unwrap();
+        assert!(!matches!(scope, Scope::Unknown(_)), "{raw}");
+        assert_eq!(serde_json::to_value(&scope).unwrap(), json!(raw));
+    }
+    let status: Status = serde_json::from_value(json!("shelved")).unwrap();
+    assert_eq!(status, Status::Unknown("shelved".into()));
+    assert_eq!(serde_json::to_value(&status).unwrap(), json!("shelved"));
+    let scope: Scope = serde_json::from_value(json!("team")).unwrap();
+    assert_eq!(scope, Scope::Unknown("team".into()));
+    assert_eq!(serde_json::to_value(&scope).unwrap(), json!("team"));
+    // Inside a record, where `scope` is flattened beside the other links.
+    let lesson = newer_lesson("shelved", Some("team"));
+    assert_eq!(lesson.status, Status::Unknown("shelved".into()));
+    assert_eq!(lesson.links.scope, Some(Scope::Unknown("team".into())));
+    let back = serde_json::to_value(&lesson).unwrap();
+    assert_eq!(back["status"], "shelved");
+    assert_eq!(back["scope"], "team");
+}
+
+#[test]
+fn a_lesson_from_a_newer_hippo_is_not_delivered_or_reopened() {
+    let home = tempfile::tempdir().unwrap();
+    let kept = newer_lesson("kept", None);
+    let kept_elsewhere = newer_lesson("kept", Some("team"));
+    let shelved = newer_lesson("shelved", None);
+    let shelved_machine = newer_lesson("shelved", Some("machine"));
+    for l in [&kept, &kept_elsewhere, &shelved, &shelved_machine] {
+        l.save(home.path()).unwrap();
+    }
+    assert_eq!(list(home.path()).unwrap().len(), 4, "all four load");
+    // Only the lesson both of whose values this hippo knows is in force:
+    // a status it can't read is not `Kept`, and a scope it can't read is not
+    // one it can place.
+    let rules = kept_rules(home.path(), None);
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].id, kept.id);
+    // An unknown status is not closed, so it never reopens.
+    assert!(!shelved.status.closed());
+    assert!(Status::Dismissed.closed() && Status::Declined.closed() && Status::Rejected.closed());
+    assert!(!Status::Pending.closed() && !Status::Kept.closed());
+}
+
+#[test]
+fn a_lessons_pass_writes_a_newer_lessons_values_back_unchanged() {
+    let s = scene();
+    says(
+        &s,
+        "dreamer",
+        &json!([{"n": 1, "lesson": true, "title": "Use tabs for indentation", "rule": "Indent with tabs, never spaces.", "note": "notes/Agent rules.md", "section": "Indentation and tools"}]).to_string(),
+    );
+    says(
+        &s,
+        "reviewer",
+        &json!({"verdict": "confirm", "notes": "repeated twice"}).to_string(),
+    );
+    scan(&s.cfg, &s.ws, 7, false).unwrap();
+    let mut lesson = pending(&s.cfg.home)
+        .unwrap()
+        .into_iter()
+        .find(|l| l.kind == Kind::Correction)
+        .unwrap();
+    // Leave the record as a newer hippo would have: a status and a scope
+    // this one doesn't know, from a lesson that has grown since.
+    lesson.status = Status::Unknown("shelved".into());
+    lesson.links.scope = Some(Scope::Unknown("team".into()));
+    lesson.closed_sessions = Some(0);
+    lesson.seen.sessions = 1;
+    lesson.save(&s.cfg.home).unwrap();
+    let path = dir(&s.cfg.home).join(format!("{}.json", lesson.id));
+    let on_disk: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(on_disk["status"], "shelved");
+    assert_eq!(on_disk["scope"], "team");
+
+    // The scan sees the cluster grown past the record, so it merges and saves
+    // the record; it must not reopen it for drafting either.
+    let calls = scan(&s.cfg, &s.ws, 7, false).unwrap().state.model_calls;
+    let after: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(after["status"], "shelved");
+    assert_eq!(after["scope"], "team");
+    let again = get(&s.cfg.home, lesson.id).unwrap();
+    assert_eq!(again.status, Status::Unknown("shelved".into()));
+    assert_eq!(again.links.scope, Some(Scope::Unknown("team".into())));
+    assert!(
+        again.seen.sessions > 1,
+        "the pass did save the grown record: {again:?}"
+    );
+    // Only the failure cluster is drafted; the correction's lesson is not
+    // reopened.
+    assert!(calls <= 2, "{calls} model calls");
+}

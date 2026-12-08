@@ -550,7 +550,7 @@ fn the_landing_page_is_the_index_and_links_inside_the_site() {
     // The landing file is a whole page, so it is copied as it is.
     assert!(landing.contains("<title>hippo: one brain, many agents</title>"));
     assert!(landing.contains(
-        "<h1><span class=\"h1a\">One brain,</span> <span class=\"h1b\">Many agents</span></h1>"
+        "<h1><span class=\"h1a\">One brain,</span> <span class=\"h1b\">many agents</span></h1>"
     ));
     // The card is the page's share image.
     assert!(landing.contains("assets/card-site.png\""));

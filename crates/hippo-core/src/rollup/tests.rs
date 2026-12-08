@@ -863,3 +863,161 @@ fn a_sub_task_knows_its_own_session_and_a_delegate_is_linked_through_t3_code() {
 fn the_ddl_writes_the_format_this_code_reads() {
     assert!(DDL.contains(&format!("PRAGMA user_version={FORMAT};")));
 }
+
+/// A Codex rollout whose `session_meta` line carries `source` as Codex
+/// writes it, or none.
+fn codex_rollout(dir: &Path, name: &str, source: Option<&str>) -> PathBuf {
+    let path = dir.join(format!("sessions/rollout-{name}.jsonl"));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let source = source.map_or(String::new(), |s| format!(",\"source\":{s}"));
+    fs::write(
+        &path,
+        format!(
+            "{{\"timestamp\":\"2026-11-08T08:00:00.000Z\",\"type\":\"session_meta\",\"payload\":{{\"id\":\"{name}\",\"cwd\":\"/work/app\",\"originator\":\"codex_cli_rs\"{source}}}}}\n"
+        ),
+    )
+    .unwrap();
+    path
+}
+
+#[test]
+fn codex_source_gives_the_rollup_its_parent_and_automated() {
+    let home = tempfile::tempdir().unwrap();
+    let mut index = Index::open(home.path(), true).unwrap();
+    let parent = "0199aaaa-0000-7000-8000-000000000001";
+    let spawned = format!(
+        "{{\"subagent\":{{\"thread_spawn\":{{\"parent_thread_id\":\"{parent}\",\"depth\":1}}}}}}"
+    );
+    // (name, source, parent, automated)
+    let cases = [
+        ("cli", Some("\"cli\""), None, false),
+        ("editor", Some("\"vscode\""), None, false),
+        ("exec", Some("\"exec\""), None, true),
+        (
+            "spawned",
+            Some(spawned.as_str()),
+            Some(format!("codex-{parent}")),
+            false,
+        ),
+        (
+            "review",
+            Some("{\"subagent\":\"review\"}"),
+            Some("codex-subagent".to_owned()),
+            false,
+        ),
+        ("old", None, None, false),
+    ];
+    // The same correction in each: only a person's top-level session reads it.
+    let turns = [
+        turn(
+            0,
+            Role::User,
+            "2026-11-08T08:00:00Z",
+            None,
+            "fix the parser",
+        ),
+        turn(
+            1,
+            Role::Tool,
+            "2026-11-08T08:02:00Z",
+            Some("Edit"),
+            r#"Edit {"file_path":"/w/src/parse.rs","old_string":"let a = 1;","new_string":"let a = input.unwrap();"}"#,
+        ),
+        turn(2, Role::Assistant, "2026-11-08T08:03:00Z", None, "Done."),
+        turn(
+            3,
+            Role::User,
+            "2026-11-08T08:10:00Z",
+            None,
+            "no, never use unwrap in the parser code again",
+        ),
+    ];
+    for (name, source, _, _) in &cases {
+        let path = codex_rollout(home.path(), name, *source);
+        let id = format!("codex-{name}");
+        let source = SessionSource {
+            id: &id,
+            tool: Tool::Codex,
+            transcript_path: &path,
+            file_hash: name,
+        };
+        index.replace_session(&source, &turns).unwrap();
+    }
+    refresh(home.path(), None, &index).unwrap();
+    let rollup = Rollup::open(home.path()).unwrap().unwrap();
+    let in_range = rollup
+        .sessions_in(at("2026-11-08T00:00:00Z"), at("2026-11-09T00:00:00Z"))
+        .unwrap();
+    assert_eq!(in_range.len(), cases.len());
+    for (name, _, parent, automated) in &cases {
+        let id = format!("codex-{name}");
+        let facts = &in_range.iter().find(|s| s.facts.id == id).unwrap().facts;
+        assert_eq!(facts.parent, *parent, "{name}");
+        assert_eq!(facts.automated, *automated, "{name}");
+    }
+    let conn = rusqlite::Connection::open(home.path().join(FILE_NAME)).unwrap();
+    let mut corrected: Vec<String> = conn
+        .prepare("SELECT session_id FROM signals WHERE kind = 'correction' ORDER BY session_id")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    corrected.sort();
+    assert_eq!(corrected, ["codex-cli", "codex-editor", "codex-old"]);
+}
+
+#[test]
+fn an_older_revision_is_recomputed_once_and_a_newer_one_is_left_alone() {
+    let home = tempfile::tempdir().unwrap();
+    let mut index = Index::open(home.path(), true).unwrap();
+    let path = codex_rollout(home.path(), "spawned", Some("{\"subagent\":\"review\"}"));
+    let source = SessionSource {
+        id: "codex-spawned",
+        tool: Tool::Codex,
+        transcript_path: &path,
+        file_hash: "h",
+    };
+    index
+        .replace_session(&source, &[turn(0, Role::User, T, None, "look it over")])
+        .unwrap();
+    refresh(home.path(), None, &index).unwrap();
+    let conn = rusqlite::Connection::open(home.path().join(FILE_NAME)).unwrap();
+    let parent = || -> Option<String> {
+        conn.query_row(
+            "SELECT parent FROM sessions WHERE id = 'codex-spawned'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    let revision = || -> i64 {
+        conn.query_row("SELECT max(value) FROM revision", [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!(parent().as_deref(), Some("codex-subagent"));
+    assert_eq!(revision(), REVISION);
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, FORMAT, "a revision is not a new format");
+
+    // As hippo 0.8.6 left it: its rules, and no revision table.
+    conn.execute_batch("UPDATE sessions SET parent = NULL; DROP TABLE revision;")
+        .unwrap();
+    let done = refresh(home.path(), None, &index).unwrap();
+    assert_eq!(done.updated, 1);
+    assert_eq!(parent().as_deref(), Some("codex-subagent"));
+    assert_eq!(revision(), REVISION);
+    // Once: the next refresh has nothing to do.
+    assert_eq!(refresh(home.path(), None, &index).unwrap().updated, 0);
+
+    // A newer hippo's revision is not undone.
+    conn.execute_batch(
+        "UPDATE sessions SET parent = 'by-a-newer-rule'; UPDATE revision SET value = 99;",
+    )
+    .unwrap();
+    assert_eq!(refresh(home.path(), None, &index).unwrap().updated, 0);
+    assert_eq!(parent().as_deref(), Some("by-a-newer-rule"));
+    assert_eq!(revision(), 99);
+}

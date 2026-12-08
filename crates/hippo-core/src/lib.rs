@@ -22,6 +22,8 @@
 //!   ended, by 15-minute bucket, for fast per-day summaries.
 //! - [`sessions`]: session records, declared and derived, and the session
 //!   log.
+//! - [`scope`]: where a session worked: its repository, the workspace or
+//!   neither, from its folder alone, the one rule the hook and ingest share.
 //! - [`session_meta`]: a session's origin (working directory, parent,
 //!   who started it), its title and what kind each turn is.
 //! - [`context`]: the budgeted context block for session start.
@@ -56,6 +58,7 @@ pub mod error;
 pub mod eval;
 mod full_guard;
 pub mod guard;
+pub mod hook_log;
 pub mod hooks;
 pub mod incidents;
 pub mod index;
@@ -74,6 +77,7 @@ mod redact_reference;
 pub mod resume;
 pub mod rollup;
 pub mod runners;
+pub mod scope;
 pub mod session_meta;
 pub mod sessions;
 pub mod settings;

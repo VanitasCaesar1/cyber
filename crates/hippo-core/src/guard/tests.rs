@@ -762,6 +762,33 @@ fn only_code_that_came_from_a_remote_clone_counts() {
     assert!(evaluate(&c, &w.call(&real, "./mine.sh")).is_empty());
 }
 
+/// One reader of `[remote "origin"]`: `scope`, `rollup::work` and the guard
+/// give one answer for a config with a `urlx` line before the real `url`
+/// (the guard used to stop at it and see no remote).
+#[test]
+fn the_guard_rollup_and_scope_read_one_origin() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let config = "[core]\n\tbare = false\n[remote \"origin\"]\n\turlx = nonsense\n\turl = git@github.com:recruiter-example/assignment.git\n";
+    assert_eq!(
+        crate::scope::origin_url(config).as_deref(),
+        Some("git@github.com:recruiter-example/assignment.git")
+    );
+    let clone = w.root.parent().unwrap().join("Downloads/urlx-assignment");
+    fs::create_dir_all(clone.join(".git")).unwrap();
+    fs::write(clone.join(".git/config"), config).unwrap();
+    // The guard: the fresh clone's origin is found past the `urlx` line.
+    let hits = evaluate(&c, &w.call(&clone, "npm install"));
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert!(hits[0]
+        .reason
+        .contains("github.com/recruiter-example/assignment"));
+    // The rollup: the project is named from the same remote.
+    let repo = crate::rollup::Repos::new().of(&clone).unwrap();
+    assert_eq!(repo.name, "assignment");
+    assert_eq!(repo.github.as_deref(), Some("recruiter-example/assignment"));
+}
+
 #[test]
 fn a_keychain_item_or_credential_path_can_be_allowed() {
     let w = Ws::new();

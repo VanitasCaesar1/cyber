@@ -42,6 +42,7 @@ use crate::adapters::{RawTurn, Role};
 use crate::error::{Error, Result};
 use crate::records::Tool;
 use crate::redact::{redact, Redacted};
+use crate::scope::StoredScope;
 
 /// The index's file name inside `$HIPPO_HOME`.
 pub(crate) const FILE_NAME: &str = "index.sqlite";
@@ -167,6 +168,13 @@ CREATE TABLE IF NOT EXISTS index_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)
 /// file of hippo's own model runs, which is never indexed).
 const FILE_STATS_DDL: &str = "\
 CREATE TABLE IF NOT EXISTS file_stats(path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, inode INTEGER NOT NULL, hash TEXT NOT NULL, parser TEXT NOT NULL, ignored INTEGER NOT NULL) WITHOUT ROWID;";
+
+/// Each session's scope, resolved once when ingest first indexes it
+/// (`docs/designs/coverage.md`, Ingest stores each session's scope).
+/// Additive like `file_stats`: `user_version` stays 2. Nothing in a row
+/// depends on the config; `scope::from_stored` derives the rest.
+const SESSION_SCOPES_DDL: &str = "\
+CREATE TABLE IF NOT EXISTS session_scopes(session_id TEXT PRIMARY KEY, kind TEXT NOT NULL, key TEXT, folder TEXT, root TEXT, resolved_at TEXT NOT NULL) WITHOUT ROWID;";
 
 /// A row of `file_stats`: the file as it was when ingest last judged it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -369,6 +377,7 @@ impl Index {
                 tune_for_writing(&conn)?;
                 ensure_redactions(&conn, false)?;
                 conn.execute_batch(FILE_STATS_DDL)?;
+                conn.execute_batch(SESSION_SCOPES_DDL)?;
             }
         } else if version == FORMAT_1 {
             if create {
@@ -378,6 +387,7 @@ impl Index {
                 tx.commit()?;
                 ensure_redactions(&conn, false)?;
                 conn.execute_batch(FILE_STATS_DDL)?;
+                conn.execute_batch(SESSION_SCOPES_DDL)?;
                 format = FORMAT_VERSION;
             }
         } else if version == 0 && empty {
@@ -390,6 +400,7 @@ impl Index {
             tx.commit()?;
             ensure_redactions(&conn, true)?;
             conn.execute_batch(FILE_STATS_DDL)?;
+            conn.execute_batch(SESSION_SCOPES_DDL)?;
             format = FORMAT_VERSION;
         } else {
             let message = format!(
@@ -446,6 +457,95 @@ impl Index {
         remove_if_exists(&with_suffix(&temp, "-shm"))?;
         fs::rename(&temp, &target).map_err(|e| Error::io_at(&target, e))?;
         Ok(value)
+    }
+
+    /// Stores `id`'s scope unless it has one: the first answer stands, so a
+    /// checkout moved or deleted later doesn't move its sessions. Nothing
+    /// is written to an index still in format 1 (a reader's open).
+    pub fn put_scope(&mut self, id: &str, scope: &StoredScope) -> Result<()> {
+        if self.format != FORMAT_VERSION {
+            return Ok(());
+        }
+        let resolved_at = scope
+            .resolved_at
+            .to_offset(UtcOffset::UTC)
+            .format(&time::format_description::well_known::Rfc3339)
+            .map_err(|e| {
+                Error::Io(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("scope time cannot be indexed: {e}"),
+                ))
+            })?;
+        self.conn
+            .prepare_cached(
+                "INSERT OR IGNORE INTO session_scopes(session_id, kind, key, folder, root, resolved_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?
+            .execute(params![
+                id,
+                scope.kind,
+                scope.key,
+                scope.folder.as_deref().map(|p| p.to_string_lossy()),
+                scope.root.as_deref().map(|p| p.to_string_lossy()),
+                resolved_at,
+            ])?;
+        Ok(())
+    }
+
+    /// Every stored scope, by session id. An index without the table (one
+    /// no writer of this version opened) has none.
+    pub fn scopes(&self) -> Result<HashMap<String, StoredScope>> {
+        if !has_session_scopes(&self.conn)? {
+            return Ok(HashMap::new());
+        }
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT session_id, kind, key, folder, root, resolved_at FROM session_scopes",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let at: String = row.get(5)?;
+            let resolved_at =
+                OffsetDateTime::parse(&at, &time::format_description::well_known::Rfc3339)
+                    .map_err(|e| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            5,
+                            rusqlite::types::Type::Text,
+                            Box::new(e),
+                        )
+                    })?;
+            Ok((
+                row.get::<_, String>(0)?,
+                StoredScope {
+                    kind: row.get(1)?,
+                    key: row.get(2)?,
+                    folder: row.get::<_, Option<String>>(3)?.map(PathBuf::from),
+                    root: row.get::<_, Option<String>>(4)?.map(PathBuf::from),
+                    resolved_at,
+                },
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The distinct folders sessions ran in, for the project-copy scan.
+    pub fn scope_folders(&self) -> Result<Vec<PathBuf>> {
+        if !has_session_scopes(&self.conn)? {
+            return Ok(Vec::new());
+        }
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT DISTINCT folder FROM session_scopes WHERE folder IS NOT NULL ORDER BY folder",
+        )?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        Ok(rows
+            .map(|r| r.map(PathBuf::from))
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// During a rebuild, puts back the old index's scope rows for every
+    /// session this one holds, over the fresh ones its walk wrote, so a
+    /// rebuild keeps each session's first answer. Nothing happens when the
+    /// old index or its table is missing.
+    pub(crate) fn keep_scopes_from(&mut self, old: &Path) -> Result<()> {
+        crate::full_guard::keep_scopes(&self.conn, old)
     }
 
     /// How many sessions the index at `old` has that this one lacks, for the
@@ -523,6 +623,7 @@ impl Index {
                 delete_turns(&tx, id)?;
             }
             tx.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
+            delete_scope(&tx, id)?;
         }
         if session_row_exists(&tx, session.id)? {
             delete_turns(&tx, session.id)?;
@@ -623,13 +724,14 @@ impl Index {
     /// a parse failure. A session's own row is left alone. Returns whether
     /// a row was removed.
     pub fn forget_failure(&mut self, transcript_path: &str) -> Result<bool> {
+        let id = format!("{ERROR_ID_PREFIX}{transcript_path}");
         let removed = self.conn.execute(
             "DELETE FROM sessions WHERE transcript_path = ?1 AND error IS NOT NULL AND id = ?2",
-            params![
-                transcript_path,
-                format!("{ERROR_ID_PREFIX}{transcript_path}")
-            ],
+            params![transcript_path, id],
         )?;
+        if removed > 0 {
+            delete_scope(&self.conn, &id)?;
+        }
         Ok(removed > 0)
     }
 
@@ -1518,6 +1620,27 @@ fn has_redactions(conn: &Connection) -> Result<bool> {
         [],
         |row| row.get(0),
     )?)
+}
+
+/// Whether the index has `session_scopes` (an index no writer of this
+/// version opened has not).
+fn has_session_scopes(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'session_scopes')",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
+/// Deletes `session`'s scope row, where the index has the table.
+fn delete_scope(conn: &Connection, session: &str) -> Result<()> {
+    if has_session_scopes(conn)? {
+        conn.execute(
+            "DELETE FROM session_scopes WHERE session_id = ?1",
+            [session],
+        )?;
+    }
+    Ok(())
 }
 
 /// Deletes `session`'s turns, found through `turn_keys`, and its keys.
@@ -3386,5 +3509,210 @@ PRAGMA user_version=1;";
                 .unwrap(),
             ["long", "old"]
         );
+    }
+
+    /// A stored scope for the tests, at a fixed time.
+    fn scope_of(kind: &str, folder: &str, at_ts: &str) -> StoredScope {
+        StoredScope {
+            kind: kind.to_owned(),
+            key: Some(format!("key-of-{folder}")),
+            folder: Some(PathBuf::from(folder)),
+            root: (kind != "folder").then(|| PathBuf::from("/r/main")),
+            resolved_at: at(at_ts),
+        }
+    }
+
+    fn has_table(index: &Index, name: &str) -> bool {
+        index
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = ?1)",
+                [name],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn a_fresh_index_has_session_scopes_and_stays_format_2() {
+        let (_home, index) = open_new();
+        assert!(has_table(&index, "session_scopes"));
+        let version: i64 = index
+            .conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, FORMAT_VERSION);
+        assert!(index.scopes().unwrap().is_empty());
+        assert!(index.scope_folders().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_existing_index_gains_session_scopes_when_a_writer_opens_it() {
+        let home = tempfile::tempdir().unwrap();
+        let index = Index::open(home.path(), true).unwrap();
+        // As an index an older writer made: no `session_scopes`.
+        index
+            .conn
+            .execute_batch("DROP TABLE session_scopes")
+            .unwrap();
+        drop(index);
+
+        // A reader's open adds nothing, and reads no rows.
+        let read = Index::open(home.path(), false).unwrap();
+        assert!(!has_table(&read, "session_scopes"));
+        assert!(read.scopes().unwrap().is_empty());
+        assert!(read.scope_folders().unwrap().is_empty());
+        drop(read);
+
+        let index = Index::open(home.path(), true).unwrap();
+        assert!(has_table(&index, "session_scopes"));
+    }
+
+    #[test]
+    fn a_scope_is_stored_once_and_survives_reindexing() {
+        let (_home, mut index) = open_new();
+        let turns = [turn(0, Role::User, "2026-11-08T03:00:00Z", None, "one")];
+        index
+            .replace_session(&source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h1"), &turns)
+            .unwrap();
+        let first = scope_of("repository-remote", "/w/app", "2026-11-08T03:00:00Z");
+        index.put_scope("s1", &first).unwrap();
+        // The first answer stands: a later one changes nothing.
+        index
+            .put_scope(
+                "s1",
+                &scope_of("folder", "/w/moved", "2026-11-09T03:00:00Z"),
+            )
+            .unwrap();
+        // The transcript grew and was indexed again.
+        index
+            .replace_session(&source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h2"), &turns)
+            .unwrap();
+        let scopes = index.scopes().unwrap();
+        assert_eq!(scopes.len(), 1);
+        assert_eq!(scopes["s1"], first);
+
+        let unknown = StoredScope {
+            kind: "unknown".to_owned(),
+            key: None,
+            folder: None,
+            root: None,
+            resolved_at: at("2026-11-08T03:00:00Z"),
+        };
+        index.put_scope("s2", &unknown).unwrap();
+        index
+            .put_scope("s3", &scope_of("folder", "/w/app", "2026-11-08T03:00:00Z"))
+            .unwrap();
+        assert_eq!(index.scopes().unwrap()["s2"], unknown);
+        assert_eq!(
+            index.scope_folders().unwrap(),
+            [PathBuf::from("/w/app")],
+            "distinct folders, and none for unknown"
+        );
+    }
+
+    #[test]
+    fn a_session_dropped_from_its_transcript_loses_its_scope() {
+        let (_home, mut index) = open_new();
+        let turns = [turn(0, Role::User, "2026-11-08T03:00:00Z", None, "one")];
+        index
+            .replace_session(&source("old", Tool::Codex, "/t/x.jsonl", "h1"), &turns)
+            .unwrap();
+        index
+            .put_scope("old", &scope_of("folder", "/w/a", "2026-11-08T03:00:00Z"))
+            .unwrap();
+        // The file now holds another session: the old one goes, scope and all.
+        index
+            .replace_session(&source("new", Tool::Codex, "/t/x.jsonl", "h2"), &turns)
+            .unwrap();
+        assert!(index.scopes().unwrap().is_empty());
+
+        // A failure row forgotten takes its scope row with it.
+        let error = redact("expected value at line 1 column 1");
+        index
+            .record_failure(Tool::Codex, Path::new("/t/bad.jsonl"), "h-bad", &error)
+            .unwrap();
+        let id = format!("{ERROR_ID_PREFIX}/t/bad.jsonl");
+        index
+            .put_scope(&id, &scope_of("folder", "/w/b", "2026-11-08T03:00:00Z"))
+            .unwrap();
+        assert!(index.forget_failure("/t/bad.jsonl").unwrap());
+        assert!(index.scopes().unwrap().is_empty());
+    }
+
+    #[test]
+    fn keeping_scopes_from_nothing_changes_nothing() {
+        let (_home, mut index) = open_new();
+        index
+            .put_scope("s1", &scope_of("folder", "/w/a", "2026-11-08T03:00:00Z"))
+            .unwrap();
+        let before = index.scopes().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+
+        // No old index.
+        index
+            .keep_scopes_from(&elsewhere.path().join(FILE_NAME))
+            .unwrap();
+        assert_eq!(index.scopes().unwrap(), before);
+
+        // An old index without the table.
+        let old = Index::open(elsewhere.path(), true).unwrap();
+        old.conn.execute_batch("DROP TABLE session_scopes").unwrap();
+        drop(old);
+        index
+            .keep_scopes_from(&elsewhere.path().join(FILE_NAME))
+            .unwrap();
+        assert_eq!(index.scopes().unwrap(), before);
+    }
+
+    #[test]
+    fn keeping_scopes_puts_back_the_old_rows_of_sessions_both_hold() {
+        let turns = [turn(0, Role::User, "2026-11-08T03:00:00Z", None, "one")];
+        let old_home = tempfile::tempdir().unwrap();
+        let mut old = Index::open(old_home.path(), true).unwrap();
+        for id in ["kept", "gone"] {
+            old.replace_session(
+                &source(id, Tool::Codex, &format!("/t/{id}.jsonl"), "h"),
+                &turns,
+            )
+            .unwrap();
+        }
+        let first = scope_of("repository-remote", "/w/wt", "2026-11-08T03:00:00Z");
+        old.put_scope("kept", &first).unwrap();
+        old.put_scope("gone", &scope_of("folder", "/w/g", "2026-11-08T03:00:00Z"))
+            .unwrap();
+        drop(old);
+
+        let (_home, mut index) = open_new();
+        for id in ["kept", "fresh"] {
+            index
+                .replace_session(
+                    &source(id, Tool::Codex, &format!("/t/{id}.jsonl"), "h"),
+                    &turns,
+                )
+                .unwrap();
+        }
+        // What the walk resolved today, with the worktree deleted.
+        index
+            .put_scope("kept", &scope_of("folder", "/w/wt", "2026-11-09T03:00:00Z"))
+            .unwrap();
+        let fresh = scope_of("folder", "/w/f", "2026-11-09T03:00:00Z");
+        index.put_scope("fresh", &fresh).unwrap();
+
+        index
+            .keep_scopes_from(&old_home.path().join(FILE_NAME))
+            .unwrap();
+        let scopes = index.scopes().unwrap();
+        assert_eq!(scopes.len(), 2, "{scopes:?}");
+        assert_eq!(scopes["kept"], first);
+        assert_eq!(scopes["fresh"], fresh);
+        // The old index is attached read-only and let go.
+        let attached: i64 = index
+            .conn
+            .query_row("SELECT count(*) FROM pragma_database_list", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(attached, 1);
     }
 }

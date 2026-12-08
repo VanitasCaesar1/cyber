@@ -55,12 +55,16 @@ pub struct Origin {
     /// Whether [`Origin::named`] is a `custom-title`, which outranks a
     /// sub-agent's description.
     pub named_by_person: bool,
-    /// Started by a program rather than a person: Claude Code's `sdk-cli`
-    /// entrypoint (`claude -p`), or a working directory under macOS's
-    /// per-user temporary directories (`/var/folders`). Not `/tmp`.
+    /// Started by a program rather than a person: an Agent SDK run (Claude
+    /// Code's `sdk-cli` entrypoint for `claude -p`, or any other `sdk-`
+    /// one, such as `sdk-ts` and `sdk-py`), a `codex exec` run (Codex's
+    /// `source` is `exec`), or a working directory under macOS's per-user
+    /// temporary directories (`/var/folders`). Not `/tmp`. A client built
+    /// on the SDK that names itself, such as `t3-code`, is a person's.
     pub automated: bool,
-    /// Claude Code's `entrypoint`: `cli` in a terminal, `t3-code` in T3
-    /// Code, `sdk-cli` for `claude -p`.
+    /// The client the tool names: Claude Code's `entrypoint` (`cli` in a
+    /// terminal, `t3-code` in T3 Code, `sdk-cli` for `claude -p`), or
+    /// Codex's `source` when it is a string (`cli`, `vscode`, `exec`).
     pub entrypoint: Option<String>,
     /// The first git branch the transcript's head names: Claude Code's
     /// `gitBranch` (not a detached `HEAD`), Codex's `session_meta`
@@ -70,11 +74,13 @@ pub struct Origin {
 
 impl Origin {
     /// The client a person ran the session in, when the transcript says:
-    /// `T3 Code` or `terminal`.
+    /// `T3 Code`, `terminal`, or `editor` (Codex's `vscode`, which an
+    /// editor's thread gives, T3 Code's included).
     pub fn client(&self) -> Option<&'static str> {
         match self.entrypoint.as_deref()? {
             "t3-code" => Some("T3 Code"),
             "cli" => Some("terminal"),
+            "vscode" => Some("editor"),
             _ => None,
         }
     }
@@ -179,6 +185,26 @@ pub fn origin(id: &str, tool: &str, path: &Path) -> Origin {
                         .pointer("/payload/git/branch")
                         .and_then(Value::as_str)
                         .map(str::to_owned);
+                    // How the thread started: a string names the client;
+                    // `{"subagent": ...}` marks a thread Codex spawned.
+                    match v.pointer("/payload/source") {
+                        Some(Value::String(source)) => entrypoint = Some(source.clone()),
+                        Some(Value::Object(source)) => {
+                            if let Some(sub) = source.get("subagent") {
+                                out.parent = Some(
+                                    match sub
+                                        .pointer("/thread_spawn/parent_thread_id")
+                                        .and_then(Value::as_str)
+                                        .filter(|id| !id.is_empty())
+                                    {
+                                        Some(parent) => format!("codex-{parent}"),
+                                        None => "codex-subagent".to_owned(),
+                                    },
+                                );
+                            }
+                        }
+                        _ => {}
+                    }
                     break;
                 }
             }
@@ -220,8 +246,10 @@ pub fn origin(id: &str, tool: &str, path: &Path) -> Origin {
             out.description = sub_agent_description(path);
         }
     }
-    out.automated =
-        entrypoint.as_deref() == Some("sdk-cli") || out.cwd.as_deref().is_some_and(is_temporary);
+    out.automated = entrypoint
+        .as_deref()
+        .is_some_and(|e| e.starts_with("sdk-") || (tool == "codex" && e == "exec"))
+        || out.cwd.as_deref().is_some_and(is_temporary);
     out.entrypoint = entrypoint;
     out.branch = out
         .branch
@@ -1241,6 +1269,20 @@ mod tests {
         let auto = dir.path().join("proj/s2.jsonl");
         fs::write(&auto, "{\"type\":\"user\",\"entrypoint\":\"sdk-cli\",\"cwd\":\"/work/x\",\"sessionId\":\"s2\"}\n").unwrap();
         assert!(origin("s2", "claude-code", &auto).automated);
+        // Every Agent SDK run is a program's; a client on the SDK that
+        // names itself is a person's.
+        for (n, entrypoint, automated) in [
+            (6, "sdk-ts", true),
+            (7, "sdk-py", true),
+            (8, "t3-code", false),
+            (9, "cli", false),
+        ] {
+            let path = dir.path().join(format!("proj/s{n}.jsonl"));
+            fs::write(&path, format!("{{\"type\":\"user\",\"entrypoint\":\"{entrypoint}\",\"cwd\":\"/work/x\",\"sessionId\":\"s{n}\"}}\n")).unwrap();
+            let o = origin(&format!("s{n}"), "claude-code", &path);
+            assert_eq!(o.automated, automated, "{entrypoint}");
+            assert_eq!(o.entrypoint.as_deref(), Some(entrypoint));
+        }
 
         let rollout = dir.path().join("rollout-1.jsonl");
         fs::write(
@@ -1256,5 +1298,73 @@ mod tests {
             origin("gone", "codex", &dir.path().join("missing.jsonl")),
             Origin::default()
         );
+    }
+
+    /// A Codex rollout whose `session_meta` line carries `source`, as Codex
+    /// writes it, or none.
+    fn rollout_with(dir: &Path, name: &str, source: Option<&str>) -> PathBuf {
+        let path = dir.join(format!("rollout-{name}.jsonl"));
+        let source = source.map_or(String::new(), |s| format!(",\"source\":{s}"));
+        fs::write(
+            &path,
+            format!(
+                "{{\"timestamp\":\"2026-11-08T03:00:00.000Z\",\"type\":\"session_meta\",\"payload\":{{\"id\":\"{name}\",\"timestamp\":\"2026-11-08T03:00:00.000Z\",\"cwd\":\"/work/app\",\"originator\":\"codex_cli_rs\",\"cli_version\":\"0.80.0\"{source},\"git\":{{\"branch\":\"main\"}}}}}}\n\
+                 {{\"timestamp\":\"2026-11-08T03:00:01.000Z\",\"type\":\"response_item\",\"payload\":{{\"type\":\"message\",\"role\":\"user\",\"content\":[{{\"type\":\"input_text\",\"text\":\"hello\"}}]}}}}\n"
+            ),
+        )
+        .unwrap();
+        path
+    }
+
+    #[test]
+    fn codex_source_names_the_client_a_subagent_and_exec() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        // (source, parent, automated, entrypoint, client)
+        type Case<'a> = (
+            Option<&'a str>,
+            Option<&'a str>,
+            bool,
+            Option<&'a str>,
+            Option<&'a str>,
+        );
+        let cases: [Case; 7] = [
+            (Some("\"cli\""), None, false, Some("cli"), Some("terminal")),
+            (Some("\"vscode\""), None, false, Some("vscode"), Some("editor")),
+            (Some("\"mcp\""), None, false, Some("mcp"), None),
+            (Some("\"exec\""), None, true, Some("exec"), None),
+            (
+                Some("{\"subagent\":{\"thread_spawn\":{\"parent_thread_id\":\"0199aaaa-0000-7000-8000-000000000001\",\"depth\":1}}}"),
+                Some("codex-0199aaaa-0000-7000-8000-000000000001"),
+                false,
+                None,
+                None,
+            ),
+            (
+                Some("{\"subagent\":\"review\"}"),
+                Some("codex-subagent"),
+                false,
+                None,
+                None,
+            ),
+            (None, None, false, None, None),
+        ];
+        for (n, (source, parent, automated, entrypoint, client)) in cases.into_iter().enumerate() {
+            let name = format!("t{n}");
+            let path = rollout_with(d, &name, source);
+            let o = origin(&format!("codex-{name}"), "codex", &path);
+            assert_eq!(o.parent.as_deref(), parent, "{source:?}");
+            assert_eq!(o.automated, automated, "{source:?}");
+            assert_eq!(o.entrypoint.as_deref(), entrypoint, "{source:?}");
+            assert_eq!(o.client(), client, "{source:?}");
+            assert_eq!(o.cwd.as_deref(), Some(Path::new("/work/app")));
+            assert_eq!(o.branch.as_deref(), Some("main"));
+        }
+        // `exec` marks only Codex automated: another tool's `exec` is not
+        // an Agent SDK name.
+        let claude = d.join("proj/c1.jsonl");
+        fs::create_dir_all(claude.parent().unwrap()).unwrap();
+        fs::write(&claude, "{\"type\":\"user\",\"entrypoint\":\"exec\",\"cwd\":\"/work/x\",\"sessionId\":\"c1\"}\n").unwrap();
+        assert!(!origin("c1", "claude-code", &claude).automated);
     }
 }

@@ -684,11 +684,16 @@ pub fn never_again(i: &Incident, lessons: &[Lesson]) -> Option<NeverAgain> {
     match i.kind {
         Kind::Corrected => Some(match lesson_for(lessons, &i.body.showed) {
             Some(l) if l.status == Status::Pending => NeverAgain::Open(l.id.to_string()),
-            Some(l) => NeverAgain::Said(match l.status {
+            Some(l) => NeverAgain::Said(match &l.status {
                 Status::Kept => "Hippo's lessons pass already kept a rule for this",
                 Status::Rejected => "Hippo's lessons pass: the reviewer rejected a rule for this",
                 Status::Declined => "Hippo's lessons pass found no lasting rule in this",
-                _ => "You dismissed a rule for this earlier; it comes back after 3 more sessions",
+                Status::Dismissed => {
+                    "You dismissed a rule for this earlier; it comes back after 3 more sessions"
+                }
+                Status::Unknown(_) => "A lesson from a newer hippo covers this",
+                // Handled by the arm above.
+                Status::Pending => "Hippo's lessons pass has a rule waiting for this",
             }),
             None => NeverAgain::Draft,
         }),
@@ -955,12 +960,13 @@ pub(crate) mod tests {
                 "at": "2026-11-10T10:00:00Z", "quote": "q"
             }],
             "seen": {"sessions": 1, "profiles": [], "first": "2026-11-10T10:00:00Z", "last": "2026-11-10T10:00:00Z"},
-            "status": match status {
+            "status": match &status {
                 Status::Pending => "pending",
                 Status::Kept => "kept",
                 Status::Dismissed => "dismissed",
                 Status::Declined => "declined",
                 Status::Rejected => "rejected",
+                Status::Unknown(raw) => raw.as_str(),
             },
             "created": "2026-11-10T10:00:00Z",
             "updated": "2026-11-10T10:00:00Z"
@@ -996,6 +1002,12 @@ pub(crate) mod tests {
             never_again(&i, &[rejected]),
             Some(NeverAgain::Said(s)) if s.contains("rejected")
         ));
+        // A status from a newer hippo is not shown as a dismissal.
+        let newer = lesson("s1", 5, Status::Unknown("shelved".into()));
+        assert_eq!(
+            never_again(&i, &[newer]),
+            Some(NeverAgain::Said("A lesson from a newer hippo covers this"))
+        );
         // Other kinds: nothing, except a destructive pattern with a hook.
         assert!(!offers_never_again(&inc("b", Kind::Blocked, NOW)));
         let mut d = inc("d", Kind::Destructive, NOW);

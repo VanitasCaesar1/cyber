@@ -498,7 +498,7 @@ fn list(as_json: bool, all: bool) -> Result<ExitCode> {
             "{} {:<10} {:<9} seen in {} sessions: {}{target}",
             l.id,
             l.kind.as_str(),
-            serde_json::to_value(l.status)?.as_str().unwrap_or(""),
+            l.status.as_str(),
             l.seen.sessions,
             l.title
         )?;
@@ -523,7 +523,7 @@ fn sources(on: Option<String>, off: Option<String>, as_json: bool) -> Result<Exi
     use hippo_core::lessons::memory;
     use hippo_core::settings::{self, Op};
     let mut cfg = hippo_core::config::Config::load()?;
-    let found = memory::discover(&memory::Places::here());
+    let found = memory::discover(&hippo_core::hooks::AgentDirs::from_env());
     for (id, turn_on) in on
         .iter()
         .map(|i| (i, true))
@@ -644,7 +644,7 @@ fn backfill(max_calls: usize, yes: bool, as_json: bool) -> Result<ExitCode> {
             dry_run: false,
             backfill: true,
             max_calls,
-            places: lessons::memory::Places::here(),
+            places: hippo_core::hooks::AgentDirs::from_env(),
         },
     )?;
     let s = &scanned.state;

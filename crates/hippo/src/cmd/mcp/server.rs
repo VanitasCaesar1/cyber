@@ -392,12 +392,16 @@ fn run_tool(name: &str, args: &Map<String, Value>) -> Result<String> {
                 .as_ref()
                 .map(|r| r.notes.as_str())
                 .unwrap_or("");
-            let line = match lesson.status {
+            let line = match &lesson.status {
                 Status::Pending => format!(
                     "queued to the Inbox as lesson {}: \"{}\". The person keeps or dismisses it there; no note changed.",
                     lesson.id, lesson.title
                 ),
-                _ => format!(
+                Status::Unknown(_) => format!(
+                    "recorded as lesson {} with a status from a newer hippo; no note changed.",
+                    lesson.id
+                ),
+                Status::Kept | Status::Dismissed | Status::Declined | Status::Rejected => format!(
                     "the lesson reviewer rejected it (recorded as lesson {}): {reason}",
                     lesson.id
                 ),

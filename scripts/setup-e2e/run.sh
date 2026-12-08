@@ -17,7 +17,10 @@
 #
 # No model, no key and no account are used. Everything is under a new
 # temporary folder, which is HOME, HIPPO_HOME, CODEX_HOME,
-# CLAUDE_CONFIG_DIR and the XDG folders; it is printed at the end. PATH
+# CLAUDE_CONFIG_DIR and the XDG folders; it is printed at the end. A
+# second Claude Code profile, ~/.claude-work, gets the hook too, and a
+# session in a worktree outside the workspace, run in that profile without
+# the plugin, must get the block from the user-level hook alone. PATH
 # holds only the scratch ~/.local/bin, the agent, node and /usr/bin:/bin.
 # Codex runs with --dangerously-bypass-hook-trust, standing in for the
 # person trusting hippo's hooks in Codex's review. Claude Code loads this
@@ -139,11 +142,30 @@ TOML
   echo "setup-e2e: codex: after hippo setup, a new session's first request carried the entry note"
 }
 
+# hook_lines <js predicate on l>: fails unless a hook-log line matches.
+hook_lines() {
+  node -e '
+    const fs = require("fs"), path = require("path")
+    const dir = path.join(process.env.HIPPO_HOME, "logs")
+    const want = new Function("l", "return " + process.argv[1])
+    const lines = fs.readdirSync(dir).filter(f => /^hooks-\d{4}-\d{2}\.jsonl$/.test(f))
+      .flatMap(f => fs.readFileSync(path.join(dir, f), "utf8").trim().split("\n").filter(Boolean).map(JSON.parse))
+    const found = lines.filter(want)
+    if (!found.length) { console.error(JSON.stringify(lines, null, 1)); process.exit(1) }
+  ' "$1"
+}
+
 run_claude() {
   [ -n "$claude_bin" ] || { echo "setup-e2e: skip claude (no claude on PATH or in CLAUDE_BIN)"; return; }
+  # A second profile: Claude Code makes projects/ on first use.
+  mkdir -p "$HOME/.claude-work/projects"
   (cd "$ws/src" && hippo setup --yes) >"$scratch/setup-claude.txt" 2>&1 \
     || { cat "$scratch/setup-claude.txt" >&2; fail "hippo setup --yes"; }
   grep -q "Ready. Start a new Claude Code session" "$scratch/setup-claude.txt" || fail "setup did not say ready"
+  for profile in .claude .claude-work; do
+    grep -q '/hippo hook session-start"' "$HOME/$profile/settings.json" \
+      || fail "$profile/settings.json has no full hook session-start entry"
+  done
   STUB_SCRIPT=none STUB_LOG="$scratch/claude-requests.jsonl" node "$root/scripts/agent-e2e/stub-model.mjs" >"$scratch/claude.port" &
   pids="$pids $!"
   for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$scratch/claude.port" ] && break; sleep 0.2; done
@@ -153,7 +175,30 @@ run_claude() {
     >"$scratch/claude-run.txt" 2>&1 || { cat "$scratch/claude-run.txt" >&2; fail "claude -p"; }
   first_request "$scratch/claude-requests.jsonl" anthropic >"$scratch/claude-first.json" || fail "the stub got no Claude Code request"
   grep -q "E2E-SETUP-START" "$scratch/claude-first.json" || fail "Claude Code's first request does not carry the entry note"
+  # The profile has the full hook, so the plugin's own start stands aside.
+  hook_lines 'l.event === "start" && l.outcome === "skipped" && l.why === "hooked-elsewhere"' \
+    || fail "no skipped, hooked-elsewhere line for the plugin's start"
   echo "setup-e2e: claude: after hippo setup, a new session's first request carried the entry note"
+
+  # The second profile, in a worktree outside the workspace, without the
+  # plugin: only the user-level hook in ~/.claude-work can give the block.
+  git -C "$ws" -c user.name=e2e -c user.email=e2e@example.invalid commit -q --allow-empty -m init
+  git -C "$ws" worktree add -q "$scratch/wt"
+  STUB_SCRIPT=none STUB_LOG="$scratch/claude-work-requests.jsonl" node "$root/scripts/agent-e2e/stub-model.mjs" >"$scratch/claude-work.port" &
+  pids="$pids $!"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$scratch/claude-work.port" ] && break; sleep 0.2; done
+  (cd "$scratch/wt" && CLAUDE_CONFIG_DIR="$HOME/.claude-work" \
+    ANTHROPIC_BASE_URL="http://127.0.0.1:$(cat "$scratch/claude-work.port")" ANTHROPIC_API_KEY=stub \
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 \
+    "$claude_bin" -p "What does tern build with?" --max-turns 1 </dev/null) \
+    >"$scratch/claude-work-run.txt" 2>&1 || { cat "$scratch/claude-work-run.txt" >&2; fail "claude -p in the work profile"; }
+  first_request "$scratch/claude-work-requests.jsonl" anthropic >"$scratch/claude-work-first.json" \
+    || fail "the stub got no request from the work profile"
+  grep -q "E2E-SETUP-START" "$scratch/claude-work-first.json" \
+    || fail "the work profile's first request, in a worktree, does not carry the entry note"
+  hook_lines 'l.event === "start" && l.outcome === "delivered" && l.agent === "claude-code" && l.profile === "work"' \
+    || fail "no delivered start line for the work profile"
+  echo "setup-e2e: claude: in a second profile and a worktree outside the workspace, the user-level hook alone gave the block"
 }
 
 run_app() {

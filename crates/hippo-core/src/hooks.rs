@@ -40,6 +40,11 @@ use serde_json::Value;
 
 use crate::error::{Error, Result};
 
+mod all;
+mod copies;
+pub use all::*;
+pub use copies::{project_copies, remove_copies, remove_project_copies, CopyReport, SCAN_LIMIT};
+
 /// Each hook event and the `hippo hook` subcommand it runs.
 pub const HOOKS: [(&str, &str); 3] = [
     ("SessionStart", "session-start"),
@@ -136,14 +141,130 @@ impl Agent {
     }
 }
 
-/// The user's Claude Code `settings.json`: `$CLAUDE_CONFIG_DIR`, else
-/// `~/.claude`.
-pub fn claude_user_settings_path() -> Option<PathBuf> {
-    std::env::var_os("CLAUDE_CONFIG_DIR")
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| crate::config::user_home().map(|h| h.join(".claude")))
-        .map(|d| d.join("settings.json"))
+/// The folders the agents keep their settings in: the user's home,
+/// `$CLAUDE_CONFIG_DIR` and Codex's home. The CLI fills it once from its
+/// environment ([`AgentDirs::from_env`]); tests, the demo and Hippo.app
+/// pass their own, so nothing below reads the process's environment.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct AgentDirs {
+    pub user_home: Option<PathBuf>,
+    /// A non-empty `CLAUDE_CONFIG_DIR`.
+    pub claude_config_dir: Option<PathBuf>,
+    /// A non-empty `CODEX_HOME`, else `<user_home>/.codex`.
+    pub codex_home: Option<PathBuf>,
+}
+
+impl AgentDirs {
+    /// This process's folders.
+    pub fn from_env() -> AgentDirs {
+        let var = |k: &str| {
+            std::env::var_os(k)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        };
+        let user_home = crate::config::user_home();
+        let codex_home = var("CODEX_HOME").or_else(|| user_home.as_ref().map(|h| h.join(".codex")));
+        AgentDirs {
+            claude_config_dir: var("CLAUDE_CONFIG_DIR"),
+            codex_home,
+            user_home,
+        }
+    }
+}
+
+/// An agent as the coverage rows and the hook log name it: one row per
+/// Claude Code profile, Codex home, and the other agents' one each.
+/// Serialised as the CLI's `--agent` values and the log's `agent` strings.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, Deserialize,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum RowAgent {
+    ClaudeCode,
+    Codex,
+    Cursor,
+    Gemini,
+    #[serde(rename = "opencode")]
+    OpenCode,
+    Dsh,
+}
+
+impl RowAgent {
+    pub const ALL: [RowAgent; 6] = [
+        RowAgent::ClaudeCode,
+        RowAgent::Codex,
+        RowAgent::Cursor,
+        RowAgent::Gemini,
+        RowAgent::OpenCode,
+        RowAgent::Dsh,
+    ];
+
+    /// The name in the hook log and on the command line.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RowAgent::ClaudeCode => "claude-code",
+            RowAgent::Codex => "codex",
+            RowAgent::Cursor => "cursor",
+            RowAgent::Gemini => "gemini",
+            RowAgent::OpenCode => "opencode",
+            RowAgent::Dsh => "dsh",
+        }
+    }
+}
+
+/// Whether `agent`'s transcript folder is in `exclude_roots`, so the hook
+/// stands aside and ingest reads nothing there. The folder is
+/// `<dir>/projects` for Claude Code (`dir` the profile folder),
+/// `<dir>/sessions` for Codex (`dir` its home), and the adapter's default
+/// root for the others, expanded against `dirs.user_home`. An entry at the
+/// folder or above it excludes it; one deeper, for one project, doesn't.
+/// A folder that can't be named (no `dir`, no home) is not excluded.
+pub fn is_excluded(
+    cfg: &crate::config::Config,
+    dirs: &AgentDirs,
+    agent: RowAgent,
+    dir: Option<&Path>,
+) -> bool {
+    use crate::adapters::{cursor, dsh, gemini, opencode};
+    let home = dirs.user_home.as_deref();
+    let root = |r: &str| crate::config::expand_tilde_in(r, home);
+    let folder = match agent {
+        RowAgent::ClaudeCode => dir.map(|d| d.join("projects")),
+        RowAgent::Codex => dir.map(|d| d.join("sessions")),
+        RowAgent::Gemini => root(gemini::DEFAULT_ROOT),
+        RowAgent::Cursor => root(cursor::DEFAULT_ROOT),
+        RowAgent::OpenCode => root(&opencode::default_root()),
+        RowAgent::Dsh => root(dsh::DEFAULT_ROOT),
+    };
+    let Some(folder) = folder else {
+        return false;
+    };
+    let excluded: Vec<PathBuf> = cfg.exclude_roots.iter().map(PathBuf::from).collect();
+    crate::adapters::is_excluded(&folder, &excluded)
+}
+
+/// A Claude Code profile's user settings: `<profile>/settings.json`.
+pub fn claude_settings_path(profile_dir: &Path) -> PathBuf {
+    profile_dir.join("settings.json")
+}
+
+/// The profile Claude Code uses when nothing names one:
+/// `$CLAUDE_CONFIG_DIR` when set, else `<user_home>/.claude`.
+pub fn default_claude_profile(dirs: &AgentDirs) -> Option<PathBuf> {
+    dirs.claude_config_dir
+        .clone()
+        .or_else(|| dirs.user_home.as_ref().map(|h| h.join(".claude")))
+}
+
+/// The profile folder of a Claude Code transcript: the parent of the
+/// nearest `projects` component above the transcript's folder.
+pub fn claude_profile_dir(transcript: &Path) -> Option<PathBuf> {
+    transcript
+        .parent()?
+        .ancestors()
+        .find(|a| a.file_name().is_some_and(|n| n == "projects"))
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
 }
 
 /// `<workspace>/.claude/settings.local.json`, the person's own Claude Code
@@ -172,24 +293,17 @@ pub fn shell_quote(word: &str) -> String {
     }
 }
 
-/// The path hooks and plugins should run: the `hippo` on `PATH` when it is
-/// this binary (a Homebrew or `~/.local/bin` link stays valid across
-/// upgrades, its target does not), this binary's own absolute path
-/// otherwise.
+/// The path hooks and plugins should run: a stable link to this binary
+/// ([`linked_binary`]: on `PATH`, or in `~/.local/bin`, `~/.cargo/bin`,
+/// `/opt/homebrew/bin` or `/usr/local/bin`), which stays valid across
+/// upgrades where its target does not; this binary's own canonical path
+/// otherwise. Writers of `bin-path` use [`chosen_binary`].
 pub fn binary_path() -> io::Result<PathBuf> {
-    let exe = std::env::current_exe()?;
-    let real = fs::canonicalize(&exe).unwrap_or_else(|_| exe.clone());
-    if let Some(paths) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&paths) {
-            let candidate = dir.join("hippo");
-            if candidate.is_absolute()
-                && fs::canonicalize(&candidate).ok().as_deref() == Some(real.as_path())
-            {
-                return Ok(candidate);
-            }
-        }
+    if let Some(linked) = linked_binary()? {
+        return Ok(linked);
     }
-    Ok(real)
+    let exe = std::env::current_exe()?;
+    Ok(fs::canonicalize(&exe).unwrap_or(exe))
 }
 
 /// `$HIPPO_HOME/bin-path`: the binary's absolute path, for the plugins
@@ -220,23 +334,19 @@ pub fn read_bin_path(home: &Path) -> Option<PathBuf> {
     (!line.is_empty()).then(|| PathBuf::from(line))
 }
 
-/// Codex's home: `$CODEX_HOME` when set and not empty, else `~/.codex`.
-pub fn codex_home() -> Option<PathBuf> {
-    match std::env::var_os("CODEX_HOME") {
-        Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
-        _ => crate::config::user_home().map(|home| home.join(".codex")),
-    }
-}
-
 /// `~/.cursor/hooks.json`, Cursor's user hooks file.
-pub fn cursor_hooks_path() -> Option<PathBuf> {
-    crate::config::user_home().map(|home| home.join(".cursor").join("hooks.json"))
+pub fn cursor_hooks_path(dirs: &AgentDirs) -> Option<PathBuf> {
+    dirs.user_home
+        .as_ref()
+        .map(|home| home.join(".cursor").join("hooks.json"))
 }
 
 /// `~/.gemini/settings.json`, Gemini CLI's user settings, which hold its
 /// hooks.
-pub fn gemini_settings_path() -> Option<PathBuf> {
-    crate::config::user_home().map(|home| home.join(".gemini").join("settings.json"))
+pub fn gemini_settings_path(dirs: &AgentDirs) -> Option<PathBuf> {
+    dirs.user_home
+        .as_ref()
+        .map(|home| home.join(".gemini").join("settings.json"))
 }
 
 /// `<codex home>/hooks.json`, the user layer's hooks file.
@@ -523,23 +633,24 @@ pub fn command_program(command: &str) -> Option<String> {
     command.split_whitespace().next().map(str::to_owned)
 }
 
-/// Whether the Claude Code settings file at `path` has a `SessionStart`
-/// hook that runs `hippo hook session-start` (the plugin's `--plugin`
-/// form does not count). A missing or unreadable file does not have it.
-pub fn file_runs_session_start(path: &Path) -> bool {
-    matches!(read(path), Ok(Some(tree)) if tree
+/// Whether the Claude Code settings text `text` has a `SessionStart` hook
+/// that runs `hippo hook session-start` (the plugin's `--plugin` form and
+/// `--rules-only` do not count). Text that isn't a JSON object has none.
+pub fn text_runs_session_start(text: &str) -> bool {
+    matches!(serde_json::from_str::<J>(text), Ok(tree @ J::Object(_)) if tree
         .get("hooks")
         .and_then(|h| h.get("SessionStart"))
         .is_some_and(|e| e.runs(&Agent::ClaudeCode.suffix("session-start"))))
 }
 
-/// Whether the Claude Code settings file at `path` has hippo's user hook,
-/// `hippo hook session-start --rules-only`.
-pub fn file_runs_rules_only(path: &Path) -> bool {
-    matches!(read(path), Ok(Some(tree)) if tree
-        .get("hooks")
-        .and_then(|h| h.get("SessionStart"))
-        .is_some_and(|e| e.runs("hook session-start --rules-only")))
+/// Whether the Claude Code settings text `text` enables hippo's plugin:
+/// `enabledPlugins["hippo@hippo"]` is `true`. A false value, a missing
+/// key, another `hippo@<name>` key or text that doesn't parse is not.
+pub fn text_enables_plugin(text: &str) -> bool {
+    serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|v| v.get("enabledPlugins")?.get("hippo@hippo")?.as_bool())
+        .unwrap_or(false)
 }
 
 /// What [`install_file`] changed: the events whose hook it added, and those
@@ -567,17 +678,103 @@ pub fn install(workspace: &Path, bin: &str) -> Result<Installed> {
 /// `bin`, creating the file and its folder when missing, and rewrites an
 /// existing hippo hook that runs anything else (a bare `hippo` found on
 /// `PATH`, an old path) to run `bin`. Nothing is written when every hook is
-/// there and runs `bin`.
+/// there and runs `bin`. A file that is a symbolic link is written through
+/// to its target ([`write_target`]).
 pub fn install_file(path: &Path, agent: Agent, bin: &str) -> Result<Installed> {
+    let plan = plan_install(path, agent, bin)?;
+    plan.apply()?;
+    Ok(Installed {
+        added: plan.added,
+        updated: plan.updated,
+    })
+}
+
+/// Plans [`install_file`]: the file's text with `agent`'s hooks added or
+/// pointed at `bin`, and what changed. Writes nothing.
+pub fn plan_install(path: &Path, agent: Agent, bin: &str) -> Result<SettingsPlan> {
+    plan_with(path, |tree| {
+        let done = install_tree(tree, path, agent, bin)?;
+        Ok((done.added, done.updated, Vec::new()))
+    })
+}
+
+/// Plans removing `agent`'s hippo hooks from the file at `path`, as
+/// [`uninstall_file`] does. Writes nothing.
+pub fn plan_uninstall(path: &Path, agent: Agent) -> Result<SettingsPlan> {
+    plan_with(path, |tree| {
+        Ok((Vec::new(), Vec::new(), uninstall_tree(tree, agent)))
+    })
+}
+
+/// Plans removing the hippo hooks of every agent in `agents` from the
+/// file at `path` (Claude Code's full hook and its rules-only entry), as
+/// one plan. Writes nothing.
+pub fn plan_uninstall_all(path: &Path, agents: &[Agent]) -> Result<SettingsPlan> {
+    plan_with(path, |tree| {
+        let mut removed: Events = Vec::new();
+        for &agent in agents {
+            for event in uninstall_tree(tree, agent) {
+                if !removed.contains(&event) {
+                    removed.push(event);
+                }
+            }
+        }
+        Ok((Vec::new(), Vec::new(), removed))
+    })
+}
+
+/// Plans a Claude Code profile's full hook: its rules-only entry, if any,
+/// removed, and the three hooks added or pointed at `bin`.
+pub fn plan_claude_full(path: &Path, bin: &str) -> Result<SettingsPlan> {
+    plan_with(path, |tree| {
+        let removed = uninstall_tree(tree, Agent::ClaudeCodeUser);
+        let done = install_tree(tree, path, Agent::ClaudeCode, bin)?;
+        Ok((done.added, done.updated, removed))
+    })
+}
+
+type Events = Vec<&'static str>;
+
+/// Reads the file at `path` (an empty object when missing), lets `change`
+/// edit the tree, and returns the plan: `none` when it changed nothing.
+fn plan_with(
+    path: &Path,
+    change: impl FnOnce(&mut J) -> Result<(Events, Events, Events)>,
+) -> Result<SettingsPlan> {
     let mut tree = read(path)?.unwrap_or(J::Object(Vec::new()));
+    let (added, updated, removed) = change(&mut tree)?;
+    let mut text = String::new();
+    tree.write(&mut text, 0);
+    text.push('\n');
+    let kind = if !added.is_empty() {
+        "add"
+    } else if !updated.is_empty() {
+        "update"
+    } else if !removed.is_empty() {
+        "remove"
+    } else {
+        "none"
+    };
+    Ok(SettingsPlan {
+        path: path.to_path_buf(),
+        change: kind,
+        text,
+        added,
+        updated,
+        removed,
+    })
+}
+
+/// Adds `agent`'s missing hooks to `tree`, or points them at `bin`.
+fn install_tree(tree: &mut J, path: &Path, agent: Agent, bin: &str) -> Result<Installed> {
     let mut done = Installed::default();
     if agent == Agent::Cursor && tree.get("version").is_none() {
-        if let J::Object(entries) = &mut tree {
+        if let J::Object(entries) = tree {
             entries.insert(0, ("version".into(), J::Scalar(Value::from(1))));
         }
     }
     if tree.get("hooks").is_none() {
-        if let J::Object(entries) = &mut tree {
+        if let J::Object(entries) = tree {
             entries.push(("hooks".into(), J::Object(Vec::new())));
         }
     }
@@ -612,16 +809,6 @@ pub fn install_file(path: &Path, agent: Agent, bin: &str) -> Result<Installed> {
         }
         done.added.push(event);
     }
-    if done.is_empty() {
-        return Ok(done);
-    }
-    let mut text = String::new();
-    tree.write(&mut text, 0);
-    text.push('\n');
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| Error::io_at(dir, e))?;
-    }
-    crate::util::write_atomic(path, text.as_bytes())?;
     Ok(done)
 }
 
@@ -652,12 +839,20 @@ pub fn uninstall(workspace: &Path) -> Result<Vec<&'static str>> {
 /// as it was, and nothing is written when none was there. An entry left
 /// with no hooks, and an event left with no entries, go too.
 pub fn uninstall_file(path: &Path, agent: Agent) -> Result<Vec<&'static str>> {
-    let Some(mut tree) = read(path)? else {
+    if read(path)?.is_none() {
         return Ok(Vec::new());
-    };
+    }
+    let plan = plan_uninstall(path, agent)?;
+    plan.apply()?;
+    Ok(plan.removed)
+}
+
+/// Removes `agent`'s hippo hooks from `tree`; returns the events it
+/// removed one from.
+fn uninstall_tree(tree: &mut J, agent: Agent) -> Vec<&'static str> {
     let mut removed = Vec::new();
     let Some(J::Object(events)) = tree.get_mut("hooks") else {
-        return Ok(removed);
+        return removed;
     };
     for &(event, sub) in agent.events() {
         let wanted = agent.suffix(sub);
@@ -679,15 +874,10 @@ pub fn uninstall_file(path: &Path, agent: Agent) -> Result<Vec<&'static str>> {
             removed.push(event);
         }
     }
-    if removed.is_empty() {
-        return Ok(removed);
+    if !removed.is_empty() {
+        events.retain(|(_, v)| !matches!(v, J::Array(items) if items.is_empty()));
     }
-    events.retain(|(_, v)| !matches!(v, J::Array(items) if items.is_empty()));
-    let mut text = String::new();
-    tree.write(&mut text, 0);
-    text.push('\n');
-    crate::util::write_atomic(path, text.as_bytes())?;
-    Ok(removed)
+    removed
 }
 
 /// An agent whose pre-tool hook can run the guard.
@@ -795,27 +985,64 @@ impl GuardAgent {
     }
 }
 
-/// A planned change to one settings file for the guard.
+/// A planned change to one settings file: hippo's session hooks
+/// ([`plan_install`], [`plan_uninstall`]) or the guard's entry
+/// ([`guard_plan`]). Planning writes nothing; [`SettingsPlan::apply`]
+/// writes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GuardPlan {
+pub struct SettingsPlan {
     pub path: PathBuf,
     /// `add`, `update`, `remove` or `none`.
     pub change: &'static str,
     /// The file's text after the change.
     pub text: String,
+    /// The events whose hook the plan adds, points at the binary, or
+    /// removes. The guard's plans leave them empty.
+    pub added: Vec<&'static str>,
+    pub updated: Vec<&'static str>,
+    pub removed: Vec<&'static str>,
 }
 
-impl GuardPlan {
-    /// Writes the plan, creating the folder when missing.
+/// The guard's plan, a [`SettingsPlan`].
+pub type GuardPlan = SettingsPlan;
+
+impl SettingsPlan {
+    /// Writes the plan through a symbolic link to its target
+    /// ([`write_target`]), creating the folder when missing. A plan that
+    /// changes nothing writes nothing.
     pub fn apply(&self) -> Result<()> {
         if self.change == "none" {
             return Ok(());
         }
-        if let Some(dir) = self.path.parent() {
+        let target = write_target(&self.path);
+        if let Some(dir) = target.parent() {
             fs::create_dir_all(dir).map_err(|e| Error::io_at(dir, e))?;
         }
-        crate::util::write_atomic(&self.path, self.text.as_bytes())
+        crate::util::write_atomic(&target, self.text.as_bytes())
     }
+}
+
+/// The file a write to `path` lands in: `path` itself, or, when it is a
+/// symbolic link (a dotfiles repository's settings), the file it points
+/// to, so the link survives the write. A link whose target is missing
+/// resolves to where it points.
+pub fn write_target(path: &Path) -> PathBuf {
+    let mut at = path.to_path_buf();
+    // A chain of links, followed a bounded number of times.
+    for _ in 0..40 {
+        let is_link = fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink());
+        if !is_link {
+            return at;
+        }
+        let Ok(next) = fs::read_link(&at) else {
+            return at;
+        };
+        at = match at.parent() {
+            Some(dir) if next.is_relative() => dir.join(next),
+            _ => next,
+        };
+    }
+    at
 }
 
 /// Whether the settings file at `path` has hippo's guard entry, and its
@@ -911,6 +1138,9 @@ pub fn guard_plan(
         path: path.to_path_buf(),
         change,
         text,
+        added: Vec::new(),
+        updated: Vec::new(),
+        removed: Vec::new(),
     })
 }
 
@@ -920,6 +1150,9 @@ pub fn guard_remove_plan(path: &Path, agent: GuardAgent) -> Result<GuardPlan> {
         path: path.to_path_buf(),
         change: "none",
         text,
+        added: Vec::new(),
+        updated: Vec::new(),
+        removed: Vec::new(),
     };
     let Some(mut tree) = read(path)? else {
         return Ok(none(String::new()));
@@ -957,6 +1190,9 @@ pub fn guard_remove_plan(path: &Path, agent: GuardAgent) -> Result<GuardPlan> {
         path: path.to_path_buf(),
         change: "remove",
         text,
+        added: Vec::new(),
+        updated: Vec::new(),
+        removed: Vec::new(),
     })
 }
 
@@ -965,10 +1201,64 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_file_runs_session_start_only_with_the_workspace_hook() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.json");
-        assert!(!file_runs_session_start(&path), "a missing file");
+    fn the_profile_folders_come_from_the_dirs_given() {
+        let dirs = AgentDirs {
+            user_home: Some(PathBuf::from("/u/me")),
+            claude_config_dir: None,
+            codex_home: None,
+        };
+        assert_eq!(
+            default_claude_profile(&dirs),
+            Some(PathBuf::from("/u/me/.claude"))
+        );
+        let named = AgentDirs {
+            claude_config_dir: Some(PathBuf::from("/work/claude")),
+            ..dirs.clone()
+        };
+        assert_eq!(
+            default_claude_profile(&named),
+            Some(PathBuf::from("/work/claude"))
+        );
+        assert_eq!(default_claude_profile(&AgentDirs::default()), None);
+        assert_eq!(
+            claude_settings_path(Path::new("/work/claude")),
+            PathBuf::from("/work/claude/settings.json")
+        );
+        assert_eq!(
+            cursor_hooks_path(&dirs),
+            Some(PathBuf::from("/u/me/.cursor/hooks.json"))
+        );
+        assert_eq!(
+            gemini_settings_path(&dirs),
+            Some(PathBuf::from("/u/me/.gemini/settings.json"))
+        );
+        assert_eq!(cursor_hooks_path(&AgentDirs::default()), None);
+    }
+
+    #[test]
+    fn a_transcript_names_its_profile() {
+        assert_eq!(
+            claude_profile_dir(Path::new("/u/me/.claude-work/projects/-w-app/s1.jsonl")),
+            Some(PathBuf::from("/u/me/.claude-work"))
+        );
+        // A sub-agent's transcript, one folder deeper.
+        assert_eq!(
+            claude_profile_dir(Path::new(
+                "/u/me/.claude/projects/-w-app/s1/subagents/agent-a.jsonl"
+            )),
+            Some(PathBuf::from("/u/me/.claude"))
+        );
+        // A folder named `projects` below the session folder doesn't count,
+        // and a path with none names no profile.
+        assert_eq!(
+            claude_profile_dir(Path::new("/u/me/.claude/projects/-w-projects/s.jsonl")),
+            Some(PathBuf::from("/u/me/.claude"))
+        );
+        assert_eq!(claude_profile_dir(Path::new("/tmp/s.jsonl")), None);
+    }
+
+    #[test]
+    fn a_text_runs_session_start_only_with_the_workspace_hook() {
         let hook = |command: &str| {
             format!(
                 r#"{{"hooks": {{"SessionStart": [{{"hooks": [{{"type": "command", "command": {}}}]}}]}}}}"#,
@@ -979,14 +1269,103 @@ mod tests {
             (hook("hippo hook session-start"), true),
             (hook("/opt/bin/hippo hook session-start "), true),
             (hook("PATH=\"$PATH:$HOME/.local/bin\"; command -v hippo >/dev/null 2>&1 && hippo hook session-start --plugin 2>/dev/null; exit 0"), false),
+            (hook("hippo hook session-start --rules-only"), false),
             (hook("hippo hook prompt"), false),
             (r#"{"hooks": {"SessionEnd": [{"hooks": [{"type": "command", "command": "hippo hook session-start"}]}]}}"#.to_owned(), false),
             ("not json".to_owned(), false),
             ("[1, 2]".to_owned(), false),
         ] {
-            fs::write(&path, &text).unwrap();
-            assert_eq!(file_runs_session_start(&path), has, "{text}");
+            assert_eq!(text_runs_session_start(&text), has, "{text}");
         }
+    }
+
+    #[test]
+    fn only_hippo_at_hippo_set_true_enables_the_plugin() {
+        for (text, on) in [
+            (r#"{"enabledPlugins": {"hippo@hippo": true}}"#, true),
+            (r#"{"enabledPlugins": {"hippo@hippo": false}}"#, false),
+            (r#"{"enabledPlugins": {"other@x": true}}"#, false),
+            (r#"{"enabledPlugins": {"hippo@other": true}}"#, false),
+            (r#"{"enabledPlugins": {"hippo@hippo": "true"}}"#, false),
+            (r#"{}"#, false),
+            ("not json", false),
+        ] {
+            assert_eq!(text_enables_plugin(text), on, "{text}");
+        }
+    }
+
+    #[test]
+    fn row_agents_carry_the_log_names() {
+        for a in RowAgent::ALL {
+            assert_eq!(serde_json::to_value(a).unwrap(), Value::from(a.as_str()));
+        }
+        assert_eq!(RowAgent::OpenCode.as_str(), "opencode");
+    }
+
+    #[test]
+    fn an_agent_is_excluded_by_its_whole_transcript_folder() {
+        let home = PathBuf::from("/u/me");
+        let dirs = AgentDirs {
+            user_home: Some(home.clone()),
+            claude_config_dir: None,
+            codex_home: Some(home.join(".codex")),
+        };
+        let cfg = |roots: &[&str]| {
+            let mut c = crate::config::Config::defaults_in(Path::new("/h"));
+            c.exclude_roots = roots.iter().map(|r| (*r).to_owned()).collect();
+            c
+        };
+        let work = home.join(".claude-work");
+        let cc =
+            |c: &crate::config::Config| is_excluded(c, &dirs, RowAgent::ClaudeCode, Some(&work));
+        assert!(!cc(&cfg(&[])));
+        assert!(cc(&cfg(&["/u/me/.claude-work"])), "the profile");
+        assert!(
+            cc(&cfg(&["/u/me/.claude-work/projects"])),
+            "its projects folder"
+        );
+        assert!(cc(&cfg(&["/u/me"])), "above it");
+        assert!(
+            !cc(&cfg(&["/u/me/.claude-work/projects/-w-app"])),
+            "one project"
+        );
+        assert!(!cc(&cfg(&["/u/me/.claude"])), "another profile");
+        let codex = |c: &crate::config::Config| {
+            is_excluded(c, &dirs, RowAgent::Codex, dirs.codex_home.as_deref())
+        };
+        assert!(codex(&cfg(&["/u/me/.codex/sessions"])));
+        assert!(!codex(&cfg(&["/u/me/.codex/sessions/2026"])));
+        assert!(is_excluded(
+            &cfg(&["/u/me/.gemini"]),
+            &dirs,
+            RowAgent::Gemini,
+            None
+        ));
+        assert!(is_excluded(
+            &cfg(&["/u/me/.dsh/sessions"]),
+            &dirs,
+            RowAgent::Dsh,
+            None
+        ));
+        assert!(is_excluded(
+            &cfg(&["/u/me/.cursor"]),
+            &dirs,
+            RowAgent::Cursor,
+            None
+        ));
+        // No profile folder, or no home for a default root: not excluded.
+        assert!(!is_excluded(
+            &cfg(&["/"]),
+            &dirs,
+            RowAgent::ClaudeCode,
+            None
+        ));
+        assert!(!is_excluded(
+            &cfg(&["/"]),
+            &AgentDirs::default(),
+            RowAgent::Gemini,
+            None
+        ));
     }
 
     #[test]

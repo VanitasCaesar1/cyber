@@ -323,7 +323,7 @@ pub fn build(inp: &Inputs<'_>, task: &str) -> Result<Brief> {
         let mut kept: Vec<lessons::Lesson> = lessons::list(&inp.cfg.home)
             .unwrap_or_default()
             .into_iter()
-            .filter(|l| l.status == Status::Kept)
+            .filter(in_force)
             .filter(|l| {
                 l.terms.iter().any(|t| task_terms.contains(t))
                     || ask::terms(&format!("{} {}", l.title, l.rule))
@@ -425,6 +425,13 @@ pub fn assemble_without(brief: &Brief, off: &[String]) -> String {
     assemble(brief, |p| !off.contains(&p.id))
 }
 
+/// A kept rule a brief may offer: kept, and with a scope this hippo can
+/// place (a scope from a newer hippo is not delivered, as in
+/// [`lessons::kept_rules`]).
+fn in_force(l: &lessons::Lesson) -> bool {
+    l.status == Status::Kept && !matches!(l.links.scope, Some(lessons::Scope::Unknown(_)))
+}
+
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod tests {
@@ -505,5 +512,33 @@ mod tests {
         let long = "é".repeat(800);
         let c = cut_bytes(&long, DIGEST_BYTES);
         assert!(c.len() <= DIGEST_BYTES && c.ends_with('…'));
+    }
+
+    #[test]
+    fn a_kept_rule_with_a_scope_from_a_newer_hippo_is_not_offered() {
+        let lesson = |status: &str, scope: Option<&str>| -> lessons::Lesson {
+            let mut v = serde_json::json!({
+                "id": "01JD0000000000000000000000",
+                "kind": "correction",
+                "key": "k",
+                "title": "Use pnpm",
+                "rule": "Use pnpm, never npm.",
+                "target": null,
+                "evidence": [{"session": "s1", "ordinal": 3, "at": "2026-11-10T10:00:00Z", "quote": "q"}],
+                "seen": {"sessions": 2, "profiles": [], "first": "2026-11-10T10:00:00Z", "last": "2026-11-10T10:00:00Z"},
+                "status": status,
+                "created": "2026-11-10T10:00:00Z",
+                "updated": "2026-11-10T10:00:00Z"
+            });
+            if let Some(scope) = scope {
+                v["scope"] = serde_json::json!(scope);
+            }
+            serde_json::from_value(v).expect("a lesson")
+        };
+        assert!(in_force(&lesson("kept", None)));
+        assert!(in_force(&lesson("kept", Some("machine"))));
+        assert!(!in_force(&lesson("kept", Some("team"))));
+        assert!(!in_force(&lesson("shelved", None)));
+        assert!(!in_force(&lesson("pending", None)));
     }
 }

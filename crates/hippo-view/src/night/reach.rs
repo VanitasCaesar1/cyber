@@ -26,21 +26,22 @@ fn starts(path: &Path, a: HookAgent) -> bool {
 /// workspace at `ws_root`.
 pub fn reaches(ws_root: &Path) -> Vec<Reach> {
     let mut out = Vec::new();
+    let dirs = hooks::AgentDirs::from_env();
     if starts(&hooks::settings_path(ws_root), HookAgent::ClaudeCode) {
         out.push(Reach {
             agent: agent("claude-code"),
             how: "at session start",
         });
     }
-    if let Some(home) = hooks::codex_home() {
-        if starts(&hooks::codex_hooks_path(&home), HookAgent::Codex) {
+    if let Some(home) = &dirs.codex_home {
+        if starts(&hooks::codex_hooks_path(home), HookAgent::Codex) {
             out.push(Reach {
                 agent: agent("codex"),
                 how: "at session start, through its hooks",
             });
         }
     }
-    if let Some(p) = hooks::cursor_hooks_path() {
+    if let Some(p) = hooks::cursor_hooks_path(&dirs) {
         if starts(&p, HookAgent::Cursor) {
             out.push(Reach {
                 agent: agent("cursor"),
@@ -48,7 +49,7 @@ pub fn reaches(ws_root: &Path) -> Vec<Reach> {
             });
         }
     }
-    if let Some(p) = hooks::gemini_settings_path() {
+    if let Some(p) = hooks::gemini_settings_path(&dirs) {
         if starts(&p, HookAgent::Gemini) {
             out.push(Reach {
                 agent: agent("gemini"),
