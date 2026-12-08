@@ -38,18 +38,13 @@ pub fn run(args: Args) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The hooks `reaches` reads, from this machine's agent folders. The binary
-/// only decides how project copies compare, which `brief` doesn't read.
+/// The hooks `reaches` reads, from this machine's agent folders; `brief`
+/// reads no project copy, so none is scanned.
 fn delivery(config: &hippo_core::config::Config) -> hippo_view::delivery::Delivery {
-    let bin = hippo_core::hooks::chosen_binary(&config.home)
-        .map(|(path, _)| path)
-        .unwrap_or_default();
-    hippo_view::delivery::load(
+    hippo_view::delivery::load_rows(
         &config.home,
         &hippo_core::hooks::AgentDirs::from_env(),
         config,
-        &bin,
-        time::OffsetDateTime::now_utc(),
     )
 }
 

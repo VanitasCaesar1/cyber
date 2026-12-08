@@ -1,8 +1,8 @@
 //! The hook gaps that need no session (`docs/designs/coverage.md`, Open
 //! gaps): a hook that is missing or broken, and a hooked folder no
 //! `transcript_roots` entry reads. [`fallback_gaps`] reads them from
-//! [`status_all`]'s rows alone, so the doctor, `brief` and the view models
-//! show the same gap the coverage report opens.
+//! [`status_all`]'s rows alone, so the doctor and the view models can show
+//! the same gap the coverage report opens.
 //!
 //! [`gap_texts`] words the first five rows of the table in Open gaps; the
 //! report, which knows the sessions, words the last.
@@ -59,6 +59,20 @@ pub fn row_key(row: &StatusRow) -> String {
             format!("{}:{}", row.agent.as_str(), dir.display())
         }
         _ => row.agent.as_str().to_owned(),
+    }
+}
+
+/// The folder a Claude Code profile's or a Codex home's file was found in,
+/// before links are resolved: the parent of [`StatusRow::file`]. `row.dir`
+/// is the same folder resolved. For the other agents, `row.dir`.
+pub fn found_dir(row: &StatusRow) -> Option<&Path> {
+    match row.agent {
+        RowAgent::ClaudeCode | RowAgent::Codex => row
+            .file
+            .as_deref()
+            .and_then(Path::parent)
+            .or(row.dir.as_deref()),
+        _ => row.dir.as_deref(),
     }
 }
 
@@ -162,18 +176,27 @@ pub fn fallback_gaps(rows: &[StatusRow], cfg: &Config, dirs: &AgentDirs) -> Vec<
         ) {
             continue;
         }
-        let folder = transcript_folder(row.agent, row.dir.as_deref(), dirs);
-        let shown = folder
+        // The folder as found (`~/.claude/projects`) and as resolved
+        // (`row.dir` is canonical): ingest's roots match the found path, so
+        // a profile reached through a link is read when either is covered.
+        let found = transcript_folder(row.agent, found_dir(row), dirs);
+        let resolved = transcript_folder(row.agent, row.dir.as_deref(), dirs);
+        let shown = found
             .as_deref()
+            .or(resolved.as_deref())
             .map(|f| shorten(f, user_home))
             .unwrap_or_default();
+        let covered = |f: &Option<std::path::PathBuf>| {
+            f.as_deref()
+                .is_some_and(|f| crate::adapters::root_covers(cfg, user_home, f))
+        };
         let kind = match row.state {
             RowState::Broken => Some(GapKind::Broken),
             RowState::Missing if row.on_at.is_some() => Some(GapKind::HookMissing),
-            RowState::Installed | RowState::RulesOnly | RowState::Plugin => folder
-                .as_deref()
-                .is_some_and(|f| !crate::adapters::root_covers(cfg, user_home, f))
-                .then_some(GapKind::NotRead),
+            RowState::Installed | RowState::RulesOnly | RowState::Plugin => {
+                let named = found.is_some() || resolved.is_some();
+                (named && !covered(&found) && !covered(&resolved)).then_some(GapKind::NotRead)
+            }
             _ => None,
         };
         let Some(kind) = kind else {
@@ -381,6 +404,28 @@ mod tests {
         assert_eq!(
             t(GapKind::NotRead, 4).0,
             "work profile: hooked, but its sessions aren't read"
+        );
+    }
+
+    #[test]
+    fn a_profile_found_through_a_link_is_read_when_its_found_folder_is() {
+        // `~/.claude` links to `~/dotfiles/claude`: `dir` is resolved, the
+        // file is where it was found, and the default roots match that.
+        let mut r = row(
+            RowAgent::ClaudeCode,
+            "/u/dotfiles/claude",
+            RowState::Installed,
+        );
+        r.file = Some(PathBuf::from("/u/.claude/settings.json"));
+        assert!(gaps(&[r.clone()]).is_empty());
+        // Neither covered: the gap names the folder as found.
+        r.file = Some(PathBuf::from("/x/.claude/settings.json"));
+        r.dir = Some(PathBuf::from("/x/dotfiles/claude"));
+        let got = gaps(&[r]);
+        assert_eq!(got.len(), 1);
+        assert_eq!(
+            got[0].fix,
+            "add /x/.claude/projects to transcript_roots in config.toml"
         );
     }
 }

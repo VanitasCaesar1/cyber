@@ -80,11 +80,20 @@ impl Delivery {
     }
 }
 
+/// Reads the rows and the gaps for the agents' folders in `dirs`, without
+/// the project copies: for a caller that reads no copy, such as `brief`'s
+/// reach. Writes nothing.
+pub fn load_rows(home: &Path, dirs: &AgentDirs, cfg: &Config) -> Delivery {
+    let status = hooks::status_all(home, dirs, cfg);
+    of_rows(status, Vec::new(), dirs, cfg)
+}
+
 /// Reads the rows, the project copies and the gaps for the agents' folders
 /// in `dirs`. `cli_bin` is the hippo the caller runs, the binary each
 /// project copy is compared with (`hooks::chosen_binary`'s path in the
-/// CLI): `hippo-view` never asks which binary is running. Blocks, up to the
-/// copies scan's limit; writes nothing.
+/// CLI): `hippo-view` never asks which binary is running. Blocks while it
+/// lists the folders sessions ran in and scans them, up to the copies
+/// scan's limit; writes nothing.
 ///
 /// `now` is for the coverage report, which looks back from it; nothing
 /// here reads it yet.
@@ -107,6 +116,15 @@ pub fn load(
         &status,
         cli_bin,
     );
+    of_rows(status, copies.listed(), dirs, cfg)
+}
+
+fn of_rows(
+    status: Vec<hooks::StatusRow>,
+    copies: Vec<KeptCopy>,
+    dirs: &AgentDirs,
+    cfg: &Config,
+) -> Delivery {
     let fallback = hooks::fallback_gaps(&status, cfg, dirs)
         .into_iter()
         .map(Gap::from)
@@ -114,7 +132,8 @@ pub fn load(
     let rows = status
         .into_iter()
         .map(|r| Row {
-            reader_dir: hooks::transcript_folder(r.agent, r.dir.as_deref(), dirs),
+            // As found, so it matches the folder the agent's reader names.
+            reader_dir: hooks::transcript_folder(r.agent, hooks::found_dir(&r), dirs),
             agent: r.agent,
             profile: r.profile,
             dir: r.dir,
@@ -125,7 +144,7 @@ pub fn load(
         .collect();
     Delivery {
         rows,
-        copies: copies.listed(),
+        copies,
         fallback,
     }
 }
