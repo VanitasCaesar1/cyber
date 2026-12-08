@@ -10,7 +10,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - **A generator of synthetic history for benchmarks.** `hippo-bench gen --scale S|M|L --seed N <dir>` (a new crate that is never published) writes Claude Code transcripts with sub-agent folders, Codex rollouts and an OpenCode database, all invented and marked synthetic, with failing tool calls, corrections and secret-shaped strings for redaction to remove. The same scale and seed always give the same bytes, so a speed-up can be measured on the same history before and after. Nothing in hippo itself changes.
 - **A `profiling` build profile.** `cargo build --profile profiling -p hippo` builds the release code with line tables and symbols kept, so `sample`, Instruments and `perf` name Rust and SQLite functions instead of showing addresses. Releases still build with `--release`, unchanged.
 - The org brain's shared contracts: `contracts/org/` holds a JSON Schema for each record and body the org hub and hippo exchange, with fixtures both sides test against, and `hippo_core::org` holds their Rust types. Nothing uses them yet ([design](docs/designs/org-contracts.md)).
-- A test that fails if hippo's engine, or any workspace crate but the community feed server, reaches an HTTP or WebSocket crate.
+- A test that fails if hippo's engine, or any workspace crate but `hippo-sync`, reaches an HTTP or WebSocket crate.
 
 ### Changed
 
@@ -34,6 +34,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - **Every scheduled job runs at background priority.** On macOS only the ingest job did, and the cron lines had none. The launchd file for `dev.hippo.dream` now sets `Nice` 10 and `ProcessType` `Background`, both systemd services get `Nice=10`, best-effort IO at priority 7 and `CPUWeight=20`, and the printed cron lines run under `nice -n 10` (and `ionice -c2 -n7` on Linux). `hippo doctor` warns when an installed job file has no `ProcessType`; run `hippo schedule install` to rewrite them.
 - **Releases have a version script and a stricter check.** `scripts/bump-version.sh <old> <new>` moves the version in every file that names it, and `scripts/release.sh <new> --no-build` now also stops when the app's version or a hippo crate in either lock file is wrong, and (run by hand) when the CHANGELOG section for the release is missing or empty or any file still names the previous version, so a mismatch fails before the tag instead of in the tag build.
 - **Ranking the notes for a task does less work.** `hippo context --task`, the first-prompt hook and `hippo brief` made a map of all the words in each note's title, headings, path and first 32 KB, to look up the few stems the task has. They now count only those stems, in one pass over each note, so no map is built per note. The picks and their scores are unchanged, bit for bit; a test compares the new scorer with the old one on generated notes. On a 6 GB index, `hippo context --parts optional --task` went from 32 ms to 24 ms (median of 25 runs).
+
+### Removed
+
+- **The community feed server, `crates/hippo-feed`.** It was a site for packs that was never deployed. It, its fixtures (`fixtures/feed/`) and its local-run guide are gone, and with them the workspace's only web server, async runtime and TLS stack: 115 packages leave `Cargo.lock`, and `cargo build`, `clippy`, `test` and `cargo deny check` no longer compile or audit them. Notes, sessions, packs, the registry and the web theme contract are unchanged; the contract keeps the feed's page names so listed theme packs stay valid. `git checkout 2f75792 -- crates/hippo-feed` restores it from history.
 
 ### Fixed
 

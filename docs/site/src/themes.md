@@ -2,13 +2,13 @@
 
 hippo's web pages take their look from one stylesheet, which is the web theme contract. The registry site and this documentation both use it, with the site theme `registry/site/theme.css`, which gives them the landing page's colours and type. A theme changes the look by setting the contract's custom properties, such as `--hp-page-bg` and `--hp-text`. The full list of properties, class names and rules is in [`docs/themes.md`](https://github.com/VanitasCaesar1/hippo/blob/main/docs/themes.md) in the repository. This page does not repeat it.
 
-The stylesheet and its checks are in the `hippo-theme` crate. No site that lets a reader pick a theme is running: the feed, which would do that, is not deployed ([Limits](limits.md)).
+The stylesheet and its checks are in the `hippo-theme` crate. No site that lets a reader pick a theme is running.
 
 ## Personal CSS
 
 Personal CSS is for you alone. It may be any CSS: set the contract's properties, or write rules against the contract's class names. Use the class names in the contract and not the page's other markup, which can change in any release.
 
-On the feed, a member would save personal CSS in settings and only that member would see it. The feed is not deployed, so there is nowhere to save it today. A small example, in the contract's terms:
+Nothing saves personal CSS today. A small example, in the contract's terms:
 
 ```css
 :root {
@@ -54,7 +54,7 @@ hippo add ./packs/paper
 
 or, from a built index, `hippo add paper --registry registry/out/index.json` ([The registry](registry.md)). hippo copies the files into `.hippo/packs/paper/`, as for any pack. Adding a theme pack changes no page by itself.
 
-Hippo.app lists the desktop themes of the workspace's installed packs in its theme picker (⌘⇧T), beside the built-in themes and your own theme files. The web themes are not used by anything running yet: the feed, which would offer a theme pack to a signed-in member, is not deployed.
+Hippo.app lists the desktop themes of the workspace's installed packs in its theme picker (⌘⇧T), beside the built-in themes and your own theme files. The web themes are used only by the registry site and this documentation.
 
 ## The three first-party theme packs
 

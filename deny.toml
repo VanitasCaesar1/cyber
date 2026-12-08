@@ -6,13 +6,10 @@ allow = [
   "Apache-2.0 WITH LLVM-exception",
   "BSD-2-Clause",
   "BSD-3-Clause",
-  "ISC",
   "Unicode-3.0",
   "Unicode-DFS-2016",
   "Zlib",
   "Unlicense",
-  # webpki-roots 1.x (Mozilla's root certificates, pulled in by ureq): a permissive data licence.
-  "CDLA-Permissive-2.0",
 ]
 
 [advisories]

@@ -1,6 +1,6 @@
 /* hippo registry: the rules its pages need beyond hippo.css. Only the web
    theme contract's custom properties, so a web theme restyles the registry
-   as it restyles the feed. */
+   as it restyles the docs. */
 .hp-pack-box h2,
 .hp-install-box h2 {
   margin: 0;
