@@ -14,7 +14,7 @@
 //! it, and the other sees a time less than [`CLAIM_WINDOW`] old.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
+use std::io::{self, BufRead as _, BufReader, Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -438,10 +438,11 @@ fn first_at(path: &Path) -> Option<OffsetDateTime> {
         #[serde(with = "time::serde::rfc3339")]
         at: OffsetDateTime,
     }
-    fs::read_to_string(path)
-        .ok()?
+    // Stops at the first line that reads, or the first unreadable one.
+    BufReader::new(File::open(path).ok()?)
         .lines()
-        .find_map(|l| serde_json::from_str::<At>(l).ok())
+        .map_while(Result::ok)
+        .find_map(|l| serde_json::from_str::<At>(&l).ok())
         .map(|a| a.at)
 }
 

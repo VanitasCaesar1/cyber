@@ -1068,7 +1068,7 @@ pub(crate) fn kind_of(session: &SessionFacts) -> Kind {
 
 mod measure;
 mod report;
-pub use measure::{measure, Absent, Measure};
+pub use measure::{measure, measure_with, Absent, Measure};
 pub use report::report;
 
 #[cfg(test)]
