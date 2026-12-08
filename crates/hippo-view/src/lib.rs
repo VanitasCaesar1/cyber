@@ -12,11 +12,13 @@
 //! stopped session's work carried on, and [`edition`] makes plain text from
 //! Markdown. [`replay`] and [`correction`] are what `start` and `card` replay
 //! of a session.
+//! [`delivery`] is which hooks reach which agents, and the hook gaps.
 //! [`worddiff`] finds what a dreaming change changed, word by word, and
 //! [`night`] is the night's Morning, Brain and Guard.
 
 pub mod brain;
 pub mod correction;
+pub mod delivery;
 pub mod digest;
 pub mod dreaming;
 pub mod edition;

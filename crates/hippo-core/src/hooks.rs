@@ -42,8 +42,10 @@ use crate::error::{Error, Result};
 
 mod all;
 mod copies;
+mod gaps;
 pub use all::*;
 pub use copies::{project_copies, remove_copies, remove_project_copies, CopyReport, SCAN_LIMIT};
+pub use gaps::*;
 
 /// Each hook event and the `hippo hook` subcommand it runs.
 pub const HOOKS: [(&str, &str); 3] = [
@@ -212,31 +214,36 @@ impl RowAgent {
     }
 }
 
-/// Whether `agent`'s transcript folder is in `exclude_roots`, so the hook
-/// stands aside and ingest reads nothing there. The folder is
-/// `<dir>/projects` for Claude Code (`dir` the profile folder),
-/// `<dir>/sessions` for Codex (`dir` its home), and the adapter's default
-/// root for the others, expanded against `dirs.user_home`. An entry at the
-/// folder or above it excludes it; one deeper, for one project, doesn't.
-/// A folder that can't be named (no `dir`, no home) is not excluded.
-pub fn is_excluded(
-    cfg: &crate::config::Config,
-    dirs: &AgentDirs,
-    agent: RowAgent,
-    dir: Option<&Path>,
-) -> bool {
+/// The folder `agent`'s sessions are written to: `<dir>/projects` for
+/// Claude Code (`dir` the profile folder), `<dir>/sessions` for Codex (`dir`
+/// its home), and the adapter's default root for the others, expanded
+/// against `dirs.user_home`. `None` when it can't be named (no `dir`, no
+/// home).
+pub fn transcript_folder(agent: RowAgent, dir: Option<&Path>, dirs: &AgentDirs) -> Option<PathBuf> {
     use crate::adapters::{cursor, dsh, gemini, opencode};
     let home = dirs.user_home.as_deref();
     let root = |r: &str| crate::config::expand_tilde_in(r, home);
-    let folder = match agent {
+    match agent {
         RowAgent::ClaudeCode => dir.map(|d| d.join("projects")),
         RowAgent::Codex => dir.map(|d| d.join("sessions")),
         RowAgent::Gemini => root(gemini::DEFAULT_ROOT),
         RowAgent::Cursor => root(cursor::DEFAULT_ROOT),
         RowAgent::OpenCode => root(&opencode::default_root()),
         RowAgent::Dsh => root(dsh::DEFAULT_ROOT),
-    };
-    let Some(folder) = folder else {
+    }
+}
+
+/// Whether `agent`'s transcript folder ([`transcript_folder`]) is in
+/// `exclude_roots`, so the hook stands aside and ingest reads nothing
+/// there. An entry at the folder or above it excludes it; one deeper, for
+/// one project, doesn't. A folder that can't be named is not excluded.
+pub fn is_excluded(
+    cfg: &crate::config::Config,
+    dirs: &AgentDirs,
+    agent: RowAgent,
+    dir: Option<&Path>,
+) -> bool {
+    let Some(folder) = transcript_folder(agent, dir, dirs) else {
         return false;
     };
     let excluded: Vec<PathBuf> = cfg.exclude_roots.iter().map(PathBuf::from).collect();

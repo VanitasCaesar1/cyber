@@ -29,13 +29,28 @@ pub fn run(args: Args) -> Result<ExitCode> {
             "off": args.off,
             "block": block,
             "parts": parts(&b, &args.off, &config),
-            "reaches": hippo_view::night::reach::reaches(&workspace.root),
+            "reaches": hippo_view::night::reach::reaches(&delivery(&config)),
         });
         println!("{}", serde_json::to_string(&value)?);
     } else {
         print!("{block}");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// The hooks `reaches` reads, from this machine's agent folders. The binary
+/// only decides how project copies compare, which `brief` doesn't read.
+fn delivery(config: &hippo_core::config::Config) -> hippo_view::delivery::Delivery {
+    let bin = hippo_core::hooks::chosen_binary(&config.home)
+        .map(|(path, _)| path)
+        .unwrap_or_default();
+    hippo_view::delivery::load(
+        &config.home,
+        &hippo_core::hooks::AgentDirs::from_env(),
+        config,
+        &bin,
+        time::OffsetDateTime::now_utc(),
+    )
 }
 
 /// The parts by group, as the app's "Your agents now start with" panel

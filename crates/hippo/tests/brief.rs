@@ -106,7 +106,9 @@ fn the_demo_home_fills_brief_fleet_and_the_night_models() {
     );
     assert!(!b["parts"]["required"].as_array().unwrap().is_empty());
     assert_eq!(b["parts"]["waiting"].as_array().unwrap().len(), 4);
-    assert!(b["reaches"].is_array());
+    // Nothing in the demo's agent folders holds hippo's hook, so no agent
+    // is reached, as before `reaches` read the profiles.
+    assert_eq!(b["reaches"], serde_json::json!([]));
 
     let f = hippo(&home, user.path(), &["fleet", "--json"]);
     assert!(!f["recent"].as_array().unwrap().is_empty());
@@ -116,7 +118,15 @@ fn the_demo_home_fills_brief_fleet_and_the_night_models() {
     let ws = Workspace::load(&cfg).unwrap();
     let now = OffsetDateTime::now_utc();
     let offset = midday_offset();
-    let night = night::load(&cfg, &ws, now, offset).unwrap();
+    let dirs = hippo_core::hooks::AgentDirs {
+        user_home: Some(user.path().to_path_buf()),
+        claude_config_dir: None,
+        codex_home: Some(user.path().join(".codex")),
+    };
+    let bin = Path::new(env!("CARGO_BIN_EXE_hippo"));
+    let delivery = hippo_view::delivery::load(&home, &dirs, &cfg, bin, now);
+    let night = night::load(&cfg, &ws, now, offset, &delivery).unwrap();
+    assert!(night.reaches.is_empty());
 
     let m = to_value(&night.morning).unwrap();
     let pass = &m["pass"];
