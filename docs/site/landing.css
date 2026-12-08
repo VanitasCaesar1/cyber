@@ -146,7 +146,7 @@
   --ok: var(--k-ok); --bad: var(--k-bad); --ok-bg: var(--k-ok-bg); --bad-bg: var(--k-bad-bg); --you-text: var(--k-you-text);
   color-scheme: dark;
 }
-/* the day field: Thursday's plate, the 1.0 section and the questions */
+/* the day field: Thursday's plate, why hippo and the questions */
 .f-day {
   --canvas: var(--day); --pane: var(--day-pane); --surface: var(--day-pane); --inset: var(--day-inset);
   --idle: var(--day-idle); --muted: var(--day-muted); --faint: var(--day-muted);
@@ -638,14 +638,15 @@ a.when:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%
   .compare table:not(:target) + .tbl-more { display: block; }
 }
 
-/* ---------- hippo 1.0 (day): a chip, a heading, one sentence, two tiles of the mockup ---------- */
+/* ---------- why hippo (day): a heading, one sentence, Install, a line on 1.0; what it does as glass cards ---------- */
 .next { background: var(--canvas); padding: 72px 0 72px; overflow: clip; }
 .next .wrap { position: relative; z-index: 2; }
-.chip-draft { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line2); font: 600 var(--f13)/1 var(--sans); color: var(--muted); }
-.next h2 { margin-top: 16px; }
 .next .lead { margin-top: 16px; color: var(--muted); }
-.next .lead a { color: var(--text); }
-/* 1.0's paper, and its five planned parts as glass cards */
+.next-go { margin-top: 28px; }
+.next-more { margin-top: 20px; max-width: 30em; font: 400 var(--f13)/1.5 var(--sans); color: var(--faint); text-wrap: pretty; }
+.next-more a { color: var(--muted); }
+.plan code { font-size: .92em; }
+/* the paper, and what hippo does as glass cards */
 .next-art { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; }
 .na-sun { fill: var(--pink); opacity: .55; }
 .na-sun2 { fill: var(--clay); opacity: .8; }
@@ -778,7 +779,6 @@ a.when:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%
 .story:not([data-story-on]) .stamp-kept { display: none; }
 [data-story-on] .stamp-kept { opacity: 0; scale: 1.35; }
 [data-story-on][data-landed] .stamp-kept { opacity: 1; scale: 1; }
-.chip-draft { margin-bottom: 14px; }
 
 /* ---------- motion the reader causes: the page's arrival, the scroll ---------- */
 @media (prefers-reduced-motion: no-preference) {
