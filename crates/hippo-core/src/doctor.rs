@@ -1721,11 +1721,11 @@ fn records_check(records: &[Session], unreadable: &[String], index: Option<&Inde
         ));
     }
     if let Some(index) = index {
-        match index.turn_counts() {
+        match index.sessions_with_turns() {
             Ok(indexed) => {
                 let mut stale: Vec<&str> = records
                     .iter()
-                    .filter(|record| record.derived && !indexed.contains_key(&record.id))
+                    .filter(|record| record.derived && !indexed.contains(&record.id))
                     .map(|record| record.id.as_str())
                     .collect();
                 stale.sort_unstable();
@@ -2854,11 +2854,23 @@ mod tests {
             file_hash: "h2",
         };
         index.replace_session(&source, &[turn]).unwrap();
+        // A session indexed with no turns does not count as indexed.
+        let empty = SessionSource {
+            id: "no-turns",
+            transcript_path: Path::new("/t/no-turns.jsonl"),
+            ..source
+        };
+        index.replace_session(&empty, &[]).unwrap();
         let stale = Session {
             derived: true,
             ..session("record-only", Some(NOW), None)
         };
         save_session(&s, &stale);
+        let hollow = Session {
+            derived: true,
+            ..session("no-turns", Some(NOW), None)
+        };
+        save_session(&s, &hollow);
         write(
             &s.ws.hippo_dir().join("sessions/unreadable.json"),
             "{not json",
@@ -2872,7 +2884,7 @@ mod tests {
         );
         assert_eq!(status(&r, "session records"), Status::Warn);
         let gaps = detail(&r, "session records");
-        for expected in ["unreadable.json", "record-only"] {
+        for expected in ["unreadable.json", "record-only", "no-turns"] {
             assert!(gaps.contains(expected), "{gaps}");
         }
         // Another project's session has no record, and that is no gap.

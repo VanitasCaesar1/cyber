@@ -30,7 +30,7 @@
 //! (`2026-11-08T03:00:00.000000Z`), so text order is time order even
 //! within a second. Hits and stored turns give those strings back.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -1063,6 +1063,26 @@ impl Index {
         let n: i64 = self
             .conn
             .query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))?;
+        Ok(u64::try_from(n).unwrap_or(0))
+    }
+
+    /// The ids of the sessions that have turns, read from `sessions` alone
+    /// (`first_turn` is null for a session without turns and for a failure).
+    pub fn sessions_with_turns(&self) -> Result<HashSet<String>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT id FROM sessions WHERE first_turn IS NOT NULL")?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// How many sessions have turns, from `sessions` alone.
+    pub fn sessions_with_turns_count(&self) -> Result<u64> {
+        let n: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM sessions WHERE first_turn IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )?;
         Ok(u64::try_from(n).unwrap_or(0))
     }
 
