@@ -12,6 +12,7 @@ use super::shell::{self, exit_code, output_lines, Cwd};
 use crate::index::StoredTurn;
 use crate::lessons::detect::key_terms;
 use crate::session_meta::{classify, TurnKind};
+use crate::util::one_line;
 
 /// How far after a miss the x-ray looks for what followed.
 const FOLLOW_TURNS: u32 = 60;
@@ -127,7 +128,7 @@ pub fn find(turns: &[StoredTurn], notes_roots: &[PathBuf], dir: Option<&Path>) -
             Search {
                 ordinal: t.ordinal,
                 tool: found.tool,
-                query: cut(&found.query, QUERY_CHARS),
+                query: one_line(&found.query, QUERY_CHARS),
                 hits,
                 used: None,
                 follow: None,
@@ -538,14 +539,4 @@ fn hit_files(result: &str, dir: Option<&Path>) -> Vec<String> {
 fn same_file(read: &str, hit: &str) -> bool {
     let read = read.trim_start_matches("./");
     read == hit || hit.ends_with(&format!("/{read}")) || read.ends_with(&format!("/{hit}"))
-}
-
-fn cut(text: &str, max: usize) -> String {
-    let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if one.chars().count() <= max {
-        return one;
-    }
-    let mut s: String = one.chars().take(max - 1).collect();
-    s.push('…');
-    s
 }

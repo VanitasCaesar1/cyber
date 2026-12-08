@@ -466,7 +466,7 @@ pub fn classify(
         if p.label == "session line" {
             continue;
         }
-        let text: Vec<char> = squash(&p.text).chars().collect();
+        let text = crate::dream::validate::squash(&p.text);
         if text.len() < MIN_WHOLE {
             continue;
         }

@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use super::files::check_path;
+use super::first_line;
 use super::manifest::{is_pack_name, RESERVED_NAMES};
 use super::review::PackReview;
 use crate::error::{Error, Result};
@@ -50,11 +51,6 @@ fn check_repo(repo: &str) -> std::result::Result<&str, String> {
 
 fn is_hex(text: &str, len: usize) -> bool {
     text.len() == len && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-/// The reason of a TOML error, without its source excerpt.
-fn first_line(err: toml::de::Error) -> String {
-    err.message().lines().next().unwrap_or_default().to_owned()
 }
 
 /// Reads TOML text with a `protocol` key into `T` (which has no

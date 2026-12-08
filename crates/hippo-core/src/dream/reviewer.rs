@@ -13,11 +13,11 @@ use time::OffsetDateTime;
 
 use crate::config::Config;
 use crate::dream::inputs::turn_line;
-use crate::dream::report::one_line;
 use crate::error::Result;
 use crate::index::SessionTurn;
 use crate::model;
 use crate::records::{ProposalKind, Verdict};
+use crate::util::flatten;
 
 /// What the reviewer sees. There is no `reason`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,7 +120,7 @@ pub fn parse_reply(reply: &str) -> (Verdict, String) {
             _ => {}
         }
     }
-    let reply = one_line(reply);
+    let reply = flatten(reply);
     let shown = match reply.char_indices().nth(200) {
         Some((at, _)) => format!("{}…", &reply[..at]),
         None => reply,

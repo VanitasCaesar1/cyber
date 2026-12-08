@@ -690,7 +690,7 @@ fn lessons_check(cfg: &Config) -> Check {
 /// The agent memories hippo can read rules from and whether each is on
 /// (`docs/designs/remember.md`). Never a problem: a source not asked about
 /// is a warning only while the person has not answered.
-fn rules_check(cfg: &Config, places: &crate::lessons::memory::Places) -> Check {
+fn rules_check(cfg: &Config, places: &crate::hooks::AgentDirs) -> Check {
     use crate::lessons::memory;
     let found = memory::discover(places);
     if found.is_empty() {

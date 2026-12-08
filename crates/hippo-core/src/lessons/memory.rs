@@ -14,6 +14,7 @@ use regex::Regex;
 use serde::Serialize;
 
 use crate::config::Config;
+use crate::hooks::AgentDirs;
 
 use super::detect::one_line;
 
@@ -77,12 +78,8 @@ pub fn state(cfg: &Config, id: &str) -> State {
     }
 }
 
-/// Where to look: the user's home folder, `$CLAUDE_CONFIG_DIR` and
-/// Codex's home, the same folders the hooks use.
-pub use crate::hooks::AgentDirs as Places;
-
 /// The sources on this machine, by directory entries only: no file is read.
-pub fn discover(places: &Places) -> Vec<Source> {
+pub fn discover(places: &AgentDirs) -> Vec<Source> {
     let mut out = Vec::new();
     let mut claude: Vec<(String, PathBuf)> = Vec::new();
     if let Some(home) = &places.user_home {
@@ -478,7 +475,7 @@ mod tests {
         w(".codex/AGENTS.md", "- Never push to main.\n");
         w(".cursor/rules/style.mdc", "- Use tabs.\n");
         w(".gemini/GEMINI.md", "- Keep answers short.\n");
-        let found = discover(&Places {
+        let found = discover(&AgentDirs {
             user_home: Some(h.to_path_buf()),
             claude_config_dir: None,
             codex_home: Some(h.join(".codex")),

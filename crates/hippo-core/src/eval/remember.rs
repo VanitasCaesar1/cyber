@@ -34,7 +34,7 @@ use crate::config::Workspace;
 use crate::context::{self, topic, PartSelection};
 use crate::error::{Error, Result};
 use crate::index::{Index, SessionSource, Turn};
-use crate::lessons::{self, detect, memory, Status};
+use crate::lessons::{self, detect, Status};
 use crate::records::Tool;
 use crate::util::copy_dir;
 
@@ -398,7 +398,7 @@ pub fn run(
             dry_run: false,
             backfill: true,
             max_calls: 200,
-            places: memory::Places {
+            places: crate::hooks::AgentDirs {
                 user_home: Some(user_home.clone()),
                 claude_config_dir: None,
                 codex_home: None,

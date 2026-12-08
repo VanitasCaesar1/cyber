@@ -1343,7 +1343,7 @@ pub struct ScanOptions {
     pub max_calls: usize,
     /// Where agent memories are looked for; only sources the person turned
     /// on are read.
-    pub places: memory::Places,
+    pub places: crate::hooks::AgentDirs,
 }
 
 /// The days of corrections a scan places, when it is not a backfill.

@@ -43,6 +43,7 @@ use crate::error::{Error, Result};
 use crate::records::Tool;
 use crate::redact::{redact, Redacted};
 use crate::scope::StoredScope;
+use crate::util::FIXED_TS;
 
 /// The index's file name inside `$HIPPO_HOME`.
 pub(crate) const FILE_NAME: &str = "index.sqlite";
@@ -1717,12 +1718,9 @@ fn quote_phrase(query: &str) -> String {
 /// The one form the index stores a timestamp in: RFC 3339 in UTC with six
 /// fractional digits and `Z`, fixed width so that text order is time order.
 pub(crate) fn format_ts(ts: OffsetDateTime) -> Result<String> {
-    let fixed = time::macros::format_description!(
-        "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:6]Z"
-    );
     ts.checked_to_offset(UtcOffset::UTC)
         .ok_or_else(|| format!("{ts:?} is out of range in UTC"))
-        .and_then(|utc| utc.format(&fixed).map_err(|e| e.to_string()))
+        .and_then(|utc| utc.format(FIXED_TS).map_err(|e| e.to_string()))
         .map_err(|message| {
             Error::Io(io::Error::new(
                 io::ErrorKind::InvalidInput,

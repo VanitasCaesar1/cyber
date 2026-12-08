@@ -10,7 +10,7 @@ use hippo_core::config;
 use hippo_core::packs::install::{self, AddOutcome};
 use hippo_core::packs::source;
 
-use super::{git_options, print_schedule_warning};
+use super::print_schedule_warning;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -35,7 +35,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
         &workspace,
         &source,
         args.registry.as_deref(),
-        &git_options(),
+        &source::GitOptions::HTTPS,
     )?;
     let report = install::add(&config, &workspace, incoming, args.dry_run)?;
     for line in &report.lines {

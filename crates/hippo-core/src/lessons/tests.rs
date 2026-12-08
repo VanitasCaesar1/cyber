@@ -418,7 +418,7 @@ fn the_scan_reads_failures_and_sessions_without_the_corrections_scan() {
         dry_run: true,
         backfill: false,
         max_calls: 0,
-        places: memory::Places {
+        places: crate::hooks::AgentDirs {
             user_home: None,
             claude_config_dir: None,
             codex_home: None,
@@ -1169,7 +1169,7 @@ fn a_newer_rule_that_reverses_a_kept_one_replaces_it_when_kept() {
             dry_run: false,
             backfill: true,
             max_calls: 10,
-            places: memory::Places::default(),
+            places: crate::hooks::AgentDirs::default(),
         },
     )
     .unwrap();
@@ -1269,7 +1269,7 @@ fn a_rule_in_an_agent_memory_that_is_on_is_reviewed_and_kept_machine_wide() {
         dry_run: false,
         backfill: false,
         max_calls: 10,
-        places: memory::Places {
+        places: crate::hooks::AgentDirs {
             user_home: Some(home.path().to_path_buf()),
             claude_config_dir: None,
             codex_home: None,

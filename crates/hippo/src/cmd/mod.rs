@@ -34,12 +34,9 @@ pub mod stats;
 pub mod view;
 pub mod xray;
 
-use std::time::Duration;
-
 use anyhow::{bail, Result};
 use hippo_core::config::{self, Config, Workspace};
 use hippo_core::packs::install;
-use hippo_core::packs::source::GitOptions;
 
 /// The configuration in `$HIPPO_HOME` and the workspace it names: every
 /// command finds the workspace this way, never from the current directory.
@@ -128,14 +125,6 @@ pub fn load_recovered() -> Result<(Config, Workspace)> {
         println!("{line}");
     }
     Ok((config, workspace))
-}
-
-/// How the CLI runs git: https only, 120 seconds.
-pub fn git_options() -> GitOptions {
-    GitOptions {
-        allow_file: false,
-        timeout: Duration::from_secs(120),
-    }
 }
 
 /// Prints `warning: <text>` when the dream job runs another binary than

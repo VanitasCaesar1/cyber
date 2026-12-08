@@ -13,6 +13,7 @@ use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime};
 
 use super::files::PackFiles;
+use super::first_line;
 use super::manifest;
 use crate::config::Workspace;
 use crate::dream::{self, RunSummary};
@@ -394,11 +395,6 @@ pub fn stub_model(reply: &Path, log: &Path, system_prompt: &str, stdin: &str) ->
         .and_then(|mut file| file.write_all(line.as_bytes()))
         .map_err(|e| Error::io_at(log, e))?;
     Ok(serde_json::json!({"result": text}).to_string())
-}
-
-/// The reason of a TOML error, without its source excerpt.
-fn first_line(err: toml::de::Error) -> String {
-    err.message().lines().next().unwrap_or_default().to_owned()
 }
 
 #[cfg(test)]

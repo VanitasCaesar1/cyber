@@ -16,6 +16,7 @@ use hippo_core::error::Error;
 use hippo_core::index::{Index, SessionTurn};
 use hippo_core::notes::{self, Notes};
 use hippo_core::records::{list_proposals, list_receipts};
+use hippo_core::session_meta;
 use hippo_core::sessions;
 use serde_json::{json, Value};
 use ulid::Ulid;
@@ -159,9 +160,11 @@ fn session(config: &Config, ws: Option<&Workspace>, id: &str, as_json: bool) -> 
     let origin = index
         .sources()?
         .get(id)
-        .map(|(tool, path)| sessions::origin(id, tool, path));
+        .map(|(tool, path)| session_meta::origin(id, tool, path));
     let task = row.as_ref().map_or("", |r| r.task.as_str());
-    if let Some(title) = sessions::title(task, &sessions::openings_of(&turns), origin.as_ref()) {
+    if let Some(title) =
+        session_meta::title(task, &session_meta::openings_of(&turns), origin.as_ref())
+    {
         println!("title: {title}");
     }
     if let Some(origin) = &origin {

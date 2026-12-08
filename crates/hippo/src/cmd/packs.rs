@@ -14,9 +14,10 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use hippo_core::packs::install::{self, Flags, UpdateOptions, UpdatePlan};
+use hippo_core::packs::source::GitOptions;
 use hippo_core::packs::{escape, escape_block, files, testing, validate};
 
-use super::{git_options, load_recovered, print_schedule_warning};
+use super::{load_recovered, print_schedule_warning};
 
 #[derive(clap::Subcommand)]
 pub enum Command {
@@ -124,30 +125,23 @@ pub fn run(command: Command) -> Result<ExitCode> {
     }
 }
 
-/// `text` with every control, line-separator and bidirectional character
-/// written as `\u{..}`, so a file name cannot start a line or move the
-/// cursor.
-fn escaped(text: &str) -> String {
-    escape(text)
-}
-
 fn check(dir: &std::path::Path) -> Result<ExitCode> {
     let (pack, skipped) = match files::read_dir(dir) {
         Ok(read) => read,
         Err(err) => {
-            println!("error {}", escaped(&err.to_string()));
+            println!("error {}", escape(&err.to_string()));
             return Ok(ExitCode::FAILURE);
         }
     };
     for path in &skipped {
-        println!("skipped {}", escaped(path));
+        println!("skipped {}", escape(path));
     }
     let result = validate::validate(&pack);
     for error in &result.errors {
-        println!("error {}", escaped(error));
+        println!("error {}", escape(error));
     }
     for warning in &result.warnings {
-        println!("warning {}", escaped(warning));
+        println!("warning {}", escape(warning));
     }
     if !result.is_ok() {
         return Ok(ExitCode::FAILURE);
@@ -178,20 +172,20 @@ fn test(dir: &std::path::Path, only: Option<&str>) -> Result<ExitCode> {
     let pack = match files::read_dir(dir) {
         Ok((pack, _skipped)) => pack,
         Err(err) => {
-            println!("error {}", escaped(&err.to_string()));
+            println!("error {}", escape(&err.to_string()));
             return Ok(ExitCode::FAILURE);
         }
     };
     let result = validate::validate(&pack);
     for error in &result.errors {
-        println!("error {}", escaped(error));
+        println!("error {}", escape(error));
     }
     let Some(manifest) = result.manifest.as_ref().filter(|_| result.is_ok()) else {
         return Ok(ExitCode::FAILURE);
     };
     if let Some(only) = only {
         if !result.cases.iter().any(|(name, _)| name == only) {
-            println!("error no case named {}", escaped(only));
+            println!("error no case named {}", escape(only));
             return Ok(ExitCode::FAILURE);
         }
     }
@@ -212,10 +206,10 @@ fn test(dir: &std::path::Path, only: Option<&str>) -> Result<ExitCode> {
             Err(err) => vec![err.to_string()],
         };
         if failures.is_empty() {
-            println!("ok {}", escaped(&label));
+            println!("ok {}", escape(&label));
         }
         for failure in &failures {
-            println!("FAIL {}: {}", escaped(&label), escaped(failure));
+            println!("FAIL {}: {}", escape(&label), escape(failure));
         }
         failed |= !failures.is_empty();
     }
@@ -231,14 +225,14 @@ fn list() -> Result<ExitCode> {
     for pack in install::list(&workspace)? {
         println!(
             "{} {} {} {}",
-            escaped(&pack.name),
+            escape(&pack.name),
             pack.version
                 .as_deref()
-                .map_or_else(|| "-".to_owned(), escaped),
+                .map_or_else(|| "-".to_owned(), escape),
             pack.state,
             pack.source
                 .as_deref()
-                .map_or_else(|| "-".to_owned(), escaped)
+                .map_or_else(|| "-".to_owned(), escape)
         );
     }
     Ok(ExitCode::SUCCESS)
@@ -255,7 +249,7 @@ fn print_plan(plan: &UpdatePlan) {
 fn diff(name: &str, git_ref: Option<String>, registry: Option<PathBuf>) -> Result<ExitCode> {
     let (_, workspace) = load_recovered()?;
     let options = UpdateOptions { git_ref, registry };
-    let plan = install::plan_update(&workspace, name, &options, &git_options())?;
+    let plan = install::plan_update(&workspace, name, &options, &GitOptions::HTTPS)?;
     if plan.up_to_date {
         println!("{name} is up to date");
     } else {
@@ -267,7 +261,7 @@ fn diff(name: &str, git_ref: Option<String>, registry: Option<PathBuf>) -> Resul
 fn update(name: &str, options: UpdateOptions, flags: Flags) -> Result<ExitCode> {
     let (config, workspace) = super::load_recovered_for_write()?;
     print_schedule_warning();
-    let plan = install::plan_update(&workspace, name, &options, &git_options())?;
+    let plan = install::plan_update(&workspace, name, &options, &GitOptions::HTTPS)?;
     let up_to_date = plan.up_to_date;
     if !up_to_date {
         print_plan(&plan);

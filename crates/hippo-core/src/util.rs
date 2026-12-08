@@ -1,4 +1,5 @@
 //! Helpers the modules share: SHA-256 in the lowercase hex records use,
+//! the fixed timestamp format, whitespace flattening and one-line cuts,
 //! atomic replacement of a file, and creation that never overwrites.
 
 use std::ffi::OsString;
@@ -9,6 +10,29 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result};
+
+/// The one form the index stores a timestamp in: UTC with six fractional
+/// digits and `Z`, fixed width so that text order is time order.
+pub(crate) const FIXED_TS: &[time::format_description::BorrowedFormatItem<'static>] = time::macros::format_description!(
+    "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:6]Z"
+);
+
+/// `text` with every run of whitespace, line breaks included, as one space.
+pub(crate) fn flatten(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `text` on one line, cut at `max` characters (an ellipsis marks a cut).
+/// Unlike `lessons::detect::one_line` it does not trim before the ellipsis.
+pub(crate) fn one_line(text: &str, max: usize) -> String {
+    let flat = flatten(text);
+    if flat.chars().count() <= max {
+        return flat;
+    }
+    let mut out: String = flat.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
 
 /// SHA-256 of `bytes`.
 pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
@@ -307,5 +331,13 @@ mod tests {
         );
         assert_eq!(fs::read(&path).unwrap(), b"first\n");
         assert!(!temp_beside(&path).unwrap().exists());
+    }
+
+    #[test]
+    fn one_line_flattens_and_cuts() {
+        assert_eq!(flatten(" a \n\t b  c "), "a b c");
+        assert_eq!(one_line("a  b\nc", 5), "a b c");
+        assert_eq!(one_line("abcdef", 4), "abc…");
+        assert_eq!(one_line("abcdef", 0), "…");
     }
 }
