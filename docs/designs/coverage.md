@@ -1062,6 +1062,8 @@ Item 22's tests land with the pull request whose code they test.
 *   **Split:** PR 7 takes the install part of `delivery.rs` (with `Gap`, `Delivery::gaps()` and its no-report fallback, `hooks_commands`, `DryRun` and `parse_dry_run`) and, in hippo-core, `fallback_gaps`, `gap_texts`, `row_label` and `adapters::root_covers`, `manage.rs` with its PR 7 gap rule, `onboarding.rs`, and `reach.rs` with its callers but without `rate` and `last_covered`; PR 9 takes the rest, `doctor_fix` included.
 *   **Why:** Goal 8. The app and, later, `desktop.md`'s screens read hooks and coverage from one place that calls the engine's own functions.
 
+**Amended 2026-12-09: delivery as built.** `delivery::Row.state` is an `Option<RowState>`, as `coverage::Row.state` is, so the report's rows map one to one. `of_session` also gives `None` for a sub-agent's session, which no hook starts, and its `fix` is `None` for a miss no row holds (an automated session's). `Reach.rate` is the plain count of every row of the agent, even under `MEASURED_FROM` sessions; only `delivery::Rate` says `Measuring`. The parts this item names in `manage.rs`, `onboarding.rs` and `home.rs` wait for the new app, since the first one was removed.
+
 #### 25. Hippo.app (`app/hippo-app/src/`) and `app/scripts/demo-home.sh` (Modify)
 
 *   **Type / Scope:** Desktop app (GPUI, macOS) and its demo data.

@@ -38,13 +38,14 @@ pub fn run(args: Args) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The hooks `reaches` reads, from this machine's agent folders; `brief`
-/// reads no project copy, so none is scanned.
+/// The hooks and the coverage `reaches` reads, from this machine's agent
+/// folders; `brief` reads no project copy, so none is scanned.
 fn delivery(config: &hippo_core::config::Config) -> hippo_view::delivery::Delivery {
     hippo_view::delivery::load_rows(
         &config.home,
         &hippo_core::hooks::AgentDirs::from_env(),
         config,
+        time::OffsetDateTime::now_utc(),
     )
 }
 

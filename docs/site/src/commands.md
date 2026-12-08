@@ -187,7 +187,7 @@ Prints the command that resumes a session, with a short handoff. `<id>` is a ful
 hippo brief --task <text> [--off <id>]... [--json]
 ```
 
-The start block for a new agent on a task: required and relevant notes, past sessions and kept rules. `--off <id>` leaves out the part with that id (repeatable; `--json` lists the ids). `--json` prints the parts and the block as one JSON object, with `parts` (the parts that are on, by group: `required`, `picked`, `sessions`, `rules`; the rules still `waiting` in the Inbox; `bytes` per group and in total; the `budget`) and `reaches` (each agent whose hooks file has hippo's session-start hook, and how it gets the block).
+The start block for a new agent on a task: required and relevant notes, past sessions and kept rules. `--off <id>` leaves out the part with that id (repeatable; `--json` lists the ids). `--json` prints the parts and the block as one JSON object, with `parts` (the parts that are on, by group: `required`, `picked`, `sessions`, `rules`; the rules still `waiting` in the Inbox; `bytes` per group and in total; the `budget`) and `reaches` (each agent whose hooks file has hippo's session-start hook, and how it gets the block, with the Claude Code `profiles` it reaches, its coverage `rate` as `covered` and `eligible` sessions over the last 14 days, and `last_covered`, the time a hook run last covered one of its sessions; `rate` and `last_covered` are null until `hippo ingest` has run and the window has opened, and `rate` for an agent with no session to count; `rate` is the plain count even under the 20 sessions `hippo doctor --coverage` waits for before it gives a percentage).
 
 ## hippo init
 

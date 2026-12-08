@@ -415,6 +415,13 @@ impl Row {
         }
     }
 
+    /// The folder the row's file was found in, before links were resolved
+    /// (`hooks::found_dir`): where an agent's reader names its transcript
+    /// folder from.
+    pub fn found_dir(&self) -> Option<&Path> {
+        self.found.as_deref()
+    }
+
     /// The row's key: `<agent>`, or `<agent>:<canonical folder>` for a
     /// Claude Code profile and a Codex home.
     pub fn key(&self) -> String {

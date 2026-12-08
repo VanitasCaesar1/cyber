@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output};
 
 use serde_json::Value;
 
@@ -26,8 +26,9 @@ fn midday_tz() -> String {
     }
 }
 
-fn hippo(home: &Path, user_home: &Path, args: &[&str]) -> Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_hippo"))
+/// Runs `hippo` as a person with `user_home` as their home would.
+fn run(home: &Path, user_home: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_hippo"))
         .args(args)
         .env("TZ", midday_tz())
         .env("HIPPO_HOME", home)
@@ -38,7 +39,11 @@ fn hippo(home: &Path, user_home: &Path, args: &[&str]) -> Value {
         .env("PATH", "/usr/bin:/bin")
         .env_remove("RUST_LOG")
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+fn hippo(home: &Path, user_home: &Path, args: &[&str]) -> Value {
+    let out = run(home, user_home, args);
     assert!(
         out.status.success(),
         "hippo {args:?}: {}",
@@ -112,13 +117,13 @@ fn an_empty_workspace_says_no_pass_has_run() {
     assert_eq!(c["guard_important"], 0);
 }
 
+/// Builds the synthetic demo home (`scripts/demo-home.sh`) in a new folder
+/// under the build's, with `user` as the person's home while it runs. Not
+/// under /var/folders, whose sessions the lessons pass counts as a
+/// program's.
 #[cfg(target_os = "macos")]
-#[test]
-fn the_demo_home_fills_every_view() {
-    // Not under /var/folders, whose sessions the lessons pass counts as a
-    // program's.
+fn build_demo(user: &Path) -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
-    let user = tempfile::tempdir().unwrap();
     let demo = fs::canonicalize(dir.path()).unwrap().join("demo");
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/demo-home.sh");
     let out = Command::new("sh")
@@ -126,9 +131,9 @@ fn the_demo_home_fills_every_view() {
         .arg(&demo)
         .env("HIPPO_BIN", env!("CARGO_BIN_EXE_hippo"))
         .env("TZ", midday_tz())
-        .env("HOME", user.path())
-        .env("CODEX_HOME", user.path().join(".codex"))
-        .env("CLAUDE_CONFIG_DIR", user.path().join(".claude"))
+        .env("HOME", user)
+        .env("CODEX_HOME", user.join(".codex"))
+        .env("CLAUDE_CONFIG_DIR", user.join(".claude"))
         .env("PATH", "/usr/bin:/bin")
         .env_remove("HIPPO_HOME")
         .output()
@@ -138,6 +143,14 @@ fn the_demo_home_fills_every_view() {
         "demo-home.sh: {}",
         String::from_utf8_lossy(&out.stderr)
     );
+    (dir, demo)
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_demo_home_fills_every_view() {
+    let user = tempfile::tempdir().unwrap();
+    let (_dir, demo) = build_demo(user.path());
     let home = demo.join("home");
     let v = |args: &[&str]| hippo(&home, user.path(), args);
 
@@ -198,4 +211,141 @@ fn the_demo_home_fills_every_view() {
     assert_eq!(c["rules_waiting"], 4);
     assert_eq!(c["guard_important"], 2);
     assert!(c["indexed"].is_string());
+}
+
+/// Goal 8's parity test: `delivery::load` in this process reads what the
+/// CLI's `doctor --coverage --json` and `hooks status --all --json` print,
+/// on the demo home, so the view model and the CLI can't drift. The demo's
+/// hook log opens the window three days ago and puts every other line a
+/// minute before now, so the seconds between the two halves change no
+/// count; `days`, the one field that depends on the local offset, is left
+/// out.
+#[cfg(target_os = "macos")]
+#[test]
+fn delivery_load_agrees_with_the_cli_on_the_demo_home() {
+    use hippo_core::config::Config;
+    use hippo_core::hooks::{self, Agent, AgentDirs};
+    use hippo_view::delivery::{self, Rate};
+    use time::OffsetDateTime;
+
+    let user = tempfile::tempdir().unwrap();
+    let (_dir, demo) = build_demo(user.path());
+    let home = demo.join("home");
+    let profiles = demo.join("profiles");
+    let cli_bin = fs::canonicalize(env!("CARGO_BIN_EXE_hippo")).unwrap();
+    // The workspace's own project copy and its shared one: an exact copy
+    // an install removes, and one it keeps.
+    let ws = demo.join("ws");
+    let cli = cli_bin.to_string_lossy();
+    for name in ["settings.local.json", "settings.json"] {
+        let file = ws.join(".claude").join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        hooks::install_file(&file, Agent::ClaudeCode, &cli).unwrap();
+    }
+
+    let dirs = AgentDirs {
+        user_home: Some(profiles.clone()),
+        claude_config_dir: Some(profiles.join(".claude")),
+        codex_home: Some(profiles.join(".codex")),
+    };
+    let cfg = Config::load_in(&home).unwrap();
+    let now = OffsetDateTime::now_utc();
+    let d = delivery::load(&home, &dirs, &cfg, &cli_bin, now);
+
+    let cli_json = |args: &[&str], allowed: &[i32]| -> Value {
+        let out = run(&home, &profiles, args);
+        let code = out.status.code().unwrap();
+        assert!(
+            allowed.contains(&code),
+            "hippo {args:?} exited {code}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    // `doctor --coverage` exits 1 when the rate is under its target.
+    let cov = cli_json(&["doctor", "--coverage", "--json", "--days", "14"], &[0, 1]);
+    let status = cli_json(&["hooks", "status", "--all", "--json"], &[0]);
+
+    // The rate: the counts are equal and there is something to count.
+    let eligible = cov["eligible"].as_u64().unwrap() as usize;
+    let covered = cov["covered"].as_u64().unwrap() as usize;
+    assert!(eligible > 0, "{cov}");
+    let measured = d.measured.as_ref().expect("the demo has a rollup");
+    let want = if eligible >= hippo_core::coverage::MEASURED_FROM {
+        Rate::Share { covered, eligible }
+    } else {
+        Rate::Measuring(eligible)
+    };
+    assert_eq!(measured.rate, want);
+
+    // The rows, unfiltered, by agent and canonical folder.
+    let key = |r: &Value| format!("{}\u{1}{}", r["agent"], r["dir"]);
+    let mut got: Vec<Value> = serde_json::to_value(&d.rows)
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .clone();
+    let mut want_rows: Vec<Value> = cov["rows"].as_array().unwrap().clone();
+    got.sort_by_key(key);
+    want_rows.sort_by_key(key);
+    assert_eq!(got.len(), want_rows.len(), "{got:#?}\n{want_rows:#?}");
+    for (g, w) in got.iter().zip(&want_rows) {
+        assert_eq!(key(g), key(w));
+        assert_eq!(g["state"], w["state"], "{w}");
+        assert_eq!(g["file"], w["file"], "{w}");
+        assert_eq!(g["eligible"], w["eligible"], "{w}");
+        assert_eq!(g["last_covered"], w["last_covered"], "{w}");
+        let missed = w["eligible"]
+            .as_u64()
+            .map(|e| e - w["covered"].as_u64().unwrap());
+        assert_eq!(g["missed"].as_u64(), missed, "{w}");
+    }
+
+    // The misses' sessions and reasons, in the report's order.
+    let misses = |v: &Value| -> Vec<(Value, Value)> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|m| (m["session"].clone(), m["reason"].clone()))
+            .collect()
+    };
+    assert!(!measured.misses.is_empty(), "the demo has misses");
+    assert_eq!(
+        misses(&serde_json::to_value(&measured.misses).unwrap()),
+        misses(&cov["misses"])
+    );
+
+    // The open gaps, and none of them a command that installs everywhere or
+    // in a workspace.
+    let open: Vec<Value> = cov["open"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| {
+            serde_json::json!({
+                "row": o["row"], "sentence": o["sentence"], "menu": o["menu"],
+                "fix": o["fix"], "command": o["command"],
+            })
+        })
+        .collect();
+    assert!(!open.is_empty(), "the demo has gaps");
+    assert_eq!(serde_json::to_value(d.gaps()).unwrap(), Value::Array(open));
+    for gap in d.gaps() {
+        let command = gap.command.unwrap_or_default().join(" ");
+        assert!(
+            command != "hooks install --workspace" && command != "hooks install",
+            "{command}"
+        );
+    }
+
+    // The project copies, exact one with a null `why` included.
+    let by_file = |v: &Value| -> Vec<Value> {
+        let mut all = v.as_array().unwrap().clone();
+        all.sort_by_key(|c| format!("{}{}", c["file"], c["why"]));
+        all
+    };
+    let copies = serde_json::to_value(&d.copies).unwrap();
+    assert_eq!(by_file(&copies), by_file(&status["copies"]));
+    assert!(d.copies.iter().any(|c| c.why.is_none()), "{:#?}", d.copies);
+    assert!(d.copies.iter().any(|c| c.why.is_some()), "{:#?}", d.copies);
 }
