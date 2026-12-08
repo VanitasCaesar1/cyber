@@ -185,10 +185,26 @@ impl Config {
         Self::load_in(&home())
     }
 
+    /// [`Config::load`] for a hook: the home's mode is left alone and
+    /// nothing is printed, so the agent's stderr stays clean and the
+    /// one-time notice waits for the next command that loads the config.
+    pub fn load_quiet() -> Result<Config> {
+        Self::load_quiet_in(&home())
+    }
+
+    /// [`Config::load_in`] without tightening the home or printing.
+    pub fn load_quiet_in(home: &Path) -> Result<Config> {
+        Self::load_with(home, false)
+    }
+
     /// Reads `<home>/config.toml`, records `home`, and expands `~` in
     /// `workspace` and `transcript_roots`. A workspace, when there is one,
     /// must then be an absolute path.
     pub fn load_in(home: &Path) -> Result<Config> {
+        Self::load_with(home, true)
+    }
+
+    fn load_with(home: &Path, tighten: bool) -> Result<Config> {
         let path = home.join("config.toml");
         // Only a missing file means "not set up": a refused read (a
         // privacy prompt) stays an IO error.
@@ -199,7 +215,7 @@ impl Config {
         }
         // A home an older hippo left open to other accounts is closed on
         // the first command that loads it, once.
-        if let Some(old) = crate::perms::tighten_home(home) {
+        if let Some(old) = tighten.then(|| crate::perms::tighten_home(home)).flatten() {
             eprintln!(
                 "hippo: {} was open to other accounts (mode {old:o}); it is 0700 now. \
                  hippo doctor lists files inside that are still readable by others.",
@@ -1060,6 +1076,36 @@ fn toml_escape(text: &str) -> String {
     out
 }
 
+/// The home format this engine knows. A home whose `format.json` holds a
+/// higher one was upgraded by a newer hippo, and the hook stands aside
+/// (`docs/designs/coverage.md`, "`format.json`").
+pub const HOME_FORMAT: u32 = 1;
+
+/// What `$HIPPO_HOME/format.json` says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HomeFormat {
+    pub format: u32,
+    /// The version that last upgraded the home, when the file names it.
+    pub engine: Option<String>,
+}
+
+/// The home's format: `format.json`'s `format` and `engine`. A missing,
+/// unreadable or unparseable file is [`HOME_FORMAT`] with no engine.
+pub fn home_format(home: &Path) -> HomeFormat {
+    #[derive(Deserialize)]
+    struct Raw {
+        format: Option<u32>,
+        engine: Option<String>,
+    }
+    let raw = fs::read_to_string(home.join("format.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Raw>(&t).ok());
+    HomeFormat {
+        format: raw.as_ref().and_then(|r| r.format).unwrap_or(HOME_FORMAT),
+        engine: raw.and_then(|r| r.engine),
+    }
+}
+
 /// Expands a leading `~` or `~/` against `home`. `None` when `path` is
 /// `~` or starts with `~/` and there is no home; any other path comes back
 /// as it is.
@@ -1094,6 +1140,47 @@ fn require_user_home() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_home_format_is_1_unless_format_json_says_otherwise() {
+        let home = tempfile::tempdir().unwrap();
+        let read = || home_format(home.path());
+        assert_eq!(
+            read(),
+            HomeFormat {
+                format: HOME_FORMAT,
+                engine: None
+            }
+        );
+        fs::write(
+            home.path().join("format.json"),
+            r#"{"format": 2, "engine": "1.1.0"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            read(),
+            HomeFormat {
+                format: 2,
+                engine: Some("1.1.0".into())
+            }
+        );
+        fs::write(home.path().join("format.json"), "not json").unwrap();
+        assert_eq!(read().format, HOME_FORMAT);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_quiet_load_leaves_an_open_home_open() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let home = tempfile::tempdir().unwrap();
+        fs::write(home.path().join("config.toml"), "").unwrap();
+        fs::set_permissions(home.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        let mode = || fs::metadata(home.path()).unwrap().permissions().mode() & 0o777;
+        Config::load_quiet_in(home.path()).unwrap();
+        assert_eq!(mode(), 0o755, "the hook leaves it for the next command");
+        Config::load_in(home.path()).unwrap();
+        assert_eq!(mode(), 0o700);
+    }
 
     #[test]
     fn expand_tilde_in_expands_against_the_given_home() {

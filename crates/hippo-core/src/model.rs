@@ -485,6 +485,9 @@ struct Output {
     stderr: Vec<u8>,
 }
 
+/// Set on every model run hippo starts, so its hooks stand aside.
+pub const RUNNER_ENV: &str = "HIPPO_RUNNER";
+
 /// Starts `argv` in `workdir` with `env` (the whole inherited environment
 /// when `None`), writes `stdin`, and waits at most `timeout`. `shown` names
 /// the program in errors.
@@ -510,6 +513,9 @@ fn spawn(
         command.env_clear();
         command.envs(env.iter().map(|(k, v)| (k, v)));
     }
+    // A runner such as `codex exec` runs the user's hooks; this keeps
+    // hippo's own runs out of the hook log and the ask state.
+    command.env(RUNNER_ENV, "1");
     let mut child = command
         .spawn()
         .map_err(|e| Error::Model(spawn_error(shown, &e)))?;
@@ -1095,6 +1101,23 @@ mod tests {
     /// makes no model call. Run by hand before a release with
     /// `cargo test -p hippo-core --lib -- --ignored claude_starts`.
     #[cfg(unix)]
+    #[cfg(unix)]
+    #[test]
+    fn every_model_run_carries_hippo_runner() {
+        let dir = tempfile::tempdir().unwrap();
+        let argv: Vec<String> = ["/bin/sh", "-c", "printf %s \"$HIPPO_RUNNER\""]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        let run = |env: Option<&[(String, String)]>| {
+            let out = spawn(dir.path(), &argv, env, "", Duration::from_secs(10), "sh").unwrap();
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        assert_eq!(run(None), "1", "with the inherited environment");
+        let own = [("PATH".to_owned(), "/usr/bin:/bin".to_owned())];
+        assert_eq!(run(Some(&own)), "1", "with a runner's own environment");
+    }
+
     #[test]
     #[ignore = "needs the real claude on PATH"]
     fn claude_starts_inside_the_sandbox() {

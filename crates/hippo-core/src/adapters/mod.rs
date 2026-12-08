@@ -171,6 +171,19 @@ pub fn descend(entry: &walkdir::DirEntry) -> bool {
         && entry.path().parent().is_some_and(opencode::is_data_dir))
 }
 
+/// The id hippo gives a session that `agent`'s hook names `raw`, the same
+/// id its adapter gives the transcript: Claude Code's as given; Codex's,
+/// Gemini CLI's and Cursor's as `<agent>-<raw>`; OpenCode's and dsh's as
+/// `<agent>-<id part>` ([`dsh::id_part`]). `None` for another agent.
+pub fn session_id(agent: &str, raw: &str) -> Option<String> {
+    match agent {
+        "claude-code" => Some(raw.to_owned()),
+        "codex" | "gemini" | "cursor" => Some(format!("{agent}-{raw}")),
+        "opencode" | "dsh" => Some(format!("{agent}-{}", dsh::id_part(raw))),
+        _ => None,
+    }
+}
+
 /// Whether `dir` equals or lies below one of `excluded`.
 pub fn is_excluded(dir: &Path, excluded: &[PathBuf]) -> bool {
     excluded
@@ -275,6 +288,63 @@ fn push_turn(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hook_names_a_session_as_its_adapter_does() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+        let id = |a: &dyn Adapter, root: &Path, file: &Path| a.parse(root, file).unwrap().id;
+
+        let cc = fixtures.join("claude-code");
+        assert_eq!(
+            session_id("claude-code", "stub-1").as_deref(),
+            Some(id(&claude_code::ClaudeCode, &cc, &cc.join("synthetic.jsonl")).as_str())
+        );
+        let codex = fixtures.join("codex");
+        assert_eq!(
+            session_id("codex", "01900000-c0de-7000-8000-000000000001").as_deref(),
+            Some(
+                id(
+                    &codex::Codex,
+                    &codex,
+                    &codex.join("rollout-synthetic.jsonl")
+                )
+                .as_str()
+            )
+        );
+        let gem = fixtures.join("gemini/.gemini/tmp/work-example");
+        assert_eq!(
+            session_id("gemini", "5e550000-0000-4000-8000-000000000001").as_deref(),
+            Some(
+                id(
+                    &gemini::Gemini,
+                    &gem,
+                    &gem.join("chats/session-2026-11-01T09-00-5e550000.jsonl")
+                )
+                .as_str()
+            )
+        );
+        let dsh_root = fixtures.join("dsh");
+        let s1 = "11111111-1111-4111-8111-111111111111";
+        let log = dsh_root
+            .join("--home-synthetic-shop--")
+            .join(s1)
+            .join("session.v4.jsonl");
+        assert_eq!(
+            session_id("dsh", s1).as_deref(),
+            Some(id(&dsh::Dsh, &dsh_root, &log).as_str())
+        );
+        // An id that isn't a plain file name part is hashed, as the
+        // adapters hash it.
+        assert_eq!(
+            session_id("opencode", "ses/../x"),
+            Some(format!("opencode-{}", dsh::id_part("ses/../x")))
+        );
+        assert!(session_id("opencode", "ses/../x")
+            .unwrap()
+            .starts_with("opencode-h"));
+        assert_eq!(session_id("cursor", "c1").as_deref(), Some("cursor-c1"));
+        assert_eq!(session_id("muse", "x"), None);
+    }
     use std::fs;
 
     use serde_json::json;

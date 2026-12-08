@@ -761,3 +761,28 @@ fn the_origin_reader_takes_the_first_exact_url_key() {
         "no spaces around ="
     );
 }
+
+#[test]
+fn within_gives_the_value_or_times_out() {
+    assert_eq!(within(|| 7, Duration::from_secs(2)), Ok(7));
+    let slow = within(
+        || std::thread::sleep(Duration::from_millis(400)),
+        Duration::from_millis(20),
+    );
+    assert_eq!(slow, Err(TimedOut));
+}
+
+#[test]
+fn the_workspace_is_canonicalised_each_time_or_is_none() {
+    let w = world();
+    let ws = w.base.join("ws");
+    fs::create_dir_all(&ws).unwrap();
+    let link = w.base.join("ws-link");
+    symlink(&ws, &link).unwrap();
+    let mut cfg = crate::config::Config::defaults_in(&w.base.join("hippo-home"));
+    assert_eq!(canonical_workspace(&cfg), None, "none configured");
+    cfg.workspace = Some(link);
+    assert_eq!(canonical_workspace(&cfg), Some(ws.clone()));
+    cfg.workspace = Some(w.base.join("gone"));
+    assert_eq!(canonical_workspace(&cfg), None, "a missing folder");
+}

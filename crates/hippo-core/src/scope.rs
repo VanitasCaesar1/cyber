@@ -21,6 +21,45 @@ use time::OffsetDateTime;
 use crate::org::common::Repo;
 use crate::org::repo::normalise;
 
+/// A read that ran past its deadline ([`within`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimedOut;
+
+impl fmt::Display for TimedOut {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("timed out")
+    }
+}
+
+impl std::error::Error for TimedOut {}
+
+/// Runs `f` on a second thread and waits at most `limit` for it: the one
+/// way the hook reads a session's folder, which can sit on a stalled
+/// network volume. Past the limit the thread is left to finish on its own
+/// and the caller gets [`TimedOut`]; this bounds the wait, not the
+/// process's exit, which a read stuck in the kernel can still hold up.
+pub fn within<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+    limit: std::time::Duration,
+) -> Result<T, TimedOut> {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    std::thread::Builder::new()
+        .name("hippo-within".into())
+        .spawn(move || {
+            let _ = tx.send(f());
+        })
+        .map_err(|_| TimedOut)?;
+    rx.recv_timeout(limit).map_err(|_| TimedOut)
+}
+
+/// The configured workspace's canonical folder, or `None` when none is
+/// configured or it can't be canonicalised (a missing folder, a sleeping
+/// volume). Nothing is cached, so a remounted volume is seen on the next
+/// run.
+pub fn canonical_workspace(cfg: &crate::config::Config) -> Option<PathBuf> {
+    fs::canonicalize(cfg.workspace.as_ref()?).ok()
+}
+
 /// The biggest git file read: a regular file under 64 KiB.
 const SMALL: u64 = 64 * 1024;
 
