@@ -25,7 +25,7 @@ pub fn visible(text: &str) -> String {
 }
 
 /// `text` with every 12-hour time (`6:10pm`, `5am`, `11:30 PM`) written on
-/// the 24-hour clock (`18:10`, `05:00`, `23:30`), as the app writes times
+/// the 24-hour clock (`18:10`, `05:00`, `23:30`), as hippo writes times
 /// everywhere. Anything else is kept.
 pub fn twenty_four(text: &str) -> String {
     let b = text.as_bytes();
@@ -102,25 +102,5 @@ mod tests {
         assert_eq!(twenty_four("12:30 AM and 12pm"), "00:30 and 12:00");
         assert_eq!(twenty_four("resets Thu 01:00"), "resets Thu 01:00");
         assert_eq!(twenty_four("13pm, 4amp, x5pm"), "13pm, 4amp, x5pm");
-    }
-}
-
-/// Names as a list: `a`, `a and b`, `a, b and c`.
-pub fn and_list(names: &[&str]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => (*one).to_owned(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
-}
-
-#[cfg(test)]
-mod and_list_tests {
-    #[test]
-    fn names_join_with_commas_and_one_and() {
-        assert_eq!(super::and_list(&[]), "");
-        assert_eq!(super::and_list(&["a"]), "a");
-        assert_eq!(super::and_list(&["a", "b"]), "a and b");
-        assert_eq!(super::and_list(&["a", "b", "c"]), "a, b and c");
     }
 }

@@ -3,12 +3,8 @@
 mod common;
 
 use std::fs;
-use std::path::PathBuf;
 
-use hippo_core::adapters::Role;
-use hippo_core::dream::{self, RevertState};
-use hippo_core::index::Index;
-use hippo_core::notes;
+use hippo_core::dream::{self};
 use hippo_core::records::Verdict;
 use hippo_view::dreaming;
 use time::macros::date;
@@ -75,98 +71,4 @@ fn no_reports_no_changes() {
     let ws = common::workspace(&env);
     let got = dreaming::load(&ws, &dream::history(&ws).unwrap()).unwrap();
     assert!(got.runs.is_empty() && got.earlier.is_empty() && got.unreadable.is_empty());
-}
-
-#[test]
-fn evidence_not_in_the_index_is_an_error_entry() {
-    let env = common::env();
-    common::note(&env, "brain/a.md", "# A\n");
-    let ws = common::workspace(&env);
-    common::index_with(
-        &env.home,
-        "s1",
-        &[(Role::User, "one"), (Role::Assistant, "two")],
-    );
-    let id = common::ulid_at(NOON, 1);
-    common::proposal(
-        &ws,
-        id,
-        "brain/a.md",
-        "old",
-        "new",
-        &[("s1", 1), ("s1", 9), ("gone", 0), ("s1", 0)],
-    );
-    let history = dream::history(&ws).unwrap();
-    let index = Index::open(&env.home, false).unwrap();
-
-    let view = dreaming::view(&ws, &history, Some(&index), id).unwrap();
-    assert_eq!(view.evidence.len(), 4);
-    assert_eq!(view.evidence[0].as_ref().unwrap().text, "two");
-    assert_eq!(view.evidence[1], Err(("s1".to_owned(), 9)));
-    assert_eq!(view.evidence[2], Err(("gone".to_owned(), 0)));
-    assert_eq!(view.evidence[3].as_ref().unwrap().text, "one");
-
-    // Without an index every turn is missing.
-    let view = dreaming::view(&ws, &history, None, id).unwrap();
-    assert!(view.evidence.iter().all(|e| e.is_err()));
-    assert_eq!(view.evidence.len(), 4);
-
-    assert!(dreaming::view(&ws, &history, None, common::ulid_at(NOON, 99)).is_err());
-}
-
-#[test]
-fn revert_is_none_without_an_applied_confirm_receipt() {
-    let env = common::env();
-    common::note(&env, "brain/a.md", "# A\n");
-    let ws = common::workspace(&env);
-    let id = common::ulid_at(NOON, 1);
-    common::proposal(&ws, id, "brain/a.md", "old", "new", &[]);
-    // A rejection, and a confirmation that wrote nothing.
-    common::receipt(&ws, common::ulid_at(NOON + 1, 2), id, Verdict::Reject, None);
-    common::receipt(
-        &ws,
-        common::ulid_at(NOON + 2, 3),
-        id,
-        Verdict::Confirm,
-        None,
-    );
-    let history = dream::history(&ws).unwrap();
-    let view = dreaming::view(&ws, &history, None, id).unwrap();
-    assert_eq!(view.revert, None);
-    assert_eq!(view.change.receipts.len(), 2);
-}
-
-#[test]
-fn revert_follows_the_note() {
-    let env = common::env();
-    let before = "# A\n\nold line\n";
-    let after = "# A\n\nnew line\n";
-    common::note(&env, "brain/a.md", before);
-    let ws = common::workspace(&env);
-    let id = common::ulid_at(NOON, 1);
-    common::proposal(&ws, id, "brain/a.md", "old line", "new line", &[]);
-    let snapshot = notes::snapshot(&ws.root, id, &PathBuf::from("brain/a.md")).unwrap();
-    common::note(&env, "brain/a.md", after);
-    let receipt = common::ulid_at(NOON + 1, 2);
-    common::receipt(
-        &ws,
-        receipt,
-        id,
-        Verdict::Confirm,
-        Some((
-            &hippo_core::hash(before.as_bytes()),
-            &hippo_core::hash(after.as_bytes()),
-            snapshot,
-        )),
-    );
-
-    let view = |ws: &_| {
-        let history = dream::history(ws).unwrap();
-        dreaming::view(ws, &history, None, id).unwrap().revert
-    };
-    assert_eq!(view(&ws), Some(RevertState::Revertible));
-    common::note(&env, "brain/a.md", "# A\n\nedited by hand\n");
-    assert_eq!(view(&ws), Some(RevertState::NoteChanged));
-    fs::remove_file(env.workspace.join("brain/a.md")).unwrap();
-    assert_eq!(view(&ws), Some(RevertState::NoteMissing));
 }

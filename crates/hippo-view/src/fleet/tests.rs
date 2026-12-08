@@ -126,8 +126,6 @@ fn a_turn_in_the_last_two_minutes_is_live_and_a_title_record_is_not_a_turn() {
     assert_eq!(live.profile.as_deref(), Some("default"));
     assert_eq!(live.project.as_deref(), Some("app"));
     assert_eq!(fleet.row("quiet1").unwrap().title, "Thread name");
-    assert_eq!(fleet.counts("default"), (1, 2));
-    assert_eq!(fleet.live().count(), 2);
 }
 
 #[test]
@@ -173,13 +171,11 @@ fn a_usage_limit_ending_is_stopped_and_resumes_on_another_profile() {
         usage: &snap,
     });
     let row = fleet.row("stop1").unwrap();
-    assert!(row.state.needs_resume(), "{:?}", row.state);
     let State::Stopped { reset, .. } = &row.state else {
         unreachable!()
     };
     assert_eq!(reset.as_deref(), Some("resets 18:10"));
     assert_eq!(row.turns, Some(3));
-    assert_eq!(fleet.stopped().count(), 1);
 
     let own = resume(row, Some(&index), None).unwrap();
     assert_eq!(own.command, "cd /w/app && claude --resume stop1");
@@ -413,15 +409,8 @@ fn a_question_is_waiting_and_a_live_row_says_what_it_is_doing() {
         row("lead1").activity.as_deref(),
         Some("2 sub-agents working · 1m")
     );
-    // Needs you: waiting, longest first; waiting rows sort first in Fleet.
-    let needs: Vec<(&str, Why)> = fleet
-        .needs_you()
-        .iter()
-        .map(|n| (n.row.id.as_str(), n.why))
-        .collect();
-    assert_eq!(needs, [("ask1", Why::Waiting), ("ask2", Why::Waiting)]);
+    // Waiting rows sort first in Fleet.
     assert!(fleet.rows[0].state.is_waiting() && fleet.rows[1].state.is_waiting());
-    assert!(fleet.others().all(|r| !r.state.is_waiting()));
 }
 
 #[test]
@@ -486,57 +475,6 @@ fn spans_and_dates_have_one_form() {
 }
 
 #[test]
-fn profile_marks_are_unique_and_hues_do_not_clash() {
-    let ids = identities(&["Ana", "Arlo", "work", "default", "codex", "Andy"]);
-    let mark = |p: &str| ids[p].0.as_str();
-    assert_eq!(mark("Ana"), "An");
-    assert_eq!(mark("Andy"), "Ad");
-    assert_eq!(mark("Arlo"), "Ar");
-    assert_eq!(mark("work"), "Wo");
-    assert_eq!(mark("default"), "De");
-    assert_eq!(mark("codex"), "Co");
-    let mut hues: Vec<usize> = ids.values().map(|v| v.1).collect();
-    hues.sort_unstable();
-    hues.dedup();
-    assert_eq!(hues.len(), 6, "six profiles, six hues");
-    // The same name keeps its mark and hue whatever else is shown with it.
-    let alone = identities(&["work"]);
-    assert_eq!(alone["work"].0, "Wo");
-}
-
-#[test]
-fn rooms_sort_by_the_tighter_window_and_codex_goes_last() {
-    let room = |name: &str, left: Option<f64>, codex: bool| Headroom {
-        profile: name.into(),
-        codex,
-        dir: None,
-        window: usage::WindowState::None,
-        estimate: left.map_or(usage::Estimate::NoEstimate, usage::Estimate::Left),
-        limit: None,
-        limit_from: 0,
-        weekly_until: None,
-        last_seen: None,
-        from_meter: false,
-        meter: None,
-        meter_stale: None,
-        five: None,
-        seven: None,
-    };
-    let rooms = vec![
-        room("codex", Some(1.0), true),
-        room("a", Some(0.23), false),
-        room("b", None, false),
-        room("c", Some(1.0), false),
-        room("d", Some(0.65), false),
-    ];
-    let order: Vec<&str> = ordered_rooms(&rooms)
-        .iter()
-        .map(|h| h.profile.as_str())
-        .collect();
-    assert_eq!(order, ["c", "d", "a", "b", "codex"]);
-}
-
-#[test]
 fn use_next_prefers_a_current_meter_over_an_inferred_full_one() {
     let now = 1_800_000_000_i64;
     let left = |frac: f64, passed: bool| usage::Left {
@@ -577,115 +515,6 @@ fn use_next_prefers_a_current_meter_over_an_inferred_full_one() {
     // Nothing current with 40 % left: the most left wins.
     let rooms = vec![guess, low];
     assert_eq!(use_next(&rooms, &[], now).unwrap().profile, "guess");
-}
-
-fn shelf_row(state: State, pulls: Vec<(String, &'static str)>) -> Row {
-    Row {
-        id: "s1".into(),
-        title: "Fix the parser".into(),
-        tool: "claude-code".into(),
-        profile: Some("work".into()),
-        project: Some("demo".into()),
-        client: None,
-        cwd: None,
-        transcript: PathBuf::from("/h/.claude/projects/p/s1.jsonl"),
-        started: None,
-        last: None,
-        turns: Some(3),
-        agents: Some(0),
-        edits: 1,
-        state,
-        pulls,
-        claims: Claims::default(),
-        activity: None,
-        activity_last: false,
-        call: None,
-        turn: None,
-        changed: Vec::new(),
-        branch: None,
-        lines: None,
-        tasks: Vec::new(),
-        merged_elsewhere: Vec::new(),
-        sub: Default::default(),
-        live_subs: Vec::new(),
-        delegated_by: None,
-        asked: None,
-        outcome: None,
-        rules: Vec::new(),
-        plan: None,
-    }
-}
-
-#[test]
-fn a_finished_session_settles_when_its_pulls_merge_or_once_opened() {
-    let at = OffsetDateTime::now_utc();
-    let done = State::Finished { at };
-    let pr = |n: u32| format!("https://github.com/o/r/pull/{n}");
-    let never = |_: &str| false;
-    let always = |_: &str| true;
-
-    // No pull request: settles once opened.
-    assert_eq!(
-        shelf(&shelf_row(done.clone(), vec![]), never),
-        Shelf::ToReview
-    );
-    assert_eq!(
-        shelf(&shelf_row(done.clone(), vec![]), always),
-        Shelf::Settled
-    );
-
-    // Opened and still open: to review, opened or not.
-    let open = shelf_row(done.clone(), vec![(pr(1), "opened")]);
-    assert_eq!(shelf(&open, always), Shelf::ToReview);
-
-    // Merged by itself, or by another session.
-    let merged = shelf_row(done.clone(), vec![(pr(1), "opened"), (pr(1), "merged")]);
-    assert_eq!(shelf(&merged, never), Shelf::Settled);
-    let mut elsewhere = shelf_row(done.clone(), vec![(pr(1), "opened"), (pr(2), "opened")]);
-    elsewhere.merged_elsewhere = vec![pr(1)];
-    assert_eq!(shelf(&elsewhere, always), Shelf::ToReview, "one still open");
-    elsewhere.merged_elsewhere.push(pr(2));
-    assert_eq!(shelf(&elsewhere, never), Shelf::Settled);
-
-    // Waiting, limited and live sessions never settle.
-    let waiting = State::Waiting {
-        at,
-        asked: Some("Which one?".into()),
-        plan: false,
-    };
-    assert_eq!(shelf(&shelf_row(waiting, vec![]), always), Shelf::NeedsYou);
-    let limited = State::Stopped {
-        reset: None,
-        at,
-        carried_on: false,
-    };
-    assert_eq!(shelf(&shelf_row(limited, vec![]), always), Shelf::NeedsYou);
-    let carried = State::Stopped {
-        reset: None,
-        at,
-        carried_on: true,
-    };
-    assert_eq!(shelf(&shelf_row(carried, vec![]), always), Shelf::Settled);
-    assert_eq!(
-        shelf(&shelf_row(State::Live, vec![]), never),
-        Shelf::Working
-    );
-    // An unverified claim is a hint on the row, not a reason to need you.
-    let mut claimed = shelf_row(done, vec![]);
-    claimed.claims.unverified = 1;
-    assert_eq!(shelf(&claimed, never), Shelf::ToReview);
-}
-
-#[test]
-fn line_totals_say_they_are_summed_from_edits() {
-    let t = LineTotals {
-        added: 429,
-        removed: 215,
-        files: 4,
-        uncounted: 1,
-    };
-    assert_eq!(t.counts(), "+429 −215");
-    assert_eq!(t.note(), "4 files, from its edits · 1 rewrite not counted");
 }
 
 #[test]
@@ -748,32 +577,6 @@ fn a_file_both_a_session_and_its_sub_agents_edited_counts_once() {
 }
 
 #[test]
-fn a_run_from_the_index_lists_its_calls_newest_first() {
-    let st = |role: &str, tool: Option<&str>, text: &str| hippo_core::index::StoredTurn {
-        ordinal: 0,
-        role: role.to_owned(),
-        ts: "2026-11-08T04:00:00Z".to_owned(),
-        tool_name: tool.map(str::to_owned),
-        text: text.to_owned(),
-    };
-    let turns = [
-        st("user", None, "Fix the docs"),
-        st("tool", Some("Read"), r#"Read {"file_path":"/w/README.md"}"#),
-        st("tool", Some("Read"), "1 line"),
-        st(
-            "tool",
-            Some("Edit"),
-            r#"Edit {"file_path":"/w/README.md","old_string":"a","new_string":"b"}"#,
-        ),
-    ];
-    let t = tail::turn_of_stored(&turns);
-    assert_eq!(t.count, 2);
-    assert_eq!(t.calls[0].verb, "Edit");
-    assert!(t.calls[0].running, "no result yet");
-    assert!(!t.calls[1].running);
-}
-
-#[test]
 fn a_sub_agent_its_client_says_finished_ends_at_its_newest_turn() {
     let dir = tempfile::tempdir().unwrap();
     let sub = dir.path().join("agent-a1.jsonl");
@@ -811,26 +614,6 @@ fn a_sub_agent_its_client_says_finished_ends_at_its_newest_turn() {
         OffsetDateTime::parse("2026-11-10T05:40:00Z", &Rfc3339).ok()
     );
     assert_eq!(t.status.as_deref(), Some("completed"));
-}
-
-#[test]
-fn a_sub_task_with_no_end_is_not_running_for_days() {
-    let now = OffsetDateTime::now_utc();
-    let t = |hours: i64| SubTask {
-        kind: "bash",
-        title: "Wait for the build".into(),
-        started: Some(now - Duration::hours(hours)),
-        ended: None,
-        status: None,
-        child: None,
-        input: None,
-        report: None,
-        tokens: None,
-        tools: None,
-        exit: None,
-    };
-    assert!(t(1).running(&State::Live));
-    assert!(!t(30).running(&State::Live));
 }
 
 /// A dsh log at `<root>/--w-app--/<id>/session.v4.jsonl`: a header, then

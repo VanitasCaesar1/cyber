@@ -493,7 +493,7 @@
     return out;
   }
   /* Of the lines under the pointer, the nearest card out of view they
-     reach (Rust: nearest_out). */
+     reach, as the retired app panned to it. */
   function nearestOut(lines, v, at, cardRect) {
     var best = null;
     lines.forEach(function (l) {

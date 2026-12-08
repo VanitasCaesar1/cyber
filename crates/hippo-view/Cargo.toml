@@ -1,6 +1,6 @@
 [package]
 name = "hippo-view"
-description = "The read models a desktop app and hippo view draw, read through hippo-core, with no window code"
+description = "The read models hippo's brief, fleet, start and view draw, read through hippo-core, with no window code"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,7 +13,6 @@ hippo-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 time.workspace = true
-walkdir.workspace = true
 ulid.workspace = true
 
 [dev-dependencies]

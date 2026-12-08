@@ -3,8 +3,6 @@
 //! Review rows show this instead of the start of the old and new text,
 //! which often read the same.
 
-use std::ops::Range;
-
 /// Products of word counts above this are not aligned word by word: the
 /// whole differing middle shows as one replacement.
 const MAX_CELLS: usize = 250_000;
@@ -37,15 +35,6 @@ pub enum Piece {
     New(String),
     /// Text left out: an ellipsis.
     Cut,
-}
-
-/// How a span of [`layout`]'s text is drawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Mark {
-    /// Removed: struck through.
-    Old,
-    /// Put in.
-    New,
 }
 
 impl WordDiff {
@@ -228,48 +217,61 @@ fn align<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<(u8, &'a str)> {
     out
 }
 
-/// An excerpt as one line of text, and the spans to strike (removed words)
-/// or mark (words put in). A removal followed by its replacement reads
-/// `old → new`.
-pub fn layout(pieces: &[Piece]) -> (String, Vec<(Range<usize>, Mark)>) {
-    let mut text = String::new();
-    let mut marks = Vec::new();
-    let mut prev: Option<&Piece> = None;
-    for (i, p) in pieces.iter().enumerate() {
-        let last = i + 1 == pieces.len();
-        // An ellipsis sits against the text at either end and stands
-        // apart in the middle; a side already cut short needs no second.
-        let sep = match (prev, p) {
-            (None, _) => "",
-            (Some(_), Piece::Cut) if text.ends_with('…') => continue,
-            (Some(_), Piece::Cut) if last => "",
-            (Some(Piece::Cut), _) if i == 1 => "",
-            (Some(Piece::Old(_)), Piece::New(_)) => " → ",
-            _ => " ",
-        };
-        text.push_str(sep);
-        match p {
-            Piece::Same(s) => text.push_str(s),
-            Piece::Cut => text.push('…'),
-            Piece::Old(s) | Piece::New(s) => {
-                let start = text.len();
-                text.push_str(s);
-                let mark = if matches!(p, Piece::Old(_)) {
-                    Mark::Old
-                } else {
-                    Mark::New
-                };
-                marks.push((start..text.len(), mark));
-            }
-        }
-        prev = Some(p);
-    }
-    (text, marks)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ops::Range;
+
+    // `layout` and `Mark` render an excerpt for the assertions below, as the
+    // retired app's diff view drew it.
+
+    /// How a span of [`layout`]'s text is drawn.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Mark {
+        /// Removed: struck through.
+        Old,
+        /// Put in.
+        New,
+    }
+
+    /// An excerpt as one line of text, and the spans to strike (removed words)
+    /// or mark (words put in). A removal followed by its replacement reads
+    /// `old → new`.
+    fn layout(pieces: &[Piece]) -> (String, Vec<(Range<usize>, Mark)>) {
+        let mut text = String::new();
+        let mut marks = Vec::new();
+        let mut prev: Option<&Piece> = None;
+        for (i, p) in pieces.iter().enumerate() {
+            let last = i + 1 == pieces.len();
+            // An ellipsis sits against the text at either end and stands
+            // apart in the middle; a side already cut short needs no second.
+            let sep = match (prev, p) {
+                (None, _) => "",
+                (Some(_), Piece::Cut) if text.ends_with('…') => continue,
+                (Some(_), Piece::Cut) if last => "",
+                (Some(Piece::Cut), _) if i == 1 => "",
+                (Some(Piece::Old(_)), Piece::New(_)) => " → ",
+                _ => " ",
+            };
+            text.push_str(sep);
+            match p {
+                Piece::Same(s) => text.push_str(s),
+                Piece::Cut => text.push('…'),
+                Piece::Old(s) | Piece::New(s) => {
+                    let start = text.len();
+                    text.push_str(s);
+                    let mark = if matches!(p, Piece::Old(_)) {
+                        Mark::Old
+                    } else {
+                        Mark::New
+                    };
+                    marks.push((start..text.len(), mark));
+                }
+            }
+            prev = Some(p);
+        }
+        (text, marks)
+    }
 
     fn shown(old: &str, new: &str, context: usize, changes: usize, words: usize) -> String {
         let (text, marks) = layout(&WordDiff::new(old, new).excerpt(context, changes, words));

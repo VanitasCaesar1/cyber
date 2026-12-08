@@ -80,30 +80,6 @@ pub struct Verdict {
     pub notes: String,
 }
 
-impl Digest {
-    /// The notes the run looked at, each once, in report order.
-    pub fn notes_checked(&self) -> Vec<&str> {
-        let mut out: Vec<&str> = Vec::new();
-        for c in &self.checked {
-            if let Some(n) = c.note.as_deref() {
-                if !out.contains(&n) {
-                    out.push(n);
-                }
-            }
-        }
-        out
-    }
-
-    /// The largest session count any pass read, from `<n> sessions`.
-    pub fn sessions_read(&self) -> usize {
-        self.checked
-            .iter()
-            .filter_map(|c| c.facts.split(' ').next()?.parse().ok())
-            .max()
-            .unwrap_or(0)
-    }
-}
-
 /// Reads a report's text. Never fails: what it cannot place goes to
 /// [`Digest::other`].
 pub fn parse(text: &str) -> Digest {
@@ -354,8 +330,6 @@ mod tests {
             d.checked[1].facts,
             "2 sessions, 1 notes, 172 turns, 0 human-confirmed"
         );
-        assert_eq!(d.notes_checked(), ["notes/A long: name.md", "notes/B.md"]);
-        assert_eq!(d.sessions_read(), 173);
         assert_eq!(
             d.skipped,
             [

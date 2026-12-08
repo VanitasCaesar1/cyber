@@ -5,15 +5,13 @@
 //! replaced, and are grouped by the day in their id.
 
 use std::collections::HashSet;
-use std::io;
 use std::path::PathBuf;
 
 use hippo_core::config::Workspace;
 use hippo_core::dream::report::{self, ReportRun};
-use hippo_core::dream::{revert_state_in, Change, History, RevertState};
-use hippo_core::error::{Error, Result};
-use hippo_core::index::{Index, SessionTurn};
-use hippo_core::records::{Listed, Verdict};
+use hippo_core::dream::{Change, History};
+use hippo_core::error::Result;
+use hippo_core::records::Listed;
 
 use crate::digest::{self, Digest};
 use time::{Date, OffsetDateTime};
@@ -43,19 +41,6 @@ pub struct Run {
     /// Ids it names that have no proposal file and no receipt, as a dry
     /// run's report does.
     pub missing: Vec<Ulid>,
-}
-
-/// One change's tab.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ChangeView {
-    pub change: Change,
-    /// Each evidence turn in the proposal's order; `Err((session, ordinal))`
-    /// for a turn the index does not hold, or for every turn when there is
-    /// no index.
-    pub evidence: Vec<std::result::Result<SessionTurn, (String, u32)>>,
-    /// What may be done with the change's applied confirm receipt; `None`
-    /// when it has none.
-    pub revert: Option<RevertState>,
 }
 
 /// Reads the reports and groups `history`'s changes by them.
@@ -116,65 +101,4 @@ fn day_of(id: Ulid) -> Date {
     let ms = i128::from(id.timestamp_ms());
     OffsetDateTime::from_unix_timestamp_nanos(ms * 1_000_000)
         .map_or(Date::MIN, OffsetDateTime::date)
-}
-
-/// The change `proposal` with its evidence turns and revert state. Fails
-/// when the history holds no such change, or when `revert_state_in` fails.
-pub fn view(
-    ws: &Workspace,
-    history: &History,
-    index: Option<&Index>,
-    proposal: Ulid,
-) -> Result<ChangeView> {
-    let change = history
-        .changes
-        .iter()
-        .find(|c| c.proposal_id == proposal)
-        .ok_or_else(|| {
-            Error::Io(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("no change {proposal}"),
-            ))
-        })?
-        .clone();
-
-    let pairs: Vec<(String, u32)> = change
-        .proposal
-        .record
-        .as_ref()
-        .map(|p| {
-            p.evidence
-                .iter()
-                .map(|e| (e.session.clone(), e.ordinal))
-                .collect()
-        })
-        .unwrap_or_default();
-    let found = match index {
-        Some(index) if !pairs.is_empty() => index.turns(&pairs)?,
-        _ => Vec::new(),
-    };
-    let evidence = pairs
-        .into_iter()
-        .map(|(session, ordinal)| {
-            found
-                .iter()
-                .find(|t| t.session == session && t.ordinal == ordinal)
-                .cloned()
-                .ok_or((session, ordinal))
-        })
-        .collect();
-
-    let applied = change
-        .receipts
-        .iter()
-        .find(|r| r.verdict == Verdict::Confirm && r.applied.is_some() && r.snapshot.is_some());
-    let revert = match applied {
-        Some(receipt) => Some(revert_state_in(ws, history, receipt.id)?),
-        None => None,
-    };
-    Ok(ChangeView {
-        change,
-        evidence,
-        revert,
-    })
 }

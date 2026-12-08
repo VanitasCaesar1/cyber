@@ -64,10 +64,6 @@ impl Span {
     pub fn len(&self) -> Duration {
         self.end - self.start
     }
-
-    pub fn holds(&self, t: OffsetDateTime) -> bool {
-        self.start <= t && t < self.end
-    }
 }
 
 /// A tool call, as the scrubber names the step a session was on.
@@ -97,17 +93,6 @@ pub struct Track {
 }
 
 impl Track {
-    /// Its span of `kind` holding `t`.
-    pub fn at(&self, t: OffsetDateTime, kind: SpanKind) -> Option<&Span> {
-        self.spans.iter().find(|s| s.kind == kind && s.holds(t))
-    }
-
-    /// Its newest step at or before `t`.
-    pub fn step_at(&self, t: OffsetDateTime) -> Option<&StepAt> {
-        let k = self.steps.partition_point(|s| s.at <= t);
-        k.checked_sub(1).map(|k| &self.steps[k])
-    }
-
     /// The time of its spans of `kind`.
     pub fn total(&self, kind: SpanKind) -> Duration {
         self.spans
@@ -115,13 +100,6 @@ impl Track {
             .filter(|s| s.kind == kind)
             .map(Span::len)
             .sum()
-    }
-
-    /// Its calls from `from` up to (not including) `to`.
-    pub fn calls_between(&self, from: OffsetDateTime, to: OffsetDateTime) -> usize {
-        let a = self.steps.partition_point(|s| s.at < from);
-        let b = self.steps.partition_point(|s| s.at < to);
-        b.saturating_sub(a)
     }
 }
 
@@ -145,16 +123,6 @@ pub enum MarkKind {
     Question,
     Limit,
     CarryOn,
-}
-
-impl MarkKind {
-    /// A counted incident of any kind.
-    pub fn is_incident(self) -> bool {
-        matches!(
-            self,
-            MarkKind::Incident | MarkKind::Correction | MarkKind::Destructive
-        )
-    }
 }
 
 /// What a click on a mark opens.
@@ -188,17 +156,6 @@ pub struct Lane {
     pub children: Vec<Track>,
     /// How many children worked in each minute of the day.
     pub running: Vec<u16>,
-}
-
-impl Lane {
-    /// Whether it (or a child) worked at `t`.
-    pub fn working_at(&self, t: OffsetDateTime) -> bool {
-        self.track.at(t, SpanKind::Working).is_some()
-            || self
-                .children
-                .iter()
-                .any(|c| c.at(t, SpanKind::Working).is_some())
-    }
 }
 
 /// The day's line: counts only.
@@ -237,70 +194,6 @@ pub struct Live {
     pub live: bool,
     pub waiting: Option<(OffsetDateTime, Option<String>)>,
     pub stopped: Option<OffsetDateTime>,
-}
-
-/// A working lane at a moment: the step it was on (its own, or a child's
-/// with the child's title), and the session and turn that step is.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OnStep {
-    pub lane: usize,
-    pub session: String,
-    pub ordinal: Option<u32>,
-    pub words: Option<String>,
-}
-
-/// What stood at one minute: the scrubber's panel.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Moment {
-    /// Working lanes (by index) with the step they were on.
-    pub working: Vec<OnStep>,
-    /// Lanes waiting on the person, with how long they had waited.
-    pub waiting: Vec<(usize, Duration)>,
-    /// Lanes at a usage limit.
-    pub limited: Vec<usize>,
-    pub subs_running: usize,
-}
-
-/// What stood at `t`.
-pub fn moment(day: &Day, t: OffsetDateTime) -> Moment {
-    let mut m = Moment::default();
-    for (i, lane) in day.lanes.iter().enumerate() {
-        if let Some(w) = lane.track.at(t, SpanKind::Waiting) {
-            m.waiting.push((i, t - w.start));
-        } else if lane.track.at(t, SpanKind::Limit).is_some() {
-            m.limited.push(i);
-        } else if lane.track.at(t, SpanKind::Working).is_some() {
-            let step = lane.track.step_at(t);
-            m.working.push(OnStep {
-                lane: i,
-                session: lane.track.id.clone(),
-                ordinal: step.map(|s| s.ordinal),
-                words: step.map(|s| s.words.clone()),
-            });
-        } else if let Some(c) = lane
-            .children
-            .iter()
-            .find(|c| c.at(t, SpanKind::Working).is_some())
-        {
-            let step = c.step_at(t);
-            let title = c.title.clone().unwrap_or_else(|| "a sub-agent".to_owned());
-            m.working.push(OnStep {
-                lane: i,
-                session: c.id.clone(),
-                ordinal: step.map(|s| s.ordinal),
-                words: Some(match step {
-                    Some(s) => format!("{title}: {}", s.words),
-                    None => title,
-                }),
-            });
-        }
-        m.subs_running += lane
-            .children
-            .iter()
-            .filter(|c| c.at(t, SpanKind::Working).is_some())
-            .count();
-    }
-    m
 }
 
 fn ts(t: &TurnMark) -> Option<OffsetDateTime> {
@@ -742,8 +635,8 @@ pub fn load(
             });
         }
     }
-    // Counted incidents, from the stored window only: a mark opens its
-    // incident by id, and the app reads incidents from that table.
+    // Counted incidents, from the stored window only: a mark names its
+    // incident by id.
     if let Ok(list) = rollup.incidents(start) {
         for i in list.into_iter().filter(|i| !i.quiet && i.at < end) {
             let Some(k) = lane_for(&i.body.chain.root).or_else(|| lane_for(&i.body.chain.session))
@@ -987,10 +880,6 @@ mod tests {
             ]
         );
         assert_eq!(tr.total(SpanKind::Waiting), Duration::minutes(30));
-        assert_eq!(
-            tr.step_at(at("2026-11-10T09:10:00Z")).unwrap().words,
-            "Run the tests"
-        );
         assert_eq!(tr.first, Some(at("2026-11-10T09:00:00Z")));
     }
 
@@ -1164,83 +1053,6 @@ mod tests {
             k.last().unwrap(),
             &(SpanKind::Working, "00:20".into(), "01:00".into())
         );
-    }
-
-    #[test]
-    fn the_moment_and_the_day_line() {
-        let w = |a: &str, b: &str, kind| Span {
-            start: at(a),
-            end: at(b),
-            kind,
-            strength: 0.5,
-            ordinal: None,
-            asked: None,
-            open: false,
-        };
-        let lane = |id: &str, spans: Vec<Span>, kids: Vec<Track>| Lane {
-            track: Track {
-                id: id.into(),
-                spans,
-                steps: vec![StepAt {
-                    at: at("2026-11-10T09:00:00Z"),
-                    ordinal: 3,
-                    words: "Run the tests".into(),
-                }],
-                ..Track::default()
-            },
-            children: kids,
-            ..Lane::default()
-        };
-        let kid = Track {
-            id: "a-agent-1".into(),
-            title: Some("Crop".into()),
-            spans: vec![w(
-                "2026-11-10T10:00:00Z",
-                "2026-11-10T11:00:00Z",
-                SpanKind::Working,
-            )],
-            ..Track::default()
-        };
-        let lanes = vec![
-            lane(
-                "a",
-                vec![w(
-                    "2026-11-10T09:00:00Z",
-                    "2026-11-10T09:30:00Z",
-                    SpanKind::Working,
-                )],
-                vec![kid],
-            ),
-            lane(
-                "b",
-                vec![w(
-                    "2026-11-10T09:00:00Z",
-                    "2026-11-10T10:30:00Z",
-                    SpanKind::Waiting,
-                )],
-                vec![],
-            ),
-        ];
-        let day = Day {
-            date: at(D0).date(),
-            start: at(D0),
-            end: at(D1),
-            read_at: at(D1),
-            line: day_line(&lanes),
-            lanes,
-        };
-        let m = moment(&day, at("2026-11-10T09:10:00Z"));
-        assert_eq!(m.working[0].words.as_deref(), Some("Run the tests"));
-        assert_eq!((m.working[0].lane, m.working[0].ordinal), (0, Some(3)));
-        assert_eq!(m.waiting, vec![(1, Duration::minutes(10))]);
-        let m = moment(&day, at("2026-11-10T10:15:00Z"));
-        assert_eq!(m.working[0].words.as_deref(), Some("Crop"));
-        assert_eq!(m.working[0].session, "a-agent-1");
-        assert_eq!(m.subs_running, 1);
-        assert_eq!(day.line.waited, Duration::minutes(90));
-        assert_eq!(day.line.work, Duration::minutes(90));
-        assert_eq!(day.line.questions, 1);
-        assert_eq!(day.line.longest.as_ref().unwrap().0, "b");
     }
 
     #[test]
