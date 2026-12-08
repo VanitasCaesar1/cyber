@@ -2,7 +2,6 @@
 //! stderr and exit 1, except where a command says otherwise; `RUST_LOG`
 //! sets the log level (warnings by default).
 
-mod card;
 mod cmd;
 
 use std::process::ExitCode;
@@ -37,7 +36,6 @@ const GROUPS: [(&str, &[&str]); 6] = [
             "view",
             "resume",
             "brief",
-            "card",
         ],
     ),
     (
@@ -123,8 +121,6 @@ enum Command {
     Context(cmd::context::Args),
     /// The start block for a new agent on a task: required and relevant notes, past sessions, kept rules
     Brief(cmd::brief::Args),
-    /// Your agents' day (or --week) as one image to share: numbers and a date, no names
-    Card(cmd::card::Args),
     /// Start or end a declared session record
     #[command(subcommand)]
     Session(cmd::session::Command),
@@ -217,7 +213,6 @@ fn main() -> ExitCode {
         Command::Incidents(args) => cmd::incidents::run(args),
         Command::Context(args) => cmd::context::run(args),
         Command::Brief(args) => cmd::brief::run(args),
-        Command::Card(args) => cmd::card::run(args),
         Command::Session(command) => cmd::session::run(command),
         Command::Hook(command) => return cmd::hook::run(command),
         Command::Hooks(command) => cmd::hooks::run(command),

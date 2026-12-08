@@ -205,7 +205,7 @@ All three groups are built in weeks 1 to 4 and installed together at I2, so the 
 |---|---|
 | #168 | The design. Merged. |
 | #169 | Remove the community feed server and its fixtures. Merged. |
-| #171 | Remove `hippo card`. Before merging, run `scripts/release.sh` once by hand, since it runs only on a tag. |
+| #171 | Remove the `card` command. `scripts/release.sh`, which runs only on a tag, was run once by hand before merging. Merged. |
 | #170 | Move `demo-home.sh` to `scripts/`; `brief` and `fleet` get their own test. Merged. |
 | 6.4 | Remove `hippo view` and the site's live demo, once Stage 5's recording replaces it. |
 | #193 | Remove today's GPUI app (`app/`), its CI and release jobs, `hippo app` and `install.sh --app`'s download (decision 2). Merged. |

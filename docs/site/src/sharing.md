@@ -63,7 +63,7 @@ git commit -m "Stop tracking per-person hippo files"
 
 ## Only your workspace's sessions leave a record
 
-`hippo ingest` indexes every transcript on your machine into your own `$HIPPO_HOME`, so search, the overview, `fleet`, `incidents` and the card see all of your work. It writes a session record into the workspace only for a session that ran inside the workspace's folder (or one of its git worktrees), read, edited or cited one of its notes, or declared itself there through the hooks. A session of another project leaves nothing in the workspace. A workspace written by an older version is cleaned on the next ingest, which says how many records it removed and why. Session records are ignored as well, so even a workspace session's task text stays on your machine.
+`hippo ingest` indexes every transcript on your machine into your own `$HIPPO_HOME`, so search, the overview, `fleet` and `incidents` see all of your work. It writes a session record into the workspace only for a session that ran inside the workspace's folder (or one of its git worktrees), read, edited or cited one of its notes, or declared itself there through the hooks. A session of another project leaves nothing in the workspace. A workspace written by an older version is cleaned on the next ingest, which says how many records it removed and why. Session records are ignored as well, so even a workspace session's task text stays on your machine.
 
 ## Each person
 

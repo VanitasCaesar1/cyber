@@ -6,7 +6,7 @@ The text lives in `ROADMAP.md` at the root of the repository, and the docs site 
 
 ## What is built
 
-- The core and CLI: an index of Claude Code, Codex, Cursor, Gemini CLI, DeepSeek Harness (`dsh`), OpenCode, Muse Code and Command Code transcripts, `recall` and `ask`, the overview, `fleet`, `incidents`, `xray` and `card`.
+- The core and CLI: an index of Claude Code, Codex, Cursor, Gemini CLI, DeepSeek Harness (`dsh`), OpenCode, Muse Code and Command Code transcripts, `recall` and `ask`, the overview, `fleet`, `incidents` and `xray`.
 - An adapter for DeepSeek Harness (`dsh`): its session logs, compressed or not, with sub-agents and forks ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/dsh-adapter.md)).
 - An adapter for OpenCode: OpenCode 2's SQLite database, read-only and session by session, with sub-agents and forks ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/opencode-adapter.md)).
 - An adapter for Muse Code: its session logs, as Muse 1.4.18 writes them ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/muse-adapter.md)).
@@ -41,7 +41,7 @@ The text lives in `ROADMAP.md` at the root of the repository, and the docs site 
 3. **One memory per person.** One `$HIPPO_HOME` for every profile and agent, with repositories as scopes; today's separate homes merged, with a dry run and an undo.
 4. **Rules that don't pile up.** A rule a second model confirms, backed by your own words in three sessions and naming nothing safety-related, is kept without waiting, shown in a daily digest with its undo. Every other rule waits for you.
 5. **The first ten minutes.** One command from install to the first kept rule, drafted from the history already on the machine.
-6. **Cuts.** The community feed and the first desktop app (Hippo.app) are removed. `hippo card`, `hippo view` and the site's live demo go next; packs and the registry are frozen.
+6. **Cuts.** The community feed, the first desktop app (Hippo.app) and the `card` command are removed. `hippo view` and the site's live demo go next; packs and the registry are frozen.
 7. **Backup and restore.** An encrypted backup in the restic format, in a folder or a bucket you own, with a recovery key you keep; `hippo forget` that reaches the backup; a restore drill in CI.
 8. **Speed.** A measured baseline and budgets that CI holds.
 9. **Memory beyond corrections.** Facts, decisions and open work, each with its own gate; nightly upkeep that finds duplicates, contradictions and facts the code has outgrown; proposed fixes to `CLAUDE.md`, `AGENTS.md` and the agents' own memory, which only you apply.

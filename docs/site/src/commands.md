@@ -1,8 +1,8 @@
 # Commands
 
-`hippo` has 29 commands, in the groups `hippo --help` shows. Run `hippo <command> --help` for the same flags in short form.
+`hippo` has 28 commands, in the groups `hippo --help` shows. Run `hippo <command> --help` for the same flags in short form.
 
-Run `hippo` with no arguments first. With no `config.toml` it prints what `hippo detect` finds and offers to index that history (history only, no notes folder, nothing sent anywhere). On a terminal it asks `Index it now? [Y/n]`; with no terminal it prints `run hippo start --yes to index it` and exits 0. Once hippo is set up, `hippo` on its own runs an incremental ingest when the last one is older than `ingest_interval_minutes`, then shows the last active day: its sessions, merged pull requests, corrections, and three or four commands to try next.
+Run `hippo` with no arguments first. With no `config.toml` it prints what `hippo detect` finds and offers to index that history (history only, no notes folder, nothing sent anywhere). On a terminal it asks `Index it now? [Y/n]`; with no terminal it prints `run hippo start --yes to index it` and exits 0. Once hippo is set up, `hippo` on its own runs an incremental ingest when the last one is older than `ingest_interval_minutes`, then shows the last active day: its sessions, merged pull requests, corrections, and two or three commands to try next.
 
 Commands read `$HIPPO_HOME/config.toml` (by default `~/.hippo/config.toml`) and work on the one workspace named there, never on the current directory. Before setup they print `hippo is not set up yet` and exit 1, naming `hippo` as the way to start. The exceptions are `detect`, `start`, `eval` without `--with-model`, `packs check`, `packs test`, `schedule uninstall` and `schedule status`, which read no configuration (`init` writes it). A history-only setup has no workspace; commands that need notes say so.
 
@@ -29,7 +29,6 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`view`](#hippo-view) | The night's Morning, Brain and Guard, as text or JSON |
 | [`resume`](#hippo-resume) | Print the command that resumes a session, with a short handoff |
 | [`brief`](#hippo-brief) | The start block for a new agent on a task |
-| [`card`](#hippo-card) | The day as one image to share: numbers and a date, no names |
 
 **Notes and dreaming**
 
@@ -189,24 +188,6 @@ hippo brief --task <text> [--off <id>]... [--json]
 ```
 
 The start block for a new agent on a task: required and relevant notes, past sessions and kept rules. `--off <id>` leaves out the part with that id (repeatable; `--json` lists the ids). `--json` prints the parts and the block as one JSON object, with `parts` (the parts that are on, by group: `required`, `picked`, `sessions`, `rules`; the rules still `waiting` in the Inbox; `bytes` per group and in total; the `budget`) and `reaches` (each agent whose hooks file has hippo's session-start hook, and how it gets the block).
-
-## hippo card
-
-```text
-hippo card [--day <YYYY-MM-DD>] [--week] [--out <path>]
-```
-
-Your agents' day as one 1200 x 675 PNG to share, and the same words on stdout. It shows the work time the overview shows, the threads and sub-agents, the pull requests merged, how long the agents waited on you and over how many questions, and how many times you corrected them. Nothing else: no project, session title, path, repository, account or profile name is ever drawn or printed, only numbers and a date. It reads the index and the rollup, calls no model and sends nothing anywhere.
-
-| Flag | Meaning |
-|---|---|
-| `--day <date>` | The day, in local time. Default: the day the overview shows (today, or the last day with a session). |
-| `--week` | The seven days that end on that day. Work time, wait and questions are summed day by day; threads, sub-agents, pull requests and corrections are counted once over the seven days. |
-| `--out <path>` | Where to write the PNG. Default: `$HIPPO_HOME/cards/card-<date>.png` (`card-week-<date>.png`), or the system temporary folder when that folder is inside a git repository. |
-
-Corrections count on any day, however old. `hippo incidents` keeps the last 14 days ready; for a day before them the card finds the corrections again from the rollup as it runs, and writes nothing.
-
-A day with no session prints the last active day and exits 1. The card is drawn with an embedded subset of DejaVu Sans, so it looks the same on every machine; the font's licence is `LICENSE-DejaVu.txt` beside the binary in a release.
 
 ## hippo init
 

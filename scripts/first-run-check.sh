@@ -154,14 +154,6 @@ lacks "| problem |"
 has "dsh logs | ok"
 has "OpenCode database | ok"
 
-# The card: numbers and a date, a PNG.
-run "$home" 07-card 0 card --out "$tmp/card.png"
-has "My agents did " "of work" "hippo · one brain for all your coding agents" "(1200 x 675)"
-lacks "tern"
-lacks "Tern"
-[ "$(head -c 8 "$tmp/card.png" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] || fail "hippo card wrote no PNG"
-[ "$(head -c 24 "$tmp/card.png" | tail -c 8 | od -An -tx1 | tr -d ' \n')" = 000004b0000002a3 ] || fail "the card is not 1200 x 675"
-
 # The same session prefix works everywhere.
 for cmd in "show session" xray resume; do
   # shellcheck disable=SC2086

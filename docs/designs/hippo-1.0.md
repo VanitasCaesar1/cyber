@@ -207,7 +207,7 @@ Each goal has a measure. A goal is met when the measure holds on the maintainer'
 *   **How much does the nightly index copy add?** FTS5 merges rewrite pages, so how well restic deduplicates one night's index copy against the last is unknown until measured on the real history (`backup.md`).
 *   **How does a person keep the recovery key?** What does hippo show when it is lost, and should it offer to print or save it at setup (`backup.md`)?
 *   **Does `repeats` count real repeats?** Or also corrections that only share words with an older rule? Stage 2's labelled sample answers this (Goal 8).
-*   **Is `hippo card` kept?** It draws a PNG of one day's numbers (1 378 lines plus `tiny-skia`). Agents don't use it; people share it (`cuts.md`).
+*   **Is `hippo card` kept?** Decided: no. It drew a PNG of one day's numbers (1 378 lines plus `tiny-skia`); agents don't use it, and `cuts.md` removes it.
 *   **What start-block budgets do facts and open work get?** 1 500 and 800 bytes are starting guesses (`memory.md`).
 *   **What is the `npx` package's name** on npm (`first-run.md`)?
 *   **What do the agents do with old transcripts?** Confirm Claude Code's `cleanupPeriodDays` default and what the other agents do, for the backup's documentation (`backup.md`).
@@ -1488,7 +1488,7 @@ This stage's labelling and any fix to the metric land right after Stage 1. Its f
 
     Tests that other commands still need move out of `tests/view.rs` first.
 *   **Move** `app/scripts/demo-home.sh` to `scripts/demo-home.sh`, and update `AGENTS.md` (line 6) and `CONTRIBUTING.md`.
-*   **Decide** whether `hippo card` stays.
+*   **Decided:** `hippo card` goes (`cuts.md`).
 *   **Update** the workspace members, `Cargo.lock`, `deny.toml`, `tests/network_crates.rs`, the release scripts, and every document that names a removed part. `cuts.md` lists them.
 *   **Done when** the workspace builds, tests and passes clippy without them, and the pull request reports the lines removed.
 

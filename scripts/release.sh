@@ -9,8 +9,7 @@
 # cargo), x86_64-unknown-linux-musl and aarch64-unknown-linux-musl (static,
 # built with cargo zigbuild, which needs zig on PATH). All four when none is
 # named. For each target it writes hippo-<version>-<target>.tar.gz (a
-# folder of that name holding hippo, LICENSE, README.md and
-# LICENSE-DejaVu.txt, the licence of the card's embedded font) and a .sha256
+# folder of that name holding hippo, LICENSE and README.md) and a .sha256
 # beside it, into $HIPPO_DIST_DIR, else <repository>/../hippo-dist/<version>.
 # When all four tarballs are there, it fills the Homebrew formula
 # (packaging/homebrew/hippo.rb.in) into the same folder.
@@ -145,7 +144,7 @@ if [ "$build" = yes ]; then
     stage=$(mktemp -d "${TMPDIR:-/tmp}/hippo-release.XXXXXX")
     mkdir "$stage/$name"
     cp "$bin" "$stage/$name/hippo"
-    cp "$root/LICENSE" "$root/README.md" "$root/crates/hippo/assets/fonts/LICENSE-DejaVu.txt" "$stage/$name/"
+    cp "$root/LICENSE" "$root/README.md" "$stage/$name/"
     # COPYFILE_DISABLE keeps macOS's tar from adding ._ files.
     (cd "$stage" && COPYFILE_DISABLE=1 tar -czf "$dist/$name.tar.gz" "$name")
     rm -rf "$stage"

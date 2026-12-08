@@ -14,7 +14,7 @@ With no setup yet, `hippo` finds the history your agents left on this machine (C
 hippo start --yes
 ```
 
-hippo writes `~/.hippo/config.toml` (`$HIPPO_HOME/config.toml` if you set `HIPPO_HOME`), indexes the transcripts, and shows the last active day: its sessions, merged pull requests and corrections, then `Try next` with three or four commands that fit your data. Add another folder of transcripts with `hippo start --add-root ~/.claude-work`. To see what is on the machine before indexing, run `hippo detect`.
+hippo writes `~/.hippo/config.toml` (`$HIPPO_HOME/config.toml` if you set `HIPPO_HOME`), indexes the transcripts, and shows the last active day: its sessions, merged pull requests and corrections, then `Try next` with two or three commands that fit your data. Add another folder of transcripts with `hippo start --add-root ~/.claude-work`. To see what is on the machine before indexing, run `hippo detect`.
 
 hippo reads Claude Code and Codex transcripts, DeepSeek Harness (dsh) session logs, OpenCode's database, Muse Code session logs, Command Code sessions, Cursor agent transcripts and Gemini CLI sessions. Any other agent that speaks MCP can still use hippo's notes and search through [`hippo mcp`](mcp.md).
 
