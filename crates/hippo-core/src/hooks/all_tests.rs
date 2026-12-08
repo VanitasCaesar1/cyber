@@ -73,6 +73,7 @@ impl World {
             &self.home,
             &self.dirs,
             &self.cfg,
+            Sources::default(),
             &opts,
             &self.bin,
             None,
@@ -86,7 +87,15 @@ impl World {
             agents: agents.to_vec(),
             ..AllOptions::default()
         };
-        uninstall_with(&self.home, &self.dirs, &self.cfg, &opts, at(LATER)).unwrap()
+        uninstall_with(
+            &self.home,
+            &self.dirs,
+            &self.cfg,
+            Sources::default(),
+            &opts,
+            at(LATER),
+        )
+        .unwrap()
     }
 
     fn status(&self) -> Vec<StatusRow> {
@@ -405,11 +414,22 @@ fn a_dry_run_writes_nothing() {
         dry_run: true,
         ..AllOptions::default()
     };
-    let report = install_with(&w.home, &w.dirs, &w.cfg, &opts, &w.bin, None, at(NOW)).unwrap();
+    let report = install_with(
+        &w.home,
+        &w.dirs,
+        &w.cfg,
+        Sources::default(),
+        &opts,
+        &w.bin,
+        None,
+        at(NOW),
+    )
+    .unwrap();
     assert_eq!(report.written, [claude_settings_path(&profile)]);
     assert!(!claude_settings_path(&profile).exists());
     assert!(!w.home.exists(), "no record, no bin-path, no home");
-    let report = uninstall_with(&w.home, &w.dirs, &w.cfg, &opts, at(NOW)).unwrap();
+    let report =
+        uninstall_with(&w.home, &w.dirs, &w.cfg, Sources::default(), &opts, at(NOW)).unwrap();
     assert_eq!(report.unchanged, [claude_settings_path(&profile)]);
     assert!(!w.home.exists());
 }
@@ -448,7 +468,17 @@ fn a_file_that_cannot_be_written_fails_the_run_after_the_others() {
     fs::write(claude_settings_path(&stuck), "{}\n").unwrap();
     fs::set_permissions(&stuck, fs::Permissions::from_mode(0o500)).unwrap();
     let opts = AllOptions::default();
-    let err = install_with(&w.home, &w.dirs, &w.cfg, &opts, &w.bin, None, at(NOW)).unwrap_err();
+    let err = install_with(
+        &w.home,
+        &w.dirs,
+        &w.cfg,
+        Sources::default(),
+        &opts,
+        &w.bin,
+        None,
+        at(NOW),
+    )
+    .unwrap_err();
     fs::set_permissions(&stuck, fs::Permissions::from_mode(0o700)).unwrap();
     assert!(
         err.to_string()
@@ -621,7 +651,17 @@ fn no_to_one_agent_holds_until_that_agent_is_named() {
         dry_run: true,
         ..AllOptions::default()
     };
-    let dry = install_with(&w.home, &w.dirs, &w.cfg, &opts, &w.bin, None, at(NOW)).unwrap();
+    let dry = install_with(
+        &w.home,
+        &w.dirs,
+        &w.cfg,
+        Sources::default(),
+        &opts,
+        &w.bin,
+        None,
+        at(NOW),
+    )
+    .unwrap();
     assert_eq!(
         dry.turned_on,
         [RowRef {
@@ -704,7 +744,15 @@ fn plugin_profiles_are_those_that_enable_hippos_plugin() {
         dry_run: true,
         ..AllOptions::default()
     };
-    let report = uninstall_with(&w.home, &w.dirs, &w.cfg, &opts, at(LATER)).unwrap();
+    let report = uninstall_with(
+        &w.home,
+        &w.dirs,
+        &w.cfg,
+        Sources::default(),
+        &opts,
+        at(LATER),
+    )
+    .unwrap();
     assert_eq!(report.plugin_profiles, [on]);
 }
 
@@ -843,4 +891,153 @@ fn every_row_agent_names_its_files_and_every_guard_agent_its_row() {
     for guard in GuardAgent::ALL {
         assert_eq!(RowAgent::from(guard).as_str(), guard.name());
     }
+}
+
+// ---------------------------------------------------------------- copies
+
+impl World {
+    fn run(&self, agents: &[RowAgent], yes: bool, dry_run: bool) -> AllReport {
+        let opts = AllOptions {
+            agents: agents.to_vec(),
+            yes,
+            dry_run,
+        };
+        install_with(
+            &self.home,
+            &self.dirs,
+            &self.cfg,
+            Sources::default(),
+            &opts,
+            &self.bin,
+            None,
+            at(NOW),
+        )
+        .unwrap()
+    }
+
+    /// A workspace whose `settings.local.json` holds hippo's three hooks as
+    /// hippo wrote them before the user-level hook; returns that file.
+    fn workspace_with_copy(&mut self) -> PathBuf {
+        let ws = self.base.join("ws");
+        fs::create_dir_all(&ws).unwrap();
+        self.cfg.workspace = Some(ws.clone());
+        let file = crate::hooks::settings_path(&ws);
+        install_file(&file, Agent::ClaudeCode, &self.bin.to_string_lossy()).unwrap();
+        file
+    }
+}
+
+fn holds_hippo(file: &Path) -> bool {
+    fs::read_to_string(file)
+        .unwrap()
+        .contains("hook session-start")
+}
+
+#[test]
+fn only_a_confirmed_install_covering_claude_code_removes_the_workspace_copy() {
+    let mut w = world();
+    w.profile(".claude");
+    let copy = w.workspace_with_copy();
+
+    // Narrowed to another agent: left, and not listed.
+    let codex = w.run(&[RowAgent::Codex], true, false);
+    assert!(codex.removed_copies.is_empty() && codex.kept_copies.is_empty());
+    assert!(holds_hippo(&copy));
+
+    // Not confirmed: listed with no reason, and left.
+    let asked = w.run(&[], false, false);
+    assert!(asked.removed_copies.is_empty());
+    assert_eq!(asked.kept_copies.len(), 3, "{asked:#?}");
+    assert!(asked
+        .kept_copies
+        .iter()
+        .all(|c| c.file == copy && c.why.is_none() && !c.removable));
+    assert!(holds_hippo(&copy));
+
+    // A dry run lists what it would remove and writes nothing.
+    let before = fs::read_to_string(&copy).unwrap();
+    let dry = w.run(&[], false, true);
+    assert_eq!(dry.removed_copies.len(), 3);
+    assert_eq!(fs::read_to_string(&copy).unwrap(), before);
+
+    // Confirmed: removed, and the profile has the full hook.
+    let done = w.run(&[], true, false);
+    let events: Vec<&str> = done
+        .removed_copies
+        .iter()
+        .map(|c| c.event.as_str())
+        .collect();
+    assert_eq!(events, ["SessionStart", "UserPromptSubmit", "SessionEnd"]);
+    assert!(!holds_hippo(&copy));
+    assert!(holds_hippo(&w.user.join(".claude/settings.json")));
+    assert!(w.run(&[], true, false).removed_copies.is_empty());
+}
+
+#[test]
+fn the_workspace_copy_stays_while_a_profile_is_excluded() {
+    let mut w = world();
+    w.profile(".claude");
+    let work = w.profile(".claude-work");
+    let copy = w.workspace_with_copy();
+    w.cfg.exclude_roots = vec![work.join("projects").to_string_lossy().into_owned()];
+    let first = w.run(&[], true, false);
+    assert!(first.removed_copies.is_empty());
+    assert!(first
+        .kept_copies
+        .iter()
+        .all(|c| c.why == Some(KeptWhy::ProfileOff)));
+    assert!(holds_hippo(&copy));
+
+    w.cfg.exclude_roots.clear();
+    let second = w.run(&[], true, false);
+    assert_eq!(second.removed_copies.len(), 3);
+    assert!(!holds_hippo(&copy));
+}
+
+#[test]
+fn a_failed_claude_code_write_removes_no_copy() {
+    let mut w = world();
+    // One profile is written, the other can't be: a copy serves both.
+    let written = w.profile(".claude-work");
+    let profile = w.profile(".claude");
+    let copy = w.workspace_with_copy();
+    let mut perms = fs::metadata(&profile).unwrap().permissions();
+    perms.set_mode(0o555);
+    fs::set_permissions(&profile, perms.clone()).unwrap();
+    let opts = AllOptions {
+        agents: Vec::new(),
+        yes: true,
+        dry_run: false,
+    };
+    let result = install_with(
+        &w.home,
+        &w.dirs,
+        &w.cfg,
+        Sources::default(),
+        &opts,
+        &w.bin,
+        None,
+        at(NOW),
+    );
+    perms.set_mode(0o755);
+    fs::set_permissions(&profile, perms).unwrap();
+    assert!(result.is_err());
+    assert!(holds_hippo(&written.join("settings.json")));
+    assert!(holds_hippo(&copy));
+}
+
+#[test]
+fn an_uninstall_lists_the_copies_it_leaves() {
+    let mut w = world();
+    w.profile(".claude");
+    let copy = w.workspace_with_copy();
+    w.install(&[]);
+    let report = w.uninstall(&[]);
+    assert!(report.removed_copies.is_empty());
+    assert_eq!(report.kept_copies.len(), 3, "{report:#?}");
+    assert!(report
+        .kept_copies
+        .iter()
+        .all(|c| c.file == copy && !c.removable));
+    assert!(holds_hippo(&copy));
 }
