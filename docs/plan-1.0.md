@@ -99,7 +99,7 @@ The real machine is held too: `doctor` warns when the hook log's p95 start time 
 
 | PR | What | Proof |
 |---|---|---|
-| 7d | `hippo-view/src/delivery.rs` (rows, copies, the fallback gaps) and `hooks::fallback_gaps`, with `brief`'s reach read from it, in one PR; `first-run-check.sh`'s scratch folder and profile copies. Item 25 and the app's sheets (`hooks_commands`, the dry-run preview) wait for the new app (decision 2). | `delivery::load` on a fake `AgentDirs` equals `hooks status --all --json`; `brief --json`'s reach unchanged on `demo-home.sh`. |
+| 7d | `hippo-view/src/delivery.rs` (rows, copies, the fallback gaps) and `hooks::fallback_gaps`, with `brief`'s reach read from it, in one PR; `first-run-check.sh`'s scratch folder and profile copies. Item 25 and the app's sheets (`hooks_commands`, the dry-run preview) wait for the new app (decision 2); item 24's `manage.rs` and `onboarding.rs` parts (`setup_gaps`, `doctor_fix`, `step_two_commands`) and PR 9's `home.rs` part no longer apply, since 6.6 removed those models. | `delivery::load` on a fake `AgentDirs` equals `hooks status --all --json`; `brief --json`'s reach unchanged on `demo-home.sh`. |
 | 8 | OpenCode and dsh call `hippo hook session-start --agent …`; the setup skills say `hooks install --all`. | The plugins' tests (`npm test`), the fallback on an older hippo. |
 | 9 | `coverage.rs`, `hippo doctor --coverage` and the doctor row, and coverage in `delivery`. The app's part (the rate on Home, gap rows in the menu bar, the x-ray's reasons) waits for the new app (decision 2). | A test per miss reason; the parity test between `delivery` and `doctor --coverage --json`; first-run-check's doctor runs stay green. |
 | 10 | Docs: the ten site pages, README, `install.md` (uninstall before removing hippo), CHANGELOG. | `tests/docs_current.rs`. |
@@ -209,7 +209,7 @@ All three groups are built in weeks 1 to 4 and installed together at I2, so the 
 | #170 | Move `demo-home.sh` to `scripts/`; `brief` and `fleet` get their own test. Merged. |
 | 6.4 | Remove `hippo view` and the site's live demo, once Stage 5's recording replaces it. |
 | #193 | Remove today's GPUI app (`app/`), its CI and release jobs, `hippo app` and `install.sh --app`'s download (decision 2). Merged. |
-| 6.6 | Remove the `hippo-view` modules only the app read: `briefing`, `changes`, `conversation`, `finder`, `fuzzy`, `manage`, `markdown`, `memory`, `notepage`, `onboarding`, `pulse`, `sessions` and `setup`, and the functions only it called. The `night` modules stay until 6.4 removes `hippo view`. |
+| 6.6 | Remove the `hippo-view` modules only the app read: `briefing`, `changes`, `conversation`, `finder`, `fuzzy`, `manage`, `markdown`, `memory`, `notepage`, `onboarding`, `pulse`, `sessions` and `setup`; and outside `night`, every item no CLI command reaches (the app's Home and editions, `brain::view`, `dreaming::view` and their tests). The `night` modules are kept models (`cuts.md`); only `night::counts::Counts` goes, with `hippo view` in 6.4. |
 
 **Done when:** the workspace builds, tests and passes clippy without them, `tests/docs_current.rs` passes, and each PR reports the lines it removed, and together they remove 90 000 lines or more (Goal 10).
 

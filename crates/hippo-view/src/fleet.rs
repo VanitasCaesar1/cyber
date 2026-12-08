@@ -82,17 +82,6 @@ impl State {
     pub fn is_waiting(&self) -> bool {
         matches!(self, State::Waiting { .. })
     }
-
-    /// Stopped at a usage limit, and nothing carried it on.
-    pub fn needs_resume(&self) -> bool {
-        matches!(
-            self,
-            State::Stopped {
-                carried_on: false,
-                ..
-            }
-        )
-    }
 }
 
 /// One session of the day.
@@ -330,9 +319,6 @@ pub struct SubWork {
     pub changed: Vec<(String, rollup::Changed)>,
 }
 
-/// The longest a sub-task with no recorded end is called running.
-pub const RUNNING_FOR: Duration = Duration::hours(6);
-
 /// [`SubTask::settle`] for each task whose own session the rollup holds;
 /// a delegated task whose session has ended ends with it.
 pub fn settle_all(tasks: &mut [SubTask], rollup: &Rollup) {
@@ -412,16 +398,6 @@ pub fn lines_once<'a>(
     any.then_some(t)
 }
 
-impl Row {
-    /// Working now: live, or quiet in the middle of a call (a long build
-    /// writes no turn).
-    pub fn working(&self) -> bool {
-        self.state.is_live()
-            || (matches!(self.state, State::Quiet { .. })
-                && self.call.as_ref().is_some_and(|c| c.running))
-    }
-}
-
 /// A sub-agent writing now, with its current step.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LiveSub {
@@ -444,28 +420,6 @@ pub struct LineTotals {
 }
 
 impl LineTotals {
-    /// `+429 −215`.
-    pub fn counts(&self) -> String {
-        format!("+{} −{}", self.added, self.removed)
-    }
-
-    /// `4 files, from its edits · 1 rewrite not counted`.
-    pub fn note(&self) -> String {
-        let mut out = format!(
-            "{} file{}, from its edits",
-            self.files,
-            if self.files == 1 { "" } else { "s" }
-        );
-        if self.uncounted > 0 {
-            out.push_str(&format!(
-                " · {} rewrite{} not counted",
-                self.uncounted,
-                if self.uncounted == 1 { "" } else { "s" }
-            ));
-        }
-        out
-    }
-
     fn of(changes: &[rollup::Changed]) -> Option<LineTotals> {
         if changes.is_empty() {
             return None;
@@ -542,70 +496,6 @@ impl SubTask {
             self.status = Some("completed".to_owned());
         }
     }
-
-    /// Still running: no end, started in the last [`RUNNING_FOR`], and its
-    /// session is live or mid-step. A sub-task whose end the transcript
-    /// never recorded (its client told the parent in a record the index
-    /// does not hold) is not called running for days.
-    pub fn running(&self, session: &State) -> bool {
-        self.ended.is_none()
-            && self
-                .started
-                .is_none_or(|s| OffsetDateTime::now_utc() - s <= RUNNING_FOR)
-            && matches!(
-                session,
-                State::Live | State::Quiet { .. } | State::Waiting { .. }
-            )
-    }
-}
-
-/// The sidebar shelf a session sits on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Shelf {
-    NeedsYou,
-    Working,
-    ToReview,
-    Settled,
-}
-
-/// Which shelf `row` sits on. `opened` says whether the person has opened
-/// a session in Hippo. Needs you: waiting, or stopped at a limit nothing
-/// carried on. An unverified claim is a hint to check, shown on the row; it
-/// does not put a session in Needs you. Working: live or
-/// quiet mid-step. Settled: finished and every pull request it opened is
-/// merged (by it or another session), or it opened none and the person
-/// has opened it. To review: the rest.
-pub fn shelf(row: &Row, opened: impl Fn(&str) -> bool) -> Shelf {
-    if row.state.is_waiting() || row.state.needs_resume() {
-        return Shelf::NeedsYou;
-    }
-    if matches!(row.state, State::Live | State::Quiet { .. }) {
-        return Shelf::Working;
-    }
-    let mine: Vec<&str> = row
-        .pulls
-        .iter()
-        .filter(|(_, d)| *d == "opened")
-        .map(|(u, _)| u.as_str())
-        .collect();
-    let merged: HashSet<&str> = row
-        .pulls
-        .iter()
-        .filter(|(_, d)| *d == "merged")
-        .map(|(u, _)| u.as_str())
-        .chain(row.merged_elsewhere.iter().map(String::as_str))
-        .collect();
-    let settled = if mine.is_empty() {
-        opened(&row.id)
-    } else {
-        mine.iter().all(|u| merged.contains(u))
-    };
-    if settled {
-        Shelf::Settled
-    } else {
-        Shelf::ToReview
-    }
 }
 
 /// A session's claims, counted, with the first unverified one.
@@ -635,10 +525,6 @@ impl Claims {
             }
         }
         out
-    }
-
-    pub fn total(&self) -> u32 {
-        self.verified + self.unverified + self.unclear
     }
 
     /// `1 claim unverified: "deployed" · no deploy command in the
@@ -704,104 +590,21 @@ pub struct Fleet {
     pub signed_out: Vec<String>,
     /// Whether the usage cache was there; without it no limit is learned.
     pub usage_cached: bool,
-    /// Each profile's open 5-hour window as a drain, where it has one.
-    #[serde(skip)]
-    pub drains: Vec<(String, usage::Drain)>,
 }
 
 impl Fleet {
-    pub fn live(&self) -> impl Iterator<Item = &Row> {
-        self.rows.iter().filter(|r| r.state.is_live())
-    }
-
     pub fn waiting(&self) -> impl Iterator<Item = &Row> {
         self.rows.iter().filter(|r| r.state.is_waiting())
-    }
-
-    /// What needs the person, in the order Home lists it: waiting
-    /// sessions (longest wait first), then those stopped at a usage limit
-    /// that nothing carried on, then finished ones with an unverified claim.
-    pub fn needs_you(&self) -> Vec<Need<'_>> {
-        let mut waiting: Vec<&Row> = self.waiting().collect();
-        waiting.sort_by_key(|r| match r.state {
-            State::Waiting { at, .. } => at,
-            _ => OffsetDateTime::UNIX_EPOCH,
-        });
-        let mut out: Vec<Need<'_>> = waiting
-            .into_iter()
-            .map(|row| Need {
-                row,
-                why: Why::Waiting,
-            })
-            .collect();
-        out.extend(self.stopped().map(|row| Need {
-            row,
-            why: Why::Stopped,
-        }));
-        out
-    }
-
-    /// Sessions working now: live or waiting.
-    pub fn working(&self) -> usize {
-        self.rows.iter().filter(|r| r.state.is_live()).count()
-    }
-
-    pub fn stopped(&self) -> impl Iterator<Item = &Row> {
-        self.rows.iter().filter(|r| r.state.needs_resume())
-    }
-
-    /// Neither live, waiting on the person, nor waiting to be resumed.
-    pub fn others(&self) -> impl Iterator<Item = &Row> {
-        self.rows
-            .iter()
-            .filter(|r| !r.state.is_live() && !r.state.is_waiting() && !r.state.needs_resume())
     }
 
     pub fn row(&self, id: &str) -> Option<&Row> {
         self.rows.iter().find(|r| r.id == id)
     }
 
-    /// A profile's drain.
-    pub fn drain(&self, profile: &str) -> Option<&usage::Drain> {
-        self.drains
-            .iter()
-            .find(|(p, _)| p == profile)
-            .map(|(_, d)| d)
-    }
-
     /// A profile's headroom.
     pub fn room(&self, profile: &str) -> Option<&Headroom> {
         self.headroom.iter().find(|h| h.profile == profile)
     }
-
-    /// `(live, today)` session counts of `profile`.
-    pub fn counts(&self, profile: &str) -> (usize, usize) {
-        let mine = self
-            .rows
-            .iter()
-            .filter(|r| r.profile.as_deref() == Some(profile));
-        let (mut live, mut all) = (0, 0);
-        for r in mine {
-            all += 1;
-            live += usize::from(r.state.is_live());
-        }
-        (live, all)
-    }
-}
-
-/// Why a session needs the person.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Why {
-    Waiting,
-    Stopped,
-    Check,
-}
-
-/// One row of Home's Needs you list.
-#[derive(Debug, Clone, Copy)]
-pub struct Need<'a> {
-    pub row: &'a Row,
-    pub why: Why,
 }
 
 /// What [`build`] reads.
@@ -1229,17 +1032,12 @@ pub fn build(inp: &Inputs<'_>) -> Fleet {
         .unwrap_or_default();
     let use_next =
         use_next(&headroom, &signed_out, inp.now.unix_timestamp()).map(|h| h.profile.clone());
-    let drains = headroom
-        .iter()
-        .filter_map(|h| Some((h.profile.clone(), usage::drain(inp.usage, h, inp.now)?)))
-        .collect();
     Fleet {
         rows,
         headroom,
         use_next,
         signed_out,
         usage_cached: inp.usage.cached,
-        drains,
     }
 }
 
@@ -1247,7 +1045,7 @@ pub fn build(inp: &Inputs<'_>) -> Fleet {
 /// `3 sub-agents working` while it delegates and sub-agents write, else its
 /// newest tool call; then the call's age (`· now`, `· 4m`). When the call
 /// has returned and nothing was written for [`LIVE_FOR`], the line is
-/// `last: <label> · <age>` and the flag is set (the app mutes it).
+/// `last: <label> · <age>` and the flag is set (a reader mutes it).
 pub fn activity_line(
     own: &tail::Tail,
     subs_live: usize,
@@ -1279,7 +1077,7 @@ pub fn activity_line(
     Some((format!("{} · {}", a.label, age(a.at)), false))
 }
 
-/// A duration in the app's one form: `45s` under a minute, then
+/// A duration in hippo's one form: `45s` under a minute, then
 /// `33m`, `1h 4m`, `2d 3h`.
 pub fn span(secs: i64) -> String {
     let secs = secs.max(0);
@@ -1345,70 +1143,6 @@ pub fn use_next<'a>(rooms: &'a [Headroom], skip: &[String], now: i64) -> Option<
         })
         .map(|(h, _)| h)
         .or_else(|| usage::use_next_except(rooms, skip))
-}
-
-/// A profile's two-letter mark and hue (0 to 5), unique among `profiles`
-///Marks are the first letter upper-cased and the first later
-/// letter that makes the mark unique; hues come from a hash of the name,
-/// moved to the next free hue on a clash while one is free.
-pub fn identities(profiles: &[&str]) -> BTreeMap<String, (String, usize)> {
-    let mut names: Vec<&str> = profiles.to_vec();
-    names.sort_unstable();
-    names.dedup();
-    let mut marks: BTreeMap<String, (String, usize)> = BTreeMap::new();
-    let mut used_marks: Vec<String> = Vec::new();
-    let mut used_hues: Vec<usize> = Vec::new();
-    for name in names {
-        let chars: Vec<char> = name.chars().filter(|c| c.is_alphanumeric()).collect();
-        let first = chars.first().map_or('?', |c| c.to_ascii_uppercase());
-        let mut mark = None;
-        for c in chars.iter().skip(1) {
-            let m = format!("{first}{}", c.to_ascii_lowercase());
-            if !used_marks.contains(&m) {
-                mark = Some(m);
-                break;
-            }
-        }
-        let mark = mark.unwrap_or_else(|| {
-            (2..)
-                .map(|n| format!("{first}{n}"))
-                .find(|m| !used_marks.contains(m))
-                .unwrap_or_default()
-        });
-        used_marks.push(mark.clone());
-        let hash = name.bytes().fold(0x811c_9dc5_u32, |h, b| {
-            (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
-        });
-        let mut hue = (hash % 6) as usize;
-        if used_hues.len() < 6 {
-            while used_hues.contains(&hue) {
-                hue = (hue + 1) % 6;
-            }
-        }
-        used_hues.push(hue);
-        marks.insert(name.to_owned(), (mark, hue));
-    }
-    marks
-}
-
-/// The headroom strip's order: Claude profiles by what is left of
-/// the tighter window, most first (unusable and unknown after), ties to
-/// the most recently used; Codex last.
-pub fn ordered_rooms(rooms: &[Headroom]) -> Vec<&Headroom> {
-    let mut out: Vec<&Headroom> = rooms.iter().collect();
-    out.sort_by(|a, b| {
-        let key = |h: &Headroom| match h.left() {
-            Some(l) if h.usable() => l,
-            Some(_) => -0.5,
-            None => -1.0,
-        };
-        a.codex
-            .cmp(&b.codex)
-            .then_with(|| key(b).total_cmp(&key(a)))
-            .then_with(|| b.last_seen.unwrap_or(0).cmp(&a.last_seen.unwrap_or(0)))
-            .then_with(|| a.profile.cmp(&b.profile))
-    });
-    out
 }
 
 /// The profiles whose newest session in the 3 days before `now` ended
@@ -1487,7 +1221,7 @@ pub fn resume(row: &Row, index: Option<&Index>, other: Option<&Headroom>) -> Opt
     })
 }
 
-/// A headroom card's facts as text, for the CLI and the app alike. With the
+/// A headroom card's facts as text, for the CLI. With the
 /// client's meter: both windows, `5h 92% left, resets 14:00
 /// · 7d 23% left, resets Wed 01:30`, `est.` where the 5-hour figure is the
 /// transcript estimate.
@@ -1570,7 +1304,7 @@ pub fn pct(frac: f64) -> i64 {
 }
 
 /// `14:00` today (local), `Wed 01:30` within a week, else `10 Nov 01:30`
-/// (the app's one date form).
+/// (hippo's one date form).
 pub fn when(t: i64, now: OffsetDateTime, offset: UtcOffset) -> String {
     // To the nearest minute: the meter's resets fall a moment before the
     // hour (`08:29:59.7`), which reads as 14:00, not 13:59.
@@ -1592,7 +1326,7 @@ pub fn when(t: i64, now: OffsetDateTime, offset: UtcOffset) -> String {
     }
 }
 
-/// `4m`, `3h`, `2d`: an age to the largest unit (the app's duration form).
+/// `4m`, `3h`, `2d`: an age to the largest unit (hippo's duration form).
 pub fn age(secs: i64) -> String {
     let m = secs.max(0) / 60;
     if m < 60 {

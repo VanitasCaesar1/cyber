@@ -102,44 +102,6 @@ pub fn read_turn(path: &Path) -> Turn {
     turn_of_lines(&lines.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
-/// The calls of a run as the index holds them, newest first, at
-/// most [`RUN_CALLS`]: a sub-agent's whole run, which its transcript's
-/// tail may not reach. A call with no result yet is running.
-pub fn turn_of_stored(turns: &[hippo_core::index::StoredTurn]) -> Turn {
-    let mut turn = Turn::default();
-    let pairs = hippo_core::rollup::work::pairs_of(turns);
-    let empty = HashMap::new();
-    for (k, &(call, result)) in pairs.iter().enumerate().rev() {
-        let t = &turns[call];
-        let Some(name) = t.tool_name.as_deref() else {
-            continue;
-        };
-        let Some(ts) = OffsetDateTime::parse(&t.ts, &Rfc3339).ok() else {
-            continue;
-        };
-        let input = t
-            .text
-            .get(name.len() + 1..)
-            .and_then(|i| serde_json::from_str::<Value>(i).ok())
-            .unwrap_or(Value::Null);
-        let id = format!("stored-{k}");
-        let block = serde_json::json!({"type": "tool_use", "id": id, "name": name, "input": input});
-        let mut answered = HashSet::new();
-        if result.is_some() {
-            answered.insert(id);
-        }
-        turn.count += 1;
-        if turn.calls.len() < RUN_CALLS {
-            turn.calls
-                .extend(claude_call(&block, ts, &answered, &empty));
-        }
-    }
-    turn
-}
-
-/// The most calls [`turn_of_stored`] keeps.
-pub const RUN_CALLS: usize = 400;
-
 /// A user record's text, when it is a request the person typed (not a
 /// tool result, a command's caveat or output, or a reminder).
 /// With `side`, a sub-agent's own side-chain records count.

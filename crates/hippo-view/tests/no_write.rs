@@ -88,13 +88,10 @@ fn the_panel_models_write_nothing() {
     for _ in 0..2 {
         let history = dream::history(&ws).unwrap();
         let loaded = brain::load(&ws, &history);
-        brain::view(&ws, &loaded, &history, &PathBuf::from("brain/a.md")).unwrap();
-        dreaming::load(&ws, &history).unwrap();
-
-        let index = Index::open(&env.home, false).unwrap();
-        let view = dreaming::view(&ws, &history, Some(&index), id).unwrap();
-        assert_eq!(view.evidence.len(), 2);
-        assert!(view.revert.is_some());
+        assert_eq!(loaded.rows.len(), 2);
+        let runs = dreaming::load(&ws, &history).unwrap();
+        assert!(!runs.runs.is_empty());
+        Index::open(&env.home, false).unwrap();
     }
     assert_eq!(common::snapshot(env.dir.path()), snap);
 }
