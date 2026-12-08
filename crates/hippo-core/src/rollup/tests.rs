@@ -966,3 +966,58 @@ fn codex_source_gives_the_rollup_its_parent_and_automated() {
     corrected.sort();
     assert_eq!(corrected, ["codex-cli", "codex-editor", "codex-old"]);
 }
+
+#[test]
+fn an_older_revision_is_recomputed_once_and_a_newer_one_is_left_alone() {
+    let home = tempfile::tempdir().unwrap();
+    let mut index = Index::open(home.path(), true).unwrap();
+    let path = codex_rollout(home.path(), "spawned", Some("{\"subagent\":\"review\"}"));
+    let source = SessionSource {
+        id: "codex-spawned",
+        tool: Tool::Codex,
+        transcript_path: &path,
+        file_hash: "h",
+    };
+    index
+        .replace_session(&source, &[turn(0, Role::User, T, None, "look it over")])
+        .unwrap();
+    refresh(home.path(), None, &index).unwrap();
+    let conn = rusqlite::Connection::open(home.path().join(FILE_NAME)).unwrap();
+    let parent = || -> Option<String> {
+        conn.query_row(
+            "SELECT parent FROM sessions WHERE id = 'codex-spawned'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    let revision = || -> i64 {
+        conn.query_row("SELECT max(value) FROM revision", [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!(parent().as_deref(), Some("codex-subagent"));
+    assert_eq!(revision(), REVISION);
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, FORMAT, "a revision is not a new format");
+
+    // As hippo 0.8.6 left it: its rules, and no revision table.
+    conn.execute_batch("UPDATE sessions SET parent = NULL; DROP TABLE revision;")
+        .unwrap();
+    let done = refresh(home.path(), None, &index).unwrap();
+    assert_eq!(done.updated, 1);
+    assert_eq!(parent().as_deref(), Some("codex-subagent"));
+    assert_eq!(revision(), REVISION);
+    // Once: the next refresh has nothing to do.
+    assert_eq!(refresh(home.path(), None, &index).unwrap().updated, 0);
+
+    // A newer hippo's revision is not undone.
+    conn.execute_batch(
+        "UPDATE sessions SET parent = 'by-a-newer-rule'; UPDATE revision SET value = 99;",
+    )
+    .unwrap();
+    assert_eq!(refresh(home.path(), None, &index).unwrap().updated, 0);
+    assert_eq!(parent().as_deref(), Some("by-a-newer-rule"));
+    assert_eq!(revision(), 99);
+}

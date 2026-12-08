@@ -87,9 +87,22 @@ pub const FILE_NAME: &str = "rollup.sqlite";
 /// 14: the guard's signals: remote scripts, fresh clones run, credential
 /// reads, hooks or hippo's state written.
 /// 15: secrets that reached a model, from the index's redaction rows.
-/// 16: Codex's `source`: a subagent thread has a parent, and `codex exec`
+///
+/// A rise makes every older hippo treat the file as missing, which fails
+/// its readers until its own ingest rebuilds it, and then the two rebuild
+/// it in turn. So it rises only when the tables change; a change to how
+/// rows are computed raises [`REVISION`] instead.
+const FORMAT: i64 = 15;
+
+/// How this code computes the rows, within [`FORMAT`]. The rollup records
+/// the revision that last recomputed it in its `revision` table, which
+/// older hippos neither read nor write; a refresh that finds an older one
+/// (or none) recomputes every session once. A session an older hippo
+/// recomputes afterwards keeps its rules until it changes again.
+///
+/// 1: Codex's `source`: a subagent thread has a parent, and `codex exec`
 /// and every Agent SDK run are automated.
-const FORMAT: i64 = 16;
+const REVISION: i64 = 1;
 
 /// The width of an activity bucket, in seconds. Every UTC offset in use is
 /// a whole number of quarter hours, so a local day is whole buckets.
@@ -124,7 +137,7 @@ CREATE TABLE changes(session_id TEXT NOT NULL, ord INTEGER NOT NULL, path TEXT N
 CREATE TABLE tasks(session_id TEXT NOT NULL, ord INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, started TEXT NOT NULL, ended TEXT, status TEXT, ref TEXT, thread TEXT, child TEXT, input TEXT, report TEXT, tokens INTEGER, tools INTEGER, exit INTEGER, PRIMARY KEY(session_id, ord)) WITHOUT ROWID;
 CREATE INDEX tasks_child ON tasks(child);
 CREATE INDEX sessions_parent ON sessions(parent);
-PRAGMA user_version=16;";
+PRAGMA user_version=15;";
 
 pub(crate) const SESSION_COLUMNS: &str = "id, tool, transcript_path, first_turn, last_turn, turns, tool_calls, edits, files, agents, title, project, parent, automated, asked, outcome, ending, ending_detail, ending_at, project_weight, branch";
 
@@ -752,6 +765,7 @@ pub fn refresh_with(
     t3: Option<&Path>,
 ) -> Result<Refreshed> {
     let mut conn = open_for_writing(home)?;
+    recompute_if_older(&mut conn)?;
     let out = refresh_into(&mut conn, ws, index, None)?;
     let mut linked = 0;
     if let Some(db) = t3 {
@@ -763,6 +777,26 @@ pub fn refresh_with(
         crate::incidents::rebuild(&mut conn, index, ws, home, OffsetDateTime::now_utc())?;
     }
     Ok(out)
+}
+
+/// When the rollup was last recomputed by an older [`REVISION`], or by a
+/// hippo that kept none, marks every session changed, so this refresh
+/// computes each again, and records this revision. One transaction: a
+/// refresh cut short finds the sessions it did not reach still marked.
+fn recompute_if_older(conn: &mut Connection) -> Result<()> {
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS revision(value INTEGER NOT NULL);")?;
+    let at: i64 = conn.query_row("SELECT coalesce(max(value), 0) FROM revision", [], |r| {
+        r.get(0)
+    })?;
+    if at >= REVISION {
+        return Ok(());
+    }
+    let tx = conn.transaction()?;
+    tx.execute("UPDATE sessions SET file_hash = ''", [])?;
+    tx.execute("DELETE FROM revision", [])?;
+    tx.execute("INSERT INTO revision(value) VALUES (?1)", [REVISION])?;
+    tx.commit()?;
+    Ok(())
 }
 
 /// Links each delegated task with no session yet to the session T3 Code's
