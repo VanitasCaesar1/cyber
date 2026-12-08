@@ -185,17 +185,23 @@ fn main() -> ExitCode {
     // Everything hippo creates is the person's alone: 0700 directories and
     // 0600 files (docs/designs/common.md, rule 4).
     hippo_core::perms::private_umask();
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .init();
     let mut command = Cli::command();
     let groups = grouped_help(&command);
     command = command.help_template(format!(
         "{{before-help}}{{about-with-newline}}\n{{usage-heading}} {{usage}}\n{groups}\nOptions:\n{{options}}{{after-help}}"
     ));
     let cli = Cli::from_arg_matches(&command.get_matches()).unwrap_or_else(|e| e.exit());
+    // A hook's stderr is the agent's: nothing a library logs may reach it,
+    // whatever RUST_LOG says (docs/designs/coverage.md, Goal 7).
+    let filter = if matches!(cli.command, Some(Command::Hook(_))) {
+        EnvFilter::new("off")
+    } else {
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"))
+    };
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .init();
     let Some(command) = cli.command else {
         return finish(cmd::start::bare());
     };
