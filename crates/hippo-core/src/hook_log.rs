@@ -599,11 +599,12 @@ fn month_end(year: i32, month: u8) -> Option<SystemTime> {
 
 /// The hook's one sweep, run by every start: the topic state not changed
 /// for 14 days, claims over a day old (never the key), log months that
-/// ended more than 105 weeks ago and an `injections.jsonl` last written
-/// more than 105 weeks ago. Errors are ignored: this runs inside a hook.
+/// ended more than 105 weeks ago, an `injections.jsonl` last written
+/// more than 105 weeks ago and the guard's call counts over 14 days old. Errors are ignored: this runs inside a hook.
 pub fn sweep(home: &Path, now: SystemTime) {
     crate::context::topic::sweep(home, now);
     sweep_claims(&claims_dir(home), now);
+    crate::guard::prune_counts(home);
     for ((y, m), path) in months(home) {
         let old = month_end(y, m)
             .and_then(|end| age(now, end))

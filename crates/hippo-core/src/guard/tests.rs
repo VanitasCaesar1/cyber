@@ -820,3 +820,20 @@ fn a_keychain_item_or_credential_path_can_be_allowed() {
     let other = read.replace("build-api", "deploy-token");
     assert_eq!(evaluate(&c, &w.call(&w.root, &other)).len(), 1);
 }
+
+#[test]
+fn call_counts_older_than_14_days_are_pruned() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    let day = |ago: i64| {
+        let d = time::OffsetDateTime::now_utc() - time::Duration::days(ago);
+        format!("{:04}-{:02}-{:02}", d.year(), u8::from(d.month()), d.day())
+    };
+    for ago in [0, 13, 20, 400] {
+        append(&calls_path(h, &day(ago)), b".").unwrap();
+    }
+    prune_counts(h);
+    for (ago, kept) in [(0, true), (13, true), (20, false), (400, false)] {
+        assert_eq!(calls_path(h, &day(ago)).exists(), kept, "{ago} days ago");
+    }
+}
