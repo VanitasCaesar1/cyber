@@ -37,6 +37,7 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tempfile = "3.27.0"
 wait-timeout = "0.2.1"
+getrandom = "0.4.3"
 # The card: anti-aliased fills, and the PNG's zlib
 # stream and checksums. The fonts are read by crates/hippo/src/card/font.rs.
 tiny-skia = { version = "0.11.4", default-features = false, features = ["std", "simd"] }
