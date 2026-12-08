@@ -6,7 +6,7 @@
 #   packs.html, themes.html  the registry's lists; packs/<name>.html, index.json
 #   hippo.css, registry.css, icon.svg
 #   landing.css, landing.js  the landing page's own stylesheet and script
-#   fonts/                   its three faces (SIL OFL), with their licences
+#   fonts/                   its two faces (SIL OFL), with their licences
 #   glass.js, glass.css      the landing page's Liquid Glass components,
 #                            built from glass/ into glass/dist (committed)
 #   assets/                  the files of docs/assets/ (the card image and

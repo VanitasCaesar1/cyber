@@ -5,7 +5,7 @@
      (see glass/vite.config.js), turns the parts marked data-glass into Liquid
      Glass components (MIT); landing.js runs the header, the statement and the
      pinned story, and copies the install command. Without either the page is
-     complete as written. Its three faces are served from fonts/ (SIL OFL, the
+     complete as written. Its two faces are served from fonts/ (SIL OFL, the
      licences beside them); no style attribute, nothing loaded from another
      host; the components' own style blocks are allowed by their hashes in the
      Content-Security-Policy, which glass/csp.mjs writes.
@@ -52,7 +52,6 @@
 <meta property="csp-nonce" nonce="">
 <script src="glass.js" defer></script>
 <script src="landing.js" defer></script>
-<link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
 </head>
 <body>
 <a class="skip" href="#install">Skip to install</a>
@@ -72,7 +71,7 @@
 <section class="hero f-night" data-field="night">
   <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false"><defs><filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="48"/></filter><filter id="paper" x="-5%" y="-30%" width="110%" height="160%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="7" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .22 0" result="g"/><feComposite in="g" in2="SourceGraphic" operator="in" result="gi"/><feDropShadow in="SourceGraphic" dx="0" dy="-3" stdDeviation="6" flood-color="#0C0607" flood-opacity=".5" result="s"/><feMerge><feMergeNode in="s"/><feMergeNode in="gi"/></feMerge></filter></defs></svg>
   <div class="wrap">
-    <h1><span class="h1a">One brain,</span> <span class="h1b">Many agents</span></h1>
+    <h1><span class="h1a">One brain,</span> <span class="h1b">many agents</span></h1>
     <p class="intro">Six coding agents start from one notes folder. Each night hippo checks it against what your sessions did. <span class="two">A second model must confirm every fix.</span></p>
     <div class="act">
       <div class="cmdrow"><div class="cmdline" role="group" tabindex="0" aria-label="Install command"><span class="p">$</span><span class="c">curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.sh | sh</span></div><button class="copy" type="button" data-copy aria-label="Copy the install command"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><span class="l0">Copy</span><span class="l1">Copied</span></button><span class="sr" role="status" aria-live="polite" data-copy-say></span></div>
