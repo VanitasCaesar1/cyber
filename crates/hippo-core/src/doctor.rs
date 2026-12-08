@@ -200,10 +200,17 @@ fn run_history(cfg: &Config, env: &Env) -> Report {
     Report { checks }
 }
 
-/// Codex's, Cursor's and Gemini CLI's hooks files, where they can be found.
+/// Every Claude Code profile's `settings.json` (once for the full hook,
+/// once for the rules-only entry, as `install --all` finds the profiles),
+/// then Codex's, Cursor's and Gemini CLI's hooks files, where they can be
+/// found.
 fn user_hook_files(dirs: &crate::hooks::AgentDirs) -> Vec<(PathBuf, crate::hooks::Agent)> {
-    use crate::hooks::{self, Agent};
+    use crate::hooks::{self, Agent, GuardAgent};
     let mut out = Vec::new();
+    for (_, file) in crate::guard::install::targets(dirs, &[GuardAgent::ClaudeCode]) {
+        out.push((file.clone(), Agent::ClaudeCode));
+        out.push((file, Agent::ClaudeCodeUser));
+    }
     if let Some(home) = &dirs.codex_home {
         out.push((hooks::codex_hooks_path(home), Agent::Codex));
     }
@@ -268,8 +275,8 @@ struct Env {
     check_canary: bool,
     /// Check only this runner (`--runner <name>`).
     only_runner: Option<String>,
-    /// The per-person hooks files outside a workspace: Codex's, Cursor's,
-    /// Gemini CLI's.
+    /// The per-person hooks files outside a workspace: each Claude Code
+    /// profile's, Codex's, Cursor's, Gemini CLI's.
     user_hook_files: Vec<(PathBuf, crate::hooks::Agent)>,
     /// The MCP client files that may run hippo's MCP server.
     mcp_files: Vec<PathBuf>,
@@ -2109,6 +2116,48 @@ mod tests {
         // A folder that is missing is not this row's warning.
         s.cfg.workspace = Some(s._home.path().join("asleep"));
         assert!(report(&s).check("workspace path").is_none());
+    }
+
+    #[test]
+    fn the_security_rows_see_every_claude_code_profile() {
+        use crate::hooks::{self, Agent};
+        let s = setup();
+        let user = s._home.path().join("user");
+        for profile in [".claude", ".claude-work"] {
+            write(&user.join(profile).join("projects/p/t.jsonl"), "{}\n");
+        }
+        let dirs = crate::hooks::AgentDirs {
+            user_home: Some(user.clone()),
+            ..Default::default()
+        };
+        let files = user_hook_files(&dirs);
+        for profile in [".claude", ".claude-work"] {
+            let file = user.join(profile).join("settings.json");
+            for agent in [Agent::ClaudeCode, Agent::ClaudeCodeUser] {
+                assert!(
+                    files.contains(&(file.clone(), agent)),
+                    "{agent:?} {files:?}"
+                );
+            }
+        }
+
+        // A rules-only entry running a binary that is not there, in the
+        // second profile, is a warning that names its file and the narrowed
+        // command.
+        let file = user.join(".claude-work/settings.json");
+        hooks::install_file(&file, Agent::ClaudeCodeUser, "/nowhere/hippo").unwrap();
+        let env = Env {
+            user_hook_files: files,
+            ..env()
+        };
+        let r = run_with(&s.cfg, &s.ws, &env);
+        assert_eq!(status(&r, "hooks"), Status::Warn, "{r}");
+        let text = detail(&r, "hooks");
+        assert!(text.contains(&file.display().to_string()), "{text}");
+        assert!(
+            text.contains("hippo hooks install --agent claude-code"),
+            "{text}"
+        );
     }
 
     #[test]

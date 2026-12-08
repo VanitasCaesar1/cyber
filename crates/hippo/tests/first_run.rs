@@ -114,6 +114,43 @@ fn start_yes_indexes_the_history_and_ends_on_the_overview() {
     assert!(text(&out).contains("hippo is already set up"));
 }
 
+/// Every file `hooks install` and the record it keeps, as they are now.
+fn hook_state(home: &Path) -> Vec<Option<String>> {
+    [".claude/settings.json", ".hippo/installed-hooks.json"]
+        .iter()
+        .map(|file| fs::read_to_string(home.join(file)).ok())
+        .collect()
+}
+
+#[test]
+fn start_on_a_set_up_home_writes_bin_path_and_changes_no_hook() {
+    let home = home_with_history();
+    assert!(hippo(home.path(), &["start", "--yes"]).status.success());
+    let out = hippo(home.path(), &["hooks", "install", "--agent", "claude-code"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let hooks = hook_state(home.path());
+    assert!(hooks.iter().all(Option::is_some), "{hooks:?}");
+    let bin_path = home.path().join(".hippo/bin-path");
+
+    // Missing, then naming something that is not a file.
+    for stale in [None, Some("/nowhere/hippo\n")] {
+        match stale {
+            Some(text) => fs::write(&bin_path, text).unwrap(),
+            None => {
+                let _ = fs::remove_file(&bin_path);
+            }
+        }
+        let out = hippo(home.path(), &["start"]);
+        let said = text(&out);
+        assert_eq!(out.status.code(), Some(0), "{said}");
+        assert!(said.contains("hippo is already set up"), "{said}");
+        let written = fs::read_to_string(&bin_path).unwrap();
+        let named = Path::new(written.trim());
+        assert!(named.is_absolute() && named.is_file(), "{written:?}");
+        assert_eq!(hook_state(home.path()), hooks, "{said}");
+    }
+}
+
 #[test]
 fn help_lists_the_commands_in_groups() {
     let home = tempfile::tempdir().unwrap();
