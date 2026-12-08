@@ -11,7 +11,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::index::{SessionTurn, StoredTurn};
-use crate::lessons::detect::{self as lessons, correction_at, CORRECTION_LOOK_BACK};
+use crate::lessons::detect::{self as lessons, correction_at, one_line, CORRECTION_LOOK_BACK};
 use crate::rollup::changes::patch_lines;
 use crate::rollup::work::{command_of, Repos};
 use crate::rollup::{is_call, is_edit_tool};
@@ -117,11 +117,6 @@ fn session_turn(id: &str, t: &StoredTurn, max: usize) -> SessionTurn {
         tool_name: t.tool_name.clone(),
         text: t.text.chars().take(max).collect(),
     }
-}
-
-/// `text` on one line, at most `max` characters.
-pub fn one_line(text: &str, max: usize) -> String {
-    lessons::one_line(text, max)
 }
 
 /// The signals in a session's turns. `person` is whether a person started

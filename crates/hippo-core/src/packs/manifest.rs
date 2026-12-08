@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 
+use super::first_line;
 use crate::records::check_protocol;
 
 /// Names a pack may not take.
@@ -157,11 +158,6 @@ pub fn peek_kind(text: &str) -> Kind {
     } else {
         Kind::Passes
     }
-}
-
-/// The reason of a TOML error, without its source excerpt.
-fn first_line(err: toml::de::Error) -> String {
-    err.message().lines().next().unwrap_or_default().to_owned()
 }
 
 #[cfg(test)]

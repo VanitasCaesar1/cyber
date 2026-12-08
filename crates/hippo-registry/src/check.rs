@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, ExitCode};
-use std::time::Duration;
 
 use anyhow::{bail, Context};
+use hippo_core::packs::escape;
 use hippo_core::packs::files::{pack_hash, PackFiles};
 use hippo_core::packs::manifest::{Kind, Manifest};
 use hippo_core::packs::registry::{confusable, listing_review, Entry, Settings};
@@ -83,20 +83,6 @@ impl Assessment {
     }
 }
 
-/// `text` with every control, line-separator and bidirectional character
-/// written as `\u{..}`, so a name or a message from a pack, an index or a
-/// review cannot start a line or move the cursor.
-pub fn escaped(text: &str) -> String {
-    hippo_core::packs::escape(text)
-}
-
-pub fn git_options() -> GitOptions {
-    GitOptions {
-        allow_file: false,
-        timeout: Duration::from_secs(120),
-    }
-}
-
 /// A file of `registry/` that is not an entry or a review.
 fn is_placeholder(name: &str) -> bool {
     name == ".gitkeep"
@@ -169,7 +155,7 @@ pub fn fetch_pin(
     entry: &Entry,
     offline: bool,
 ) -> Result<Option<Fetched>, String> {
-    let options = git_options();
+    let options = GitOptions::HTTPS;
     if entry.repo == settings.repo {
         let ancestor = source::run_git(
             Some(root),
@@ -480,10 +466,10 @@ pub fn assess(root: &Path, offline: bool, only: Option<&str>) -> anyhow::Result<
 pub fn run(root: &Path, args: &Args) -> anyhow::Result<ExitCode> {
     let assessment = assess(root, args.offline, args.name.as_deref())?;
     for problem in &assessment.problems {
-        println!("error {}", escaped(problem));
+        println!("error {}", escape(problem));
     }
     for result in &assessment.results {
-        let name = escaped(&result.name);
+        let name = escape(&result.name);
         if result.skipped {
             println!("skipped {name}: offline");
             continue;
@@ -493,7 +479,7 @@ pub fn run(root: &Path, args: &Args) -> anyhow::Result<ExitCode> {
                 Level::Error => "error",
                 Level::Warning => "warning",
             };
-            println!("{word} {name}: {}", escaped(why));
+            println!("{word} {name}: {}", escape(why));
         }
         if !result.has_error() {
             println!("ok {name}");
@@ -581,12 +567,5 @@ mod tests {
         let lines = compare_owner(&entry(), &repo);
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0].0, Level::Warning);
-    }
-
-    #[test]
-    fn control_characters_are_escaped() {
-        assert_eq!(escaped("a\nb\u{1b}c"), "a\\u{a}b\\u{1b}c");
-        // Bidirectional and format characters are hidden too.
-        assert_eq!(escaped("a\u{202e}b\u{200b}c"), "a\\u{202e}b\\u{200b}c");
     }
 }

@@ -69,25 +69,6 @@ fn refused(path: &str, why: &str) -> Error {
     Error::Pack(super::escape(&format!("{path}: {why}")))
 }
 
-/// `O_NOFOLLOW` for the targets where its value is known; 0 elsewhere, where
-/// the `symlink_metadata` checks alone stand.
-#[cfg(unix)]
-const O_NOFOLLOW: i32 = if cfg!(any(target_os = "macos", target_os = "ios")) {
-    0x0100
-} else if cfg!(all(
-    target_os = "linux",
-    any(target_arch = "x86", target_arch = "x86_64")
-)) {
-    0o400000
-} else if cfg!(all(
-    target_os = "linux",
-    any(target_arch = "aarch64", target_arch = "arm")
-)) {
-    0o100000
-} else {
-    0
-};
-
 /// Opens `path` for reading, refusing a symbolic link at the last
 /// component where the target allows it.
 fn open_no_follow(path: &Path) -> std::io::Result<fs::File> {
@@ -96,7 +77,7 @@ fn open_no_follow(path: &Path) -> std::io::Result<fs::File> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(O_NOFOLLOW);
+        options.custom_flags(libc::O_NOFOLLOW);
     }
     options.open(path)
 }

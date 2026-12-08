@@ -8,8 +8,8 @@ use super::context::{stem, ContextResult};
 use super::dreaming::DreamingResult;
 use super::recall::RecallResult;
 use super::Models;
-use crate::dream::report::one_line;
 use crate::redact::redact;
+use crate::util::flatten;
 
 /// What one suite did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,15 +125,15 @@ impl Report {
 fn summary_line<T>(suite: &str, outcome: &Outcome<T>, summary: fn(&T) -> String) -> String {
     match outcome {
         Outcome::Ran(result) => format!("{}\n", summary(result)),
-        Outcome::Skipped(reason) => format!("{suite}: skipped: {}\n", one_line(reason)),
-        Outcome::Failed(error) => format!("{suite}: failed: {}\n", one_line(error)),
+        Outcome::Skipped(reason) => format!("{suite}: skipped: {}\n", flatten(reason)),
+        Outcome::Failed(error) => format!("{suite}: failed: {}\n", flatten(error)),
     }
 }
 
 /// A section body for a suite that did not run.
 fn not_run<T>(outcome: &Outcome<T>) -> String {
     match outcome {
-        Outcome::Failed(error) => format!("(failed: {})\n", one_line(error)),
+        Outcome::Failed(error) => format!("(failed: {})\n", flatten(error)),
         _ => "(skipped)\n".to_owned(),
     }
 }
@@ -142,7 +142,7 @@ fn not_run<T>(outcome: &Outcome<T>) -> String {
 /// Markdown would read as formatting or as the end of the cell.
 fn cell(text: &str) -> String {
     let mut out = String::new();
-    for c in one_line(text).chars() {
+    for c in flatten(text).chars() {
         if "\\`*_<>[]|".contains(c) {
             out.push('\\');
         }

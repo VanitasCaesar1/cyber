@@ -36,7 +36,8 @@ pub mod guard;
 pub mod signals;
 pub mod subject;
 
-use signals::{one_line, SignalKind};
+use crate::lessons::detect::one_line;
+use signals::SignalKind;
 
 /// How far back incidents are built, in days.
 pub const WINDOW_DAYS: i64 = 14;

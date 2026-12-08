@@ -91,6 +91,15 @@ pub struct GitOptions {
     pub timeout: Duration,
 }
 
+impl GitOptions {
+    /// https only, 120 seconds: what the CLI, the registry tools and the
+    /// install code use.
+    pub const HTTPS: GitOptions = GitOptions {
+        allow_file: false,
+        timeout: Duration::from_secs(120),
+    };
+}
+
 /// What a git process printed and how it exited.
 #[derive(Debug, Clone)]
 pub struct GitOutput {

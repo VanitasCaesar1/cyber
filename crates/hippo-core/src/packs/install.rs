@@ -10,7 +10,6 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use time::OffsetDateTime;
 use ulid::Ulid;
@@ -60,9 +59,6 @@ fn verdict_word(verdict: Verdict) -> &'static str {
         Verdict::Revert => "revert",
     }
 }
-
-/// The default timeout of git calls the install code makes itself.
-const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 
 // ---------------------------------------------------------------------
 // The dream job's binary
@@ -1425,10 +1421,7 @@ pub fn diff_text(local: &PackFiles, upstream: &PackFiles) -> Result<String> {
         fs::create_dir(&path).map_err(|e| Error::io_at(&path, e))?;
         write_files(&path, files)?;
     }
-    let options = GitOptions {
-        allow_file: false,
-        timeout: GIT_TIMEOUT,
-    };
+    let options = GitOptions::HTTPS;
     let output = run_git(
         Some(tmp.path()),
         &[
@@ -1489,6 +1482,7 @@ mod tests {
     use super::*;
     use crate::dream::prompt::CLOSING_INSTRUCTION;
     use crate::util::serial;
+    use std::time::Duration;
 
     const STUB: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),

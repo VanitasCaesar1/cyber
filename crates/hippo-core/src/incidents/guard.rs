@@ -17,8 +17,9 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
-use super::signals::{one_line, Signal, SignalKind, SIGNAL_CHARS};
+use super::signals::{Signal, SignalKind, SIGNAL_CHARS};
 use crate::index::StoredTurn;
+use crate::lessons::detect::one_line;
 use crate::rollup::is_call;
 use crate::xray::shell::{self, Simple};
 

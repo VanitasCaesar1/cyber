@@ -57,6 +57,7 @@ use crate::error::{Error, Result};
 use crate::index::{Index, StoredTurn};
 use crate::notes::{normalise, Notes};
 use crate::session_meta;
+use crate::util::{one_line, FIXED_TS};
 
 pub mod changes;
 pub mod t3;
@@ -320,7 +321,7 @@ pub fn classify(turns: &[StoredTurn]) -> Classified {
             };
             return Classified {
                 stored,
-                detail: Some(cut(first, 120)),
+                detail: Some(one_line(first, 120)),
                 at: Some(t.ts.clone()),
             };
         }
@@ -517,18 +518,6 @@ pub fn pull_urls(text: &str) -> Vec<String> {
     out
 }
 
-/// `text` with its whitespace collapsed, cut at a character boundary to
-/// `max` characters (an ellipsis marks a cut).
-fn cut(text: &str, max: usize) -> String {
-    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if collapsed.chars().count() <= max {
-        return collapsed;
-    }
-    let mut out: String = collapsed.chars().take(max.saturating_sub(1)).collect();
-    out.push('…');
-    out
-}
-
 /// `text` trimmed and cut at a character boundary to `max` characters (an
 /// ellipsis marks a cut), its line breaks kept, so a reader can still see
 /// its Markdown.
@@ -596,7 +585,7 @@ fn compute(turns: &[StoredTurn]) -> Computed {
                 out.events.push((
                     t.ts.clone(),
                     "api_error".to_owned(),
-                    cut(text.lines().next().unwrap_or(text), 120),
+                    one_line(text.lines().next().unwrap_or(text), 120),
                 ));
             }
         } else if t.role == "user" {
@@ -604,7 +593,7 @@ fn compute(turns: &[StoredTurn]) -> Computed {
                 out.events.push((
                     t.ts.clone(),
                     "delegate_failed".to_owned(),
-                    format!("{}: {}", cut(&c[1], 80), cut(&c[2], 120)),
+                    format!("{}: {}", one_line(&c[1], 80), one_line(&c[2], 120)),
                 ));
             }
         }
@@ -1737,11 +1726,8 @@ impl Rollup {
 
 /// `t` in the index's fixed-width UTC form, which sorts as time.
 fn fixed(t: OffsetDateTime) -> String {
-    let format = time::macros::format_description!(
-        "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:6]Z"
-    );
     t.to_offset(UtcOffset::UTC)
-        .format(&format)
+        .format(FIXED_TS)
         .unwrap_or_default()
 }
 

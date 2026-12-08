@@ -36,6 +36,7 @@ use serde::{Deserialize, Serialize};
 use crate::accept::{self, Fail};
 use crate::config::{Config, Workspace};
 use crate::error::{Error, Result};
+use crate::util::flatten;
 
 pub use check::{
     decide, effective, evaluate, log, parse_call, payload_agent, respond, test_history, Call,
@@ -315,7 +316,7 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
         Err(e) => {
             problems.push(format!(
                 "{from}: a hippo-guard block does not parse: {}",
-                one_line(&e.to_string())
+                flatten(&e.to_string())
             ));
             return;
         }
@@ -375,7 +376,7 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
             if let Err(e) = regex::Regex::new(p) {
                 problems.push(format!(
                     "{from}: match {p:?} is not a regular expression: {}",
-                    one_line(&e.to_string())
+                    flatten(&e.to_string())
                 ));
                 continue;
             }
@@ -396,10 +397,6 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
             action: r.action,
         });
     }
-}
-
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// `$HIPPO_HOME/guard/`.

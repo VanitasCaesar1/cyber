@@ -23,12 +23,7 @@ use crate::error::{Error, Result};
 use crate::index::{Index, Turn};
 use crate::notes;
 use crate::records::{list_sessions, load_error, Listed, Session, Tool, Verdict};
-use crate::util::write_atomic;
-
-pub use crate::session_meta::{
-    call_summary, classify, openings_of, origin, origins, request_text, title, Injection, Origin,
-    TurnKind,
-};
+use crate::util::{flatten, write_atomic};
 
 /// The longest session id: ids become file names.
 const MAX_ID_LEN: usize = 128;
@@ -567,7 +562,7 @@ pub fn log_line(ws: &Workspace, row: &LogRow) -> String {
         Some(ended) if ended.date() == started.date() => hh_mm(ended),
         Some(ended) => format!("{} {}", ended.date(), hh_mm(ended)),
     };
-    let task = match one_line(&row.task) {
+    let task = match flatten(&row.task) {
         task if task.is_empty() => "(no task)".to_owned(),
         task => task,
     };
@@ -591,7 +586,7 @@ pub fn log_line(ws: &Workspace, row: &LogRow) -> String {
     }
     .to_owned();
     if let Some(reason) = &row.no_change_reason {
-        handoff.push_str(&format!(" ({})", one_line(reason)));
+        handoff.push_str(&format!(" ({})", flatten(reason)));
     }
     format!(
         "- {} {} {} — {task} — ended {ended} — turns {turns} — notes: {notes} — \
@@ -606,11 +601,6 @@ pub fn log_line(ws: &Workspace, row: &LogRow) -> String {
 
 fn hh_mm(at: OffsetDateTime) -> String {
     format!("{:02}:{:02}", at.hour(), at.minute())
-}
-
-/// `text` with every run of whitespace, line breaks included, as one space.
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The `[[...]]` target naming a note path: the path below `notes_dir`

@@ -11,8 +11,9 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
-use crate::check::{assess, escaped, Assessment, Listed};
+use crate::check::{assess, Assessment, Listed};
 use crate::site;
+use hippo_core::packs::escape;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -161,7 +162,7 @@ fn write_site(
 pub fn run(root: &Path, args: &Args) -> anyhow::Result<ExitCode> {
     let assessment = assess(root, args.offline, None)?;
     for problem in &assessment.problems {
-        println!("error {}", escaped(problem));
+        println!("error {}", escape(problem));
     }
     for result in &assessment.results {
         if result.listed.is_some() {
@@ -178,7 +179,7 @@ pub fn run(root: &Path, args: &Args) -> anyhow::Result<ExitCode> {
                 .collect::<Vec<_>>()
                 .join("; ")
         };
-        println!("unlisted {}: {}", escaped(&result.name), escaped(&why));
+        println!("unlisted {}: {}", escape(&result.name), escape(&why));
     }
     let index = build_index(&assessment);
     let css_path = root.join("registry/site/registry.css");

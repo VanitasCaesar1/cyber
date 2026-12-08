@@ -19,6 +19,7 @@ use super::shell::{self, exit_code, Cwd, Simple};
 use crate::index::StoredTurn;
 use crate::rollup::work::{self, PullDone, Repos};
 use crate::rollup::{edited_paths, is_agent_tool, is_call, is_edit_tool};
+use crate::util::one_line;
 
 /// The longest claim kept, in characters.
 pub const CLAIM_CHARS: usize = 160;
@@ -2587,14 +2588,4 @@ fn short(id: &str) -> String {
         .chars()
         .take(8)
         .collect()
-}
-
-fn one_line(text: &str, max: usize) -> String {
-    let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if one.chars().count() <= max {
-        return one;
-    }
-    let mut s: String = one.chars().take(max - 1).collect();
-    s.push('…');
-    s
 }

@@ -21,7 +21,7 @@ use ulid::Ulid;
 use crate::config::Workspace;
 use crate::error::{Error, Result};
 use crate::records::Listed;
-use crate::util::write_atomic;
+use crate::util::{flatten, write_atomic};
 
 /// The newest dreaming report and how its run ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,7 +95,7 @@ impl Report {
             None => out.push_str("status: ok\n"),
             Some(error) => {
                 out.push_str("status: failed\n");
-                out.push_str(&format!("error: {}\n", one_line(error)));
+                out.push_str(&format!("error: {}\n", flatten(error)));
             }
         }
         if let Some(t) = self.started.and_then(|t| {
@@ -118,7 +118,7 @@ impl Report {
             if !items.is_empty() {
                 out.push('\n');
                 for item in items {
-                    out.push_str(&format!("- {}\n", one_line(item)));
+                    out.push_str(&format!("- {}\n", flatten(item)));
                 }
             }
         }
@@ -320,11 +320,6 @@ fn parse(path: &Path, date: Date, seq: u32, text: &str) -> std::result::Result<R
         applied: ids("Applied")?,
         started: started_of(text),
     })
-}
-
-/// `text` with every run of whitespace, line breaks included, as one space.
-pub(crate) fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]

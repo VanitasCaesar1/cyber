@@ -12,7 +12,8 @@ use hippo_core::packs::review::{review, ReviewRequest};
 use hippo_core::packs::validate;
 use hippo_core::records::Verdict;
 
-use crate::check::{escaped, fetch_pin, load_settings};
+use crate::check::{fetch_pin, load_settings};
+use hippo_core::packs::escape;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -55,11 +56,11 @@ pub fn run(root: &Path, args: &Args) -> anyhow::Result<ExitCode> {
     let validation = validate::validate(&fetched.files);
     if !validation.is_ok() {
         for why in &validation.errors {
-            println!("error {}: {}", escaped(&entry.name), escaped(why));
+            println!("error {}: {}", escape(&entry.name), escape(why));
         }
         println!(
             "{}: not reviewed, since the pack has errors",
-            escaped(&entry.name)
+            escape(&entry.name)
         );
         return Ok(ExitCode::FAILURE);
     }
@@ -91,11 +92,7 @@ pub fn run(root: &Path, args: &Args) -> anyhow::Result<ExitCode> {
         _ => "reject",
     };
     println!("{}", saved.display());
-    println!(
-        "{} {word}: {}",
-        escaped(&entry.name),
-        escaped(&record.notes)
-    );
+    println!("{} {word}: {}", escape(&entry.name), escape(&record.notes));
     Ok(if record.verdict == Verdict::Confirm {
         ExitCode::SUCCESS
     } else {
