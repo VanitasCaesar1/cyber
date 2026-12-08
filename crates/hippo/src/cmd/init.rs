@@ -120,7 +120,7 @@ fn records_hint(_root: &Path) {
     let Ok(index) = hippo_core::index::Index::open(&config.home, false) else {
         return;
     };
-    let n = index.turn_counts().map_or(0, |c| c.len());
+    let n = index.sessions_with_turns_count().unwrap_or(0);
     if n > 0 {
         println!(
             "{n} sessions are indexed (sub-agents included): run hippo ingest --full to give the ones that belong to this workspace a session record (it refuses when that would drop sessions whose transcripts agents deleted, so on an old index these records cost that history)"
