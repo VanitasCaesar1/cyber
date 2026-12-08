@@ -252,7 +252,9 @@ fn install_all(agents: Vec<RowAgent>, yes: bool, dry_run: bool, json: bool) -> R
             print_copies(&done.removable, &[], &bin);
             report.removed_copies = done.removable;
         } else {
-            println!("Left them. hippo hooks install --yes removes them later.");
+            println!(
+                "Left them. hippo hooks install --agent claude-code --yes removes them later."
+            );
         }
     } else if json {
         print_json(&report)?;
@@ -593,7 +595,7 @@ fn copy_why(why: Option<KeptWhy>, removable: bool, bin: &Path) -> String {
         )
     };
     match why {
-        None if removable => "hippo hooks install --yes removes it".into(),
+        None if removable => "hippo hooks install --agent claude-code --yes removes it".into(),
         None => "left".into(),
         Some(KeptWhy::OtherHome) => format!("another home's; {}", second()),
         Some(KeptWhy::PinnedHome) => {

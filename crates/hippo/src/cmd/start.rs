@@ -67,7 +67,8 @@ fn first_run(args: &Args, asked_for_start: bool) -> Result<ExitCode> {
         }
         if asked_for_start {
             // The one thing `doctor` tells you to run `hippo start` for;
-            // it changes no hook.
+            // it changes no hook. Only when asked by name, so a bare
+            // `hippo` doesn't repeat the unlinked-binary warning.
             super::write_bin_path();
         }
         let (config, ws) = super::load_history()?;

@@ -219,8 +219,41 @@ fn user_hook_files(dirs: &crate::hooks::AgentDirs) -> Vec<(PathBuf, crate::hooks
     out
 }
 
+/// `files` and the hook files `installed-hooks.json` holds that aren't
+/// among them: a profile hooked through `CLAUDE_CONFIG_DIR` in another
+/// shell is checked from this one too, as `status --all` lists it.
+fn with_recorded(
+    files: &[(PathBuf, crate::hooks::Agent)],
+    home: &Path,
+) -> Vec<(PathBuf, crate::hooks::Agent)> {
+    use crate::hooks::{read_installed, Agent, RowAgent};
+    let mut out = files.to_vec();
+    for row in read_installed(home).rows {
+        let Some(file) = row.file else { continue };
+        let agents: &[Agent] = match row.agent.as_str() {
+            a if a == RowAgent::ClaudeCode.as_str() => &[Agent::ClaudeCode, Agent::ClaudeCodeUser],
+            a if a == RowAgent::Codex.as_str() => &[Agent::Codex],
+            a if a == RowAgent::Gemini.as_str() => &[Agent::Gemini],
+            a if a == RowAgent::Cursor.as_str() => &[Agent::Cursor],
+            _ => &[],
+        };
+        let known = |f: &Path| {
+            f == file
+                || (fs::canonicalize(f).ok())
+                    .is_some_and(|c| Some(c) == fs::canonicalize(&file).ok())
+        };
+        for agent in agents {
+            if !out.iter().any(|(f, a)| a == agent && known(f)) {
+                out.push((file.clone(), *agent));
+            }
+        }
+    }
+    out
+}
+
 /// The hardening rows, for a configuration with or without a workspace.
 fn security_checks(cfg: &Config, ws: Option<&Workspace>, env: &Env) -> Vec<Check> {
+    let hook_files = with_recorded(&env.user_hook_files, &cfg.home);
     let mut out = Vec::new();
     if let Some(ws) = ws {
         out.push(security::workspace_settings_check(ws));
@@ -231,15 +264,11 @@ fn security_checks(cfg: &Config, ws: Option<&Workspace>, env: &Env) -> Vec<Check
     }
     out.push(security::guard_check(cfg, ws, &env.dirs));
     out.push(security::permissions_check(&cfg.home));
-    out.push(security::hooks_check(
-        ws,
-        &env.user_hook_files,
-        &env.mcp_files,
-    ));
+    out.push(security::hooks_check(ws, &hook_files, &env.mcp_files));
     out.push(security::bin_path_check(&cfg.home));
     out.push(security::install_check(
         &cfg.home,
-        &env.user_hook_files,
+        &hook_files,
         &env.mcp_files,
         ws,
     ));
@@ -2151,6 +2180,36 @@ mod tests {
             ..env()
         };
         let r = run_with(&s.cfg, &s.ws, &env);
+        assert_eq!(status(&r, "hooks"), Status::Warn, "{r}");
+        let text = detail(&r, "hooks");
+        assert!(text.contains(&file.display().to_string()), "{text}");
+        assert!(
+            text.contains("hippo hooks install --agent claude-code"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_profile_only_the_record_knows_is_checked_too() {
+        use crate::hooks::{self, Agent};
+        let s = setup();
+        // Hooked from a shell where CLAUDE_CONFIG_DIR named it; doctor runs
+        // without the variable, so only installed-hooks.json knows it.
+        let file = s._home.path().join("elsewhere/settings.json");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        hooks::install_file(&file, Agent::ClaudeCode, "/nowhere/hippo").unwrap();
+        let record = serde_json::json!({
+            "v": 1,
+            "rows": [{
+                "agent": "claude-code",
+                "profile": "elsewhere",
+                "file": file,
+                "state": "on",
+                "at": "2026-12-01T10:00:00Z",
+            }],
+        });
+        write(&s.cfg.home.join(hooks::RECORD_FILE), &record.to_string());
+        let r = run_with(&s.cfg, &s.ws, &env());
         assert_eq!(status(&r, "hooks"), Status::Warn, "{r}");
         let text = detail(&r, "hooks");
         assert!(text.contains(&file.display().to_string()), "{text}");

@@ -128,9 +128,16 @@ fn start_on_a_set_up_home_writes_bin_path_and_changes_no_hook() {
     assert!(hippo(home.path(), &["start", "--yes"]).status.success());
     let out = hippo(home.path(), &["hooks", "install", "--agent", "claude-code"]);
     assert!(out.status.success(), "{}", text(&out));
+    let bin_path = home.path().join(".hippo/bin-path");
+    // Point the hook at a binary that is gone, so an install run by
+    // `start` would rewrite the file and fail the check below.
+    let settings = home.path().join(".claude/settings.json");
+    let bin = fs::read_to_string(&bin_path).unwrap();
+    let was = fs::read_to_string(&settings).unwrap();
+    assert!(was.contains(bin.trim()), "{was}");
+    fs::write(&settings, was.replace(bin.trim(), "/nowhere/hippo")).unwrap();
     let hooks = hook_state(home.path());
     assert!(hooks.iter().all(Option::is_some), "{hooks:?}");
-    let bin_path = home.path().join(".hippo/bin-path");
 
     // Missing, then naming something that is not a file.
     for stale in [None, Some("/nowhere/hippo\n")] {

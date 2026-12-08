@@ -464,7 +464,7 @@ fn only_the_workspaces_own_exact_copy_goes_and_only_when_claude_code_is_covered(
     // Without --yes and no terminal: listed, left, exit 0.
     let out = m.ok(&["hooks", "install", "--all"]);
     assert!(
-        out.contains("(hippo hooks install --yes removes it)"),
+        out.contains("(hippo hooks install --agent claude-code --yes removes it)"),
         "{out}"
     );
     assert!(text(&local).contains("hook session-start"));

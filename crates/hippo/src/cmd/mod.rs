@@ -173,7 +173,7 @@ pub fn write_bin_path() {
             }
             if let Some(hippo_core::hooks::Warning::UnlinkedBinary { path }) = warning {
                 println!(
-                    "warning: hippo's hooks will name {}, which may be a versioned folder an upgrade removes; link it into ~/.local/bin",
+                    "warning: bin-path and the hooks hippo installs name {}, which may be a versioned folder an upgrade removes; link it into ~/.local/bin",
                     path.display()
                 );
             }

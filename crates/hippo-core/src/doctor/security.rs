@@ -339,7 +339,7 @@ pub fn hooks_check(
                     "{} holds hippo's hooks ({}), in the settings a team commits; hippo hooks uninstall --workspace {} removes them; the user-level hook replaces them",
                     hooks::shared_settings_path(&ws.root).display(),
                     shared.join(", "),
-                    ws.root.display()
+                    hooks::shell_quote(&ws.root.to_string_lossy())
                 ));
             }
         }
@@ -512,7 +512,7 @@ pub fn install_check(
             "install",
             Status::Warn,
             format!(
-                "hooks or bin-path run {}, not the binary install.sh checked ({}); hippo hooks install --all, run from that binary, points them back (it keeps an agent turned off by name and turns back on what hippo hooks uninstall --all turned off); hippo start fixes bin-path alone",
+                "hooks or bin-path run {}, not the binary install.sh checked ({}); hippo hooks install --all, run from that binary, points them back (it keeps an agent turned off by name and turns back on what hippo hooks uninstall --all turned off); hippo start, run from that binary, fixes bin-path alone",
                 sample(&names),
                 record.binary.display()
             ),
