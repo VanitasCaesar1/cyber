@@ -36,7 +36,7 @@ The text lives in `ROADMAP.md` at the root of the repository, and the docs site 
 
 ## Next: 1.0
 
-1.0 is designed and in review, not built. [The design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/hippo-1.0.md) makes hippo the memory of one person's coding agents, across every profile, agent and repository, and says how each goal is measured. Each stage below gets its own design, reviewed before its code. Teams and a hub come after 1.0, in 1.x.
+1.0 is designed and in review, not built. [The design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/hippo-1.0.md) makes hippo the memory of one person's coding agents, across every profile, agent and repository, and says how each goal is measured. Each stage below gets its own design, reviewed before its code. [The 1.0 plan](https://github.com/VanitasCaesar1/hippo/blob/main/docs/plan-1.0.md) gives the order, the pull requests and the proof for each stage, and where each stands. Teams and a hub come after 1.0, in 1.x.
 
 1. **Every session gets its memory.** Every hook run logged, `hippo doctor --coverage` reporting how many sessions got their start block, hooks for every profile, and each session resolved to its repository. The target is 99% over any 14 days.
 2. **A repeats audit.** A hand-labelled check that `hippo stats repeats` counts real repeats, then its first reading, before anything else is built on it.
