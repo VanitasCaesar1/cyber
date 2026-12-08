@@ -1,6 +1,6 @@
 /**
- * The start block: hippo's required context, given to a new session whose
- * working directory is inside hippo's workspace, and again after a
+ * The start block: hippo's required context, given to a new session when
+ * `hippo hook session-start` says it should have one, and again after a
  * compaction hides it, as Claude Code's SessionStart hook fires again
  * after /compact.
  */
@@ -43,9 +43,34 @@ export const projection = {
 };
 /**
  * The block hippo gives a session in `cwd`, or `undefined` when there is
- * none: no workspace, `cwd` not a local folder inside it, or nothing to give.
+ * none. `hippo hook session-start --agent dsh` decides: it reads the
+ * session's `session_id` and `cwd` (sent as they are, so a folder that is
+ * gone still reaches it) on standard input, and prints the block or nothing.
+ * A hippo too old to know `--agent dsh` is asked the old way, through
+ * `config show` and `context`; `onOld` is told once per run of that.
  */
-export async function startBlock(cwd, config, signal) {
+export async function startBlock(cwd, sessionID, config, signal, onOld) {
+    try {
+        const block = await runHippo(['hook', 'session-start', '--agent', 'dsh'], {
+            command: config.command,
+            cwd: homedir(),
+            timeoutMs: config.timeoutMs,
+            signal,
+            input: JSON.stringify({ session_id: sessionID, cwd }),
+        });
+        return block.trim() === '' ? undefined : block;
+    }
+    catch (error) {
+        if (!(error instanceof HippoError) || !OLD_HIPPO.test(error.message))
+            throw error;
+        onOld?.();
+        return oldStartBlock(cwd, config, signal);
+    }
+}
+/** Clap's refusal of `--agent dsh` by a hippo that does not know it. */
+const OLD_HIPPO = /invalid value 'dsh'/;
+/** The block as an older hippo gives it: the workspace's required context for a folder inside it. */
+async function oldStartBlock(cwd, config, signal) {
     const run = (args, dir) => runHippo(args, { command: config.command, cwd: dir, timeoutMs: config.timeoutMs, signal });
     const shown = JSON.parse(await run(['config', 'show', '--json'], homedir()));
     if (typeof shown.workspace !== 'string' || shown.workspace === '')
@@ -65,7 +90,7 @@ export function inside(dir, root) {
 export function startMessage(block) {
     const safe = block.replaceAll('</system-reminder>', '<\\/system-reminder>');
     const text = '<system-reminder>\n'
-        + "hippo's start block for this workspace (`hippo context --parts required`):\n\n"
+        + "hippo's start block:\n\n"
         + `${safe.trimEnd()}\n`
         + '</system-reminder>';
     return deepFreeze({
@@ -92,6 +117,13 @@ export function addStartBlock(ctx, config, handle) {
     // is asked once per session, and again only after a compaction hides the block.
     const decided = new WeakMap();
     let warnedMissing = false;
+    let warnedOld = false;
+    const onOld = () => {
+        if (warnedOld)
+            return;
+        warnedOld = true;
+        ctx.logger.warn('hippo: this hippo is older than the plugin and does not know `hook session-start --agent dsh`; the plugin asks it the old way. Update hippo.');
+    };
     ctx.on('agent/pre-step', async ({ agent, step, signal }, next) => {
         const states = await handle;
         const decision = await next();
@@ -107,7 +139,7 @@ export function addStartBlock(ctx, config, handle) {
         decided.set(session, state.hidden);
         let block;
         try {
-            block = await startBlock(ctx.workingDirectory.get(session), config, signal);
+            block = await startBlock(ctx.workingDirectory.get(session), session.header.id, config, signal, onOld);
         }
         catch (error) {
             if (signal.aborted) {

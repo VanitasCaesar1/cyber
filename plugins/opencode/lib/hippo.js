@@ -49,7 +49,7 @@ export function resolveCommand(command, env = process.env, home = homedir()) {
 export function runHippo(args, options) {
     const shown = `hippo ${args.join(' ')}`;
     return new Promise((resolve, reject) => {
-        execFile(resolveCommand(options.command), [...args], {
+        const child = execFile(resolveCommand(options.command), [...args], {
             cwd: options.cwd,
             env: { ...process.env, PATH: searchPath() },
             timeout: options.timeoutMs,
@@ -89,6 +89,10 @@ export function runHippo(args, options) {
             const status = typeof code === 'number' ? `exit ${code}` : String(code ?? error.message);
             reject(new HippoError(`${shown} failed (${status})${said ? `: ${said}` : ''}`, 'failed'));
         });
+        if (options.input !== undefined) {
+            child.stdin?.on('error', () => { });
+            child.stdin?.end(options.input);
+        }
     });
 }
 function firstLines(text, count = 5) {

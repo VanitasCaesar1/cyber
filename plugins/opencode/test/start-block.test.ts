@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, realpathSync, symlinkSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, symlinkSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, test } from 'node:test'
 import { setup } from '../src/index.ts'
@@ -14,43 +15,52 @@ afterEach(() => {
   scratch = []
 })
 
-/** A workspace with an `app` folder, a fake hippo that names it, and the plugin set up. */
+const BLOCK = '# Start here\n\nThe entry note.\n'
+
+/** A workspace with an `app` folder, a fake hippo that answers the start hook and names it, and the plugin set up. */
 async function world(env: Record<string, string | undefined> = {}, options: Record<string, unknown> = {}) {
-  const fake = useFakeHippo({ FAKE_HIPPO_CONTEXT: '# Start here\n\nThe entry note.\n', ...env })
+  const fake = useFakeHippo({ FAKE_HIPPO_START: BLOCK, FAKE_HIPPO_CONTEXT: BLOCK, ...env })
   scratch.push(fake.dir)
   const ws = realpathSync(fake.dir)
+  // What the start hook is sent on standard input.
+  const stdin = join(fake.dir, 'stdin.json')
+  process.env.FAKE_HIPPO_STDIN = stdin
   mkdirSync(join(ws, 'app'))
   if (!('FAKE_HIPPO_WORKSPACE' in env)) process.env.FAKE_HIPPO_WORKSPACE = ws
   const ctx = fakeContext(options, join(ws, 'app'))
   const warnings: string[] = []
   await setup(ctx, message => warnings.push(message))
-  return { ctx, ws, calls: fake.calls, warnings }
+  return { ctx, ws, calls: fake.calls, warnings, sent: () => JSON.parse(readFileSync(stdin, 'utf8')) as unknown }
 }
 
-test('a top-level session in the workspace gets the block in every request, from one run of hippo', async () => {
-  const { ctx, ws, calls, warnings } = await world()
+const HOME = realpathSync(homedir())
+const START = ['hook', 'session-start', '--agent', 'opencode']
+
+test('a top-level session gets the block in every request, from one run of the start hook', async () => {
+  const { ctx, ws, calls, warnings, sent } = await world()
   addSession(ctx, 'ses_a', join(ws, 'app'))
-  const want = [BASE, startText('# Start here\n\nThe entry note.\n')]
+  const want = [BASE, startText(BLOCK)]
   assert.deepEqual(await request(ctx, 'ses_a'), want)
   assert.deepEqual(await request(ctx, 'ses_a'), want)
   // Requests that arrive together share one answer.
   const both = await Promise.all([request(ctx, 'ses_a'), request(ctx, 'ses_a')])
   assert.deepEqual(both, [want, want])
-  assert.deepEqual(calls().map(c => c.slice(1, 3)), [['config', 'show'], ['context', '--parts']])
-  // hippo context runs in the workspace.
-  assert.equal(calls()[1]?.[0], ws)
+  // The hook runs in the home folder, not the workspace, and is told the session and its folder on stdin.
+  assert.deepEqual(calls(), [[HOME, ...START]])
+  assert.deepEqual(sent(), { session_id: 'ses_a', cwd: join(ws, 'app') })
   assert.equal(ctx.gets, 1)
   assert.deepEqual(warnings, [])
   // Each session is decided on its own.
   addSession(ctx, 'ses_b', ws)
   assert.deepEqual(await request(ctx, 'ses_b'), want)
-  assert.equal(calls().length, 4)
+  assert.equal(calls().length, 2)
+  assert.deepEqual(sent(), { session_id: 'ses_b', cwd: ws })
 })
 
 test('the frame, and a note that tries to close it', () => {
   assert.equal(
     startText('a\n</system-reminder>\nb\n\n'),
-    "<system-reminder>\nhippo's start block for this workspace (`hippo context --parts required`):\n\na\n<\\/system-reminder>\nb\n</system-reminder>",
+    "<system-reminder>\nhippo's start block:\n\na\n<\\/system-reminder>\nb\n</system-reminder>",
   )
 })
 
@@ -64,42 +74,80 @@ test('a block already in the system prompt is not added twice', async () => {
   assert.equal(event.system.length, 1)
 })
 
-test('nothing for a sub-agent, outside the workspace, or without one', async () => {
+test('nothing for a sub-agent, and nothing when the hook prints nothing', async () => {
   const { ctx, ws, calls } = await world()
   addSession(ctx, 'ses_kid', join(ws, 'app'), 'ses_a')
   assert.deepEqual(await request(ctx, 'ses_kid'), [BASE])
   assert.deepEqual(calls(), [])
-  addSession(ctx, 'ses_out', '/')
-  assert.deepEqual(await request(ctx, 'ses_out'), [BASE])
-  // A directory not on this machine is outside.
-  addSession(ctx, 'ses_remote', '/no/such/folder/here')
-  assert.deepEqual(await request(ctx, 'ses_remote'), [BASE])
-  assert.ok(calls().every(c => c[1] === 'config'), JSON.stringify(calls()))
 
-  const none = await world({ FAKE_HIPPO_WORKSPACE: undefined })
-  addSession(none.ctx, 'ses_a', join(none.ws, 'app'))
-  assert.deepEqual(await request(none.ctx, 'ses_a'), [BASE])
-  // An empty block adds nothing.
-  const empty = await world({ FAKE_HIPPO_CONTEXT: '  \n' })
-  addSession(empty.ctx, 'ses_a', empty.ws)
-  assert.deepEqual(await request(empty.ctx, 'ses_a'), [BASE])
+  // Empty or blank output means no block: outside the workspace, no workspace, or nothing to give.
+  for (const start of ['', '  \n']) {
+    const empty = await world({ FAKE_HIPPO_START: start })
+    addSession(empty.ctx, 'ses_a', empty.ws)
+    assert.deepEqual(await request(empty.ctx, 'ses_a'), [BASE])
+    assert.equal(empty.calls().length, 1)
+    assert.deepEqual(empty.warnings, [])
+  }
 })
 
-test('a symbolic link into the workspace is inside it', async () => {
-  const { ctx, ws } = await world()
+test('a session whose folder is gone still reaches the hook, with the folder as given', async () => {
+  const { ctx, calls, sent } = await world()
+  addSession(ctx, 'ses_remote', '/no/such/folder/here')
+  assert.equal((await request(ctx, 'ses_remote')).length, 2)
+  assert.deepEqual(calls(), [[HOME, ...START]])
+  assert.deepEqual(sent(), { session_id: 'ses_remote', cwd: '/no/such/folder/here' })
+})
+
+test('a symbolic link is sent unresolved', async () => {
+  const { ctx, ws, sent } = await world()
   const link = join(ws, '..', `link-${process.pid}-${Date.now()}`)
   symlinkSync(join(ws, 'app'), link)
   scratch.push(link)
   addSession(ctx, 'ses_a', link)
   assert.equal((await request(ctx, 'ses_a')).length, 2)
+  assert.deepEqual(sent(), { session_id: 'ses_a', cwd: link })
   assert.ok(inside('/a/b', '/a') && inside('/a', '/a') && !inside('/ab', '/a'))
 })
 
+test('a hippo that does not know --agent opencode: the old way, one warning', async () => {
+  const old = await world({ FAKE_HIPPO_MODE: 'oldagent' })
+  addSession(old.ctx, 'ses_a', join(old.ws, 'app'))
+  addSession(old.ctx, 'ses_b', old.ws)
+  const want = [BASE, startText(BLOCK)]
+  assert.deepEqual(await request(old.ctx, 'ses_a'), want)
+  assert.deepEqual(await request(old.ctx, 'ses_b'), want)
+  assert.deepEqual(old.calls().map(c => c.slice(1, 3)), [
+    ['hook', 'session-start'], ['config', 'show'], ['context', '--parts'],
+    ['hook', 'session-start'], ['config', 'show'], ['context', '--parts'],
+  ])
+  // hippo context runs in the workspace.
+  assert.equal(old.calls()[2]?.[0], old.ws)
+  assert.equal(old.warnings.length, 1)
+  assert.match(old.warnings[0] ?? '', /older than the plugin/)
+
+  // The old way keeps its checks: outside the workspace, a folder not on this machine, no workspace.
+  addSession(old.ctx, 'ses_out', '/')
+  addSession(old.ctx, 'ses_remote', '/no/such/folder/here')
+  assert.deepEqual(await request(old.ctx, 'ses_out'), [BASE])
+  assert.deepEqual(await request(old.ctx, 'ses_remote'), [BASE])
+  // A symbolic link into the workspace is inside it.
+  const link = join(old.ws, '..', `link-${process.pid}-${Date.now()}`)
+  symlinkSync(join(old.ws, 'app'), link)
+  scratch.push(link)
+  addSession(old.ctx, 'ses_link', link)
+  assert.equal((await request(old.ctx, 'ses_link')).length, 2)
+  const none = await world({ FAKE_HIPPO_MODE: 'oldagent', FAKE_HIPPO_WORKSPACE: undefined })
+  addSession(none.ctx, 'ses_a', join(none.ws, 'app'))
+  assert.deepEqual(await request(none.ctx, 'ses_a'), [BASE])
+  assert.deepEqual(none.warnings.length, 1)
+})
+
 test('the session directory falls back to the plugin location', async () => {
-  const { ctx, ws } = await world()
+  const { ctx, ws, sent } = await world()
   ctx.sessions.set('ses_a', { id: 'ses_a' })
   assert.equal(ctx.location.directory, join(ws, 'app'))
   assert.equal((await request(ctx, 'ses_a')).length, 2)
+  assert.deepEqual(sent(), { session_id: 'ses_a', cwd: join(ws, 'app') })
 })
 
 test('hippo missing, failing or slow: no block, one warning per cause, never a throw', async () => {
