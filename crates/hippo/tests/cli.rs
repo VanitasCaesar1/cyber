@@ -1412,10 +1412,35 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
         topic.starts_with("For the new topic:\n- Build the Android app with the gradle wrapper"),
         "{topic}"
     );
-    // The delivery log names each output, never the prompt.
-    let log = fs::read_to_string(hippo.home.path().join("logs/injections.jsonl")).unwrap();
-    assert!(log.contains("\"event\":\"topic\"") && log.contains("01JE0000000000000000000002"));
-    assert!(!log.contains("signing"));
+    // The hook log names each output, never the prompt.
+    let logs = hippo.home.path().join("logs");
+    let log: String = fs::read_dir(&logs)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("hooks-") && n.ends_with(".jsonl"))
+        })
+        .map(|p| fs::read_to_string(p).unwrap())
+        .collect();
+    let topic_line = log
+        .lines()
+        .find(|l| l.contains("\"event\":\"topic\""))
+        .unwrap_or_else(|| panic!("no topic line in {log}"));
+    assert!(
+        topic_line.contains("01JE0000000000000000000002"),
+        "{topic_line}"
+    );
+    assert!(
+        topic_line.contains("\"outcome\":\"delivered\""),
+        "{topic_line}"
+    );
+    assert!(
+        !log.contains("signing") && !log.contains("checkout"),
+        "{log}"
+    );
+    assert!(!logs.join("injections.jsonl").exists());
 }
 
 /// A pending lesson's record, kept into `notes/Agent rules.md`.

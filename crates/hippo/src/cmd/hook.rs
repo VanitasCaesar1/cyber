@@ -30,7 +30,7 @@
 //! --rules-only` (the Claude Code user hook, `hippo hooks install --user`)
 //! does the same. A later prompt of a long session gets the notes and
 //! rules of a new topic when the topic changes. Each output is logged in
-//! `$HIPPO_HOME/logs/injections.jsonl`.
+//! the hook log, `$HIPPO_HOME/logs/hooks-<yyyy-mm>.jsonl`.
 
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -38,8 +38,9 @@ use std::process::ExitCode;
 
 use anyhow::{anyhow, Result};
 use hippo_core::config::{self, Config, Workspace};
-use hippo_core::context::topic::{self, Injection, Topic};
+use hippo_core::context::topic::{self, Topic};
 use hippo_core::context::{self, Compiled, PartSelection};
+use hippo_core::hook_log::{self, Event, HookRun};
 use hippo_core::hooks;
 use hippo_core::lessons;
 use hippo_core::records::Tool;
@@ -650,7 +651,8 @@ fn machine_rules(cfg: &Config) -> (String, Vec<ulid::Ulid>) {
     (text + "\n", ids)
 }
 
-/// Logs a delivery; a hook never fails on it.
+/// Logs a delivery in the hook log; a hook never fails on it. The
+/// plugin's runs are Claude Code's.
 fn log_injection(
     cfg: &Config,
     session: &str,
@@ -660,24 +662,28 @@ fn log_injection(
     notes: Vec<PathBuf>,
     bytes: usize,
 ) {
-    let _ = topic::log(
-        &cfg.home,
-        &Injection {
-            at: time::OffsetDateTime::now_utc(),
-            session: session.to_owned(),
-            agent: agent.to_owned(),
-            event: event.to_owned(),
-            rules,
-            notes,
-            bytes,
-        },
+    let agent = if agent == "plugin" {
+        "claude-code"
+    } else {
+        agent
+    };
+    let mut run = HookRun::new(
+        time::OffsetDateTime::now_utc(),
+        agent,
+        session,
+        Event::from(event),
     );
+    run.rules = rules.iter().map(ToString::to_string).collect();
+    run.notes = notes;
+    run.bytes = bytes;
+    hook_log::append(&cfg.home, &run, true);
 }
 
 /// After a start block: the session's topic state begins with the rules it
-/// carries, old state files are swept, and the delivery is logged.
+/// carries, old state, claims and log months are swept, and the delivery
+/// is logged.
 fn started(cfg: &Config, session: &str, agent: &str, rules: Vec<ulid::Ulid>, bytes: usize) {
-    topic::sweep(&cfg.home, std::time::SystemTime::now());
+    hook_log::sweep(&cfg.home, std::time::SystemTime::now());
     let state = Topic {
         rules: rules.clone(),
         ..Topic::default()

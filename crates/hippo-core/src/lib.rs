@@ -58,6 +58,7 @@ pub mod error;
 pub mod eval;
 mod full_guard;
 pub mod guard;
+pub mod hook_log;
 pub mod hooks;
 pub mod incidents;
 pub mod index;
