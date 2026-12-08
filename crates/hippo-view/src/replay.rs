@@ -116,13 +116,6 @@ impl Track {
             .map(Span::len)
             .sum()
     }
-
-    /// Its calls from `from` up to (not including) `to`.
-    pub fn calls_between(&self, from: OffsetDateTime, to: OffsetDateTime) -> usize {
-        let a = self.steps.partition_point(|s| s.at < from);
-        let b = self.steps.partition_point(|s| s.at < to);
-        b.saturating_sub(a)
-    }
 }
 
 /// The beat of `t` in a day starting at `start`, if inside it.
@@ -147,15 +140,7 @@ pub enum MarkKind {
     CarryOn,
 }
 
-impl MarkKind {
-    /// A counted incident of any kind.
-    pub fn is_incident(self) -> bool {
-        matches!(
-            self,
-            MarkKind::Incident | MarkKind::Correction | MarkKind::Destructive
-        )
-    }
-}
+impl MarkKind {}
 
 /// What a click on a mark opens.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -190,16 +175,7 @@ pub struct Lane {
     pub running: Vec<u16>,
 }
 
-impl Lane {
-    /// Whether it (or a child) worked at `t`.
-    pub fn working_at(&self, t: OffsetDateTime) -> bool {
-        self.track.at(t, SpanKind::Working).is_some()
-            || self
-                .children
-                .iter()
-                .any(|c| c.at(t, SpanKind::Working).is_some())
-    }
-}
+impl Lane {}
 
 /// The day's line: counts only.
 #[derive(Debug, Clone, PartialEq, Default)]

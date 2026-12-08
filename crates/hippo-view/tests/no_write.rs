@@ -4,15 +4,15 @@ mod common;
 
 use std::fs;
 
+use hippo_core::config::{Config, Workspace};
 use hippo_core::index::Index;
-use hippo_view::setup::{self, Setup};
 use hippo_view::status;
 use time::macros::datetime;
 
-/// Loading the setup and the status, twice, changes no file under the home
+/// Loading the configuration, the workspace and the status, twice, changes no file under the home
 /// or the workspace: not its path, size or modification time.
 #[test]
-fn setup_and_status_write_nothing() {
+fn status_writes_nothing() {
     let env = common::env();
     fs::write(
         env.home.join("ingest-state.json"),
@@ -26,9 +26,8 @@ fn setup_and_status_write_nothing() {
 
     let before = common::snapshot(env.dir.path());
     for _ in 0..2 {
-        let Setup::Ready { cfg, ws } = setup::load(&env.home) else {
-            panic!("not ready");
-        };
+        let cfg = Config::load_in(&env.home).unwrap();
+        let ws = Workspace::load(&cfg).unwrap();
         let got = status::load(&cfg, &ws, datetime!(2026-11-08 12:00 UTC));
         assert_eq!(got.index_format, Some(2));
     }
@@ -40,9 +39,8 @@ fn setup_and_status_write_nothing() {
 fn a_missing_index_is_not_created() {
     let env = common::env();
     let before = common::snapshot(env.dir.path());
-    let Setup::Ready { cfg, ws } = setup::load(&env.home) else {
-        panic!("not ready");
-    };
+    let cfg = Config::load_in(&env.home).unwrap();
+    let ws = Workspace::load(&cfg).unwrap();
     assert_eq!(
         status::load(&cfg, &ws, datetime!(2026-11-08 12:00 UTC)).index_format,
         None
@@ -51,15 +49,15 @@ fn a_missing_index_is_not_created() {
     assert!(!env.home.join("index.sqlite").exists());
 }
 
-/// The panel models' reads (load, reload, a selection's turns and evidence,
-/// the turn counts and a search) change no file either.
+/// The notes' and dreaming's reads (load, reload, a note's view, a change's
+/// evidence) change no file either.
 #[test]
 fn the_panel_models_write_nothing() {
     use hippo_core::adapters::Role;
     use hippo_core::dream;
     use hippo_core::notes;
     use hippo_core::records::Verdict;
-    use hippo_view::{brain, dreaming, finder, sessions};
+    use hippo_view::{brain, dreaming};
     use std::path::PathBuf;
 
     let env = common::env();
@@ -87,22 +85,13 @@ fn the_panel_models_write_nothing() {
     common::index_with(&env.home, "s1", &[(Role::User, "hello there")]);
 
     let snap = common::snapshot(env.dir.path());
-    let before_counts = {
-        let index = Index::open(&env.home, false).unwrap();
-        sessions::turn_counts(&index).unwrap()
-    };
     for _ in 0..2 {
         let history = dream::history(&ws).unwrap();
         let loaded = brain::load(&ws, &history);
         brain::view(&ws, &loaded, &history, &PathBuf::from("brain/a.md")).unwrap();
-        let listed = sessions::load(&ws).unwrap();
-        finder::rows(&loaded, &listed, |_| None);
         dreaming::load(&ws, &history).unwrap();
 
         let index = Index::open(&env.home, false).unwrap();
-        assert_eq!(sessions::turns(&index, "s1").unwrap().len(), 1);
-        assert_eq!(sessions::turn_counts(&index).unwrap(), before_counts);
-        assert_eq!(sessions::search(&index, "hello").unwrap().len(), 1);
         let view = dreaming::view(&ws, &history, Some(&index), id).unwrap();
         assert_eq!(view.evidence.len(), 2);
         assert!(view.revert.is_some());

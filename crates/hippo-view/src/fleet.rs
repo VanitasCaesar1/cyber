@@ -420,14 +420,6 @@ impl Row {
             || (matches!(self.state, State::Quiet { .. })
                 && self.call.as_ref().is_some_and(|c| c.running))
     }
-
-    /// Its own lines and its sub-agents', files counted once.
-    pub fn total_lines(&self) -> Option<LineTotals> {
-        if self.sub.changed.is_empty() {
-            return self.lines;
-        }
-        lines_once(self.sub.changed.iter().map(|(_, c)| c), &self.changed)
-    }
 }
 
 /// A sub-agent writing now, with its current step.
@@ -643,16 +635,6 @@ impl Claims {
             }
         }
         out
-    }
-
-    /// The line without the reason: `1 claim unverified: "deployed"`, for
-    /// narrow places (Home's Fleet panel).
-    pub fn short_line(&self) -> Option<String> {
-        let line = self.line()?;
-        Some(match line.split_once(" · ") {
-            Some((head, _)) if self.first_unverified.is_some() => head.to_owned(),
-            _ => line,
-        })
     }
 
     pub fn total(&self) -> u32 {
@@ -1297,18 +1279,6 @@ pub fn activity_line(
     Some((format!("{} · {}", a.label, age(a.at)), false))
 }
 
-/// The second line of a live or mid-call row on Home and in Fleet:
-/// `<live line> · running 33m · <profile>`.
-pub fn live_facts(row: &Row, now: OffsetDateTime) -> String {
-    let mut f: Vec<String> = Vec::new();
-    f.extend(row.activity.clone());
-    if let Some(s) = row.started {
-        f.push(format!("running {}", span((now - s).whole_seconds())));
-    }
-    f.extend(row.profile.clone());
-    f.join(" · ")
-}
-
 /// A duration in the app's one form: `45s` under a minute, then
 /// `33m`, `1h 4m`, `2d 3h`.
 pub fn span(secs: i64) -> String {
@@ -1375,12 +1345,6 @@ pub fn use_next<'a>(rooms: &'a [Headroom], skip: &[String], now: i64) -> Option<
         })
         .map(|(h, _)| h)
         .or_else(|| usage::use_next_except(rooms, skip))
-}
-
-/// A profile as the app names it: its folder's suffix (`work`),
-/// `default` for `~/.claude`, `codex`. Never `claude-`.
-pub fn profile_label(profile: &str) -> &str {
-    profile
 }
 
 /// A profile's two-letter mark and hue (0 to 5), unique among `profiles`

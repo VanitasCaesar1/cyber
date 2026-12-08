@@ -384,18 +384,6 @@ pub fn run_word(run: &Run) -> &'static str {
     }
 }
 
-/// How many changes a run confirmed or applied.
-pub fn run_changes(run: &Run) -> usize {
-    let confirmed = run.digest.as_ref().map_or(0, |d| {
-        d.verdicts
-            .values()
-            .filter(|v| v.verdict == "confirm")
-            .count()
-    });
-    let applied = run.report.record.as_ref().map_or(0, |r| r.applied.len());
-    confirmed.max(applied)
-}
-
 /// The run confirmed, applied or proposed something.
 pub fn run_changed(run: &Run) -> bool {
     let applied = run

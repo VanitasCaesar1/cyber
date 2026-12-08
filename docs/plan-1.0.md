@@ -15,7 +15,7 @@ The order, the pull requests and the proof for each stage of hippo 1.0, from tod
 | 3 | One memory per person | No design. |
 | 4 | Rules that don't pile up | No design. |
 | 5 | The first ten minutes | No design. |
-| 6 | Cuts (`cuts.md`) | Design #168 merged. Cuts PRs #169 and #170 merged, #171 open, 6.5 (the app) in review. PR 4 waits for Stage 5. |
+| 6 | Cuts (`cuts.md`) | Design #168 merged. Cuts PRs #169 and #170 merged, #171 open, #193 (6.5, the app) merged, 6.6 in review. PR 4 waits for Stage 5. |
 | 7 | Backup and restore | No design. |
 | 8 | Speed | No design, no baseline. |
 | 9 | Memory beyond corrections | No design. |
@@ -208,8 +208,8 @@ All three groups are built in weeks 1 to 4 and installed together at I2, so the 
 | #171 | Remove `hippo card`. Before merging, run `scripts/release.sh` once by hand, since it runs only on a tag. |
 | #170 | Move `demo-home.sh` to `scripts/`; `brief` and `fleet` get their own test. Merged. |
 | 6.4 | Remove `hippo view` and the site's live demo, once Stage 5's recording replaces it. |
-| 6.5 | Remove today's GPUI app (`app/`), its CI and release jobs, `hippo app` and `install.sh --app`'s download (decision 2). |
-| 6.6 | Remove the `hippo-view` modules only the app read. |
+| #193 | Remove today's GPUI app (`app/`), its CI and release jobs, `hippo app` and `install.sh --app`'s download (decision 2). Merged. |
+| 6.6 | Remove the `hippo-view` modules only the app read: `briefing`, `changes`, `conversation`, `finder`, `fuzzy`, `manage`, `markdown`, `memory`, `notepage`, `onboarding`, `pulse`, `sessions` and `setup`, and the functions only it called. The `night` modules stay until 6.4 removes `hippo view`. |
 
 **Done when:** the workspace builds, tests and passes clippy without them, `tests/docs_current.rs` passes, and each PR reports the lines it removed, and together they remove 90 000 lines or more (Goal 10).
 

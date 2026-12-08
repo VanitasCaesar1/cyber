@@ -5,15 +5,13 @@ mod common;
 use std::fs;
 
 use hippo_core::index::Index;
-use hippo_view::setup::{self, Setup};
 use hippo_view::status;
 use time::macros::datetime;
 
 fn ready(env: &common::Env) -> (hippo_core::config::Config, hippo_core::config::Workspace) {
-    match setup::load(&env.home) {
-        Setup::Ready { cfg, ws } => (cfg, ws),
-        other => panic!("{other:?}"),
-    }
+    let cfg = hippo_core::config::Config::load_in(&env.home).unwrap();
+    let ws = hippo_core::config::Workspace::load(&cfg).unwrap();
+    (cfg, ws)
 }
 
 #[test]

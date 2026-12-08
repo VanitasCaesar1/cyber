@@ -102,15 +102,6 @@ pub fn read_turn(path: &Path) -> Turn {
     turn_of_lines(&lines.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
-/// Reads a sub-agent's run from its own transcript's tail: every
-/// record of it is a side chain, and its prompt is the request.
-pub fn read_sub_turn(path: &Path) -> Turn {
-    let Some(lines) = tail_lines(path) else {
-        return Turn::default();
-    };
-    turn_of(&lines.iter().map(String::as_str).collect::<Vec<_>>(), true)
-}
-
 /// The calls of a run as the index holds them, newest first, at
 /// most [`RUN_CALLS`]: a sub-agent's whole run, which its transcript's
 /// tail may not reach. A call with no result yet is running.

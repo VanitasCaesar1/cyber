@@ -91,10 +91,6 @@ pub const OUT_ROWS: usize = 6;
 pub const OUT_DOT: f32 = 12.;
 /// An Out card's icon, as a share of its name's size.
 pub const OUT_ICON: f32 = 0.7;
-/// Note rows in a folder card on a map of more blocks than [`OUT_FEW`]:
-/// none. Its overview is drawn smaller, so a folder card shows its name
-/// and its counts, in a grid of one height on every card.
-pub const OUT_ROWS_MANY: usize = 0;
 /// Below this zoom an Out card's note rows and counts would be under 11 px
 /// on screen, and are not drawn.
 pub const OUT_ROWS_BELOW: f32 = 11. / OUT_ROW;
@@ -669,25 +665,6 @@ pub fn past(l: &Line, view: &Rect) -> Vec<(f32, f32)> {
         }
     }
     out
-}
-
-/// Of the lines under the pointer, the one to pan to: the nearest card
-/// out of `view` they reach.
-pub fn nearest_out(
-    lines: &[&Line],
-    view: &Rect,
-    at: (f32, f32),
-    card: impl Fn(Item) -> Option<Rect>,
-) -> Option<Item> {
-    lines
-        .iter()
-        .filter(|l| exit(l, view).is_some())
-        .filter_map(|l| card(l.to).map(|r| (l.to, r)))
-        .min_by(|a, b| {
-            let d = |r: &Rect| (r.x + r.w / 2. - at.0).hypot(r.y + r.h / 2. - at.1);
-            d(&a.1).total_cmp(&d(&b.1))
-        })
-        .map(|x| x.0)
 }
 
 /// What a label is, which sets its weight and colour.
