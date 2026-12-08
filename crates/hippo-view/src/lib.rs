@@ -1,4 +1,4 @@
-//! The read models the CLI's `brief`, `fleet`, `start`, `card` and `view`
+//! The read models the CLI's `brief`, `fleet`, `start` and `view`
 //! draw, with no window code.
 //!
 //! Each module reads hippo's files and index through `hippo-core` and returns
@@ -10,14 +10,12 @@
 //! what dreaming did to them; [`digest`] reads a dreaming run's report.
 //! [`fleet`] is the sessions and agents running now, [`home`] decides when a
 //! stopped session's work carried on, and [`edition`] makes plain text from
-//! Markdown. [`replay`] and [`correction`] are what `start` and `card` replay
-//! of a session.
+//! Markdown. [`replay`] is the day counts `start` prints.
 //! [`delivery`] is which hooks reach which agents, and the hook gaps.
 //! [`worddiff`] finds what a dreaming change changed, word by word, and
 //! [`night`] is the night's Morning, Brain and Guard.
 
 pub mod brain;
-pub mod correction;
 pub mod delivery;
 pub mod digest;
 pub mod dreaming;

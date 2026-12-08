@@ -211,7 +211,7 @@ All three groups are built in weeks 1 to 4 and installed together at I2, so the 
 | #170 | Move `demo-home.sh` to `scripts/`; `brief` and `fleet` get their own test. Merged. |
 | 6.4 | Remove `hippo view` and the site's live demo, once Stage 5's recording replaces it. |
 | #193 | Remove today's GPUI app (`app/`), its CI and release jobs, `hippo app` and `install.sh --app`'s download (decision 2). Merged. |
-| 6.6 | Remove the `hippo-view` modules only the app read: `briefing`, `changes`, `conversation`, `finder`, `fuzzy`, `manage`, `markdown`, `memory`, `notepage`, `onboarding`, `pulse`, `sessions` and `setup`; and outside `night`, every item no CLI command reaches (the app's Home and editions, `brain::view`, `dreaming::view` and their tests). The `night` modules are kept models (`cuts.md`); only `night::counts::Counts` goes, with `hippo view` in 6.4. |
+| 6.6 | Remove the `hippo-view` modules only the app read: `briefing`, `changes`, `conversation`, `finder`, `fuzzy`, `manage`, `markdown`, `memory`, `notepage`, `onboarding`, `pulse`, `sessions` and `setup`; and outside `night`, every item no CLI command reaches (the app's Home and editions, `brain::view`, `dreaming::view` and their tests). The `night` modules are kept models (`cuts.md`); only `night::counts::Counts` goes, with `hippo view` in 6.4. Done: `replay` is the day counts `hippo start` prints, `digest::parse` reads the two sections Morning reads, `Dreaming` keeps only `runs`, and `correction.rs` is gone. Still to check: Home and editions, `brain::view`, `dreaming::view`. |
 
 **Done when:** the workspace builds, tests and passes clippy without them, `tests/docs_current.rs` passes, and each PR reports the lines it removed, and together they remove 90 000 lines or more (Goal 10).
 
