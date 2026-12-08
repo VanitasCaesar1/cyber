@@ -344,11 +344,11 @@ main > section { position: relative; }
 .story { --lab-h: 28px; --under-h: 30px; --hold-pad: 12px;
   /* the slot's height is whole lines of the rule (--sp-*) plus --sp-more, so that the correction (--sq-*), which is
      set larger, fits in the same box; each face is centred in it by its own top padding */
-  --sp-fs: var(--f17); --sp-lines: 4; --sq-fs: var(--f20); --sq-lines: 3; --sp-more: 0px;
+  --sp-fs: var(--f17); --sp-lines: 4; --sq-fs: var(--f17); --sq-lines: 3; --sp-more: 0px;
   --spine-h: calc(var(--sp-lines) * 1.3 * var(--sp-fs) + var(--sp-more)); }
-@media (max-width: 374px) { .story { --sp-fs: var(--f15); --sq-fs: var(--f17); } }
-@media (min-width: 640px) { .story { --lab-h: 32px; --under-h: 32px; --sp-fs: var(--f20); --sp-lines: 3; --sq-fs: var(--f20); --hold-pad: 16px; } }
-@media (min-width: 1240px) { .story { --sp-fs: 26px; --sp-lines: 2; --sq-fs: 30px; --sq-lines: 2; --sp-more: 12px; } }
+@media (max-width: 374px) { .story { --sp-fs: var(--f15); --sq-fs: var(--f15); } }
+@media (min-width: 640px) { .story { --lab-h: 32px; --under-h: 32px; --sp-fs: var(--f20); --sp-lines: 3; --sq-fs: var(--f17); --sq-lines: 2; --hold-pad: 16px; } }
+@media (min-width: 1240px) { .story { --sp-fs: 26px; --sp-lines: 2; --sq-fs: var(--f20); --sq-lines: 1; --sp-more: 12px; } }
 .plate { position: relative; display: flex; flex-direction: column; background: var(--canvas); color: var(--text); }
 /* each plate's paper scene: Thursday's sun, the 03:30 moon over a grazing hippo, Friday's dawn. Behind the pane, which is glass */
 .scene { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -417,9 +417,9 @@ a.when:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%
 .lab { min-height: var(--lab-h); align-self: center; }
 .under:empty { display: none; }
 .sp { margin: 0; font: 600 var(--sp-fs)/1.3 var(--sans); letter-spacing: -.012em; color: var(--text); text-wrap: pretty; }
-.sp-said { font: 480 var(--sq-fs)/1.3 var(--display); font-stretch: 80%; letter-spacing: -.02em; }
-.sp-said .who { font: 400 var(--f12)/1 var(--mono); letter-spacing: 0; color: var(--faint); margin-right: 6px; vertical-align: .25em; }
-.said { color: var(--you-text); background: var(--you-bg); border-radius: 4px; padding: 1px 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* both corrections are set alike: a message you sent, in the page's sans */
+.sp-said, .turn .q { display: block; font: 500 var(--sq-fs)/1.3 var(--sans); letter-spacing: -.01em; }
+.said { display: inline-block; max-width: 100%; padding: 7px 12px 8px; border-radius: 14px 14px 14px 4px; color: var(--you-text); background: var(--you-bg); text-wrap: pretty; }
 .acts { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .acts .btn { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 8px; font: 600 var(--f13)/1 var(--sans); }
 .acts .btn.go { background: var(--you); color: var(--you-ink); }
@@ -457,16 +457,25 @@ a.when:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%
 .row-note svg { color: var(--muted); }
 .g0 { display: none; }
 
-/* Thursday: the transcript. What you said is in the page's serif, as everywhere a person speaks. */
+/* Thursday: two sessions, each the agent's command and the message you sent back */
 .transcript { padding: 0 calc(var(--hold-pad) + 1px); }
-.sess { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.sess.again { padding-top: 14px; border-top: 1px solid var(--line); }
-.sess-h { display: flex; align-items: center; gap: 8px; font: 600 var(--f13)/1.3 var(--sans); color: var(--muted); }
-.sess-h .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.turn { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: baseline; }
-.turn .who { font: 400 var(--f12)/1.5 var(--mono); color: var(--faint); }
-.ran { font: 400 var(--f12)/1.5 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
-.turn .q { font: 400 var(--f20)/1.3 var(--display); }
+.sess { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.sess.again { padding-top: 16px; border-top: 1px solid var(--line); }
+/* a session is named by its agent and its day */
+.sess-h { display: flex; align-items: center; gap: 8px; min-width: 0; font: 600 var(--f13)/1.3 var(--sans); color: var(--text); }
+.sess-h .day { font-weight: 400; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sess-h .day::before { content: "·"; margin-right: 8px; color: var(--faint); }
+/* who spoke is said to a screen reader; on screen the command and the message say it */
+.turn .who, .sp-said .who { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.turn { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ran { min-width: 0; padding: 3px 8px; border-radius: 6px; background: var(--inset); font: 400 var(--f13)/1.5 var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ran .pr { color: var(--faint); }
+.ran .wrong { font-weight: 500; color: var(--bad); }
+.lab.turn .chip { margin-left: 0; }
+/* the second session's command sits under its name, as the first one's does */
+.transcript + .hold { padding-top: 0; margin-top: -6px; }
+.gone { margin: 0; font: 400 var(--f13)/var(--under-h) var(--sans); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 639px) { .ran { font-size: var(--f12); } .lab.turn .chip { display: none; } }
 
 /* under the story: the one label for the three panes */
 .story-note { padding-top: 20px; padding-bottom: 8px; font: 400 var(--f12)/1.5 var(--mono); color: var(--faint); text-wrap: pretty; }
@@ -480,8 +489,6 @@ a.when:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%
   .zone { gap: 18px; }
   .start { padding: 16px; gap: 10px; }
   .ph2 { font-size: var(--f15); }
-  .turn { grid-template-columns: 56px minmax(0, 1fr); }
-  .turn .q { font-size: 26px; line-height: 1.2; }
   .acts .btn { height: 32px; }
   .sess.again { padding-top: 18px; }
 }
@@ -520,7 +527,8 @@ a.when:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%
 [data-story-on] .spine[data-face] { visibility: visible; }
 .spine .sp { position: absolute; inset: 0; overflow: hidden; border-radius: 6px; }
 .spine .sp-rule { padding-top: calc(var(--sp-more) / 2); }
-.spine .sp-said { padding-top: calc((var(--spine-h) - var(--sq-lines) * 1.3 * var(--sq-fs)) / 2); }
+/* the message sits at the top of its slot, under the command, as the first one does */
+.spine .sp-said { padding-top: 2px; }
 /* the correction sits on Thursday's glass, so its face has no ground of its own */
 .spine .sp-said { background: transparent; }
 .spine .sp-rule { background: var(--surface); }
