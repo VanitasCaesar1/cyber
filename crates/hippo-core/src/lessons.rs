@@ -1456,7 +1456,7 @@ pub fn scan(cfg: &Config, ws: &Workspace, days: u32, dry_run: bool) -> Result<Sc
             dry_run,
             backfill: false,
             max_calls: groups::MATCH_CALLS_PER_RUN,
-            places: memory::Places::here(),
+            places: crate::hooks::AgentDirs::from_env(),
         },
     )
 }

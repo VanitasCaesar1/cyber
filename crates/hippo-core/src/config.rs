@@ -1060,18 +1060,26 @@ fn toml_escape(text: &str) -> String {
     out
 }
 
-/// Expands a leading `~` or `~/` to the home directory.
-pub(crate) fn expand_tilde(value: &str) -> String {
-    if value == "~" {
-        require_user_home().to_string_lossy().into_owned()
-    } else if let Some(rest) = value.strip_prefix("~/") {
-        require_user_home()
-            .join(rest)
-            .to_string_lossy()
-            .into_owned()
+/// Expands a leading `~` or `~/` against `home`. `None` when `path` is
+/// `~` or starts with `~/` and there is no home; any other path comes back
+/// as it is.
+pub fn expand_tilde_in(path: &str, home: Option<&Path>) -> Option<PathBuf> {
+    if path == "~" {
+        home.map(Path::to_path_buf)
+    } else if let Some(rest) = path.strip_prefix("~/") {
+        home.map(|h| h.join(rest))
     } else {
-        value.to_owned()
+        Some(PathBuf::from(path))
     }
+}
+
+/// Expands a leading `~` or `~/` to this process's home directory.
+pub(crate) fn expand_tilde(value: &str) -> String {
+    let home = user_home();
+    expand_tilde_in(value, home.as_deref())
+        .unwrap_or_else(require_user_home)
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// The account's home directory, if it has one.
@@ -1086,6 +1094,30 @@ fn require_user_home() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expand_tilde_in_expands_against_the_given_home() {
+        let home = Path::new("/u/me");
+        assert_eq!(expand_tilde_in("~", Some(home)), Some(home.to_path_buf()));
+        assert_eq!(
+            expand_tilde_in("~/x/y", Some(home)),
+            Some(PathBuf::from("/u/me/x/y"))
+        );
+        assert_eq!(
+            expand_tilde_in("/abs/x", Some(home)),
+            Some(PathBuf::from("/abs/x"))
+        );
+        assert_eq!(
+            expand_tilde_in("/abs/x", None),
+            Some(PathBuf::from("/abs/x"))
+        );
+        assert_eq!(
+            expand_tilde_in("~notme/x", None),
+            Some(PathBuf::from("~notme/x"))
+        );
+        assert_eq!(expand_tilde_in("~", None), None);
+        assert_eq!(expand_tilde_in("~/x", None), None);
+    }
 
     fn options(workspace: &Path) -> InitOptions {
         InitOptions {

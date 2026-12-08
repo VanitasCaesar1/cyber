@@ -37,7 +37,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{anyhow, Result};
-use hippo_core::config::{self, Config, Workspace};
+use hippo_core::config::{Config, Workspace};
 use hippo_core::context::topic::{self, Topic};
 use hippo_core::context::{self, Compiled, PartSelection};
 use hippo_core::hook_log::{self, Event, HookRun};
@@ -741,11 +741,8 @@ fn new_topic(
 /// The user's Claude Code `settings.json` (`$CLAUDE_CONFIG_DIR`, else
 /// `~/.claude`).
 fn user_settings() -> Option<PathBuf> {
-    std::env::var_os("CLAUDE_CONFIG_DIR")
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| config::user_home().map(|h| h.join(".claude")))
-        .map(|d| d.join("settings.json"))
+    hooks::default_claude_profile(&hooks::AgentDirs::from_env())
+        .map(|d| hooks::claude_settings_path(&d))
 }
 
 fn canonical(path: &Path) -> PathBuf {
@@ -766,10 +763,6 @@ fn already_hooked(dir: &Path, root: &Path) -> bool {
             break;
         }
     }
-    let user = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| config::user_home().map(|h| h.join(".claude")));
-    files.extend(user.map(|d| d.join("settings.json")));
+    files.extend(user_settings());
     files.iter().any(|f| hooks::file_runs_session_start(f))
 }
