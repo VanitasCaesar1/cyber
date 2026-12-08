@@ -58,6 +58,9 @@ mkdir -p "$out/assets"
 find "$root/docs/assets" -maxdepth 1 -type f ! -name '.*' -exec cp {} "$out/assets/" \;
 cp "$root/docs/site/landing.css" "$root/docs/site/landing.js" "$out/"
 # The landing page's faces and their licences, served from the site itself.
+# The hero's clip and stills (CC BY-SA 4.0, credited on the page; media/LICENSE.md lists the edits).
+mkdir -p "$out/media"
+cp "$root"/docs/site/media/*.mp4 "$root"/docs/site/media/*.webp "$root"/docs/site/media/*.jpg "$root/docs/site/media/LICENSE.md" "$out/media/"
 mkdir -p "$out/fonts"
 cp "$root"/docs/site/fonts/*.woff2 "$root"/docs/site/fonts/*-OFL.txt "$out/fonts/"
 # The landing page's glass, built by `npm run build` in docs/site/glass and
