@@ -29,6 +29,9 @@ use crate::scope::{self, StoredScope};
 
 /// The share below which `hippo doctor --coverage` fails, as a percentage.
 pub const TARGET_PERCENT: usize = 99;
+/// How many eligible sessions the window needs before its rate counts: under
+/// this the doctor reads `measuring` and `--coverage` doesn't fail.
+pub const MEASURED_FROM: usize = 20;
 /// One rollup bucket: a session whose activity is all in the current bucket
 /// is kept by reading one bucket past `now`.
 const BUCKET: i64 = 900;
@@ -190,6 +193,15 @@ impl Reason {
                 None,
             ),
         }
+    }
+}
+
+/// How a gap's fix reads on one line: its command with `hippo` in front, or
+/// the `fix` text when it has no command.
+pub fn command_or_fix(command: Option<&[String]>, fix: &str) -> String {
+    match command {
+        Some(args) => format!("hippo {}", args.join(" ")),
+        None => fix.to_owned(),
     }
 }
 
@@ -515,6 +527,18 @@ impl Coverage {
     /// The target agents' share, as [`Rate`].
     pub fn share(&self) -> Rate {
         Rate::of(self.eligible, self.covered)
+    }
+
+    /// Whether the window holds enough eligible sessions for its rate to
+    /// count.
+    pub fn measured(&self) -> bool {
+        self.eligible >= MEASURED_FROM
+    }
+
+    /// Whether the measured rate is under the target: `hippo doctor
+    /// --coverage` exits 1.
+    pub fn below_target(&self) -> bool {
+        self.measured() && self.share().below_target()
     }
 }
 

@@ -28,6 +28,10 @@
 //! `model_command` run, sent only with `hippo doctor --model`. The size of
 //! `snapshots/` is reported.
 //!
+//! The `coverage` row: the share of sessions that got their memory over
+//! the last 14 days (`coverage::report`), a warning while a hook gap is
+//! open (`docs/designs/coverage.md`, "The coverage report").
+//!
 //! The hardening rows ([`security`]): files under `$HIPPO_HOME` that others
 //! can read, hooks that find hippo through `PATH` or sit in a workspace's
 //! shared `.claude/settings.json`, a missing `bin-path` (warnings); the
@@ -54,8 +58,10 @@ use walkdir::WalkDir;
 use crate::adapters;
 use crate::config::{Config, Workspace};
 use crate::context::{self, PartSelection};
+use crate::coverage;
 use crate::dream::report;
 use crate::error::{Error, Result};
+use crate::hooks;
 use crate::index::Index;
 use crate::notes::{LintFinding, Notes};
 use crate::packs::install::schedule_warning;
@@ -63,6 +69,7 @@ use crate::records::{
     list_receipts, list_sessions, DreamState, IngestState, Listed, Proposal, ProposalKind, Receipt,
     Session,
 };
+use crate::rollup::Rollup;
 use crate::util::{hex, json_files, sha256};
 
 /// A check's outcome.
@@ -186,6 +193,7 @@ fn run_history(cfg: &Config, env: &Env) -> Report {
     checks.extend(dsh_logs_check(index.as_ref()));
     checks.extend(opencode_check(cfg));
     checks.push(unindexed_check(cfg, index.as_ref()));
+    checks.push(coverage_check(cfg, index.as_ref(), env));
     if let Some(dir) = &env.launch_agents {
         checks.push(launchd_jobs_check(dir, &["dev.hippo.ingest"], cfg, env));
     }
@@ -356,6 +364,7 @@ fn run_with(cfg: &Config, ws: &Workspace, env: &Env) -> Report {
     checks.extend(dsh_logs_check(index.as_ref()));
     checks.extend(opencode_check(cfg));
     checks.push(unindexed_check(cfg, index.as_ref()));
+    checks.push(coverage_check(cfg, index.as_ref(), env));
     checks.push(sample_tasks_check(ws));
     checks.push(report_check(ws));
     checks.push(last_success_check(ws, env, report::any_real_run(ws)));
@@ -393,6 +402,101 @@ fn run_with(cfg: &Config, ws: &Workspace, env: &Env) -> Report {
     checks.extend(security_checks(cfg, Some(ws), env));
     checks.extend(model_checks(cfg, env));
     Report { checks }
+}
+
+/// How far back the `coverage` row looks, in days.
+const COVERAGE_DAYS: i64 = 14;
+
+/// The `coverage` row: the rate over the last 14 days, Warn while a hook gap
+/// is open. With no rollup or no index to measure from, the gaps that need
+/// no session ([`hooks::fallback_gaps`]) are all it can see.
+fn coverage_check(cfg: &Config, index: Option<&Index>, env: &Env) -> Check {
+    let rows = hooks::status_all(&cfg.home, &env.dirs, cfg);
+    let rollup = Rollup::open(&cfg.home).ok().flatten();
+    let (Some(rollup), Some(index)) = (rollup, index) else {
+        let gaps: Vec<Gap> = hooks::fallback_gaps(&rows, cfg, &env.dirs)
+            .iter()
+            .map(|g| Gap::new(&g.menu, &g.fix, g.command.as_deref()))
+            .collect();
+        return if gaps.is_empty() {
+            row(
+                "coverage",
+                Status::Ok,
+                "coverage: not measured yet (run hippo ingest)",
+            )
+        } else {
+            row(
+                "coverage",
+                Status::Warn,
+                format!("coverage: not measured yet; {}", Gap::detail(&gaps)),
+            )
+        };
+    };
+    let installed = hooks::read_installed(&cfg.home);
+    let cov = coverage::report(
+        &rollup,
+        index,
+        &cfg.home,
+        &env.dirs,
+        &rows,
+        &installed,
+        cfg,
+        Duration::days(COVERAGE_DAYS),
+        env.now,
+    );
+    let gaps: Vec<Gap> = cov
+        .open
+        .iter()
+        .map(|g| Gap::new(&g.menu, &g.fix, g.command.as_deref()))
+        .collect();
+    let head = match cov.share().percent() {
+        Some(percent) if cov.measured() => {
+            format!("coverage {percent}% of {} sessions", cov.eligible)
+        }
+        _ => "coverage: measuring".to_owned(),
+    };
+    if gaps.is_empty() {
+        row("coverage", Status::Ok, head)
+    } else {
+        row(
+            "coverage",
+            Status::Warn,
+            format!("{head}; {}", Gap::detail(&gaps)),
+        )
+    }
+}
+
+/// An open hook gap as the `coverage` row words it.
+struct Gap {
+    menu: String,
+    /// The gap's command with `hippo` in front, or its `fix` when it has
+    /// none.
+    ending: String,
+}
+
+impl Gap {
+    fn new(menu: &str, fix: &str, command: Option<&[String]>) -> Gap {
+        Gap {
+            menu: menu.to_owned(),
+            ending: coverage::command_or_fix(command, fix),
+        }
+    }
+
+    /// `1 open: <menu>` or `n open: <first menu> and n-1 more`, ending with
+    /// the first gap's command or fix.
+    fn detail(gaps: &[Gap]) -> String {
+        let first = &gaps[0];
+        let more = match gaps.len() - 1 {
+            0 => String::new(),
+            n => format!(" and {n} more"),
+        };
+        format!(
+            "{} open: {}{more}; fix: {}",
+            gaps.len(),
+            first.menu,
+            first.ending
+        )
+    }
 }
 
 /// Whether git tracks, or would not ignore, a file each person keeps to
@@ -2816,6 +2920,86 @@ mod tests {
         assert_eq!(
             detail(&r, "proposals"),
             format!("1 of 2 proposals have no receipt (their review failed): {unreviewed}")
+        );
+    }
+
+    /// An environment whose user home is `user`, with a `~/.claude` profile
+    /// folder in it.
+    fn env_with_profile(user: &Path) -> Env {
+        fs::create_dir_all(user.join(".claude/projects")).unwrap();
+        Env {
+            dirs: crate::hooks::AgentDirs {
+                user_home: Some(user.to_path_buf()),
+                claude_config_dir: None,
+                codex_home: Some(user.join(".codex")),
+            },
+            ..env()
+        }
+    }
+
+    #[test]
+    fn the_coverage_row_with_no_rollup_is_ok_until_a_hook_gap_opens() {
+        let s = setup();
+        let user = tempfile::tempdir().unwrap();
+        let env = env_with_profile(user.path());
+        let check = coverage_check(&s.cfg, None, &env);
+        assert_eq!(check.name, "coverage");
+        assert_eq!(check.status, Status::Ok);
+        assert_eq!(
+            check.detail,
+            "coverage: not measured yet (run hippo ingest)"
+        );
+
+        // The record holds the hook `on` and the file is gone: a gap that
+        // needs no session.
+        let record = format!(
+            r#"{{"v":1,"rows":[{{"agent":"claude-code","file":"{}","state":"on","at":"2026-11-01T00:00:00Z"}}]}}"#,
+            user.path().join(".claude/settings.json").display()
+        );
+        write(&s.cfg.home.join("installed-hooks.json"), &record);
+        let check = coverage_check(&s.cfg, None, &env);
+        assert_eq!(check.status, Status::Warn);
+        assert!(
+            check
+                .detail
+                .starts_with("coverage: not measured yet; 1 open: "),
+            "{}",
+            check.detail
+        );
+        assert!(
+            check
+                .detail
+                .ends_with("; fix: hippo hooks install --agent claude-code"),
+            "{}",
+            check.detail
+        );
+    }
+
+    #[test]
+    fn the_coverage_row_warns_for_a_hooked_folder_no_transcript_root_covers() {
+        let mut s = setup();
+        let user = tempfile::tempdir().unwrap();
+        let env = env_with_profile(user.path());
+        let bin = user.path().join("bin/hippo");
+        write(&bin, "");
+        crate::hooks::install_file(
+            &user.path().join(".claude/settings.json"),
+            crate::hooks::Agent::ClaudeCodeUser,
+            &bin.display().to_string(),
+        )
+        .unwrap();
+        s.cfg.transcript_roots = vec![user.path().join("elsewhere").display().to_string()];
+        let check = coverage_check(&s.cfg, None, &env);
+        assert_eq!(check.status, Status::Warn, "{}", check.detail);
+        assert!(
+            check.detail.contains("sessions aren't read"),
+            "{}",
+            check.detail
+        );
+        assert!(
+            check.detail.ends_with("to transcript_roots in config.toml"),
+            "{}",
+            check.detail
         );
     }
 }
