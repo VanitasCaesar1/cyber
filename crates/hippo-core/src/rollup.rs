@@ -87,7 +87,9 @@ pub const FILE_NAME: &str = "rollup.sqlite";
 /// 14: the guard's signals: remote scripts, fresh clones run, credential
 /// reads, hooks or hippo's state written.
 /// 15: secrets that reached a model, from the index's redaction rows.
-const FORMAT: i64 = 15;
+/// 16: Codex's `source`: a subagent thread has a parent, and `codex exec`
+/// and every Agent SDK run are automated.
+const FORMAT: i64 = 16;
 
 /// The width of an activity bucket, in seconds. Every UTC offset in use is
 /// a whole number of quarter hours, so a local day is whole buckets.
@@ -122,7 +124,7 @@ CREATE TABLE changes(session_id TEXT NOT NULL, ord INTEGER NOT NULL, path TEXT N
 CREATE TABLE tasks(session_id TEXT NOT NULL, ord INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, started TEXT NOT NULL, ended TEXT, status TEXT, ref TEXT, thread TEXT, child TEXT, input TEXT, report TEXT, tokens INTEGER, tools INTEGER, exit INTEGER, PRIMARY KEY(session_id, ord)) WITHOUT ROWID;
 CREATE INDEX tasks_child ON tasks(child);
 CREATE INDEX sessions_parent ON sessions(parent);
-PRAGMA user_version=15;";
+PRAGMA user_version=16;";
 
 pub(crate) const SESSION_COLUMNS: &str = "id, tool, transcript_path, first_turn, last_turn, turns, tool_calls, edits, files, agents, title, project, parent, automated, asked, outcome, ending, ending_detail, ending_at, project_weight, branch";
 
