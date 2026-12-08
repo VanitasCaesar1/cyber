@@ -596,6 +596,7 @@ name = "hippo-core"
 version = "0.8.6"
 dependencies = [
  "aho-corasick",
+ "getrandom 0.4.3",
  "glob",
  "hippo-theme",
  "home",

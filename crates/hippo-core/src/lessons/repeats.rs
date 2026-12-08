@@ -274,6 +274,23 @@ pub fn report(
     }
 }
 
+/// The rules each session was given, from the hook log's runs that carry
+/// rules (`start`, `rules-only` and `topic`; a `prompt` line holds notes
+/// only) and that delivered.
+fn delivered(home: &std::path::Path, since: OffsetDateTime) -> BTreeMap<String, BTreeSet<Ulid>> {
+    use crate::hook_log::{self, Event, Outcome};
+    let mut log: BTreeMap<String, BTreeSet<Ulid>> = BTreeMap::new();
+    let carrying = [Event::Start, Event::RulesOnly, Event::Topic];
+    for r in hook_log::read(home, since, &carrying) {
+        if r.outcome != Outcome::Delivered {
+            continue;
+        }
+        let ids = r.rules.iter().filter_map(|id| id.parse::<Ulid>().ok());
+        log.entry(r.session).or_default().extend(ids);
+    }
+    log
+}
+
 /// The report from what is on disk: the store, the lessons, the index's
 /// person-typed sessions, the delivery log and, with a workspace, the
 /// session records.
@@ -290,10 +307,7 @@ pub fn from_home(
     let people = super::detect::person_sessions(&index, &rollup, since)?;
     let store = Store::load(&cfg.home)?;
     let lessons = super::list(&cfg.home)?;
-    let mut log: BTreeMap<String, BTreeSet<Ulid>> = BTreeMap::new();
-    for i in crate::context::topic::read_log(&cfg.home) {
-        log.entry(i.session).or_default().extend(i.rules);
-    }
+    let log = delivered(&cfg.home, since);
     let text = |session: &str| -> Option<String> {
         let ws = ws?;
         let s = crate::sessions::get(ws, session).ok()??;
@@ -314,6 +328,48 @@ pub fn from_home(
 mod tests {
     use super::super::groups::{Matched, Member};
     use super::*;
+
+    #[test]
+    fn deliveries_come_from_the_hook_log_topic_lines_included() {
+        use crate::hook_log::{append, Event, HookRun, Outcome};
+        let home = tempfile::tempdir().unwrap();
+        let rule = |n: u128| Ulid::from(n);
+        let line = |session: &str, event: Event, outcome: Outcome, r: u128| {
+            let mut run = HookRun::new(at(0), "codex", session, event);
+            run.outcome = outcome;
+            run.rules = vec![rule(r).to_string()];
+            run
+        };
+        append(
+            home.path(),
+            &line("s1", Event::Start, Outcome::Delivered, 1),
+            true,
+        );
+        append(
+            home.path(),
+            &line("s1", Event::Topic, Outcome::Delivered, 2),
+            true,
+        );
+        append(
+            home.path(),
+            &line("s2", Event::RulesOnly, Outcome::Delivered, 3),
+            true,
+        );
+        append(
+            home.path(),
+            &line("s3", Event::Start, Outcome::Skipped, 4),
+            true,
+        );
+        append(
+            home.path(),
+            &line("s4", Event::Prompt, Outcome::Delivered, 5),
+            true,
+        );
+        let log = delivered(home.path(), at(-7));
+        assert_eq!(log["s1"], BTreeSet::from([rule(1), rule(2)]));
+        assert_eq!(log["s2"], BTreeSet::from([rule(3)]));
+        assert!(!log.contains_key("s3") && !log.contains_key("s4"));
+    }
 
     fn at(day: i64) -> OffsetDateTime {
         // A Monday.
