@@ -41,7 +41,9 @@ use serde_json::Value;
 use crate::error::{Error, Result};
 
 mod all;
+mod copies;
 pub use all::*;
+pub use copies::{project_copies, remove_copies, remove_project_copies, CopyReport, SCAN_LIMIT};
 
 /// Each hook event and the `hippo hook` subcommand it runs.
 pub const HOOKS: [(&str, &str); 3] = [

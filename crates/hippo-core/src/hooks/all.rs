@@ -29,6 +29,8 @@ use super::{
 };
 use crate::config::Config;
 use crate::error::{Error, Result};
+use crate::index::Index;
+use crate::rollup::Rollup;
 
 /// The record's file name in the hippo home.
 pub const RECORD_FILE: &str = "installed-hooks.json";
@@ -822,11 +824,18 @@ fn plan_remove_all(file: &Path, agent: RowAgent) -> Result<SettingsPlan> {
 /// unless `opts` names its agent. A named agent whose folder is missing
 /// gets it created. Every file is tried before a failure fails the run;
 /// the record changes only for the files written. `bin-path` is rewritten
-/// from [`chosen_binary`]. A dry run writes nothing.
+/// from [`chosen_binary`]. When the run covers Claude Code, wrote or
+/// confirmed an `on` Claude Code row and every Claude Code write
+/// succeeded, the workspace's exact project copies are removed with
+/// `opts.yes` (listed in `removed_copies`; a dry run lists them there too),
+/// and every other copy is listed in `kept_copies` with why
+/// ([`super::project_copies`]). A dry run writes nothing.
 pub fn install_all(
     home: &Path,
     dirs: &AgentDirs,
     cfg: &Config,
+    rollup: Option<&Rollup>,
+    index: Option<&Index>,
     opts: &AllOptions,
 ) -> Result<AllReport> {
     let (bin, bin_warning) = chosen_binary(home).map_err(|e| Error::io_at(home, e))?;
@@ -834,6 +843,7 @@ pub fn install_all(
         home,
         dirs,
         cfg,
+        Sources { rollup, index },
         opts,
         &bin,
         bin_warning,
@@ -841,10 +851,19 @@ pub fn install_all(
     )
 }
 
+/// Where the project-copy scan finds the folders sessions ran in.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Sources<'a> {
+    pub rollup: Option<&'a Rollup>,
+    pub index: Option<&'a Index>,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn install_with(
     home: &Path,
     dirs: &AgentDirs,
     cfg: &Config,
+    sources: Sources<'_>,
     opts: &AllOptions,
     bin: &Path,
     bin_warning: Option<Warning>,
@@ -859,6 +878,11 @@ fn install_with(
         ..AllReport::default()
     };
     let mut failures = Vec::new();
+    // Whether this run wrote or confirmed an `on` Claude Code row, and
+    // whether a Claude Code write failed: project copies go only when the
+    // first holds and the second doesn't.
+    let mut claude_on = false;
+    let mut claude_failed = false;
     for agent in RowAgent::ALL {
         if !opts.covers(agent) {
             continue;
@@ -972,14 +996,17 @@ fn install_with(
             let plan = match plan {
                 Ok(plan) => plan,
                 Err(err) => {
+                    claude_failed |= agent == RowAgent::ClaudeCode;
                     failures.push(Failure { file, err });
                     continue;
                 }
             };
             if let Err(err) = apply(&plan, opts.dry_run) {
+                claude_failed |= agent == RowAgent::ClaudeCode;
                 failures.push(Failure { file, err });
                 continue;
             }
+            claude_on |= agent == RowAgent::ClaudeCode;
             if !plan.removed.is_empty() {
                 report.replaced.push(file.clone());
             } else if plan.change != "none" {
@@ -999,6 +1026,45 @@ fn install_with(
     }
     if opts.agents.is_empty() {
         record.off_since = None;
+    }
+    // Claude Code's failed excluded-profile cleanups count too.
+    claude_failed |= failures.iter().any(|f| {
+        rows.iter()
+            .any(|r| r.agent == RowAgent::ClaudeCode && r.file.as_ref() == Some(&f.file))
+    });
+    if opts.covers(RowAgent::ClaudeCode) && claude_on && !claude_failed {
+        let copies = super::remove_project_copies(
+            home,
+            dirs,
+            cfg,
+            sources.rollup,
+            sources.index,
+            &rows,
+            bin,
+            opts.yes,
+            opts.dry_run,
+        );
+        match copies {
+            Ok(copies) => {
+                let removes = !copies.unfinished && (opts.dry_run || opts.yes);
+                if removes {
+                    report.removed_copies = copies.removable.clone();
+                } else {
+                    report.kept_copies = copies.removable_as_kept();
+                }
+                report.kept_copies.extend(copies.kept);
+                report.copies_unreadable = copies.unreadable;
+                report.copies_unfinished = copies.unfinished;
+            }
+            Err(err) => failures.push(Failure {
+                file: cfg
+                    .workspace
+                    .as_deref()
+                    .map(super::settings_path)
+                    .unwrap_or_default(),
+                err,
+            }),
+        }
     }
     let mut warnings: Vec<Warning> = bin_warning.into_iter().collect();
     let after = status_with(dirs, cfg, &record);
@@ -1023,15 +1089,25 @@ pub fn uninstall_all(
     home: &Path,
     dirs: &AgentDirs,
     cfg: &Config,
+    rollup: Option<&Rollup>,
+    index: Option<&Index>,
     opts: &AllOptions,
 ) -> Result<AllReport> {
-    uninstall_with(home, dirs, cfg, opts, OffsetDateTime::now_utc())
+    uninstall_with(
+        home,
+        dirs,
+        cfg,
+        Sources { rollup, index },
+        opts,
+        OffsetDateTime::now_utc(),
+    )
 }
 
 fn uninstall_with(
     home: &Path,
     dirs: &AgentDirs,
     cfg: &Config,
+    sources: Sources<'_>,
     opts: &AllOptions,
     now: OffsetDateTime,
 ) -> Result<AllReport> {
@@ -1103,6 +1179,17 @@ fn uninstall_with(
     }
     if !narrowed {
         record.off_since = Some(now);
+    }
+    // An uninstall never removes a project copy; it lists the ones it
+    // leaves.
+    if opts.covers(RowAgent::ClaudeCode) {
+        let bin = chosen_binary(home).map(|(b, _)| b).unwrap_or_default();
+        let copies =
+            super::project_copies(home, dirs, cfg, sources.rollup, sources.index, &rows, &bin);
+        report.kept_copies = copies.removable_as_kept();
+        report.kept_copies.extend(copies.kept);
+        report.copies_unreadable = copies.unreadable;
+        report.copies_unfinished = copies.unfinished;
     }
     report.warnings = status_warnings(dirs, &rows, home)
         .into_iter()
