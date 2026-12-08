@@ -11,6 +11,13 @@ if [ -n "$FAKE_HIPPO_LOG" ]; then
 fi
 case "$FAKE_HIPPO_MODE" in
   fail) echo "hippo: the index is damaged; run hippo doctor" >&2; exit 2 ;;
+  # An older hippo: clap refuses the new --agent value of the start hook.
+  oldagent)
+    if [ "$1 $2" = "hook session-start" ]; then
+      echo "error: invalid value '$4' for '--agent <AGENT>'" >&2
+      echo "  [possible values: claude-code, codex, cursor, gemini]" >&2
+      exit 2
+    fi ;;
   notsetup) echo "hippo is not set up yet (no /scratch/config.toml): run hippo to find your agents' history and index it" >&2; exit 1 ;;
   slow) sleep 5 ;;
 esac
@@ -21,6 +28,9 @@ case "$1 $2" in
     else
       printf '{"config":"/scratch/config.toml","workspace":null,"budget_bytes":25600}\n'
     fi ;;
+  "hook session-start")
+    if [ -n "$FAKE_HIPPO_STDIN" ]; then cat >"$FAKE_HIPPO_STDIN"; else cat >/dev/null; fi
+    printf '%s' "$FAKE_HIPPO_START" ;;
   "context --parts") printf '%s' "$FAKE_HIPPO_CONTEXT" ;;
   "ask --sources-only")
     if [ -n "$FAKE_HIPPO_OUTPUT" ]; then printf '%s' "$FAKE_HIPPO_OUTPUT"

@@ -15,6 +15,8 @@ export interface RunOptions {
   cwd: string
   timeoutMs: number
   signal?: AbortSignal
+  /** Written to the child's standard input, which is then closed. */
+  input?: string
 }
 
 /** Why a hippo command did not give its output. */
@@ -61,7 +63,7 @@ export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process
 export function runHippo(args: readonly string[], options: RunOptions): Promise<string> {
   const shown = `hippo ${args.join(' ')}`
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       resolveCommand(options.command),
       [...args],
       {
@@ -109,6 +111,10 @@ export function runHippo(args: readonly string[], options: RunOptions): Promise<
         reject(new HippoError(`${shown} failed (${status})${said ? `: ${said}` : ''}`, 'failed'))
       },
     )
+    if (options.input !== undefined) {
+      child.stdin?.on('error', () => {})
+      child.stdin?.end(options.input)
+    }
   })
 }
 

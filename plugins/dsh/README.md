@@ -2,7 +2,7 @@
 
 [hippo](https://github.com/VanitasCaesar1/hippo) for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`), the way hippo's Claude Code plugin is for Claude Code:
 
-- **A start block.** A new dsh session whose working directory is inside hippo's workspace starts with the same block a Claude Code session gets: your entry note and required notes, under hippo's byte budget. Outside the workspace, or without a notes folder, nothing is added.
+- **A start block.** A new dsh session starts with the block hippo's session-start hook gives, as a Claude Code session does: in a folder hippo's workspace serves, your entry note and required notes, under hippo's byte budget; elsewhere, the rules you kept for every folder. When hippo has nothing to give, nothing is added.
 - **Two tools the model can call.** `hippo_ask` answers "has an agent on this machine already solved this?" from `hippo ask --sources-only`, with each source's session id. `hippo_day` shows what the agents did today, or on a date, from `hippo show day`.
 
 The plugin only runs the `hippo` binary. It reads nothing of hippo's itself, writes nothing, and opens no network connection. Design: [`docs/designs/dsh-plugin.md`](../../docs/designs/dsh-plugin.md). MIT.
@@ -49,8 +49,8 @@ Override the plugin's row in your profile's `cordis.patch.yml` (`$DSH_HOME/profi
 ## What it does not do
 
 - It gives the start block only, not the notes relevant to your first prompt (which hippo's own Claude Code hooks add).
-- It records nothing in hippo; dsh sessions reach hippo when it next ingests, through its dsh adapter.
-- A sub-agent gets no start block, as in Claude Code. A session in one of dsh's SSH workspaces gets none either, since hippo runs on this machine.
+- It records only that the session started, in hippo's hook log; the session itself reaches hippo when it next ingests, through its dsh adapter.
+- A sub-agent gets no start block, as in Claude Code. A session in one of dsh's SSH workspaces is decided by its remote folder's path as if it were on this machine: usually the rules only, or the workspace's notes if that path happens to lie in the workspace here.
 - `hippo_day` knows the day as of hippo's last ingest.
 - Not tried on Windows.
 

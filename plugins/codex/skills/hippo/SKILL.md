@@ -29,13 +29,13 @@ When the user asks to set hippo up, or a command says hippo is not set up:
 
 2. **The notes folder.** hippo keeps a folder of Markdown notes in the project, with an entry note every session reads first. If the project already has one (`notes/`, `docs/notes/`, Markdown the user keeps for agents), ask whether to use it and pass it as `--notes-dir <folder>`. Otherwise the default is `notes/` with `notes/START HERE.md`, created if missing.
 
-3. **The plan.** From the project's root, run `hippo setup --agent codex` (with `--notes-dir` if the user chose a folder). It prints the steps and writes nothing: `hippo init` (skipped when hippo is already set up here; it writes `~/.hippo/config.toml` and the project's `.hippo/`, and adds `.hippo/` lines to `.gitignore` and `.gitattributes`, committing nothing), `hippo hooks install --agent codex` (three hooks in `~/.codex/hooks.json` that act only for sessions in this project), and `hippo ingest` (the agent history already on this machine, into `~/.hippo`; nothing is sent anywhere). Show the steps and ask whether to go ahead.
+3. **The plan.** From the project's root, run `hippo setup --agent codex` (with `--notes-dir` if the user chose a folder). It prints the steps and writes nothing: `hippo init` (skipped when hippo is already set up here; it writes `~/.hippo/config.toml` and the project's `.hippo/`, and adds `.hippo/` lines to `.gitignore` and `.gitattributes`, committing nothing), `hippo hooks install --all --agent codex` (Codex's user-level hook: three hooks in `~/.codex/hooks.json`, which Codex runs for sessions in any folder; they give the workspace's notes where the workspace serves the folder, and your kept rules elsewhere), and `hippo ingest` (the agent history already on this machine, into `~/.hippo`; nothing is sent anywhere). Show the steps and ask whether to go ahead.
 
 4. **Run it** on a yes: `hippo setup --agent codex --yes` (with the same `--notes-dir`). It writes outside the project, so Codex may ask to run it with more access. If it stops, show what it printed; hippo's errors name the next command to run.
 
 5. **Nightly, only on a yes.** Ask whether hippo should run on a schedule: ingest every 10 minutes and the night pass at 03:30, which calls the user's own `claude` CLI to draft note fixes and rules and a second call to check each one. Run `hippo schedule install` only if they say yes. Without it, nothing runs on its own.
 
-6. **Done.** Tell the user: Codex lists hippo's three hooks for review the next time it starts; trust them there (or with `/hooks`), then start a new Codex session in this project and it begins with hippo's start block.
+6. **Done.** Tell the user: Codex lists hippo's three hooks for review the next time it starts; trust them there (or with `/hooks`), then start a new Codex session in this workspace or any repository it serves and it begins with hippo's start block.
 
 ## Ask
 

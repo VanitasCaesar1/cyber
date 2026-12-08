@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, realpathSync, symlinkSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, symlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, test } from 'node:test'
@@ -8,6 +8,8 @@ import { SOURCE_KIND, inside, projection, startMessage } from '../src/start-bloc
 import { cleanup, commit, fakeContext, fakeSession, preStep, useFakeHippo } from './helpers.ts'
 
 const BLOCK = '# Start here\n\nThis workspace uses pnpm.\n'
+const HOME = realpathSync(homedir())
+const START = ['hook', 'session-start', '--agent', 'dsh']
 let scratch: string[] = []
 afterEach(() => {
   for (const dir of scratch) cleanup(dir)
@@ -19,11 +21,13 @@ function workspace(env: Record<string, string> = {}) {
   const fake = useFakeHippo()
   scratch.push(fake.dir)
   const root = realpathSync(fake.dir)
+  // What the start hook is sent on standard input.
+  const stdin = join(fake.dir, 'stdin.json')
   const ws = join(root, 'ws')
   const project = join(ws, 'app')
   mkdirSync(project, { recursive: true })
-  Object.assign(process.env, { FAKE_HIPPO_WORKSPACE: ws, FAKE_HIPPO_CONTEXT: BLOCK, ...env })
-  return { ...fake, root, ws, project }
+  Object.assign(process.env, { FAKE_HIPPO_WORKSPACE: ws, FAKE_HIPPO_CONTEXT: BLOCK, FAKE_HIPPO_START: BLOCK, FAKE_HIPPO_STDIN: stdin, ...env })
+  return { ...fake, root, ws, project, sent: () => JSON.parse(readFileSync(stdin, 'utf8')) as unknown }
 }
 
 async function plugin(config: Record<string, unknown> = {}) {
@@ -33,10 +37,11 @@ async function plugin(config: Record<string, unknown> = {}) {
 }
 
 test('a new session in the workspace gets the start block, framed, ahead of its first message', async () => {
-  const { project, ws, calls } = workspace()
+  const { project, calls, sent } = workspace()
   const ctx = await plugin()
   assert.equal(ctx.preStepOptions?.prepend, true)
-  const decision = await preStep(ctx, fakeSession(project))
+  const session = fakeSession(project)
+  const decision = await preStep(ctx, session)
   assert.equal(decision.kind, 'enter')
   assert.ok(decision.kind === 'enter')
   assert.equal(decision.messages.length, 2)
@@ -47,15 +52,13 @@ test('a new session in the workspace gets the start block, framed, ahead of its 
   assert.deepEqual(start?.source.sections, [{ name: SOURCE_KIND, text: BLOCK }])
   assert.equal(
     start?.content[0]?.text,
-    "<system-reminder>\nhippo's start block for this workspace (`hippo context --parts required`):\n\n"
+    "<system-reminder>\nhippo's start block:\n\n"
       + '# Start here\n\nThis workspace uses pnpm.\n</system-reminder>',
   )
   assert.ok(Object.isFrozen(start) && Object.isFrozen(start?.content[0]))
-  // hippo runs in the home folder, and in the workspace root for the block.
-  assert.deepEqual(calls(), [
-    [realpathSync(homedir()), 'config', 'show', '--json'],
-    [ws, 'context', '--parts', 'required'],
-  ])
+  // The start hook runs in the home folder, and is told the session and its folder on stdin.
+  assert.deepEqual(calls(), [[HOME, ...START]])
+  assert.deepEqual(sent(), { session_id: session.header.id, cwd: project })
 })
 
 test('the block is given once: not at a later step, a later turn, or after it is in the log', async () => {
@@ -69,7 +72,7 @@ test('the block is given once: not at a later step, a later turn, or after it is
   assert.ok(step2.kind === 'enter' && step2.messages.length === 1)
   const turn2 = await preStep(ctx, session)
   assert.ok(turn2.kind === 'enter' && turn2.messages.length === 1)
-  assert.equal(calls().length, 2)
+  assert.equal(calls().length, 1)
 })
 
 test('after a compaction hides the block, the next turn gets it again; a compaction that keeps it changes nothing', async () => {
@@ -89,7 +92,7 @@ test('after a compaction hides the block, the next turn gets it again; a compact
   assert.equal(again.messages[0]?.source.kind, SOURCE_KIND)
   const later = await preStep(ctx, session)
   assert.ok(later.kind === 'enter' && later.messages.length === 1)
-  assert.equal(calls().length, 4)
+  assert.equal(calls().length, 2)
 })
 
 test('the projection state survives its own check, and refuses a malformed one', () => {
@@ -99,11 +102,15 @@ test('the projection state survives its own check, and refuses a malformed one',
   assert.throws(() => projection.stateSchema.parse({ seq: '7', hidden: 0 }))
 })
 
-test('a session whose directory is not on this machine gets nothing, and no warning', async () => {
-  const { ws } = workspace()
+test('a session whose folder is gone still reaches the hook, with the folder as given', async () => {
+  const { ws, calls, sent } = workspace()
   const ctx = await plugin()
-  const decision = await preStep(ctx, fakeSession(join(ws, 'not-here')))
-  assert.ok(decision.kind === 'enter' && decision.messages.length === 1)
+  const gone = join(ws, 'not-here')
+  const session = fakeSession(gone)
+  const decision = await preStep(ctx, session)
+  assert.ok(decision.kind === 'enter' && decision.messages.length === 2)
+  assert.deepEqual(calls(), [[HOME, ...START]])
+  assert.deepEqual(sent(), { session_id: session.header.id, cwd: gone })
   assert.deepEqual(ctx.warnings, [])
 })
 
@@ -117,20 +124,18 @@ test('a resumed session or a fork whose log holds a block gets no second one, an
   assert.deepEqual(calls(), [])
 })
 
-test('a session outside the workspace gets nothing', async () => {
-  const { root, calls } = workspace()
-  const outside = join(root, 'elsewhere')
-  mkdirSync(outside)
-  const ctx = await plugin()
-  const decision = await preStep(ctx, fakeSession(outside))
-  assert.ok(decision.kind === 'enter' && decision.messages.length === 1)
-  assert.deepEqual(calls().map(call => call.slice(1)), [['config', 'show', '--json']])
-  assert.deepEqual(ctx.warnings, [])
-  // Decided once: a later turn of the same session does not run hippo again.
-  const session = fakeSession(outside)
-  await preStep(ctx, session)
-  await preStep(ctx, session)
-  assert.equal(calls().length, 2)
+test('a hook that prints nothing gives nothing: outside the workspace, no workspace, or a blank block', async () => {
+  for (const start of ['', '\n']) {
+    const { project, calls } = workspace({ FAKE_HIPPO_START: start })
+    const ctx = await plugin()
+    const session = fakeSession(project)
+    const decision = await preStep(ctx, session)
+    assert.ok(decision.kind === 'enter' && decision.messages.length === 1)
+    assert.deepEqual(ctx.warnings, [])
+    // Decided once: a later turn of the same session does not run hippo again.
+    await preStep(ctx, session)
+    assert.equal(calls().length, 1)
+  }
 })
 
 test('a folder whose name only starts with the workspace name is outside it', () => {
@@ -140,28 +145,38 @@ test('a folder whose name only starts with the workspace name is outside it', ()
   assert.equal(inside('/a', '/a/ws'), false)
 })
 
-test('a session reached through a symbolic link into the workspace gets the block', async () => {
-  const { root, project } = workspace()
+test('a session reached through a symbolic link is sent with the link, unresolved', async () => {
+  const { root, project, sent } = workspace()
   const link = join(root, 'link')
   symlinkSync(project, link)
   const ctx = await plugin()
   const decision = await preStep(ctx, fakeSession(link))
   assert.ok(decision.kind === 'enter' && decision.messages.length === 2)
+  assert.equal((sent() as { cwd: string }).cwd, link)
 })
 
-test('no workspace configured: nothing, and no warning', async () => {
-  const { project } = workspace({ FAKE_HIPPO_WORKSPACE: '' })
+test('a hippo that does not know --agent dsh: the old way, one warning', async () => {
+  const { root, project, ws, calls } = workspace({ FAKE_HIPPO_MODE: 'oldagent' })
   const ctx = await plugin()
   const decision = await preStep(ctx, fakeSession(project))
-  assert.ok(decision.kind === 'enter' && decision.messages.length === 1)
-  assert.deepEqual(ctx.warnings, [])
-})
-
-test('an empty block gives nothing', async () => {
-  const { project } = workspace({ FAKE_HIPPO_CONTEXT: '\n' })
-  const ctx = await plugin()
-  const decision = await preStep(ctx, fakeSession(project))
-  assert.ok(decision.kind === 'enter' && decision.messages.length === 1)
+  assert.ok(decision.kind === 'enter' && decision.messages.length === 2)
+  assert.deepEqual(calls().map(c => c.slice(1, 3)), [['hook', 'session-start'], ['config', 'show'], ['context', '--parts']])
+  // hippo context runs in the workspace.
+  assert.equal(calls()[2]?.[0], ws)
+  assert.equal(ctx.warnings.length, 1)
+  assert.match(ctx.warnings[0] ?? '', /older than the plugin/)
+  // The warning is given once; the old way keeps its checks.
+  const outside = join(root, 'elsewhere')
+  mkdirSync(outside)
+  const again = await preStep(ctx, fakeSession(outside))
+  assert.ok(again.kind === 'enter' && again.messages.length === 1)
+  const remote = await preStep(ctx, fakeSession(join(ws, 'not-here')))
+  assert.ok(remote.kind === 'enter' && remote.messages.length === 1)
+  const link = join(root, 'link')
+  symlinkSync(project, link)
+  const linked = await preStep(ctx, fakeSession(link))
+  assert.ok(linked.kind === 'enter' && linked.messages.length === 2)
+  assert.equal(ctx.warnings.length, 1)
 })
 
 test('a sub-agent gets nothing, and hippo is not run', async () => {
@@ -203,12 +218,14 @@ test('hippo missing: no block, and one warning for the whole process', async () 
 })
 
 test('hippo failing: no block, and a warning with what hippo said', async () => {
-  const { project } = workspace({ FAKE_HIPPO_MODE: 'fail' })
+  const { project, calls } = workspace({ FAKE_HIPPO_MODE: 'fail' })
   const ctx = await plugin()
   const decision = await preStep(ctx, fakeSession(project))
   assert.ok(decision.kind === 'enter' && decision.messages.length === 1)
   assert.equal(ctx.warnings.length, 1)
   assert.match(ctx.warnings[0] ?? '', /failed \(exit 2\): hippo: the index is damaged/)
+  // An ordinary failure is not taken for an older hippo: no second, old-way call.
+  assert.ok(calls().every(c => c[1] === 'hook'), JSON.stringify(calls()))
 })
 
 test('hippo too slow: no block, and a warning', async () => {
