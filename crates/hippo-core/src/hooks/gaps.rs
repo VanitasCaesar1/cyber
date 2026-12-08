@@ -77,7 +77,7 @@ pub fn found_dir(row: &StatusRow) -> Option<&Path> {
 }
 
 /// `path` with a leading `user_home` written as `~`.
-fn shorten(path: &Path, user_home: Option<&Path>) -> String {
+pub(crate) fn shorten(path: &Path, user_home: Option<&Path>) -> String {
     match user_home.and_then(|h| path.strip_prefix(h).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
         Some(rest) => format!("~/{}", rest.display()),

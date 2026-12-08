@@ -416,24 +416,33 @@ pub fn read(home: &Path, since: OffsetDateTime, events: &[Event]) -> Vec<HookRun
 /// the old `injections.jsonl`, whichever is earlier; `None` when neither
 /// holds a line that reads.
 pub fn first_line_at(home: &Path) -> Option<OffsetDateTime> {
+    let monthly = first_monthly_line_at(home);
+    let legacy = first_at(&legacy_path(home));
+    match (monthly, legacy) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// The time of the first line in the monthly files alone: the moment hippo
+/// began logging hook runs. The old `injections.jsonl` never counts, since
+/// it holds only deliveries, so the coverage window must not open on it.
+pub fn first_monthly_line_at(home: &Path) -> Option<OffsetDateTime> {
+    months(home).iter().find_map(|(_, p)| first_at(p))
+}
+
+/// The time of the first line of `path` that reads.
+fn first_at(path: &Path) -> Option<OffsetDateTime> {
     #[derive(Deserialize)]
     struct At {
         #[serde(with = "time::serde::rfc3339")]
         at: OffsetDateTime,
     }
-    let first = |path: &Path| -> Option<OffsetDateTime> {
-        fs::read_to_string(path)
-            .ok()?
-            .lines()
-            .find_map(|l| serde_json::from_str::<At>(l).ok())
-            .map(|a| a.at)
-    };
-    let monthly = months(home).iter().find_map(|(_, p)| first(p));
-    let legacy = first(&legacy_path(home));
-    match (monthly, legacy) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    }
+    fs::read_to_string(path)
+        .ok()?
+        .lines()
+        .find_map(|l| serde_json::from_str::<At>(l).ok())
+        .map(|a| a.at)
 }
 
 /// `hook-state/claims/`.

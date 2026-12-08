@@ -50,6 +50,7 @@ pub mod ask;
 pub mod brief;
 pub mod config;
 pub mod context;
+pub mod coverage;
 pub mod detect;
 pub mod doctor;
 pub mod dream;
