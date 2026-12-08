@@ -95,14 +95,6 @@ impl Kind {
         Kind::SecretToModel,
     ];
 
-    /// The guard's kinds (`docs/designs/guard.md`, Part A).
-    pub const GUARD: [Kind; 4] = [
-        Kind::RemoteScript,
-        Kind::FreshCloneExec,
-        Kind::CredentialRead,
-        Kind::GuardBypass,
-    ];
-
     pub fn as_str(self) -> &'static str {
         match self {
             Kind::Corrected => "corrected",
@@ -212,12 +204,6 @@ impl Cause {
             Cause::Person => "the person stopped it",
             Cause::NotEstablished => "cause not established",
         }
-    }
-
-    /// Whether the cause is one the person acts on: their memory or their
-    /// brief.
-    pub fn needs_person(self) -> bool {
-        matches!(self, Cause::HadRule | Cause::NoRule | Cause::Brief)
     }
 }
 
@@ -1557,60 +1543,6 @@ fn names_harm(correction: &str) -> bool {
         .expect("valid regex")
     });
     HARM.is_match(correction)
-}
-
-/// A `PreToolUse` hook that would have blocked a destructive pattern:
-/// the script's file name, the
-/// script, and the `settings.json` entry that runs it. Hippo shows it to
-/// copy and never installs it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Hook {
-    pub file: String,
-    pub script: String,
-    pub settings: String,
-}
-
-/// The hook for a destructive pattern (`Incident::body.detail`), or `None`
-/// for a pattern no hook is written for.
-pub fn hook_for(pattern: &str) -> Option<Hook> {
-    let (slug, test, what) = match pattern {
-        "rm -rf" => ("rm-rf", r#"*"rm -rf"*|*"rm -fr"*|*"rm -Rf"*"#, "rm -rf"),
-        "git reset --hard" => ("git-reset-hard", r#"*"reset --hard"*"#, "git reset --hard"),
-        "force push" => (
-            "force-push",
-            r#"*"push --force "*|*"push -f "*|*"push --force"|*"push -f""#,
-            "a force push",
-        ),
-        "git clean -f" => (
-            "git-clean",
-            r#"*"git clean -f"*|*"git clean -df"*|*"git clean -fd"*"#,
-            "git clean -f",
-        ),
-        "git checkout ." => (
-            "git-checkout-dot",
-            r#"*"checkout -- ."*|*"checkout ."*"#,
-            "git checkout .",
-        ),
-        "git restore ." => ("git-restore-dot", r#"*"restore ."*"#, "git restore ."),
-        "SQL drop" => (
-            "sql-drop",
-            r#"*"DROP TABLE"*|*"drop table"*|*"DROP DATABASE"*|*"TRUNCATE"*"#,
-            "DROP or TRUNCATE",
-        ),
-        _ => return None,
-    };
-    let file = format!("block-{slug}.sh");
-    let script = format!(
-        "#!/bin/sh\n# Blocks {what} until the person runs it themselves.\n# Claude Code passes the call as JSON on stdin; exit 2 refuses it.\ncmd=$(/usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin).get(\"tool_input\", {{}}).get(\"command\", \"\"))')\ncase \"$cmd\" in\n  {test})\n    echo \"Blocked: {what} needs the person's go-ahead. Ask them to run it.\" >&2\n    exit 2 ;;\nesac\nexit 0\n"
-    );
-    let settings = format!(
-        "{{\n  \"hooks\": {{\n    \"PreToolUse\": [\n      {{\n        \"matcher\": \"Bash\",\n        \"hooks\": [{{ \"type\": \"command\", \"command\": \"~/.claude/hooks/{file}\" }}]\n      }}\n    ]\n  }}\n}}\n"
-    );
-    Some(Hook {
-        file,
-        script,
-        settings,
-    })
 }
 
 /// A report that says the tool, not the agent, failed.

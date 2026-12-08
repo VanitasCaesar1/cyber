@@ -564,30 +564,6 @@ fn two_live_sessions_on_one_file_collide_unless_one_delegated_the_other() {
     assert!(collisions.iter().all(|i| i.cause == Cause::Collided));
 }
 
-#[test]
-fn a_hook_is_written_for_each_destructive_pattern_and_blocks_it() {
-    for p in [
-        "rm -rf",
-        "git reset --hard",
-        "force push",
-        "git clean -f",
-        "git checkout .",
-        "git restore .",
-        "SQL drop",
-    ] {
-        let h = hook_for(p).unwrap();
-        assert!(h.script.starts_with("#!/bin/sh\n"));
-        assert!(h.script.contains("exit 2"));
-        assert!(h.settings.contains(&h.file));
-        assert!(
-            serde_json::from_str::<serde_json::Value>(&h.settings).is_ok(),
-            "{}",
-            h.settings
-        );
-    }
-    assert!(hook_for("something else").is_none());
-}
-
 /// Runs detection over a copy of a home, read-only on the workspace:
 /// `HIPPO_TRIAL_HOME=<copy> HIPPO_TRIAL_CONFIG=<the home whose config.toml
 /// names the workspace> cargo test -p hippo-core trial -- --ignored

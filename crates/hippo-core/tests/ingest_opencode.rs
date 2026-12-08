@@ -231,9 +231,6 @@ fn ingest_reads_opencode_sessions_incrementally_without_leaks() {
     assert_eq!(o2.parent.as_deref(), Some(hid(S1).as_str()));
     assert_eq!(o2.description.as_deref(), Some("Check the cart totals"));
     assert_eq!(o2.named, None);
-    let facts = session_meta::run_facts("opencode", &sources[&hid(S1)].1);
-    assert_eq!(facts.model.as_deref(), Some("synthetic-coder-1"));
-    assert_eq!(facts.effort.as_deref(), Some("high"));
 
     // A derived record's handoff is the last reply, redacted.
     let path = ws

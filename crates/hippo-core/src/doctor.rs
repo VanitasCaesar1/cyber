@@ -128,20 +128,6 @@ impl fmt::Display for Report {
     }
 }
 
-/// Loads the configuration from `home` and the workspace it names, then
-/// runs every check. When either fails to load, the report is that one
-/// `config` problem.
-/// The model ping runs only with `model` (`hippo doctor --model`).
-pub fn run_in(home: &Path, model: bool) -> Report {
-    run_with_options(
-        home,
-        &ModelOptions {
-            model,
-            ..ModelOptions::default()
-        },
-    )
-}
-
 /// What `hippo doctor` sends to models.
 #[derive(Debug, Clone, Default)]
 pub struct ModelOptions {
@@ -153,7 +139,10 @@ pub struct ModelOptions {
     pub runner: Option<String>,
 }
 
-/// [`run_in`] with `--canary` and `--runner`.
+/// Loads the configuration from `home` and the workspace it names, then
+/// runs every check. When either fails to load, the report is that one
+/// `config` problem. The model ping runs only with `options.model`
+/// (`hippo doctor --model`), the canary files with `options.canary`.
 pub fn run_with_options(home: &Path, options: &ModelOptions) -> Report {
     let loaded =
         Config::load_in(home).and_then(|cfg| Workspace::load_optional(&cfg).map(|ws| (cfg, ws)));
@@ -2975,7 +2964,7 @@ mod tests {
     #[test]
     fn a_configuration_that_fails_to_load_is_the_only_row() {
         let home = tempfile::tempdir().unwrap();
-        let r = run_in(home.path(), false);
+        let r = run_with_options(home.path(), &ModelOptions::default());
         assert_eq!(r.checks.len(), 1);
         assert_eq!(status(&r, "config"), Status::Problem);
         assert!(r.has_problem());

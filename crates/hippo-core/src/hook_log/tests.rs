@@ -163,7 +163,6 @@ fn read_takes_the_old_injections_log_after_the_months() {
     assert_eq!(got[2].agent, "codex");
     assert_eq!(got[2].event, Event::Topic);
     assert_eq!(got[2].notes, [PathBuf::from("notes/A.md")]);
-    assert_eq!(first_line_at(home.path()), Some(at("2026-10-01T09:00:00Z")));
 }
 
 #[test]

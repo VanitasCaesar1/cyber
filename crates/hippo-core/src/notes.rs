@@ -255,18 +255,6 @@ pub fn links(text: &str) -> impl Iterator<Item = &str> + '_ {
         .map(|inner| inner.as_str())
 }
 
-/// Every `[[...]]` link in `text`, in text order: its byte range, brackets
-/// included, and its inner text. Found by the same pattern as [`links`].
-pub fn link_spans(text: &str) -> Vec<(std::ops::Range<usize>, &str)> {
-    LINK.captures_iter(text)
-        .filter_map(|captures| {
-            let whole = captures.get(0)?;
-            let inner = captures.get(1)?;
-            Some((whole.range(), inner.as_str()))
-        })
-        .collect()
-}
-
 /// `path` without `.` components, so that `./brain/a.md` and `brain/a.md`
 /// compare equal.
 pub fn normalise(path: &Path) -> PathBuf {
@@ -1193,19 +1181,6 @@ mod tests {
 
         // Exactly half is allowed: 5 + 20 = 25.
         apply(root, &replace("gamma", "GAMMA, then a little")).unwrap();
-    }
-
-    #[test]
-    fn link_spans_give_ranges_and_agree_with_links() {
-        let text = "see [[A]] and [[B#h|alias]]\n[[not\nlink]] [[C]]";
-        let spans = link_spans(text);
-        let inner: Vec<&str> = spans.iter().map(|(_, inner)| *inner).collect();
-        assert_eq!(inner, ["A", "B#h|alias", "C"]);
-        assert_eq!(inner, links(text).collect::<Vec<_>>());
-        for (range, inner) in &spans {
-            assert_eq!(&text[range.clone()], format!("[[{inner}]]"));
-        }
-        assert!(link_spans("no links [here]").is_empty());
     }
 
     #[test]

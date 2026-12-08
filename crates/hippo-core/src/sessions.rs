@@ -1,7 +1,7 @@
 //! Session records, `.hippo/sessions/<id>.json`.
 //!
 //! [`start`] and [`end`] write a declared record (`hippo session`, and
-//! `hippo hook` with [`set_task_and_seen`] and [`set_context_bytes`]);
+//! `hippo hook` with [`set_task_seen_and_context`] and [`set_context_start`]);
 //! [`derive()`] writes the record of a session that has no declared one;
 //! [`list`] reads them all and [`render_log`] makes the session log.
 //! Session ids must pass [`is_valid_id`]: they become file names.
@@ -26,8 +26,8 @@ use crate::records::{list_sessions, load_error, Listed, Session, Tool, Verdict};
 use crate::util::write_atomic;
 
 pub use crate::session_meta::{
-    call_summary, classify, openings_of, origin, origins, request_text, run_facts, title,
-    Injection, Origin, RunFacts, TurnKind,
+    call_summary, classify, openings_of, origin, origins, request_text, title, Injection, Origin,
+    TurnKind,
 };
 
 /// The longest session id: ids become file names.
@@ -365,13 +365,8 @@ pub fn end_with_derived_handoff(
 }
 
 /// Sets a declared session's `task` and `task_seen` (`hippo hook prompt`,
-/// on the first prompt).
-pub fn set_task_and_seen(ws: &Workspace, id: &str, task: &str) -> Result<Session> {
-    set_task_seen_and_context(ws, id, task, None)
-}
-
-/// [`set_task_and_seen`], also recording the text the prompt hook printed
-/// as `context_prompt`.
+/// on the first prompt), also recording the text the prompt hook printed as
+/// `context_prompt`.
 pub fn set_task_seen_and_context(
     ws: &Workspace,
     id: &str,
@@ -389,13 +384,8 @@ pub fn set_task_seen_and_context(
 }
 
 /// Sets a declared session's `context_bytes_at_start` (`hippo hook
-/// session-start`).
-pub fn set_context_bytes(ws: &Workspace, id: &str, bytes: usize) -> Result<Session> {
-    set_context_start(ws, id, bytes, None)
-}
-
-/// [`set_context_bytes`], also recording the text the session-start hook
-/// printed as `context_start`.
+/// session-start`), also recording the text the hook printed as
+/// `context_start`.
 pub fn set_context_start(
     ws: &Workspace,
     id: &str,
@@ -453,7 +443,7 @@ fn sort_sessions(records: &mut [Session]) {
 /// and reject receipts whose proposal's `evidence` names the session.
 ///
 /// Fails on the first session record, receipt or proposal that cannot be
-/// read; [`log_rows`] lists them instead.
+/// read.
 pub fn render_log(ws: &Workspace, index: Option<&Index>) -> Result<String> {
     let turns = match index {
         Some(index) => index.turn_counts()?,
@@ -535,41 +525,6 @@ fn row_of(
         confirmed,
         rejected,
     }
-}
-
-/// One row per session record: the readable ones in the order of [`list`]
-/// (newest `started` first, then id), then the unreadable ones as errors in
-/// file-name order. `turns` come from `index` when given. A receipt or
-/// proposal that cannot be read is passed over in the dreaming counts, so
-/// that one half-written by a running dreaming pass does not empty the
-/// list.
-pub fn log_rows(ws: &Workspace, index: Option<&Index>) -> Result<Vec<Listed<LogRow>>> {
-    let turns = match index {
-        Some(index) => index.turn_counts()?,
-        None => HashMap::new(),
-    };
-    let dreaming = dreaming_counts(ws, false)?;
-    let mut sessions = Vec::new();
-    let mut unreadable = Vec::new();
-    for listed in list_sessions(ws)? {
-        match listed.record {
-            Ok(session) => sessions.push(session),
-            Err(err) => unreadable.push(Listed {
-                path: listed.path,
-                record: Err(err),
-            }),
-        }
-    }
-    sort_sessions(&mut sessions);
-    let mut rows: Vec<Listed<LogRow>> = sessions
-        .iter()
-        .map(|session| Listed {
-            path: record_path(ws, &session.id),
-            record: Ok(row_of(session, &turns, &dreaming)),
-        })
-        .collect();
-    rows.extend(unreadable);
-    Ok(rows)
 }
 
 /// The row of session `id`, with `turns` as given: `None` when it has no
@@ -1306,8 +1261,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ws = workspace(dir.path());
         start_at(&ws, Tool::ClaudeCode, "hooked", None, at(START)).unwrap();
-        set_context_bytes(&ws, "hooked", 4120).unwrap();
-        let record = set_task_and_seen(&ws, "hooked", "fix the webhook retry").unwrap();
+        set_context_start(&ws, "hooked", 4120, None).unwrap();
+        let record =
+            set_task_seen_and_context(&ws, "hooked", "fix the webhook retry", None).unwrap();
         let expected = Session {
             context_bytes_at_start: 4120,
             task_seen: true,
@@ -1318,7 +1274,7 @@ mod tests {
             Session::load(&record_path(&ws, "hooked")).unwrap(),
             expected
         );
-        let missing = set_task_and_seen(&ws, "nobody", "x").unwrap_err();
+        let missing = set_task_seen_and_context(&ws, "nobody", "x", None).unwrap_err();
         assert!(matches!(missing, Error::NoDeclaredSession(_)), "{missing}");
     }
 
@@ -1532,7 +1488,7 @@ mod tests {
     }
 
     #[test]
-    fn log_rows_hold_the_facts_of_each_line_and_keep_unreadable_records() {
+    fn render_log_fails_on_an_unreadable_session_or_receipt() {
         let dir = tempfile::tempdir().unwrap();
         let ws = workspace(dir.path());
         start_at(
@@ -1562,27 +1518,8 @@ mod tests {
         fs::create_dir_all(&receipts).unwrap();
         fs::write(receipts.join("half.json"), "").unwrap();
 
-        let rows = log_rows(&ws, None).unwrap();
-        let ids: Vec<Option<&str>> = rows
-            .iter()
-            .map(|l| l.record.as_ref().ok().map(|r| r.id.as_str()))
-            .collect();
-        assert_eq!(ids, [Some("new-1"), Some("old-1"), None]);
-        assert!(rows[2].path.ends_with("bad.json"));
-        let first = rows[0].record.as_ref().unwrap();
-        assert_eq!(first.tool, Tool::ClaudeCode);
-        assert_eq!(first.task, "a task");
-        assert_eq!(first.turns, None);
-        assert_eq!(first.notes, [PathBuf::from("notes/Topic A.md")]);
-        assert_eq!(first.handoff, Handoff::Yes);
-        assert_eq!((first.confirmed, first.rejected), (0, 0));
-        assert_eq!(
-            rows[1].record.as_ref().unwrap().no_change_reason.as_deref(),
-            Some("unspecified")
-        );
-
-        // render_log still fails on the unreadable session, and on the
-        // unreadable receipt once the session is gone.
+        // It fails on the unreadable session, and on the unreadable receipt
+        // once the session is gone.
         assert!(render_log(&ws, None).is_err());
         fs::remove_file(sessions.join("bad.json")).unwrap();
         let err = render_log(&ws, None).unwrap_err();
@@ -1590,7 +1527,6 @@ mod tests {
             err.to_string().contains("EOF") || err.to_string().contains("expected"),
             "{err}"
         );
-        assert_eq!(log_rows(&ws, None).unwrap().len(), 2);
     }
 
     #[test]

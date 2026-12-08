@@ -1184,13 +1184,6 @@ pub struct Drain {
     pub empty_at: Option<i64>,
 }
 
-impl Drain {
-    /// The minutes between running dry and the reset.
-    pub fn early_by(&self) -> Option<i64> {
-        self.empty_at.map(|e| (self.end - e) / 60)
-    }
-}
-
 /// `room`'s open 5-hour window as a drain, from the snapshot's messages
 /// (Claude) or meter readings (Codex) scaled to the window's own figure:
 /// a current client meter's percent over the tokens counted in the window,
