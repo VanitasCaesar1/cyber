@@ -84,7 +84,7 @@ Each line has an `outcome` and, when it is not `delivered`, a `why`:
 - No line at all: the agent did not run the hook (or it ran in a home with no `config.toml` and no `logs/` folder, where it writes nothing). Run `hippo hooks status` to see whether the profile's file has hippo's entries (`installed`), whether another file or setting takes its place (`plugin`, `broken`, `missing`), and, for Codex, whether you have trusted the hooks (`/hooks` in Codex). A profile made after the install has none until you run `hippo hooks install` again. An agent started with settings of its own may not load its user file.
 - `skipped`, `no-config`: no `config.toml` for the home the agent's environment names (run `hippo`; if you set `HIPPO_HOME` in your shell, an agent started from the Dock reads `~/.hippo`).
 - `skipped`, `excluded`: the agent's whole transcript folder is in `exclude_roots`, so hippo stays out of it.
-- `skipped`, `hooked-elsewhere`: the plugin or the old rules-only hook stood down because the full hook is installed.
+- `skipped`, `hooked-elsewhere`: the plugin or the old rules-only hook stood down because the full hook is installed, or cursor-agent ran the Claude Code hook (its line reads `cursor`).
 - `skipped`, `claimed`: a second copy of the hook took the start; look for the line of the other copy.
 - `empty`: the hook ran and had nothing to give: no rules kept yet and no workspace notes in scope.
 - `error`: `why` names the category, `input` (the hook's JSON was missing or too large), `config`, `home`, `budget` (the block did not fit), `timeout` (the session's folder took over a second to read, a sleeping volume), `io` or `panic`. A project's `.hippo/hippo.toml` that fails to load shows as `config`.

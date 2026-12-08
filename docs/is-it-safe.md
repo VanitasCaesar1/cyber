@@ -6,11 +6,11 @@ Short version: hippo's own code has no HTTP client and opens no network connecti
 
 ## Hooks
 
-Hooks are added only by commands you run (`hippo setup --yes`, `hippo hooks install`, `hippo guard install --yes`) or by installing the Claude Code plugin. They go in each agent's own user-level settings, never in a project's, and `hippo hooks uninstall --all` removes them. Every hook runs the hippo binary by its absolute path, never a bare `hippo` from `PATH`, and a hook never fails your session: on any error it prints nothing, exits 0 and leaves a line in the hook log. No hook calls a model.
+Hooks are added only by commands you run (`hippo setup --yes`, `hippo hooks install`, `hippo guard install --yes`) or by installing the Claude Code plugin. By default they go in each agent's own user-level settings, not in a project's, and `hippo hooks uninstall --all` removes them. The one opt-in that writes into a project is `hippo hooks install --workspace <dir>`, which writes `<dir>/.claude/settings.local.json` (personal, not committed). Every hook runs the hippo binary by its absolute path, never a bare `hippo` from `PATH`, and a hook never fails your session: on any error it prints nothing, exits 0 and leaves a line in the hook log. No hook calls a model.
 
 ### Session hooks (`hippo hooks install`, `hippo setup`)
 
-The hooks are installed everywhere at once: `hippo hooks install` (`--all`, which a bare install means) writes them to every Claude Code profile and to each other agent's file that exists on the machine, `--agent <name>` limits it to one, and `hippo hooks uninstall --all` removes them. It also writes `~/.hippo/installed-hooks.json` (the files hippo wrote to, when, and where you said no) and `~/.hippo/bin-path`. It removes an exact copy of the old project hooks from the workspace's `.claude/settings.local.json`, asking first on a terminal, and lists any other it finds without touching it. A project's `.claude/settings.json` is never written.
+The hooks are installed everywhere at once: `hippo hooks install` (`--all`, which a bare install means) writes them to every Claude Code profile and to each other agent's file that exists on the machine, `--agent <name>` limits it to one, and `hippo hooks uninstall --all` removes them. It also writes `~/.hippo/installed-hooks.json` (the files hippo wrote to, when, and where you said no) and `~/.hippo/bin-path`. It removes an exact copy of the old project hooks from the workspace's `.claude/settings.local.json`, asking first on a terminal, and lists any other it finds without touching it. hippo never adds a hook to a project's shared `.claude/settings.json`; `--workspace --yes` only takes hippo's old entries out of it.
 
 | Agent | File | Event | Runs |
 |---|---|---|---|

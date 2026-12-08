@@ -23,7 +23,7 @@ or from a clone of this repository:
 dsh plugin --profile web add /path/to/hippo/plugins/dsh
 ```
 
-The repository holds the built plugin (`lib/`), so installing it runs no build script. Start a new dsh session in your workspace; `dsh --profile web --dump-config` shows a `# == dsh-plugin-hippo` layer. `dsh plugin --profile web remove dsh-plugin-hippo` removes it. To say you don't want hippo in dsh, run `hippo hooks uninstall --agent dsh`: it records your no, and `hippo doctor --coverage` stops asking about dsh; it does not remove the plugin.
+The repository holds the built plugin (`lib/`), so installing it runs no build script. Start a new dsh session in your workspace; `dsh --profile web --dump-config` shows a `# == dsh-plugin-hippo` layer. `dsh plugin --profile web remove dsh-plugin-hippo` removes it. To say you don't want hippo in dsh, run `hippo hooks uninstall --agent dsh`: it records your no, and `hippo doctor --coverage` stops opening a gap for dsh; it does not remove the plugin. Its sessions still count as `hooks off` misses in the coverage rate; to stop counting new ones, add dsh's transcript folder to `exclude_roots` (`hippo config add exclude_roots <path>`). Sessions hippo has already read stay in the rate until they are older than its 14-day window.
 
 The plugin runs the path in `$HIPPO_HOME/bin-path` (default `~/.hippo/bin-path`), which `hippo init`, `hippo hooks install` and the installer write, so another program named `hippo` earlier on `PATH` is not the one that runs. Without that file it looks for `hippo` on `PATH`, then in `~/.local/bin` and `~/.cargo/bin`, and `hippo doctor` says so.
 

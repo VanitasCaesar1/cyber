@@ -96,8 +96,10 @@ Remove its hooks first, while hippo still runs, from a terminal:
 hippo hooks uninstall --all
 ```
 
-It takes hippo's entries out of every agent's settings, keeps everything else in those files, and records your no in `~/.hippo/installed-hooks.json`. It leaves `hippo guard check` entries alone; `hippo guard uninstall` removes those. It also lists any project copy of the hooks it leaves in a project's `.claude/settings.local.json`; `hippo hooks uninstall --workspace <folder>` removes one. Then:
+It takes hippo's entries out of every agent's settings, keeps everything else in those files, and records your no in `~/.hippo/installed-hooks.json`. It leaves `hippo guard check` entries alone. It also lists any project copy of the hooks it leaves in a project's `.claude/settings.local.json`; `hippo hooks uninstall --workspace <folder>` removes one. Then:
 
+- Remove the guard, if you installed it: `hippo guard uninstall --yes` takes it out of every Claude Code account's `settings.json`. Add `--agent gemini`, `--agent codex` or `--agent cursor` for those agents. Without `--yes` it only lists the files.
+- Remove hippo's MCP server, if you ran `hippo mcp install --write`. There is no `mcp uninstall`: open each client's file from the table below, and delete the `hippo` entry under its servers key (`mcpServers`, or `context_servers` in Zed). For Claude Code, run `claude mcp remove --scope user hippo`. Delete the `*.hippo-backup-*` copies it left beside those files if you don't want them.
 - Remove the scheduled jobs: `hippo schedule uninstall`.
 - Remove the plugins you added: the Claude Code plugin from `/plugin`, the Codex plugin (`codex plugin remove hippo@hippo`, then `codex plugin marketplace remove hippo`), and the OpenCode and dsh plugins ([OpenCode](https://github.com/VanitasCaesar1/hippo/blob/main/plugins/opencode/README.md), [dsh](https://github.com/VanitasCaesar1/hippo/blob/main/plugins/dsh/README.md) say how).
 - Delete the binary (`~/.local/bin/hippo`, or where you installed it) and, if you want to drop its data, `~/.hippo`.
@@ -113,6 +115,13 @@ It takes hippo's entries out of every agent's settings, keeps everything else in
 | Codex | `~/.codex/hooks.json`, or `$CODEX_HOME/hooks.json` | the same three, each with `--agent codex` |
 | Gemini CLI | `~/.gemini/settings.json` | `hooks.SessionStart`, `hooks.BeforeAgent` and `hooks.SessionEnd`, each named `hippo-session-start`, `hippo-prompt` or `hippo-session-end` |
 | Cursor | `~/.cursor/hooks.json` | `hooks.sessionStart` |
+| MCP: Cursor | `~/.cursor/mcp.json` | `mcpServers.hippo` |
+| MCP: Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, `~/.config/Claude/claude_desktop_config.json` elsewhere | `mcpServers.hippo` |
+| MCP: Gemini CLI | `~/.gemini/settings.json` (the same file as its hooks) | `mcpServers.hippo` |
+| MCP: Windsurf | `~/.codeium/windsurf/mcp_config.json` | `mcpServers.hippo` |
+| MCP: Zed | `~/.config/zed/settings.json` | `context_servers.hippo` |
+| MCP: VS Code (Copilot) | `~/.copilot/mcp-config.json`, or `$COPILOT_HOME/mcp-config.json` | `mcpServers.hippo` |
+| MCP: Claude Code | its own state file, not hippo's to edit | `claude mcp remove --scope user hippo` |
 
 In Claude Code's and Codex's files an entry looks like this; delete the whole group (`{ "hooks": [...] }`) that holds it, unless the group holds another tool's hook too, in which case delete only hippo's:
 
@@ -120,7 +129,7 @@ In Claude Code's and Codex's files an entry looks like this; delete the whole gr
 { "hooks": [{ "type": "command", "command": "/Users/you/.local/bin/hippo hook session-start" }] }
 ```
 
-`hippo hooks status` shows a row whose entry names a missing binary as `broken`. Cursor's has no group around it: `{ "command": "/Users/you/.local/bin/hippo hook session-start --agent cursor" }`. If a `hooks` list ends up empty, delete it too. Entries that run `hippo guard check` belong to the guard; remove them the same way if you want the guard gone. OpenCode and dsh keep hippo as a plugin entry, not a hook: remove it as their READMEs say.
+`hippo hooks status` shows a row whose entry names a missing binary as `broken`. Cursor's has no group around it: `{ "command": "/Users/you/.local/bin/hippo hook session-start --agent cursor" }`. If a `hooks` list ends up empty, delete it too. Entries that run `hippo guard check` belong to the guard; remove them the same way if you cannot run `hippo guard uninstall`. In the MCP rows, delete only the `hippo` entry under the key and leave the other servers. OpenCode and dsh keep hippo as a plugin entry, not a hook: remove it as their READMEs say.
 
 ## Next
 
