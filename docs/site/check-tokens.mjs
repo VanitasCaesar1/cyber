@@ -1,7 +1,5 @@
-// The night map's colours are brand/tokens.json. Fails when Hippo.app's
-// theme (app/hippo-app/src/ui/night/kit.rs, Nt) or the live demo's CSS
-// (docs/site/demo/demo.css) differs from it, so the app and the web draw
-// the same map.
+// The night map's colours are brand/tokens.json. Fails when the live demo's
+// CSS (docs/site/demo/demo.css) differs from it.
 //
 //   node docs/site/check-tokens.mjs <repository root>
 
@@ -28,22 +26,6 @@ function rgba(v) {
 const same = (a, b) => a && b && a.every((x, i) => x === b[i]);
 const errors = [];
 
-// Hippo.app: the dark block, then the light block of Nt::of.
-const kit = read('app/hippo-app/src/ui/night/kit.rs');
-const start = kit.indexOf('pub fn of(look: &Look) -> Nt');
-const blocks = kit.slice(start).split('} else {')[0] + '\n@@\n' + kit.slice(start).split('} else {')[1];
-const [darkSrc, lightSrc] = blocks.split('@@');
-const app = { dark: {}, light: {} };
-for (const [theme, src] of [['dark', darkSrc], ['light', lightSrc]]) {
-  for (const m of src.matchAll(/^\s*([a-z_0-9]+): (ca?\(0x[0-9A-Fa-f]{6}(?:, [0-9.]+)?\)),/gm)) {
-    app[theme][m[1].replace(/_/g, '-').replace(/^line-2$/, 'line2')] = m[2];
-  }
-}
-// The stroke lime is a method: the fill in dark, a darker lime in light.
-const stroke = /fn you_stroke[\s\S]*?rgba\(0x([0-9A-Fa-f]{6})FF\)/.exec(kit);
-app.dark['you-stroke'] = 'c(0xC8F031)';
-if (stroke) app.light['you-stroke'] = `c(0x${stroke[1]})`;
-
 // The demo: :root (dark) and :root[data-theme="light"].
 const css = read('docs/site/demo/demo.css');
 const vars = (block) => Object.fromEntries([...block.matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2]]));
@@ -56,8 +38,7 @@ let checked = 0;
 for (const theme of ['dark', 'light']) {
   for (const [name, want] of Object.entries(tokens[theme])) {
     const w = rgba(want);
-    const a = app[theme][name], c = web[theme][name];
-    if (!same(rgba(a || ''), w)) errors.push(`${theme} ${name}: the app has ${a}, tokens.json ${want}`);
+    const c = web[theme][name];
     if (!same(rgba(c || ''), w)) errors.push(`${theme} ${name}: demo.css has ${c}, tokens.json ${want}`);
     if (theme === 'light' && !same(rgba(lightMedia[name] || ''), w)) errors.push(`light ${name}: demo.css's prefers-color-scheme block has ${lightMedia[name]}, tokens.json ${want}`);
     checked += 1;
@@ -67,4 +48,4 @@ if (errors.length) {
   for (const e of errors) console.error(`error: ${e}`);
   process.exit(1);
 }
-console.log(`tokens: ${checked} colours the same in Hippo.app, the demo and brand/tokens.json`);
+console.log(`tokens: ${checked} colours the same in the demo and brand/tokens.json`);

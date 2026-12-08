@@ -15,7 +15,7 @@ The order, the pull requests and the proof for each stage of hippo 1.0, from tod
 | 3 | One memory per person | No design. |
 | 4 | Rules that don't pile up | No design. |
 | 5 | The first ten minutes | No design. |
-| 6 | Cuts (`cuts.md`) | Design #168 merged. Cuts PRs #169, #170, #171 open. PR 4 waits for Stage 5. |
+| 6 | Cuts (`cuts.md`) | Design #168 merged. Cuts PRs #169 and #170 merged, #171 open, 6.5 (the app) in review. PR 4 waits for Stage 5. |
 | 7 | Backup and restore | No design. |
 | 8 | Speed | No design, no baseline. |
 | 9 | Memory beyond corrections | No design. |
@@ -24,13 +24,14 @@ The order, the pull requests and the proof for each stage of hippo 1.0, from tod
 
 ## Decisions
 
-Made by the maintainer on 2026-12-08. The parent revision (below) writes 1 and 2 into `hippo-1.0.md`.
+Made by the maintainer on 2026-12-08 (decision 2 revised the same day). The parent revision (below) writes 1 and 2 into `hippo-1.0.md`.
 
 1.  **The new app is 1.1, not part of the 1.0 tag.** 1.0 is the engine, the CLI and the agent plugins. Goal 13 (the new app) moves to 1.1 with Stage 10.
-2.  **Today's GPUI app stays until Stage 10 replaces it.** So:
-    *   coverage 7d and 9 do the app work `coverage.md` lists (items 24 and 25), run on `demo-home.sh`;
-    *   every later stage keeps the app compiling and true: a screen that would show something false after a change (a hook gap that isn't there, a workspace hippo no longer needs) changes in that stage's pull request, and the stage runs the `app/` checks and the app itself, as `AGENTS.md` asks. New features reach the app only where it already shows that thing; the new screens are Stage 10's;
-    *   Goal 10's 90 000 removed lines can't be met in 1.0 (the cuts give about 42 000; the GPUI app is the rest). The parent revision moves that target to 1.1, and 1.0 reports the lines the cuts removed.
+2.  **Today's GPUI app goes now, not at Stage 10** (decided 2026-12-08, replacing "keep it until Stage 10"). 1.0 has no desktop app. So:
+    *   the cuts gain a pull request that removes `app/`, its CI and release jobs, `hippo app` and `install.sh --app`'s download, and another for the `hippo-view` modules only the app read;
+    *   coverage 7d and 9 do no app work: the app parts of `coverage.md` items 24 and 25 wait for the new app, and `delivery` serves `brief` and the CLI;
+    *   later stages run no `app/` checks and no app;
+    *   Goal 10's 90 000 removed lines are back in 1.0: the app is about 68 000 of them.
 3.  **Treato's Apple developer team signs and notarises hippo,** with a Developer ID Application certificate made for hippo alone (so a revocation touches nothing else), its certificate and notary key in a protected CI environment used only by the tag job, a bundle id on a domain the project controls, and `security.md` saying whose name Gatekeeper shows. The choice is sticky: keychain access and `hippo app install`'s signature check bind to the Team ID. The CLI is signed too before Stage 7, if Stage 7's spike confirms that an ad-hoc signed binary loses keychain access on every upgrade (a 03:30 backup would then prompt with nobody there). Only the team's Account Holder or an Admin can create the certificate; this Mac holds only Apple Development certificates.
 4.  **The maintainer starts the clock:** installs `main` as of #191 on their own machine (`cargo install --path crates/hippo --locked`, then `hippo hooks install --all`) and records the date as T0. The hook log has been written since coverage PR 5, so neither the release nor PR 9 is needed for the reading: the report computes over the log afterwards.
 5.  **The maintainer labels the repeats sample** in the first week (about an hour), from a file `hippo stats repeats --sample` writes outside the repository. It is the maintainer's judgement and private history; no agent labels it.
@@ -54,7 +55,7 @@ The maintainer's machine is the experiment, so what runs on it changes only at n
 
 | When | Built | Designed and measured alongside |
 |---|---|---|
-| Week 0 (from 8 Dec) | Cuts: #169, #171, #170. Coverage 7d (two PRs, with the app), 8, 9 (two PRs, with the app), 10. The parent revision PR. Stage 2.1. | I0. Stage 2's sample, labelled. `lesson-gates.md` and `incremental.md` drafted. Stage 8's baseline measured. |
+| Week 0 (from 8 Dec) | Cuts: #169, #171, #170. Cuts 6.5 and 6.6. Coverage 7d, 8, 9, 10. The parent revision PR. Stage 2.1. | I0. Stage 2's sample, labelled. `lesson-gates.md` and `incremental.md` drafted. Stage 8's baseline measured. |
 | Weeks 1 to 4 | Stage 2's metric fixes. Stage 3 and Stage 4 groups A, B and C, built on `main`, not installed. Stage 8.1 to 8.3, and the compiled start block (8.4). Stage 7.0 to 7.4. Stage 5.1 and 5.2. Stage 9.1 and 9.2. | I1. `one-memory.md`, `home-merge.md`, `backup.md` with its restic spike and security review, `first-run.md`, `memory-items.md`, `memory-upkeep.md`. |
 | T0 + 28 (7 Jan) | The first reading published. I2. | |
 | Weeks 5 and 6 | Stage 5.3 onwards, then cuts PR 4. Stage 7.5 onwards. Stage 9.3 to 9.15. | `agent-files.md` and its security review. |
@@ -65,8 +66,6 @@ The maintainer's machine is the experiment, so what runs on it changes only at n
 **Why this order holds.** One memory and the lesson gates come before the first run, which drafts and keeps through both. Stages 3 and 4 are built in weeks 1 to 4 but wait on `main` until I2, so the first reading measures the delivery fix alone. Stage 9 is built before the second reading ends; the first reading only picks whether facts or decisions ship first.
 
 **The second reading's confounds, stated.** I2 installs Stage 3 and all of Stage 4 together, so the second reading measures them together and can't say which one moved the rate; and I3 lands Stage 9 inside its window. The eval reports the rule repeat rate over the four weeks after I2, labels fact misses over Goal 11's own 14 days after I3, and says so. Splitting Stage 4 across two readings would need a third reading and a later tag; one person's history couldn't separate them anyway.
-
-**Today's app costs time.** Keeping it true (decision 2) adds the `app/` checks and a run of the app to Stages 3, 4, 5 and 9, about a day each, on a Mac limited to one heavy job. If a stage runs late, this is where the time went.
 
 **Slip rules.** If a stage's design review or a reading is late, the tag moves; no stage ships unreviewed to keep a date. If a pull request that changes the hook path misses I3, it waits for 1.0.1. If the agent files (9.16 to 9.19) aren't merged by T0 + 52, they move to 1.1, the tag keeps its date, and the parent revision moves Goal 11's "Safe" part with them.
 
@@ -100,9 +99,9 @@ The real machine is held too: `doctor` warns when the hook log's p95 start time 
 
 | PR | What | Proof |
 |---|---|---|
-| 7d | `hippo-view/src/delivery.rs` (rows, copies, the fallback gaps, `hooks_commands`, `parse_dry_run`) and `hooks::fallback_gaps`, in one PR; then the app's part of item 25 in a second (the Agents and hooks card on user-level rows, the Hooks card removed, the sheets' dry-run preview, onboarding's step two, `demo-home.sh`'s hook files and record), with `first-run-check.sh`'s scratch folder and profile copies. | `delivery::load` on a fake `AgentDirs` equals `hooks status --all --json`; the `app/` checks; a run of the app on `demo-home.sh`, light and dark. |
+| 7d | `hippo-view/src/delivery.rs` (rows, copies, the fallback gaps) and `hooks::fallback_gaps`, with `brief`'s reach read from it, in one PR; `first-run-check.sh`'s scratch folder and profile copies. Item 25 and the app's sheets (`hooks_commands`, the dry-run preview) wait for the new app (decision 2). | `delivery::load` on a fake `AgentDirs` equals `hooks status --all --json`; `brief --json`'s reach unchanged on `demo-home.sh`. |
 | 8 | OpenCode and dsh call `hippo hook session-start --agent …`; the setup skills say `hooks install --all`. | The plugins' tests (`npm test`), the fallback on an older hippo. |
-| 9 | Two PRs: `coverage.rs`, `hippo doctor --coverage` and the doctor row; then coverage in `delivery` and the app (the rate on Home, gap rows in the menu bar, the x-ray's reasons). | A test per miss reason; the parity test between `delivery` and `doctor --coverage --json`; first-run-check's doctor runs stay green; the app on `demo-home.sh`. |
+| 9 | `coverage.rs`, `hippo doctor --coverage` and the doctor row, and coverage in `delivery`. The app's part (the rate on Home, gap rows in the menu bar, the x-ray's reasons) waits for the new app (decision 2). | A test per miss reason; the parity test between `delivery` and `doctor --coverage --json`; first-run-check's doctor runs stay green. |
 | 10 | Docs: the ten site pages, README, `install.md` (uninstall before removing hippo), CHANGELOG. | `tests/docs_current.rs`. |
 
 **Risk:** a user-level hook gives two blocks, or misses a profile. **Done when:** setup-e2e passes with two profiles and a worktree (it does since #191), and `doctor --coverage` reads 99% or more over 14 days on the maintainer's machine, counted from I1 (coverage PRs 8 and 9 installed), with the p95 start time recorded. `coverage.md` asks for the 14 days after "one release"; counting from I1 instead lets the window close before the tag, and the parent revision records it.
@@ -130,7 +129,7 @@ The real machine is held too: `doctor` warns when the hook log's p95 start time 
 | 3.1 | `[[workspaces]]` in the config, the old `workspace` key still loading and still written while there is one. |
 | 3.2a | `cmd::load*` becomes "a bound workspace, if any" for the read commands (`recall`, `lessons`, `stats`, `doctor`), each tested with no workspace. |
 | 3.2b | The same for the nightly passes (`dream`, the lessons pass, the scheduler). |
-| 3.2c | The same for `hippo-view`, and the app's screens that assume one workspace (decision 2). |
+| 3.2c | The same for `hippo-view`. |
 | 3.3 | Scope backfill for sessions indexed before coverage PR 6. A session's folder may be gone (per-task worktrees), so the backfill falls back to the rollup's stored project and origin. Without it, "a person rule needs two repositories" has no data. |
 | 3.4 | Repository scope in `lessons` and in the hook's rule selection. |
 | 3.5 | The lessons pass places each rule in its scope. |
@@ -205,12 +204,14 @@ All three groups are built in weeks 1 to 4 and installed together at I2, so the 
 | PR | What |
 |---|---|
 | #168 | The design. Merged. |
-| #169 | Remove `hippo-feed` and its fixtures. |
+| #169 | Remove the community feed server and its fixtures. Merged. |
 | #171 | Remove `hippo card`. Before merging, run `scripts/release.sh` once by hand, since it runs only on a tag. |
-| #170 | Move `demo-home.sh` to `scripts/`; `brief` and `fleet` get their own test. |
+| #170 | Move `demo-home.sh` to `scripts/`; `brief` and `fleet` get their own test. Merged. |
 | 6.4 | Remove `hippo view` and the site's live demo, once Stage 5's recording replaces it. |
+| 6.5 | Remove today's GPUI app (`app/`), its CI and release jobs, `hippo app` and `install.sh --app`'s download (decision 2). |
+| 6.6 | Remove the `hippo-view` modules only the app read. |
 
-**Done when:** the workspace builds, tests and passes clippy without them, `tests/docs_current.rs` passes, and each PR reports the lines it removed. The GPUI app's removal, the rest of Goal 10, is Stage 10's (decision 2).
+**Done when:** the workspace builds, tests and passes clippy without them, `tests/docs_current.rs` passes, and each PR reports the lines it removed, and together they remove 90 000 lines or more (Goal 10).
 
 ## Stage 7: backup and restore
 
@@ -301,7 +302,7 @@ All three groups are built in weeks 1 to 4 and installed together at I2, so the 
 
 ## Stage 10: the desktop app
 
-**Goal 13**, released as 1.1 (decision 1); it removes today's GPUI app (decision 2). Design: [`desktop.md`](designs/desktop.md), in draft, reviewed before code. A Rune app with Welcome, Home, Memory, Activity and Settings, search (⌘K), the menu-bar item and the bundled CLI, reading `hippo-view`, with no write path the CLI lacks. Released through `release.yml` with Developer ID signing under Treato's team, notarisation and stapling (decision 3), a Homebrew cask and `hippo app install` with signature checks.
+**Goal 13**, released as 1.1 (decision 1); today's GPUI app is already gone (decision 2). Design: [`desktop.md`](designs/desktop.md), in draft, reviewed before code. A Rune app with Welcome, Home, Memory, Activity and Settings, search (⌘K), the menu-bar item and the bundled CLI, reading `hippo-view`, with no write path the CLI lacks. Released through `release.yml` with Developer ID signing under Treato's team, notarisation and stapling (decision 3), a Homebrew cask and `hippo app install` with signature checks.
 
 **Done when:** every screen renders headless from the synthetic home, light and dark, with its element tree checked, and the app installs from the cask, notarised, on a Mac that has never run hippo.
 
@@ -317,7 +318,6 @@ At T0 + 56: the repeat rate four weeks before and after Stage 4; 100 labelled mi
 *   Both readings published.
 *   The first run timed by hand on a fresh account with real agents.
 *   Every budget held in CI.
-*   Today's app run on `demo-home.sh`, light and dark, showing nothing false about hooks, coverage or lessons.
 
 ## The parent revision
 
@@ -326,7 +326,7 @@ One PR to `hippo-1.0.md` before the next child design is written against it, sin
 *   the hook log kept 105 weeks;
 *   scope in an added table, so no index format 3 for it;
 *   `settings.json` copies listed, not removed;
-*   decisions 1 and 2 (the app as 1.1, Goals 10 and 13 to 1.1, today's app kept until then) and the stage splits above;
+*   decisions 1 and 2 (the new app and Goal 13 as 1.1; today's app removed in 1.0's cuts, so Goal 10 stays in 1.0) and the stage splits above;
 *   backup through the `restic` binary, as Stage 7 assumes;
 *   Goal 8's method fixed before its data;
 *   Goal 1's 14 days counted from I1, not from a release;

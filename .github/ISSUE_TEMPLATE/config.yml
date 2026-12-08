@@ -2,7 +2,7 @@ blank_issues_enabled: false
 contact_links:
   - name: Documentation
     url: https://vanitascaesar1.github.io/hippo/
-    about: Install, first run, packs, the app, and the known limits.
+    about: Install, first run, packs, and the known limits.
   - name: Report a security problem
     url: https://github.com/VanitasCaesar1/hippo/security/advisories/new
     about: Report it privately to the owner, not in a public issue.

@@ -9,7 +9,7 @@
 //!   plugin's hooks file is read as it ships.
 //! - MCP: every `hippo_*` tool name in the server.
 //! - Programs: every `Command::new("…")` in the shipped code (the CLI, its
-//!   libraries and Hippo.app, test modules left out) names a program the
+//!   libraries, test modules left out) names a program the
 //!   page lists; a spawn whose program is not a literal must be in a file
 //!   the page names.
 //! - Hosts: every host in an `http(s)://` string literal.
@@ -23,12 +23,11 @@ use regex::Regex;
 use serde_json::Value;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-const SHIPPED: [&str; 5] = [
+const SHIPPED: [&str; 4] = [
     "crates/hippo/src",
     "crates/hippo-core/src",
     "crates/hippo-view/src",
     "crates/hippo-theme/src",
-    "app/hippo-app/src",
 ];
 const BIN: &str = "/opt/hippo-test/bin/hippo";
 
@@ -208,7 +207,7 @@ fn every_program_hippo_starts_is_on_the_page() {
         }
     }
     assert!(
-        programs.contains("git") && programs.contains("curl"),
+        programs.contains("git") && programs.contains("launchctl"),
         "{programs:?}"
     );
     for p in programs {

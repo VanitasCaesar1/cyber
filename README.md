@@ -25,12 +25,9 @@ hippo reads every session your coding agents leave on your machine, turns what y
 
 <br>
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/app-morning-light.jpg">
-  <img src="docs/assets/readme/app-morning-dark.jpg" alt="Morning in Hippo.app: last night's pass read 58 sessions, drafted 4 rules waiting for you, fixed 4 notes and had 2 fixes rejected by the second model; on the right, the notes every new session now starts with" width="100%">
-</picture>
+<img src="docs/assets/readme/night-report.png" alt="hippo view morning in a terminal: last night's rules, applied changes and the rejected ones with reasons" width="100%">
 
-<p align="center"><sub>Morning in Hippo.app, on the synthetic demo home in this repository. <a href="https://vanitascaesar1.github.io/hippo/demo.html">Try it in your browser.</a></sub></p>
+<p align="center"><sub>A night pass's report (<code>hippo view morning</code>), on the synthetic demo home in this repository. <a href="https://vanitascaesar1.github.io/hippo/demo.html">Try the live demo in your browser.</a></sub></p>
 
 ## In three lines
 
@@ -67,20 +64,12 @@ Every session starts from zero, and each agent keeps its own memory, if any. You
 
 ## See it in action
 
-Taken from the synthetic demo project in this repository (`scripts/demo-home.sh`), not anyone's real work. The app screenshots follow your light or dark setting.
+Taken from the synthetic demo project in this repository (`scripts/demo-home.sh`), not anyone's real work.
 
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/assets/readme/brief.png" alt="hippo brief in a terminal: the notes and past sessions a new session on the task starts with" width="100%"><br><code>hippo brief</code>: what a new session on a task starts with, and the past sessions that already did part of it.</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/app-inbox-light.jpg"><img src="docs/assets/readme/app-inbox-dark.jpg" alt="The Inbox in Hippo.app: rules drafted from corrections and repeated failures, and the team's" width="100%"></picture><br>The Inbox: rules drafted from your corrections and repeated failures, and the team's, waiting for you.</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="docs/assets/readme/night-report.png" alt="hippo view morning in a terminal: last night's rules, applied changes and the rejected ones with reasons" width="100%"><br>A night pass's report: the rules it drafted, what it changed (each with an undo) and what the second model rejected, with its reason.</td>
 <td width="50%" valign="top"><img src="docs/assets/readme/incidents.png" alt="hippo incidents in a terminal: what went wrong, in which session and step" width="100%"><br><code>hippo incidents</code>: what went wrong, in which session and at which step, and whether a rule covered it.</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/app-agents-light.jpg"><img src="docs/assets/readme/app-agents-dark.jpg" alt="Agents in Hippo.app: accounts with their usage meters, and the sessions waiting on you" width="100%"></picture><br>Agents in Hippo.app: who waits on you, who is working, and which account runs dry before its reset.</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/app-brain-light.jpg"><img src="docs/assets/readme/app-brain-dark.jpg" alt="Brain in Hippo.app: the notes as a map" width="100%"></picture><br>Brain in Hippo.app: the notes as a map, with what was fixed last night, what waits and what went stale, and the selected note's links.</td>
 </tr>
 </table>
 
@@ -124,10 +113,7 @@ then ask Codex to *set up hippo for this project* (the `$hippo` skill does the s
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.sh | sh
-curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.sh | sh -s -- --app   # and Hippo.app, on macOS
 ```
-
-Hippo.app is signed ad hoc, not notarised; `hippo app install` fetches it the way that opens without a prompt ([Install › Hippo.app](docs/site/src/install.md#hippoapp-macos)).
 
 **Homebrew.** There is no tap yet. Each release carries a filled formula, `hippo.rb`, which you can put in a tap of your own: `brew tap-new $USER/local && curl -fsSL https://github.com/VanitasCaesar1/hippo/releases/latest/download/hippo.rb -o "$(brew --repo $USER/local)/Formula/hippo.rb" && brew install $USER/local/hippo`.
 
@@ -137,7 +123,7 @@ Hippo.app is signed ad hoc, not notarised; `hippo app install` fetches it the wa
 
 1. **Set up the project.** `/hippo:setup` in Claude Code, `$hippo` in Codex, or in a terminal `hippo setup --yes` from the project (it prints the steps first without `--yes`).
 2. **Start a new session.** It begins with hippo's start block. For Codex, trust hippo's hooks when Codex lists them.
-3. **Let it run a night.** `hippo schedule install` indexes every 10 minutes and runs the night pass at 03:30; in the morning, open the Inbox (`hippo lessons`, or Morning in Hippo.app).
+3. **Let it run a night.** `hippo schedule install` indexes every 10 minutes and runs the night pass at 03:30; in the morning, open the Inbox (`hippo lessons`).
 
 ### Things to try
 
@@ -178,13 +164,13 @@ hippo's own code has no HTTP client and sends nothing. Data leaves your machine 
 
 ## Status
 
-One person's project, used daily on macOS on Apple silicon and tested on Linux in CI, not used there day to day. Scheduling is launchd on macOS; elsewhere `hippo schedule install` prints cron and systemd lines. Hippo.app is macOS only and early. Muse Code and Command Code sessions are read but not given the notes. Whether the night pass makes agents' work better is not measured. No pack by another author exists yet. The full list: [Limits and known gaps](docs/site/src/limits.md).
+One person's project, used daily on macOS on Apple silicon and tested on Linux in CI, not used there day to day. Scheduling is launchd on macOS; elsewhere `hippo schedule install` prints cron and systemd lines. Muse Code and Command Code sessions are read but not given the notes. Whether the night pass makes agents' work better is not measured. No pack by another author exists yet. The full list: [Limits and known gaps](docs/site/src/limits.md).
 
 ## Documentation
 
 | | |
 |---|---|
-| [Install](docs/site/src/install.md) | Every agent, the plugins, Hippo.app |
+| [Install](docs/site/src/install.md) | Every agent and the plugins |
 | [Quick start](docs/site/src/quick-start.md) | From nothing to a briefed session |
 | [Commands](docs/site/src/commands.md) | Every command and flag |
 | [Is it safe?](docs/is-it-safe.md) | Hooks, programs, network, checksums |
@@ -202,7 +188,7 @@ hippo installs hooks in your agents and runs a model at night, so the full list 
 
 <details><summary><b>Does my code leave my computer?</b></summary>
 
-Only through the model command you configure, which for the night pass and written answers is by default your own `claude -p`; it gets session excerpts and notes, with secrets redacted. `hippo ask --sources-only`, `brief`, `incidents`, the hooks and the app send nothing.
+Only through the model command you configure, which for the night pass and written answers is by default your own `claude -p`; it gets session excerpts and notes, with secrets redacted. `hippo ask --sources-only`, `brief`, `incidents` and the hooks send nothing.
 </details>
 
 <details><summary><b>What does it cost?</b></summary>

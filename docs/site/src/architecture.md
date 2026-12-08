@@ -4,7 +4,7 @@ This page is for someone who wants to know how hippo works inside before reading
 
 ## Files are the contract
 
-hippo is a command-line program (`hippo`), a desktop app for macOS (`Hippo.app`) and a set of plain files. Everything a person or an agent needs to read is a file: Markdown notes, JSON records, TOML settings and pass files. The one exception is the SQLite index. It is built from the transcripts, but it is not only a cache: agents delete old transcripts, and the index can hold the only copy of those sessions. `hippo ingest --full` rebuilds it from the transcripts on disk, so it refuses when that would drop such sessions, unless you pass `--drop-missing`. Changing the shape of a record, a pass file, a pack manifest or a report is a change to the contract, not a refactor.
+hippo is a command-line program (`hippo`) and a set of plain files. Everything a person or an agent needs to read is a file: Markdown notes, JSON records, TOML settings and pass files. The one exception is the SQLite index. It is built from the transcripts, but it is not only a cache: agents delete old transcripts, and the index can hold the only copy of those sessions. `hippo ingest --full` rebuilds it from the transcripts on disk, so it refuses when that would drop such sessions, unless you pass `--drop-missing`. Changing the shape of a record, a pass file, a pack manifest or a report is a change to the contract, not a refactor.
 
 There are two places on disk:
 
@@ -30,11 +30,10 @@ Reading goes up the layers: an agent starts from the injected context, which is 
 |---|---|
 | `crates/hippo-core` | The engine: adapters, redaction, the index, records, notes and links, context, dreaming, packs, lessons, incidents, the rollup |
 | `crates/hippo` | The command-line program and its tests, including the end-to-end runs on synthetic history |
-| `crates/hippo-view` | What the desktop app's panels show, computed from the engine, with no window code |
+| `crates/hippo-view` | What `hippo view` and the night's briefing show, computed from the engine, with no window code |
 | `crates/hippo-registry` | Checks the pack registry's entries, reviews a pack and builds the registry index |
 | `crates/hippo-theme` | The web theme contract: the base stylesheet, built-in themes and the checks for custom CSS |
 | `crates/hippo-bench` | Not shipped: a generator of synthetic transcript history at three sizes, for benchmarks and guards |
-| `app/` | `Hippo.app`, its own Cargo workspace, macOS only |
 
 The engine makes no network calls of its own. Data leaves the machine only through two kinds of child process: the model command, and `git` fetching a pack ([Security and privacy](security.md)).
 
@@ -51,7 +50,7 @@ Four rules hold everywhere in the engine, and the code refers to them by number:
 
 `hippo ingest` finds transcripts under `transcript_roots` (Claude Code, Codex, DeepSeek Harness, OpenCode, Muse Code, Command Code, Cursor and Gemini CLI), parses each with an adapter, and writes turns into `index.sqlite`, a full-text index of every turn. A file whose size, modification time and inode are as the last ingest saw them is skipped without being read, and one that differs is hashed and skipped when its hash has not changed (`hippo ingest --full` reads every file). OpenCode keeps every session in one SQLite database, which hippo opens read-only and reads session by session: a session whose change stamp has not moved is skipped, so an ingest reads only what changed. When ingest first indexes a session, it also records the session's scope in the index: the repository its folder belongs to (by the remote's address, else by the main checkout's path), or the folder itself. That answer is kept: a worktree deleted later stays its repository's, and `hippo ingest --full` carries each session's answer over to the new index. Deleting the index files by hand resolves every session again against the folders on disk today. Before any text is written, redaction replaces keys, tokens, emails and a few other patterns with `[redacted:<kind>]`. Each adapter has a test that plants a fake secret of every kind and checks that none reaches the index. Reasoning blocks are never indexed. Redaction is pattern matching, so it is a safeguard and not a guarantee.
 
-After indexing, ingest brings the **rollup** up to date when the tick indexed a file (a tick that changed nothing leaves it alone, unless it is missing, in another format, or an earlier refresh did not finish, which a `rollup.pending` file in the home records): `rollup.sqlite` holds per-session facts computed from the index (work time, edits, pull requests, waits, claims and their evidence, incidents). It is a cache. When its format changes, the old file is deleted and rebuilt at the next ingest. The overview, `fleet`, `incidents`, `xray`, `card` and the app read it.
+After indexing, ingest brings the **rollup** up to date when the tick indexed a file (a tick that changed nothing leaves it alone, unless it is missing, in another format, or an earlier refresh did not finish, which a `rollup.pending` file in the home records): `rollup.sqlite` holds per-session facts computed from the index (work time, edits, pull requests, waits, claims and their evidence, incidents). It is a cache. When its format changes, the old file is deleted and rebuilt at the next ingest. The overview, `fleet`, `incidents`, `xray` and `card` read it.
 
 ### Recall order
 
@@ -100,7 +99,7 @@ A pack is a directory of passes, prompts, reviewer personas, note templates and 
 
 Before a pack is written, it is reviewed once in a fresh context: a persona that ships inside hippo reads the pack's files as untrusted data and confirms only a pack that does what its README says and nothing else. The verdict goes into `origin.json`; a rejection stops the add. Listed packs are reviewed the same way in the [registry](registry.md), with the review stored under `registry/reviews/` and pinned to exactly the content it read.
 
-Themes for the desktop app and the web pages are packs too: a `theme.json` and a `theme.css` instead of passes ([Themes](themes.md)).
+Themes for a desktop app and for the web pages are packs too: a `theme.json` and a `theme.css` instead of passes ([Themes](themes.md)).
 
 ## What is shared and what is per person
 

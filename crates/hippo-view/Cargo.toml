@@ -1,6 +1,6 @@
 [package]
 name = "hippo-view"
-description = "The data models behind Hippo.app: what its panels show, read through hippo-core, with no window code"
+description = "The read models a desktop app and hippo view draw, read through hippo-core, with no window code"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

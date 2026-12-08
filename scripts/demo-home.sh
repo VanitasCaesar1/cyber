@@ -1,9 +1,9 @@
 #!/bin/sh
 # Build a synthetic, self-contained hippo home and workspace for trying
-# Hippo.app and for taking screenshots.
+# hippo and for taking screenshots.
 #
 #   scripts/demo-home.sh <dir>
-#   HIPPO_HOME=<dir>/home hippo ...        # or open Hippo.app with the same env
+#   HIPPO_HOME=<dir>/home hippo ...
 #
 # Layout under <dir> (which must not exist or must be empty):
 #   home/         HIPPO_HOME: config.toml only (hippo's machine state)

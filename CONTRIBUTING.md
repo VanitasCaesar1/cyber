@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for looking. hippo is one person's project. The core, CLI, dreaming, eval, packs and the desktop app are built. What helps most now: packs for the notes your team keeps, adapters for agents hippo does not read yet, docs that are wrong or unclear, and bug reports from machines that are not mine.
+Thanks for looking. hippo is one person's project. The core, CLI, dreaming, eval and packs are built; a new desktop app is planned for 1.1. What helps most now: packs for the notes your team keeps, adapters for agents hippo does not read yet, docs that are wrong or unclear, and bug reports from machines that are not mine.
 
 ## Get it running
 
@@ -29,8 +29,6 @@ target/debug/hippo recall export
 ```
 
 The home's model command is a stub in `fixtures/stub-model/`, so nothing goes to a real model. `hippo ask` still prints its ranked sources; the written answer fails with a stub error, which is expected. Do not run `hippo schedule install` or `hippo hooks install` against a scratch home: they write to launchd and to your agent's settings.
-
-Hippo.app (macOS only) runs against the same synthetic home. Build it and start it as [`app/README.md`](app/README.md) says, under "Trying it on synthetic data".
 
 ## Where to start
 
@@ -68,7 +66,6 @@ Open an issue first. A new feature or contract starts as a design doc in [`docs/
 - If a pull request needs another one's code, base it on that branch and say so at the top ("Stacked on #3"). Say when one must merge after another.
 - Fill in the template: what changed and why, the commands you ran, and what you did not verify. A pass on Linux or in CI is not a pass on a Mac with real agents, so say which it was. Link the issue with `Fixes #n` or the design doc.
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked` must pass. CI runs the same commands on Linux and macOS, plus `gitleaks` and `cargo deny check`. If a check fails for a reason unrelated to your change, say so in the pull request.
-- For a change under `app/` (Hippo.app), run `cargo fmt --all --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked` and `cargo deny check` in `app/` on a Mac, and look at the running window on the synthetic home.
 - A change to what a new user sees (`hippo` alone, `start`, `init`, `doctor`, errors and empty results) also runs `scripts/first-run-check.sh` after `cargo build -p hippo`.
 - A change to `index.sqlite` (tables, `user_version`, what a binary writes there) also runs `scripts/compat-check.sh <old-hippo> target/debug/hippo` against the latest release's binary: an older hippo must still read the index. The `compat` workflow runs it on Linux.
 - New adapters include a redaction test. New record formats include a round-trip test.
@@ -77,7 +74,7 @@ Open an issue first. A new feature or contract starts as a design doc in [`docs/
 - Add a line under *Unreleased* in [`CHANGELOG.md`](CHANGELOG.md) for anything a user would notice.
 - Answer every review comment with a change or a reason. Pull requests are squash-merged; the squash commit takes the pull request's title and description.
 
-Tags and releases are made by the owner. To prepare one, branch `release/<version>` and run `scripts/bump-version.sh <old> <new>`. It rewrites the version in every file that names it (the manifests, both lock files, the plugin lock files, the docs, `install.sh`, the landing page and the issue template) and leaves `CHANGELOG.md` and the other design docs alone. Then write the CHANGELOG section for the new version and run `scripts/release.sh <new> --no-build`. In every mode, including the tag jobs, it fails when a manifest (the app's included) or a hippo crate in `Cargo.lock` or `app/Cargo.lock` is not the new version. Run by hand as `--no-build` (not in GitHub Actions) it also fails when the CHANGELOG section is missing or has no entries, or when a file outside the CHANGELOG, the lock files, design docs and Rust comments still names the previous version. The script can edit `app/Cargo.lock` but cannot always check it offline, so run `cargo metadata --locked` in `app/` before you push.
+Tags and releases are made by the owner. To prepare one, branch `release/<version>` and run `scripts/bump-version.sh <old> <new>`. It rewrites the version in every file that names it (the manifest, the lock file, the plugin lock files, the docs, `install.sh`, the landing page and the issue template) and leaves `CHANGELOG.md` and the other design docs alone. Then write the CHANGELOG section for the new version and run `scripts/release.sh <new> --no-build`. In every mode, including the tag jobs, it fails when a manifest or a hippo crate in `Cargo.lock` is not the new version. Run by hand as `--no-build` (not in GitHub Actions) it also fails when the CHANGELOG section is missing or has no entries, or when a file outside the CHANGELOG, the lock files, design docs and Rust comments still names the previous version.
 
 ## Style
 
@@ -87,7 +84,7 @@ Tags and releases are made by the owner. To prepare one, branch `release/<versio
 
 ## The app's interface
 
-Hippo.app should behave the way macOS already taught people, and say only what a person needs to act. A change to what the window shows follows these rules.
+hippo's desktop app ([1.1](docs/designs/desktop.md)) should behave the way macOS already taught people, and say only what a person needs to act. A change to what its window shows follows these rules.
 
 Copy (the subtractive rules of [unslop-ui](https://github.com/felipebasurto/unslop-ui), MIT, cut to what the app has):
 

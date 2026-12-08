@@ -9,7 +9,7 @@
 //! user-level hooks, narrowed by `--agent`), and `hippo ingest`, stopping
 //! at the first that fails. It never schedules anything:
 //! it ends by naming `hippo schedule install`, which the plugins run only
-//! after the person says yes, and on macOS `hippo app install`.
+//! after the person says yes.
 //!
 //! Design: docs/designs/setup.md.
 

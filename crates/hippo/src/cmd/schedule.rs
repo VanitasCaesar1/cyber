@@ -537,7 +537,7 @@ mod tests {
 
     #[test]
     fn hippo_home_and_the_binary_path_are_in_the_ingest_plist() {
-        // Hippo.app reads `ProgramArguments[0]` and
+        // A desktop app finds hippo by `ProgramArguments[0]` and
         // `EnvironmentVariables.HIPPO_HOME` of this file, so both are an
         // interface.
         let set = |name: &str| match name {

@@ -9,7 +9,6 @@
 <!-- The commands you ran, and where. Delete the lines that do not apply. -->
 
 - [ ] `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked`
-- [ ] For `app/`: the same commands and `cargo deny check` in `app/`, and the change seen in the running app
 - [ ] For what a new user sees: `scripts/first-run-check.sh`
 - [ ] On a real home with real agents (say which):
 

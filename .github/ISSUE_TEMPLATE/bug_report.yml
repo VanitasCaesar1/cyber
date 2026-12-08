@@ -35,7 +35,7 @@ body:
     id: version
     attributes:
       label: hippo version
-      description: The output of `hippo --version`, and Hippo.app's version if the app is involved.
+      description: The output of `hippo --version`.
       placeholder: hippo 0.8.6
     validations:
       required: true

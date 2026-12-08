@@ -24,7 +24,7 @@ Add `--allow-write` to configure `hippo mcp --allow-write`, which also offers `h
 | `hippo_ask` | Past sessions and notes ranked for a question, each with why it matched and how to resume it: the text of `hippo ask --sources-only`. No model call; the client is the model. |
 | `hippo_day` | A day's sessions, how each ended, and its events: the text of `hippo show day`. |
 | `hippo_incidents` | What went wrong in the last days, which agent, at which step: the text of `hippo incidents`. |
-| `hippo_note_correction` | Only with `--allow-write`. Takes the person's words (`said`) and a `rule`; hippo's lesson reviewer checks the rule in a fresh context, and a confirmed rule waits in the Inbox (`hippo lessons`, Hippo.app) until you keep or dismiss it. It never writes a note. |
+| `hippo_note_correction` | Only with `--allow-write`. Takes the person's words (`said`) and a `rule`; hippo's lesson reviewer checks the rule in a fresh context, and a confirmed rule waits in the Inbox (`hippo lessons`) until you keep or dismiss it. It never writes a note. |
 
 Everything a tool returns is redacted first, with the patterns ingest uses (keys, tokens, `key=value` secrets, emails, phone numbers), because the client sends it on to a model. A note's email address therefore arrives as `[redacted:email]`.
 

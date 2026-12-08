@@ -12,7 +12,7 @@
 //!   accepted value;
 //! - looser: the accepted value stays in force, and the setting is listed
 //!   as waiting, for `doctor`, `hippo guard status` and the app, until the
-//!   person runs `hippo accept` (or presses Accept in the app).
+//!   person runs `hippo accept`.
 //!
 //! With no accepted file, every setting is compared with its default, so a
 //! cloned workspace whose file loosens a setting waits too.
@@ -401,7 +401,7 @@ pub fn apply(home: &Path, ws: &mut Workspace) {
 }
 
 /// Accepts every setting of `ws` as its file sets it: what `hippo accept`
-/// and the app's Accept write. `ws` is the workspace as loaded, so its
+/// writes. `ws` is the workspace as loaded, so its
 /// file values are those [`apply`] saw.
 pub fn accept_settings(home: &Path, ws: &Workspace) -> Result<()> {
     let key = key(Some(ws));
@@ -436,8 +436,8 @@ pub fn pending(cfg: &Config, ws: Option<&Workspace>) -> Result<Pending> {
     })
 }
 
-/// Accepts everything that waits: what `hippo accept` and the app's Accept
-/// call after the person said yes.
+/// Accepts everything that waits: what `hippo accept` calls
+/// after the person said yes.
 pub fn accept_all(cfg: &Config, ws: Option<&Workspace>) -> Result<()> {
     if let Some(ws) = ws {
         accept_settings(&cfg.home, ws)?;
@@ -502,7 +502,7 @@ pub fn person_refusal(command: &str) -> Option<String> {
     }
     if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
         return Some(format!(
-            "{command} asks a question and needs a terminal on stdin and stdout; run it yourself in a terminal (or use Hippo.app)."
+            "{command} asks a question and needs a terminal on stdin and stdout; run it yourself in a terminal."
         ));
     }
     None

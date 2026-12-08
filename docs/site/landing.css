@@ -151,7 +151,7 @@
   --idle: var(--day-idle); --muted: var(--day-muted); --faint: var(--day-muted);
   --line: var(--day-line); --line2: var(--day-line2);
 }
-/* Hippo.app's own dark surfaces, for the cards drawn in the story (as docs/site/demo draws them) */
+/* The retired Hippo.app's dark surfaces, for the cards drawn in the story (as docs/site/demo draws them) */
 .app {
   --pane: var(--k-app); --surface: var(--k-app-surface); --raised: var(--k-app-raised); --inset: var(--k-night-inset);
   --text: var(--k-on-dark); --muted: var(--k-on-dark-muted); --faint: var(--k-on-dark-faint);

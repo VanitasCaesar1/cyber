@@ -190,8 +190,8 @@ for (const view of ['morning', 'brain']) {
   }
 }
 
-// The demo steps through the zoom table hippo's style holds, as Hippo.app
-// does (hippo_view::night::map::Style::step), and its badges count what its
+// The demo steps through the zoom table hippo's style holds
+// (hippo_view::night::map::Style::step), and its badges count what its
 // status says.
 {
   const ctx = { globalThis: {}, window: {} };
@@ -207,7 +207,7 @@ for (const view of ['morning', 'brain']) {
     const want = [[fit, 1, 0.5], [fit, -1, fit], [1, 1, 1.25], [1, -1, 0.85], [3, 1, 3]];
     for (const [z, dir, to] of want) {
       const got = A.step(st, z, dir, fit);
-      if (Math.abs(got - to) > 1e-6) errors.push(`zoom: one step ${dir > 0 ? 'in' : 'out'} from ${z} goes to ${got}, Hippo.app to ${to}`);
+      if (Math.abs(got - to) > 1e-6) errors.push(`zoom: one step ${dir > 0 ? 'in' : 'out'} from ${z} goes to ${got}, hippo's style to ${to}`);
     }
     if (!/HippoArrange\.step\(/.test(demoJs) || /\* \(act === 'zin' \? 1\.25/.test(demoJs)) {
       errors.push('zoom: demo.js does not step with HippoArrange.step');

@@ -132,7 +132,7 @@ Each run writes `.hippo/reports/<date>-dream.md` (the UTC date). A later run on 
 
 ## Incidents
 
-An incident is something that went wrong in an agent session, found in its transcript by a rule, with no model call: the step that did it, what showed it, and why when a rule can say. `hippo incidents`, Fleet's marks and Hippo.app's Incidents list them, per agent (Claude Code, Codex, Cursor, Gemini CLI, DeepSeek Harness, OpenCode, Muse and Command Code), for whatever each transcript records. A rule must be right at least 80 % of the time on hippo's measurements to count as an incident; one below that is a hint, listed apart and not counted.
+An incident is something that went wrong in an agent session, found in its transcript by a rule, with no model call: the step that did it, what showed it, and why when a rule can say. `hippo incidents` and Fleet's marks list them, per agent (Claude Code, Codex, Cursor, Gemini CLI, DeepSeek Harness, OpenCode, Muse and Command Code), for whatever each transcript records. A rule must be right at least 80 % of the time on hippo's measurements to count as an incident; one below that is a hint, listed apart and not counted.
 
 | Kind | What it is |
 |---|---|

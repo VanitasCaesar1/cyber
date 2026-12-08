@@ -105,18 +105,18 @@
       var on = S.view === k;
       return '<button data-view="' + k + '"' + (on ? ' aria-current="page"' : '') + '>' + ic(k) + '<span class="name">' + name + '</span>' + (n ? '<span class="count you">' + n + '</span>' : '') + '</button>';
     };
-    // Agents and Guard are in the app only; their counts are hippo's.
+    // Agents and Guard are not in the replica; their counts are hippo's.
     var off = function (k, name, n, tone) {
-      return '<button data-act="inapp" data-name="' + name + '" title="In the app">' + ic(k) + '<span class="name">' + name + '</span>' + (n ? '<span class="count ' + tone + '">' + n + '</span>' : '') + '</button>';
+      return '<button data-act="inapp" data-name="' + name + '" title="Not in the replica">' + ic(k) + '<span class="name">' + name + '</span>' + (n ? '<span class="count ' + tone + '">' + n + '</span>' : '') + '</button>';
     };
     var c = D.counts;
     return '<header class="top"><div class="brand">' + MARK + '<b>hippo</b><span class="ws">tern' + ic('down', 12) + '</span>' +
       // The replica's note sits in the page's chrome, so the map gets the
       // whole window, as Hippo.app's does.
-      '<span class="replica" title="A replica of Hippo.app\'s Morning and Brain, drawn from hippo\'s own output for a synthetic project">Replica. Nothing is saved. <a href="index.html">Back to hippo</a></span></div>' +
+      '<span class="replica" title="A replica of the retired Hippo.app\'s Morning and Brain, drawn from hippo\'s own output for a synthetic project">Replica. Nothing is saved. <a href="index.html">Back to hippo</a></span></div>' +
       '<nav class="nav" aria-label="Views">' + tab('morning', 'Morning', waiting) + tab('brain', 'Brain', 0) + off('agents', 'Agents', c.sessions_waiting, 'you') + off('guard', 'Guard', c.guard_important, 'bad') + '</nav>' +
       '<div class="right"><button class="icon-btn boxed" data-act="inapp" data-name="Search" aria-label="Search">' + ic('search', 15) + '</button><span class="idx"><i></i>Indexed ' + esc(c.indexed || '') + '</span>' +
-      // Settings (⌘, in the app) is in the app only, as Agents and Guard are.
+      // Settings is not in the replica, as Agents and Guard are not.
       '<button class="icon-btn" data-act="inapp" data-name="Settings" aria-label="Settings" title="Settings ⌘,">' + ic('settings') + '</button>' +
       '<button class="icon-btn" data-act="theme" aria-label="Switch theme">' + ic(dark() ? 'sun' : 'moon') + '</button></div></header>';
   }
@@ -157,7 +157,7 @@
     var st = S.rules[r.id];
     var note = (r.note_label || '').split('/').pop();
     var actions = st
-      ? '<span style="color:var(--muted)">' + (st === 'kept' ? 'Kept: in the app this writes the rule into ' + esc(note) + ', with a receipt.' : 'Dismissed: it comes back only if it recurs in 3 more sessions.') + '</span>'
+      ? '<span style="color:var(--muted)">' + (st === 'kept' ? 'Kept: hippo lessons keep writes the rule into ' + esc(note) + ', with a receipt.' : 'Dismissed: it comes back only if it recurs in 3 more sessions.') + '</span>'
       : '<button class="btn go" data-act="keep" data-id="' + r.id + '">Keep</button><button class="btn second" data-act="edit" data-id="' + r.id + '">Edit</button><button class="btn quiet" data-act="dismiss" data-id="' + r.id + '">Dismiss</button><span class="clamp1" style="flex:1;text-align:right;color:var(--faint)">into ' + esc(note) + '</span>';
     return '<div class="card rule' + (S.rule === r.id ? ' sel' : '') + (st ? ' gone' : '') + '" data-rule="' + r.id + '"><div class="row"><span class="tile you">' + ic(r.kind === 'failure' ? 'x' : 'said') + '</span>' +
       '<span class="clamp1" style="flex:1;color:var(--muted)">' + esc(r.from) + '</span>' + (r.agrees ? chip('second model agrees', 'ok') : chip('not reviewed')) + '</div>' +
@@ -234,7 +234,7 @@
   var still = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   var SLIDE = still ? 0 : 150, SETTLE = still ? 0 : 180, BACK = still ? 0 : 220;
   // The app's frame: its top bar, Brain's header, the Ask bar's clearance,
-  // the panel and the gaps (app/hippo-app/src/ui/night). The map view is
+  // the panel and the gaps, as the retired Hippo.app had them. The map view is
   // the app's at the same window size, so it gets the same columns.
   var TOP_H = 56, HEAD = 128, ASK_CLEAR = 102, PANEL_W = 360, EDGE = 18;
   // The map ends a gutter short of the panel, a docked column.
@@ -926,10 +926,10 @@
       document.documentElement.setAttribute('data-theme', t);
       try { localStorage.setItem('hippo-demo-theme', t); } catch (err) { /* no storage */ }
       render();
-    } else if (act === 'keep') { S.rules[id] = 'kept'; toast('Kept. In the app: hippo lessons keep, a receipt, and hippo revert undoes it.'); }
+    } else if (act === 'keep') { S.rules[id] = 'kept'; toast('Kept. In hippo: hippo lessons keep, a receipt, and hippo revert undoes it.'); }
     else if (act === 'dismiss') { S.rules[id] = 'dismissed'; toast('Dismissed. It comes back only if it recurs in 3 more sessions.'); }
-    else if (act === 'edit') { toast('In the app, Edit opens the rule\'s words before Keep writes it.'); }
-    else if (act === 'undo') { S.undone[id] = true; toast('Undone. In the app: hippo revert, from the change\'s snapshot.'); }
+    else if (act === 'edit') { toast('In hippo: hippo lessons keep --text edits the rule\'s words as Keep writes it.'); }
+    else if (act === 'undo') { S.undone[id] = true; toast('Undone. In hippo: hippo revert, from the change\'s snapshot.'); }
     else if (act === 'zin' || act === 'zout') {
       // About the selected card when it is in view; else the view's middle.
       var v = appView(), at = [v[0] / 2, v[1] / 2], si = selIndex();
@@ -944,8 +944,8 @@
       }
     }
     else if (act === 'fit') { fit(); }
-    else if (act === 'treemap') { toast('Treemap is in the app.'); }
-    else if (act === 'inapp') { toast(b.getAttribute('data-name') + ' is in the app.'); }
+    else if (act === 'treemap') { toast('Treemap is not in the replica.'); }
+    else if (act === 'inapp') { toast(b.getAttribute('data-name') + ' is not in the replica.'); }
     else if (act === 'reset' && !S.arr) { /* nothing to reset */ }
     else if (act === 'reset') { S.prevArr = S.arr; setArr(null); toast('Layout reset to the default.', true); }
     else if (act === 'undo-layout') { setArr(S.prevArr); S.toast = ''; S.toastUndo = false; render(); }

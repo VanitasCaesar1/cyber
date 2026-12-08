@@ -566,8 +566,8 @@ pub fn committer(ws: &Workspace, path: &Path) -> Option<String> {
     (out.status.success() && !name.is_empty()).then_some(name)
 }
 
-/// What sharing writes, in the words `hippo lessons share` and
-/// Hippo.app's Share dialog both show before the person says yes.
+/// What sharing writes, in the words `hippo lessons share` shows before
+/// the person says yes.
 pub fn consent(member: &str) -> String {
     format!(
         "Sharing writes your lessons' titles, rules, match terms and counts into the repository (no quotes, no session ids), under the handle {member}. You commit and push them as usual."
@@ -609,7 +609,7 @@ pub struct Seen {
 }
 
 /// One entry of the shared Inbox: a group of linked lesson directories,
-/// as `hippo lessons` and Hippo.app list it.
+/// as `hippo lessons` lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     /// The group's directories; the first is the one shown and acted on.

@@ -38,9 +38,8 @@ crates/hippo-core              the engine
 crates/hippo-core/packs/core   the core pack that hippo init writes
 crates/hippo                   the CLI
 crates/hippo-theme             the web theme contract: stylesheet, built-in themes, CSS checks
-crates/hippo-view              the data behind the desktop app's panels (no window code)
+crates/hippo-view              the read models `hippo view` and a desktop app draw (no window code)
 crates/hippo-registry          the registry tool: check, review, build the index and the site
-app/                           Hippo.app, a macOS window on GPUI in its own Cargo workspace
 packs/                         first-party packs
 registry/                      the registry: entries, pack reviews, settings
 fixtures/                      synthetic test data and the eval set
@@ -66,7 +65,7 @@ The binary is `target/profiling/hippo`. Run it against a throwaway `HIPPO_HOME`,
 - **macOS.** For a short command, `xcrun xctrace record --template 'Time Profiler' --launch -- target/profiling/hippo recall <word>`. For a long run such as `hippo ingest --full`, start it and run `sample <pid> 5 -file /tmp/hippo.txt` from another terminal. On macOS the debug info stays in the object files under `target/`, so do not `cargo clean` between building and profiling.
 - **Linux.** `perf record --call-graph dwarf -- target/profiling/hippo recall <word>`, then `perf report`. The release profile does not keep frame pointers, so the default `-g` call graphs would be wrong.
 
-The profile does not change `scripts/release.sh` or the release workflow, which keep building `--release`. `app/` has the same profile in its own `Cargo.toml`.
+The profile does not change `scripts/release.sh` or the release workflow, which keep building `--release`.
 
 ## Licence
 
@@ -74,4 +73,4 @@ hippo is released under the MIT licence, copyright 2026 Vanitas Caesar. By contr
 
 The hippo mark is copyright Vanitas Caesar and may be used to refer to this project.
 
-The icons on the site, in the live demo and in Hippo.app are from [Lucide](https://lucide.dev) (ISC). The coding agents' marks are from LobeHub's icon set (MIT) and belong to their owners; they are used only to say which agent a session came from ([brand/agents/README.md](https://github.com/VanitasCaesar1/hippo/blob/main/brand/agents/README.md)).
+The icons on the site and in the live demo are from [Lucide](https://lucide.dev) (ISC). The coding agents' marks are from LobeHub's icon set (MIT) and belong to their owners; they are used only to say which agent a session came from ([brand/agents/README.md](https://github.com/VanitasCaesar1/hippo/blob/main/brand/agents/README.md)).

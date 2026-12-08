@@ -1,4 +1,4 @@
-//! The data behind Hippo.app's panels, with no window code.
+//! The read models a desktop app and `hippo view` draw, with no window code.
 //!
 //! Each module reads hippo's files and index through `hippo-core` and returns
 //! a plain value that the app draws. Nothing here writes a file, starts a

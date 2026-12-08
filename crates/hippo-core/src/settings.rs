@@ -1,6 +1,6 @@
 //! `hippo config`: plan and write one setting in `config.toml` or the
-//! workspace's `hippo.toml`, the path every switch in
-//! the app's Settings takes.
+//! workspace's `hippo.toml`, the one path
+//! by which a setting changes.
 //!
 //! A change rewrites the one `key = value` line in place, or inserts it as a
 //! top-level key after the leading comments when the file has none; every
@@ -137,7 +137,7 @@ pub struct Plan {
 
 impl Plan {
     /// `- before` / `+ after` lines under the file's path, as the CLI
-    /// prints a plan and the app's confirmation shows it.
+    /// prints a plan.
     pub fn diff(&self) -> String {
         let mut out = format!("{}\n", self.path.display());
         if !self.changed {
@@ -604,7 +604,7 @@ fn check(file: File, text: &str, ws_root: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-/// What `hippo config show` prints: the settings Hippo.app's Settings reads.
+/// What `hippo config show` prints: the settings a desktop app's Settings reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Shown {
     pub config: PathBuf,

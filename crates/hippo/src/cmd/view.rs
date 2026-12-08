@@ -1,7 +1,7 @@
-//! `hippo view morning|strip|map|note|guard|counts [--json]`: the models
-//! behind Hippo.app's Morning, Brain and Guard (`hippo_view::night`),
-//! read-only. `--json` prints what the app draws; the site's web replica
-//! is generated from it.
+//! `hippo view morning|strip|map|note|guard|counts [--json]`: the night's
+//! models, Morning, Brain and Guard (`hippo_view::night`), read-only.
+//! `--json` prints what a reader draws; the site's web replica is generated
+//! from it.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::Write;
@@ -35,12 +35,12 @@ pub enum Command {
     Map {
         #[arg(long)]
         json: bool,
-        /// Lay the map out in an arrangement, as Hippo.app does for a
+        /// Lay the map out in an arrangement, as a reader does for a
         /// person who arranged it: a JSON file `{"columns": [["folder:Runbooks", "note:notes/index.md"], ...]}`
         #[arg(long, value_name = "FILE")]
         arrangement: Option<PathBuf>,
         /// Lay hippo's layout out for a view this many points wide and high
-        /// (`1220x690`), as Hippo.app does: the number of columns that shows
+        /// (`1220x690`), as a reader does: the number of columns that shows
         /// the whole map largest there
         #[arg(long, value_name = "WxH", value_parser = parse_view)]
         view: Option<(f32, f32)>,

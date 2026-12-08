@@ -22,7 +22,7 @@ Nothing saves personal CSS today. A small example, in the contract's terms:
 A theme pack shares a look with other people, so it is limited to values. It is a pack with `kind = "theme"` in `pack.toml`. It holds only `pack.toml`, `README.md`, a licence, and one or both of:
 
 - `theme.css`, a web theme under the contract;
-- `theme.json`, a theme for the desktop app, in the desktop theme format.
+- `theme.json`, a theme for a desktop app, in the desktop theme format (no app reads it until the new one in 1.1).
 
 It has no passes, prompts, personas or fixture tests. The theme rules are its checks.
 
@@ -54,7 +54,7 @@ hippo add ./packs/paper
 
 or, from a built index, `hippo add paper --registry registry/out/index.json` ([The registry](registry.md)). hippo copies the files into `.hippo/packs/paper/`, as for any pack. Adding a theme pack changes no page by itself.
 
-Hippo.app lists the desktop themes of the workspace's installed packs in its theme picker (⌘⇧T), beside the built-in themes and your own theme files. The web themes are used only by the registry site and this documentation.
+The web themes are used only by the registry site and this documentation. No desktop app reads the desktop themes until hippo 1.1 ([Desktop themes](#desktop-themes)).
 
 ## The three first-party theme packs
 
@@ -70,13 +70,13 @@ Three theme packs are built. All three are listed in [the registry](registry.md)
 
 ## Desktop themes
 
-Hippo.app takes its colours, font and size from a theme. Two are built in, Hippo Light and Hippo Dark, and **System** follows macOS's appearance. You can add your own as JSON files directly in `$HIPPO_HOME/themes/` (`~/.hippo/themes/`), and a theme pack can carry one as `theme.json`. Themes are data: no code, includes or URLs.
+A theme pack can carry a desktop theme as `theme.json`. The first desktop app, Hippo.app, drew with these themes, and with your own files in `$HIPPO_HOME/themes/`; it is retired, and the desktop app of hippo 1.1 ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/desktop.md)) decides what it reads. `hippo add` still checks a pack's `theme.json` as below. Themes are data: no code, includes or URLs.
 
-A theme file is a theme family in the JSON format of the Zed editor's themes, version 0.2.0, with one optional `hippo` object in each theme for `font_family`, `font_size` (10 to 24, default 13) and, in your own files only, a `background` image with an `opacity`. Your own files are read leniently, so a Zed theme family works as it is; a theme pack's `theme.json` is checked strictly, by `hippo add` and again by the app. A colour is `#rrggbb` or `#rrggbbaa`.
+A theme file is a theme family in the JSON format of the Zed editor's themes, version 0.2.0, with one optional `hippo` object in each theme for `font_family`, `font_size` (10 to 24, default 13) and, in your own files only, a `background` image with an `opacity`. Your own files are read leniently, so a Zed theme family works as it is; a theme pack's `theme.json` is checked strictly, by `hippo add`. A colour is `#rrggbb` or `#rrggbbaa`.
 
-The app reads these 31 style keys and ignores every other key. Semicolons separate the colours of one row; commas separate the keys tried for one colour, in order. When none is present, the colour comes from the built-in theme of the same appearance, with a warning in the picker.
+Hippo.app read these 31 style keys and ignored every other key. Semicolons separate the colours of one row; commas separate the keys tried for one colour, in order.
 
-| What the app draws | Style keys, tried in order |
+| What Hippo.app drew | Style keys, tried in order |
 |---|---|
 | Window background | `background` |
 | Dock | `panel.background`, `surface.background` |
@@ -94,8 +94,6 @@ The app reads these 31 style keys and ignores every other key. Semicolons separa
 | Errors; warnings; success | `error`; `warning`; `success` |
 | Search match | `search.match_background` |
 | Scrollbar thumb | `scrollbar.thumb.background` |
-
-The built-in themes meet WCAG AA, which a test checks. A theme you add is not checked: if one is hard to read, choose "Theme: Use System" in the View menu or the command palette, or hold Option while the app starts.
 
 ## See your page in a theme
 

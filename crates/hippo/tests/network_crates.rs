@@ -1,5 +1,5 @@
 //! hippo's engine has no network code (docs/designs/org-contracts.md, "The
-//! network test"). This reads `Cargo.lock` and `app/Cargo.lock` and walks
+//! network test"). This reads `Cargo.lock` and walks
 //! the dependency graph from every workspace member except the one that
 //! is meant to talk to a network (`hippo-sync`), and fails if any of the
 //! others reaches an HTTP or WebSocket crate. It needs no network and
@@ -7,8 +7,7 @@
 //!
 //! A lockfile lists a member's normal, build and dev dependencies
 //! together, so a networked test-only crate fails it too. Crates that only
-//! describe HTTP, such as `http` and Zed's `http_client` interface (which
-//! Hippo.app reaches through gpui), are allowed.
+//! describe HTTP, such as `http`, are allowed.
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::fs;
@@ -228,25 +227,25 @@ fn checked_members(dir: &Path) -> Vec<String> {
 
 #[test]
 fn the_engine_reaches_no_network_crate() {
-    let root = repo_root();
-    let mut problems = Vec::new();
-    for dir in [root.clone(), root.join("app")] {
-        let members = checked_members(&dir);
-        assert!(
-            !members.is_empty(),
-            "{}: no workspace members found",
-            dir.display()
-        );
-        let lock = read_toml(&dir.join("Cargo.lock"));
-        let packages = packages(&lock);
-        for path in banned_paths(&packages, &members) {
-            problems.push(format!(
+    let dir = repo_root();
+    let members = checked_members(&dir);
+    assert!(
+        !members.is_empty(),
+        "{}: no workspace members found",
+        dir.display()
+    );
+    let lock = read_toml(&dir.join("Cargo.lock"));
+    let packages = packages(&lock);
+    let problems: Vec<String> = banned_paths(&packages, &members)
+        .into_iter()
+        .map(|path| {
+            format!(
                 "{}: {}",
                 dir.join("Cargo.lock").display(),
                 path.join(" -> ")
-            ));
-        }
-    }
+            )
+        })
+        .collect();
     assert!(
         problems.is_empty(),
         "these workspace members reach a network crate; only hippo-sync may:\n{}",
