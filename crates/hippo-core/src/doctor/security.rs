@@ -104,11 +104,12 @@ pub fn mcp_commands(files: &[PathBuf]) -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// The agent's `--agent` word for `hippo hooks install`.
+/// The agent's `--agent` word for `hippo hooks install`, which on its own
+/// means `--all`. Installing Claude Code's full hook replaces its rules-only
+/// entry, so both Claude Code arms name the same agent.
 fn agent_flag(agent: Agent) -> &'static str {
     match agent {
-        Agent::ClaudeCode => "",
-        Agent::ClaudeCodeUser => " --user",
+        Agent::ClaudeCode | Agent::ClaudeCodeUser => " --agent claude-code",
         Agent::Codex => " --agent codex",
         Agent::Cursor => " --agent cursor",
         Agent::Gemini => " --agent gemini",
@@ -335,9 +336,10 @@ pub fn hooks_check(
         if let Ok(shared) = hooks::claude_code_shared(&ws.root) {
             if !shared.is_empty() {
                 issues.push(format!(
-                    "{} holds hippo's hooks ({}), in the settings a team commits: hippo hooks install --yes moves them to .claude/settings.local.json",
+                    "{} holds hippo's hooks ({}), in the settings a team commits; hippo hooks uninstall --workspace {} removes them; the user-level hook replaces them",
                     hooks::shared_settings_path(&ws.root).display(),
-                    shared.join(", ")
+                    shared.join(", "),
+                    hooks::shell_quote(&ws.root.to_string_lossy())
                 ));
             }
         }
@@ -356,7 +358,7 @@ pub fn hooks_check(
             Some(program) if Path::new(&program).is_absolute() => {
                 if !Path::new(&program).is_file() {
                     issues.push(format!(
-                        "{} runs {program}, which is not there: hippo hooks install{}",
+                        "{} runs {program}, which is not there (hippo hooks status --all shows it as broken): hippo hooks install{}",
                         hook.file.display(),
                         agent_flag(hook.agent)
                     ));
@@ -416,7 +418,7 @@ pub fn bin_path_check(home: &Path) -> Check {
             "bin-path",
             Status::Warn,
             format!(
-                "{} is missing, so the Claude Code, dsh and OpenCode plugins find hippo through PATH; hippo hooks install or hippo init writes it",
+                "{} is missing, so the Claude Code, dsh and OpenCode plugins find hippo through PATH; hippo start writes it and changes no hooks",
                 file.display()
             ),
         ),
@@ -424,7 +426,7 @@ pub fn bin_path_check(home: &Path) -> Check {
             "bin-path",
             Status::Warn,
             format!(
-                "{} names {}, which is not a file, so the plugins find hippo through PATH; hippo hooks install or hippo init rewrites it",
+                "{} names {}, which is not a file, so the plugins find hippo through PATH; hippo start rewrites it and changes no hooks",
                 file.display(),
                 path.display()
             ),
@@ -510,7 +512,7 @@ pub fn install_check(
             "install",
             Status::Warn,
             format!(
-                "hooks or bin-path run {}, not the binary install.sh checked ({}); hippo hooks install, run from that binary, points them back",
+                "hooks or bin-path run {}, not the binary install.sh checked ({}); hippo hooks install --all, run from that binary, points them back (it keeps an agent turned off by name and turns back on what hippo hooks uninstall --all turned off); hippo start, run from that binary, fixes bin-path alone",
                 sample(&names),
                 record.binary.display()
             ),
@@ -569,7 +571,88 @@ mod tests {
         hooks::install_file(&shared, Agent::ClaudeCode, bin.to_str().unwrap()).unwrap();
         let check = hooks_check(Some(&ws), &[(codex, Agent::Codex)], &[]);
         assert_eq!(check.status, Status::Warn);
-        assert!(check.detail.contains("--yes"), "{}", check.detail);
+        assert!(
+            check.detail.contains("hippo hooks uninstall --workspace"),
+            "{}",
+            check.detail
+        );
+    }
+
+    /// Every `hippo hooks install` in `text`, with what follows it.
+    fn install_commands(text: &str) -> Vec<&str> {
+        text.match_indices("hippo hooks install")
+            .map(|(at, _)| &text[at + "hippo hooks install".len()..])
+            .collect()
+    }
+
+    #[test]
+    fn no_fix_is_a_bare_hooks_install() {
+        // A new `Agent` variant stops this match from compiling, so it gets
+        // a case here.
+        let every = |agent: Agent| match agent {
+            Agent::ClaudeCode
+            | Agent::ClaudeCodeUser
+            | Agent::Codex
+            | Agent::Cursor
+            | Agent::Gemini => agent,
+        };
+        let agents = [
+            Agent::ClaudeCode,
+            Agent::ClaudeCodeUser,
+            Agent::Codex,
+            Agent::Cursor,
+            Agent::Gemini,
+        ]
+        .map(every);
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("hippo-bin");
+        fs::write(&bin, "x").unwrap();
+        for agent in agents {
+            // A binary named hippo that is gone, and one found through PATH.
+            for program in [dir.path().join("gone/hippo"), PathBuf::from("hippo")] {
+                let file = dir.path().join(format!("{agent:?}.json"));
+                hooks::install_file(&file, agent, program.to_str().unwrap()).unwrap();
+                let check = hooks_check(None, &[(file.clone(), agent)], &[]);
+                assert_eq!(check.status, Status::Warn, "{agent:?}: {}", check.detail);
+                let rest = install_commands(&check.detail);
+                assert!(!rest.is_empty(), "{agent:?}: {}", check.detail);
+                for after in rest {
+                    assert!(
+                        after.starts_with(" --all") || after.starts_with(" --agent "),
+                        "{agent:?}: a bare hippo hooks install in {}",
+                        check.detail
+                    );
+                }
+            }
+        }
+        // The same files through the install check's own text.
+        let home = dir.path().join("h");
+        fs::create_dir_all(&home).unwrap();
+        let sum = hex(&sha256(b"x"));
+        fs::write(
+            install_record_path(&home),
+            format!(
+                "{{\"version\":\"0.5.0\",\"binary\":\"{}\",\"sha256\":\"{sum}\"}}",
+                bin.display()
+            ),
+        )
+        .unwrap();
+        let other = dir.path().join("other-hippo");
+        fs::write(&other, "y").unwrap();
+        let file = dir.path().join("other.json");
+        hooks::install_file(&file, Agent::Codex, other.to_str().unwrap()).unwrap();
+        let check = install_check(&home, &[(file, Agent::Codex)], &[], None);
+        assert_eq!(check.status, Status::Warn, "{}", check.detail);
+        for after in install_commands(&check.detail) {
+            assert!(after.starts_with(" --all"), "{}", check.detail);
+        }
+        let check = bin_path_check(&dir.path().join("none"));
+        assert!(
+            install_commands(&check.detail).is_empty(),
+            "{}",
+            check.detail
+        );
+        assert!(check.detail.contains("hippo start"), "{}", check.detail);
     }
 
     #[test]
