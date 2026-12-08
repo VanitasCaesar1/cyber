@@ -162,6 +162,41 @@ pub fn transcript_roots(cfg: &Config) -> Vec<PathBuf> {
     roots
 }
 
+/// Whether `path` is read by ingest: a configured `transcript_roots` entry
+/// covers it and no `exclude_roots` entry does. A pattern covers a folder
+/// when it matches the folder or one above it, so a literal root covers
+/// what lies under it; the match is on the path alone, whether or not the
+/// folder exists yet, and `*` never crosses a `/`. A `~` in a root expands
+/// against `user_home`; with no home, a root that starts with `~` covers
+/// nothing and an exclusion that does is ignored.
+pub fn root_covers(cfg: &Config, user_home: Option<&Path>, path: &Path) -> bool {
+    let options = glob::MatchOptions {
+        require_literal_separator: true,
+        ..glob::MatchOptions::new()
+    };
+    let excluded: Vec<PathBuf> = cfg
+        .exclude_roots
+        .iter()
+        .filter_map(|e| crate::config::expand_tilde_in(e, user_home))
+        .collect();
+    if is_excluded(path, &excluded) {
+        return false;
+    }
+    cfg.transcript_roots
+        .iter()
+        .filter_map(|r| crate::config::expand_tilde_in(r, user_home))
+        .any(|root| {
+            if path.starts_with(&root) {
+                return true;
+            }
+            let Ok(pattern) = glob::Pattern::new(&root.to_string_lossy()) else {
+                return false;
+            };
+            path.ancestors()
+                .any(|a| pattern.matches_path_with(a, options))
+        })
+}
+
 /// Whether a walk of a transcript root goes into `entry`: everywhere but
 /// the folders inside OpenCode's data folder (its snapshots and cloned
 /// repositories), whose files are not transcripts.
@@ -629,5 +664,60 @@ mod tests {
             );
             assert_eq!(codex.file_matches(path), codex_takes, "{}", path.display());
         }
+    }
+
+    fn roots(roots: &[&str], exclude: &[&str]) -> Config {
+        let mut cfg = Config::defaults_in(Path::new("/u/.hippo"));
+        cfg.transcript_roots = roots.iter().map(|r| (*r).to_owned()).collect();
+        cfg.exclude_roots = exclude.iter().map(|r| (*r).to_owned()).collect();
+        cfg
+    }
+
+    #[test]
+    fn root_covers_the_default_roots_against_the_given_home() {
+        let cfg = Config::defaults_in(Path::new("/u/.hippo"));
+        let home = Some(Path::new("/u"));
+        assert!(root_covers(&cfg, home, Path::new("/u/.claude/projects")));
+        assert!(root_covers(
+            &cfg,
+            home,
+            Path::new("/u/.claude-work/projects")
+        ));
+        assert!(root_covers(&cfg, home, Path::new("/u/.codex/sessions")));
+        // Under a root, and a folder that doesn't exist.
+        assert!(root_covers(
+            &cfg,
+            home,
+            Path::new("/u/.codex/sessions/2026/12")
+        ));
+        assert!(!root_covers(&cfg, home, Path::new("/tmp/x")));
+        assert!(!root_covers(
+            &cfg,
+            home,
+            Path::new("/elsewhere/codex/sessions")
+        ));
+        // With no home a `~` root covers nothing.
+        assert!(!root_covers(&cfg, None, Path::new("/u/.claude/projects")));
+    }
+
+    #[test]
+    fn root_covers_stops_a_star_at_a_slash() {
+        let cfg = roots(&["~/a*/projects"], &[]);
+        let home = Some(Path::new("/u"));
+        assert!(root_covers(&cfg, home, Path::new("/u/ab/projects")));
+        assert!(!root_covers(&cfg, home, Path::new("/u/a/b/projects")));
+    }
+
+    #[test]
+    fn root_covers_a_literal_root_and_what_lies_under_it_unless_excluded() {
+        let cfg = roots(&["/data/claude"], &["/data/claude/old"]);
+        assert!(root_covers(&cfg, None, Path::new("/data/claude")));
+        assert!(root_covers(&cfg, None, Path::new("/data/claude/projects")));
+        assert!(!root_covers(
+            &cfg,
+            None,
+            Path::new("/data/claude/old/projects")
+        ));
+        assert!(!root_covers(&cfg, None, Path::new("/data/claudex")));
     }
 }

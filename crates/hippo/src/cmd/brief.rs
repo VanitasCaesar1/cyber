@@ -29,13 +29,23 @@ pub fn run(args: Args) -> Result<ExitCode> {
             "off": args.off,
             "block": block,
             "parts": parts(&b, &args.off, &config),
-            "reaches": hippo_view::night::reach::reaches(&workspace.root),
+            "reaches": hippo_view::night::reach::reaches(&delivery(&config)),
         });
         println!("{}", serde_json::to_string(&value)?);
     } else {
         print!("{block}");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// The hooks `reaches` reads, from this machine's agent folders; `brief`
+/// reads no project copy, so none is scanned.
+fn delivery(config: &hippo_core::config::Config) -> hippo_view::delivery::Delivery {
+    hippo_view::delivery::load_rows(
+        &config.home,
+        &hippo_core::hooks::AgentDirs::from_env(),
+        config,
+    )
 }
 
 /// The parts by group, as the app's "Your agents now start with" panel

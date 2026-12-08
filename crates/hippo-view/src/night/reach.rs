@@ -1,61 +1,81 @@
-//! Which agents the start block reaches, and how: the agents whose hooks
-//! file has hippo's session-start hook.
+//! Which agents the start block reaches, and how: the agents with a row
+//! whose hippo hook, rules-only entry or plugin starts their sessions.
 
-use std::path::Path;
-
-use hippo_core::hooks::{self, Agent as HookAgent};
+use hippo_core::hooks::{RowAgent, RowState};
 use serde::Serialize;
 
 use super::{agent, Agent};
+use crate::delivery::Delivery;
 
 /// One agent the start block reaches.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Reach {
     pub agent: Agent,
-    /// `at session start`, `at session start, through its hooks`.
+    /// `at session start`, `at session start, through its hooks`, `at
+    /// session start, rules only`, `at session start, through hippo's
+    /// plugin`, `at chat start`.
     pub how: &'static str,
+    /// The Claude Code profiles it reaches, by name; empty for the other
+    /// agents.
+    pub profiles: Vec<String>,
 }
 
-fn starts(path: &Path, a: HookAgent) -> bool {
-    hooks::status_file(path, a)
-        .map(|s| s.first().is_some_and(|(_, has)| *has))
-        .unwrap_or(false)
+/// How a hook in `state` reaches `agent`'s sessions.
+fn how(agent: RowAgent, state: RowState) -> &'static str {
+    match (state, agent) {
+        (RowState::Plugin, _) => "at session start, through hippo's plugin",
+        (RowState::RulesOnly, _) => "at session start, rules only",
+        (_, RowAgent::Codex | RowAgent::Gemini) => "at session start, through its hooks",
+        (_, RowAgent::Cursor) => "at chat start",
+        _ => "at session start",
+    }
 }
 
-/// The agents with hippo's session-start hook installed, for the
-/// workspace at `ws_root`.
-pub fn reaches(ws_root: &Path) -> Vec<Reach> {
-    let mut out = Vec::new();
-    let dirs = hooks::AgentDirs::from_env();
-    if starts(&hooks::settings_path(ws_root), HookAgent::ClaudeCode) {
-        out.push(Reach {
-            agent: agent("claude-code"),
-            how: "at session start",
-        });
+/// How well a state reaches: a full hook, then a plugin, then rules only.
+fn rank(state: RowState) -> Option<u8> {
+    match state {
+        RowState::Installed => Some(0),
+        RowState::Plugin => Some(1),
+        RowState::RulesOnly => Some(2),
+        _ => None,
     }
-    if let Some(home) = &dirs.codex_home {
-        if starts(&hooks::codex_hooks_path(home), HookAgent::Codex) {
-            out.push(Reach {
-                agent: agent("codex"),
-                how: "at session start, through its hooks",
-            });
+}
+
+/// The agents with a row in the `installed`, `rules-only` or `plugin`
+/// state, one each in the rows' order. With several rows of an agent, `how`
+/// is the best of their states and `profiles` names every Claude Code
+/// profile that reaches.
+pub fn reaches(d: &Delivery) -> Vec<Reach> {
+    let mut out: Vec<(RowAgent, u8, Reach)> = Vec::new();
+    for row in &d.rows {
+        let Some(rank) = rank(row.state) else {
+            continue;
+        };
+        let profile = (row.agent == RowAgent::ClaudeCode)
+            .then(|| row.profile.clone())
+            .flatten();
+        match out.iter_mut().find(|(a, ..)| *a == row.agent) {
+            Some((_, best, reach)) => {
+                if rank < *best {
+                    *best = rank;
+                    reach.how = how(row.agent, row.state);
+                }
+                if let Some(p) = profile {
+                    if !reach.profiles.contains(&p) {
+                        reach.profiles.push(p);
+                    }
+                }
+            }
+            None => out.push((
+                row.agent,
+                rank,
+                Reach {
+                    agent: agent(row.agent.as_str()),
+                    how: how(row.agent, row.state),
+                    profiles: profile.into_iter().collect(),
+                },
+            )),
         }
     }
-    if let Some(p) = hooks::cursor_hooks_path(&dirs) {
-        if starts(&p, HookAgent::Cursor) {
-            out.push(Reach {
-                agent: agent("cursor"),
-                how: "at chat start",
-            });
-        }
-    }
-    if let Some(p) = hooks::gemini_settings_path(&dirs) {
-        if starts(&p, HookAgent::Gemini) {
-            out.push(Reach {
-                agent: agent("gemini"),
-                how: "at session start, through its hooks",
-            });
-        }
-    }
-    out
+    out.into_iter().map(|(.., reach)| reach).collect()
 }

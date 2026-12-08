@@ -95,3 +95,91 @@ fn the_panel_models_write_nothing() {
     }
     assert_eq!(common::snapshot(env.dir.path()), snap);
 }
+
+/// `delivery::load` reads the agents' folders, the record, the index and
+/// the workspace's settings, and changes none of them: not under the
+/// hippo home, the user's home or the workspace.
+#[test]
+fn delivery_load_writes_nothing() {
+    use hippo_core::hooks::{self, Agent, AgentDirs};
+    use hippo_view::delivery;
+
+    let env = common::env();
+    let user = env.dir.path().join("u");
+    let profile = user.join(".claude");
+    fs::create_dir_all(profile.join("projects")).unwrap();
+    let bin = env.dir.path().join("bin/hippo");
+    fs::create_dir_all(bin.parent().unwrap()).unwrap();
+    fs::write(&bin, "").unwrap();
+    let bin_text = bin.to_string_lossy();
+    hooks::install_file(
+        &hooks::claude_settings_path(&profile),
+        Agent::ClaudeCode,
+        &bin_text,
+    )
+    .unwrap();
+    hooks::install_file(
+        &hooks::settings_path(&env.workspace),
+        Agent::ClaudeCode,
+        &bin_text,
+    )
+    .unwrap();
+    // A hooked folder no root reads and a broken hook open gaps, and
+    // reading them still writes nothing.
+    fs::create_dir_all(user.join(".claude-old/projects")).unwrap();
+    hooks::install_file(
+        &hooks::claude_settings_path(&user.join(".claude-old")),
+        Agent::ClaudeCode,
+        "/gone/hippo",
+    )
+    .unwrap();
+    Index::open(&env.home, true).unwrap();
+    let dirs = AgentDirs {
+        user_home: Some(user.clone()),
+        claude_config_dir: None,
+        codex_home: Some(user.join(".codex")),
+    };
+
+    let before = common::snapshot(env.dir.path());
+    for _ in 0..2 {
+        let cfg = Config::load_in(&env.home).unwrap();
+        let got = delivery::load(
+            &env.home,
+            &dirs,
+            &cfg,
+            &bin,
+            datetime!(2026-11-08 12:00 UTC),
+        );
+        assert!(got.rows.len() >= 2);
+        assert!(!got.copies.is_empty());
+        assert!(!got.gaps().is_empty());
+    }
+    assert_eq!(common::snapshot(env.dir.path()), before);
+}
+
+/// The same with no index and no record: nothing is created.
+#[test]
+fn delivery_load_creates_no_index_or_record() {
+    use hippo_core::hooks::AgentDirs;
+    use hippo_view::delivery;
+
+    let env = common::env();
+    let dirs = AgentDirs {
+        user_home: Some(env.dir.path().join("u")),
+        claude_config_dir: None,
+        codex_home: None,
+    };
+    let before = common::snapshot(env.dir.path());
+    let cfg = Config::load_in(&env.home).unwrap();
+    let got = delivery::load(
+        &env.home,
+        &dirs,
+        &cfg,
+        &env.dir.path().join("hippo"),
+        datetime!(2026-11-08 12:00 UTC),
+    );
+    assert!(got.rows.is_empty());
+    assert_eq!(common::snapshot(env.dir.path()), before);
+    assert!(!env.home.join("index.sqlite").exists());
+    assert!(!env.home.join("installed-hooks.json").exists());
+}

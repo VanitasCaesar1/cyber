@@ -5,6 +5,7 @@ mod common;
 use std::cell::Cell;
 
 use hippo_core::lessons::repeats::Report;
+use hippo_view::delivery::Delivery;
 use hippo_view::night;
 use time::macros::datetime;
 use time::UtcOffset;
@@ -40,14 +41,23 @@ fn loading_night_does_not_compute_the_repeats() {
         Some(report())
     };
 
-    let quick = night::load(&cfg, &ws, now, UtcOffset::UTC).unwrap();
+    let quick = night::load(&cfg, &ws, now, UtcOffset::UTC, &Delivery::default()).unwrap();
     assert!(quick.morning.repeats.is_none());
 
-    let none = night::load_with(&cfg, &ws, now, UtcOffset::UTC, None).unwrap();
+    let none =
+        night::load_with(&cfg, &ws, now, UtcOffset::UTC, &Delivery::default(), None).unwrap();
     assert!(none.morning.repeats.is_none());
     assert_eq!(calls.get(), 0, "load_with without a computation asked");
 
-    let full = night::load_with(&cfg, &ws, now, UtcOffset::UTC, Some(&compute)).unwrap();
+    let full = night::load_with(
+        &cfg,
+        &ws,
+        now,
+        UtcOffset::UTC,
+        &Delivery::default(),
+        Some(&compute),
+    )
+    .unwrap();
     assert_eq!(calls.get(), 1);
     assert!(full.morning.repeats.is_some());
 
@@ -82,7 +92,7 @@ fn an_empty_workspace_says_no_pass_has_run() {
     let ws = common::workspace(&env);
     let cfg = hippo_core::config::Config::load_in(&env.home).unwrap();
     let now = datetime!(2026-11-08 12:00 UTC);
-    let night = night::load(&cfg, &ws, now, UtcOffset::UTC).unwrap();
+    let night = night::load(&cfg, &ws, now, UtcOffset::UTC, &Delivery::default()).unwrap();
 
     let m = serde_json::to_value(&night.morning).unwrap();
     assert_eq!(m["headline"], "hippo has not run a night pass yet");

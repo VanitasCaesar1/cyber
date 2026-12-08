@@ -303,14 +303,16 @@ pub fn repeats(
 }
 
 /// Reads what [`Night`] holds, without Morning's repeats figure
-/// (`morning.repeats` is `None`: see [`repeats`]). Blocks; writes nothing.
+/// (`morning.repeats` is `None`: see [`repeats`]). `delivery` is the hooks
+/// the reaches come from, loaded by the caller. Blocks; writes nothing.
 pub fn load(
     cfg: &hippo_core::config::Config,
     ws: &hippo_core::config::Workspace,
     now: OffsetDateTime,
     offset: UtcOffset,
+    delivery: &crate::delivery::Delivery,
 ) -> hippo_core::error::Result<Night> {
-    load_with(cfg, ws, now, offset, None)
+    load_with(cfg, ws, now, offset, delivery, None)
 }
 
 /// [`load`], and with `Some(compute)` the repeats figure from what it
@@ -320,6 +322,7 @@ pub fn load_with(
     ws: &hippo_core::config::Workspace,
     now: OffsetDateTime,
     offset: UtcOffset,
+    delivery: &crate::delivery::Delivery,
     compute: Option<&dyn Fn() -> Option<hippo_core::lessons::repeats::Report>>,
 ) -> hippo_core::error::Result<Night> {
     use std::collections::{BTreeSet, HashMap};
@@ -390,6 +393,6 @@ pub fn load_with(
         titles,
         asker,
         runners,
-        reaches: reach::reaches(&ws.root),
+        reaches: reach::reaches(delivery),
     })
 }
