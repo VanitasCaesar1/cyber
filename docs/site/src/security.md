@@ -143,7 +143,7 @@ Pass and persona files are text, and hippo never executes anything a pack contai
 | `$HIPPO_HOME/hook-state/` | A running session's topic state (removed after 14 days) and `claims/`, which stop two copies of a hook answering one start (removed after a day) |
 | `<account>/settings.json` (`~/.claude*`), `~/.gemini/settings.json` | The guard's `PreToolUse` (`BeforeTool`) entry, after `hippo guard install --yes` |
 | `$HIPPO_HOME/accepted/<workspace-id>.toml` | The security settings this machine accepted, and the hash of the guard rules in force |
-| `$HIPPO_HOME/guard/` | `machine.toml` (your rules), `compiled.json` (the rules in force and what waits), `log.jsonl` (calls a rule matched, redacted), `failures.jsonl`, `calls/<day>` (a count) |
+| `$HIPPO_HOME/guard/` | `machine.toml` (your rules), `compiled.json` (the rules in force and what waits), `log.jsonl` (calls a rule matched, redacted), `failures.jsonl`, `calls/<day>` (a count, deleted after 14 days) |
 | `<workspace>/.hippo/inbox/` | With a shared Inbox: each person's wording of a lesson, their counts and their decisions. No quotes, no session ids. Committed |
 
 Everything hippo creates under `$HIPPO_HOME` is private: folders 0700, files 0600, the index included. hippo runs with a umask of 077, so files it writes elsewhere (notes, `.hippo/` records, hook files) are created 0600 too; a file that exists keeps its mode. A command that finds `$HIPPO_HOME` itself open to other accounts makes it 0700 and says so once; `hippo doctor` lists anything inside still readable by others, and `hippo doctor --fix-permissions` tightens it.
