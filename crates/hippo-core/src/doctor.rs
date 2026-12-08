@@ -61,7 +61,6 @@ use crate::context::{self, PartSelection};
 use crate::coverage;
 use crate::dream::report;
 use crate::error::{Error, Result};
-use crate::hooks;
 use crate::index::Index;
 use crate::notes::{LintFinding, Notes};
 use crate::packs::install::schedule_warning;
@@ -69,7 +68,6 @@ use crate::records::{
     list_receipts, list_sessions, DreamState, IngestState, Listed, Proposal, ProposalKind, Receipt,
     Session,
 };
-use crate::rollup::Rollup;
 use crate::util::{hex, json_files, sha256};
 
 /// A check's outcome.
@@ -409,94 +407,50 @@ const COVERAGE_DAYS: i64 = 14;
 
 /// The `coverage` row: the rate over the last 14 days, Warn while a hook gap
 /// is open. With no rollup or no index to measure from, the gaps that need
-/// no session ([`hooks::fallback_gaps`]) are all it can see.
+/// no session are all it can see ([`coverage::measure`], which `hippo doctor
+/// --coverage` reads too).
 fn coverage_check(cfg: &Config, index: Option<&Index>, env: &Env) -> Check {
-    let rows = hooks::status_all(&cfg.home, &env.dirs, cfg);
-    let rollup = Rollup::open(&cfg.home).ok().flatten();
-    let (Some(rollup), Some(index)) = (rollup, index) else {
-        let gaps: Vec<Gap> = hooks::fallback_gaps(&rows, cfg, &env.dirs)
-            .iter()
-            .map(|g| Gap::new(&g.menu, &g.fix, g.command.as_deref()))
-            .collect();
-        return if gaps.is_empty() {
-            row(
-                "coverage",
-                Status::Ok,
-                "coverage: not measured yet (run hippo ingest)",
-            )
-        } else {
-            row(
-                "coverage",
-                Status::Warn,
-                format!("coverage: not measured yet; {}", Gap::detail(&gaps)),
-            )
-        };
-    };
-    let installed = hooks::read_installed(&cfg.home);
-    let cov = coverage::report(
-        &rollup,
-        index,
-        &cfg.home,
-        &env.dirs,
-        &rows,
-        &installed,
+    let (head, open) = match coverage::measure(
         cfg,
+        index,
+        &env.dirs,
         Duration::days(COVERAGE_DAYS),
         env.now,
-    );
-    let gaps: Vec<Gap> = cov
-        .open
-        .iter()
-        .map(|g| Gap::new(&g.menu, &g.fix, g.command.as_deref()))
-        .collect();
-    let head = match cov.share().percent() {
-        Some(percent) if cov.measured() => {
-            format!("coverage {percent}% of {} sessions", cov.eligible)
+    ) {
+        coverage::Measure::Measured(cov) => {
+            let head = match cov.share().percent() {
+                Some(percent) if cov.measured() => {
+                    format!("coverage {percent}% of {} sessions", cov.eligible)
+                }
+                _ => "coverage: measuring".to_owned(),
+            };
+            (head, cov.open)
         }
-        _ => "coverage: measuring".to_owned(),
+        coverage::Measure::NotMeasured { why, coverage } => {
+            // With a gap the row names it, and the gap says more than the
+            // reason.
+            let head = if coverage.open.is_empty() {
+                format!("coverage: {}", why.text())
+            } else {
+                "coverage: not measured yet".to_owned()
+            };
+            (head, coverage.open)
+        }
     };
-    if gaps.is_empty() {
-        row("coverage", Status::Ok, head)
-    } else {
-        row(
-            "coverage",
-            Status::Warn,
-            format!("{head}; {}", Gap::detail(&gaps)),
-        )
-    }
-}
-
-/// An open hook gap as the `coverage` row words it.
-struct Gap {
-    menu: String,
-    /// The gap's command with `hippo` in front, or its `fix` when it has
-    /// none.
-    ending: String,
-}
-
-impl Gap {
-    fn new(menu: &str, fix: &str, command: Option<&[String]>) -> Gap {
-        Gap {
-            menu: menu.to_owned(),
-            ending: coverage::command_or_fix(command, fix),
-        }
-    }
-
-    /// `1 open: <menu>` or `n open: <first menu> and n-1 more`, ending with
-    /// the first gap's command or fix.
-    fn detail(gaps: &[Gap]) -> String {
-        let first = &gaps[0];
-        let more = match gaps.len() - 1 {
-            0 => String::new(),
-            n => format!(" and {n} more"),
-        };
-        format!(
-            "{} open: {}{more}; fix: {}",
-            gaps.len(),
-            first.menu,
-            first.ending
-        )
-    }
+    let Some(first) = open.first() else {
+        return row("coverage", Status::Ok, head);
+    };
+    let more = match open.len() - 1 {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    let detail = format!(
+        "{head}; {} open: {}{more}; fix: {}",
+        open.len(),
+        first.menu,
+        coverage::command_or_fix(first.command.as_deref(), &first.fix)
+    );
+    row("coverage", Status::Warn, detail)
 }
 
 /// Whether git tracks, or would not ignore, a file each person keeps to

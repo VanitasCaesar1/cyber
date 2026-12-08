@@ -443,6 +443,63 @@ fn a_rollup_of_another_format_is_rebuilt_and_a_reader_ignores_it() {
     assert_eq!(refresh(home.path(), None, &index).unwrap().updated, 2);
 }
 
+/// The rollup file's bytes and modification time, and whether its WAL files
+/// exist.
+type RollupState = (Vec<u8>, std::time::SystemTime, bool, bool);
+
+/// The main file is the same. A read-only connection to a WAL database may
+/// leave empty `-wal` and `-shm` files, which it can't clean up, so those
+/// are not compared.
+fn assert_unchanged(before: &RollupState, after: &RollupState) {
+    assert!(before.0 == after.0, "the rollup's bytes changed");
+    assert_eq!(before.1, after.1, "the rollup's modification time changed");
+}
+
+fn rollup_state(home: &Path) -> RollupState {
+    let path = home.join(FILE_NAME);
+    (
+        fs::read(&path).unwrap(),
+        fs::metadata(&path).unwrap().modified().unwrap(),
+        home.join(format!("{FILE_NAME}-wal")).exists(),
+        home.join(format!("{FILE_NAME}-shm")).exists(),
+    )
+}
+
+#[test]
+fn a_read_only_open_says_why_there_is_no_rollup_and_changes_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    let mut index = Index::open(home.path(), true).unwrap();
+    two_sessions(&mut index);
+    assert!(matches!(
+        Rollup::find_read_only(home.path()).unwrap(),
+        Found::Missing
+    ));
+    assert!(Rollup::open_read_only(home.path()).unwrap().is_none());
+
+    refresh(home.path(), None, &index).unwrap();
+    let before = rollup_state(home.path());
+    {
+        let rollup = Rollup::open_read_only(home.path()).unwrap().unwrap();
+        assert_eq!(rollup.session("other-2").unwrap().unwrap().turns, 2);
+        // It can't write, whoever else has the file open.
+        assert!(rollup.conn.execute_batch("CREATE TABLE t(x)").is_err());
+    }
+    assert_unchanged(&before, &rollup_state(home.path()));
+
+    // Another format is named as such, and still changes nothing.
+    {
+        let conn = Connection::open(home.path().join(FILE_NAME)).unwrap();
+        conn.execute_batch("PRAGMA user_version=8;").unwrap();
+    }
+    let before = rollup_state(home.path());
+    assert!(matches!(
+        Rollup::find_read_only(home.path()).unwrap(),
+        Found::OtherFormat
+    ));
+    assert!(Rollup::open_read_only(home.path()).unwrap().is_none());
+    assert_unchanged(&before, &rollup_state(home.path()));
+}
+
 #[test]
 fn no_file_is_no_rollup_and_in_memory_writes_nothing() {
     let home = tempfile::tempdir().unwrap();

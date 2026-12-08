@@ -357,7 +357,9 @@ pub struct Row {
     /// The `status --all` state; none for a row sessions name that no hook
     /// state can be read for (the unknown profile, the unknown Codex home).
     pub state: Option<RowState>,
-    pub notes: Vec<RowNote>,
+    /// What `status --all` notes about the row; none for OpenCode, dsh and
+    /// the unknown rows, which it has no row for.
+    pub notes: Option<Vec<RowNote>>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub on_at: Option<OffsetDateTime>,
     /// None for Cursor, which is outside the target.
@@ -384,7 +386,7 @@ impl Row {
             dir: s.dir.clone(),
             file: s.file.clone(),
             state: Some(s.state),
-            notes: s.notes.clone(),
+            notes: Some(s.notes.clone()),
             on_at: s.on_at,
             eligible: counted.then_some(0),
             covered: counted.then_some(0),
@@ -403,7 +405,7 @@ impl Row {
             dir: None,
             file: None,
             state: None,
-            notes: Vec::new(),
+            notes: None,
             on_at: None,
             eligible: counted.then_some(0),
             covered: counted.then_some(0),
@@ -432,7 +434,7 @@ impl Row {
             dir: self.dir.clone(),
             file: self.file.clone(),
             state: self.state?,
-            notes: self.notes.clone(),
+            notes: self.notes.clone().unwrap_or_default(),
             on_at: self.on_at,
         })
     }
@@ -524,6 +526,52 @@ pub struct Coverage {
 }
 
 impl Coverage {
+    /// The report of a home with nothing to measure from (no rollup, no
+    /// index): every count 0 and every list empty but the rows `status_all`
+    /// gave and the gaps that need no session.
+    fn unmeasured(window: Duration, rows: &[StatusRow], gaps: &[hooks::HookGap]) -> Coverage {
+        let open = gaps
+            .iter()
+            .map(|g| Open {
+                agent: g.agent,
+                profile: rows
+                    .iter()
+                    .find(|r| hooks::row_key(r) == g.row)
+                    .and_then(|r| r.profile.clone()),
+                dir: g.dir.clone(),
+                row: g.row.clone(),
+                kind: if g.command.is_some() {
+                    OpenKind::HookMissing
+                } else {
+                    OpenKind::HookedNotRead
+                },
+                reason: None,
+                sentence: g.sentence.clone(),
+                menu: g.menu.clone(),
+                fix: g.fix.clone(),
+                command: g.command.clone(),
+            })
+            .collect();
+        Coverage {
+            window_days: window.whole_days(),
+            window_start: None,
+            eligible: 0,
+            covered: 0,
+            rate: None,
+            by_agent: Vec::new(),
+            by_profile: Vec::new(),
+            by_repository: Vec::new(),
+            automated: Rate::of(0, 0),
+            outside_target: Vec::new(),
+            unmatched_profiles: Vec::new(),
+            rows: rows.iter().map(Row::from_status).collect(),
+            open,
+            misses: Vec::new(),
+            days: Vec::new(),
+            p95_start_ms: None,
+        }
+    }
+
     /// The target agents' share, as [`Rate`].
     pub fn share(&self) -> Rate {
         Rate::of(self.eligible, self.covered)
@@ -718,7 +766,7 @@ fn add_row(
                     dir: Some(canonical),
                     file: Some(file),
                     state: Some(state),
-                    notes,
+                    notes: Some(notes),
                     on_at,
                     found: Some(folder),
                     ..Row::named_by_sessions(agent)
@@ -1011,7 +1059,9 @@ pub(crate) fn kind_of(session: &SessionFacts) -> Kind {
     }
 }
 
+mod measure;
 mod report;
+pub use measure::{measure, Absent, Measure};
 pub use report::report;
 
 #[cfg(test)]

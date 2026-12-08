@@ -337,6 +337,27 @@ fn the_shown_percentage_is_floored_and_the_target_compares_the_exact_ratio() {
 }
 
 #[test]
+fn a_rate_counts_from_twenty_eligible_sessions() {
+    let mut cov = Coverage::unmeasured(Duration::days(14), &[], &[]);
+    for (eligible, covered, measured, below) in [
+        (0, 0, false, false),
+        // 94%, but too few sessions to say.
+        (19, 18, false, false),
+        // 95% of exactly twenty.
+        (20, 19, true, true),
+        (20, 20, true, false),
+        // 98.9% is below, 99.0% is not.
+        (1000, 989, true, true),
+        (1000, 990, true, false),
+    ] {
+        cov.eligible = eligible;
+        cov.covered = covered;
+        assert_eq!(cov.measured(), measured, "{covered} of {eligible}");
+        assert_eq!(cov.below_target(), below, "{covered} of {eligible}");
+    }
+}
+
+#[test]
 fn the_95th_percentile_is_taken_by_nearest_rank() {
     assert_eq!(p95(Vec::new()), None);
     assert_eq!(p95(vec![7]), Some(7));
@@ -1235,6 +1256,43 @@ fn an_opencode_row_comes_from_sessions_alone() {
         "install or update the hippo plugin for opencode, or update hippo if the plugin is current"
     );
     assert_eq!(gap.command, None);
+}
+
+#[test]
+fn notes_are_empty_for_a_status_row_and_null_for_the_rows_it_has_none_for() {
+    let mut w = world();
+    let dir = w.claude_row(".claude", RowState::Installed);
+    w.open_window(days(3));
+    w.claude("c", &dir, ago(10));
+    w.session(
+        "opencode-a",
+        Tool::OpenCode,
+        &w.user.join(".local/share/opencode/a.json"),
+        ago(9),
+    );
+    // A Claude Code transcript outside any `projects` folder: the unknown
+    // profile.
+    w.session(
+        "unknown",
+        Tool::ClaudeCode,
+        &w.user.join("custom/u.jsonl"),
+        ago(8),
+    );
+    let cov = w.report();
+    let notes = |agent: RowAgent, profile: Option<&str>| {
+        let row = cov
+            .rows
+            .iter()
+            .find(|r| r.agent == agent && r.profile.as_deref() == profile)
+            .unwrap();
+        serde_json::to_value(row).unwrap()["notes"].clone()
+    };
+    assert_eq!(
+        notes(RowAgent::ClaudeCode, Some("default")),
+        serde_json::json!([])
+    );
+    assert!(notes(RowAgent::OpenCode, None).is_null());
+    assert!(notes(RowAgent::ClaudeCode, None).is_null());
 }
 
 #[test]

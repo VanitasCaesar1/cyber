@@ -5,10 +5,9 @@
 use std::path::Path;
 
 use hippo_core::config::Config;
-use hippo_core::coverage::{self, Coverage, Rate};
+use hippo_core::coverage::{self, Absent, Coverage, Measure, Rate};
 use hippo_core::hooks::{self, AgentDirs};
 use hippo_core::index::Index;
-use hippo_core::rollup::Rollup;
 use hippo_core::usage::local_offset_at;
 use time::format_description::FormatItem;
 use time::macros::format_description;
@@ -20,28 +19,22 @@ const DAY_TIME: &[FormatItem<'static>] =
 const MID_DOT: &str = " · ";
 
 /// Runs the report over the last `days` days and prints it; whether it
-/// reads below the target (the command then exits 1).
+/// reads below the target (the command then exits 1). With no rollup or
+/// index to measure from it prints what `hippo doctor`'s row says, and
+/// passes.
 pub fn print(cfg: &Config, days: i64, json: bool) -> anyhow::Result<bool> {
-    use anyhow::Context;
     let dirs = AgentDirs::from_env();
-    let rollup = Rollup::open(&cfg.home)?.context("no rollup yet; run hippo ingest")?;
-    let index = Index::open(&cfg.home, false).context("no index yet; run hippo ingest")?;
+    let index = Index::open(&cfg.home, false).ok();
     let now = OffsetDateTime::now_utc();
-    let cov = coverage::report(
-        &rollup,
-        &index,
-        &cfg.home,
-        &dirs,
-        &hooks::status_all(&cfg.home, &dirs, cfg),
-        &hooks::read_installed(&cfg.home),
-        cfg,
-        Duration::days(days),
-        now,
-    );
+    let (cov, absent) =
+        match coverage::measure(cfg, index.as_ref(), &dirs, Duration::days(days), now) {
+            Measure::Measured(cov) => (cov, None),
+            Measure::NotMeasured { why, coverage } => (coverage, Some(why)),
+        };
     if json {
         println!("{}", serde_json::to_string_pretty(&cov)?);
     } else {
-        print!("{}", text(&cov, now, dirs.user_home.as_deref()));
+        print!("{}", text(&cov, absent, now, dirs.user_home.as_deref()));
     }
     Ok(cov.below_target())
 }
@@ -83,10 +76,17 @@ fn line(out: &mut String, label: &str, value: &str) {
     }
 }
 
-/// The report as the plain text form, in the design's order.
-fn text(cov: &Coverage, now: OffsetDateTime, home: Option<&Path>) -> String {
+/// The report as the plain text form, in the design's order. `absent` is
+/// why nothing could be measured, when that is so.
+fn text(
+    cov: &Coverage,
+    absent: Option<Absent>,
+    now: OffsetDateTime,
+    home: Option<&Path>,
+) -> String {
     let mut out = String::new();
     let head = match (cov.window_start, cov.share().percent()) {
+        _ if absent.is_some() => absent.map_or("", Absent::text).to_owned(),
         (None, _) => "not measured yet: no hook run or install is recorded".to_owned(),
         (Some(from), Some(p)) => format!(
             "{p}% of {} sessions, {} to {}",
@@ -143,7 +143,9 @@ fn text(cov: &Coverage, now: OffsetDateTime, home: Option<&Path>) -> String {
                     "{} {} (id match {}%)",
                     o.agent,
                     o.sessions,
-                    (m * 100.0).floor()
+                    // Floored, as every share is; the epsilon keeps 29 of 50
+                    // from reading 57.99999999999999.
+                    (m * 100.0 + 1e-6).floor()
                 ),
                 None => format!("{} {}", o.agent, o.sessions),
             })

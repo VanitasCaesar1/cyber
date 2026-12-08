@@ -251,10 +251,19 @@ impl World {
 
     /// `doctor --coverage` with its exit code.
     fn coverage(&self, extra: &[&str]) -> (Option<i32>, String) {
+        self.coverage_with(extra, &[])
+    }
+
+    fn coverage_with(&self, extra: &[&str], env: &[(&str, &str)]) -> (Option<i32>, String) {
         self.refresh();
+        self.coverage_no_ingest(extra, env)
+    }
+
+    /// `doctor --coverage` on the rollup as it is, or with none.
+    fn coverage_no_ingest(&self, extra: &[&str], env: &[(&str, &str)]) -> (Option<i32>, String) {
         let mut args = vec!["doctor", "--coverage"];
         args.extend(extra);
-        let out = self.cmd(&args, &[]);
+        let out = self.cmd(&args, env);
         (out.status.code(), said(&out))
     }
 
@@ -292,6 +301,30 @@ fn miss<'a>(v: &'a Value, id: &str) -> &'a Value {
         .iter()
         .find(|m| m["session"] == id)
         .unwrap_or_else(|| panic!("no miss for {id} in {}", v["misses"]))
+}
+
+/// Every key of the Output section is in the report.
+fn assert_has_every_key(v: &Value) {
+    for key in [
+        "window_days",
+        "window_start",
+        "eligible",
+        "covered",
+        "rate",
+        "by_agent",
+        "by_profile",
+        "by_repository",
+        "automated",
+        "outside_target",
+        "unmatched_profiles",
+        "rows",
+        "open",
+        "misses",
+        "days",
+        "p95_start_ms",
+    ] {
+        assert!(v.get(key).is_some(), "no {key} in {v}");
+    }
 }
 
 fn kinds(v: &Value) -> Vec<String> {
@@ -514,6 +547,35 @@ fn under_twenty_sessions_the_row_is_ok_and_the_command_passes_whatever_the_rate(
 }
 
 #[test]
+fn nineteen_sessions_are_measuring_and_twenty_with_one_miss_are_below_the_target() {
+    let mut w = World::new();
+    let claude = w.profile(".claude");
+    w.install("claude-code", days(10));
+    w.open_window(days(9));
+    // 18 of 19 is 94%: too few sessions to say.
+    w.sessions("s", &claude, 19, 18);
+    let (code, text) = w.coverage(&[]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.starts_with("coverage   94% of 19 sessions"), "{text}");
+    assert_eq!(w.row(), ("ok".to_owned(), "coverage: measuring".to_owned()));
+
+    // One more covered session would make 19 of 20; a miss makes 18 of 20.
+    // 20 sessions with one miss: 95%, below the target.
+    let mut w = World::new();
+    let claude = w.profile(".claude");
+    w.install("claude-code", days(10));
+    w.open_window(days(9));
+    w.sessions("s", &claude, 20, 19);
+    let (code, text) = w.coverage(&[]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.starts_with("coverage   95% of 20 sessions"), "{text}");
+    assert_eq!(
+        w.row(),
+        ("ok".to_owned(), "coverage 95% of 20 sessions".to_owned())
+    );
+}
+
+#[test]
 fn sessions_from_before_the_first_log_line_are_outside_the_window() {
     let mut w = World::new();
     let claude = w.profile(".claude");
@@ -563,27 +625,24 @@ fn cursor_is_outside_the_target_with_its_id_match_share() {
     w.install("claude-code", days(10));
     w.open_window(days(9));
     let dir = w.user.join(".cursor/projects/p");
-    for name in ["a", "b", "c"] {
-        w.session(
-            &format!("cursor-{name}"),
-            Tool::Cursor,
-            &dir.join(format!("{name}.jsonl")),
-            ago(10),
-        );
-    }
-    // Three of the four ids Cursor's hook logged match an indexed session.
-    for id in ["cursor-a", "cursor-b", "cursor-c", "cursor-gone"] {
-        w.log("cursor", id, ago(10), Ran::Delivered, None, "startup");
+    // 29 of the 50 ids Cursor's hook logged match an indexed session: 58%,
+    // floored, though 0.58 * 100 is 57.99999999999999 in floating point.
+    for i in 0..50 {
+        let id = format!("cursor-{i}");
+        if i < 29 {
+            w.session(&id, Tool::Cursor, &dir.join(format!("{i}.jsonl")), ago(10));
+        }
+        w.log("cursor", &id, ago(10), Ran::Delivered, None, "startup");
     }
     let v = w.report(&[]);
     assert_eq!(v["eligible"], 0);
     let outside = &v["outside_target"][0];
     assert_eq!(outside["agent"], "cursor");
-    assert_eq!(outside["sessions"], 3);
-    assert_eq!(outside["id_match"], 0.75);
+    assert_eq!(outside["sessions"], 29);
+    assert_eq!(outside["id_match"], 0.58);
     let (_, text) = w.coverage(&[]);
     assert!(
-        text.contains("outside the target: cursor 3 (id match 75%)"),
+        text.contains("outside the target: cursor 29 (id match 58%)"),
         "{text}"
     );
 }
@@ -632,10 +691,8 @@ fn a_missing_hook_opens_a_gap_and_installing_closes_it_with_the_rate_unchanged()
 }
 
 #[test]
-fn the_row_reads_the_rate_and_names_the_first_of_three_open_gaps() {
+fn the_row_reads_the_rate_then_one_gap_with_its_command() {
     let mut w = World::new();
-    // Twenty-one covered sessions in a hooked profile, and three profiles
-    // with sessions and no hook.
     let claude = w.profile(".claude");
     w.install("claude-code", days(10));
     w.open_window(days(9));
@@ -645,25 +702,61 @@ fn the_row_reads_the_rate_and_names_the_first_of_three_open_gaps() {
         (status.as_str(), detail.as_str()),
         ("ok", "coverage 100% of 21 sessions")
     );
-    for name in ["a", "b", "c"] {
-        let dir = w.profile(&format!(".claude-{name}"));
-        w.sessions(name, &dir, 2, 0);
-    }
+    // One more profile, with a session and no hook: 21 of 22 is 95%.
+    let a = w.profile(".claude-a");
+    w.sessions("a", &a, 1, 0);
+    w.refresh();
+    let (status, detail) = w.row();
+    assert_eq!(status, "warn");
+    assert_eq!(
+        detail,
+        "coverage 95% of 22 sessions; 1 open: a profile: sessions start without memory; fix: hippo hooks install --agent claude-code"
+    );
+}
+
+#[test]
+fn the_row_names_the_first_of_three_gaps_of_three_agents_and_its_command() {
+    let mut w = World::new();
+    let claude = w.profile(".claude");
+    w.install("claude-code", days(10));
+    w.open_window(days(9));
+    w.sessions("s", &claude, 21, 21);
+    // Three agents, each with two sessions and no hook: Claude Code and
+    // Codex gain a command each (different ones), OpenCode has none.
+    let a = w.profile(".claude-a");
+    w.sessions("a", &a, 2, 0);
+    w.codex("x", r#""cli""#, ago(30));
+    w.codex("y", r#""cli""#, ago(31));
+    let dir = w.user.join(".local/share/opencode");
+    w.session("oc-x", Tool::OpenCode, &dir.join("x.json"), ago(10));
+    w.session("oc-y", Tool::OpenCode, &dir.join("y.json"), ago(9));
     let v = w.report(&[]);
-    assert_eq!(kinds(&v), ["hook-missing"; 3]);
+    let rows: Vec<&str> = v["open"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["row"].as_str().unwrap())
+        .collect();
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert!(rows[0].starts_with("claude-code:"), "{rows:?}");
+    assert!(rows[1].starts_with("codex:"), "{rows:?}");
+    assert_eq!(rows[2], "opencode");
+    assert!(v["open"][2]["command"].is_null());
     let (status, detail) = w.row_after_ingest();
     assert_eq!(status, "warn");
-    assert!(
-        detail.starts_with("coverage 77% of 27 sessions; 3 open: "),
-        "{detail}"
+    // The first gap's command ends it, not the second's or the third's fix.
+    assert_eq!(
+        detail,
+        "coverage 77% of 27 sessions; 3 open: a profile: sessions start without memory and 2 more; fix: hippo hooks install --agent claude-code"
     );
-    assert!(
-        detail.contains(" and 2 more; fix: hippo hooks install --agent claude-code"),
-        "{detail}"
-    );
-    // One gap reads without "and more".
+    // The text form lists all three, each with its own ending.
     let (_, text) = w.coverage(&[]);
     assert_eq!(text.matches("\nopen ").count(), 3, "{text}");
+    assert!(text.contains("hippo hooks install --agent codex"), "{text}");
+    assert!(
+        text.contains("install or update the hippo plugin for opencode"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -684,10 +777,135 @@ fn with_no_rollup_the_row_is_not_measured_and_a_broken_hook_warns() {
         detail.starts_with("coverage: not measured yet; 1 open: default profile: hook points at a missing hippo; fix: hippo hooks install --agent claude-code"),
         "{detail}"
     );
-    // The command itself needs the rollup.
-    let out = w.cmd(&["doctor", "--coverage"], &[]);
-    assert!(!out.status.success());
-    assert!(said(&out).contains("hippo ingest"), "{}", said(&out));
+}
+
+#[test]
+fn with_no_rollup_the_command_passes_and_names_the_same_gap_as_the_row() {
+    let w = World::new();
+    let claude = w.profile(".claude");
+    w.install("claude-code", days(2));
+    w.repoint(&claude.join("settings.json"), &w.user.join("gone/hippo"));
+    // No `refresh`: there is no rollup.
+    assert!(!w.home.join("rollup.sqlite").exists());
+
+    let (code, text) = w.coverage_no_ingest(&[], &[]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.starts_with("coverage   not measured yet (run hippo ingest)\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("open       default profile: the hook's hippo is gone    hippo hooks install --agent claude-code\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("row        claude-code default  broken"),
+        "{text}"
+    );
+
+    let (code, json) = w.coverage_no_ingest(&["--json"], &[]);
+    assert_eq!(code, Some(0), "{json}");
+    let v: Value = serde_json::from_str(&json).unwrap();
+    assert_has_every_key(&v);
+    assert!(v["window_start"].is_null() && v["rate"].is_null() && v["p95_start_ms"].is_null());
+    assert_eq!(
+        (v["eligible"].as_u64(), v["covered"].as_u64()),
+        (Some(0), Some(0))
+    );
+    for list in [
+        "by_agent",
+        "by_profile",
+        "by_repository",
+        "outside_target",
+        "unmatched_profiles",
+        "misses",
+        "days",
+    ] {
+        assert!(v[list].as_array().unwrap().is_empty(), "{list}");
+    }
+    assert_eq!(kinds(&v), ["hook-missing"]);
+    let gap = &v["open"][0];
+    assert!(gap["reason"].is_null());
+    assert_eq!(gap["profile"], "default");
+    assert_eq!(
+        gap["command"],
+        serde_json::json!(["hooks", "install", "--agent", "claude-code"])
+    );
+    let row = row_of(&v, "claude-code", Some("default"));
+    assert_eq!(row["state"], "broken");
+    assert_eq!(row["eligible"], 0);
+
+    // The plain row says the same gap.
+    let (status, detail) = w.row();
+    assert_eq!(status, "warn");
+    assert_eq!(
+        detail,
+        format!(
+            "coverage: not measured yet; 1 open: {}; fix: hippo hooks install --agent claude-code",
+            gap["menu"].as_str().unwrap()
+        )
+    );
+}
+
+#[test]
+fn a_rollup_of_another_format_is_named_as_such_by_the_command_and_the_row() {
+    let mut w = World::new();
+    let claude = w.profile(".claude");
+    w.install("claude-code", days(10));
+    w.open_window(days(9));
+    w.sessions("s", &claude, 3, 3);
+    w.refresh();
+    // `user_version` is the four bytes at offset 60 of the file's header.
+    let path = w.home.join("rollup.sqlite");
+    let mut bytes = fs::read(&path).unwrap();
+    bytes[60..64].copy_from_slice(&1u32.to_be_bytes());
+    fs::write(&path, bytes).unwrap();
+
+    let (code, text) = w.coverage_no_ingest(&[], &[]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.starts_with(
+            "coverage   not measured yet (the rollup is from another version; run hippo ingest)\n"
+        ),
+        "{text}"
+    );
+    let (status, detail) = w.row();
+    assert_eq!(status, "ok");
+    assert_eq!(
+        detail,
+        "coverage: not measured yet (the rollup is from another version; run hippo ingest)"
+    );
+}
+
+#[test]
+fn the_row_and_the_command_leave_the_rollup_file_as_it_was() {
+    let mut w = World::new();
+    let claude = w.profile(".claude");
+    w.install("claude-code", days(10));
+    w.open_window(days(9));
+    w.sessions("s", &claude, 5, 5);
+    w.refresh();
+    // The main file only: a read-only connection to a WAL database may leave
+    // empty `-wal` and `-shm` files, which it can't remove.
+    let path = w.home.join("rollup.sqlite");
+    let state = || {
+        (
+            fs::read(&path).unwrap(),
+            fs::metadata(&path).unwrap().modified().unwrap(),
+        )
+    };
+    let before = state();
+    for _ in 0..2 {
+        let (status, detail) = w.row();
+        assert_eq!(
+            (status.as_str(), detail.as_str()),
+            ("ok", "coverage: measuring")
+        );
+        let (code, text) = w.coverage_no_ingest(&[], &[]);
+        assert_eq!(code, Some(0), "{text}");
+        assert!(text.starts_with("coverage   100% of 5 sessions"), "{text}");
+        assert!(state() == before, "the rollup file changed");
+    }
 }
 
 #[test]
@@ -1083,27 +1301,14 @@ fn json_holds_every_key_and_the_text_rows_come_in_the_designs_order() {
         "startup",
     );
     w.codex("exec", r#""exec""#, ago(20));
+    w.session(
+        "oc",
+        Tool::OpenCode,
+        &w.user.join(".local/share/opencode/a.json"),
+        ago(8),
+    );
     let v = w.report(&[]);
-    for key in [
-        "window_days",
-        "window_start",
-        "eligible",
-        "covered",
-        "rate",
-        "by_agent",
-        "by_profile",
-        "by_repository",
-        "automated",
-        "outside_target",
-        "unmatched_profiles",
-        "rows",
-        "open",
-        "misses",
-        "days",
-        "p95_start_ms",
-    ] {
-        assert!(v.get(key).is_some(), "no {key} in {v}");
-    }
+    assert_has_every_key(&v);
     for (key, keys) in [
         ("by_agent", &["name", "eligible", "covered", "rate"][..]),
         (
@@ -1141,13 +1346,26 @@ fn json_holds_every_key_and_the_text_rows_come_in_the_designs_order() {
         ),
         ("days", &["date", "eligible", "covered"][..]),
         ("outside_target", &["agent", "sessions", "id_match"][..]),
+        (
+            "by_repository",
+            &["name", "key", "eligible", "covered", "rate"][..],
+        ),
+        ("unmatched_profiles", &["profile", "hooked", "indexed"][..]),
     ] {
         let first = &v[key][0];
         for k in keys {
             assert!(first.get(*k).is_some(), "no {k} in {key}: {first}");
         }
     }
-    assert!(v["by_repository"].is_array());
+    for k in ["eligible", "covered", "rate"] {
+        assert!(v["automated"].get(k).is_some(), "no {k} in automated");
+    }
+    // `notes` is `[]` for a row `status --all` has, null for one it hasn't.
+    assert_eq!(
+        row_of(&v, "claude-code", Some("default"))["notes"],
+        serde_json::json!([])
+    );
+    assert!(row_of(&v, "opencode", None)["notes"].is_null());
     assert_eq!(v["p95_start_ms"], 38);
 
     let (code, text) = w.coverage(&[]);
@@ -1257,4 +1475,53 @@ fn a_sessions_day_is_its_local_date_on_both_sides_of_a_daylight_saving_change() 
     );
     assert_eq!(count(before.date()), Some(0), "{}", v["days"]);
     assert_eq!(count(after.date()), Some(1), "{}", v["days"]);
+}
+
+#[test]
+fn the_text_form_shows_local_times_under_another_time_zone() {
+    let mut w = World::new();
+    let claude = w.profile(".claude");
+    w.install("claude-code", days(10));
+    w.open_window(days(9));
+    let late =
+        (OffsetDateTime::now_utc() - Duration::days(2)).replace_time(time::macros::time!(20:30));
+    let early =
+        (OffsetDateTime::now_utc() - Duration::days(3)).replace_time(time::macros::time!(21:15));
+    w.claude("late", &claude, late);
+    w.claude("early", &claude, early);
+    w.deliver("early", early);
+    // UTC+5: the miss began at 01:30 the next day, and the delivery a minute
+    // after 21:15 UTC at 02:16.
+    let shown = |t: OffsetDateTime| {
+        let format = time::macros::format_description!(
+            "[day padding:none] [month repr:short] [hour]:[minute]"
+        );
+        (t + Duration::hours(5)).format(&format).unwrap()
+    };
+    let (code, text) = w.coverage_with(&[], &[("TZ", "Etc/GMT-5")]);
+    assert_eq!(code, Some(0), "{text}");
+    let missed = text.lines().find(|l| l.starts_with("missed")).unwrap();
+    assert!(
+        missed.contains(&format!("{}  claude-code default", shown(late))),
+        "{text}"
+    );
+    let row = text.lines().find(|l| l.starts_with("row")).unwrap();
+    assert!(
+        row.ends_with(&format!(
+            "1 of 2, last {}",
+            shown(early + Duration::minutes(1))
+        )),
+        "{text}"
+    );
+    // The JSON stays in UTC whatever the zone.
+    let v = w.report_with(&[], &[("TZ", "Etc/GMT-5")]);
+    assert!(v["misses"][0]["started"].as_str().unwrap().ends_with('Z'));
+}
+
+#[test]
+fn coverage_conflicts_with_the_model_check() {
+    let w = World::new();
+    let out = w.cmd(&["doctor", "--coverage", "--model"], &[]);
+    assert_eq!(out.status.code(), Some(2), "{}", said(&out));
+    assert!(said(&out).contains("cannot be used with"), "{}", said(&out));
 }
