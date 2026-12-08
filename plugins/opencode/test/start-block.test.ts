@@ -167,6 +167,8 @@ test('hippo missing, failing or slow: no block, one warning per cause, never a t
   assert.deepEqual(await request(failing.ctx, 'ses_b'), [BASE])
   assert.equal(failing.warnings.length, 2, failing.warnings.join('\n'))
   assert.match(failing.warnings[0] ?? '', /index is damaged/)
+  // An ordinary failure is not taken for an older hippo: no second, old-way call.
+  assert.ok(failing.calls().every(c => c[1] === 'hook'), JSON.stringify(failing.calls()))
 
   const slow = await world({ FAKE_HIPPO_MODE: 'slow' }, { timeoutMs: 200 })
   addSession(slow.ctx, 'ses_a', slow.ws)

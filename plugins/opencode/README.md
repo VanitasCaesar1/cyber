@@ -2,7 +2,7 @@
 
 [hippo](https://github.com/VanitasCaesar1/hippo) for [OpenCode](https://github.com/anomalyco/opencode) 2, the way hippo's Claude Code plugin is for Claude Code:
 
-- **A start block.** A top-level OpenCode session whose directory is inside hippo's workspace gets the same block a Claude Code session gets (your entry note and required notes, under hippo's byte budget) in its system prompt. Outside the workspace, in a sub-agent, or without a notes folder, nothing is added.
+- **A start block.** A top-level OpenCode session gets the block hippo's session-start hook gives, as a Claude Code session does: in a folder hippo's workspace serves, your entry note and required notes, under hippo's byte budget; elsewhere, the rules you kept for every folder. A sub-agent gets none, and when hippo has nothing to give, nothing is added.
 - **Two tools the model can call.** `hippo_ask` answers "has an agent on this machine already solved this?" from `hippo ask --sources-only`, with each source's session id. `hippo_day` shows what the agents did today, or on a date, from `hippo show day`.
 
 The plugin only runs the `hippo` binary. It reads nothing of hippo's itself, writes nothing, and opens no network connection. Design: [`docs/designs/opencode-plugin.md`](../../docs/designs/opencode-plugin.md). MIT.

@@ -218,12 +218,14 @@ test('hippo missing: no block, and one warning for the whole process', async () 
 })
 
 test('hippo failing: no block, and a warning with what hippo said', async () => {
-  const { project } = workspace({ FAKE_HIPPO_MODE: 'fail' })
+  const { project, calls } = workspace({ FAKE_HIPPO_MODE: 'fail' })
   const ctx = await plugin()
   const decision = await preStep(ctx, fakeSession(project))
   assert.ok(decision.kind === 'enter' && decision.messages.length === 1)
   assert.equal(ctx.warnings.length, 1)
   assert.match(ctx.warnings[0] ?? '', /failed \(exit 2\): hippo: the index is damaged/)
+  // An ordinary failure is not taken for an older hippo: no second, old-way call.
+  assert.ok(calls().every(c => c[1] === 'hook'), JSON.stringify(calls()))
 })
 
 test('hippo too slow: no block, and a warning', async () => {

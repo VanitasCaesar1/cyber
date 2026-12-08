@@ -31,14 +31,20 @@ export async function startBlock(cwd: string, sessionID: string, config: Config,
     })
     return block.trim() === '' ? undefined : block
   } catch (error) {
-    if (!(error instanceof HippoError) || !OLD_HIPPO.test(error.message)) throw error
+    if (!(error instanceof HippoError) || !OLD_HIPPO.test(error.message.replace(ANSI, ''))) throw error
     onOld?.()
     return oldStartBlock(cwd, config)
   }
 }
 
-/** Clap's refusal of `--agent opencode` by a hippo that does not know it. */
-const OLD_HIPPO = /invalid value 'opencode'/
+/**
+ * Clap's refusal of `--agent opencode` by a hippo that does not know it:
+ * `invalid value 'opencode'` from 0.4.0 on, where `--agent` is a value list,
+ * and `unexpected argument '--agent'` before, where the hook had none.
+ * Colour codes, which clap writes when colour is forced, are removed first.
+ */
+const OLD_HIPPO = /invalid value 'opencode'|unexpected argument '--agent'/
+const ANSI = /\x1b\[[0-9;]*m/g
 
 /** The block as an older hippo gives it: the workspace's required context for a folder inside it. */
 async function oldStartBlock(cwd: string, config: Config): Promise<string | undefined> {
