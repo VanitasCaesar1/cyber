@@ -3,6 +3,7 @@
 
 use hippo_core::hooks::{RowAgent, RowState};
 use serde::Serialize;
+use time::OffsetDateTime;
 
 use super::{agent, Agent};
 use crate::delivery::Delivery;
@@ -18,6 +19,20 @@ pub struct Reach {
     /// The Claude Code profiles it reaches, by name; empty for the other
     /// agents.
     pub profiles: Vec<String>,
+    /// How many of the agent's sessions in the window got their memory;
+    /// none until the report is read, before the window opens, and for an
+    /// agent with no session to count (Cursor's are never counted).
+    pub rate: Option<Share>,
+    /// The last time a hook run covered one of the agent's sessions.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_covered: Option<OffsetDateTime>,
+}
+
+/// A share of sessions: how many of the eligible ones were covered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Share {
+    pub covered: u32,
+    pub eligible: u32,
 }
 
 /// How a hook in `state` reaches `agent`'s sessions.
@@ -29,6 +44,11 @@ fn how(agent: RowAgent, state: RowState) -> &'static str {
         (_, RowAgent::Cursor) => "at chat start",
         _ => "at session start",
     }
+}
+
+/// A count as the JSON writes it: a `u32`, never past its largest.
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 /// How well a state reaches: a full hook, then a plugin, then rules only.
@@ -44,11 +64,15 @@ fn rank(state: RowState) -> Option<u8> {
 /// The agents with a row in the `installed`, `rules-only` or `plugin`
 /// state, one each in the rows' order. With several rows of an agent, `how`
 /// is the best of their states and `profiles` names every Claude Code
-/// profile that reaches.
+/// profile that reaches. `rate` and `last_covered` count every row of the
+/// agent, whatever its state, as the report's `by_agent` does.
 pub fn reaches(d: &Delivery) -> Vec<Reach> {
     let mut out: Vec<(RowAgent, u8, Reach)> = Vec::new();
     for row in &d.rows {
-        let Some(rank) = rank(row.state) else {
+        let Some(state) = row.state else {
+            continue;
+        };
+        let Some(rank) = rank(state) else {
             continue;
         };
         let profile = (row.agent == RowAgent::ClaudeCode)
@@ -58,7 +82,7 @@ pub fn reaches(d: &Delivery) -> Vec<Reach> {
             Some((_, best, reach)) => {
                 if rank < *best {
                     *best = rank;
-                    reach.how = how(row.agent, row.state);
+                    reach.how = how(row.agent, state);
                 }
                 if let Some(p) = profile {
                     if !reach.profiles.contains(&p) {
@@ -71,11 +95,26 @@ pub fn reaches(d: &Delivery) -> Vec<Reach> {
                 rank,
                 Reach {
                     agent: agent(row.agent.as_str()),
-                    how: how(row.agent, row.state),
+                    how: how(row.agent, state),
                     profiles: profile.into_iter().collect(),
+                    rate: None,
+                    last_covered: None,
                 },
             )),
         }
+    }
+    for (agent, _, reach) in &mut out {
+        let rows = || d.rows.iter().filter(|r| r.agent == *agent);
+        let (eligible, covered) = rows()
+            .filter_map(|r| r.eligible.zip(r.missed))
+            .fold((0, 0), |(e, c), (row_e, row_m)| {
+                (e + row_e, c + row_e.saturating_sub(row_m))
+            });
+        reach.rate = (eligible > 0).then(|| Share {
+            covered: count(covered),
+            eligible: count(eligible),
+        });
+        reach.last_covered = rows().filter_map(|r| r.last_covered).max();
     }
     out.into_iter().map(|(.., reach)| reach).collect()
 }

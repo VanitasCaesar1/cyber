@@ -96,15 +96,19 @@ fn load_equals_hooks_status_all_json() {
     );
 
     // The rows, key for key: `on_at` is the record's, which a row of the
-    // view leaves out, and `reader_dir` the view's.
+    // view leaves out, and `reader_dir` and the counts the view's (the
+    // home has no rollup, so the report isn't read and no count is set).
     let mut want = cli["rows"].clone();
     for row in want.as_array_mut().unwrap() {
         row.as_object_mut().unwrap().remove("on_at");
     }
     let mut got = serde_json::to_value(&d.rows).unwrap();
     for row in got.as_array_mut().unwrap() {
-        row.as_object_mut().unwrap().remove("reader_dir");
+        for key in ["reader_dir", "eligible", "missed", "last_covered"] {
+            assert!(row.as_object_mut().unwrap().remove(key).is_some());
+        }
     }
+    assert_eq!(d.measured, None);
     assert_eq!(got, want);
     let states: Vec<&str> = want
         .as_array()
@@ -121,4 +125,39 @@ fn load_equals_hooks_status_all_json() {
     assert!(!d.copies.is_empty());
     assert!(d.copies.iter().any(|c| c.removable));
     assert!(d.copies.iter().any(|c| c.file == shared));
+}
+
+/// `hippo brief --json` writes each reach's `rate` and `last_covered`, null
+/// while there is no rollup to measure from, beside its `profiles`.
+#[test]
+fn brief_json_writes_rate_and_last_covered_as_null_without_a_rollup() {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let home = fs::canonicalize(dir.path()).unwrap().join("u");
+    let ws = home.join("ws");
+    for d in [home.join(".claude/projects"), ws.join("brain")] {
+        fs::create_dir_all(d).unwrap();
+    }
+    fs::write(ws.join("brain/index.md"), "# Notes\n").unwrap();
+    hippo(
+        &home,
+        &[
+            "init",
+            "--workspace",
+            &ws.to_string_lossy(),
+            "--notes-dir",
+            "brain",
+            "--entry-note",
+            "brain/index.md",
+        ],
+    );
+    hippo(&home, &["hooks", "install", "--agent", "claude-code"]);
+
+    let brief: Value =
+        serde_json::from_str(&hippo(&home, &["brief", "--task", "a task", "--json"])).unwrap();
+    let reaches = brief["reaches"].as_array().unwrap();
+    assert_eq!(reaches.len(), 1, "{reaches:#?}");
+    let claude = reaches[0].as_object().unwrap();
+    assert_eq!(claude["profiles"], serde_json::json!(["default"]));
+    assert_eq!(claude["rate"], Value::Null);
+    assert_eq!(claude["last_covered"], Value::Null);
 }

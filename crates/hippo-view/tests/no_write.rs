@@ -183,3 +183,55 @@ fn delivery_load_creates_no_index_or_record() {
     assert!(!env.home.join("index.sqlite").exists());
     assert!(!env.home.join("installed-hooks.json").exists());
 }
+
+/// The coverage report and `of_session` read the rollup, the index and the
+/// hook log, and change none of them (a rollup is never refreshed here).
+#[test]
+fn the_coverage_report_and_of_session_write_nothing() {
+    use hippo_core::adapters::Role;
+    use hippo_core::hook_log::{self, Event, HookRun, Outcome};
+    use hippo_core::hooks::AgentDirs;
+    use hippo_view::delivery::{self, Rate};
+    use time::{Duration, OffsetDateTime};
+
+    let env = common::env();
+    // The index's session starts here (`common::index_with`).
+    let at = OffsetDateTime::from_unix_timestamp(1_794_000_000).unwrap();
+    let index = common::index_with(&env.home, "s1", &[(Role::User, "hello")]);
+    hippo_core::rollup::refresh(&env.home, None, &index).unwrap();
+    drop(index);
+    let mut run = HookRun::new(
+        at - Duration::hours(2),
+        "claude-code",
+        "opened",
+        Event::Start,
+    );
+    run.outcome = Outcome::Empty;
+    hook_log::append(&env.home, &run, true);
+    let now = at + Duration::days(1);
+    let dirs = AgentDirs {
+        user_home: Some(env.dir.path().join("u")),
+        claude_config_dir: None,
+        codex_home: None,
+    };
+
+    // SQLite's own `-shm` and `-wal` files appear whenever a WAL database is
+    // opened for reading; they hold no data of ours, so they are left out.
+    let snapshot = || {
+        let mut all = common::snapshot(env.dir.path());
+        all.retain(|(path, ..)| {
+            !path.to_string_lossy().ends_with("-shm") && !path.to_string_lossy().ends_with("-wal")
+        });
+        all
+    };
+    let before = snapshot();
+    for _ in 0..2 {
+        let cfg = Config::load_in(&env.home).unwrap();
+        let bin = env.dir.path().join("hippo");
+        let got = delivery::load(&env.home, &dirs, &cfg, &bin, now);
+        let measured = got.measured.expect("the rollup was read");
+        assert_eq!(measured.rate, Rate::Measuring(1));
+        assert!(delivery::of_session(&env.home, &dirs, &cfg, "s1", now).is_some());
+    }
+    assert_eq!(snapshot(), before);
+}

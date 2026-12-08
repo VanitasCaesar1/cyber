@@ -75,6 +75,9 @@
 #              (bundle), earlier work another session's title names
 #              (the album export manifest), the agent's message it answers
 #              (with an image link), and nothing to go on.
+#   Coverage   a hook log (no hook is installed): a first line three days
+#              ago that opens the report's window, and a delivered start
+#              for every session of the two profiles but three.
 #   Guard      three sessions the guard's rules flag: an installer piped
 #              from get.fastimg.example, a read of ~/.aws/credentials, and
 #              npm install in a repository cloned a moment before.
@@ -1060,6 +1063,27 @@ proposal=$(grep -l '"notes/Database migrations.md"' "$ws"/.hippo/proposals/*.jso
 proposal=$(basename "$proposal" .json)
 receipt=$(grep -l "\"$proposal\"" "$ws"/.hippo/receipts/*.json | head -n 1)
 hippo revert "$(basename "$receipt" .json)"
+
+# Hook runs, for the coverage report (`hippo doctor --coverage`): the first
+# line, three days ago, opens its window; every session of the two profiles
+# but three has a start line that delivered, so the report has covered
+# sessions, three misses and open gaps. The window's start is that line's
+# time and every other line is a minute old, so the seconds a test takes
+# can't move a count.
+mkdir -p "$home/logs"
+hook_line() { # session profile minutes-ago outcome
+  month=$(date -u -v-"$3"M +%Y-%m)
+  printf '{"v":1,"at":"%s","agent":"claude-code","profile":"%s","session":"%s","id_source":"input","event":"start","source":"startup","scope":{"kind":"workspace"},"outcome":"%s","rules":[],"notes":[],"bytes":0,"ms":12}\n' \
+    "$(date -u -v-"$3"M +%Y-%m-%dT%H:%M:%S.000Z)" "$2" "$1" "$4" >>"$home/logs/hooks-$month.jsonl"
+}
+hook_line demo-opened default 4320 empty
+for pair in default:.claude work:.claude-work; do
+  for file in "$dir/profiles/${pair#*:}"/projects/*/*.jsonl; do
+    id=$(basename "$file" .jsonl)
+    case $id in demo-f3 | demo-g3 | demo-l3) continue ;; esac
+    hook_line "$id" "${pair%%:*}" 1 delivered
+  done
+done
 
 echo
 echo "seeded $dir"
