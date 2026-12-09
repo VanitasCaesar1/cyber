@@ -1,7 +1,7 @@
 # The rename: hippo becomes Cyber
 
 *   **Author:** Chakravarthi Chintapatla
-*   **Status:** Draft, second revision
+*   **Status:** Draft, third revision
 *   **Date:** 2026-12-10
 *   **Written against:** `main` at `3ff2163` (0.9.0, with chips' PRs 2 to 4). Every `file:line` below was checked there.
 *   **Parent:** [hippo 1.0](hippo-1.0.md), decisions 3 and 16; [plan-1.0.md](../plan-1.0.md), Stage 13
@@ -64,7 +64,7 @@ The name "hippo" is more than a brand. It is written into places that other prog
 | **Entry** | One hook or MCP server that hippo wrote into an agent's own settings file. |
 | **The real binary** | The file that is the program: `hippo` in phase 1, `cyber` in phase 2. |
 | **The link** | The symbolic link beside the real binary, named for the other name and pointing at it: `cyber` in phase 1, `hippo` in phase 2. |
-| **Set up** | A home folder that holds `config.toml` or `index.sqlite`. `hippo init`, `setup`, `start` and `ingest` write one of them; a hook run writes neither (it stops at "no config", `cmd/hook.rs:8-12`). |
+| **Set up** | A home folder that holds `config.toml`, which is what the code already means by it (`NotSetUp`, `error.rs:47-48`), or the person's guard rules, `guard/machine.toml`. `hippo init`, `setup` and `start` write `config.toml`; `guard allow` and the guard's rule commands write `machine.toml`. A hook run writes neither (it stops at "no config", `cmd/hook.rs:8-12`), and nor does a guard check: the `guard/compiled.json` and `accepted/` it writes don't count. |
 | **Detector** | Code that recognises hippo's own hooks, tool calls, output or files, in settings files or in transcripts. |
 | **Agent-facing text** | What hippo prints into an agent's context: start blocks, the prompt hook's lines, chip lines, the guard's refusals, and MCP tool output. |
 | **Repoint** | Rewrite an entry's command to name another path. |
@@ -126,12 +126,29 @@ The name "hippo" is more than a brand. It is written into places that other prog
 | Cargo | Can't make a link. `cargo install` replaces `hippo` as today; a person who wants `cyber` runs `ln -s hippo ~/.cargo/bin/cyber`. |
 | By hand from the archive | [The same two renames as `install.sh`](#by-hand-from-the-archive). Never `cp`: it would copy the binary in place of the link. |
 
-**The order closes the guard's gap.** In every channel, `cyber` appears only together with, or after, a 1.0 `hippo` whose guard already treats `cyber …` as `hippo …` (R1). There is no moment when `cyber` exists and a 0.9.0 guard is the one checking calls.
+**Only a 1.0 install makes the link, and only after its binary.** In every channel, `cyber` appears together with, or after, a 1.0 `hippo` whose guard already treats `cyber …` as `hippo …` (R1). By the documented steps there is no moment when `cyber` exists and a 0.9.0 guard is the one checking calls.
 
-The one way to get that moment is two installs in two places: a 1.0 `cyber` on `PATH` while the hooks still name an older `hippo` elsewhere. Two things catch it:
+**Downgrades remove the link first.** A `cyber` left beside a 0.9.0 `hippo` would run 0.9.0's guard, which matches only `program == "hippo"` (`guard/check.rs:625`), so an agent's `cyber guard uninstall --yes` would get through. So every way back removes `cyber` before an older `hippo` lands:
 
-*   `install.sh` checks the `binary` recorded in the home's `install.json` and in `bin-path`. When either names a file outside the folder it is installing into, it installs into that file's folder instead, unless `CYBER_INSTALL_DIR` or `HIPPO_INSTALL_DIR` says otherwise. That also keeps an old custom install folder in use.
-*   `doctor` already shows hooks that name another binary than the running one; it now names the `cyber` beside it too.
+*   1.0's `install.sh` given a version before 1.0;
+*   Homebrew, whose 0.9.0 keg has no `cyber`;
+*   the [by-hand and Cargo rollback steps](#rollback);
+*   the README's rollback section, which says it in one line: any downgrade removes `cyber` first.
+
+What the design can't stop is a downgrade that skips those steps:
+
+*   0.9.0's own `install.sh`, fetched from the `v0.9.0` tag, which doesn't know the link;
+*   `cargo install` from an older checkout;
+*   an old binary moved into place by hand.
+
+The [risks table](#risks-and-mitigations) says so, and `doctor` can't help, since 0.9.0's `doctor` is the one that would run.
+
+**Two installs in two places** are the other way to get that moment: a 1.0 `cyber` in one folder while the hooks name an older `hippo` in another. `install.sh` avoids making one:
+
+*   **It installs into a folder only when it put the binary there itself.** `install.json` is written only by `install.sh` (`install.sh:162-176`), so its `binary` is that marker. The script adopts that folder only while the file there still has the recorded `sha256`, so it is still the file `install.sh` wrote. Otherwise it installs into its default, `~/.local/bin`, or into `CYBER_INSTALL_DIR` or `HIPPO_INSTALL_DIR`.
+*   **It never adopts a folder found through `bin-path`.** `bin-path` holds whichever `hippo` the hooks run (`hooks.rs:308-314`), which can be Homebrew's or Cargo's.
+*   **When `bin-path` names a file in a Homebrew prefix or Cellar, or in `~/.cargo/bin`,** and no install folder was given, the script stops before writing anything. It prints that channel's upgrade command (`brew upgrade …`, `cargo install …`) and says how to switch channels on purpose: set `CYBER_INSTALL_DIR`, then run `hooks install --all` from the new binary.
+*   **`doctor`** already shows hooks that name another binary than the running one, and now names the `cyber` beside it too.
 
 **Why `cyber` is the link in 1.0, and not the real binary,** is the review summed up in the [Overview](#overview): every entry keeps naming a file that is the real program, so nothing in any agent changes.
 
@@ -180,12 +197,13 @@ The new name gets exactly the shapes the old one has today, and no more:
 
 **Fixture:** `fixtures/rename/counts/` holds a synthetic pre-rename session with each kind of call, including `mcp__hippo__hippo_ask`. R1's test asserts the search, context and claim counts for it are the same numbers before and after R1. A second session with the `cyber` forms gets the same counts as its `hippo` twin.
 
-**Kept in one place.** A test, `names_in_one_place`, reads every `.rs` file under `crates/*/src`, skipping test modules and `names.rs`. It fails on any of these forms, for either name:
+**Kept in one place.** A test, `names_in_one_place`, reads every `.rs` file under `crates/*/src` and, once the app's pull requests have merged, under `app/` (its own Cargo workspace, which reads printed lines back). It skips test modules and `names.rs`. It fails on any of these forms, for either name:
 
 *   comparisons and match arms: `== "hippo"`, `Some("hippo")`, `Some(&"hippo")`, `"hippo" =>`, `"hippo" if`;
 *   string tests: `contains("hippo`, `starts_with("hippo`, `ends_with("hippo`;
 *   tool-name literals: `"hippo_`;
-*   regex literals that contain `\bhippo` or `hippo(`.
+*   regex literals that contain `\bhippo` or `hippo(`;
+*   reading a home variable directly, `var("HIPPO_HOME")`, `var_os("CYBER_HOME")` and the like, so no second resolver can drift from [the rule](#the-home). `schedule.rs` passes the variables on through `names::HOME_VARS`.
 
 A new detector then can't forget the other name. Printed messages (`format!("hippo: …")`) aren't comparisons and aren't flagged; [Text](#text) moves them onto `names::invoked()`.
 
@@ -195,33 +213,40 @@ A new detector then can't forget the other name. Printed messages (`format!("hip
 
 1.  `CYBER_HOME`, if set and not empty.
 2.  Otherwise `HIPPO_HOME`, if set and not empty.
-3.  Otherwise `~/.cyber`, if it is [set up](#terms).
-4.  Otherwise `~/.hippo`, if it is set up.
-5.  Otherwise `~/.cyber`.
+3.  Otherwise `~/.hippo`, if it is [set up](#terms): it holds `config.toml` or `guard/machine.toml`.
+4.  Otherwise `~/.cyber`.
 
-**Why `~/.cyber` is checked first.** The first draft checked `~/.hippo` first, and the review showed how that goes wrong:
+**Why a set-up `~/.hippo` comes first.** An upgrader's memory is in `~/.hippo`, and nothing in `~/.cyber` can move them off it: a stray file, an empty folder, a hand-made `~/.cyber/chips`, or a whole second home. The second draft checked `~/.cyber` first. The re-review showed that one `touch ~/.cyber/index.sqlite`, by an agent or by a person following docs that name the path, would then move an upgrader to an empty home. Its start blocks would stop, and its guard would run on built-in rules and fail open, with nothing printed.
 
-*   A new install sets up `~/.cyber`. Then something old sets up `~/.hippo`: a leftover 0.9.0 launchd ingest, a cron line, an old formula reinstalled from a tap.
-*   Every 1.0 process would then move to that near-empty home, and the person's memory would seem to vanish.
+**What "set up" leaves out, and why:**
 
-With `~/.cyber` first:
+*   **`index.sqlite` doesn't count.** The code itself calls a home without `config.toml` not set up (`error.rs:47-48`), and every hook returns nothing for one.
+*   **Of the guard's files, only `guard/machine.toml` counts.** It holds the person's own rules, so a person who installed only the guard on 0.9.0 keeps them. A guard check writes `guard/compiled.json` and `accepted/` on its own (`guard.rs:606-612`), so those don't count. Otherwise one stale 0.9.0 guard check on a new install would create `~/.hippo/guard/` and move it.
 
-*   **New installs** stay on `~/.cyber`, whatever an old binary does later.
-*   **Upgrades are just as safe.** 1.0 never sets up `~/.cyber` while `~/.hippo` is the home, because every 1.0 write goes to the home the rule chose. So an upgrader's set-up `~/.hippo` stays chosen.
-*   **Hand-made folders count for nothing.** A person following 1.0's docs who makes `~/.cyber/chips` doesn't move, because a folder isn't "set up" until it holds `config.toml` or `index.sqlite`.
-*   **The 1.x home merge fits.** It produces exactly a set-up `~/.cyber`.
+**New installs** get `~/.cyber` and keep it. Something old can set up `~/.hippo` on such a machine only by a person's own `hippo init`, `setup` or `start`, or by writing guard rules with an old binary. An agent can't: the guard refuses it (below).
+
+**The guard keeps an agent from creating the other home.**
+
+*   **Protected paths.** Self-protection already refuses an agent's writes to `config.toml`, `guard/` and `accepted/` in the hook's home and in `~/.hippo` (`guard/check.rs:566-575`). R1 adds `~/.cyber`, so both folders are covered whichever is the home.
+*   **Person-only commands.** R1 adds `init`, `setup`, `start` and `ingest` when they run under a `CYBER_HOME` or `HIPPO_HOME` that names a folder other than the current home. The variable counts whether it is an assignment before the program, an `env` argument, or an earlier `export` in the same command line.
+    *   `Simple::program()` strips leading assignments (`xray/shell.rs:66-71`), so R1 reads them before it does.
+    *   The guard already treats `export HIPPO_HOME=…` in a command line as touching its state (`guard/tests.rs:325`).
+*   A person can still do any of this themselves. `doctor` then shows which folder is used and why.
 
 **The cases that remain, each shown by `doctor`:**
 
-*   **Both folders set up.** `~/.cyber` is used. A warning names `~/.hippo` and what it holds, and gives the ways out:
-    *   set `CYBER_HOME=~/.hippo` to go back to it;
-    *   or move what's needed, until 1.x's merge joins them.
+*   **Both folders set up.** `~/.hippo` is used. A warning names `~/.cyber` and what it holds.
+    *   To use `~/.cyber` instead: stop the scheduled jobs (`schedule uninstall`), move `~/.hippo` aside (`mv ~/.hippo ~/.hippo.old`), then install the jobs again.
+    *   Setting `CYBER_HOME` isn't the advice, since it doesn't reach agents started from the Dock or jobs already loaded.
+    *   Otherwise the two stay apart until 1.x's merge joins them.
 *   **One folder used, the other not empty.** For example, a hand-made `~/.cyber/chips` on an upgrader's machine. A warning names the unused folder and says chips there are not read.
 *   **`CYBER_HOME` and `HIPPO_HOME` both set, and different.** `CYBER_HOME` wins, and a warning names both.
     *   This also covers an old project hook pinned with `HIPPO_HOME=…` in front of its command (`hooks/copies.rs:496-515` reads such prefixes) when the agent's environment exports `CYBER_HOME`.
     *   `doctor`'s project-copies rows mark each pinned copy that the exported `CYBER_HOME` overrides.
     *   1.0 never writes a pinned prefix, and nobody has `CYBER_HOME` set until they choose to, so this case needs that choice.
 *   **Hooks print nothing about any of this,** since their output goes into the session.
+
+**R6's docs never name a literal path inside the home** (`~/.cyber/chips`, `~/.cyber/config.toml`). They say "your home (`cyber doctor` shows it)", so following the docs on an upgraded machine writes into `~/.hippo`.
 
 **Why not a marker file** recording the chosen home: every resolver would have to read and trust one more file, including the plugins' shell hook, and a copied or restored home would carry a stale one. Two `stat` calls give the same answer from what the home already holds.
 
@@ -230,11 +255,15 @@ With `~/.cyber` first:
 *   **Rust:** one function, `names::home(cyber_home, hippo_home, user_home)`, called by `config::home()` and by the hook's `hippo_home(dirs)`.
 *   **The plugins:** the same rule in `hippo.ts` and `guard.ts` (OpenCode and dsh, including the guard's fail mode from `guard/compiled.json`), and in the Claude Code plugin's shell hook.
 *   **`install.sh`.**
-*   **Tests:** all of them run against one table, `fixtures/rename/home-rule.json`. It covers both variables, either one, and neither; each folder absent, empty, holding only `chips/`, or set up; and both set up.
+*   **Tests:** all of them run against one table, `fixtures/rename/home-rule.json`. It covers:
+    *   both variables, either one, and neither;
+    *   each folder absent, empty, or holding only `chips/`, only `index.sqlite`, only `guard/compiled.json` and `accepted/`, `guard/machine.toml`, or `config.toml`;
+    *   both set up;
+    *   `~/.hippo` a link to `~/.cyber`, which is the new-install rollback's state.
 
-**The cost:** up to four `stat` calls per process when neither variable is set, well inside the hook's budget.
+**The cost:** up to two `stat` calls per process when neither variable is set, well inside the hook's budget.
 
-**The hooks' "this home is not the default" warning** (`hooks/all.rs:87-89`, `cmd/hooks.rs:656`) compares with the rule's result instead of `~/.hippo`. `cmd/schedule.rs:432` records `CYBER_HOME` in a launchd plist as it records `HIPPO_HOME`.
+**The hooks' "this home is not the default" warning** (`hooks/all.rs:87-89`, `cmd/hooks.rs:656`) compares with the rule's result instead of `~/.hippo`. When either variable is set, `cmd/schedule.rs:432` records both `CYBER_HOME` and `HIPPO_HOME` in a launchd plist, each set to the home the rule chose. That way a job still finds the same home after a rollback to 0.9.0, which reads only `HIPPO_HOME`.
 
 ### Environment variables
 
@@ -331,7 +360,7 @@ A format designed after the rename may take the new name; that is its own design
 
 `curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.sh | sh`
 
-It replaces `hippo` in one rename, then makes the `cyber` link in another. It installs into the folder of the binary in `install.json` when that differs from the default. It writes `install.json` and `bin-path` in the home [the rule](#the-home) finds, which is `~/.hippo` for an existing install, and reloads the launchd jobs that run `hippo` (`install.sh:187`).
+It replaces `hippo` in one rename, then makes the `cyber` link in another. It installs into the folder recorded in `install.json` only while that file is still the one it wrote, and it stops with the right command when the hooks run a Homebrew or Cargo `hippo` ([The link](#the-link)). It writes `install.json` and `bin-path` in the home [the rule](#the-home) finds, which is `~/.hippo` for an existing install, and reloads the launchd jobs that run `hippo` (`install.sh:187`).
 
 #### Homebrew
 
@@ -345,7 +374,7 @@ There is no official tap; the README tells people to keep `hippo.rb` in a tap of
 #### Cargo
 
 1.  `cargo install --locked --git https://github.com/VanitasCaesar1/hippo hippo`, or `cargo install --locked --path crates/hippo` from a checkout, as today.
-2.  Optionally, `ln -s hippo ~/.cargo/bin/cyber`. Make the link only after step 1, so `cyber` never points at a 0.9.0 binary.
+2.  Optionally, `ln -s hippo ~/.cargo/bin/cyber`. Make the link only after step 1, so `cyber` never points at a 0.9.0 binary. To go back, remove it first ([Rollback](#rollback)).
 
 The maintainer's own machine is installed this way, so their upgrade on 12 December runs these steps on real hooks ([plan-1.0.md](../plan-1.0.md#what-gates-the-tag)).
 
@@ -367,18 +396,42 @@ Never `cp` the binary onto the old one. That writes the running file in place, a
 
 ### Rollback
 
-Back to 0.9.0. No entry names `cyber` in phase 1, so the way back is the binary, the link and, on a new install, the home. No hook, guard or MCP command runs, so none needs `--yes`, and running sessions, which captured commands naming `hippo`, keep working.
+Back to 0.9.0. In phase 1 no entry names `cyber`, so the way back is the home, the link and the binary, in that order. No hook, guard or MCP command runs, so none needs `--yes`. Running sessions, which captured commands naming `hippo`, keep working.
 
-1.  **Check nothing names `cyber`.** `hippo doctor` shows a row listing every entry, plist, MCP entry and plugin `bin-path` that names `cyber`. 1.0 writes none, so the list is empty unless the person wrote one by hand. Change any listed back to `hippo` first.
-2.  **Remove the link, then the binary's new version, in that order,** so `cyber` never points at 0.9.0:
-    *   **with the script:** `curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.sh | CYBER_VERSION=0.9.0 sh`. 1.0's script, given a version before 1.0, first removes a `cyber` link that points at `hippo` in the install folder, then replaces `hippo` by one rename.
-    *   **with Homebrew:** put 0.9.0's `hippo.rb` back in the tap, then `brew reinstall $USER/local/hippo`. The old keg has no `cyber`, so Homebrew removes the link.
-    *   **with Cargo:** `rm -f ~/.cargo/bin/cyber`, then `cargo install --locked --git https://github.com/VanitasCaesar1/hippo --tag v0.9.0 hippo`.
-3.  **A home that 1.0 created at `~/.cyber`:** `ln -s .cyber ~/.hippo`, so 0.9.0 finds it at its own default.
-    *   1.0's rule still picks the same folder through either name, so going forward again needs no change.
-    *   An upgraded install's home was `~/.hippo` throughout, and needs nothing.
+1.  **Check nothing names `cyber`.** `hippo doctor` shows a row listing every entry, launchd plist, MCP entry and plugin `bin-path` that names `cyber`. 1.0 writes none (`schedule install` writes the real `hippo`, [R3](#r3-release-a-cyber-link-beside-hippo-in-every-channel)), so the list is empty unless the person wrote one by hand. Change any listed back to `hippo` first.
+2.  **Make the home findable by 0.9.0, before 0.9.0 runs.** 0.9.0 reads only `HIPPO_HOME`, else `~/.hippo`.
+    *   **An upgraded install** has used `~/.hippo` throughout, and needs nothing.
+    *   **A new install whose home is `~/.cyber`.** Link `~/.hippo` to it, and stop loudly if anything is already there:
 
-**The home** is as 0.9.0 left it, plus files 0.9.0 ignores (chips' state, the Scorecard's key).
+        ```sh
+        if [ -e ~/.hippo ] || [ -L ~/.hippo ]; then
+          echo "~/.hippo already exists; look at it before rolling back" >&2
+          exit 1
+        fi
+        ln -s .cyber ~/.hippo
+        ```
+
+        *   **If it stops,** `~/.hippo` holds something. Often it is only what a stale 0.9.0 guard check wrote (`guard/compiled.json`, `accepted/`). The person moves it aside (`mv ~/.hippo ~/.hippo.aside`) and runs the step again.
+        *   **The link is harmless to 1.0,** which may still run until step 3. The rule finds `~/.hippo` set up through the link, which is the same folder.
+        *   **What 0.9.0 then sees** is the whole 1.0 home at its own default: `config.toml`, the index, notes, guard rules, logs, plus files 0.9.0 ignores (chips' state, the Scorecard's key).
+    *   **A home set by `CYBER_HOME`.** Set `HIPPO_HOME` to the same folder wherever `CYBER_HOME` is set: the shell profile, and any agent launched with it. Launchd jobs already carry both ([The home](#the-home)).
+3.  **Remove the link, then replace the binary, in that order,** so `cyber` never points at 0.9.0:
+    *   **with the script:** `curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.sh | CYBER_VERSION=0.9.0 sh`. 1.0's script, given a version before 1.0, does steps 2 and 3 itself:
+        *   it makes the home link, and exits non-zero having changed nothing if `~/.hippo` is in the way;
+        *   then it removes a `cyber` link that points at `hippo` in the install folder;
+        *   then it replaces `hippo` by one rename.
+
+        Use the script from `main`, never 0.9.0's own from the `v0.9.0` tag, which doesn't know the link.
+    *   **with Homebrew:** step 2 by hand, then put 0.9.0's `hippo.rb` back in the tap and run `brew reinstall $USER/local/hippo`. The old keg has no `cyber`, so Homebrew removes the link.
+    *   **with Cargo:** step 2 by hand, then `rm -f ~/.cargo/bin/cyber`, then `cargo install --locked --git https://github.com/VanitasCaesar1/hippo --tag v0.9.0 hippo`.
+    *   **by hand from the archive:** step 2, then, with `dir` the install folder and 0.9.0's archive unpacked in `/tmp/hippo-0.9.0`:
+
+        ```sh
+        rm -f "$dir/cyber"
+        mv -f /tmp/hippo-0.9.0/hippo "$dir/.hippo.new.$$" && mv -f "$dir/.hippo.new.$$" "$dir/hippo"
+        ```
+
+**Afterwards** the home is as 1.0 left it. 0.9.0 ignores what it doesn't know. Going forward to 1.0 again needs no change: the rule finds the same folder.
 
 ### Rollout
 
@@ -399,12 +452,12 @@ Five pull requests in 1.0, one change each. Every one passes `cargo fmt --all --
 | `crates/hippo-core/src/names.rs` | New. Holds:<br>• `PROGRAMS = ["hippo", "cyber"]`;<br>• `is_program(base)`;<br>• `mentions_program(text)`;<br>• `tool_base(name)`, which strips a `cyber_` or `hippo_` prefix from a bare tool name only;<br>• `is_own_line(text)`, for printed lines read back;<br>• `HOME_DIRS`;<br>• `is_entry_name(name)`, for `hippo-<sub>`, `cyber-<sub>`, `hippo-guard`, `cyber-guard`;<br>• `invoked()`.<br>Unit tests. |
 | `hooks.rs` | `is_hippo` becomes `is_ours` through `names`. What it writes is unchanged. |
 | `xray.rs`, `xray/searches.rs`, `xray/claims.rs`, `ask.rs` | Through `names`, with [the same shapes](#counts-across-the-rename). |
-| `guard/check.rs`, `incidents/guard.rs` | Through `names`:<br>• program and state-path checks;<br>• `~/.cyber` among the protected homes;<br>• the installer URL and clone origin under both repository names. |
+| `guard/check.rs`, `incidents/guard.rs`, `xray/shell.rs` | Through `names`:<br>• program and state-path checks;<br>• `~/.cyber` among the protected homes;<br>• `init`, `setup`, `start` and `ingest` under a home variable naming another folder, as person-only;<br>• the installer URL and clone origin under both repository names. |
 | `doctor/security.rs` | The MCP key, either name. |
 | `index.rs` | `chip_asks` through `names`, once chips.md's PR 6 has merged; otherwise PR 6 does it. |
 | `fixtures/rename/` | New, synthetic only. Claude Code transcript lines with start-block hooks under each name, shell calls, `mcp__hippo__hippo_ask`, the plugins' tool calls, chip asks, printed lines, and the counts sessions. No real session. |
 | `crates/hippo-core/tests/names_in_one_place.rs` | New: [the source check](#transcript-matching). |
-| Each detector's tests | One case per name, from the fixtures. A Bash call of `cyber hooks uninstall`, `cyber guard uninstall --yes` or `cyber config set guard.fail open` is refused by the self-protection as the `hippo` form is. |
+| Each detector's tests | One case per name, from the fixtures. Self-protection refuses each of these as it refuses the `hippo` form:<br>• `cyber hooks uninstall`, `cyber guard uninstall --yes` and `cyber config set guard.fail open`;<br>• `touch ~/.cyber/config.toml` on an upgrader's machine;<br>• `CYBER_HOME=~/.cyber hippo init`;<br>• `export HIPPO_HOME=/tmp/h; hippo setup`. |
 
 #### R2: `core: CYBER_HOME, and a new install's home is ~/.cyber`
 
@@ -413,11 +466,11 @@ Five pull requests in 1.0, one change each. Every one passes `cargo fmt --all --
 | `names.rs` | `home(cyber_home, hippo_home, user_home)`, [the rule](#the-home). |
 | `config.rs`, `crates/hippo/src/cmd/hook.rs` | `config::home()` and `hippo_home(dirs)` call it. |
 | `hooks/all.rs`, `crates/hippo/src/cmd/hooks.rs` | The non-default-home warning compares with the rule's result. |
-| `crates/hippo/src/cmd/schedule.rs` | Records `CYBER_HOME` too. |
+| `crates/hippo/src/cmd/schedule.rs` | When either home variable is set, records both, each set to the chosen home. |
 | `doctor.rs`, `hooks/copies.rs` | The home row says which rule chose it. Warnings for:<br>• both folders set up;<br>• an unused folder that isn't empty;<br>• both variables set and different;<br>• pinned copies that an exported `CYBER_HOME` overrides.<br>Also a row listing anything that names `cyber` ([Rollback](#rollback), step 1). |
 | `install.sh` | Its `home=` follows the rule. |
 | `fixtures/rename/home-rule.json` | New: the table. |
-| Tests | The table. A hook run on an empty home creates neither `config.toml` nor `index.sqlite`. A 0.9.0-style ingest that sets up `~/.hippo` after `~/.cyber` is set up leaves the rule on `~/.cyber`. |
+| Tests | • The table.<br>• A hook run on an empty home creates neither `config.toml` nor `guard/machine.toml`.<br>• A guard check on a new install, run by a 0.9.0-style binary against `~/.hippo`, leaves the rule on `~/.cyber`.<br>• A stray `~/.cyber/index.sqlite` or `~/.cyber/config.toml` leaves an upgrader on `~/.hippo`. |
 
 #### R5: `plugins: find the home by the rule, and say Cyber`
 
@@ -433,18 +486,22 @@ Five pull requests in 1.0, one change each. Every one passes `cargo fmt --all --
 
 | File | Change |
 |---|---|
-| `install.sh` | Reads the `CYBER_*` variables, then `HIPPO_*`. Makes the link after the binary, by rename. Reuses the folder of `install.json`'s binary. Given a version before 1.0, removes a `cyber` link first. |
+| `install.sh` | • Reads the `CYBER_*` variables, then `HIPPO_*`.<br>• Makes the link after the binary, by rename.<br>• Adopts `install.json`'s folder only while its file has the recorded `sha256`.<br>• Stops with the channel's command when `bin-path` names a Homebrew or Cargo `hippo`.<br>• Given a version before 1.0: the home link (failing loudly if `~/.hippo` is in the way), then removes the `cyber` link, then the binary. |
+| `crates/hippo/src/cmd/schedule.rs`, `cmd/mod.rs` | `schedule install` writes `hooks::binary_path()`, the stable `hippo`, not `current_exe()` (`schedule.rs:87, 158`). On macOS `current_exe()` is the path that was run, which would be the `cyber` link. The "dream job runs another binary" warning (`cmd/mod.rs:137`) compares canonical paths. |
+| `crates/hippo/src/cmd/setup.rs` | Runs its steps through the path the person invoked, not `current_exe()` (`setup.rs:198`), so `cyber setup`'s steps print `cyber`. Each step still writes the stable `hippo` path. |
 | `scripts/release.sh` | The archive holds the link. |
 | `packaging/homebrew/hippo.rb.in` | Adds `bin.install_symlink "hippo" => "cyber"`. |
 | `.github/workflows/release.yml` | Checks the link survives packing. |
 | `crates/hippo/tests/cli.rs` | Runs every subcommand's `--help` through a `cyber` link: same exit and output, but for the name. |
-| `scripts/setup-e2e/run.sh` | The upgrade and rollback cases ([below](#tests-that-prove-old-installs-keep-working)). |
+| `scripts/setup-e2e/run.sh`, `crates/hippo/tests/rename_upgrade.rs` | The upgrade, rollback and writers-through-the-link cases ([below](#tests-that-prove-old-installs-keep-working)). |
 
 #### R6: `cli, docs: say Cyber`
 
 *   **The binary:** messages through `names::invoked()`. Agent-facing text keeps `hippo`, and a test asserts a start block, a refusal and a chip line say `hippo` when run as `cyber`.
 *   **The docs:**
     *   `README.md` and `docs/site/`: the book's title and every page, saying once near the top that hippo was renamed Cyber, and that the `hippo` command and its files keep working.
+    *   The README's install section gets a rollback paragraph: any downgrade removes `cyber` first, using the script from `main`, never 0.9.0's own.
+    *   Paths inside the home are written as "your home (`cyber doctor` shows it)", never as a literal `~/.cyber/…`.
     *   `docs/is-it-safe.md`, `docs/mcp.md`, `CONTRIBUTING.md`, the plugins' READMEs, `docs/eval/installs.md`, the CHANGELOG.
     *   `AGENTS.md`: a line saying which names stay, pointing here.
     *   URLs are unchanged ([Repository](#the-repository-and-its-urls)), and design documents keep their words (`docs_current.rs` skips `docs/designs/`).
@@ -462,10 +519,23 @@ Each test can fail. Where a case can't be exercised, it says so.
     *   the guard's entries, written by the 0.9.0 binary with `guard install --agent … --yes`;
     *   a project copy pinned with `HIPPO_HOME=`.
 
-    The test then runs 1.0's `install.sh` from a local archive, then `hooks install --all` and `guard install --agent … --yes` for each agent. Every one of those files must be byte-identical to before. A deliberate repoint in a copy of the home makes the comparison fail, which proves the check works.
+    The test then runs 1.0's `install.sh` from a local archive. Then, **through the `cyber` link**, it runs every command that writes a path into a file:
+
+    *   `setup --yes`;
+    *   `hooks install --all`;
+    *   `guard install --agent … --yes` for each agent;
+    *   `mcp install --client …` for each client file;
+    *   on macOS, `schedule install`, with `launchctl` stubbed by a script first on `PATH` (`schedule.rs:460-466` runs it by name).
+
+    It asserts:
+
+    *   every settings file above is byte-identical to before;
+    *   no file names `cyber`: settings, MCP configs, `bin-path`, `install.json` or the launchd plists.
+
+    A deliberate repoint in a copy of the home makes the comparison fail, which proves the check works. The same run on the second draft's `schedule` (writing `current_exe()`) fails on macOS.
 2.  **Live upgrade, in setup-e2e (R3).** A scratch `HOME`, with the real Claude Code and Codex CLIs:
     *   **Setup:** install the 0.9.0 release archive; run `hippo setup --yes`, then `hippo guard install --agent claude-code --yes` with `[guard] fail = "closed"`.
-    *   **A control that can fail:** in a throwaway copy of the home, with the binary moved away, a Claude Code `Bash` call is refused. This proves the guard is live.
+    *   **A control that can fail.** The guard entry names `$SCRATCH/.local/bin/hippo`. The test renames exactly that file to `hippo.away`, runs one Claude Code session whose prompt makes a `Bash` call, and asserts the call is refused. Then it renames the file back. This proves the guard is live and fails closed, so a later "not refused" means something.
     *   **The upgrade:** run 1.0's `install.sh` while a loop runs `hippo --version` every 10 ms. The loop is a smoke check that the script never leaves the path missing; atomicity comes from the rename itself.
     *   **After it:**
         *   a session in each profile gets its start block, and its `Bash` call isn't refused;
@@ -473,7 +543,10 @@ Each test can fail. Where a case can't be exercised, it says so.
         *   an agent's `cyber guard uninstall --yes` is refused.
     *   **Codex** runs without `--dangerously-bypass-hook-trust` for this case, after its hooks are trusted at 0.9.0 ([Open Questions](#open-questions)). Its start block must arrive after the upgrade. If trusting can't be scripted, the case runs with the bypass, test 1 covers Codex's files, and the pull request says the live run isn't covered.
     *   **Not covered live:** Gemini CLI and Cursor, whose CLIs CI doesn't have; test 1 covers their files.
-3.  **Rollback, in setup-e2e (R3).** From the upgraded state, [the rollback steps](#rollback). 0.9.0 serves sessions; `cyber` is gone; settings files are byte-identical to before the upgrade.
+3.  **Rollback, in setup-e2e (R3).** [The rollback steps](#rollback), by `install.sh` with `CYBER_VERSION=0.9.0`, from three states:
+    *   **an upgraded install:** 0.9.0 serves sessions, `cyber` is gone, and settings are byte-identical to before the upgrade;
+    *   **a new 1.0 install with its home at `~/.cyber`:** after rollback `~/.hippo` is a link to it, and 0.9.0's first session gets a start block built from that home's notes. That proves 0.9.0 reads the 1.0 data, not an empty home. The guard keeps the home's `fail = "closed"`;
+    *   **the same new install with an empty `~/.hippo` folder already there:** the script exits non-zero, and the binary, the link and both folders are unchanged.
 4.  **One index, two versions.** `compat.yml` already runs 0.9.0 and the candidate on one home, in both directions.
 5.  **Detectors and counts (R1).** A fixture under each name for each row of [Transcript matching](#transcript-matching); the counts fixture; `names_in_one_place`.
 6.  **The home (R2, R5).** The table, in Rust, TypeScript and shell.
@@ -490,7 +563,12 @@ Designed here so phase 1 leaves room for it, and reviewed again before it is bui
 
 *   **The real binary becomes `cyber`, and `hippo` becomes the link,** by the same renames in each channel: the link replaces the old binary in one rename, right after `cyber` lands.
 *   **The CLI package becomes `cyber`,** and the crates are renamed by a rerunnable script with an allow-list of names that stay. The release archive becomes `cyber-<v>-<target>.tar.gz`, and the formula `cyber.rb`.
-*   **Cargo users** run `cargo install … cyber`, then `cargo uninstall hippo && ln -s cyber ~/.cargo/bin/hippo`. That second step is required, and `doctor` flags it until done: until then the hooks run a stale `hippo`.
+*   **Cargo users:**
+    1.  Run `cargo install … cyber`.
+    2.  Replace Cargo's old `hippo` with the link in one rename: `ln -s cyber ~/.cargo/bin/.hippo.new && mv -f ~/.cargo/bin/.hippo.new ~/.cargo/bin/hippo`.
+
+    *   **Step 2 is required,** and `doctor` flags it until done: until then the hooks run a stale `hippo`.
+    *   **Cargo's record** of the old `hippo` package stays. Running `cargo uninstall hippo` afterwards would delete the link, so the steps say not to, and `doctor` flags a missing link.
 *   **Hooks keep naming `hippo`,** and so keep working through the link. Moving them is a separate, explicit command, below.
 
 ### Moving entries to `cyber`
@@ -530,14 +608,15 @@ No step uninstalls a hook or the guard. If a person chooses to uninstall instead
 
 ### Security
 
-*   **The guard knows `cyber` before `cyber` exists.** R1 merges before R3, so in every install the link arrives with a binary whose self-protection, protected paths and incidents match both names ([The link](#the-link)).
+*   **The guard knows `cyber` before `cyber` exists.** R1 merges before R3, so in every install the link arrives with a binary whose self-protection, protected paths and incidents match both names. Every documented downgrade removes the link first ([The link](#the-link)).
+*   **The guard keeps an agent from moving the home** by creating the other folder's `config.toml` or guard rules, or by running a setup command under another home variable ([The home](#the-home)).
 *   **The link adds no trust.** It sits in the same user-owned folder as the binary.
 *   **Another program named `cyber`.** Hooks name absolute paths to `hippo`, so another `cyber` on `PATH` is never run by a hook. `doctor` warns when `cyber` on `PATH` is another program. The guard may then refuse that program's `cyber accept`, which is harmless. The search counts may count its `cyber ask`, which shifts a count, not a decision.
 *   **The repository's redirect** must not be broken by a new repository with the old name.
 
 ### Performance
 
-The hook path gains at most four `stat` calls, for the home rule. The link costs nothing at run time. Detectors match one more word.
+The hook path gains at most two `stat` calls, for the home rule. The link costs nothing at run time. Detectors match one more word.
 
 ### Rollout and rollback
 
@@ -567,9 +646,13 @@ Each has a fix, now in [phase 2](#phase-2-in-1x-the-binary), but together they d
 
 **Why it lost:** it is the smallest safe rename, and it was the fallback had R1 not fitted. With R1, the link costs one line per channel and lets people type the new name. The risk the link adds, an agent running `cyber …` past the guard, is exactly what R1 closes before R3 ships the link.
 
-### Check `~/.hippo` first, or count a folder that merely exists
+### Check `~/.cyber` first (the second draft)
 
-**Why it lost:** a stale 0.9.0 process, or a hand-made folder, would move a new install to an empty home ([The home](#the-home)).
+**Why it lost:** one stray `~/.cyber/index.sqlite` or `config.toml` moved an upgrader to an empty home, and switched their guard to built-in rules failing open ([The home](#the-home)). Checking a set-up `~/.hippo` first protects the memory that exists. A new install is protected by the guard, and by counting only files a person makes.
+
+### Count a folder that merely exists, `index.sqlite`, or any file in `guard/`
+
+**Why it lost:** a hand-made folder, a stale ingest, or a 0.9.0 guard check (which writes `guard/compiled.json` and `accepted/` on its own) would each move a home.
 
 ### A marker file recording the chosen home
 
@@ -607,7 +690,13 @@ Each has a fix, now in [phase 2](#phase-2-in-1x-the-binary), but together they d
 | A detector misses the new name | The guard misses `cyber hooks uninstall`, or the reports lose sessions | One `names` module; a fixture per detector under each name; the source check; R1 before R3 |
 | `cyber` arrives beside an older guard | An agent switches the guard off unnoticed | The link only with or after a 1.0 binary; `install.sh` installs where the recorded binary is; `doctor` names two installs |
 | Counts shift across the rename | Reports and the Scorecard compare unlike things | Same shapes for both names; the counts fixture |
-| A stale 0.9.0 process sets up `~/.hippo` on a new install | A new install loses its home | `~/.cyber` first in the rule |
+| A stray file, or a person following the docs, creates something in `~/.cyber` on an upgrader's machine | The upgrader moves to an empty home; start blocks stop; the guard falls back to built-in rules, failing open | A set-up `~/.hippo` comes first in the rule; only `config.toml` and `guard/machine.toml` count; the docs never name a literal home path |
+| An agent creates the other home, or runs setup under another home variable | The same, done on purpose | Self-protection covers both folders and the setup commands under a home variable |
+| A stale 0.9.0 process writes into `~/.hippo` on a new install | A new install moves home | A guard check's own files and `index.sqlite` don't count as set up |
+| Rolling back a new install | 0.9.0 runs on an empty `~/.hippo` | The home link comes first, and fails loudly if `~/.hippo` exists; launchd plists carry both variables; test 3's new-install cases |
+| `schedule install` run as `cyber` | launchd jobs name the link, and stop after a rollback | `schedule` writes `binary_path()`; test 1 runs it through the link |
+| `install.sh` run over a Homebrew or Cargo install | It writes into a package manager's folder, or a Cellar that `brew cleanup` deletes | It adopts only a folder it wrote, checked by `sha256`; otherwise it stops with that channel's command |
+| A downgrade that skips the documented steps (0.9.0's own script, an old checkout) | `cyber` runs 0.9.0's guard, which doesn't know the name | Every documented way back removes the link first, and the README says so. **This guarantee holds only when the documented steps are followed.** |
 | `CYBER_HOME` exported over a pinned `HIPPO_HOME` | A project hook reads another home | `CYBER_HOME` wins by rule, `doctor` warns; 1.0 writes no pins; phase 2 rewrites pins |
 | An old plugin pin on a new install | The plugin's guard fails open | `doctor` names old pins; the plugins' READMEs say to update |
 | Text says `cyber` to agents | Allow-lists stop matching; headless runs refuse | Agent-facing text says `hippo` through 1.x |
@@ -623,3 +712,4 @@ Each has a fix, now in [phase 2](#phase-2-in-1x-the-binary), but together they d
 |---|---|---|---|
 | 1 | 2026-12-10 | First draft: `cyber` the real binary in 1.0, with entries repointed. | |
 | 2 | 2026-12-10 | Two phases. 1.0 keeps `hippo` as the real binary and adds `cyber` as a link, with no change to any agent's settings. Other changes:<br>• the home rule checks `~/.cyber` first;<br>• agent-facing text keeps `hippo`;<br>• MCP is unchanged in 1.0, and gets an explicit `--names` flag in phase 2;<br>• counts keep their shapes;<br>• 1.0 ships the old URLs;<br>• the crates are renamed in phase 2;<br>• rollback runs in reverse order;<br>• the tests can fail. | A fresh-context design review: two Blockers (Codex trust, rollback) and nine Majors. |
+| 3 | 2026-12-10 | Changes from the re-review:<br>• the home rule checks a set-up `~/.hippo` first, and only `config.toml` and `guard/machine.toml` count as set up;<br>• the guard protects both folders and the setup commands under another home variable;<br>• the rollback makes the home link first and stops loudly if `~/.hippo` is in the way, with by-hand and new-install steps;<br>• `schedule` and `setup` write the stable path, and test 1 runs every writer through the link;<br>• `install.sh` adopts only folders it wrote;<br>• every downgrade removes `cyber` first;<br>• phase 2's Cargo step is one rename. | A fresh-context re-review: five Majors (N1 to N5) and nits. |
