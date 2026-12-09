@@ -120,7 +120,8 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 /// Only these files may use it, because a power loss can cost them the
 /// latest write and the next hook or ingest rewrites them:
 ///
-/// - the hook state of a session (`context/topic.rs`);
+/// - the hook state of a session (`context/topic.rs`), and the chip it had
+///   (`chips.rs`);
 /// - `lessons-asked.json` (`lessons::mark_asked`);
 /// - the rules cache (`lessons/rules_cache.rs`);
 /// - session records while the session runs (`Session::save`). A session's

@@ -1106,6 +1106,7 @@ mod tests {
             callers,
             // util.rs twice: its own tests of the relaxed write.
             [
+                "chips.rs",
                 "context/topic.rs",
                 "lessons.rs",
                 "lessons/rules_cache.rs",
