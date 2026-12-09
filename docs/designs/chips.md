@@ -196,6 +196,8 @@ Every write and undo that changes a chip appends one line to `$HIPPO_HOME/logs/p
 |---|---|---|
 | `chip-write` | the chip's name | `chip_before`: `{"bytes": n, "sha256": "<hex>"}`, or null for a new chip; `chip_after`: the same shape, never null |
 | `chip-undo` | the chip's name | `chip_before`: the chip before the undo, never null; `chip_after`: the chip after it, or null when the undo deleted it |
+| `skill-set` | `claude-code/<profile>/<skill>` | `value_before`: the `skillOverrides.<skill>` value before, `"on"`, `"off"` or null for absent; `value_after`: `"off"` or null. Added by [skill-toggles.md](skill-toggles.md) |
+| `skill-undo` | `claude-code/<profile>/<skill>` | `value_before` and `value_after`, the same shapes, for the undo itself. Added by skill-toggles.md |
 
 *   **Sizes and hashes only:** chip text is never logged.
 *   **A refusal writes no line;** the command or the sheet says why.

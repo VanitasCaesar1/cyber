@@ -63,10 +63,18 @@ The path is narrow. It changes one key in one file, only when the person confirm
 
 ### The version check
 
-*   **Before showing the switch and again before writing,** hippo runs `claude --version`, the `claude` on `PATH`, and reads its `X.Y.Z (Claude Code)` line. It is a local program run, with no network.
-*   **From 2.1.129** the switch is offered. That release made `skillOverrides` work, and 2.1.121 had already stopped an invalid settings value from invalidating the whole file, so a version that ignores the key doesn't drop the person's other settings.
-*   **Below 2.1.129, or when `claude` isn't found or its output doesn't parse,** the skills are read-only, and the row shows the fallback: "Use `/skills` in Claude Code", with **Copy**. hippo never writes the key for a version it can't confirm.
-*   **One `claude` per machine is assumed.** A profile run by a different installed version isn't detected; the check reads the one on `PATH`.
+*   **Which `claude`.** A macOS app started from Finder or at login gets launchd's `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`), which holds no `claude`. So hippo looks, in this order, for the first executable file at:
+    1.  `~/.local/bin/claude` (Claude Code's native installer);
+    2.  `/opt/homebrew/bin/claude` and `/usr/local/bin/claude` (Homebrew, and npm's global prefix on many machines);
+    3.  `~/.claude/local/claude` (Claude Code's older local install);
+    4.  then the person's login shell's answer: `$SHELL -lc 'command -v claude'`, run with a 2-second timeout, which finds a version manager's path such as nvm's.
+
+    The CLI does the same, so the app and the CLI check the same binary.
+*   **The check.** hippo runs `<that path> --version` with a 2-second timeout and reads its `X.Y.Z (Claude Code)` line. hippo sends nothing; whether `claude --version` itself contacts a server isn't documented, and the timeout bounds it either way. It runs before the page shows the switch and again before each write.
+*   **The page says which binary was checked:** "Claude Code 2.1.340 at ~/.local/bin/claude".
+*   **From 2.1.129** the switch is offered: Claude Code's changelog for 2.1.129 says "`skillOverrides` setting now works". Below that version hippo never writes the key, so whether an older version would reject an unknown key never arises.
+*   **Read-only otherwise.** No `claude` found, a timeout, output that doesn't parse, or a version below 2.1.129: the skills are read-only, and the row shows the reason and the fallback, "Use `/skills` in Claude Code", with **Copy**. hippo never writes the key for a version it can't confirm.
+*   **One lookup covers every profile.** A profile is a settings folder (`~/.claude`, `~/.claude-<name>`, `CLAUDE_CONFIG_DIR`), not a program, so every profile is run by the same `claude` unless the person starts one with another binary or an alias. That case isn't detected, and is accepted.
 
 ## The write
 
@@ -82,17 +90,17 @@ The path is narrow. It changes one key in one file, only when the person confirm
     ```
 
     When the write will reindent the file, a line says so. Only `y` writes. It never prints the rest of the file, which can hold an `env` block with tokens.
-*   **`hippo skills undo --agent claude-code [--profile <name>]`** puts back the value the last `hippo skills set` replaced in that profile's file, after the same kind of question: `Put back skillOverrides.design ("off" -> absent) in ~/.claude/settings.json, as before hippo skills set on 10 Dec 2026 at 14:02? [y/N]`.
+*   **`hippo skills undo --agent claude-code [--profile <name>]`** puts back the value the last `hippo skills set` replaced in that profile's file. It reads the record and the file once, before the question, and asks the same kind of question: `Put back skillOverrides.design ("off" -> absent) in ~/.claude/settings.json, as before hippo skills set on 10 Dec 2026 at 14:02? [y/N]`.
 *   **`hippo skills [--json]`** lists skills and their state; it is the read path [desktop.md](desktop.md#instincts-chips-and-skills) describes, and writes nothing.
-*   **In `hippo-core`:** `skills::set(target, name, value, expected, PersonConfirmed)` and `skills::undo(target, PersonConfirmed)`, where `target` is an agent and a profile and `value` is `Off` or `On`. The CLI and the app call these and nothing else to write a toggle.
+*   **In `hippo-core`:** `skills::set(target, name, value, expected, PersonConfirmed)` and `skills::undo(target, expected, PersonConfirmed)`, where `target` is an agent and a profile, `value` is `Off` or `On`, and `expected` is the settings file's bytes as read before the question (the app passes the bytes its page read). The CLI and the app call these and nothing else to write a toggle.
 
 ### Who may write: the person only
 
 *   **In the CLI,** both commands run `accept::person_refusal` before reading anything, as `hippo chip write` does ([chips.md](chips.md#who-may-write-the-person-only)): refused under any agent marker in `accept.rs` or without a terminal on stdin and stdout.
 *   **In the app,** through [desktop.md](desktop.md#person-only-actions)'s confirmation sheet, whose confirm button isn't the default, refused in headless mode and under an agent marker. Undo takes the same sheet. The sheet shows the one key, never the file.
-*   **In code,** both functions take an `accept::PersonConfirmed` by value, built only after the person's yes and bound to its action ([chips.md](chips.md#who-may-write-the-person-only)). This design adds two actions: `SkillSet { agent, profile, name, value }` and `SkillUndo { agent, profile }`. A value made for any other action, target or value is refused.
+*   **In code,** both functions take an `accept::PersonConfirmed` by value, built only after the person's yes and bound to its action ([chips.md](chips.md#who-may-write-the-person-only)). This design adds two actions: `SkillSet { agent, profile, name, value }` and `SkillUndo { agent, profile, skill, before, after }`, the last three being the record the question showed. A value made for any other action, target or value is refused, and `skills::undo` refuses when the record it reads under the lock names another skill or other values: `hippo: the undo record for Claude Code (default) changed since you were asked; nothing undone.`
 *   **The guard's self-protection** refuses an agent's call to `hippo skills set` and `hippo skills undo`, and an agent's file write under `$HIPPO_HOME/skills-undo/`, as chips.md has it for `chips-undo/`. It already counts an agent's write to `~/.claude*/settings*.json` as a bypass ([guard.md](guard.md)).
-*   **Known bypasses:** the same two as chips.md's: a pseudo-terminal with the markers removed, and macOS Accessibility ([chips.md](chips.md#known-bypasses-of-the-person-check)). Each write is in the log of writes.
+*   **Known bypasses:** the same two as chips.md's: a pseudo-terminal with the markers removed, and macOS Accessibility ([chips.md](chips.md#known-bypasses-of-the-person-check)). The log of writes records honest use; it is no defence against either.
 
 ### What a write checks, in order
 
@@ -103,9 +111,9 @@ Each refusal writes nothing and says what to do. Everything the write needs is c
 3.  **The file is strict JSON:** an object, with no comments, no trailing commas and no duplicate key. A file that isn't is refused and left alone, saying which: `hippo: ~/.claude/settings.json has a duplicate key "env"; nothing written.` A duplicate key is refused because writing the file back would keep only one of them.
 4.  **The new text is built from the bytes read before the question.** hippo sets or removes `skillOverrides.<name>` in the order-keeping tree `hooks` uses, adding `skillOverrides` at the end of the object when it is absent, and serialises it.
 5.  **Only the one key changes.** hippo parses its own output and compares it with the input's tree: equal except for `skillOverrides.<name>` (and, when hippo added it, `skillOverrides` itself). As a second check, the output's `permissions` value must be identical to the input's. Anything else is a bug, and the write is refused.
-6.  **The lock,** `$HIPPO_HOME/skills-undo/claude-code-<profile>.lock`, taken as chips.md takes a chip's, for at most 5 seconds.
+6.  **The lock,** `$HIPPO_HOME/skills-undo/claude-code-<profile>.lock`, taken as chips.md takes a chip's: `try_lock`, retried every 50 ms for at most 5 seconds. hippo's other writers of the same `settings.json`, `hooks::install_file`, `hooks::uninstall_file` and `SettingsPlan::apply` (the hooks' and the guard's plans), take the same lock when the file is a Claude Code profile's, so a Repair from Settings › Agents and a switch never interleave. They keep their own behaviour otherwise; PR 1 adds the lock to them.
 7.  **Nothing changed since it was read.** The file's bytes now must equal the bytes read before the question (the CLI's read, or the bytes the app's page read). If not: `hippo: ~/.claude/settings.json changed since it was read; nothing written.` So an edit made while the question waited, such as a rule the person added with `/permissions`, is never overwritten.
-8.  **The write,** with chips.md's `util::write_atomic_unique`: a uniquely named temporary file beside the target, created `O_EXCL | O_NOFOLLOW`, synced, given the file's permissions, renamed over it, and the folder synced. Then the undo record and a line in `logs/person-<yyyy-mm>.jsonl` with `action` `skill-set` or `skill-undo` and `target` `claude-code/<profile>/<name>`, and `before` and `after` as the key's values. If the record can't be written, the old record is removed and the command says the change can't be undone.
+8.  **The write,** with chips.md's `util::write_atomic_unique`: a uniquely named temporary file beside the target, created `O_EXCL | O_NOFOLLOW`, synced, given the file's permissions, renamed over it, and the folder synced. Then the undo record and a line in `logs/person-<yyyy-mm>.jsonl` ([The log of writes](#the-log-of-writes)). If the record can't be written, the old record is removed and the command says the change can't be undone.
 
 **Formatting.** Keys keep their order and their values keep their meaning. Whitespace is rewritten with two-space indentation, the rule `hippo hooks install` already uses for the same file (`crates/hippo-core/src/hooks.rs`). Escapes and numbers are written as the JSON parser reads them, so `"é"` comes back as `"é"` and `1.0` may come back as `1`. When the output differs from the input anywhere but the one key, by whitespace or by such a rewrite, the question says "This also reformats the file". Nothing is lost, since check 3 refuses comments and duplicate keys.
 
@@ -115,9 +123,20 @@ Each refusal writes nothing and says what to do. Everything the write needs is c
 
 ### Undo
 
-*   **One level per profile,** in `$HIPPO_HOME/skills-undo/claude-code-<profile>.json`: `{"at": "<RFC 3339 UTC>", "agent": "claude-code", "profile": "<name>", "skill": "<name>", "before": "on" | "off" | "name-only" | "user-invocable-only" | null, "after": <the same set>, "added_parent": true | false}`. `before` is null when the key was absent; `added_parent` is true when the write added `skillOverrides` itself. It holds the one value, never the file: a settings file can hold an API key or a token, and hippo copies none of it. There is no path in the record.
-*   **Undo checks the record before trusting it,** because an agent's file tools can reach hippo's home: the record parses; `agent` and `profile` match the command's, and the file is derived from them by check 1; `before` and `after` are each null or one of the four values, and differ; `skill` passes check 2. Then checks 3 and 4 build the undo from the bytes read before the question: the key's current value must equal `after` (`hippo: skillOverrides.design changed after hippo skills set; nothing undone.`); the key is set to `before`, or removed when `before` is null; and `skillOverrides` is removed too when `added_parent` is true and it is now empty. Check 5 allows exactly that change, then checks 6 to 8 run as for a set, check 7 included, and the record is deleted.
-*   **No redo.** A later `set` in the same profile replaces the record. Records older than 90 days are deleted.
+*   **One level per profile,** in `$HIPPO_HOME/skills-undo/claude-code-<profile>.json`: `{"at": "<RFC 3339 UTC>", "agent": "claude-code", "profile": "<name>", "skill": "<name>", "before": "on" | "off" | null, "after": "off" | null, "added_parent": true | false}`. These are the only values a set can produce: an off replaces absent or `"on"` with `"off"`, and an on replaces `"off"` with absent; `before` is null when the key was absent; `added_parent` is true when the write added `skillOverrides` itself. It holds the one value, never the file: a settings file can hold an API key or a token, and hippo copies none of it. There is no path in the record.
+*   **Undo checks the record before trusting it,** because an agent's file tools can reach hippo's home: the record parses; `agent` and `profile` match the command's, and the file is derived from them by check 1; `before` is null, `"on"` or `"off"`, `after` is `"off"` or null, and they differ (so an undo can never write `"name-only"` or `"user-invocable-only"`, which hippo never sets); `skill`, `before` and `after` equal the proof's `SkillUndo`; `skill` passes check 2. Then checks 3 and 4 build the undo from the bytes read before the question: the key's current value must equal `after` (`hippo: skillOverrides.design changed after hippo skills set; nothing undone.`); the key is set to `before`, or removed when `before` is null; and `skillOverrides` is removed too when `added_parent` is true and it is now empty. Check 5 allows exactly that change, then checks 6 to 8 run as for a set, check 7 against `expected`, and the record is deleted.
+*   **No redo.** A later `set` in the same profile replaces the record. Records older than 90 days are deleted by `skills::sweep`, called from `hook_log::sweep`; it never deletes a `*.lock`.
+
+### The log of writes
+
+This design amends chips.md's [The log of writes](chips.md#the-log-of-writes), the log's only definition, by adding two rows to its table of actions, in the same pull request:
+
+| `action` | `target` | Its own fields |
+|---|---|---|
+| `skill-set` | `claude-code/<profile>/<skill>` | `value_before`: the key's value before, `"on"`, `"off"` or null for absent; `value_after`: `"off"` or null |
+| `skill-undo` | `claude-code/<profile>/<skill>` | `value_before` and `value_after`, the same shapes, for the undo itself |
+
+The field names differ from the chip actions' `chip_before` and `chip_after`, so no field changes meaning with `action`. A reader that knows only the chip actions skips these lines, by the log's rule for unknown actions.
 
 ### What a running session sees
 
@@ -137,12 +156,12 @@ Designed here so the 1.x work starts from it; not built in 1.0.
 
 ## Security model
 
-*   **The rule today.** hippo-1.0.md's invariant 7 ends: "Permission and settings files are never written." It sits in the invariant about `agent_files::apply`. Other code in `main` already writes agents' settings files: `hooks::install_file` and `hooks::uninstall_file` (hippo's own hooks, in each profile's `settings.json`, a workspace's `.claude/settings.local.json`, Codex's `hooks.json` and the other agents' hook files), the guard's install and remove plans (`hooks::guard_plan`, `hooks::guard_remove_plan`), and the cleanup of hippo's own leftover project copies (`hooks::remove_project_copies`). So the sentence describes what `agent_files::apply` may write, and the invariant as written is already false.
+*   **The rule today.** hippo-1.0.md's invariant 7 ends: "Permission and settings files are never written." It sits in the invariant about `agent_files::apply`. Other code in `main` already writes agents' settings and configuration files: `hooks::install_file` and `hooks::uninstall_file` (hippo's own hooks, in each profile's `settings.json`, a workspace's `.claude/settings.local.json`, Codex's `hooks.json` and the other agents' hook files); `SettingsPlan::apply` (`GuardPlan` is the same type), which writes the plans `hooks::plan_*`, `guard_plan` and `guard_remove_plan` build; the cleanup of hippo's own leftover project copies (`hooks::remove_project_copies`); and `hippo mcp install --write` (`cmd/mcp/install.rs`, `merge`), which adds hippo's MCP-server entry to Cursor's, Claude Desktop's, Gemini CLI's, Windsurf's, Zed's, VS Code's and Claude Code's MCP configuration. So the sentence describes what `agent_files::apply` may write, and the invariant as written is already false.
 *   **The amendment, made in hippo-1.0.md by this pull request.** Invariant 7's last sentence becomes:
 
-    > `agent_files::apply` writes no permission or settings file. An agent's settings or hooks file is written only by: `hooks::install_file` and `hooks::uninstall_file`, for hippo's own hook entries; `hooks::guard_plan` and `hooks::guard_remove_plan`, for hippo's guard entry; `hooks::remove_project_copies`, for hippo's own unedited project copies; and `skills::set` and `skills::undo`, for the one key `skillOverrides.<name>` in a Claude Code profile's `<profile>/settings.json`, for the person only ([skill-toggles.md](skill-toggles.md)). No path writes an agent's permission rules, and a new writer or a new key needs a design that amends this list.
+    > `agent_files::apply` writes no permission or settings file. An agent's settings, hooks or MCP configuration file is written only by: `hooks::install_file` and `hooks::uninstall_file`, for hippo's own hook entries; `SettingsPlan::apply`, for the hook and guard entries its plans name; `hooks::remove_project_copies`, for hippo's own unedited project copies; `hippo mcp install --write` (`cmd/mcp/install.rs`), for hippo's own MCP-server entry; and `skills::set` and `skills::undo`, for the one key `skillOverrides.<name>` in a Claude Code profile's `<profile>/settings.json`, for the person only ([skill-toggles.md](skill-toggles.md)). No path writes an agent's permission rules, and a new writer or a new key needs a design that amends this list.
 
-    The same pull request changes hippo-1.0.md's table of agent files ("Permissions and settings … Never touched") to "Never touched by the memory pass; written only by the paths invariant 7 lists", and adds `chip write|undo` and `skills set|undo` to its list of person-only commands.
+    The same pull request changes hippo-1.0.md's table of agent files ("Permissions and settings … Never touched") to "Never touched by the memory pass; written only by the paths invariant 7 lists", adds `chip write|undo` and `skills set|undo` to its list of person-only commands, narrows the two sentences that call `agent_files::apply` and `agent_files.rs` the only writer of an agent's file to "of an agent's memory file", and rewords the residual-risk line so the write log is a record of honest use and the digest is named as 1.x.
 *   **Where else the invariant lives.** hippo-1.0.md says invariant 7 is added to `docs/site/src/architecture.md` and `AGENTS.md` by Stage 9, and neither has it yet. This design's code pull request adds invariant 7, in the amended text, to both if Stage 9 hasn't landed, or amends it there if it has.
 *   **What an agent could do with this path:** nothing it can't do alone. The commands refuse agents, the guard refuses the commands and `skills-undo/`, and undo trusts nothing in its record that it can't check. An agent that writes `settings.json` with its own file tools could already change any key there, permissions included; the guard already counts that as a bypass, and the agent's own permission prompt is the other check.
 *   **What a toggle can do:** hide or show one of the person's own skills. It grants no tool, runs nothing and sends nothing. The worst case is a skill the person meant to keep is hidden until they turn it on again.
@@ -150,9 +169,10 @@ Designed here so the 1.x work starts from it; not built in 1.0.
 
 ## Formats this touches
 
-*   **New:** `$HIPPO_HOME/skills-undo/` (0700, files 0600), holding records and locks; two actions in chips.md's `logs/person-<yyyy-mm>.jsonl`; the commands `hippo skills`, `hippo skills set` and `hippo skills undo`.
+*   **New:** `$HIPPO_HOME/skills-undo/` (0700, files 0600), holding records and locks; the commands `hippo skills`, `hippo skills set` and `hippo skills undo`.
+*   **Amended:** chips.md's `logs/person-<yyyy-mm>.jsonl` gains the actions `skill-set` and `skill-undo` ([The log of writes](#the-log-of-writes)).
 *   **Written, not owned:** one key, `skillOverrides.<name>`, in a Claude Code profile's `settings.json`. Its format is Claude Code's.
-*   **Unchanged:** every hippo record format.
+*   **Unchanged:** every other hippo record format.
 
 ## Alternatives Considered
 
@@ -196,11 +216,12 @@ Designed here so the 1.x work starts from it; not built in 1.0.
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Claude Code renames or drops `skillOverrides` | A toggle does nothing | The version check and the citation; a later Claude Code version that drops it is found by the PR's test on the installed version and by the person seeing no effect. A version that ignores an unknown key keeps the rest of the file (fixed in 2.1.121) |
+| Claude Code renames or drops `skillOverrides` | A toggle does nothing | The version check and the citation; a later Claude Code version that drops it is found by the PR's test on the installed version and by the person seeing no effect. Below 2.1.129 hippo doesn't write the key at all |
 | A repository or managed setting overrides the profile's value | The page shows "off" while a session sees "on" | The row says the value is the profile's |
 | Reformatting the file surprises the person | A diff in a file they keep in git | The question says when it reformats; the rule is the one `hooks install` already applies to the same file |
 | Claude Code saves the file during hippo's write | One of the two edits is lost | Check 7 under the lock; the window left is one small write and two syncs |
-| An agent edits an undo record | The person's undo writes the agent's value | Undo derives the file itself, checks every field, and shows the change before the question; the guard protects `skills-undo/` |
+| An agent edits an undo record | The person's undo writes the agent's value | Undo derives the file itself, allows only the values a set produces, and applies only the record the question showed (`SkillUndo`); the guard protects `skills-undo/` |
+| The app finds no `claude` or a slow one | Every switch is read-only | The fixed install paths, then the login shell, each with a 2-second timeout; the page says which binary it checked, or why none |
 
 ## Detailed Implementation Plan
 
@@ -210,8 +231,11 @@ Stacked on chips.md's PR 8, which adds `PersonConfirmed`, `util::write_atomic_un
 
 | File | Change |
 |---|---|
-| `crates/hippo-core/src/skills.rs` | New. `installed(&AgentDirs)`, the read path desktop.md names, with each skill's name rule and value; `claude_version()`; `set` and `undo` with the checks above, reusing `hooks`' order-keeping tree and `hooks::write_target` |
-| `crates/hippo-core/src/skills/tests.rs` | Each check: a symlinked file (written through, the link kept), a link to a missing folder (refused, nothing created), a FIFO, a missing file (created), comments, a trailing comma, a duplicate key, a changed file, a plugin skill, a name not found, a name that differs from its folder; the output differs only in the one key; `permissions` identical; reformatting reported; each of the four values shown as the table says; on removes the key; a no-op writes nothing; undo of an absent key removes it, and `added_parent` removes the emptied object; undo refuses an edited record (another profile, a bad value, `before` equal to `after`) and a later change; the version check below 2.1.129 and with no `claude` |
+| `crates/hippo-core/src/skills.rs` | New. `installed(&AgentDirs)`, the read path desktop.md names, with each skill's name rule and value; `claude_binary()` and `claude_version()`, with the lookup order and 2-second timeouts above; `set` and `undo` with the checks above, reusing `hooks`' order-keeping tree and `hooks::write_target`; `sweep` for records over 90 days, never a `*.lock` |
+| `crates/hippo-core/src/hooks.rs` | `install_file`, `uninstall_file` and `SettingsPlan::apply` take the profile lock when the file is a Claude Code profile's `settings.json` |
+| `crates/hippo-core/src/hook_log.rs` | `sweep` also calls `skills::sweep` |
+| `crates/hippo-core/src/person_log.rs` | The `skill-set` and `skill-undo` line types, from chips.md's PR 8 module |
+| `crates/hippo-core/src/skills/tests.rs` | Each check: a symlinked file (written through, the link kept), a link to a missing folder (refused, nothing created), a FIFO, a missing file (created), comments, a trailing comma, a duplicate key, a changed file, a plugin skill, a name not found, a name that differs from its folder; the output differs only in the one key; `permissions` identical; reformatting reported; each of the four values shown as the table says; on removes the key; a no-op writes nothing; undo of an absent key removes it, and `added_parent` removes the emptied object; undo refuses an edited record (another profile, `"name-only"`, `before` equal to `after`), a record replaced after the question (another skill), and a later change; the version check below 2.1.129, with no `claude`, with a `claude` that sleeps past the timeout, and finding `claude` only through the login shell; a hook install during a toggle waits for the lock |
 | `crates/hippo-core/src/accept.rs` | The `SkillSet` and `SkillUndo` actions |
 | `crates/hippo/src/cmd/skills.rs`, `main.rs` | `hippo skills [--json]`, `set` and `undo`, in the order chips.md gives for `chip write` |
 | `crates/hippo/tests/skills_toggle.rs` | End to end on a temporary profile: refused under each agent marker in `accept.rs`, and without a terminal |
@@ -219,7 +243,7 @@ Stacked on chips.md's PR 8, which adds `PersonConfirmed`, `util::write_atomic_un
 | `docs/site/src/architecture.md`, `AGENTS.md` | Invariant 7 in its amended text ([Security model](#security-model)) |
 | `docs/site/src/commands.md`, `docs/is-it-safe.md`, `CHANGELOG.md` | The commands, and the one key hippo may write in a Claude Code settings file |
 
-This design's own pull request changes only `docs/designs/skill-toggles.md` and `docs/designs/hippo-1.0.md` (invariant 7, the agent-files table and the person-only list).
+This design's own pull request changes `docs/designs/skill-toggles.md`, `docs/designs/chips.md` (the two log actions) and `docs/designs/hippo-1.0.md` (invariant 7, the agent-files table, the person-only list, the two "only writer" sentences and the residual-risk line).
 
 ### In 1.x
 
