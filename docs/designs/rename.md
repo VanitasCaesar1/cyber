@@ -272,7 +272,7 @@ A new detector then can't forget the other name. Printed messages (`format!("hip
 | `CYBER_HOME` | Read first | `HIPPO_HOME`, read second, through 1.x |
 | `CYBER_INSTALL_DIR`, `CYBER_VERSION`, `CYBER_BASE_URL`, `CYBER_INSTALL_OS`, `CYBER_INSTALL_ARCH` (`install.sh`) | Read first | the `HIPPO_*` forms, read second |
 | `HIPPO_BASE_URL` read by the binary for the app's download (in the app's open pull requests) | `CYBER_BASE_URL` first | `HIPPO_BASE_URL` second |
-| `CYBER_CHIP` (the launcher's variable, `scorecard.md`, in review in [#227](https://github.com/VanitasCaesar1/hippo/pull/227)) | New | None: no release shipped `HIPPO_CHIP`, so it gets no fallback. scorecard.md's PR 2 is amended to match. |
+| `CYBER_CHIP` (one standing default chip for everything a launcher starts, `scorecard.md`, in review in [#227](https://github.com/VanitasCaesar1/hippo/pull/227)) | New | None: no release shipped `HIPPO_CHIP`, so it gets no fallback, as scorecard.md's PR 2 already says. |
 | `HIPPO_RUNNER` (`model.rs:489`: set on every model run hippo starts, so its hooks stand aside) | **Kept**, read and written under this name through 1.x | It passes between processes that may be different versions, so a 0.9.0 parent and a 1.0 hook must agree. Phase 2 sets both and reads either. |
 | Set only by tests, demos and scripts: `HIPPO_BIN`, `HIPPO_DEMO_WS`, `HIPPO_DIST_DIR`, `HIPPO_GUARD_EVAL_HOME`, `HIPPO_STUB_*`, `HIPPO_TEST_*`, `HIPPO_TRIAL_*`, the state-database override in `rollup/t3.rs:15`, the app's download timeouts | Unchanged in 1.0 | Renamed with the crates in phase 2, with no fallback: people don't set them |
 
@@ -413,7 +413,7 @@ Back to 0.9.0. In phase 1 no entry names `cyber`, so the way back is the home, t
 
         *   **If it stops,** `~/.hippo` holds something. Often it is only what a stale 0.9.0 guard check wrote (`guard/compiled.json`, `accepted/`). The person moves it aside (`mv ~/.hippo ~/.hippo.aside`) and runs the step again.
         *   **The link is harmless to 1.0,** which may still run until step 3. The rule finds `~/.hippo` set up through the link, which is the same folder.
-        *   **What 0.9.0 then sees** is the whole 1.0 home at its own default: `config.toml`, the index, notes, guard rules, logs, plus files 0.9.0 ignores (chips' state, the Scorecard's key).
+        *   **What 0.9.0 then sees** is the whole 1.0 home at its own default: `config.toml`, the index, notes, guard rules, logs, plus what 0.9.0 ignores (chips' state, and the `chip_defaults` and `scorecard_holdout` keys in `config.toml`).
     *   **A home set by `CYBER_HOME`.** Set `HIPPO_HOME` to the same folder wherever `CYBER_HOME` is set: the shell profile, and any agent launched with it. Launchd jobs already carry both ([The home](#the-home)).
 3.  **Remove the link, then replace the binary, in that order,** so `cyber` never points at 0.9.0:
     *   **with the script:** `curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.sh | CYBER_VERSION=0.9.0 sh`. 1.0's script, given a version before 1.0, does steps 2 and 3 itself:
