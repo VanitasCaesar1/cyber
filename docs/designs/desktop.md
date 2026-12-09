@@ -68,7 +68,7 @@ Joining a team comes in 1.x, with the hub. 1.0 has no screen for it.
 | **Memory** | Rules only, in the states In use, Waiting and Retired, with their evidence, keep, edit and keep, dismiss and undo | Facts, decisions, open work, Stale and proposals (memory beyond corrections) |
 | **Loadout** | The socket board, the editor, saving and undoing a chip through the confirmation sheet, each chip's size against the cap | (none) |
 | **Search** | Rules, notes and sessions, each session with its chip | Memory items |
-| **Settings** | General (launch at login, appearance), Agents, Learning (the model command), Schedule, Instincts, chips and skills (the base, the holdout, chips, and Claude Code's and Codex's user and plugin skills; read only), Advanced | The menu-bar switch and Run Welcome again; Memory sources; automatic keeping; the nightly call budget; Backup; changing the holdout from the app; a launcher's provider-instance settings; repository skills and other agents' skills; the skills a chip expects |
+| **Settings** | General (launch at login, appearance), Agents, Learning (the model command), Schedule, Instincts, chips and skills (the base, the holdout, chips, Claude Code's and Codex's skills, and the switch for Claude Code's personal skills), Advanced | The menu-bar switch and Run Welcome again; Memory sources; automatic keeping; the nightly call budget; Backup; changing the holdout from the app; a launcher's provider-instance settings; Codex's skill switch; repository skills and other agents' skills; the skills a chip expects |
 | **Activity** | Not in 1.0 | Activity, with the digest |
 | **The menu-bar item** | Not in 1.0; closing the window quits the app | The menu-bar item |
 | **Flows** | F3 (its 1.0 path), F4, F6, F9 (rules only), F11, F12 | F1, F2, F5, F7, F8, F10 |
@@ -439,7 +439,7 @@ The last section. A tile with the section list sits on the left; the chosen sect
 | | **Run now** | Button | `hippo dream`, the nightly job's own command |
 | **Backup** (1.x) | The repository, the last snapshot and its result, whether the key is stored | Read only | `hippo backup status` |
 | | **Back up now**, **Check**, **New recovery key…**, **Change destination…** | Buttons; the last two take the confirmation sheet | `hippo backup`, `hippo check`, `hippo backup rekey`, `hippo backup setup` |
-| **Instincts, chips and skills** | Its own page, below | Read only, except through the Loadout's write path | [Below](#instincts-chips-and-skills) |
+| **Instincts, chips and skills** | Its own page, below | Read only, except the Loadout's write path and the skill switch, each behind the confirmation sheet | [Below](#instincts-chips-and-skills) |
 | **Advanced** | `$HIPPO_HOME`'s path, size and free space; the path to `config.toml` | Read only | `hippo doctor` |
 | | **Open in editor** | Button | Opens `config.toml` in the default text editor |
 | | **Copy diagnostics** | Button | `hippo doctor --json`, with paths under the home folder written as `~` and never a key |
@@ -462,8 +462,9 @@ One Settings page for what every session starts with. **Instincts** is the page'
  │   △ A architect   9 120 / 9 000 B   Over the cap                       │
  │   Launchers set HIPPO_CHIP=<name>                          [ COPY ]    │
  │ SKILLS · 14                                                            │
- │   design          your skills folder   Claude Code (default, work)     │
- │   review          plugin review-kit    Claude Code (default)           │
+ │   design     your skills folder  Claude Code (default)   (●) ON         │
+ │   review     plugin review-kit   Claude Code (default)   COPY COMMAND   │
+ │   release    ~/.agents/skills    Codex                   1.x            │
  └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -488,20 +489,21 @@ The number needed is scorecard.md's estimate from the window's own pooled data, 
 *   **No default chip.** Neither chips.md nor scorecard.md has one: a session with no `chip:` line, no variable and no ask runs on the base alone. The page shows none.
 *   **A launcher's provider-instance settings (1.x).** A helper that prints, for each chip, the settings of a T3 Code provider instance that starts its agent with `HIPPO_CHIP` set waits for 1.x: T3 Code documents no field that sets an agent's environment per provider instance, and hippo doesn't describe another program's settings from an undocumented file. In 1.0 the Launchers row gives the variable, and the launcher's own documentation says where it goes.
 
-**Skills.** Each installed skill, read from the agents' own skill folders. This is a read path only: hippo never writes, moves or links a skill.
+**Skills.** Each installed skill, read from the agents' own skill folders, and for Claude Code's personal skills a switch that turns one on or off for a profile. The switch writes the agent's own settings, so it has its own design, [skill-toggles.md](skill-toggles.md); this page only follows it.
 
-| Agent | Folders read | "Comes from" | Seen by |
-|---|---|---|---|
-| Claude Code | `<profile>/skills/*/SKILL.md`, for each profile above | Your skills folder | That profile |
-| Claude Code | `<installPath>/skills/*/SKILL.md` for each plugin in `<profile>/plugins/installed_plugins.json` | Plugin `<name>` | Each profile whose `settings.json` sets `enabledPlugins["<id>"]` to true, the check `hooks` already makes for hippo's own plugin |
-| Codex | `$CODEX_HOME/skills/*/SKILL.md`, else `~/.codex/skills/*/SKILL.md` | Your skills folder | Codex |
+| Agent | Folders read | "Comes from" | Seen by | Switch in 1.0 |
+|---|---|---|---|---|
+| Claude Code | `<profile>/skills/*/SKILL.md`, for each profile above | Your skills folder | That profile | **On or off** ([skill-toggles.md](skill-toggles.md#per-agent)): writes `skillOverrides.<name>` in the profile's `settings.json` |
+| Claude Code | `<installPath>/skills/*/SKILL.md` for each plugin in `<profile>/plugins/installed_plugins.json` | Plugin `<name>` | Each profile whose `settings.json` sets `enabledPlugins["<id>"]` to true, the check `hooks` already makes for hippo's own plugin | None: Claude Code has no per-skill switch for a plugin's skills. The row shows `claude plugin disable <plugin>@<marketplace>`, which turns the whole plugin off, with **Copy** |
+| Codex | `~/.agents/skills/*/SKILL.md`, Codex's user skills folder ([Codex docs](https://developers.openai.com/codex/skills)) | Your skills folder | Codex, and OpenCode, which reads the same folder | None in 1.0; Codex's switch is designed in skill-toggles.md for 1.x |
 
 *   **What is read:** the folder's name and, from `SKILL.md`'s frontmatter, `name` and `description` only. The rest of the file is never read. A folder without `SKILL.md` isn't a skill. A linked folder is followed once, and its target is shown under "comes from".
-*   **One row per skill name,** with every source and every agent and profile that sees it. A name found in two places shows both.
-*   **The PR cites each folder** from the agent's own documentation. A folder it can't cite is left out, not guessed.
-*   **In 1.x:** skills in a repository (`.claude/skills/` and Codex's repository folder), and Gemini CLI's and OpenCode's skill folders.
+*   **One row per skill name and source,** with every agent and profile that sees it.
+*   **The switch** is person-only: it opens the confirmation sheet, with Undo in the toast and on the row while skill-toggles.md's undo record exists. The sheet names the file and the key ("Turn off design for Claude Code (default): sets `skillOverrides.design` to `"off"` in `~/.claude/settings.json`"), says when the file will be reindented, and says what a running session sees: "New Claude Code sessions in default use this. A running session may change too; a skill it already loaded stays loaded." A file changed since the page read it is refused, not overwritten. No switch writes a permission rule, and none moves, renames or edits a skill.
+*   **OpenCode's skills** are read-only: its only per-skill switch is a permission rule ([skill-toggles.md](skill-toggles.md#per-agent)). Its own folders are listed in 1.x.
+*   **In 1.x:** Codex's switch; skills in a repository (`.claude/skills/`, `.agents/skills/`); OpenCode's and Gemini CLI's own folders.
 *   **Which chips expect which skills (1.x).** chips.md gives a chip no frontmatter and no way to name the skills it expects, so in 1.0 the page doesn't guess from the chip's words, and there is no "expected but missing" state. A chip's expected skills need a field in the chip file, which changes a file format and so needs its own design; it is not added to [Writing a chip](chips.md#writing-a-chip) because the tag is two days away. When it comes, this page lists each chip's expected skills with "missing" for any no agent can see.
-*   **Model and CLI:** `skills::installed(&AgentDirs)` in `hippo-core`, read-only, and its CLI twin `hippo skills [--json]`, added by the app's pull request that adds this page.
+*   **Model and CLI:** `skills::installed`, `skills::set` and `skills::undo` in `hippo-core`, and `hippo skills [--json]`, `hippo skills set` and `hippo skills undo`, from skill-toggles.md's PR 1.
 
 ### Menu-bar item
 
@@ -559,10 +561,10 @@ Static mockups of the screens above, drawn in HTML with the tokens below and syn
 
 The parent names the commands only the person may run, and requires the person's confirmation for each. The app is the person, but anything that can drive the app (an agent with Accessibility permission, a headless render, a URL) must not be.
 
-*   **The actions the app exposes:** keep, edit-and-keep, dismiss and undo of a rule or item; saving a chip and undoing a save; and, in 1.x, `Propose` on a source, apply a proposal, automatic keeping on, set up or change the backup, a new recovery key, forget.
+*   **The actions the app exposes:** keep, edit-and-keep, dismiss and undo of a rule or item; saving a chip and undoing a save; turning a skill on or off and undoing it; and, in 1.x, `Propose` on a source, apply a proposal, automatic keeping on, set up or change the backup, a new recovery key, forget.
 *   **Keep, dismiss and undo** take one click, with Undo in the toast. They loosen nothing that the agent path in the CLI doesn't already allow for asked lessons, and each is reversible.
-*   **Saving a chip and undoing a save** take the confirmation sheet ([Saving and undoing a chip](#saving-and-undoing-a-chip)). A chip is an instruction to every later session, so its write is guarded like the actions below it, not like keep; the CLI's `hippo chip write` and `hippo chip undo` refuse agents the same way.
-*   **The rest take a confirmation sheet** whose confirm button is not the default (Return and Space don't press it) and names the action ("Turn on proposals", "Apply 2 edits", "Forget"). Only that button's handler builds the `hippo-core` value that proves the person (`PersonConfirmed`), the same value the CLI builds after its terminal check; `chips::write`, `chips::undo`, `agent_files::apply` and the other person-only functions take nothing else. `PersonConfirmed` comes with chips.md's PR 8, with the terminal's constructor; the app's first pull request adds the sheet's, and a test lists every caller of each.
+*   **Saving a chip and undoing a save** take the confirmation sheet ([Saving and undoing a chip](#saving-and-undoing-a-chip)). A chip is an instruction to every later session, so its write is guarded like the actions below it, not like keep; the CLI's `hippo chip write` and `hippo chip undo` refuse agents the same way. **A skill's switch** takes the sheet too, since it writes a file hippo doesn't own ([skill-toggles.md](skill-toggles.md)).
+*   **The rest take a confirmation sheet** whose confirm button is not the default (Return and Space don't press it) and names the action ("Turn on proposals", "Apply 2 edits", "Forget"). Only that button's handler builds the `hippo-core` value that proves the person (`PersonConfirmed`), the same value the CLI builds after its terminal check; `chips::write`, `chips::undo`, `skills::set`, `skills::undo`, `agent_files::apply` and the other person-only functions take nothing else. `PersonConfirmed` comes with chips.md's PR 8, with the terminal's constructor; the app's first pull request adds the sheet's, and a test lists every caller of each.
 *   **Refused, with a sentence saying why:** every person-only action when the app was started with an agent marker in its environment (`CLAUDECODE`, Codex's and the plugins' variables, `HIPPO_RUNNER`), and in headless mode.
 *   **No URL scheme.** The app registers none, so no link can act in it.
 *   **Residual risk.** A process with macOS Accessibility permission can press the confirm button, as an agent with a pseudo-terminal can type into the CLI. The digest records every person-only change, which is the remaining defence.
@@ -707,9 +709,10 @@ One tone for the whole app: **crisp**, because hippo is a work tool. Sheets spri
     | Welcome's steps | `onboard::*` | `hippo setup` |
     | Save a chip, new or changed (person-only) | `chips::write` | `hippo chip write <name> --from <file>` |
     | Undo a chip's last save, a delete for a new chip (person-only) | `chips::undo` | `hippo chip undo <name>` |
+    | Turn a Claude Code personal skill on or off, and undo it (person-only) | `skills::set`, `skills::undo` | `hippo skills set <name> on|off --agent claude-code --profile <p>`, `hippo skills undo` ([skill-toggles.md](skill-toggles.md)) |
 
-    The commands this table names that the CLI lacks today (`hippo memory keep|dismiss|retire`, `hippo lessons auto off`, `hippo backup confirm-stored`) are added by the child design that owns their area, in 1.x. `hippo chip write` and `hippo chip undo` are chips.md's PR 8 ([Writing a chip](chips.md#writing-a-chip)). The app doesn't change the holdout; `scorecard_holdout` is [scorecard.md](scorecard.md)'s, set in a terminal.
-*   **App preferences** (appearance, and in 1.x the menu-bar switch) live in one file, the app's macOS preferences domain. It is the only thing the app writes outside `hippo-core`, enforced as `app/clippy.toml` enforces today's rule.
+    The commands this table names that the CLI lacks today (`hippo memory keep|dismiss|retire`, `hippo lessons auto off`, `hippo backup confirm-stored`) are added by the child design that owns their area, in 1.x. `hippo chip write` and `hippo chip undo` are chips.md's PR 8 ([Writing a chip](chips.md#writing-a-chip)); `hippo skills`, `set` and `undo` are skill-toggles.md's PR 1. The app doesn't change the holdout; `scorecard_holdout` is [scorecard.md](scorecard.md)'s, set in a terminal.
+*   **App preferences** (appearance, and in 1.x the menu-bar switch) live in one file, the app's macOS preferences domain. It is the only thing the app writes outside `hippo-core`; a skill's switch writes an agent's settings through `hippo-core`, never from the app's own code, enforced as `app/clippy.toml` enforces today's rule.
 *   **A test** compares the app's calls into `hippo-core` with this table and with the CLI's own calls: every function the app calls to write must have a CLI caller.
 
 ### Long jobs
@@ -752,7 +755,7 @@ The new app aims at no more than 15 000 lines of Rust in `app/`, reported in the
 
     Welcome, the menu-bar panel and the backup, proposal and forget sheets are rendered with the 1.x pull requests that add them.
 *   **Element-tree assertions that protect behaviour:** the status sentence exists and is a heading; every count is a link; every In use row has Undo and every Waiting row has Keep and Dismiss; every person-only action's confirm button is not the default; no person-only action is enabled in headless mode; the recovery key's words appear in no element's value; every socket has a state line in words; every cap fraction has both numbers; the Scorecard shows no rate, ratio or verdict; every chip shown has its letter and an accessible name; no chip mark uses a colour other than the text colour; saving and undoing a chip are refused in headless mode and under an agent marker.
-*   **Write tests,** in Rust, against a temporary home: the app's save calls `chips::write` with the bytes it opened, so a file changed on disk is refused; an undo of a new chip deletes it; with no chips folder nothing is written; a text over the cap never reaches the write.
+*   **Write tests,** in Rust, against a temporary home: the app's save calls `chips::write` with the bytes it opened, so a file changed on disk is refused; an undo of a new chip deletes it; with no chips folder nothing is written; a text over the cap never reaches the write; a skill's switch calls `skills::set` with the bytes the page read, and a plugin's skill has no switch.
 *   **Style checks,** reported but not blocking: no lime text on a light background, at most one lime primary button per screen.
 *   **The PNGs** are kept as CI artifacts and attached to pull requests that change a screen.
 
@@ -772,6 +775,7 @@ The new app aims at no more than 15 000 lines of Rust in `app/`, reported in the
 | The Scorecard later says chips don't help | The Loadout edits something that goes back to one text file | The Loadout is a thin layer over `chips::list`, `write` and `undo`; if chips go, it goes with them, and the rest of the app doesn't depend on it |
 | The Loadout depends on chips.md's PR 6 and PR 8 and scorecard.md's PR 4 | The app is ready before the engine work it reads | Each screen part names the PR it reads ([What the app reads and writes](#what-the-app-reads-and-writes)); a part whose PR isn't merged by the tag shows nothing rather than a guess (no session counts, no chip in Search, no Scorecard tile) |
 | An agent writes a chip with its own file tools | Instructions to every later session without the person | Named as a known limit in chips.md. The socket shows the new size and state at once, and Undo can't reverse it, since chips.md's undo refuses a chip that changed after the last save |
+| A skill's switch writes an agent's settings file | A broken or changed `settings.json` for Claude Code | The write path is its own design, [skill-toggles.md](skill-toggles.md): one key, the bytes compared before writing, `permissions` checked unchanged, Undo of the one value, person-only |
 | A chip is renamed or deleted in Finder | A `chip:` line or a launcher's variable names a chip that no longer exists; an undo record points at a name with no file | Sessions get chips.md's no-such-chip line; the socket disappears; Undo last save is offered only while the record's `after` matches the file, so it isn't offered |
 
 --------------------------------------------------------------------------------
@@ -889,10 +893,11 @@ Settled by the maintainer on 2026-12-10:
 
 17. **1.0 is tagged within two days.** The app ships what [What 1.0 ships](#what-10-ships) lists; Welcome, Activity, the menu-bar item, backup, automatic keeping, proposals, the digest and notarisation come in 1.x.
 18. **The Loadout edits chips in 1.0,** with the smallest write path: person-only, with Undo, and an agent's own file writes named as a known limit.
-19. **Settings has a page for Instincts, chips and skills** in 1.0 ([Instincts, chips and skills](#instincts-chips-and-skills)).
+19. **Settings has a page for Instincts, chips and skills** in 1.0 ([Instincts, chips and skills](#instincts-chips-and-skills)), with a switch on each skill where the agent has a documented one.
 
 Settled with this revision, for the maintainer to confirm:
 
 20. **The Scorecard shows counts only in 1.0;** its verdict comes in 1.x, with scorecard.md's.
 21. **The skills a chip expects, and a launcher's provider-instance settings, wait for 1.x;** neither has a field or a documented format to read in 1.0.
 22. **A chip's letter and glyph come from its name alone,** so they never change when another chip is added.
+23. **Skill switches in 1.0 cover Claude Code's personal skills only,** through [skill-toggles.md](skill-toggles.md); Codex's comes in 1.x, plugin skills show Claude Code's own plugin command, and OpenCode's stay read-only.
