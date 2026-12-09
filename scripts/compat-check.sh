@@ -21,7 +21,8 @@
 #   4. A file whose size and date do not move: NEW ingests it, OLD ingests a
 #      same-length edit, the bytes are put back, NEW ingests. The index must
 #      equal a fresh `ingest --full`: whatever NEW remembers about the file
-#      from its own ingest cannot hide what OLD wrote in between.
+#      from its own ingest cannot hide what OLD wrote in between. It runs only
+#      when OLD is older than 0.9.0: from 0.9.0 OLD skips that file too.
 #
 # In scenarios 1 and 2 one transcript is deleted after the first ingest and
 # another is changed, as on a real machine (an index keeps sessions whose
@@ -183,6 +184,16 @@ reads() {
 }
 
 echo "old: $("$OLD" --version)   new: $("$NEW" --version)"
+# Scenario 4 needs an OLD that indexes every changed file. From 0.9.0, ingest
+# also skips a file whose size, date and inode did not move, so OLD leaves the
+# edit alone and the scenario has nothing to test.
+old_version=$("$OLD" --version | awk '{print $2}')
+case $old_version in
+  [0-9]*.[0-9]*.[0-9]*) ;;
+  *) fail "cannot read the old hippo's version from: $("$OLD" --version)" ;;
+esac
+lower=$(printf '%s\n0.9.0\n' "$old_version" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)
+if [ "$lower" = 0.9.0 ]; then old_skips_unchanged=yes; else old_skips_unchanged=no; fi
 
 echo "1. new writes, old reads"
 mk one
@@ -228,6 +239,11 @@ same_recall fresh "incremental result equals a fresh --full" "$NEW" "$root/three
 step "ok"
 
 echo "4. a file whose size and date do not move: new, old edits it, new"
+if [ "$old_skips_unchanged" = yes ]; then
+  step "skipped: hippo $old_version also skips a file whose size and date did not move"
+  echo "compat-check: all scenarios passed"
+  exit 0
+fi
 mk four
 f=$root/four/tr/claude-code/eval-02.jsonl
 grep -q thumbnail "$f" || fail "fixture eval-02 no longer mentions thumbnail"

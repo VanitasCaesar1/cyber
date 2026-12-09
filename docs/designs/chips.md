@@ -122,7 +122,7 @@ hook log line + {chip, chip_via} --> hippo stats chips, hippo xray
 | `restored` | Re-added at compaction or resume | hook log |
 | `refused` | A prompt named a different chip after one was loaded | hook log |
 | `over-cap` | The named chip is larger than 9 000 bytes | hook log |
-| `unreadable` | The named chip isn't a regular file, is empty, isn't UTF-8 text, or can't be read | hook log |
+| `unreadable` | The named chip isn't a regular file, is empty, or isn't UTF-8 text | hook log |
 | `no-such-chip` | No chip has that name | hook log |
 
 The hook log's `chip` field holds the chip's name when the chip exists, and is absent otherwise; `chip_via` says what happened. A name as typed is never logged unless it is an existing chip.
@@ -144,7 +144,7 @@ The hook log's `chip` field holds the chip's name when the chip exists, and is a
 | none | not a chip line | today's only | none | (absent) |
 | none | `chip: X`, X fits | header, X, then today's | X, `named` | `X` / `named` |
 | none | `chip: X`, X over cap | miss line, then today's | none | `X` / `over-cap` |
-| none | `chip: X`, X not a regular file, empty, not UTF-8 or not readable | miss line, then today's | none | `X` / `unreadable` |
+| none | `chip: X`, X not a regular file, empty or not UTF-8 | miss line, then today's | none | `X` / `unreadable` |
 | none | `chip: Y`, no such chip | miss line, then today's | none | (absent) / `no-such-chip` |
 | X | not a chip line, or `chip: X` | today's only | X | (absent) |
 | X | `chip: Y` | refusal line, then today's | X | `X` / `refused` |
@@ -159,8 +159,7 @@ Every miss gives one line to the model and, where the agent can show it, the sam
 
 *   `hippo: no chip named crafts. Chips: architect, craft, ops (hippo chip list).`
 *   `hippo: chip craft is 11 204 bytes, over the 9 000-byte cap; not loaded. Shorten $HIPPO_HOME/chips/craft.md.`
-*   `hippo: chip craft is not a regular file; not loaded. Make $HIPPO_HOME/chips/craft.md a plain file.` The other unreadable cases say what is wrong and how to fix it the same way: "is empty; not loaded. Write the chip into …", "is not UTF-8 text; not loaded. Save … as UTF-8 text.", "could not be read; not loaded. Check that you can read …."
-*   A name that isn't a chip name is never repeated back: `hippo: no chip by that name. Chips: architect, craft, ops (hippo chip list).`
+*   `hippo: chip craft is not a regular file; not loaded. Make $HIPPO_HOME/chips/craft.md a plain file.` (The same line, with "is empty" or "is not UTF-8 text", for those cases.)
 *   `hippo: this session already has chip craft. Start a new session with "chip: ops".`
 
 Byte counts are written in groups of three, as above. The list of chips in the first line stops after 10 names, then says "and N more".
