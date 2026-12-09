@@ -49,7 +49,7 @@ fn the_window_builds_in_both_appearances_with_the_top_bar() {
             .collect();
         assert_eq!(
             sections,
-            ["Home", "Memory", "Activity", "Settings"],
+            ["Home", "Memory", "Loadout", "Settings"],
             "dark={dark}"
         );
         assert!(
