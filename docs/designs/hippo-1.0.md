@@ -641,10 +641,10 @@ hippo keeps them in order through proposals: a duplicate line, a line that contr
 | **Written by the person** | `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, Cursor rules | Propose. Only the person applies. |
 | **Written by an agent** | Claude Code's auto-memory | Propose. Only the person applies. |
 | **Written by an agent, format undocumented** | Codex's memories | Read only. Their format isn't documented and has already changed once (`memories` and `memories_v2`). |
-| **Permissions and settings** | Codex `rules/*.rules`, `settings.json`, `hooks.json` | Never touched. |
+| **Permissions and settings** | Codex `rules/*.rules`, `settings.json`, `hooks.json` | Never touched by the memory pass. Written only by the paths invariant 7 lists ([Security and privacy](#security-and-privacy)). |
 
 *   **Opt-in per source.** `hippo memory sources` takes over from `hippo lessons sources`. Each source is `off`, `read` (its lines are context and candidates) or `propose` (it also gets proposals). Today's `on` becomes `read`; `off` and `not asked` become `off`. Codex's memories have no `propose` level. Only the person can choose `propose` ([person-only commands](#security-and-privacy)).
-*   **Applying a proposal.** `hippo memory apply <id>` in a terminal, or the app's Apply button. An agent can't: `memory apply` has no agent path ([person-only commands](#security-and-privacy)). `agent_files::apply` is the only code that writes an agent's file (invariant 7). It:
+*   **Applying a proposal.** `hippo memory apply <id>` in a terminal, or the app's Apply button. An agent can't: `memory apply` has no agent path ([person-only commands](#security-and-privacy)). `agent_files::apply` is the only code that writes an agent's memory file (invariant 7). It:
     *   takes a value only the person's own apply can produce;
     *   refuses when the file's hash has changed since the proposal read it, and checks the hash again just before it writes;
     *   writes a snapshot to `snapshots/agent-files/` first;
@@ -1089,14 +1089,14 @@ Each entry gives what the option offered, what it cost, and why it was not chose
 
 *   **5. Only `hippo-sync` opens the backup repository,** and only when `hippo backup`, `restore`, `check`, `forget` or `backup rekey` spawns it. `hippo doctor` reads the last backup's log line and never contacts the repository. A test checks that no MCP tool, hook, pack pass or model prompt reaches it. Added by Stage 7.
 *   **6. The engine stays offline.** Only `hippo-sync`, a separate binary, reaches the network. `crates/hippo/tests/network_crates.rs` walks every dependency of `hippo` and of `app/` and must not reach a network crate, and a test checks that only `hippo-sync` spawns `restic`. The one other exception stays as today: `hippo app install` runs the system `curl` to fetch a public release asset, and sends nothing else. Added by Stage 7.
-*   **7. hippo writes an agent's memory file only through `agent_files::apply`.** Only for a source the person set to `propose`; only from the person's own apply; only the lines the proposal names, and only while the file's hash is the one the proposal read. Permission and settings files are never written. Added by Stage 9.
+*   **7. hippo writes an agent's memory file only through `agent_files::apply`.** Only for a source the person set to `propose`; only from the person's own apply; only the lines the proposal names, and only while the file's hash is the one the proposal read. `agent_files::apply` writes no permission or settings file. An agent's settings, hooks or MCP configuration file is written only by: `hooks::install_file` and `hooks::uninstall_file`, for hippo's own hook entries; `SettingsPlan::apply`, for the hook and guard entries its plans name; `hooks::remove_project_copies`, for hippo's own unedited project copies; `hippo mcp install --write` (`cmd/mcp/install.rs`), for hippo's own MCP-server entry; and `skills::set` and `skills::undo`, for the one key `skillOverrides.<name>` in a Claude Code profile's `<profile>/settings.json`, for the person only ([skill-toggles.md](skill-toggles.md)). No path writes an agent's permission rules, and a new writer or a new key needs a design that amends this list. Added by Stage 9; amended 2026-12-10 by skill-toggles.md, which says why.
 
-**Person-only commands.** `forget`, `restore`, setting up the backup or changing its destination or access keys, `backup rekey`, `lessons auto on`, `memory apply|undo|sources`, and `lessons keep|dismiss|undo` except as below.
+**Person-only commands.** `forget`, `restore`, setting up the backup or changing its destination or access keys, `backup rekey`, `lessons auto on`, `memory apply|undo|sources`, `chip write|undo` ([chips.md](chips.md#writing-a-chip)), `skills set|undo` ([skill-toggles.md](skill-toggles.md)), and `lessons keep|dismiss|undo` except as below.
 *   **What each requires:** stdin is a terminal; no agent marker is set (`CLAUDECODE`, Codex's and the plugins' session variables, `HIPPO_RUNNER`); and the person confirms.
 *   **The one agent path, kept from today.** An agent may run `lessons keep`, `dismiss` or `undo` only on a lesson hippo put in front of the person in the last 24 hours: the start block's ask, the draft list of `/hippo:setup` and `$hippo`, or an automatic keep in the daily summary. This is today's rule (`agent_may_decide` in `cmd/lessons.rs`, over `lessons-asked.json`), widened from the ask to those three lists, which hippo records the same way. `memory apply` has no agent path: an agent can show a proposal's diff, and the person applies it.
 *   **The app counts as the person.** It calls the same functions after its own confirmation sheet ([The desktop app](#the-desktop-app-desktopmd)).
 *   **The guard adds a second check.** Its self-protection refuses the known command strings when an agent runs them, as it already refuses `--on`.
-*   **Residual risk:** an agent that opens a pseudo-terminal and clears its environment can still reach these commands. The guard and the digest's record of every such change are the remaining defence.
+*   **Residual risk:** an agent that opens a pseudo-terminal and clears its environment can still reach these commands, and one with macOS Accessibility can press the app's confirm button. The guard refuses the command forms it parses. The record of such changes (in 1.0 `logs/person-*.jsonl` for chip writes and skill switches, [chips.md](chips.md#the-log-of-writes); in 1.x the digest) is a record of honest use, not a defence: an agent that got past the check can edit it too.
 
 **Secrets in hippo's own code:**
 *   **Holding keys:** the recovery key is held in `zeroize` types.
@@ -1535,7 +1535,7 @@ This stage's labelling and any fix to the metric land right after Stage 1. Its f
     *   its staleness checks (`memory/upkeep.rs`, `memory/check.rs`), sharing the pre-filter in `lessons/groups.rs`;
     *   the `unverifiable` state.
 *   **Agent files:**
-    *   `agent_files.rs` is the only writer (invariant 7, added to `architecture.md` and `AGENTS.md` in this stage);
+    *   `agent_files.rs` is the only writer of an agent's memory file (invariant 7, added to `architecture.md` and `AGENTS.md` in this stage);
     *   `memory_sources` becomes `off`, `read` or `propose`, with the value mapping and the 1.0 source list;
     *   the person-only commands refuse agents.
 *   **Upkeep's `PATH`:** `hippo setup` records the login `PATH` in `memory.check_path`.
