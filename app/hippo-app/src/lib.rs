@@ -2,28 +2,127 @@
 //! Rune. The binary is `main.rs`; everything else is here so tests can build the same view
 //! headless that the window draws.
 
-pub mod check;
+pub mod data;
+pub mod home;
 pub mod shell;
 pub mod tokens;
 pub mod ui;
 
-use rune::{App, AppSpec, Cx, El, Titlebar};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
+use hippo_core::hooks::AgentDirs;
+use rune::{App, AppSpec, Cx, El, Latest, Titlebar, Tx, Waker};
+use time::OffsetDateTime;
+
+use crate::data::HomeData;
 use crate::shell::Section;
 
+/// How often the window wakes to check for work: a landed read, a button's "Copied" running
+/// out, the skeleton's delay. Nothing draws unless one of them changed.
+const TICK: Duration = Duration::from_millis(250);
+/// The home is read again this often (the design's file events come later).
+const RELOAD_EVERY_TICKS: u32 = 80;
+
 /// The window's state. One value; every screen reads it.
-#[derive(Clone, Debug)]
 pub struct State {
     pub section: Section,
-    pub auto_keep: bool,
+    /// What Home shows; none until the first read lands, and the last one while the next is read.
+    pub data: Option<HomeData>,
+    /// Reads of the home, latest wins.
+    pub loader: Latest<HomeData>,
+    /// The home the app reads: `$HIPPO_HOME`, else `~/.hippo`.
+    pub home: PathBuf,
+    /// Where the agents keep their files: the process's environment, or a test's own.
+    pub dirs: AgentDirs,
+    /// The copy button last pressed and when.
+    pub copied: Option<(String, Instant)>,
+    /// Reads are held back: the headless "loading" scene shows the skeleton and stays there.
+    pub paused: bool,
+    /// The first read is taking longer than the delay, so skeletons show.
+    pub skeleton: bool,
+    pub ticks: u32,
 }
 
 impl Default for State {
     fn default() -> Self {
         State {
             section: Section::Home,
-            auto_keep: true,
+            data: None,
+            loader: Latest::default(),
+            home: data::home(),
+            dirs: AgentDirs::from_env(),
+            copied: None,
+            paused: false,
+            skeleton: false,
+            ticks: 0,
         }
+    }
+}
+
+impl State {
+    /// Starts a read of the home in the background.
+    pub fn reload(&self) {
+        if self.paused {
+            return;
+        }
+        let (home, dirs) = (self.home.clone(), self.dirs.clone());
+        self.loader.request((), move |()| {
+            data::load(&home, &dirs, OffsetDateTime::now_utc())
+        });
+    }
+
+    /// Reads the home now, on this thread: for the headless scenes, which have no time to wait.
+    pub fn load_now(&mut self) {
+        self.data = Some(data::load(
+            &self.home,
+            &self.dirs,
+            OffsetDateTime::now_utc(),
+        ));
+    }
+
+    fn start(&mut self, waker: Waker) {
+        self.loader.set_waker(waker.clone());
+        self.reload();
+        let _ = std::thread::Builder::new()
+            .name("hippo-tick".to_owned())
+            .spawn(move || {
+                loop {
+                    std::thread::sleep(TICK);
+                    waker();
+                }
+            });
+    }
+
+    /// One wake: take a landed read, expire "Copied", read again now and then. Whether
+    /// anything changed, so an idle window draws nothing.
+    fn tick(&mut self, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        self.ticks = self.ticks.wrapping_add(1);
+        if let Some(d) = self.loader.take() {
+            self.data = Some(d);
+            self.skeleton = false;
+            changed = true;
+        }
+        if self.data.is_none() && !self.skeleton {
+            self.skeleton = true;
+            changed = true;
+        }
+        if self
+            .copied
+            .as_ref()
+            .is_some_and(|(_, at)| at.elapsed().as_secs_f64() >= home::COPIED_FOR)
+        {
+            self.copied = None;
+            changed = true;
+        }
+        if self.ticks.is_multiple_of(RELOAD_EVERY_TICKS) {
+            self.reload();
+        }
+        if changed {
+            tx.instant();
+        }
+        changed
     }
 }
 
@@ -51,13 +150,33 @@ pub fn spec() -> AppSpec<State> {
         min_size: Some(tokens::space::WINDOW_MIN),
         fonts: FONTS,
         families: FAMILIES,
+        // The headless scenes read the home named by `HIPPO_HOME` before they draw, so a render
+        // shows what the window would (a scratch home, never the real one, in CI and in checks).
         scenes: &[
-            ("home", |s| s.section = Section::Home),
-            ("memory", |s| s.section = Section::Memory),
-            ("activity", |s| s.section = Section::Activity),
-            ("settings", |s| s.section = Section::Settings),
-            ("auto-keep-off", |s| s.auto_keep = false),
+            ("home", |s| {
+                s.section = Section::Home;
+                s.load_now();
+            }),
+            ("loading", |s| {
+                s.section = Section::Home;
+                s.paused = true;
+                s.skeleton = true;
+            }),
+            ("memory", |s| {
+                s.section = Section::Memory;
+                s.load_now();
+            }),
+            ("activity", |s| {
+                s.section = Section::Activity;
+                s.load_now();
+            }),
+            ("settings", |s| {
+                s.section = Section::Settings;
+                s.load_now();
+            }),
         ],
+        setup: Some(|s: &mut State, waker| s.start(waker)),
+        poll: Some(|s: &mut State, _, tx: &mut Tx| s.tick(tx)),
         ..AppSpec::new("hippo", tokens::space::WINDOW, State::default, view)
     }
 }

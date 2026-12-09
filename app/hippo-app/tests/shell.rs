@@ -78,27 +78,6 @@ fn every_control_has_an_accessible_name() {
 }
 
 #[test]
-fn uppercase_titles_are_read_as_sentences() {
-    let tree = runtime(true).accessibility_json();
-    let heading = nodes(&tree)
-        .into_iter()
-        .find(|n| {
-            n["role"] == "heading"
-                && n["name"]
-                    .as_str()
-                    .is_some_and(|s| s.starts_with("Coverage field"))
-        })
-        .expect("the lead tile's title is a heading");
-    let name = heading["name"].as_str().unwrap();
-    assert_eq!(name, "Coverage field: 14 days");
-    assert_ne!(
-        name,
-        name.to_uppercase(),
-        "the accessible name is not the drawn capitals"
-    );
-}
-
-#[test]
 fn a_section_opens_from_the_capsule() {
     let mut rt = runtime(true);
     rt.click("segment1");
@@ -109,32 +88,5 @@ fn a_section_opens_from_the_capsule() {
         rt.find("placeholder/memory").is_some(),
         "Memory's tile is on screen"
     );
-    assert!(
-        rt.find("tile/coverage").is_none(),
-        "and the check sheet is gone"
-    );
-}
-
-#[test]
-fn the_switch_toggles_from_the_button_and_the_capsule() {
-    let mut rt = runtime(true);
-    assert!(rt.state.auto_keep);
-    rt.click("auto-keep");
-    rt.frame(1.0 / 60.0);
-    assert!(!rt.state.auto_keep, "one press turns it off");
-    rt.click("auto-keep");
-    rt.frame(1.0 / 60.0);
-    assert!(rt.state.auto_keep, "and the next turns it on");
-}
-
-#[test]
-fn the_switch_says_its_state() {
-    let tree = runtime(true).accessibility_json();
-    let sw = named(&tree, "switch", "Automatic keeping").expect("a switch with a name");
-    assert!(
-        sw["states"]
-            .as_array()
-            .is_some_and(|s| s.iter().any(|v| v == "checked")),
-        "{sw}"
-    );
+    assert!(rt.find("home/loading").is_none(), "and Home is gone");
 }
