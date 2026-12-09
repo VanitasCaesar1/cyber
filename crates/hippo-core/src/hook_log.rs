@@ -137,6 +137,26 @@ open_enum! {
 }
 
 open_enum! {
+    /// How a chip reached the session, or why it didn't
+    /// (`docs/designs/chips.md`). An ask is counted from the session index,
+    /// not logged.
+    ChipVia {
+        /// The first line of a prompt named it.
+        Named = "named",
+        /// Re-added at compaction or resume.
+        Restored = "restored",
+        /// A prompt named a different chip after one was loaded.
+        Refused = "refused",
+        /// The named chip is larger than the cap.
+        OverCap = "over-cap",
+        /// The named chip isn't a regular file, is empty, or isn't UTF-8.
+        Unreadable = "unreadable",
+        /// No chip has that name.
+        NoSuchChip = "no-such-chip",
+    }
+}
+
+open_enum! {
     /// The kind of scope a run resolved to.
     ScopeKind {
         Repository = "repository",
@@ -186,6 +206,15 @@ pub struct HookRun {
     pub bytes: usize,
     #[serde(default)]
     pub ms: u64,
+    /// The name of an existing chip the run delivered, restored, refused
+    /// or found unusable. Left out of the line when unset, so a line
+    /// without chips is as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chip: Option<String>,
+    /// What happened to the chip; never the prompt or a name that isn't a
+    /// chip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chip_via: Option<ChipVia>,
 }
 
 impl HookRun {
@@ -209,6 +238,8 @@ impl HookRun {
             cut: false,
             bytes: 0,
             ms: 0,
+            chip: None,
+            chip_via: None,
         }
     }
 }
@@ -587,11 +618,12 @@ fn month_end(year: i32, month: u8) -> Option<SystemTime> {
 }
 
 /// The hook's one sweep, run by every start: the topic state not changed
-/// for 14 days, claims over a day old (never the key), log months that
+/// for 14 days, the chip state not changed for 90, claims over a day old (never the key), log months that
 /// ended more than 105 weeks ago, an `injections.jsonl` last written
 /// more than 105 weeks ago and the guard's call counts over 14 days old. Errors are ignored: this runs inside a hook.
 pub fn sweep(home: &Path, now: SystemTime) {
     crate::context::topic::sweep(home, now);
+    crate::chips::sweep(home, now);
     sweep_claims(&claims_dir(home), now);
     crate::guard::prune_counts(home);
     for ((y, m), path) in months(home) {

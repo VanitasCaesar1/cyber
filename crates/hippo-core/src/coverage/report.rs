@@ -250,6 +250,8 @@ pub fn report(
         open,
         misses,
         p95_start_ms,
+        // Filled by `measure`, which knows whether chips are on.
+        chips_ask_only: Vec::new(),
     }
 }
 

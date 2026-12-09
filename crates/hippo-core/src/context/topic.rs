@@ -132,7 +132,8 @@ pub struct Topical {
 
 /// A later prompt of `session`: when its topic is new ([`Topic::changed`]),
 /// the kept rules that share its words and were not given yet (at most 3)
-/// and the relevant notes not given yet, within the workspace budget.
+/// and the relevant notes not given yet, within `budget` bytes (the
+/// workspace's, less what the prompt hook gives first, a chip).
 /// `None` when the topic is the same, the session has no state, or there is
 /// nothing new. The state is saved either way.
 pub fn next(
@@ -140,6 +141,7 @@ pub fn next(
     ws: &crate::config::Workspace,
     session: &str,
     prompt: &str,
+    budget: usize,
 ) -> Result<Option<Topical>> {
     let Some(mut state) = Topic::load(&cfg.home, session) else {
         return Ok(None);
@@ -155,7 +157,7 @@ pub fn next(
         Some(prompt),
         None,
         None,
-        ws.budget_bytes,
+        budget,
         super::PartSelection::Optional,
     )?;
     let notes = super::new_relevant_lines(&compiled, &state.notes);
@@ -170,7 +172,6 @@ pub fn next(
         state.save(&cfg.home, session)?;
         return Ok(None);
     }
-    let budget = ws.budget_bytes;
     let mut text = String::from("For the new topic:");
     let mut given_rules = Vec::new();
     for r in &rules {

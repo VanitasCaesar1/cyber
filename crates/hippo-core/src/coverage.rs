@@ -530,6 +530,13 @@ pub struct Coverage {
     /// The 95th percentile of `ms` over the window's start runs, by nearest
     /// rank.
     pub p95_start_ms: Option<u64>,
+    /// Claude Code profiles whose hooks can't name a chip, because they run
+    /// only hippo's plugin or its `--rules-only` user hook, which register
+    /// session start alone (`docs/designs/chips.md`). Filled only while
+    /// `$HIPPO_HOME/chips/` exists, and left out of the JSON when empty, so
+    /// the report without the folder is as it was.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub chips_ask_only: Vec<String>,
 }
 
 impl Coverage {
@@ -576,6 +583,7 @@ impl Coverage {
             misses: Vec::new(),
             days: Vec::new(),
             p95_start_ms: None,
+            chips_ask_only: Vec::new(),
         }
     }
 

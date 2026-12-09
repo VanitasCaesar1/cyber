@@ -41,6 +41,14 @@
 //! the first prompt as the task with the relevant notes, and gives a later
 //! prompt the notes and rules of a new topic. A session end ends the
 //! record, if there is one.
+//!
+//! Chips (`docs/designs/chips.md`): while `$HIPPO_HOME/chips/` exists, a
+//! prompt whose first line is `chip: <name>` is claimed first, and gets that
+//! chip (or one line saying why not) before today's output, before the
+//! session's folder is resolved, so a slow or failing step after it still
+//! leaves the chip; and a start with source `compact` or `resume` gets
+//! back the chip the session had. Without the folder, a prompt costs one
+//! `stat` and every output and log line is what it was.
 
 use std::io::{self, Read, Write};
 use std::panic::{self, AssertUnwindSafe};
@@ -48,12 +56,13 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime};
 
+use hippo_core::chips::{self, Miss};
 use hippo_core::config::{self, Config, Workspace};
 use hippo_core::context::topic::{self, Topic};
 use hippo_core::context::{self, Compiled, PartSelection};
 use hippo_core::error::Error as CoreError;
 use hippo_core::hook_log::{
-    self, Claim, ClaimOf, Event, HookRun, IdSource, LoggedScope, Outcome, ScopeKind, Why,
+    self, ChipVia, Claim, ClaimOf, Event, HookRun, IdSource, LoggedScope, Outcome, ScopeKind, Why,
 };
 use hippo_core::hooks::{self, AgentDirs, RowAgent};
 use hippo_core::records::Tool;
@@ -128,6 +137,15 @@ impl Command {
 /// The most stdin a hook reads.
 const INPUT_LIMIT: u64 = 1 << 20;
 
+/// The most characters Claude Code takes from one string of a hook's output
+/// (`additionalContext` and `systemMessage` are measured one by one, and
+/// plain stdout whole). A longer one is saved to a file and the agent gets
+/// its path and the first 2 000 characters, so a chip past it would not
+/// reach the model as a chip. It has no setting. Counted in bytes here,
+/// which is at least as many. Source: Claude Code's hooks reference
+/// (code.claude.com/docs/en/hooks), read 2026-12-10.
+const CLAUDE_CONTEXT_LIMIT: usize = 10_000;
+
 /// How long a hook waits for a read of the session's folder, or of the
 /// workspace's path.
 const DEADLINE: Duration = Duration::from_secs(1);
@@ -187,6 +205,19 @@ enum Ending {
     Empty,
     Skipped(Why),
     EngineTooOld,
+    /// A step failed after a chip was composed: the chip alone, as it was
+    /// printed, logged as delivered with the step's reason.
+    Partial {
+        out: String,
+        bytes: usize,
+        why: Why,
+    },
+}
+
+/// What was composed for the chip, as the run prints it.
+struct Printed {
+    out: String,
+    bytes: usize,
 }
 
 /// The log line as the run learns it: filled as the checks pass, so a run
@@ -198,6 +229,13 @@ struct Draft {
     create_logs: bool,
     /// Whether a start passed the `format.json` check, and so sweeps.
     sweep: bool,
+    /// Whether this run took the prompt claim.
+    claimed: bool,
+    /// The chip's output, set once the chip step or a restore has text: what
+    /// a run prints alone when a later step fails.
+    chip_out: Option<Printed>,
+    /// The session's chip, saved once the run's output is printed.
+    chip_state: Option<chips::State>,
     run: HookRun,
 }
 
@@ -221,6 +259,9 @@ pub fn run(command: Command) -> ExitCode {
         home: None,
         create_logs: true,
         sweep: false,
+        claimed: false,
+        chip_out: None,
+        chip_state: None,
         run: HookRun::new(
             time::OffsetDateTime::now_utc(),
             RowAgent::from(command.agent()).as_str(),
@@ -239,11 +280,19 @@ fn finish(
     mut draft: Draft,
     begun: Instant,
 ) {
+    let result = keep_chip(result, draft.chip_out.take(), &mut draft.run);
     let (outcome, why, out) = ending(result);
     if out.is_none() {
         draft.run.rules.clear();
         draft.run.notes.clear();
         draft.run.bytes = 0;
+        draft.run.chip = None;
+        draft.run.chip_via = None;
+    }
+    if let (Some(_), Some(state), Some(home)) = (&out, &draft.chip_state, &draft.home) {
+        // After the output is composed, never before: a run that prints
+        // nothing leaves the chip to be delivered by a later prompt.
+        let _ = state.save(home, &draft.run.session, &draft.run.id_source);
     }
     if let Some(out) = out {
         let mut stdout = io::stdout().lock();
@@ -261,6 +310,29 @@ fn finish(
     }
 }
 
+/// A failed step after a chip was composed still gives the chip: the run
+/// ends as [`Ending::Partial`], with no rules or notes. A panic prints
+/// nothing, and a run that failed before any chip text is as it was.
+fn keep_chip(
+    result: std::thread::Result<Result<Ending, HookError>>,
+    chip: Option<Printed>,
+    run: &mut HookRun,
+) -> std::thread::Result<Result<Ending, HookError>> {
+    match (result, chip) {
+        (Ok(Err(err)), Some(chip)) => {
+            run.rules.clear();
+            run.notes.clear();
+            run.bytes = chip.bytes;
+            Ok(Ok(Ending::Partial {
+                out: chip.out,
+                bytes: chip.bytes,
+                why: err.why(),
+            }))
+        }
+        (result, _) => result,
+    }
+}
+
 /// The outcome, the reason and what to print, for a run's result.
 fn ending(
     result: std::thread::Result<Result<Ending, HookError>>,
@@ -270,6 +342,7 @@ fn ending(
         Ok(Ok(Ending::Empty)) => (Outcome::Empty, None, None),
         Ok(Ok(Ending::Skipped(why))) => (Outcome::Skipped, Some(why), None),
         Ok(Ok(Ending::EngineTooOld)) => (Outcome::EngineTooOld, None, None),
+        Ok(Ok(Ending::Partial { out, why, .. })) => (Outcome::Delivered, Some(why), Some(out)),
         Ok(Err(err)) => (Outcome::Error, Some(err.why()), None),
         Err(_) => (Outcome::Error, Some(Why::Panic), None),
     }
@@ -651,14 +724,109 @@ impl Hooked {
 enum Printer {
     Raw,
     Codex(&'static str),
+    /// Claude Code's JSON for an event, used when a chip or a restore adds
+    /// text: `additionalContext` for the model, and a miss line also as
+    /// `systemMessage` for the person.
+    ClaudeJson(&'static str),
 }
 
 impl Printer {
-    fn print(self, d: &mut Draft, text: &str) -> Ending {
+    /// This path for a run that adds a chip: Claude Code's plain text
+    /// becomes its JSON for `event`.
+    fn with_chip(self, event: &'static str) -> Printer {
         match self {
-            Printer::Raw => deliver(d, text, raw),
-            Printer::Codex(event) => deliver(d, text, |t| codex_context(event, t)),
+            Printer::Raw => Printer::ClaudeJson(event),
+            other => other,
         }
+    }
+
+    /// The most bytes of one string this agent takes, if it limits it.
+    fn limit(self) -> Option<usize> {
+        match self {
+            Printer::Raw | Printer::ClaudeJson(_) => Some(CLAUDE_CONTEXT_LIMIT),
+            Printer::Codex(_) => None,
+        }
+    }
+
+    /// `text` as this path prints it, with `notice` for the person where
+    /// the agent can show it.
+    fn render(self, text: &str, notice: Option<&str>) -> String {
+        match self {
+            Printer::Raw => text.to_owned(),
+            Printer::Codex(event) => codex_context(event, text),
+            Printer::ClaudeJson(event) => claude_context(event, text, notice),
+        }
+    }
+
+    fn print(self, d: &mut Draft, text: &str) -> Ending {
+        self.print_notice(d, text, None)
+    }
+
+    fn print_notice(self, d: &mut Draft, text: &str, notice: Option<&str>) -> Ending {
+        deliver(d, text, |t| self.render(t, notice))
+    }
+}
+
+/// Claude Code's hook output for `event`: JSON with the model's context and,
+/// for a miss, the same line as a `systemMessage` the person sees.
+fn claude_context(event: &str, text: &str, notice: Option<&str>) -> String {
+    let mut output = serde_json::json!({
+        "hookSpecificOutput": {"hookEventName": event, "additionalContext": text}
+    });
+    if let Some(notice) = notice {
+        output["systemMessage"] = Value::from(notice);
+    }
+    format!("{output}\n")
+}
+
+/// What the chip step or a restore adds to a run.
+struct ChipOut {
+    /// What the model gets: the chip's bytes, or a miss line.
+    text: String,
+    /// A miss line, for the person too.
+    notice: Option<String>,
+    /// The chip's bytes, which come off a budget; 0 for a miss line.
+    cost: usize,
+}
+
+impl ChipOut {
+    /// A budget less the chip's bytes and the blank line after them. With
+    /// the agent's own output limit, the smaller of the two first: the
+    /// chip's bytes come off what fits in one string. A run with no chip
+    /// text (or only a miss line) keeps `budget`.
+    fn room(chip: Option<&ChipOut>, printer: Printer, budget: usize) -> usize {
+        match chip {
+            Some(c) if c.cost > 0 => printer
+                .limit()
+                .map_or(budget, |l| budget.min(l))
+                .saturating_sub(c.cost + 2),
+            _ => budget,
+        }
+    }
+
+    /// The chip before today's text: a blank line between.
+    fn before(&self, notes: &str) -> String {
+        if notes.trim().is_empty() {
+            return self.text.clone();
+        }
+        format!("{}{}{notes}", self.text, gap(&self.text))
+    }
+
+    /// The chip after a block: a blank line between.
+    fn after(&self, block: &str) -> String {
+        if block.trim().is_empty() {
+            return self.text.clone();
+        }
+        format!("{block}{}{}", gap(block), self.text)
+    }
+}
+
+/// What separates `text` from a block that follows it: a blank line.
+fn gap(text: &str) -> &'static str {
+    if text.ends_with('\n') {
+        "\n"
+    } else {
+        "\n\n"
     }
 }
 
@@ -709,14 +877,16 @@ impl Run<'_> {
                 if let Some(end) = start_claim(self.cfg, d)? {
                     return Ok(end);
                 }
+                let (printer, chip) =
+                    self.restore(d, Printer::Raw, &["compact", "resume"], "SessionStart");
                 let place = locate(self.cfg, self.dirs, folder, None)?;
                 d.run.scope = Some(LoggedScope { kind: place.kind() });
                 if !place.served() {
                     let (text, rules) = machine_rules(self.cfg);
                     d.run.rules = ids(&rules);
-                    return Ok(deliver(d, &text, raw));
+                    return Ok(start_output(printer, d, &text, chip.as_ref()));
                 }
-                self.start_record(Tool::ClaudeCode, true, Printer::Raw, d)
+                self.start_record(Tool::ClaudeCode, true, printer, chip.as_ref(), d)
             }
             Command::Prompt { .. } => self.prompt(None, folder, Printer::Raw, d),
             Command::SessionEnd { .. } => self.end(None, folder, d),
@@ -727,11 +897,17 @@ impl Run<'_> {
     /// required parts and rules (and the ask about pending rules, for a
     /// top-level session), and a session record unless the id is
     /// generated.
+    ///
+    /// A restored `chip` goes after the block. The required parts are
+    /// never trimmed (a smaller budget would fail them), so the rules and
+    /// the ask are given what the chip's bytes leave; the chip's bytes
+    /// count in the record's `context_bytes_at_start`.
     fn start_record(
         &self,
         tool: Tool,
         ask: bool,
         printer: Printer,
+        chip: Option<&ChipOut>,
         d: &mut Draft,
     ) -> Result<Ending, HookError> {
         let ws = load_workspace(self.cfg)?;
@@ -761,14 +937,15 @@ impl Run<'_> {
                 return Err(err.into());
             }
         };
+        let room = ChipOut::room(chip, printer, ws.budget_bytes);
         let view = lessons::rules_view(&self.cfg.home, true);
-        let rules = add_rules(self.cfg, &view, &ws, &mut compiled);
+        let rules = add_rules(self.cfg, &view, &ws, &mut compiled, room);
         if ask {
-            add_ask(self.cfg, &view, &ws, &mut compiled);
+            add_ask(self.cfg, &view, &mut compiled, room);
         }
         let text = compiled.text();
         if let Some(pending) = pending {
-            pending.finish(compiled.bytes, &text)?;
+            pending.finish(compiled.bytes + chip.map_or(0, |c| c.cost), &text)?;
             // The session's topic state begins with the rules it carries.
             let state = Topic {
                 rules: rules.clone(),
@@ -777,7 +954,7 @@ impl Run<'_> {
             let _ = state.save(&self.cfg.home, &d.run.session);
         }
         d.run.rules = ids(&rules);
-        Ok(printer.print(d, &text))
+        Ok(start_output(printer, d, &text, chip))
     }
 
     /// hippo's Claude Code plugin: the workspace's required parts with its
@@ -867,11 +1044,13 @@ impl Run<'_> {
                 if let Some(end) = start_claim(self.cfg, d)? {
                     return Ok(end);
                 }
+                let printer = Printer::Codex("SessionStart");
+                // A resumed top-level session gets back its chip.
+                let (printer, chip) = self.restore(d, printer, &["resume"], "SessionStart");
                 let place = locate(self.cfg, self.dirs, folder, None)?;
                 d.run.scope = Some(LoggedScope { kind: place.kind() });
-                let printer = Printer::Codex("SessionStart");
                 if place.served() {
-                    return self.start_record(agent.tool(), top, printer, d);
+                    return self.start_record(agent.tool(), top, printer, chip.as_ref(), d);
                 }
                 // Outside a served workspace: the machine rules, to a
                 // top-level session.
@@ -880,7 +1059,7 @@ impl Run<'_> {
                 }
                 let (text, rules) = machine_rules(self.cfg);
                 d.run.rules = ids(&rules);
-                Ok(printer.print(d, &text))
+                Ok(start_output(printer, d, &text, chip.as_ref()))
             }
             Command::Prompt { .. } => {
                 self.prompt(Some(agent), folder, Printer::Codex(agent.prompt_event()), d)
@@ -889,10 +1068,14 @@ impl Run<'_> {
         }
     }
 
-    /// A prompt: passed over in a sub-agent, nothing outside a served
-    /// workspace; inside it, claimed, then the first prompt records the
-    /// task with the relevant notes, and a later one gives a new topic's
-    /// notes and rules.
+    /// A prompt: passed over in a sub-agent. A first line `chip: <name>` is
+    /// claimed and answered first, with the chip or a line saying why not
+    /// ([`Run::chip_step`]). Nothing else outside a served workspace;
+    /// inside it, claimed (once), then the first prompt records the task
+    /// with the relevant notes, and a later one gives a new topic's notes
+    /// and rules. The chip's bytes come off those notes' budget, so the
+    /// notes give way and the chip is never cut; if a step after the chip
+    /// fails, the chip is still printed (`finish`).
     fn prompt(
         &self,
         agent: Option<Hooked>,
@@ -903,40 +1086,87 @@ impl Run<'_> {
         if is_subagent(self.input) {
             return Ok(Ending::Empty);
         }
+        let prompt = text(self.input, "prompt").unwrap_or_default();
+        let chip = match self.chip_step(prompt, d)? {
+            ChipStep::Stop(end) => return Ok(end),
+            ChipStep::None => None,
+            ChipStep::Chip(chip) => Some(chip),
+        };
+        let Some(chip) = chip else {
+            return Ok(
+                match self.prompt_notes(agent, folder, prompt, printer, None, d)? {
+                    Notes::Text(text) => printer.print(d, &text),
+                    Notes::Stop(end) => end,
+                    Notes::None => Ending::Empty,
+                },
+            );
+        };
+        let printer = printer.with_chip("UserPromptSubmit");
+        d.chip_out = Some(Printed {
+            out: printer.render(&chip.text, chip.notice.as_deref()),
+            bytes: chip.text.len(),
+        });
+        let notes = self.prompt_notes(agent, folder, prompt, printer, Some(&chip), d)?;
+        let text = match notes {
+            Notes::Text(notes) => chip.before(&notes),
+            // The chip step took the claim, so no run stops here.
+            Notes::Stop(_) | Notes::None => chip.text.clone(),
+        };
+        Ok(printer.print_notice(d, &text, chip.notice.as_deref()))
+    }
+
+    /// Today's prompt steps: the text to give, or none (not served, no
+    /// record, a derived session, or nothing new), or a stop when another
+    /// copy of the hook holds the claim.
+    fn prompt_notes(
+        &self,
+        agent: Option<Hooked>,
+        folder: PathBuf,
+        prompt: &str,
+        printer: Printer,
+        chip: Option<&ChipOut>,
+        d: &mut Draft,
+    ) -> Result<Notes, HookError> {
         let place = locate(self.cfg, self.dirs, folder, None)?;
         d.run.scope = Some(LoggedScope { kind: place.kind() });
         if !place.served() {
-            return Ok(Ending::Empty);
+            return Ok(Notes::None);
         }
-        let prompt = text(self.input, "prompt").unwrap_or_default();
-        if let Some(end) = claim(self.cfg, d, ClaimOf::Prompt(prompt))? {
-            return Ok(end);
+        if let Some(end) = self.prompt_claim(prompt, d)? {
+            return Ok(Notes::Stop(end));
         }
         let ws = load_workspace(self.cfg)?;
         let id = d.run.session.clone();
         let Some(session) = sessions::get(&ws, &id)? else {
-            return Ok(Ending::Empty);
+            return Ok(Notes::None);
         };
         if agent.is_some() && session.derived {
-            return Ok(Ending::Empty);
+            return Ok(Notes::None);
         }
         // A later prompt: a new topic's notes and rules, if any. The first
         // prompt is told by the record's `task_seen`, not the topic state,
         // which is swept after 14 days.
         if session.task_seen {
-            let Some(t) = topic::next(self.cfg, &ws, &id, prompt)? else {
-                return Ok(Ending::Empty);
+            let budget = ChipOut::room(chip, printer, ws.budget_bytes);
+            let Some(t) = topic::next(self.cfg, &ws, &id, prompt, budget)? else {
+                return Ok(Notes::None);
             };
+            if chip.is_some() && t.rules.is_empty() && t.notes.is_empty() {
+                return Ok(Notes::None);
+            }
             d.run.event = Event::Topic;
             d.run.rules = ids(&t.rules);
             d.run.notes = t.notes;
-            return Ok(printer.print(d, &t.text));
+            return Ok(Notes::Text(t.text));
         }
         // The first prompt: parts 5 and 6 within what is left of the
         // budget, then the prompt becomes the task.
-        let budget = ws
-            .budget_bytes
-            .saturating_sub(session.context_bytes_at_start);
+        let budget = ChipOut::room(
+            chip,
+            printer,
+            ws.budget_bytes
+                .saturating_sub(session.context_bytes_at_start),
+        );
         let repo = place.repo();
         let compiled = context::compile(
             &ws,
@@ -951,7 +1181,126 @@ impl Run<'_> {
         sessions::set_task_seen_and_context(&ws, &id, prompt, Some(&text))?;
         first_prompt(self.cfg, &id, prompt, &compiled);
         d.run.notes.clone_from(&compiled.relevant);
-        Ok(printer.print(d, &text))
+        Ok(Notes::Text(text))
+    }
+
+    /// Takes the prompt claim unless this run already did: `Some` when
+    /// another run holds it.
+    fn prompt_claim(&self, prompt: &str, d: &mut Draft) -> Result<Option<Ending>, HookError> {
+        if d.claimed {
+            return Ok(None);
+        }
+        let end = claim(self.cfg, d, ClaimOf::Prompt(prompt))?;
+        d.claimed = end.is_none();
+        Ok(end)
+    }
+
+    /// The chip step of a prompt, by the design's table: nothing when the
+    /// chips folder is missing or the first line isn't a chip line (one
+    /// `stat`); otherwise the prompt is claimed, then a chip, a refusal or
+    /// a miss line is composed. The session's chip is saved only once the
+    /// run prints.
+    fn chip_step(&self, prompt: &str, d: &mut Draft) -> Result<ChipStep, HookError> {
+        let home = &self.cfg.home;
+        if !chips::on(home) {
+            return Ok(ChipStep::None);
+        }
+        let Some(asked) = chips::named_in(prompt) else {
+            return Ok(ChipStep::None);
+        };
+        if let Some(end) = self.prompt_claim(prompt, d)? {
+            return Ok(ChipStep::Stop(end));
+        }
+        let out = match chips::State::load(home, &d.run.session) {
+            Some(had) if had.chip == asked => return Ok(ChipStep::None),
+            Some(had) => {
+                let line = chips::refusal_line(&had.chip, &asked);
+                d.run.chip = Some(had.chip);
+                d.run.chip_via = Some(ChipVia::Refused);
+                ChipOut {
+                    text: line.clone(),
+                    notice: Some(line),
+                    cost: 0,
+                }
+            }
+            None => match chips::read(home, &asked) {
+                Ok(chip) => {
+                    d.chip_state = Some(chips::State {
+                        chip: chip.name.clone(),
+                        at: time::OffsetDateTime::now_utc(),
+                    });
+                    self.chip_given(d, &chip, ChipVia::Named)
+                }
+                Err(miss) => self.chip_miss(d, &asked, miss),
+            },
+        };
+        Ok(ChipStep::Chip(out))
+    }
+
+    /// A chip delivered: its bytes, logged by name and `via`.
+    fn chip_given(&self, d: &mut Draft, chip: &chips::Chip, via: ChipVia) -> ChipOut {
+        d.run.chip = Some(chip.name.clone());
+        d.run.chip_via = Some(via);
+        let text = chip.delivered();
+        ChipOut {
+            cost: text.len(),
+            text,
+            notice: None,
+        }
+    }
+
+    /// A chip that can't be delivered: its line for the model and the
+    /// person. The log names the chip when it exists, never a typed name
+    /// that isn't one.
+    fn chip_miss(&self, d: &mut Draft, asked: &str, miss: Miss) -> ChipOut {
+        let line = chips::miss_line(asked, miss, &chips::deliverable(&self.cfg.home));
+        let (via, exists) = match miss {
+            Miss::NoSuchChip => (ChipVia::NoSuchChip, false),
+            Miss::OverCap { .. } => (ChipVia::OverCap, true),
+            Miss::Unreadable(_) => (ChipVia::Unreadable, true),
+        };
+        d.run.chip = exists.then(|| chips::name(asked)).flatten();
+        d.run.chip_via = Some(via);
+        ChipOut {
+            text: line.clone(),
+            notice: Some(line),
+            cost: 0,
+        }
+    }
+
+    /// A start that restores the session's chip: one whose `source` is in
+    /// `sources`, from a top-level session, with chips on and a chip the
+    /// state names. The state is kept as it is, whatever the file now is.
+    /// The path's printer for the run, and the chip to add after its block.
+    fn restore(
+        &self,
+        d: &mut Draft,
+        printer: Printer,
+        sources: &[&str],
+        event: &'static str,
+    ) -> (Printer, Option<ChipOut>) {
+        let home = &self.cfg.home;
+        let wanted = d
+            .run
+            .source
+            .as_deref()
+            .is_some_and(|source| sources.contains(&source));
+        if !wanted || is_subagent(self.input) || !chips::on(home) {
+            return (printer, None);
+        }
+        let Some(had) = chips::State::load(home, &d.run.session) else {
+            return (printer, None);
+        };
+        let chip = match chips::read(home, &had.chip) {
+            Ok(chip) => self.chip_given(d, &chip, ChipVia::Restored),
+            Err(miss) => self.chip_miss(d, &had.chip, miss),
+        };
+        let printer = printer.with_chip(event);
+        d.chip_out = Some(Printed {
+            out: printer.render(&chip.text, chip.notice.as_deref()),
+            bytes: chip.text.len(),
+        });
+        (printer, Some(chip))
     }
 
     /// A session end: the record ends, if there is one (for Codex and
@@ -1049,6 +1398,31 @@ impl Run<'_> {
     }
 }
 
+/// What the chip step of a prompt decided.
+enum ChipStep {
+    /// No chip line, chips off, or the session already has that chip.
+    None,
+    /// Another copy of the hook holds the prompt's claim.
+    Stop(Ending),
+    Chip(ChipOut),
+}
+
+/// What today's prompt steps came to.
+enum Notes {
+    None,
+    Text(String),
+    Stop(Ending),
+}
+
+/// A start's output: `block`, then a restored `chip` if there is one, by
+/// `printer`.
+fn start_output(printer: Printer, d: &mut Draft, block: &str, chip: Option<&ChipOut>) -> Ending {
+    match chip {
+        None => printer.print(d, block),
+        Some(chip) => printer.print_notice(d, &chip.after(block), chip.notice.as_deref()),
+    }
+}
+
 /// The workspace's required parts with its rules, read-only: what the
 /// plugins and Cursor give a served session.
 fn required_block(cfg: &Config, ws: &Workspace, d: &mut Draft) -> Result<String, HookError> {
@@ -1062,7 +1436,7 @@ fn required_block(cfg: &Config, ws: &Workspace, d: &mut Draft) -> Result<String,
         PartSelection::Required,
     )?;
     let view = lessons::rules_view(&cfg.home, true);
-    let rules = add_rules(cfg, &view, ws, &mut compiled);
+    let rules = add_rules(cfg, &view, ws, &mut compiled, ws.budget_bytes);
     d.run.rules = ids(&rules);
     Ok(compiled.text())
 }
@@ -1098,17 +1472,18 @@ fn add_rules(
     view: &lessons::RulesView,
     ws: &Workspace,
     compiled: &mut Compiled,
+    budget: usize,
 ) -> Vec<ulid::Ulid> {
     let rules = view.rules(Some(ws));
-    compiled.add_rules(&rules, true, cfg.remember.rules_budget(), ws.budget_bytes)
+    compiled.add_rules(&rules, true, cfg.remember.rules_budget(), budget)
 }
 
 /// Adds the ask about pending rules to a top-level session's start block,
 /// when there are rules to ask about and it fits.
-fn add_ask(cfg: &Config, view: &lessons::RulesView, ws: &Workspace, compiled: &mut Compiled) {
+fn add_ask(cfg: &Config, view: &lessons::RulesView, compiled: &mut Compiled, budget: usize) {
     let now = time::OffsetDateTime::now_utc();
     if let Some((text, ids)) = view.ask(&cfg.home, now) {
-        if compiled.add_ask(&text, ws.budget_bytes) {
+        if compiled.add_ask(&text, budget) {
             lessons::mark_asked(&cfg.home, &ids, now);
         }
     }
@@ -1147,6 +1522,9 @@ mod tests {
             home: None,
             create_logs: true,
             sweep: false,
+            claimed: false,
+            chip_out: None,
+            chip_state: None,
             run: HookRun::new(
                 time::OffsetDateTime::now_utc(),
                 "codex",
@@ -1221,6 +1599,119 @@ mod tests {
         }
         let panicked = panic::catch_unwind(|| -> Result<Ending, HookError> { panic!("boom") });
         assert_eq!(ending(panicked).1, Some(Why::Panic));
+    }
+
+    fn chip_out(cost: usize) -> ChipOut {
+        ChipOut {
+            text: "x".repeat(cost),
+            notice: None,
+            cost,
+        }
+    }
+
+    #[test]
+    fn a_chip_takes_its_bytes_off_a_budget_and_claude_codes_limit_caps_it_first() {
+        // No chip, or only a miss line: the budget as it was.
+        assert_eq!(ChipOut::room(None, Printer::Raw, 25_600), 25_600);
+        assert_eq!(
+            ChipOut::room(Some(&chip_out(0)), Printer::Raw, 25_600),
+            25_600
+        );
+        // Codex has no limit: the chip's bytes and the blank line after.
+        let chip = chip_out(9_020);
+        assert_eq!(
+            ChipOut::room(Some(&chip), Printer::Codex("UserPromptSubmit"), 25_600),
+            25_600 - 9_022
+        );
+        // Claude Code takes at most 10 000 characters of one string.
+        for printer in [Printer::Raw, Printer::ClaudeJson("SessionStart")] {
+            assert_eq!(ChipOut::room(Some(&chip), printer, 25_600), 10_000 - 9_022);
+            // A budget under the limit is the one that counts.
+            assert_eq!(ChipOut::room(Some(&chip_out(100)), printer, 500), 398);
+            // Never below nothing.
+            assert_eq!(ChipOut::room(Some(&chip_out(9_020)), printer, 500), 0);
+        }
+    }
+
+    #[test]
+    fn the_chip_joins_a_block_with_a_blank_line_whichever_comes_first() {
+        let chip = ChipOut {
+            text: "hippo chip: a\n\nbody\n".into(),
+            notice: None,
+            cost: 0,
+        };
+        assert_eq!(chip.before("notes\n"), "hippo chip: a\n\nbody\n\nnotes\n");
+        assert_eq!(chip.after("block\n"), "block\n\nhippo chip: a\n\nbody\n");
+        // No newline at the end of the chip's text: still a blank line.
+        let bare = ChipOut {
+            text: "hippo: no chip named b.".into(),
+            ..chip
+        };
+        assert_eq!(bare.before("notes\n"), "hippo: no chip named b.\n\nnotes\n");
+        assert_eq!(bare.after("block"), "block\n\nhippo: no chip named b.");
+        // Nothing to join: the chip alone, exactly as it is.
+        assert_eq!(bare.before(" \n"), bare.text);
+        assert_eq!(bare.after(""), bare.text);
+    }
+
+    #[test]
+    fn claude_json_carries_a_miss_line_as_the_system_message_and_codex_never_does() {
+        let v: Value =
+            serde_json::from_str(&claude_context("UserPromptSubmit", "line", Some("line")))
+                .unwrap();
+        assert_eq!(v["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit");
+        assert_eq!(v["hookSpecificOutput"]["additionalContext"], "line");
+        assert_eq!(v["systemMessage"], "line");
+        let v: Value = serde_json::from_str(&claude_context("SessionStart", "chip", None)).unwrap();
+        assert!(v.get("systemMessage").is_none());
+        let codex = Printer::Codex("UserPromptSubmit").render("line", Some("line"));
+        assert!(!codex.contains("systemMessage"));
+        // Raw text is raw until a chip is added.
+        assert_eq!(Printer::Raw.render("text", None), "text");
+        assert!(matches!(
+            Printer::Raw.with_chip("SessionStart"),
+            Printer::ClaudeJson("SessionStart")
+        ));
+        assert!(matches!(
+            Printer::Codex("SessionStart").with_chip("SessionStart"),
+            Printer::Codex("SessionStart")
+        ));
+    }
+
+    #[test]
+    fn a_failed_step_after_a_chip_prints_the_chip_alone_with_the_steps_reason() {
+        for (err, why) in [
+            (HookError::Timeout, Why::Timeout),
+            (HookError::Config, Why::Config),
+            (HookError::Budget, Why::Budget),
+        ] {
+            let mut d = draft();
+            d.run.rules = vec!["r".into()];
+            d.run.notes = vec!["n.md".into()];
+            let chip = Printed {
+                out: "chip".into(),
+                bytes: 4,
+            };
+            let result = keep_chip(Ok(Err(err)), Some(chip), &mut d.run);
+            assert!(d.run.rules.is_empty() && d.run.notes.is_empty());
+            assert_eq!(d.run.bytes, 4);
+            let (outcome, got, out) = ending(result);
+            assert_eq!(
+                (outcome, got, out.as_deref()),
+                (Outcome::Delivered, Some(why), Some("chip"))
+            );
+        }
+        // No chip composed, or a panic: as before.
+        let mut d = draft();
+        let result = keep_chip(Ok(Err(HookError::Io)), None, &mut d.run);
+        assert_eq!(ending(result).2, None);
+        let panicked = panic::catch_unwind(|| -> Result<Ending, HookError> { panic!("boom") });
+        let chip = Printed {
+            out: "chip".into(),
+            bytes: 4,
+        };
+        let result = keep_chip(panicked, Some(chip), &mut d.run);
+        assert_eq!(ending(result), (Outcome::Error, Some(Why::Panic), None));
     }
 
     #[test]
