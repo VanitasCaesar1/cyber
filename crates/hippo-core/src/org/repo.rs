@@ -23,8 +23,8 @@ use super::ContractError;
 ///    reads it. Only an IPv6 address may be in brackets, and it keeps them;
 ///    a bracket anywhere else in a host is refused. In an scp-style address
 ///    everything after the host's `:` is the path, and its leading `/`
-///    characters are dropped. A one-letter ASCII host is a Windows drive
-///    and is refused.
+///    characters are dropped. An address that starts with one ASCII letter
+///    and `:` is a Windows drive and is refused.
 /// 4. Trailing `/`, then a trailing `.git`, then trailing `/` again, are
 ///    dropped.
 pub fn normalise(origin: &str) -> Result<Repo, ContractError> {
@@ -55,9 +55,13 @@ pub fn normalise(origin: &str) -> Result<Repo, ContractError> {
         };
         let (host, path) = split_host(user_host).ok_or_else(refuse)?;
         let path = path.ok_or_else(refuse)?;
-        // A one-letter host is a Windows drive (`c:/users/…`), as git reads
-        // it: one ASCII letter.
-        if host.contains('/') || (host.len() == 1 && host.as_bytes()[0].is_ascii_alphabetic()) {
+        // An address that starts with one ASCII letter and `:` is a Windows
+        // drive (`c:/users/…`), as git on Windows reads it. After a user
+        // (`git@c:…`) it is a one-letter host.
+        let drive = origin.len() >= 2
+            && origin.as_bytes()[0].is_ascii_alphabetic()
+            && origin.as_bytes()[1] == b':';
+        if host.contains('/') || drive {
             return Err(refuse());
         }
         (host, path.trim_start_matches('/'))

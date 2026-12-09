@@ -384,8 +384,28 @@ pub enum Via {
     /// `hub`: a version the hub made itself.
     Hub,
     /// `mcp:<client name>`
-    Mcp(String),
+    Mcp(McpName),
 }
+
+/// An MCP client's name after `mcp:` in [`Via`]: 1 to 40 lowercase ASCII
+/// letters, digits and hyphens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpName(String);
+
+impl TryFrom<String> for McpName {
+    type Error = ContractError;
+    fn try_from(s: String) -> Result<Self, ContractError> {
+        if (1..=40).contains(&s.len())
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            Ok(McpName(s))
+        } else {
+            Err(err(format!("not an MCP client name: {s:?}")))
+        }
+    }
+}
+string_newtype!(McpName);
 
 impl fmt::Display for Via {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -407,17 +427,11 @@ impl TryFrom<String> for Via {
             "app" => Ok(Via::App),
             "hub-page" => Ok(Via::HubPage),
             "hub" => Ok(Via::Hub),
-            _ => match s.strip_prefix("mcp:") {
-                Some(name)
-                    if (1..=40).contains(&name.len())
-                        && name
-                            .bytes()
-                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') =>
-                {
-                    Ok(Via::Mcp(name.to_string()))
-                }
-                _ => Err(err(format!("not a via: {s:?}"))),
-            },
+            _ => s
+                .strip_prefix("mcp:")
+                .and_then(|name| McpName::try_from(name.to_string()).ok())
+                .map(Via::Mcp)
+                .ok_or_else(|| err(format!("not a via: {s:?}"))),
         }
     }
 }

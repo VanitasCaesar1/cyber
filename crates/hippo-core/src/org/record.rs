@@ -621,17 +621,23 @@ impl AnyRecord {
         }
     }
 
-    /// Reads `record` as a `kind`.
+    /// Reads `record` as a `kind`, with the same checks as
+    /// [`from_value`](super::from_value): it refuses a record its type would
+    /// write back differently, such as one written as an array.
     pub fn from_parts(kind: Kind, record: serde_json::Value) -> Result<Self, ContractError> {
-        let record = match kind {
-            Kind::Note => AnyRecord::Note(serde_json::from_value(record)?),
-            Kind::File => AnyRecord::File(serde_json::from_value(record)?),
-            Kind::Proposal => AnyRecord::Proposal(serde_json::from_value(record)?),
-            Kind::Rule => AnyRecord::Rule(serde_json::from_value(record)?),
-            Kind::InboxMessage => AnyRecord::InboxMessage(serde_json::from_value(record)?),
+        let parsed = match kind {
+            Kind::Note => AnyRecord::Note(serde_json::from_value(record.clone())?),
+            Kind::File => AnyRecord::File(serde_json::from_value(record.clone())?),
+            Kind::Proposal => AnyRecord::Proposal(serde_json::from_value(record.clone())?),
+            Kind::Rule => AnyRecord::Rule(serde_json::from_value(record.clone())?),
+            Kind::InboxMessage => AnyRecord::InboxMessage(serde_json::from_value(record.clone())?),
         };
-        record.check()?;
-        Ok(record)
+        parsed.check()?;
+        ensure(
+            parsed.to_value() == record,
+            "not written as the contract writes it: a number not in plain digits, or an object written as an array",
+        )?;
+        Ok(parsed)
     }
 
     /// The record alone, as JSON.

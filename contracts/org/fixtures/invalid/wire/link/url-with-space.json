@@ -1,0 +1,4 @@
+{
+  "url": "https://bucket.example.com/get/a b?sig=x",
+  "expires_at": "2026-11-27T13:10:00.000Z"
+}
