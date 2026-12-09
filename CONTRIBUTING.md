@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for looking. hippo is one person's project. The core, CLI, dreaming, eval and packs are built; a new desktop app is planned for 1.1. What helps most now: packs for the notes your team keeps, adapters for agents hippo does not read yet, docs that are wrong or unclear, and bug reports from machines that are not mine.
+Thanks for looking. hippo is one person's project. The core, CLI, dreaming, eval and packs are built; a new desktop app is planned for 1.0. What helps most now: packs for the notes your team keeps, adapters for agents hippo does not read yet, docs that are wrong or unclear, and bug reports from machines that are not mine.
 
 ## Get it running
 
@@ -84,7 +84,7 @@ Tags and releases are made by the owner. To prepare one, branch `release/<versio
 
 ## The app's interface
 
-hippo's desktop app ([1.1](docs/designs/desktop.md)) should behave the way macOS already taught people, and say only what a person needs to act. A change to what its window shows follows these rules.
+hippo's desktop app ([1.0](docs/designs/desktop.md)) should behave the way macOS already taught people, and say only what a person needs to act. A change to what its window shows follows these rules.
 
 Copy (the subtractive rules of [unslop-ui](https://github.com/felipebasurto/unslop-ui), MIT, cut to what the app has):
 

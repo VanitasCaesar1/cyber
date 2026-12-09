@@ -34,26 +34,36 @@ The text lives in `ROADMAP.md` at the root of the repository, and the docs site 
 
 ## Next: 1.0
 
-1.0 is designed. Its first stage is built, though no machine has yet run the 14 days its 99% target is measured over, and the first removals of stage 6 are done (the community feed, the first desktop app and `card`); the rest is not built. [The design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/hippo-1.0.md) makes hippo the memory of one person's coding agents, across every profile, agent and repository, and says how each goal is measured. Each stage below gets its own design, reviewed before its code. [The 1.0 plan](https://github.com/VanitasCaesar1/hippo/blob/main/docs/plan-1.0.md) gives the order, the pull requests and the proof for each stage, and where each stands. Teams and a hub come after 1.0, in 1.x.
+1.0 is tagged by 12 December 2026. In 1.0, hippo is renamed Cyber and keeps every feature, and gains chips. 1.0 is local only: one person, one machine, no hub and no sign-in. [The design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/hippo-1.0.md) says what 1.0 is and how each goal is measured; [the 1.0 plan](https://github.com/VanitasCaesar1/hippo/blob/main/docs/plan-1.0.md) gives the order of the pull requests, what gates the tag, and what drops first if time runs out. Each part has its own design, reviewed before its code.
 
-1. **Every session gets its memory.** Built: every hook run logged, hooks for every profile and agent (`hippo hooks install --all`), each session resolved to its repository, and `hippo doctor --coverage` reporting how many sessions got their start block. The target is 99% over any 14 days; no real machine has been measured against it yet.
-2. **A repeats audit.** A hand-labelled check that `hippo stats repeats` counts real repeats, then its first reading, before anything else is built on it.
-3. **One memory per person.** One `$HIPPO_HOME` for every profile and agent, with repositories as scopes; today's separate homes merged, with a dry run and an undo.
-4. **Rules that don't pile up.** A rule a second model confirms, backed by your own words in three sessions and naming nothing safety-related, is kept without waiting, shown in a daily digest with its undo. Every other rule waits for you.
-5. **The first ten minutes.** One command from install to the first kept rule, drafted from the history already on the machine.
-6. **Cuts.** The community feed, the first desktop app (Hippo.app) and the `card` command are removed. `hippo view` and the site's live demo go next; packs and the registry are frozen.
-7. **Backup and restore.** An encrypted backup in the restic format, in a folder or a bucket you own, with a recovery key you keep; `hippo forget` that reaches the backup; a restore drill in CI.
-8. **Speed.** A measured baseline and budgets that CI holds.
-9. **Memory beyond corrections.** Facts, decisions and open work, each with its own gate; nightly upkeep that finds duplicates, contradictions and facts the code has outgrown; proposed fixes to `CLAUDE.md`, `AGENTS.md` and the agents' own memory, which only you apply.
-10. **A new desktop app, in 1.1.** A smaller app on Rune, signed and notarised ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/desktop.md)). 1.0 has no desktop app.
-11. **The second reading.** Whether repeats went down, published either way.
+What 1.0 holds:
+
+1.  **Every session gets its memory.** Built and released in 0.9.0: every hook run logged, hooks for every profile and agent (`hippo hooks install --all`), and `hippo doctor --coverage`. Its 99% target over 14 days is measured on the maintainer's machine and reported after the tag.
+2.  **Chips.** A short base in your instruction file, and one chip per kind of work that a session loads when it names one or the agent asks ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/chips.md)). Off until you create the chips folder. A command only you can run saves a chip.
+3.  **The Scorecard's code.** Default chips per profile or project (`chip_defaults`, or `CYBER_CHIP` from a launcher), and a holdout that, while you turn it on, gives one default pick in two the base alone and records its arm; a chip you name is never held out ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/scorecard.md)). `hippo stats scorecard` counts by arm and by chip, in 1.0 or a patch release before any window opens. The holdout is off until you turn it on.
+4.  **A desktop app** on Rune, for macOS: Home, Search, Settings, and the Loadout where chips are edited ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/desktop.md)). Unsigned in 1.0 unless a Developer ID certificate is ready; notarised in 1.x.
+5.  **The rename's first phase.** The docs, the app and the brand say Cyber, and `cyber` is a command beside `hippo`. An existing `~/.hippo` stays where it is; a new install uses `~/.cyber`. No hook, guard or MCP entry changes, so nothing an agent runs changes; the binary itself is renamed in 1.x ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/rename.md)).
+
+The cuts are done: the community feed, the first desktop app and the card command are gone, and packs and the registry are frozen.
+
+### After 1.0
+
+- **Reports, after the tag,** each published whatever it says: Goal 1's 14 days; whether repeats went down after the delivery fix; chips against the full instruction file (which decides whether chips turn on); and the Scorecard's verdict on chips, once its window has run. Too few sessions means no verdict, and the report says so.
+- **In 1.x, in this order:**
+  1. one memory per person: every profile and agent in one home, with repositories as scopes, and today's separate homes merged with a dry run and an undo (and, if that design keeps it, `~/.hippo` moved to `~/.cyber`);
+  2. the rename's second phase: the binary itself becomes `cyber`, with `hippo` linked to it, and hooks and MCP move to the new name by an explicit command;
+  3. rules that don't pile up: a daily digest, "remember this" kept from your own words after a second model confirms it, and one set of verbs;
+  4. the first ten minutes: one command from install to the first kept rule, and the app's Welcome and Memory screens;
+  5. the app notarised, with the CLI bundled, a Homebrew cask, Activity and a menu-bar item;
+  6. backup and restore: an encrypted backup in the restic format, a recovery key you keep, and `forget` that reaches the backup;
+  7. memory beyond corrections: facts, decisions and open work, with nightly upkeep;
+  8. rules kept without waiting, when a second model confirms them from your own words in three sessions;
+  9. speed budgets that CI holds;
+  10. an `npx` package.
+- **Then:** teams and a hub.
 
 ## Planned
 
-- **Chips, in 1.0.**
-    - A person keeps a short base in their instruction file, plus one file per kind of work (UI, design, operations).
-    - hippo gives a session the chip named on the first line of its first prompt (`chip: craft`), or the one the agent asks for, restores it after compaction, and records which one it had.
-    - Off until `$HIPPO_HOME/chips/` exists; the maintainer creates it once the eval against the full instruction file passes ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/chips.md)).
 - **The guard's `ask` and `block`.** Once `hippo guard test` counts on real history show which defaults are quiet enough; then `unknown-egress` and `command-from-fetched` ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/guard.md#rollout)).
 - **The shared Inbox in a desktop app,** with who saw and who decided, and the Share dialog. Sharing comes back with teams in 1.x.
 - **`[secrets]` references** and the guard's secrets rules ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/secrets.md#rollout)).
@@ -64,7 +74,7 @@ The text lives in `ROADMAP.md` at the root of the repository, and the docs site 
 - **History from more agents.** Windsurf, Zed and other MCP clients use hippo's tools but their own sessions are not read. An adapter needs a redaction test before it lands.
 - **Measuring whether dreaming helps.** `hippo eval` measures a small invented set. It does not show whether the nightly pass makes an agent's work better on real notes. I want a measurement that does, before claiming it. 1.0's repeats audit and its two readings are the first step.
 - **Packs by other authors.** The registry takes outside entries today ([`registry/README.md`](https://github.com/VanitasCaesar1/hippo/blob/main/registry/README.md)). None exists yet.
-- **Signed and notarised macOS builds.** Planned for 1.1's desktop app. Today the release binaries are not signed with a Developer ID or notarised; `install.sh` fetches them with curl, so they run.
+- **Signed and notarised macOS builds.** The desktop app is notarised in 1.x; the CLI binaries are signed too if backup needs it. Today the release binaries are not signed with a Developer ID or notarised; `install.sh` fetches them with curl, so they run.
 
 ## Ideas
 
