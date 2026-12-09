@@ -4,8 +4,10 @@
 # (docs/designs/desktop.md, "What the app reads and writes"). Each entry below
 # is a std call that writes. prefs.rs opts out with
 # `#![allow(clippy::disallowed_methods)]`; test code opts out the same way, with
-# a comment saying why (tests build temporary homes). A test that the crate has
-# no other writer guards what clippy cannot see.
+# a comment saying why (tests build temporary homes). `tests/read_only.rs`,
+# which arrives with the first screen that reads a home, checks that loading each
+# screen's data leaves a scratch home as it was: it guards what clippy cannot
+# see, such as a write made by a function in hippo-core.
 disallowed-methods = [
     { path = "std::fs::write", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
     { path = "std::fs::copy", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
