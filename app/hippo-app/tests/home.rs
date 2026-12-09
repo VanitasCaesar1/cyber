@@ -228,6 +228,8 @@ fn the_switch_shows_the_setting_and_copies_the_command_that_changes_it() {
     let mut d = data(&working(), true);
     d.auto_keep = true;
     let mut rt = runtime(Some(d), true);
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
     let tree = rt.accessibility_json();
     let sw = named(&tree, "switch", "Automatic keeping").expect("a named switch");
     assert!(
@@ -242,9 +244,14 @@ fn the_switch_shows_the_setting_and_copies_the_command_that_changes_it() {
         rt.state.copied.as_ref().map(|c| c.0.as_str()),
         Some("auto-keep")
     );
+    // `hippo config set` only prints a change without `--yes`, so the copy has it.
     assert_eq!(
-        hippo_app::home::auto_keep_command(true),
-        "hippo config set auto_keep off"
+        clipboard.text().as_deref().map(String::as_str),
+        Some("hippo config set auto_keep off --yes")
+    );
+    assert_eq!(
+        hippo_app::home::auto_keep_command(false),
+        "hippo config set auto_keep on --yes"
     );
 }
 

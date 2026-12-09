@@ -2,8 +2,9 @@
 //!
 //! [`load`] reads a home and returns a [`HomeData`], a plain value the screen draws. It
 //! writes nothing: the configuration is read with [`Config::load_quiet_in`] (the loud one
-//! tightens a home's permissions), the coverage report opens the rollup read-only, and the
-//! hook log and the lessons are only listed. The pieces that decide something (the status
+//! tightens a home's permissions), the workspace with [`Workspace::load_optional_read_only`]
+//! (the other records an accepted setting), the index with [`Index::open_read_only`], and
+//! the hook log and the lessons are only listed. `tests/read_only.rs` checks it. The pieces that decide something (the status
 //! sentence, the day cells, what needs the person) are plain functions of what was read, so
 //! tests build the input by hand.
 //!
@@ -172,7 +173,8 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> HomeData {
         // Nothing to read with: the defaults, so the screen can still say what it can.
         Err(_) => Config::defaults_in(home),
     };
-    let index = Index::open(home, false);
+    // Read-only: no format upgrade, no checkpoint, nothing written to the index.
+    let index = Index::open_read_only(home);
     let index_error = match &index {
         Err(Error::MissingIndex) | Ok(_) => None,
         Err(e) => Some(format!("The index can't be opened: {e}")),
@@ -188,7 +190,8 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> HomeData {
         Measure::Measured(c) => (c, None),
         Measure::NotMeasured { why, coverage } => (coverage, Some(why)),
     };
-    let ws = Workspace::load_optional(&setup).ok().flatten();
+    // Read-only: `load_optional` would record a tightened security setting as accepted.
+    let ws = Workspace::load_optional_read_only(&setup).ok().flatten();
     let budget = ws
         .as_ref()
         .map_or(hippo_core::DEFAULT_CONTEXT_BUDGET, |w| w.budget_bytes);
@@ -365,7 +368,7 @@ impl Inputs<'_> {
             });
         if let Some(error) = error {
             let fix = Fix {
-                label: "Copy diagnostics".to_owned(),
+                label: "Run hippo doctor".to_owned(),
                 command: "hippo doctor".to_owned(),
             };
             return line(Headline::Error, "hippo hit a problem", error, Some(fix));
@@ -616,10 +619,13 @@ pub fn week(lessons: &[Lesson], now: OffsetDateTime) -> Week {
             LessonStatus::Pending => w.waiting += 1,
             LessonStatus::Kept => {
                 if let Some(k) = l.kept.as_ref().filter(|k| k.at >= since) {
-                    if k.by == Some(Keeper::Auto) {
-                        w.kept_by_hippo += 1;
-                    } else {
-                        w.kept_by_you += 1;
+                    // A rule kept before the keeper was recorded was the person's: automatic
+                    // keeping did not exist then. An agent's keep (which the person-only rule
+                    // now refuses) is neither the person's nor hippo's own.
+                    match k.by {
+                        Some(Keeper::Auto) => w.kept_by_hippo += 1,
+                        Some(Keeper::Agent) => {}
+                        Some(Keeper::Person) | None => w.kept_by_you += 1,
                     }
                 }
             }
@@ -640,6 +646,50 @@ mod tests {
     use super::*;
     use hippo_core::coverage::{AgentRate, Day as CovDay, Rate, RepositoryRate};
     use time::macros::{date, datetime};
+
+    /// A kept lesson as a record reads, by `by`: "person", "agent", "auto" or none.
+    fn kept(n: u8, by: Option<&str>, at: &str) -> Lesson {
+        let mut kept = serde_json::json!({
+            "receipt": format!("01J000000000000000000000{n:02}"),
+            "at": at,
+            "edited": false,
+        });
+        if let Some(by) = by {
+            kept["by"] = by.into();
+        }
+        serde_json::from_value(serde_json::json!({
+            "id": format!("01J000000000000000000001{n:02}"),
+            "kind": "correction",
+            "key": format!("k{n}"),
+            "title": "A rule",
+            "rule": "Run migrations before tests",
+            "evidence": [],
+            "seen": {"sessions": 3, "profiles": [], "first": at, "last": at},
+            "status": "kept",
+            "created": at,
+            "updated": at,
+            "kept": kept,
+        }))
+        .expect("a lesson record")
+    }
+
+    #[test]
+    fn this_week_counts_each_keeper_once_and_an_agents_keep_in_neither() {
+        let now = datetime!(2026-12-09 12:00 UTC);
+        let recent = "2026-12-08T10:00:00Z";
+        let lessons = [
+            kept(1, Some("auto"), recent),
+            kept(2, Some("auto"), recent),
+            kept(3, Some("person"), recent),
+            // Kept before the keeper was recorded: the person's, because only they could.
+            kept(4, None, recent),
+            kept(5, Some("agent"), recent),
+            // Kept two weeks ago: not this week.
+            kept(6, Some("person"), "2026-11-25T10:00:00Z"),
+        ];
+        let w = week(&lessons, now);
+        assert_eq!((w.kept_by_hippo, w.kept_by_you), (2, 2));
+    }
 
     fn empty_cov() -> Coverage {
         // A home with nothing to measure from.

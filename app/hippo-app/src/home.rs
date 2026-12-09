@@ -19,10 +19,11 @@ const NEEDS_SHOWN: usize = 3;
 /// How long a copy button says "Copied".
 pub const COPIED_FOR: f64 = 2.0;
 
-/// The command that turns auto keep to the other side, which the switch copies.
+/// The command that turns auto keep to the other side, which the switch copies. `hippo config
+/// set` only prints the change without `--yes`, so the command carries it.
 pub fn auto_keep_command(on: bool) -> String {
     format!(
-        "hippo config set auto_keep {}",
+        "hippo config set auto_keep {} --yes",
         if on { "off" } else { "on" }
     )
 }
