@@ -61,15 +61,21 @@ impl Default for State {
 }
 
 impl State {
-    /// Starts a read of the home in the background.
+    /// Starts a read of the home in the background, unless one is still running. The loader
+    /// keeps only the newest request's answer, so asking again while a read runs would throw
+    /// the running read's answer away: with a read slower than the interval, Home would never
+    /// get one. A slow read is let finish, and the next starts after it lands.
     pub fn reload(&self) {
-        if self.paused {
+        if self.paused || self.loader.is_pending() {
             return;
         }
         let (home, dirs) = (self.home.clone(), self.dirs.clone());
-        self.loader.request((), move |()| {
-            data::load(&home, &dirs, OffsetDateTime::now_utc())
-        });
+        self.read_with(move || data::load(&home, &dirs, OffsetDateTime::now_utc()));
+    }
+
+    /// Runs `read` in the background as the read of the home.
+    fn read_with(&self, read: impl FnOnce() -> HomeData + Send + 'static) {
+        self.loader.request((), move |()| read());
     }
 
     /// Reads the home now, on this thread: for the headless scenes, which have no time to wait.
@@ -188,4 +194,51 @@ pub fn run() {
     App::new(spec())
         .titlebar(Titlebar::new(shell::TOP_BAR))
         .run();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    fn slow_read() -> HomeData {
+        std::thread::sleep(Duration::from_millis(300));
+        let mut d = data::load(
+            std::path::Path::new("/nonexistent-hippo-home"),
+            &AgentDirs::default(),
+            OffsetDateTime::now_utc(),
+        );
+        d.dream_at = "slow".to_owned();
+        d
+    }
+
+    /// The loader keeps only the newest request's answer, so a reload that started a new read
+    /// while a slow one ran would throw the slow one's answer away, again and again: a read
+    /// slower than the interval would never land. It lands instead.
+    #[test]
+    fn a_read_slower_than_the_interval_still_lands() {
+        let s = State {
+            home: "/nonexistent-hippo-home".into(),
+            dirs: AgentDirs::default(),
+            ..State::default()
+        };
+        s.read_with(slow_read);
+        assert!(s.loader.is_pending());
+        // The interval comes round three times while it runs.
+        for _ in 0..3 {
+            s.reload();
+        }
+        let until = Instant::now() + Duration::from_secs(5);
+        let landed = loop {
+            if let Some(d) = s.loader.take() {
+                break d;
+            }
+            assert!(Instant::now() < until, "the slow read never landed");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(landed.dream_at, "slow", "the answer is the running read's");
+        // Once it has landed the next reload starts a read again.
+        s.reload();
+        assert!(s.loader.is_pending());
+    }
 }
