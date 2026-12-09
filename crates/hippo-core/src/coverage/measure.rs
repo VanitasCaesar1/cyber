@@ -72,17 +72,40 @@ pub fn measure_with(
 ) -> Measure {
     let why = match (Rollup::find_read_only(&cfg.home), index) {
         (Ok(Found::Ready(rollup)), Some(index)) => {
-            let cov = report(
+            let mut cov = report(
                 &rollup, index, &cfg.home, dirs, rows, installed, cfg, window, now,
             );
+            cov.chips_ask_only = chips_ask_only(cfg, rows);
             return Measure::Measured(cov);
         }
         (Ok(Found::OtherFormat), _) => Absent::OtherFormat,
         _ => Absent::Missing,
     };
     let gaps = hooks::fallback_gaps(rows, cfg, dirs);
-    Measure::NotMeasured {
-        why,
-        coverage: Coverage::unmeasured(window, rows, &gaps),
+    let mut coverage = Coverage::unmeasured(window, rows, &gaps);
+    coverage.chips_ask_only = chips_ask_only(cfg, rows);
+    Measure::NotMeasured { why, coverage }
+}
+
+/// While chips are on, the Claude Code profiles that run only hippo's
+/// plugin or its `--rules-only` hook: a named chip does nothing there, and
+/// asking still works.
+fn chips_ask_only(cfg: &Config, rows: &[hooks::StatusRow]) -> Vec<String> {
+    if !crate::chips::on(&cfg.home) {
+        return Vec::new();
     }
+    let mut names: Vec<String> = rows
+        .iter()
+        .filter(|r| r.agent == hooks::RowAgent::ClaudeCode)
+        .filter(|r| {
+            matches!(
+                r.state,
+                hooks::RowState::RulesOnly | hooks::RowState::Plugin
+            )
+        })
+        .filter_map(|r| r.profile.clone())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
 }

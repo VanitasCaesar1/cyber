@@ -416,3 +416,40 @@ fn sweep_keeps_105_weeks_of_log_and_a_day_of_claims() {
     assert!(!state.exists(), "old topic state");
     assert!(claims_dir(h).is_dir());
 }
+
+#[test]
+fn a_line_without_chips_is_written_as_it_was_and_the_chip_fields_round_trip() {
+    let plain = run("2026-12-09T10:00:00.000Z", "s1", Event::Prompt);
+    let text = String::from_utf8(line(&plain).unwrap()).unwrap();
+    assert_eq!(
+        text,
+        concat!(
+            r#"{"v":1,"at":"2026-12-09T10:00:00.000Z","agent":"claude-code","profile":null,"#,
+            r#""session":"s1","id_source":"input","event":"prompt","source":null,"scope":null,"#,
+            r#""outcome":"delivered","why":null,"rules":[],"notes":[],"bytes":0,"ms":0}"#,
+            "\n"
+        )
+    );
+    for via in [
+        ChipVia::Named,
+        ChipVia::Restored,
+        ChipVia::Refused,
+        ChipVia::OverCap,
+        ChipVia::Unreadable,
+        ChipVia::NoSuchChip,
+    ] {
+        let mut r = run("2026-12-09T10:00:00.000Z", "s1", Event::Prompt);
+        r.chip = Some("craft".into());
+        r.chip_via = Some(via.clone());
+        let text = String::from_utf8(line(&r).unwrap()).unwrap();
+        assert!(text.contains(&format!(r#""chip":"craft","chip_via":"{}""#, via.as_str())));
+        let back: HookRun = serde_json::from_str(text.trim_end()).unwrap();
+        assert_eq!(back, r);
+    }
+    // A line from a hippo that logs a way this one doesn't know.
+    let newer = text.replace(r#""ms":0}"#, r#""ms":0,"chip_via":"quarantined"}"#);
+    let back: HookRun = serde_json::from_str(newer.trim_end()).unwrap();
+    assert_eq!(back.chip, None);
+    assert_eq!(back.chip_via, Some(ChipVia::Unknown("quarantined".into())));
+    assert_eq!(serde_json::to_string(&back).unwrap(), newer.trim_end());
+}

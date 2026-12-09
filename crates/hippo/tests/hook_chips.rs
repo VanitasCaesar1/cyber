@@ -1,0 +1,838 @@
+//! Chips through the hooks (`docs/designs/chips.md`, PR 4): the chip step
+//! of a prompt, the restore at a compaction or resume, what each leaves in
+//! the hook log and the session's state, and that a home with no chips
+//! folder is untouched. Everything runs the `hippo` binary on a synthetic
+//! home and workspace.
+#![allow(clippy::disallowed_methods)] // tests build temporary homes
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde_json::{json, Value};
+
+const HIPPO: &str = env!("CARGO_BIN_EXE_hippo");
+const CRAFT: &str = "# Craft\n\nRun the linter before every commit.\n";
+const MARKER: &str = "xyzzy-marker-7731";
+
+struct World {
+    _dir: tempfile::TempDir,
+    user: PathBuf,
+    home: PathBuf,
+    ws: PathBuf,
+}
+
+impl World {
+    /// A user's home, a hippo home and an initialised workspace.
+    fn new() -> World {
+        let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+        let user = dir.path().canonicalize().unwrap().join("u");
+        let ws = user.join("ws");
+        fs::create_dir_all(ws.join("notes")).unwrap();
+        fs::create_dir_all(user.join(".claude/projects")).unwrap();
+        fs::write(
+            ws.join("notes/START HERE.md"),
+            "# Start here\n\nRead the protocol first.\n",
+        )
+        .unwrap();
+        let w = World {
+            home: user.join(".hippo"),
+            user,
+            ws,
+            _dir: dir,
+        };
+        let ws = w.ws.display().to_string();
+        let out = w.run(
+            &[
+                "init",
+                "--workspace",
+                &ws,
+                "--notes-dir",
+                "notes",
+                "--entry-note",
+                "notes/START HERE.md",
+            ],
+            "",
+        );
+        assert!(out.0, "{}", out.1);
+        w
+    }
+
+    /// `hippo args`, with `stdin`: whether it succeeded, and its output.
+    fn run(&self, args: &[&str], stdin: &str) -> (bool, String) {
+        use std::io::Write;
+        let mut child = Command::new(HIPPO)
+            .env_clear()
+            .env("HOME", &self.user)
+            .env("HIPPO_HOME", &self.home)
+            .env("PATH", "/usr/bin:/bin")
+            .env("TZ", "UTC")
+            .args(args)
+            .current_dir(&self.user)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(stdin.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            out.stderr.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (out.status.success(), String::from_utf8(out.stdout).unwrap())
+    }
+
+    fn config(&self, extra: &str) {
+        let path = self.home.join("config.toml");
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(path, format!("{extra}\n{text}")).unwrap();
+    }
+
+    fn chip(&self, name: &str, text: impl AsRef<[u8]>) {
+        let dir = self.home.join("chips");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(format!("{name}.md")), text).unwrap();
+    }
+
+    fn chips_folder(&self) {
+        fs::create_dir_all(self.home.join("chips")).unwrap();
+    }
+
+    /// A Claude Code hook in the workspace (or, for `at`, a folder).
+    fn claude(&self, hook: &str, mut input: Value, at: Option<&Path>) -> String {
+        input["cwd"] = at.unwrap_or(&self.ws).display().to_string().into();
+        let (ok, out) = self.run(&["hook", hook], &input.to_string());
+        assert!(ok, "{out}");
+        out
+    }
+
+    fn start(&self, session: &str, source: &str) -> String {
+        self.claude(
+            "session-start",
+            json!({"session_id": session, "hook_event_name": "SessionStart", "source": source}),
+            None,
+        )
+    }
+
+    fn prompt(&self, session: &str, prompt: &str) -> String {
+        self.claude(
+            "prompt",
+            json!({"session_id": session, "hook_event_name": "UserPromptSubmit", "prompt": prompt}),
+            None,
+        )
+    }
+
+    fn prompt_elsewhere(&self, session: &str, prompt: &str) -> String {
+        self.claude(
+            "prompt",
+            json!({"session_id": session, "hook_event_name": "UserPromptSubmit", "prompt": prompt}),
+            Some(&self.user),
+        )
+    }
+
+    /// Codex's hook, `cwd` in the workspace.
+    fn codex(&self, hook: &str, mut input: Value) -> String {
+        input["cwd"] = self.ws.display().to_string().into();
+        let (ok, out) = self.run(&["hook", hook, "--agent", "codex"], &input.to_string());
+        assert!(ok, "{out}");
+        out
+    }
+
+    fn lines(&self) -> Vec<Value> {
+        let Ok(entries) = fs::read_dir(self.home.join("logs")) else {
+            return Vec::new();
+        };
+        let mut files: Vec<PathBuf> = entries.map(|e| e.unwrap().path()).collect();
+        files.sort();
+        files
+            .iter()
+            .flat_map(|f| {
+                fs::read_to_string(f)
+                    .unwrap()
+                    .lines()
+                    .map(|l| serde_json::from_str(l).unwrap())
+                    .collect::<Vec<Value>>()
+            })
+            .collect()
+    }
+
+    fn last(&self) -> Value {
+        self.lines().pop().expect("a hook-log line")
+    }
+
+    fn state_file(&self, session: &str) -> PathBuf {
+        self.home.join(format!("hook-state/chips/{session}.json"))
+    }
+
+    fn state(&self, session: &str) -> Option<Value> {
+        fs::read_to_string(self.state_file(session))
+            .ok()
+            .map(|t| serde_json::from_str(&t).unwrap())
+    }
+
+    fn claims(&self) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(self.home.join("hook-state/claims"))
+            .map(|d| {
+                d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+}
+
+/// Claude Code's JSON for a prompt or a start: the model's context and the
+/// person's message.
+fn context(out: &str) -> (String, Option<String>) {
+    let v: Value = serde_json::from_str(out).unwrap_or_else(|e| panic!("{e}: {out:?}"));
+    let hook = &v["hookSpecificOutput"];
+    (
+        hook["additionalContext"].as_str().unwrap().to_owned(),
+        v["systemMessage"].as_str().map(str::to_owned),
+    )
+}
+
+fn delivered(name: &str, text: &str) -> String {
+    format!("hippo chip: {name}\n\n{text}")
+}
+
+// ---------------------------------------------------------------------------
+// The chip step of a prompt
+
+#[test]
+fn a_named_chip_is_printed_logged_and_remembered_in_a_served_workspace() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.start("s1", "startup");
+    let out = w.prompt("s1", "chip: craft\nmake the screen");
+    let (text, notice) = context(&out);
+    assert!(text.starts_with(&delivered("craft", CRAFT)), "{text}");
+    assert_eq!(notice, None);
+    assert!(out.contains("\"hookEventName\":\"UserPromptSubmit\""));
+    let line = w.last();
+    assert_eq!(
+        (
+            &line["event"],
+            &line["outcome"],
+            &line["chip"],
+            &line["chip_via"]
+        ),
+        (
+            &json!("prompt"),
+            &json!("delivered"),
+            &json!("craft"),
+            &json!("named")
+        )
+    );
+    assert_eq!(line["bytes"], text.len());
+    let state = w.state("s1").unwrap();
+    assert_eq!(state["chip"], "craft");
+    assert!(state["at"].is_string());
+    // Today's steps still ran: the prompt is the task.
+    let record: Value =
+        serde_json::from_str(&fs::read_to_string(w.ws.join(".hippo/sessions/s1.json")).unwrap())
+            .unwrap();
+    assert_eq!(record["task_seen"], true);
+}
+
+#[test]
+fn outside_a_served_workspace_the_chip_is_the_whole_output() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    let out = w.prompt_elsewhere("e1", "  chip: CRAFT  \nmake the screen");
+    let (text, _) = context(&out);
+    assert_eq!(text, delivered("craft", CRAFT));
+    let line = w.last();
+    assert_eq!(line["chip"], "craft");
+    assert_eq!(line["chip_via"], "named");
+    assert_eq!(w.state("e1").unwrap()["chip"], "craft");
+    // No chip line: nothing, as today.
+    assert_eq!(w.prompt_elsewhere("e2", "make the screen"), "");
+}
+
+#[test]
+fn every_miss_gives_its_line_to_the_model_and_the_person_and_leaves_no_state() {
+    let w = World::new();
+    w.chip("craft", "x".repeat(9_001));
+    w.chip("blank", "  \n");
+    w.chip("ops", "# Ops\n\nUse the VPN.\n");
+    let cases = [
+        (
+            "over",
+            "chip: craft",
+            "hippo: chip craft is 9 001 bytes, over the 9 000-byte cap; not loaded. Shorten $HIPPO_HOME/chips/craft.md.",
+            Some("craft"),
+            "over-cap",
+        ),
+        (
+            "empty",
+            "chip: blank",
+            "hippo: chip blank is empty; not loaded. Write the chip into $HIPPO_HOME/chips/blank.md.",
+            Some("blank"),
+            "unreadable",
+        ),
+        (
+            "none",
+            "chip: crafts",
+            "hippo: no chip named crafts. Chips: ops (hippo chip list).",
+            None,
+            "no-such-chip",
+        ),
+    ];
+    for (session, prompt, line, chip, via) in cases {
+        let out = w.prompt_elsewhere(session, &format!("{prompt}\nmake it"));
+        let (text, notice) = context(&out);
+        assert_eq!(text, line);
+        assert_eq!(notice.as_deref(), Some(line));
+        let l = w.last();
+        assert_eq!(l["outcome"], "delivered");
+        assert_eq!(l["chip_via"], via);
+        assert_eq!(l["chip"], chip.map_or(Value::Null, Value::from), "{l}");
+        assert_eq!(w.state(session), None);
+    }
+    // A name that is no chip is never logged.
+    let logged = fs::read_to_string(
+        fs::read_dir(w.home.join("logs"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path(),
+    )
+    .unwrap();
+    assert!(!logged.contains("crafts"), "{logged}");
+    // A chip that was never delivered leaves no state, so naming it later
+    // delivers it.
+    w.chip("craft", CRAFT);
+    let out = w.prompt_elsewhere("over", "chip: craft\nnow it fits");
+    assert!(context(&out).0.starts_with("hippo chip: craft"));
+    assert_eq!(w.state("over").unwrap()["chip"], "craft");
+}
+
+#[test]
+fn a_session_keeps_its_first_chip_and_a_second_naming_is_refused_or_ignored() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.chip("ops", "# Ops\n");
+    w.prompt_elsewhere("k1", "chip: craft\nfirst");
+    // The same chip, or no chip line: today's output only (here, nothing).
+    for prompt in ["chip: craft\nagain", "no chip line here"] {
+        assert_eq!(w.prompt_elsewhere("k1", prompt), "");
+        let l = w.last();
+        assert_eq!(l["chip"], Value::Null, "{l}");
+        assert_eq!(l["chip_via"], Value::Null);
+    }
+    let (text, notice) = context(&w.prompt_elsewhere("k1", "chip: ops\nswitch"));
+    let line =
+        "hippo: this session already has chip craft. Start a new session with \"chip: ops\".";
+    assert_eq!((text.as_str(), notice.as_deref()), (line, Some(line)));
+    let l = w.last();
+    assert_eq!(
+        (&l["chip"], &l["chip_via"]),
+        (&json!("craft"), &json!("refused"))
+    );
+    assert_eq!(w.state("k1").unwrap()["chip"], "craft");
+}
+
+#[test]
+fn only_the_first_non_empty_line_names_a_chip() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.chips_folder();
+    for prompt in [
+        "make it\nchip: craft",
+        "---\nchip: craft\n---",
+        "chip: craft please",
+        "chip: ../craft",
+    ] {
+        assert_eq!(w.prompt_elsewhere("p1", prompt), "", "{prompt}");
+    }
+    assert_eq!(w.claims(), Vec::<String>::new(), "no chip line, no claim");
+    for line in w.lines() {
+        assert!(
+            line.get("chip").is_none() && line.get("chip_via").is_none(),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn a_notes_budget_gives_way_to_the_chip_and_the_chip_is_never_cut() {
+    let w = World::new();
+    fs::write(
+        w.ws.join("notes/Retry policy.md"),
+        "# Retry policy\n\nRetries back off.\n",
+    )
+    .unwrap();
+    // A small budget, so the notes' share is easy to use up.
+    let (ok, _) = w.run(&["config", "set", "budget_bytes", "1000", "--yes"], "");
+    assert!(ok);
+    w.start("n0", "startup");
+    let plain = w.prompt("n0", "the retry policy, please");
+    assert!(plain.contains("Retry policy"), "{plain}");
+
+    // A chip that takes the whole budget: the notes give way, and the chip
+    // comes whole.
+    let big = format!("# Big\n\n{}\n", "z".repeat(940));
+    w.chip("big", &big);
+    w.start("n1", "startup");
+    let (text, _) = context(&w.prompt("n1", "chip: big\nthe retry policy, please"));
+    assert_eq!(text, delivered("big", &big));
+    assert_eq!(w.last()["notes"], json!([]));
+
+    // A small chip leaves room: the notes follow it after a blank line.
+    w.chip("small", "# Small\n\nBe brief.\n");
+    w.start("n2", "startup");
+    let (text, _) = context(&w.prompt("n2", "chip: small\nthe retry policy, please"));
+    assert!(
+        text.starts_with(&format!(
+            "{}\n",
+            delivered("small", "# Small\n\nBe brief.\n")
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains("relevant:\n- Retry policy: Retries back off."),
+        "{text}"
+    );
+    assert_eq!(w.last()["notes"], json!(["notes/Retry policy.md"]));
+}
+
+#[test]
+fn a_step_that_fails_after_the_chip_still_gives_the_chip_with_its_reason() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.start("f1", "startup");
+    // Break the workspace's own config: today's steps fail with `config`.
+    fs::write(w.ws.join(".hippo/hippo.toml"), "not = [valid").unwrap();
+    let out = w.prompt("f1", "chip: craft\nmake it");
+    assert_eq!(context(&out).0, delivered("craft", CRAFT));
+    let l = w.last();
+    assert_eq!(
+        (&l["outcome"], &l["why"], &l["chip"], &l["chip_via"]),
+        (
+            &json!("delivered"),
+            &json!("config"),
+            &json!("craft"),
+            &json!("named")
+        )
+    );
+    assert_eq!(w.state("f1").unwrap()["chip"], "craft");
+}
+
+#[test]
+fn two_copies_of_the_hook_on_one_prompt_deliver_once() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.start("d1", "startup");
+    let first = w.prompt("d1", "chip: craft\nmake it");
+    let second = w.prompt("d1", "chip: craft\nmake it");
+    assert!(first.contains("hippo chip: craft"));
+    assert_eq!(second, "");
+    let l = w.last();
+    assert_eq!(
+        (&l["outcome"], &l["why"]),
+        (&json!("skipped"), &json!("claimed"))
+    );
+    // Outside a workspace too.
+    assert!(w
+        .prompt_elsewhere("d2", "chip: craft\nx")
+        .contains("hippo chip"));
+    assert_eq!(w.prompt_elsewhere("d2", "chip: craft\nx"), "");
+}
+
+#[test]
+fn a_sub_agent_and_an_excluded_profile_get_nothing() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    let out = w.claude(
+        "prompt",
+        json!({"session_id": "a1", "agent_id": "sub", "prompt": "chip: craft\nx"}),
+        None,
+    );
+    assert_eq!(out, "");
+    assert_eq!(w.state("a1"), None);
+
+    w.config(&format!(
+        "exclude_roots = [\"{}\"]",
+        w.user.join(".claude/projects").display()
+    ));
+    let transcript = w.user.join(".claude/projects/-p/x.jsonl");
+    let out = w.claude(
+        "prompt",
+        json!({"session_id": "a2", "transcript_path": transcript, "prompt": "chip: craft\nx"}),
+        None,
+    );
+    assert_eq!(out, "");
+    assert_eq!(w.state("a2"), None);
+    let l = w.last();
+    assert_eq!(
+        (&l["outcome"], &l["why"]),
+        (&json!("skipped"), &json!("excluded"))
+    );
+    assert_eq!(l["chip"], Value::Null);
+}
+
+#[test]
+fn codex_gets_the_chip_as_additional_context_without_a_system_message() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.codex(
+        "session-start",
+        json!({"session_id": "c1", "hook_event_name": "SessionStart", "source": "startup"}),
+    );
+    let out = w.codex(
+        "prompt",
+        json!({"session_id": "c1", "prompt": "chip: craft\nmake it"}),
+    );
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit");
+    // The chip, then today's output (the linter counts).
+    assert_eq!(
+        v["hookSpecificOutput"]["additionalContext"],
+        format!(
+            "{}\nlinter: overdue=0 dangling=0\n",
+            delivered("craft", CRAFT)
+        )
+    );
+    assert!(v.get("systemMessage").is_none());
+    let l = w.last();
+    assert_eq!(
+        (&l["agent"], &l["session"], &l["chip_via"]),
+        (&json!("codex"), &json!("codex-c1"), &json!("named"))
+    );
+    assert!(w.state("codex-c1").is_some());
+    // A miss on Codex is additional context only.
+    let out = w.codex(
+        "prompt",
+        json!({"session_id": "c2", "prompt": "chip: nope"}),
+    );
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert!(v.get("systemMessage").is_none());
+    assert!(v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap()
+        .starts_with("hippo: no chip named nope"));
+}
+
+#[test]
+fn the_log_never_holds_prompt_text_and_a_typed_name_only_when_it_is_a_chip() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.prompt_elsewhere("m1", &format!("chip: craft\n{MARKER}"));
+    w.prompt_elsewhere("m2", &format!("chip: typo-{MARKER}\n{MARKER}"));
+    w.prompt_elsewhere("m3", &format!("chip: typo-name\n{MARKER}"));
+    for entry in fs::read_dir(w.home.join("logs")).unwrap() {
+        let text = fs::read_to_string(entry.unwrap().path()).unwrap();
+        assert!(!text.contains(MARKER), "{text}");
+        assert!(!text.contains("typo-name"), "{text}");
+        assert!(!text.contains(CRAFT.trim()), "{text}");
+    }
+    assert_eq!(w.lines().len(), 3);
+}
+
+// ---------------------------------------------------------------------------
+// Restore at a compaction or resume
+
+#[test]
+fn a_compaction_or_resume_adds_the_chip_the_session_had_after_the_start_block() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.start("r1", "startup");
+    w.prompt("r1", "chip: craft\nmake it");
+    for source in ["compact", "resume"] {
+        let out = w.start("r1", source);
+        let (text, notice) = context(&out);
+        assert!(text.starts_with("# Start here"), "{text}");
+        assert!(text.ends_with(&delivered("craft", CRAFT)), "{text}");
+        assert!(text.contains("\n\nhippo chip: craft"), "blank line before");
+        assert_eq!(notice, None);
+        assert!(out.contains("\"hookEventName\":\"SessionStart\""));
+        let l = w.last();
+        assert_eq!(
+            (&l["event"], &l["source"], &l["chip"], &l["chip_via"]),
+            (
+                &json!("start"),
+                &json!(source),
+                &json!("craft"),
+                &json!("restored")
+            )
+        );
+        assert_eq!(w.state("r1").unwrap()["chip"], "craft");
+    }
+    // A clear starts a new conversation: no chip, and plain output.
+    let out = w.start("r1", "clear");
+    assert!(out.starts_with("# Start here"), "{out}");
+    assert!(!out.contains("hippo chip"), "{out}");
+    assert_eq!(w.last()["chip_via"], Value::Null);
+    // A session with no chip, compacting: plain output.
+    w.start("r2", "startup");
+    let out = w.start("r2", "compact");
+    assert!(
+        out.starts_with("# Start here") && !out.contains("hippo chip"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_restore_names_a_chip_that_went_missing_grew_or_broke_and_keeps_the_state() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.start("g1", "startup");
+    w.prompt("g1", "chip: craft\nmake it");
+    let cases = [
+        (
+            Box::new(|p: &Path| fs::remove_file(p)) as Box<dyn Fn(&Path) -> std::io::Result<()>>,
+            "hippo: no chip named craft. Chips: none (hippo chip list).",
+            Value::Null,
+            "no-such-chip",
+        ),
+        (
+            Box::new(|p: &Path| fs::write(p, "x".repeat(9_001))),
+            "hippo: chip craft is 9 001 bytes, over the 9 000-byte cap; not loaded. Shorten $HIPPO_HOME/chips/craft.md.",
+            json!("craft"),
+            "over-cap",
+        ),
+        (
+            Box::new(|p: &Path| fs::write(p, [0xff, 0xfe])),
+            "hippo: chip craft is not UTF-8 text; not loaded. Save $HIPPO_HOME/chips/craft.md as UTF-8 text.",
+            json!("craft"),
+            "unreadable",
+        ),
+    ];
+    for (n, (change, line, chip, via)) in cases.into_iter().enumerate() {
+        change(&w.home.join("chips/craft.md")).unwrap();
+        // Each start's claim holds for ten seconds, so each case is a new
+        // session that has the first one's state.
+        let session = format!("g{}", n + 10);
+        fs::copy(w.state_file("g1"), w.state_file(&session)).unwrap();
+        w.start(&session, "startup");
+        let source = if n % 2 == 0 { "compact" } else { "resume" };
+        let (text, notice) = context(&w.start(&session, source));
+        assert!(text.starts_with("# Start here"), "{text}");
+        assert!(text.ends_with(line), "{text}");
+        assert_eq!(notice.as_deref(), Some(line));
+        let l = w.last();
+        assert_eq!((&l["chip"], &l["chip_via"]), (&chip, &json!(via)));
+        assert_eq!(w.state(&session).unwrap()["chip"], "craft", "kept");
+    }
+}
+
+#[test]
+fn a_restore_whose_start_block_fails_gives_the_chip_alone() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.start("o1", "startup");
+    w.prompt("o1", "chip: craft\nmake it");
+    let (ok, _) = w.run(&["config", "set", "budget_bytes", "10", "--yes"], "");
+    assert!(ok);
+    let out = w.start("o1", "compact");
+    assert_eq!(context(&out).0, delivered("craft", CRAFT));
+    let l = w.last();
+    assert_eq!(
+        (&l["outcome"], &l["why"], &l["chip"], &l["chip_via"]),
+        (
+            &json!("delivered"),
+            &json!("budget"),
+            &json!("craft"),
+            &json!("restored")
+        )
+    );
+    // Without a chip the same start prints nothing, as before.
+    w.start("o2", "startup");
+    assert_eq!(w.last()["why"], "budget");
+}
+
+#[test]
+fn a_restore_outside_a_workspace_follows_the_machine_rules_and_codex_restores_on_resume() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.prompt_elsewhere("x1", "chip: craft\nhello");
+    let out = w.claude(
+        "session-start",
+        json!({"session_id": "x1", "source": "compact"}),
+        Some(&w.user),
+    );
+    assert_eq!(context(&out).0, delivered("craft", CRAFT));
+
+    w.codex(
+        "session-start",
+        json!({"session_id": "c1", "source": "startup"}),
+    );
+    w.codex(
+        "prompt",
+        json!({"session_id": "c1", "prompt": "chip: craft"}),
+    );
+    // A Codex fork is a new session id: no chip. A resume restores.
+    let fork = w.codex(
+        "session-start",
+        json!({"session_id": "c2", "source": "startup"}),
+    );
+    assert!(!fork.contains("hippo chip"), "{fork}");
+    let out = w.codex(
+        "session-start",
+        json!({"session_id": "c1", "source": "resume"}),
+    );
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let text = v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(text.ends_with(&delivered("craft", CRAFT)), "{text}");
+    assert_eq!(w.last()["chip_via"], "restored");
+    // A compaction is not a Codex restore.
+    let out = w.codex(
+        "session-start",
+        json!({"session_id": "c1", "source": "compact"}),
+    );
+    assert!(!out.contains("hippo chip"), "{out}");
+    // A sub-agent's start restores nothing.
+    let out = w.codex(
+        "session-start",
+        json!({"session_id": "c1", "source": "resume", "agent_id": "sub"}),
+    );
+    assert!(!out.contains("hippo chip"), "{out}");
+}
+
+/// A start block without its `session:` line, which holds the session's id
+/// and start time.
+fn without_session_line(text: &str) -> String {
+    text.lines()
+        .filter(|l| !l.starts_with("session:"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn a_chip_with_a_full_start_block_leaves_the_block_whole_and_follows_it() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    let long = format!(
+        "# Start here\n\n{}\n",
+        "Read the protocol first. ".repeat(200)
+    );
+    fs::write(w.ws.join("notes/START HERE.md"), &long).unwrap();
+    w.start("b1", "startup");
+    w.prompt("b1", "chip: craft\nmake it");
+    w.start("b2", "startup");
+    let plain = without_session_line(&w.start("b2", "compact"));
+    let (text, _) = context(&w.start("b1", "compact"));
+    let with = without_session_line(&text);
+    assert!(plain.len() > 5_000, "{}", plain.len());
+    assert!(with.starts_with(&plain), "the block is whole");
+    assert!(with.ends_with(delivered("craft", CRAFT).trim_end()));
+    assert_eq!(w.last()["bytes"], text.len());
+}
+
+// ---------------------------------------------------------------------------
+// Off, and untouched
+
+/// Every hook command, run against a home with no chips folder, a home with
+/// an empty one, and one with chips and no chip line: the same output, the
+/// same claims, no chip state and no `chip` key in any log line.
+#[test]
+fn without_the_chips_folder_every_hook_is_what_it_was() {
+    fn script(w: &World) -> Vec<String> {
+        let mut out = Vec::new();
+        out.push(w.start("u1", "startup"));
+        out.push(w.start("u1", "compact"));
+        out.push(w.prompt("u1", "the retry policy, please"));
+        out.push(w.prompt("u1", "something else entirely"));
+        out.push(w.prompt("u1", "chip: craft\nlooks like a chip line"));
+        out.push(w.prompt_elsewhere("u2", "make the screen"));
+        out.push(w.prompt_elsewhere("u2", "chip: craft"));
+        out.push(w.codex(
+            "session-start",
+            json!({"session_id": "u3", "source": "resume"}),
+        ));
+        out.push(w.codex("prompt", json!({"session_id": "u3", "prompt": "hello"})));
+        out.push(w.codex(
+            "prompt",
+            json!({"session_id": "u3", "prompt": "chip: craft"}),
+        ));
+        out.push(w.claude("session-end", json!({"session_id": "u1"}), None));
+        out
+    }
+    let setup = |w: &World| {
+        fs::write(
+            w.ws.join("notes/Retry policy.md"),
+            "# Retry policy\n\nRetries back off.\n",
+        )
+        .unwrap();
+    };
+
+    let off = World::new();
+    setup(&off);
+    let outputs = script(&off);
+    // Today's output, exactly: plain text, never JSON, for Claude Code.
+    assert!(outputs[0].starts_with("# Start here"));
+    assert!(outputs[1].starts_with("# Start here"), "{}", outputs[1]);
+    assert!(outputs[2].starts_with("relevant:"));
+    assert_eq!(
+        outputs[4], "",
+        "a chip line with chips off is just a prompt"
+    );
+    assert_eq!(outputs[5], "");
+    assert_eq!(outputs[6], "");
+    assert!(!off.home.join("hook-state/chips").exists());
+    for line in off.lines() {
+        let obj = line.as_object().unwrap();
+        assert!(
+            !obj.contains_key("chip") && !obj.contains_key("chip_via"),
+            "{line}"
+        );
+    }
+    let claims = off.claims();
+    assert!(!claims.is_empty());
+    // A prompt outside a served workspace takes no claim.
+    assert!(claims.iter().all(|c| !c.starts_with("u2")), "{claims:?}");
+
+    // An empty folder, and chips with no chip line, change nothing.
+    let on = World::new();
+    setup(&on);
+    on.chips_folder();
+    let again = script_without_chip_lines(&on);
+    let baseline = script_without_chip_lines(&{
+        let w = World::new();
+        setup(&w);
+        w
+    });
+    assert_eq!(again, baseline);
+    assert!(!on.home.join("hook-state/chips").exists());
+    assert_eq!(on.claims().len(), {
+        let w = World::new();
+        setup(&w);
+        script_without_chip_lines(&w);
+        w.claims().len()
+    });
+    for line in on.lines() {
+        assert!(line.get("chip").is_none() && line.get("chip_via").is_none());
+    }
+}
+
+fn script_without_chip_lines(w: &World) -> Vec<String> {
+    vec![
+        w.start("v1", "startup"),
+        w.prompt("v1", "the retry policy, please"),
+        w.prompt("v1", "something else entirely"),
+        w.prompt_elsewhere("v2", "make the screen"),
+        w.codex("prompt", json!({"session_id": "v3", "prompt": "hello"})),
+        w.start("v1", "compact"),
+    ]
+    .into_iter()
+    .map(|o| {
+        // Session start lines carry the session's start time.
+        o.lines()
+            .filter(|l| !l.starts_with("session:"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })
+    .collect()
+}

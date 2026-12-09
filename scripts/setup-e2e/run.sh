@@ -84,6 +84,17 @@ mkdir -p "$ws/notes" "$ws/src"
 git -C "$ws" init -q
 printf '# Start here\n\nE2E-SETUP-START: tern builds with pnpm and ships on Fridays.\n' >"$ws/notes/START HERE.md"
 
+# A chip holding a marker, for the checks below: `chip: e2e` on the first
+# line of a prompt must put the marker in the model's request
+# (docs/designs/chips.md). The marker is in no other file, so finding it in
+# what the stub received means the hook delivered the chip. Created after
+# each agent's first session, so that session is the unchanged one.
+chip_marker=E2E-CHIP-MARKER-4471
+add_chip() {
+  mkdir -p "$HIPPO_HOME/chips"
+  printf '# E2E chip\n\n%s: run the tests before every commit.\n' "$chip_marker" >"$HIPPO_HOME/chips/e2e.md"
+}
+
 # first_request <log> <api>: the first logged request body of that API.
 first_request() {
   node -e '
@@ -124,6 +135,16 @@ TOML
   first_request "$scratch/codex-requests.jsonl" responses >"$scratch/codex-first.json" || fail "the stub got no Codex request"
   grep -q "E2E-SETUP-START" "$scratch/codex-first.json" || fail "Codex's first request does not carry the entry note"
   echo "setup-e2e: codex: after hippo setup, a new session's first request carried the entry note"
+  ! grep -q "$chip_marker" "$scratch/codex-requests.jsonl" || fail "the chip marker reached Codex before any chip existed"
+  add_chip
+  (cd "$ws/src" && "$codex_bin" exec --skip-git-repo-check --dangerously-bypass-hook-trust --json \
+    "$(printf 'chip: e2e\nWhat does tern build with?')" </dev/null) >"$scratch/codex-chip-run.jsonl" 2>"$scratch/codex-chip-run.err" \
+    || { cat "$scratch/codex-chip-run.err" >&2; fail "codex exec with a chip line"; }
+  grep -q "$chip_marker" "$scratch/codex-requests.jsonl" || fail "Codex's request does not carry the named chip"
+  hook_lines 'l.agent === "codex" && l.event === "prompt" && l.chip === "e2e" && l.chip_via === "named"' \
+    || fail "no named-chip line for Codex"
+  rm -r "$HIPPO_HOME/chips"
+  echo "setup-e2e: codex: a first line \"chip: e2e\" put the chip in the model's request"
 }
 
 # hook_lines <js predicate on l>: fails unless a hook-log line matches.
@@ -163,6 +184,17 @@ run_claude() {
   hook_lines 'l.event === "start" && l.outcome === "skipped" && l.why === "hooked-elsewhere"' \
     || fail "no skipped, hooked-elsewhere line for the plugin's start"
   echo "setup-e2e: claude: after hippo setup, a new session's first request carried the entry note"
+  ! grep -q "$chip_marker" "$scratch/claude-requests.jsonl" || fail "the chip marker reached Claude Code before any chip existed"
+  add_chip
+  (cd "$ws/src" && ANTHROPIC_BASE_URL="http://127.0.0.1:$(cat "$scratch/claude.port")" ANTHROPIC_API_KEY=stub \
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 \
+    "$claude_bin" -p "$(printf 'chip: e2e\nWhat does tern build with?')" --max-turns 1 </dev/null) \
+    >"$scratch/claude-chip-run.txt" 2>&1 || { cat "$scratch/claude-chip-run.txt" >&2; fail "claude -p with a chip line"; }
+  grep -q "$chip_marker" "$scratch/claude-requests.jsonl" || fail "Claude Code's request does not carry the named chip"
+  hook_lines 'l.agent === "claude-code" && l.event === "prompt" && l.chip === "e2e" && l.chip_via === "named"' \
+    || fail "no named-chip line for Claude Code"
+  rm -r "$HIPPO_HOME/chips"
+  echo "setup-e2e: claude: a first line \"chip: e2e\" put the chip in the model's request"
 
   # The second profile, in a worktree outside the workspace, without the
   # plugin: only the user-level hook in ~/.claude-work can give the block.

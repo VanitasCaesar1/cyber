@@ -538,7 +538,7 @@ fn given_now(
         state.changed(&detect::key_terms(first), cfg.remember.reinject_every());
         state.save(&cfg.home, &s.id)?;
         for p in &prompts[1..] {
-            if let Some(t) = topic::next(cfg, ws, &s.id, p)? {
+            if let Some(t) = topic::next(cfg, ws, &s.id, p, ws.budget_bytes)? {
                 given.extend(t.rules);
             }
         }

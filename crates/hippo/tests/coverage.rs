@@ -1525,3 +1525,36 @@ fn coverage_conflicts_with_the_model_check() {
     assert_eq!(out.status.code(), Some(2), "{}", said(&out));
     assert!(said(&out).contains("cannot be used with"), "{}", said(&out));
 }
+
+/// While `$HIPPO_HOME/chips/` exists, the report names the Claude Code
+/// profiles whose only hook is the rules-only user hook: a named chip does
+/// nothing there, and asking works. Without the folder the JSON has no such
+/// key (`docs/designs/chips.md`).
+#[test]
+fn profiles_with_only_the_rules_only_hook_are_named_while_chips_are_on() {
+    let w = World::new();
+    let rules = w.profile(".claude-rules");
+    w.profile(".claude-full");
+    w.install("claude-code", 24);
+    // The first install wrote the full hook into every profile; swap the
+    // rules profile's for the rules-only entry.
+    let settings = rules.join("settings.json");
+    fs::write(&settings, "{}").unwrap();
+    hippo_core::hooks::install_file(&settings, hippo_core::hooks::Agent::ClaudeCodeUser, HIPPO)
+        .unwrap();
+
+    let json = |w: &World| -> Value {
+        serde_json::from_str(&w.ok(&["doctor", "--coverage", "--json"])).unwrap()
+    };
+    assert!(json(&w).get("chips_ask_only").is_none());
+    assert!(!w.ok(&["doctor", "--coverage"]).contains("chips"));
+
+    fs::create_dir_all(w.home.join("chips")).unwrap();
+    assert_eq!(json(&w)["chips_ask_only"], serde_json::json!(["rules"]));
+    let text = w.ok(&["doctor", "--coverage"]);
+    assert!(
+        text.lines()
+            .any(|l| l.trim_end() == "chips      by asking only: rules"),
+        "{text}"
+    );
+}

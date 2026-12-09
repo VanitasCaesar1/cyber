@@ -187,6 +187,13 @@ fn text(
     if let Some(ms) = cov.p95_start_ms {
         line(&mut out, "p95", &format!("{ms} ms per start"));
     }
+    if !cov.chips_ask_only.is_empty() {
+        line(
+            &mut out,
+            "chips",
+            &format!("by asking only: {}", cov.chips_ask_only.join(", ")),
+        );
+    }
     out
 }
 
