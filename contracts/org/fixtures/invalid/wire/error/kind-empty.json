@@ -1,0 +1,8 @@
+{
+  "code": "refused_secret",
+  "message": "The text holds a key.",
+  "kinds": [
+    "aws",
+    ""
+  ]
+}

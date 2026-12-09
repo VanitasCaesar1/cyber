@@ -1,0 +1,32 @@
+{
+  "protocol": "HIPPO_V1",
+  "id": "01J000000000000000000000Q2",
+  "brain": "team:platform",
+  "seq": 21,
+  "version": 2,
+  "base_version": 1,
+  "written_at": "2026-11-27T13:04:00.000Z",
+  "author": "01J00000000000000000000051",
+  "via": "cli",
+  "drafted_by": "person",
+  "hippo_version": "0.9.0",
+  "request_id": "01J000000000000000000000R4",
+  "title": "",
+  "rule": "Previews run against staging, never production.",
+  "target": "deploy/previews.md",
+  "terms": [
+    "preview",
+    "staging",
+    "production"
+  ],
+  "scope": {
+    "repos": [
+      "github.com/acme/api",
+      "github.com/acme/web"
+    ]
+  },
+  "state": "confirmed",
+  "source": "lesson",
+  "verdict": "confirm",
+  "decided_by": "01J000000000000000000000D1"
+}

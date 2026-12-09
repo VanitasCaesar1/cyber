@@ -1,0 +1,53 @@
+{
+  "protocol": "HIPPO_V1",
+  "api": 1,
+  "version": 7,
+  "members": [
+    {
+      "member_id": "01J000000000000000000000D1",
+      "display_name": "Dana",
+      "email": "dana@example.com",
+      "role": "owner"
+    },
+    {
+      "member_id": "01J00000000000000000000051",
+      "display_name": "Shu",
+      "email": "shu@example.com",
+      "role": "member"
+    },
+    {
+      "member_id": "01J0000000000000000000008A",
+      "display_name": "Ravi",
+      "email": "ravi@example.com",
+      "role": "admin"
+    }
+  ],
+  "teams": [
+    {
+      "slug": "platform",
+      "description": "The API and its deploys.",
+      "members": [
+        "01J000000000000000000000D1",
+        "01J00000000000000000000051",
+        "01J0000000000000000000008A"
+      ],
+      "leaders": [
+        "01J000000000000000000000D1"
+      ]
+    },
+    {
+      "slug": "payments",
+      "description": "refunds, webhooks, PSP integrations"
+    }
+  ],
+  "repos": [
+    {
+      "repo": "github.com/acme/api",
+      "team": "platform"
+    },
+    {
+      "repo": "github.com/acme/payments",
+      "team": "payments team"
+    }
+  ]
+}

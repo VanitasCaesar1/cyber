@@ -87,6 +87,14 @@
     {
       "input": "https://[::ffff:192.0.2.1]/acme/api",
       "output": "[::ffff:192.0.2.1]/acme/api"
+    },
+    {
+      "input": "git@c:acme/api",
+      "output": "c/acme/api"
+    },
+    {
+      "input": "https://github.com/acme/api",
+      "output": "github.com/acme/api"
     }
   ],
   "refused": [
@@ -116,6 +124,8 @@
     "https://a]b/acme/api",
     "git@ex[am]ple.com:acme/api",
     "https://[fe80::1%25eth0]/acme/api",
-    "c:acme/api"
+    "c:acme/api",
+    "https://example.com/𝐀/x",
+    "https://github.com/acme/api"
   ]
 }

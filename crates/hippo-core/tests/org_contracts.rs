@@ -18,7 +18,7 @@
 //! - The vectors run through `repo::normalise`, the `repo` newtype and the
 //!   path newtype.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -312,62 +312,107 @@ fn an_unknown_field_is_refused_in_every_object() {
     assert!(checked > 100);
 }
 
-/// Each `enum` or `const` string in a schema, by the property it sits under
-/// (or the `$defs` name), so `done` as a plan status isn't satisfied by
-/// `done` somewhere else.
-fn schema_values(schema: &Value, prop: &str, out: &mut BTreeSet<(String, String)>) {
-    match schema {
-        Value::Object(map) => {
-            for (key, item) in map {
-                match key.as_str() {
-                    "enum" => {
-                        for v in item.as_array().into_iter().flatten() {
-                            if let Some(v) = v.as_str() {
-                                out.insert((prop.to_string(), v.to_string()));
-                            }
-                        }
-                    }
-                    "const" => {
-                        if let Some(v) = item.as_str() {
-                            out.insert((prop.to_string(), v.to_string()));
-                        }
-                    }
-                    "properties" | "$defs" => {
-                        for (name, sub) in item.as_object().into_iter().flatten() {
-                            schema_values(sub, name, out);
-                        }
-                    }
-                    _ => schema_values(item, prop, out),
-                }
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                schema_values(item, prop, out);
-            }
-        }
-        _ => {}
+fn add_scalar(v: &Value, scope: &str, path: &str, out: &mut BTreeSet<(String, String, String)>) {
+    if !v.is_object() && !v.is_array() {
+        out.insert((scope.to_string(), path.to_string(), v.to_string()));
     }
 }
 
-/// Every string in `value`, by the key it sits under (directly, or in an
-/// array under that key).
-fn fixture_values(value: &Value, key: &str, out: &mut BTreeMap<String, BTreeSet<String>>) {
-    match value {
-        Value::String(s) => {
-            out.entry(key.to_string()).or_default().insert(s.clone());
+/// Each `enum` or `const` value in a schema, as JSON text, with where it
+/// sits: the schema (`record/rule`, or `common` for a `$defs` entry in
+/// `common.json`, or `envelope`) and the property path inside it, so
+/// `declined` as a rule's state isn't satisfied by a proposal's. A value
+/// under `not` is one the schema forbids, so it is skipped.
+fn schema_values(
+    schema: &Value,
+    scope: &str,
+    path: &str,
+    out: &mut BTreeSet<(String, String, String)>,
+) {
+    let Some(map) = schema.as_object() else {
+        if let Some(items) = schema.as_array() {
+            for item in items {
+                schema_values(item, scope, path, out);
+            }
         }
+        return;
+    };
+    for (key, item) in map {
+        match key.as_str() {
+            "enum" => {
+                for v in item.as_array().into_iter().flatten() {
+                    add_scalar(v, scope, path, out);
+                }
+            }
+            "const" => add_scalar(item, scope, path, out),
+            "not" => {}
+            "properties" => {
+                for (name, sub) in item.as_object().into_iter().flatten() {
+                    let at = if path.is_empty() {
+                        name.clone()
+                    } else {
+                        format!("{path}/{name}")
+                    };
+                    schema_values(sub, scope, &at, out);
+                }
+            }
+            // `common.json`'s entries are matched by name. Another schema's
+            // own entry (`wire/result`'s `tagged_open`) is used from its
+            // root, so its values sit at the root's paths.
+            "$defs" => {
+                for (name, sub) in item.as_object().into_iter().flatten() {
+                    let at = if scope == "common" { name } else { path };
+                    schema_values(sub, scope, at, out);
+                }
+            }
+            _ => schema_values(item, scope, path, out),
+        }
+    }
+}
+
+/// Every scalar in a fixture, as JSON text, with its schema and property
+/// path (array indices left out). A `{kind, record}` pair's record is
+/// counted under `record/<kind>`.
+fn fixture_values(
+    value: &Value,
+    scope: &str,
+    path: &str,
+    out: &mut BTreeSet<(String, String, String)>,
+) {
+    match value {
         Value::Object(map) => {
-            for (k, item) in map {
-                fixture_values(item, k, out);
+            let record_kind = map
+                .get("kind")
+                .and_then(Value::as_str)
+                .filter(|_| map.get("record").is_some_and(Value::is_object));
+            for (key, item) in map {
+                if key == "record" {
+                    if let Some(kind) = record_kind {
+                        fixture_values(
+                            item,
+                            &format!("record/{}", kind.replace('_', "-")),
+                            "",
+                            out,
+                        );
+                        continue;
+                    }
+                }
+                let at = if path.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{path}/{key}")
+                };
+                fixture_values(item, scope, &at, out);
             }
         }
         Value::Array(items) => {
             for item in items {
-                fixture_values(item, key, out);
+                fixture_values(item, scope, path, out);
             }
         }
-        _ => {}
+        _ => {
+            out.insert((scope.to_string(), path.to_string(), value.to_string()));
+        }
     }
 }
 
@@ -375,35 +420,50 @@ fn fixture_values(value: &Value, key: &str, out: &mut BTreeMap<String, BTreeSet<
 fn every_enum_value_and_via_form_has_a_valid_fixture() {
     let schemas = contracts().join("schemas");
     let mut wanted = BTreeSet::new();
-    for group in ["", "record", "wire", "local"] {
-        for file in json_files(&schemas.join(group)) {
-            let schema: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
-            schema_values(&schema, "", &mut wanted);
-        }
+    for file in json_files(&schemas) {
+        let scope = file.file_stem().unwrap().to_string_lossy().to_string();
+        let schema: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        schema_values(&schema, &scope, "", &mut wanted);
     }
-    let mut seen = BTreeMap::new();
+    for (name, _) in TABLE {
+        let file = schemas.join(format!("{name}.json"));
+        let schema: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        schema_values(&schema, name, "", &mut wanted);
+    }
+    let mut seen = BTreeSet::new();
     for (name, _) in TABLE {
         for file in json_files(&contracts().join("fixtures/valid").join(name)) {
             let value: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
-            fixture_values(&value, "", &mut seen);
+            fixture_values(&value, name, "", &mut seen);
         }
     }
-    let anywhere: BTreeSet<&String> = seen.values().flatten().collect();
+    let covered = |(scope, path, v): &(String, String, String)| match scope.as_str() {
+        // A `$defs` entry: wherever a field of that name holds it.
+        "common" => seen
+            .iter()
+            .any(|(_, p, x)| x == v && p.rsplit('/').next() == Some(path.as_str())),
+        // The envelope: in a record of any kind.
+        "envelope" => seen
+            .iter()
+            .any(|(s, p, x)| s.starts_with("record/") && p == path && x == v),
+        _ => seen.contains(&(scope.clone(), path.clone(), v.clone())),
+    };
     let mut missing: Vec<String> = wanted
         .iter()
-        .filter(|(prop, v)| match seen.get(prop) {
-            Some(values) => !values.contains(v),
-            None => !anywhere.contains(v),
-        })
-        .map(|(prop, v)| format!("{prop}: {v}"))
+        .filter(|w| !covered(w))
+        .map(|(scope, path, v)| format!("{scope} {path}: {v}"))
         .collect();
-    let via = seen.get("via").cloned().unwrap_or_default();
+    let via: BTreeSet<&String> = seen
+        .iter()
+        .filter(|(_, p, _)| p.rsplit('/').next() == Some("via"))
+        .map(|(_, _, v)| v)
+        .collect();
     for form in ["cli", "app", "hub-page", "hub"] {
-        if !via.contains(form) {
+        if !via.contains(&format!("\"{form}\"")) {
             missing.push(format!("via: {form}"));
         }
     }
-    if !via.iter().any(|v| v.starts_with("mcp:")) {
+    if !via.iter().any(|v| v.starts_with("\"mcp:")) {
         missing.push("via: mcp:…".to_string());
     }
     assert!(
