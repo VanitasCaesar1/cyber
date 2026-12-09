@@ -386,9 +386,11 @@ fn schedule(t: &Tokens, s: &State, d: &SettingsData) -> El {
 }
 
 fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
-    let size = d
-        .home_size
-        .map_or("More than 200,000 files".to_owned(), bytes_text);
+    let size = match s.size {
+        None => "Measuring\u{2026}".to_owned(),
+        Some((_, None)) => "More than 200,000 files".to_owned(),
+        Some((_, Some(n))) => bytes_text(n),
+    };
     let free = d.free.map_or("Unknown".to_owned(), bytes_text);
     let doctor = Fix {
         label: "Copy diagnostics".to_owned(),

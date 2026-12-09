@@ -75,7 +75,7 @@ fn filled() -> SettingsData {
             state: "Not asked".into(),
             fix: Fix {
                 label: "Turn on Codex: AGENTS.md".into(),
-                command: "hippo config add memory_sources codex:AGENTS.md".into(),
+                command: "hippo lessons sources --on codex:AGENTS.md".into(),
             },
         }],
         auto_keep: false,
@@ -85,16 +85,27 @@ fn filled() -> SettingsData {
         home: "~/.hippo".into(),
         config_path: PathBuf::from("/nonexistent-hippo-home/config.toml"),
         config_exists: true,
-        home_size: Some(12_345_678),
         free: Some(52_000_000_000),
     }
 }
 
 fn runtime(settings: Option<SettingsData>, pane: Pane, dark: bool) -> Runtime<State> {
+    // Measured, as the window does once the Advanced pane has been open a moment.
+    runtime_sized(settings, pane, dark, Some(Some(12_345_678)))
+}
+
+/// `size`: none when not measured yet, or what the walk found (none inside for too many files).
+fn runtime_sized(
+    settings: Option<SettingsData>,
+    pane: Pane,
+    dark: bool,
+    size: Option<Option<u64>>,
+) -> Runtime<State> {
     let state = State {
         section: Section::Settings,
         pane,
         data: settings.map(home_data),
+        size: size.map(|n| (std::time::Instant::now(), n)),
         home: "/nonexistent-hippo-home".into(),
         dirs: AgentDirs::default(),
         ..State::default()
@@ -202,6 +213,19 @@ fn memory_sources_say_their_state_and_copy_the_command_that_turns_them_on() {
 }
 
 #[test]
+fn a_source_button_copies_the_lessons_sources_command() {
+    let mut rt = runtime(Some(filled()), Pane::Sources, true);
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    rt.click("settings/source/codex:AGENTS.md/copy");
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        clipboard.text().as_deref().map(String::as_str),
+        Some("hippo lessons sources --on codex:AGENTS.md")
+    );
+}
+
+#[test]
 fn learning_shows_auto_keep_as_it_is_and_the_model_command() {
     let mut rt = runtime(Some(filled()), Pane::Learning, true);
     let tree = rt.accessibility_json();
@@ -286,4 +310,18 @@ fn every_control_in_every_pane_has_a_name() {
             }
         }
     }
+}
+
+#[test]
+fn a_size_not_yet_measured_says_so_and_a_huge_home_says_more_than_the_walk_looks_at() {
+    let rt = runtime_sized(Some(filled()), Pane::Advanced, true, None);
+    assert!(has_name(
+        &rt.accessibility_json(),
+        "Size: Measuring\u{2026}"
+    ));
+    let rt = runtime_sized(Some(filled()), Pane::Advanced, true, Some(None));
+    assert!(has_name(
+        &rt.accessibility_json(),
+        "Size: More than 200,000 files"
+    ));
 }

@@ -64,7 +64,6 @@ pub struct SettingsData {
     pub home: String,
     pub config_path: PathBuf,
     pub config_exists: bool,
-    pub home_size: Option<u64>,
     pub free: Option<u64>,
 }
 
@@ -142,10 +141,12 @@ pub fn source_rows(sources: &[Source], cfg: &Config) -> Vec<SourceRow> {
                     s.id.split_once(':').map_or(s.id.as_str(), |(_, f)| f)
                 ),
             };
-            let (verb, key) = if on {
-                ("Turn off", "remove memory_sources")
+            // `hippo lessons sources` is the command that turns a source on or off; the
+            // configuration keys behind it are not meant to be edited by hand.
+            let (verb, flag) = if on {
+                ("Turn off", "--off")
             } else {
-                ("Turn on", "add memory_sources")
+                ("Turn on", "--on")
             };
             SourceRow {
                 id: s.id.clone(),
@@ -159,14 +160,16 @@ pub fn source_rows(sources: &[Source], cfg: &Config) -> Vec<SourceRow> {
                 .to_owned(),
                 fix: Fix {
                     label: format!("{verb} {name}"),
-                    command: format!("hippo config {key} {}", hooks::shell_quote(&s.id)),
+                    command: format!("hippo lessons sources {flag} {}", hooks::shell_quote(&s.id)),
                 },
             }
         })
         .collect()
 }
 
-/// Reads Settings' own parts: the configuration, the sources and the home's size.
+/// Reads Settings' own parts: the configuration, the sources and the free space. The home's
+/// size is not read here: [`dir_size`] walks the whole home, so the window asks for it only
+/// while the Advanced pane is open, and at most once a minute.
 pub fn load(cov: &Coverage, cfg: &Config, dirs: &AgentDirs) -> SettingsData {
     let home = &cfg.home;
     let config_path = home.join("config.toml");
@@ -184,7 +187,6 @@ pub fn load(cov: &Coverage, cfg: &Config, dirs: &AgentDirs) -> SettingsData {
         home: hooks::shorten(home, dirs.user_home.as_deref()),
         config_exists: config_path.exists(),
         config_path,
-        home_size: dir_size(home),
         free: free_bytes(home),
     }
 }
@@ -400,12 +402,12 @@ mod tests {
         assert_eq!(rows[0].state, "On");
         assert_eq!(
             rows[0].fix.command,
-            "hippo config remove memory_sources codex:AGENTS.md"
+            "hippo lessons sources --off codex:AGENTS.md"
         );
         assert_eq!(rows[1].state, "Off");
         assert_eq!(
             rows[1].fix.command,
-            "hippo config add memory_sources gemini:GEMINI.md"
+            "hippo lessons sources --on gemini:GEMINI.md"
         );
         assert_eq!(rows[2].state, "Not asked");
         assert_eq!(rows[2].name, "Claude Code, work: CLAUDE.md");
