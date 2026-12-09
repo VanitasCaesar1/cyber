@@ -1,85 +1,120 @@
 # The 1.0 plan
 
-The order, the pull requests and the proof for each stage of hippo 1.0, from today to the tag. [`docs/designs/hippo-1.0.md`](designs/hippo-1.0.md) says what 1.0 is and why; this page says how it gets built, and is kept current as pull requests land.
+The order, the pull requests and the proof for each stage of hippo 1.0, from today to the tag. hippo is to be renamed Cyber in 1.0; this page keeps the name hippo until the rename lands. [`docs/designs/hippo-1.0.md`](designs/hippo-1.0.md) says what 1.0 is and why; this page says how it gets built, and is kept current as pull requests land.
 
 *   **Written:** 2026-12-08, after coverage PR 7c (#191) merged. Stages 1 and 6 updated 2026-12-09, after #204.
+*   **Revised:** 2026-12-10, for the maintainer's decisions of 2026-12-09 (decisions 6 to 12): the readings no longer hold the tag, the scope narrows, and the rename, chips, the Scorecard and the app join 1.0. The calendar, the install points and the slip rules are new.
 *   **Kept current by:** the pull request that finishes each item ticks it here.
-*   **Advice:** a fresh-context review of the 1.0 design, the coverage and cuts designs and the code, on 2026-12-08, shaped the order, the splits and the budgets below. Where it disagreed with the 1.0 design, this page says so and names the decision it needs.
+*   **Advice:** a fresh-context review of the 1.0 design, the coverage and cuts designs and the code, on 2026-12-08, shaped the order, the splits and the budgets below. A second opinion on 2026-12-09 shaped the narrower 1.0.
 
 ## Where things stand
 
-| Stage | What | State |
-|---|---|---|
-| 1 | Every session gets its memory (`coverage.md`) | Coverage PRs 0 to 8 merged (7d is #195, 8 is #196), and PR 9's report engine (#198) and `doctor --coverage` (#202). PR 10, the docs (#203), and the coverage part of `hippo_view::delivery` (#204) merged. Left: the 14-day measure on the maintainer's machine. |
-| 2 | The repeats audit | Not started. Needs 100 labels from the maintainer, and four weeks of use after Stage 1. |
-| 3 | One memory per person | No design. |
-| 4 | Rules that don't pile up | No design. |
-| 5 | The first ten minutes | No design. |
-| 6 | Cuts (`cuts.md`) | Design #168 merged. Cuts PRs #169, #170 and #171 merged, #193 (6.5, the app) merged, 6.6 in review. PR 4 waits for Stage 5. |
-| 7 | Backup and restore | No design. |
-| 8 | Speed | No design, no baseline. |
-| 9 | Memory beyond corrections | No design. |
-| 10 | A new desktop app (`desktop.md`) | Design in draft. Ships as 1.1. |
-| 11 | The second reading | After Stage 4 has run four weeks. |
+| Stage | What | Release | State |
+|---|---|---|---|
+| 1 | Every session gets its memory (`coverage.md`) | 1.0 | Built: coverage PRs 0 to 10 and the coverage part of `hippo_view::delivery` (#204) merged, released in 0.9.0. Left: the 14-day measure on the maintainer's machine, from I0. |
+| 2 | The repeats audit | 1.0: the labelled check. 1.0.x: the reading | Not started. Needs 100 labels from the maintainer. |
+| 12 | Chips and the Scorecard (`chips.md`, `scorecard.md`) | 1.0; the verdict in a 1.0.x report | `chips.md` in review (#220); its PRs 2 (#221) and 3 (#223) open. `scorecard.md` in review. |
+| 3 | One memory, with the home merge and the rename | 1.0 | No design. |
+| 4 | Rules that don't pile up | 1.0: group A. 1.x: groups B and C | No design. |
+| 5 | The first ten minutes | 1.0: 5.1 to 5.4. 1.x: the rest | No design. |
+| 6 | Cuts (`cuts.md`) | 1.0; 6.4 in 1.x | Design #168 merged. #169, #170, #171, #193 (the app) and 6.6 (#212, #213) merged. 6.4 waits for 5.8, in 1.x. |
+| 7 | Backup and restore | 1.x | No design. |
+| 8 | Speed | 1.x, but for the rules cache | `rules-cache.md` (8.4's first step) in draft; no baseline. |
+| 9 | Memory beyond corrections | 1.x | No design. |
+| 10 | The desktop app (`desktop.md`) | 1.0 | Design in draft; the 1.0 amendment (the Loadout, the Scorecard on Home) in review. |
+| 11 | The second reading | 1.0.x report | Four weeks after I2. |
+
+Stage numbers are names. The order is in [The calendar](#the-calendar): Stage 12 runs after Stage 2's labelling and before Stage 3.
 
 ## Decisions
 
-Made by the maintainer on 2026-12-08 (decision 2 revised the same day). The parent revision (below) writes 1 and 2 into `hippo-1.0.md`.
+Made by the maintainer. [The parent's revision record](designs/hippo-1.0.md#revision-record) gives each one's reasons for a public reader.
 
-1.  **The new app is 1.1, not part of the 1.0 tag.** 1.0 is the engine, the CLI and the agent plugins. Goal 13 (the new app) moves to 1.1 with Stage 10.
-2.  **Today's GPUI app goes now, not at Stage 10** (decided 2026-12-08, replacing "keep it until Stage 10"). 1.0 has no desktop app. So:
+**2026-12-08** (decision 2 revised the same day):
+
+1.  **The new app is 1.1, not part of the 1.0 tag.** *Reversed by decision 9.*
+2.  **Today's GPUI app goes now, not at Stage 10** (replacing "keep it until Stage 10"). So:
     *   the cuts gain a pull request that removes `app/`, its CI and release jobs, `hippo app` and `install.sh --app`'s download, and another for the `hippo-view` modules only the app read;
     *   coverage 7d and 9 do no app work: the app parts of `coverage.md` items 24 and 25 wait for the new app, and `delivery` serves `brief` and the CLI;
-    *   later stages run no `app/` checks and no app;
-    *   Goal 10's 90 000 removed lines are back in 1.0: the app is about 68 000 of them.
-3.  **Treato's Apple developer team signs and notarises hippo,** with a Developer ID Application certificate made for hippo alone (so a revocation touches nothing else), its certificate and notary key in a protected CI environment used only by the tag job, a bundle id on a domain the project controls, and `security.md` saying whose name Gatekeeper shows. The choice is sticky: keychain access and `hippo app install`'s signature check bind to the Team ID. The CLI is signed too before Stage 7, if Stage 7's spike confirms that an ad-hoc signed binary loses keychain access on every upgrade (a 03:30 backup would then prompt with nobody there). Only the team's Account Holder or an Admin can create the certificate; this Mac holds only Apple Development certificates.
-4.  **The maintainer starts the clock:** installs `main` as of #191 on their own machine (`cargo install --path crates/hippo --locked`, then `hippo hooks install --all`) and records the date as T0. The hook log has been written since coverage PR 5, so neither the release nor PR 9 is needed for the reading: the report computes over the log afterwards.
+    *   Goal 10's 90 000 removed lines are in 1.0: the app is about 68 000 of them.
+
+    Done (#193, #212, #213).
+3.  **The maintainer's Apple developer team signs and notarises the app,** with a Developer ID Application certificate made for hippo alone (so a revocation touches nothing else), its certificate and notary key in a protected CI environment used only by the tag job, a bundle id on a domain the project controls, and `security.md` saying whose name Gatekeeper shows. The choice is sticky: keychain access and `hippo app install`'s signature check bind to the Team ID. Only the team's Account Holder or an Admin can create the certificate. In 1.x, the CLI is signed too before Stage 7, if Stage 7's spike confirms that an ad-hoc signed binary loses keychain access on every upgrade.
+4.  **The maintainer starts the clock** (revised 2026-12-10): installs 0.9.0, which carries coverage PRs 0 to 10, on their own machine with `hippo hooks install --all`, and records the date as T0 and the install as I0 in `docs/eval/installs.md`. The hook log has been written since coverage PR 5, so the reports compute over it afterwards.
 5.  **The maintainer labels the repeats sample** in the first week (about an hour), from a file `hippo stats repeats --sample` writes outside the repository. It is the maintainer's judgement and private history; no agent labels it.
+
+**2026-12-09:**
+
+6.  **hippo is renamed Cyber** and keeps every feature. The rename has its own design (`rename.md`) and lands with Stage 3's home merge; until then documents say "hippo (to be renamed Cyber)".
+7.  **Chips, the Loadout and the Scorecard are in 1.0.** Chips and the Scorecard come right after Stage 2's labelling (Stage 12).
+8.  **The two four-week readings no longer gate the tag.** They run, and are published after it as 1.0.x reports.
+9.  **The Rune app is back in 1.0,** with Welcome, Home, Memory (rules only), Search, Settings and the Loadout. Stage 10 moves into 1.0.
+10. **1.0's scope:** the rename; Stages 1 and 2; chips, their delivery and the Scorecard; one memory, with the move of `~/.hippo` to `~/.cyber` in the same migration as the home merge; Stage 4's group A; Stage 5's items 5.1 to 5.4; the app. **Moved to 1.x:** backup and restore (Stage 7), memory beyond corrections (Stage 9), Stage 4's groups B and C, the speed budgets in CI (Stage 8), the menu-bar item, Activity, `npx`, and both readings as published reports.
+11. **1.0 is local only:** one person, one machine, no hub or sign-in.
+12. **Design review stays** for anything that touches homes, hooks or write paths.
+
+**Settled by this plan on 2026-12-10, for the maintainer to confirm:**
+
+13. **Chips turn on no earlier than T0 + 14,** so Goal 1's 14 days and the first reading's weeks after the delivery fix run with nothing else new on the machine.
+14. **The Scorecard's holdout is 1 in 2 for its window,** then 1 in 5 ([scorecard.md](designs/scorecard.md#sample-size)).
+15. **The target for the tag is T0 + 28, 7 January 2027.**
 
 ## The calendar
 
-The tag is set by two readings of four weeks each, one after the other. With T0 on 10 December, the dates are below. The plan has about 75 pull requests and ten designs. At the rate the coverage work ran (about ten merged pull requests a week, one agent, one heavy job at a time), that is eight weeks with no slack, so the work that needs no reading is pulled forward into weeks 1 to 4, and the slip rules say what gives way.
+The tag is set by the work, not by the readings. 1.0 holds about 45 pull requests and six designs still to write (`rename.md`, `one-memory.md`, `home-merge.md`, `lesson-gates.md`, `first-run.md` and `scorecard.md`) beside the desktop amendment. At the rate the coverage work ran (about ten merged pull requests a week, one agent, one heavy job at a time) that is four to five weeks. It fits four by running three tracks side by side, each one pull request at a time and never more than one heavy build at once:
+
+*   **Chips:** chips.md's PRs, the Scorecard's PRs, Stage 2's labelling and fixes;
+*   **The app:** the Rune spike, then the screens;
+*   **Designs and the migration:** the designs above, each reviewed, then Stages 3, 4 (group A) and 5 (5.1 to 5.4).
 
 ### Install points
 
-The maintainer's machine is the experiment, so what runs on it changes only at named commits. Each install point is a commit of `main` the maintainer installs (`cargo install --path crates/hippo --locked`, then `hippo hooks install --all`), recorded with its date and commit in `docs/eval/installs.md`. Between install points, merged code waits on `main`; nothing reaches the maintainer's machine by any other route. A pull request that changes the hook path or the start block names the install point it waits for.
+The maintainer's machine is still where the readings and the Scorecard are measured, so what runs on it changes only at named commits. Each install point is a commit of `main` the maintainer installs, then `hippo hooks install --all`, recorded with its date and commit in `docs/eval/installs.md`. Between install points, merged code waits on `main`. A pull request that changes the hook path or the start block names the install point it waits for. The install points no longer protect a four-week reading before the tag; they keep each reading and the Scorecard able to say what was running when.
 
 | Point | When | What it installs |
 |---|---|---|
-| I0 | T0 (10 Dec) | `main` as of #191: the command-line coverage. The first reading's clock starts. |
-| I1 | When coverage PRs 8 and 9 merge (week 0 or 1) | Every agent's hooks and `doctor --coverage`. Goal 1's 14-day window starts here. |
-| I2 | T0 + 28 (7 Jan) | Stages 3 and 4 (all groups), the homes merged. The second reading's clock starts. |
-| I3 | T0 + 42 (21 Jan) | Stage 9's items and upkeep, Stage 7's backup. The last install before the tag. |
+| I0 | T0 (10 Dec) | 0.9.0: every agent's hooks and `doctor --coverage`. Goal 1's 14 days and the first reading's weeks after the delivery fix start. |
+| I1 | T0 + 14 (24 Dec) at the earliest, once chips.md's PRs 4 to 6 have merged and its eval passed | Chips, with the chips folder in one Claude Code profile for a week and the holdout off (chips.md's rollout). The first reading's weeks after the delivery fix end here. |
+| I1b | I1 + 7 | No new code: every profile and agent moves to the base, the holdout is set to 1 in 2, and the Scorecard's window opens. Needs the Scorecard's PRs 1 to 4. |
+| I2 | T0 + 21 (31 Dec), the target | The release candidate: the rename, one memory, the home merge with the move to `~/.cyber`, Stage 4's group A, Stage 5's 5.1 to 5.4, and the app. Applied to the real homes after a dry run on copies. Inside the Scorecard's window, which is allowed: both arms get it at once ([scorecard.md](designs/scorecard.md#the-arms-share-the-same-base)). |
 
 ### The weeks
 
-| When | Built | Designed and measured alongside |
+| When | Built | Designed, measured and installed alongside |
 |---|---|---|
-| Week 0 (from 8 Dec) | Cuts: #169, #171, #170. Cuts 6.5 and 6.6. Coverage 7d, 8, 9, 10. The parent revision PR. Stage 2.1. | I0. Stage 2's sample, labelled. `lesson-gates.md` and `incremental.md` drafted. Stage 8's baseline measured. |
-| Weeks 1 to 4 | Stage 2's metric fixes. Stage 3 and Stage 4 groups A, B and C, built on `main`, not installed. Stage 8.1 to 8.3, and the compiled start block (8.4). Stage 7.0 to 7.4. Stage 5.1 and 5.2. Stage 9.1 and 9.2. | I1. `one-memory.md`, `home-merge.md`, `backup.md` with its restic spike and security review, `first-run.md`, `memory-items.md`, `memory-upkeep.md`. |
-| T0 + 28 (7 Jan) | The first reading published. I2. | |
-| Weeks 5 and 6 | Stage 5.3 onwards, then cuts PR 4. Stage 7.5 onwards. Stage 9.3 to 9.15. | `agent-files.md` and its security review. |
-| T0 + 42 (21 Jan) | I3. | |
-| T0 + 42 to T0 + 56 | **Hook path frozen:** nothing that changes a hook or the start block is installed, since Goal 1's and Goal 11's windows end at the tag. Agent files (9.16 to 9.19), which write no start block, and docs. | Restore onto a second macOS account. Fresh-account first run, by hand. |
-| T0 + 56 (4 Feb) | Second reading, README, tag. | |
+| Week 0 (from 10 Dec) | Stage 2.1. chips.md (#220), its PRs 2 (#221) and 3 (#223), then PR 4. The Rune spike. This revision. | I0. Stage 2's sample labelled. `scorecard.md`, the desktop amendment, `rename.md`, `one-memory.md` and `home-merge.md`, `lesson-gates.md` (group A), `first-run.md` (5.1 to 5.4), each reviewed. |
+| Week 1 (from 17 Dec) | chips.md's PRs 5 to 7, then its eval run. The Scorecard's PRs 1 to 5. Stage 2.2 if the labels ask for it. Stage 3.1 to 3.5. The rules cache, then Stage 4.1 to 4.4. The app's Home, Search and Settings, reading only. | |
+| Week 2 (from 24 Dec) | Stage 3.6 to 3.11 and the rename. Stage 5.1 to 5.4. The app's Welcome, Memory (rules) and Loadout. | I1: chips on, one profile. The home merge's dry run on copies of the real homes. |
+| Week 3 (from 31 Dec) | Signing and notarising the app, the cask. README and CHANGELOG. | I1b: the Scorecard's window opens. I2: the release candidate. |
+| T0 + 28 (7 Jan) | The tag. | |
+| After the tag | | The first reading (1.0.x). The Scorecard's verdict at the end of its window (I1b + 28, or later if it extends). The second reading at I2 + 28. |
 
-**Why this order holds.** One memory and the lesson gates come before the first run, which drafts and keeps through both. Stages 3 and 4 are built in weeks 1 to 4 but wait on `main` until I2, so the first reading measures the delivery fix alone. Stage 9 is built before the second reading ends; the first reading only picks whether facts or decisions ship first.
+**Why this order holds.** Stage 2's labels come first because the Scorecard counts with the same tools. Chips need nothing from Stages 3 to 9, so they start at once; they turn on only after Goal 1's 14 days. One memory, the home merge and the rename are one migration, so each home moves once, and it comes after the open chips pull requests merge, so they aren't renamed twice. Stage 4's group A and the first run read and write the merged home, so they come with it at I2.
 
-**The second reading's confounds, stated.** I2 installs Stage 3 and all of Stage 4 together, so the second reading measures them together and can't say which one moved the rate; and I3 lands Stage 9 inside its window. The eval reports the rule repeat rate over the four weeks after I2, labels fact misses over Goal 11's own 14 days after I3, and says so. Splitting Stage 4 across two readings would need a third reading and a later tag; one person's history couldn't separate them anyway.
+**What each reading can and can't say.**
+*   **The first reading** compares the four weeks before I0 with the weeks from I0 to I1: at least 14 days, not four weeks, with nothing else new. It says so.
+*   **The second reading** compares the four weeks after I2 with the four weeks before I0. Chips run in that window, so it is given for all sessions and for held-out sessions alone; neither can separate one memory from group A or from the shorter base the person adopted with chips, and it says so.
+*   **The Scorecard** compares arms in the same weeks, so it can say what chips did, and nothing else ([scorecard.md](designs/scorecard.md)).
 
-**Slip rules.** If a stage's design review or a reading is late, the tag moves; no stage ships unreviewed to keep a date. If a pull request that changes the hook path misses I3, it waits for 1.0.1. If the agent files (9.16 to 9.19) aren't merged by T0 + 52, they move to 1.1, the tag keeps its date, and the parent revision moves Goal 11's "Safe" part with them.
+**Slip rules.**
+*   **The readings and the Scorecard's verdict never move the tag** (decision 8).
+*   **A late design review moves the tag.** Nothing that touches homes, hooks or write paths ships unreviewed to keep a date (decision 12).
+*   **If chips.md's eval fails or isn't run in time,** chips ship in 1.0 turned off (no chips folder on the maintainer's machine), the Scorecard doesn't start, and the tag keeps its date.
+*   **If the migration isn't ready for I2 by T0 + 21,** the tag moves with it: the rename and one memory are 1.0.
+*   **If the app isn't signed and notarised by T0 + 28,** the tag moves; 1.0 ships no unsigned app.
+*   **After I2, nothing that changes a hook or the start block is installed before the tag,** since Goal 1's 14 days before the tag must cover what ships. A pull request that misses I2 waits for 1.0.1.
 
 ## How every pull request is held
 
 *   One change. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, `cargo deny check`, and `gitleaks` in CI.
 *   A new feature or format starts as a design in `docs/designs/`, reviewed by fresh-context reviewers, approved by the maintainer, before its code.
 *   A change to what a new user sees runs `scripts/first-run-check.sh`; a hook change runs `scripts/setup-e2e/run.sh` with the real Claude Code and Codex CLIs.
-*   A change on a hot path reports its before and after numbers against `budgets.toml` once Stage 8 lands.
+*   A change on a hot path reports its before and after numbers: against `budgets.toml` once Stage 8 lands in 1.x, and against the table below until then.
 *   Every refusal hippo prints names the one command that works. No output asks the person to copy a list of commands.
 
 ## Budgets
 
-Provisional until Stage 8's baseline confirms or replaces each one. Stage 8 puts them in `budgets.toml`, and CI fails a change that breaks one.
+Provisional until Stage 8's baseline confirms or replaces each one. Stage 8 puts them in `budgets.toml`, and CI fails a change that breaks one; that is 1.x. In 1.0 each hot-path pull request reports its numbers against this table by hand.
 
 | Path | Budget |
 |---|---|
@@ -106,23 +141,45 @@ The real machine is held too: `doctor` warns when the hook log's p95 start time 
 
 **State:** 7d (#195), 8 (#196), 9's report engine (#198) and `doctor --coverage` (#202) are merged. So are 10, the docs (#203), and the rest of 9, the coverage part of `hippo_view::delivery` (#204). What is left is the proof: 14 days of `doctor --coverage` at 99% or more on the maintainer's machine.
 
-**Risk:** a user-level hook gives two blocks, or misses a profile. **Done when:** setup-e2e passes with two profiles and a worktree (it does since #191), and `doctor --coverage` reads 99% or more over 14 days on the maintainer's machine, counted from I1 (coverage PRs 8 and 9 installed), with the p95 start time recorded. `coverage.md` asks for the 14 days after "one release"; counting from I1 instead lets the window close before the tag, and the parent revision records it.
+**Risk:** a user-level hook gives two blocks, or misses a profile. **Done when:** setup-e2e passes with two profiles and a worktree (it does since #191), and `doctor --coverage` reads 99% or more over 14 days on the maintainer's machine, counted from I0 (0.9.0 installed), with the p95 start time recorded; and again over the 14 days before the tag, which take in I2. `coverage.md` asks for the 14 days after "one release"; 0.9.0 is that release, and the parent's revision records it.
 
 ## Stage 2: the repeats audit
 
-**Goal 8, first reading.** Does `hippo stats repeats` count real repeats? No child design; the method is written into the eval file before the data.
+**Goal 8.** Does `hippo stats repeats` count real repeats? No child design; the method is written into the eval file before the data. 2.1 and 2.2 are 1.0, and come first because the Scorecard counts with the same tools; 2.3, the first reading, is a 1.0.x report.
 
 | PR | What | Proof |
 |---|---|---|
 | 2.1 | `hippo stats repeats --sample 100 --json --out <file>`: a deterministic sample for labelling, written outside the repository. The method (what counts as a real repeat, the window, the seed) in `docs/eval/repeats-<date>.md`, before any label. | Same seed, same sample. |
 | 2.2 | Metric fixes, if fewer than 70% of the labels are real: one test per kind of miscount. | The relabelled sample passes 70%. |
-| 2.3 | The first reading at T0 + 28: the rate in the four weeks before T0 and after, with counts, not only a rate. | Published, positive or negative. Only the shape of the sample is published, never its text. |
+| 2.3 | The first reading, after the tag: the rate in the four weeks before I0 against the weeks from I0 to I1 (at least 14), with counts, not only a rate. | Published as a 1.0.x report, positive or negative. Only the shape of the sample is published, never its text. |
 
-**Risk:** four weeks of one person's history is noisy. The eval states counts and the method fixed in advance.
+**Risk:** a few weeks of one person's history are noisy. The eval states counts and the method fixed in advance.
 
-## Stage 3: one memory per person
+## Stage 12: chips and the Scorecard
 
-**Goal 3.** One `$HIPPO_HOME` for every profile, agent and repository. Too big for one design: merging homes is a data migration with its own failure modes, so it gets its own.
+**Goal 14.** Designs: [`chips.md`](designs/chips.md) and [`scorecard.md`](designs/scorecard.md). In 1.0; after Stage 2's labelling, before Stage 3.
+
+| PR | What |
+|---|---|
+| #220 | `chips.md`, the design. In review. |
+| #221 | chips PR 2: `chips.rs`, the chip line and the session's chip. Open. |
+| #223 | chips PR 3: `hippo chip list|show` and the `hippo_chip` tool. Open. |
+| #224 | chips PR 4: the hook delivers and restores chips. Open. |
+| 12.5 | chips PR 5: OpenCode names and restores chips through the plugin. |
+| 12.6 | chips PR 6: `stats chips` and each session's chip in `xray`. |
+| 12.7 | chips PR 7: the eval's method and harness against the full instruction file; then its run and results. |
+| 12.8 | `scorecard.md`, the design. In review. |
+| 12.9 | Scorecard PR 1: the method, fixed before any window. |
+| 12.10 | Scorecard PR 2: the launcher's variable, `HIPPO_CHIP`. |
+| 12.11 | Scorecard PR 3: the model and `hippo stats scorecard`. |
+| 12.12 | Scorecard PR 4: arms, the holdout and its line. |
+| 12.13 | Scorecard PR 5: the skills a session loaded, in `xray`. |
+
+**Risk:** the holdout holds too few sessions for the kill rule. **Done when (1.0):** chips.md's goals hold, its eval passed before chips turned on, and every eligible session on the maintainer's machine has an arm in the hook log. **After the tag:** the labelled sample, the verdict and its report.
+
+## Stage 3: one memory per person, with the rename
+
+**Goals 3 and 15.** One home for every profile, agent and repository, moved to `~/.cyber` and renamed in the same migration (decisions 6 and 10). Three designs: merging homes is a data migration with its own failure modes, so it gets its own, and the rename gets one too.
 
 **`one-memory.md`**
 
@@ -146,14 +203,25 @@ The real machine is held too: `doctor` warns when the hook log's p95 start time 
 | 3.9 | Apply, with a snapshot first and `--undo`. |
 | 3.10 | Index rows whose transcript is gone are copied too. |
 | 3.11 | Project hooks pinned with `HIPPO_HOME=` to a merged home are removed; `doctor` names any second home and prints the merge command. |
+| 3.12 | The move to `~/.cyber` in the same apply: the merged home is written there, every hook, plugin, MCP client and schedule is repointed, and `--undo` puts every home and entry back. |
 
-**Risk:** the backfill, and a merge that loses or doubles rules. **Done when:** on copies of the maintainer's three homes (`~/.hippo`, `~/.hippo-borrro`, `~/.hippo-hostpog`), dry-run counts equal applied counts, `--undo` restores an identical file tree, and each repository's start block holds the union of the homes' rules. Installed at T0 + 28, after the first reading.
+**`rename.md`**
+
+| PR | What |
+|---|---|
+| 3.13 | The binary, the crates and the release artefacts become `cyber`; the package name on crates.io settled first. |
+| 3.14 | `CYBER_HOME` and `CYBER_CHIP`, with `HIPPO_HOME` and `HIPPO_CHIP` read for one release; the MCP tools as `cyber_*`. |
+| 3.15 | The plugins, `install.sh`, the docs site, the brand and the app's name. The repository's rename, which keeps a redirect, is the maintainer's. |
+
+Merged after chips.md's PRs, so they aren't renamed twice, and installed with the home merge at I2.
+
+**Risk:** the backfill, and a merge that loses or doubles rules. **Done when:** on copies of the maintainer's three homes, dry-run counts equal applied counts, `--undo` restores an identical file tree, and each repository's start block holds the union of the homes' rules. Goal 15: after the migration, `doctor --coverage` finds no gap. Installed at I2.
 
 ## Stage 4: rules that don't pile up
 
 **Goal 7.** A rule that passes the gates is kept without waiting, shown in the digest with its undo; everything else waits for the person. Design: `lesson-gates.md`, one design in three PR groups. Today an agent may keep only a lesson asked in the last 24 hours (`agent_may_decide`, `cmd/lessons.rs` line 126), which is why an agent hands the person `hippo lessons keep <id>` commands.
 
-All three groups are built in weeks 1 to 4 and installed together at I2, so the first reading measures delivery alone (see the calendar's confounds).
+Group A is 1.0, built in week 1 and installed at I2. Groups B and C are 1.x (decision 10).
 
 **Group A: the person stops being the agent's clerk**
 
@@ -164,13 +232,13 @@ All three groups are built in weeks 1 to 4 and installed together at I2, so the 
 | 4.3 | **The in-session keep.** When the person says "remember this", the agent runs one command with the rule and a quote. hippo checks in code that the quote is in a turn the person typed in that live session's transcript, and that the default-deny check passes; then a fresh-context review checks the rule against the quote and writes its receipt, and only a confirming receipt keeps the rule, listed in the digest with its undo. Otherwise the rule waits for the person. An agent never decides alone on a safety-related rule. `lesson-gates.md` must say why the person's own words plus a receipt can stand in for the three-sessions evidence other rules need, and settle the new `kept.by` value; the parent revision records it. |
 | 4.4 | One verb set: `hippo keep`, `hippo dismiss` and `hippo undo <id>` act on any id, with `lessons …` kept as aliases, instead of three undo commands across lessons, memory and revert. |
 
-**Group B**
+**Group B (1.x)**
 
 | PR | What |
 |---|---|
 | 4.9 | Memory sources (`CLAUDE.md`, `AGENTS.md`, the agents' memory files) become context the lessons pass reads, not lessons it drafts; a one-time migration retires their pending lessons with `retired_reason = "source-file"`, with a dry run. Files: `hippo-core/src/lessons.rs`, the lessons pass, `cmd/lessons.rs`. Test: a home with pending source-file lessons, migrated twice, retires each once and keeps every other lesson byte for byte. Stage 9's `agent-files.md` starts from this result. |
 
-**Group C**
+**Group C (1.x)**
 
 | PR | What |
 |---|---|
@@ -179,11 +247,11 @@ All three groups are built in weeks 1 to 4 and installed together at I2, so the 
 | 4.7 | The brake (`state/brake.json`) and `hippo lessons auto on`. |
 | 4.8 | On by default; `hippo stats lessons`. |
 
-**Risk:** the default-deny check blocks nearly everything. It runs over the 33 lessons the maintainer kept while the design is written; below half passing, the classes are revisited before any code. **Done when:** fixtures quoting tool output, relayed turns and injected text all wait; every rule kept without the person appears in the next digest with an undo that works (Goal 7), tested end to end; and the queue doesn't grow over the four weeks after I2 on the maintainer's machine.
+**Risk:** the default-deny check blocks nearly everything. It runs over the 33 lessons the maintainer kept while the design is written; below half passing, the classes are revisited before any code. **Done when:** fixtures quoting tool output, relayed turns and injected text all wait; every rule kept without the person appears in the next digest with an undo that works (Goal 7), tested end to end; and, read after the tag, the queue doesn't grow over the four weeks after I2 on the maintainer's machine.
 
 ## Stage 5: the first ten minutes
 
-**Goal 12.** One command from install to the first kept rule. Design: `first-run.md`.
+**Goal 12.** One command from install to the first kept rule. Design: `first-run.md`. 5.1 to 5.4 are 1.0, installed at I2; 5.5 to 5.9 are 1.x (decision 10).
 
 | PR | What |
 |---|---|
@@ -191,17 +259,17 @@ All three groups are built in weeks 1 to 4 and installed together at I2, so the 
 | 5.2 | The no-model summary of repeated corrections. Indexing starts with the newest 30 days, shows the result, and fills in the rest in the background, so a 12 GB history doesn't hold up the first minute. |
 | 5.3 | `hippo` with no arguments: the flow on a new machine, the digest on a set-up one; `setup` and `start` become other names for it. |
 | 5.4 | Draft and keep, tested with a fake model runner. |
-| 5.5 | The Claude Code and Codex skills run `onboard`. |
-| 5.6 | The `first-run` CI job, timing both budgets on the synthetic home and a 2 GB generated history. |
-| 5.7 | The Homebrew tap. |
-| 5.8 | The terminal recording and the two-line quick start (`README.md`, `quick-start.md`, `install.md`). Unblocks cuts PR 4. |
-| 5.9 | The `npx` package, last: a scoped name, checked on the registry before the design names it. |
+| 5.5 (1.x) | The Claude Code and Codex skills run `onboard`. |
+| 5.6 (1.x) | The `first-run` CI job, timing both budgets on the synthetic home and a 2 GB generated history. |
+| 5.7 (1.x) | The Homebrew tap. |
+| 5.8 (1.x) | The terminal recording and the two-line quick start (`README.md`, `quick-start.md`, `install.md`). Unblocks cuts PR 4. |
+| 5.9 (1.x) | The `npx` package, last: a scoped name, checked on the registry before the design names it. |
 
-**Risk:** the first minute on a large history. **Done when:** the `first-run` job holds both budgets; a parity test drives `onboard` through the CLI and both agent skills and finds the same steps, the same state file and the same result (Goal 12); and one run by hand on a fresh macOS account with real agents holds both budgets too.
+**Risk:** the first minute on a large history. **Done when (1.0):** the resume tests pass at each step, and one run by hand on a fresh macOS account with real agents holds both budgets. **Done when (1.x):** the `first-run` job holds both budgets; a parity test drives `onboard` through the CLI and both agent skills and finds the same steps, the same state file and the same result (Goal 12).
 
 ## Stage 6: cuts
 
-**Goal 10, the engine's part.** Design: `cuts.md` (#168).
+**Goal 10, the engine's part.** Design: `cuts.md` (#168). In 1.0, but for 6.4, which waits for 5.8 and so moves to 1.x.
 
 | PR | What |
 |---|---|
@@ -209,15 +277,15 @@ All three groups are built in weeks 1 to 4 and installed together at I2, so the 
 | #169 | Remove the community feed server and its fixtures. Merged. |
 | #171 | Remove the `card` command. `scripts/release.sh`, which runs only on a tag, was run once by hand before merging. Merged. |
 | #170 | Move `demo-home.sh` to `scripts/`; `brief` and `fleet` get their own test. Merged. |
-| 6.4 | Remove `hippo view` and the site's live demo, once Stage 5's recording replaces it. |
+| 6.4 (1.x) | Remove `hippo view` and the site's live demo, once Stage 5's recording replaces it. |
 | #193 | Remove today's GPUI app (`app/`), its CI and release jobs, `hippo app` and `install.sh --app`'s download (decision 2). Merged. |
 | 6.6 | Remove the `hippo-view` modules only the app read: `briefing`, `changes`, `conversation`, `finder`, `fuzzy`, `manage`, `markdown`, `memory`, `notepage`, `onboarding`, `pulse`, `sessions` and `setup`; and outside `night`, every item no CLI command reaches (the app's Home and editions, `brain::view`, `dreaming::view` and their tests). The `night` modules are kept models (`cuts.md`); only `night::counts::Counts` goes, with `hippo view` in 6.4. Done: `replay` is the day counts `hippo start` prints, `digest::parse` reads the two sections Morning reads, `Dreaming` keeps only `runs`, and `correction.rs` is gone. Still to check: Home and editions, `brain::view`, `dreaming::view`. |
 
-**Done when:** the workspace builds, tests and passes clippy without them, `tests/docs_current.rs` passes, and each PR reports the lines it removed, and together they remove 90 000 lines or more (Goal 10).
+**Done when:** the workspace builds, tests and passes clippy without them, `tests/docs_current.rs` passes, and each PR reports the lines it removed, and together they remove 90 000 lines or more (Goal 10). The app's 68 000 lines are already gone, so 6.4 moving to 1.x doesn't put the count out of reach; the count is checked at the tag.
 
 ## Stage 7: backup and restore
 
-**Goals 2, 4 and 5.** Design: `backup.md`, with erasure (`forget`) as its own section and a fresh-context security review before code.
+**Goals 2, 4 and 5.** 1.x (decision 10). Design: `backup.md`, with erasure (`forget`) as its own section and a fresh-context security review before code.
 
 **What this plan assumes, for the design to confirm:**
 *   **hippo spawns the `restic` binary,** rather than linking `rustic_core` or shipping a separate `hippo-sync`. `forget` needs `rewrite`, which restic has; the repository must open with plain restic anyway; and `rustic_core`'s bucket backends would bring a large async dependency tree. Invariant 6 becomes "only `backup.rs` spawns `restic`", with a test. Homebrew depends on restic; elsewhere setup offers a pinned, checksummed download. The key goes by `--password-command` or a pipe, never in the environment.
@@ -227,7 +295,7 @@ All three groups are built in weeks 1 to 4 and installed together at I2, so the 
 |---|---|
 | 7.0 | Spike: restic `rewrite` and `prune` times, and how well one night's index copy deduplicates, on a copy of the real 6.5 GB home on this Mac. Numbers go into the design. If a night adds more than a tenth of the index's size, the copy is weekly. Also: does an ad-hoc signed `hippo`, rebuilt as an upgrade would, still read its keychain item without a prompt? |
 | 7.1 | `forgotten.json` (keyed hashes) and local `forget`, with the store-table test and the raw-byte scan. Lands early, so every later store must register with it. `forget --delete-transcript` removes the agent's own transcript file too, with the person's confirmation. |
-| 7.1a | Only if 7.0 finds the prompt: the release job signs the CLI binaries under Treato's Developer ID (decision 3), so the keychain item's access survives an upgrade. Before 7.2. |
+| 7.1a | Only if 7.0 finds the prompt: the release job signs the CLI binaries under the project's Developer ID (decision 3), so the keychain item's access survives an upgrade. Before 7.2. |
 | 7.2 | Keys in the keychain, and a test that no key appears in any output. |
 | 7.3 | The index copy: FTS5 `optimize`, WAL truncate, `VACUUM INTO`, a free-space check. |
 | 7.4 | Backup to a folder, and the nightly schedule. |
@@ -242,28 +310,28 @@ All three groups are built in weeks 1 to 4 and installed together at I2, so the 
 
 ## Stage 8: speed
 
-**Goal 6.** Design: `incremental.md`, drafted in week 0 so the compiled start block is settled before Stages 4 and 9 add to the start block.
+**Goal 6.** 1.x (decision 10), but for 8.4's first step, the rules cache, which is 1.0 because group A's summary and ask read it. Design: `incremental.md`, drafted before Stage 9 adds to the start block. Until 8.2, hot-path pull requests report their numbers against [Budgets](#budgets) by hand.
 
 | PR | What |
 |---|---|
 | 8.1 | Benches and the 0.8.6 baseline on a named machine, measured in week 0. |
 | 8.2 | `budgets.toml` and the `bench` CI job. Instruction counts miss file I/O, which dominates the hook, so the hook is also timed wall-clock in the job. |
 | 8.3 | `bolero` fuzz targets for the parsers and the redactor, as property tests under `cargo test`; coverage-guided runs nightly, not blocking. |
-| 8.4 | The compiled start block per scope: written when a rule or item changes, read whole by the hook, so a hook run no longer reads every lesson file. A rules-only first step, `cache/rules.json` (`docs/designs/rules-cache.md`), serves the kept rules and the ask; comes before 4.2 and 9.6, which add their own entries to `cache/`. |
+| 8.4 | The compiled start block per scope: written when a rule or item changes, read whole by the hook, so a hook run no longer reads every lesson file. A rules-only first step, `cache/rules.json` (`docs/designs/rules-cache.md`), serves the kept rules and the ask; it is 1.0 and comes before 4.2; 9.6 follows in 1.x; which add their own entries to `cache/`. |
 | 8.5 on | One PR per fix the profile points to, each with its before and after numbers: watermarks, PRAGMAs. Index format 3 only if a fix needs it: scope already lives in an added table. |
 
 **Done when:** every budget holds in CI and the maintainer's p95 start time is under budget.
 
 ## Stage 9: memory beyond corrections
 
-**Goal 11.** Facts, decisions and open work besides rules; nightly upkeep; proposals for the agents' own memory files. Too big for one design; three, each reviewed, the last with a security review.
+**Goal 11.** 1.x (decision 10). Facts, decisions and open work besides rules; nightly upkeep; proposals for the agents' own memory files. Too big for one design; three, each reviewed, the last with a security review.
 
 **`memory-items.md`**
 
 | PR | What |
 |---|---|
 | 9.1 | The item store and the `hippo-memory/1` format; Goal 9's round trip with an added `team` scope. |
-| 9.2 | Open work, built in code with no model, and its delivery. Can start before the first reading. |
+| 9.2 | Open work, built in code with no model, and its delivery. |
 | 9.3 | Candidates from sessions. |
 | 9.4 | Draft, validate, fresh-context review. |
 | 9.5 | Gates by kind. |
@@ -300,50 +368,59 @@ All three groups are built in weeks 1 to 4 and installed together at I2, so the 
 *   a planted secret reaches no item, proposal, snapshot or log;
 *   Goal 9's round trip: items written as `hippo-memory/1`, with a `team` scope, read back byte for byte by a fresh home;
 *   Goal 11's "Safe" end-to-end tests: no agent memory file changes without the person's own apply, a file edited after its proposal is refused, and a settings file is never written;
-*   14 days after I3 on the maintainer's machine with no stale or duplicate item delivered.
+*   14 days after its install on the maintainer's machine with no stale or duplicate item delivered.
 
 ## Stage 10: the desktop app
 
-**Goal 13**, released as 1.1 (decision 1); today's GPUI app is already gone (decision 2). Design: [`desktop.md`](designs/desktop.md), in draft, reviewed before code. A Rune app with Welcome, Home, Memory, Activity and Settings, search (⌘K), the menu-bar item and the bundled CLI, reading `hippo-view`, with no write path the CLI lacks. Released through `release.yml` with Developer ID signing under Treato's team, notarisation and stapling (decision 3), a Homebrew cask and `hippo app install` with signature checks.
+**Goal 13**, back in 1.0 (decision 9); today's GPUI app is already gone (decision 2). Design: [`desktop.md`](designs/desktop.md), in draft, with its 1.0 amendment in review; reviewed before code. In 1.0, a Rune app with Welcome, Home (with the Scorecard), Memory (rules only), the Loadout, Settings and search (⌘K), and the bundled CLI, reading `hippo-view`, with no write path the CLI lacks. Activity and the menu-bar item are 1.x. Released through `release.yml` with Developer ID signing under the project's team, notarisation and stapling (decision 3), a Homebrew cask and `hippo app install` with signature checks.
+
+| PR | What |
+|---|---|
+| #225 | The Rune spike: a window, its glass components and a headless render. Open. |
+| 10.2 | Home and search, reading only. |
+| 10.3 | Settings, with the Chips rows. |
+| 10.4 | Welcome. |
+| 10.5 | Memory, rules only, with its person-only actions. |
+| 10.6 | The Loadout: the chip list, the editor, the limits and the skills each chip expects. |
+| 10.7 | The release job: signing, notarisation, stapling, the cask and `hippo app install`. |
 
 **Done when:** every screen renders headless from the synthetic home, light and dark, with its element tree checked, and the app installs from the cask, notarised, on a Mac that has never run hippo.
 
 ## Stage 11: the second reading
 
-At T0 + 56: the repeat rate four weeks before and after Stage 4; 100 labelled misses of rules and facts, with the share that shares no word stem with the prompt that should have found them; the vector-search decision that follows; both readings in `README.md`, positive or negative.
+A 1.0.x report at I2 + 28 (decision 8): the repeat rate in the four weeks after I2 against the four weeks before I0, for all sessions and for held-out sessions alone, as [What each reading can and can't say](#the-calendar) sets out. The 100 labelled misses of rules and facts, and the vector-search decision that follows, move to 1.x with Stage 9, since 1.0 delivers no facts. Both readings go into `README.md`, positive or negative.
 
 ## Before the tag
 
-*   `doctor --coverage` at 99% or more over 14 days on the maintainer's machine.
-*   The maintainer's memory restored onto a second macOS account, `hippo check --read-data` passing, deleted sessions searchable.
-*   `hippo memory check`: no stale or duplicate item in any start block delivered over 14 days.
-*   Both readings published.
-*   The first run timed by hand on a fresh account with real agents.
-*   Every budget held in CI.
+*   `doctor --coverage` at 99% or more over the 14 days before the tag on the maintainer's machine, a window that takes in I2.
+*   The home merge, the move to `~/.cyber` and the rename run on the maintainer's real homes, after a dry run on copies whose counts equal the applied counts and an undo tested on the copies.
+*   The first run walked through by hand on a fresh macOS account with real agents.
+*   The app installed from the cask, notarised, on a Mac that has never run hippo.
+*   chips.md's eval passed, or chips ship turned off (the slip rule).
+
+Not before the tag: the readings and the Scorecard's verdict (1.0.x reports), the restore onto a second account, `hippo memory check`, and the budgets in CI (1.x).
 
 ## The parent revision
 
-One PR to `hippo-1.0.md` before the next child design is written against it, since it is behind `coverage.md`:
+Written by the pull request that revised this plan on 2026-12-10: [the parent's revision record](designs/hippo-1.0.md#revision-record) lists each decision, what it replaced and why, and these points from `coverage.md` and this plan:
 *   automated sessions rated outside the 99%;
 *   the hook log kept 105 weeks;
 *   scope in an added table, so no index format 3 for it;
 *   `settings.json` copies listed, not removed;
-*   decisions 1 and 2 (the new app and Goal 13 as 1.1; today's app removed in 1.0's cuts, so Goal 10 stays in 1.0) and the stage splits above;
-*   backup through the `restic` binary, as Stage 7 assumes;
 *   Goal 8's method fixed before its data;
-*   Goal 1's 14 days counted from I1, not from a release;
-*   the in-session keep (4.3): the person's own words and a fresh-context receipt in place of three sessions' evidence;
-*   Goal 4 proved on a second macOS account, not a second machine;
-*   the agent files and Goal 11's "Safe" part to 1.1, if the slip rule fires.
+*   Goal 1's 14 days counted from I0, the install of 0.9.0;
+*   the in-session keep (4.3): the person's own words and a fresh-context receipt in place of three sessions' evidence.
+
+Left for 1.x's own revision: backup through the `restic` binary, as Stage 7 assumes, and Goal 4 proved on a second macOS account rather than a second machine.
 
 ## What the maintainer does
 
 Most of the work is the agent's. These steps are the maintainer's, because they need the maintainer's judgement, private history or accounts:
 
-*   **This week:** install `main` (I0, which sets T0) and record it in `docs/eval/installs.md`; label the repeats sample.
-*   **At each install point (I1, I2, I3):** install the named commit, the same way, and record it.
-*   **As each design is ready:** approve it after its review (about ten designs in eight weeks).
-*   **Stage 3:** run the home merge on the real homes after its dry run.
-*   **Stage 7:** keep the recovery key; run the restore onto a second account.
+*   **This week:** install 0.9.0 (I0, which sets T0) and record it in `docs/eval/installs.md`; label the repeats sample.
+*   **At each install point (I1, I1b, I2):** install the named commit, or make the named change, the same way, and record it.
+*   **As each design is ready:** approve it after its review (six designs and the desktop amendment in about three weeks).
+*   **Stage 12:** label the Scorecard's sample at the end of its window.
+*   **Stage 3:** run the home merge, the move and the rename on the real homes after the dry run; rename the repository.
 *   **Stage 10:** create the Developer ID certificate and the notary key.
-*   **At T0 + 28 and T0 + 56:** the readings' labels.
+*   **After the tag:** the readings' labels, at I1 and at I2 + 28.

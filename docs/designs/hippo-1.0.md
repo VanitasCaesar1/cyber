@@ -1,9 +1,10 @@
 # hippo 1.0: one memory for a person's agents
 
 *   **Author:** Chakravarthi Chintapatla
-*   **Status:** Draft, revised after two reviews
-*   **Date:** 2026-12-06
-*   **Written against:** 0.8.6 (`main` at `57d35ae`)
+*   **Status:** Draft, revised after two reviews; third revision (2026-12-10) waits for its review
+*   **Date:** 2026-12-06, revised 2026-12-10
+*   **Written against:** 0.8.6 (`main` at `57d35ae`); the third revision against 0.9.0 (`main` at `d275ffb`)
+*   **Name:** hippo is to be renamed Cyber, in 1.0 ([The rename](#the-rename-renamemd)). Until the rename lands, this document says hippo.
 
 This is the parent design for hippo 1.0. It sets the rules every 1.0 part shares: terms, scopes, what is kept, what is backed up, what is erased, who decides, budgets and formats. Each part gets its own child design, listed in [Child designs](#child-designs). A child links here and does not restate these rules.
 
@@ -11,43 +12,76 @@ This is the parent design for hippo 1.0. It sets the rules every 1.0 part shares
 
 A second fresh-context review of that version (design, implementation readiness, comprehension) found where it did not hold together: person-only commands that broke the in-session ask, a `forget` that left copies, a hook log that dropped what `stats repeats` reads, a backup program linked into the offline engine, and rules that would expire because they work. This version settles each one; the review and how each finding was settled are kept with the design's review record.
 
+**Third revision.** The maintainer's decisions of 8 and 9 December 2026 change what 1.0 holds and when it is tagged: hippo is renamed Cyber; chips, the Loadout and the Scorecard join 1.0; the two four-week readings no longer hold the tag; the desktop app comes back into 1.0 with fewer screens; and backup, memory beyond corrections, automatic keeping and the speed budgets move to 1.x. Each decision, what it reverses and why, is in the [Revision record](#revision-record). Sections that describe a part now in 1.x keep their text, since 1.x builds from it, and say where they apply.
+
 --------------------------------------------------------------------------------
 
 ## Overview
 
 hippo 1.0 is the memory of one person's coding agents. It covers the six agents with start hooks (Claude Code, Codex, OpenCode, Gemini CLI, Cursor and dsh), every account and profile, and every repository the person works in. hippo also reads the transcripts of agents without hooks (Muse, Command Code).
 
-What changes for that person:
+What changes for that person, in 1.0:
 
 *   **Value in the first ten minutes.** The first run reads the history already on the machine, shows the corrections the person keeps repeating, drafts rules from them with the person's own model, and lets them keep the first ones before their next session starts. It runs from one command, `hippo`, or from the app's welcome screens.
 *   **Sessions in every profile and folder get memory.** Every top-level session gets a start block, in any profile, folder or worktree, and hippo measures how many did and did not.
+*   **One memory per person.** Every profile, agent and repository feeds one home, with repositories as scopes. Today's separate homes are merged once, in the same migration that moves the home to its new name.
+*   **The person stops being the agent's clerk.** A daily digest says what changed; "remember this" in a session keeps a rule from the person's own words after a fresh-context check; one set of verbs (`keep`, `dismiss`, `undo`) acts on any id.
+*   **Instructions by kind of work.** The person splits their instruction file into a short base and one *chip* per kind of work; hippo gives a session the chip it names, or the one the agent asks for, and keeps it through compaction ([chips.md](chips.md)). The *Loadout* in the app is where chips are edited. The *Scorecard* measures whether chips cut corrections, with a holdout and a kill rule fixed before the start ([scorecard.md](scorecard.md)).
+*   **Agents read memory; people override it.** Agents get memory at the start of a session and search it when they need it. People keep, undo and dismiss, in the terminal or in a desktop app: setup, a dashboard, rules, search, the Loadout and settings.
+
+In 1.x, designed here and built after the tag:
+
 *   **Memory beyond corrections, checked every night.** hippo learns facts, decisions and open work from sessions, not only rules from corrections. Every night it finds duplicates, contradictions and facts the code has outgrown, in its own memory. For the agents' own memory files (`CLAUDE.md`, `AGENTS.md`, Claude Code's memory) it proposes changes, and the person applies them.
-*   **Deleted sessions stay searchable and survive a restore.** The index already keeps sessions whose transcript an agent deleted. 1.0 backs it up, with the transcripts, so a lost disk no longer loses them. Only `hippo forget` removes a session from both the home and the backup; a rebuild with `--drop-missing` still drops sessions from the index alone, as today.
+*   **Deleted sessions survive a restore.** The index already keeps sessions whose transcript an agent deleted. 1.x backs it up, with the transcripts, so a lost disk no longer loses them. Only `hippo forget` removes a session from both the home and the backup; a rebuild with `--drop-missing` still drops sessions from the index alone, as today.
 *   **Backup and restore tested in CI.** The memory is backed up in the restic repository format, encrypted with a recovery key the person keeps. A new or replacement machine starts from a restore. A restore onto a clean machine runs in CI.
 *   **Rules that pass the gates are kept without waiting.** A rule learned from sessions is kept once a fresh-context reviewer confirms it, its evidence quotes the person's own words in at least three sessions, and it names nothing safety-related. The person sees each one in the daily digest and can revert it with one command. Every other rule waits for the person.
-*   **Agents read memory; people override it.** Agents get memory at the start of a session and search it when they need it. People veto, revert and forget, in the terminal or in a desktop app: setup, a dashboard, memory search and settings.
 
 Sharing with other people (teams, an org hub, sign-in) is not in 1.0. Neither is one memory written by two machines at once. Both come in 1.x, designed together with the hub. 1.0 keeps a `scope` on every item that a team scope can extend.
 
-1.0 also removes code nobody runs and replaces the app. The list is in [Removing what nobody uses](#removing-what-nobody-uses-cutsmd). In short: today's desktop app (GPUI, about 60 500 lines, macOS only) is replaced by a smaller one on [Rune](https://github.com/anomalyco/rune), a Rust UI framework; `crates/hippo-feed` (a community site that was never deployed) and `hippo view` go; packs and the registry are frozen as they are.
+1.0 also removes code nobody runs and replaces the app. The list is in [Removing what nobody uses](#removing-what-nobody-uses-cutsmd). In short: today's desktop app (GPUI, about 60 500 lines, macOS only) and `crates/hippo-feed` (a community site that was never deployed) are already gone, and 1.0 brings a smaller app on [Rune](https://github.com/anomalyco/rune), a Rust UI framework; `hippo view` goes in 1.x, once the first run's recording replaces the site's demo; packs and the registry are frozen as they are.
 
 ### Child designs
 
-Each one is written, reviewed and built in this order, and each ends with a measured result before the next starts. The [Detailed Implementation Plan](#detailed-implementation-plan) gives the stages, which add two evaluations to these designs.
+Each one is written and reviewed before its code. The [Detailed Implementation Plan](#detailed-implementation-plan) gives the stages, which add evaluations to these designs; [plan-1.0.md](../plan-1.0.md) gives the order, the pull requests and where each stands.
 
-| # | Design | What it settles | Status |
-|---|---|---|---|
-| 1 | `coverage.md` | Every hook run logged, `hippo doctor --coverage`, hooks installed for every profile and agent, resolving each session to its repository. | Planned |
-| 2 | `one-memory.md` | One `$HIPPO_HOME` per person, with repositories as scopes; workspaces as optional notes; merging today's separate homes, with a dry run and an undo. | Planned |
-| 3 | `lesson-gates.md` | Which lessons are kept without a person, which still wait, and the digest and revert. | Planned |
-| 4 | `first-run.md` | One command from install to the first kept rule, drafted from the history already on the machine; the same flow in the plugins and the app; the install channels. | Planned |
-| 5 | `cuts.md` | Removing `hippo-feed`, `hippo view` and the site's demo; freezing packs and the registry; every affected document. | Planned |
-| 6 | `backup.md` | Backup and restore in the restic format, the recovery key, `hippo forget`, `hippo check`, the restore drill. | Planned |
-| 7 | `incremental.md` | The measured speed baseline and budgets, and the changes a profile shows are needed. | Planned |
-| 8 | `memory.md` | Facts, decisions and open work besides rules; their gates; the memory pass; nightly upkeep; proposals for the agents' own memory files; finding memory and measuring the misses. | Planned |
-| 9 | `desktop.md` | The desktop app on Rune: screens, headless checks, signing and updates, and removing today's app. | Draft |
+| # | Design | What it settles | Release | Status |
+|---|---|---|---|---|
+| 1 | [`coverage.md`](coverage.md) | Every hook run logged, `hippo doctor --coverage`, hooks installed for every profile and agent, resolving each session to its repository. | 1.0 | Approved, built |
+| 2 | `one-memory.md` | One home per person, with repositories as scopes; workspaces as optional notes. | 1.0 | Planned |
+| 2a | `home-merge.md` | Merging today's separate homes into one, with a dry run, a snapshot and an undo, and moving the home to its new name in the same migration. | 1.0 | Planned |
+| 2b | `rename.md` | hippo becomes Cyber: the binary, the crates, the home variable with the old one as a fallback, the MCP tools, the hooks, the plugins and the docs. | 1.0 | Planned |
+| 3 | `lesson-gates.md` | Group A in 1.0: the digest, the in-session keep, one set of verbs. Groups B and C in 1.x: memory sources as context, and which lessons are kept without a person. | 1.0 and 1.x | Planned |
+| 4 | `first-run.md` | One command from install to the first kept rule, drafted from the history already on the machine; the same flow in the app. Steps 5.1 to 5.4 in 1.0; the plugin skills, the timed CI job, the install channels and `npx` in 1.x. | 1.0 and 1.x | Planned |
+| 5 | [`cuts.md`](cuts.md) | Removing `hippo-feed`, the first app, `card` and `hippo view`; freezing packs and the registry. | 1.0, and `hippo view` in 1.x | Merged, mostly built |
+| 6 | `backup.md` | Backup and restore in the restic format, the recovery key, `hippo forget`, `hippo check`, the restore drill. | 1.x | Planned |
+| 7 | `incremental.md` | The measured speed baseline and the budgets CI holds. Its first step, the [rules cache](rules-cache.md), is in 1.0, since the digest's daily summary reads it. | 1.x | Planned |
+| 8 | `memory.md` | Facts, decisions and open work besides rules; their gates; nightly upkeep; proposals for the agents' own memory files. | 1.x | Planned |
+| 9 | [`desktop.md`](desktop.md) | The desktop app on Rune, with the screens 1.0 ships and the Loadout. | 1.0 | Draft, amendment in review |
+| 10 | [`chips.md`](chips.md) | Chips: one instruction file per kind of work, one per session, named, asked for or restored. | 1.0 | Draft, in review |
+| 11 | [`scorecard.md`](scorecard.md) | Whether chips cut corrections: the holdout, the kill rule, the launcher's variable. | 1.0 | Draft, in review |
 
-Delivery comes first because every later result depends on sessions getting their memory. The repeats audit follows it at once (Goal 8). Its first reading comes four weeks after the delivery fix is installed on the maintainer's machine; one memory is written and built in those weeks but not installed there until the reading is taken, so the reading measures the delivery fix alone. The lesson gates and everything after them are built knowing the answer. One memory and the lesson gates come before the first run, because the first run depends on both.
+Delivery comes first because every later result depends on sessions getting their memory. The repeats audit's labelling follows it at once (Goal 8), because the Scorecard counts with the same tools; chips and the Scorecard come right after the labelling. One memory, its home merge and the rename are one migration, so each home moves once. The lesson gates' group A and the first run come after one memory, because both read and write the merged home. The two readings of the repeat rate still run, and are published after the tag as 1.0.x reports.
+
+--------------------------------------------------------------------------------
+
+## Revision record
+
+Decisions the maintainer made after the second review, in order. Each says what it changes in this design, what it reverses, and why. [plan-1.0.md](../plan-1.0.md#decisions) lists the same decisions under its own numbers, with the plan's own choices that follow from them.
+
+| # | Date | Decision | Reverses | Why |
+|---|---|---|---|---|
+| 1 | 2026-12-08 | The new app is 1.1, not part of the 1.0 tag. | This design's Goal 13 in 1.0 | 1.0 would be the engine, the CLI and the plugins. Reversed by 6. |
+| 2 | 2026-12-08 | Today's GPUI app is removed now, in the cuts, not when the new app lands. | "Removed with the new app" in [Removing what nobody uses](#removing-what-nobody-uses-cutsmd) | Keeping it meant every stage also changed an app that was going away. Done (#193); Goal 10 counts its lines. |
+| 3 | 2026-12-09 | hippo is renamed **Cyber** and keeps every feature. The rename has its own design (`rename.md`) and lands with the home merge; until then documents say "hippo (to be renamed Cyber)". | (new) | With chips, hippo is more than memory. Before 1.0 there are few installs to migrate, and the home merge already moves every home once, so the move to `~/.cyber` costs no second migration. |
+| 4 | 2026-12-09 | **Chips, the Loadout and the Scorecard join 1.0.** Chips come right after the repeats audit's labelling; the Scorecard is that audit split by chip, with a holdout and a kill rule. | chips.md's first plan, "1.1, after the tag" | The whole instruction file loads into every session, and the split works when the chip arrives ([chips.md](chips.md#the-problem)). The Scorecard's kill rule keeps the feature only if it cuts corrections. |
+| 5 | 2026-12-09 | **The two four-week readings no longer gate the tag.** They run, and are published after it as 1.0.x reports. | The calendar in plan-1.0.md, where the readings set the tag (about 4 February 2027), the install points that protected them, and the hook-path freeze before the tag | Two readings in a row held the tag eight weeks for a result that, positive or negative, changes no 1.0 code. Chips no longer wait on them: the Scorecard's holdout measures chips directly, and a before-and-after reading can't. The cost: 1.0 ships before its evidence, and `README.md` says so until the reports land. |
+| 6 | 2026-12-09 | **The Rune app is back in 1.0,** with Welcome, Home, Memory (rules only), Search, Settings and the Loadout. Activity and the menu-bar item move to 1.x. | Decision 1 | The Loadout is where chips are edited, and the maintainer wants hippo seen and set up without a terminal at 1.0. The cost: Rune's risk and about 15 000 lines join 1.0 ([Risks](#risks-and-mitigations)). |
+| 7 | 2026-12-09 | **1.0's scope:** the rename; Stages 1 and 2; chips with their delivery and the Scorecard; one memory, with the home moved to `~/.cyber` in the same migration as the home merge; the lesson gates' group A; the first run's steps 5.1 to 5.4; the app. **To 1.x:** backup and restore (Stage 7), memory beyond corrections (Stage 9), the lesson gates' groups B and C, the speed budgets in CI (Stage 8), the menu-bar item, Activity, `npx`, and both readings as reports. | Goals 2, 4, 5, 6 and 11 and most of Goal 7 in 1.0 | With the readings no longer setting the date, the work sets it. The narrower 1.0 is about 45 pull requests and six designs instead of about 75 and ten. The cost: "the machine is lost" (CUJ 5) has no answer in 1.0, and the home merge moves the person's real memory with no backup feature behind it, so its snapshot and undo carry that risk alone. |
+| 8 | 2026-12-09 | **1.0 is local only:** one person, one machine, no hub or sign-in. | (none; restated) | Chips and the app could have pulled sign-in in. They don't. |
+| 9 | 2026-12-09 | **Design review stays** for anything that touches homes, hooks or write paths. | (none; restated) | The migration moves the person's real memory, and hooks run in every session. |
+| 10 | 2026-12-10 | Stage numbers stay as they were. Chips and the Scorecard are a new Stage 12, ordered after Stage 2's labelling; the rename joins Stage 3; Stage 10, the app, moves into 1.0. | (none) | Existing links and pull requests name stages by number. |
+
+This revision also writes in what [coverage.md](coverage.md#where-this-departs-from-the-parent-design) and the 1.0 plan settled since the second review: automated sessions are rated outside the 99%; the hook log is kept 105 weeks; a session's scope lives in an added index table, so one memory needs no index format 3; only `.claude/settings.local.json` copies of the hooks are removed, and `.claude/settings.json` copies are listed; Goal 1's 14 days are counted from the install that put coverage on the machine; Goal 8's method is fixed before its data; and the in-session keep stands in for three sessions' evidence when the person's own words and a confirming receipt back it. Where coverage.md departs from this design in anything else, coverage.md wins for Stage 1.
 
 --------------------------------------------------------------------------------
 
@@ -86,7 +120,7 @@ hippo's promise is that a person's agents stop making the same mistake twice, ac
     *   **Setup asks for concepts first.** The quick start has four sections, with workspaces and a notes folder, before anything useful happens.
     *   **What people see is an app being removed.** The README's hero and half of its screenshots, and the site's live demo, show today's app.
 
-Underneath all eight is a question 1.0 must answer rather than assume: whether delivered memory makes agents repeat fewer mistakes. `hippo stats repeats` reports repeats per 100 sessions, and on the maintainer's history it rose over four weeks. Either memory isn't helping yet, or the metric doesn't count what it claims to. 1.0 answers it right after the delivery fix (Stage 2), so the lesson gates and every stage after them are built knowing the answer.
+Underneath all eight is a question 1.0 must answer rather than assume: whether delivered memory makes agents repeat fewer mistakes. `hippo stats repeats` reports repeats per 100 sessions, and on the maintainer's history it rose over four weeks. Either memory isn't helping yet, or the metric doesn't count what it claims to. 1.0 checks the metric right after the delivery fix (Stage 2), so the counts chips and the lesson gates rely on are known to be real. The readings of the rate itself follow the tag as 1.0.x reports, and chips are measured on their own by the Scorecard's holdout.
 
 --------------------------------------------------------------------------------
 
@@ -122,59 +156,67 @@ Other names, at first use: **dsh** (a terminal agent shell whose sessions hippo 
 
 ## Goals
 
-Each goal has a measure. A goal is met when the measure holds on the maintainer's real history and on the synthetic end-to-end runs, over the window the goal states, or at release when it states none.
+Each goal has a measure. A goal is met when the measure holds on the maintainer's real history and on the synthetic end-to-end runs, over the window the goal states, or at release when it states none. Each goal says whether it is in 1.0 or moved to 1.x by [decision 7](#revision-record); a 1.x goal keeps its measure for that release.
 
-1.  **Delivery.**
+1.  **Delivery. (1.0)**
     *   **Target:** at least 99% of eligible sessions get a start block, over any 14-day window, for the agents whose hook input carries a session id: Claude Code, Codex, Gemini CLI, OpenCode and dsh.
-    *   **Who is eligible:** top-level sessions in any profile, folder or worktree. Automated sessions (`claude -p`, `codex exec`, SDK runs) are eligible and reported on their own line. Subagents and hippo's own model runs are not eligible.
+    *   **Who is eligible:** top-level sessions in any profile, folder or worktree. Automated sessions (`claude -p`, `codex exec`, SDK runs, sessions in a temporary folder) are rated on their own line, outside the 99%: tools that start them may skip user settings, which hippo can't install into ([coverage.md](coverage.md)). Subagents and hippo's own model runs are not eligible.
     *   **Reported, outside the target:** Cursor, whose hook input has no session id, and agents with no start hook (Muse, Command Code).
-    *   **Measure:** `hippo doctor --coverage` reports the rate of [delivered](#terms) sessions per agent, profile and repository.
-2.  **Deleted sessions are kept, and forgetting works.**
+    *   **Measure:** `hippo doctor --coverage` reports the rate of [delivered](#terms) sessions per agent, profile and repository. On the maintainer's machine, the 14 days are counted from the install that put coverage there, not from a release.
+2.  **Deleted sessions are kept, and forgetting works. (1.x)**
     *   **What survives:** a session whose transcript was deleted stays searchable and readable through the index, as today, and survives a restore, because the backup holds a consistent copy of the index.
     *   **What `forget` removes:** `hippo forget <session>` removes the session's index and rollup rows and everything derived from it ([Backup and restore](#backup-and-restore-backupmd) lists each), and rewrites the backup's snapshots without it.
     *   **Measure:** end-to-end tests for both, plus a check that scans the raw bytes of every file under `$HIPPO_HOME`, and of a fresh restore of every snapshot in the backup repository, and finds no forgotten session id and no quoted text from it. `forgotten.json` holds keyed hashes, not ids, so it passes the scan too.
-3.  **One memory per person.**
-    *   **What feeds it:** one `$HIPPO_HOME` takes in every profile, agent and folder.
+3.  **One memory per person. (1.0)**
+    *   **What feeds it:** one `$HIPPO_HOME` takes in every profile, agent and folder. The migration that merges today's homes also moves the home to its new name, `~/.cyber`, so each home moves once.
     *   **How sessions are grouped:** each session belongs to the repository of the folder it ran in. A rule kept in one repository reaches sessions in that repository from any profile or agent; a person rule reaches every session. No workspace is needed for either.
-    *   **Measure:** an end-to-end test with three profiles, two agents and two repositories, one of them with no workspace.
-4.  **A new machine from the old one's memory.**
+    *   **Measure:** an end-to-end test with three profiles, two agents and two repositories, one of them with no workspace. For the merge: on copies of real homes, the dry run's counts equal the applied counts, and the undo restores every home byte for byte.
+4.  **A new machine from the old one's memory. (1.x)**
     *   **What it gets:** `hippo restore` on a clean machine gives it the same rules, lessons, memory items, workspace bindings and searchable sessions as the last backup. Repositories keyed by remote, and workspaces whose path exists on the new machine, keep their scope as they are; a repository keyed by path, or a workspace at a path that doesn't exist, keeps it through `hippo restore --map <old>=<new>`.
     *   **Measure:** the restore drill (Goal 5) followed by a session that gets the same start block it would have got on the old machine.
-5.  **Backup and restore.**
+5.  **Backup and restore. (1.x)**
     *   **Restore:** a clean machine restores the whole memory from the backup repository and the recovery key.
     *   **Check:** `hippo check` verifies the repository and the files a restore needs.
     *   **Measure:** CI runs the restore drill on every change to the backup code or to a file the backup holds.
-6.  **Speed.**
+6.  **Speed. (1.x, the budgets in CI)**
     *   **What is budgeted:** the list under [Performance and footprint](#performance-and-footprint), with numbers from a measured 0.8.6 baseline on a named machine (`incremental.md`).
     *   **The rule:** after 1.0, CI fails when a change exceeds a budget.
-7.  **Rules don't pile up.**
-    *   **What happens to lessons:** a confirmed lesson that passes [the gates](#lessons-without-a-person-lesson-gatesmd) is kept without a person; one that names something safety-related waits.
+7.  **Rules don't pile up. (1.0: the person stops being the agent's clerk; 1.x: rules kept without the person)**
+    *   **In 1.0:** `hippo digest` and its daily summary in the first session of the day, at most one ask per local day, the in-session keep, and one set of verbs. **Measure:** end-to-end tests in which "remember this" keeps a rule only when the quote is in a turn the person typed in that live session and a fresh-context receipt confirms it, and every such keep is in the next digest with an undo that works.
+    *   **What happens to lessons (1.x):** a confirmed lesson that passes [the gates](#lessons-without-a-person-lesson-gatesmd) is kept without a person; one that names something safety-related waits.
     *   **Measure:** the pending queue doesn't grow week over week on the maintainer's history, over 4 weeks. Every rule kept without a person shows in the digest with its revert command.
     *   **Checked before the gates ship:** the share of the 33 mined lessons the maintainer kept that would pass the gates. Below half, `lesson-gates.md` revisits its default-deny classes before release.
-8.  **Evidence that memory helps.**
+8.  **Evidence that memory helps. (1.0: the check; 1.0.x reports: the readings)**
     *   **What ships:** a check that `hippo stats repeats` counts what it claims: 100 hand-labelled counted repeats, with the share that are real repeats.
-    *   **Threshold:** if fewer than 70% of counted repeats are real, the metric is fixed before any rate is reported.
-    *   **What it reports:** the repeat rate over the 4 weeks before and the 4 weeks after the delivery fix lands, on the maintainer's history; a second reading after the lesson gates. `README.md` states the result, positive or negative.
-9.  **Nothing in 1.0 blocks teams.**
+    *   **Threshold:** if fewer than 70% of counted repeats are real, the metric is fixed before any rate is reported. The method (what counts as a real repeat, the window, the seed) is written down before the first label.
+    *   **What it reports:** the repeat rate before and after the delivery fix lands, on the maintainer's history; a second reading after the lesson gates. Both are published after the tag as 1.0.x reports, and `README.md` states each result, positive or negative. They no longer hold the tag ([decision 5](#revision-record)).
+9.  **Nothing in 1.0 blocks teams. (1.0)**
     *   **What it means:** every rule and memory item carries a `scope` whose values a later `team` scope can extend.
-    *   **Measure:** a test round-trips every 1.0 item through a reader that knows an added `team` scope value, with no migration.
-10. **Smaller.**
+    *   **Measure:** a test round-trips every 1.0 rule through a reader that knows an added `team` scope value, with no migration; memory items join the test in 1.x.
+10. **Smaller. (1.0)**
     *   **What goes:** the list in [Removing what nobody uses](#removing-what-nobody-uses-cutsmd).
     *   **What is left:** the workspace builds, tests and passes clippy without it.
     *   **Target:** the removal pull requests together remove at least 90 000 lines. The new app's size is reported on its own.
-11. **Memory that stays true, and is found.**
+11. **Memory that stays true, and is found. (1.x)**
     *   **What ships:** facts, decisions and open work besides rules, each with a scope; the memory pass; nightly upkeep; proposals for the agents' own memory files.
     *   **True:** on the maintainer's history, no start block delivered over 14 days holds an item that had failed a staleness check at the previous night's upkeep, or that upkeep found a duplicate of another. `hippo memory check` runs upkeep's code checks on demand, with no model call, and reports both.
     *   **Found:** the miss breakdown that `hippo stats repeats` gives for rules (not learned, pending, learned and not delivered, delivered and ignored) also covers facts, with 100 hand-labelled misses. The decision on vector search is made from that sample and recorded.
     *   **Shared across agents:** an end-to-end test in which a fact learned in a Claude Code session in one profile reaches a Codex session in the same repository.
     *   **Safe:** end-to-end tests in which no agent memory file changes without the person's own apply, a file edited after its proposal is refused, and a settings file is never written.
-12. **Value in the first ten minutes.**
-    *   **Target (provisional until `incremental.md`'s baseline):** on a clean machine, from running `hippo` to the list of repeated corrections in under 60 seconds with no model, and to the first kept rule in under 5 minutes. Measured on the synthetic home and on a 2 GB generated history.
+12. **Value in the first ten minutes. (1.0: the flow; 1.x: the timed budgets and the plugins)**
+    *   **In 1.0:** `hippo_core::onboard` and its steps, the no-model summary, `hippo` with no arguments, and drafting and keeping with a fake model runner, each tested; the terminal and the app's Welcome reach the same state.
+    *   **Target (1.x; provisional until `incremental.md`'s baseline):** on a clean machine, from running `hippo` to the list of repeated corrections in under 60 seconds with no model, and to the first kept rule in under 5 minutes. Measured on the synthetic home and on a 2 GB generated history.
     *   **Measure:** `scripts/first-run-check.sh` times both in CI with a fake model runner, and once by hand on a fresh account with real agents before release.
     *   **Parity:** the terminal, the plugins and the app's welcome screens reach the same state through `hippo_core::onboard`.
-13. **A desktop app that does only what the CLI does.**
-    *   **What it does:** setup, a dashboard, memory search, activity and settings, on macOS, notarised. Linux is not in 1.0.
+13. **A desktop app that does only what the CLI does. (1.0)**
+    *   **What it does:** setup (Welcome), a dashboard (Home), rules (Memory), search, the Loadout and settings, on macOS, notarised. Activity and the menu-bar item come in 1.x. Linux is not in 1.0.
     *   **Measure:** every screen renders headless from the synthetic home in CI, light and dark, with its element tree checked; a test shows the app has no write path the CLI lacks.
+14. **Chips arrive, and earn their place. (1.0; the verdict in a 1.0.x report)**
+    *   **What ships:** chips as [chips.md](chips.md) defines them, named, asked for or restored, and logged; the launcher's variable; the Loadout; the Scorecard.
+    *   **Measure:** chips.md's goals, with its eval against the full instruction file passed before chips turn on; then the Scorecard's kill rule, fixed before its window: if chip sessions don't show at least 20% fewer corrections than held-out sessions after four weeks, chips go back to being a text file ([scorecard.md](scorecard.md#the-kill-rule)). The verdict comes after the tag and is published either way.
+15. **The rename loses nothing. (1.0)**
+    *   **What it means:** after the migration, every hook, plugin, MCP client and schedule names the new binary and home; the old home variable still works for one release; nothing the old home held is missing from the new one.
+    *   **Measure:** an end-to-end test from a 0.9 home with hooks in two profiles and Codex: after the migration, `doctor --coverage` finds no gap, and the undo restores the old names and files.
 
 --------------------------------------------------------------------------------
 
@@ -197,10 +239,20 @@ Each goal has a measure. A goal is met when the measure holds on the maintainer'
 *   **Porting today's app.** The new app starts from its own screens; only `hippo-view`'s view models carry over.
 *   **New packs or registry features.** Both are frozen; existing packs keep working.
 *   **Windows.** 1.0 supports macOS and Linux, as 0.8.6 does.
+*   **In 1.x, not 1.0** ([decision 7](#revision-record)): backup, restore and `forget`; facts, decisions, open work, upkeep and proposals for the agents' files; keeping rules without the person; the speed budgets in CI; Activity and the menu-bar item; the first run in the plugin skills, its timed CI job, the Homebrew tap and `npx`; removing `hippo view`.
+*   **Holding the tag for the readings.** The two readings of the repeat rate are reports after the tag ([decision 5](#revision-record)).
 
 --------------------------------------------------------------------------------
 
 ## Open Questions
+
+Questions about parts now in 1.x stay open for 1.x. New with the third revision:
+
+*   **What is the package called on crates.io?** The crate name `cyber` is taken; the command stays `cyber` (`rename.md`).
+*   **Does a launcher's environment reach the hooks?** The Scorecard's launcher variable needs Claude Code and Codex to pass the agent's environment to their hook processes ([scorecard.md](scorecard.md#open-questions)).
+*   **How many sessions does a four-week window hold after one memory?** The Scorecard's holdout rate was set from the main home alone ([scorecard.md](scorecard.md#sample-size)).
+
+From the second review:
 
 *   **What are the speed budgets?** The numbers for the hook's p99, the nightly pass, ingest and peak memory need a measured 0.8.6 baseline on a named machine (`incremental.md`).
 *   **Can backup use `rustic_core`?** Is it mature enough, is its licence compatible, and does it remove a path from existing snapshots, which `forget` needs? If any answer is no, `hippo-sync` runs the `restic` binary instead, whose `rewrite` removes paths (`backup.md`).
@@ -216,6 +268,8 @@ Each goal has a measure. A goal is met when the measure holds on the maintainer'
 
 ## Critical User Journeys (CUJs)
 
+CUJs marked 1.x describe parts that moved there with [decision 7](#revision-record); they stay as the journeys 1.x is built for.
+
 ### CUJ 1: A session in any folder starts with its memory
 
 *   **Given:** hippo 1.0 is installed and the person uses several Claude Code profiles and Codex. They open a session in a folder hippo has never seen, inside a git worktree of a repository hippo has rules for.
@@ -226,7 +280,7 @@ Each goal has a measure. A goal is met when the measure holds on the maintainer'
     *   `hippo doctor --coverage` counts the session as delivered.
     *   A session that got nothing would be counted as missed, with the reason.
 
-### CUJ 2: A session the agent deleted is still remembered
+### CUJ 2: A session the agent deleted is still remembered (1.x)
 
 *   **Given:** a session from two months ago whose transcript Claude Code has deleted.
 *   **When:** an agent searches for the error that session fixed.
@@ -235,7 +289,7 @@ Each goal has a measure. A goal is met when the measure holds on the maintainer'
     *   The person can read the session's redacted turns with `hippo show <session>`.
     *   The session is in the last backup's copy of the index, so a restore keeps it.
 
-### CUJ 3: Forgetting a session
+### CUJ 3: Forgetting a session (1.x)
 
 *   **Given:** a session in which the person pasted something that must not be kept.
 *   **When:** the person runs `hippo forget <session>`.
@@ -244,7 +298,7 @@ Each goal has a measure. A goal is met when the measure holds on the maintainer'
     *   **In the backup:** every host's snapshots are rewritten without the session's transcript and without the copies of the index that held it, a new snapshot is taken, and the old data is pruned.
     *   **Afterwards:** the output lists what was removed and names what hippo did not touch: the agent's own transcript (offered with `--delete-transcript`), notes already committed, and copies outside hippo.
 
-### CUJ 4: A new laptop
+### CUJ 4: A new laptop (1.x)
 
 *   **Given:** the person's memory is backed up to a bucket they own. They set up a new laptop.
 *   **When:** they install hippo and run `hippo restore` with the bucket and the recovery key.
@@ -253,7 +307,7 @@ Each goal has a measure. A goal is met when the measure holds on the maintainer'
     *   Hooks are installed for the agents found on the new machine.
     *   The old machine, if kept, is its own memory from then on; each backs up as its own host in the repository. Local accepts (`accepted/`) come back only if the person says the old machine is retired.
 
-### CUJ 5: The machine is lost
+### CUJ 5: The machine is lost (1.x)
 
 *   **Given:** the person's only machine is gone. They have the backup repository's location and the recovery key.
 *   **When:** they install hippo on a clean machine and run `hippo restore`.
@@ -262,7 +316,7 @@ Each goal has a measure. A goal is met when the measure holds on the maintainer'
     *   `hippo check` passes.
     *   The next session gets the same start block it would have got before.
 
-### CUJ 6: A rule is learned with no one watching
+### CUJ 6: A rule is learned with no one watching (1.x)
 
 *   **Given:** the person corrected their agents the same way in three sessions.
 *   **When:** the nightly pass runs.
@@ -272,7 +326,7 @@ Each goal has a measure. A goal is met when the measure holds on the maintainer'
     *   The digest, and the first session of the next day, list it with `hippo lessons undo <id>`.
     *   A rule that named any of those would instead wait for the person.
 
-### CUJ 7: A new agent knows what was learned in a repository
+### CUJ 7: A new agent knows what was learned in a repository (1.x)
 
 *   **Given:** over a month, sessions in a repository found that its integration tests need the database container running, the person decided to keep payments on Stripe, and yesterday a session left a migration written but not run. The person now opens Codex there for the first time, in a profile that has never worked in it.
 *   **When:** the session starts, and later the person asks about payments.
@@ -280,7 +334,7 @@ Each goal has a measure. A goal is met when the measure holds on the maintainer'
     *   The start block holds the repository's rules, the fact about the tests under "Known about this repository", and the migration under "Open work".
     *   When the prompt turns to payments, the prompt hook adds the decision and its reason. An agent that searches memory finds it too.
 
-### CUJ 8: A fact goes stale
+### CUJ 8: A fact goes stale (1.x)
 
 *   **Given:** a kept fact says "run `make test`". A commit replaces the `Makefile` with a `justfile`.
 *   **When:** the nightly upkeep runs.
@@ -290,7 +344,7 @@ Each goal has a measure. A goal is met when the measure holds on the maintainer'
     *   Sessions that run `just test` successfully make a new candidate fact, kept under its gate once two sessions show it. Replacing the old fact with it is a supersede, which the digest proposes and the person applies with one command.
     *   Either way, the stale fact retires 14 days after it was marked.
 
-### CUJ 9: The agents' own memory, kept in order
+### CUJ 9: The agents' own memory, kept in order (1.x)
 
 *   **Given:** the person turned proposals on for Claude Code's memory and for their own `CLAUDE.md`. One project's memory folder holds the same note twice, and a line in `CLAUDE.md` names a script that was deleted.
 *   **When:** the nightly upkeep runs.
@@ -313,9 +367,35 @@ Each goal has a measure. A goal is met when the measure holds on the maintainer'
 *   **Given:** the person installed the app from the Homebrew cask.
 *   **When:** they open it a week later.
 *   **Then:**
-    *   Home shows coverage at 100% for the week, four rules kept automatically, one reverted, and repeats avoided in 11 of 13 sessions where a rule applied.
-    *   They search "migrations", open a fact, see the session it came from, and undo it.
-    *   In Settings they turn proposals on for Claude Code's memory, which no agent can do for them.
+    *   Home shows coverage at 100% for the week, two rules kept from sessions, one undone, and the Scorecard on day 12 of 28.
+    *   They search "migrations", open a rule, see the session it came from, and undo it.
+    *   In the Loadout they see that one chip is over Codex's limit, cut it in the editor, and save it.
+
+### CUJ 12: A session starts with the right chip
+
+*   **Given:** the person keeps a short base in their instruction file, ending with a chip menu, and three chips in hippo's chips folder.
+*   **When:** they start a Claude Code session whose first line is `chip: craft`, and later the agent compacts the conversation.
+*   **Then:**
+    *   The chip is in the session before the agent's first answer, and again after the compaction.
+    *   A later `chip: ops` in the same session is refused with one line that says how to start a new session with it.
+    *   `hippo xray` shows the session's chip and how it came; Search in the app shows it beside the session.
+
+### CUJ 13: Do chips help?
+
+*   **Given:** chips have run on every profile for a week, and the person sets the holdout to 1 in 2.
+*   **When:** four weeks pass.
+*   **Then:**
+    *   About half of the sessions that would have got a chip by default ran on the base alone; every session where the person named a chip got it.
+    *   The person labels a blind sample of 100 counted corrections.
+    *   `hippo stats scorecard` gives the verdict the kill rule fixed before the start, and the report is published either way.
+
+### CUJ 14: "Remember this"
+
+*   **Given:** in a Codex session the person says "remember this: run the migrations before the tests".
+*   **When:** the agent runs hippo's keep command with the rule and the person's quote.
+*   **Then:**
+    *   hippo checks that the quote is in a turn the person typed in that live session, a fresh-context reviewer confirms the rule against the quote, and the rule is kept.
+    *   The next day's first session opens with a three-line summary that lists it, and `hippo digest` gives its undo.
 
 --------------------------------------------------------------------------------
 
@@ -335,11 +415,15 @@ Each goal has a measure. A goal is met when the measure holds on the maintainer'
 
    start hooks (user level, every profile and agent)
      → resolve the session's repository → build its start block → log the run
+     → assign the Scorecard's arm (when it runs)
 
-   nightly: dreaming → notes (git); lessons pass → rules;
-            memory pass and upkeep → items and proposals; digest
+   prompt hooks → the session's chip: named on the first line, from the
+                  launcher's variable, or restored; the agent may ask
 
-   hippo backup (hippo-sync) ─► restic-format snapshots of the transcript
+   nightly: dreaming → notes (git); lessons pass → rules; digest
+            1.x: memory pass and upkeep → items and proposals
+
+   1.x: hippo backup (hippo-sync) ─► restic-format snapshots of the transcript
                                 roots, a consistent copy of the index, and
                                 the per-person files, in a repository the
                                 person owns
@@ -352,14 +436,14 @@ Two rules hold this together:
 
 ### Where things live
 
-`$HIPPO_HOME` keeps its current files and sorts every file into one of five classes. `one-memory.md` and `backup.md` keep this table exact. A file that isn't listed is per-machine and not backed up.
+`$HIPPO_HOME` keeps its current files and sorts every file into one of five classes. The home merge moves it to `~/.cyber`, and the rename names the variable `CYBER_HOME` ([The rename](#the-rename-renamemd)); this section keeps today's names. `one-memory.md` and `backup.md` keep this table exact. A file that isn't listed is per-machine and not backed up.
 
 | Class | Files | In backup |
 |---|---|---|
 | **Kept** | `index.sqlite` | Yes, as a copy made with `VACUUM INTO`, so it holds no deleted rows ([Backup and restore](#backup-and-restore-backupmd)) |
-| **Per-person** | `lessons/`, `memory/`, `groups.json`, `lessons-state.json`, `lessons-asked.json`, `forgotten.json`, `snapshots/agent-files/`, `state/` (`digest.json`, `brake.json`, the memory pass's watermark) | Yes |
+| **Per-person** | `lessons/`, `chips/`, `memory/`, `groups.json`, `lessons-state.json`, `lessons-asked.json`, `forgotten.json`, `snapshots/agent-files/`, `state/` (`digest.json`, `scorecard.json`, `brake.json`, the memory pass's watermark) | Yes |
 | **Transcripts** | Each agent's transcript roots, and `$HIPPO_HOME/restored/`, where a restore puts another host's | Yes |
-| **Per-machine** | `config.toml`, `format.json`, `accepted/`, `install.json`, `bin-path`, `ingest-state.json`, `onboard-state.json`, `hook-state/` (30 days), `logs/` (`hooks-<yyyy-mm>.jsonl` for 13 weeks, `searches.jsonl`, `<job>.jsonl`), `guard/`, `home-merge/` (the snapshots `hippo home merge` takes) | `config.toml` yes; `accepted/` yes, restored only on request; the rest no |
+| **Per-machine** | `config.toml`, `format.json`, `accepted/`, `install.json`, `bin-path`, `ingest-state.json`, `onboard-state.json`, `hook-state/` (claims a day, topic state 14 days, chip state 90 days), `logs/` (`hooks-<yyyy-mm>.jsonl` for 105 weeks, `searches.jsonl`, `<job>.jsonl`), `guard/`, `home-merge/` (the snapshots `hippo home merge` takes) | `config.toml` yes; `accepted/` yes, restored only on request; the rest no |
 | **Cache** | `rollup.sqlite`, `usage.sqlite`, `cache/`, `model-runs/`, locks | No |
 
 Besides `$HIPPO_HOME`, the backup holds, for each workspace, its per-person `.hippo/` files (sessions, snapshots, reports, `dream-state.json`). `config.toml` holds no secret: a bucket's access keys live in the keychain beside the recovery key. `format.json` records the home's format and the engine version that last upgraded it ([The desktop app](#the-desktop-app-desktopmd)).
@@ -373,7 +457,7 @@ Besides `$HIPPO_HOME`, the backup holds, for each workspace, its per-person `.hi
 *   **Install.** `hippo setup` and `hippo hooks install --all`:
     *   install hippo's full start hooks (`hooks::Agent::ClaudeCode`) at user level in every Claude Code profile that `guard::install::claude_accounts` finds (`$CLAUDE_CONFIG_DIR`, `~/.claude`, `~/.claude-*`). A profile is left out when `exclude_roots` lists its folder or a folder inside it; its values are transcript folders, such as `~/.claude-work2/projects`. `coverage.md` states which `~/.claude-*` folders count as profiles. This extends today's user-level hook (`Agent::ClaudeCodeUser`, which gives rules only) to the full start block, and replaces that entry;
     *   install them at user level for the other agents hippo already supports (Codex `hooks.json`, Gemini CLI, Cursor's start hook). The OpenCode and dsh plugins install through their own package managers and are not touched;
-    *   remove the project-level copies hippo wrote earlier: in the workspaces `config.toml` lists, the hippo entries in `.claude/settings.json` and `.claude/settings.local.json` whose command runs `hook <event>` from any hippo binary path, with or without a `HIPPO_HOME=` prefix. A copy with any other change is left and listed. Removal asks first, unless `--yes` is given.
+    *   remove the project-level copies hippo wrote earlier: in the workspace's `.claude/settings.local.json`, the hippo entries whose command runs `hook <event>` from any hippo binary path, with or without a `HIPPO_HOME=` prefix. Copies in `.claude/settings.json`, which a team may commit, and in any other folder are listed, not removed, as is a copy with any other change. Removal asks first, unless `--yes` is given.
 
     The hook command stays what `hooks::Agent::command` builds today: an absolute path, with no `HIPPO_HOME=` prefix. It names one stable link (`~/.local/bin/hippo`, or the install channel's own, such as Homebrew's), never a versioned path, so hooks always run the newest engine installed; `hippo doctor` names any second engine it finds on the machine. `hippo hooks uninstall --all` removes every entry `install --all` wrote. `one-memory.md` migrates the per-project homes that set `HIPPO_HOME=` by hand.
 *   **One start block per session start.** A start hook claims `hook-state/<session>.<event>.<source>` with an exclusive create (`create_new`). If the claim already exists, because a leftover project copy beside the user-level hook ran first or the two ran in parallel, it prints nothing and logs `skipped`. The `source` is the hook input's (`startup`, `resume`, `clear` or `compact`), so a resumed, cleared or compacted session gets its block again, as it does today. Claims older than 30 days are swept, as `topic::sweep` sweeps topic state.
@@ -390,7 +474,7 @@ Besides `$HIPPO_HOME`, the backup holds, for each workspace, its per-person `.hi
     4.  **Person.** Otherwise: person rules only.
 
     A workspace binds its notes to a repository when the repository's main root is the workspace's folder or inside it, or, once [One memory](#one-memory-one-memorymd) lands, when its `remotes` list includes the repository's key. So a workspace that holds several repositories serves each of them, as today. A repository with no bound workspace gets its repository rules, the person rules, and its facts and open work once those exist. The result is cached per directory in `cache/scopes.json`, keyed by the directory and the modification time of the repository's git config, and written atomically; a directory outside any repository is cached for 60 seconds only, so a later `git init` is seen. Ingest stores each session's resolved scope with the session, and an old session is never resolved again, so a moved checkout or a restore on another machine doesn't move its evidence. `guard::check` and `rollup::work` keep their own origin readers: changing them would change what existing guard allow entries match (`org/repo.rs`).
-*   **Hook log.** Every hook run, of every event, appends one line to `logs/hooks-<yyyy-mm>.jsonl`, including empty runs, skipped runs and errors. `coverage.md` defines each field's type and values: the time, the agent, the profile (named as `rollup::profile_of` names it), the session id and how it was obtained, the event (`start`, `rules-only`, `prompt`, `topic`, `session-end`), the input's `source`, the scope, the outcome (`delivered`, `empty`, `skipped`, `error`, `engine-too-old`), the rule and note ids it gave, the bytes and the milliseconds. It replaces `logs/injections.jsonl`, which carries the rule and note ids of start, rules-only, prompt and topic runs; every reader (`stats repeats`, coverage) reads the monthly files and the old file. Files older than 13 weeks are deleted, so `hippo stats repeats` (12 weeks by default) and both of Goal 8's readings keep their windows.
+*   **Hook log.** Every hook run, of every event, appends one line to `logs/hooks-<yyyy-mm>.jsonl`, including empty runs, skipped runs and errors. `coverage.md` defines each field's type and values: the time, the agent, the profile (named as `rollup::profile_of` names it), the session id and how it was obtained, the event (`start`, `rules-only`, `prompt`, `topic`, `session-end`), the input's `source`, the scope, the outcome (`delivered`, `empty`, `skipped`, `error`, `engine-too-old`), the rule and note ids it gave, the bytes and the milliseconds. It replaces `logs/injections.jsonl`, which carries the rule and note ids of start, rules-only, prompt and topic runs; every reader (`stats repeats`, coverage) reads the monthly files and the old file. Months older than 105 weeks are deleted, the largest window `hippo stats repeats` accepts, so it and both of Goal 8's readings keep their windows ([coverage.md](coverage.md#the-hook-log)). Chips add two optional fields, `chip` and `chip_via`, and the Scorecard one, `arm`.
 *   **`hippo doctor --coverage`.** It joins sessions from the rollup with the hook log by session id, over a window (14 days by default, 91 at most). It uses a new rollup query that returns each session's id, agent, profile, project, parent and whether it was automated; `Rollup::top_level_in` returns ids only and leaves automated sessions out. It reports:
     *   the rate, per agent, profile and repository, with automated sessions on their own line;
     *   the agents outside Goal 1's target, counted but not rated;
@@ -422,8 +506,14 @@ Besides `$HIPPO_HOME`, the backup holds, for each workspace, its per-person `.hi
     *   its kept rules and its per-person files.
 
     It does not merge the index: the merged home re-ingests. Sessions that exist only in the other home's index (their transcript is gone) are copied row by row, so none is lost. It has a `--dry-run` that lists every change, the duplicates included. It writes a snapshot of both homes to `home-merge/` first, and `hippo home merge --undo` restores them.
+*   **The move to `~/.cyber`, in the same migration.** The rename moves the home to `~/.cyber` ([The rename](#the-rename-renamemd)). The merge does that move too: it merges every home it finds into the new one, then repoints hooks, plugins, MCP clients and the schedule, so each home moves once and one snapshot and one undo cover both. `home-merge.md` designs them together; `rename.md` names what moves. With no backup in 1.0, the snapshot is the only copy, so the merge refuses to start without the free space for it and keeps it until the person removes it.
 
 ### Lessons without a person (`lesson-gates.md`)
+
+**What 1.0 builds: group A.** The digest and its daily summary, at most one ask per local day, the in-session keep, and one set of verbs. The rest of this section, keeping a rule without the person, is groups B and C, in 1.x ([decision 7](#revision-record)).
+
+*   **The in-session keep (1.0).** When the person says "remember this", the agent runs one command with the rule and a quote. hippo checks in code that the quote is in a turn the person typed in that live session's transcript, and that the default-deny check below passes; then a fresh-context reviewer checks the rule against the quote and writes its receipt, and only a confirming receipt keeps the rule, listed in the digest with its undo. Otherwise the rule waits for the person. The person's own words in the live session, plus that receipt, stand in for the three sessions' evidence other rules need, because the person asked for the rule there and then; `lesson-gates.md` settles the new `kept.by` value. An agent never keeps a safety-related rule this way.
+*   **One set of verbs (1.0).** `hippo keep`, `hippo dismiss` and `hippo undo <id>` act on any id, with the `lessons` forms kept as other names.
 
 *   **Instruction and memory files stop being lesson candidates.** `memory_sources` stays, with a new meaning: a source's lines are indexed as context, and the lessons pass compares new lessons against them. A lesson that duplicates one is dropped, and a lesson that contradicts one is reported in the digest. Lessons that came from such sources and are still pending become `retired` with the reason `source-file`, through one migration. This removes the measured cause of the pile-up: 62 of the 78 pending lessons.
 *   **A lesson is kept without a person when all of these hold:**
@@ -457,6 +547,8 @@ Besides `$HIPPO_HOME`, the backup holds, for each workspace, its per-person `.hi
 ### Install and the first ten minutes (`first-run.md`)
 
 Today the first learned rule arrives a day after install, after at least one night and four decisions, and the hooks cover one project. This part brings the first kept rule into the first ten minutes, from the history already on the machine.
+
+**In 1.0:** `hippo_core::onboard` and its steps, the no-model summary, `hippo` with no arguments, and drafting and keeping (plan items 5.1 to 5.4), with the app's Welcome as the second face. **In 1.x:** the plugin skills' face, the timed `first-run` CI job, the Homebrew tap, the recording and quick start, and `npx`.
 
 **One command after install: `hippo`.** The installer's last line says so. The same flow runs in the Claude Code and Codex plugins (`/hippo:setup`, `$hippo`) and in the desktop app's welcome screens. All three drive one implementation, `hippo_core::onboard`, a resumable state machine with no terminal or window code of its own. It keeps its step in `onboard-state.json`.
 
@@ -493,7 +585,8 @@ The others considered (crates.io with `cargo binstall`, a short install URL, MCP
     *   `crates/hippo-feed` (about 33 100 lines) and `fixtures/feed/`, a community site that was never deployed;
     *   the `hippo view` command;
     *   the site's app replica (`docs/site/demo*`, and the `site-marks` CI job's render check of it) and the app screenshots, once the first run's recording replaces them.
-*   **Removed with the new app, not here:** today's GPUI app code in `app/`, its CI workflows, and the `hippo-view` modules only it uses. They go when the new app lands ([The desktop app](#the-desktop-app-desktopmd)), so there is always one app to install and the old app keeps building until then.
+*   **Today's GPUI app, removed here** ([decision 2](#revision-record), replacing "removed with the new app"): its code in `app/`, its CI workflows and release jobs, `hippo app`, `install.sh --app`'s download, and the `hippo-view` modules only it used. Done (#193 and the cuts after it). Between the cuts and 1.0 there is no app to install.
+*   **`hippo view` and the site's replica wait for 1.x,** because the recording that replaces them is part of the first run's 1.x half.
 *   **Keep:** `hippo app install`, `hippo_core::app_install` and `install.sh --app`, which install the new app (`hippo app install` downloads with the system `curl`, as `install.sh` does); `hippo-view`'s view models that `brief`, `fleet`, `start` and the new app read, under its current name; `crates/hippo-theme`, which pack validation and the registry site depend on.
 *   **Move `app/scripts/demo-home.sh` to `scripts/demo-home.sh`.** Tests, `scripts/first-run-check.sh`, the fixtures, `CONTRIBUTING.md` and `AGENTS.md` use it as the synthetic home.
 *   **The desktop theme format** (`theme.json` and `desktop_theme_format` in pack manifests) serves only Hippo.app. Removing it changes the pack format, so 1.0 leaves it in place, unused, and a later pack-format design removes it.
@@ -501,6 +594,8 @@ The others considered (crates.io with `cargo binstall`, a short install URL, MCP
 *   **Update every document that would describe a removed part as present.** `cuts.md` lists each file.
 
 ### Backup and restore (`backup.md`)
+
+**In 1.x** ([decision 7](#revision-record)). Until then, the home merge's snapshot is the only copy hippo makes of a home.
 
 *   **What a snapshot holds.** `hippo backup` writes a snapshot to a restic-format repository in a folder or a bucket the person owns:
     *   each agent's transcript roots, as files. Sessions that share one database file (OpenCode) are first exported one file per session, as their adapter reads them;
@@ -542,6 +637,8 @@ The others considered (crates.io with `cargo binstall`, a short install URL, MCP
 
 ### Speed (`incremental.md`)
 
+**The budgets in CI are 1.x** ([decision 7](#revision-record)). The rules cache ([rules-cache.md](rules-cache.md)), the compiled start block's first step, is in 1.0, because the digest's daily summary and the ask read it.
+
 *   **Baseline first.** `incremental.md` measures 0.8.6 on a named machine: the hook's p99, the nightly pass, ingest per GB and peak memory. It records a profile (`samply`) of each.
 *   **Budgets.** The list under [Performance and footprint](#performance-and-footprint), set from the baseline. CI runs the synthetic benchmark (`hippo-bench`) and fails on a regression beyond a set margin.
 *   **Changes only where a profile points.** Reading the code found passes that re-read the whole history or a 30-day window on every run: `lessons::scan_with` (through `index.user_turns_since`), dreaming's `index.last_ordinals` and `sessions_between`, `incidents::rebuild`, `stats repeats` and `session_meta::origins`. For each pass the profile shows over its budget, `incremental.md` adds a watermark and the summary it needs. Index format 3 (a `seq` counter on `sessions`, and indexes on `seq` and `last_turn`), which watermarks need because `turns.rowid` changes on re-ingest, goes in only if one of them does.
@@ -549,6 +646,8 @@ The others considered (crates.io with `cargo binstall`, a short install URL, MCP
 *   **Every speed pull request** carries the profile of the path it changes and the before and after numbers.
 
 ### The memory itself (`memory.md`)
+
+**In 1.x** ([decision 7](#revision-record)). 1.0's memory is rules, notes and the chips the person writes.
 
 The parts above decide how memory reaches sessions, how it is kept without waiting, and how it survives. This part decides what the memory is, how it is made, how it is kept true and how it is found.
 
@@ -686,33 +785,53 @@ Agents use the CLI, the hooks and MCP. People need a place to set hippo up, see 
     *   **Every screen can render headless** to a PNG and an element tree, so CI and agents check screens without a person (AGENTS.md asks for the app to be checked by running it).
     *   **It ships components** the app needs (lists, tables, segmented controls, dialogs, a diff view).
 *   **Where it lives:** `app/`, its own Cargo workspace, as today. Rune needs `[patch.crates-io]` entries at the workspace root, and a separate workspace keeps them, and Rune's dependency tree, out of the engine's lockfile.
-*   **Its screens**, as `desktop.md` draws them:
+*   **Its screens**, as `desktop.md` draws them, with the release each ships in ([decision 6](#revision-record)):
 
-    | Screen | What it does |
-    |---|---|
-    | **Welcome** | The first-run flow, step by step, in a window. Same code (`hippo_core::onboard`), same consent, same results as the CLI |
-    | **Home** | A dashboard: the share of sessions that got their memory, what needs the person, the week's changes (kept by hippo and by the person, reverted, stale, retired, waiting), repeats avoided once the audit has passed, and hook and backup health |
-    | **Memory** | Everything hippo remembers, filtered by kind, scope and state. An item opens with its evidence, where it was delivered, its history and undo. Waiting items are decided and proposals applied here |
-    | **Activity** | The digest, day by day: what was kept, reverted, marked stale or retired, what each pass rejected and why, each change with its undo. It replaces today's morning screen |
-    | **Settings** | Agents and their hooks, memory sources (`off`, `read`, `propose`), learning (automatic keeping, the model command, the nightly call budget), the schedule, backup |
-    | **Search** | One search over memory items, notes and past sessions from anywhere (⌘K), as `hippo recall` |
-    | **The menu-bar item** | Whether hippo is healthy, 14 days of coverage and the week's counts. On by default; one switch in Settings removes it |
+    | Screen | What it does | Release |
+    |---|---|---|
+    | **Welcome** | The first-run flow, step by step, in a window. Same code (`hippo_core::onboard`), same consent, same results as the CLI | 1.0 |
+    | **Home** | A dashboard: the share of sessions that got their memory, what needs the person, the week's changes, repeats avoided once the audit has passed, the Scorecard by chip, and hook health. Backup health and the auto-keep switch come with their stages | 1.0 |
+    | **Memory** | Everything hippo remembers, filtered by kind, scope and state. An item opens with its evidence, where it was delivered, its history and undo. Waiting items are decided here. 1.0 holds rules; facts, decisions, open work and proposals come in 1.x | 1.0, rules only |
+    | **Loadout** | The person's chips: a socket board, the editor, each chip's size against each agent's limit, and the skills each chip expects | 1.0 |
+    | **Search** | One search over rules, notes and past sessions from anywhere (⌘K), as `hippo recall`, each session with its chip | 1.0 |
+    | **Settings** | Agents and their hooks, the model command, the schedule, chips (the folder, the holdout rate, a launcher's settings per chip); in 1.x also memory sources, automatic keeping, the nightly call budget and backup | 1.0 |
+    | **Activity** | The digest, day by day: what was kept, reverted, marked stale or retired, what each pass rejected and why, each change with its undo | 1.x |
+    | **The menu-bar item** | Whether hippo is healthy, 14 days of coverage and the week's counts | 1.x |
 
-*   **The app carries the CLI.** The bundle includes the `hippo` and `hippo-sync` binaries. On first launch it copies both to `~/.local/bin`, or uses a same-or-newer engine already installed, so one download sets up both and hooks never name the bundle.
+*   **The app carries the CLI.** The bundle includes the `hippo` binary, and `hippo-sync` once backup lands in 1.x. On first launch it copies them to `~/.local/bin`, or uses a same-or-newer engine already installed, so one download sets up both and hooks never name the bundle.
 *   **One engine version writes a home.** `format.json` in `$HIPPO_HOME` records the home's format and the engine version that last upgraded it. Every binary reads it at start, hooks included:
     *   a CLI from another channel (Homebrew, `install.sh`) that finds a newer format says "this home was upgraded by hippo <version>; upgrade this CLI" and writes nothing, as 0.8 already does for an unknown index version;
     *   a hook that finds a newer format prints nothing and logs `engine-too-old`, which `doctor --coverage` shows as a miss reason.
 
     Hooks name one stable link ([Delivery and coverage](#delivery-and-coverage-coveragemd)), so the newest engine installed is the one that runs them.
-*   **The app is the person, not an agent.** It may do what only the person may (turn `propose` on, apply a proposal, turn automatic keeping on). Each person-only action takes a confirmation sheet whose confirm button is not the default; that click builds the same proof of the person that the CLI's terminal check builds, and only that proof reaches `agent_files::apply` or the other person-only functions. The app refuses person-only actions when it was started with an agent marker in its environment or in headless mode, and registers no URL scheme. The residual risk is a process with macOS Accessibility permission clicking the sheet, as a pseudo-terminal is for the CLI. It changes nothing through a path of its own: every write goes through the same `hippo-core` function the CLI calls, and a test checks that the app's crate has no other writer. `desktop.md` lists every write and its CLI command.
+*   **The app is the person, not an agent.** It may do what only the person may (save a chip; in 1.x, turn `propose` on, apply a proposal, turn automatic keeping on). Each person-only action takes a confirmation sheet whose confirm button is not the default; that click builds the same proof of the person that the CLI's terminal check builds, and only that proof reaches `agent_files::apply` or the other person-only functions. The app refuses person-only actions when it was started with an agent marker in its environment or in headless mode, and registers no URL scheme. The residual risk is a process with macOS Accessibility permission clicking the sheet, as a pseudo-terminal is for the CLI. It changes nothing through a path of its own: every write goes through the same `hippo-core` function the CLI calls, and a test checks that the app's crate has no other writer. `desktop.md` lists every write and its CLI command.
 *   **Design:** `desktop.md` has the screens and mockups: a dark graphite look with tiles in a grid, one accent colour, colours that start from `brand/tokens.json` and are written back to it, one motion tone with reduced motion respected, and the platform behaviours people already know (Escape closes, ⌘K searches, undo for what can be undone, and a confirmation only for person-only actions).
 *   **Checked headless:** every screen, light and dark, is rendered from the synthetic home (`scripts/demo-home.sh`) in CI, with assertions on its element tree and the PNGs kept as review artifacts.
-*   **Removing today's app.** This stage removes the GPUI crate, its CI workflows, and the `hippo-view` modules only it used (`briefing`, `changes`, `conversation`, `finder`, `fuzzy`, `manage`, `markdown`, `notepage`, `pulse`, `sessions`, `setup`, and the `night` submodules other than `reach`, `recent` and `morning`), keeping those the new screens read. `desktop.md` lists the final set. `hippo-view`'s no-write rule stays.
+*   **Today's app is already gone,** removed in the cuts with the `hippo-view` modules only it used ([decision 2](#revision-record)). `hippo-view`'s no-write rule stays.
 *   **Shipped:**
     *   **macOS:** signed with a Developer ID, hardened runtime, notarised and stapled, by the `app` job in `release.yml` and `app-release-check.yml`, both modified. `install.sh --app`, `hippo app install` and the Homebrew cask install it.
     *   **Linux:** not in 1.0. The CLI covers Linux.
     *   **Updates:** through the Homebrew cask, or `hippo app install`, which downloads with the system `curl`, checks the release's signature, replaces the bundle atomically, and keeps the old one if the new one fails to start. The app has no updater of its own in 1.0.
 *   **Rune is pre-release.** Its risks are under [Risks and Mitigations](#risks-and-mitigations).
+
+### Chips, the Loadout and the Scorecard (`chips.md`, `scorecard.md`)
+
+Together, the parts that give each session the right instructions for its work ([decision 4](#revision-record)).
+
+*   **Chips** ([chips.md](chips.md)). The person's instruction file becomes a short base, ending with a chip menu, plus one Markdown file per kind of work in the chips folder. A session holds at most one chip: named on the first line of its first prompt, asked for by the agent through `hippo_chip`, or restored after compaction or resume. The folder is the switch. Chips are the person's own text: hippo never writes the base, and writes a chip only when the person saves it in the Loadout or with a person-only command ([desktop.md](desktop.md#loadout)).
+*   **A launcher's variable** ([scorecard.md](scorecard.md#the-environment-variable-route)). A launcher that starts the agent with `HIPPO_CHIP=<name>` in its environment picks that chip for the session, unless the first prompt names another.
+*   **The Loadout** ([desktop.md](desktop.md#loadout)). The app's section where chips are written and edited, with each chip's size against each agent's limit and the skills it expects.
+*   **The Scorecard** ([scorecard.md](scorecard.md)). The repeats audit of Stage 2, split by chip. While it runs, 1 in N sessions that would get a chip by default run on the base alone, and the hook log records it; a chip the person named is never withheld. Its kill rule is fixed before its window: if chip sessions don't show at least 20% fewer corrections than held-out sessions after four weeks, chips go back to being a text file.
+*   **Where they sit in the order.** After Stage 2's labelling, because the Scorecard counts with the audit's checked tools; before the home merge, because they need nothing from Stages 3 to 9. The holdout's arms run in the same weeks, so the home merge reaches both at once.
+
+### The rename (`rename.md`)
+
+hippo becomes Cyber in 1.0 and keeps every feature ([decision 3](#revision-record)). `rename.md` decides the names; `home-merge.md` moves the files.
+
+*   **What is renamed:** the binary (`hippo` to `cyber`); the crates; `HIPPO_HOME` to `CYBER_HOME`, with `HIPPO_HOME` still read for one release; `HIPPO_CHIP` to `CYBER_CHIP`, the same way; the MCP server's tools (`hippo_*` to `cyber_*`); the hooks in every agent's settings and the plugins, reinstalled under the new name; `install.sh`, the docs site and the brand; the app; the repository, whose old name redirects.
+*   **The home moves once.** `~/.hippo` becomes `~/.cyber` in the same migration that merges today's homes ([One memory](#one-memory-one-memorymd)), with one snapshot and one undo.
+*   **Open:** the package name on crates.io, where `cyber` is taken ([Open Questions](#open-questions)).
+*   **When:** with Stage 3, after the chips pull requests open under the old name have merged, so they don't need a second rename.
 
 ### Formats and versions
 
@@ -723,14 +842,17 @@ Agents use the CLI, the hooks and MCP. People need a place to set hippo up, see 
     *   memory items (`hippo-memory/1`), in a folder of their own;
     *   the config's `[[workspaces]]`, which the old key maps onto;
     *   the hook log, `logs/hooks-<yyyy-mm>.jsonl`;
-    *   `format.json`, the home's format and the engine version that wrote it.
-*   **The index format** becomes 3 with [One memory](#one-memory-one-memorymd), which stores each session's resolved scope on `sessions`; `incremental.md` adds its `seq` counter to the same format if a profile shows the need. A 0.8 binary refuses a format-3 index, as it does today for an unknown `user_version`. Format 3 is one-way: a rebuild under 0.8 would drop every session whose transcript is gone (`full_guard` refuses such a rebuild without `--drop-missing`). So the upgrade first takes a backup snapshot when a backup is set up, and otherwise copies `index.sqlite` beside itself; a downgrade restores that copy.
+    *   `format.json`, the home's format and the engine version that wrote it;
+    *   the chips folder, the chip state and the hook log's `chip`, `chip_via` and `arm` fields ([chips.md](chips.md#formats-this-touches), [scorecard.md](scorecard.md#formats-this-touches));
+    *   `state/scorecard.json`, the Scorecard's key and the holdout rate in force.
+*   **The index format.** A session's resolved scope lives in an added table, `session_scopes`, which Stage 1 writes ([coverage.md](coverage.md)), so [One memory](#one-memory-one-memorymd) needs no new index format. Format 3 comes only if `incremental.md`'s `seq` counter is needed (1.x). A 0.8 binary refuses a format-3 index, as it does today for an unknown `user_version`. Format 3 is one-way: a rebuild under 0.8 would drop every session whose transcript is gone (`full_guard` refuses such a rebuild without `--drop-missing`). So the upgrade first takes a backup snapshot when a backup is set up, and otherwise copies `index.sqlite` beside itself; a downgrade restores that copy.
 *   **The backup** is a restic repository. Its format is restic's, versioned by restic.
 *   **New config keys** in `config.toml`, each defined by the child design named:
 
     | Key | Default | Child |
     |---|---|---|
     | `[[workspaces]]` with `path` and `remotes` | the old `workspace` key, as one entry | `one-memory.md` |
+    | `scorecard.holdout_every` | 0 (off) | `scorecard.md` |
     | `exclude_roots` (existing; now also excludes a profile) | empty | `coverage.md` |
     | `auto_keep` (existing) | `true` from Stage 4 | `lesson-gates.md` |
     | `[context] facts_budget_bytes`, `open_budget_bytes` | 1 500, 800 | `memory.md` |
@@ -908,6 +1030,36 @@ Each entry gives what the option offered, what it cost, and why it was not chose
     *   The person can't see which home a session fed.
 *   **Reason for rejection:** the split is by folder, but the person, their agents and their mistakes cross folders. Scopes inside one memory keep repository rules separate without separate homes.
 
+### Release shape (third revision)
+
+#### The readings set the tag (the plan before decision 5)
+
+*   **Pros:**
+    *   1.0 would ship with its evidence: whether delivered memory cuts repeats, measured twice.
+    *   Nothing new would reach the maintainer's machine inside a reading, so each reading would measure one change.
+*   **Cons:**
+    *   The tag would wait for two four-week readings in a row, about eight weeks, whatever they found.
+    *   Chips would wait behind them, though a before-and-after reading can't measure chips in weeks when other changes land too.
+*   **Reason for rejection:** the readings change no 1.0 code, so they run and are published after the tag. Chips are measured by the Scorecard's holdout, which other changes in the same weeks don't upset.
+
+#### The app in 1.1 (decision 1)
+
+*   **Pros:** 1.0 stays the engine, the CLI and the plugins; Rune's risk stays out of the tag.
+*   **Cons:** chips would have no place to be edited and checked against limits but a text editor, and 1.0 would ship with no way to see hippo work without a terminal.
+*   **Reason for rejection:** reversed by decision 6. The app's 1.0 screens are cut to what 1.0's stages feed.
+
+#### Backup and memory beyond corrections in 1.0
+
+*   **Pros:** "the machine is lost" would have an answer at 1.0, and the home merge would run with a backup behind it.
+*   **Cons:** backup alone is a security review, a restic spike, ten pull requests and a restore drill; memory beyond corrections is three designs and about twenty pull requests.
+*   **Reason for rejection:** they set the date more than anything else in the plan. They move to 1.x; the home merge carries its own snapshot and undo instead ([Risks](#risks-and-mitigations)).
+
+#### Rename in its own migration, after 1.0
+
+*   **Pros:** the home merge stays a smaller change, and the rename could wait for the name on crates.io.
+*   **Cons:** every home would move twice, once to merge and once to rename, and every hook would be rewritten twice.
+*   **Reason for rejection:** one migration moves each home once, with one snapshot and one undo.
+
 ### Machines, archive and backup
 
 #### A signed per-device log with live sync, and a custom transcript archive (this design's first draft)
@@ -1068,6 +1220,11 @@ Each entry gives what the option offered, what it cost, and why it was not chose
 | `forget` misses a store that holds the session | A quote survives an erasure | The store table in `backup.md`, a test that fails on a store without a row, and Goal 2's raw-byte scan of the home and of every snapshot | `backup.md` |
 | An agent drives the app | A person-only action without the person | Confirmation sheets with a non-default button, refusal under an agent marker or headless, no URL scheme; residual risk named | `desktop.md` |
 | A secret slips past redaction | It reaches the index, a lesson, or a model prompt | Fuzzing the redactor; `forget` and its backup rewrite; the security page states the limit | `backup.md` |
+| The home merge and rename lose part of a real memory, with no backup in 1.0 | Rules, lessons or deleted sessions lost on the maintainer's machine | One migration with a snapshot of every home first, a free-space check, a dry run whose counts must equal the applied counts on copies of the real homes, an undo tested byte for byte, and the snapshot kept until the person removes it | `home-merge.md` |
+| The rename breaks a hook or a plugin | Sessions stop getting memory after the migration | Every hook, plugin and MCP entry rewritten by one command, the old variable still read for one release, `doctor --coverage` after the migration, Goal 15's end-to-end test | `rename.md` |
+| Chips don't cut corrections | A feature that costs every session reading time and helps nothing | The Scorecard's holdout and the kill rule, fixed before its window | `scorecard.md` |
+| The holdout holds too few sessions in four weeks | The kill rule decides on noise | A holdout of 1 in 2, the needed count fixed before the start, at most four extra weeks, then the rule fires | `scorecard.md` |
+| 1.0 ships before the readings | People read 1.0 as proof that memory helps | `README.md` says the readings come after the tag, and states each result when it lands | Stage 11 |
 
 --------------------------------------------------------------------------------
 
@@ -1134,6 +1291,7 @@ Each entry gives what the option offered, what it cost, and why it was not chose
     *   `auto_keep = false`;
     *   no backup configured;
     *   `memory.pass = false` and `memory.upkeep = false`, and every agent-file source `off` until the person sets `propose`;
+    *   no chips folder, which turns chips off, and `scorecard.holdout_every = 0`, which turns the holdout off;
     *   the app, which is a separate download.
 
     Each turns its part off without a downgrade. Each switch stays for one release after 1.0, then is removed.
@@ -1204,10 +1362,12 @@ Every new crate needs a reason, a licence that `deny.toml` already allows, and a
 
 ## Detailed Implementation Plan
 
-There are twelve stages, 0 to 11:
+There are thirteen stages, 0 to 12:
 *   **Stage 0** is this document.
 *   **Stages 2 and 11** are evaluations, with no child design.
-*   **Every other stage** has one child design, written first at `docs/designs/<name>.md`, and one or more pull requests.
+*   **Every other stage** has one or more child designs, written first at `docs/designs/<name>.md`, and one or more pull requests.
+
+**What 1.0 holds** ([decision 7](#revision-record)), in this order: Stage 1; Stage 2's labelling; Stage 12 (chips and the Scorecard); Stage 3 with the rename; Stage 4's group A; Stage 5's items 5.1 to 5.4; Stage 6 except `hippo view`; Stage 10. **1.x:** Stage 4's groups B and C, the rest of Stage 5, `hippo view`'s removal, Stages 7, 8 (but for the rules cache) and 9. **1.0.x reports, after the tag:** Stage 2's reading, Stage 11 and the Scorecard's verdict. Stage numbers are names, not the order.
 
 **How far each stage is planned.** Stages 0 and 1 come next and are planned file by file. Stage 2 is planned file by file because it is small. Each later stage is summarised here, and its child design writes its own file plan against the code as it is then.
 
@@ -1414,31 +1574,34 @@ Paths are relative to the repository root. Line numbers are from `57d35ae`; the 
 
 ### Stage 2: the repeats audit (Goal 8, first reading)
 
-This stage's labelling and any fix to the metric land right after Stage 1. Its first reading comes four weeks after the Stage 1 release is installed on the maintainer's machine. Stage 3 is written and built in those weeks, but not installed there until the reading is taken.
+This stage's labelling and any fix to the metric land right after Stage 1, in 1.0: the Scorecard counts with the same tools. Its first reading compares the weeks before the delivery fix was installed on the maintainer's machine with the weeks after, up to the day chips turn on there, and is published after the tag as a 1.0.x report ([decision 5](#revision-record)).
 
 #### 1. `docs/eval/repeats-<date>.md` (Create)
 *   **Type / Scope:** Evaluation record.
 *   **Proposed Changes:**
     *   **The labelled sample:** 100 counted repeats from the maintainer's history, hand-labelled, giving the share that are real repeats. Only the shape is published, as [remember.md](remember.md) did.
-    *   **The rate:** the repeat rate for the four weeks before the Stage 1 release was installed and the four weeks after.
-*   **Why:** Goal 8 needs the metric checked before any rate from it is believed. Measuring right after the delivery fix isolates that fix.
+    *   **The rate (1.0.x report):** the repeat rate for the four weeks before the delivery fix was installed and the weeks after it, until chips turn on; at least 14 days.
+*   **Why:** Goal 8 needs the metric checked before any rate from it is believed, and the Scorecard reads the same counters. Measuring right after the delivery fix, before chips, isolates that fix.
 
 #### 2. `crates/hippo-core/src/lessons/repeats.rs` (Modify, if fewer than 70% are real)
 *   **Type / Scope:** Engine.
 *   **Proposed Changes:** fix what the labels show it counts wrongly, with a test per kind of mistake, before the first reading.
 *   **Why:** a rate from a metric that miscounts says nothing.
 
-### Stage 3: one memory (`one-memory.md`)
+### Stage 3: one memory, with the rename (`one-memory.md`, `home-merge.md`, `rename.md`)
 
 *   **Config:** `[[workspaces]]` in `config.rs` and the template, with the old key still loading.
 *   **Workspace optional:** today's code loads one workspace through `Workspace::load` and `load_optional` and `cmd::load*()` (`cmd/mod.rs`), in about 20 command modules and `hippo-view`. Each one moves to the resolver from Stage 1 and to "a bound workspace, if any".
 *   **Per repository:** sessions, ingest and dreaming run per bound workspace. The lessons pass places each rule in its scope, as the drafter classifies it and its evidence limits it.
-*   **Index format 3:** a `scope_key` column on `sessions`, filled at ingest from `scope::resolve` and never re-resolved. The upgrade takes a backup snapshot or a copy of the index first.
+*   **Scope in the index:** `session_scopes`, the added table Stage 1 writes at ingest from `scope::resolve`, never re-resolved; one memory adds the rows for sessions indexed before it. No index format 3.
 *   **Existing rules:** a `workspace` rule whose workspace binds exactly one repository maps to that repository; the rest keep `workspace` scope.
-*   **`hippo home merge`,** with `--dry-run` and `--undo`, in `cmd/home.rs` and `home_merge.rs`. Index rows for sessions whose transcript is gone are copied.
+*   **`hippo home merge`,** with `--dry-run` and `--undo`, in `cmd/home.rs` and `home_merge.rs`. Index rows for sessions whose transcript is gone are copied. The same migration moves the home to `~/.cyber` and repoints every hook, plugin, MCP client and schedule (`home-merge.md`).
+*   **The rename** (`rename.md`): the binary, the crates, `CYBER_HOME` with `HIPPO_HOME` as a fallback for one release, the MCP tools, the plugins, `install.sh`, the docs and the brand; merged after the open chips pull requests.
 *   **Tests:** `tests/one_memory.rs`, with three profiles, two agents and two repositories, one of them with no workspace.
 
 ### Stage 4: lessons without a person (`lesson-gates.md`)
+
+**1.0 builds group A:** `hippo digest` with its daily summary and at most one ask a day, the in-session keep, and one set of verbs. Everything else in this stage is groups B and C, in 1.x.
 
 *   **The rule for keeping without a person,** in `lessons/gates.rs`. It replaces today's check in `lessons::auto_keep`. A lesson is kept when all of these hold:
     1. a confirming receipt;
@@ -1455,6 +1618,8 @@ This stage's labelling and any fix to the metric land right after Stage 1. Its f
 *   **Tests:** each case that waits, the pnpm example with and without a lockfile, the migration, the digest, the brake, and an agent's keep refused for a lesson it wasn't shown.
 
 ### Stage 5: install and the first ten minutes (`first-run.md`)
+
+**1.0 builds 5.1 to 5.4:** `onboard`, the no-model summary, `hippo` with no arguments, and draft and keep with a fake model runner. The plugin skills, the timed job, the tap, the recording and `npx` are 1.x.
 
 *   **`hippo_core::onboard`:** the resumable state machine with no terminal code. Its steps, in order:
     1. detect;
@@ -1492,7 +1657,7 @@ This stage's labelling and any fix to the metric land right after Stage 1. Its f
 *   **Update** the workspace members, `Cargo.lock`, `deny.toml`, `tests/network_crates.rs`, the release scripts, and every document that names a removed part. `cuts.md` lists them.
 *   **Done when** the workspace builds, tests and passes clippy without them, and the pull request reports the lines removed.
 
-### Stage 7: backup and restore (`backup.md`)
+### Stage 7: backup and restore (`backup.md`), in 1.x
 
 *   **`backup.md`** gets a fresh-context security review before code.
 *   **`crates/hippo-sync` (Create), a binary:**
@@ -1512,7 +1677,7 @@ This stage's labelling and any fix to the metric land right after Stage 1. Its f
     *   `tests/restore_drill.rs`, plus a CI job, with two hosts;
     *   a test that the recovery key and a bucket's access keys appear in no output.
 
-### Stage 8: speed (`incremental.md`)
+### Stage 8: speed (`incremental.md`), in 1.x but for the rules cache
 
 *   **Baseline first:** the 0.8.6 numbers and profiles on a named machine, recorded in `incremental.md`.
 *   **Budgets:**
@@ -1521,7 +1686,7 @@ This stage's labelling and any fix to the metric land right after Stage 1. Its f
     *   fuzz targets for the parsers and the redactor, written with `bolero`, which runs them as property tests under `cargo test` on stable Rust; coverage-guided runs use nightly in a separate, non-blocking job.
 *   **Only where the profile points:** watermarks, index format 3, the start-block cache and the PRAGMAs, each with its before and after numbers.
 
-### Stage 9: the memory itself (`memory.md`)
+### Stage 9: the memory itself (`memory.md`), in 1.x
 
 *   **Before code:** `memory.md` gets a fresh-context security review, because it lets hippo write the agents' files.
 *   **When it starts:** after Stage 2's reading. The audit's miss breakdown picks the first kind of item to ship.
@@ -1552,16 +1717,17 @@ This stage's labelling and any fix to the metric land right after Stage 1. Its f
     *   `undo`;
     *   a planted secret that reaches no item, proposal, snapshot or log.
 
-### Stage 10: the desktop app (`desktop.md`)
+### Stage 10: the desktop app (`desktop.md`), in 1.0
 
-*   **`desktop.md`:** its own review before code.
-*   **`app/`:** today's GPUI crate is replaced by a Rune app in the same separate workspace. It has:
-    *   Welcome, Home, Memory, Activity and Settings;
+*   **`desktop.md`:** its own review before code, including the 2026-12-10 amendment (the Loadout, the Scorecard on Home, the 1.0 screens).
+*   **First, a spike:** Rune pinned and vendored, one window, one headless render, in the separate `app/` workspace (today's GPUI app is already gone).
+*   **`app/`:** a Rune app with:
+    *   Welcome, Home, Memory (rules only), the Loadout and Settings;
     *   search (⌘K);
-    *   the menu-bar item;
     *   the bundled CLI.
-*   **`hippo-view`:** the modules only today's app used are removed, keeping those the new screens read.
-*   **One engine version writes a home:** `format.json`, which every binary reads; the bundle carries `hippo` and `hippo-sync`.
+
+    Activity and the menu-bar item are 1.x.
+*   **One engine version writes a home:** `format.json`, which every binary reads; the bundle carries `hippo`, and `hippo-sync` once backup lands.
 *   **Around the app:**
     *   `scripts/demo-home.sh` (Modify) seeds a hook log, memory items, proposals, waiting lessons and backup state;
     *   `brand/tokens.json` takes the app's palette, and `docs/site/check-tokens.mjs` is rewritten to check it against the new app;
@@ -1575,7 +1741,7 @@ This stage's labelling and any fix to the metric land right after Stage 1. Its f
     *   a test that the app has no write path of its own;
     *   `cargo fmt`, `clippy`, `test` and `deny` in `app/`, as AGENTS.md asks, and a run of the app on the synthetic home.
 
-### Stage 11: the second reading (Goals 8 and 11)
+### Stage 11: the second reading (Goals 8 and 11), a 1.0.x report after the tag
 
 #### 1. `docs/eval/repeats-<date>.md` (Create)
 *   **Type / Scope:** Evaluation record.
@@ -1590,6 +1756,15 @@ This stage's labelling and any fix to the metric land right after Stage 1. Its f
 *   **Proposed Changes:** state both readings, positive or negative.
 *   **Why:** AGENTS.md asks that the README stay honest about status.
 
+### Stage 12: chips and the Scorecard (`chips.md`, `scorecard.md`), in 1.0
+
+Ordered after Stage 2's labelling and before Stage 3, though numbered last ([decision 10](#revision-record)).
+
+*   **Chips:** chips.md's pull requests 1 to 7: the design, `chips.rs`, `hippo chip list|show` and the `hippo_chip` tool, the hook that delivers and restores chips, OpenCode, `stats chips` and `xray`, and the eval against the full instruction file. Each is inert until the chips folder exists.
+*   **The Scorecard:** scorecard.md's pull requests 1 to 5: the method, fixed before any window; the launcher's variable; `hippo stats scorecard`; the arms and the holdout; skills in `xray`.
+*   **On the maintainer's machine:** the eval passes before the chips folder is created; one profile runs chips for a week with the holdout off; then every profile and agent moves to the base, the holdout is set to 1 in 2, and the Scorecard's window opens.
+*   **The verdict** comes after the tag and is published as a 1.0.x report, whatever it says.
+
 ### Verification Plan
 
 *   **Build, lint and test on every pull request** (Linux and macOS, as today):
@@ -1599,6 +1774,7 @@ This stage's labelling and any fix to the metric land right after Stage 1. Its f
     *   `cargo deny check`
     *   `gitleaks`
 *   **New CI jobs:**
+    *   **In 1.0: `app-screens`** (below), and the plugins' tests as today. **In 1.x:** `fuzz-smoke`, `bench`, `restore-drill` and the timed `first-run`.
     *   **`fuzz-smoke`:** the `bolero` targets for the parsers and the redactor, as property tests under `cargo test` on stable Rust with a fixed number of cases; a nightly, non-blocking job runs each target coverage-guided for 60 seconds.
     *   **`bench`:** `iai-callgrind` against `budgets.toml`, on Linux only, because it needs valgrind.
     *   **`restore-drill`:** backs a synthetic memory up to a folder, deletes transcripts, restores, and compares start blocks, search results and `hippo check`; then checks a forgotten session is gone.
@@ -1612,12 +1788,12 @@ This stage's labelling and any fix to the metric land right after Stage 1. Its f
     *   `scripts/first-run-check.sh`.
 *   **Code coverage:** no percentage target. Each stage's tests cover its user journeys and its failure paths, and the fuzz targets cover the parsers and the redactor.
 *   **On real history, before 1.0 is tagged:**
-    *   `hippo doctor --coverage` at 99% or more over 14 days on the maintainer's machine;
-    *   a restore of the maintainer's memory onto a second machine, with `hippo check --read-data` passing and deleted sessions searchable;
-    *   `hippo memory check` with no stale or duplicate item in any start block delivered over 14 days;
-    *   the Goal 8 and Goal 11 evaluations published;
-    *   the first run timed on a fresh account with real agents (Goal 12);
+    *   `hippo doctor --coverage` at 99% or more over the 14 days before the tag on the maintainer's machine, a window that includes the home merge and the rename;
+    *   the home merge and the rename run on the maintainer's real homes, after a dry run whose counts equal the applied counts on copies of those homes and an undo tested on the copies;
+    *   the first run walked through by hand on a fresh macOS account with real agents;
     *   the app installed from the cask, notarised, on a Mac that has never run hippo.
+*   **After the tag, as 1.0.x reports** ([decision 5](#revision-record)): the first and second readings (Goal 8), and the Scorecard's verdict (Goal 14).
+*   **Before 1.x is tagged:** a restore of the maintainer's memory onto a second machine, with `hippo check --read-data` passing and deleted sessions searchable; `hippo memory check` with no stale or duplicate item in any start block delivered over 14 days; Goal 11's evaluation; the first run timed by hand (Goal 12).
 
 --------------------------------------------------------------------------------
 
