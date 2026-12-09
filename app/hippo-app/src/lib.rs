@@ -5,6 +5,8 @@
 pub mod data;
 pub mod home;
 pub mod search;
+pub mod settings;
+pub mod settings_view;
 pub mod sheet;
 pub mod shell;
 pub mod tokens;
@@ -61,6 +63,10 @@ pub struct State {
     /// Where the agents keep their files: the process's environment, or a test's own.
     pub dirs: AgentDirs,
     pub search: SearchState,
+    /// The Settings section on show.
+    pub pane: settings_view::Pane,
+    /// Something Settings tried and could not do, such as opening the editor.
+    pub problem: Option<String>,
     /// The copy button last pressed and when.
     pub copied: Option<(String, Instant)>,
     /// Reads are held back: the headless "loading" scene shows the skeleton and stays there.
@@ -79,6 +85,8 @@ impl Default for State {
             home: data::home(),
             dirs: AgentDirs::from_env(),
             search: SearchState::default(),
+            pane: settings_view::Pane::default(),
+            problem: None,
             copied: None,
             paused: false,
             skeleton: false,
@@ -324,6 +332,16 @@ pub fn spec() -> AppSpec<State> {
             }),
             ("settings", |s| {
                 s.section = Section::Settings;
+                s.load_now();
+            }),
+            ("settings-agents", |s| {
+                s.section = Section::Settings;
+                s.pane = settings_view::Pane::Agents;
+                s.load_now();
+            }),
+            ("settings-advanced", |s| {
+                s.section = Section::Settings;
+                s.pane = settings_view::Pane::Advanced;
                 s.load_now();
             }),
         ],

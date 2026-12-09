@@ -52,6 +52,7 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     let insets = cx.chrome_insets();
     let body = match s.section {
         Section::Home => crate::home::screen(&t, s),
+        Section::Settings => crate::settings_view::screen(&t, s),
         other => placeholder(&t, other),
     };
     let mut layer = Vec::new();

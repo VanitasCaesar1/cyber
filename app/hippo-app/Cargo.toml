@@ -21,6 +21,7 @@ rune-kit = { git = "https://github.com/anomalyco/rune", rev = "140be42cbb9ae3aa8
 # The engine's read side: the app shows what `hippo-core` reads, through the same functions the
 # CLI calls (docs/designs/desktop.md, "The engine the app uses").
 hippo-core = { path = "../../crates/hippo-core" }
+libc = "0.2.191"
 time = { version = "0.3.55", features = ["std", "macros", "parsing"] }
 
 [dev-dependencies]

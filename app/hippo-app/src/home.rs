@@ -52,7 +52,7 @@ fn copied(s: &State, key: &str) -> bool {
 }
 
 /// A copy button: "Copy command" (or "Copied"), named for what it copies.
-fn copy_button(t: &Tokens, s: &State, key: &str, fix: &Fix, primary: bool) -> El {
+pub(crate) fn copy_button(t: &Tokens, s: &State, key: &str, fix: &Fix, primary: bool) -> El {
     let label = if copied(s, key) {
         "Copied"
     } else {
