@@ -38,8 +38,13 @@ for theme in dark light; do
   for scene in memory activity settings; do
     render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty"
   done
+  # The search sheet and Home read the demo home when there is one.
   if [ -n "$demo" ]; then
     render home "$theme" "home-$theme" "$demo/home" "$demo/profiles"
+    render search "$theme" "search-$theme" "$demo/home" "$demo/profiles"
+  else
+    render search "$theme" "search-$theme" "$empty/home" "$empty"
   fi
+  render search-empty "$theme" "search-empty-$theme" "$empty/home" "$empty"
 done
-python3 -I "$here/check-renders.py" "$out" "$scale" "$([ -n "$demo" ] && echo 12 || echo 10)"
+python3 -I "$here/check-renders.py" "$out" "$scale" "$([ -n "$demo" ] && echo 16 || echo 14)"

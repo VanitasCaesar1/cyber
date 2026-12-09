@@ -2,7 +2,7 @@
 
 The desktop app designed in [`docs/designs/desktop.md`](../docs/designs/desktop.md): a window over hippo's files, built on [Rune](https://github.com/anomalyco/rune), a Rust UI framework (MIT, pre-release).
 
-**Status: a first window and Home.** The window opens with its top bar and Home, drawn from a hippo home it reads (`$HIPPO_HOME`, else `~/.hippo`). Search and Settings arrive in the next pull requests; Memory, Activity, Welcome and the menu-bar item after them. The app only reads: a button that would change something copies the command that does it.
+**Status: a first window, Home and Search.** The window opens with its top bar and Home, drawn from a hippo home it reads (`$HIPPO_HOME`, else `~/.hippo`), and ⌘K opens a search over rules, notes and sessions. Settings arrives in the next pull request; Memory, Activity, Welcome and the menu-bar item after them. The app only reads: a button that would change something copies the command that does it.
 
 It is its own Cargo workspace, so the engine's build, lockfile and CI never compile Rune. macOS only in 1.0.
 
