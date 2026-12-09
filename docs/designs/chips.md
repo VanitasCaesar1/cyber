@@ -658,7 +658,8 @@ The log doesn't record that a string passed the limit; `hippo stats chips` can't
 
 | File | Change and why |
 |---|---|
-| `crates/hippo-core/src/accept.rs` | `pub struct PersonConfirmed { action: Action }`, neither `Clone` nor `Copy`; `pub enum Action { ChipWrite { name, after_sha256 }, ChipUndo { name } }`, which later designs extend; `PersonConfirmed::terminal_yes(action) -> Result<Self, String>`, which runs `person_refusal`, called only after the `y`. `ChipUndo` carries `record_sha256`. |
+| `crates/hippo-core/src/accept.rs` | `pub struct PersonConfirmed { action: Action }`, neither `Clone` nor `Copy`; `pub enum Action { ChipWrite { name, after_sha256 }, ChipUndo { name, record_sha256 } }`, which later designs extend; `PersonConfirmed::terminal_yes(action) -> Result<Self, String>`, which runs `person_refusal`, called only after the `y`. |
+| `crates/hippo-core/src/packs/mod.rs` | `is_hidden` becomes `pub(crate)`, so `chips::write`'s check 4 uses the same set of hidden characters as the pack loader. |
 | `crates/hippo-core/src/util.rs` | `write_atomic_unique`: a unique temporary name created `O_CREAT \| O_EXCL \| O_NOFOLLOW`, synced, renamed, then the folder synced. `write_atomic` is unchanged. |
 | `crates/hippo-core/src/guard/check.rs` | Self-protection: `hippo chip write` and `hippo chip undo` in the person-only command list; `$HIPPO_HOME/chips-undo/` and `logs/person-*.jsonl` in `protected()`. Tests for each. |
 | `crates/hippo-core/src/person_log.rs` | New. The line types of [The log of writes](#the-log-of-writes) (a common envelope and one struct per action), `append` with `O_APPEND`, a reader that skips unknown `v` and `action`, and `sweep` at 105 weeks. |
