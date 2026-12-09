@@ -346,7 +346,10 @@ pub fn store(home: &Path, key: &str, accepted: &Accepted) -> Result<()> {
 /// What this machine has accepted for `ws`: the record under its key, or
 /// the one written under its path before the workspace had an id (moved to
 /// the id the first time it is read), or defaults.
-fn load_for(home: &Path, ws: &Workspace) -> Accepted {
+///
+/// With `migrate` false the record under the old path key is read and left
+/// where it is: nothing is written.
+fn load_for(home: &Path, ws: &Workspace, migrate: bool) -> Accepted {
     let key = key(Some(ws));
     if let Ok(Some(found)) = load(home, &key) {
         return found;
@@ -354,7 +357,7 @@ fn load_for(home: &Path, ws: &Workspace) -> Accepted {
     let old = path_key(&ws.root);
     if old != key {
         if let Ok(Some(found)) = load(home, &old) {
-            if std::fs::rename(path(home, &old), path(home, &key)).is_err() {
+            if migrate && std::fs::rename(path(home, &old), path(home, &key)).is_err() {
                 let _ = store(home, &key, &found);
             }
             return found;
@@ -388,10 +391,24 @@ pub fn resolve(accepted: &Values, file: &Values) -> (Values, Vec<Waiting>) {
 /// loosenings that wait, and a tightening is recorded as accepted. A
 /// failure to record it changes nothing in force.
 pub fn apply(home: &Path, ws: &mut Workspace) {
-    let mut accepted = load_for(home, ws);
+    apply_with(home, ws, true);
+}
+
+/// [`apply`] for a reader: the same values in force and the same waiting
+/// list, but nothing is written under `home`. A tightening is not recorded
+/// as accepted (the next [`apply`], from a command that may write, records
+/// it), and a record kept under the workspace's old path key is read where
+/// it is, not moved. For a program that only looks, such as the desktop
+/// app.
+pub fn apply_read_only(home: &Path, ws: &mut Workspace) {
+    apply_with(home, ws, false);
+}
+
+fn apply_with(home: &Path, ws: &mut Workspace, write: bool) {
+    let mut accepted = load_for(home, ws, write);
     let file = Values::of(ws);
     let (in_force, waiting) = resolve(&accepted.settings, &file);
-    if in_force != accepted.settings {
+    if write && in_force != accepted.settings {
         accepted.settings = in_force.clone();
         let _ = store(home, &key(Some(ws)), &accepted);
     }
@@ -675,6 +692,83 @@ mod tests {
         assert_eq!(ws.min_hippo_version.as_deref(), Some("99.0.0"));
         assert!(ws.write_refusal().is_some());
         assert!(ws.waiting.iter().any(|w| w.setting == "min_hippo_version"));
+    }
+
+    /// Every file under `dir` as (path, size, modified): what a read must
+    /// leave as it found it.
+    fn snapshot(dir: &Path) -> Vec<(std::path::PathBuf, u64, std::time::SystemTime)> {
+        let mut out = Vec::new();
+        let mut stack = vec![dir.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap().flatten() {
+                let meta = std::fs::symlink_metadata(e.path()).unwrap();
+                if meta.is_dir() {
+                    stack.push(e.path());
+                } else {
+                    out.push((e.path(), meta.len(), meta.modified().unwrap()));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// A read-only load gives the values a writing load gives, and records
+    /// nothing: the case that wrote was a file that tightens a setting.
+    #[test]
+    fn a_read_only_load_applies_the_same_values_and_writes_nothing() {
+        let home = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        std::fs::create_dir_all(root.join(".hippo")).unwrap();
+        std::fs::write(
+            root.join(".hippo/hippo.toml"),
+            "notes_dir = \"notes\"\nentry_note = \"notes/A.md\"\n[guard]\nfail = \"closed\"\n",
+        )
+        .unwrap();
+        let mut cfg = Config::defaults_in(home.path());
+        cfg.workspace = Some(root.to_path_buf());
+
+        let before = snapshot(home.path());
+        let ro = Workspace::load_read_only(&cfg).unwrap();
+        assert_eq!(snapshot(home.path()), before, "nothing was written");
+        assert!(!dir(home.path()).exists(), "no accepted/ folder either");
+        assert_eq!(
+            ro.guard.fail,
+            Some(Fail::Closed),
+            "the tighter value is in force"
+        );
+
+        // The writing load records it, and the two then agree.
+        let rw = Workspace::load(&cfg).unwrap();
+        assert!(dir(home.path()).is_dir());
+        assert_eq!(rw.guard.fail, ro.guard.fail);
+        assert_eq!(rw.waiting, ro.waiting);
+        let recorded = snapshot(home.path());
+        let again = Workspace::load_read_only(&cfg).unwrap();
+        assert_eq!(snapshot(home.path()), recorded);
+        assert_eq!(again.guard.fail, Some(Fail::Closed));
+    }
+
+    /// A looser file waits in a read-only load, as in a writing one.
+    #[test]
+    fn a_read_only_load_still_lists_what_waits() {
+        let home = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let strict = workspace(home.path(), root.path(), "[guard]\nfail = \"closed\"\n");
+        assert_eq!(strict.guard.fail, Some(Fail::Closed));
+        std::fs::write(
+            root.path().join(".hippo/hippo.toml"),
+            "notes_dir = \"notes\"\nentry_note = \"notes/A.md\"\n",
+        )
+        .unwrap();
+        let mut cfg = Config::defaults_in(home.path());
+        cfg.workspace = Some(root.path().to_path_buf());
+        let before = snapshot(home.path());
+        let ws = Workspace::load_read_only(&cfg).unwrap();
+        assert_eq!(snapshot(home.path()), before);
+        assert_eq!(ws.guard.fail, Some(Fail::Closed));
+        assert_eq!(ws.waiting[0].setting, "[guard] fail");
     }
 
     /// What was accepted before the workspace had an id moves to the id.
