@@ -6,6 +6,8 @@
 //!   [`Result`](error::Result).
 //! - [`adapters`]: Claude Code and Codex transcripts into sessions and
 //!   turns.
+//! - [`chips`]: the person's instructions for a kind of work, one file
+//!   each in `$HIPPO_HOME/chips/`, and the chip each session had.
 //! - [`config`]: `$HIPPO_HOME/config.toml`, the workspace's
 //!   `.hippo/hippo.toml`, and `init`.
 //! - [`records`]: `HIPPO_V1` records with protocol-checked `save` and
@@ -48,6 +50,7 @@ pub mod accept;
 pub mod adapters;
 pub mod ask;
 pub mod brief;
+pub mod chips;
 pub mod config;
 pub mod context;
 pub mod coverage;
