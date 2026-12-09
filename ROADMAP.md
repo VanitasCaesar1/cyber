@@ -50,6 +50,10 @@ The text lives in `ROADMAP.md` at the root of the repository, and the docs site 
 
 ## Planned
 
+- **Chips, in 1.1.**
+    - A person keeps a short base in their instruction file, plus one file per kind of work (UI, design, operations).
+    - hippo gives a session the chip named on the first line of its first prompt (`chip: craft`), or the one the agent asks for, restores it after compaction, and records which one it had.
+    - Off until `$HIPPO_HOME/chips/` exists; the maintainer turns it on after the 1.0 tag ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/chips.md)).
 - **The guard's `ask` and `block`.** Once `hippo guard test` counts on real history show which defaults are quiet enough; then `unknown-egress` and `command-from-fetched` ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/guard.md#rollout)).
 - **The shared Inbox in a desktop app,** with who saw and who decided, and the Share dialog. Sharing comes back with teams in 1.x.
 - **`[secrets]` references** and the guard's secrets rules ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/secrets.md#rollout)).
