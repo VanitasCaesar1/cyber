@@ -80,7 +80,7 @@ OpenCode and dsh have plugins that ask hippo for the start block at each session
 
 ## Hippo.app, retired
 
-Earlier versions had a desktop app, Hippo.app, installed with `hippo app install` or `install.sh --app`. It is retired: hippo no longer builds, downloads or updates it, and `install.sh --app` installs the CLI alone. If you installed it, quit it and drag `~/Applications/Hippo.app` to the Trash; it reads only your files, so nothing else needs undoing. Everything it showed is on the command line. A new desktop app comes with hippo 1.1 ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/desktop.md)).
+Earlier versions had a desktop app, Hippo.app, installed with `hippo app install` or `install.sh --app`. It is retired: hippo no longer builds, downloads or updates it, and `install.sh --app` installs the CLI alone. If you installed it, quit it and drag `~/Applications/Hippo.app` to the Trash; it reads only your files, so nothing else needs undoing. Everything it showed is on the command line. A new desktop app comes with hippo 1.0 ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/desktop.md)).
 
 ## macOS notes
 
