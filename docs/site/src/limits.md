@@ -1,6 +1,6 @@
 # Limits and known gaps
 
-hippo is early software at version 0.8.6. This page lists what you should expect to go wrong or be missing.
+hippo is early software at version 0.9.0. This page lists what you should expect to go wrong or be missing.
 
 ## Scope
 

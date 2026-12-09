@@ -93,6 +93,10 @@ if [ "$build" = no ] && [ -z "${GITHUB_ACTIONS:-}" ] && [ -f "$changelog" ]; the
         # (the two plugin designs show an install pin, which is bumped), and a
         # Rust comment that says since when something is so.
         next if m{^docs/designs/(?!(?:dsh|opencode)-plugin\.md:)};
+        # The 1.0 plan names the release its baseline is measured on, and the
+        # compat workflow pins the binaries of older releases to test against.
+        next if m{^docs/plan-1\.0\.md:};
+        next if m{^\.github/workflows/compat\.yml:};
         next if m{^[^:]+\.rs:[0-9]+:\s*//};
         print' | cut -c1-160 || true)
     if [ -n "$stale" ]; then
