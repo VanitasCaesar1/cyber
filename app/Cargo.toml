@@ -1,0 +1,41 @@
+# The hippo desktop app (docs/designs/desktop.md): a window over hippo's files,
+# built on Rune. A Cargo workspace of its own, so the engine's build, lockfile
+# and CI never compile Rune, wgpu or their dependency tree.
+[workspace]
+members = ["hippo-app"]
+resolver = "3"
+
+# Rune is pre-release. One revision of its `dev` branch is pinned here and in
+# hippo-app/Cargo.toml, and Cargo.lock records it, so a build is the same on
+# every machine and nothing moves until a pull request moves it. Cargo does not
+# inherit [patch.crates-io] from a dependency, so Rune's patch list (its root
+# Cargo.toml at this revision) is copied below at the same revision.
+# `scripts/check_rune_pins.py` checks that every line names one revision, and
+# the README says how to bump it.
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "140be42cbb9ae3aa843d7301fd3a12ea32cbaf43" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "140be42cbb9ae3aa843d7301fd3a12ea32cbaf43" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "140be42cbb9ae3aa843d7301fd3a12ea32cbaf43" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "140be42cbb9ae3aa843d7301fd3a12ea32cbaf43" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "140be42cbb9ae3aa843d7301fd3a12ea32cbaf43" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "140be42cbb9ae3aa843d7301fd3a12ea32cbaf43" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "140be42cbb9ae3aa843d7301fd3a12ea32cbaf43" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "140be42cbb9ae3aa843d7301fd3a12ea32cbaf43" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "140be42cbb9ae3aa843d7301fd3a12ea32cbaf43" }
+
+# Rune's tree is large. Line tables are enough to read a backtrace, and keep
+# target/ a few hundred megabytes instead of several gigabytes.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[profile.profiling]
+inherits = "release"
+debug = "line-tables-only"
+strip = "none"
