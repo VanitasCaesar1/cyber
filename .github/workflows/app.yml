@@ -92,10 +92,15 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: app
+          workspaces: |
+            app
+            .
       - run: cargo build --locked
         working-directory: app
-      - run: app/scripts/render.sh app/target/debug/hippo-app "$RUNNER_TEMP/screens" 2
+      # Home reads a hippo home: the demo home, made with the engine's own CLI.
+      - run: cargo build -p hippo --locked
+      - run: HIPPO_BIN="$PWD/target/debug/hippo" scripts/demo-home.sh "$RUNNER_TEMP/demo"
+      - run: app/scripts/render.sh app/target/debug/hippo-app "$RUNNER_TEMP/screens" 2 "$RUNNER_TEMP/demo"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

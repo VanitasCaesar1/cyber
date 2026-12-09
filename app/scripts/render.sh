@@ -2,25 +2,44 @@
 # Render every screen of the app headless, in both appearances, to a PNG and an
 # element tree each (Rune's --snap and --tree), then check them.
 #
-#   app/scripts/render.sh <hippo-app binary> <output dir> [scale]
+#   app/scripts/render.sh <hippo-app binary> <output dir> [scale] [demo dir]
 #
-# Headless needs no display and no signing, never opens the real ~/.hippo
-# (the app reads nothing of it yet) and sends nothing anywhere. CI runs this on
-# macOS and keeps the output as an artifact; so can a person or an agent.
+# The app reads a hippo home, so each render names one: an empty scratch home
+# for the new-install screens, and, when a demo dir is given (what
+# scripts/demo-home.sh made: <dir>/home and <dir>/profiles), that home for the
+# rest. The real ~/.hippo and the real agent folders are never read: HOME and
+# HIPPO_HOME point into scratch, and the variables that name an agent's folder
+# are unset. Headless needs no display and no signing, and sends nothing anywhere.
+# CI runs this on macOS and keeps the output as an artifact; so can a person.
 set -eu
 
-bin=${1:?usage: render.sh <hippo-app binary> <output dir> [scale]}
-out=${2:?usage: render.sh <hippo-app binary> <output dir> [scale]}
+usage="usage: render.sh <hippo-app binary> <output dir> [scale] [demo dir]"
+bin=${1:?$usage}
+out=${2:?$usage}
 scale=${3:-2}
+demo=${4:-}
 here=$(cd "$(dirname "$0")" && pwd)
 
 mkdir -p "$out"
-for scene in home memory activity settings; do
-  for theme in dark light; do
-    name="$scene-$theme"
-    "$bin" --scene "$scene" --theme "$theme" --scale "$scale" --settle \
-      --snap "$out/$name.png" --tree "$out/$name.json" >"$out/$name.log" 2>&1 \
-      || { echo "render failed: $name" >&2; cat "$out/$name.log" >&2; exit 1; }
+empty=$(mktemp -d)
+trap 'rm -rf "$empty"' EXIT
+
+# render <scene> <theme> <name> <hippo home> <HOME>
+render() {
+  env -u CLAUDE_CONFIG_DIR -u CODEX_HOME HIPPO_HOME="$4" HOME="$5" \
+    "$bin" --scene "$1" --theme "$2" --scale "$scale" --settle \
+    --snap "$out/$3.png" --tree "$out/$3.json" >"$out/$3.log" 2>&1 \
+    || { echo "render failed: $3" >&2; cat "$out/$3.log" >&2; exit 1; }
+}
+
+for theme in dark light; do
+  render home "$theme" "empty-$theme" "$empty/home" "$empty"
+  render loading "$theme" "loading-$theme" "$empty/home" "$empty"
+  for scene in memory activity settings; do
+    render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty"
   done
+  if [ -n "$demo" ]; then
+    render home "$theme" "home-$theme" "$demo/home" "$demo/profiles"
+  fi
 done
-python3 -I "$here/check-renders.py" "$out" "$scale"
+python3 -I "$here/check-renders.py" "$out" "$scale" "$([ -n "$demo" ] && echo 12 || echo 10)"

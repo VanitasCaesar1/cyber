@@ -75,6 +75,48 @@ fn ring(centre: [f32; 2], r: f32) -> Vec<[f32; 2]> {
 /// cross marks. The accessible name is `name`, the report's one sentence, since the drawing has
 /// no values of its own.
 pub fn field(t: &Tokens, days: &[Day], today: Option<usize>, height: f32, name: &str) -> rune::El {
+    let counts: Vec<Option<usize>> = days
+        .iter()
+        .map(|d| (d.sessions.len() > MAX_DOTS).then_some(d.sessions.len()))
+        .collect();
+    let drawing = drawing(t, days, today);
+    let mut root = rune::el()
+        .w_full()
+        .h(height)
+        .role("img")
+        .label(name.to_string())
+        .child(drawing.h(height));
+    if counts.iter().any(Option::is_some) {
+        // A busier day shows its count in the slot below its kept-rule node. The drawing has no
+        // text, so the counts are a row of equal cells over it, one per column.
+        let pitch_y = height / (MAX_DOTS as f32 + 3.0);
+        let mut cells = rune::row()
+            .key("field/counts")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h(height);
+        for (i, n) in counts.iter().enumerate() {
+            let mut cell = rune::col()
+                .grow(1.0)
+                .min_w(0.0)
+                .items_center()
+                .pt((pitch_y * 1.5 - 7.0).max(0.0));
+            if let Some(n) = n {
+                cell = cell.child(
+                    rune::text(n.to_string())
+                        .font(crate::ui::ty::NUMBER)
+                        .color(t.muted)
+                        .key(format!("field/count/{i}")),
+                );
+            }
+            cells = cells.child(cell);
+        }
+        root = root.child(cells);
+    }
+    root
+}
+
+fn drawing(t: &Tokens, days: &[Day], today: Option<usize>) -> rune::El {
     let days = days.to_vec();
     let t = *t;
     let columns = days.len().max(1);
@@ -148,9 +190,6 @@ pub fn field(t: &Tokens, days: &[Day], today: Option<usize>, height: f32, name: 
         shape
     })
     .w_full()
-    .h(height)
-    .role("img")
-    .label(name.to_string())
 }
 
 #[cfg(test)]

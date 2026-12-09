@@ -51,7 +51,7 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     let kit = t.kit();
     let insets = cx.chrome_insets();
     let body = match s.section {
-        Section::Home => crate::check::sheet(&t, s),
+        Section::Home => crate::home::screen(&t, s),
         other => placeholder(&t, other),
     };
     col()
@@ -60,7 +60,13 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .fill(t.canvas)
         .child(canvas_pools(&t))
-        .child(top_bar(&t, &kit, s.section, insets.leading))
+        .child(top_bar(
+            &t,
+            &kit,
+            s.section,
+            insets.leading,
+            s.data.as_ref().is_some_and(|d| d.needs_you()),
+        ))
         .child(
             el().key("body")
                 .w_full()
@@ -91,7 +97,7 @@ fn canvas_pools(t: &Tokens) -> El {
         .child(pool(700.0, 300.0, "pool-bottom"))
 }
 
-fn top_bar(t: &Tokens, kit: &rune_kit::Kit, section: Section, inset: f32) -> El {
+fn top_bar(t: &Tokens, kit: &rune_kit::Kit, section: Section, inset: f32, needs_you: bool) -> El {
     let labels: Vec<&str> = Section::ALL.iter().map(|s| s.label()).collect();
     let capsule = SegmentedControl::new(&labels, Some(section.index()))
         .label("Sections")
@@ -126,7 +132,7 @@ fn top_bar(t: &Tokens, kit: &rune_kit::Kit, section: Section, inset: f32) -> El 
                     "bell",
                     "Needs you",
                     glass::bell_glyph(t),
-                    false,
+                    needs_you,
                 )),
         )
 }

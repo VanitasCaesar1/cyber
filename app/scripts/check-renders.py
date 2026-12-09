@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check what scripts/render.sh wrote: a real image and a sane element tree for each.
 
-    python3 -I check-renders.py <output dir> <scale>
+    python3 -I check-renders.py <output dir> <scale> <number of renders>
 
 The checks are the ones that catch a blank or broken render without a person:
 the PNG has the window's size at the scale, is not one flat colour, and the tree
@@ -42,11 +42,11 @@ def keys(tree):
 
 
 def main():
-    out, scale = Path(sys.argv[1]), int(sys.argv[2])
+    out, scale, expected = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
     problems = []
     pngs = sorted(out.glob("*.png"))
-    if len(pngs) < 8:
-        problems.append(f"expected 8 renders, found {len(pngs)}")
+    if len(pngs) != expected:
+        problems.append(f"expected {expected} renders, found {len(pngs)}")
     for png in pngs:
         data = png.read_bytes()
         size = png_size(data)

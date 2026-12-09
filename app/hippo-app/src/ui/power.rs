@@ -1,5 +1,5 @@
 //! The auto-keep switch: a `Toggle` drawn as a round power button with an On/Off capsule.
-//! The button and the capsule both toggle.
+//! The caller chains `on_press` on the result, so the button and the capsule do the same.
 //!
 //! Fallback if Rune could not draw it (desktop.md): the kit's `Switch`.
 
@@ -19,10 +19,9 @@ fn power_glyph(ink: rune::Color) -> El {
     .size(20.0, 20.0)
 }
 
-/// The switch, `on` or off. `press` is what a click on the button or the capsule does; the
-/// caller gives both the same handler through `on_toggle`. The accessible name is
-/// "Automatic keeping", a switch with a checked state, so a screen reader says "on" or "off".
-pub fn auto_keep<S: 'static>(t: &Tokens, on: bool, on_toggle: fn(&mut S)) -> El {
+/// The switch, `on` or off. The accessible name is "Automatic keeping", a switch with a
+/// checked state, so a screen reader says "on" or "off".
+pub fn auto_keep(t: &Tokens, on: bool) -> El {
     let (fill, ink) = if on {
         (t.you_fill, t.you_ink)
     } else {
@@ -57,7 +56,6 @@ pub fn auto_keep<S: 'static>(t: &Tokens, on: bool, on_toggle: fn(&mut S)) -> El 
         .gap(10.0)
         .center_y()
         .focus_ring(2.0, 3.0, t.you_mark)
-        .on_press(on_toggle)
         .child(button)
         .child(capsule)
 }

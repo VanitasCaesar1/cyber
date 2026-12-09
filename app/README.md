@@ -2,7 +2,7 @@
 
 The desktop app designed in [`docs/designs/desktop.md`](../docs/designs/desktop.md): a window over hippo's files, built on [Rune](https://github.com/anomalyco/rune), a Rust UI framework (MIT, pre-release).
 
-**Status: a first window and its checks.** The window opens with its top bar and one screen that draws every custom component the design lists. Home, Search and Settings arrive in the next pull requests; Memory, Activity, Welcome and the menu-bar item after them. Nothing here reads `~/.hippo` yet and nothing writes.
+**Status: a first window and Home.** The window opens with its top bar and Home, drawn from a hippo home it reads (`$HIPPO_HOME`, else `~/.hippo`). Search and Settings arrive in the next pull requests; Memory, Activity, Welcome and the menu-bar item after them. The app only reads: a button that would change something copies the command that does it.
 
 It is its own Cargo workspace, so the engine's build, lockfile and CI never compile Rune. macOS only in 1.0.
 
@@ -23,11 +23,11 @@ Rune renders the real view, with its renderer and layout, on a virtual clock, wi
 ```sh
 cargo build
 scripts/render.sh target/debug/hippo-app /tmp/hippo-screens   # PNG + element tree per screen, light and dark
-target/debug/hippo-app --scene home --theme dark --snap home.png --tree home.json
+HIPPO_HOME=<a scratch home> target/debug/hippo-app --scene home --theme dark --snap home.png --tree home.json
 target/debug/hippo-app --list-scenes
 ```
 
-`scripts/render.sh` renders every screen in both appearances and checks them with `scripts/check-renders.py`: the PNG has the window's size and is not blank, the tree has no Rune warnings, and the accessibility tree holds the top bar. CI runs it as the `app-screens` job and keeps the output as an artifact. `tests/` runs the same view in Rune's headless runtime and asserts on its accessibility tree.
+`scripts/render.sh <binary> <dir> [scale] [demo dir]` renders every screen in both appearances, over an empty scratch home and, when `scripts/demo-home.sh` made a demo dir, over that too (it never reads the real `~/.hippo` or the real agent folders), and checks them with `scripts/check-renders.py`: the PNG has the window's size and is not blank, the tree has no Rune warnings, and the accessibility tree holds the top bar. CI runs it as the `app-screens` job and keeps the output as an artifact. `tests/` runs the same view in Rune's headless runtime and asserts on its accessibility tree.
 
 ## The Rune pin
 
@@ -43,7 +43,7 @@ Rune's default features include audio and video decoding (MPL-2.0 crates). The a
 
 ## What the first window checked against Rune
 
-`desktop.md` asks the first pull request to check each custom component and the status item against Rune's drawing API. The screen in `src/check.rs` draws each once; `docs/designs/desktop.md`'s fallbacks were not needed.
+`desktop.md` asks the first pull request to check each custom component and the status item against Rune's drawing API. Home draws each of them; `docs/designs/desktop.md`'s fallbacks were not needed.
 
 | Component (desktop.md) | Result |
 |---|---|
@@ -52,7 +52,7 @@ Rune's default features include audio and video decoding (MPL-2.0 crates). The a
 | Coverage field | One canvas of rounded rectangles, rings and lines. It is one `img` in the accessibility tree, so its dots are not individually inspectable; its name carries the report's sentence |
 | Dot-matrix numeral | One canvas, 5 × 7 dots a glyph. Digits, `.`, `%`, `K`, `B` so far |
 | Gauge | A 220° arc as a polyline with ticks and an end dot |
-| Auto-keep switch | A round power button and an On/Off capsule in one element with the `switch` role and a checked state; the whole thing toggles |
+| Auto-keep switch | A round power button and an On/Off capsule in one element with the `switch` role and a checked state; the whole thing presses (on Home that copies the command that changes the setting) |
 | Section capsule | The kit's `SegmentedControl`, with its radio-group semantics |
 | Geist and Geist Mono | Ship in the binary through `AppSpec::fonts` (SIL OFL, `hippo-app/fonts/OFL.txt`); tabular figures through the `tnum` feature |
 | Status item | Rune has `App::tray` (an `NSStatusItem` on macOS, with a menu or an activate event). It is not used yet; the frosted panel the design draws would be an overlay with a system material, and has not been tried |
