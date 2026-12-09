@@ -4,7 +4,7 @@
 *   **Status:** Draft, revised after review; amended 2026-12-10 for 1.0 and chips, and the amendment revised the same day after its own review (the revision waits for review)
 *   **Date:** 2026-12-06, amended 2026-12-10
 *   **Parent:** [hippo-1.0.md](hippo-1.0.md) (hippo is to be renamed Cyber), [The desktop app](hippo-1.0.md#the-desktop-app-desktopmd) and Goal 13; for the Loadout and the Scorecard, [chips.md](chips.md) and [scorecard.md](scorecard.md)
-*   **Merge order:** after [#234](https://github.com/VanitasCaesar1/hippo/pull/234) (chips.md's write path), then [#227](https://github.com/VanitasCaesar1/hippo/pull/227) (scorecard.md, stacked on #234, which adds the default chip and the `default` and `held-out` words this document uses) and [#236](https://github.com/VanitasCaesar1/hippo/pull/236) (skill-toggles.md). Until they merge, links to those sections don't resolve.
+*   **Merge order:** after [#227](https://github.com/VanitasCaesar1/hippo/pull/227) (scorecard.md, which adds the default chip and the `default` and `held-out` words this document uses) and [#236](https://github.com/VanitasCaesar1/hippo/pull/236) (skill-toggles.md). chips.md's write path ([#234](https://github.com/VanitasCaesar1/hippo/pull/234)) is merged. Until the other two merge, links to their sections don't resolve.
 
 This is the child design for the desktop app. The parent decides that the app exists, that it is built on [Rune](https://github.com/anomalyco/rune), and that it writes only through `hippo-core`. This document decides what a person sees and does in it: the jobs, the flows, every screen, the components, the look and feel, what it reads and writes, how it updates, what it removes, and its risks.
 
@@ -47,10 +47,10 @@ Joining a team comes in 1.x, with the hub. 1.0 has no screen for it.
 ## Principles
 
 1.  **One sentence first.** Home and Welcome open with one sentence that answers their question ("hippo is working: 99% of sessions got their memory"). Memory, the Loadout and Activity open with their count ("45 ITEMS", "3 CHIPS").
-2.  **Every number opens its evidence.** A count is a link to the list behind it, and every item in a list links to the turns it came from. The Scorecard's numbers are the one exception: they open its By chip sheet, which lists the sessions behind each number, because Search finds text, not sets of sessions.
+2.  **Every number opens its evidence.** A count is a link to the list behind it, and every item in a list links to the turns it came from. The Scorecard's counts are the one exception: in 1.0 they open nothing, because scorecard.md publishes counts, not the sessions behind them ([The Scorecard on Home](#the-scorecard-on-home)).
 3.  **Undo for what undoes; a confirmation for what only the person may do.**
     *   Keeping, dismissing and undoing a rule or item happen at once, with Undo in a toast and in the item's history. Each is a person-only command in the CLI; in the app the click is the person's ([Person-only actions](#person-only-actions)).
-    *   A confirmation sheet, with a confirm button that is not the default, comes before each action that loosens a setting, writes outside `$HIPPO_HOME`, sends data to a new place, or can't be undone: turning `Propose` on, applying a proposal, turning automatic keeping on, setting up or changing the backup, a new recovery key, forget, an undo that rewrites a note, and saving or undoing a chip.
+    *   A confirmation sheet, with a confirm button that is not the default, comes before each action that loosens a setting, writes outside `$HIPPO_HOME`, sends data to a new place, or can't be undone: turning `Propose` on, applying a proposal, turning automatic keeping on, setting up or changing the backup, a new recovery key, forget, an undo that rewrites a note, saving or undoing a chip, and turning a Claude Code skill on or off or undoing that.
 4.  **The CLI's words.** Rule, fact, decision, open work, coverage, digest, start block, proposal, person, repository, chip, skill. A person who learns them in the app can read `hippo --help`. The app's own names for three of its parts, **Loadout**, **socket** and **Instincts**, are the exception; each shows the CLI command it matches.
 5.  **Calm.** The app is opened a few times a week. It shows a dot or a count only when something needs the person, never for "new things learned", and it posts no notifications.
 6.  **Keyboard first.** `⌘K` searches from anywhere; every button and section has a key listed under [Keys](#accessibility-and-keys).
@@ -60,20 +60,27 @@ Joining a team comes in 1.x, with the hub. 1.0 has no screen for it.
 
 ## What 1.0 ships
 
-1.0 ships only the parts whose engine work is in 1.0, built and checked by the tag: coverage and delivery, rules as the lessons store keeps them today, chips with the Loadout, and the Scorecard's counts. A part that depends on work moved to 1.x (the first run, the lesson gates' digest, one memory, backup, memory beyond corrections, automatic keeping) moves with it. Each row below that names a 1.x item overrides the sections after it.
+1.0 ships only the parts whose engine work is in 1.0, built and checked by the tag: coverage and delivery, rules as the lessons store keeps them today, chips with the Loadout, and the Scorecard's counts. A part that depends on work moved to 1.x (the first run, the lesson gates' digest, one memory, backup, memory beyond corrections, automatic keeping) moves with it. Each row below that names a 1.x item overrides the sections after it. The last column says what a 1.0 part shows if the pull request it reads hasn't merged by the tag: less, never a guess.
 
-| Part | In 1.0 | In 1.x, with |
-|---|---|---|
-| **Welcome** | Not in 1.0. A home is set up with `hippo setup` in a terminal; with no hooks installed, Home's sentence says "hippo is not working" and its button shows the command | Every step, from `hippo_core::onboard` (the first run) |
-| **Home** | The lead tile; Start block; Needs you with three items (rules waiting, add a model, a hook failing); This week from the lessons store ([Home](#home)); the tall tile with Repeats avoided, the Scorecard block and the Hooks badge | The auto-keep switch (automatic keeping); the Backup badge and the backup items in Needs you (backup); proposals, merges and contradictions (memory beyond corrections); "Automatic keeping was turned off"; This week from the digest (the lesson gates) |
-| **Memory** | Rules only, in the states In use, Waiting and Retired, with their evidence, keep, edit and keep, dismiss and undo | Facts, decisions, open work, Stale and proposals (memory beyond corrections) |
-| **Loadout** | The socket board, the editor, saving and undoing a chip through the confirmation sheet, each chip's size against the cap | (none) |
-| **Search** | Rules, notes and sessions, each session with its chip | Memory items |
-| **Settings** | General (launch at login, appearance), Agents, Learning (the model command), Schedule, Instincts, chips and skills (the base, the holdout, chips and their defaults, Claude Code's and Codex's skills, and the switch for Claude Code's personal skills), Advanced | The menu-bar switch and Run Welcome again; Memory sources; automatic keeping; the nightly call budget; Backup; changing the holdout or the default chips from the app; Codex's skill switch; repository skills and other agents' skills; the skills a chip expects |
-| **Activity** | Not in 1.0 | Activity, with the digest |
-| **The menu-bar item** | Not in 1.0; closing the window quits the app | The menu-bar item |
-| **Flows** | F3 (its 1.0 path), F4, F6, F9 (rules only), F11, F12 | F1, F2, F5, F7, F8, F10 |
-| **Release** | Built from the repository and ad-hoc signed; it uses the `hippo` that `install.sh` or Homebrew installed and bundles none | The signed, notarised download, the cask, `hippo app install` and the bundled engine (notarisation) |
+| Part | In 1.0 | In 1.x, with | If its PR misses the tag |
+|---|---|---|---|
+| **Welcome** | Not in 1.0. A home is set up with `hippo setup` in a terminal; with no hooks installed, Home's sentence says "hippo is not working" and its button shows the command | Every step, from `hippo_core::onboard` (the first run) | — |
+| **Home** | The lead tile; Start block; Needs you with three items (rules waiting, add a model, a hook failing); This week from the lessons store ([Home](#home)); the tall tile with Repeats avoided, the Scorecard block (1.0 or 1.0.x, with scorecard.md's PR 4) and the Hooks badge | The auto-keep switch (automatic keeping); the Backup badge and the backup items in Needs you (backup); proposals, merges and contradictions (memory beyond corrections); "Automatic keeping was turned off"; This week from the digest (the lesson gates) | The Scorecard block is hidden (scorecard.md's PR 4) |
+| **Memory** | Rules only, in the states In use, Waiting and Retired (mapped from the lessons store below), with their evidence, keep, edit and keep, dismiss and undo | Facts, decisions, open work, Stale and proposals (memory beyond corrections) | — |
+| **Loadout** | The socket board, the editor, saving and undoing a chip through the confirmation sheet, each chip's size against the cap | (none) | Without chips.md's PR 8: the read-only view with **Open in editor**, and the Loadout writes nothing. Without its PR 6: no session counts on the sockets |
+| **Search** | Rules, notes and sessions, each session with its chip | Memory items | Without chips.md's PR 6: no chip on a session |
+| **Settings** | General (launch at login, appearance), Agents, Learning (the model command), Schedule, Instincts, chips and skills (the base, the holdout, chips and their defaults, Claude Code's and Codex's skills, and the switch for Claude Code's personal skills), Advanced | The menu-bar switch and Run Welcome again; Memory sources; automatic keeping; the nightly call budget; Backup; changing the holdout or the default chips from the app; Codex's skill switch; repository skills and other agents' skills; the skills a chip expects | Without skill-toggles.md's PR 1: no switch; the skills are listed read-only with "Use `/skills` in Claude Code" if its read path (`skills::installed`) merged, and the Skills part is hidden if not. Without scorecard.md's PR 4: no holdout row |
+| **Activity** | Not in 1.0 | Activity, with the digest | — |
+| **The menu-bar item** | Not in 1.0; closing the window quits the app | The menu-bar item | — |
+| **Flows** | F3 (its 1.0 path), F4, F6, F9 (rules only), F11, F12 (1.0 or 1.0.x) | F1, F2, F5, F7, F8, F10 | F11 is done in the person's editor (chips.md's PR 8); F12 waits for scorecard.md's PR 4 |
+| **Release** | Built from the repository and ad-hoc signed; it uses the `hippo` that `install.sh` or Homebrew installed and bundles none | The signed, notarised download, the cask, `hippo app install` and the bundled engine (notarisation) | — |
+
+**Memory's states in 1.0** come from the lessons store's own (`Status` in `crates/hippo-core/src/lessons.rs`):
+
+*   `Kept` → **In use**;
+*   `Pending` → **Waiting**;
+*   `Dismissed`, including a rule undone after it was kept (`hippo lessons undo` marks it `Dismissed`) → **Retired**;
+*   `Declined` and `Rejected`, drafts the checks turned away before the person saw them → not shown.
 
 ## Information architecture
 
@@ -123,7 +130,7 @@ Menu bar: the status dot → the panel ("hippo is working", 14 days of coverage,
 
 ### F3. Undo something hippo learned
 
-**In 1.0,** with no Activity and no automatic keeping: Home, "This week" → **Kept 1** → Memory, on In use, newest change first → the row "Run migrations before tests" → its evidence → **Undo** → the item shows "Undone" in its history, and a toast says "Undone. Same as `hippo lessons undo 01JEXAMPLE…`".
+**In 1.0,** with no Activity and no automatic keeping: Home, "This week" → **Kept 1** → Memory, on In use, newest change first → the row "Run migrations before tests" → its evidence → **Undo** → the rule moves to Retired (the store marks an undone rule `Dismissed`), and a toast says "Undone. Same as `hippo lessons undo 01JEXAMPLE…`".
 
 **In 1.x:** Home, "This week" → **Kept by hippo 3** → Activity, filtered to automatic keeps in the last 7 days → the row "Run migrations before tests" → Memory opens on it → its evidence (three quoted corrections, each with session, agent and date) → **Undo** → the item shows "Undone" in its history, and a toast says "Undone. Same as `hippo lessons undo 01JEXAMPLE…`". Undoing an undo is keeping the rule again, from its Waiting state.
 
@@ -157,11 +164,11 @@ Memory, an item's evidence → **Show turns** → the excerpt sheet → **Forget
 
 ### F11. Fit a chip under the cap
 
-Loadout → the socket **A architect** prints "Over the cap" and "9 120 / 9 000 B" (another editor saved it; hippo never writes a chip over the cap) → select it → the editor opens on its text, with the fraction above it and **Save** disabled, saying why → cut a section → the fraction changes as the person types, and the editor's title prints "Unsaved" → **Save** (`⌘S`) → the confirmation sheet: "Write chip architect: 9 120 → 8 730 bytes of 9 000, 4 lines changed." → **Write chip** (not the default button) → the socket prints "Fits", and a toast offers **Undo**, which opens a sheet of its own. Same as `hippo chip write architect --from <file>`.
+Loadout → the socket **A architect** prints "Over the cap" and "9 120 / 9 000 B" (another editor saved it; hippo never writes a chip over the cap) → select it → the editor opens on its text (`chips::read_for_edit` reads a chip up to 64 KiB for editing; a larger one shows **Open in editor** instead), with the fraction above it and **Save** disabled, saying why → cut a section → the fraction changes as the person types, and the editor's title prints "Unsaved" → **Save** (`⌘S`) → the confirmation sheet: "Write chip architect: 9 120 → 8 730 bytes of 9 000, 4 lines changed. This save can't be undone: the chip on disk is over the cap." → **Write chip** (not the default button) → the socket prints "Fits". No Undo is offered: chips.md keeps no undo record for a save that replaced a chip over the cap ([Editing a chip over the cap](chips.md#editing-a-chip-over-the-cap)). Same as `hippo chip write architect --from <file>`.
 
 ### F12. Read the Scorecard
 
-Home, the tall tile's Scorecard block: "Holdout on · day 19", the compared sessions in each arm, the crossovers, and "Enough sessions: not yet" → a chip's row, **A architect** → **By chip** opens a sheet with each chip's default picks in each arm, its named picks, and the sessions behind each number. 1.0 shows no ratio and no verdict ([scorecard.md](scorecard.md#the-rule)).
+In 1.0 or 1.0.x, with scorecard.md's PR 4. Home, the tall tile's Scorecard block: "Holdout on" (the first day an arm was logged in its hover text), the compared sessions in each arm, the crossovers, "Enough sessions: not yet", and the top chips' rows → **By chip** opens a sheet with each chip's default picks in each arm and its named picks, as counts that open nothing. 1.0 shows no ratio and no verdict ([scorecard.md](scorecard.md#the-rule)).
 
 --------------------------------------------------------------------------------
 
@@ -256,7 +263,7 @@ What needs the person doesn't change the sentence: it shows in Needs you and on 
     | A hook is failing | `error` outcomes in the hook log in the last day | **Repair** | A clean run |
 
     Items are ordered as in the table; the tile shows three and **All N**. The bell's dot and the menu bar's count are this list's length.
-*   **This week** counts the last 7 days from the digest: kept by hippo, kept by you, reverted, went stale, retired, waiting. Each number opens Activity, filtered to it. **In 1.0** there is no digest, no Activity and no automatic keeping, so the tile counts from the lessons store: Kept (in a session or in the app), Waiting and Retired. Each number opens Memory on the state of that name (In use, Waiting, Retired), newest change first.
+*   **This week** counts the last 7 days from the digest: kept by hippo, kept by you, reverted, went stale, retired, waiting. Each number opens Activity, filtered to it. **In 1.0** there is no digest, no Activity and no automatic keeping, so the tile counts from the lessons store: **Kept**, rules whose `kept.at` is in the last 7 days (kept in a session or in the app); **Waiting**, rules `Pending` now; **Retired**, rules `Dismissed` whose `updated` is in the last 7 days. Each number opens Memory on the state of that name (In use, Waiting, Retired), newest change first.
 *   **The tall tile**:
     *   "Learning from N agents · M repositories": agents and repositories with a session in the 14 days.
     *   **Auto keep**, the switch for `auto_keep`. Turning it off is immediate; turning it on is person-only and takes the confirmation sheet. When the brake turned it off, the switch says "Off: 2 of 6 automatic keeps were reverted".
@@ -266,7 +273,7 @@ What needs the person doesn't change the sentence: it shows in Needs you and on 
 
 #### The Scorecard on Home
 
-The Scorecard asks whether chips cut corrections. While its holdout is on, half of the sessions that would get a default chip run on the base alone, and the two halves are compared once enough sessions have come in ([scorecard.md](scorecard.md)). In 1.0 the app shows its counts only, from `hippo_core::scorecard`, the model `hippo stats scorecard --json` prints ([scorecard.md](scorecard.md#hippo-stats-scorecard)). It shows no correction rate, ratio or verdict: scorecard.md holds those back until the window closes, so the person, who also labels the sample, can't watch the result move, and its verdict comes in 1.x.
+The Scorecard asks whether chips cut corrections. While its holdout is on, half of the sessions that would get a default chip run on the base alone, and the two halves are compared once enough sessions have come in ([scorecard.md](scorecard.md)). In 1.0 the app shows its counts only, from `hippo_core::scorecard`, the model `hippo stats scorecard --json` prints ([scorecard.md](scorecard.md#hippo-stats-scorecard)). It shows no correction rate, ratio or verdict: scorecard.md holds those back until the verdict is due, so the person, who also labels the sample, can't watch the result move, and its verdict comes in 1.x.
 
 ```text
  ┌ SCORECARD ─────────── HOLDOUT ON ┐
@@ -284,7 +291,7 @@ The Scorecard asks whether chips cut corrections. While its holdout is on, half 
 *   **The head line:** "Holdout on", with the first day an arm was logged in the tile's hover text, or "Holdout off".
 *   **Compared,** per arm: the sessions scorecard.md compares (every eligible session with an arm, whatever happened after the draw), in tabular digits. **Crossovers:** held-out sessions that got a chip another way; they stay compared. **Enough sessions:** "yes" or "not yet", from the pooled SE ([scorecard.md](scorecard.md#how-many-sessions-and-where-the-number-comes-from)).
 *   **One row per chip,** at most three, the chips with the most default picks first: its mark and name ([Telling chips apart](#telling-chips-apart)), then its default picks in each arm. The rest are in **By chip**, behind "+ N more".
-*   **By chip** opens a sheet with every chip's default picks in each arm, its named picks (never held out), and for each number the sessions behind it, each opening its excerpt sheet. Every number on the tile opens this sheet on its row (the exception to Principle 2).
+*   **By chip** opens a sheet with every chip's default picks in each arm and its named picks (never held out), as counts. In 1.0 no number on the tile or the sheet opens anything (the exception to Principle 2): scorecard.md's model has counts, not the sessions behind them, and a list of sessions by arm is the comparison its [Blinding](scorecard.md#blinding) asks the person not to make while the comparison runs.
 *   **Holdout off:** the tile says "Holdout off", one sentence ("Turn it on in a terminal to start the comparison.") and the command, `hippo config set scorecard_holdout on --yes`, with **Copy**. Settings › Chips shows the same.
 *   **With no chips folder** the tile isn't shown.
 
@@ -355,7 +362,7 @@ Where the person sees their chips and edits them under the cap. Two tiles: the s
     | State | When | Health dot |
     |---|---|---|
     | Bad name | The file name doesn't match chips.md's name pattern, so no prompt can name it | bad |
-    | Unreadable | Not a regular file, empty, or not UTF-8 (the reason follows) | bad |
+    | Unreadable | Not a regular file, empty, or not UTF-8 | bad |
     | Changed on disk | The editor holds unsaved changes to this chip, and the file's bytes are no longer the bytes the editor opened | warn |
     | Over the cap | Larger than 9 000 bytes, so chips.md delivers it to no session. Another editor wrote it; hippo never writes a chip over the cap | bad |
     | Unsaved | The editor holds changes to this chip | none |
@@ -364,9 +371,9 @@ Where the person sees their chips and edits them under the cap. Two tiles: the s
 *   **Selection** is the raised glass and the strong edge, as a selected row in Memory. It is not lime.
 *   **Order and keys.** Arrows move between sockets, `↵` opens the editor, `N` makes a new chip.
 
-**The cap.** The Loadout shows one limit: chips.md's cap of 9 000 bytes per chip ([chips.md](chips.md#chips-on-disk)), as a fraction (`3 412 / 9 000 B`). It is the only limit a chip has to fit. Claude Code takes at most 10 000 characters from one string of a hook's output, and chips.md gives a session's other notes less room so the chip always fits whole ([chips.md](chips.md#claude-codes-output-limit)); Codex's hooks are installed with no output limit. Neither is a number the person has to write to, so neither is shown.
+**The cap.** The Loadout shows one limit: chips.md's cap of 9 000 bytes per chip ([chips.md](chips.md#chips-on-disk)), as a fraction (`3 412 / 9 000 B`). It is the only limit a chip has to fit. Claude Code takes at most 10 000 characters from one string of a hook's output, and chips.md gives a session's other notes less room so the chip fits whole at a prompt ([chips.md](chips.md#claude-codes-output-limit)); Codex's hooks are installed with no output limit. Neither is a number the person has to write to, so neither is shown.
 
-**The editor.** The chip's file as plain text, in Geist Mono, so the byte count reads as what it is.
+**The editor.** The chip's file as plain text, in Geist Mono. It opens the chip with `chips::read_for_edit`, which reads up to 64 KiB, so a chip another editor saved over the cap can be cut down here; a larger file shows a read-only notice and **Open in editor** ([chips.md](chips.md#editing-a-chip-over-the-cap)).
 
 *   **Above the text:** the text's size against the cap, updated as the person types; a warn dot above 90%, a bad dot and the word "over" past it.
 *   **Save** (`⌘S`, the screen's one primary button while there are changes) opens the confirmation sheet ([Saving a chip](#saving-and-undoing-a-chip)). Over the cap, **Save** is disabled and says why. **Revert** goes back to what is on disk and asks nothing. Text editing inside the field has the system's own undo and redo; decision 8's no-`⌘Z` rule is about items, not typing.
@@ -380,8 +387,8 @@ Where the person sees their chips and edits them under the cap. Two tiles: the s
 A chip is an instruction to every session that loads it, so writing one is person-only. The Loadout writes only through chips.md's write path ([Writing a chip](chips.md#writing-a-chip)): `chips::write` and `chips::undo`, the functions behind `hippo chip write <name> --from <file>` and `hippo chip undo <name>`.
 
 *   **The proof of the person.** The CLI proves the person with a terminal: it refuses a command run under an agent's marker or without a terminal on stdin and stdout. The app has no terminal, so it uses its existing rule for person-only actions ([Person-only actions](#person-only-actions)): a confirmation sheet whose confirm button isn't the default, refused in headless mode and when the app started with an agent marker. Only that button's handler builds the `PersonConfirmed` value `chips::write` takes, after the click, bound to this chip and the exact bytes shown ([chips.md](chips.md#who-may-write-the-person-only)).
-*   **Save's sheet** shows what the CLI shows: the diff of the chip on disk against the editor's text, then "Write chip craft: 3 412 → 3 590 bytes of 9 000, 6 lines changed", or for a new chip "New chip craft: 3 590 bytes of 9 000". Its button is **Write chip**. It writes the text the sheet showed. The app passes the bytes its editor opened, so a file changed since then is refused, not overwritten. A save over the cap never reaches the sheet: **Save** is disabled.
-*   **Undo** is offered in the toast after a save and as **Undo last save** in the editor while chips.md's undo record exists. It takes a sheet too, since it writes: the diff from the chip on disk back to the text before the save, then "Put back craft as it was before your save on 10 Dec at 14:02?" For a chip the last save created, Undo deletes it, and the sheet says so: "Delete chip craft, which you created on 10 Dec at 14:02?" with the button **Delete chip**. The sheet's confirm handler builds the proof with the hash of the undo record whose diff it showed (`ChipUndo { name, record_sha256 }`), so if another save replaced the record while the sheet was open, chips.md refuses the undo. It also refuses when the chip changed after the save, or when the record fails its checks; the sheet then says so and closes. The undo record lives in `$HIPPO_HOME/chips-undo/`, outside the chips folder.
+*   **Save's sheet** shows what the CLI shows: the diff of the chip on disk against the editor's text, then "Write chip craft: 3 412 → 3 590 bytes of 9 000, 6 lines changed", or for a new chip "New chip craft: 3 590 bytes of 9 000". Hidden characters in the diff are shown escaped, as the CLI shows them (`packs::escape_block`). When the chip on disk is over the cap, the sheet adds "This save can't be undone: the chip on disk is over the cap." Its button is **Write chip**. It writes the text the sheet showed. The app passes the bytes its editor opened, so a file changed since then is refused, not overwritten. A save over the cap never reaches the sheet: **Save** is disabled.
+*   **Undo** is offered in the toast after a save and as **Undo last save** in the editor only while the record can be undone: `chips::undo_record` reports `undoable`, which is true when chips.md's undo record exists, passes its checks, and its `after` matches the chip on disk ([Undo](chips.md#undo)). It takes a sheet too, since it writes: the diff from the chip on disk back to the text before the save, then "Put back craft as it was before your save on 10 Dec at 14:02?" For a chip the last save created, Undo deletes it, and the sheet says so: "Delete chip craft, which you created on 10 Dec at 14:02?" with the button **Delete chip**. The sheet's confirm handler builds the proof with the hash of the undo record whose diff it showed (`ChipUndo { name, record_sha256 }`), so if another save replaced the record while the sheet was open, chips.md refuses the undo. It also refuses when the chip changed after the save, or when the record fails its checks; the sheet then says so and closes. The undo record lives in `$HIPPO_HOME/chips-undo/`, outside the chips folder.
 *   **Chips off.** With no chips folder, the Loadout makes nothing: a write never creates the folder (chips.md). See the empty state below.
 *   **Known limit.** An agent with its own file tools can write `$HIPPO_HOME/chips/*.md` directly, past the app and the CLI. chips.md names this limit and leaves it open; a socket then shows the file's new state, and nothing records who wrote it. Every write through hippo, the app's included, is recorded in `logs/person-<yyyy-mm>.jsonl` ([chips.md](chips.md#the-log-of-writes)), a record of honest use, not proof against tampering.
 
@@ -456,7 +463,7 @@ One Settings page for what every session starts with. **Instincts** is the page'
  │ INSTINCTS   Chips on · ~/.hippo/chips                                  │
  │   Base   Claude Code (default)  ~/.claude/CLAUDE.md     4 210 B  OPEN  │
  │          Codex                  ~/.codex/AGENTS.md      3 980 B  OPEN  │
- │   Holdout on since 2 Dec · compared 104 / 98 of about 686 each        │
+ │   Holdout on · compared 104 / 98 of about 686 each                    │
  │           no verdict yet                         [ COPY OFF COMMAND ]  │
  │ CHIPS                                                                  │
  │   ○ C craft       3 412 / 9 000 B   Fits           [ OPEN IN LOADOUT ] │
@@ -474,8 +481,8 @@ One Settings page for what every session starts with. **Instincts** is the page'
 | Row | Shows | Change | Source |
 |---|---|---|---|
 | **Chips on or off** | On when `$HIPPO_HOME/chips/` exists, with its path | Off: the sentence "Create this folder to turn chips on", the path with **Copy**, and **Read how chips work**. hippo never creates the folder ([chips.md](chips.md#writing-a-chip)) | `chips::on` |
-| **The base, per agent** | For each Claude Code profile and for Codex: the instruction file the agent treats as its user-level base, its path and its size in bytes, or "none" | None. hippo never writes the base; **Open** opens it in the person's editor | Claude Code: `CLAUDE.md` in each profile folder (`~/.claude`, each `~/.claude-<name>`, `CLAUDE_CONFIG_DIR`), the profiles `hooks::status` lists. Codex: `AGENTS.md` in `CODEX_HOME`, else `~/.codex` (`AgentDirs`). Other agents in 1.x |
-| **The Scorecard's holdout** | On or off; while on, the day it was turned on; the compared sessions in each arm against the number needed in each; "Enough sessions" or "no verdict yet". When on, the rate is always 1 in 2, scorecard.md's only rate | None in the app in 1.0. The command that turns it on or off, `hippo config set scorecard_holdout on|off --yes`, with **Copy**; it is person-only, so it runs in a terminal | `scorecard` (`hippo stats scorecard --json`, scorecard.md's PR 4): `holdout`, `arms.*.compared` and `pooled.needed_per_arm` |
+| **The base, per agent** | For each Claude Code profile and for Codex: the instruction file the agent treats as its user-level base, its path and its size in bytes, or "none" | None. hippo never writes the base; **Open** opens it in the person's editor | Claude Code: `CLAUDE.md` in each profile folder (`~/.claude`, each `~/.claude-<name>`, `CLAUDE_CONFIG_DIR`), the profiles skill-toggles.md's read path finds (`skills::installed`, its PR 1). Codex: `AGENTS.md` in `CODEX_HOME`, else `~/.codex` (`AgentDirs`). Other agents in 1.x |
+| **The Scorecard's holdout** | "Holdout on" or "Holdout off", with the first day an arm was logged in the hover text, as on Home; the compared sessions in each arm against the number needed in each; "Enough sessions" or "no verdict yet". When on, the rate is always 1 in 2, scorecard.md's only rate | None in the app in 1.0. The command that turns it on or off, `hippo config set scorecard_holdout on|off --yes`, with **Copy**; it is person-only, so it runs in a terminal | `scorecard` (`hippo stats scorecard --json`, scorecard.md's PR 4): `holdout`, `arms.*.compared` and `pooled.needed_per_arm` |
 
 The number needed is scorecard.md's estimate from the window's own pooled data, and it moves as sessions come in; with fewer than 20 compared sessions it reads "not known yet". The app shows no verdict in 1.0. When scorecard.md's verdict comes (1.x), this row shows it in words.
 
@@ -493,13 +500,13 @@ The number needed is scorecard.md's estimate from the window's own pooled data, 
 
 | Agent | Folders read | "Comes from" | Seen by | Switch in 1.0 |
 |---|---|---|---|---|
-| Claude Code | `<profile>/skills/*/SKILL.md`, for each profile above | Your skills folder | That profile | **On or off** ([skill-toggles.md](skill-toggles.md#per-agent)): writes `skillOverrides.<name>` in the profile's `settings.json` |
-| Claude Code | `<installPath>/skills/*/SKILL.md` for each plugin in `<profile>/plugins/installed_plugins.json` | Plugin `<name>` | Each profile whose `settings.json` sets `enabledPlugins["<id>"]` to true, the check `hooks` already makes for hippo's own plugin | None: Claude Code has no per-skill switch for a plugin's skills. The row shows `claude plugin disable <plugin>@<marketplace>`, which turns the whole plugin off, with **Copy** |
+| Claude Code | `<profile>/skills/*/SKILL.md`, for each profile above | Your skills folder | That profile; for `~/.claude`, OpenCode too, which reads that folder and which the switch doesn't reach | **On or off** ([skill-toggles.md](skill-toggles.md#per-agent)): writes `skillOverrides.<name>` in the profile's `settings.json` |
+| Claude Code | `<installPath>/skills/*/SKILL.md` for each plugin in `<profile>/plugins/installed_plugins.json` | Plugin `<name>` | Each profile whose `settings.json` enables the plugin (`enabledPlugins`), a check skill-toggles.md's PR 1 adds | None: Claude Code has no per-skill switch for a plugin's skills. The row shows `claude plugin disable <plugin>@<marketplace>`, which turns the whole plugin off, with **Copy** |
 | Codex | `~/.agents/skills/*/SKILL.md`, Codex's user skills folder ([Codex docs](https://developers.openai.com/codex/skills)) | Your skills folder | Codex, and OpenCode, which reads the same folder | None in 1.0; Codex's switch is designed in skill-toggles.md for 1.x |
 
 *   **What is read:** the folder's name and, from `SKILL.md`'s frontmatter, `name` and `description` only. The rest of the file is never read. A folder without `SKILL.md` isn't a skill. A linked folder is followed once, and its target is shown under "comes from".
 *   **One row per skill name and source,** with every agent and profile that sees it.
-*   **What the switch shows** ([skill-toggles.md](skill-toggles.md#what-the-switch-shows-and-which-name-it-uses)): On when the profile's `skillOverrides.<name>` is absent or `"on"`, Off when it is `"off"`. `"name-only"` and `"user-invocable-only"` are shown in words ("Name only", "You only") with the switch disabled, and so is a skill whose frontmatter `name` differs from its folder's name; each says "Change it in Claude Code's `/skills` menu". Off writes `"off"`; On removes the key.
+*   **What the switch shows** ([skill-toggles.md](skill-toggles.md#what-the-switch-shows-and-which-name-it-uses)): On when the profile's `skillOverrides.<name>` is absent or `"on"`, Off when it is `"off"`. `"name-only"` and `"user-invocable-only"` are shown in words ("Name only", "You only") with the switch disabled, and so is a skill whose frontmatter `name` differs from its folder's name; each says "Change it in Claude Code's `/skills` menu". Any other value is shown as "Unknown value", with the switch disabled. Off writes `"off"`; On removes the key.
 *   **Only with a known Claude Code.** The switch shows only when Claude Code is 2.1.129 or later, the release that made `skillOverrides` work. The app can't rely on `PATH` (an app started from Finder gets launchd's), so it finds `claude` as [skill-toggles.md](skill-toggles.md#the-version-check) says: the fixed install paths first, then the login shell, each with a 2-second timeout. The page names the binary it checked ("Claude Code 2.1.340 at ~/.local/bin/claude"). Otherwise the rows are read-only, say why, and show "Use `/skills` in Claude Code", with **Copy**.
 *   **Undo** of a switch binds to the record it showed (`SkillUndo { agent, profile, skill, before, after }`), so a switch made elsewhere while the sheet was open makes the undo refuse rather than reverse a different skill.
 *   **The switch** is person-only: it opens the confirmation sheet, with Undo in the toast and on the row while skill-toggles.md's undo record exists. The sheet shows the one key and the file it lands in, never the rest of the file ("Turn off design for Claude Code (default): sets `skillOverrides.design` to `"off"` in `~/.claude/settings.json`"), says when the file will be reformatted, and says only what is documented about sessions: "New Claude Code sessions in default use this. A running session may not; restart it to be sure." A file changed since the page read it is refused, not overwritten. No switch writes a permission rule, and none moves, renames or edits a skill.
@@ -579,7 +586,7 @@ The parent names the commands only the person may run, and requires the person's
 | Draft (Welcome) and the nightly runs | Redacted turns, notes and items | The person's model provider, through their model CLI | Before the first call, and again when the model command changes |
 | Backup to a bucket | Every transcript, the index and the per-person files, encrypted with the recovery key | The bucket | When the backup is set up, and again when its destination changes |
 
-Nothing else leaves: the app opens no network connection of its own.
+Nothing else leaves: the app opens no network connection of its own. It does run two programs that aren't hippo's, for the skill switch's version check ([skill-toggles.md](skill-toggles.md#the-version-check)): the person's login shell, `$SHELL -lc 'command -v claude'`, when `claude` isn't at a fixed install path, and `claude --version`. hippo sends nothing to either, but whether `claude --version` contacts a server isn't documented.
 
 --------------------------------------------------------------------------------
 
@@ -691,7 +698,7 @@ One tone for the whole app: **crisp**, because hippo is a work tool. Sheets spri
     | Memory | `memory::show` and the lessons store; proposals |
     | Activity (1.x) | The digest over a date range |
     | Search | `recall`, and each session's chip as `xray` gives it (chips.md's PR 6) |
-    | Loadout | `chips::list` (`hippo chip list --json`); each chip's sessions from `hippo stats chips` (chips.md's PR 6), the hook log's count of sessions by chip and by how it came |
+    | Loadout | `chips::list` (`hippo chip list --json`); the editor's text from `chips::read_for_edit` and Undo last save from `chips::undo_record` (chips.md's PR 8); each chip's sessions from `chips::stats`, the model `hippo stats chips` prints (chips.md's PR 6), the hook log's count of sessions by chip and by how it came |
     | Settings | `config`, `hooks::status`, `chips::on`, `chips::list`, `scorecard`, `skills::installed` (`hippo skills --json`), each base file's size; in 1.x `memory::sources` and the backup's last log line |
 
     The index is opened read-only. The app reloads a screen when `logs/`, `lessons/`, `memory/`, `chips/`, `chips-undo/`, `skills-undo/`, `config.toml` or a Claude Code profile's `settings.json` change (file events, debounced by a second), so it never polls the index.
@@ -751,13 +758,13 @@ The new app aims at no more than 15 000 lines of Rust in `app/`, reported in the
 
 *   **Renders,** headless in CI, light and dark, from the synthetic home (`scripts/demo-home.sh`, which Stage 10 extends to seed a hook log, waiting lessons, a chips folder, an undo record, and hook-log lines with `chip`, `chip_via` and `arm` in both arms). In 1.0:
     *   Home, Memory (rules), the Loadout and Settings, each in the empty, populated and needs-you states;
-    *   every 1.0 sheet: confirmation, save a chip, undo a save, undo a new chip (the delete), excerpt, By chip;
+    *   every 1.0 sheet: confirmation, save a chip, save over the cap (no undo), undo a save, undo a new chip (the delete), a skill's switch and its undo, excerpt, By chip;
     *   search, with a session of each chip kind;
     *   the loading, indexing, error, not-working and engine-too-old states;
     *   the Loadout with chips off, with an empty folder, with one chip in each state of [the state table](#loadout), and with the editor holding changes; Home's Scorecard with the holdout on, with it off, and with more chips than its rows.
 
     Welcome, the menu-bar panel and the backup, proposal and forget sheets are rendered with the 1.x pull requests that add them.
-*   **Element-tree assertions that protect behaviour:** the status sentence exists and is a heading; every count is a link; every In use row has Undo and every Waiting row has Keep and Dismiss; every person-only action's confirm button is not the default; no person-only action is enabled in headless mode; the recovery key's words appear in no element's value; every socket has a state line in words; every cap fraction has both numbers; the Scorecard shows no rate, ratio or verdict; every chip shown has its letter and an accessible name; no chip mark uses a colour other than the text colour; saving and undoing a chip are refused in headless mode and under an agent marker.
+*   **Element-tree assertions that protect behaviour:** the status sentence exists and is a heading; every count is a link, except the Scorecard's; every In use row has Undo and every Waiting row has Keep and Dismiss; every person-only action's confirm button is not the default; no person-only action is enabled in headless mode; the recovery key's words appear in no element's value; every socket has a state line in words; every cap fraction has both numbers; the Scorecard shows no rate, ratio or verdict; every chip shown has its letter and an accessible name; no chip mark uses a colour other than the text colour; saving and undoing a chip are refused in headless mode and under an agent marker.
 *   **Write tests,** in Rust, against a temporary home: the app's save calls `chips::write` with the bytes it opened, so a file changed on disk is refused; an undo of a new chip deletes it; with no chips folder nothing is written; a text over the cap never reaches the write; a skill's switch calls `skills::set` with the bytes the page read, and a plugin's skill has no switch.
 *   **Style checks,** reported but not blocking: no lime text on a light background, at most one lime primary button per screen.
 *   **The PNGs** are kept as CI artifacts and attached to pull requests that change a screen.
@@ -779,7 +786,8 @@ The new app aims at no more than 15 000 lines of Rust in `app/`, reported in the
 | The Loadout depends on chips.md's PR 6 and PR 8 and scorecard.md's PR 4 | The app is ready before the engine work it reads | Each screen part names the PR it reads ([What the app reads and writes](#what-the-app-reads-and-writes)); a part whose PR isn't merged by the tag shows nothing rather than a guess (no session counts, no chip in Search, no Scorecard tile) |
 | An agent writes a chip with its own file tools | Instructions to every later session without the person | Named as a known limit in chips.md. The socket shows the new size and state at once, and Undo can't reverse it, since chips.md's undo refuses a chip that changed after the last save |
 | A skill's switch writes an agent's settings file | A broken or changed `settings.json` for Claude Code | The write path is its own design, [skill-toggles.md](skill-toggles.md): one key, the bytes compared before writing, `permissions` checked unchanged, Undo of the one value, person-only |
-| A chip is renamed or deleted in Finder | A `chip:` line or a default names a chip that no longer exists; an undo record points at a name with no file | Sessions get chips.md's no-such-chip line; the socket disappears; Undo last save is offered only while the record's `after` matches the file, so it isn't offered |
+| The skill switch's version check runs the person's login shell and `claude --version` | The shell's startup files run from the app; the binary may contact a server | The fixed install paths are tried before the shell; each run has a 2-second timeout; the page names the binary it checked; the check runs only for the Skills part ([skill-toggles.md](skill-toggles.md#the-version-check)) |
+| A chip is renamed or deleted in Finder | A `chip:` line or a default names a chip that no longer exists; an undo record points at a name with no file | Sessions get chips.md's no-such-chip line; the socket disappears; Undo last save is offered only while `chips::undo_record` reports `undoable` (the record passes its checks and its `after` matches the file), so it isn't offered |
 
 --------------------------------------------------------------------------------
 
@@ -788,7 +796,7 @@ The new app aims at no more than 15 000 lines of Rust in `app/`, reported in the
 #### A sidebar instead of a top bar
 *   **Pros:** room for more sections; the common Mac layout.
 *   **Cons:** four sections don't need it, and it takes width from the bento grid.
-*   **Reason for rejection:** the maintainer chose the top bar with the look.
+*   **Reason for rejection:** the Cons: four sections fit a top bar, and the grid keeps its width.
 
 #### Activity folded into Home
 *   **Pros:** one fewer section.
@@ -807,12 +815,12 @@ The new app aims at no more than 15 000 lines of Rust in `app/`, reported in the
 
 #### Flat tiles instead of drawn glass
 *   **Pros:** simpler to draw.
-*   **Cons:** loses the look the maintainer chose.
+*   **Cons:** loses the drawn-glass look the rest of this document specifies.
 *   **Reason for rejection:** glass is drawn with gradients and a highlight, which Rune can do; blur stays where macOS provides it.
 
 #### Sentence-case titles, as `CONTRIBUTING.md` asks today
 *   **Pros:** easier to read; no change to the contributing rules.
-*   **Cons:** loses the look the maintainer chose.
+*   **Cons:** loses the uppercase titles the look specifies ([Type](#type)).
 *   **Reason for rejection:** titles stay uppercase and short, with sentence-case accessible names, and `CONTRIBUTING.md` is updated with the new app.
 
 #### The Loadout as a section of Memory
@@ -828,12 +836,12 @@ The new app aims at no more than 15 000 lines of Rust in `app/`, reported in the
 #### A plain list of chips
 *   **Pros:** the simplest table, and a list row carries the same parts (the socket's fallback).
 *   **Cons:** none in what it shows; it is a look-and-feel choice.
-*   **Reason for rejection:** the maintainer chose the board, which matches the bento grid's tiles and gives each chip a fixed place with its size and state on it. Where Rune can't draw it, the list is the fallback.
+*   **Reason for rejection:** the board matches the bento grid's tiles and gives each chip a fixed place with its size and state on it. Where Rune can't draw it, the list is the fallback.
 
 #### Edit chips only in the person's editor
 *   **Pros:** hippo keeps "never writes a chip"; the app stays "not a notes editor"; no write path to secure.
 *   **Cons:** another editor saves whatever it holds straight into the file every new session reads. A chip over the cap is then delivered to no session until someone notices, and an edit saved over a change made elsewhere is lost with no record. hippo's write refuses both before the file changes: the cap is checked on write, the bytes the editor opened are compared, and the replaced text is kept for Undo ([chips.md](chips.md#writing-a-chip)).
-*   **Reason for rejection:** the maintainer decided the Loadout edits chips in 1.0. Editing in another editor still works, and is the Loadout's fallback if Rune's text input can't hold a chip ([Risks](#risks-and-mitigations)).
+*   **Reason for rejection:** the Cons: only hippo's write checks the cap and the bytes opened, and keeps the replaced text. Editing in another editor still works, and is the Loadout's fallback if Rune's text input can't hold a chip ([Risks](#risks-and-mitigations)).
 
 #### Save a chip in one click, with Undo, as keep does
 *   **Pros:** one less step; Principle 3 already allows one click for keep and undo.
