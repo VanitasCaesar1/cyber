@@ -6,7 +6,7 @@
 *   **Written against:** `main` at 53143d0
 *   **Release:** 1.0. Chips don't wait for the 1.0 tag: PRs 1 to 6 (docs, core, CLI and MCP, the hook path, OpenCode, `stats` and `xray`) may merge in 1.0, and PR 7 (the eval's method and harness) follows them. The code is inert until the maintainer creates the chips folder, and the maintainer does that only once the eval passes ([when](#when-chips-install)).
 *   **Terms:** as in [hippo 1.0's Terms](hippo-1.0.md#terms), plus *base*, *chip*, *chip menu* and *launcher* below. (Before its 1.0 amendment, [desktop.md](desktop.md) also used "chip" for small UI badges; that is a different thing.)
-*   **Amended:** 2026-12-10, [Writing a chip](#writing-a-chip). hippo may now write a chip, for the person only, so the desktop app's Loadout can edit chips in 1.0. Goal 6, the picture, Security and the plan (PR 8) change with it.
+*   **Amended:** 2026-12-10, [Writing a chip](#writing-a-chip). hippo may now write a chip, for the person only, so the desktop app's Loadout can edit chips in 1.0. Goal 6, the picture, Security and the plan (PR 8) change with it. Revised the same day after a fresh-context design review: a lock per chip and a unique temporary file, undo that checks its record, a single-use proof bound to its action, a diff before the question, a log of writes, and the guard over the commands.
 
 --------------------------------------------------------------------------------
 
@@ -113,54 +113,96 @@ hook log line + {chip, chip_via} --> hippo stats chips, hippo xray
 
 ### Writing a chip
 
-A chip is a plain file, and the person can edit it in any editor; hippo reads whatever the file holds. hippo can also write a chip, for the person only, so that the desktop app's Loadout can edit chips and check them before the file every new session reads changes ([desktop.md](desktop.md)). Nothing else in the chips folder is ever written by hippo.
+A chip is a plain file, and the person can edit it in any editor; hippo reads whatever the file holds. hippo can also write a chip, for the person only, so that the desktop app's Loadout can edit chips and check them before the file every new session reads changes ([desktop.md](desktop.md#loadout); the app's side is desktop.md's 2026-12-10 revision, which must merge with this amendment). Nothing else in the chips folder is ever written by hippo.
 
 **Two commands, and one core function each.**
 
-*   **`hippo chip write <name> --from <file>`** makes the chip, or replaces it, with the text of `<file>`. It prints what will change, then asks on the terminal:
+*   **`hippo chip write <name> --from <file>`** makes the chip, or replaces it, with the text of `<file>`. In this order:
+    1.  It runs the person check ([below](#who-may-write-the-person-only)), so an agent is refused before anything is read or shown.
+    2.  It reads `<file>` once, into memory, and the current chip once (checks 3 and 6 below). Nothing is read again after the question.
+    3.  It prints a unified diff of the current chip against the new text, then one summary line, then asks on the terminal:
 
-    ```text
-    craft: 6 412 -> 7 020 bytes of 9 000, 14 lines changed.
-    Write chip craft? [y/N]
-    ```
+        ```text
+        --- craft (on disk)
+        +++ craft (from /tmp/craft.md)
+        @@ -3,2 +3,3 @@
+        ...
+        craft: 6 412 -> 7 020 bytes of 9 000, 14 lines changed.
+        Write chip craft? [y/N]
+        ```
 
-    For a new chip the first line is `new chip craft: 7 020 bytes of 9 000.` Only `y` writes.
-*   **`hippo chip undo <name>`** puts back what the last `hippo chip write` replaced. When that write created the chip, the undo deletes it, and the question says so: `Delete chip craft, which hippo chip write created at 14:02? [y/N]`.
-*   **In `hippo-core`:** `chips::write(home, name, text, expected, &PersonConfirmed)` and `chips::undo(home, name, &PersonConfirmed)`. The CLI and the app call these and nothing else to change a chip.
+        For a new chip the diff is against nothing and the line is `new chip craft: 7 020 bytes of 9 000.` The diff is the whole change, at most 9 000 bytes on each side, so it is shown in full.
+    4.  Only `y` goes on. It writes the bytes it showed, never a fresh read of `<file>`.
+*   **`hippo chip undo <name>`** puts back what the last `hippo chip write` replaced. It shows a diff of the chip on disk against the record's `before`, then asks `Put back chip craft as it was before hippo chip write on 10 Dec 2026 at 14:02? [y/N]`. When that write created the chip, the undo deletes it, and the question says so: `Delete chip craft, which hippo chip write created on 10 Dec 2026 at 14:02? [y/N]`.
+*   **In `hippo-core`:** `chips::write(home, name, text, expected, PersonConfirmed)` and `chips::undo(home, name, PersonConfirmed)`. The CLI and the app call these and nothing else to change a chip.
 
-**Who may write: the person only.**
+#### Who may write: the person only
 
 *   **In the CLI,** both commands run `accept::person_refusal`, as `hippo accept` and `hippo lessons share` do. A command run with an agent's marker in its environment (`CLAUDECODE`, Codex's, OpenCode's and the others in `accept.rs`), or without a terminal on both stdin and stdout, is refused and writes nothing. That is why the text comes from a file and never from stdin: stdin is the terminal the question is asked on.
-*   **In the app,** through desktop.md's existing rule for person-only actions: a confirmation sheet whose confirm button isn't the default, refused in headless mode and when the app was started with an agent marker. Undo takes the same sheet; it is a write too.
-*   **The proof in code.** `chips::write` and `chips::undo` take an `accept::PersonConfirmed`, a value whose field is private to `accept.rs`. PR 8 adds the type with one constructor, `PersonConfirmed::in_terminal(command)`, which runs `person_refusal` and returns the refusal as an error. The app's pull request adds the sheet's constructor. The type is not a sandbox, since any code that links `hippo-core` could build one; it keeps a write path from skipping the check by mistake, and a test lists every caller of each constructor.
+*   **In the app,** through desktop.md's rule for person-only actions: a confirmation sheet whose confirm button isn't the default, refused in headless mode and when the app was started with an agent marker. Undo takes the same sheet; it is a write too.
+*   **The proof in code: `accept::PersonConfirmed`.**
+    *   **Built only after the yes.** The CLI builds it after the person types `y`, with `PersonConfirmed::terminal_yes(action)`, which runs `person_refusal` again at that moment. The app builds it in the confirm button's handler (the app's pull request adds `PersonConfirmed::sheet(action)`). No code path builds one before the question is answered.
+    *   **Bound to one action and its target.** It holds an `accept::Action`: here `ChipWrite { name, after_sha256 }` or `ChipUndo { name }`. `chips::write` refuses a value whose action is not `ChipWrite` for this name and the SHA-256 of the exact bytes it is about to write; `chips::undo` refuses one that is not `ChipUndo` for this name. A value made for another sheet, such as forget, can't be used here.
+    *   **Used once.** It is passed by value and is neither `Clone` nor `Copy`, so a write consumes it.
+    *   **Not a sandbox.** Any code that links `hippo-core` could build one. It keeps a write path from skipping the check by mistake, and a test lists every caller of each constructor.
+*   **The guard's self-protection** ([guard.md](guard.md#self-protection)) refuses an agent's call to `hippo chip write` and `hippo chip undo`, as it refuses `hippo accept`, and an agent's file write under `$HIPPO_HOME/chips-undo/` and to `logs/person-*.jsonl`, as it protects `config.toml`. The chips folder itself is not protected ([the known limit](#known-limit-an-agents-own-file-tools)).
 *   **No tool writes a chip.** Neither hippo's MCP server nor a plugin gains a write tool; `hippo_chip` stays read-only.
 
-**What a write checks, in order.** Each refusal writes nothing and names what to do.
+#### What a write checks, in order
+
+Each refusal writes nothing and names what to do. Checks 6 to 8 run while the chip's lock is held.
 
 1.  **Chips are on:** `$HIPPO_HOME/chips/` exists and is a folder. A write never creates it, so turning chips on stays the person's own act ([Rollout and rollback](#rollout-and-rollback)). Without it: `hippo: chips are off; create <the resolved path> to turn them on.`
 2.  **The name** matches the chip-name pattern, lower-cased as reads lower-case it.
-3.  **The `--from` file** is read as chips are read: a regular file, opened without following a link, at most 9 001 bytes.
-4.  **The text** is UTF-8, not empty or only whitespace, and at most 9 000 bytes. Over the cap: `hippo: craft would be 9 412 bytes, over the 9 000-byte cap; nothing written.` So hippo never puts a chip over the cap into the live file.
-5.  **The chip's entry** in the folder is absent or a regular file, checked with `lstat`. A symlink, a folder or a FIFO there is refused, never followed or replaced.
-6.  **Nothing changed since it was read.** The caller passes what it expects to find: no file, or the exact bytes it read. Chips are at most 9 000 bytes, so the bytes are compared whole and no hash is kept. The CLI reads the chip before its question; the app passes the bytes its editor opened. If the file now differs: `hippo: craft changed since it was read; nothing written. Run the command again.`
-7.  **Then the undo record, then the chip.** The chip is written with `util::write_atomic`: a temporary file beside it, synced, then renamed over the entry, so a session reading the chip sees the old text or the new, never half of each. A new chip is created 0600; a replaced chip keeps its permissions. The temporary file's name starts with a dot, so `chips::list` passes over it.
+3.  **The `--from` file** is read as chips are read: opened with `O_NOFOLLOW | O_NONBLOCK`, a regular file by `fstat`, at most 9 001 bytes.
+4.  **The text** is UTF-8, not empty or only whitespace, and at most 9 000 bytes: the same rule a read applies, since a read also counts a file of only whitespace as empty. Over the cap: `hippo: craft would be 9 412 bytes, over the 9 000-byte cap; nothing written.` So hippo never puts a chip over the cap into the live file.
+5.  **The lock.** hippo takes an exclusive lock on `$HIPPO_HOME/chips-undo/<name>.lock` (created 0600, with `std::fs::File::lock`, as ingest locks `ingest.lock`), waiting at most 5 seconds: `hippo: craft is being written by another hippo; try again.` Every `chips::write` and `chips::undo` of that name takes it, so two of hippo's writers never interleave.
+6.  **The chip's entry** is absent or a regular file, and its bytes are what the caller expected: no file, or the exact bytes it read before the question. The entry is opened as in check 3, so a symlink, a FIFO or a folder there is refused, never followed, and a FIFO can't block. Chips are at most 9 000 bytes, so the bytes are compared whole. If they differ: `hippo: craft changed since it was read; nothing written. Run the command again.`
+7.  **The chip is written:** a temporary file beside it with a unique name (`.<name>.md.<16 random hex>.tmp`), created with `O_CREAT | O_EXCL | O_NOFOLLOW` and 0600, so no other writer and no planted link can share it. It is written, synced, given the old chip's permissions if there was one, and renamed over the entry; then the folder is synced. A session reading the chip sees the old text or the new, never half of each. `chips::list` passes over the temporary file, since its name starts with a dot.
+8.  **Then the undo record and the log line** ([Undo](#undo), [The log of writes](#the-log-of-writes)). They come after the rename, so a record exists only for a write that happened. If the record can't be written, the old record is removed and the command says `written, but it can't be undone: <reason>`.
 
-An edit saved by another program between step 6 and the rename is lost. The window is the time of one small write; it is accepted, and the undo record holds the bytes step 6 saw.
+This uses a new `util::write_atomic_unique`, not `util::write_atomic`. `write_atomic` keeps its fixed temporary name and its 20 callers (notes, receipts, snapshots, proposals, packs, guard files, config, dreaming and ingest state) unchanged; only `chips.rs` here, and [skill-toggles.md](skill-toggles.md)'s writer, call the new one.
 
-**Undo.**
+**What the lock doesn't cover.** Another program that saves the chip (the person's own editor) takes no lock. Its save between check 6 and the rename is lost; the window is the time of one small write and two syncs, and the log line and the undo record hold the bytes check 6 saw.
 
-*   **One level per chip,** in `$HIPPO_HOME/chips-undo/<name>.json`: `{"at": "<RFC 3339 UTC>", "before": "<text>" or null, "after": "<text>"}`. `before` is null when the write created the chip. Both are the person's own chip text, at most 9 000 bytes each. The folder is outside the chips folder, so nothing lists a record as a chip; it is 0700 and its files 0600, like the rest of hippo's home.
-*   **`hippo chip undo` refuses** unless the chip's current bytes equal `after`, so an undo never throws away a later edit: `hippo: craft changed after hippo chip write; nothing undone.` Then it writes `before` back, atomically, or deletes the chip when `before` is null, and removes the record.
-*   **No redo, and one write back.** A second undo prints `hippo: nothing to undo for craft.` A later write replaces the record. Records stay until the next write or undo of that chip; nothing sweeps them, and only `hippo chip undo` reads them.
+#### Undo
 
-**What a write doesn't do.**
+*   **One level per chip,** in `$HIPPO_HOME/chips-undo/<name>.json`: `{"at": "<RFC 3339 UTC>", "before": "<text>" or null, "after": "<text>"}`. `before` is null when the write created the chip. Both are the person's own chip text. The folder is outside the chips folder, so nothing lists a record as a chip; it is 0700 and its files 0600, like the rest of hippo's home.
+*   **Undo checks the record before trusting it,** under the chip's lock, because an agent's file tools can reach hippo's home: checks 1 and 2; the record parses, with `at` a time and `after` a string; `before`, when not null, passes check 4 (UTF-8, not empty, at most 9 000 bytes), so an undo can never put a chip over the cap into the live file; `before` differs from `after`; and check 6 with `after` as the expected bytes, so the chip is a regular file holding exactly what the last write wrote. A record that fails is refused and left for the person to look at: `hippo: the undo record for craft is not one hippo chip write made; nothing undone.` An undo never throws away a later edit, since a chip edited after the write no longer equals `after`: `hippo: craft changed after hippo chip write; nothing undone.`
+*   **Then** it writes `before` back by step 7, or deletes the chip when `before` is null, syncs the folder, removes the record and writes a log line.
+*   **No redo, and one write back.** A second undo prints `hippo: nothing to undo for craft.` A later write replaces the record.
+*   **Records don't stay forever.** A record older than 90 days is deleted by the same sweep that clears chip state. A record holds chip text the person wrote, so a backup of hippo's home carries it, as it carries the chips.
+
+#### The log of writes
+
+Every write and undo that changes a chip appends one line to `$HIPPO_HOME/logs/person-<yyyy-mm>.jsonl`, the month in UTC. It is a new log, not the hook log, whose fields are a separate contract and stay as they are. It is defined here and nowhere else:
+
+```json
+{"v": 1, "at": "<RFC 3339 UTC>", "action": "chip-write" | "chip-undo", "target": "craft", "via": "cli" | "app", "before": {"bytes": 6412, "sha256": "<hex>"} | null, "after": {"bytes": 7020, "sha256": "<hex>"} | null}
+```
+
+*   `before` is null for a new chip; `after` is null for an undo that deleted one. Sizes and hashes only: the text is never logged.
+*   A refusal writes no line; the command or the sheet says why.
+*   The person reads it with any tool; `hippo xray` and `stats` don't read it. It is kept as long as the hook log's months are. [skill-toggles.md](skill-toggles.md) adds its own two actions to the same file.
+
+#### What a write doesn't do
 
 *   **It doesn't touch the chip menu.** A new chip is listed by `hippo chip list` and can be named or asked for, but the agent learns when to ask only once the person adds it to the menu in the base.
 *   **No delete or rename command.** Undoing a new chip is the one delete, of a file `hippo chip write` created. The person deletes or renames chips in Finder or a shell.
 *   **Sessions keep what they were given.** A session that already had the chip keeps the old text in its context. The next delivery, a new session or a restore, gets the new text.
-*   **No log of writes.** The undo record shows the last write of each chip. The hook log stays about hooks.
 
-**Known limit: an agent's own file tools.** An agent that can write files can write `$HIPPO_HOME/chips/*.md` directly, as it can write the person's `CLAUDE.md`. The person check guards hippo's own commands, not the file system, and this design doesn't close that path. What stands in the way is the agent's own permission prompt for writing outside its project. The guard's self-protection, which already refuses an agent's writes to `config.toml`, `guard/` and `accepted/` ([guard.md](guard.md#self-protection)), could cover the chips folder in a later change; it would also stop a person asking an agent to draft a chip, which is why it is left out here.
+#### Known limit: an agent's own file tools
+
+An agent that can write files can write `$HIPPO_HOME/chips/*.md` directly, as it can write the person's `CLAUDE.md`. The person check guards hippo's own commands, not the file system, and this design doesn't close that path. What stands in the way is the agent's own permission prompt for writes outside its project. The guard's self-protection could cover the chips folder too, but it would also stop a person asking an agent to draft a chip in place, which is why it is left out here; the commands and `chips-undo/` are covered ([above](#who-may-write-the-person-only)).
+
+#### Known bypasses of the person check
+
+The check proves that a person is at the keyboard only against an agent that runs hippo the ordinary way. Two routes get past it, as they get past every person-only command ([hippo-1.0.md](hippo-1.0.md#security-and-privacy)):
+
+*   **A pseudo-terminal with the markers removed.** An agent that runs `env -u CLAUDECODE … script -q /dev/null hippo chip write craft --from <file>` and types `y` passes `person_refusal`, which checks only the environment and whether stdin and stdout are terminals. The guard refuses the command when the agent's shell call names it in a form the guard parses; a wrapped or obfuscated call can pass.
+*   **macOS Accessibility.** A process with Accessibility permission (a terminal an agent runs in, for example) can press the app's confirm button.
+
+What remains after either: the log line, which records every write and undo, and the undo itself.
 
 ### Naming a chip in a prompt
 
@@ -282,7 +324,8 @@ For agents with no field the person sees, `hippo stats chips` and `doctor` show 
     *   the per-scope table's row for a prompt outside a served workspace, which today "exits right after resolving";
     *   "takes no claim and leaves no file" for such a prompt, which now holds only while it has no chip line.
 *   **Unchanged:** `HIPPO_V1` records, session records, `config.toml`, packs and the registry.
-*   **New private state:** `hook-state/chips/`, which nothing outside hippo reads; and `chips-undo/<name>.json`, the undo record of the last `hippo chip write` of each chip ([Writing a chip](#writing-a-chip)).
+*   **New private state:** `hook-state/chips/`, which nothing outside hippo reads; `chips-undo/<name>.json`, the undo record of the last `hippo chip write` of each chip, and `chips-undo/<name>.lock` ([Undo](#undo)).
+*   **New log:** `logs/person-<yyyy-mm>.jsonl`, one line per write or undo through hippo ([The log of writes](#the-log-of-writes)).
 *   **New commands:** `hippo chip write <name> --from <file>` and `hippo chip undo <name>`, both for the person only.
 
 ## Non-Functional Requirements
@@ -301,8 +344,8 @@ For agents with no field the person sees, `hippo stats chips` and `doctor` show 
 *   **Chips are not redacted.** A chip is the person's own file, not session data, so neither the hook nor `hippo_chip` passes it through redaction.
 *   **A chip carries the same trust as the instruction file.** It is text the agent follows. hippo never runs chip content, and writes a chip only for the person ([Writing a chip](#writing-a-chip)). Whoever writes a prompt (the person, a launcher, or pasted text) can pick any of the person's chips, so the worst case is the wrong one of the person's own chips.
 *   **The chips folder should not be a shared or cloned folder.** Anyone who can write it writes instructions to every agent.
-*   **Writes through hippo are the person's.** `hippo chip write` and `hippo chip undo` refuse an agent's marker and a missing terminal, and the app's sheet refuses headless mode and an agent marker. A write refuses text over the cap, a symlink or other special file in the chip's place, and a chip changed since it was read; it never creates the chips folder.
-*   **Not closed: an agent writing the folder with its own file tools** ([Writing a chip](#writing-a-chip)). The undo record doesn't help there: it records only hippo's own writes.
+*   **Writes through hippo are the person's.** `hippo chip write` and `hippo chip undo` refuse an agent's marker and a missing terminal, the app's sheet refuses headless mode and an agent marker, and the guard refuses an agent's call to either command and its writes to `chips-undo/` and the write log. A write refuses text over the cap, a symlink or other special file in the chip's place, and a chip changed since it was read; it never creates the chips folder. Undo checks its record the same way.
+*   **Not closed:** an agent writing the folder with its own file tools ([Known limit](#known-limit-an-agents-own-file-tools)); an agent that opens a pseudo-terminal with its markers removed, or drives the app through macOS Accessibility ([Known bypasses](#known-bypasses-of-the-person-check)). Every write through hippo is in `logs/person-*.jsonl`.
 
 ### When chips install
 
@@ -443,7 +486,8 @@ The Scorecard (design to come in `docs/designs/scorecard.md`; [scorecard.md](sco
 | Profile with only the plugin or `--rules-only` hook | Named chips do nothing there | `doctor --coverage` names the profile; asking still works | PR 4 |
 | Lessons pass drafts lessons that copy chip rules | Duplicate rules and noise | A follow-up adds chips as memory sources once plan-1.0 item 4.9 makes sources read context; until then the person dismisses such lessons | follow-up after 4.9 |
 | An agent writes a chip with its own file tools | Text the person didn't write reaches every later session | Not closed here: a known limit. The agent's own permission prompt for writes outside its project; the guard's self-protection could cover the folder later | Known limit |
-| Another program saves a chip while `hippo chip write` runs | That edit is lost | The bytes are compared just before the rename, so only the time of one small write is open; the undo record holds what was there | PR 8 |
+| Another program saves a chip while `hippo chip write` runs | That edit is lost | hippo's own writers share a lock per chip. Another program takes none: the bytes are compared before the temporary file is written, so the time of one small write and two syncs is open; the log line and the undo record hold the bytes compared | PR 8 |
+| An agent edits an undo record | The person's undo writes the agent's text | Undo checks the record (the cap, UTF-8, `before` against `after`, the chip equals `after`) and shows `before` as a diff before the question; the guard protects `chips-undo/` | PR 8 |
 | Undo deletes a new chip that sessions now name | Those sessions get the no-such-chip line | Undo of a new chip is named a delete in the CLI's question and the app's sheet; the person can write it again | PR 8 |
 | Hook-path code reaches the maintainer's install points | The hook path changes during 1.0's readings | Accepted: the readings no longer gate the tag. Without the chips folder the hook path is inert, and a test proves its output is byte-identical to today's; the Scorecard's holdout measures chips' own effect | PR 4 |
 
@@ -593,11 +637,14 @@ The log doesn't record that a string passed the limit; `hippo stats chips` can't
 
 | File | Change and why |
 |---|---|
-| `crates/hippo-core/src/accept.rs` | `pub struct PersonConfirmed { _private: () }`, and `PersonConfirmed::in_terminal(command: &str) -> Result<Self, String>`, which runs `person_refusal`. |
-| `crates/hippo-core/src/chips.rs` | **`write(home, name, text, expected, &PersonConfirmed)`** and **`undo(home, name, &PersonConfirmed)`**, with the checks in [Writing a chip](#writing-a-chip), in that order.<br>• `Expected` is `Absent` or `Bytes(Vec<u8>)`.<br>• A `WriteError` per refusal (`Off`, `BadName`, `OverCap(n)`, `Empty`, `NotUtf8`, `NotRegular`, `Changed`, `NothingToUndo`, `Io`), each with its line.<br>• `undo_dir(home)` and the record `Undo { at, before: Option<String>, after: String }`, written with `write_atomic` in a 0700 folder.<br>• The chip is written with `util::write_atomic` (new chip 0600). `util.rs`'s doc comment lists `chips.rs` among `write_atomic`'s callers. |
-| `crates/hippo/src/cmd/chip.rs` | `hippo chip write <name> --from <file>` and `hippo chip undo <name>`: `PersonConfirmed::in_terminal` first, then the summary line and the `[y/N]` question on the terminal; the expected bytes are the ones read before the question. Exit 1 on a refusal or a `n`, with the refusal on stderr. |
+| `crates/hippo-core/src/accept.rs` | `pub struct PersonConfirmed { action: Action }`, neither `Clone` nor `Copy`; `pub enum Action { ChipWrite { name, after_sha256 }, ChipUndo { name } }`, which later designs extend; `PersonConfirmed::terminal_yes(action) -> Result<Self, String>`, which runs `person_refusal`, called only after the `y`. |
+| `crates/hippo-core/src/util.rs` | `write_atomic_unique`: a unique temporary name created `O_CREAT \| O_EXCL \| O_NOFOLLOW`, synced, renamed, then the folder synced. `write_atomic` is unchanged. |
+| `crates/hippo-core/src/guard/check.rs` | Self-protection: `hippo chip write` and `hippo chip undo` in the person-only command list; `$HIPPO_HOME/chips-undo/` and `logs/person-*.jsonl` in `protected()`. Tests for each. |
+| `crates/hippo-core/src/person_log.rs` | New. Appends the log line in [The log of writes](#the-log-of-writes). |
+| `crates/hippo-core/src/chips.rs` | **`write(home, name, text, expected, PersonConfirmed)`** and **`undo(home, name, PersonConfirmed)`**, each under the chip's lock, with the checks in [Writing a chip](#writing-a-chip), in that order.<br>• `Expected` is `Absent` or `Bytes(Vec<u8>)`.<br>• A `WriteError` per refusal (`Off`, `BadName`, `OverCap(n)`, `Empty`, `NotUtf8`, `NotRegular`, `Changed`, `NothingToUndo`, `Io`), each with its line.<br>• `undo_dir(home)`, the lock, and the record `Undo { at, before: Option<String>, after: String }`, checked on read as [Undo](#undo) says, and written after the chip in a 0700 folder.<br>• The chip is written with `util::write_atomic_unique` (new chip 0600).<br>• `sweep` also deletes undo records over 90 days old. |
+| `crates/hippo/src/cmd/chip.rs` | `hippo chip write <name> --from <file>` and `hippo chip undo <name>`, in the order [Writing a chip](#writing-a-chip) gives: the person check, one read of `--from` and of the chip, the diff and the summary line, the `[y/N]` question, then `PersonConfirmed::terminal_yes` and the write of the bytes shown. Exit 1 on a refusal or a `n`, with the refusal on stderr. |
 | `crates/hippo/src/main.rs` | The two subcommands, and their help, which says they are for the person and ask a question. |
-| `crates/hippo-core/src/chips/tests.rs` | • A new chip, then a replace, then undo twice (the second says nothing to undo).<br>• Undo of a new chip deletes it.<br>• Undo refuses after a later edit, and leaves the edit.<br>• Exactly 9 000 bytes written; 9 001 refused with the file unchanged; empty, only whitespace and invalid UTF-8 refused.<br>• A symlink, a folder and a FIFO in the chip's place refused, the link's target untouched.<br>• No chips folder: refused, and no folder created.<br>• `Changed`: the file edited between the read and the write.<br>• Permissions: a new chip is 0600; a replaced chip keeps its mode.<br>• `chips::list` passes over the temporary file and sees nothing of `chips-undo/`. |
+| `crates/hippo-core/src/chips/tests.rs` | • A new chip, then a replace, then undo twice (the second says nothing to undo).<br>• Undo of a new chip deletes it.<br>• Undo refuses after a later edit, and leaves the edit.<br>• Exactly 9 000 bytes written; 9 001 refused with the file unchanged; empty, only whitespace and invalid UTF-8 refused.<br>• A symlink, a folder and a FIFO in the chip's place refused, the link's target untouched.<br>• No chips folder: refused, and no folder created.<br>• `Changed`: the file edited between the read and the write.<br>• Permissions: a new chip is 0600; a replaced chip keeps its mode.<br>• `chips::list` passes over the temporary file and sees nothing of `chips-undo/`.<br>• **The lock:** a second writer holding it makes the first wait, then refuse after 5 seconds; two writers never leave a cut chip.<br>• **The temporary file:** a planted symlink or file at a would-be temporary name isn't followed or reused.<br>• **Records:** an edited record whose `before` is over the cap, not UTF-8 or equal to `after` is refused, and so is one that doesn't parse; the chip is unchanged.<br>• **The proof:** a `PersonConfirmed` for another name, other bytes or `ChipUndo` is refused by `write`; the type is not `Clone` (a compile-fail test).<br>• **The log:** one line per write and undo, with sizes and hashes and no text; none for a refusal.<br>• **Order:** a record exists only after the rename; a failed record write removes the old one. |
 | `crates/hippo/tests/chip_write.rs` (new) | Both commands refused, with nothing written, under each agent marker in `accept.rs` and without a terminal (the test harness has none), each refusal naming the reason; `--from` a symlink refused. The `y` path needs a terminal; it is checked by hand in one, as `hippo accept`'s is, and the pull request says so. |
 | `docs/is-it-safe.md` | The chips paragraph: hippo writes a chip only through these two person-only commands or the app's sheet; `chips-undo/`. |
 | `docs/site/src/commands.md`, `docs/site/src/concepts.md` | The commands; in the Chips entry, how to write and undo a chip, and that an agent's own file tools can still write the folder. |
