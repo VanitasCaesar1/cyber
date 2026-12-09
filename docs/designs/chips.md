@@ -4,7 +4,7 @@
 *   **Status:** Draft
 *   **Date:** 2026-12-09
 *   **Written against:** `main` at 53143d0
-*   **Release:** 1.1. PRs 1 to 3 (docs, core, CLI and MCP) don't touch the hook path and may merge during 1.0, so a 1.0.x release can carry `hippo chip` and, once the chips folder exists, the `hippo_chip` tool; nothing names or restores a chip before 1.1. PRs 4 to 6 merge after the 1.0 tag, and PR 7 follows them. The maintainer creates the chips folder only after the tag ([why](#install-sooner)).
+*   **Release:** 1.0. Chips don't wait for the 1.0 tag: PRs 1 to 6 (docs, core, CLI and MCP, the hook path, OpenCode, `stats` and `xray`) may merge in 1.0, and PR 7 (the eval's method and harness) follows them. The code is inert until the maintainer creates the chips folder, and the maintainer does that only once the eval passes ([when](#when-chips-install)).
 *   **Terms:** as in [hippo 1.0's Terms](hippo-1.0.md#terms), plus *base*, *chip*, *chip menu* and *launcher* below. ([desktop.md](desktop.md) also uses "chip" for small UI badges; that is a different thing.)
 
 --------------------------------------------------------------------------------
@@ -64,7 +64,7 @@ The maintainer's files are private; only their shape and counts are given here.
 *   **Prompt-time chips for Cursor and dsh.** They have no prompt event; they can ask. Gemini CLI shares Codex's prompt and start path, so it gets named chips and restore, but unchecked: its adapter isn't yet verified on real sessions ([ROADMAP](../../ROADMAP.md)).
 *   **Splitting a person's file for them.** The person writes the base and the chips.
 *   **Sharing chips through packs or the registry.** Both stay frozen in 1.0.
-*   **Installing on the maintainer's machine before the 1.0 tag** ([why](#install-sooner)).
+*   **Installing on the maintainer's machine before the eval passes** ([when](#when-chips-install)).
 *   **Windows**, as in 1.0.
 
 ## Open Questions
@@ -246,6 +246,18 @@ For agents with no field the person sees, `hippo stats chips` and `doctor` show 
 *   **A chip carries the same trust as the instruction file.** It is text the agent follows. hippo never runs chip content and never writes chips. Whoever writes a prompt (the person, a launcher, or pasted text) can pick any of the person's chips, so the worst case is the wrong one of the person's own chips.
 *   **The chips folder should not be a shared or cloned folder.** Anyone who can write it writes instructions to every agent.
 
+### When chips install
+
+Chips install as soon as the code is built and the eval ([PR 7](#pr-7-eval-method-and-harness-for-chips-against-the-full-instruction-file)) passes. They don't wait for 1.0's two four-week readings of repeated corrections ([plan-1.0.md](../plan-1.0.md#install-points)).
+
+*   **Why.** The readings no longer hold back the 1.0 tag. They will be published afterwards as 1.0.x reports. Waiting for them would delay chips by a month or more to protect a measurement that no longer gates a release.
+*   **What it costs.** Chips change what every session is given, and the maintainer's chips target the same corrections the readings count. After chips are on, a fall or rise in repeated corrections can't be credited to hippo's other changes alone.
+*   **Why that is accepted.** Chips' own effect is measured separately, by the Scorecard's holdout ([below](#how-chips-effect-is-measured)), so the readings no longer have to carry that question.
+
+### How chips' effect is measured
+
+The Scorecard (design to come in `docs/designs/scorecard.md`; [scorecard.md](scorecard.md)) measures chips with a holdout: 1 in N default-picked sessions get the base only, and a kill rule applies. This design builds neither the holdout nor the rule, and doesn't define them; it records the fields the Scorecard reads (`chip` and `chip_via` in the hook log, and the counts in `hippo stats chips`).
+
 ### Rollout and rollback
 
 *   **Turning chips on:** create `$HIPPO_HOME/chips/` with at least one chip.
@@ -326,11 +338,11 @@ For agents with no field the person sees, `hippo stats chips` and `doctor` show 
 *   **For it.** A repository could carry its own way of working.
 *   **Why it lost for now.** No case needs it yet. Adding it later reuses hippo's rule that the narrower scope wins.
 
-### Install sooner
+### Wait for 1.0's second reading
 
-*   **The idea.** Create the chips folder at install point I2 (7 January) or as soon as the code is built.
-*   **For it.** Chips reach the maintainer's sessions a month or more earlier.
-*   **Why it lost.** 1.0 measures its effect on the maintainer's machine by counting repeated corrections over two four-week readings ([plan-1.0.md](../plan-1.0.md#install-points), "The maintainer's machine is the experiment"). Chips change what every session is given, and the maintainer's chips target the same corrections, so the second reading could no longer tell whether hippo or the new instructions moved the count.
+*   **The idea.** Create the chips folder only after 1.0's two four-week readings, so the readings don't change under hippo ([plan-1.0.md](../plan-1.0.md#install-points), "The maintainer's machine is the experiment").
+*   **For it.** The second reading could tell whether hippo or the new instructions moved the count of repeated corrections.
+*   **Why it lost.** The readings no longer gate the 1.0 tag; they will be published afterwards as 1.0.x reports. Waiting would hold chips back a month or more for a measurement that no longer blocks a release, and the Scorecard's holdout measures chips' own effect directly ([above](#how-chips-effect-is-measured)). The decision is in [When chips install](#when-chips-install).
 
 ## Risks and Mitigations
 
@@ -346,7 +358,7 @@ For agents with no field the person sees, `hippo stats chips` and `doctor` show 
 | Today's prompt steps fail after the chip step | The chip is lost | Chip printed alone, that step's `why` logged; state written only after output is composed | PR 4 |
 | Profile with only the plugin or `--rules-only` hook | Named chips do nothing there | `doctor --coverage` names the profile; asking still works | PR 4 |
 | Lessons pass drafts lessons that copy chip rules | Duplicate rules and noise | A follow-up adds chips as memory sources once plan-1.0 item 4.9 makes sources read context; until then the person dismisses such lessons | follow-up after 4.9 |
-| Hook-path code reaches a 1.0 install point | 1.0's readings change | PRs 4 to 6 merge only after the tag; without the chips folder they are also inert, and a test proves it | PR 4 |
+| Hook-path code reaches the maintainer's install points | The hook path changes during 1.0's readings | Accepted: the readings no longer gate the tag. Without the chips folder the hook path is inert, and a test proves its output is byte-identical to today's; the Scorecard's holdout measures chips' own effect | PR 4 |
 
 ## Detailed Implementation Plan
 
@@ -361,8 +373,7 @@ PR 5 also passes the plugin's `npm test`, with `plugins/opencode/lib/*.js` rebui
 
 **When each one merges.**
 
-*   **During 1.0:** PRs 1 to 3. None changes the hook path or the start block, so none affects an install point. PR 3's tool is listed only while the chips folder exists, so a session without one sees nothing new.
-*   **After the 1.0 tag:** PRs 4 and 5 change the hook path. A hook-path change merged before a later install point would be installed there ([plan-1.0.md](../plan-1.0.md#install-points)).
+*   **In 1.0:** PRs 1 to 6, in order, with no wait for the 1.0 tag or the readings ([When chips install](#when-chips-install)). PRs 1 to 3 don't touch the hook path or the start block. PR 3's tool is listed only while the chips folder exists, so a session without one sees nothing new. PRs 4 and 5 change the hook path, and are inert without the folder, as a test proves.
 *   **PR 6 changes no hook path.** It reads PR 4's log fields, so it is stacked on PR 4. PR 5 is stacked on PR 4 too.
 *   **PR 7 merges the eval's method and harness before any run.** The results are a later pull request that cites PR 7's merge commit.
 
@@ -376,7 +387,7 @@ PR 5 also passes the plugin's `npm test`, with `plugins/opencode/lib/*.js` rebui
 | File | Change and why |
 |---|---|
 | `docs/designs/chips.md` | New: this design. |
-| `ROADMAP.md` | One entry under "Planned": chips, in 1.1, with a link to this design. The docs site's roadmap page includes `ROADMAP.md`, so it shows there too. |
+| `ROADMAP.md` | One entry under "Planned": chips, in 1.0, with a link to this design. The docs site's roadmap page includes `ROADMAP.md`, so it shows there too. |
 
 ### PR 2: `core: read chips, the chip line and the session's chip`
 
@@ -402,7 +413,7 @@ Nothing calls this code yet, so the hook path is untouched.
 | `crates/hippo/tests/mcp.rs` | **Without the folder:**<br>• the tool-list assertion and `INSTRUCTIONS` are unchanged;<br>• calling `hippo_chip` gets the unknown-tool error.<br>**With it:**<br>• `hippo_chip` is listed, with the schema above;<br>• found, missing, over-cap and unreadable chips return exactly what `show` prints, except that control characters are escaped;<br>• a missing `name` gets the invalid-arguments error. |
 | `docs/is-it-safe.md` | Required by `tests/is_it_safe.rs`, which fails for any `hippo_*` tool the page doesn't list.<br>• The tool table gains `hippo_chip`: "Listed only while `$HIPPO_HOME/chips/` exists. Returns your own chip file, not redacted. Read-only."<br>• "Every answer is redacted" gains: "except `hippo_chip`'s, which is your own file". |
 | `docs/site/src/commands.md`, `docs/mcp.md` | The commands and the tool. `docs/site/src/mcp.md` only includes `docs/mcp.md`. |
-| `docs/site/src/concepts.md` | A "Chips" entry. It covers:<br>• the base, the chip menu and the chips;<br>• the three ways a chip arrives;<br>• when each way arrives: asking works from the release that carries this PR, once the chips folder exists; named and restored chips come in 1.1;<br>• that the chips folder should not be shared or cloned. |
+| `docs/site/src/concepts.md` | A "Chips" entry. It covers:<br>• the base, the chip menu and the chips;<br>• the three ways a chip arrives;<br>• when each way arrives: all of them need the chips folder; asking works from the release that carries this PR, and named and restored chips from the release that carries PR 4, both in 1.0;<br>• that the chips folder should not be shared or cloned. |
 
 ### PR 4: `hook: deliver and restore chips`
 
@@ -483,9 +494,9 @@ If either doesn't fit, PR 4 stops and this design changes. The 9 000-byte chip c
 | `docs/eval/chips-method.md` | Merged before any run, and cited by its commit:<br>• **The arms:**<br>  ◦ `full-file`: the full instruction file;<br>  ◦ `hippo-delivered`: the base, with the chip named by the task's first line and delivered by this build;<br>  ◦ `asked-only`: the base, with the asked-for path only.<br>• **The judge's model id and its full prompt.**<br>• **The hard rules.**<br>• **The bars:**<br>  ◦ `hippo-delivered` passes Goal 4 when the upper end of the 95% bootstrap interval of its mean difference from `full-file` is at most 0.5 corrections per run. The interval is pooled over all paired runs and resampled within tasks.<br>  ◦ It also breaks no hard rule that `full-file` keeps, and meets Goal 4's UI and design conditions.<br>  ◦ `asked-only` passes when the right chip is asked for in at least 2 of 3 runs of each task that needs one. |
 | (later) `docs/eval/chips-<date>.md` | The results pull request. It cites the method's commit and gives aggregate numbers only, with no task text. |
 
-### After the tag (the maintainer's machine, not code)
+### Turning chips on (the maintainer's machine, not code)
 
-1.  Merge PRs 4 to 6, merge PR 7, run the eval, and merge its results.
+1.  Merge PRs 4 to 6 and PR 7, run the eval, and merge its results.
 2.  If `asked-only` missed its bar, the word and file-type fallback is designed next. This doesn't block the install.
 3.  Install the build only if `hippo-delivered` passed. Record the install the way every install point is recorded (`docs/eval/installs.md`).
 4.  Write the chips into `$HIPPO_HOME/chips/`. Cut the instruction file down to the base, and add the chip menu from `hippo chip list`. Keep the full file beside it as `CLAUDE.full.md`: rolling back is moving it back over `CLAUDE.md`, and removing the chips folder.
