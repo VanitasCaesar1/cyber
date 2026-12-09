@@ -7,6 +7,7 @@
 *   **Release:** 1.0. Chips don't wait for the 1.0 tag: PRs 1 to 6 (docs, core, CLI and MCP, the hook path, OpenCode, `stats` and `xray`) may merge in 1.0, and PR 7 (the eval's method and harness) follows them. The code is inert until the maintainer creates the chips folder, and the maintainer does that only once the eval passes ([when](#when-chips-install)).
 *   **Terms:** as in [hippo 1.0's Terms](hippo-1.0.md#terms), plus *base*, *chip*, *chip menu* and *launcher* below. (Before its 1.0 amendment, [desktop.md](desktop.md) also used "chip" for small UI badges; that is a different thing.)
 *   **Amended:** 2026-12-10, [Writing a chip](#writing-a-chip). hippo may now write a chip, for the person only, so the desktop app's Loadout can edit chips in 1.0. Goal 6, the picture, Security and the plan (PR 8) change with it. Revised the same day after a fresh-context design review: a lock per chip and a unique temporary file, undo that checks its record, a single-use proof bound to its action, a diff before the question, a log of writes, and the guard over the commands.
+*   **Amended:** 2026-12-10, [The default chip](#the-default-chip), by the Scorecard ([scorecard.md](scorecard.md)): a standing chip per profile or project, and `CYBER_CHIP` from a launcher, delivered when a session's first prompt names none, so the Scorecard can withhold a pick the person didn't make for that session. Goal 3, the prompt hook, restore, the log, Performance, the claim's risk and two alternatives change with it.
 
 --------------------------------------------------------------------------------
 
@@ -19,11 +20,12 @@ This design lets a person split that file in two:
 *   **Base:** the short, always-on part. It stays in the person's own instruction file, and hippo doesn't touch it. It ends with a **chip menu**: a few lines saying which chip fits which work.
 *   **Chips:** one Markdown file per kind of work (for example UI work, design work, operations), in `$HIPPO_HOME/chips/`. A session holds at most one.
 
-A session can receive a chip in three ways:
+A session can receive a chip in four ways:
 
 1.  **Named:** the first line of its first prompt says `chip: craft`. A person types it, or a **launcher** (a program or session that starts a top-level session with a written prompt, such as T3 Code or a scheduler) writes it.
-2.  **Asked for:** the agent reads the chip menu and calls hippo's `hippo_chip` tool (or `hippo chip show`).
-3.  **Restored:** after the agent compacts or resumes a session, hippo adds back the chip the session had.
+2.  **Default:** its first prompt names none, and the person has set a default chip for its profile or project ([The default chip](#the-default-chip)).
+3.  **Asked for:** the agent reads the chip menu and calls hippo's `hippo_chip` tool (or `hippo chip show`).
+4.  **Restored:** after the agent compacts or resumes a session, hippo adds back the chip the session had.
 
 The person writes chips in any editor, or through `hippo chip write` and the desktop app, which check the cap before the file changes ([Writing a chip](#writing-a-chip)).
 
@@ -48,7 +50,7 @@ The maintainer's files are private; only their shape and counts are given here.
 
 1.  **A named chip arrives.** In a session whose profile runs hippo's prompt hook (Claude Code with `hippo hooks install`, Codex) or hippo's OpenCode plugin, a chip named on the first line of the first prompt is in the session before the agent's first answer. `setup-e2e` checks Claude Code and Codex; the plugin's tests check OpenCode.
 2.  **The agent can ask for a chip.** Any session can load a chip through the `hippo_chip` MCP tool or `hippo chip show`. `stats` and `xray` count it from the session index.
-3.  **At most 5 ms (p50) and 15 ms (p99) added, no model call.** Chip delivery makes no model or network call. A prompt with no chip line adds only one `stat` of the chips folder. Measured now from the hook log's `ms`, and against `budgets.toml` once Stage 8 of [plan-1.0.md](../plan-1.0.md) lands.
+3.  **At most 5 ms (p50) and 15 ms (p99) added, no model call.** Chip delivery makes no model or network call. A prompt with no chip line adds one `stat` of the chips folder and one environment read; while a [default chip](#the-default-chip) is set, also one read of the session's chip state, and a session's first prompt takes the claim and writes the state. Measured now from the hook log's `ms`, and against `budgets.toml` once Stage 8 of [plan-1.0.md](../plan-1.0.md) lands.
 4.  **Bounded regression, measured before install.** The split test is rerun with chips delivered by this code ([PR 7](#pr-7-eval-method-and-harness-for-chips-against-the-full-instruction-file)):
     *   the hippo-delivered arm needs at most 0.5 more corrections per run than the full file;
     *   it breaks none of the hard rules (fixed before any run) that the full-file runs keep;
@@ -230,6 +232,29 @@ Neither is closed in 1.0. The log of writes is no defence here: an agent that go
 *   **Only the first non-empty line counts.** It names a chip if it matches `^[ \t]*chip:[ \t]*([a-z][a-z0-9-]{0,31})[ \t]*$`, with the key and the name case-insensitive and the name lower-cased. Any other first line, including `chip: ../x` or `chip: craft please`, names nothing. A `chip:` line further down, as in a pasted document, is ignored.
 *   **A person and a launcher write the same line.** hippo doesn't tell them apart.
 
+### The default chip
+
+Added for the Scorecard ([scorecard.md](scorecard.md#the-default-chip)), which needs picks it can hold out without overruling the person. A default is chosen once for a scope, not for one session's work, so withholding it overrules nothing the person said about that session.
+
+*   **Set per profile or per project,** in `config.toml`:
+
+    ```toml
+    chip_defaults = ["profile:work=craft", "profile:codex=craft", "project:/Users/me/code/site=ui"]
+    ```
+
+    A `profile:` entry names a profile as the hook log names it: `default` for `~/.claude`, `<name>` for `~/.claude-<name>`, `codex` for Codex, `gemini` for Gemini CLI. A `project:` entry names an absolute folder (a leading `~/` is the person's home folder) and covers every session whose folder (the hook input's `cwd`) is that folder or inside it. The person changes the list with `hippo config add chip_defaults <entry> --yes` and `hippo config remove chip_defaults <entry> --yes`, in a terminal; it is a person-only key. An entry that doesn't parse is skipped, and `hippo doctor` names it.
+*   **`CYBER_CHIP=<name>`** in the agent's environment sets the default for every session a launcher starts, for a launcher that sets the agent's environment (a profile's shell alias, a scheduled job). It is one default for everything that launcher starts, not one entry per chip: choosing a chip for a session's work is what a `chip:` line does. The hook reads it from its own environment, inherited from the agent process; the Scorecard's PR 2 checks that it arrives, for Claude Code and Codex. It is named for Cyber from the start, as the rename's design lists it ([#235](https://github.com/VanitasCaesar1/hippo/pull/235)): no release ships `HIPPO_CHIP`, so there is no old name to read.
+*   **Which one applies:** a `chip:` line in the first prompt; else `CYBER_CHIP`; else the `project:` entry with the longest folder that holds the session's folder; else the session's `profile:` entry.
+*   **Only at the first prompt.** While any default is set (an entry in `chip_defaults`, or `CYBER_CHIP` in the environment), the first prompt of a session with a real session id settles its state, whatever it brings: a named chip, a named miss, a default, a default's miss, or no default (`via: none`). A later prompt finds the state and gets no default. So a `chip:` line in the first prompt always wins, even when the chip it names misses, and a default never arrives partway through a session. With no default set, a named miss leaves no state, as before.
+*   **A resumed session gets no default.** While any default is set, a start with `source` `resume` that finds no state for its session id settles it as `resumed`. A session resumed from before the default, or copied into a new id (Claude Code's `--fork-session`), then gets no default at its next prompt.
+*   **The claim** is taken as for a chip line, so two hook copies deliver once.
+*   **What it does:** what a named chip does, logged `default`: the chip, with state `{"chip", "at", "via": "default", "from"}`, where `from` is `env`, `project` or `profile`; or a miss line, given once, with a state that has no chip. A later `chip:` line can still load a chip into a session whose state has none, since loading late is allowed.
+*   **The holdout:** while the person has the Scorecard's holdout on, half of the default picks on Claude Code and Codex get a one-line note in place of the chip ([scorecard.md](scorecard.md#what-each-arm-gets)). The log line says `held-out`, with the withheld chip as `chip`; the state has no `chip`, keeps the withheld chip's name as `held_out`, and records `arm`. Off by default.
+*   **Restore:** a `default` chip is restored after compaction or resume, like a named one; a held-out session gets its note again. Every restore line of a session with an `arm` carries it.
+*   **Children:** sub-agents and hippo's own model runs (`HIPPO_RUNNER`) get nothing, as today. A program-started session, such as `claude -p` or `codex exec`, gets its scope's default like any session.
+*   **Agents:** Claude Code (profiles with hippo's prompt hook), Codex, and Gemini CLI, which shares Codex's path, unchecked. OpenCode's plugin calls hippo at a prompt only for a chip line, so OpenCode gets no default; nor do Cursor and dsh.
+*   **Trust:** a `chip:` line's. Whoever sets a default can pick one of the person's chips, never text of their own. An entry or a value that isn't an existing chip's name is never logged, and neither is a project's folder or where a default came from.
+
 ### How a chip came
 
 | Value | Meaning | Where it appears |
@@ -237,6 +262,8 @@ Neither is closed in 1.0. The log of writes is no defence here: an agent that go
 | `named` | The first line of a prompt named it | state, hook log, `stats`, `xray` |
 | `asked` | The agent called `hippo_chip` or ran `hippo chip show` | session index (counted by `stats`, `xray`) |
 | `restored` | Re-added at compaction or resume | hook log |
+| `default` | The session's default chip ([The default chip](#the-default-chip)) | state, hook log, `stats`, `xray` |
+| `held-out` | The Scorecard's holdout withheld the default chip ([scorecard.md](scorecard.md#what-each-arm-gets)) | state, hook log |
 | `refused` | A prompt named a different chip after one was loaded | hook log |
 | `over-cap` | The named chip is larger than 9 000 bytes | hook log |
 | `unreadable` | The named chip isn't a regular file, is empty, isn't UTF-8 text, or can't be read | hook log |
@@ -249,12 +276,12 @@ The hook log's `chip` field holds the chip's name when the chip exists, and is a
 **Order of checks for a prompt run.**
 1.  Today's early stops, unchanged: a model run hippo started (`HIPPO_RUNNER`), no `config.toml`, a newer home format, Claude Code called from Cursor, an excluded profile.
 2.  A sub-agent gets nothing.
-3.  If `$HIPPO_HOME/chips/` doesn't exist, or the first non-empty line isn't a chip line: skip to today's steps. That costs one `stat`.
+3.  If `$HIPPO_HOME/chips/` doesn't exist, or the first non-empty line isn't a chip line and no [default](#the-default-chip) is set: skip to today's steps. That costs one `stat` and one environment read. While a default is set, a prompt with no chip line also reads the session's chip state, and goes on only if there is none: a first prompt.
 4.  Take the prompt claim (`ClaimOf::Prompt`, a keyed hash of the prompt in `hook-state/claims/`). Two copies of the hook can answer one prompt, for example a project-level hook left beside the user-level one; the run that loses the claim prints nothing. Today the claim is taken only in a served workspace (one a hippo workspace covers, [coverage.md](coverage.md#what-each-run-does-per-scope)); it is now also taken, lazily, here. A run takes the claim once: when the chip step takes it, the served path reuses it rather than claiming the same prompt again, which would find it `Taken`.
 5.  The chip step, by the table below.
 6.  Today's steps, as before. If one fails (config, timeout, compile), the hook still prints the chip and logs that step's `why`.
 
-**The chip step.** The state is `hook-state/chips/<id_part(session)>.json`: `{"chip": "<name>", "at": "<RFC 3339 UTC>"}`. It exists only once a chip was delivered, and it is written after the output is composed. It is kept 90 days and swept with the hook log. A session with a generated id gets delivery and a log line, but no state.
+**The chip step.** The state is `hook-state/chips/<id_part(session)>.json`: `{"chip": "<name>", "at": "<RFC 3339 UTC>"}`. It exists once a chip was delivered, or, while a default is set, once a session's first prompt or resume start has settled it ([The default chip](#the-default-chip)). A settled state also has `via`, may have `from`, `held_out` and `arm`, and has no `chip` when nothing was delivered. It is written after the output is composed. It is kept 90 days and swept with the hook log. A session with a generated id gets delivery and a log line, but no state.
 
 | State before | First line of the prompt | Output | State after | Log `chip` / `chip_via` |
 |---|---|---|---|---|
@@ -265,8 +292,14 @@ The hook log's `chip` field holds the chip's name when the chip exists, and is a
 | none | `chip: Y`, no such chip | miss line, then today's | none | (absent) / `no-such-chip` |
 | X | not a chip line, or `chip: X` | today's only | X | (absent) |
 | X | `chip: Y` | refusal line, then today's | X | `X` / `refused` |
+| none, a default set | not a chip line; the default X fits | header, X, then today's (or the holdout note, [scorecard.md](scorecard.md#what-each-arm-gets)) | X, `default` (or no chip, `held-out`, `held_out: X`) | `X` / `default` (or `X` / `held-out`) |
+| none, a default set | not a chip line; the default misses | miss line, then today's | no chip, the miss | as for a named miss |
+| none, a default set | not a chip line; no default for this session | today's only | no chip, `none` | (absent) |
+| none, a default set | `chip: Y`, and Y misses | miss line, then today's | no chip, the miss | as for a named miss |
+| no chip (settled) | not a chip line | today's only | unchanged | (absent) |
+| no chip (settled) | `chip: Y` | as for "none" with no default set | as for that row, keeping `held_out` and `arm` | as for that row |
 
-A chip that was never delivered leaves no state, so a later prompt naming it delivers it. Loading late is allowed; changing a chip is not.
+A chip that was never delivered leaves no chip in the state, so a later prompt naming it delivers it. Loading late is allowed; changing a chip is not.
 
 **Output.** Whenever the chip step adds anything, Claude Code gets JSON (`additionalContext` for the model, `systemMessage` for a miss); Codex gets `additionalContext`, as today. The chip's size is taken off the budget today's compile is given (on Claude Code, off the smaller of that budget and its 10 000-character limit, [below](#claude-codes-output-limit)), so today's notes give way first and the chip is never cut; the log's existing `notes` field shows what was given, and no field changes meaning. Codex has no output cap to meet, because hippo installs its hooks with `additionalContextLimit: 0` (`crates/hippo-core/src/hooks.rs`).
 
@@ -322,11 +355,13 @@ For agents with no field the person sees, `hippo stats chips` and `doctor` show 
 | Gemini CLI | yes | CLI | yes | unchecked (shares Codex's path) |
 | Cursor, dsh | no | CLI | no | (none) |
 
+[The default chip](#the-default-chip) reaches Claude Code with hippo's prompt hook, Codex and Gemini CLI; not OpenCode, Cursor or dsh.
+
 ### What is logged, and what is never logged
 
-*   **Two optional fields on the hook log line:** `chip` (an existing chip's name) and `chip_via` (`named`, `restored`, `refused`, `over-cap`, `unreadable` or `no-such-chip`; `asked` is counted from the session index, not logged). New fields are added without raising the log's version ([coverage.md](coverage.md#the-hook-log)).
+*   **Two optional fields on the hook log line:** `chip` (an existing chip's name) and `chip_via` (`named`, `default`, `held-out`, `restored`, `refused`, `over-cap`, `unreadable` or `no-such-chip`; `asked` is counted from the session index, not logged). The Scorecard adds a third, `arm` ([scorecard.md](scorecard.md#what-is-logged-and-what-is-never-logged)). New fields are added without raising the log's version ([coverage.md](coverage.md#the-hook-log)).
 *   **Never logged:** chip text, prompt text, or a typed name that isn't an existing chip.
-*   **`hippo stats chips [--days N] [--json]`** (default 7, from 1 to 91) gives the counts the rollout reads. A session's chip is the first one it received, by any of the three ways. The JSON is this, and nowhere else defines it:
+*   **`hippo stats chips [--days N] [--json]`** (default 7, from 1 to 91) gives the counts the rollout reads. A session's chip is the first one it received, by any of the ways. The JSON is this, and nowhere else defines it:
     *   `since`, `until`: the window, RFC 3339 UTC.
     *   `sessions`: `{"<chip>": n}`, sessions per chip; `sessions_total`: their sum.
     *   `asked`: chips loaded by asking (a miss isn't a load).
@@ -339,12 +374,12 @@ For agents with no field the person sees, `hippo stats chips` and `doctor` show 
 
 ### Formats this touches
 
-*   **New, declared here:** the chips folder (one Markdown file per name); two optional hook-log fields; the `hippo_chip` MCP tool.
+*   **New, declared here:** the chips folder (one Markdown file per name); two optional hook-log fields; the `hippo_chip` MCP tool; `chip_defaults` in `config.toml`, the `CYBER_CHIP` variable, and the chip state's `via`, `from`, `held_out` and `arm` ([The default chip](#the-default-chip)).
 *   **Amended in [coverage.md](coverage.md):**
     *   Goal 2's "`hook prompt --agent opencode|dsh` write none" (OpenCode now writes one for a message with a chip line);
     *   the per-scope table's row for a prompt outside a served workspace, which today "exits right after resolving";
-    *   "takes no claim and leaves no file" for such a prompt, which now holds only while it has no chip line.
-*   **Unchanged:** `HIPPO_V1` records, session records, `config.toml`, packs and the registry.
+    *   "takes no claim and leaves no file" for such a prompt, which now holds only while it has no chip line and no default applies to it; while a default is set, a session's first prompt takes the claim and writes the state ([The default chip](#the-default-chip)). The Scorecard's PR 2 makes this part of the amendment.
+*   **Unchanged:** `HIPPO_V1` records, session records, packs and the registry. `config.toml` gains only `chip_defaults` (and the Scorecard's `scorecard_holdout`).
 *   **New private state:** `hook-state/chips/`, which nothing outside hippo reads; `chips-undo/<name>.json`, the undo record of the last `hippo chip write` of each chip, and `chips-undo/<name>.lock` ([Undo](#undo)).
 *   **New log:** `logs/person-<yyyy-mm>.jsonl`, one line per write or undo through hippo ([The log of writes](#the-log-of-writes)).
 *   **New commands:** `hippo chip write <name> --from <file>` and `hippo chip undo <name>`, both for the person only.
@@ -353,7 +388,8 @@ For agents with no field the person sees, `hippo stats chips` and `doctor` show 
 
 ### Performance
 
-*   **A prompt with no chip line:** one `stat` of the chips folder; no claim, no state, no file read. With no folder, nothing else changes.
+*   **A prompt with no chip line, with no default set:** one `stat` of the chips folder and one environment read; no claim, no state, no file read. With no folder, nothing else changes.
+*   **While a [default](#the-default-chip) is set:** one read of the session's chip state at every prompt; at a session's first prompt, the claim, the default chip's read and a state write, as for a named chip.
 *   **A prompt that names a chip:** the claim, one open and `fstat`, a read of at most 9 001 bytes, a state read and a state write.
 *   **A restore:** one state read on a compact or resume start, when the chips folder exists.
 *   **No session-index or database access** on the hook path.
@@ -378,7 +414,7 @@ Chips install as soon as the code is built and the eval ([PR 7](#pr-7-eval-metho
 
 ### How chips' effect is measured
 
-The Scorecard (design to come in `docs/designs/scorecard.md`; [scorecard.md](scorecard.md)) measures chips with a holdout: 1 in N default-picked sessions get the base only, and a kill rule applies. This design builds neither the holdout nor the rule, and doesn't define them; it records the fields the Scorecard reads (`chip` and `chip_via` in the hook log, and the counts in `hippo stats chips`).
+The Scorecard ([scorecard.md](scorecard.md)) measures chips with a holdout: while the person turns it on, half of the [default picks](#the-default-chip) on Claude Code and Codex get the base only, and a rule read after the 1.0 tag decides whether chips stay. This design builds neither the holdout nor the rule; it records the fields the Scorecard reads (`chip` and `chip_via` in the hook log, and the counts in `hippo stats chips`).
 
 ### Rollout and rollback
 
@@ -433,7 +469,7 @@ The Scorecard (design to come in `docs/designs/scorecard.md`; [scorecard.md](sco
 
 *   **The idea.** An environment variable or argument the launcher sets.
 *   **For it.** No prompt parsing, and it would reach Cursor and dsh.
-*   **Why it lost for now.** The launchers in use (T3 Code) don't set one per thread. Worth revisiting for Cursor and dsh.
+*   **First rejected** because the launchers in use set no environment per thread. **Now taken up in part:** `CYBER_CHIP` is one way to set [the default chip](#the-default-chip), for everything a launcher starts. A launcher entry per chip is still not the route; choosing a chip for a session's work is the `chip:` line's job. It reaches only agents with a prompt hook, not Cursor or dsh.
 
 ### The person edits chips only in their own editor
 
@@ -485,6 +521,7 @@ The Scorecard (design to come in `docs/designs/scorecard.md`; [scorecard.md](sco
 *   **The idea.** Chips in a repository's `.hippo/`, winning over the person's.
 *   **For it.** A repository could carry its own way of working.
 *   **Why it lost for now.** No case needs it yet. Adding it later reuses hippo's rule that the narrower scope wins.
+*   **Not the same as a project's default.** A `project:` entry in [`chip_defaults`](#the-default-chip) picks one of the person's own chips for a folder; the chips stay the person's, in hippo's home.
 
 ### Wait for 1.0's second reading
 
@@ -496,7 +533,7 @@ The Scorecard (design to come in `docs/designs/scorecard.md`; [scorecard.md](sco
 
 | Risk | Impact | Mitigation | Owner |
 |---|---|---|---|
-| The claim moves onto every prompt | Slower prompts; a contract change in coverage.md | The claim is taken only on a chip line; a prompt without one costs one `stat`; coverage.md amended; Goal 3 measured | PR 4 |
+| The claim moves onto every prompt | Slower prompts; a contract change in coverage.md | The claim is taken only on a chip line, or at a session's first prompt while a default is set; any other prompt costs one `stat`, one environment read and, while a default is set, one state read; coverage.md amended; Goal 3 measured | PR 4; the Scorecard's PR 2 |
 | Chip plus notes exceed an agent's output cap | The chip is cut or moved to a file | The chip's size comes off the compile budget, so notes give way first; Claude Code's cap cited before merge | PR 4 |
 | Agents rarely ask for a chip | Typed sessions run on the base alone | Ask rate measured in Goal 4's rerun; word and file-type fallback is the next design | PR 7 |
 | Asked chip, then a different named chip, or an asked chip lost at compaction | Two chips stack, or the session runs on the base until the agent asks again | Accepted for now; `stats` counts stacks and re-asks, and PR 7 measures them | PR 6, PR 7 |
@@ -566,7 +603,7 @@ Nothing calls this code yet, so the hook path is untouched.
 | `crates/hippo/tests/mcp.rs` | **Without the folder:**<br>• the tool-list assertion and `INSTRUCTIONS` are unchanged;<br>• calling `hippo_chip` gets the unknown-tool error.<br>**With it:**<br>• `hippo_chip` is listed, with the schema above;<br>• found, missing, over-cap and unreadable chips return exactly what `show` prints, except that control characters are escaped;<br>• a missing `name` gets the invalid-arguments error. |
 | `docs/is-it-safe.md` | Required by `tests/is_it_safe.rs`, which fails for any `hippo_*` tool the page doesn't list.<br>• The tool table gains `hippo_chip`: "Listed only while `$HIPPO_HOME/chips/` exists. Returns your own chip file, not redacted. Read-only."<br>• "Every answer is redacted" gains: "except `hippo_chip`'s, which is your own file". |
 | `docs/site/src/commands.md`, `docs/mcp.md` | The commands and the tool. `docs/site/src/mcp.md` only includes `docs/mcp.md`. |
-| `docs/site/src/concepts.md` | A "Chips" entry. It covers:<br>• the base, the chip menu and the chips;<br>• the three ways a chip arrives;<br>• when each way arrives: all of them need the chips folder; asking works from the release that carries this PR, and named and restored chips from the release that carries PR 4, both in 1.0;<br>• that the chips folder should not be shared or cloned. |
+| `docs/site/src/concepts.md` | A "Chips" entry. It covers:<br>• the base, the chip menu and the chips;<br>• the ways a chip arrives;<br>• when each way arrives: all of them need the chips folder; asking works from the release that carries this PR, and named and restored chips from the release that carries PR 4, both in 1.0;<br>• that the chips folder should not be shared or cloned. |
 
 ### PR 4: `hook: deliver and restore chips`
 
@@ -598,9 +635,12 @@ Nothing calls this code yet, so the hook path is untouched.
 | X | over cap | start block, then that miss line | X | `X` / `over-cap` |
 | X | not regular, empty or not UTF-8 | start block, then that miss line | X | `X` / `unreadable` |
 | X | (any), and the claim is already taken | nothing, as today | X | as today |
+| held out (no chip, `held_out: X`, `arm: holdout`) | (any) | start block, then the holdout note | unchanged | `X` / `held-out`, `arm: holdout` |
+| settled with no chip (a miss, `none` or `resumed`) | (any) | today's start block | unchanged | (absent) |
+| none, a default set, `source` `resume` | (any) | today's start block | no chip, `resumed` | (absent) |
 | (any) | (any), from a sub-agent | as today | unchanged | (absent) |
 
-Gemini CLI restores on `resume`, as Codex does. At a start, Claude Code output is `Raw` unless a chip or a miss line was added; then it is `ClaudeJson`.
+Every restore line of a session whose state has `arm` carries it (the [default chip](#the-default-chip)'s rows are the Scorecard's PRs 2 and 3). Gemini CLI restores on `resume`, as Codex does. At a start, Claude Code output is `Raw` unless a chip or a miss line was added; then it is `ClaudeJson`.
 
 ### Claude Code's output limit
 
