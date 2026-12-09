@@ -64,9 +64,10 @@ JSON-RPC over stdio: it listens on no port. `hippo mcp install --client <client>
 | `hippo_ask` | Ranked past sessions and notes, with no model call. Read-only. |
 | `hippo_day` | A day's sessions. Read-only. |
 | `hippo_incidents` | What went wrong. Read-only. |
+| `hippo_chip` | Listed only while `$HIPPO_HOME/chips/` exists. Returns your own chip file, not redacted. Read-only. |
 | `hippo_note_correction` | Listed only with `--allow-write`. Drafts a lesson from a correction you report and runs the lesson reviewer (one model call); it lands in your Inbox, never straight in a note. |
 
-Every answer is redacted before it is sent to the client.
+Every answer is redacted before it is sent to the client, except `hippo_chip`'s, which is your own file. Its control characters are still escaped.
 
 ## Programs hippo starts
 

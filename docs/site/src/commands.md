@@ -29,6 +29,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`view`](#hippo-view) | The night's Morning, Brain and Guard, as text or JSON |
 | [`resume`](#hippo-resume) | Print the command that resumes a session, with a short handoff |
 | [`brief`](#hippo-brief) | The start block for a new agent on a task |
+| [`chip`](#hippo-chip) | List your chips, or show one |
 
 **Notes and dreaming**
 
@@ -188,6 +189,19 @@ hippo brief --task <text> [--off <id>]... [--json]
 ```
 
 The start block for a new agent on a task: required and relevant notes, past sessions and kept rules. `--off <id>` leaves out the part with that id (repeatable; `--json` lists the ids). `--json` prints the parts and the block as one JSON object, with `parts` (the parts that are on, by group: `required`, `picked`, `sessions`, `rules`; the rules still `waiting` in the Inbox; `bytes` per group and in total; the `budget`) and `reaches` (each agent whose hooks file has hippo's session-start hook, and how it gets the block, with the Claude Code `profiles` it reaches, its coverage `rate` as `covered` and `eligible` sessions over the last 14 days, and `last_covered`, the time a hook run last covered one of its sessions; `rate` and `last_covered` are null until `hippo ingest` has run and the window has opened, and `rate` for an agent with no session to count; `rate` is the plain count even under the 20 sessions `hippo doctor --coverage` waits for before it gives a percentage).
+
+## hippo chip
+
+```text
+hippo chip list [--json]
+hippo chip show <name>
+```
+
+Your [chips](concepts.md#chips): instructions for one kind of work, one Markdown file each in `$HIPPO_HOME/chips/`. Neither command needs hippo to be set up, and neither writes anything.
+
+`chip list` prints one line per chip, sorted by name: the name, a tab, and its first `# ` heading (nothing after the name when it has none). A file that can't be loaded is listed with why instead: `over cap (<n> bytes)`, `unreadable (<why>)` or `bad name`. Only files ending in `.md` count; dotfiles and folders are passed over. With no chips folder it prints `hippo: chips are off; create <path> to turn them on.` `--json` prints an array of `{"name", "heading", "bytes", "problem"}`, where `problem` is `over-cap`, `unreadable`, `bad-name` or null; with no folder it prints `[]`.
+
+`chip show <name>` prints the chip under a one-line header, `hippo chip: <name>`, then a blank line, then the file as written. When the chip can't be loaded it prints one line saying why and how to fix it. It exits 0 either way: the line is the answer, so an agent's shell tool reads it instead of reporting a failure. The `hippo_chip` [MCP tool](mcp.md) returns the same text.
 
 ## hippo init
 
@@ -531,7 +545,7 @@ hippo mcp [--allow-write]
 hippo mcp install --client <cursor|claude-desktop|gemini|windsurf|zed|vscode|claude-code> [--write] [--allow-write]
 ```
 
-`hippo mcp` is an MCP server over stdio, started by an MCP client such as Cursor, Gemini CLI or Zed. Its tools are `hippo_context`, `hippo_recall`, `hippo_ask`, `hippo_day` and `hippo_incidents`, each returning the text of the matching command, redacted; `--allow-write` adds `hippo_note_correction`, which queues a correction to the Inbox after a fresh-context review. `hippo mcp install` prints the client's configuration entry for hippo, and with `--write` merges it into the client's file after a backup. See [Any MCP client](mcp.md).
+`hippo mcp` is an MCP server over stdio, started by an MCP client such as Cursor, Gemini CLI or Zed. Its tools are `hippo_context`, `hippo_recall`, `hippo_ask`, `hippo_day` and `hippo_incidents`, each returning the text of the matching command, redacted; `--allow-write` adds `hippo_note_correction`, which queues a correction to the Inbox after a fresh-context review, and `hippo_chip` is listed while your chips folder exists (not redacted: it is your own file). `hippo mcp install` prints the client's configuration entry for hippo, and with `--write` merges it into the client's file after a backup. See [Any MCP client](mcp.md).
 
 ## hippo hook
 

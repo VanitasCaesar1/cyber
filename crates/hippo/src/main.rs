@@ -36,6 +36,7 @@ const GROUPS: [(&str, &[&str]); 6] = [
             "view",
             "resume",
             "brief",
+            "chip",
         ],
     ),
     (
@@ -121,6 +122,9 @@ enum Command {
     Context(cmd::context::Args),
     /// The start block for a new agent on a task: required and relevant notes, past sessions, kept rules
     Brief(cmd::brief::Args),
+    /// Your instructions for a kind of work, from $HIPPO_HOME/chips/: list them, or show one
+    #[command(subcommand)]
+    Chip(cmd::chip::Command),
     /// Start or end a declared session record
     #[command(subcommand)]
     Session(cmd::session::Command),
@@ -213,6 +217,7 @@ fn main() -> ExitCode {
         Command::Incidents(args) => cmd::incidents::run(args),
         Command::Context(args) => cmd::context::run(args),
         Command::Brief(args) => cmd::brief::run(args),
+        Command::Chip(command) => cmd::chip::run(command),
         Command::Session(command) => cmd::session::run(command),
         Command::Hook(command) => return cmd::hook::run(command),
         Command::Hooks(command) => cmd::hooks::run(command),
