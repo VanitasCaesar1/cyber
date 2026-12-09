@@ -228,6 +228,20 @@ Neither is closed in 1.0. The log of writes is no defence here: an agent that go
 *   **Only the first non-empty line counts.** It names a chip if it matches `^[ \t]*chip:[ \t]*([a-z][a-z0-9-]{0,31})[ \t]*$`, with the key and the name case-insensitive and the name lower-cased. Any other first line, including `chip: ../x` or `chip: craft please`, names nothing. A `chip:` line further down, as in a pasted document, is ignored.
 *   **A person and a launcher write the same line.** hippo doesn't tell them apart.
 
+### The launcher's variable
+
+Added for the Scorecard ([scorecard.md](scorecard.md#the-launchers-variable)), which needs picks it can hold out without overruling the person.
+
+*   **`HIPPO_CHIP=<name>`** in the agent's environment picks a chip without a `chip:` line. A launcher that starts the agent with its own environment sets it, for example one launcher entry per chip. The hook reads it from its own environment, inherited from the agent process; the Scorecard's PR 2 checks that it arrives, for Claude Code and Codex, before anything relies on it.
+*   **When it applies:** at a prompt whose first non-empty line isn't a chip line, in a session with a real session id and no chip state. So a `chip:` line in the first prompt always wins, and the variable applies at most once per session. A session with a generated id has no state, so it gets no variable route.
+*   **The claim** is taken as for a chip line, so two hook copies deliver once.
+*   **What it does:** what a named chip does, logged `env`: the chip, with state `{"chip", "at", "via": "env"}`, or a miss line. A miss writes a state with no chip, `{"at", "via": "<the miss>"}`, so it is given once, not at every prompt. A later `chip:` line can still load a chip, since loading late is allowed.
+*   **The holdout:** while the person has the Scorecard's holdout on, half of these sessions get a one-line note in place of the chip, logged `held-out`, with `arm` in the state and the log ([scorecard.md](scorecard.md#what-each-arm-gets)). Off by default.
+*   **Restore:** an `env` chip is restored after compaction or resume, like a named one; a held-out session gets its note again.
+*   **Child processes:** an agent that starts another agent passes its environment on, so the child picks the same chip, as it would load the same instruction file. hippo's own model runs stop early (`HIPPO_RUNNER`), as today.
+*   **Agents:** Claude Code (profiles with hippo's prompt hook) and Codex; Gemini CLI shares Codex's path, unchecked. OpenCode's plugin calls hippo at a prompt only for a chip line, so OpenCode has no variable route; nor do Cursor and dsh.
+*   **Trust:** the same as a `chip:` line. Whoever sets the environment can pick any of the person's chips, never text of their own. A value that isn't an existing chip's name is never logged.
+
 ### How a chip came
 
 | Value | Meaning | Where it appears |
@@ -235,6 +249,8 @@ Neither is closed in 1.0. The log of writes is no defence here: an agent that go
 | `named` | The first line of a prompt named it | state, hook log, `stats`, `xray` |
 | `asked` | The agent called `hippo_chip` or ran `hippo chip show` | session index (counted by `stats`, `xray`) |
 | `restored` | Re-added at compaction or resume | hook log |
+| `env` | The launcher's variable picked it ([The launcher's variable](#the-launchers-variable)) | state, hook log, `stats`, `xray` |
+| `held-out` | The Scorecard's holdout withheld the variable's chip ([scorecard.md](scorecard.md#what-each-arm-gets)) | state, hook log |
 | `refused` | A prompt named a different chip after one was loaded | hook log |
 | `over-cap` | The named chip is larger than 9 000 bytes | hook log |
 | `unreadable` | The named chip isn't a regular file, is empty, isn't UTF-8 text, or can't be read | hook log |
@@ -247,12 +263,12 @@ The hook log's `chip` field holds the chip's name when the chip exists, and is a
 **Order of checks for a prompt run.**
 1.  Today's early stops, unchanged: a model run hippo started (`HIPPO_RUNNER`), no `config.toml`, a newer home format, Claude Code called from Cursor, an excluded profile.
 2.  A sub-agent gets nothing.
-3.  If `$HIPPO_HOME/chips/` doesn't exist, or the first non-empty line isn't a chip line: skip to today's steps. That costs one `stat`.
+3.  If `$HIPPO_HOME/chips/` doesn't exist, or the first non-empty line isn't a chip line and [the launcher's variable](#the-launchers-variable) doesn't apply: skip to today's steps. That costs one `stat` and one environment read.
 4.  Take the prompt claim (`ClaimOf::Prompt`, a keyed hash of the prompt in `hook-state/claims/`). Two copies of the hook can answer one prompt, for example a project-level hook left beside the user-level one; the run that loses the claim prints nothing. Today the claim is taken only in a served workspace (one a hippo workspace covers, [coverage.md](coverage.md#what-each-run-does-per-scope)); it is now also taken, lazily, here. A run takes the claim once: when the chip step takes it, the served path reuses it rather than claiming the same prompt again, which would find it `Taken`.
 5.  The chip step, by the table below.
 6.  Today's steps, as before. If one fails (config, timeout, compile), the hook still prints the chip and logs that step's `why`.
 
-**The chip step.** The state is `hook-state/chips/<id_part(session)>.json`: `{"chip": "<name>", "at": "<RFC 3339 UTC>"}`. It exists only once a chip was delivered, and it is written after the output is composed. It is kept 90 days and swept with the hook log. A session with a generated id gets delivery and a log line, but no state.
+**The chip step.** The state is `hook-state/chips/<id_part(session)>.json`: `{"chip": "<name>", "at": "<RFC 3339 UTC>"}`. It exists once a chip was delivered, or once the launcher's variable was settled for the session; then it also has `via`, and `arm` while the Scorecard's holdout is on, and has no `chip` when the variable's chip missed or was held out ([The launcher's variable](#the-launchers-variable)). It is written after the output is composed. It is kept 90 days and swept with the hook log. A session with a generated id gets delivery and a log line, but no state.
 
 | State before | First line of the prompt | Output | State after | Log `chip` / `chip_via` |
 |---|---|---|---|---|
@@ -263,6 +279,10 @@ The hook log's `chip` field holds the chip's name when the chip exists, and is a
 | none | `chip: Y`, no such chip | miss line, then today's | none | (absent) / `no-such-chip` |
 | X | not a chip line, or `chip: X` | today's only | X | (absent) |
 | X | `chip: Y` | refusal line, then today's | X | `X` / `refused` |
+| none | not a chip line; `HIPPO_CHIP` names X, X fits | header, X, then today's (or the holdout note, [scorecard.md](scorecard.md#what-each-arm-gets)) | X, `env` (or no chip, `held-out`) | `X` / `env` (or `X` / `held-out`) |
+| none | not a chip line; `HIPPO_CHIP` names a chip that misses | miss line, then today's | no chip, the miss | as for a named miss |
+| no chip (a miss, or held out) | not a chip line | today's only | unchanged | (absent) |
+| no chip (a miss, or held out) | `chip: Y` | as for "none" | as for "none" | as for "none" |
 
 A chip that was never delivered leaves no state, so a later prompt naming it delivers it. Loading late is allowed; changing a chip is not.
 
@@ -320,9 +340,11 @@ For agents with no field the person sees, `hippo stats chips` and `doctor` show 
 | Gemini CLI | yes | CLI | yes | unchecked (shares Codex's path) |
 | Cursor, dsh | no | CLI | no | (none) |
 
+[The launcher's variable](#the-launchers-variable) reaches the agents with a yes in the Named column except OpenCode.
+
 ### What is logged, and what is never logged
 
-*   **Two optional fields on the hook log line:** `chip` (an existing chip's name) and `chip_via` (`named`, `restored`, `refused`, `over-cap`, `unreadable` or `no-such-chip`; `asked` is counted from the session index, not logged). New fields are added without raising the log's version ([coverage.md](coverage.md#the-hook-log)).
+*   **Two optional fields on the hook log line:** `chip` (an existing chip's name) and `chip_via` (`named`, `env`, `held-out`, `restored`, `refused`, `over-cap`, `unreadable` or `no-such-chip`; `asked` is counted from the session index, not logged). The Scorecard adds a third, `arm` ([scorecard.md](scorecard.md#what-is-logged-and-what-is-never-logged)). New fields are added without raising the log's version ([coverage.md](coverage.md#the-hook-log)).
 *   **Never logged:** chip text, prompt text, or a typed name that isn't an existing chip.
 *   **`hippo stats chips [--days N] [--json]`** (default 7, from 1 to 91) gives the counts the rollout reads. A session's chip is the first one it received, by any of the three ways. The JSON is this, and nowhere else defines it:
     *   `since`, `until`: the window, RFC 3339 UTC.
@@ -337,7 +359,7 @@ For agents with no field the person sees, `hippo stats chips` and `doctor` show 
 
 ### Formats this touches
 
-*   **New, declared here:** the chips folder (one Markdown file per name); two optional hook-log fields; the `hippo_chip` MCP tool.
+*   **New, declared here:** the chips folder (one Markdown file per name); two optional hook-log fields; the `hippo_chip` MCP tool; the `HIPPO_CHIP` variable, and the chip state's `via` and `arm` ([The launcher's variable](#the-launchers-variable)).
 *   **Amended in [coverage.md](coverage.md):**
     *   Goal 2's "`hook prompt --agent opencode|dsh` write none" (OpenCode now writes one for a message with a chip line);
     *   the per-scope table's row for a prompt outside a served workspace, which today "exits right after resolving";
@@ -376,7 +398,7 @@ Chips install as soon as the code is built and the eval ([PR 7](#pr-7-eval-metho
 
 ### How chips' effect is measured
 
-The Scorecard (design to come in `docs/designs/scorecard.md`; [scorecard.md](scorecard.md)) measures chips with a holdout: 1 in N default-picked sessions get the base only, and a kill rule applies. This design builds neither the holdout nor the rule, and doesn't define them; it records the fields the Scorecard reads (`chip` and `chip_via` in the hook log, and the counts in `hippo stats chips`).
+The Scorecard ([scorecard.md](scorecard.md)) measures chips with a holdout: while the person turns it on, half of the sessions whose chip comes from [the launcher's variable](#the-launchers-variable) get the base only, and a rule read after the 1.0 tag decides whether chips stay. This design builds neither the holdout nor the rule; it records the fields the Scorecard reads (`chip` and `chip_via` in the hook log, and the counts in `hippo stats chips`).
 
 ### Rollout and rollback
 
@@ -431,7 +453,7 @@ The Scorecard (design to come in `docs/designs/scorecard.md`; [scorecard.md](sco
 
 *   **The idea.** An environment variable or argument the launcher sets.
 *   **For it.** No prompt parsing, and it would reach Cursor and dsh.
-*   **Why it lost for now.** The launchers in use (T3 Code) don't set one per thread. Worth revisiting for Cursor and dsh.
+*   **First rejected** because the launchers in use set no environment per thread. **Now taken up** as [the launcher's variable](#the-launchers-variable), for the Scorecard's holdout: a launcher can set it per entry, and the `chip:` line stays the person's override. It still reaches only agents with a prompt hook, not Cursor or dsh.
 
 ### The person edits chips only in their own editor
 
@@ -596,6 +618,8 @@ Nothing calls this code yet, so the hook path is untouched.
 | X | over cap | start block, then that miss line | X | `X` / `over-cap` |
 | X | not regular, empty or not UTF-8 | start block, then that miss line | X | `X` / `unreadable` |
 | X | (any), and the claim is already taken | nothing, as today | X | as today |
+| held out (no chip, `arm: holdout`) | (any) | start block, then the holdout note | unchanged | (absent) / `held-out`, `arm: holdout` |
+| a miss (no chip, no arm) | (any) | today's start block | unchanged | (absent) |
 | (any) | (any), from a sub-agent | as today | unchanged | (absent) |
 
 Gemini CLI restores on `resume`, as Codex does. At a start, Claude Code output is `Raw` unless a chip or a miss line was added; then it is `ClaudeJson`.
