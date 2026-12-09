@@ -1,9 +1,10 @@
 name: compat
 
 # An older hippo must still read the index a newer one writes, and the other
-# way round (scripts/compat-check.sh). The older hippo is the v0.8.6 release,
-# fetched from this repository's release by a pinned URL and sha256. When 0.9.0
-# ships, add it as a second old version.
+# way round (scripts/compat-check.sh). Each older hippo is a release's x86_64
+# Linux binary, fetched from this repository's release by a pinned URL and
+# sha256: 0.8.6, the last release before the 1.0 work, and 0.9.0. Add each new
+# release to the matrix when it ships.
 
 on:
   pull_request:
@@ -34,13 +35,21 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  OLD_VERSION: 0.8.6
-  OLD_ASSET: hippo-0.8.6-x86_64-unknown-linux-musl.tar.gz
-  OLD_SHA256: 2d85c3861ad5ee67ed2c16a92f06c7e8e322d2bae3d43aa7a5d82d9160c39a8a
-
 jobs:
   index:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - old: 0.8.6
+            sha256: 2d85c3861ad5ee67ed2c16a92f06c7e8e322d2bae3d43aa7a5d82d9160c39a8a
+          - old: 0.9.0
+            sha256: d433ac2c7aa587a9031f835cdcaede5560ee814ec1e263870cee14579c6b006d
+    name: index (${{ matrix.old }})
+    env:
+      OLD_VERSION: ${{ matrix.old }}
+      OLD_ASSET: hippo-${{ matrix.old }}-x86_64-unknown-linux-musl.tar.gz
+      OLD_SHA256: ${{ matrix.sha256 }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
