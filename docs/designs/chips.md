@@ -70,7 +70,7 @@ The maintainer's files are private; only their shape and counts are given here.
 ## Open Questions
 
 *   **Does the agent ask for its chip often enough?** The split test delivered every chip. Goal 4's rerun measures the ask rate; below the bar in [PR 7](#pr-7-eval-method-and-harness-for-chips-against-the-full-instruction-file), the next design is the [word and file-type fallback](#words-or-file-types-pick-the-chip).
-*   **Claude Code's limit on hook output.** No document in this repository cites it. PR 4 cites it before merge and checks the chip cap against it.
+*   **Claude Code's limit on hook output.** Answered by PR 4: [10 000 characters per string](#claude-codes-output-limit). It changes what the budgets below do on Claude Code.
 *   **The first OpenCode version with the plugin `prompt` hook.** OpenCode 2.5.0 has it ([OpenCode](#opencode)); PR 5 finds the first version that does, from OpenCode's source, and the plugin's README states it.
 
 ## Technical Plan
@@ -151,7 +151,7 @@ The hook log's `chip` field holds the chip's name when the chip exists, and is a
 
 A chip that was never delivered leaves no state, so a later prompt naming it delivers it. Loading late is allowed; changing a chip is not.
 
-**Output.** Whenever the chip step adds anything, Claude Code gets JSON (`additionalContext` for the model, `systemMessage` for a miss); Codex gets `additionalContext`, as today. The chip's size is taken off the budget today's compile is given, so today's notes give way first and the chip is never cut; the log's existing `notes` field shows what was given, and no field changes meaning. Codex has no output cap to meet, because hippo installs its hooks with `additionalContextLimit: 0` (`crates/hippo-core/src/hooks.rs`).
+**Output.** Whenever the chip step adds anything, Claude Code gets JSON (`additionalContext` for the model, `systemMessage` for a miss); Codex gets `additionalContext`, as today. The chip's size is taken off the budget today's compile is given (on Claude Code, off the smaller of that budget and its 10 000-character limit, [below](#claude-codes-output-limit)), so today's notes give way first and the chip is never cut; the log's existing `notes` field shows what was given, and no field changes meaning. Codex has no output cap to meet, because hippo installs its hooks with `additionalContextLimit: 0` (`crates/hippo-core/src/hooks.rs`).
 
 ### Misses
 
@@ -428,9 +428,10 @@ Nothing calls this code yet, so the hook path is untouched.
 | `crates/hippo-core/src/coverage.rs`, `crates/hippo/src/cmd/doctor/coverage.rs` | While `$HIPPO_HOME/chips/` exists, `doctor --coverage` names the Claude Code profiles whose `hooks::status_all` row is `RowState::RulesOnly` or `RowState::Plugin`, as "chips: by asking only". In JSON this is `chips_ask_only: ["<profile>"]`, with `skip_serializing_if` for an empty list, so the output without the folder is unchanged. |
 | `docs/designs/coverage.md` | The second and third amendments in [Formats this touches](#formats-this-touches), and the two log fields, with a link here. The OpenCode amendment waits for PR 5. |
 | `docs/is-it-safe.md` | The session-start paragraph names `hook-state/chips/<id>.json` (the session's chip, kept 90 days). The hook-log paragraph names the `chip` and `chip_via` fields. |
-| `crates/hippo/tests/delivery.rs` | • Every row of the chip-step table and of the restore table below, both outside any workspace and inside a served one.<br>• A `locate()` timeout and a config error each still deliver the chip, with `why` set.<br>• On restore, a start block that fails `OverBudget` delivers the chip alone.<br>• Two hook copies on one prompt deliver once.<br>• A sub-agent gets nothing, an excluded profile gets nothing, and `clear` restores nothing.<br>• Codex's JSON, and Claude Code's `ClaudeJson` with and without `systemMessage`.<br>• A chip plus a full block: at a prompt the notes give way first; at a start the block is whole and the chip follows. |
-| `crates/hippo/tests/delivery.rs`, `crates/hippo/tests/coverage.rs` (no folder) | **Unchanged when off.**<br>• Every existing test in both files passes unedited; the PR's diff changes no existing test body.<br>• A new test runs each hook command without the chips folder, and asserts three things:<br>  1.  no `hook-state/chips/` file appears;<br>  2.  `hook-state/claims/` holds what it holds before this PR (a claim for a start and for a served prompt, nothing for a prompt outside a served workspace);<br>  3.  no log line has a `chip` or `chip_via` key. |
-| `crates/hippo/tests/coverage.rs` | Log lines carry `chip` and `chip_via` and never the prompt text, checked with a marker string in the prompt. A typed name that is no chip never appears. |
+| `crates/hippo/tests/hook_chips.rs` (new) | The hook's end-to-end tests live in `cli.rs`, and `delivery.rs` tests the hooks' view model, so the chip tests are their own file, run on the binary. It holds:<br>• Every row of the chip-step table and of the restore table below, both outside any workspace and inside a served one.<br>• A `locate()` timeout and a config error each still deliver the chip, with `why` set.<br>• On restore, a start block that fails `OverBudget` delivers the chip alone.<br>• Two hook copies on one prompt deliver once.<br>• A sub-agent gets nothing, an excluded profile gets nothing, and `clear` restores nothing.<br>• Codex's JSON, and Claude Code's `ClaudeJson` with and without `systemMessage`.<br>• A chip plus a full block: at a prompt the notes give way first; at a start the block is whole and the chip follows. |
+| `crates/hippo/tests/hook_chips.rs` (no folder) | **Unchanged when off.**<br>• Every existing test in `cli.rs`, `coverage.rs` and `delivery.rs` passes unedited; the PR's diff changes no existing test body.<br>• A new test runs each hook command without the chips folder, and asserts three things:<br>  1.  no `hook-state/chips/` file appears;<br>  2.  `hook-state/claims/` holds what it holds before this PR (a claim for a start and for a served prompt, nothing for a prompt outside a served workspace);<br>  3.  no log line has a `chip` or `chip_via` key. |
+| `crates/hippo/tests/hook_chips.rs` | Log lines carry `chip` and `chip_via` and never the prompt text, checked with a marker string in the prompt. A typed name that is no chip never appears. |
+| `crates/hippo/tests/coverage.rs` | One new test: `doctor --coverage` names a profile with only the rules-only hook while the chips folder exists, in JSON and in text, and not without it. |
 | `scripts/setup-e2e/run.sh` | For Claude Code and Codex, a fixture chip holding a marker string, and a first prompt `chip: e2e`. The check passes when the stub model's first request carries the marker (`first_request`, then `grep`, as the existing checks do) and `hook_lines` finds `chip_via: "named"`. The models there are stubs, so the check reads what the agent sent, not what it answered. |
 | PR description, then `budgets.toml` once [Stage 8](../plan-1.0.md#stage-8-speed) lands | p50 and p99 for the prompt hook in three cases: no folder; a folder and no chip line; a chip line. Each is measured before and after, on the maintainer's machine. |
 
@@ -449,12 +450,18 @@ Nothing calls this code yet, so the hook path is untouched.
 
 Gemini CLI restores on `resume`, as Codex does. At a start, Claude Code output is `Raw` unless a chip or a miss line was added; then it is `ClaudeJson`.
 
-**Claude Code's output limit.** PR 4 cites Claude Code's limit on hook output ([Open Questions](#open-questions)). Two cases must fit under it:
+### Claude Code's output limit
 
-*   a start block at the default budget (25 600 bytes) plus a full chip's bytes;
-*   a prompt's output, which stays within its budget.
+Claude Code takes at most **10 000 characters** from one string of a hook's output (`additionalContext` and `systemMessage` are measured one by one, and plain stdout whole). A longer string is saved to a file in the session's folder, and the agent gets the file's path and the first 2 000 characters. The limit has no setting. Source: Claude Code's hooks reference (`code.claude.com/docs/en/hooks`), read on 2026-12-10. Codex has no such limit here ([The prompt hook](#the-prompt-hook)).
 
-If either doesn't fit, PR 4 stops and this design changes. The 9 000-byte chip cap stays one constant, and is not lowered per host.
+This is the check the first draft of this design asked PR 4 to make, and it fails as written: a start block at the default budget (25 600 bytes) plus a 9 000-byte chip is more than 10 000 characters, and so is a prompt's output at its own default budget. Today's start block is already spilled to a file when it is over the limit. So that a chip is not itself spilled into a preview, the design changes in three ways, for Claude Code only. The chip cap stays one constant, 9 000 bytes, and is not lowered per host.
+
+*   **A prompt that adds a chip** gives today's steps the smaller of their budget and 10 000 bytes, less the chip's bytes and the blank line after them. With a 9 000-byte chip, the notes get at most about 980 bytes; a smaller chip leaves more. The notes give way, and the chip is never cut. A prompt with no chip line keeps today's budget.
+*   **A start that restores a chip** gives the rules and the ask the same reduced budget. They give way entirely when the chip is large. The required parts of the start block are never trimmed ([PR 4](#pr-4-hook-deliver-and-restore-chips)), so a restore whose required parts alone pass 10 000 characters is spilled to a file as it is today, chip included.
+*   **A miss line** is short and adds no reduction.
+
+The log doesn't record that a string passed the limit; `hippo stats chips` can't see it. PR 4 states this as a known gap.
+
 
 ### PR 5: `opencode: name and restore chips through the plugin` (stacked on PR 4)
 
