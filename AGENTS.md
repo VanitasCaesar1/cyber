@@ -8,7 +8,7 @@
 - Redact on ingest: tokens, keys and personal data never enter the index. Every adapter ships with a redaction test.
 - Packs do not execute. A pass may read only what its `reads` declares; the loader enforces it.
 - Never copy private data, transcripts or notes from any other project into this repository, including as test fixtures.
-- The desktop app (1.1, [`docs/designs/desktop.md`](docs/designs/desktop.md)) follows [The app's interface](CONTRIBUTING.md#the-apps-interface) in `CONTRIBUTING.md`.
+- The desktop app (1.0, [`docs/designs/desktop.md`](docs/designs/desktop.md)) follows [The app's interface](CONTRIBUTING.md#the-apps-interface) in `CONTRIBUTING.md`.
 - Keep `README.md` honest about status.
 
 ## Git and GitHub
