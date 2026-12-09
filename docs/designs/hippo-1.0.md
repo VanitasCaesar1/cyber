@@ -847,7 +847,7 @@ hippo becomes Cyber in 1.0 and keeps every feature ([decisions 3 and 16](#revisi
 
 *   **Two phases** ([decision 17](#revision-record)). In 1.0, the name; in 1.x, the binary.
 *   **In 1.0, `cyber` is a link to the real `hippo`,** made beside it by every install channel, so either name runs the same program and every hook keeps naming the file it named. No agent's settings change.
-*   **No home moves.** `CYBER_HOME` is read first and `HIPPO_HOME` still works. With neither set, a set-up `~/.cyber` is used, then a set-up `~/.hippo`, else `~/.cyber`: an existing install stays on `~/.hippo`, and a new one gets `~/.cyber` and keeps it.
+*   **No home moves.** `CYBER_HOME` is read first and `HIPPO_HOME` still works. With neither set, `~/.hippo` is used if it is set up (it holds `config.toml` or `guard/machine.toml`), else `~/.cyber`: an existing install stays on `~/.hippo` whatever appears in `~/.cyber`, a new one gets `~/.cyber`, and the guard keeps an agent from creating the other home.
 *   **Old transcripts still match,** with the same counts. Every place that finds hippo's own hooks, tool calls or output in a transcript accepts both names, for good, the guard's self-protection included, before the link ships.
 *   **Text.** The docs, the app and the CLI run as `cyber` say Cyber. Text meant for agents (start blocks, refusals, chip lines, MCP output) keeps saying `hippo` through 1.x, so people's allow rules keep matching.
 *   **MCP is unchanged in 1.0.** In 1.x, an explicit `--names cyber` flag in a client's entry serves `cyber_*` tools.

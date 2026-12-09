@@ -107,7 +107,7 @@ One pull request at a time on `main`, each rebased and green before the next. CI
 | 4 | A2 | #230 | Search (⌘K) | A1 | The app's search tests, renders | 11 Dec |
 | 5 | A3 | #231 | Settings, read only, each change copying its command | A2 | Renders; every row's command exists in the CLI | 11 Dec |
 | 6 | R1 | | One list of hippo's names; every detector accepts both | `rename.md` | Old- and new-name transcript fixtures for each detector | 11 Dec |
-| 7 | R2 | | `CYBER_HOME`; an existing home stays where it is, a new one is `~/.cyber` | R1 | The home table test in Rust and in each plugin | 11 Dec |
+| 7 | R2 | | `CYBER_HOME`; a set-up `~/.hippo` stays the home, a new one is `~/.cyber`; the guard keeps agents from creating the other home | R1 | The home table test in Rust and in each plugin, stray-file cases included | 11 Dec |
 | 8 | W1 | | The write path | the amendment | Its tests, including an agent marker refused | 11 Dec |
 | 9 | S3 | | `hippo stats scorecard`: the model, by chip | `scorecard.md`, C6 | Scorecard PR 3's fixture log | 11 Dec |
 | 10 | S4 | | Arms and the holdout in the hook, `scorecard.holdout_every` | S3 | Every row of "What each arm gets"; byte-identical start blocks at rate 0; setup-e2e | 11 Dec |
@@ -116,7 +116,7 @@ One pull request at a time on `main`, each rebased and green before the next. CI
 | 13 | C5 | | chips.md PR 5: OpenCode names and restores chips | #224 | The plugin's `npm test` | 11 Dec |
 | 14 | S2 | | The launcher's variable, `CYBER_CHIP` | S4, R1 | Scorecard PR 2's setup-e2e case | 11 Dec |
 | 15 | R5 | | The plugins find the home by the rule and say Cyber; ids, commands and tool names unchanged | R2 | Each plugin's `npm test`; the home table | 12 Dec |
-| 16 | R3 | | A `cyber` link beside `hippo` in `install.sh`, the archive and the formula | R1, R2 | Byte-identical agents' settings across the upgrade; setup-e2e's upgrade and rollback cases from 0.9.0 | 12 Dec |
+| 16 | R3 | | A `cyber` link beside `hippo` in `install.sh`, the archive and the formula; `schedule` and `setup` write the stable `hippo` path; `install.sh` adopts only folders it wrote and removes `cyber` before any downgrade | R1, R2 | Byte-identical settings with every writer run through `cyber`; setup-e2e's upgrade, and rollback from an upgraded and a new install | 12 Dec |
 | 17 | AR | | The app's build in `release.yml`: an unsigned zip, or Developer ID signed if the certificate is ready | A0 | The tag job's dry run on a branch | 12 Dec |
 | 18 | R6 | | The name in text: the docs site, README, the brand, CLI output run as `cyber` (agent-facing text keeps `hippo`); `publish = false` everywhere | every user-facing PR above | `crates/hippo/tests/docs_current.rs`; the release check | 12 Dec |
 | 19 | REL | | Version 1.0.0, CHANGELOG, README's status | all above | The release check | 12 Dec |
@@ -258,9 +258,9 @@ Provisional until Stage 8's baseline (1.x) confirms or replaces each one.
 | ID | What | Waits for | Proof | State |
 |---|---|---|---|---|
 | R1 | `names.rs`; every detector, the guard's self-protection included, accepts both names, with the same counts for past sessions | `rename.md` | Old- and new-name fixtures for each detector; the counts fixture; the source check | 1.0 |
-| R2 | `CYBER_HOME`, then `HIPPO_HOME`, then a set-up `~/.cyber`, then a set-up `~/.hippo`, else `~/.cyber` | R1 | The home table, in Rust and in each plugin's tests | 1.0 |
+| R2 | `CYBER_HOME`, then `HIPPO_HOME`, then `~/.hippo` if set up (`config.toml` or `guard/machine.toml`), else `~/.cyber` | R1 | The home table, in Rust and in each plugin's tests | 1.0 |
 | R5 | The plugins find the home by the rule and say Cyber; ids, commands and tool names unchanged | R2 | `npm test` in each plugin; the home table | 1.0 |
-| R3 | A `cyber` link beside the real `hippo` in `install.sh`, the archive and the formula | R1, R2 | Byte-identical settings across the upgrade; setup-e2e's upgrade and rollback cases | 1.0 |
+| R3 | A `cyber` link beside the real `hippo` in `install.sh`, the archive and the formula; the stable path in `schedule` and `setup`; downgrades remove `cyber` first | R1, R2 | Byte-identical settings with every writer run through `cyber`; setup-e2e's upgrade and rollback cases | 1.0 |
 | R6 | The name in text and docs; agent-facing text keeps `hippo`; `publish = false` | the rest | `docs_current.rs`; the release check | 1.0 (its docs, cut 6) |
 | Phase 2 | The real binary `cyber` with a `hippo` link, the crates, `hooks install --name cyber` (Codex only with a trust step), MCP's `--names` flag | 1.0, its own review | rename.md's phase 2 | 1.x |
 
