@@ -26,7 +26,7 @@ What changes for that person, in 1.0:
 *   **Instructions by kind of work.** The person splits their instruction file into a short base and one *chip* per kind of work; hippo gives a session the chip it names, or the one the agent asks for, and keeps it through compaction ([chips.md](chips.md)). Only the person saves a chip, with a command an agent can't run or in the app's *Loadout*. Chips are off until the person creates the chips folder.
 *   **A way to tell whether chips help.** The *Scorecard*'s holdout gives 1 in N sessions the base alone and records each session's arm; `hippo stats scorecard` counts corrections by chip ([scorecard.md](scorecard.md)). Its kill rule is fixed before its window, which opens after the tag.
 *   **hippo seen and set without the terminal.** A desktop app for macOS: Home (a dashboard), Search, Settings and the Loadout. Every change it makes is also a CLI command.
-*   **A new name.** hippo becomes Cyber. The command is `cyber`, and `hippo` keeps working through 1.x; an existing home stays where it is ([rename.md](rename.md)).
+*   **A new name.** hippo becomes Cyber. In 1.0, `cyber` is a command beside `hippo`, the docs and app say Cyber, and no agent's settings change; the binary itself is renamed in 1.x. An existing home stays where it is ([rename.md](rename.md), [decision 17](#revision-record)).
 
 In 1.x, designed here and built after the tag:
 
@@ -52,7 +52,7 @@ Each one is written and reviewed before its code. The [Detailed Implementation P
 | 1 | [`coverage.md`](coverage.md) | Every hook run logged, `hippo doctor --coverage`, hooks installed for every profile and agent, resolving each session to its repository. | 1.0 | Approved, built |
 | 2 | `one-memory.md` | One home per person, with repositories as scopes; workspaces as optional notes. | 1.x | Planned |
 | 2a | `home-merge.md` | Merging today's separate homes into one, with a dry run, a snapshot and an undo; and whether an existing `~/.hippo` then moves to `~/.cyber`. | 1.x | Planned |
-| 2b | [`rename.md`](rename.md) | hippo becomes Cyber with no home moved: the binary with `hippo` linked to it, `CYBER_HOME` with `HIPPO_HOME` still read, every detector accepting both names, the hooks, MCP, the plugins, the release artefacts, the docs and the crates. | 1.0 | Draft, in review |
+| 2b | [`rename.md`](rename.md) | hippo becomes Cyber with no home moved. Phase 1: `cyber` linked to the real `hippo`, `CYBER_HOME` with `HIPPO_HOME` still read, every detector accepting both names, the plugins' home rule, the docs and the brand. Phase 2: the binary, the crates, the hook repoint and MCP's names. | 1.0 (phase 1), 1.x (phase 2) | Second revision, in review |
 | 3 | `lesson-gates.md` | Group A: the digest, the in-session keep, one set of verbs. Groups B and C: memory sources as context, and which lessons are kept without a person. | 1.x | Planned |
 | 4 | `first-run.md` | One command from install to the first kept rule, drafted from the history already on the machine; the same flow in the app. | 1.x | Planned |
 | 5 | [`cuts.md`](cuts.md) | Removing `hippo-feed`, the first app, `card` and `hippo view`; freezing packs and the registry. | 1.0, and `hippo view` in 1.x | Merged; built but for `hippo view` |
@@ -89,6 +89,7 @@ Decisions the maintainer made after the second review, in order. Each says what 
 | 14 | 2026-12-10 | **1.0 is tagged by 12 December 2026.** Neither reading, Goal 1's 14 days nor the Scorecard's verdict gates it; each is published later as a report. The [plan](../plan-1.0.md#the-two-days) gives the order of the pull requests, the gates and a cut list. | The plan's tag on 7 January 2027 and its install points before the tag | The maintainer wants 1.0 out with chips and the new name. Nothing measured over weeks can be measured in two days, so nothing measured over weeks gates it. The cost: 1.0 ships before any evidence, of delivery at 99% included, and `README.md` says so until the reports land. |
 | 15 | 2026-12-10 | **1.0's scope:** chips; the person-only chip write path (an amendment to [chips.md](chips.md)); the Scorecard's holdout, its logging and `stats` by chip, with the verdict read later (too few sessions means no verdict); the Rune app with Home, Search, Settings and the Loadout, unsigned unless a Developer ID certificate is available; the rename. **To 1.x:** one memory and the home merge (with any move to `~/.cyber`), the lesson gates (group A included), the first run, backup, memory items, keeping rules without the person, the speed budgets, the menu-bar item, Activity, `npx` and notarisation. | 7's scope; Goals 3, 7 and 12 in 1.0; the app's Welcome and Memory screens in 1.0; 13's timing | What two days can hold, with design review kept for every hook and write path (9). Each moved stage keeps its design and its order in 1.x ([plan-1.0.md](../plan-1.0.md#1x-in-order)). The cost: 1.0 doesn't fix the split memory (problem 2) or the pile-up of rules (problem 5), and its app can't set hippo up. |
 | 16 | 2026-12-10 | **The rename moves no home.** An existing `~/.hippo` is used as it is, and a new install gets `~/.cyber`; `CYBER_HOME` is read first and `HIPPO_HOME` still works ([rename.md](rename.md#the-home)). | 3's "lands with the home merge", Goal 15's migration | With the home merge in 1.x, moving the home in 1.0 would be a second migration of the person's real memory, with no backup behind it, in two days. Leaving the home where it is keeps the rename to names. |
+| 17 | 2026-12-10 | **The rename comes in two phases.** 1.0 keeps `hippo` as the real binary and adds `cyber` as a link to it; no hook, guard or MCP entry changes, and text meant for agents keeps saying `hippo`. The real binary, the crates, moving entries to `cyber` and MCP's new names are 1.x ([rename.md](rename.md#phase-2-in-1x-the-binary)). | 3's "the command is `cyber`" in 1.0; the first draft of rename.md | A fresh-context review of rename.md found that rewriting entries drops Codex's hook trust, that the way back could leave a fail-closed guard naming a deleted file, and that agent-facing `cyber` text breaks allow-lists. Each has a fix, but not with its proof in two days. |
 
 This revision also writes in what [coverage.md](coverage.md#where-this-departs-from-the-parent-design) and the 1.0 plan settled since the second review: automated sessions are rated outside the 99%; the hook log is kept 105 weeks; a session's scope lives in an added index table, so one memory needs no index format 3; only `.claude/settings.local.json` copies of the hooks are removed, and `.claude/settings.json` copies are listed; Goal 1's 14 days are counted from the install that put coverage on the machine, and are reported rather than gating the tag; and Goal 8's method is fixed before its data. Where coverage.md departs from this design in anything else, coverage.md wins for Stage 1.
 
@@ -225,8 +226,8 @@ Each goal has a measure. A goal is met when the measure holds on the maintainer'
     *   **Measure, at the tag:** chips.md's goals, and start blocks byte for byte 0.9.0's with no chips folder, and with the holdout at 0.
     *   **Measure, after the tag:** chips' eval against the full instruction file passes before the maintainer turns chips on; then the Scorecard's kill rule, fixed before its window: if chip sessions don't show at least 20% fewer corrections than held-out sessions after four weeks, chips go back to being a text file ([scorecard.md](scorecard.md#the-kill-rule)). Too few held-out sessions means no verdict. The verdict is published either way.
 15. **The rename loses nothing. (1.0)**
-    *   **What it means:** across the upgrade, every hook, plugin, MCP client and schedule keeps working, the guard's pre-tool hook included; after `cyber hooks install --all`, every hook names `cyber`; `hippo` and `HIPPO_HOME` keep working through 1.x; transcripts written before the rename are still recognised; no home moves.
-    *   **Measure:** [rename.md's tests](rename.md#tests-that-prove-old-installs-keep-working): an end-to-end upgrade from a 0.9.0 install with hooks in two profiles and Codex and the guard set to fail closed, in which no session misses its start block and no tool call is refused, and a rollback to 0.9.0; old- and new-name fixtures for every detector.
+    *   **What it means:** across the upgrade, every hook, plugin, MCP client and schedule keeps working, the guard's pre-tool hook included; in 1.0 no agent's settings change, and `cyber` runs the same program as `hippo`; `hippo` and `HIPPO_HOME` keep working through 1.x; transcripts written before the rename are still recognised; no home moves.
+    *   **Measure:** [rename.md's tests](rename.md#tests-that-prove-old-installs-keep-working): every agent's settings byte-identical across the upgrade; an end-to-end upgrade from a 0.9.0 install with hooks in two profiles and Codex and the guard installed and set to fail closed, with a control that shows the guard live, in which no session misses its start block and no tool call is refused; a rollback to 0.9.0; old- and new-name fixtures for every detector, and unchanged counts for past sessions.
 
 --------------------------------------------------------------------------------
 
@@ -519,7 +520,7 @@ Besides `$HIPPO_HOME`, the backup holds, for each workspace, its per-person `.hi
     *   its kept rules and its per-person files.
 
     It does not merge the index: the merged home re-ingests. Sessions that exist only in the other home's index (their transcript is gone) are copied row by row, so none is lost. It has a `--dry-run` that lists every change, the duplicates included. It writes a snapshot of both homes to `home-merge/` first, and `hippo home merge --undo` restores them.
-*   **Whether to move to `~/.cyber`.** 1.0's rename leaves an existing `~/.hippo` where it is ([decision 16](#revision-record)). `home-merge.md` decides whether the merge also moves the merged home to `~/.cyber`; if it does, it merges every home it finds into the new one, then repoints hooks, plugins, MCP clients and the schedule, so one snapshot and one undo cover both, and `rename.md`'s home rule then finds `~/.cyber` because `~/.hippo` is gone. Until backup lands, the snapshot is the only copy hippo makes, so the merge asks the person to copy their homes to another disk first, refuses to start without the free space for the snapshot, and keeps it until the person removes it.
+*   **Whether to move to `~/.cyber`.** 1.0's rename leaves an existing `~/.hippo` where it is ([decision 16](#revision-record)). `home-merge.md` decides whether the merge also moves the merged home to `~/.cyber`; if it does, it merges every home it finds into the new one, then repoints hooks, plugins, MCP clients and the schedule (Codex's hooks only with the trust step of rename.md's phase 2, since a changed hook loses Codex's trust), so one snapshot and one undo cover both, and `rename.md`'s home rule then finds `~/.cyber`, which it checks first. Until backup lands, the snapshot is the only copy hippo makes, so the merge asks the person to copy their homes to another disk first, refuses to start without the free space for the snapshot, and keeps it until the person removes it.
 
 ### Lessons without a person (`lesson-gates.md`)
 
@@ -844,13 +845,15 @@ Together, the parts that give each session the right instructions for its work (
 
 hippo becomes Cyber in 1.0 and keeps every feature ([decisions 3 and 16](#revision-record)). [rename.md](rename.md) decides each name and the upgrade's order; here is the summary.
 
-*   **The binary is `cyber`.** Every install channel also puts a `hippo` link to it beside it, kept through 1.x, so every hook that names `hippo` keeps running the new binary.
-*   **No home moves.** `CYBER_HOME` is read first and `HIPPO_HOME` still works; with neither set, an existing `~/.hippo` is used as it is, and a new install gets `~/.cyber`.
-*   **Old transcripts still match.** Every place that finds hippo's own hooks, tool calls or output in a transcript accepts both names, for good, the guard's self-protection included.
-*   **Hooks are repointed, never removed first.** `cyber hooks install --all` points every hook entry, the guard's included, at `cyber`; an entry only stops naming `hippo` once `cyber` is there to run it.
-*   **MCP:** tools are `cyber_*` for a server registered as `cyber`, and stay `hippo_*` for an existing entry that runs `hippo`, so the clients' allow-lists keep matching.
-*   **Kept on purpose:** the `HIPPO_V1` file contract, the workspace's `.hippo/` folder and `hippo.toml`, the launchd labels and the plugins' install ids. Each is a contract with files or settings already on people's machines.
-*   **The crates** become `cyber-*`, with `publish = false`. The repository is renamed, and GitHub redirects the old name.
+*   **Two phases** ([decision 17](#revision-record)). In 1.0, the name; in 1.x, the binary.
+*   **In 1.0, `cyber` is a link to the real `hippo`,** made beside it by every install channel, so either name runs the same program and every hook keeps naming the file it named. No agent's settings change.
+*   **No home moves.** `CYBER_HOME` is read first and `HIPPO_HOME` still works. With neither set, a set-up `~/.cyber` is used, then a set-up `~/.hippo`, else `~/.cyber`: an existing install stays on `~/.hippo`, and a new one gets `~/.cyber` and keeps it.
+*   **Old transcripts still match,** with the same counts. Every place that finds hippo's own hooks, tool calls or output in a transcript accepts both names, for good, the guard's self-protection included, before the link ships.
+*   **Text.** The docs, the app and the CLI run as `cyber` say Cyber. Text meant for agents (start blocks, refusals, chip lines, MCP output) keeps saying `hippo` through 1.x, so people's allow rules keep matching.
+*   **MCP is unchanged in 1.0.** In 1.x, an explicit `--names cyber` flag in a client's entry serves `cyber_*` tools.
+*   **In 1.x,** the real binary becomes `cyber` with a `hippo` link, the crates become `cyber-*`, and an explicit command moves entries to `cyber`; Codex's only with a trust step, since a changed hook loses Codex's trust.
+*   **Kept on purpose:** the `HIPPO_V1` file contract, the workspace's `.hippo/` folder and `hippo.toml`, `hippo-guard` blocks and `hippo:lesson` markers, the launchd labels, the plugins' install ids and `HIPPO_RUNNER`. Each is a contract with files, settings or processes already on people's machines.
+*   **The repository** can be renamed before or after the tag: 1.0 ships with the old URLs, which GitHub redirects once the new name exists. Every crate gets `publish = false` in 1.0.
 
 ### Formats and versions
 
@@ -1241,7 +1244,7 @@ Each entry gives what the option offered, what it cost, and why it was not chose
 | An agent drives the app | A person-only action without the person | Confirmation sheets with a non-default button, refusal under an agent marker or headless, no URL scheme; residual risk named | `desktop.md` |
 | A secret slips past redaction | It reaches the index, a lesson, or a model prompt | Fuzzing the redactor; `forget` and its backup rewrite; the security page states the limit | `backup.md` |
 | The home merge (1.x) loses part of a real memory before backup exists | Rules, lessons or deleted sessions lost on the maintainer's machine | A copy of every home to another disk first, a snapshot, a free-space check, a dry run whose counts must equal the applied counts on copies of the real homes, an undo tested byte for byte, and the snapshot kept until the person removes it | `home-merge.md` |
-| The rename breaks a hook, the guard or a plugin | Sessions lose their memory; with the guard set to fail closed, every tool call is refused | No home moves; a `hippo` link beside `cyber` in every channel; hooks repointed before anything is removed; every detector accepting both names; the upgrade and rollback cases from 0.9.0 in setup-e2e | `rename.md` |
+| The rename breaks a hook, the guard or a plugin | Sessions lose their memory; with the guard set to fail closed, every tool call is refused | In 1.0 no agent's settings change: `cyber` is a link to the real `hippo`; every detector, the guard's self-protection included, accepts both names before the link ships; settings byte-identical across the upgrade, and the upgrade and rollback cases from 0.9.0 in setup-e2e | `rename.md` |
 | Two days are too few | A part ships half built, or unreviewed | A merge order with the core first, a cut list decided in advance, and no merge without an approved design | plan-1.0.md |
 | The app is unsigned | Gatekeeper refuses its first open, and a person has reason to distrust it | `README.md` and the release notes say it is unsigned and how to open it; it can be built from source; notarised in 1.x | `desktop.md` |
 | Chips don't cut corrections | A feature that costs every session reading time and helps nothing | The Scorecard's holdout and the kill rule, fixed before its window | `scorecard.md` |
@@ -1308,7 +1311,7 @@ Each entry gives what the option offered, what it cost, and why it was not chose
     *   **The `Unknown` fallback** ships first, with Stage 1 ([Formats and versions](#formats-and-versions)).
     *   **`[[workspaces]]`.** A 1.0 `config.toml` that still has a single workspace keeps writing the old `workspace` key, so 0.8 can still read it. With two or more workspaces it can't, and `hippo` says so before it writes.
     *   **Home merges (1.x).** `hippo home merge` snapshots both homes first; `--undo` restores them.
-    *   **The rename** changes no format, so a rollback to 0.9.0 is a binary and hook change only ([rename.md](rename.md#rollback)).
+    *   **The rename** changes no format and, in 1.0, no agent's settings, so a rollback to 0.9.0 removes the `cyber` link and then replaces the binary ([rename.md](rename.md#rollback)).
     *   **Index format 3** upgrades in place and is one-way; the upgrade first takes a backup snapshot, or a copy of the index, and a downgrade restores it ([Formats and versions](#formats-and-versions)).
 *   **Each stage has a switch:**
     *   `auto_keep = false`;
@@ -1783,7 +1786,7 @@ Ordered after Stage 2's labelling and before Stage 3, though numbered last ([dec
 
 ### Stage 13: the rename (`rename.md`), in 1.0
 
-Numbered last, like Stage 12, so earlier numbers keep their meaning ([decision 10](#revision-record)). [rename.md](rename.md#rollout) gives its pull requests and their order: first the code learns to accept the new name everywhere (names, the home, hooks, MCP, plugins), with nothing a person sees changing; then the binary and the text change; then, if time allows, the crates.
+Numbered last, like Stage 12, so earlier numbers keep their meaning ([decision 10](#revision-record)). [rename.md](rename.md#rollout) gives its pull requests and their order. In 1.0: the names every detector reads, the home rule, the plugins, then the `cyber` link in every channel, then the text. The binary, the crates, the hook repoint and MCP's names are its phase 2, in 1.x.
 
 ### Verification Plan
 

@@ -3,7 +3,7 @@
 The order, the pull requests and the proof for hippo 1.0, from 10 December 2026 to the tag on 12 December 2026, and the order of what follows in 1.x. hippo is renamed Cyber in 1.0 ([Stage 13](#stage-13-the-rename-in-10)); until the rename lands, this page says hippo. [`docs/designs/hippo-1.0.md`](designs/hippo-1.0.md) says what 1.0 is and why; this page says how it gets built, and is kept current as pull requests land.
 
 *   **Written:** 2026-12-08, after coverage PR 7c (#191) merged. Stages 1 and 6 updated 2026-12-09, after #204.
-*   **Revised:** 2026-12-10, twice. First for decisions 3 to 10 (the rename, chips, the Scorecard and the app join 1.0; the readings no longer hold the tag). Then for decisions 14 to 16: the tag is on 12 December, 1.0 narrows to chips, the Scorecard's holdout, the app's four screens and the rename, and everything else moves to 1.x with its design and its order. The calendar, the install points and the slip rules of the first revision are replaced by [The two days](#the-two-days).
+*   **Revised:** 2026-12-10, three times. First for decisions 3 to 10 (the rename, chips, the Scorecard and the app join 1.0; the readings no longer hold the tag). Then for decisions 14 to 16: the tag is on 12 December, 1.0 narrows to chips, the Scorecard's holdout, the app's four screens and the rename, and everything else moves to 1.x with its design and its order. The calendar, the install points and the slip rules of the first revision are replaced by [The two days](#the-two-days). A third pass followed rename.md's review: 1.0 takes the rename's first phase (the name, with `cyber` a link to the real `hippo`), and the binary's own rename, the crate sweep, the hook repoint and MCP's new names move to 1.x ([decision 17](designs/hippo-1.0.md#revision-record)).
 *   **Kept current by:** the pull request that finishes each item ticks it here.
 *   **Advice:** a fresh-context review of the 1.0 design, the coverage and cuts designs and the code, on 2026-12-08, shaped the order, the splits and the budgets. A second fresh-context review, of this plan's first 2026-12-10 revision, found a calendar that didn't fit, tag gates that couldn't be met and a rename with no way for old installs to keep working; this revision answers each finding that still applies, and the pull request that made it lists the ones the narrower scope makes moot.
 
@@ -62,6 +62,7 @@ The maintainer's decisions, numbered as in [the parent's revision record](design
 14. **1.0 is tagged by 12 December 2026.** Neither reading, Goal 1's 14 days nor the Scorecard's verdict gates it; each is published later as a report.
 15. **1.0's scope:** chips; the person-only chip write path; the Scorecard's holdout, its logging and `stats` by chip, with the verdict read later (too few sessions means no verdict); the Rune app with Home, Search, Settings and the Loadout, unsigned unless a Developer ID certificate is available; the rename. **To 1.x:** one memory and the home merge (with any move to `~/.cyber`), the lesson gates, the first run, backup, memory items, keeping rules without the person, the speed budgets, the menu-bar item, Activity, `npx` and notarisation.
 16. **The rename moves no home** ([rename.md](designs/rename.md)): an existing `~/.hippo` is used as it is; a new install gets `~/.cyber`.
+17. **The rename comes in two phases** ([rename.md](designs/rename.md)): 1.0 keeps `hippo` as the real binary and adds `cyber` as a link to it, changing no agent's settings; the binary, the crates, the hook repoint and MCP's new names are 1.x.
 
 **Proposed by this plan, for the maintainer to confirm** (not yet the maintainer's):
 
@@ -78,16 +79,16 @@ The maintainer's decisions, numbered as in [the parent's revision record](design
 *   **The write path:** the person-only command that saves a chip, from chips.md's amendment.
 *   **The Scorecard's code:** `hippo stats scorecard` by chip (Scorecard PR 3), and the arms and the holdout in the hook (PR 4). Its window opens after the tag, once chips are on, so no verdict is possible before it.
 *   **The app:** Home, Search, Settings and the Loadout, on Rune, for macOS.
-*   **The rename:** the binary, the home variable, every detector, the hooks, MCP, the plugins, the release artefacts, the docs and the brand ([rename.md](designs/rename.md)).
+*   **The rename's first phase:** the name. Cyber in the docs, the app and the brand; `cyber` as a link to the real `hippo` binary in every channel; `CYBER_HOME`, and `~/.cyber` for a new install; every detector knowing both names. No agent's settings change. The binary, the crates, the hook repoint and MCP's new names are the second phase, in 1.x ([rename.md](designs/rename.md)).
 
-About 20 code pull requests and five designs, on top of what has merged. That is two days only because the designs are short, most code is written or small, and the cut list is decided in advance.
+About 18 code pull requests and five designs, on top of what has merged. That is two days only because the designs are short, most code is written or small, and the cut list is decided in advance.
 
 ### Reviews the tag waits for
 
 | Design | Pull request | State on 2026-12-10 | Unblocks |
 |---|---|---|---|
 | This revision (`hippo-1.0.md`, this plan, ROADMAP) | #226 | In review | The scope every other row assumes |
-| `rename.md` | its own, new | In review | R1 to R7 |
+| `rename.md` | #235 | In review, second revision | R1, R2, R3, R5, R6 |
 | `chips.md`'s amendment: the write path | its own, being written | Drafting | W1, L2 |
 | `scorecard.md` | #227 | In review | S2 to S4 |
 | `desktop.md`'s amendment: the Loadout and the 1.0 screens | #228 | In review | L1, L2, the Chips rows in Settings |
@@ -106,35 +107,32 @@ One pull request at a time on `main`, each rebased and green before the next. CI
 | 4 | A2 | #230 | Search (⌘K) | A1 | The app's search tests, renders | 11 Dec |
 | 5 | A3 | #231 | Settings, read only, each change copying its command | A2 | Renders; every row's command exists in the CLI | 11 Dec |
 | 6 | R1 | | One list of hippo's names; every detector accepts both | `rename.md` | Old- and new-name transcript fixtures for each detector | 11 Dec |
-| 7 | R2 | | `CYBER_HOME`; the default home stays where it is | R1 | The home table test in Rust and in each plugin | 11 Dec |
+| 7 | R2 | | `CYBER_HOME`; an existing home stays where it is, a new one is `~/.cyber` | R1 | The home table test in Rust and in each plugin | 11 Dec |
 | 8 | W1 | | The write path | the amendment | Its tests, including an agent marker refused | 11 Dec |
 | 9 | S3 | | `hippo stats scorecard`: the model, by chip | `scorecard.md`, C6 | Scorecard PR 3's fixture log | 11 Dec |
 | 10 | S4 | | Arms and the holdout in the hook, `scorecard.holdout_every` | S3 | Every row of "What each arm gets"; byte-identical start blocks at rate 0; setup-e2e | 11 Dec |
-| 11 | R3b | | `hooks install --all` repoints every entry, the guard's too | R1 | Repoint and idempotence tests; setup-e2e | 11 Dec |
-| 12 | R4 | | MCP: `cyber_*` tools, `hippo_*` under the old name | R1 | Listing and dispatch tests under both names | 11 Dec |
-| 13 | L1 | | The Loadout, reading: the chips, sizes against each agent's limit | #228, A3 | Renders with and without a chips folder | 11 Dec |
-| 14 | L2 | | The Loadout's editor, saving through the write path | W1, L1 | The app has no writer of its own (Goal 13's test); a save equals the CLI's | 11 Dec |
-| 15 | C5 | | chips.md PR 5: OpenCode names and restores chips | #224 | The plugin's `npm test` | 11 Dec |
-| 16 | S2 | | The launcher's variable, `CYBER_CHIP` | S4, R1 | Scorecard PR 2's setup-e2e case | 11 Dec |
-| 17 | R5 | | The plugins run `cyber`, then `hippo`; the home rule; new tool names | R2, R4 | Each plugin's `npm test`; the home table | 12 Dec |
-| 18 | R3a | | The binary is `cyber`, with `hippo` linked to it; `install.sh`, the formula, `release.sh` | R3b, R5 | setup-e2e's upgrade and rollback cases from 0.9.0 | 12 Dec |
-| 19 | AR | | The app's build in `release.yml`: an unsigned zip, or Developer ID signed if the certificate is ready | A0 | The tag job's dry run on a branch | 12 Dec |
-| 20 | R6 | | The name in text: CLI output, the docs site, README, the brand | every user-facing PR above | `crates/hippo/tests/docs_current.rs`; the release check | 12 Dec |
-| 21 | R7 | | The crates renamed by a script, `publish = false` everywhere | R6, nothing else open | The full CI on Linux and macOS | 12 Dec |
-| 22 | REL | | Version 1.0.0, CHANGELOG, README's status | all above | The release check | 12 Dec |
+| 11 | L1 | | The Loadout, reading: the chips, sizes against each agent's limit | #228, A3 | Renders with and without a chips folder | 11 Dec |
+| 12 | L2 | | The Loadout's editor, saving through the write path | W1, L1 | The app has no writer of its own (Goal 13's test); a save equals the CLI's | 11 Dec |
+| 13 | C5 | | chips.md PR 5: OpenCode names and restores chips | #224 | The plugin's `npm test` | 11 Dec |
+| 14 | S2 | | The launcher's variable, `CYBER_CHIP` | S4, R1 | Scorecard PR 2's setup-e2e case | 11 Dec |
+| 15 | R5 | | The plugins find the home by the rule and say Cyber; ids, commands and tool names unchanged | R2 | Each plugin's `npm test`; the home table | 12 Dec |
+| 16 | R3 | | A `cyber` link beside `hippo` in `install.sh`, the archive and the formula | R1, R2 | Byte-identical agents' settings across the upgrade; setup-e2e's upgrade and rollback cases from 0.9.0 | 12 Dec |
+| 17 | AR | | The app's build in `release.yml`: an unsigned zip, or Developer ID signed if the certificate is ready | A0 | The tag job's dry run on a branch | 12 Dec |
+| 18 | R6 | | The name in text: the docs site, README, the brand, CLI output run as `cyber` (agent-facing text keeps `hippo`); `publish = false` everywhere | every user-facing PR above | `crates/hippo/tests/docs_current.rs`; the release check | 12 Dec |
+| 19 | REL | | Version 1.0.0, CHANGELOG, README's status | all above | The release check | 12 Dec |
 
-Then the maintainer upgrades their own machine by [rename.md's steps](designs/rename.md#upgrade-path), checks it (the last gate below), renames the repository (GitHub keeps a redirect) and tags `v1.0.0`.
+Then the maintainer upgrades their own machine by [rename.md's steps](designs/rename.md#upgrade-path), checks it (the last gate below) and tags `v1.0.0`. 1.0 ships with the old repository URLs, so the repository can be renamed before or after the tag; GitHub redirects the old name once the new one exists, and not before.
 
-**Why this order.** Nothing in R1 to R5 changes what a person sees: each makes the code accept the new name before anything uses it, so each can merge early and be reverted alone. R3a and R6 flip the name, so they go last, when the pull requests that add their own strings have merged. R7 touches every file, so it goes when nothing else is open, and is first to be cut. Chips and the Scorecard need nothing from the rename and go first; S4 is the one hook-path change in them, and is inert at rate 0.
+**Why this order.** R1 teaches every detector, the guard's self-protection included, the name `cyber` before R3 ships the link, so no install has a `cyber` its guard doesn't know. R1, R2 and R5 change nothing in any agent, so each can merge early and be reverted alone. R6 goes last, when the pull requests that add their own strings have merged. The binary's own rename, the crate sweep, the hook repoint and MCP's new names are rename.md's phase 2, in 1.x. Chips and the Scorecard need nothing from the rename and go first; S4 is the one hook-path change in them, and is inert at rate 0.
 
 ### What gates the tag
 
 1.  **CI is green** at the tag's commit: `ci.yml` on Linux and macOS (build, lint, test; `deny` and `gitleaks` on Linux; the plugins' tests on both), `compat.yml` against the 0.9.0 release, and the app's workflow on macOS.
 2.  **Every design behind merged code is approved:** chips.md and its amendment, `scorecard.md`, `desktop.md` and its amendment, `rename.md`, and this revision.
 3.  **The release check passes** for 1.0.0.
-4.  **Old installs keep working:** setup-e2e's upgrade case from the 0.9.0 release, with the guard set to `fail = "closed"`, and its rollback case ([rename.md](designs/rename.md#tests-that-prove-old-installs-keep-working)).
+4.  **Old installs keep working:** every agent's settings byte-identical across the upgrade; setup-e2e's upgrade case from the 0.9.0 release, with the guard installed (`--yes`) and set to `fail = "closed"` and a control that shows it live; and its rollback case ([rename.md](designs/rename.md#tests-that-prove-old-installs-keep-working)).
 5.  **Chips and the holdout are inert:** with no chips folder, and with `holdout_every = 0`, start blocks are byte for byte what 0.9.0 gives.
-6.  **The maintainer's machine runs the candidate:** upgraded by rename.md's steps; `cyber hooks status --all` names no `hippo` path; `cyber doctor --coverage --days 1` shows sessions delivered after the upgrade in each hooked agent.
+6.  **The maintainer's machine runs the candidate:** upgraded by rename.md's steps; `hippo hooks status --all` shows every entry as before and `cyber --version` matches `hippo --version`; `cyber doctor --coverage --days 1` shows sessions delivered after the upgrade in each hooked agent.
 7.  **`README.md` says** that 1.0 ships before its readings, that chips are off until the person creates the folder and not yet measured, and that the app is unsigned.
 
 **Not gates:** the readings, Goal 1's 14 days, chips' eval (it gates turning chips on), the Scorecard's window and verdict, notarisation, and Stage 2's labels.
@@ -145,15 +143,16 @@ Then the maintainer upgrades their own machine by [rename.md's steps](designs/re
 
 If the two days run out, these drop in this order. Each one goes to 1.0.1, keeps its design, and saves the time stated.
 
-1.  **R7, the crate sweep** (half a day of CI and conflicts). Nothing a person sees changes; the binary, the package `cyber` and every name a person types are R3a's and R6's.
-2.  **S2, the launcher's variable.** Chips still come by name or by asking; the holdout still holds out default picks the agent asks for.
-3.  **C5, OpenCode's chips.** OpenCode sessions get chips by asking, through the plugin's tools.
-4.  **AR, the app's download.** The app is built from `app/` by hand (`app/README.md`), and the download comes in 1.0.1.
-5.  **L2, the Loadout's editor.** The Loadout reads; chips are saved with the write path's command, which it shows.
-6.  **S4, the holdout.** `stats scorecard` still reports by chip. The window can't open before chips are on, so 1.0.1 loses no data.
-7.  **The repository rename.** It can happen any day after the tag; GitHub redirects both ways meanwhile.
+1.  **S2, the launcher's variable.** Chips still come by name or by asking; the holdout still holds out default picks the agent asks for.
+2.  **C5, OpenCode's chips.** OpenCode sessions get chips by asking, through the plugin's tools.
+3.  **AR, the app's download.** The app is built from `app/` by hand (`app/README.md`), and the download comes in 1.0.1.
+4.  **L2, the Loadout's editor.** The Loadout reads; chips are saved with the write path's command, which it shows.
+5.  **S4, the holdout.** `stats scorecard` still reports by chip. The window can't open before chips are on, so 1.0.1 loses no data.
+6.  **R6's docs,** if R6 runs late: the docs site and README move to the new name in 1.0.1; the CLI's text and `publish = false` stay in 1.0.
 
-**The core is not on the list:** R1 to R4, R3a, R5, R6, W1, C6, S3, A0 to A3 and L1. If one of them misses, the maintainer chooses: tag without it, saying so in `README.md` and the CHANGELOG, or move the date. This plan doesn't choose for them.
+The repository rename isn't on the list: 1.0 ships with the old URLs and doesn't depend on it ([rename.md](designs/rename.md#the-repository-and-its-urls)). The first revision of this plan said GitHub redirects "both ways meanwhile"; it doesn't: a name that doesn't exist yet redirects nowhere.
+
+**The core is not on the list:** R1, R2, R3, R5, W1, C6, S3, A0 to A3 and L1. If one of them misses, the maintainer chooses: tag without it, saying so in `README.md` and the CHANGELOG, or move the date. This plan doesn't choose for them.
 
 ### Install points
 
@@ -172,7 +171,7 @@ These steps need the maintainer's judgement, accounts or private history:
 
 *   **10 Dec:** install 0.9.0 (I0) if not done, and record it; read the five designs.
 *   **11 Dec, by midday:** approve or return each design after its review.
-*   **12 Dec:** upgrade their own machine (I1) and check it; rename the repository; tag and publish the release (the owner's step). If a Developer ID certificate is ready, put it and its password in the release job's protected environment first; otherwise the app ships unsigned.
+*   **12 Dec:** upgrade their own machine (I1) and check it; tag and publish the release (the owner's step). If a Developer ID certificate is ready, put it and its password in the release job's protected environment first; otherwise the app ships unsigned.
 *   **After the tag:** run chips' eval; turn chips on (C) and open the window (W); label the repeats sample (Stage 2) and the Scorecard's sample.
 
 ## How every pull request is held
@@ -258,16 +257,14 @@ Provisional until Stage 8's baseline (1.x) confirms or replaces each one.
 
 | ID | What | Waits for | Proof | State |
 |---|---|---|---|---|
-| R1 | `names.rs`; every detector, the guard's self-protection included, accepts both names | `rename.md` | Old- and new-name fixtures for each detector | 1.0 |
-| R2 | `CYBER_HOME`, then `HIPPO_HOME`; the default home rule | R1 | The home table, in Rust and in each plugin's tests | 1.0 |
-| R3b | `hooks install --all` repoints every hook entry, the guard's too | R1 | Repoint, idempotence and no-duplicate tests; setup-e2e | 1.0 |
-| R4 | MCP tool names by the name the server runs under | R1 | Listing and dispatch tests | 1.0 |
-| R5 | The plugins | R2, R4 | `npm test` in each plugin; the home table | 1.0 |
-| R3a | The binary `cyber`, the `hippo` link, the release artefacts, `install.sh`, the formula | R3b, R5 | setup-e2e's upgrade and rollback cases | 1.0 |
-| R6 | The name in text and docs | the rest | `docs_current.rs`; the release check | 1.0 |
-| R7 | The crates, by a script | R6 | Full CI | 1.0 (cut 1) |
+| R1 | `names.rs`; every detector, the guard's self-protection included, accepts both names, with the same counts for past sessions | `rename.md` | Old- and new-name fixtures for each detector; the counts fixture; the source check | 1.0 |
+| R2 | `CYBER_HOME`, then `HIPPO_HOME`, then a set-up `~/.cyber`, then a set-up `~/.hippo`, else `~/.cyber` | R1 | The home table, in Rust and in each plugin's tests | 1.0 |
+| R5 | The plugins find the home by the rule and say Cyber; ids, commands and tool names unchanged | R2 | `npm test` in each plugin; the home table | 1.0 |
+| R3 | A `cyber` link beside the real `hippo` in `install.sh`, the archive and the formula | R1, R2 | Byte-identical settings across the upgrade; setup-e2e's upgrade and rollback cases | 1.0 |
+| R6 | The name in text and docs; agent-facing text keeps `hippo`; `publish = false` | the rest | `docs_current.rs`; the release check | 1.0 (its docs, cut 6) |
+| Phase 2 | The real binary `cyber` with a `hippo` link, the crates, `hooks install --name cyber` (Codex only with a trust step), MCP's `--names` flag | 1.0, its own review | rename.md's phase 2 | 1.x |
 
-**Done when:** the gates' upgrade and rollback cases pass, and the maintainer's own upgrade leaves no hook naming `hippo` and no gap in a day's coverage.
+**Done when:** the gates' upgrade and rollback cases pass, and the maintainer's own upgrade leaves every agent's settings as they were, `cyber` and `hippo` the same program, and no gap in a day's coverage.
 
 ## Stage 6: cuts
 
@@ -304,14 +301,15 @@ A 1.0.x report four weeks after 1.x's one memory is installed. The 100 labelled 
 Each stage keeps its design (to be written) and its pull requests below, and is approved before its code. The order:
 
 1.  **Stage 3, one memory and the home merge,** with the move of an existing `~/.hippo` to `~/.cyber` if `home-merge.md` keeps it, and the launchd labels renamed with it.
-2.  **Stage 4's group A, the lesson gates for the person:** the digest, the in-session keep, one set of verbs; with the rules cache (8.4's first step) before 4.2.
-3.  **Stage 5, the first run:** 5.1 to 5.4, then the app's Welcome and Memory screens on them, then 5.5 to 5.8.
-4.  **Stage 10's 1.x part:** notarisation and stapling, the bundled CLI with `format.json`, the cask and `hippo app install`, Activity and the menu-bar item.
-5.  **Stage 7, backup and restore.**
-6.  **Stage 9, memory items.**
-7.  **Stage 4's groups B and C,** keeping rules without the person.
-8.  **Stage 8, the speed budgets in CI.**
-9.  **`npx`** (5.9), last.
+2.  **The rename's phase 2:** the real binary `cyber` with a `hippo` link, the crates, moving entries to `cyber` by an explicit command (Codex's only with a trust step) and MCP's `--names` flag ([rename.md](designs/rename.md#phase-2-in-1x-the-binary)). Its own review first.
+3.  **Stage 4's group A, the lesson gates for the person:** the digest, the in-session keep, one set of verbs; with the rules cache (8.4's first step) before 4.2.
+4.  **Stage 5, the first run:** 5.1 to 5.4, then the app's Welcome and Memory screens on them, then 5.5 to 5.8.
+5.  **Stage 10's 1.x part:** notarisation and stapling, the bundled CLI with `format.json`, the cask and `hippo app install`, Activity and the menu-bar item.
+6.  **Stage 7, backup and restore.**
+7.  **Stage 9, memory items.**
+8.  **Stage 4's groups B and C,** keeping rules without the person.
+9.  **Stage 8, the speed budgets in CI.**
+10.  **`npx`** (5.9), last.
 
 ### Stage 3: one memory per person, with the home merge
 
@@ -343,7 +341,7 @@ Each stage keeps its design (to be written) and its pull requests below, and is 
 | 3.9 | Apply, with a snapshot first and `--undo`. |
 | 3.10 | Index rows whose transcript is gone are copied too. |
 | 3.11 | Project hooks pinned with `HIPPO_HOME=` to a merged home are removed; `doctor` names any second home and prints the merge command. |
-| 3.12 | If kept: the move to `~/.cyber` in the same apply, with every hook, plugin, MCP client and schedule repointed, and `--undo` putting them back. |
+| 3.12 | If kept: the move to `~/.cyber` in the same apply, with every hook, plugin, MCP client and schedule repointed (Codex's only with rename.md's trust step), and `--undo` putting them back. |
 
 **Done when:** on copies of the maintainer's homes, dry-run counts equal applied counts per store, `--undo` restores an identical file tree, and each repository's start block holds the union of the homes' rules.
 

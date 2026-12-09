@@ -42,7 +42,7 @@ What 1.0 holds:
 2.  **Chips.** A short base in your instruction file, and one chip per kind of work that a session loads when it names one or the agent asks ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/chips.md)). Off until you create the chips folder. A command only you can run saves a chip.
 3.  **The Scorecard's code.** A holdout that gives 1 in N sessions the base alone, recorded in the hook log, and `hippo stats scorecard` by chip ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/scorecard.md)). The holdout is off until you set its rate.
 4.  **A desktop app** on Rune, for macOS: Home, Search, Settings, and the Loadout where chips are edited ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/desktop.md)). Unsigned in 1.0 unless a Developer ID certificate is ready; notarised in 1.x.
-5.  **The rename.** The command becomes `cyber`, and `hippo` keeps working through 1.x. An existing `~/.hippo` stays where it is; a new install uses `~/.cyber`. Hooks, MCP and plugins keep working across the upgrade ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/rename.md)).
+5.  **The rename's first phase.** The docs, the app and the brand say Cyber, and `cyber` is a command beside `hippo`. An existing `~/.hippo` stays where it is; a new install uses `~/.cyber`. No hook, guard or MCP entry changes, so nothing an agent runs changes; the binary itself is renamed in 1.x ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/rename.md)).
 
 The cuts are done: the community feed, the first desktop app and the card command are gone, and packs and the registry are frozen.
 
@@ -51,14 +51,15 @@ The cuts are done: the community feed, the first desktop app and the card comman
 - **Reports, after the tag,** each published whatever it says: Goal 1's 14 days; whether repeats went down after the delivery fix; chips against the full instruction file (which decides whether chips turn on); and the Scorecard's verdict on chips, once its window has run. Too few sessions means no verdict, and the report says so.
 - **In 1.x, in this order:**
   1. one memory per person: every profile and agent in one home, with repositories as scopes, and today's separate homes merged with a dry run and an undo (and, if that design keeps it, `~/.hippo` moved to `~/.cyber`);
-  2. rules that don't pile up: a daily digest, "remember this" kept from your own words after a second model confirms it, and one set of verbs;
-  3. the first ten minutes: one command from install to the first kept rule, and the app's Welcome and Memory screens;
-  4. the app notarised, with the CLI bundled, a Homebrew cask, Activity and a menu-bar item;
-  5. backup and restore: an encrypted backup in the restic format, a recovery key you keep, and `forget` that reaches the backup;
-  6. memory beyond corrections: facts, decisions and open work, with nightly upkeep;
-  7. rules kept without waiting, when a second model confirms them from your own words in three sessions;
-  8. speed budgets that CI holds;
-  9. an `npx` package.
+  2. the rename's second phase: the binary itself becomes `cyber`, with `hippo` linked to it, and hooks and MCP move to the new name by an explicit command;
+  3. rules that don't pile up: a daily digest, "remember this" kept from your own words after a second model confirms it, and one set of verbs;
+  4. the first ten minutes: one command from install to the first kept rule, and the app's Welcome and Memory screens;
+  5. the app notarised, with the CLI bundled, a Homebrew cask, Activity and a menu-bar item;
+  6. backup and restore: an encrypted backup in the restic format, a recovery key you keep, and `forget` that reaches the backup;
+  7. memory beyond corrections: facts, decisions and open work, with nightly upkeep;
+  8. rules kept without waiting, when a second model confirms them from your own words in three sessions;
+  9. speed budgets that CI holds;
+  10. an `npx` package.
 - **Then:** teams and a hub.
 
 ## Planned
