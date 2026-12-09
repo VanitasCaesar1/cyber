@@ -95,28 +95,36 @@ pub fn search(home: &Path, query: &str) -> Results {
             .map(|l| (l.id.to_string(), l.title.clone(), l.rule.clone())),
         query,
     ));
-    if let Some(ws) = cfg
-        .as_ref()
-        .and_then(|c| Workspace::load_optional(c).ok().flatten())
-        && let Ok(notes) = Notes::scan(&ws.notes_root())
-    {
-        let rows = notes.notes.iter().map(|(path, note)| {
-            (
-                ws.notes_root().join(path),
-                path.clone(),
-                note.title(),
-                String::from_utf8_lossy(&note.body).into_owned(),
-            )
-        });
-        out.notes = group(note_matches(rows, query));
+    let mut problems: Vec<String> = Vec::new();
+    match cfg.as_ref().map(Workspace::load_optional_read_only) {
+        Some(Ok(Some(ws))) => match Notes::scan(&ws.notes_root()) {
+            Ok(notes) => {
+                let rows = notes.notes.iter().map(|(path, note)| {
+                    (
+                        ws.notes_root().join(path),
+                        path.clone(),
+                        note.title(),
+                        String::from_utf8_lossy(&note.body).into_owned(),
+                    )
+                });
+                out.notes = group(note_matches(rows, query));
+            }
+            Err(e) => problems.push(format!("Notes can't be searched: {e}")),
+        },
+        Some(Err(e)) => problems.push(format!("Notes can't be searched: {e}")),
+        Some(Ok(None)) | None => {}
     }
-    match Index::open(home, false) {
+    // Read-only: a search must not create the index, nor change a row of it.
+    match Index::open_read_only(home) {
         Ok(index) => match index.recall(query, TURNS, false) {
             Ok(hits) => out.sessions = group(session_rows(&hits)),
-            Err(e) => out.problem = Some(format!("Sessions can't be searched: {e}")),
+            Err(e) => problems.push(format!("Sessions can't be searched: {e}")),
         },
         Err(hippo_core::error::Error::MissingIndex) => {}
-        Err(e) => out.problem = Some(format!("Sessions can't be searched: {e}")),
+        Err(e) => problems.push(format!("Sessions can't be searched: {e}")),
+    }
+    if !problems.is_empty() {
+        out.problem = Some(problems.join(" "));
     }
     out
 }

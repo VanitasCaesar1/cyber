@@ -122,6 +122,12 @@ fn loading_each_screen_leaves_the_home_as_it_was() {
     let loaded = data::load(&home, &dirs, datetime!(2026-12-09 12:00 UTC));
     assert!(loaded.eligible <= 1, "the scratch home was read");
 
+    // Search: rules, notes and the index.
+    let found = hippo_app::search::search(&home, "migrations");
+    assert_eq!(found.problem, None);
+    assert_eq!(found.notes.total, 1, "the note was searched");
+    assert_eq!(found.sessions.total, 1, "the index was searched");
+
     let after = snapshot(tmp.path());
     assert_eq!(
         before, after,
