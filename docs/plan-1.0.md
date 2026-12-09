@@ -17,10 +17,10 @@ The order, the pull requests and the proof for hippo 1.0, from 10 December 2026 
 | **1.x, 1.1** | 1.x is every minor release after 1.0. 1.1 is the first; the 1.x stages below say their order, not their release. |
 | **Start block** | What hippo's start hook gives a session before its first turn ([parent's Terms](designs/hippo-1.0.md#terms)). |
 | **Base, chip, chip menu** | The short, always-on part of the person's instruction file; one Markdown file per kind of work, of which a session holds at most one; the base's list of which chip fits which work ([chips.md](designs/chips.md#overview)). |
-| **Inert** | Merged and installed, but with no effect until the person turns it on. Chips are inert until the chips folder exists; the holdout is inert while `scorecard.holdout_every` is 0. Each has a test that start blocks are then byte for byte what 0.9.0 gives. |
+| **Inert** | Merged and installed, but with no effect until the person turns it on. Chips are inert until the chips folder exists; a default chip until `chip_defaults` or `CYBER_CHIP` is set; the holdout while `scorecard_holdout` is off, its default. Each has a test that every hook's output, log and state are then byte for byte what they were. |
 | **The write path** | The person-only command (and the app's matching action) that saves a chip, designed in an amendment to [chips.md](designs/chips.md). Agents can't run it. |
 | **Loadout** | The app's screen for chips: the list, each chip's size against each agent's limit, and the editor that saves through the write path ([desktop.md](designs/desktop.md)). |
-| **Scorecard, holdout, arm, window, kill rule** | Whether chips cut corrections: 1 in N sessions that would get a chip by default get the base alone (the *holdout*); each eligible session's *arm* is recorded; the *window* is the 28 or more days the verdict counts; the *kill rule* sends chips back to a text file unless chip sessions show at least 20% fewer corrections ([scorecard.md](designs/scorecard.md)). |
+| **Default chip, Scorecard, holdout, arm, window, the rule** | A *default chip* is set for a Claude Code profile, Codex or a project in `chip_defaults`, or by `CYBER_CHIP` from a launcher; a session whose first prompt names no chip gets it (a *default pick*). The *Scorecard* measures whether chips cut corrections: while the *holdout* is on, one default pick in two on Claude Code and Codex gets the base and a note instead, and each one's *arm* is recorded. The *window* opens on the day the holdout is turned on, after a week with at least 86 eligible default picks. *The rule* keeps chips only if chip sessions show at least 20% fewer corrections, counting at most 3 per session; too few sessions means no verdict ([scorecard.md](designs/scorecard.md)). |
 | **Chips' eval** | chips.md's PR 7: the base and a chip against the full instruction file, on tasks run three times each. It gates turning chips on, not the tag. |
 | **The readings** | Goal 8's repeat rate before and after a change, on the maintainer's history: the first around the delivery fix (0.9.0), the second around 1.x's one memory. Both are 1.0.x reports. |
 | **Approved** | A design reviewed by fresh-context reviewers and approved by the maintainer, with the review recorded in its pull request. |
@@ -33,7 +33,7 @@ The order, the pull requests and the proof for hippo 1.0, from 10 December 2026 
 |---|---|---|---|
 | 1 | Every session gets its memory (`coverage.md`) | 1.0 | Built and released in 0.9.0 (coverage PRs 0 to 10, #204). Its 14-day measure from I0 is a report. |
 | 6 | Cuts (`cuts.md`) | 1.0; 6.4 in 1.x | Done: #169, #170, #171, #193 and 6.6 (#212, #213). 6.4 waits for 1.x's first run. |
-| 12 | Chips and the Scorecard (`chips.md`, `scorecard.md`) | 1.0: chips, the write path, the holdout and `stats` by chip. After the tag: the eval, the window, the verdict | chips.md merged (#220); its PRs 2 to 4 merged (#221, #223, #224). The write path's amendment is being written. `scorecard.md` in review (#227). |
+| 12 | Chips and the Scorecard (`chips.md`, `scorecard.md`) | 1.0: chips, the write path, the Scorecard's method, default chip and holdout; `stats scorecard` in 1.0 or 1.0.x. After the tag: the eval, the window, the verdict | chips.md merged (#220); its PRs 2 to 4 merged (#221, #223, #224). The write path's amendment is being written. `scorecard.md` in review (#227). |
 | 10 | The app (`desktop.md`) | 1.0: Home, Search, Settings, the Loadout. 1.x: the rest | The spike (#225) and Home, Search and Settings (#229, #230, #231) open. The amendment (#228) in review. |
 | 13 | The rename (`rename.md`) | 1.0 | Design in review. |
 | 2 | The repeats audit | After the tag | Not started. |
@@ -68,7 +68,7 @@ The maintainer's decisions, numbered as in [the parent's revision record](design
 
 *   **P1.** Stage 2's labelling and any fix to `stats repeats` come after the tag, before the first reading is published. 15 doesn't list them for 1.0.
 *   **P2.** Chips ship inert. The maintainer creates the chips folder after chips' eval passes and no earlier than T0 + 14 days, so the first reading has 14 days with nothing else new.
-*   **P3.** The holdout is 1 in 2 for its window, then 1 in 5 ([scorecard.md](designs/scorecard.md#the-rates)).
+*   **P3.** *Withdrawn:* scorecard.md now fixes the holdout at one default pick in two, a switch with no rate, turned off after the verdict ([scorecard.md](designs/scorecard.md#assignment)).
 *   **P4.** The [cut list](#the-cut-list) and its order.
 
 ## The two days
@@ -77,11 +77,11 @@ The maintainer's decisions, numbered as in [the parent's revision record](design
 
 *   **Chips,** as merged (#221, #223, #224), plus chips.md's PR 6 (`stats chips`, each session's chip in `xray`) and, if time allows, PR 5 (OpenCode).
 *   **The write path:** the person-only command that saves a chip, from chips.md's amendment.
-*   **The Scorecard's code:** `hippo stats scorecard` by chip (Scorecard PR 3), and the arms and the holdout in the hook (PR 4). Its window opens after the tag, once chips are on, so no verdict is possible before it.
+*   **The Scorecard's code,** by scorecard.md's [cut line](designs/scorecard.md#the-cut-line): PR 1, the method; PR 2, the default chip (`chip_defaults`, and `CYBER_CHIP` as one standing default); PR 3, the holdout and its arms. PR 4 (`hippo stats scorecard` and the arm in `xray`) and the app's Scorecard counts may follow in 1.0.x, as long as they merge before the window opens. The window opens after the tag, once chips are on and a week counts at least 86 eligible default picks, so no verdict is possible before it.
 *   **The app:** Home, Search, Settings and the Loadout, on Rune, for macOS.
 *   **The rename's first phase:** the name. Cyber in the docs, the app and the brand; `cyber` as a link to the real `hippo` binary in every channel; `CYBER_HOME`, and `~/.cyber` for a new install; every detector knowing both names. No agent's settings change. The binary, the crates, the hook repoint and MCP's new names are the second phase, in 1.x ([rename.md](designs/rename.md)).
 
-About 18 code pull requests and five designs, on top of what has merged. That is two days only because the designs are short, most code is written or small, and the cut list is decided in advance.
+About 19 code pull requests and seven designs, on top of what has merged. That is two days only because the designs are short, most code is written or small, and the cut list is decided in advance.
 
 ### Reviews the tag waits for
 
@@ -89,9 +89,12 @@ About 18 code pull requests and five designs, on top of what has merged. That is
 |---|---|---|---|
 | This revision (`hippo-1.0.md`, this plan, ROADMAP) | #226 | In review | The scope every other row assumes |
 | `rename.md` | #235 | In review, second revision | R1, R2, R3, R5, R6 |
-| `chips.md`'s amendment: the write path | its own, being written | Drafting | W1, L2 |
-| `scorecard.md` | #227 | In review | S2 to S4 |
-| `desktop.md`'s amendment: the Loadout and the 1.0 screens | #228 | In review | L1, L2, the Chips rows in Settings |
+| `chips.md`'s amendment: writing and undoing a chip | #234 | In review | W1, L2; `scorecard.md`, which is stacked on it |
+| `scorecard.md` (also amends `chips.md` with the default chip) | #227 | In review, after #234 | S1 to S4 |
+| `skill-toggles.md` | #236 | In review | The skill switches in Settings; its rows join the merge order from its file plan once approved |
+| `desktop.md`'s amendment: the Loadout and the 1.0 screens | #228 | In review, after #227 | L1, L2, the Chips rows in Settings |
+
+**The designs merge in this order:** #234, then #227 and #236, then #228, which uses the words of the others. #226 and #235 don't depend on them.
 
 `chips.md` itself is approved and merged (#220), so chips PRs 5 and 6 wait for nothing. The app's first PRs (#225, #229 to #231) build `desktop.md` as merged (#159). Each design is reviewed by fresh-context reviewers before the maintainer approves it, and the review is recorded in its pull request ([decision 9](designs/hippo-1.0.md#revision-record)). A code pull request whose design isn't approved by the end of 11 December doesn't merge for 1.0; it goes to the [cut list](#the-cut-list) or, if it is in the core, to the maintainer's choice.
 
@@ -109,17 +112,18 @@ One pull request at a time on `main`, each rebased and green before the next. CI
 | 6 | R1 | | One list of hippo's names; every detector accepts both | `rename.md` | Old- and new-name transcript fixtures for each detector | 11 Dec |
 | 7 | R2 | | `CYBER_HOME`; a set-up `~/.hippo` stays the home, a new one is `~/.cyber`; the guard keeps agents from creating the other home | R1 | The home table test in Rust and in each plugin, stray-file cases included | 11 Dec |
 | 8 | W1 | | The write path | the amendment | Its tests, including an agent marker refused | 11 Dec |
-| 9 | S3 | | `hippo stats scorecard`: the model, by chip | `scorecard.md`, C6 | Scorecard PR 3's fixture log | 11 Dec |
-| 10 | S4 | | Arms and the holdout in the hook, `scorecard.holdout_every` | S3 | Every row of "What each arm gets"; byte-identical start blocks at rate 0; setup-e2e | 11 Dec |
-| 11 | L1 | | The Loadout, reading: the chips, sizes against each agent's limit | #228, A3 | Renders with and without a chips folder | 11 Dec |
-| 12 | L2 | | The Loadout's editor, saving through the write path | W1, L1 | The app has no writer of its own (Goal 13's test); a save equals the CLI's | 11 Dec |
-| 13 | C5 | | chips.md PR 5: OpenCode names and restores chips | #224 | The plugin's `npm test` | 11 Dec |
-| 14 | S2 | | The launcher's variable, `CYBER_CHIP` | S4, R1 | Scorecard PR 2's setup-e2e case | 11 Dec |
-| 15 | R5 | | The plugins find the home by the rule and say Cyber; ids, commands and tool names unchanged | R2 | Each plugin's `npm test`; the home table | 12 Dec |
-| 16 | R3 | | A `cyber` link beside `hippo` in `install.sh`, the archive and the formula; `schedule` and `setup` write the stable `hippo` path; `install.sh` adopts only folders it wrote and removes `cyber` before any downgrade | R1, R2 | Byte-identical settings with every writer run through `cyber`; setup-e2e's upgrade, and rollback from an upgraded and a new install | 12 Dec |
-| 17 | AR | | The app's build in `release.yml`: an unsigned zip, or Developer ID signed if the certificate is ready | A0 | The tag job's dry run on a branch | 12 Dec |
-| 18 | R6 | | The name in text: the docs site, README, the brand, CLI output run as `cyber` (agent-facing text keeps `hippo`); `publish = false` everywhere | every user-facing PR above | `crates/hippo/tests/docs_current.rs`; the release check | 12 Dec |
-| 19 | REL | | Version 1.0.0, CHANGELOG, README's status | all above | The release check | 12 Dec |
+| 9 | S1 | | Scorecard PR 1: the method, `docs/eval/scorecard-method.md`, fixed before any window | #227 | Its review | 11 Dec |
+| 10 | S2 | | Scorecard PR 2: the default chip, `chip_defaults` and `CYBER_CHIP` | #227 | `hook_chips.rs`'s default cases; setup-e2e's `CYBER_CHIP` and `chip_defaults` cases; every hook byte for byte with no default set | 11 Dec |
+| 11 | S3 | | Scorecard PR 3: the holdout and its arms, `scorecard_holdout` | S2 | Every row of "What each arm gets"; two hook copies agree on the arm; byte for byte with the holdout off; setup-e2e's held-out case | 11 Dec |
+| 12 | L1 | | The Loadout, reading: the chips, sizes against each agent's limit | #228, A3 | Renders with and without a chips folder | 11 Dec |
+| 13 | L2 | | The Loadout's editor, saving through the write path | W1, L1 | The app has no writer of its own (Goal 13's test); a save equals the CLI's | 11 Dec |
+| 14 | C5 | | chips.md PR 5: OpenCode names and restores chips | #224 | The plugin's `npm test` | 11 Dec |
+| 15 | S4 | | Scorecard PR 4: `hippo stats scorecard` and the arm in `xray`; the app's counts read it | S3, C6 | `tests/cli.rs`'s scorecard cases on a synthetic log, index and rollup | 12 Dec |
+| 16 | R5 | | The plugins find the home by the rule and say Cyber; ids, commands and tool names unchanged | R2 | Each plugin's `npm test`; the home table | 12 Dec |
+| 17 | R3 | | A `cyber` link beside `hippo` in `install.sh`, the archive and the formula; `schedule` and `setup` write the stable `hippo` path; `install.sh` adopts only folders it wrote and removes `cyber` before any downgrade | R1, R2 | Byte-identical settings with every writer run through `cyber`; setup-e2e's upgrade, and rollback from an upgraded and a new install | 12 Dec |
+| 18 | AR | | The app's build in `release.yml`: an unsigned zip, or Developer ID signed if the certificate is ready | A0 | The tag job's dry run on a branch | 12 Dec |
+| 19 | R6 | | The name in text: the docs site, README, the brand, CLI output run as `cyber` (agent-facing text keeps `hippo`); `publish = false` everywhere | every user-facing PR above | `crates/hippo/tests/docs_current.rs`; the release check | 12 Dec |
+| 20 | REL | | Version 1.0.0, CHANGELOG, README's status | all above | The release check | 12 Dec |
 
 Then the maintainer upgrades their own machine by [rename.md's steps](designs/rename.md#upgrade-path), checks it (the last gate below) and tags `v1.0.0`. 1.0 ships with the old repository URLs, so the repository can be renamed before or after the tag; GitHub redirects the old name once the new one exists, and not before.
 
@@ -131,7 +135,7 @@ Then the maintainer upgrades their own machine by [rename.md's steps](designs/re
 2.  **Every design behind merged code is approved:** chips.md and its amendment, `scorecard.md`, `desktop.md` and its amendment, `rename.md`, and this revision.
 3.  **The release check passes** for 1.0.0.
 4.  **Old installs keep working:** every agent's settings byte-identical across the upgrade; setup-e2e's upgrade case from the 0.9.0 release, with the guard installed (`--yes`) and set to `fail = "closed"` and a control that shows it live; and its rollback case ([rename.md](designs/rename.md#tests-that-prove-old-installs-keep-working)).
-5.  **Chips and the holdout are inert:** with no chips folder, and with `holdout_every = 0`, start blocks are byte for byte what 0.9.0 gives.
+5.  **Chips, defaults and the holdout are inert:** with no chips folder, every hook's output is byte for byte 0.9.0's; with no default set, or the holdout off, every hook's output, log and state are what chips.md's are.
 6.  **The maintainer's machine runs the candidate:** upgraded by rename.md's steps; `hippo hooks status --all` shows every entry as before and `cyber --version` matches `hippo --version`; `cyber doctor --coverage --days 1` shows sessions delivered after the upgrade in each hooked agent.
 7.  **`README.md` says** that 1.0 ships before its readings, that chips are off until the person creates the folder and not yet measured, and that the app is unsigned.
 
@@ -143,16 +147,15 @@ Then the maintainer upgrades their own machine by [rename.md's steps](designs/re
 
 If the two days run out, these drop in this order. Each one goes to 1.0.1, keeps its design, and saves the time stated.
 
-1.  **S2, the launcher's variable.** Chips still come by name or by asking; the holdout still holds out default picks the agent asks for.
+1.  **S4, `stats scorecard` and the app's Scorecard counts.** scorecard.md allows them in 1.0.x, as long as they merge before the window opens; no data depends on the tag, since the arms are logged from S3.
 2.  **C5, OpenCode's chips.** OpenCode sessions get chips by asking, through the plugin's tools.
 3.  **AR, the app's download.** The app is built from `app/` by hand (`app/README.md`), and the download comes in 1.0.1.
 4.  **L2, the Loadout's editor.** The Loadout reads; chips are saved with the write path's command, which it shows.
-5.  **S4, the holdout.** `stats scorecard` still reports by chip. The window can't open before chips are on, so 1.0.1 loses no data.
-6.  **R6's docs,** if R6 runs late: the docs site and README move to the new name in 1.0.1; the CLI's text and `publish = false` stay in 1.0.
+5.  **R6's docs,** if R6 runs late: the docs site and README move to the new name in 1.0.1; the CLI's text and `publish = false` stay in 1.0.
 
 The repository rename isn't on the list: 1.0 ships with the old URLs and doesn't depend on it ([rename.md](designs/rename.md#the-repository-and-its-urls)). The first revision of this plan said GitHub redirects "both ways meanwhile"; it doesn't: a name that doesn't exist yet redirects nowhere.
 
-**The core is not on the list:** R1, R2, R3, R5, W1, C6, S3, A0 to A3 and L1. If one of them misses, the maintainer chooses: tag without it, saying so in `README.md` and the CHANGELOG, or move the date. This plan doesn't choose for them.
+**The core is not on the list:** R1, R2, R3, R5, W1, C6, S1 to S3, A0 to A3 and L1. If one of them misses, the maintainer chooses: tag without it, saying so in `README.md` and the CHANGELOG, or move the date. This plan doesn't choose for them.
 
 ### Install points
 
@@ -163,7 +166,8 @@ What runs on the maintainer's machine changes only at recorded installs, so each
 | I0 | T0, planned 10 Dec | 0.9.0, every agent's hooks, `doctor --coverage`. Goal 1's 14 days and the first reading's "after" weeks start. |
 | I1 | 12 Dec, before the tag | The release candidate, by rename.md's upgrade steps. Chips and the holdout inert, so start blocks don't change. |
 | C | T0 + 14 at the earliest, after chips' eval passes | The chips folder in one Claude Code profile, holdout off, for a week (chips.md's rollout). The first reading's "after" weeks end. |
-| W | C + 7, if chips.md's week holds | Every profile and agent on the base, `holdout_every = 2`: the Scorecard's window opens. |
+| D | C + 7, if chips.md's week holds | Every profile and Codex on the base, and the default chips set (`chip_defaults`), holdout off: a week that counts eligible default picks. S4 must be installed by now. |
+| W | D + 7, if that week counted at least 86 | `scorecard_holdout` on: the Scorecard's window opens. With fewer than 86, it doesn't open, and the week's counts are published. |
 
 ### What the maintainer does
 
@@ -172,7 +176,7 @@ These steps need the maintainer's judgement, accounts or private history:
 *   **10 Dec:** install 0.9.0 (I0) if not done, and record it; read the five designs.
 *   **11 Dec, by midday:** approve or return each design after its review.
 *   **12 Dec:** upgrade their own machine (I1) and check it; tag and publish the release (the owner's step). If a Developer ID certificate is ready, put it and its password in the release job's protected environment first; otherwise the app ships unsigned.
-*   **After the tag:** run chips' eval; turn chips on (C) and open the window (W); label the repeats sample (Stage 2) and the Scorecard's sample.
+*   **After the tag:** run chips' eval; turn chips on (C); set the defaults (D); open the window (W) if the week counts enough; label the repeats sample (Stage 2) and the Scorecard's sample.
 
 ## How every pull request is held
 
@@ -218,20 +222,20 @@ Provisional until Stage 8's baseline (1.x) confirms or replaces each one.
 | 12.6 | chips 6 | | `stats chips`, each session's chip in `xray` (C6) | 12.4 | `tests/cli.rs` cases | 1.0 |
 | 12.7a | chips 7 | | The eval's method and harness | 12.4 | Merged before any run | After the tag |
 | 12.7b | chips 7, results | | The eval's run and results | 12.7a | Aggregate numbers only | After the tag |
-| 12.8 | amendment | | The write path's design | 12.1 | Its review | In writing |
+| 12.8 | amendment | #234 | Writing and undoing a chip, the write path's design | 12.1 | Its review | In review |
 | 12.9 | amendment's PRs | | The write path (W1) | 12.8 | Its tests | 1.0 |
-| 12.10 | Scorecard 0 | #227 | `scorecard.md` | | Its review | In review |
-| 12.11 | Scorecard 1 | | The method, fixed before the window | 12.10 | Merged before `holdout_every` is set | After the tag |
-| 12.12 | Scorecard 2 | | The launcher's variable, `CYBER_CHIP` (S2) | 12.14 | setup-e2e's variable case | Cut 2 |
-| 12.13 | Scorecard 3 | | The model and `hippo stats scorecard` (S3) | 12.6 | The fixture log | 1.0 |
-| 12.14 | Scorecard 4 | | Arms and the holdout (S4) | 12.13 | Arm rows; inert at rate 0 | 1.0 |
-| 12.15 | Scorecard 5 | | Skills a session loaded, in `xray` | 12.13 | A recorded fixture | 1.x |
+| 12.10 | Scorecard design | #227 | `scorecard.md`, stacked on #234 | 12.8 | Its review | In review |
+| 12.11 | Scorecard 1 | | The method, `docs/eval/scorecard-method.md` (S1) | 12.10 | Merged before the holdout is first turned on | 1.0 |
+| 12.12 | Scorecard 2 | | The default chip: `chip_defaults` and `CYBER_CHIP` (S2) | 12.10, 12.4 | Default cases; setup-e2e; inert with no default | 1.0 |
+| 12.13 | Scorecard 3 | | The holdout and its arms, `scorecard_holdout` (S3) | 12.12 | Every arm row; inert with the holdout off; setup-e2e | 1.0 |
+| 12.14 | Scorecard 4 | | `hippo stats scorecard` and the arm in `xray` (S4); the app's counts read it | 12.13, 12.6 | `tests/cli.rs` cases | 1.0 or 1.0.x (cut 1) |
+| 12.15 | After the tag | | The verdict's tools (`--verdict`, `--sample`, `--labels`); skills by chip if the report wants them; the verdict on Home | 12.14 | scorecard.md's In 1.x | 1.x |
 
-**The launcher's variable is `CYBER_CHIP` only.** No release shipped `HIPPO_CHIP`, so it gets no fallback ([rename.md](designs/rename.md#environment-variables)).
+**`CYBER_CHIP` is one standing default** for everything a launcher starts, not a pick per session. No release shipped `HIPPO_CHIP`, so it gets no fallback ([rename.md](designs/rename.md#environment-variables)).
 
-**Risk:** the holdout holds too few sessions for the kill rule; then there is no verdict, and the report says so.
+**Risk:** too few default picks. The window doesn't open below 86 eligible ones in the week before it; inside it, 16 weeks without enough sessions means no verdict. Either way the counts are published, and missing data never counts as chips failing.
 
-**Done when (1.0):** chips.md's PR 6 and the write path are merged with their tests; with no chips folder, and with the folder at `holdout_every = 0`, start blocks are byte for byte 0.9.0's; `stats scorecard` reports by chip from a fixture log. **On the maintainer's machine, after the tag:** chips' eval passes before the folder is created (C), chips.md's one-profile week holds, and from W every eligible session has an arm in the hook log. **The verdict** is a 1.0.x report at the end of the window, whatever it says.
+**Done when (1.0):** chips.md's PR 6 and the write path are merged with their tests; S1 to S3 are merged; with no chips folder every hook's output is byte for byte 0.9.0's, and with no default set or the holdout off it is chips.md's; `stats scorecard` reports by arm and by chip from a fixture, in 1.0 or 1.0.x. **On the maintainer's machine, after the tag:** chips' eval passes before the folder is created (C), chips.md's one-profile week holds, the week from D counts at least 86 eligible default picks, and from W every default pick on Claude Code and Codex has an arm in the hook log. **The verdict** is a 1.0.x report at the end of the window, whatever it says.
 
 **Chips off.** Until the maintainer creates the chips folder, chips are off: the hook does what 0.9.0 does, the Loadout shows its empty state with the write path's command, and Home doesn't show the Scorecard. Saving the first chip creates the folder and so turns chips on; the write path's amendment says so where the person confirms it.
 
@@ -277,7 +281,7 @@ Provisional until Stage 8's baseline (1.x) confirms or replaces each one.
 *   **Goal 1's 14 days**, from I0 (Stage 1).
 *   **The first reading** (Stage 2, 2.3): the four weeks before I0 against the weeks from I0 to C, at least 14 days, with nothing else new on the machine (P2). It says it is shorter than four weeks.
 *   **Chips' eval**, before C (Stage 12).
-*   **The Scorecard's verdict**, at the end of the window from W: the arms in the same weeks, so it can say what chips did and nothing else ([scorecard.md](designs/scorecard.md)). Too few held-out sessions by day 56 means no verdict, and the report says so.
+*   **The Scorecard's verdict**, from W: the arms in the same weeks, so it can say what chips did and nothing else ([scorecard.md](designs/scorecard.md#the-rule)). It falls due at the first weekly check from day 28 with enough sessions. The bar is 20% fewer corrections, counting at most 3 per session. 112 days without enough sessions, or a failed check, means no verdict, and the report says so. After the verdict, the holdout is turned off.
 *   **The second reading** (Stage 11), after 1.x's one memory: four weeks after against the four weeks before I0, for all sessions and for held-out sessions alone. It can't separate one memory from chips or the lesson gates, and says so.
 
 ### Stage 2: the repeats audit
