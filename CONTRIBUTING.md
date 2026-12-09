@@ -93,7 +93,7 @@ Copy (the subtractive rules of [unslop-ui](https://github.com/felipebasurto/unsl
 - No caption that narrates what a standard control does. A hint for something people can't guess goes where they look for it, such as a tooltip.
 - A chain of facts joined by `·` keeps the facts a person acts on.
 - No badge, dot or "live" word that isn't drawn from real state.
-- Sentence case, plain words, no em dashes, no exclamation marks.
+- Sentence case, plain words, no em dashes, no exclamation marks. One exception, from [the design](docs/designs/desktop.md#type): tile titles and capsule buttons are short uppercase labels, at most two lines, and their accessible names are the same words in sentence case.
 
 Behaviour:
 
