@@ -14,3 +14,7 @@ The parent is [hippo 1.0](hippo-1.0.md) (to be renamed Cyber). [The 1.0 plan](..
 *   [The desktop app](desktop.md): its screens, look and feel, on Rune.
 *   [Chips](chips.md): one instruction file per kind of work, one per session.
 *   [The Scorecard](scorecard.md): whether chips cut corrections, with a holdout and a kill rule fixed before the start.
+*   [Skill toggles](skill-toggles.md): the person's switch for an agent's personal skill.
+*   [The rename](rename.md): hippo becomes Cyber; what each name becomes and how an install moves.
+
+hippo is being renamed Cyber in 1.0. [rename.md](rename.md) says what each name becomes, which names keep `hippo` for good (the file formats among them), and how an existing install moves. The designs here keep the name they were written under.
