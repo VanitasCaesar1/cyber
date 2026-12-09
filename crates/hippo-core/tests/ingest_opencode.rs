@@ -91,8 +91,17 @@ fn setup(home: &Path, workspace: &Path, roots: Vec<String>) -> (Config, Workspac
     (config, ws)
 }
 
+/// Runs this file's tests one at a time. One of them sets `HIPPO_HOME`, and
+/// ingest reads the environment from C (`localtime_r` reads `TZ`) without
+/// Rust's lock, so no other test may be ingesting while it does.
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 #[test]
 fn ingest_reads_opencode_sessions_incrementally_without_leaks() {
+    let _one = one_at_a_time();
     let home = tempfile::tempdir().unwrap();
     std::env::set_var("HIPPO_HOME", home.path());
     let workspace = tempfile::tempdir().unwrap();
@@ -297,6 +306,7 @@ const S8: &str = "ses_8888synthetic0000000008";
 
 #[test]
 fn endings_tokens_and_attachments_reach_the_rollup_redacted() {
+    let _one = one_at_a_time();
     use hippo_core::rollup::{Rollup, Stored};
     let home = tempfile::tempdir().unwrap();
     std::env::set_var("HIPPO_HOME", home.path());

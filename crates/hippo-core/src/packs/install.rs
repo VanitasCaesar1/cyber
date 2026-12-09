@@ -3111,36 +3111,40 @@ mod tests {
     #[test]
     fn the_diff_ignores_the_users_external_diff_and_textconv() {
         use std::os::unix::fs::PermissionsExt;
+        // HOME is set only in a process of its own.
+        const TEST: &str =
+            "packs::install::tests::the_diff_ignores_the_users_external_diff_and_textconv";
+        if !crate::util::rerun::is_child(TEST) {
+            let tools = tempfile::tempdir().unwrap();
+            let home = tools.path().join("home");
+            fs::create_dir(&home).unwrap();
+            let _guard = serial();
+            crate::util::rerun::alone(
+                TEST,
+                &[
+                    ("HOME", home.as_os_str()),
+                    ("XDG_CONFIG_HOME", home.join("xdg").as_os_str()),
+                ],
+            );
+            return;
+        }
         let _guard = serial();
-        let tools = tempfile::tempdir().unwrap();
-        let marker = tools.path().join("external-ran");
-        let script = tools.path().join("ext.sh");
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+        let tools = home.parent().unwrap();
+        let marker = tools.join("external-ran");
+        let script = tools.join("ext.sh");
         fs::write(&script, format!("#!/bin/sh\ntouch {}\n", marker.display())).unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        let home = tools.path().join("home");
-        fs::create_dir(&home).unwrap();
         fs::write(
             home.join(".gitconfig"),
             format!("[diff]\n\texternal = {}\n", script.display()),
         )
         .unwrap();
-        let old_home = std::env::var_os("HOME");
-        let old_xdg = std::env::var_os("XDG_CONFIG_HOME");
-        std::env::set_var("HOME", &home);
-        std::env::set_var("XDG_CONFIG_HOME", home.join("xdg"));
         let mut a = PackFiles::default();
         a.insert("x.md".into(), b"one\n".to_vec());
         let mut b = PackFiles::default();
         b.insert("x.md".into(), b"two\n".to_vec());
         let diff = diff_text(&a, &b);
-        match old_home {
-            Some(v) => std::env::set_var("HOME", v),
-            None => std::env::remove_var("HOME"),
-        }
-        match old_xdg {
-            Some(v) => std::env::set_var("XDG_CONFIG_HOME", v),
-            None => std::env::remove_var("XDG_CONFIG_HOME"),
-        }
         let diff = diff.unwrap();
         assert!(!marker.exists(), "the external diff ran");
         assert!(diff.contains("+++ upstream/x.md"), "{diff}");
