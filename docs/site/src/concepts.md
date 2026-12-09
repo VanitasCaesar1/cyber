@@ -173,8 +173,8 @@ A coding agent reads your instruction file (`CLAUDE.md`, `AGENTS.md`) in full at
 A chip reaches a session in one of three ways:
 
 - **Asked for.** The agent follows your chip menu and calls the `hippo_chip` MCP tool, or runs `hippo chip show <name>`.
-- **Named** (from 1.1). The first line of the session's first prompt is `chip: craft`, and hippo's prompt hook delivers it.
-- **Restored** (from 1.1). After the agent compacts or resumes the session, hippo adds back the chip it had.
+- **Named** (coming in 1.0). The first line of the session's first prompt is `chip: craft`, and hippo's prompt hook delivers it.
+- **Restored** (coming in 1.0). After the agent compacts or resumes the session, hippo adds back the chip it had.
 
 The chips folder is the switch: while it doesn't exist, nothing about chips runs and `hippo_chip` isn't offered. hippo reads chips and never writes them. A chip is followed like your instruction file and is not redacted, so keep the folder yours: don't make it a shared or cloned folder, since anyone who can write to it writes instructions to every agent. `hippo chip list` prints your chips with their headings, to write the menu from. The design is in [`docs/designs/chips.md`](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/chips.md).
 
