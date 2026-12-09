@@ -167,10 +167,14 @@ fn detail(t: &Tokens, s: &State, c: &ChipRow) -> El {
     let open_path = c.path.clone();
     let open = glass::capsule_button(t, "loadout/open", "Open in editor", true).on_press(
         move |s: &mut State, tx: &mut Tx| {
-            s.loadout_problem = tx
-                .open_path(&open_path)
-                .err()
-                .map(|e| format!("Can't open the chip: {e}"));
+            // Looked at again now: the file may have been swapped for a link since the read.
+            s.loadout_problem = if crate::loadout::is_regular_file(&open_path) {
+                tx.open_path(&open_path)
+                    .err()
+                    .map(|e| format!("Can't open the chip: {e}"))
+            } else {
+                Some("Not opened: the chip is not a plain file.".to_owned())
+            };
         },
     );
     let mut limits = col().key("loadout/limits").w_full().gap(10.0).child(limit(
@@ -227,7 +231,10 @@ fn detail(t: &Tokens, s: &State, c: &ChipRow) -> El {
     if let Some(why) = state_help(&c.state) {
         tile = tile.child(text(why).font(ty::BODY).color(t.muted));
     }
-    tile = tile.child(el().grow(1.0)).child(row().w_full().child(open));
+    tile = tile.child(el().grow(1.0));
+    if c.can_open {
+        tile = tile.child(row().w_full().child(open));
+    }
     if let Some(p) = &s.loadout_problem {
         tile = tile.child(
             text(p.clone())

@@ -80,6 +80,15 @@ pub struct ChipRow {
     /// chip is not delivered.
     pub delivered_chars: Option<usize>,
     pub path: PathBuf,
+    /// The file is a regular file, so "Open in editor" may be offered. A link is not: the
+    /// system opens what a link points to, which could be an app or a script, and hippo
+    /// itself refuses a chip that is a link (chips.md).
+    pub can_open: bool,
+}
+
+/// Whether `path` itself, not what a link there points to, is a regular file.
+pub fn is_regular_file(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
 }
 
 impl ChipRow {
@@ -187,14 +196,16 @@ pub fn rows(
                     State::Unreadable("could not be read")
                 }
             };
+            let path = folder.join(format!("{}.md", l.name));
             ChipRow {
                 delivered_chars: (state == State::Fits).then(|| delivered(&l.name)).flatten(),
+                can_open: is_regular_file(&path),
                 name: l.name.clone(),
                 letter,
                 heading: l.heading.clone(),
                 bytes: l.bytes,
                 state,
-                path: folder.join(format!("{}.md", l.name)),
+                path,
             }
         })
         .collect()

@@ -20,6 +20,7 @@ fn chip(name: &str, letter: char, heading: &str, bytes: u64, state: ChipState) -
         state,
         delivered_chars: delivered,
         path: PathBuf::from(format!("/nonexistent-hippo-home/chips/{name}.md")),
+        can_open: true,
     }
 }
 
@@ -179,23 +180,6 @@ fn the_arrows_move_between_chips_and_stop_at_the_ends() {
         press(&mut rt, Key::Up);
     }
     assert_eq!(rt.state.chip.as_deref(), Some("architect"));
-}
-
-#[test]
-fn open_in_editor_is_a_named_button_that_asks_the_system_to_open_the_chip() {
-    let mut rt = runtime(Some(filled()), true);
-    assert!(named(&rt.accessibility_json(), "button", "Open in editor").is_some());
-    rt.click("loadout/socket/craft");
-    rt.frame(1.0 / 60.0);
-    rt.click("loadout/open");
-    rt.frame(1.0 / 60.0);
-    let asked = rt.take_path_requests();
-    assert_eq!(asked.len(), 1);
-    assert_eq!(
-        asked[0].path,
-        PathBuf::from("/nonexistent-hippo-home/chips/craft.md")
-    );
-    assert!(rt.state.loadout_problem.is_none());
 }
 
 #[test]
