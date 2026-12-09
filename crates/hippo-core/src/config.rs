@@ -551,6 +551,28 @@ impl Workspace {
         Ok(ws)
     }
 
+    /// [`Workspace::load`] for a reader: the same values in force and the
+    /// same waiting list, but nothing is written under the home. `load`
+    /// records a tightening of a security setting as accepted
+    /// (`accepted/<key>.toml`); this does not, so a program that only looks
+    /// can open a workspace without changing the home.
+    pub fn load_read_only(config: &Config) -> Result<Workspace> {
+        let root = config.workspace_dir()?;
+        let path = root.join(".hippo").join("hippo.toml");
+        let mut ws = Self::parse(&read(&path)?, root)?;
+        crate::accept::apply_read_only(&config.home, &mut ws);
+        Ok(ws)
+    }
+
+    /// [`Workspace::load_read_only`], or `None` when the configuration names
+    /// no workspace: [`Workspace::load_optional`] for a reader.
+    pub fn load_optional_read_only(config: &Config) -> Result<Option<Workspace>> {
+        match config.workspace {
+            None => Ok(None),
+            Some(_) => Self::load_read_only(config).map(Some),
+        }
+    }
+
     /// The guard note: `guard_note`, or `<notes_dir>/Guard.md`.
     pub fn guard_note_path(&self) -> PathBuf {
         match &self.guard_note {

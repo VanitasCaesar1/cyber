@@ -345,6 +345,21 @@ impl Index {
     /// last commits to a power cut but not corrupt the file, and the index
     /// can be rebuilt.
     pub fn open(home: &Path, create: bool) -> Result<Index> {
+        Index::open_in(home, create, false)
+    }
+
+    /// [`Index::open`] with `create` false, and the file opened read-only
+    /// (`SQLITE_OPEN_READ_ONLY`): SQLite is not asked for write access, so
+    /// nothing in the index is written, no write-ahead log is checkpointed
+    /// and no format is upgraded. For a program that only looks, such as the
+    /// desktop app. The WAL's `-shm` index may still be created beside the
+    /// file while the connection is open, as for any WAL reader; it is
+    /// SQLite's scratch, not the index's content.
+    pub fn open_read_only(home: &Path) -> Result<Index> {
+        Index::open_in(home, false, true)
+    }
+
+    fn open_in(home: &Path, create: bool, read_only: bool) -> Result<Index> {
         let path = home.join(FILE_NAME);
         let present = match fs::metadata(&path) {
             Ok(_) => true,
@@ -357,11 +372,15 @@ impl Index {
         if !present {
             fs::create_dir_all(home).map_err(|e| Error::io_at(home, e))?;
         }
-        Index::open_at(path, create)
+        Index::open_at(path, create, read_only)
     }
 
-    fn open_at(path: PathBuf, create: bool) -> Result<Index> {
-        let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    fn open_at(path: PathBuf, create: bool, read_only: bool) -> Result<Index> {
+        let mut flags = if read_only {
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX
+        } else {
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX
+        };
         if create {
             flags |= OpenFlags::SQLITE_OPEN_CREATE;
         }
@@ -437,7 +456,7 @@ impl Index {
         let target = home.join(FILE_NAME);
         let temp = home.join(format!("{FILE_NAME}.tmp"));
         remove_with_sidecars(&temp)?;
-        let built = Index::open_at(temp.clone(), true).and_then(|mut index| {
+        let built = Index::open_at(temp.clone(), true, false).and_then(|mut index| {
             let value = fill(&mut index)?;
             index.finish()?;
             Ok(value)
@@ -1771,6 +1790,71 @@ mod tests {
 
     fn at(ts: &str) -> OffsetDateTime {
         OffsetDateTime::parse(ts, &Rfc3339).unwrap()
+    }
+
+    /// Every file in `dir` as (name, size, modified), but SQLite's own
+    /// scratch beside a WAL index (`-wal`, `-shm`), which any reader of a
+    /// WAL database may leave behind.
+    fn files(dir: &Path) -> Vec<(String, u64, std::time::SystemTime)> {
+        let mut out: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                !name.ends_with("-wal") && !name.ends_with("-shm")
+            })
+            .map(|e| {
+                let meta = e.metadata().unwrap();
+                (
+                    e.file_name().to_string_lossy().into_owned(),
+                    meta.len(),
+                    meta.modified().unwrap(),
+                )
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// A read-only open reads what a reader reads and changes no file (SQLite's
+    /// `-wal` and `-shm` scratch aside); a write through it fails.
+    #[test]
+    fn a_read_only_open_reads_and_writes_nothing() {
+        let home = tempfile::tempdir().unwrap();
+        {
+            let mut index = Index::open(home.path(), true).unwrap();
+            let turns = [turn(0, Role::User, "2026-11-08T03:00:00Z", None, "one")];
+            index
+                .replace_session(&source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h1"), &turns)
+                .unwrap();
+        }
+        let before = files(home.path());
+        {
+            let mut index = Index::open_read_only(home.path()).unwrap();
+            assert_eq!(index.turn_counts().unwrap()["s1"], 1);
+            let turns = [turn(0, Role::User, "2026-11-08T03:00:00Z", None, "two")];
+            assert!(
+                index
+                    .replace_session(&source("s2", Tool::Codex, "/t/s2.jsonl", "h2"), &turns)
+                    .is_err(),
+                "a read-only index cannot be written"
+            );
+        }
+        assert_eq!(
+            files(home.path()),
+            before,
+            "no file was created, changed or removed"
+        );
+    }
+
+    #[test]
+    fn a_read_only_open_of_no_index_is_missing_and_creates_nothing() {
+        let home = tempfile::tempdir().unwrap();
+        assert!(matches!(
+            Index::open_read_only(home.path()),
+            Err(Error::MissingIndex)
+        ));
+        assert!(files(home.path()).is_empty());
     }
 
     #[test]
