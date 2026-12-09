@@ -2400,3 +2400,108 @@ fn a_missing_workspace_folder_is_no_workspace_and_a_symlinked_one_still_serves()
         ["delivered", "start"]
     );
 }
+
+/// `hippo chip <args>` with `HIPPO_HOME` at `home`, which needs no setup:
+/// its stdout, after checking it exits 0.
+fn chip(home: &Path, args: &[&str]) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_hippo"))
+        .arg("chip")
+        .args(args)
+        .env("HIPPO_HOME", home)
+        .env_remove("RUST_LOG")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "chip {args:?}: {}", stderr(&out));
+    stdout(&out)
+}
+
+#[test]
+fn chip_list_and_show_say_when_chips_are_off() {
+    let home = tempfile::tempdir().unwrap();
+    let off = format!(
+        "hippo: chips are off; create {} to turn them on.\n",
+        home.path().join("chips").display()
+    );
+    assert_eq!(chip(home.path(), &["list"]), off);
+    assert_eq!(chip(home.path(), &["list", "--json"]), "[]\n");
+    assert_eq!(chip(home.path(), &["show", "craft"]), off);
+
+    fs::create_dir(home.path().join("chips")).unwrap();
+    assert_eq!(chip(home.path(), &["list"]), "");
+    assert_eq!(chip(home.path(), &["list", "--json"]), "[]\n");
+}
+
+#[test]
+fn chip_list_shows_each_chip_and_what_is_wrong() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("chips");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("craft.md"), "# UI work\n\nNo slop.\n").unwrap();
+    fs::write(dir.join("ops.md"), "Operations.\n").unwrap();
+    fs::write(dir.join("big.md"), "x".repeat(9_001)).unwrap();
+    fs::write(dir.join("empty.md"), "").unwrap();
+    fs::write(dir.join("Bad_Name.md"), "text").unwrap();
+    fs::write(dir.join(".draft.md"), "text").unwrap();
+    fs::write(dir.join("readme.txt"), "text").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.join("ops.md"), dir.join("link.md")).unwrap();
+
+    let mut want = String::from(
+        "Bad_Name\tbad name\nbig\tover cap (9001 bytes)\ncraft\tUI work\nempty\tunreadable (empty)\n",
+    );
+    #[cfg(unix)]
+    want.push_str("link\tunreadable (not a regular file)\n");
+    want.push_str("ops\n");
+    assert_eq!(chip(home.path(), &["list"]), want);
+
+    let json: serde_json::Value =
+        serde_json::from_str(&chip(home.path(), &["list", "--json"])).unwrap();
+    let craft = json
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "craft")
+        .unwrap();
+    assert_eq!(
+        *craft,
+        serde_json::json!({ "name": "craft", "heading": "UI work", "bytes": 20, "problem": null })
+    );
+    let big = json
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "big")
+        .unwrap();
+    assert_eq!(big["problem"], "over-cap");
+}
+
+#[test]
+fn chip_show_prints_the_chip_or_a_miss_line_and_exits_0() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("chips");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("craft.md"), "# UI work\n\nNo slop.\n").unwrap();
+    fs::write(dir.join("big.md"), "x".repeat(11_204)).unwrap();
+    fs::write(dir.join("empty.md"), " \n").unwrap();
+
+    assert_eq!(
+        chip(home.path(), &["show", "CRAFT"]),
+        "hippo chip: craft\n\n# UI work\n\nNo slop.\n"
+    );
+    assert_eq!(
+        chip(home.path(), &["show", "crafts"]),
+        "hippo: no chip named crafts. Chips: craft (hippo chip list).\n"
+    );
+    assert_eq!(
+        chip(home.path(), &["show", "../craft"]),
+        "hippo: no chip by that name. Chips: craft (hippo chip list).\n"
+    );
+    assert_eq!(
+        chip(home.path(), &["show", "big"]),
+        "hippo: chip big is 11 204 bytes, over the 9 000-byte cap; not loaded. Shorten $HIPPO_HOME/chips/big.md.\n"
+    );
+    assert_eq!(
+        chip(home.path(), &["show", "empty"]),
+        "hippo: chip empty is empty; not loaded. Write the chip into $HIPPO_HOME/chips/empty.md.\n"
+    );
+}

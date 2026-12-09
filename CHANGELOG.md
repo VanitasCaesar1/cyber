@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **`hippo chip list` and `hippo chip show <name>`, and the `hippo_chip` MCP tool.** A chip is your own instructions for one kind of work, one Markdown file in `$HIPPO_HOME/chips/` (at most 9 000 bytes), so your instruction file can keep a short base and a menu of chips instead of everything. `chip list` prints each chip with its first heading, or why it can't be loaded; `chip show` prints a chip under a `hippo chip: <name>` header, or one line saying why not, and exits 0 either way. `hippo mcp` offers `hippo_chip`, which returns the same text, only while the chips folder exists, and only then tells the client that this one tool returns instructions; a chip is your own file, so it is not redacted. Without the folder nothing changes. Prompts that name a chip, and restoring it after compaction, come in 1.1 ([design](docs/designs/chips.md)).
+
 ## [0.9.0] - 2026-12-09
 
 Every agent and profile gets its memory, and hippo measures whether it did. The last release before 1.0: the first desktop app, the community feed and `hippo card` are gone.

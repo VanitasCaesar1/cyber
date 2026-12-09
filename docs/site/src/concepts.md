@@ -166,6 +166,18 @@ An incident is something that went wrong in an agent session, found in its trans
 
 The four kinds before it are the guard's ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/guard.md)). They read a command's text, not what it did, so a script written to a file and then run, a base64-encoded command, or a read through a language runtime are not found. Nothing is blocked: they are after-the-fact incidents.
 
+## Chips
+
+A coding agent reads your instruction file (`CLAUDE.md`, `AGENTS.md`) in full at the start of every session, including the parts for work the session isn't doing. Chips let you split it. The **base** stays in your instruction file and ends with a **chip menu**: a few lines saying which chip fits which work. Each **chip** is one Markdown file of instructions for one kind of work in `$HIPPO_HOME/chips/`, at most 9 000 bytes, named by its file name (`craft.md` is the chip `craft`). A session holds at most one chip.
+
+A chip reaches a session in one of three ways:
+
+- **Asked for.** The agent follows your chip menu and calls the `hippo_chip` MCP tool, or runs `hippo chip show <name>`.
+- **Named** (from 1.1). The first line of the session's first prompt is `chip: craft`, and hippo's prompt hook delivers it.
+- **Restored** (from 1.1). After the agent compacts or resumes the session, hippo adds back the chip it had.
+
+The chips folder is the switch: while it doesn't exist, nothing about chips runs and `hippo_chip` isn't offered. hippo reads chips and never writes them. A chip is followed like your instruction file and is not redacted, so keep the folder yours: don't make it a shared or cloned folder, since anyone who can write to it writes instructions to every agent. `hippo chip list` prints your chips with their headings, to write the menu from. The design is in [`docs/designs/chips.md`](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/chips.md).
+
 ## The core pack
 
 A **pack** is a directory of passes, prompts and personas. The core pack is the one hippo writes for you. `hippo init` writes the core pack to `.hippo/packs/core/`:
