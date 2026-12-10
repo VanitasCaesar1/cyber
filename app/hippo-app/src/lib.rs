@@ -4,6 +4,8 @@
 
 pub mod data;
 pub mod home;
+pub mod instincts;
+pub mod instincts_view;
 pub mod loadout;
 pub mod loadout_edit;
 pub mod loadout_sheet;
@@ -13,6 +15,7 @@ pub mod settings;
 pub mod settings_view;
 pub mod sheet;
 pub mod shell;
+pub mod skill_edit;
 pub mod tokens;
 pub mod ui;
 
@@ -95,6 +98,14 @@ pub struct State {
     pub person: loadout_edit::Person,
     /// Something Settings tried and could not do, such as opening the editor.
     pub problem: Option<String>,
+    /// Where to look for `claude`: this machine's, or a test's own.
+    pub lookup: hippo_core::skills::Lookup,
+    /// What the last look for `claude` found; none until it has run.
+    pub claude: Option<skill_edit::Found>,
+    /// The look for `claude`, run in the background while the Instincts page is open.
+    pub check_loader: Latest<hippo_core::skills::Check>,
+    /// Something the skills part tried and could not do, such as a plan that refused.
+    pub skill_problem: Option<String>,
     /// The home's size and when it was measured: none until measured, and `None` inside when
     /// the home held more files than the walk looks at.
     pub size: Option<(Instant, Option<u64>)>,
@@ -128,6 +139,10 @@ impl Default for State {
             toast_id: 0,
             person: loadout_edit::Person::from_env(),
             problem: None,
+            lookup: hippo_core::skills::Lookup::system(),
+            claude: None,
+            check_loader: Latest::default(),
+            skill_problem: None,
             size: None,
             size_loader: Latest::default(),
             copied: None,
@@ -325,6 +340,7 @@ impl State {
         self.loader.set_waker(waker.clone());
         self.search.loader.set_waker(waker.clone());
         self.size_loader.set_waker(waker.clone());
+        self.check_loader.set_waker(waker.clone());
         self.reload();
         let _ = std::thread::Builder::new()
             .name("hippo-tick".to_owned())
@@ -358,6 +374,7 @@ impl State {
         }
         changed |= self.expire_toasts();
         changed |= self.measure_size();
+        changed |= self.check_claude();
         if self.data.is_none() && !self.skeleton {
             self.skeleton = true;
             changed = true;
@@ -490,6 +507,18 @@ pub fn spec() -> AppSpec<State> {
                 s.pane = settings_view::Pane::Agents;
                 s.load_now();
             }),
+            // Instincts, chips and skills, as a person at the window sees it. The scenes look for
+            // `claude` only under the scratch HOME (`instincts_scene`), and only ever open a
+            // sheet: none presses a confirm button.
+            ("settings-instincts", instincts_scene),
+            ("settings-instincts-sheet", |s| {
+                instincts_scene(s);
+                s.open_skill_sheet("default", "design", true);
+            }),
+            ("settings-instincts-undo", |s| {
+                instincts_scene(s);
+                s.open_skill_undo_sheet("default");
+            }),
             ("settings-advanced", |s| {
                 s.section = Section::Settings;
                 s.pane = settings_view::Pane::Advanced;
@@ -511,6 +540,22 @@ fn loadout_scene(s: &mut State, chip: &str) {
     s.person = loadout_edit::Person::present();
     s.load_now();
     s.select_chip(chip);
+}
+
+/// An Instincts scene: the page open, a person present, and `claude` looked for in the scratch
+/// HOME alone: no fixed install path and no login shell, so a render never runs the real one.
+fn instincts_scene(s: &mut State) {
+    s.section = Section::Settings;
+    s.pane = settings_view::Pane::Instincts;
+    s.person = loadout_edit::Person::present();
+    s.lookup = hippo_core::skills::Lookup {
+        user_home: s.dirs.user_home.clone(),
+        fixed: Vec::new(),
+        shell: None,
+        timeout: Duration::from_secs(2),
+    };
+    s.load_now();
+    s.check_claude_now();
 }
 
 /// Types `more` at the end of `chip`'s editor.

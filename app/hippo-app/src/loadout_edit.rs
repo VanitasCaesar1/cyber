@@ -62,13 +62,18 @@ impl Person {
 
     /// Why no person-only action can run here, in one sentence; `None` when one can.
     pub fn why_not(&self) -> Option<String> {
+        self.why_not_to("Saving")
+    }
+
+    /// The same, for the action named: "Saving", "Changing a skill".
+    pub fn why_not_to(&self, what: &str) -> Option<String> {
         if let Some((var, agent)) = self.agent {
             return Some(format!(
-                "Saving is for you, not an agent: {var} was set when the app started, so {agent} started it."
+                "{what} is for you, not an agent: {var} was set when the app started, so {agent} started it."
             ));
         }
         self.headless
-            .then(|| "Saving needs a window and a person to confirm it.".to_owned())
+            .then(|| format!("{what} needs a window and a person to confirm it."))
     }
 }
 
@@ -535,6 +540,10 @@ pub fn name_problem(typed: &str, taken: &[String]) -> Option<String> {
 pub enum Sheet {
     Save(SavePlan),
     Undo(UndoPlan),
+    /// A Claude Code personal skill turned on or off (`skill_edit.rs`).
+    SkillSet(hippo_core::skills::SetPlan),
+    /// The last switch of a skill put back (`skill_edit.rs`).
+    SkillUndo(hippo_core::skills::UndoPlan),
 }
 
 /// A sheet and what it says about its last attempt.
@@ -553,6 +562,8 @@ pub struct Toast {
     pub detail: Option<String>,
     /// The chip an Undo would undo.
     pub undo: Option<String>,
+    /// The Claude Code profile whose last skill switch an Undo would put back.
+    pub undo_skill: Option<String>,
     pub at: Instant,
     pub secs: f32,
 }
@@ -859,6 +870,7 @@ impl State {
             title,
             detail,
             undo,
+            undo_skill: None,
             at: Instant::now(),
             secs,
         });

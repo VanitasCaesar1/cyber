@@ -11,6 +11,7 @@ use rune_kit::{Dialog, Kit};
 
 use crate::State;
 use crate::loadout_edit::{Confirm, Sheet, Toast};
+use crate::skill_edit;
 use crate::tokens::{Tokens, motion};
 use crate::ui::{glass, ty};
 
@@ -48,6 +49,8 @@ fn sheet(t: &Tokens, kit: &Kit, s: &State, c: &Confirm, layer: &mut Vec<El>) {
             },
             &p.diff,
         ),
+        Sheet::SkillSet(p) => ("skill-set", skill_edit::set_title(p), &p.shown),
+        Sheet::SkillUndo(p) => ("skill-undo", skill_edit::undo_title(p), &p.shown),
     };
     let long = diff.lines().count() > FIT_LINES;
     let dialog = Dialog::new(key, title)
@@ -68,9 +71,19 @@ fn sheet(t: &Tokens, kit: &Kit, s: &State, c: &Confirm, layer: &mut Vec<El>) {
 
 /// What the sheet says: the summary or the question, anything else to read, the diff.
 fn body(t: &Tokens, c: &Confirm) -> El {
+    let skill_lead;
     let (lead, notes, diff): (&str, &[String], &str) = match &c.sheet {
         Sheet::Save(p) => (&p.summary, &p.notes, &p.diff),
         Sheet::Undo(p) => (&p.question, &[], &p.diff),
+        // A switch's sheet says the one key and the file it lands in, never the rest of the file.
+        Sheet::SkillSet(p) => {
+            skill_lead = skill_edit::set_lead(p, &p.file.display().to_string());
+            (&skill_lead, &[], &p.shown)
+        }
+        Sheet::SkillUndo(p) => {
+            skill_lead = skill_edit::undo_lead(p);
+            (&skill_lead, &[], &p.shown)
+        }
     };
     let mut out = col().key("chip-sheet").w_full().gap(12.0).child(
         text(lead.to_owned())
@@ -89,7 +102,10 @@ fn body(t: &Tokens, c: &Confirm) -> El {
                 .w_full(),
         );
     }
-    out = out.child(diff_block(t, diff));
+    out = out.child(match &c.sheet {
+        Sheet::SkillSet(_) | Sheet::SkillUndo(_) => key_block(t, diff),
+        _ => diff_block(t, diff),
+    });
     if let Some(p) = &c.problem {
         out = out.child(
             text(p.clone())
@@ -97,6 +113,36 @@ fn body(t: &Tokens, c: &Confirm) -> El {
                 .role("alert")
                 .font(ty::BODY)
                 .color(t.bad)
+                .wrap()
+                .w_full(),
+        );
+    }
+    out
+}
+
+/// The lines above a switch's question: the file, the one key's change, whether the file is
+/// reformatted, and what is documented about sessions. Geist Mono, as the CLI prints them.
+fn key_block(t: &Tokens, lines: &str) -> El {
+    let mut out = col()
+        .key("chip-sheet/diff")
+        .role("group")
+        .label("The change")
+        .w_full()
+        .gap(3.0)
+        .padding(10.0)
+        .radius(12.0)
+        .border(1.0, t.edge)
+        .fill(t.glass[1]);
+    for (i, line) in lines.lines().enumerate() {
+        out = out.child(
+            text(line.to_owned())
+                .key(format!("chip-sheet/diff/{i}"))
+                .font(ty::MONO)
+                .color(if line.starts_with("skillOverrides.") {
+                    t.text
+                } else {
+                    t.muted
+                })
                 .wrap()
                 .w_full(),
         );
@@ -166,6 +212,14 @@ fn footer(t: &Tokens, s: &State, c: &Confirm) -> El {
     let (label, key) = match &c.sheet {
         Sheet::Save(_) => ("Write chip", "chip-sheet/confirm"),
         Sheet::Undo(p) => (p.confirm, "chip-sheet/confirm"),
+        Sheet::SkillSet(p) => (
+            match p.value {
+                hippo_core::skills::SkillValue::Off => "Turn skill off",
+                hippo_core::skills::SkillValue::On => "Turn skill on",
+            },
+            "chip-sheet/confirm",
+        ),
+        Sheet::SkillUndo(_) => ("Put back skill", "chip-sheet/confirm"),
     };
     // The one primary action of the sheet is lime, but never the one Return presses.
     let mut confirm = glass::capsule_button(t, key, label, true);
@@ -175,6 +229,8 @@ fn footer(t: &Tokens, s: &State, c: &Confirm) -> El {
         confirm = match &c.sheet {
             Sheet::Save(_) => confirm.on_press(|s: &mut State| s.confirm_save()),
             Sheet::Undo(_) => confirm.on_press(|s: &mut State| s.confirm_undo()),
+            Sheet::SkillSet(_) => confirm.on_press(|s: &mut State| s.confirm_skill_set()),
+            Sheet::SkillUndo(_) => confirm.on_press(|s: &mut State| s.confirm_skill_undo()),
         };
     }
     row().gap(10.0).child(close("Not now")).child(confirm)
@@ -220,6 +276,12 @@ fn toast_view(t: &Tokens, toast: &Toast) -> El {
         actions = actions.child(
             glass::capsule_button(t, &format!("toast/{id}/undo"), "Undo", false)
                 .on_press(move |s: &mut State| s.open_undo_sheet(&name)),
+        );
+    }
+    if let Some(profile) = toast.undo_skill.clone() {
+        actions = actions.child(
+            glass::capsule_button(t, &format!("toast/{id}/undo"), "Undo", false)
+                .on_press(move |s: &mut State| s.open_skill_undo_sheet(&profile)),
         );
     }
     actions = actions.child(

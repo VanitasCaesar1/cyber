@@ -21,16 +21,18 @@ pub enum Pane {
     Sources,
     Learning,
     Schedule,
+    Instincts,
     Advanced,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 6] = [
+    pub const ALL: [Pane; 7] = [
         Pane::General,
         Pane::Agents,
         Pane::Sources,
         Pane::Learning,
         Pane::Schedule,
+        Pane::Instincts,
         Pane::Advanced,
     ];
 
@@ -41,6 +43,7 @@ impl Pane {
             Pane::Sources => "Memory sources",
             Pane::Learning => "Learning",
             Pane::Schedule => "Schedule",
+            Pane::Instincts => "Instincts, chips and skills",
             Pane::Advanced => "Advanced",
         }
     }
@@ -52,6 +55,7 @@ impl Pane {
             Pane::Sources => "sources",
             Pane::Learning => "learning",
             Pane::Schedule => "schedule",
+            Pane::Instincts => "instincts",
             Pane::Advanced => "advanced",
         }
     }
@@ -131,7 +135,7 @@ fn list(t: &Tokens, chosen: Pane) -> El {
         .key("settings/list")
         .role("list")
         .label("Settings sections")
-        .w(220.0)
+        .w(252.0)
         .h_full()
         .gap(4.0)
         .children(rows)
@@ -161,6 +165,7 @@ fn pane(t: &Tokens, s: &State, d: &SettingsData) -> El {
         Pane::Sources => sources(t, s, d),
         Pane::Learning => learning(t, s, d),
         Pane::Schedule => schedule(t, s, d),
+        Pane::Instincts => crate::instincts_view::pane(t, s, d),
         Pane::Advanced => advanced(t, s, d),
     }
 }
@@ -452,14 +457,20 @@ fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
 
 // ----------------------------------------------------------------- pieces
 
-fn copied(s: &State, key: &str) -> bool {
+pub(crate) fn copied(s: &State, key: &str) -> bool {
     s.copied
         .as_ref()
         .is_some_and(|(k, at)| k == key && at.elapsed().as_secs_f64() < crate::home::COPIED_FOR)
 }
 
 /// A setting: its name, its value under it, and an action on the right.
-fn line(t: &Tokens, key: &str, title: &str, detail: Option<&str>, right: Option<El>) -> El {
+pub(crate) fn line(
+    t: &Tokens,
+    key: &str,
+    title: &str,
+    detail: Option<&str>,
+    right: Option<El>,
+) -> El {
     let mut left = col()
         .grow(1.0)
         .min_w(0.0)
@@ -487,7 +498,14 @@ fn line(t: &Tokens, key: &str, title: &str, detail: Option<&str>, right: Option<
 
 /// A pane with nothing in it keeps its frame: a faint preview of a row, a plain headline, one
 /// sentence, and the one action that does the job.
-fn empty(t: &Tokens, s: &State, key: &str, headline: &str, sentence: &str, fix: Option<Fix>) -> El {
+pub(crate) fn empty(
+    t: &Tokens,
+    s: &State,
+    key: &str,
+    headline: &str,
+    sentence: &str,
+    fix: Option<Fix>,
+) -> El {
     let bar = |w: f32| el().w(w).h(6.0).radius(3.0).fill(t.dot);
     let mut c = col()
         .key(key.to_owned())

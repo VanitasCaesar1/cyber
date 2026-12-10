@@ -221,7 +221,7 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> HomeData {
         ],
     );
     let lessons = lessons::list(home).unwrap_or_default();
-    let settings = crate::settings::load(&cov, &setup, dirs);
+    let settings = crate::settings::load(&cov, &setup, dirs, now);
     let mut data = Inputs {
         now,
         cov: &cov,
