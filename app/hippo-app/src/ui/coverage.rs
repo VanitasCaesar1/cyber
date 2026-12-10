@@ -103,8 +103,9 @@ pub fn field(t: &Tokens, days: &[Day], today: Option<usize>, height: f32, name: 
                 .pt((pitch_y * 1.5 - 7.0).max(0.0));
             if let Some(n) = n {
                 cell = cell.child(
+                    // Pill size, so two busy neighbours' counts fit their columns.
                     rune::text(n.to_string())
-                        .font(crate::ui::ty::NUMBER)
+                        .font(crate::ui::ty::PILL)
                         .color(t.muted)
                         .key(format!("field/count/{i}")),
                 );
