@@ -6,10 +6,11 @@
 //! holds the window's tools: Search, the Needs-you bell and Read again. Both are bracketed, with
 //! the brackets inside because they sit flush with the window's edge.
 
-use rune::{Color, Cx, El, col, el, row, text};
+use rune::{Color, Cx, El, Tx, col, el, row, text};
 
 use crate::State;
 use crate::data::{Hooks, Tone};
+use crate::home::Tab;
 use crate::tokens::{Tokens, space};
 use crate::ui::console::{self, Bracket, Item, TabStyle};
 use crate::ui::ty;
@@ -55,6 +56,10 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     let t = Tokens::for_appearance(cx.system_dark());
     let kit = t.kit();
     let insets = cx.chrome_insets();
+    // Reduce Motion, for the handlers that move the map; and a focused button inside a sideways
+    // row scrolls its card into view.
+    s.home_view.reduce_motion.set(cx.is_reduced_motion());
+    cx.tab_into_view();
     let body = match s.section {
         Section::Home => crate::home::screen(&t, s),
         Section::Loadout => crate::loadout_view::screen(&t, s),
@@ -83,14 +88,19 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
                 .grow(1.0)
                 .min_h(0.0)
                 .child(rail(&t, needs, s.loader.is_pending()))
-                // The section fills the rest with no outer margin of its own; until a section
-                // is restyled it keeps the margin the old grid had.
+                // The section fills the rest, flush against the top bar and the rail. Home draws
+                // its own margins around its panels; until a section is restyled it keeps the
+                // margin the old grid had.
                 .child(
                     el().key("body")
                         .grow(1.0)
                         .min_w(0.0)
                         .h_full()
-                        .padding(space::MARGIN)
+                        .padding(if s.section == Section::Home {
+                            0.0
+                        } else {
+                            space::MARGIN
+                        })
                         .child(body),
                 ),
         );
@@ -174,7 +184,7 @@ fn top_bar(t: &Tokens, section: Section, inset: f32, hooks: Option<Hooks>) -> El
         &items,
         section.index(),
         TabStyle::Bar { height: TOP_BAR },
-        |s: &mut State, i: usize| s.section = Section::ALL[i],
+        |s: &mut State, i: usize| s.go(Section::ALL[i]),
     );
     let mut bar = row()
         .key("top-bar")
@@ -203,8 +213,8 @@ fn top_bar(t: &Tokens, section: Section, inset: f32, hooks: Option<Hooks>) -> El
         .child(el().grow(1.0));
     if let Some(h) = hooks {
         let reading = Reading::of(&h);
-        // The reading is a pill that opens Home, where Settings' agent rows will sit under the
-        // HOOKS tab; until Home has its tab strip it opens Home.
+        // The reading is a pill that opens Home on its HOOKS tab, with focus on the first card's
+        // button.
         let reading = console::pill(t, reading.words.as_str(), Some(reading.dot(t)))
             .key("top-bar/hooks")
             .role("button")
@@ -213,7 +223,7 @@ fn top_bar(t: &Tokens, section: Section, inset: f32, hooks: Option<Hooks>) -> El
             .hit()
             .hover_fill(t.raised)
             .press_border(t.text)
-            .on_press(|s: &mut State| s.section = Section::Home);
+            .on_press(|s: &mut State, tx: &mut Tx| s.open_home(Tab::Hooks, tx));
         bar = bar.child(console::focusable(reading, t));
     }
     bar.child(el().w(20.0))
@@ -255,11 +265,8 @@ fn rail(t: &Tokens, needs: usize, busy: bool) -> El {
                 needs,
                 false,
             )
-            .on_press(|s: &mut State| {
-                // Home's NEEDS YOU tab comes with Home's tab strip; until then it opens Home.
-                s.section = Section::Home;
-                s.search.open = false;
-            }),
+            // Home on NEEDS YOU, with focus on the first card's button.
+            .on_press(|s: &mut State, tx: &mut Tx| s.open_home(Tab::NeedsYou, tx)),
         )
         .child(el().grow(1.0))
         .child(

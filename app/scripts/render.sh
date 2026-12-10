@@ -2,34 +2,50 @@
 # Render every screen of the app headless, in both appearances, to a PNG and an
 # element tree each (Rune's --snap and --tree), then check them.
 #
-#   app/scripts/render.sh <hippo-app binary> <output dir> [scale] [demo dir]
+#   app/scripts/render.sh <hippo-app binary> <output dir> [scale] [demo dir] [one-repository demo dir] [many-repositories demo dir]
 #
 # The app reads a hippo home, so each render names one: an empty scratch home
 # for the new-install screens, and, when a demo dir is given (what
 # scripts/demo-home.sh made: <dir>/home and <dir>/profiles), that home for the
 # rest. The real ~/.hippo and the real agent folders are never read: HOME and
 # HIPPO_HOME point into scratch, and the variables that name an agent's folder
-# are unset. Headless needs no display and no signing, and sends nothing anywhere.
+# are unset. Home is also rendered on each of its bottom tabs and at the window's least size, and,
+# when the two extra demo dirs are given (scripts/demo-home.sh with HIPPO_DEMO_REPOS=1 and =14),
+# over a home with one repository and a home with 14. Headless needs no display and no signing,
+# and sends nothing anywhere.
 # CI runs this on macOS and keeps the output as an artifact; so can a person.
 set -eu
 
-usage="usage: render.sh <hippo-app binary> <output dir> [scale] [demo dir]"
+usage="usage: render.sh <hippo-app binary> <output dir> [scale] [demo dir] [one-repository demo dir] [many-repositories demo dir]"
 bin=${1:?$usage}
 out=${2:?$usage}
 scale=${3:-2}
 demo=${4:-}
+one=${5:-}
+many=${6:-}
 here=$(cd "$(dirname "$0")" && pwd)
 
 mkdir -p "$out"
 empty=$(mktemp -d)
 trap 'rm -rf "$empty"' EXIT
 
-# render <scene> <theme> <name> <hippo home> <HOME>
+# render <scene> <theme> <name> <hippo home> <HOME> [more flags for the app]
 render() {
-  env -u CLAUDE_CONFIG_DIR -u CODEX_HOME HIPPO_HOME="$4" HOME="$5" \
-    "$bin" --scene "$1" --theme "$2" --scale "$scale" --settle \
-    --snap "$out/$3.png" --tree "$out/$3.json" >"$out/$3.log" 2>&1 \
-    || { echo "render failed: $3" >&2; cat "$out/$3.log" >&2; exit 1; }
+  scene=$1 theme=$2 name=$3 home=$4 user=$5
+  shift 5
+  env -u CLAUDE_CONFIG_DIR -u CODEX_HOME HIPPO_HOME="$home" HOME="$user" \
+    "$bin" --scene "$scene" --theme "$theme" --scale "$scale" --settle "$@" \
+    --snap "$out/$name.png" --tree "$out/$name.json" >"$out/$name.log" 2>&1 \
+    || { echo "render failed: $name" >&2; cat "$out/$name.log" >&2; exit 1; }
+}
+
+# Home's tabs and its least size over one home. The leader line from the chosen block to the detail
+# card draws over its first 120 ms, so these are taken a second in (--at 1).
+home_scenes() {
+  for scene in home-needs home-week home-start home-hooks; do
+    render "$scene" "$1" "$scene-$1" "$2" "$3" --at 1
+  done
+  render home-small "$1" "home-small-$1" "$2" "$3" --size 880x600 --at 1
 }
 
 # A home with a few chips, made here: a chip that fits, one near the cap, one over it, an empty
@@ -124,16 +140,25 @@ for theme in dark light; do
   done
   # The search sheet, Home and Settings read the demo home when there is one.
   if [ -n "$demo" ]; then
-    render home "$theme" "home-$theme" "$demo/home" "$demo/profiles"
+    render home "$theme" "home-$theme" "$demo/home" "$demo/profiles" --at 1
+    home_scenes "$theme" "$demo/home" "$demo/profiles"
     render search "$theme" "search-$theme" "$demo/home" "$demo/profiles"
     for scene in settings settings-agents settings-advanced; do
       render "$scene" "$theme" "$scene-$theme" "$demo/home" "$demo/profiles"
     done
   else
+    home_scenes "$theme" "$empty/home" "$empty"
     render search "$theme" "search-$theme" "$empty/home" "$empty"
     for scene in settings settings-agents settings-advanced; do
       render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty"
     done
+  fi
+  # Home over a home with one repository and over a home with many.
+  if [ -n "$one" ]; then
+    render home "$theme" "home-one-$theme" "$one/home" "$one/profiles" --at 1
+  fi
+  if [ -n "$many" ]; then
+    render home "$theme" "home-many-$theme" "$many/home" "$many/profiles" --at 1
   fi
   render search-empty "$theme" "search-empty-$theme" "$empty/home" "$empty"
   # The Loadout over the chips made above, and with no chips folder at all.
@@ -153,4 +178,10 @@ for theme in dark light; do
   render settings-instincts "$theme" "settings-instincts-readonly-$theme" "$ins" "$empty/instincts-user-noclaude"
   render settings-instincts "$theme" "settings-instincts-empty-$theme" "$empty/home" "$empty"
 done
-python3 -I "$here/check-renders.py" "$out" "$scale" "$([ -n "$demo" ] && echo 48 || echo 46)"
+# 46 renders over scratch homes, or 48 with the demo home; Home's four tabs and its least size add
+# 5; each extra demo home adds 1. All of them in two appearances.
+count=$([ -n "$demo" ] && echo 48 || echo 46)
+count=$((count + 10))
+[ -n "$one" ] && count=$((count + 2))
+[ -n "$many" ] && count=$((count + 2))
+python3 -I "$here/check-renders.py" "$out" "$scale" "$count"

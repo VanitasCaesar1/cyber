@@ -33,7 +33,7 @@ HIPPO_HOME=<a scratch home> target/debug/hippo-app --scene home --theme dark --s
 target/debug/hippo-app --list-scenes
 ```
 
-`scripts/render.sh <binary> <dir> [scale] [demo dir]` renders every screen in both appearances, over an empty scratch home and, when `scripts/demo-home.sh` made a demo dir, over that too (it never reads the real `~/.hippo` or the real agent folders), and checks them with `scripts/check-renders.py`: the PNG has the window's size and is not blank, the tree has no Rune warnings, and the accessibility tree holds the top bar. CI runs it as the `app-screens` job and keeps the output as an artifact. `tests/` runs the same view in Rune's headless runtime and asserts on its accessibility tree.
+`scripts/render.sh <binary> <dir> [scale] [demo dir] [one-repository demo dir] [many-repositories demo dir]` renders every screen in both appearances, Home on each bottom tab and at the window's least size, over an empty scratch home and, when `scripts/demo-home.sh` made a demo dir (`HIPPO_DEMO_REPOS=1` and `=14` make the homes with one repository and with 14), over those too (it never reads the real `~/.hippo` or the real agent folders), and checks them with `scripts/check-renders.py`: the PNG has the window's size and is not blank, the tree has no Rune warnings, and the accessibility tree holds the top bar. CI runs it as the `app-screens` job and keeps the output as an artifact. `tests/` runs the same view in Rune's headless runtime and asserts on its accessibility tree.
 
 ## The Rune pin
 

@@ -57,7 +57,7 @@ On 10 December 2026, after reviewing drawn mockups, the founder asked for it to 
 | edge strong | `#6A6A6A` | `#757575` | The edge of a control; a block's outline; a street |
 | text / muted / faint | `#F4F4F4` / `#A0A0A0` / `#8A8A8A` | `#0B0B0B` / `#4A4A4A` / `#5A5A5A` | Text levels |
 | tick lit / tick unlit | `#CFCFCF` / `#333333` | `#2A2A2A` / `#C9C9C9` | Tick meters |
-| block top / left / right | `#2A2A2A` / `#1C1C1C` / `#141414` | `#FFFFFF` / `#D4D4D4` / `#C4C4C4` | A block's three visible faces |
+| block top / left / right | `#333333` / `#222222` / `#151515` | `#FFFFFF` / `#D4D4D4` / `#C4C4C4` | A block's three visible faces |
 | bright | `#F4F4F4` | `#0B0B0B` | The person's marks, kept-rule nodes, the bell's count, the primary button's fill, hero numerals, markers, the leader line |
 | bright ink | `#080808` | `#F4F4F4` | Text on a bright fill |
 | ok / warn / bad | `#5FB346` / `#D9A845` / `#E0524F` | `#2E7D1F` / `#8A6100` / `#C42B2A` | State dots and rings only |

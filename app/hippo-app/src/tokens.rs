@@ -69,7 +69,7 @@ impl Tokens {
             faint: c("#8A8A8A"),
             tick_lit: c("#CFCFCF"),
             tick_unlit: c("#333333"),
-            block: [c("#2A2A2A"), c("#1C1C1C"), c("#141414")],
+            block: [c("#333333"), c("#222222"), c("#151515")],
             bright: c("#F4F4F4"),
             bright_ink: c("#080808"),
             ok: c("#5FB346"),

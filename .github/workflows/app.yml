@@ -100,7 +100,10 @@ jobs:
       # Home reads a hippo home: the demo home, made with the engine's own CLI.
       - run: cargo build -p hippo --locked
       - run: HIPPO_BIN="$PWD/target/debug/hippo" scripts/demo-home.sh "$RUNNER_TEMP/demo"
-      - run: app/scripts/render.sh app/target/debug/hippo-app "$RUNNER_TEMP/screens" 2 "$RUNNER_TEMP/demo"
+      # Home over one repository and over 14, for the map.
+      - run: HIPPO_BIN="$PWD/target/debug/hippo" HIPPO_DEMO_REPOS=1 scripts/demo-home.sh "$RUNNER_TEMP/demo-one"
+      - run: HIPPO_BIN="$PWD/target/debug/hippo" HIPPO_DEMO_REPOS=14 scripts/demo-home.sh "$RUNNER_TEMP/demo-many"
+      - run: app/scripts/render.sh app/target/debug/hippo-app "$RUNNER_TEMP/screens" 2 "$RUNNER_TEMP/demo" "$RUNNER_TEMP/demo-one" "$RUNNER_TEMP/demo-many"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
