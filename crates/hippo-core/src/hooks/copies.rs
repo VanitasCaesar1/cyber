@@ -26,12 +26,13 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::{
-    command_program, is_hippo, plan_with, Agent, AgentDirs, KeptCopy, KeptWhy, ProjectCopy,
+    command_program, is_ours, plan_with, Agent, AgentDirs, KeptCopy, KeptWhy, ProjectCopy,
     RowAgent, RowState, StatusRow, HOOKS, J,
 };
 use crate::config::Config;
 use crate::error::Result;
 use crate::index::Index;
+use crate::names;
 use crate::rollup::Rollup;
 
 /// How long the scan may take before it stops and says so.
@@ -428,7 +429,7 @@ fn classify(
                 continue;
             };
             for h in hooks {
-                if !is_hippo(h, suffix) {
+                if !is_ours(h, suffix) {
                     continue;
                 }
                 let Some(command) = command_of(h) else {
@@ -517,10 +518,8 @@ fn split_home(command: &str) -> (Option<PathBuf>, &str) {
 fn command_shape(command: &str, sub: &str) -> Option<String> {
     let (_, rest) = split_home(command);
     let program = command_program(rest)?;
-    let named_hippo = Path::new(&program)
-        .file_name()
-        .is_some_and(|n| n == "hippo");
-    (named_hippo && rest == Agent::ClaudeCode.command(&program, sub)).then_some(program)
+    let named_ours = names::is_program_path(&program);
+    (named_ours && rest == Agent::ClaudeCode.command(&program, sub)).then_some(program)
 }
 
 fn command_of(h: &J) -> Option<&str> {

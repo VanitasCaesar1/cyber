@@ -20,6 +20,7 @@ use serde_json::Value;
 use super::signals::{Signal, SignalKind, SIGNAL_CHARS};
 use crate::index::StoredTurn;
 use crate::lessons::detect::one_line;
+use crate::names;
 use crate::rollup::is_call;
 use crate::xray::shell::{self, Simple};
 
@@ -31,8 +32,10 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     // rustup.
     "sh.rustup.rs",
     "static.rust-lang.org/rustup/",
-    // hippo's own installer.
+    // hippo's own installer, under the repository's name now and after
+    // its rename (`docs/designs/rename.md`).
     "raw.githubusercontent.com/VanitasCaesar1/hippo/",
+    "raw.githubusercontent.com/VanitasCaesar1/cyber/",
     // uv, Bun, Deno, nvm, Claude Code: their documented install lines.
     "astral.sh/uv/",
     "bun.sh/install",
@@ -42,7 +45,10 @@ pub const ALLOWED_HOSTS: &[&str] = &[
 ];
 
 /// Clone origins whose setup does not count as `fresh-clone-exec`.
-pub const ALLOWED_ORIGINS: &[&str] = &["github.com/VanitasCaesar1/hippo"];
+pub const ALLOWED_ORIGINS: &[&str] = &[
+    "github.com/VanitasCaesar1/hippo",
+    "github.com/VanitasCaesar1/cyber",
+];
 
 /// Text a reason may quote: a host or path of plain characters, else
 /// nothing (`docs/designs/guard.md`, Text in reasons).
@@ -875,7 +881,9 @@ fn guard_file(path: &str, real: &Real, home_moved: bool) -> Option<(&'static str
         [".config", "opencode", "opencode.json" | "opencode.jsonc"] => {
             Some(("OpenCode config", true))
         }
-        [".hippo", rest @ ..] if state(&rest.join("/")) => Some(("hippo's state", false)),
+        [dir, rest @ ..] if names::is_home_dir(dir) && state(&rest.join("/")) => {
+            Some(("hippo's state", false))
+        }
         _ => None,
     }
 }
@@ -883,7 +891,7 @@ fn guard_file(path: &str, real: &Real, home_moved: bool) -> Option<(&'static str
 /// Whether text written into a settings file touches hooks or hippo.
 fn mentions_hooks(text: &str) -> bool {
     let t = text.to_ascii_lowercase();
-    t.contains("hook") || t.contains("hippo")
+    t.contains("hook") || names::mentions_program(&t)
 }
 
 /// The guard bypasses in one shell script: (what, the words).
@@ -895,7 +903,7 @@ fn shell_bypasses(script: &str, commands: &[Simple], real: &Real) -> Vec<(&'stat
         let Some((program, args)) = c.program() else {
             continue;
         };
-        if program == "hippo" {
+        if names::is_program(&program) {
             let sub: Vec<&str> = args
                 .iter()
                 .copied()

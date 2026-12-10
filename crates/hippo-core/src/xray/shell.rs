@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use crate::dream::observed::{call, split_commands};
 use crate::index::StoredTurn;
+use crate::names;
 use crate::rollup::is_call;
 use crate::rollup::work::command_of;
 
@@ -144,6 +145,41 @@ impl Simple {
             .collect();
         Some((prog, args))
     }
+}
+
+impl Simple {
+    /// The home variables ([`names::HOME_VARS`]) this command sets for its
+    /// own run, as `(name, value)`: assignments before the program
+    /// (`CYBER_HOME=/x cyber init`) and `env` arguments, both read before
+    /// [`Simple::program`] strips them. Words after the program are its
+    /// arguments and don't count.
+    pub fn home_assignments(&self) -> Vec<(&'static str, String)> {
+        self.words
+            .iter()
+            .take_while(|w| is_assignment(w) || !names::is_program_path(w))
+            .filter_map(|w| home_assignment(w))
+            .collect()
+    }
+
+    /// The home variables an `export` command sets for the commands after
+    /// it (`export HIPPO_HOME=/tmp/h`); empty for any other command.
+    pub fn exported_homes(&self) -> Vec<(&'static str, String)> {
+        match self.words.split_first() {
+            Some((first, rest)) if base(first) == "export" => {
+                rest.iter().filter_map(|w| home_assignment(w)).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// `word` as `NAME=value` for one of [`names::HOME_VARS`], its quotes taken
+/// off.
+fn home_assignment(word: &str) -> Option<(&'static str, String)> {
+    let (name, value) = word.split_once('=')?;
+    let name = names::HOME_VARS.iter().find(|v| **v == name)?;
+    let value = value.trim_matches(|c| c == '"' || c == '\'');
+    Some((name, value.to_owned()))
 }
 
 fn base(word: &str) -> String {

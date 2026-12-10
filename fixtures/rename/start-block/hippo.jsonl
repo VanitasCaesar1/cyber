@@ -1,0 +1,6 @@
+{"synthetic": true}
+{"type": "attachment", "attachment": {"type": "hook_success", "hookEvent": "SessionStart", "command": "/usr/local/bin/other-tool hook session-start", "stdout": "not ours"}}
+{"type": "attachment", "attachment": {"type": "hook_success", "hookEvent": "SessionStart", "command": "/home/x/.local/bin/hippo hook session-start", "stdout": "# Example brain\n\nThe shared notes for agents.\n\nrequired: brain/START HERE.md\nrequired: brain/Rules.md\n\nsession: s1 claude-code 2026-11-10T10:00:00Z\n"}}
+{"type": "user", "message": {"content": "go"}}
+{"type": "attachment", "attachment": {"type": "hook_success", "hookEvent": "UserPromptSubmit", "command": "hippo hook prompt", "stdout": "relevant:\n- Deploy notes: The panel deploys on merge.\n\nlinter: overdue=0 dangling=0\n"}}
+{"type": "assistant", "message": {"content": "ok"}}

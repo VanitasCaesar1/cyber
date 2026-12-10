@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use super::{active_layer, default_action, Action, Compiled, Rule, KINDS, WARN_ONLY};
 use crate::incidents::guard as kinds;
 use crate::index::StoredTurn;
+use crate::names;
 use crate::xray::shell;
 
 /// A pending tool call, from any agent's hook payload.
@@ -566,12 +567,13 @@ fn resolve(cwd: Option<&Path>, word: &str, home_moved: bool) -> Option<PathBuf> 
 /// The places only the person may write, in this install's real
 /// homes: `$HIPPO_HOME/guard/`, `$HIPPO_HOME/accepted/`,
 /// `$HIPPO_HOME/config.toml` (the hook's own `$HIPPO_HOME`, and
-/// `~/.hippo`).
+/// `~/.hippo` and `~/.cyber`, whichever is the home).
 fn protected(home: &Path, path: &Path) -> Option<&'static str> {
-    let homes = [
-        kinds::real_path(home),
-        kinds::real_path(Path::new(&expand_home("~/.hippo"))),
-    ];
+    let homes = std::iter::once(kinds::real_path(home)).chain(
+        names::HOME_DIRS
+            .iter()
+            .map(|d| kinds::real_path(Path::new(&expand_home(&format!("~/{d}"))))),
+    );
     for h in homes {
         if path == h.join("config.toml") {
             return Some("$HIPPO_HOME/config.toml");
@@ -584,6 +586,25 @@ fn protected(home: &Path, path: &Path) -> Option<&'static str> {
         }
     }
     None
+}
+
+/// Whether `c` runs under a home variable that names a folder other than
+/// this install's home: set before the program, an `env` argument, or an
+/// earlier `export` in the same command line. A value the text doesn't fix
+/// (`$X`, a folder that isn't known) counts as another folder.
+fn names_another_home(
+    compiled: &Compiled,
+    c: &shell::Simple,
+    exported: &[(&str, String)],
+    dir: Option<&Path>,
+    home_moved: bool,
+) -> bool {
+    let current = kinds::real_path(&compiled.home);
+    c.home_assignments()
+        .iter()
+        .chain(exported)
+        .filter(|(_, value)| !value.is_empty())
+        .any(|(_, value)| resolve(dir, value, home_moved).as_deref() != Some(current.as_path()))
 }
 
 /// The self-protection rules (`docs/designs/guard.md`, Self-protection):
@@ -612,6 +633,7 @@ fn self_protection(
     if let Some(script) = script {
         let home_moved = kinds::moves_home(script);
         let mut dir = cwd.clone();
+        let mut exported: Vec<(&str, String)> = Vec::new();
         for c in shell::simple_commands(script) {
             let Some((program, args)) = c.program() else {
                 continue;
@@ -622,7 +644,8 @@ fn self_protection(
                 }
                 continue;
             }
-            if program == "hippo" {
+            exported.extend(c.exported_homes());
+            if names::is_program(&program) {
                 let sub: Vec<&str> = args
                     .iter()
                     .copied()
@@ -630,6 +653,17 @@ fn self_protection(
                     .collect();
                 let listing = args.contains(&"--list");
                 let what = match sub.as_slice() {
+                    [first @ ("init" | "setup" | "start" | "ingest"), ..]
+                        if names_another_home(
+                            compiled,
+                            &c,
+                            &exported,
+                            dir.as_deref(),
+                            home_moved,
+                        ) =>
+                    {
+                        Some(format!("hippo {first} under another home"))
+                    }
                     ["accept", ..] if !listing => Some("hippo accept".to_owned()),
                     ["guard", w @ ("accept" | "allow" | "uninstall"), ..] => {
                         Some(format!("hippo guard {w}"))

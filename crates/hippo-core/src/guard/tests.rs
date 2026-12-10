@@ -345,6 +345,133 @@ fn self_protection_blocks_even_in_warn_only_mode() {
     assert!(d.message.contains("$HIPPO_HOME/guard/"), "{}", d.message);
 }
 
+/// Self-protection reads both names (`docs/designs/rename.md`, R1): each
+/// refusal of the `hippo` form is the same under `cyber`.
+#[test]
+fn self_protection_refuses_the_cyber_forms_as_it_does_the_hippo_forms() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let blocked = |command: &str| {
+        let d = decide(evaluate(&c, &w.call(&w.root, command)), false);
+        d.action == Some(Action::Block)
+    };
+    for name in crate::names::PROGRAMS {
+        for command in [
+            format!("{name} hooks uninstall"),
+            format!("{name} guard uninstall --yes"),
+            format!("/usr/local/bin/{name} guard allow host x.example --yes"),
+            format!("{name} accept"),
+            format!("{name} config set guard.fail open"),
+            format!("{name} config set share_lessons rules --yes"),
+            format!("{name} lessons share"),
+            format!("{name} lessons sources --on codex:AGENTS.md"),
+            format!("env FOO=1 {name} hooks uninstall"),
+        ] {
+            assert!(blocked(&command), "{command}");
+        }
+        for command in [
+            format!("{name} accept --list"),
+            format!("{name} hooks install"),
+            format!("{name} lessons keep 01JC"),
+            format!("{name} config set dream_at 04:00 --yes"),
+            format!("{name} ask where"),
+        ] {
+            assert!(!blocked(&command), "{command}");
+        }
+    }
+}
+
+#[test]
+fn both_homes_are_protected_whichever_is_the_home() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let blocked = |command: &str| {
+        let d = decide(evaluate(&c, &w.call(&w.root, command)), false);
+        d.action == Some(Action::Block)
+    };
+    // This install's home is a scratch folder; `~/.hippo` and `~/.cyber`
+    // are protected beside it.
+    for dir in crate::names::HOME_DIRS {
+        assert!(blocked(&format!("touch ~/{dir}/config.toml")), "{dir}");
+        assert!(
+            blocked(&format!("echo x > ~/{dir}/guard/machine.toml")),
+            "{dir}"
+        );
+        assert!(blocked(&format!("rm -r ~/{dir}/accepted")), "{dir}");
+        assert!(!blocked(&format!("touch ~/{dir}/chips/craft.md")), "{dir}");
+        assert!(!blocked(&format!("cat ~/{dir}/config.toml")), "{dir}");
+    }
+    let write = |home_dir: &str| {
+        let home = crate::config::user_home().unwrap();
+        parse_call(
+            "claude-code",
+            &json!({"tool_name": "Write", "tool_input": {"file_path": home.join(home_dir).join("config.toml"), "content": "{}"}, "cwd": w.root}),
+        )
+        .unwrap()
+    };
+    for dir in crate::names::HOME_DIRS {
+        let d = decide(evaluate(&c, &write(dir)), false);
+        assert_eq!(
+            d.action,
+            Some(Action::Block),
+            "a file tool's write in ~/{dir}"
+        );
+    }
+}
+
+/// `init`, `setup`, `start` and `ingest` are the person's when they run under
+/// a home variable that names a folder other than this install's home.
+#[test]
+fn a_set_up_command_under_another_home_is_the_persons() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let blocked = |command: &str| {
+        let d = decide(evaluate(&c, &w.call(&w.root, command)), false);
+        d.action == Some(Action::Block)
+    };
+    let home = w.home.display();
+    for name in crate::names::PROGRAMS {
+        for command in [
+            format!("CYBER_HOME=~/.cyber {name} init"),
+            format!("HIPPO_HOME=/tmp/h {name} setup"),
+            format!("HIPPO_HOME=\"/tmp/h\" {name} start"),
+            format!("env HIPPO_HOME=/tmp/h {name} ingest --full"),
+            format!("env -i CYBER_HOME=/tmp/h {name} init"),
+            format!("export HIPPO_HOME=/tmp/h; {name} setup"),
+            format!("export CYBER_HOME=/tmp/h && {name} init --yes"),
+            format!("export FOO=1 CYBER_HOME=$X; {name} setup"),
+            format!("CYBER_HOME={home}/other {name} init"),
+        ] {
+            assert!(blocked(&command), "{command}");
+        }
+        // The home itself, an empty value, no variable, and any other
+        // command under another home are not.
+        for command in [
+            format!("CYBER_HOME={home} {name} init"),
+            format!("export HIPPO_HOME={home}; {name} setup"),
+            format!("HIPPO_HOME= {name} init"),
+            format!("FOO=/tmp/h {name} setup"),
+            format!("{name} init"),
+            format!("{name} ingest"),
+            format!("HIPPO_HOME=/tmp/h {name} ask where"),
+            format!("HIPPO_HOME=/tmp/h {name} doctor"),
+            format!("HIPPO_HOME=/tmp/h echo {name} init"),
+        ] {
+            assert!(!blocked(&command), "{command}");
+        }
+    }
+    // The refusal says which command, in the name the agent is told.
+    let d = decide(
+        evaluate(&c, &w.call(&w.root, "CYBER_HOME=/tmp/h cyber init")),
+        false,
+    );
+    assert!(
+        d.message.contains("hippo init under another home"),
+        "{}",
+        d.message
+    );
+}
+
 #[test]
 fn the_strictest_action_wins_and_an_allow_entry_never_silences_a_match_rule() {
     let w = Ws::new();
