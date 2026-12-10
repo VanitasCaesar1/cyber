@@ -209,14 +209,19 @@ fn doctor_says_cyber_run_as_cyber_and_hippo_run_as_hippo() {
     let out = w.cyber(&["doctor"]);
     let rows = text(&out.stdout);
     assert!(rows.contains("run cyber ingest"), "{rows}");
-    assert!(rows.contains("cyber schedule install"), "{rows}");
+    // Only macOS has a schedule row (launchd); elsewhere doctor can't see one.
+    if cfg!(target_os = "macos") {
+        assert!(rows.contains("cyber schedule install"), "{rows}");
+    }
     assert!(rows.contains("cyber guard install"), "{rows}");
     says_only_cyber(&rows);
 
     let out = w.hippo(&["doctor"]);
     let rows = text(&out.stdout);
     assert!(rows.contains("run hippo ingest"), "{rows}");
-    assert!(rows.contains("hippo schedule install"), "{rows}");
+    if cfg!(target_os = "macos") {
+        assert!(rows.contains("hippo schedule install"), "{rows}");
+    }
     assert!(!rows.contains("run cyber"), "{rows}");
 }
 
