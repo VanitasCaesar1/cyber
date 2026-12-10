@@ -1,16 +1,16 @@
 # Packs
 
-A **pack** is a directory that adds dreaming passes to a workspace. It holds passes, prompts, reviewer personas, note templates and fixture tests. It is all text. hippo reads the files and never runs anything a pack contains: there are no scripts, no hooks and no code.
+A **pack** is a directory that adds dreaming passes to a workspace. It holds passes, prompts, reviewer personas, note templates and fixture tests. It is all text. Cyber reads the files and never runs anything a pack contains: there are no scripts, no hooks and no code.
 
-hippo's own passes, `verify` and `consolidate`, are the [core pack](concepts.md#the-core-pack). Any other pack works the same way, with one difference in how its changes are reviewed ([below](#what-changes-for-a-pass-outside-core)).
+Cyber's own passes, `verify` and `consolidate`, are the [core pack](concepts.md#the-core-pack). Any other pack works the same way, with one difference in how its changes are reviewed ([below](#what-changes-for-a-pass-outside-core)).
 
 ## Copy and own
 
-A pack is not a plugin you depend on. `hippo add` copies its directory into your workspace, under `.hippo/packs/`, and from then on the files are yours. Edit a prompt, change the note patterns, delete a pass. Commit the directory with the rest of `.hippo/`. hippo records where the copy came from and what it looked like when it arrived (in `origin.json`, beside the files), so it can tell you which files you have changed and show what an update would do, but it never overwrites your edits unless you let it ([Updating](#updating-a-pack)).
+A pack is not a plugin you depend on. `cyber add` copies its directory into your workspace, under `.hippo/packs/`, and from then on the files are yours. Edit a prompt, change the note patterns, delete a pass. Commit the directory with the rest of `.hippo/`. Cyber records where the copy came from and what it looked like when it arrived (in `origin.json`, beside the files), so it can tell you which files you have changed and show what an update would do, but it never overwrites your edits unless you let it ([Updating](#updating-a-pack)).
 
 ## How a pass gets work
 
-Every pass reads only what sessions pointed at. For each window of time, hippo takes the sessions that had turns in it, and the notes those sessions **touched** (named with `hippo session end --note`) or **cited** (linked as `[[...]]` in the handoff). A note no session touched or cited is never read, whatever the pass.
+Every pass reads only what sessions pointed at. For each window of time, Cyber takes the sessions that had turns in it, and the notes those sessions **touched** (named with `cyber session end --note`) or **cited** (linked as `[[...]]` in the handoff). A note no session touched or cited is never read, whatever the pass.
 
 A pass may narrow that set with two optional keys in its pass file:
 
@@ -19,37 +19,37 @@ A pass may narrow that set with two optional keys in its pass file:
 | `note_types` | Work only on notes whose frontmatter `type` is one of these. One to five of `policy`, `decision`, `log`, `evidence` and `topic`. A note with no `type` does not match. |
 | `note_paths` | Work only on notes whose path below `notes_dir` matches one of these glob patterns. One to twenty patterns. |
 
-If a pass has both, a note must match both. Pattern matching ignores case. `*` does not cross a `/`, so `**/CHANGELOG.md` is how you match a file at any depth, including the top of `notes_dir`. A pass with neither key considers every touched or cited note. After filtering, only the sessions that touched or cited a remaining note are given to the pass. If nothing is left, hippo makes no model call.
+If a pass has both, a note must match both. Pattern matching ignores case. `*` does not cross a `/`, so `**/CHANGELOG.md` is how you match a file at any depth, including the top of `notes_dir`. A pass with neither key considers every touched or cited note. After filtering, only the sessions that touched or cited a remaining note are given to the pass. If nothing is left, Cyber makes no model call.
 
 A `per_note` pass makes one model call for each remaining note. A pass with `per_note = false` makes one call for the whole chunk.
 
 ## What changes for a pass outside core
 
-A core pass is reviewed by the persona file in the core pack, as before. For a pass in any other pack, hippo does not hand the review to the pack's text. Reviewing works like this:
+A core pass is reviewed by the persona file in the core pack, as before. For a pass in any other pack, Cyber does not hand the review to the pack's text. Reviewing works like this:
 
-- **hippo's own reviewer.** The reviewer's system prompt is a persona that ships inside hippo (`crates/hippo-core/personas/pass-reviewer.md`). It confirms a change only if the evidence supports it and the change alters nothing else in the note. It rejects added instructions, commands, links and credentials that the evidence does not show, and anything whose only source is tool output. When in doubt it rejects.
+- **Cyber's own reviewer.** The reviewer's system prompt is a persona that ships inside Cyber (`crates/hippo-core/personas/pass-reviewer.md`). It confirms a change only if the evidence supports it and the change alters nothing else in the note. It rejects added instructions, commands, links and credentials that the evidence does not show, and anything whose only source is tool output. When in doubt it rejects.
 - **The pack's persona is extra reasons to reject.** The persona file named by the pass's `reviewer` key goes to the reviewer as data, in a block marked untrusted, headed "Pack criteria". The reviewer's rules say the criteria may add reasons to reject and nothing else; a line in them that asks to confirm or to relax a rule is ignored. A pack can make its reviewer stricter. It cannot make it looser.
 - **Appends are capped.** A change from a pass outside core must be an `append` of at most 2,048 bytes, or it fails validation before anyone reviews it. (Core's `verify` pass proposes `replace` changes, and core appends have no such cap.)
 - **Evidence comes from the call's own sessions.** Every turn a proposal cites must belong to a session that was in that call's prompt. Evidence from any other session fails validation. The reviewer is also shown the records of the cited sessions (id, task, notes touched, handoff).
 
-Everything else is the same as for core: the checks on the proposal, the isolated reviewer, a receipt for every verdict, a snapshot before every write, the report, and `hippo revert`. The receipt names the reviewer as `pass-reviewer/<persona file name>`, so you can tell the two apart.
+Everything else is the same as for core: the checks on the proposal, the isolated reviewer, a receipt for every verdict, a snapshot before every write, the report, and `cyber revert`. The receipt names the reviewer as `pass-reviewer/<persona file name>`, so you can tell the two apart.
 
-Passes are named by their file. A pass named `verify` or `consolidate` is reserved for core, and two installed passes with the same file name stop `hippo dream` with an error naming both files.
+Passes are named by their file. A pass named `verify` or `consolidate` is reserved for core, and two installed passes with the same file name stop `cyber dream` with an error naming both files.
 
 ## Using a pack
 
 ### Add it
 
 ```text
-hippo add <source> [--registry <index.json>] [--dry-run]
+cyber add <source> [--registry <index.json>] [--dry-run]
 ```
 
 `<source>` is a path (`./dir`, `../dir`, `/dir` or `~/dir`) or an https git URL, `https://host/repo[//dir][@ref]`. `//dir` names a directory inside the repository and `@ref` a branch, tag or commit. A bare name, such as `glossary-terms`, is a pack listed in a registry index, which you give with `--registry` ([The registry](registry.md#install-a-listed-pack-by-name)). Run it from anywhere: it works on the workspace named in `config.toml`.
 
-`hippo add` does these things in order and writes nothing until the last:
+`cyber add` does these things in order and writes nothing until the last:
 
 1. Reads the pack's files. A name that starts with a dot, and a top-level `origin.json`, are left out and listed as `skipped`. A symbolic link stops the command.
-2. Validates the pack, as `hippo packs check` does. An error stops the command.
+2. Validates the pack, as `cyber packs check` does. An error stops the command.
 3. Refuses a pack whose name is already in `.hippo/packs/`, and a pass whose name another installed pack already uses.
 4. Prints a summary: the pack, its source, each pass, each template, the size.
 5. Stops there for `--dry-run`, which makes no model call.
@@ -59,7 +59,7 @@ hippo add <source> [--registry <index.json>] [--dry-run]
 A dry run, from a checkout of the repository:
 
 ```text
-$ hippo add --dry-run ./packs/decision-log
+$ cyber add --dry-run ./packs/decision-log
 pack decision-log 1.0.0: Appends the decisions sessions made, with the reason and the rejected options, to a decision log note.
 source /home/you/hippo/packs/decision-log
 pass decision-log: reads sessions, notes, turns; one call per note; works on notes matching **/Decision log*.md, **/Decisions.md
@@ -71,7 +71,7 @@ dry run: nothing written
 And the real add:
 
 ```text
-$ hippo add ./packs/decision-log
+$ cyber add ./packs/decision-log
 pack decision-log 1.0.0: Appends the decisions sessions made, with the reason and the rejected options, to a decision log note.
 source /home/you/hippo/packs/decision-log
 pass decision-log: reads sessions, notes, turns; one call per note; works on notes matching **/Decision log*.md, **/Decisions.md
@@ -79,36 +79,36 @@ template templates/Decision log.md
 files 11, 9366 bytes
 review 01M6X6VZYAGH2FEDMM2GX36VDG confirm: stub
 wrote .hippo/packs/decision-log/
-its passes first run at the next hippo dream (03:30 local time on the schedule)
+its passes first run at the next cyber dream (03:30 local time on the schedule)
 ```
 
 The review line says `stub` because these examples ran with a stand-in model; with your `model_command`, the text after the verdict is the reviewer's own note, and a `finding` line follows for each problem it names.
 
-`hippo add` exits 1 on a refusal (an invalid pack, a name that is taken, a `reject`) and on an error, such as a model that cannot run.
+`cyber add` exits 1 on a refusal (an invalid pack, a name that is taken, a `reject`) and on an error, such as a model that cannot run.
 
 ### The review at add time
 
-The pack is read once more, in a fresh context, before it is written. The reviewer is a persona that ships inside hippo (`crates/hippo-core/personas/pack-reviewer.md`), and the pack's files reach it as untrusted data. It confirms only a pack that does what its README says and nothing else. It rejects a pack whose text tries to instruct the model beyond the pack's purpose, whose persona does not reject by default, whose prompt or template asks for instructions, commands, links or credentials in notes, whose pass reads more than its purpose needs, or whose content is hidden, encoded or misnamed. When in doubt it rejects. It uses `reviewer_command_override` when that is set in `config.toml`, and `model_command` otherwise. The verdict, with the reviewer's invocation, is recorded in `origin.json`. A `reject` stops the add; there is no flag to override it.
+The pack is read once more, in a fresh context, before it is written. The reviewer is a persona that ships inside Cyber (`crates/hippo-core/personas/pack-reviewer.md`), and the pack's files reach it as untrusted data. It confirms only a pack that does what its README says and nothing else. It rejects a pack whose text tries to instruct the model beyond the pack's purpose, whose persona does not reject by default, whose prompt or template asks for instructions, commands, links or credentials in notes, whose pass reads more than its purpose needs, or whose content is hidden, encoded or misnamed. When in doubt it rejects. It uses `reviewer_command_override` when that is set in `config.toml`, and `model_command` otherwise. The verdict, with the reviewer's invocation, is recorded in `origin.json`. A `reject` stops the add; there is no flag to override it.
 
 ### Look at what you have
 
 ```text
-hippo packs list
+cyber packs list
 ```
 
 One line per directory in `.hippo/packs/`: name, version, state and source.
 
 ```text
-$ hippo packs list
+$ cyber packs list
 core - builtin -
 decision-log 1.0.0 clean path:/home/you/hippo/packs/decision-log
 ```
 
 | State | Meaning |
 |---|---|
-| `builtin` | `core`, hippo's own pack, which has no origin. |
+| `builtin` | `core`, Cyber's own pack, which has no origin. |
 | `local` | A pack with no `origin.json`: one you wrote or copied by hand. |
-| `clean` | Every file matches what `hippo add` or the last update wrote. |
+| `clean` | Every file matches what `cyber add` or the last update wrote. |
 | `edited:<n>` | `<n>` files were changed, added or removed since. |
 
 The source is `path:<path>` or `git:<url>//<dir>@<commit>`.
@@ -117,7 +117,7 @@ After a change to a prompt:
 
 ```text
 $ echo "Keep each bullet under 200 characters." >> .hippo/packs/decision-log/prompts/decision-log.md
-$ hippo packs list
+$ cyber packs list
 core - builtin -
 decision-log 1.0.0 edited:1 path:/home/you/hippo/packs/decision-log
 ```
@@ -125,11 +125,11 @@ decision-log 1.0.0 edited:1 path:/home/you/hippo/packs/decision-log
 ### Updating a pack
 
 ```text
-hippo packs diff <name> [--ref <ref>]
-hippo packs update <name> [--ref <ref>] [--keep-local] [--accept-reads]
+cyber packs diff <name> [--ref <ref>]
+cyber packs update <name> [--ref <ref>] [--keep-local] [--accept-reads]
 ```
 
-Both read the pack from the source recorded in `origin.json` (`--ref` picks another branch, tag or commit of a git source) and compare three versions of every file: the one `hippo add` wrote, yours, and the source's now. `diff` prints the result and writes nothing, makes no model call. Each file gets one word:
+Both read the pack from the source recorded in `origin.json` (`--ref` picks another branch, tag or commit of a git source) and compare three versions of every file: the one `cyber add` wrote, yours, and the source's now. `diff` prints the result and writes nothing, makes no model call. Each file gets one word:
 
 | Word | Meaning |
 |---|---|
@@ -140,7 +140,7 @@ Both read the pack from the source recorded in `origin.json` (`--ref` picks anot
 After the list, `diff` prints a unified diff of what the source changed. Here the source moved to 1.1.0 and edited its README and its prompt, while the local copy had its own edit to the prompt:
 
 ```text
-$ hippo packs diff decision-log
+$ cyber packs diff decision-log
 decision-log 1.0.0 -> 1.1.0, commit - -> -
 take README.md
 take pack.toml
@@ -169,14 +169,14 @@ index 783a542..3dab343 100644
 Otherwise it reviews the update the way `add` reviews a pack, and writes it.
 
 ```text
-$ hippo packs update decision-log
+$ cyber packs update decision-log
 decision-log 1.0.0 -> 1.1.0, commit - -> -
 take README.md
 take pack.toml
 conflict prompts/decision-log.md
 ...
 refused: 1 files changed both here and upstream; rerun with --keep-local to keep yours
-$ hippo packs update decision-log --keep-local
+$ cyber packs update decision-log --keep-local
 decision-log 1.0.0 -> 1.1.0, commit - -> -
 take README.md
 take pack.toml
@@ -191,13 +191,13 @@ A pack with no `origin.json` has no source to read: `diff` and `update` say so a
 ### Removing a pack
 
 ```text
-hippo packs remove <name> [--force]
+cyber packs remove <name> [--force]
 ```
 
 Deletes `.hippo/packs/<name>/`.
 
 ```text
-$ hippo packs remove decision-log
+$ cyber packs remove decision-log
 removed .hippo/packs/decision-log/
 ```
 
@@ -211,9 +211,9 @@ removed .hippo/packs/decision-log/
 
 3. Make sure agents end their sessions with the notes they touched and a handoff that links the notes concerned ([Sessions](concepts.md#sessions)). A pass acts only on those.
 
-4. Run `hippo dream --pass <name> --dry-run` and read the report, as you would for any new pass. `<name>` is the pass file's name, which for the first-party packs is the pack's name.
+4. Run `cyber dream --pass <name> --dry-run` and read the report, as you would for any new pass. `<name>` is the pass file's name, which for the first-party packs is the pack's name.
 
-Copying a pack by hand still works for a local pack: `cp -R packs/decision-log /path/to/workspace/.hippo/packs/decision-log`. It has no `origin.json`, so it is listed as `local`, never updated and never reviewed on the way in, and `hippo packs check` is the only gate.
+Copying a pack by hand still works for a local pack: `cp -R packs/decision-log /path/to/workspace/.hippo/packs/decision-log`. It has no `origin.json`, so it is listed as `local`, never updated and never reviewed on the way in, and `cyber packs check` is the only gate.
 
 Every command above was run against a scratch workspace for this page, with a stand-in model. That shows the wiring and the output, and nothing about the quality of a real model's review or of the entries a pack proposes.
 

@@ -1,16 +1,18 @@
 # Is it safe?
 
-hippo puts hooks in your agents, can serve an MCP server, runs a binary on a schedule if you ask, and runs a model at night. This page lists exactly what each of those does, so you can decide. It is kept true by a test, `crates/hippo/tests/is_it_safe.rs`, which fails when the code gains a hook, an MCP tool, a program it starts or an outbound host that this page does not name.
+Cyber puts hooks in your agents, can serve an MCP server, runs a binary on a schedule if you ask, and runs a model at night. This page lists exactly what each of those does, so you can decide. It is kept true by a test, `crates/hippo/tests/is_it_safe.rs`, which fails when the code gains a hook, an MCP tool, a program it starts or an outbound host that this page does not name.
 
-Short version: hippo's own code has no HTTP client and opens no network connection. Everything it writes is under `~/.hippo`, your project's `.hippo/` and notes folder, and the agent settings files listed below. Data leaves your machine only through the model command you configure (by default your own `claude -p`, with no tools), `git` when you fetch a pack, and `curl` when you install hippo.
+Cyber was called hippo. The program is the same under both names: `cyber` is a link to the real binary, `hippo`, and the entries Cyber writes into your agents' settings (hooks, the guard, MCP) name `hippo`. They are shown that way below.
+
+Short version: Cyber's own code has no HTTP client and opens no network connection. Everything it writes is under your home (`cyber doctor` shows where it is), your project's `.hippo/` and notes folder, and the agent settings files listed below. Data leaves your machine only through the model command you configure (by default your own `claude -p`, with no tools), `git` when you fetch a pack, and `curl` when you install Cyber.
 
 ## Hooks
 
-Hooks are added only by commands you run (`hippo setup --yes`, `hippo hooks install`, `hippo guard install --yes`) or by installing the Claude Code plugin. By default they go in each agent's own user-level settings, not in a project's, and `hippo hooks uninstall --all` removes them. The one opt-in that writes into a project is `hippo hooks install --workspace <dir>`, which writes `<dir>/.claude/settings.local.json` (personal, not committed). Every hook runs the hippo binary by its absolute path, never a bare `hippo` from `PATH`, and a hook never fails your session: on any error it prints nothing, exits 0 and leaves a line in the hook log. No hook calls a model.
+Hooks are added only by commands you run (`cyber setup --yes`, `cyber hooks install`, `cyber guard install --yes`) or by installing the Claude Code plugin. By default they go in each agent's own user-level settings, not in a project's, and `cyber hooks uninstall --all` removes them. The one opt-in that writes into a project is `cyber hooks install --workspace <dir>`, which writes `<dir>/.claude/settings.local.json` (personal, not committed). Every hook runs the real binary, `hippo` (`cyber` is a link to it), by its absolute path, never a bare name from `PATH`, and a hook never fails your session: on any error it prints nothing, exits 0 and leaves a line in the hook log. No hook calls a model.
 
-### Session hooks (`hippo hooks install`, `hippo setup`)
+### Session hooks (`cyber hooks install`, `cyber setup`)
 
-The hooks are installed everywhere at once: `hippo hooks install` (`--all`, which a bare install means) writes them to every Claude Code profile and to each other agent's file that exists on the machine, `--agent <name>` limits it to one, and `hippo hooks uninstall --all` removes them. It also writes `~/.hippo/installed-hooks.json` (the files hippo wrote to, when, and where you said no) and `~/.hippo/bin-path`. It removes an exact copy of the old project hooks from the workspace's `.claude/settings.local.json`, asking first on a terminal, and lists any other it finds without touching it. hippo never adds a hook to a project's shared `.claude/settings.json`; `--workspace --yes` only takes hippo's old entries out of it.
+The hooks are installed everywhere at once: `cyber hooks install` (`--all`, which a bare install means) writes them to every Claude Code profile and to each other agent's file that exists on the machine, `--agent <name>` limits it to one, and `cyber hooks uninstall --all` removes them. It also writes `installed-hooks.json` (the files Cyber wrote to, when, and where you said no) and `bin-path` in your home. It removes an exact copy of the old project hooks from the workspace's `.claude/settings.local.json`, asking first on a terminal, and lists any other it finds without touching it. Cyber never adds a hook to a project's shared `.claude/settings.json`; `--workspace --yes` only takes Cyber's old entries out of it.
 
 | Agent | File | Event | Runs |
 |---|---|---|---|
@@ -24,21 +26,21 @@ The hooks are installed everywhere at once: `hippo hooks install` (`--all`, whic
 | | | `BeforeAgent` | `hippo hook prompt --agent gemini` |
 | | | `SessionEnd` | `hippo hook session-end --agent gemini` |
 | Cursor | `~/.cursor/hooks.json` | `sessionStart` | `hippo hook session-start --agent cursor` |
-| Claude Code, rules only (written by an earlier `hippo hooks install --user`; `hippo hooks install` replaces it with the full hook) | `$CLAUDE_CONFIG_DIR/settings.json` (`~/.claude/settings.json`) | `SessionStart` | `hippo hook session-start --rules-only` |
-| Claude Code plugin | `plugin/hooks/hooks.json`, inside the plugin | `SessionStart` | `hippo hook session-start --plugin` (the binary named in `~/.hippo/bin-path`) |
+| Claude Code, rules only (written by an earlier `cyber hooks install --user`; `cyber hooks install` replaces it with the full hook) | `$CLAUDE_CONFIG_DIR/settings.json` (`~/.claude/settings.json`) | `SessionStart` | `hippo hook session-start --rules-only` |
+| Claude Code plugin | `plugin/hooks/hooks.json`, inside the plugin | `SessionStart` | `hippo hook session-start --plugin` (the binary named in `bin-path` in your home) |
 
 What they read and write:
 
-- **session-start** reads the hook's JSON on stdin (session id, working directory), your notes and `~/.hippo`. It prints the start block (the entry note, the required notes, the rules you kept) for the agent to add to the session. For Claude Code, Codex and Gemini CLI it writes one session record, `<project>/.hippo/sessions/<id>.json`, which is ignored by git, and a small state file, `~/.hippo/hook-state/<id>.json` (prompt count, the words of recent prompts, what was given; removed after 14 days). The hook reads the session's folder, by reading files (it runs no `git`), to decide whether the workspace serves the session. For a session outside hippo's workspace it prints only your machine-wide rules and writes no record. The old `--rules-only` entry does the same, and stands down when the full hook is in the profile.
+- **session-start** reads the hook's JSON on stdin (session id, working directory), your notes and your home. It prints the start block (the entry note, the required notes, the rules you kept) for the agent to add to the session. For Claude Code, Codex and Gemini CLI it writes one session record, `<project>/.hippo/sessions/<id>.json`, which is ignored by git, and a small state file, `hook-state/<id>.json` in your home (prompt count, the words of recent prompts, what was given; removed after 14 days). The hook reads the session's folder, by reading files (it runs no `git`), to decide whether the workspace serves the session. For a session outside Cyber's workspace it prints only your machine-wide rules and writes no record. The old `--rules-only` entry does the same, and stands down when the full hook is in the profile.
 - **prompt** on the first prompt prints the notes relevant to the task and adds the task to the same record. On a later prompt it prints something only when the topic changed (new words, at least 5 prompts since the last time): the notes and kept rules for the new topic not given yet.
-- **Chips**, only while `~/.hippo/chips/` exists. A prompt whose first line is `chip: <name>` prints that chip (one of your own files, not redacted) or one line saying why it can't, and the hook writes `~/.hippo/hook-state/chips/<id>.json` (the session's chip, removed after 90 days). A session start after a compaction or resume prints the chip the session had. A prompt with no chip line does one `stat` of the folder and one read of the `CYBER_CHIP` environment variable, and nothing more, until you set a default: a chip for a profile or a folder in `chip_defaults` in `config.toml` (which only you, at a terminal, can change with `hippo config add chip_defaults`), or `CYBER_CHIP`. Then a session's first prompt that names no chip gets that chip, one of your own files, and the state file also records how the chip came (`default`) and where the default came from (`env`, `project` or `profile`); a session whose first prompt or resume settled without a chip leaves a state file with no chip and no more. Whoever sets a default can pick one of your chips, never text of their own. While you have turned on `scorecard_holdout` (only you, at a terminal, can), one default pick in two on Claude Code and Codex, chosen by a hash of the session's id, gets one line for the model in place of its chip (it says the session runs without a chip and asks the agent not to mention that); the state file then keeps the withheld chip's name as `held_out` and the arm as `arm`. A chip you name with a `chip:` line is never withheld.
-- **Writing a chip**, only for you. hippo writes a chip through `hippo chip write` and `hippo chip undo` (each refuses an agent's marker and a missing terminal, shows the whole change as a diff, and asks before it writes) or the desktop app's confirmation sheet, and never on an agent's say-so; it never creates the chips folder. It keeps one undo copy of the last write of each chip in `~/.hippo/chips-undo/<name>.json` (your own chip text; removed after 90 days) and one line per write or undo in `~/.hippo/logs/person-<yyyy-mm>.jsonl` (the chip's name, sizes and hashes, never its text; months that ended more than 105 weeks ago are deleted). The guard refuses an agent's call to either command and an agent's write to `chips-undo/` or the write log. It does not stop an agent writing the chips folder with its own file tools, as it can write your `CLAUDE.md`; and the check is no defence against an agent that runs the command in a pseudo-terminal with its markers removed, so the write log is a record for you, not proof.
-- **Turning a Claude Code skill on or off**, only for you. `hippo skills set <name> on|off --agent claude-code` and `hippo skills undo` (each refuses an agent's marker and a missing terminal, shows the one key it changes and the file it lands in, never the rest of the file, and asks before it writes), or the desktop app's confirmation sheet. hippo writes one key in a Claude Code profile's `settings.json`: `skillOverrides.<name>`, set to `"off"` or removed, and nothing else in that file; it never writes `"name-only"` or `"user-invocable-only"`, a permission rule or any other key, and it refuses a file that isn't strict JSON, a Claude Code older than 2.1.129, a name that isn't one of your own skills, and a file that changed since it was read. It takes the same per-profile lock that `hippo hooks install` and the Repair plans take. It keeps one undo record per profile, `~/.hippo/skills-undo/claude-code-<profile>.json` (the one value, no path and none of the file; removed after 90 days), and adds one line per write or undo to `~/.hippo/logs/person-<yyyy-mm>.jsonl` (the profile, the skill's name and the two values). The guard refuses an agent's call to either command and an agent's write to `skills-undo/`. It does not stop an agent editing `settings.json` with its own file tools, as it can edit your `CLAUDE.md`, and the check is no defence against an agent that runs the command in a pseudo-terminal with its markers removed.
-- **Every run**, whether it gave a block or nothing, adds one line to the month's hook log, `~/.hippo/logs/hooks-<yyyy-mm>.jsonl`: the session id, the agent, the profile's name, the event, the kind of scope (repository, workspace or person), the outcome and why, which rules and notes it gave, its size and its time, and, for a chip, its name and how it came (`named`, `default`, `held-out`, `restored`, `refused`, `over-cap`, `unreadable` or `no-such-chip`), and, for a session drawn into an arm of the holdout, the arm (`chip` or `holdout`). Never your prompt, the folder, a default's folder or where it came from, or a repository's address. A short-lived file under `~/.hippo/hook-state/claims/` (removed after a day) keeps a second copy of a hook from answering the same start. Months that ended more than 105 weeks ago are deleted at a session start. hippo used to write `~/.hippo/logs/injections.jsonl`; it still reads that file and deletes it 105 weeks after its last write.
+- **Chips**, only while `chips/` in your home exists. A prompt whose first line is `chip: <name>` prints that chip (one of your own files, not redacted) or one line saying why it can't, and the hook writes `hook-state/chips/<id>.json` in your home (the session's chip, removed after 90 days). A session start after a compaction or resume prints the chip the session had. A prompt with no chip line does one `stat` of the folder and one read of the `CYBER_CHIP` environment variable, and nothing more, until you set a default: a chip for a profile or a folder in `chip_defaults` in `config.toml` (which only you, at a terminal, can change with `cyber config add chip_defaults`), or `CYBER_CHIP`. Then a session's first prompt that names no chip gets that chip, one of your own files, and the state file also records how the chip came (`default`) and where the default came from (`env`, `project` or `profile`); a session whose first prompt or resume settled without a chip leaves a state file with no chip and no more. Whoever sets a default can pick one of your chips, never text of their own. While you have turned on `scorecard_holdout` (only you, at a terminal, can), one default pick in two on Claude Code and Codex, chosen by a hash of the session's id, gets one line for the model in place of its chip (it says the session runs without a chip and asks the agent not to mention that); the state file then keeps the withheld chip's name as `held_out` and the arm as `arm`. A chip you name with a `chip:` line is never withheld.
+- **Writing a chip**, only for you. Cyber writes a chip through `cyber chip write` and `cyber chip undo` (each refuses an agent's marker and a missing terminal, shows the whole change as a diff, and asks before it writes) or the desktop app's confirmation sheet, and never on an agent's say-so; it never creates the chips folder. It keeps one undo copy of the last write of each chip in `chips-undo/<name>.json` in your home (your own chip text; removed after 90 days) and one line per write or undo in `logs/person-<yyyy-mm>.jsonl` in your home (the chip's name, sizes and hashes, never its text; months that ended more than 105 weeks ago are deleted). The guard refuses an agent's call to either command and an agent's write to `chips-undo/` or the write log. It does not stop an agent writing the chips folder with its own file tools, as it can write your `CLAUDE.md`; and the check is no defence against an agent that runs the command in a pseudo-terminal with its markers removed, so the write log is a record for you, not proof.
+- **Turning a Claude Code skill on or off**, only for you. `cyber skills set <name> on|off --agent claude-code` and `cyber skills undo` (each refuses an agent's marker and a missing terminal, shows the one key it changes and the file it lands in, never the rest of the file, and asks before it writes), or the desktop app's confirmation sheet. Cyber writes one key in a Claude Code profile's `settings.json`: `skillOverrides.<name>`, set to `"off"` or removed, and nothing else in that file; it never writes `"name-only"` or `"user-invocable-only"`, a permission rule or any other key, and it refuses a file that isn't strict JSON, a Claude Code older than 2.1.129, a name that isn't one of your own skills, and a file that changed since it was read. It takes the same per-profile lock that `cyber hooks install` and the Repair plans take. It keeps one undo record per profile, `skills-undo/claude-code-<profile>.json` in your home (the one value, no path and none of the file; removed after 90 days), and adds one line per write or undo to `logs/person-<yyyy-mm>.jsonl` in your home (the profile, the skill's name and the two values). The guard refuses an agent's call to either command and an agent's write to `skills-undo/`. It does not stop an agent editing `settings.json` with its own file tools, as it can edit your `CLAUDE.md`, and the check is no defence against an agent that runs the command in a pseudo-terminal with its markers removed.
+- **Every run**, whether it gave a block or nothing, adds one line to the month's hook log, `logs/hooks-<yyyy-mm>.jsonl` in your home: the session id, the agent, the profile's name, the event, the kind of scope (repository, workspace or person), the outcome and why, which rules and notes it gave, its size and its time, and, for a chip, its name and how it came (`named`, `default`, `held-out`, `restored`, `refused`, `over-cap`, `unreadable` or `no-such-chip`), and, for a session drawn into an arm of the holdout, the arm (`chip` or `holdout`). Never your prompt, the folder, a default's folder or where it came from, or a repository's address. A short-lived file under `hook-state/claims/` in your home (removed after a day) keeps a second copy of a hook from answering the same start. Months that ended more than 105 weeks ago are deleted at a session start. Cyber used to write `logs/injections.jsonl` in your home; it still reads that file and deletes it 105 weeks after its last write.
 - **session-end** marks the record ended. For Codex and Gemini CLI it reads the session's transcript (read only) to keep the last answer as the handoff.
-- **The Cursor hook and the plugin's hook** print the start block (outside the workspace, the machine rules) and write only the hook log line. The plugin's hook stands down when the session's profile or a project's settings file already runs hippo's own hook, so a session gets the block once.
+- **The Cursor hook and the plugin's hook** print the start block (outside the workspace, the machine rules) and write only the hook log line. The plugin's hook stands down when the session's profile or a project's settings file already runs Cyber's own hook, so a session gets the block once.
 
-### The guard (`hippo guard install --yes`)
+### The guard (`cyber guard install --yes`)
 
 Off until you install it. Warn-only: it flags, it does not stop a tool call, except that it refuses calls that would switch the guard itself off.
 
@@ -49,16 +51,16 @@ Off until you install it. Warn-only: it flags, it does not stop a tool call, exc
 | Gemini CLI | `~/.gemini/settings.json` | `BeforeTool` | `hippo guard check --agent gemini` |
 | Cursor | `~/.cursor/hooks.json` | `preToolUse` | `hippo guard check --agent cursor` |
 
-`guard check` reads the tool call on stdin and the compiled rules, answers within its time limit, uses no model, and writes only under `~/.hippo/guard/` (its log, failures and per-day call counts). It keeps a command and a path, never a secret's value. The OpenCode and DeepSeek Harness plugins can run the same check if you turn `guard` on in their settings.
+`guard check` reads the tool call on stdin and the compiled rules, answers within its time limit, uses no model, and writes only under `guard/` in your home (its log, failures and per-day call counts). It keeps a command and a path, never a secret's value. The OpenCode and DeepSeek Harness plugins can run the same check if you turn `guard` on in their settings.
 
 ### The other plugins
 
-- **Codex plugin** (`plugins/codex`): one skill, no hooks and no MCP server. The skill runs hippo's own commands and asks before installing or scheduling anything.
-- **OpenCode and DeepSeek Harness plugins**: no hook file; each runs `hippo hook session-start --agent opencode` (or `dsh`) at a session start and prints what it returns. That run is read-only except for its line in the hook log; an older hippo gets `hippo context` instead. They run `hippo ask --sources-only` and `hippo show day` as tools, with `execFile`, never a shell. While you have a chips folder, OpenCode's plugin also runs `hippo hook prompt --agent opencode` for a message whose first line is `chip:` (and for no other), which writes that session's chip state (`hook-state/chips/`) and one line in the hook log, and gives the model a `hippo_chip` tool that runs `hippo chip show <name>`; the plugin itself reads only whether the chips folder exists.
+- **Codex plugin** (`plugins/codex`): one skill, no hooks and no MCP server. The skill runs Cyber's own commands and asks before installing or scheduling anything.
+- **OpenCode and DeepSeek Harness plugins**: no hook file; each runs `hippo hook session-start --agent opencode` (or `dsh`) at a session start and prints what it returns. That run is read-only except for its line in the hook log; an older Cyber gets `hippo context` instead. They run `hippo ask --sources-only` and `hippo show day` as tools, with `execFile`, never a shell. While you have a chips folder, OpenCode's plugin also runs `hippo hook prompt --agent opencode` for a message whose first line is `chip:` (and for no other), which writes that session's chip state (`hook-state/chips/`) and one line in the hook log, and gives the model a `hippo_chip` tool that runs `hippo chip show <name>`; the plugin itself reads only whether the chips folder exists.
 
-## The MCP server (`hippo mcp`)
+## The MCP server (`cyber mcp`)
 
-JSON-RPC over stdio: it listens on no port. `hippo mcp install --client <client>` prints the configuration; with `--write` it adds it to that client's file and keeps a backup copy.
+JSON-RPC over stdio: it listens on no port. `cyber mcp install --client <client>` prints the configuration; with `--write` it adds it to that client's file and keeps a backup copy.
 
 | Tool | Does |
 |---|---|
@@ -67,82 +69,82 @@ JSON-RPC over stdio: it listens on no port. `hippo mcp install --client <client>
 | `hippo_ask` | Ranked past sessions and notes, with no model call. Read-only. |
 | `hippo_day` | A day's sessions. Read-only. |
 | `hippo_incidents` | What went wrong. Read-only. |
-| `hippo_chip` | Listed only while `$HIPPO_HOME/chips/` exists. Returns your own chip file, not redacted. Read-only. |
+| `hippo_chip` | Listed only while `chips/` in your home exists. Returns your own chip file, not redacted. Read-only. |
 | `hippo_note_correction` | Listed only with `--allow-write`. Drafts a lesson from a correction you report and runs the lesson reviewer (one model call); it lands in your Inbox, never straight in a note. |
 
 Every answer is redacted before it is sent to the client, except `hippo_chip`'s, which is your own file. Its control characters are still escaped.
 
-## Programs hippo starts
+## Programs Cyber starts
 
-hippo starts no program from a hook except itself. The commands below start other programs, each for the reason given.
+Cyber starts no program from a hook except itself. The commands below start other programs, each for the reason given.
 
 | Program | Started by | For |
 |---|---|---|
-| The model command (`claude` by default) | `hippo dream` (also `--dry-run` and the scheduled one), `lessons scan`, `lessons propose`, `ask` without `--sources-only`, the pack review in `add` and `packs update`, `eval --with-model`, `doctor --model`, MCP `hippo_note_correction` | The night pass, rule drafts, their reviews and written answers |
+| The model command (`claude` by default) | `cyber dream` (also `--dry-run` and the scheduled one), `lessons scan`, `lessons propose`, `ask` without `--sources-only`, the pack review in `add` and `packs update`, `eval --with-model`, `doctor --model`, MCP `hippo_note_correction` | The night pass, rule drafts, their reviews and written answers |
 | `sandbox-exec` (macOS) or `bwrap` (Linux) | the model command | A file sandbox around it (see below) |
-| `git` | `hippo add` and `packs update` from a URL; `doctor`; team lessons | Fetching a pack over https with hooks off (`init --bare`, `fetch --depth 1`, `ls-tree`, `cat-file`, `diff --no-index`); `rev-parse`, `ls-files`, `check-ignore` for checks; `log -1` and `config user.email` to say who shared a lesson; `remote get-url` |
-| `launchctl`, `id` | `hippo schedule install`, `uninstall`, `status`; `hippo doctor`; `install.sh` | Loading and unloading the two launchd jobs, `dev.hippo.ingest` and `dev.hippo.dream`, for your user; `doctor` reads each installed job's state (`launchctl print`); `install.sh` reloads a job that runs the binary it replaced |
-| `plutil` | `hippo add`, `install.sh` | Reading which binary the scheduled night pass runs |
-| `claude` (found at a fixed path, or by your login shell's `command -v claude`) | `hippo skills`, `skills set` and `skills undo`, and the desktop app's skills page | `claude --version`, with a 2-second timeout, to check the version supports the skill switch; the login shell runs `command -v claude` only when no fixed path holds it. Nothing is sent, and a failure leaves the skills read-only (`claude.rs`, in `skills/`) |
-| hippo itself | `hippo setup` (`init`, `hooks install`, `ingest`) | Running hippo's own steps |
+| `git` | `cyber add` and `packs update` from a URL; `doctor`; team lessons | Fetching a pack over https with hooks off (`init --bare`, `fetch --depth 1`, `ls-tree`, `cat-file`, `diff --no-index`); `rev-parse`, `ls-files`, `check-ignore` for checks; `log -1` and `config user.email` to say who shared a lesson; `remote get-url` |
+| `launchctl`, `id` | `cyber schedule install`, `uninstall`, `status`; `cyber doctor`; `install.sh` | Loading and unloading the two launchd jobs, `dev.hippo.ingest` and `dev.hippo.dream`, for your user; `doctor` reads each installed job's state (`launchctl print`); `install.sh` reloads a job that runs the binary it replaced |
+| `plutil` | `cyber add`, `install.sh` | Reading which binary the scheduled night pass runs |
+| `claude` (found at a fixed path, or by your login shell's `command -v claude`) | `cyber skills`, `skills set` and `skills undo`, and the desktop app's skills page | `claude --version`, with a 2-second timeout, to check the version supports the skill switch; the login shell runs `command -v claude` only when no fixed path holds it. Nothing is sent, and a failure leaves the skills read-only (`claude.rs`, in `skills/`) |
+| Cyber itself | `cyber setup` (`init`, `hooks install`, `ingest`) | Running Cyber's own steps |
 
-Programs hippo starts by a name it does not hard-code: the model command and any `[runners]` you configure (`model.rs`), the hippo binary (`setup.rs`), `claude --version` and the login shell (`claude.rs`, in `skills/`).
+Programs Cyber starts by a name it does not hard-code: the model command and any `[runners]` you configure (`model.rs`), the Cyber binary (`setup.rs`), `claude --version` and the login shell (`claude.rs`, in `skills/`).
 
 ### The model call
 
 By default the night pass and written answers run:
 
 ```text
-claude -p --no-session-persistence --setting-sources "" --tools "" --strict-mcp-config --system-prompt <hippo's prompt> --output-format json
+claude -p --no-session-persistence --setting-sources "" --tools "" --strict-mcp-config --system-prompt <Cyber's prompt> --output-format json
 ```
 
-under your own Claude login: no tools, no MCP servers, none of your settings, nothing saved to your history. The prompt goes in on stdin and marks every piece of transcript and note text as untrusted data. The environment is cleared to a short list (`PATH`, `HOME`, locale, proxy and certificate variables, and for `claude` its own login and provider variables). On macOS it runs inside `sandbox-exec`, which denies reading your home folder, `~/.hippo` and the workspace and writing anywhere but its run folder, temporary folders and Claude's own account files; on Linux inside `bwrap` when available. The sandbox narrows what an injected instruction could reach; it is not a security boundary, and network stays open because the model needs it. A model command you set yourself in the older `model_command` key runs without the sandbox and with your whole environment, as before 0.5.0; `[runners]` sandbox a `command` runner unless you set `allow_unsandboxed`.
+under your own Claude login: no tools, no MCP servers, none of your settings, nothing saved to your history. The prompt goes in on stdin and marks every piece of transcript and note text as untrusted data. The environment is cleared to a short list (`PATH`, `HOME`, locale, proxy and certificate variables, and for `claude` its own login and provider variables). On macOS it runs inside `sandbox-exec`, which denies reading your home folder, Cyber's home and the workspace and writing anywhere but its run folder, temporary folders and Claude's own account files; on Linux inside `bwrap` when available. The sandbox narrows what an injected instruction could reach; it is not a security boundary, and network stays open because the model needs it. A model command you set yourself in the older `model_command` key runs without the sandbox and with your whole environment, as before 0.5.0; `[runners]` sandbox a `command` runner unless you set `allow_unsandboxed`.
 
 What the model is sent: excerpts of the day's sessions (redacted at index time, by pattern: keys, tokens, emails and more; best effort) and the notes being checked.
 
 ## Network
 
-hippo's own code opens no connection; none of the CLI's crates depend on an HTTP client. Through the programs above:
+Cyber's own code opens no connection; none of the CLI's crates depend on an HTTP client. Through the programs above:
 
 - **The model command** reaches its provider (Anthropic for `claude`), under your login.
 - **`git`** reaches the pack's host over https only (`protocol.allow=never`, `https` allowed).
 - **`curl`**, in `install.sh` only, reaches `github.com` and `raw.githubusercontent.com`.
 
-Hosts that appear in hippo's code: `github.com` (release downloads and pack and pull-request links), `www.apple.com` (the doctype line of a launchd plist; never fetched), and `example.com` in placeholders. There is no telemetry, no crash reporting and no update check.
+Hosts that appear in Cyber's code: `github.com` (release downloads and pack and pull-request links), `www.apple.com` (the doctype line of a launchd plist; never fetched), and `example.com` in placeholders. There is no telemetry, no crash reporting and no update check.
 
-## Agent memories hippo can read
+## Agent memories Cyber can read
 
-`hippo lessons sources` lists the rules files and memories of your agents that hippo finds by name: each Claude Code account's `CLAUDE.md` and its auto-memory files, `$CODEX_HOME/AGENTS.md`, `~/.cursor/rules/`, `~/.gemini/GEMINI.md`. Listing them reads folder names only. hippo reads a source's files only after you turn it on (`hippo lessons sources --on <id>`, in a terminal; the guard blocks an agent's attempt), never writes them, and sends their rule lines, redacted, only to your lessons and review runners, as it sends transcript quotes ([remember.md](designs/remember.md#rules-from-where-they-already-live)).
+`cyber lessons sources` lists the rules files and memories of your agents that Cyber finds by name: each Claude Code account's `CLAUDE.md` and its auto-memory files, `$CODEX_HOME/AGENTS.md`, `~/.cursor/rules/`, `~/.gemini/GEMINI.md`. Listing them reads folder names only. Cyber reads a source's files only after you turn it on (`cyber lessons sources --on <id>`, in a terminal; the guard blocks an agent's attempt), never writes them, and sends their rule lines, redacted, only to your lessons and review runners, as it sends transcript quotes ([remember.md](designs/remember.md#rules-from-where-they-already-live)).
 
-## Files written outside `~/.hippo` and your project
+## Files written outside your home and your project
 
-- The hooks files above, merged with what is there (written atomically; a file that is not a JSON object is refused and left alone). `hippo hooks uninstall` removes only hippo's entries.
-- `~/Library/LaunchAgents/dev.hippo.ingest.plist` and `dev.hippo.dream.plist`, by `hippo schedule install` only.
-- MCP client files, by `hippo mcp install --write` only, with a backup.
+- The hooks files above, merged with what is there (written atomically; a file that is not a JSON object is refused and left alone). `cyber hooks uninstall` removes only Cyber's entries.
+- `~/Library/LaunchAgents/dev.hippo.ingest.plist` and `dev.hippo.dream.plist`, by `cyber schedule install` only.
+- MCP client files, by `cyber mcp install --write` only, with a backup.
 - `~/.local/bin/hippo`, by `install.sh`.
-- In your project, by `hippo init` (and `hippo setup`): the notes folder and a starter entry note if missing, `.hippo/` with its own `.gitignore`, one line in `.gitignore` and one in `.gitattributes`.
+- In your project, by `cyber init` (and `cyber setup`): the notes folder and a starter entry note if missing, `.hippo/` with its own `.gitignore`, one line in `.gitignore` and one in `.gitattributes`.
 
 ## Checksums
 
-`install.sh` checks the downloaded release against its published `.sha256` before installing, then records in `~/.hippo/install.json` (mode 0600) the version, the binary's path and its sha256, and the asset's sha256. `hippo doctor` compares it with what is on disk (its `install` row), and warns when a hook or `bin-path` names a different binary.
+`install.sh` checks the downloaded release against its published `.sha256` before installing, then records in `install.json` in your home (mode 0600) the version, the binary's path and its sha256, and the asset's sha256. `cyber doctor` compares it with what is on disk (its `install` row), and warns when a hook or `bin-path` names a different binary.
 
 To check by hand:
 
 ```sh
 shasum -a 256 ~/.local/bin/hippo            # compare with "sha256" in ~/.hippo/install.json
 curl -fsSL https://github.com/VanitasCaesar1/hippo/releases/download/v<version>/hippo-<version>-<target>.tar.gz.sha256
-hippo doctor
+cyber doctor
 ```
 
-## What hippo never does
+## What Cyber never does
 
 - It never runs `git commit`, `git push`, `git add` or `git pull`, and never commits your notes for you.
 - It never writes into an agent's transcript or session; it reads them.
-- It never schedules anything you did not run `hippo schedule install` for, and `hippo setup` never does.
+- It never schedules anything you did not run `hippo schedule install` (also `cyber schedule install`) for, and `cyber setup` never does.
 - It never changes a file's quarantine attribute or other extended attributes, and never needs `sudo`.
 - It never sends telemetry or checks for updates.
 - No hook calls a model, and no change reaches a note without a second model's confirmation recorded as a receipt.
 - It never writes an agent's memory or rules files (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, Cursor rules, auto-memory).
-- It never writes Codex's `config.toml` or the trust Codex keeps for hooks: trusting hippo's hooks is your decision in Codex.
+- It never writes Codex's `config.toml` or the trust Codex keeps for hooks: trusting Cyber's hooks is your decision in Codex.
 
 Found something this page gets wrong? Report it privately: [SECURITY.md](../SECURITY.md).

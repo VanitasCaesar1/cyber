@@ -1,41 +1,41 @@
-# hippo in any MCP client
+# Cyber in any MCP client
 
-`hippo mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/specification/2025-11-25) server over stdio. Any agent that can start a local MCP server can ask hippo for the start block, search past sessions, and see the day, without a hippo adapter for that agent. The design is in [`docs/designs/mcp-server.md`](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/mcp-server.md).
+`cyber mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/specification/2025-11-25) server over stdio. Any agent that can start a local MCP server can ask Cyber for the start block, search past sessions, and see the day, without a Cyber adapter for that agent. The design is in [`docs/designs/mcp-server.md`](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/mcp-server.md).
 
 ## Set it up
 
-You need an index first (`hippo start`, or `hippo ingest` once hippo is set up). `hippo_context` also needs a notes folder (`hippo init`).
+You need an index first (`cyber start`, or `cyber ingest` once Cyber is set up). `hippo_context` also needs a notes folder (`cyber init`).
 
 ```sh
-hippo mcp install --client cursor            # prints the entry and the file it goes in
-hippo mcp install --client cursor --write    # merges it into that file, after a backup
+cyber mcp install --client cursor            # prints the entry and the file it goes in
+cyber mcp install --client cursor --write    # merges it into that file, after a backup
 ```
 
 `--client` takes `cursor`, `claude-desktop`, `gemini`, `windsurf`, `zed`, `vscode` or `claude-code`. `--write` keeps every other server and setting in the file in their order, replaces only an earlier `hippo` entry, and copies the old file to `<file>.hippo-backup-<UTC time>` first. When the file holds comments or is otherwise not plain JSON, `--write` leaves it alone and says so; add the printed entry by hand. Restart the client afterwards.
 
-Add `--allow-write` to configure `hippo mcp --allow-write`, which also offers `hippo_note_correction` (below).
+Add `--allow-write` to configure `cyber mcp --allow-write`, which also offers `hippo_note_correction` (below).
 
 ## Tools
 
 | Tool | What it returns |
 |---|---|
-| `hippo_context` | The start block for a task: the required notes, then the notes relevant to `task`, within the byte budget. The text of `hippo context --task`. Pass `cwd`, the directory the agent works in, so notes about that repository rank higher. |
-| `hippo_recall` | Matching turns from every indexed session: the text of `hippo recall <query>`. |
-| `hippo_ask` | Past sessions and notes ranked for a question, each with why it matched and how to resume it: the text of `hippo ask --sources-only`. No model call; the client is the model. |
-| `hippo_day` | A day's sessions, how each ended, and its events: the text of `hippo show day`. |
-| `hippo_incidents` | What went wrong in the last days, which agent, at which step: the text of `hippo incidents`. |
-| `hippo_chip` | Only while `$HIPPO_HOME/chips/` exists when the server starts. One of your [chips](https://vanitascaesar1.github.io/hippo/docs/concepts.html#chips), by `name`: the text of `hippo chip show <name>`, or the line saying why it can't be loaded. This is the one tool whose answer is instructions to follow; it is your own file, so it is not redacted. The server's instructions to the client say so only while the tool is listed. |
-| `hippo_note_correction` | Only with `--allow-write`. Takes the person's words (`said`) and a `rule`; hippo's lesson reviewer checks the rule in a fresh context, and a confirmed rule waits in the Inbox (`hippo lessons`) until you keep or dismiss it. It never writes a note. |
+| `hippo_context` | The start block for a task: the required notes, then the notes relevant to `task`, within the byte budget. The text of `cyber context --task`. Pass `cwd`, the directory the agent works in, so notes about that repository rank higher. |
+| `hippo_recall` | Matching turns from every indexed session: the text of `cyber recall <query>`. |
+| `hippo_ask` | Past sessions and notes ranked for a question, each with why it matched and how to resume it: the text of `cyber ask --sources-only`. No model call; the client is the model. |
+| `hippo_day` | A day's sessions, how each ended, and its events: the text of `cyber show day`. |
+| `hippo_incidents` | What went wrong in the last days, which agent, at which step: the text of `cyber incidents`. |
+| `hippo_chip` | Only while the `chips/` folder in your home exists when the server starts. One of your [chips](https://vanitascaesar1.github.io/hippo/docs/concepts.html#chips), by `name`: the text of `cyber chip show <name>`, or the line saying why it can't be loaded. This is the one tool whose answer is instructions to follow; it is your own file, so it is not redacted. The server's instructions to the client say so only while the tool is listed. |
+| `hippo_note_correction` | Only with `--allow-write`. Takes the person's words (`said`) and a `rule`; Cyber's lesson reviewer checks the rule in a fresh context, and a confirmed rule waits in the Inbox (`cyber lessons`) until you keep or dismiss it. It never writes a note. |
 
 Everything a tool returns is redacted first, with the patterns ingest uses (keys, tokens, `key=value` secrets, emails, phone numbers), because the client sends it on to a model. A note's email address therefore arrives as `[redacted:email]`.
 
 ## Client files
 
-What `hippo mcp install` writes, per client, with the public documentation each comes from (read in November 2026). `<hippo>` is the absolute path of the `hippo` binary: the `hippo` on your `PATH` when it is the binary you ran, so a Homebrew link stays valid across upgrades.
+What `cyber mcp install` writes, per client, with the public documentation each comes from (read in November 2026). `<hippo>` is the absolute path of the real binary, `hippo`: the `hippo` on your `PATH` when it is the binary you ran, so a Homebrew link stays valid across upgrades. The server's key and its tool names keep the name `hippo` in every client, so nothing a client already holds changes.
 
 ### Cursor
 
-File: `~/.cursor/mcp.json` (a project can have `.cursor/mcp.json`). Servers go under `mcpServers`. Cursor's field table lists `type` as required while its examples leave it out, so hippo writes it.
+File: `~/.cursor/mcp.json` (a project can have `.cursor/mcp.json`). Servers go under `mcpServers`. Cursor's field table lists `type` as required while its examples leave it out, so Cyber writes it.
 
 ```json
 { "mcpServers": { "hippo": { "type": "stdio", "command": "<hippo>", "args": ["mcp"] } } }
@@ -95,13 +95,13 @@ Source: [VS Code, MCP configuration reference](https://code.visualstudio.com/doc
 
 ### Claude Code
 
-Claude Code adds servers with its own command and keeps user-scope servers in `~/.claude.json`, a state file it rewrites while it runs. hippo prints the command and does not edit that file (`--write` is refused):
+Claude Code adds servers with its own command and keeps user-scope servers in `~/.claude.json`, a state file it rewrites while it runs. Cyber prints the command and does not edit that file (`--write` is refused):
 
 ```sh
 claude mcp add --transport stdio --scope user hippo -- <hippo> mcp
 ```
 
-Claude Code already gets the start block from hippo's hooks (`hippo hooks install`); the server adds the other tools.
+Claude Code already gets the start block from Cyber's hooks (`cyber hooks install`); the server adds the other tools.
 
 Source: [Claude Code, Connect Claude Code to tools via MCP](https://code.claude.com/docs/en/mcp).
 
@@ -115,5 +115,5 @@ stdio, one JSON-RPC message per line. Protocol versions 2024-11-05, 2025-03-26, 
 printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"sh","version":"0"}}}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hippo_recall","arguments":{"query":"retry"}}}' \
-  | hippo mcp
+  | cyber mcp
 ```

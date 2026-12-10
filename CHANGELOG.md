@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **hippo is now Cyber.** The README, the docs site, the contributing guide, the plugins' READMEs and the other documentation say Cyber, and show `cyber …` for every command a person types. Nothing about the program, your files or your agents' settings changed: the `hippo` command, the `.hippo/` folder, `hippo.toml`, `HIPPO_V1` and the file formats, the hooks, the guard and the MCP entry in your agents, the `hippo_*` MCP tools and the repository's address keep their names, and `cyber` is the same program. The docs name your home as "your home (`cyber doctor` shows it)", `CYBER_HOME` as the variable that sets it, and `HIPPO_HOME` as the name it is read under second. The README and the install page say how to go back to 0.9.0: remove `cyber` first, with the install script from `main`.
+
 ### Added
 
 - **`hippo chip list` and `hippo chip show <name>`, and the `hippo_chip` MCP tool.** A chip is your own instructions for one kind of work, one Markdown file in `$HIPPO_HOME/chips/` (at most 9 000 bytes), so your instruction file can keep a short base and a menu of chips instead of everything. `chip list` prints each chip with its first heading, or why it can't be loaded; `chip show` prints a chip under a `hippo chip: <name>` header, or one line saying why not, and exits 0 either way. `hippo mcp` offers `hippo_chip`, which returns the same text, only while the chips folder exists, and only then tells the client that this one tool returns instructions; a chip is your own file, so it is not redacted. Without the folder nothing changes. Prompts that name a chip, and restoring it after compaction, are coming in 1.0 ([design](docs/designs/chips.md)).
