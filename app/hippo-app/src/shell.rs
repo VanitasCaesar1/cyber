@@ -19,7 +19,7 @@ pub const TOP_BAR: f32 = 56.0;
 pub enum Section {
     Home,
     Memory,
-    Activity,
+    Loadout,
     Settings,
 }
 
@@ -27,7 +27,7 @@ impl Section {
     pub const ALL: [Section; 4] = [
         Section::Home,
         Section::Memory,
-        Section::Activity,
+        Section::Loadout,
         Section::Settings,
     ];
 
@@ -35,7 +35,7 @@ impl Section {
         match self {
             Section::Home => "Home",
             Section::Memory => "Memory",
-            Section::Activity => "Activity",
+            Section::Loadout => "Loadout",
             Section::Settings => "Settings",
         }
     }
@@ -52,6 +52,7 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     let insets = cx.chrome_insets();
     let body = match s.section {
         Section::Home => crate::home::screen(&t, s),
+        Section::Loadout => crate::loadout_view::screen(&t, s),
         Section::Settings => crate::settings_view::screen(&t, s),
         other => placeholder(&t, other),
     };

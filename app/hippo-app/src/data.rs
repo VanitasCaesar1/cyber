@@ -26,6 +26,7 @@ use hippo_core::lessons::{self, Keeper, Lesson, Status as LessonStatus};
 use hippo_core::usage::local_offset_at;
 use time::{Date, Duration, OffsetDateTime};
 
+use crate::loadout::LoadoutData;
 use crate::settings::SettingsData;
 use crate::ui::coverage::Day;
 
@@ -153,6 +154,8 @@ pub struct HomeData {
     pub dream_at: String,
     /// What Settings draws; read with the rest, so one background load serves both screens.
     pub settings: SettingsData,
+    /// What the Loadout draws, read with the rest.
+    pub loadout: LoadoutData,
 }
 
 impl HomeData {
@@ -240,6 +243,7 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> HomeData {
     }
     .build();
     data.settings = settings;
+    data.loadout = crate::loadout::load(home);
     data
 }
 
@@ -339,6 +343,7 @@ impl Inputs<'_> {
             not_measured_why: self.absent.map(|a| a.text().to_owned()),
             dream_at: self.dream_at,
             settings: SettingsData::default(),
+            loadout: LoadoutData::default(),
         }
     }
 

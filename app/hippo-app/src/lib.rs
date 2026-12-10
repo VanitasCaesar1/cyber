@@ -4,6 +4,8 @@
 
 pub mod data;
 pub mod home;
+pub mod loadout;
+pub mod loadout_view;
 pub mod search;
 pub mod settings;
 pub mod settings_view;
@@ -74,6 +76,10 @@ pub struct State {
     pub search: SearchState,
     /// The Settings section on show.
     pub pane: settings_view::Pane,
+    /// The chip on show in the Loadout, by name; none shows the first.
+    pub chip: Option<String>,
+    /// Something the Loadout tried and could not do, such as opening the editor.
+    pub loadout_problem: Option<String>,
     /// Something Settings tried and could not do, such as opening the editor.
     pub problem: Option<String>,
     /// The home's size and when it was measured: none until measured, and `None` inside when
@@ -100,6 +106,8 @@ impl Default for State {
             dirs: AgentDirs::from_env(),
             search: SearchState::default(),
             pane: settings_view::Pane::default(),
+            chip: None,
+            loadout_problem: None,
             problem: None,
             size: None,
             size_loader: Latest::default(),
@@ -235,6 +243,9 @@ impl State {
 
     /// ↑ and ↓ in the sheet move the row ↵ opens; the field passes them here before it uses them.
     pub fn arrows(&mut self, ev: &KeyEvent) -> bool {
+        if !self.search.open && self.section == Section::Loadout {
+            return self.move_chip(ev);
+        }
         if self.search.open {
             let rows = sheet::row_count(&self.search.results);
             match ev.key {
@@ -250,6 +261,27 @@ impl State {
             }
         }
         false
+    }
+
+    /// The arrows move the Loadout's chip: right and down to the next, left and up to the
+    /// previous, stopping at either end.
+    fn move_chip(&mut self, ev: &KeyEvent) -> bool {
+        let Some(data) = self.data.as_ref().map(|d| &d.loadout) else {
+            return false;
+        };
+        let at = loadout_view::selected(self, data);
+        let to = match ev.key {
+            Key::Right | Key::Down => (at + 1).min(data.chips.len().saturating_sub(1)),
+            Key::Left | Key::Up => at.saturating_sub(1),
+            _ => return false,
+        };
+        match data.chips.get(to) {
+            Some(c) => {
+                self.chip = Some(c.name.clone());
+                true
+            }
+            None => false,
+        }
     }
 
     fn start(&mut self, waker: Waker) {
@@ -362,8 +394,8 @@ pub fn spec() -> AppSpec<State> {
                 s.section = Section::Memory;
                 s.load_now();
             }),
-            ("activity", |s| {
-                s.section = Section::Activity;
+            ("loadout", |s| {
+                s.section = Section::Loadout;
                 s.load_now();
             }),
             ("settings", |s| {

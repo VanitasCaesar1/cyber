@@ -131,7 +131,7 @@ fn the_command_digits_switch_sections() {
     let mut rt = runtime();
     for (c, section) in [
         ('2', Section::Memory),
-        ('3', Section::Activity),
+        ('3', Section::Loadout),
         ('4', Section::Settings),
         ('1', Section::Home),
         (',', Section::Settings),

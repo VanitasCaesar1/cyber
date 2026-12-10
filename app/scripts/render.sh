@@ -32,10 +32,21 @@ render() {
     || { echo "render failed: $3" >&2; cat "$out/$3.log" >&2; exit 1; }
 }
 
+# A home with a few chips, made here: a chip that fits, one near the cap, one over it, an empty
+# one and one whose file name is not a chip name. Made-up text, nothing from anyone's files.
+chips="$empty/chips-home/chips"
+mkdir -p "$chips"
+printf '# Craft\nUI work: native feel, motion and empty states.\nPress answers at once; exits take about 70%% of the enter time.\n' >"$chips/craft.md"
+printf '# Ops\nRunbooks and releases.\n' >"$chips/ops.md"
+{ printf '# Architect\n'; head -c 8950 /dev/zero | tr '\0' 'x'; printf '\n'; } >"$chips/architect.md"
+{ printf '# Migrations\n'; head -c 9500 /dev/zero | tr '\0' 'x'; printf '\n'; } >"$chips/migrations.md"
+: >"$chips/notes.md"
+printf '# Scratch\n' >"$chips/old_notes.md"
+
 for theme in dark light; do
   render home "$theme" "empty-$theme" "$empty/home" "$empty"
   render loading "$theme" "loading-$theme" "$empty/home" "$empty"
-  for scene in memory activity; do
+  for scene in memory; do
     render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty"
   done
   # The search sheet, Home and Settings read the demo home when there is one.
@@ -52,5 +63,8 @@ for theme in dark light; do
     done
   fi
   render search-empty "$theme" "search-empty-$theme" "$empty/home" "$empty"
+  # The Loadout over the chips made above, and with no chips folder at all.
+  render loadout "$theme" "loadout-$theme" "$empty/chips-home" "$empty"
+  render loadout "$theme" "loadout-empty-$theme" "$empty/home" "$empty"
 done
-python3 -I "$here/check-renders.py" "$out" "$scale" "$([ -n "$demo" ] && echo 20 || echo 18)"
+python3 -I "$here/check-renders.py" "$out" "$scale" "$([ -n "$demo" ] && echo 22 || echo 20)"
