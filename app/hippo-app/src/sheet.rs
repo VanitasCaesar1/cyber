@@ -2,35 +2,34 @@
 //! or the top bar's search button and closed by Esc.
 
 use rune::{El, col, el, row, text, text_input};
-use rune_kit::{Dialog, Kit};
 
 use crate::State;
 use crate::search::{Group, Item, PER_GROUP, Results};
 use crate::tokens::Tokens;
 use crate::ui::{console, ty};
 
-/// Adds the sheet to `layer` when it is open.
-pub fn build(t: &Tokens, kit: &Kit, s: &State, layer: &mut Vec<El>) {
-    let dialog = Dialog::new("search", "Search")
-        .open(s.search.open)
-        .header(false)
-        .close_button(false)
-        .width(640.0)
-        .body_padded(true)
-        .body_scrollable(true)
-        .on_close(|s: &mut State| s.search.open = false)
-        .child(body(t, s));
+/// Adds the sheet to `layer` when it is open: a floating card with brackets over the canvas at
+/// 60%, Escape and a press outside closing it and the focus going back to the rail's search
+/// button.
+pub fn build(t: &Tokens, s: &State, layer: &mut Vec<El>) {
+    if !s.search.open {
+        return;
+    }
     // A short list takes the room it needs; a long one scrolls inside a fixed height.
-    let dialog = if row_count(&s.search.results) > 6 {
-        dialog.height(560.0)
+    let height = if row_count(&s.search.results) > 6 {
+        console::ModalHeight::Fixed(560.0)
     } else {
-        dialog.fit()
+        console::ModalHeight::Fit
     };
-    dialog.build(kit, layer);
+    console::Modal::new("search", "Search", body(t, s))
+        .width(640.0)
+        .height(height)
+        .focus_return("search")
+        .build(t, layer, |s: &mut State| s.search.open = false);
 }
 
 fn body(t: &Tokens, s: &State) -> El {
-    let field = text_input(&s.search.query, ty::ITEM)
+    let input = text_input(&s.search.query, ty::ITEM)
         .key("search/input")
         .color(t.text)
         .label("Search")
@@ -41,6 +40,15 @@ fn body(t: &Tokens, s: &State) -> El {
         .on_input_change(|s: &mut State, _| s.ask())
         .on_key_preview(|s: &mut State, ev: &rune::KeyEvent, _: &mut rune::Tx| s.arrows(ev))
         .on_submit(|s: &mut State, tx| s.activate_selected(tx));
+    // The field is square: the well with an edge-strong edge.
+    let field = col()
+        .key("search/field")
+        .w_full()
+        .px(12.0)
+        .py(8.0)
+        .fill(t.well)
+        .border(1.0, t.edge_strong)
+        .child(input);
     let mut out = col().key("search").w_full().gap(14.0).child(field);
     let r = &s.search.results;
     if r.query.is_empty() {

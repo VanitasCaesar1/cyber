@@ -378,9 +378,20 @@ fn chip_line(t: &Tokens, c: &ChipRow) -> El {
             .font(ty::LEAD)
             .color(t.text)
             .truncate()
-            .w(150.0),
+            .w(120.0),
     )
-    .child(text(fraction).font(ty::NUMBER).color(t.text).w(130.0))
+    .child(
+        // The size against the cap as a tick meter with its number beside it; the row's
+        // accessible name has the full "118 / 9 000 B".
+        console::meter_row(
+            t,
+            &format!("instincts/chip/{}/size", c.name),
+            &format!("Size, {fraction}"),
+            &format!("{} B", grouped(c.bytes)),
+            console::Ticks::of(c.bytes as f64, CAP_BYTES as f64),
+        )
+        .w(210.0),
+    )
     .child(
         row()
             .grow(1.0)

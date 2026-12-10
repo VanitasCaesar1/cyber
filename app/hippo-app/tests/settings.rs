@@ -326,3 +326,44 @@ fn a_size_not_yet_measured_says_so_and_a_huge_home_says_more_than_the_walk_looks
         "Size: More than 200,000 files"
     ));
 }
+
+#[test]
+fn the_chosen_section_has_the_bar_on_its_leading_edge_and_the_others_have_none() {
+    // Selection is never a fill alone (app-console.md, Colour): a column's chosen row carries a
+    // 1.5-point bar in the text colour.
+    let mut rt = runtime(Some(filled()), Pane::General, true);
+    assert!(rt.find("settings/section/general/selected-bar").is_some());
+    for p in Pane::ALL.into_iter().filter(|p| *p != Pane::General) {
+        let key = format!("settings/section/{}/selected-bar", p.label().to_lowercase());
+        assert!(rt.find(&key).is_none(), "{key}");
+    }
+    rt.click("settings/section/agents");
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("settings/section/agents/selected-bar").is_some());
+    assert!(rt.find("settings/section/general/selected-bar").is_none());
+}
+
+#[test]
+fn the_section_list_reads_in_capitals_and_is_named_in_sentence_case() {
+    let tree = runtime(Some(filled()), Pane::General, true).accessibility_json();
+    // The words are drawn uppercase by the part; the accessible name stays as written.
+    assert!(named(&tree, "button", "Instincts, chips and skills").is_some());
+    assert!(!has_name(&tree, "INSTINCTS, CHIPS AND SKILLS"));
+}
+
+#[test]
+fn an_agent_row_keeps_its_state_words_and_shows_its_tone_as_a_dot() {
+    let rt = runtime(Some(filled()), Pane::Agents, true);
+    let tree = rt.accessibility_json();
+    // The words are in the row's name and in the pill's, never replaced by a colour.
+    assert!(
+        named(
+            &tree,
+            "group",
+            "Claude Code, work: Hook installed · ~/.claude-work · Last delivered 9 Dec"
+        )
+        .is_some()
+    );
+    assert!(has_name(&tree, "Hook installed"));
+    assert!(has_name(&tree, "No hook"));
+}

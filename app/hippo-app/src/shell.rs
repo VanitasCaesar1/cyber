@@ -54,7 +54,6 @@ impl Section {
 /// The window's tree: the top bar over the rail and the section, on the canvas.
 pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     let t = Tokens::for_appearance(cx.system_dark());
-    let kit = t.kit();
     let insets = cx.chrome_insets();
     // Reduce Motion, for the handlers that move the map; and a focused button inside a sideways
     // row scrolls its card into view.
@@ -67,8 +66,8 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
         other => placeholder(&t, other),
     };
     let mut layer = Vec::new();
-    crate::sheet::build(&t, &kit, s, &mut layer);
-    crate::loadout_sheet::build(&t, &kit, s, &mut layer);
+    crate::sheet::build(&t, s, &mut layer);
+    crate::loadout_sheet::build(&t, s, &mut layer);
     let needs = s.data.as_ref().map_or(0, |d| d.needs.len());
     let window = col()
         .key("window")
