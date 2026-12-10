@@ -1,14 +1,50 @@
 # The rename: hippo becomes Cyber
 
 *   **Author:** Chakravarthi Chintapatla
-*   **Status:** Draft, third revision
+*   **Status:** Draft, fifth revision. [The whole rename, in 1.0](#the-whole-rename-in-10) replaces the two phases below; they stay as the record of why it was first split.
 *   **Date:** 2026-12-10
 *   **Written against:** `main` at `3ff2163` (0.9.0, with chips' PRs 2 to 4). Every `file:line` below was checked there.
 *   **Parent:** [hippo 1.0](hippo-1.0.md), decisions 3 and 16; [plan-1.0.md](../plan-1.0.md), Stage 13
-*   **Release:** in two phases. [Phase 1](#phase-1-in-10-the-name) is in 1.0, tagged by 12 December 2026. [Phase 2](#phase-2-in-1x-the-binary) is in 1.x and needs its own review before it is built.
+*   **Release:** all of it in 1.0, tagged on 10 December 2026 ([The whole rename, in 1.0](#the-whole-rename-in-10)). The first plan was two phases: [phase 1](#phase-1-in-10-the-name) in 1.0 and [phase 2](#phase-2-in-1x-the-binary) in 1.x.
 *   **Terms:** as in [hippo 1.0's Terms](hippo-1.0.md#terms), plus those [below](#terms).
 
 --------------------------------------------------------------------------------
+
+## The whole rename, in 1.0
+
+Decided by the founder on 10 December 2026, the evening before the tag. It replaces the two phases below.
+
+**Why the split no longer holds.** The phases protected people whose agents already run hippo: their hooks, guard entries, allow rules and Codex trust name `hippo`, so changing the name under them breaks things silently ([The problem](#the-problem)). Today there is one such person, the founder, and the founder would rather move their own machine once than carry two names in the code through 1.x. A clean break also deletes most of phase 1: the link, the two-home rule, the detectors that know both names and the downgrade path.
+
+**What changes.** Every name, with no fallback:
+
+| Was | Is |
+|---|---|
+| The `hippo` binary, and `cyber` a link to it | The `cyber` binary; no `hippo` |
+| Crates `hippo`, `hippo-core`, `hippo-view`, `hippo-registry`, `hippo-theme`, `hippo-bench`, `hippo-app` | `cyber`, `cyber-core`, and so on |
+| `HIPPO_HOME` and every other `HIPPO_*` variable; `CYBER_HOME` read first | `CYBER_*` only |
+| Home: `CYBER_HOME`, `HIPPO_HOME`, a set-up `~/.hippo`, else `~/.cyber` | `$CYBER_HOME`, else `~/.cyber` |
+| The workspace's `.hippo/` and `.hippo/hippo.toml` | `.cyber/` and `.cyber/cyber.toml` |
+| `"protocol": "HIPPO_V1"` in every record | `"protocol": "CYBER_V1"`; a reader refuses `HIPPO_V1` |
+| MCP server `hippo`, tools `hippo_ask`, `hippo_chip` and so on | Server `cyber`, tools `cyber_ask`, `cyber_chip` and so on |
+| Hooks and the guard run `/path/to/hippo …` | `/path/to/cyber …` |
+| Detectors match `hippo` in settings and transcripts | They match `cyber` only, so sessions recorded before the rename no longer count as using it |
+| Plugin ids, the release archive, the formula, `Hippo.app` | `cyber`, `cyber-<v>-<target>.tar.gz`, `cyber.rb`, `Cyber.app` |
+| The repository `VanitasCaesar1/hippo` and its Pages site | `VanitasCaesar1/cyber`; GitHub redirects the repository and raw URLs, not the Pages site |
+
+**What keeps the old name.** History: past CHANGELOG entries, and this document's account of why the rename happened.
+
+**How it is made.** A rerunnable script, kept outside the repository, renames paths and text in order (`HIPPO_`, `hippo_`, `hippo-`, `Hippo`, `hippo`), and a short list of exact hand edits collapses what phase 1 built for two names into the one rule. It runs again on `main` after the open pull requests merge, so they are not rebased by hand. The pull request carries the script, and a reviewer can rerun it and compare.
+
+**Moving the one existing install.** Done once, by hand, on the founder's machine, in an order that never leaves a guard naming a missing binary:
+
+1.  Install `cyber` beside the old `hippo`, and leave `hippo` in place.
+2.  Move the home (`~/.hippo` to `~/.cyber`) and each workspace's `.hippo/` to `.cyber/`, rewriting `HIPPO_V1` to `CYBER_V1` in the files that carry it. Keep a copy of each until step 5.
+3.  Run `cyber hooks install --all`, `cyber guard install` and `cyber mcp install` for each agent. Because the detectors no longer know the old entries, remove each agent's `hippo` entries by hand in the same edit, and update allow rules (`Bash(hippo …)` becomes `Bash(cyber …)`, `mcp__hippo__…` becomes `mcp__cyber__…`). Run Codex's trust step (`/hooks`).
+4.  Start a new session in each agent and check it gets its start block and that the guard answers.
+5.  Only then remove `hippo`, its launchd jobs, and the copies from step 2.
+
+**Risks.** A missed entry naming `hippo` with the guard set to fail closed refuses every tool call in that agent: step 5 comes last for that reason. Links to the old Pages site break. Anyone else who installed from the repository loses their setup; there is no one today.
 
 ## Overview
 
@@ -714,3 +750,4 @@ Each has a fix, now in [phase 2](#phase-2-in-1x-the-binary), but together they d
 | 2 | 2026-12-10 | Two phases. 1.0 keeps `hippo` as the real binary and adds `cyber` as a link, with no change to any agent's settings. Other changes:<br>• the home rule checks `~/.cyber` first;<br>• agent-facing text keeps `hippo`;<br>• MCP is unchanged in 1.0, and gets an explicit `--names` flag in phase 2;<br>• counts keep their shapes;<br>• 1.0 ships the old URLs;<br>• the crates are renamed in phase 2;<br>• rollback runs in reverse order;<br>• the tests can fail. | A fresh-context design review: two Blockers (Codex trust, rollback) and nine Majors. |
 | 3 | 2026-12-10 | Changes from the re-review:<br>• the home rule checks a set-up `~/.hippo` first, and only `config.toml` and `guard/machine.toml` count as set up;<br>• the guard protects both folders and the setup commands under another home variable;<br>• the rollback makes the home link first and stops loudly if `~/.hippo` is in the way, with by-hand and new-install steps;<br>• `schedule` and `setup` write the stable path, and test 1 runs every writer through the link;<br>• `install.sh` adopts only folders it wrote;<br>• every downgrade removes `cyber` first;<br>• phase 2's Cargo step is one rename. | A fresh-context re-review: five Majors (N1 to N5) and nits. |
 | 4 | 2026-12-10 | R1's person-only rule: the guard refuses only the other real home; scratch homes stay allowed, as guard-precision labels them. | R1's first build refused `HIPPO_HOME=$t/h hippo init` in the benign history, a false alarm in `agent-e2e`. |
+| 5 | 2026-12-10 | [The whole rename, in 1.0](#the-whole-rename-in-10): every name changes in 1.0, with no link, fallback or migration code; the one existing install is moved by hand. | The founder's decision: they are the only user, and two names in the code cost more than moving one machine. |
