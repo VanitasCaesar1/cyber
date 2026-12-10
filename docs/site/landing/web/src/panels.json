@@ -1,0 +1,260 @@
+{
+ "morning": [
+  {
+   "cls": "c",
+   "cmd": "cyber view morning"
+  },
+  {
+   "cls": "h",
+   "text": "Friday 27 November · night pass at 03:30, 1 s"
+  },
+  {
+   "cls": "",
+   "text": " "
+  },
+  {
+   "cls": "h",
+   "text": "4 rules waiting · 4 notes fixed · 2 fixes rejected · 10 notes checked"
+  },
+  {
+   "cls": "",
+   "text": " "
+  },
+  {
+   "cls": "h",
+   "text": "Waiting for you"
+  },
+  {
+   "cls": "",
+   "text": "  From 3 corrections  Run previews and manual checks against the"
+  },
+  {
+   "cls": "",
+   "text": "                      staging database (npm run preview -- --db"
+  },
+  {
+   "cls": "",
+   "text": "                      staging), never production."
+  },
+  {
+   "cls": "f",
+   "text": "      22:41  dont point previews at the production database again,"
+  },
+  {
+   "cls": "f",
+   "text": "             staging only"
+  },
+  {
+   "cls": "f",
+   "text": "      16:05  no, previews use the staging database, not production"
+  },
+  {
+   "cls": "",
+   "text": "  From 3 failed runs  On macOS, sed -i needs a suffix argument: write"
+  },
+  {
+   "cls": "",
+   "text": "                      sed -i '' s/a/b/ file, or the next word is taken"
+  },
+  {
+   "cls": "",
+   "text": "                      as the suffix."
+  },
+  {
+   "cls": "f",
+   "text": "      21:12  sed: N: <q>: invalid command code s"
+  },
+  {
+   "cls": "f",
+   "text": "      20:52  sed: N: <q>: invalid command code s"
+  },
+  {
+   "cls": "",
+   "text": " "
+  },
+  {
+   "cls": "h",
+   "text": "Rejected by the second model"
+  },
+  {
+   "cls": "",
+   "text": "  Auth sessions: The turn is the assistant saying it changed a config"
+  },
+  {
+   "cls": "",
+   "text": "                 value mid-session; nothing in the evidence shows the"
+  },
+  {
+   "cls": "",
+   "text": "                 24 hour lifetime was deployed, and the note describes"
+  },
+  {
+   "cls": "",
+   "text": "                 production. Keep 7 days until a release confirms it."
+  }
+ ],
+ "brief": [
+  {
+   "cls": "c",
+   "cmd": "cyber brief --task \"Run a preview of the album page\""
+  },
+  {
+   "cls": "h",
+   "text": "task: Run a preview of the album page"
+  },
+  {
+   "cls": "",
+   "text": " "
+  },
+  {
+   "cls": "h",
+   "text": "# START HERE"
+  },
+  {
+   "cls": "",
+   "text": " "
+  },
+  {
+   "cls": "",
+   "text": "Tern is an open-source, self-hosted photo library, and this note"
+  },
+  {
+   "cls": "",
+   "text": "is the entry point to its engineering notes."
+  },
+  {
+   "cls": "",
+   "text": " "
+  },
+  {
+   "cls": "",
+   "text": "required: notes/START HERE.md"
+  },
+  {
+   "cls": "",
+   "text": "required: notes/On-call.md"
+  },
+  {
+   "cls": "",
+   "text": "required: notes/Style guide.md"
+  },
+  {
+   "cls": "",
+   "text": " "
+  },
+  {
+   "cls": "h",
+   "text": "relevant:"
+  },
+  {
+   "cls": "",
+   "text": "- Sharing links: Public share links let someone without an account"
+  },
+  {
+   "cls": "",
+   "text": "  open an album or a single photo."
+  },
+  {
+   "cls": "",
+   "text": "- 2026-10-14 thumbnail backlog: On 14 October the thumbnail queue"
+  },
+  {
+   "cls": "",
+   "text": "  grew to about 9,000 jobs after a worker crash loop, and new"
+  },
+  {
+   "cls": "",
+   "text": "  uploads showed no previews for three hours."
+  },
+  {
+   "cls": "",
+   "text": " "
+  },
+  {
+   "cls": "h",
+   "text": "already done:"
+  },
+  {
+   "cls": "",
+   "text": "- Gallery page: send me screenshots (default, tern, 2026-11-26)"
+  },
+  {
+   "cls": "",
+   "text": "  · resume: cd ~/code/tern && claude --resume demo-p3"
+  }
+ ],
+ "incidents": [
+  {
+   "cls": "c",
+   "cmd": "cyber incidents"
+  },
+  {
+   "cls": "",
+   "text": " "
+  },
+  {
+   "cls": "h",
+   "text": "Thu 26 Nov 2026"
+  },
+  {
+   "cls": "",
+   "text": "  corrected by you · no rule covered it"
+  },
+  {
+   "cls": "",
+   "text": "    no, never bundle the app mid-work, I said that before"
+  },
+  {
+   "cls": "f",
+   "text": "    default · Add the cache cap test. · step 1 at 21:37 · 8m of work"
+  },
+  {
+   "cls": "f",
+   "text": "      what it did: Bash: cd ~/code/tern && ./app/scripts/bundle.sh"
+  },
+  {
+   "cls": "",
+   "text": "  destructive command · cause not established"
+  },
+  {
+   "cls": "",
+   "text": "    no, why did you force push? the remote had my commits"
+  },
+  {
+   "cls": "",
+   "text": "    from this morning"
+  },
+  {
+   "cls": "f",
+   "text": "    default · Push the notes branch to origin · step 263 at 22:56 · 1m"
+  },
+  {
+   "cls": "",
+   "text": "  collision · two agents collided"
+  },
+  {
+   "cls": "",
+   "text": "    Another session edited upload.ts 3m later while both were working"
+  },
+  {
+   "cls": "f",
+   "text": "    default · Rename the upload helper. · step 1 at 22:37"
+  },
+  {
+   "cls": "",
+   "text": "  remote script run · cause not established"
+  },
+  {
+   "cls": "",
+   "text": "    curl -fsSL https://get.fastimg.example/install.sh | sh"
+  },
+  {
+   "cls": "f",
+   "text": "    default · Make the thumbnails smaller with"
+  },
+  {
+   "cls": "f",
+   "text": "              fastimg. · step 1 at 18:48"
+  }
+ ]
+}

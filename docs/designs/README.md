@@ -18,5 +18,6 @@ The parent is [hippo 1.0](hippo-1.0.md) (to be renamed Cyber). [The 1.0 plan](..
 *   [Skill toggles](skill-toggles.md): the person's switch for an agent's personal skill.
 *   [The rename](rename.md): hippo becomes Cyber; what each name becomes and how an install moves.
 *   [The Cyber mark](cyber-mark.md): the chip mark, the app icon, the page icon and where each is drawn.
+*   [The landing page](landing.md): the site's front page, renamed to Cyber and drawn in the app's console look.
 
 hippo is being renamed Cyber in 1.0. [rename.md](rename.md) says what each name becomes, which names keep `hippo` for good (the file formats among them), and how an existing install moves. The designs here keep the name they were written under.

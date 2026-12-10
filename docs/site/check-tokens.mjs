@@ -1,5 +1,7 @@
 // The night map's colours are brand/tokens.json. Fails when the live demo's
-// CSS (docs/site/demo/demo.css) differs from it.
+// CSS (docs/site/demo/demo.css) differs from it, or the landing page's
+// (docs/site/landing.css) differs from its console group, in :root, in the
+// light block and in the closing band.
 //
 //   node docs/site/check-tokens.mjs <repository root>
 
@@ -44,8 +46,34 @@ for (const theme of ['dark', 'light']) {
     checked += 1;
   }
 }
+// The landing page: brand/tokens.json's console group, in landing.css's
+// :root (dark) and its prefers-color-scheme: light block.
+const land = read('docs/site/landing.css');
+const landDark = vars(/:root \{([\s\S]*?)\n\}/.exec(land)[1]);
+const landLight = vars(/@media \(prefers-color-scheme: light\) \{\s*:root \{([\s\S]*?)\n  \}/.exec(land)[1]);
+let landing = 0;
+for (const [theme, css] of [['dark', landDark], ['light', landLight]]) {
+  for (const [name, want] of Object.entries(tokens.console[theme])) {
+    const c = css[name];
+    if (!same(rgba(c || ''), rgba(want))) errors.push(`console ${theme} ${name}: landing.css has ${c}, tokens.json ${want}`);
+    landing += 1;
+  }
+}
+// The closing band is drawn with the other scheme's tokens, on a canvas of
+// this scheme's `bright` (docs/designs/landing.md, The closing band).
+const bandDark = vars(/\n\.band \{([\s\S]*?)\n\}/.exec(land)[1]);
+const bandLight = vars(/@media \(prefers-color-scheme: light\) {[\s\S]*?\n  html \.band \{([\s\S]*?)\n  \}/.exec(land)[1]);
+for (const [theme, other, css] of [['dark', 'light', bandDark], ['light', 'dark', bandLight]]) {
+  for (const [name, value] of Object.entries(tokens.console[other])) {
+    const want = name === 'canvas' ? tokens.console[theme].bright : value;
+    const c = css[name];
+    if (!same(rgba(c || ''), rgba(want))) errors.push(`console band (${theme}) ${name}: landing.css has ${c}, want ${want}`);
+    landing += 1;
+  }
+}
+
 if (errors.length) {
   for (const e of errors) console.error(`error: ${e}`);
   process.exit(1);
 }
-console.log(`tokens: ${checked} colours the same in the demo and brand/tokens.json`);
+console.log(`tokens: ${checked} colours the same in the demo and brand/tokens.json, and ${landing} on the landing page`);

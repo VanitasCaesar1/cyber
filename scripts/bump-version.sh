@@ -44,7 +44,6 @@ plugins/dsh/package-lock.json
 plugins/opencode/package-lock.json
 docs/site/src/install.md
 docs/site/src/limits.md
-docs/site/landing.html
 ROADMAP.md
 install.sh
 plugins/dsh/README.md

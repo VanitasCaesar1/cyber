@@ -9,7 +9,7 @@ The agents hippo knows are `KNOWN` in crates/hippo-view/src/night/mod.rs
 - the live demo (docs/site/demo/demo.js) draws its code with exactly that
   mark from one table assigned once, and knows no code hippo does not;
 - every agent mark on the landing page (`<i class="ag" title="<name>">`)
-  of a known agent is exactly that mark;
+  of a known agent is exactly that mark, and every known agent is there;
 - the demo's data (docs/site/demo/data.js) names only known agents or
   `other`, with their names, and has no letter form (`short`) anywhere.
 
@@ -87,6 +87,11 @@ for title, svg in re.findall(r'<i class="ag" title="([^"]+)">(<svg.*?</svg>)</i>
             fail(f"landing.html: {title} is not drawn with brand/agents/{by_name[title]}.svg")
 if landing.count('class="ag"') and not seen:
     fail("landing.html: agent marks found but none could be read")
+# The landing page names every agent hippo knows, each with its mark.
+on_landing = set(re.findall(r'<i class="ag" title="([^"]+)">', landing))
+for name in by_name:
+    if name not in on_landing:
+        fail(f'landing.html: {name} is not on the page (<i class="ag" title="{name}">)')
 
 # The demo's data.
 data = (root / "docs/site/demo/data.js").read_text()
