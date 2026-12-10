@@ -62,6 +62,18 @@ export function resolveHome(env = process.env, home = homedir()) {
         return { path: old, rule: 'set-up-hippo' };
     return { path: join(home, '.cyber'), rule: 'new-install' };
 }
+/**
+ * Whether chips are on: the home (`resolveHome`) has a `chips` folder, as
+ * the engine checks it (`chips::on`). One `stat`.
+ */
+export function chipsOn(env = process.env, home = homedir()) {
+    try {
+        return statSync(join(resolveHome(env, home).path, 'chips')).isDirectory();
+    }
+    catch {
+        return false;
+    }
+}
 /** Whether `name` is an executable file in one of the folders of `path`. */
 function onPath(name, path) {
     for (const dir of path.split(delimiter).filter(Boolean)) {

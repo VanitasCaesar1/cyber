@@ -4,8 +4,9 @@
 
 - **A start block.** A top-level OpenCode session gets the block hippo's session-start hook gives, as a Claude Code session does: in a folder hippo's workspace serves, your entry note and required notes, under hippo's byte budget; elsewhere, the rules you kept for every folder. A sub-agent gets none, and when hippo has nothing to give, nothing is added. The plugin asks `hippo hook session-start --agent opencode`, which reads the session's folder and adds a line to hippo's hook log; a hippo too old to know that form is asked the old way (`hippo context`), without a log line.
 - **Two tools the model can call.** `hippo_ask` answers "has an agent on this machine already solved this?" from `hippo ask --sources-only`, with each source's session id. `hippo_day` shows what the agents did today, or on a date, from `hippo show day`.
+- **Chips, while you have a chips folder.** A message whose first line is `chip: craft` puts that chip, one of your own instruction files in `$HIPPO_HOME/chips/`, into the session's system prompt from the next request on, after the start block. A chip that can't be loaded, or a second chip in the same session, is answered with one line, added to the next request only. A session you continue in a new OpenCode process gets its chip back with its start block. The model also gets a `hippo_chip` tool, which runs `hippo chip show <name>`, for the chip menu in your instructions. A message with no chip line starts no process, and there is no default chip in OpenCode: a chip comes from a `chip:` line, the tool or restore ([chips](../../docs/designs/chips.md#opencode)). It needs hippo with `hippo hook prompt --agent opencode` (the release after 0.9.0); an older hippo prints nothing for that call, and the rest works. The `prompt` hook it uses is in OpenCode from 2.0.0 (read from OpenCode's source at tags v2.0.0, v2.2.0 and v2.5.0, where the same event is triggered; tried by hand only against OpenCode 2.5.0), so every OpenCode this plugin loads in has it. If registering it ever fails, the plugin warns once and carries on without naming chips.
 
-The plugin only runs the `hippo` binary. It reads nothing of hippo's itself, writes nothing itself (the `hippo` it runs adds its line to the hook log), and opens no network connection. Design: [`docs/designs/opencode-plugin.md`](../../docs/designs/opencode-plugin.md). MIT.
+The plugin only runs the `hippo` binary. Its one look at hippo's files is whether the chips folder exists (so it adds `hippo_chip` only then). It writes nothing itself (the `hippo` it runs adds its line to the hook log, and a `chip:` line writes the session's chip state), and opens no network connection. Design: [`docs/designs/opencode-plugin.md`](../../docs/designs/opencode-plugin.md). MIT.
 
 ## Install
 
@@ -27,7 +28,7 @@ Remove the entry to remove the plugin. To say you don't want hippo in OpenCode, 
 
 ## What reaches the model
 
-hippo sends nothing for these commands. But the start block is in the system prompt of every model request of the session, and each tool result becomes part of the session, and OpenCode sends both to the model provider it is set up with. `hippo_ask` searches every session hippo indexed on this machine, across projects, and the model calls it on its own. If you do not want that, set `"tools": false`: the start block stays, the tools go.
+hippo sends nothing for these commands. But the start block (and a chip, once named) is in the system prompt of every model request of the session, and each tool result becomes part of the session, and OpenCode sends all of these to the model provider it is set up with. A chip is your own file, and is not redacted. `hippo_ask` searches every session hippo indexed on this machine, across projects, and the model calls it on its own. If you do not want that, set `"tools": false`: the start block stays, the tools go (`hippo_chip` too; a `chip:` line still names a chip).
 
 ## Options
 
@@ -35,7 +36,7 @@ hippo sends nothing for these commands. But the start block is in the system pro
 |---|---|---|
 | `command` | `hippo` | The hippo binary: a name looked up as above, or an absolute path |
 | `timeoutMs` | `10000` | How long one hippo command may run |
-| `tools` | `true` | Add `hippo_ask` and `hippo_day` |
+| `tools` | `true` | Add `hippo_ask` and `hippo_day`, and `hippo_chip` while the chips folder exists |
 | `guard` | `false` | Run `hippo guard check` before every tool call ([the guard](https://vanitascaesar1.github.io/hippo/docs/security.html#the-guard)) |
 
 A wrong or unknown option is reported in OpenCode's log, and its default is used.
@@ -44,7 +45,8 @@ A wrong or unknown option is reported in OpenCode's log, and its default is used
 
 ## What it does not do
 
-- It gives the start block only, not the notes relevant to your first prompt (which hippo's own Claude Code hooks add).
+- It gives the start block (and a chip), not the notes relevant to your first prompt (which hippo's own Claude Code hooks add).
+- A chip line is asked about only in a top-level session, and only when the chips folder exists; the plugin does not see a chips folder made while OpenCode runs, for the `hippo_chip` tool, until it next starts.
 - It records only that the session started, as one line in hippo's hook log, which `hippo doctor --coverage` counts; the session itself reaches hippo when it next ingests, through its OpenCode adapter.
 - A session is decided once per OpenCode location, at its first request: moving it to another folder later does not change its block.
 - `hippo_day` knows the day as of hippo's last ingest.
@@ -69,4 +71,4 @@ plugins/opencode/e2e/run.sh "$(command -v opencode)" /path/to/hippo
 plugins/opencode/e2e/run.sh "$(command -v opencode)" /path/to/hippo "github:VanitasCaesar1/hippo#v0.9.0::path:plugins/opencode"
 ```
 
-It writes an `opencode.json` with the canned provider and the plugin, runs one task whose canned model calls both tools, and checks that every model request held the start block once, in its system prompt, and that both tool results came back. Then hippo ingests the database OpenCode wrote and must find the session. The second form installs the plugin from GitHub (it needs the network). Run it before a release that changes the plugin and after a new OpenCode minor version.
+It writes an `opencode.json` with the canned provider and the plugin, makes a chip, runs one task whose first line is `chip: craft` and whose canned model calls both tools, and checks that every model request held the start block once and the chip once, both in its system prompt, that `hippo_chip` was offered, that both tool results came back, and that hippo kept the session's chip and logged the line that named it. Then hippo ingests the database OpenCode wrote and must find the session. The second form installs the plugin from GitHub (it needs the network). Run it before a release that changes the plugin and after a new OpenCode minor version.

@@ -57,6 +57,10 @@ mkdir -p "$HOME/.claude/projects/-work-tern"
 cp "$repo"/fixtures/eval/transcripts/claude-code/*.jsonl "$HOME/.claude/projects/-work-tern/"
 hippo ingest >/dev/null
 
+# A chip, so the plugin offers hippo_chip and a first line `chip: craft` names it.
+mkdir -p "$HIPPO_HOME/chips"
+printf '# Craft\n\nE2E-CHIP: run the linter before every commit.\n' >"$HIPPO_HOME/chips/craft.md"
+
 # The canned model.
 export FAKE_LLM_LOG="$scratch/requests.jsonl"
 node "$plugin/e2e/fake-llm.mjs" >"$scratch/port" &
@@ -87,10 +91,11 @@ cat >"$XDG_CONFIG_HOME/opencode/opencode.json" <<JSON
 JSON
 
 # One task, in the workspace, in OpenCode's standalone mode (no background
-# service), allowed to run tools without asking.
+# service), allowed to run tools without asking. Its message names a chip.
 cd "$ws/app"
 "$opencode_bin" --standalone run --model fake/fake-model --format json --dangerously-skip-permissions \
-  "What did agents already do about thumbnail sizes?" >"$scratch/run.jsonl" 2>"$scratch/run.err" \
+  "chip: craft
+What did agents already do about thumbnail sizes?" >"$scratch/run.jsonl" 2>"$scratch/run.err" \
   || { cat "$scratch/run.err" >&2; exit 1; }
 
 node "$plugin/e2e/check.mjs" "$scratch"

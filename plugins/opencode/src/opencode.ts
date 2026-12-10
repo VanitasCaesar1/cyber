@@ -19,6 +19,23 @@ export interface SessionContext {
   system: SystemPart[]
 }
 
+/**
+ * The `prompt` hook's event: a user message, as OpenCode prepares it, before
+ * it is stored. Read from OpenCode's source at tags v2.0.0, v2.2.0 and v2.5.0
+ * (packages/plugin/src/promise/session.ts, `SessionPrompt`, and
+ * packages/core/src/session/prompt.ts, `SessionPrompt.prepare`, which
+ * triggers it as `hooks.trigger("session", "prompt", …)`; the shape is the
+ * same at all three). The plugin only reads `prompt.text`.
+ */
+export interface SessionPrompt {
+  readonly sessionID: string
+  readonly messageID: string
+  prompt: { text: string; files?: unknown[]; agents?: unknown[]; skills?: unknown[] }
+  metadata?: Record<string, unknown>
+  /** `steer` or `queue`, in v2.5.0. */
+  delivery: string
+}
+
 /** What `ctx.session.get` returns, as far as the plugin reads it. */
 export interface SessionInfo {
   id: string
@@ -95,6 +112,7 @@ export interface Context {
   readonly options: Readonly<Record<string, unknown>>
   readonly session: {
     hook(name: 'context', callback: (event: SessionContext) => void | Promise<void>): Promise<Registration>
+    hook(name: 'prompt', callback: (event: SessionPrompt) => void | Promise<void>): Promise<Registration>
     get(input: { sessionID: string }): Promise<SessionInfo>
   }
   readonly tool: {

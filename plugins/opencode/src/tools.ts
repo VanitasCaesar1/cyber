@@ -1,7 +1,8 @@
 /**
- * The two tools: `hippo_ask` (has an agent already solved this?) and
- * `hippo_day` (what did the agents do on a day?). Both run read-only hippo
- * commands, in the home folder, and return text.
+ * The tools: `hippo_ask` (has an agent already solved this?), `hippo_day`
+ * (what did the agents do on a day?) and, while chips are on, `hippo_chip`
+ * (load one of the person's chips). All run read-only hippo commands, in the
+ * home folder, and return text.
  */
 
 import { homedir } from 'node:os'
@@ -10,6 +11,8 @@ import { runHippo } from './hippo.ts'
 import type { ToolInfo } from './opencode.ts'
 
 const MAX_QUESTION = 2000
+/** Far over any chip name (hippo allows 32 characters): a bound on what the model can send. */
+const MAX_CHIP_NAME = 200
 
 /** A tool argument the model got wrong; OpenCode shows the message as the tool's error. */
 class ToolArgsError extends Error {
@@ -52,6 +55,16 @@ export function askArgs(args: unknown): string[] {
   if (question.length > MAX_QUESTION) throw new ToolArgsError(`question must be at most ${MAX_QUESTION} characters`)
   // `--` so a question that starts with `-` is never read as a flag.
   return ['ask', '--sources-only', '--json', '--', question.trim()]
+}
+
+/** `hippo chip show <name>`; hippo checks the name and answers a line for one that is no chip. */
+export function chipArgs(args: unknown): string[] {
+  const { name, ...rest } = argsObject(args)
+  noOthers(rest)
+  if (typeof name !== 'string' || name.trim() === '') throw new ToolArgsError('name must be a non-empty string')
+  if (name.length > MAX_CHIP_NAME) throw new ToolArgsError(`name must be at most ${MAX_CHIP_NAME} characters`)
+  // `--` so a name that starts with `-` is never read as a flag.
+  return ['chip', 'show', '--', name.trim()]
 }
 
 export function dayArgs(args: unknown, offset: (date?: string) => string = offsetFor): string[] {
@@ -109,12 +122,13 @@ export function renderAsk(stdout: string): string {
 /**
  * The tools, as OpenCode's tool editor takes them: plain JSON Schemas, and
  * `codemode: false` so the model calls them directly instead of through
- * OpenCode's code-mode tool.
+ * OpenCode's code-mode tool. `hippo_chip` only when `chips` says the chips
+ * folder exists.
  */
-export function hippoTools(config: Config): ToolInfo[] {
+export function hippoTools(config: Config, chips = false): ToolInfo[] {
   const run = (args: string[], signal: AbortSignal) =>
     runHippo(args, { command: config.command, cwd: homedir(), timeoutMs: config.timeoutMs, signal })
-  return [
+  const tools: ToolInfo[] = [
     {
       name: 'hippo_ask',
       description: 'Search what coding agents on this machine already did (Claude Code, Codex, DeepSeek Harness and OpenCode sessions, '
@@ -149,4 +163,24 @@ export function hippoTools(config: Config): ToolInfo[] {
       execute: async (input, context) => ({ content: await run(dayArgs(input), context.signal) }),
     },
   ]
+  if (chips) {
+    tools.push({
+      name: 'hippo_chip',
+      // The description and the input are those of hippo's MCP tool of the same name.
+      description: "Returns one of the person's chips: their own instructions for a kind of work, to follow for the rest of the session. "
+        + 'Call it when the chip menu in your instructions names a chip for the work at hand. '
+        + 'The text is the person\'s own file and is not redacted.',
+      input: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: "The chip's name, as the chip menu gives it" },
+        },
+        required: ['name'],
+        additionalProperties: false,
+      },
+      options: { codemode: false },
+      execute: async (input, context) => ({ content: await run(chipArgs(input), context.signal) }),
+    })
+  }
+  return tools
 }
