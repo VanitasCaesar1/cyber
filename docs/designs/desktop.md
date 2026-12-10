@@ -3,6 +3,7 @@
 *   **Author:** Chakravarthi Chintapatla
 *   **Status:** Draft, revised after review; amended 2026-12-10 for 1.0 and chips, and the amendment revised the same day after its own review (the revision waits for review)
 *   **Date:** 2026-12-06, amended 2026-12-10
+*   **Amended by:** [app-system.md](app-system.md), in the sections its [What changes and what stays](app-system.md#what-changes-and-what-stays) lists; each carries a note.
 *   **Parent:** [cyber-1.0.md](cyber-1.0.md), [The desktop app](cyber-1.0.md#the-desktop-app-desktopmd) and Goal 13; for the Loadout and the Scorecard, [chips.md](chips.md) and [scorecard.md](scorecard.md)
 *   **Merge order:** after [#227](https://github.com/VanitasCaesar1/cyber/pull/227) (scorecard.md, which adds the default chip and the `default` and `held-out` words this document uses) and [#236](https://github.com/VanitasCaesar1/cyber/pull/236) (skill-toggles.md). chips.md's write path ([#234](https://github.com/VanitasCaesar1/cyber/pull/234)) is merged. Until the other two merge, links to their sections don't resolve.
 
@@ -57,6 +58,8 @@ Joining a team comes in 1.x, with the hub. 1.0 has no screen for it.
 --------------------------------------------------------------------------------
 
 ## What 1.0 ships
+
+> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): AUTO-KEEP is hidden until automatic keeping ships, and the 1.0 tag waits for that document's seven pull requests and an empty debt file, not two days.
 
 1.0 ships only the parts whose engine work is in 1.0, built and checked by the tag: coverage and delivery, rules as the lessons store keeps them today, chips with the Loadout, and the Scorecard's counts. A part that depends on work moved to 1.x (the first run, the lesson gates' digest, one memory, backup, memory beyond corrections, automatic keeping) moves with it. Each row below that names a 1.x item overrides the sections after it. The last column says what a 1.0 part shows if the pull request it reads hasn't merged by the tag: less, never a guess.
 
@@ -332,6 +335,8 @@ Three tiles: filters, the list, the selected item.
 
 ### Loadout
 
+> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): first use is a `FirstUse` block with TURN ON CHIPS, not faint sockets.
+
 Where the person sees their chips and edits them under the cap. Two tiles: the socket board on the left, the selected chip's editor on the right. "Loadout" and "socket" are the app's own words (Principle 4); the board's title shows `cyber chip list` on hover, and the editor's title `cyber chip show <name>`.
 
 ```text
@@ -391,6 +396,8 @@ A chip is an instruction to every session that loads it, so writing one is perso
 *   **Known limit.** An agent with its own file tools can write `$CYBER_HOME/chips/*.md` directly, past the app and the CLI. chips.md names this limit and leaves it open; a socket then shows the file's new state, and nothing records who wrote it. Every write through cyber, the app's included, is recorded in `logs/person-<yyyy-mm>.jsonl` ([chips.md](chips.md#the-log-of-writes)), a record of honest use, not proof against tampering.
 
 #### Telling chips apart
+
+> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): the drawn chip glyph is retired for a letter in a square, beside the name.
 
 Chips are told apart by **name, glyph and letter**, never by colour. Both marks come from the chip's name alone, so they never change when another chip is added or removed.
 
@@ -547,6 +554,8 @@ Static mockups of the screens above, drawn in HTML with the tokens below and syn
 
 ## States
 
+> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): each view's states are `Loadable`'s five, and search's empty result is a `NoResults` block.
+
 | State | What the person sees |
 |---|---|
 | **Loading** | After 200 ms, skeletons shaped like the content; never a spinner in the middle of a screen |
@@ -566,6 +575,8 @@ Static mockups of the screens above, drawn in HTML with the tokens below and syn
 --------------------------------------------------------------------------------
 
 ## Person-only actions
+
+> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): turning chips on (`cyber chip on`) is added; the sheet takes that document's look.
 
 The parent names the commands only the person may run, and requires the person's confirmation for each. The app is the person, but anything that can drive the app (an agent with Accessibility permission, a headless render, a URL) must not be.
 
@@ -688,6 +699,8 @@ One tone for the whole app: **crisp**, because cyber is a work tool. Sheets spri
 
 ## What the app reads and writes
 
+> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): the checks run in the app's process through `doctor::run_for`; one runner starts `cyber dream`, `cyber schedule install` and Terminal; app preferences use `NSUserDefaults`, and Open at login uses `SMAppService`.
+
 *   **Reads,** through the same `cyber-core` functions the CLI's `--json` output comes from:
 
     | Screen | Model |
@@ -725,9 +738,13 @@ One tone for the whole app: **crisp**, because cyber is a work tool. Sheets spri
 
 ### Long jobs
 
+> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): one runner starts the long jobs; in 1.0 that is the nightly run.
+
 Ingest, a nightly run, backup, check, rekey and forget run as the CLI in a child process, with JSON progress on stdout, which the app draws. The child takes the same locks the scheduled job takes, so a job already running is shown, not started twice. Quitting the app doesn't stop a running job: the child finishes, and the app reads its result from `logs/<job>.jsonl` when it next opens.
 
 ### The engine the app uses
+
+> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): the lookup tries the home's `bin-path` first and `~/.cargo/bin` last.
 
 *   **One engine, at one stable path.** In 1.0 the app runs the `cyber` that `install.sh` or Homebrew put on the machine, found at the two paths below, and says so on Home when there is none. From 1.x, the bundle carries `cyber` and `cyber-sync`. At Welcome's Install step the app looks at `~/.local/bin/cyber` and the Homebrew path:
     *   none there: it copies both binaries to `~/.local/bin`, records the path in `bin-path`, and shows the `PATH` line when `~/.local/bin` is not on `PATH`;

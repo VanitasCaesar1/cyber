@@ -9,6 +9,7 @@
     *   "Components": the rows named below.
     *   "Information architecture": the top bar, and a new rail.
     *   "Home": its arrangement, and the changes listed under [What it amends on Home](#what-it-amends-on-home).
+*   **Amended by:** [app-system.md](app-system.md), which changes this document's look, its components and the map, as its [What changes and what stays](app-system.md#what-changes-and-what-stays) lists.
 
     It also amends [CONTRIBUTING.md](../../CONTRIBUTING.md), "The app's interface": the uppercase exception widens to the labels named under [Type](#type), and the same pull request lists them there.
 *   **Credit:** The arrangement follows a surveillance-dashboard concept shot the founder shared on 10 December 2026 and asked to have studied closely. It takes:
