@@ -1181,28 +1181,17 @@ mod tests {
         assert_eq!(f.skipped, [".DS_Store"]);
     }
 
-    /// Sets an environment variable for the length of a scope.
-    struct EnvVar(&'static str, Option<std::ffi::OsString>);
-
-    impl EnvVar {
-        fn set(name: &'static str, value: impl AsRef<std::ffi::OsStr>) -> EnvVar {
-            let old = std::env::var_os(name);
-            std::env::set_var(name, value);
-            EnvVar(name, old)
-        }
-    }
-
-    impl Drop for EnvVar {
-        fn drop(&mut self) {
-            match &self.1 {
-                Some(old) => std::env::set_var(self.0, old),
-                None => std::env::remove_var(self.0),
-            }
-        }
-    }
-
     #[test]
     fn git_runs_with_a_clean_environment_and_leaves_the_callers_repository_alone() {
+        // The caller's GIT_* variables are set only in a process of its own,
+        // which fetches; this one makes the repositories and checks them.
+        const TEST: &str = "packs::source::tests::git_runs_with_a_clean_environment_and_leaves_the_callers_repository_alone";
+        if crate::util::rerun::is_child(TEST) {
+            let source = PathBuf::from(std::env::var_os("HIPPO_TEST_SOURCE").unwrap());
+            let fetched = fetch_git(&url(&source), "", None, &options()).expect("fetches");
+            assert_eq!(fetched.files.paths().collect::<Vec<_>>(), ["pack.toml"]);
+            return;
+        }
         if !have_git() {
             return;
         }
@@ -1218,16 +1207,18 @@ mod tests {
         let config = fs::read(theirs.path().join(".git/config")).expect("config");
         let objects = git(theirs.path(), &["count-objects", "-v"]);
 
-        let fetched = {
-            let _dir = EnvVar::set("GIT_DIR", theirs.path().join(".git"));
-            let _tree = EnvVar::set("GIT_WORK_TREE", theirs.path());
-            let _exec = EnvVar::set("GIT_EXEC_PATH", "/nonexistent/exec-path");
-            let _count = EnvVar::set("GIT_CONFIG_COUNT", "1");
-            let _key = EnvVar::set("GIT_CONFIG_KEY_0", "core.sshCommand");
-            let _value = EnvVar::set("GIT_CONFIG_VALUE_0", "false");
-            fetch_git(&url(source.path()), "", None, &options()).expect("fetches")
-        };
-        assert_eq!(fetched.files.paths().collect::<Vec<_>>(), ["pack.toml"]);
+        crate::util::rerun::alone(
+            TEST,
+            &[
+                ("HIPPO_TEST_SOURCE", source.path().as_os_str()),
+                ("GIT_DIR", theirs.path().join(".git").as_os_str()),
+                ("GIT_WORK_TREE", theirs.path().as_os_str()),
+                ("GIT_EXEC_PATH", "/nonexistent/exec-path".as_ref()),
+                ("GIT_CONFIG_COUNT", "1".as_ref()),
+                ("GIT_CONFIG_KEY_0", "core.sshCommand".as_ref()),
+                ("GIT_CONFIG_VALUE_0", "false".as_ref()),
+            ],
+        );
 
         assert_eq!(
             fs::read(theirs.path().join(".git/config")).expect("config"),
@@ -1241,6 +1232,17 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_temporary_repository_is_made_without_the_users_templates_and_hooks() {
+        // The person's HOME is set only in a process of its own, which
+        // fetches; this one makes the templates and the source.
+        const TEST: &str = "packs::source::tests::the_temporary_repository_is_made_without_the_users_templates_and_hooks";
+        if crate::util::rerun::is_child(TEST) {
+            let source = PathBuf::from(std::env::var_os("HIPPO_TEST_SOURCE").unwrap());
+            let tmp = tempfile::tempdir().expect("tempdir");
+            let repo = tmp.path().join("repo.git");
+            fetch_into(&repo, &url(&source), None, &options()).expect("fetches");
+            assert!(!repo.join("hooks").join("reference-transaction").exists());
+            return;
+        }
         if !have_git() {
             return;
         }
@@ -1261,16 +1263,18 @@ mod tests {
             ),
         )
         .expect("config");
-        let _home = EnvVar::set("HOME", home.path());
-        let _xdg = EnvVar::set("XDG_CONFIG_HOME", home.path().join("xdg"));
-
         let source = new_repo();
         write(source.path(), "pack.toml", b"x");
         commit_all(source.path(), "pack");
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let repo = tmp.path().join("repo.git");
-        fetch_into(&repo, &url(source.path()), None, &options()).expect("fetches");
-        assert!(!repo.join("hooks").join("reference-transaction").exists());
+
+        crate::util::rerun::alone(
+            TEST,
+            &[
+                ("HIPPO_TEST_SOURCE", source.path().as_os_str()),
+                ("HOME", home.path().as_os_str()),
+                ("XDG_CONFIG_HOME", home.path().join("xdg").as_os_str()),
+            ],
+        );
         assert!(!templates
             .path()
             .join("hooks/reference-transaction.ran")

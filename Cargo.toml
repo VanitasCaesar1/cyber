@@ -11,6 +11,10 @@ homepage = "https://github.com/VanitasCaesar1/hippo"
 # 1.89 stabilised std::fs::File::try_lock, which ingest uses for its lock.
 rust-version = "1.89"
 
+[workspace.lints.clippy]
+# Every `unsafe` block says why it is sound, in a `// SAFETY:` comment.
+undocumented_unsafe_blocks = "warn"
+
 [workspace.dependencies]
 hippo-core = { path = "crates/hippo-core" }
 hippo-theme = { path = "crates/hippo-theme" }

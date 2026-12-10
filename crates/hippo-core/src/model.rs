@@ -987,13 +987,21 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_runner_sees_only_the_limited_environment() {
+        // The two variables are set only in a process of its own.
+        const TEST: &str = "model::tests::a_runner_sees_only_the_limited_environment";
+        if !crate::util::rerun::is_child(TEST) {
+            let _serial = crate::util::serial();
+            crate::util::rerun::alone(
+                TEST,
+                &[
+                    ("HIPPO_TEST_SECRET", "s3cret".as_ref()),
+                    ("HIPPO_TEST_PASSED", "passed-on".as_ref()),
+                ],
+            );
+            return;
+        }
         let home = tempfile::tempdir().unwrap();
         let _serial = crate::util::serial();
-        // SAFETY: tests that read the environment take the serial lock.
-        unsafe {
-            std::env::set_var("HIPPO_TEST_SECRET", "s3cret");
-            std::env::set_var("HIPPO_TEST_PASSED", "passed-on");
-        }
         let cfg = runner_config(
             home.path(),
             &format!(
@@ -1002,10 +1010,6 @@ mod tests {
             ),
         );
         let env = run_role(&cfg, Role::Ask, "s", "u").unwrap().text;
-        unsafe {
-            std::env::remove_var("HIPPO_TEST_SECRET");
-            std::env::remove_var("HIPPO_TEST_PASSED");
-        }
         assert!(!env.contains("s3cret"), "{env}");
         assert!(env.contains("HIPPO_TEST_PASSED=passed-on"), "{env}");
         let tmpdir = env.lines().find_map(|l| l.strip_prefix("TMPDIR=")).unwrap();
