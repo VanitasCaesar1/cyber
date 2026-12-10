@@ -16,6 +16,12 @@ cargo test --locked
 
 The workspace pins the toolchain Rune pins (`rust-toolchain.toml`, 1.99.1). The first build compiles Rune's dependency tree and takes a few minutes; `target/` stays a few hundred megabytes (`[profile.dev]` keeps line tables only).
 
+## The release build
+
+`app/scripts/bundle.sh <version>` builds the app in release mode and packs `Hippo.app` (the binary and an `Info.plist`; no icon, and no copy of the CLI in 1.0) as `Hippo-<version>-aarch64-apple-darwin-unsigned.zip` with a `.sha256` beside it, into `$HIPPO_DIST_DIR`, else `../hippo-dist/<version>` beside the repository. The bundle is signed ad hoc, which Apple silicon needs to run it, and is not notarised, so a copy downloaded in a browser needs System Settings › Privacy & Security › Open Anyway on its first open. Set `HIPPO_SIGN_IDENTITY` to a Developer ID Application identity in an unlocked keychain and it signs with that instead (hardened runtime, secure timestamp) and drops `-unsigned` from the name; nothing in the repository holds a certificate.
+
+On a version tag, `release.yml`'s `app` job runs it and attaches the zip and its checksum to the release. It reads the certificate from three repository secrets (`MACOS_DEVELOPER_ID_P12`, `MACOS_DEVELOPER_ID_PASSWORD`, `MACOS_DEVELOPER_ID_IDENTITY`) and ships unsigned while they are not all set. Run it on any branch without publishing: `gh workflow run release.yml --ref <branch>` (Actions › release › Run workflow); the zip is kept as the run's `dist-app` artifact. Apple silicon only in 1.0; there is no Intel build.
+
 ## Check a screen without a person
 
 Rune renders the real view, with its renderer and layout, on a virtual clock, with no display:
