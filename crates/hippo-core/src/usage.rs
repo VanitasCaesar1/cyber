@@ -308,15 +308,18 @@ fn parse_ts(s: &str) -> Option<OffsetDateTime> {
 }
 
 /// The machine's UTC offset at `t`, from the C library's time zone rules
-/// (`localtime_r`, which is safe with other threads running); UTC when it
-/// cannot be read.
+/// (`localtime_r`, which is safe with other threads running as long as
+/// none of them changes the environment, since it reads `TZ` without
+/// Rust's lock; hippo itself never changes it); UTC when it cannot be read.
 pub fn local_offset_at(t: OffsetDateTime) -> UtcOffset {
     #[cfg(unix)]
     {
         let secs = t.unix_timestamp() as libc::time_t;
-        // SAFETY: `tm` is plain data that `localtime_r` fills; both
-        // pointers are valid for the call.
+        // SAFETY: `libc::tm` is plain integers and a pointer, for which all
+        // zeroes is a valid value; `localtime_r` overwrites it.
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        // SAFETY: both pointers are to live locals, valid for the call;
+        // `localtime_r` keeps neither.
         let ok = unsafe { !libc::localtime_r(&secs, &mut tm).is_null() };
         if ok {
             if let Ok(off) = UtcOffset::from_whole_seconds(tm.tm_gmtoff as i32) {
