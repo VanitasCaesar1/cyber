@@ -22,7 +22,7 @@ Nothing saves personal CSS today. A small example, in the contract's terms:
 A theme pack shares a look with other people, so it is limited to values. It is a pack with `kind = "theme"` in `pack.toml`. It holds only `pack.toml`, `README.md`, a licence, and one or both of:
 
 - `theme.css`, a web theme under the contract;
-- `theme.json`, a theme for a desktop app, in the desktop theme format (no app reads it until the new one in 1.0).
+- `theme.json`, a theme for a desktop app, in the desktop theme format (the desktop app in 1.0 does not read it).
 
 It has no passes, prompts, personas or fixture tests. The theme rules are its checks.
 
@@ -54,7 +54,7 @@ cyber add ./packs/paper
 
 or, from a built index, `cyber add paper --registry registry/out/index.json` ([The registry](registry.md)). Cyber copies the files into `.hippo/packs/paper/`, as for any pack. Adding a theme pack changes no page by itself.
 
-The web themes are used only by the registry site and this documentation. No desktop app reads the desktop themes until Cyber 1.0 ([Desktop themes](#desktop-themes)).
+The web themes are used only by the registry site and this documentation. No desktop app reads the desktop themes: the one in 1.0 draws with its own ([Desktop themes](#desktop-themes)).
 
 ## The three first-party theme packs
 
@@ -70,7 +70,7 @@ Three theme packs are built. All three are listed in [the registry](registry.md)
 
 ## Desktop themes
 
-A theme pack can carry a desktop theme as `theme.json`. The first desktop app, Hippo.app, drew with these themes; it is retired, and the desktop app of Cyber 1.0 ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/desktop.md)) decides what it reads. `cyber add` still checks a pack's `theme.json` as below. Themes are data: no code, includes or URLs.
+A theme pack can carry a desktop theme as `theme.json`. The first desktop app, Hippo.app, drew with these themes; it is retired, and the desktop app of Cyber 1.0 ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/desktop.md)) does not read pack themes. `cyber add` still checks a pack's `theme.json` as below. Themes are data: no code, includes or URLs.
 
 A theme file is a theme family in the JSON format of the Zed editor's themes, version 0.2.0, with one optional `hippo` object in each theme for `font_family` and `font_size` (10 to 24, default 13). A theme pack's `theme.json` is checked strictly, by `cyber add`. A colour is `#rrggbb` or `#rrggbbaa`.
 

@@ -1,6 +1,6 @@
 {
   "name": "hippo",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "description": "One brain for all your coding agents. Gives a session Cyber's start block when Cyber is set up with a notes folder, and adds /hippo:setup, /hippo:ask and /hippo:day.",
   "author": {
     "name": "VanitasCaesar1",

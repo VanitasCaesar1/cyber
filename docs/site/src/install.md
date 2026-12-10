@@ -32,9 +32,15 @@ Check it:
 
 ```sh
 cyber --version
+hippo --version
 ```
 
-It prints the version. `hippo --version` prints the same.
+Each prints the version, under the name you ran it as:
+
+```text
+cyber 1.0.0
+hippo 1.0.0
+```
 
 ## In Claude Code
 
@@ -78,9 +84,13 @@ OpenCode and dsh have plugins that ask Cyber for the start block at each session
 - For dreaming, and for `cyber ask`'s written answers, a model command. The default is the `claude` CLI (Claude Code), signed in. You can set another command; see [Configuration](configuration.md).
 - Every command is meant to run on macOS and Linux; [Limits](limits.md) says how far Linux is tested. Scheduling installs launchd jobs on macOS. Elsewhere `cyber schedule install` prints cron and systemd lines for you to copy.
 
-## Hippo.app, retired
+## The desktop app
 
-Earlier versions had a desktop app, Hippo.app, installed with `hippo app install` or `install.sh --app`. It is retired: Cyber no longer builds, downloads or updates it, and `install.sh --app` installs the CLI alone. If you installed it, quit it and drag `~/Applications/Hippo.app` to the Trash; it reads only your files, so nothing else needs undoing. Everything it showed is on the command line. A new desktop app comes with Cyber 1.0 ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/desktop.md)).
+Cyber 1.0 has a new desktop app (Home, Search, Settings and the Loadout, where a chip is edited; [design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/desktop.md)). It is a download on the release page, `Cyber-<version>-aarch64-apple-darwin-unsigned.zip` (holding `Cyber.app`) with a `.sha256`, for macOS on Apple silicon only. It is signed ad hoc and not notarised, so macOS stops it: open it once, then allow it in System Settings › Privacy & Security › Open Anyway. It needs the CLI installed as above, and `install.sh` and `hippo app` do not fetch or update it.
+
+### The first app, retired
+
+Earlier versions had a desktop app, Hippo.app, installed with `hippo app install` or `install.sh --app`. It is retired: Cyber no longer builds, downloads or updates it, and `install.sh --app` installs the CLI alone. If you installed it, quit it and drag `~/Applications/Hippo.app` to the Trash; it reads only your files, so nothing else needs undoing.
 
 ## macOS notes
 
