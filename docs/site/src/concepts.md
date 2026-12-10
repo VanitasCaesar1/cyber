@@ -170,11 +170,12 @@ The four kinds before it are the guard's ([design](https://github.com/VanitasCae
 
 A coding agent reads your instruction file (`CLAUDE.md`, `AGENTS.md`) in full at the start of every session, including the parts for work the session isn't doing. Chips let you split it. The **base** stays in your instruction file and ends with a **chip menu**: a few lines saying which chip fits which work. Each **chip** is one Markdown file of instructions for one kind of work in `$HIPPO_HOME/chips/`, at most 9 000 bytes, named by its file name (`craft.md` is the chip `craft`). A session holds at most one chip.
 
-A chip reaches a session in one of three ways:
+A chip reaches a session in one of four ways:
 
 - **Asked for.** The agent follows your chip menu and calls the `hippo_chip` MCP tool, or runs `hippo chip show <name>`.
 - **Named** (coming in 1.0). The first line of the session's first prompt is `chip: craft`, and hippo's prompt hook delivers it.
 - **Restored** (coming in 1.0). After the agent compacts or resumes the session, hippo adds back the chip it had.
+- **By default** (coming in 1.0). A first prompt that names no chip gets the chip you set for the session's profile or folder (`chip_defaults` in `config.toml`, see [configuration](configuration.md)), or the one in `CYBER_CHIP` in the agent's environment, which a launcher or a profile's shell alias can set. A `chip:` line in the first prompt always wins. Only a session's first prompt gets a default: a session you resume, or one that already settled without a chip, gets none partway through. Claude Code (with hippo's prompt hook), Codex and Gemini CLI.
 
 The chips folder is the switch: while it doesn't exist, nothing about chips runs and `hippo_chip` isn't offered. hippo reads chips and never writes them. A chip is followed like your instruction file and is not redacted, so keep the folder yours: don't make it a shared or cloned folder, since anyone who can write to it writes instructions to every agent. `hippo chip list` prints your chips with their headings, to write the menu from. The design is in [`docs/designs/chips.md`](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/chips.md).
 

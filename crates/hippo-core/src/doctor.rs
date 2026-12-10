@@ -182,6 +182,7 @@ fn run_history(cfg: &Config, env: &Env) -> Report {
     checks.extend(opencode_check(cfg));
     checks.push(unindexed_check(cfg, index.as_ref()));
     checks.push(coverage_check(cfg, index.as_ref(), env));
+    checks.extend(chip_defaults_check(cfg, &env.dirs));
     if let Some(dir) = &env.launch_agents {
         checks.push(launchd_jobs_check(dir, &["dev.hippo.ingest"], cfg, env));
     }
@@ -440,6 +441,7 @@ fn run_with(cfg: &Config, ws: &Workspace, env: &Env) -> Report {
     checks.push(git_check(ws));
     checks.push(lessons_check(cfg));
     checks.push(rules_check(cfg, &env.dirs));
+    checks.extend(chip_defaults_check(cfg, &env.dirs));
     if let Some(row) = team_check(ws) {
         checks.push(row);
     }
@@ -720,6 +722,39 @@ fn rules_check(cfg: &Config, places: &crate::hooks::AgentDirs) -> Check {
             }
         ),
     )
+}
+
+/// The `chip defaults` row, only while `chip_defaults` has entries: how
+/// many apply, and each one that doesn't parse (which the hook skips), as
+/// written, so the person can fix it. A warning, never a problem. The chip
+/// names are the person's own, so naming them here leaks nothing.
+fn chip_defaults_check(cfg: &Config, dirs: &crate::hooks::AgentDirs) -> Option<Check> {
+    let entries = &cfg.remember.chip_defaults;
+    if entries.is_empty() {
+        return None;
+    }
+    let home = dirs.user_home.as_deref();
+    let bad: Vec<String> = entries
+        .iter()
+        .filter(|e| crate::chips::parse_entries(std::slice::from_ref(*e), home).is_empty())
+        .map(|e| match crate::chips::entry_problem(e) {
+            Some(why) => format!("{e:?} is skipped: {why}"),
+            None => format!("{e:?} is skipped: it needs a home folder"),
+        })
+        .collect();
+    let used = entries.len() - bad.len();
+    Some(if bad.is_empty() {
+        row("chip defaults", Status::Ok, format!("{used} in use"))
+    } else {
+        row(
+            "chip defaults",
+            Status::Warn,
+            format!(
+                "{used} in use; {}; fix them with hippo config remove chip_defaults",
+                bad.join("; ")
+            ),
+        )
+    })
 }
 
 fn row(name: &'static str, status: Status, detail: impl Into<String>) -> Check {
@@ -1963,6 +1998,49 @@ mod tests {
             cfg,
             ws,
         }
+    }
+
+    #[test]
+    fn chip_defaults_get_a_row_only_when_set_and_name_each_entry_that_is_skipped() {
+        let mut s = setup();
+        let dirs = crate::hooks::AgentDirs {
+            user_home: Some("/Users/me".into()),
+            claude_config_dir: None,
+            codex_home: None,
+        };
+        assert!(chip_defaults_check(&s.cfg, &dirs).is_none());
+        s.cfg.remember.chip_defaults =
+            vec!["profile:work=craft".into(), "project:~/code=ops".into()];
+        let ok = chip_defaults_check(&s.cfg, &dirs).unwrap();
+        assert_eq!((ok.name, ok.status), ("chip defaults", Status::Ok));
+        assert_eq!(ok.detail, "2 in use");
+        s.cfg
+            .remember
+            .chip_defaults
+            .extend(["project:relative=craft".into(), "profile:x".into()]);
+        let warn = chip_defaults_check(&s.cfg, &dirs).unwrap();
+        assert_eq!(warn.status, Status::Warn);
+        assert!(warn.detail.starts_with("2 in use; "), "{}", warn.detail);
+        for skipped in [
+            r#""project:relative=craft" is skipped: the folder is not absolute"#,
+            r#""profile:x" is skipped: it has no `=` before the chip"#,
+        ] {
+            assert!(warn.detail.contains(skipped), "{}", warn.detail);
+        }
+        // `~/` with no home folder cannot be used.
+        let none = crate::hooks::AgentDirs {
+            user_home: None,
+            ..dirs
+        };
+        s.cfg.remember.chip_defaults = vec!["project:~/code=ops".into()];
+        assert!(chip_defaults_check(&s.cfg, &none)
+            .unwrap()
+            .detail
+            .contains("needs a home folder"));
+        // Reported in the full report only once entries exist.
+        assert!(run_with(&s.cfg, &s.ws, &env())
+            .check("chip defaults")
+            .is_some());
     }
 
     fn env() -> Env {

@@ -20,6 +20,8 @@ struct World {
     user: PathBuf,
     home: PathBuf,
     ws: PathBuf,
+    /// Extra environment for every `hippo` run (`CYBER_CHIP`).
+    env: std::cell::RefCell<Vec<(String, String)>>,
 }
 
 impl World {
@@ -39,6 +41,7 @@ impl World {
             home: user.join(".hippo"),
             user,
             ws,
+            env: Default::default(),
             _dir: dir,
         };
         let ws = w.ws.display().to_string();
@@ -67,6 +70,7 @@ impl World {
             .env("HIPPO_HOME", &self.home)
             .env("PATH", "/usr/bin:/bin")
             .env("TZ", "UTC")
+            .envs(self.env.borrow().iter().cloned())
             .args(args)
             .current_dir(&self.user)
             .stdin(Stdio::piped())
@@ -95,10 +99,33 @@ impl World {
         fs::write(path, format!("{extra}\n{text}")).unwrap();
     }
 
+    /// `chip_defaults` from here on, replacing any earlier line.
+    fn defaults(&self, list: &str) {
+        let path = self.home.join("config.toml");
+        let text = fs::read_to_string(&path).unwrap();
+        let rest: Vec<&str> = text
+            .lines()
+            .filter(|l| !l.starts_with("chip_defaults"))
+            .collect();
+        fs::write(
+            path,
+            format!("chip_defaults = {list}\n{}\n", rest.join("\n")),
+        )
+        .unwrap();
+    }
+
     fn chip(&self, name: &str, text: impl AsRef<[u8]>) {
         let dir = self.home.join("chips");
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join(format!("{name}.md")), text).unwrap();
+    }
+
+    /// `CYBER_CHIP` (or another variable) in the agent's environment from
+    /// here on.
+    fn set_env(&self, key: &str, value: &str) {
+        self.env
+            .borrow_mut()
+            .push((key.to_owned(), value.to_owned()));
     }
 
     fn chips_folder(&self) {
@@ -835,4 +862,464 @@ fn script_without_chip_lines(w: &World) -> Vec<String> {
             .join("\n")
     })
     .collect()
+}
+
+// ---------------------------------------------------------------------------
+// The default chip (chips.md, "The default chip")
+
+/// A Claude Code prompt from a session in `profile` (its transcript under
+/// that profile's `projects` folder), with its `cwd` at `at`.
+fn prompt_in(w: &World, profile: &str, at: &Path, session: &str, prompt: &str) -> String {
+    let transcript = w
+        .user
+        .join(format!("{profile}/projects/-p/{session}.jsonl"));
+    w.claude(
+        "prompt",
+        json!({
+            "session_id": session,
+            "transcript_path": transcript,
+            "hook_event_name": "UserPromptSubmit",
+            "prompt": prompt,
+        }),
+        Some(at),
+    )
+}
+
+fn chip_named(out: &str) -> Option<String> {
+    context(out)
+        .0
+        .strip_prefix("hippo chip: ")
+        .map(|rest| rest.lines().next().unwrap_or("").to_owned())
+}
+
+#[test]
+fn a_profile_default_is_delivered_at_the_first_prompt_and_only_then() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.defaults(r#"["profile:default=craft"]"#);
+    w.start("p1", "startup");
+    let out = w.prompt("p1", "make the screen");
+    let (text, notice) = context(&out);
+    assert!(text.starts_with(&delivered("craft", CRAFT)), "{text}");
+    assert_eq!(notice, None);
+    assert!(out.contains("\"hookEventName\":\"UserPromptSubmit\""));
+    let l = w.last();
+    assert_eq!(
+        (&l["outcome"], &l["chip"], &l["chip_via"]),
+        (&json!("delivered"), &json!("craft"), &json!("default"))
+    );
+    let state = w.state("p1").unwrap();
+    assert_eq!(
+        (&state["chip"], &state["via"], &state["from"]),
+        (&json!("craft"), &json!("default"), &json!("profile"))
+    );
+    // Today's steps ran after the chip: the prompt is the task.
+    let record: Value =
+        serde_json::from_str(&fs::read_to_string(w.ws.join(".hippo/sessions/p1.json")).unwrap())
+            .unwrap();
+    assert_eq!(record["task_seen"], true);
+    // A later prompt finds the state and gets nothing more.
+    let again = w.prompt("p1", "and another thing");
+    assert!(!again.contains("hippo chip"), "{again}");
+    assert_eq!(w.last()["chip_via"], Value::Null);
+    assert_eq!(w.state("p1").unwrap(), state);
+    // Outside a served workspace the chip is the whole output.
+    let out = w.prompt_elsewhere("p2", "hello");
+    assert_eq!(context(&out).0, delivered("craft", CRAFT));
+}
+
+#[test]
+fn a_profile_entry_names_the_profile_as_the_hook_log_does() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.chip("ops", "# Ops\n\nUse the VPN.\n");
+    w.defaults(r#"["profile:work=craft", "profile:codex=ops"]"#);
+    // `~/.claude-work` is `work`.
+    let out = prompt_in(&w, ".claude-work", &w.user, "w1", "hello");
+    assert_eq!(chip_named(&out).as_deref(), Some("craft"));
+    assert_eq!(w.last()["profile"], "work");
+    // `~/.claude` is `default`, which has no entry.
+    let out = prompt_in(&w, ".claude", &w.user, "w2", "hello");
+    assert_eq!(out, "");
+    // Codex is `codex`: additional context only.
+    let out = w.codex("prompt", json!({"session_id": "x1", "prompt": "hello"}));
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert!(v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap()
+        .starts_with("hippo chip: ops"));
+    assert!(v.get("systemMessage").is_none());
+    let l = w.last();
+    assert_eq!(
+        (&l["agent"], &l["chip"], &l["chip_via"]),
+        (&json!("codex"), &json!("ops"), &json!("default"))
+    );
+    assert_eq!(w.state("codex-x1").unwrap()["from"], "profile");
+}
+
+#[test]
+fn the_environment_beats_a_project_and_a_project_beats_a_profile() {
+    let w = World::new();
+    for name in ["envchip", "inner", "outer", "profilechip"] {
+        w.chip(name, format!("# {name}\n\nbody\n"));
+    }
+    let ws = w.ws.display();
+    w.defaults(&format!(
+        r#"["profile:default=profilechip", "project:{ws}=outer", "project:{ws}/notes=inner"]"#
+    ));
+    let notes = w.ws.join("notes");
+    let deep = notes.join("deeper");
+    // The longest folder that holds the session's folder.
+    let out = prompt_in(&w, ".claude", &deep, "a1", "hello");
+    assert_eq!(chip_named(&out).as_deref(), Some("inner"));
+    assert_eq!(w.state("a1").unwrap()["from"], "project");
+    let out = prompt_in(&w, ".claude", &w.ws, "a2", "hello");
+    assert_eq!(chip_named(&out).as_deref(), Some("outer"));
+    // Outside every project: the profile's entry.
+    let out = prompt_in(&w, ".claude", &w.user, "a3", "hello");
+    assert_eq!(chip_named(&out).as_deref(), Some("profilechip"));
+    assert_eq!(w.state("a3").unwrap()["from"], "profile");
+    // CYBER_CHIP beats both.
+    w.set_env("CYBER_CHIP", "envchip");
+    let out = prompt_in(&w, ".claude", &deep, "a4", "hello");
+    assert_eq!(chip_named(&out).as_deref(), Some("envchip"));
+    let state = w.state("a4").unwrap();
+    assert_eq!(
+        (&state["via"], &state["from"]),
+        (&json!("default"), &json!("env"))
+    );
+}
+
+#[test]
+fn cyber_chip_alone_is_a_default_for_everything_a_launcher_starts() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.set_env("CYBER_CHIP", "craft");
+    let out = w.prompt("e1", "hello");
+    assert_eq!(chip_named(&out).as_deref(), Some("craft"));
+    let l = w.last();
+    assert_eq!(
+        (&l["chip"], &l["chip_via"]),
+        (&json!("craft"), &json!("default"))
+    );
+    assert_eq!(w.state("e1").unwrap()["from"], "env");
+    let out = w.codex("prompt", json!({"session_id": "e2", "prompt": "hello"}));
+    assert!(out.contains("hippo chip: craft"), "{out}");
+    // HIPPO_CHIP was never shipped: nothing reads it.
+    let w2 = World::new();
+    w2.chip("craft", CRAFT);
+    w2.set_env("HIPPO_CHIP", "craft");
+    assert_eq!(w2.prompt("e3", "hello"), "");
+    assert_eq!(w2.state("e3"), None);
+    // A blank value is no default.
+    let w3 = World::new();
+    w3.chip("craft", CRAFT);
+    w3.set_env("CYBER_CHIP", " ");
+    assert_eq!(w3.prompt("e4", "hello"), "");
+    assert_eq!(w3.state("e4"), None);
+}
+
+#[test]
+fn a_chip_line_in_the_first_prompt_beats_every_default() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.chip("ops", "# Ops\n\nUse the VPN.\n");
+    w.defaults(r#"["profile:default=ops"]"#);
+    w.set_env("CYBER_CHIP", "ops");
+    let out = w.prompt("n1", "chip: craft\nmake it");
+    assert_eq!(chip_named(&out).as_deref(), Some("craft"));
+    let l = w.last();
+    assert_eq!(
+        (&l["chip"], &l["chip_via"]),
+        (&json!("craft"), &json!("named"))
+    );
+    let state = w.state("n1").unwrap();
+    assert_eq!(
+        (&state["chip"], &state["via"], state.get("from")),
+        (&json!("craft"), &json!("named"), None)
+    );
+    // The default never arrives afterwards, and a different chip is refused.
+    assert!(!w.prompt("n1", "go on").contains("hippo chip"));
+    let out = w.prompt("n1", "chip: ops\nswitch");
+    assert!(context(&out)
+        .0
+        .starts_with("hippo: this session already has chip craft"));
+}
+
+#[test]
+fn a_named_miss_in_the_first_prompt_settles_the_state_so_no_default_follows() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.defaults(r#"["profile:default=craft"]"#);
+    let out = w.prompt_elsewhere("m1", "chip: crafts\nmake it");
+    let (text, notice) = context(&out);
+    assert!(text.starts_with("hippo: no chip named crafts."), "{text}");
+    assert_eq!(notice.as_deref(), Some(text.as_str()));
+    let l = w.last();
+    assert_eq!(
+        (&l["chip"], &l["chip_via"]),
+        (&Value::Null, &json!("no-such-chip"))
+    );
+    let state = w.state("m1").unwrap();
+    assert_eq!(state.get("chip"), None);
+    assert_eq!(state["via"], "no-such-chip");
+    // The second prompt gets no default: the person's line won, even missing.
+    assert_eq!(w.prompt_elsewhere("m1", "again"), "");
+    assert_eq!(w.last()["chip_via"], Value::Null);
+    // Loading late by naming the chip is still allowed.
+    let out = w.prompt_elsewhere("m1", "chip: craft\nnow");
+    assert_eq!(chip_named(&out).as_deref(), Some("craft"));
+    let state = w.state("m1").unwrap();
+    assert_eq!(
+        (&state["chip"], &state["via"]),
+        (&json!("craft"), &json!("named"))
+    );
+    // A miss that exists as a chip is logged by name, as a named one is.
+    w.chip("big", "x".repeat(9_001));
+    let out = w.prompt_elsewhere("m2", "chip: big");
+    assert!(context(&out).0.contains("over the 9 000-byte cap"));
+    assert_eq!(w.state("m2").unwrap()["via"], "over-cap");
+}
+
+#[test]
+fn a_default_that_misses_gives_its_line_once() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.defaults(r#"["profile:default=ghost"]"#);
+    let out = w.prompt("g1", "make it");
+    let (text, notice) = context(&out);
+    assert!(
+        text.starts_with("hippo: no chip named ghost. Chips: craft"),
+        "{text}"
+    );
+    assert_eq!(notice.as_deref(), Some(text.lines().next().unwrap()));
+    let l = w.last();
+    assert_eq!(
+        (&l["chip"], &l["chip_via"]),
+        (&Value::Null, &json!("no-such-chip"))
+    );
+    let state = w.state("g1").unwrap();
+    assert_eq!(state.get("chip"), None);
+    assert_eq!(
+        (&state["via"], &state["from"]),
+        (&json!("no-such-chip"), &json!("profile"))
+    );
+    assert!(!w.prompt("g1", "second").contains("hippo"));
+    // A default over the cap is logged by its name; a bad CYBER_CHIP value
+    // is never repeated.
+    w.chip("ghost", "y".repeat(9_001));
+    let out = w.prompt("g2", "make it");
+    assert!(context(&out).0.contains("chip ghost is 9 001 bytes"));
+    let l = w.last();
+    assert_eq!(
+        (&l["chip"], &l["chip_via"]),
+        (&json!("ghost"), &json!("over-cap"))
+    );
+    let w2 = World::new();
+    w2.chip("craft", CRAFT);
+    w2.set_env("CYBER_CHIP", "../../x");
+    let out = w2.prompt("g3", "make it");
+    assert!(context(&out).0.starts_with("hippo: no chip by that name."));
+    assert!(!fs::read_to_string(
+        fs::read_dir(w2.home.join("logs"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path()
+    )
+    .unwrap()
+    .contains("../x"));
+}
+
+#[test]
+fn a_session_with_no_default_is_settled_and_a_generated_id_gets_nothing() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.defaults(r#"["profile:work=craft"]"#);
+    // The `default` profile has no entry: today's output, state `none`,
+    // even when there is nothing to print.
+    assert_eq!(w.prompt_elsewhere("s1", "hello"), "");
+    assert_eq!(w.state("s1").unwrap()["via"], "none");
+    assert_eq!(w.last()["chip_via"], Value::Null);
+    assert_eq!(w.prompt_elsewhere("s1", "hello again"), "");
+    // A prompt that does print today's text: unchanged, and settled.
+    let out = w.prompt("s2", "hello");
+    assert!(!out.contains("hippo chip"), "{out}");
+    assert_eq!(w.state("s2").unwrap()["via"], "none");
+    // No session id: hippo generates one, which joins nothing, so there is
+    // no default and no state.
+    w.defaults(r#"["profile:work=craft", "profile:default=craft"]"#);
+    let out = w.claude("prompt", json!({"prompt": "hello"}), None);
+    assert!(!out.contains("hippo chip"), "{out}");
+    assert_eq!(w.last()["chip_via"], Value::Null);
+    assert!(!w
+        .home
+        .join("hook-state/chips")
+        .read_dir()
+        .is_ok_and(|mut d| d.any(|e| e.unwrap().file_name().to_string_lossy().len() > 10)));
+    // A chip line still works for a generated id, as it does today.
+    let out = w.claude("prompt", json!({"prompt": "chip: craft\nx"}), None);
+    assert_eq!(chip_named(&out).as_deref(), Some("craft"));
+}
+
+#[test]
+fn two_copies_of_the_hook_on_a_first_prompt_deliver_the_default_once() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.defaults(r#"["profile:default=craft"]"#);
+    let first = w.prompt("d1", "make it");
+    let second = w.prompt("d1", "make it");
+    assert!(first.contains("hippo chip: craft"));
+    assert_eq!(second, "");
+    // One claim of that prompt: the winner's, which the served path reuses.
+    let claims: Vec<String> = w
+        .claims()
+        .into_iter()
+        .filter(|c| c.starts_with("d1.prompt"))
+        .collect();
+    assert_eq!(claims.len(), 1, "{claims:?}");
+    let l = w.last();
+    assert_eq!(
+        (&l["outcome"], &l["why"]),
+        (&json!("skipped"), &json!("claimed"))
+    );
+    // Outside a workspace too.
+    assert!(w.prompt_elsewhere("d2", "x").contains("hippo chip"));
+    assert_eq!(w.prompt_elsewhere("d2", "x"), "");
+}
+
+#[test]
+fn a_default_chip_is_restored_after_compaction_or_resume_like_a_named_one() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.defaults(r#"["profile:default=craft"]"#);
+    w.start("r1", "startup");
+    w.prompt("r1", "make it");
+    for source in ["compact", "resume"] {
+        let out = w.start("r1", source);
+        let (text, _) = context(&out);
+        assert!(text.ends_with(&delivered("craft", CRAFT)), "{text}");
+        let l = w.last();
+        assert_eq!(
+            (&l["chip"], &l["chip_via"]),
+            (&json!("craft"), &json!("restored"))
+        );
+        let state = w.state("r1").unwrap();
+        assert_eq!(
+            (&state["via"], &state["from"]),
+            (&json!("default"), &json!("profile"))
+        );
+    }
+    // A session settled with no chip has none to give back.
+    w.defaults(r#"["profile:default=craft", "profile:work=craft"]"#);
+    assert!(w.prompt("r2", "chip: nope").contains("no chip named nope"));
+    w.start("r2", "startup");
+    let out = w.start("r2", "compact");
+    assert!(
+        out.starts_with("# Start here") && !out.contains("hippo chip"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_resumed_session_from_before_the_default_gets_no_default() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.defaults(r#"["profile:default=craft", "profile:codex=craft"]"#);
+    // Claude Code: a resume start with no state settles it as `resumed`.
+    let out = w.start("q1", "resume");
+    assert!(
+        out.starts_with("# Start here") && !out.contains("hippo chip"),
+        "{out}"
+    );
+    assert_eq!(w.state("q1").unwrap()["via"], "resumed");
+    assert!(!w.prompt("q1", "carry on").contains("hippo chip"));
+    assert_eq!(w.last()["chip_via"], Value::Null);
+    // Codex: the same.
+    w.codex(
+        "session-start",
+        json!({"session_id": "q2", "source": "resume"}),
+    );
+    assert_eq!(w.state("codex-q2").unwrap()["via"], "resumed");
+    let out = w.codex("prompt", json!({"session_id": "q2", "prompt": "carry on"}));
+    assert!(!out.contains("hippo chip"), "{out}");
+    // A startup is not a resume: its first prompt gets the default.
+    w.start("q3", "startup");
+    assert!(w.prompt("q3", "hello").contains("hippo chip: craft"));
+    // With no default set, a resume leaves no state at all.
+    let w2 = World::new();
+    w2.chip("craft", CRAFT);
+    w2.start("q4", "resume");
+    assert_eq!(w2.state("q4"), None);
+}
+
+#[test]
+fn a_sub_agent_gets_no_default_and_leaves_no_state() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.defaults(r#"["profile:default=craft"]"#);
+    let out = w.claude(
+        "prompt",
+        json!({"session_id": "u1", "agent_id": "sub", "prompt": "hello"}),
+        None,
+    );
+    assert_eq!(out, "");
+    assert_eq!(w.state("u1"), None);
+}
+
+#[test]
+fn defaults_that_do_not_parse_are_skipped_and_change_nothing() {
+    // Entries that don't parse set no default: every hook is what it was.
+    let bad = World::new();
+    bad.chip("craft", CRAFT);
+    bad.defaults(r#"["craft", "profile:default", "project:relative=craft"]"#);
+    let plain = World::new();
+    plain.chip("craft", CRAFT);
+    assert_eq!(
+        script_without_chip_lines(&bad),
+        script_without_chip_lines(&plain)
+    );
+    assert!(!bad.home.join("hook-state/chips").exists());
+    // A good entry beside a bad one still applies.
+    bad.defaults(r#"["profile:default=craft", "team:x=y"]"#);
+    assert!(bad.prompt("k1", "hello").contains("hippo chip: craft"));
+}
+
+#[test]
+fn with_no_default_set_a_named_chips_state_is_what_it_was() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.prompt("z1", "chip: craft\nmake it");
+    let text = fs::read_to_string(w.state_file("z1")).unwrap();
+    assert!(
+        text.starts_with(r#"{"chip":"craft","at":""#) && text.ends_with(r#"Z"}"#),
+        "{text}"
+    );
+    // A named miss leaves no state, and a plain prompt reads none.
+    assert_eq!(
+        w.prompt_elsewhere("z2", "chip: nope"),
+        w.prompt_elsewhere("z3", "chip: nope")
+    );
+    assert_eq!(w.state("z2"), None);
+    assert_eq!(w.prompt_elsewhere("z4", "hello"), "");
+    assert_eq!(w.state("z4"), None);
+}
+
+#[test]
+fn with_no_chips_folder_a_default_changes_nothing() {
+    // The folder is the switch: CYBER_CHIP and chip_defaults do nothing
+    // without it, so no hook prints, logs or writes anything new.
+    let on = World::new();
+    on.defaults(r#"["profile:default=craft"]"#);
+    on.set_env("CYBER_CHIP", "craft");
+    let off = World::new();
+    assert_eq!(
+        script_without_chip_lines(&on),
+        script_without_chip_lines(&off)
+    );
+    assert!(!on.home.join("hook-state/chips").exists());
+    for line in on.lines() {
+        assert!(line.get("chip").is_none() && line.get("chip_via").is_none());
+    }
 }

@@ -95,6 +95,29 @@ add_chip() {
   printf '# E2E chip\n\n%s: run the tests before every commit.\n' "$chip_marker" >"$HIPPO_HOME/chips/e2e.md"
 }
 
+# marker_rows <log>: how many logged requests carry the chip's marker.
+marker_rows() { grep -c "$chip_marker" "$1" || true; }
+
+# set_defaults <toml array>|none: the config's chip_defaults line, replaced
+# (hippo config add needs a terminal, which this script does not have).
+set_defaults() {
+  { [ "$1" = none ] || printf 'chip_defaults = %s\n' "$1"; grep -v '^chip_defaults' "$HIPPO_HOME/config.toml" || true; } \
+    >"$HIPPO_HOME/config.toml.new"
+  mv "$HIPPO_HOME/config.toml.new" "$HIPPO_HOME/config.toml"
+}
+
+# hook_count <js predicate on l>: how many hook-log lines match.
+hook_count() {
+  node -e '
+    const fs = require("fs"), path = require("path")
+    const dir = path.join(process.env.HIPPO_HOME, "logs")
+    const want = new Function("l", "return " + process.argv[1])
+    const lines = fs.readdirSync(dir).filter(f => /^hooks-\d{4}-\d{2}\.jsonl$/.test(f))
+      .flatMap(f => fs.readFileSync(path.join(dir, f), "utf8").trim().split("\n").filter(Boolean).map(JSON.parse))
+    console.log(lines.filter(want).length)
+  ' "$1"
+}
+
 # first_request <log> <api>: the first logged request body of that API.
 first_request() {
   node -e '
@@ -143,8 +166,68 @@ TOML
   grep -q "$chip_marker" "$scratch/codex-requests.jsonl" || fail "Codex's request does not carry the named chip"
   hook_lines 'l.agent === "codex" && l.event === "prompt" && l.chip === "e2e" && l.chip_via === "named"' \
     || fail "no named-chip line for Codex"
-  rm -r "$HIPPO_HOME/chips"
   echo "setup-e2e: codex: a first line \"chip: e2e\" put the chip in the model's request"
+  codex_default_checks
+  rm -r "$HIPPO_HOME/chips"
+}
+
+# codex_prompt <out> <prompt> [codex exec args before the prompt...]
+codex_prompt() {
+  out=$1; prompt=$2; shift 2
+  (cd "$ws/src" && "$codex_bin" exec --skip-git-repo-check --dangerously-bypass-hook-trust --json "$@" "$prompt" </dev/null) \
+    >"$out" 2>"$out.err" || { cat "$out.err" >&2; fail "codex exec: $prompt"; }
+}
+
+# The default chip (docs/designs/chips.md, "The default chip"), on Codex.
+codex_default_checks() {
+  log="$scratch/codex-requests.jsonl"
+  is_default='l.agent === "codex" && l.event === "prompt" && l.chip === "e2e" && l.chip_via === "default"'
+  # CYBER_CHIP in the agent's environment reaches the hook.
+  rows=$(marker_rows "$log")
+  (export CYBER_CHIP=e2e; codex_prompt "$scratch/codex-env-run.jsonl" "What does tern build with?")
+  [ "$(marker_rows "$log")" -gt "$rows" ] || fail "CYBER_CHIP did not put the chip in Codex's request"
+  [ "$(hook_count "$is_default")" -eq 1 ] || fail "no default-chip line for Codex's CYBER_CHIP run"
+  echo "setup-e2e: codex: CYBER_CHIP=e2e in the agent's environment put the chip in the model's request (chip_via default)"
+  # chip_defaults naming the run's profile instead.
+  set_defaults '["profile:codex=e2e"]'
+  rows=$(marker_rows "$log")
+  codex_prompt "$scratch/codex-default-run.jsonl" "What does tern build with?"
+  [ "$(marker_rows "$log")" -gt "$rows" ] || fail "chip_defaults did not put the chip in Codex's request"
+  [ "$(hook_count "$is_default")" -eq 2 ] || fail "no default-chip line for Codex's chip_defaults run"
+  echo "setup-e2e: codex: chip_defaults naming profile codex put the chip in the model's request (chip_via default)"
+  # A first prompt naming a chip that misses settles the session: no default.
+  rows=$(marker_rows "$log")
+  codex_prompt "$scratch/codex-miss-run.jsonl" "$(printf 'chip: missing\nWhat does tern build with?')"
+  [ "$(marker_rows "$log")" -eq "$rows" ] || fail "a named miss still got the default chip on Codex"
+  hook_lines 'l.agent === "codex" && l.event === "prompt" && l.chip_via === "no-such-chip"' || fail "no miss line logged for Codex"
+  codex_prompt "$scratch/codex-miss-again.jsonl" "And again?" resume --last
+  [ "$(marker_rows "$log")" -eq "$rows" ] || fail "a later prompt of a settled Codex session got the default chip"
+  [ "$(hook_count "$is_default")" -eq 2 ] || fail "a later prompt logged a default pick"
+  echo "setup-e2e: codex: a first prompt \"chip: missing\" got the miss line and no default, and the next prompt got none either"
+  # A resumed session from before the default gets none.
+  set_defaults none
+  codex_prompt "$scratch/codex-before.jsonl" "Hello."
+  set_defaults '["profile:codex=e2e"]'
+  rows=$(marker_rows "$log")
+  codex_prompt "$scratch/codex-resumed.jsonl" "Hello again." resume --last
+  [ "$(marker_rows "$log")" -eq "$rows" ] || fail "a Codex session resumed from before the default got the chip"
+  [ "$(hook_count "$is_default")" -eq 2 ] || fail "a resumed Codex session logged a default pick"
+  hook_lines 'l.agent === "codex" && l.event === "start" && l.source === "resume"' || fail "no resume start line for Codex"
+  echo "setup-e2e: codex: a session resumed from before the default got no default"
+  # A fork: record the source its start carries (a fork has a new id).
+  thread=$(sed -n 's/.*"thread_id":"\([^"]*\)".*/\1/p' "$scratch/codex-before.jsonl" | head -1)
+  [ -n "$thread" ] || fail "no thread id in Codex's JSON output"
+  set_defaults none
+  codex_prompt "$scratch/codex-fork.jsonl" "Forked." fork "$thread"
+  node -e '
+    const fs = require("fs"), path = require("path")
+    const dir = path.join(process.env.HIPPO_HOME, "logs")
+    const starts = fs.readdirSync(dir).filter(f => /^hooks-/.test(f))
+      .flatMap(f => fs.readFileSync(path.join(dir, f), "utf8").trim().split("\n").filter(Boolean).map(JSON.parse))
+      .filter(l => l.agent === "codex" && l.event === "start")
+    console.log("setup-e2e: codex: the start lines carried sources: " + starts.map(l => l.source).join(", "))
+  '
+  set_defaults none
 }
 
 # hook_lines <js predicate on l>: fails unless a hook-log line matches.
@@ -158,6 +241,57 @@ hook_lines() {
     const found = lines.filter(want)
     if (!found.length) { console.error(JSON.stringify(lines, null, 1)); process.exit(1) }
   ' "$1"
+}
+
+# claude_prompt <out> <prompt> [claude args after the prompt...]
+claude_prompt() {
+  out=$1; prompt=$2; shift 2
+  (cd "$ws/src" && ANTHROPIC_BASE_URL="http://127.0.0.1:$(cat "$scratch/claude.port")" ANTHROPIC_API_KEY=stub \
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 \
+    "$claude_bin" -p "$prompt" --max-turns 1 "$@" </dev/null) >"$out" 2>&1 \
+    || { cat "$out" >&2; fail "claude -p: $prompt"; }
+}
+
+# The default chip (docs/designs/chips.md, "The default chip"), on Claude
+# Code, whose profile for this run is `default` (CLAUDE_CONFIG_DIR).
+claude_default_checks() {
+  log="$scratch/claude-requests.jsonl"
+  is_default='l.agent === "claude-code" && l.event === "prompt" && l.chip === "e2e" && l.chip_via === "default"'
+  # CYBER_CHIP in the agent's environment reaches the hook.
+  rows=$(marker_rows "$log")
+  (export CYBER_CHIP=e2e; claude_prompt "$scratch/claude-env-run.txt" "What does tern build with?")
+  [ "$(marker_rows "$log")" -gt "$rows" ] || fail "CYBER_CHIP did not put the chip in Claude Code's request"
+  [ "$(hook_count "$is_default")" -eq 1 ] || fail "no default-chip line for Claude Code's CYBER_CHIP run"
+  echo "setup-e2e: claude: CYBER_CHIP=e2e in the agent's environment put the chip in the model's request (chip_via default)"
+  # chip_defaults naming the run's profile instead.
+  set_defaults '["profile:default=e2e"]'
+  rows=$(marker_rows "$log")
+  claude_prompt "$scratch/claude-default-run.txt" "What does tern build with?"
+  [ "$(marker_rows "$log")" -gt "$rows" ] || fail "chip_defaults did not put the chip in Claude Code's request"
+  [ "$(hook_count "$is_default")" -eq 2 ] || fail "no default-chip line for Claude Code's chip_defaults run"
+  echo "setup-e2e: claude: chip_defaults naming profile default put the chip in the model's request (chip_via default)"
+  # A first prompt naming a chip that misses settles the session: no default.
+  rows=$(marker_rows "$log")
+  claude_prompt "$scratch/claude-miss-run.txt" "$(printf 'chip: missing\nWhat does tern build with?')" \
+    --session-id 11111111-1111-4111-8111-111111111111
+  [ "$(marker_rows "$log")" -eq "$rows" ] || fail "a named miss still got the default chip on Claude Code"
+  hook_lines 'l.agent === "claude-code" && l.event === "prompt" && l.chip_via === "no-such-chip"' || fail "no miss line logged for Claude Code"
+  claude_prompt "$scratch/claude-miss-again.txt" "And again?" --resume 11111111-1111-4111-8111-111111111111
+  [ "$(marker_rows "$log")" -eq "$rows" ] || fail "a later prompt of a settled Claude Code session got the default chip"
+  [ "$(hook_count "$is_default")" -eq 2 ] || fail "a later prompt logged a default pick"
+  echo "setup-e2e: claude: a first prompt \"chip: missing\" got the miss line and no default, and the next prompt got none either"
+  # A resumed session from before the default gets none.
+  set_defaults none
+  claude_prompt "$scratch/claude-before.txt" "Hello." --session-id 22222222-2222-4222-8222-222222222222
+  set_defaults '["profile:default=e2e"]'
+  rows=$(marker_rows "$log")
+  claude_prompt "$scratch/claude-resumed.txt" "Hello again." --resume 22222222-2222-4222-8222-222222222222
+  [ "$(marker_rows "$log")" -eq "$rows" ] || fail "a Claude Code session resumed from before the default got the chip"
+  [ "$(hook_count "$is_default")" -eq 2 ] || fail "a resumed Claude Code session logged a default pick"
+  grep -q '"via":"resumed"' "$HIPPO_HOME/hook-state/chips/22222222-2222-4222-8222-222222222222.json" \
+    || fail "the resumed session's chip state is not settled as resumed"
+  echo "setup-e2e: claude: a session resumed from before the default got no default"
+  set_defaults none
 }
 
 run_claude() {
@@ -193,8 +327,9 @@ run_claude() {
   grep -q "$chip_marker" "$scratch/claude-requests.jsonl" || fail "Claude Code's request does not carry the named chip"
   hook_lines 'l.agent === "claude-code" && l.event === "prompt" && l.chip === "e2e" && l.chip_via === "named"' \
     || fail "no named-chip line for Claude Code"
-  rm -r "$HIPPO_HOME/chips"
   echo "setup-e2e: claude: a first line \"chip: e2e\" put the chip in the model's request"
+  claude_default_checks
+  rm -r "$HIPPO_HOME/chips"
 
   # The second profile, in a worktree outside the workspace, without the
   # plugin: only the user-level hook in ~/.claude-work can give the block.

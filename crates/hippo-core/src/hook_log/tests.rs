@@ -432,6 +432,7 @@ fn a_line_without_chips_is_written_as_it_was_and_the_chip_fields_round_trip() {
     );
     for via in [
         ChipVia::Named,
+        ChipVia::Default,
         ChipVia::Restored,
         ChipVia::Refused,
         ChipVia::OverCap,
