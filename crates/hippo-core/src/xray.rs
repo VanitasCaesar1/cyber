@@ -597,6 +597,12 @@ pub struct Xray {
     pub totals: Totals,
     pub searches: Vec<Search>,
     pub claims: Vec<Claim>,
+    /// The session's chip and how it came; left out of the JSON when
+    /// there is none. [`analyse`] reads transcripts only and leaves it
+    /// empty; [`of`] fills it from the hook log, the index and the chip
+    /// state.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chip: Option<crate::chips::SessionChip>,
 }
 
 /// What [`analyse`] reads for one session.
@@ -646,12 +652,14 @@ pub fn analyse(inp: &Inputs<'_>) -> Xray {
         parts,
         searches,
         claims,
+        chip: None,
     }
 }
 
 /// The x-ray of session `id` from the index (and the workspace's notes,
-/// with `ws`).
-pub fn of(ws: Option<&Workspace>, index: &Index, id: &str) -> Result<Xray> {
+/// with `ws`), with the session's chip from `home`'s hook log and chip
+/// state.
+pub fn of(home: &Path, ws: Option<&Workspace>, index: &Index, id: &str) -> Result<Xray> {
     let (tool, transcript) = index
         .source(id)?
         .ok_or_else(|| Error::InvalidSessionId(format!("{id} is not in the index")))?;
@@ -680,7 +688,7 @@ pub fn of(ws: Option<&Workspace>, index: &Index, id: &str) -> Result<Xray> {
         (Some((ws, notes)), Some(r)) => Some((*ws, notes, r)),
         _ => None,
     };
-    Ok(analyse(&Inputs {
+    let mut x = analyse(&Inputs {
         id,
         tool: &tool,
         transcript: &transcript,
@@ -688,7 +696,9 @@ pub fn of(ws: Option<&Workspace>, index: &Index, id: &str) -> Result<Xray> {
         subs: &subs,
         record: record.as_ref(),
         notes,
-    }))
+    });
+    x.chip = crate::chips::session_chip(home, id, &turns);
+    Ok(x)
 }
 
 // ---------------------------------------------------------------------------

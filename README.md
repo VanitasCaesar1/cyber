@@ -164,7 +164,7 @@ hippo's own code has no HTTP client and sends nothing. Data leaves your machine 
 
 ## Status
 
-One person's project, used daily on macOS on Apple silicon and tested on Linux in CI, not used there day to day. Scheduling is launchd on macOS; elsewhere `hippo schedule install` prints cron and systemd lines. Muse Code and Command Code sessions are read but not given the notes. `hippo doctor --coverage` reports the share of sessions that got their memory and why the rest did not; it is new, with little history behind it. Whether the night pass makes agents' work better is not measured. No pack by another author exists yet. The full list: [Limits and known gaps](docs/site/src/limits.md).
+One person's project, used daily on macOS on Apple silicon and tested on Linux in CI, not used there day to day. Scheduling is launchd on macOS; elsewhere `hippo schedule install` prints cron and systemd lines. Muse Code and Command Code sessions are read but not given the notes. `hippo doctor --coverage` reports the share of sessions that got their memory and why the rest did not; it is new, with little history behind it. Whether the night pass makes agents' work better is not measured. Chips: off until you create `$HIPPO_HOME/chips/`; not yet measured against the full instruction file. No pack by another author exists yet. The full list: [Limits and known gaps](docs/site/src/limits.md).
 
 ## Documentation
 

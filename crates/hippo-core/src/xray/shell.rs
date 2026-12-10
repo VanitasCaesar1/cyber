@@ -345,6 +345,47 @@ pub(crate) fn output_lines(result: &str) -> Vec<&str> {
         .collect()
 }
 
+/// The chips a session loaded by asking, each as its call's index in
+/// `turns` and the chip's name: a `hippo_chip` tool call (the name as the
+/// agent gives it: `hippo_chip`, or `mcp__hippo__hippo_chip`) or a shell
+/// command `hippo chip show <name>` (any path to `hippo`, found by parsing
+/// the command), whose result's first line starts `hippo chip: `. A miss
+/// starts `hippo: `, and a call with no result is not known to have loaded
+/// anything, so neither counts.
+pub(crate) fn chip_asks(turns: &[StoredTurn]) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for (call, result) in pairs(turns) {
+        let Some(result) = result else { continue };
+        let loaded = output_lines(&turns[result].text)
+            .first()
+            .is_some_and(|l| l.starts_with("hippo chip: "));
+        if !loaded {
+            continue;
+        }
+        if let Some(name) = asked_chip(&turns[call]) {
+            out.push((call, name));
+        }
+    }
+    out
+}
+
+/// The chip a call asks for, lower-cased, when it is a `hippo_chip` call or
+/// a `hippo chip show <name>` command.
+fn asked_chip(turn: &StoredTurn) -> Option<String> {
+    let (tool, input) = input(turn)?;
+    if tool == "hippo_chip" || tool.ends_with("__hippo_chip") {
+        return crate::chips::name(input.get("name")?.as_str()?);
+    }
+    let script = script(turn)?;
+    simple_commands(&script).iter().find_map(|c| {
+        let (program, args) = c.program()?;
+        match (program.as_str(), args.as_slice()) {
+            ("hippo", ["chip", "show", name]) => crate::chips::name(name),
+            _ => None,
+        }
+    })
+}
+
 /// The exit code a result starts with (`Exit code 2`), when it does.
 pub(crate) fn exit_code(result: &str) -> Option<i64> {
     let t = result.trim_start();

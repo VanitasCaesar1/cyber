@@ -38,7 +38,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`context`](#hippo-context) | Print the context block |
 | [`dream`](#hippo-dream) | Run the dreaming passes once |
 | [`lessons`](#hippo-lessons) | Corrections and repeated failures proposed as rules |
-| [`stats`](#hippo-stats) | How often you repeat a rule you already gave |
+| [`stats`](#hippo-stats) | How often you repeat a rule you already gave; which chips sessions had |
 | [`review`](#hippo-review) | Mark applied dreaming changes as read and right |
 | [`revert`](#hippo-revert) | Undo an applied change |
 | [`eval`](#hippo-eval) | Measure on an eval set |
@@ -160,6 +160,8 @@ hippo xray unrequire <note> [--yes]
 ```
 
 Shows what context a session was given and used, what it searched for, and the evidence for its claims. `<session>` is a full id or a unique prefix, as `hippo fleet` prints it.
+
+The line after the session's title says which [chip](#hippo-chip) it had and how it came, for example `chip: craft (named)`: `named` (the first line of a prompt named it), `default`, `asked` (the agent called `hippo_chip` or ran `hippo chip show`) or `restored`; a chip that was only held out by the Scorecard's holdout says `held-out`. A session with none says `chip: not recorded`. It is the first chip the session received, read from the hook log, the index (asks, so it lags a session by up to one ingest) and the session's chip state. `--json` has a `chip` object, `{"name", "via"}`, only when there is one.
 
 | Flag | Meaning |
 |---|---|
@@ -755,11 +757,28 @@ Corrections and repeated failures, proposed as rules. With no subcommand it list
 
 ```text
 hippo stats repeats [--weeks <n>] [--json]
+hippo stats chips [--days <n>] [--json]
 ```
 
 How often you repeat a rule you already gave your agents, by ISO week (UTC): the sessions you typed in (top-level, started by you, with at least one turn you typed), your corrections, the repeats, and both per 100 sessions. A repeat is a session in which you corrected something you had already corrected in an earlier session (or that a memory you turned on already said), counted once per rule and session. Then each repeat of the last 30 days by cause: not learned (no rule drafted, or it was declined or dismissed), pending (a rule waited for you), learned but not delivered (the rule was kept and the session was not given it), delivered and ignored.
 
 Every week is computed from today's groups, so past weeks change when grouping gets better. Weeks before the groups reach back are left out until you run [`hippo lessons backfill`](#hippo-lessons). `--weeks` is 1 to 104 (default 12); `--json` prints the same counts and no quotes. It is a number to check hippo by on your own history, not a claim.
+
+### hippo stats chips
+
+Counts the [chips](#hippo-chip) sessions had over the last `--days` (1 to 91, default 7), read-only. A session's chip is the first one it received, by any of the ways, so each session counts once. The text prints one number per line, chips sorted by sessions; `--json` prints these fields:
+
+| Field | Meaning |
+|---|---|
+| `since`, `until` | The window, RFC 3339 UTC. |
+| `sessions` | Sessions per chip, `{"<chip>": n}`; `sessions_total` is their sum. |
+| `asked` | Chips loaded by asking (`hippo_chip` or `hippo chip show`), one per call that returned a chip; a miss isn't a load. |
+| `stacked` | Sessions that asked for one chip and were named a different one. |
+| `re_asked` | Sessions that asked for the chip they already had after a compaction or resume. |
+| `refused_sessions` | Sessions with at least one refusal (a prompt named a second chip). |
+| `refused`, `over_cap`, `unreadable`, `no_such_chip` | Misses, counted per hook-log line. |
+
+Hook-log lines give the named, default and restored chips and the misses; asks come from the session index, so run `hippo ingest` first and expect counts to lag a session by up to one ingest. The hook log is kept for 105 weeks, the chip state for 90 days.
 
 ## hippo review
 
