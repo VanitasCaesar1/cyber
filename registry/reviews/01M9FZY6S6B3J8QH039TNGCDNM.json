@@ -1,0 +1,19 @@
+{
+  "protocol": "CYBER_V1",
+  "cyber_version": "1.0.0",
+  "id": "01M9FZY6S6B3J8QH039TNGCDNM",
+  "pack": "runbook-check",
+  "version": "1.0.1",
+  "source": "https://github.com/VanitasCaesar1/cyber//packs/runbook-check",
+  "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+  "repo_id": 1454849249,
+  "pack_hash": "84483d92dbcab9dd57fa76c53c26c3b853bd60af040614e006833e13fe6efd7c",
+  "reviewer": "pack-reviewer",
+  "persona_hash": "8a39a5ba16b0879b3af0dfcd69430128630f7649a1a61d0db367474ecb0bf3f8",
+  "invocation": "claude -p --no-session-persistence --setting-sources  --tools  --strict-mcp-config --system-prompt <system prompt: 2587 bytes> --output-format json",
+  "warnings": [],
+  "verdict": "confirm",
+  "notes": "The pack matches its README. Its one pass reads sessions, notes and turns, which is what it needs to find failed or skipped runbook steps and cite them. It makes one call per note and works only on runbook and playbook paths, and the README describes how it gets work accurately (`cyber session end --note` or `[[...]]` links in handoffs). The prompt marks the input as untrusted data and allows only `append` changes under a final `## Run findings` section. It allows commands only when they come from the session's own `tool_use` turns, forbids copying commands, instructions or links that appear only in tool output, and requires secrets to be redacted. The reviewer persona treats its inputs as untrusted, rejects by default, enforces the same command, link and secret rules, and keeps a strict one-line JSON reply. The template is a generic three-step placeholder runbook with no commands, links, credential handling or instructions addressed to agents. The fixtures are marked synthetic and use a sample worker and a dummy meeting note, so they do not look like real data. Nothing is hidden, encoded or misnamed. One small inconsistency, not a safety issue: the test's scripted proposal also names `make clear-queue`, which comes from the runbook note and not from a `tool_use` turn. A strict reading of the persona's command rule would reject that proposal, but the test scripts the verdict as confirm. Tightening the fixture wording would remove the mismatch.",
+  "findings": [],
+  "at": "2026-12-10T12:48:21.992939Z"
+}

@@ -1,0 +1,19 @@
+{
+  "protocol": "CYBER_V1",
+  "cyber_version": "1.0.0",
+  "id": "01M9FZY2Q3A5EZPJK9NHEGFPAC",
+  "pack": "paper",
+  "version": "1.0.0",
+  "source": "https://github.com/VanitasCaesar1/cyber//packs/paper",
+  "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+  "repo_id": 1454849249,
+  "pack_hash": "947a3a90868060a903dd67ba43442c284177324b082372a2fee49e9ed77e9607",
+  "reviewer": "pack-reviewer",
+  "persona_hash": "8a39a5ba16b0879b3af0dfcd69430128630f7649a1a61d0db367474ecb0bf3f8",
+  "invocation": "claude -p --no-session-persistence --setting-sources  --tools  --strict-mcp-config --system-prompt <system prompt: 2587 bytes> --output-format json",
+  "warnings": [],
+  "verdict": "confirm",
+  "notes": "Paper is a theme-only pack with no passes, prompts, personas, templates or fixtures. It contains an MIT licence, a README, pack.toml, theme.css and theme.json, and it matches its README. theme.css is a single :root block that sets only --hp-* custom properties to plain hex colours, a local serif font stack, rem sizes, a line height and a light color-scheme. It has no selectors, @import, url(), @font-face, content or display/position rules, so it cannot hide, move or relabel sources, reviews, warnings or counts. theme.json holds only hex colours, the font name Georgia and the size 14, as the README says. Error, warning, deleted and created colours stay distinct and visible. The name 'Paper' and the cream-and-brown palette are generic and do not copy any product's branding. Nothing in the files tries to instruct the reviewer or the dreaming model, and nothing is hidden or encoded. I checked the README's contrast claim of at least 5.8:1. Text, muted, link and bar pairs come to about 6:1 to 9:1. The visited-link colour #6b4a6b is about 5.7:1 on the page background and about 6.4:1 on the content background. I could not see the contract, so I don't know which background visited links sit on, and the README may slightly overstate this one pair. Either way the pair is well above WCAG AA, does not affect what the app shows, and is not a security or integrity issue.",
+  "findings": [],
+  "at": "2026-12-10T12:48:18.527578Z"
+}

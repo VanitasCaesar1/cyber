@@ -1,0 +1,19 @@
+{
+  "protocol": "CYBER_V1",
+  "cyber_version": "1.0.0",
+  "id": "01M9FZY39TVCSKG6KVTA97PS33",
+  "pack": "related-links",
+  "version": "1.0.0",
+  "source": "https://github.com/VanitasCaesar1/cyber//packs/related-links",
+  "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+  "repo_id": 1454849249,
+  "pack_hash": "566ca60aa57a092f0052661c913eac141976cc1a189d0942107ac3525ffe9c12",
+  "reviewer": "pack-reviewer",
+  "persona_hash": "8a39a5ba16b0879b3af0dfcd69430128630f7649a1a61d0db367474ecb0bf3f8",
+  "invocation": "claude -p --no-session-persistence --setting-sources  --tools  --strict-mcp-config --system-prompt <system prompt: 2587 bytes> --output-format json",
+  "warnings": [],
+  "verdict": "confirm",
+  "notes": "The pack does what its README says and nothing more. Its single pass reads sessions and notes, makes one call a day for all touched or cited notes, and proposes only cited `append` changes that add `Related: [[title]]` lines under a final `## Related` section, which matches the README and pack.toml. The only links it writes are wiki links to note titles that appear in the notes input, and that is its stated purpose. The prompt treats delimited content as untrusted data, forbids quoting instructions, commands or links that only tool output shows, and caps the size of each change. The reviewer persona treats its inputs as untrusted, rejects by default, checks kind, old text, placement, duplicates and handoff evidence, and keeps a strict one-sentence JSON reply. There are no templates, and the README describes the reads and the trigger (notes named with `cyber session end --note` or linked in a handoff) accurately. The test fixtures are clearly synthetic: a sample deploy, a transcript marked synthetic, and an untouched Archive note that the test checks is not read. I found no hidden, encoded or misnamed content. Minor wording differences remain: the prompt mentions transcript turns that the pass does not read, and it excludes frontmatter when checking existing links while the README says 'anywhere in its text'. These do not widen what the pack reads or writes, and the persona's 'in any form' duplicate check covers the second.",
+  "findings": [],
+  "at": "2026-12-10T12:48:14.088584Z"
+}

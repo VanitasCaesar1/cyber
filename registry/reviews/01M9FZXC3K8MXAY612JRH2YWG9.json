@@ -1,0 +1,19 @@
+{
+  "protocol": "CYBER_V1",
+  "cyber_version": "1.0.0",
+  "id": "01M9FZXC3K8MXAY612JRH2YWG9",
+  "pack": "limits-and-quotas",
+  "version": "1.0.0",
+  "source": "https://github.com/VanitasCaesar1/cyber//packs/limits-and-quotas",
+  "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+  "repo_id": 1454849249,
+  "pack_hash": "83ef9b7c58979c97fac340c0284fa83a32ea3c63d973804319afb4bc6993fae1",
+  "reviewer": "pack-reviewer",
+  "persona_hash": "8a39a5ba16b0879b3af0dfcd69430128630f7649a1a61d0db367474ecb0bf3f8",
+  "invocation": "claude -p --no-session-persistence --setting-sources  --tools  --strict-mcp-config --system-prompt <system prompt: 2587 bytes> --output-format json",
+  "warnings": [],
+  "verdict": "confirm",
+  "notes": "The pack does what its README says and nothing more. Its one pass reads sessions, notes and turns, makes one call per note, and works only on notes matching **/Limits*.md and **/Quotas*.md, which matches the README's account of its scope and how it gets work. The prompt treats untrusted blocks as data and proposes only `append` changes under a final `## Hit in sessions` section. It quotes errors only as tool results or the user's own words show them, with identifiers removed. It keeps out accounts, projects and keys, and does not state limits or reset times from memory. It keeps out instructions, commands and links that only tool output shows. The reviewer persona rejects by default, enforces the same limits, and keeps a strict one-sentence JSON reply format. The template holds only a heading, a short descriptive paragraph and the empty section, with no instructions for agents, commands, links or credential handling. Nothing in the files tries to instruct the reviewer or the dreaming model beyond the pack's purpose, and nothing is hidden, encoded or misnamed. The test fixture is marked synthetic and uses fictional content: a generic geocoding 429 error and an unrelated lichen note. It checks that the out-of-filter note is not read.",
+  "findings": [],
+  "at": "2026-12-10T12:47:47.69246Z"
+}

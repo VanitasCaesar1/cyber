@@ -1,0 +1,8 @@
+protocol = "CYBER_V1"
+name = "error-catalogue"
+repo = "https://github.com/VanitasCaesar1/cyber"
+repo_id = 1454849249
+owner_id = 94681960
+path = "packs/error-catalogue"
+commit = "cb8f9ad593f731a28338efc83669c5590aa12af7"
+maintainers = ["VanitasCaesar1"]

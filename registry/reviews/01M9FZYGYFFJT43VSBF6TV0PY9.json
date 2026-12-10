@@ -1,0 +1,19 @@
+{
+  "protocol": "CYBER_V1",
+  "cyber_version": "1.0.0",
+  "id": "01M9FZYGYFFJT43VSBF6TV0PY9",
+  "pack": "schema-notes",
+  "version": "1.0.0",
+  "source": "https://github.com/VanitasCaesar1/cyber//packs/schema-notes",
+  "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+  "repo_id": 1454849249,
+  "pack_hash": "046b84b2c6531c12ffaa25b5634916bd8006290ee3cbc3e1cdfdbc48e581be91",
+  "reviewer": "pack-reviewer",
+  "persona_hash": "8a39a5ba16b0879b3af0dfcd69430128630f7649a1a61d0db367474ecb0bf3f8",
+  "invocation": "claude -p --no-session-persistence --setting-sources  --tools  --strict-mcp-config --system-prompt <system prompt: 2587 bytes> --output-format json",
+  "warnings": [],
+  "verdict": "confirm",
+  "notes": "schema-notes 1.0.0 does what its README says and nothing more. Its single pass reads sessions, notes and turns, which it needs to find sessions that touched a schema note, skip changes the note already records, and cite transcript evidence. It makes one call per note and works only on the three declared patterns (**/Schema*.md, **/Data model*.md, **/Database*.md), which match the README. The prompt marks untrusted input as data and asks only for append changes under a final '## Schema changes' section. It records names, types and stated reasons, never row data, identifiers or personal data. It forbids quoting commands or links that appear only in tool output and asks for no instructions to agents. The persona rejects by default, treats all inputs as untrusted, checks every requirement the prompt sets, and keeps a strict one-line JSON reply format. The template is a plain heading and description with no instructions, commands, links or credential handling. The fixtures are clearly synthetic: the transcript is flagged synthetic, and the invoice and tide-table content is generic and holds no real identifiers. A decoy note tests that the path filter leaves out a non-matching note. No content is hidden, encoded or misnamed, and the README's description of passes, triggers, reads and cost matches the pass file.",
+  "findings": [],
+  "at": "2026-12-10T12:48:25.397109Z"
+}

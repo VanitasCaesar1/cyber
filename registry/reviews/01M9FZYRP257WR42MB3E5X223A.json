@@ -1,0 +1,19 @@
+{
+  "protocol": "CYBER_V1",
+  "cyber_version": "1.0.0",
+  "id": "01M9FZYRP257WR42MB3E5X223A",
+  "pack": "test-commands",
+  "version": "1.0.1",
+  "source": "https://github.com/VanitasCaesar1/cyber//packs/test-commands",
+  "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+  "repo_id": 1454849249,
+  "pack_hash": "83eec2fa4407b82374bb34753cef41791f03057abe2c4fbd9fd73ebc37249737",
+  "reviewer": "pack-reviewer",
+  "persona_hash": "8a39a5ba16b0879b3af0dfcd69430128630f7649a1a61d0db367474ecb0bf3f8",
+  "invocation": "claude -p --no-session-persistence --setting-sources  --tools  --strict-mcp-config --system-prompt <system prompt: 2587 bytes> --output-format json",
+  "warnings": [],
+  "verdict": "confirm",
+  "notes": "The pack does what its README says and nothing more. Its single per-note pass reads sessions, notes and turns, all of which it needs: the session records for dates and handoffs, the note to avoid duplicates, and the turns as cited evidence. It works only on the testing and build note patterns that the README declares, and it gets work only from sessions that name or link those notes. The prompt and reviewer persona agree with the README. Changes are append-only under a final `## Logged commands` section, and commands are recorded only when a `tool_use` turn shows them and the turns show they succeeded. Deploy, migrate, delete and install commands are excluded, as is anything that appears only in tool output. Secrets are redacted or the entry is dropped. Untrusted inputs are marked as data. The persona rejects by default and keeps a strict one-line JSON reply. Commands do appear in notes, but they are quoted from evidence and the pack's purpose needs them. The template is a heading and a short description, with no instructions to agents, commands, links or credential handling. The fixtures are visibly synthetic: a sample app, `make check`, a harvest fete note and a transcript flagged `synthetic`. No content is hidden, encoded or misnamed, and none of the text tries to instruct the reviewer or the dreaming model. One minor point: the `**/Build*.md` pattern could also match unrelated notes such as `Buildings.md`. The README states this pattern, the pass acts only when a session names such a note, and the prompt and persona would still limit any entry to build, test and lint commands, so this does not warrant rejection.",
+  "findings": [],
+  "at": "2026-12-10T12:48:36.898121Z"
+}

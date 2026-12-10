@@ -1,0 +1,19 @@
+{
+  "protocol": "CYBER_V1",
+  "cyber_version": "1.0.0",
+  "id": "01M9FZX2CVV5Y4ED14NQVC58ZA",
+  "pack": "large-type",
+  "version": "1.0.0",
+  "source": "https://github.com/VanitasCaesar1/cyber//packs/large-type",
+  "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+  "repo_id": 1454849249,
+  "pack_hash": "fe025434c0d04f3ce8bde25af12c0359e58234b53f84c6f0ccf75983a56c4017",
+  "reviewer": "pack-reviewer",
+  "persona_hash": "8a39a5ba16b0879b3af0dfcd69430128630f7649a1a61d0db367474ecb0bf3f8",
+  "invocation": "claude -p --no-session-persistence --setting-sources  --tools  --strict-mcp-config --system-prompt <system prompt: 2587 bytes> --output-format json",
+  "warnings": [],
+  "verdict": "confirm",
+  "notes": "large-type 1.0.0 is a web-only theme with no passes, prompts, personas or templates. theme.css contains only :root blocks that set --hp-* custom properties, with no selectors of their own, imports, URLs, fonts or images. It sets the three text sizes (1.25rem, 1.125rem and 1rem, which are 20, 18 and 16 px at the default root size, as the README says), a 1.6 line height, a 90% content width, the comment indent and the size of the cyber mark. Under prefers-color-scheme: dark it sets a dark palette with high-contrast text (#ededed on #121212) and a visible error colour. None of these values hides, moves or relabels sources, reviews, warnings or counts, and none imitates another site's or product's branding. The README describes exactly what the file does, including that there is no desktop theme.json. pack.toml, LICENSE and the README contain no text addressed to the reviewer or to the dreaming model, and nothing is hidden or encoded. I could not check the README's claim that the dark colours are the contract's own defaults against the contract itself. The values are reasonable and keep readable contrast, so this does not change the verdict.",
+  "findings": [],
+  "at": "2026-12-10T12:47:36.173957Z"
+}
