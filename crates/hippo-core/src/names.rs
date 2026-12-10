@@ -57,6 +57,22 @@ pub fn tool_base(name: &str) -> Option<&str> {
         .filter(|rest| !rest.is_empty())
 }
 
+/// Whether `tool` is the tool that loads a chip, as an agent names it:
+/// `hippo_chip` or `cyber_chip`, bare or from an MCP server
+/// (`mcp__hippo__hippo_chip`).
+pub fn is_chip_tool(tool: &str) -> bool {
+    tool.rsplit("__").next().and_then(tool_base) == Some("chip")
+}
+
+/// Whether `line` is the first line of a chip loaded: `hippo chip: ` or
+/// `cyber chip: ` and the chip's name. A miss (`hippo: …`) is not.
+pub fn is_chip_line(line: &str) -> bool {
+    PROGRAMS.iter().any(|p| {
+        line.strip_prefix(p)
+            .is_some_and(|rest| rest.starts_with(" chip: "))
+    })
+}
+
 /// Whether `text` is a line hippo printed, read back: it starts with a
 /// program's name as a word (`hippo has not read …`, `cyber: …`).
 pub fn is_own_line(text: &str) -> bool {
@@ -160,6 +176,37 @@ mod tests {
         assert_eq!(tool_base("hippo_"), None);
         assert_eq!(tool_base("hippo"), None);
         assert_eq!(tool_base("cyberpunk_ask"), None);
+    }
+
+    #[test]
+    fn chips_are_asked_for_and_loaded_under_either_name() {
+        for tool in [
+            "hippo_chip",
+            "cyber_chip",
+            "mcp__hippo__hippo_chip",
+            "mcp__cyber__cyber_chip",
+        ] {
+            assert!(is_chip_tool(tool), "{tool}");
+        }
+        for tool in [
+            "chip",
+            "hippo_ask",
+            "mcp__hippo__hippo_ask",
+            "other_chip",
+            "",
+        ] {
+            assert!(!is_chip_tool(tool), "{tool}");
+        }
+        assert!(is_chip_line("hippo chip: craft"));
+        assert!(is_chip_line("cyber chip: craft"));
+        for line in [
+            "hippo: no chip named craft",
+            "cyber: no chip",
+            "hippo chip craft",
+            "the hippo chip: x",
+        ] {
+            assert!(!is_chip_line(line), "{line}");
+        }
     }
 
     #[test]
