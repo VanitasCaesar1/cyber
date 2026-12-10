@@ -60,25 +60,25 @@ cyber init --workspace /home/you/work --notes-dir notes --entry-note "notes/STAR
 ```
 
 ```text
-wrote /home/you/work/.hippo/hippo.toml
-wrote /home/you/work/.hippo/.gitignore
-wrote /home/you/work/.hippo/packs/core/passes/consolidate.toml
-wrote /home/you/work/.hippo/packs/core/passes/verify.toml
-wrote /home/you/work/.hippo/packs/core/prompts/consolidate.md
-wrote /home/you/work/.hippo/packs/core/prompts/verify.md
-wrote /home/you/work/.hippo/packs/core/personas/consolidate-reviewer.md
-wrote /home/you/work/.hippo/packs/core/personas/verify-reviewer.md
-wrote /home/you/.hippo/config.toml
+wrote /home/you/work/.cyber/cyber.toml
+wrote /home/you/work/.cyber/.gitignore
+wrote /home/you/work/.cyber/packs/core/passes/consolidate.toml
+wrote /home/you/work/.cyber/packs/core/passes/verify.toml
+wrote /home/you/work/.cyber/packs/core/prompts/consolidate.md
+wrote /home/you/work/.cyber/packs/core/prompts/verify.md
+wrote /home/you/work/.cyber/packs/core/personas/consolidate-reviewer.md
+wrote /home/you/work/.cyber/packs/core/personas/verify-reviewer.md
+wrote /home/you/.cyber/config.toml
 ```
 
 `init` writes two things:
 
 - `config.toml` in your home, the machine's configuration. It now names the one workspace every command uses. Without `--force`, `init` refuses to overwrite a `config.toml` that already names a workspace; adding a workspace to a history-only setup is allowed.
-- `.hippo/` in the workspace: the workspace settings, a `.gitignore` that excludes `snapshots/`, and the [core pack](concepts.md#the-core-pack).
+- `.cyber/` in the workspace: the workspace settings, a `.gitignore` that excludes `snapshots/`, and the [core pack](concepts.md#the-core-pack).
 
 If the notes folder does not exist, `init` creates it. If the entry note does not exist, it writes a starter entry note for you to edit. It never overwrites a file. If you already keep Markdown notes, point `--notes-dir` and `--entry-note` at them.
 
-If the workspace already has a `.hippo/`, for example because you cloned it on a new machine, run `cyber init` with no flags. It writes only `config.toml` and prints `kept <path>` for the existing `.hippo/`.
+If the workspace already has a `.cyber/`, for example because you cloned it on a new machine, run `cyber init` with no flags. It writes only `config.toml` and prints `kept <path>` for the existing `.cyber/`.
 
 Sessions you indexed in step 1 have no session records yet. Give them records:
 
@@ -119,14 +119,14 @@ To give every session on the machine this context, run `cyber hooks install`. It
 
 The hooks run for every session, so Cyber reads each session's folder and decides what it gets. A session in the workspace, or in a repository whose main checkout is inside it, gets the workspace's block. A session anywhere else gets your machine-wide rules, or nothing ([How a session's folder is read](concepts.md#how-a-sessions-folder-is-read)).
 
-To add the Claude Code hooks by hand, put this in the profile's `settings.json`, with your binary's path (`command -v hippo`; hooks name the real binary):
+To add the Claude Code hooks by hand, put this in the profile's `settings.json`, with your binary's path (`command -v cyber`; hooks name the real binary):
 
 ```json
 {
   "hooks": {
-    "SessionStart": [{ "hooks": [{ "type": "command", "command": "/home/you/.local/bin/hippo hook session-start" }] }],
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "/home/you/.local/bin/hippo hook prompt" }] }],
-    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "/home/you/.local/bin/hippo hook session-end" }] }]
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "/home/you/.local/bin/cyber hook session-start" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "/home/you/.local/bin/cyber hook prompt" }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "/home/you/.local/bin/cyber hook session-end" }] }]
   }
 }
 ```
@@ -173,4 +173,4 @@ Dreaming runs your `model_command`, so read [Security and privacy](security.md) 
 cyber dream --dry-run
 ```
 
-A dry run does everything except write: it ingests, runs the model and the reviewer, and writes only the report, `.hippo/reports/<date>-dream.md`. Read the report. When you are satisfied, run `cyber dream`, or install the schedule so it runs every night.
+A dry run does everything except write: it ingests, runs the model and the reviewer, and writes only the report, `.cyber/reports/<date>-dream.md`. Read the report. When you are satisfied, run `cyber dream`, or install the schedule so it runs every night.

@@ -1,0 +1,46 @@
+{
+  "name": "Cyber",
+  "author": "cyber contributors",
+  "themes": [
+    {
+      "name": "Cyber Dark",
+      "appearance": "dark",
+      "style": {
+        "background": "#0A0A0AFF",
+        "editor.background": "#0A0A0AFF",
+        "title_bar.background": "#0A0A0AFF",
+        "status_bar.background": "#0A0A0AFF",
+        "tab.active_background": "#0A0A0AFF",
+        "elevated_surface.background": "#121212FF",
+        "panel.background": "#0E0E0EFF",
+        "surface.background": "#121212FF",
+        "tab_bar.background": "#0E0E0EFF",
+        "tab.inactive_background": "#0E0E0EFF",
+        "text": "#EDEDEDFF",
+        "text.muted": "#A1A1A1FF",
+        "text.placeholder": "#828282FF",
+        "border": "#FFFFFF17",
+        "border.variant": "#FFFFFF33",
+        "scrollbar.thumb.background": "#6A6A6AFF",
+        "border.focused": "#EDEDEDFF",
+        "text.accent": "#EDEDEDFF",
+        "border.selected": "#A1A1A1FF",
+        "ghost_element.hover": "#1E1E1EFF",
+        "element.hover": "#1E1E1EFF",
+        "ghost_element.selected": "#242424FF",
+        "element.selected": "#242424FF",
+        "search.match_background": "#C8F03133",
+        "deleted": "#F87171FF",
+        "deleted.background": "#F871711A",
+        "created": "#4ADE80FF",
+        "created.background": "#4ADE801A",
+        "success": "#4ADE80FF",
+        "error": "#F87171FF",
+        "warning": "#C8F031FF"
+      },
+      "cyber": {
+        "font_size": 13
+      }
+    }
+  ]
+}

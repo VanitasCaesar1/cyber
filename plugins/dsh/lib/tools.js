@@ -1,10 +1,10 @@
 /**
- * The two tools: `hippo_ask` (has an agent already solved this?) and
- * `hippo_day` (what did the agents do on a day?). Both run read-only hippo
+ * The two tools: `cyber_ask` (has an agent already solved this?) and
+ * `cyber_day` (what did the agents do on a day?). Both run read-only cyber
  * commands, in the home folder, and return text.
  */
 import { homedir } from 'node:os';
-import { runHippo } from "./hippo.js";
+import { runCyber } from "./cyber.js";
 const MAX_QUESTION = 2000;
 /** A tool argument the model got wrong; dsh shows the message as the tool's error. */
 class ToolArgsError extends Error {
@@ -60,7 +60,7 @@ export function dayArgs(args, offset = offsetFor) {
 }
 const oneLine = (text) => String(text ?? '').split(/\s+/).filter(Boolean).join(' ');
 /**
- * `hippo ask --json` as text, the way `hippo ask` prints it plus each
+ * `cyber ask --json` as text, the way `cyber ask` prints it plus each
  * source's session id. Output that is not the JSON expected comes back as
  * it is.
  */
@@ -94,16 +94,16 @@ export function renderAsk(stdout) {
 }
 const renderText = (_args, value) => [{ type: 'text', text: String(value) }];
 /** The tools. dsh's spill policy caps a long result and keeps the rest in a file. */
-export function hippoTools(config) {
-    const run = (args, signal) => runHippo(args, { command: config.command, cwd: homedir(), timeoutMs: config.timeoutMs, signal });
+export function cyberTools(config) {
+    const run = (args, signal) => runCyber(args, { command: config.command, cwd: homedir(), timeoutMs: config.timeoutMs, signal });
     return [
         {
-            name: 'hippo_ask',
+            name: 'cyber_ask',
             description: 'Search what coding agents on this machine already did (Claude Code, Codex and DeepSeek Harness sessions, '
-                + 'indexed by hippo) and the workspace notes, for a question in plain words. Returns ranked past sessions and notes, '
+                + 'indexed by cyber) and the workspace notes, for a question in plain words. Returns ranked past sessions and notes, '
                 + 'each with why it matched and its session id or note path. Use it before solving something an agent may have solved before. '
                 + 'Answer from the sources and cite each by its session id and date, or its note path. '
-                + 'Read-only: hippo calls no model; the result becomes part of this session.',
+                + 'Read-only: cyber calls no model; the result becomes part of this session.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -116,8 +116,8 @@ export function hippoTools(config) {
             execute: async (args, exec) => renderAsk(await run(askArgs(args), exec.signal)),
         },
         {
-            name: 'hippo_day',
-            description: "Show what the coding agents on this machine did on a day, from hippo's index as of its last ingest: "
+            name: 'cyber_day',
+            description: "Show what the coding agents on this machine did on a day, from cyber's index as of its last ingest: "
                 + "the day's sessions, how each ended, the corrections, and its pull requests. Today in this machine's time zone "
                 + 'unless a date is given. Read-only.',
             parameters: {

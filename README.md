@@ -1,27 +1,25 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="brand/hippo-mark-dark.svg">
-  <img src="brand/hippo-mark-light.svg" width="96" alt="Cyber">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/cyber-mark-dark.svg">
+  <img src="brand/cyber-mark-light.svg" width="96" alt="Cyber">
 </picture>
 
 # Cyber
 
 **Say it twice. Never again.**
 
-> hippo was renamed Cyber. The `hippo` command and everything it wrote keep working: your notes, your agents' hooks, `.hippo/` and `hippo.toml` are unchanged, and `cyber` runs the same program. Where this page shows `cyber …`, `hippo …` does the same.
-
 Cyber reads every session your coding agents leave on your machine, turns what you had to correct<br>into rules a second model checks against what happened, and starts each new session with the notes its task needs.
 
-[![Tests](https://img.shields.io/github/actions/workflow/status/VanitasCaesar1/hippo/ci.yml?branch=main&style=flat-square&label=tests)](https://github.com/VanitasCaesar1/hippo/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/github/v/release/VanitasCaesar1/hippo?style=flat-square&label=version&color=111)](CHANGELOG.md)
+[![Tests](https://img.shields.io/github/actions/workflow/status/VanitasCaesar1/cyber/ci.yml?branch=main&style=flat-square&label=tests)](https://github.com/VanitasCaesar1/cyber/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/github/v/release/VanitasCaesar1/cyber?style=flat-square&label=version&color=111)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-111?style=flat-square)](LICENSE)
 [![Runs locally](https://img.shields.io/badge/runs-locally-111?style=flat-square)](docs/is-it-safe.md)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757?style=flat-square)](#install)
 [![Codex plugin](https://img.shields.io/badge/Codex-plugin-111?style=flat-square)](#install)
 [![MCP](https://img.shields.io/badge/MCP-server-111?style=flat-square)](docs/mcp.md)
 
-**[Website](https://vanitascaesar1.github.io/hippo/)** · [Live demo](https://vanitascaesar1.github.io/hippo/demo.html) · [Install](#install) · [Docs](https://vanitascaesar1.github.io/hippo/) · [Is it safe?](docs/is-it-safe.md) · [Compared](#cyber-claude-codes-memory-or-) · [FAQ](#faq) · [Contributing](CONTRIBUTING.md)
+**[Website](https://vanitascaesar1.github.io/cyber/)** · [Live demo](https://vanitascaesar1.github.io/cyber/demo.html) · [Install](#install) · [Docs](https://vanitascaesar1.github.io/cyber/) · [Is it safe?](docs/is-it-safe.md) · [Compared](#cyber-claude-codes-memory-or-) · [FAQ](#faq) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -29,17 +27,17 @@ Cyber reads every session your coding agents leave on your machine, turns what y
 
 <img src="docs/assets/readme/night-report.png" alt="cyber view morning in a terminal: last night's rules, applied changes and the rejected ones with reasons" width="100%">
 
-<p align="center"><sub>A night pass's report (<code>cyber view morning</code>), on the synthetic demo home in this repository. <a href="https://vanitascaesar1.github.io/hippo/demo.html">Try the live demo in your browser.</a></sub></p>
+<p align="center"><sub>A night pass's report (<code>cyber view morning</code>), on the synthetic demo home in this repository. <a href="https://vanitascaesar1.github.io/cyber/demo.html">Try the live demo in your browser.</a></sub></p>
 
 ## In three lines
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/cyber/main/install.sh | sh
 cyber setup --yes          # in your project: a notes folder, hooks in every agent's settings, the first index
 cyber schedule install     # index every 10 minutes, the night pass at 03:30
 ```
 
-Or in Claude Code: `/plugin marketplace add VanitasCaesar1/hippo`, `/plugin install hippo@hippo`, then `/hippo:setup`. Every other way is under [Install](#install).
+Or in Claude Code: `/plugin marketplace add VanitasCaesar1/cyber`, `/plugin install cyber@cyber`, then `/cyber:setup`. Every other way is under [Install](#install).
 
 ## Why Cyber
 
@@ -96,38 +94,34 @@ Each of these is worth knowing; they answer different questions.
 **Claude Code plugin.** In a Claude Code session:
 
 ```text
-/plugin marketplace add VanitasCaesar1/hippo
-/plugin install hippo@hippo
+/plugin marketplace add VanitasCaesar1/cyber
+/plugin install cyber@cyber
 ```
 
-then `/hippo:setup`. It installs the binary if it is missing (after asking), sets up the notes folder and Cyber's hooks in your agents, indexes your history, and offers the nightly schedule. No terminal needed.
+then `/cyber:setup`. It installs the binary if it is missing (after asking), sets up the notes folder and Cyber's hooks in your agents, indexes your history, and offers the nightly schedule. No terminal needed.
 
-**Codex plugin.** In the Codex app: Plugins › Add a marketplace › `VanitasCaesar1/hippo`, then **+** on Cyber. Or from a terminal:
+**Codex plugin.** In the Codex app: Plugins › Add a marketplace › `VanitasCaesar1/cyber`, then **+** on Cyber. Or from a terminal:
 
 ```sh
-codex plugin marketplace add VanitasCaesar1/hippo
-codex plugin add hippo@hippo
+codex plugin marketplace add VanitasCaesar1/cyber
+codex plugin add cyber@cyber
 ```
 
-then ask Codex to *set up Cyber for this project* (the `$hippo` skill does the same first run).
+then ask Codex to *set up Cyber for this project* (the `$cyber` skill does the same first run).
 
 **One line.** macOS (Apple silicon or Intel) or Linux (x86_64 or arm64), no `sudo`, into `~/.local/bin`, checked against the published sha256:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/cyber/main/install.sh | sh
 ```
 
-**Homebrew.** There is no tap yet. Each release carries a filled formula, `hippo.rb`, which you can put in a tap of your own: `brew tap-new $USER/local && curl -fsSL https://github.com/VanitasCaesar1/hippo/releases/latest/download/hippo.rb -o "$(brew --repo $USER/local)/Formula/hippo.rb" && brew install $USER/local/hippo`.
+**Homebrew.** There is no tap yet. Each release carries a filled formula, `cyber.rb`, which you can put in a tap of your own: `brew tap-new $USER/local && curl -fsSL https://github.com/VanitasCaesar1/cyber/releases/latest/download/cyber.rb -o "$(brew --repo $USER/local)/Formula/cyber.rb" && brew install $USER/local/cyber`.
 
-**Cargo.** `cargo install --locked --git https://github.com/VanitasCaesar1/hippo hippo` (Rust 1.89 or later). DeepSeek Harness and OpenCode have their own plugins: [dsh](plugins/dsh/README.md), [OpenCode](plugins/opencode/README.md); Cursor, Gemini CLI and MCP clients: [Install](docs/site/src/install.md).
-
-**The `cyber` command.** The script, the release archive and Homebrew install `cyber` as a link beside `hippo`, so both names run the same program. Cargo can't make a link: after `cargo install`, run `ln -s hippo ~/.cargo/bin/cyber`.
-
-**Going back to 0.9.0.** Any downgrade removes `cyber` first: an older `hippo` beside a newer `cyber` link would not recognise `cyber …` as its own command. Use the install script from `main`, never 0.9.0's own, which doesn't know the link: `curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.sh | CYBER_VERSION=0.9.0 sh`. It removes the link before it replaces the binary. The steps for each channel, and for a home that is a new install's, are in [Install](docs/site/src/install.md#going-back-to-090).
+**Cargo.** `cargo install --locked --git https://github.com/VanitasCaesar1/cyber cyber` (Rust 1.89 or later). DeepSeek Harness and OpenCode have their own plugins: [dsh](plugins/dsh/README.md), [OpenCode](plugins/opencode/README.md); Cursor, Gemini CLI and MCP clients: [Install](docs/site/src/install.md).
 
 ## Quick start
 
-1. **Set up the project.** `/hippo:setup` in Claude Code, `$hippo` in Codex, or in a terminal `cyber setup --yes` from the project (it prints the steps first without `--yes`).
+1. **Set up the project.** `/cyber:setup` in Claude Code, `$cyber` in Codex, or in a terminal `cyber setup --yes` from the project (it prints the steps first without `--yes`).
 2. **Start a new session.** It begins with Cyber's start block. For Codex, trust Cyber's hooks when Codex lists them.
 3. **Let it run a night.** `cyber schedule install` indexes every 10 minutes and runs the night pass at 03:30; in the morning, open the Inbox (`cyber lessons`).
 
@@ -160,7 +154,7 @@ Ingest reads each agent's transcripts where the agent already writes them and ke
 ## What it adds to your project
 
 - `notes/` (or the folder you choose), with `START HERE.md` if you had none: plain Markdown you own.
-- `.hippo/`: the workspace's settings and packs, plus per-person records (sessions, proposals, receipts, snapshots) that its own `.gitignore` keeps out of git.
+- `.cyber/`: the workspace's settings and packs, plus per-person records (sessions, proposals, receipts, snapshots) that its own `.gitignore` keeps out of git.
 - A line in `.gitignore` and one in `.gitattributes` (a union merge for notes). Cyber never commits, pushes or adds anything.
 - Nothing in your project's agent settings. Cyber's hooks go in each agent's own user-level settings (every Claude Code profile's `settings.json`, `~/.codex/hooks.json`, `~/.gemini/settings.json`, `~/.cursor/hooks.json`), so they act in any folder; `cyber hooks uninstall --all` takes them out. `cyber hooks install` removes an exact older copy from the project's `.claude/settings.local.json`.
 
@@ -228,4 +222,4 @@ You can check one thing on your own history: `cyber stats repeats` counts, per 1
 
 ## Contributing and licence
 
-[`CONTRIBUTING.md`](CONTRIBUTING.md) · [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) · security reports through [private vulnerability reporting](SECURITY.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md). MIT. The hippo mark is © Vanitas Caesar and may be used to refer to this project.
+[`CONTRIBUTING.md`](CONTRIBUTING.md) · [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) · security reports through [private vulnerability reporting](SECURITY.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md). MIT. The cyber mark is © Vanitas Caesar and may be used to refer to this project.

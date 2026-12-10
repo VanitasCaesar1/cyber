@@ -1,4 +1,4 @@
-protocol = "HIPPO_V1"
+protocol = "CYBER_V1"
 prompt = "prompts/error-catalogue.md"
 reads = ["sessions", "notes", "turns"]
 reviewer = "personas/error-catalogue-reviewer.md"

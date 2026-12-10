@@ -2,15 +2,15 @@ name: app
 
 # The desktop app lives in its own Cargo workspace, app/ (docs/designs/desktop.md).
 # It builds on macOS only and is checked here, apart from the engine's ci.yml. It
-# compiles against hippo-core and hippo-view once it reads them, so a pull request
+# compiles against cyber-core and cyber-view once it reads them, so a pull request
 # that changes those crates runs it too: an engine change that breaks the app
 # shows on the pull request, not on main after the merge.
 on:
   pull_request:
     paths:
       - "app/**"
-      - "crates/hippo-core/**"
-      - "crates/hippo-view/**"
+      - "crates/cyber-core/**"
+      - "crates/cyber-view/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "scripts/demo-home.sh"
@@ -73,7 +73,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check the pin against Rune's manifest at that revision
         run: |
-          rev=$(sed -n 's/^rune = .*rev = "\([0-9a-f]\{40\}\)".*/\1/p' app/hippo-app/Cargo.toml)
+          rev=$(sed -n 's/^rune = .*rev = "\([0-9a-f]\{40\}\)".*/\1/p' app/cyber-app/Cargo.toml)
           test -n "$rev"
           curl --fail --silent --show-error --retry 3 \
             "https://raw.githubusercontent.com/anomalyco/rune/$rev/Cargo.toml" -o "$RUNNER_TEMP/rune-Cargo.toml"
@@ -97,13 +97,13 @@ jobs:
             .
       - run: cargo build --locked
         working-directory: app
-      # Home reads a hippo home: the demo home, made with the engine's own CLI.
-      - run: cargo build -p hippo --locked
-      - run: HIPPO_BIN="$PWD/target/debug/hippo" scripts/demo-home.sh "$RUNNER_TEMP/demo"
+      # Home reads a cyber home: the demo home, made with the engine's own CLI.
+      - run: cargo build -p cyber --locked
+      - run: CYBER_BIN="$PWD/target/debug/cyber" scripts/demo-home.sh "$RUNNER_TEMP/demo"
       # Home over one repository and over 14, for the map.
-      - run: HIPPO_BIN="$PWD/target/debug/hippo" HIPPO_DEMO_REPOS=1 scripts/demo-home.sh "$RUNNER_TEMP/demo-one"
-      - run: HIPPO_BIN="$PWD/target/debug/hippo" HIPPO_DEMO_REPOS=14 scripts/demo-home.sh "$RUNNER_TEMP/demo-many"
-      - run: app/scripts/render.sh app/target/debug/hippo-app "$RUNNER_TEMP/screens" 2 "$RUNNER_TEMP/demo" "$RUNNER_TEMP/demo-one" "$RUNNER_TEMP/demo-many"
+      - run: CYBER_BIN="$PWD/target/debug/cyber" CYBER_DEMO_REPOS=1 scripts/demo-home.sh "$RUNNER_TEMP/demo-one"
+      - run: CYBER_BIN="$PWD/target/debug/cyber" CYBER_DEMO_REPOS=14 scripts/demo-home.sh "$RUNNER_TEMP/demo-many"
+      - run: app/scripts/render.sh app/target/debug/cyber-app "$RUNNER_TEMP/screens" 2 "$RUNNER_TEMP/demo" "$RUNNER_TEMP/demo-one" "$RUNNER_TEMP/demo-many"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

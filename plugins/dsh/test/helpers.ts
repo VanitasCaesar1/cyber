@@ -1,6 +1,6 @@
 /**
- * A fake dsh `ctx` for the plugin, and a fake `hippo` on PATH
- * (test/bin/hippo) driven by FAKE_HIPPO_* variables.
+ * A fake dsh `ctx` for the plugin, and a fake `cyber` on PATH
+ * (test/bin/cyber) driven by FAKE_CYBER_* variables.
  */
 
 import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs'
@@ -91,15 +91,14 @@ export async function preStep(
   return ctx.preStep({ agent, messages, turn: 1, step: options.step ?? 1, signal: new AbortController().signal }, async () => decision)
 }
 
-/** Point the fake hippo at a fresh log and the given answers; returns a reader for its calls. */
-export function useFakeHippo(env: Record<string, string | undefined> = {}): { calls(): string[][]; dir: string } {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-plugin-hippo-'))
+/** Point the fake cyber at a fresh log and the given answers; returns a reader for its calls. */
+export function useFakeCyber(env: Record<string, string | undefined> = {}): { calls(): string[][]; dir: string } {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-plugin-cyber-'))
   const log = join(dir, 'calls.log')
-  for (const key of Object.keys(process.env)) if (key.startsWith('FAKE_HIPPO_')) delete process.env[key]
-  process.env.FAKE_HIPPO_LOG = log
-  // An empty hippo home, so no real bin-path is read: the fake on PATH runs.
-  process.env.HIPPO_HOME = join(dir, 'hippo-home')
-  delete process.env.CYBER_HOME
+  for (const key of Object.keys(process.env)) if (key.startsWith('FAKE_CYBER_')) delete process.env[key]
+  process.env.FAKE_CYBER_LOG = log
+  // An empty cyber home, so no real bin-path is read: the fake on PATH runs.
+  process.env.CYBER_HOME = join(dir, 'cyber-home')
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined) delete process.env[key]
     else process.env[key] = value

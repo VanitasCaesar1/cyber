@@ -6,19 +6,19 @@
 *   **Written against:** `main` at `9a496289` (1.0.0)
 *   **Parent:** [rename.md](rename.md), Phase 1: in 1.0, what people read says Cyber. This design gives the name its own mark.
 *   **Amends:**
-    *   [themes.md](../themes.md), "Every page": the page icon becomes "the page icon (`brand/hippo-icon.svg`: the mark's 16-pixel cut on a graphite square)", where it was "hippo's app icon (… the mark on ink blue)".
+    *   [themes.md](../themes.md), "Every page": the page icon becomes "the page icon (`brand/cyber-icon.svg`: the mark's 16-pixel cut on a graphite square)", where it was "cyber's app icon (… the mark on ink blue)".
     *   [codex-plugin.md](codex-plugin.md), "The layout": the plugin's logo comes from `brand/cyber-app-icon.svg`, and a new flat `composer-icon.png` from `brand/icons/app-icon-32.svg`.
-    *   [desktop.md](desktop.md): the Home sketch's "(the hippo mark)" becomes "(the Cyber mark)", and the 1.x menu-bar icon becomes "the mark's 16-pixel cut with a dot", where it was "the hippo mark with a dot".
+    *   [desktop.md](desktop.md): the Home sketch's "(the cyber mark)" becomes "(the Cyber mark)", and the 1.x menu-bar icon becomes "the mark's 16-pixel cut with a dot", where it was "the cyber mark with a dot".
 
 <p align="center">
   <img src="../../brand/cyber-app-icon.svg" width="160" alt="The app icon: a chip whose body is a C, standing on a graphite tile, its die lit green">
   &nbsp;&nbsp;&nbsp;
-  <img src="../../brand/hippo-mark-light.svg" width="96" alt="The mark: a chip seen from above, its body a C">
+  <img src="../../brand/cyber-mark-light.svg" width="96" alt="The mark: a chip seen from above, its body a C">
 </p>
 
 ## Background
 
-Cyber is a memory for coding agents. It reads the sessions people have with agents such as Claude Code and Codex, learns the rules they correct, checks them, and gives them to every agent they use. Until 1.0 it was called hippo, and its mark was a hippo: a line drawing in `brand/hippo-mark.svg`, 473 × 387. The README, the documentation site, the live demo and the registry's pages (the static site that lists packs and themes, built by `hippo-registry` through `hippo-theme`) all draw it. The page icon, `brand/hippo-icon.svg`, is that drawing on ink blue. Cyber.app ships with no icon at all (`app/scripts/bundle.sh`: "no icon"), so the Dock and Finder show the system's blank one.
+Cyber is a memory for coding agents. It reads the sessions people have with agents such as Claude Code and Codex, learns the rules they correct, checks them, and gives them to every agent they use. Until 1.0 it was called hippo, and its mark was a hippo: a line drawing, 473 × 387, in the file that is now `brand/cyber-mark.svg`. The README, the documentation site, the live demo and the registry's pages (the static site that lists packs and themes, built by `cyber-registry` through `cyber-theme`) all draw it. The page icon, `brand/cyber-icon.svg`, is that drawing on ink blue. Cyber.app ships with no icon at all (`app/scripts/bundle.sh`: "no icon"), so the Dock and Finder show the system's blank one.
 
 ## Goals
 
@@ -27,7 +27,7 @@ Cyber is a memory for coding agents. It reads the sessions people have with agen
 *   The same mark everywhere it appears today, with a check that keeps every copy the same.
 *   Images that can be made again from their sources, by a script.
 
-**Non-goals:** the words on the pages (the site still says "hippo" in places; that is the rename's text work), the landing page's hippo film and illustrations, the app's interface (its restyle has its own design), renaming any file that code includes by path (rename.md's Phase 2), and the menu-bar item (1.x).
+**Non-goals:** the words on the pages (the site still says "cyber" in places; that is the rename's text work), the landing page's cyber film and illustrations, the app's interface (its restyle has its own design), renaming any file that code includes by path (rename.md's Phase 2), and the menu-bar item (1.x).
 
 ## The choice
 
@@ -74,11 +74,11 @@ At the smallest sizes the 3D chip turns to noise, so those slots in the `.icns` 
 | `icon_16x16@2x`, `icon_32x32` | 32 | flat, the 64-unit mark at 2 units a pixel (`brand/icons/app-icon-32.svg`) |
 | `icon_32x32@2x` and every larger slot | 64 to 1024 | 3D (`brand/cyber-app-icon.svg`) |
 
-`iconutil` packs the ten slots into `app/hippo-app/assets/Cyber.icns`.
+`iconutil` packs the ten slots into `app/cyber-app/assets/Cyber.icns`.
 
 ## The page icon
 
-The page icon is the icon browsers show in a tab and in bookmarks, which [themes.md](../themes.md#every-page) requires on every page. It stays at `brand/hippo-icon.svg`. Its new drawing is a 16 × 16 square in flat `#141414`, with corners rounded by 3.5 pixels, holding the 16-pixel cut in `#F4F4F4` (a contrast of about 17:1). A browser shows it at 16 pixels, where the 3D app icon would be a smudge, and at 32 on a high-density screen, where the cut doubles cleanly.
+The page icon is the icon browsers show in a tab and in bookmarks, which [themes.md](../themes.md#every-page) requires on every page. It stays at `brand/cyber-icon.svg`. Its new drawing is a 16 × 16 square in flat `#141414`, with corners rounded by 3.5 pixels, holding the 16-pixel cut in `#F4F4F4` (a contrast of about 17:1). A browser shows it at 16 pixels, where the 3D app icon would be a smudge, and at 32 on a high-density screen, where the cut doubles cleanly.
 
 themes.md is a versioned contract between Cyber's web pages and the theme packs people write for them. Its version rises only when a class, a custom property or a page name is removed, renamed or moved. This change touches none of those, only the sentence that describes the icon, so the contract stays version 1.
 
@@ -86,39 +86,39 @@ themes.md is a versioned contract between Cyber's web pages and the theme packs 
 
 | File | Now | After |
 |---|---|---|
-| `brand/hippo-mark.svg` | the hippo, 473 × 387, labelled "Hippo" | the mark, 64 × 64, `currentColor`, `role="img" aria-label="Cyber"` |
-| `brand/hippo-mark-dark.svg`, `brand/hippo-mark-light.svg` | the hippo, for the README | the mark in `#F4F4F4` (for dark backgrounds) and `#0B0B0B` (for light) |
-| `brand/hippo-icon.svg` | the hippo on ink blue `#1E2A4A` | the page icon above |
+| `brand/cyber-mark.svg` | the hippo, 473 × 387, labelled "Hippo" | the mark, 64 × 64, `currentColor`, `role="img" aria-label="Cyber"` |
+| `brand/cyber-mark-dark.svg`, `brand/cyber-mark-light.svg` | the cyber, for the README | the mark in `#F4F4F4` (for dark backgrounds) and `#0B0B0B` (for light) |
+| `brand/cyber-icon.svg` | the hippo on ink blue `#1E2A4A` | the page icon above |
 | `brand/cyber-mark-16.svg` | new | the 16-pixel cut, `currentColor` |
 | `brand/cyber-app-icon.svg` | new | the 1024-pixel app icon master |
 | `brand/icons/app-icon-16.svg`, `brand/icons/app-icon-32.svg` | new | the flat drawings for the small `.icns` slots |
 | `brand/icons/draw.mjs` | new | writes every SVG above from the geometry in this document |
 | `brand/icons/render.mjs` | new | renders the PNGs and the `.icns` from the SVGs and the share card |
-| `app/hippo-app/assets/Cyber.icns` | new | the app icon. `bundle.sh` copies it to `Contents/Resources/` and names it in `CFBundleIconFile` |
-| `plugins/codex/assets/icon.png` | 256 px, from the hippo icon; also the composer icon | 256 px, from the app icon: the plugin's `logo` |
+| `app/cyber-app/assets/Cyber.icns` | new | the app icon. `bundle.sh` copies it to `Contents/Resources/` and names it in `CFBundleIconFile` |
+| `plugins/codex/assets/icon.png` | 256 px, from the cyber icon; also the composer icon | 256 px, from the app icon: the plugin's `logo` |
 | `plugins/codex/assets/composer-icon.png` | new | 64 px, flat, from `brand/icons/app-icon-32.svg`: the plugin's `composerIcon`, which Codex draws small |
-| `plugins/codex/.codex-plugin/plugin.json`, `plugins/codex/skills/hippo/agents/openai.yaml` | brand colour ink blue `#1E2A4A`, the old icon's ground | brand colour `#5FB346`, the app's "live" green, which reads on light and dark |
-| `brand/share-card.html`, `docs/assets/card-site.png` | a lime grid of tiles with the hippo | graphite, the mark, "Say it twice. Never again.", the app icon, and a corner bracket at each corner to frame the card |
-| `docs/site/landing.html` | the hippo, inline, four times: the top bar, the seal, the comparison table's head and the footer; share-image descriptions of the old card | the mark, inline, four times, each sized as a square; the share-image descriptions describe the new card |
-| `docs/site/landing.css` | widths for the footer, seal and table marks at the hippo's 1.54:1 | widths for a square mark: footer 56 and 64 px, seal 30%, table 24 px |
-| `docs/site/theme/index.hbs`, `docs/site/demo/demo.js` | the hippo's path, inline | the mark's path, inline |
-| `README.md` | the hippo, 120 px wide | the mark, 96 px square |
-| `crates/hippo-theme` | includes the two brand files by path | the same code, with one string and its tests changed (below) |
-| `brand/icons/check.mjs` | new | checks that every inlined copy of the mark is the mark, and that the hippo is drawn nowhere |
+| `plugins/codex/.codex-plugin/plugin.json`, `plugins/codex/skills/cyber/agents/openai.yaml` | brand colour ink blue `#1E2A4A`, the old icon's ground | brand colour `#5FB346`, the app's "live" green, which reads on light and dark |
+| `brand/share-card.html`, `docs/assets/card-site.png` | a lime grid of tiles with the cyber | graphite, the mark, "Say it twice. Never again.", the app icon, and a corner bracket at each corner to frame the card |
+| `docs/site/landing.html` | the cyber, inline, four times: the top bar, the seal, the comparison table's head and the footer; share-image descriptions of the old card | the mark, inline, four times, each sized as a square; the share-image descriptions describe the new card |
+| `docs/site/landing.css` | widths for the footer, seal and table marks at the cyber's 1.54:1 | widths for a square mark: footer 56 and 64 px, seal 30%, table 24 px |
+| `docs/site/theme/index.hbs`, `docs/site/demo/demo.js` | the cyber's path, inline | the mark's path, inline |
+| `README.md` | the cyber, 120 px wide | the mark, 96 px square |
+| `crates/cyber-theme` | includes the two brand files by path | the same code, with one string and its tests changed (below) |
+| `brand/icons/check.mjs` | new | checks that every inlined copy of the mark is the mark, and that the cyber is drawn nowhere |
 | `brand/icons/package.json` | new | pins `playwright-core` for `render.mjs` |
 | `.github/workflows/ci.yml` | site checks | also runs `draw.mjs` and fails if the committed SVGs differ, then runs `check.mjs` |
 | `.github/workflows/release.yml` | checks the app's zip | also checks the zip for the icon |
 
-The registry is the static site that lists packs and themes. `hippo-registry` builds it, drawing the mark through `hippo-theme` (`src/site.rs`) and writing the page icon as `icon.svg` (`src/build.rs`). Its code doesn't change.
+The registry is the static site that lists packs and themes. `cyber-registry` builds it, drawing the mark through `cyber-theme` (`src/site.rs`) and writing the page icon as `icon.svg` (`src/build.rs`). Its code doesn't change.
 
-`hippo-theme` includes `brand/hippo-mark.svg` as `MARK_SVG` and `brand/hippo-icon.svg` as `ICON_SVG`. The registry's pages draw the mark beside the visible name, where a screen reader should skip it, so `mark_svg` swaps the file's `role="img" aria-label="…"` for a class and `aria-hidden="true"`. It finds that text by exact match, so the string it looks for changes from `aria-label="Hippo"` to `aria-label="Cyber"`, with the file.
+`cyber-theme` includes `brand/cyber-mark.svg` as `MARK_SVG` and `brand/cyber-icon.svg` as `ICON_SVG`. The registry's pages draw the mark beside the visible name, where a screen reader should skip it, so `mark_svg` swaps the file's `role="img" aria-label="…"` for a class and `aria-hidden="true"`. It finds that text by exact match, so the string it looks for changes from `aria-label="Cyber"` to `aria-label="Cyber"`, with the file.
 
 ## What stays
 
-*   **The file names.** `brand/hippo-*.svg` keep their names. `hippo-theme` includes them by path at compile time, and renaming paths that code depends on is rename.md's Phase 2, in 1.x. New files are named `cyber-*`.
+*   **The file names.** `brand/cyber-*.svg` keep their names. `cyber-theme` includes them by path at compile time, and renaming paths that code depends on is rename.md's Phase 2, in 1.x. New files are named `cyber-*`.
 *   **The old drawing.** It stays in git history and is not kept as a separate file.
 *   **The agents' logos** in `brand/agents/` don't change.
-*   **The words on the pages.** The page titles' ` | hippo` suffix, the landing page's copy and its hippo film are not part of this change.
+*   **The words on the pages.** The page titles' ` | cyber` suffix, the landing page's copy and its cyber film are not part of this change.
 
 ## How the images are made
 
@@ -130,10 +130,10 @@ Three outputs are committed: `Cyber.icns` (about 1 MB), the plugin icons and the
 
 ## Checks
 
-*   `hippo-theme`'s tests check that `MARK_SVG` starts with `<svg`, uses `currentColor` and carries `role="img" aria-label="Cyber"`, that `mark_svg` turns that into a class and `aria-hidden="true"`, and that `ICON_SVG` is the 16 × 16 page icon.
-*   `hippo-theme`'s test also checks that neither file still holds the hippo's path or the old ink blue.
-*   CI runs `draw.mjs` and fails on any difference in `brand/`, then `check.mjs`. That checks that the four copies in `landing.html` and the copies in `theme/index.hbs`, `demo/demo.js` and `share-card.html` carry the mark's exact path, and that the hippo's path is in none of the brand files or the README.
-*   The site's checks (`check-agent-marks.py`, `check-demo-render.mjs`, `check-tokens.mjs`) still pass, and `hippo-registry`'s tests (`tests/registry.rs`) still find the mark inlined in its pages.
+*   `cyber-theme`'s tests check that `MARK_SVG` starts with `<svg`, uses `currentColor` and carries `role="img" aria-label="Cyber"`, that `mark_svg` turns that into a class and `aria-hidden="true"`, and that `ICON_SVG` is the 16 × 16 page icon.
+*   `cyber-theme`'s test also checks that neither file still holds the cyber's path or the old ink blue.
+*   CI runs `draw.mjs` and fails on any difference in `brand/`, then `check.mjs`. That checks that the four copies in `landing.html` and the copies in `theme/index.hbs`, `demo/demo.js` and `share-card.html` carry the mark's exact path, and that the cyber's path is in none of the brand files or the README.
+*   The site's checks (`check-agent-marks.py`, `check-demo-render.mjs`, `check-tokens.mjs`) still pass, and `cyber-registry`'s tests (`tests/registry.rs`) still find the mark inlined in its pages.
 *   `release.yml` builds Cyber.app. A tag push runs every job and publishes the release. A run started by hand on a branch (`gh workflow run release.yml --ref <branch>`) runs only the app job and keeps the zip as a run artifact, publishing nothing. Its zip check now also requires `CFBundleIconFile` to be `Cyber`, `Contents/Resources/Cyber.icns` to be an icns, and the icns to hold the 16, 32, 128, 256, 512 and 1024-pixel slots.
 *   The icon is looked at, not only tested: at 16, 32, 128 and 512 pixels, on dark and light, and as macOS itself draws an app bundle that names it (`NSWorkspace`'s icon for the bundle), before the pull request asks for review.
 
@@ -149,6 +149,6 @@ Three outputs are committed: `Cyber.icns` (about 1 MB), the plugin icons and the
 
 *   **macOS's icon styles.** From macOS 26, a person can choose a dark, tinted or clear icon style, and macOS recolours icons that don't provide their own versions. In the tinted style, which the founder's Mac uses, macOS drew ours in greys, with no green, but in its own shape with no plate around it, so the shape is read as conforming. In the default style it is drawn as made. An Icon Composer icon in 1.x would let us choose the other styles' colours.
 *   **The superellipse is not exactly Apple's shape.** At Dock sizes the difference is under a pixel. macOS drew it without a plate (above).
-*   **The mark beside the old name.** The landing page still says "hippo" and shows the hippo film, so for a while the chip sits beside the old name there. The site's text is the rename's work, not this design's.
+*   **The mark beside the old name.** The landing page still says "cyber" and shows the cyber film, so for a while the chip sits beside the old name there. The site's text is the rename's work, not this design's.
 *   **Confusion with the app's own chip drawings.** [desktop.md](desktop.md) gives each chip a glyph and a letter, and draws the start block as a square circuit package. A brand mark that is also a chip could be read as one of them. The app's restyle decides how they differ: the brand mark appears only in the window's title bar, and the start-block drawing changes there if needed.
 *   **A dark page icon on a dark tab strip.** The `#141414` square nearly disappears on a dark browser's tab strip, leaving the mark itself, which keeps a contrast of about 17:1 with its square.

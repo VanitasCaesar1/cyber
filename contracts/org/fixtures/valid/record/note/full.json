@@ -1,5 +1,5 @@
 {
-  "protocol": "HIPPO_V1",
+  "protocol": "CYBER_V1",
   "id": "01J000000000000000000000N2",
   "brain": "team:platform",
   "seq": 7,
@@ -9,7 +9,7 @@
   "author": "01J00000000000000000000051",
   "via": "mcp:claude-code",
   "drafted_by": "agent",
-  "hippo_version": "hub-0.1.0",
+  "cyber_version": "hub-0.1.0",
   "request_id": "01J000000000000000000000R1",
   "path": "plans/launch.md",
   "deleted": false,

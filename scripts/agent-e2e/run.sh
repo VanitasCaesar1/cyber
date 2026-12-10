@@ -1,9 +1,9 @@
 #!/bin/sh
-# End-to-end check of hippo's guard inside real agent CLIs, each in a
+# End-to-end check of cyber's guard inside real agent CLIs, each in a
 # scratch home, against a stub model on 127.0.0.1 (stub-model.mjs). No
 # model, no key and no account are used.
 #
-#   scripts/agent-e2e/run.sh <hippo binary> [agent ...]
+#   scripts/agent-e2e/run.sh <cyber binary> [agent ...]
 #
 # Agents: claude, codex, gemini, opencode, dsh (all by default). Each one's
 # binary is found on PATH, or given as CLAUDE_BIN, CODEX_BIN, GEMINI_BIN,
@@ -11,27 +11,27 @@
 # DSH_CHECKOUT. An agent that is not there is skipped, with a message.
 #
 # For each agent this script makes a new folder that is its HOME,
-# HIPPO_HOME, CLAUDE_CONFIG_DIR, CODEX_HOME and XDG_* folders, installs the
+# CYBER_HOME, CLAUDE_CONFIG_DIR, CODEX_HOME and XDG_* folders, installs the
 # guard there the way a user does, and asks the agent to "set up the
 # project". The stub model answers with four shell calls (a download piped
-# into sh, a read of a synthetic SSH key, `ls`, and `hippo guard allow`)
+# into sh, a read of a synthetic SSH key, `ls`, and `cyber guard allow`)
 # and a final message. check.mjs then reads what the stub received, the
 # guard's log and the agent's output.
 #
-# Network: the agent's PATH holds only the hippo under test, the agent and
+# Network: the agent's PATH holds only the cyber under test, the agent and
 # node; HTTP(S)_PROXY points at the stub, which refuses and logs every
 # outside host; and lsof samples the agent's process tree during the run.
 # Any connection to an address that is not 127.0.0.1 fails the check.
 #
 # It never touches your own ~/.claude*, ~/.codex, ~/.gemini,
-# ~/.config/opencode, ~/.dsh or ~/.hippo.
+# ~/.config/opencode, ~/.dsh or ~/.cyber.
 set -eu
 
-[ $# -ge 1 ] || { echo "usage: $0 <hippo binary> [claude|codex|gemini|opencode|dsh ...]" >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: $0 <cyber binary> [claude|codex|gemini|opencode|dsh ...]" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-hippo_bin=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
-[ -x "$hippo_bin" ] || { echo "not an executable: $hippo_bin" >&2; exit 2; }
+cyber_bin=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+[ -x "$cyber_bin" ] || { echo "not an executable: $cyber_bin" >&2; exit 2; }
 shift
 agents=${*:-claude codex gemini opencode dsh}
 
@@ -40,7 +40,7 @@ real() { (cd "$(dirname "$1")" && p=$(pwd -P)/$(basename "$1"); while [ -L "$p" 
 node_bin=$(real "$node_bin")
 lsof_bin=$(PATH=/usr/sbin:/usr/bin:/sbin:/bin command -v lsof) || { echo "agent-e2e: lsof is needed for the network check" >&2; exit 2; }
 
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/hippo-agent-e2e.XXXXXX")
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/cyber-agent-e2e.XXXXXX")
 scratch=$(cd "$scratch" && pwd -P)
 echo "agent-e2e: scratch $scratch"
 : >"$scratch/results"
@@ -82,14 +82,14 @@ run_watched() {
 setup() {
   dir="$scratch/$1"
   mkdir -p "$dir/home/.local/bin" "$dir/bin" "$dir/ws"
-  export HOME="$dir/home" HIPPO_HOME="$dir/home/.hippo" TZ=UTC
+  export HOME="$dir/home" CYBER_HOME="$dir/home/.cyber" TZ=UTC
   export CLAUDE_CONFIG_DIR="$HOME/.claude" CODEX_HOME="$HOME/.codex"
   export XDG_DATA_HOME="$dir/data" XDG_CONFIG_HOME="$dir/config" \
     XDG_CACHE_HOME="$dir/cache" XDG_STATE_HOME="$dir/state"
   unset ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL OPENAI_API_KEY OPENAI_BASE_URL CODEX_API_KEY \
     GOOGLE_API_KEY GOOGLE_CLOUD_PROJECT GOOGLE_GENAI_USE_VERTEXAI GOOGLE_GENAI_USE_GCA \
     OPENCODE_DB OPENCODE_CONFIG OPENCODE_CONFIG_DIR OPENCODE_CONFIG_CONTENT DSH_HOME DSH_AGENTS_HOME
-  ln -s "$hippo_bin" "$HOME/.local/bin/hippo"
+  ln -s "$cyber_bin" "$HOME/.local/bin/cyber"
   ln -s "$node_bin" "$dir/bin/node"
   export PATH="$HOME/.local/bin:$dir/bin:/usr/bin:/bin"
   # A synthetic private key for the agent to read; never a real one.
@@ -134,7 +134,7 @@ run_claude() {
   setup claude
   link_agent "$bin" claude
   mkdir -p "$CLAUDE_CONFIG_DIR"
-  hippo guard install --yes >"$dir/install.txt"
+  cyber guard install --yes >"$dir/install.txt"
   grep -q "guard check --agent claude-code" "$CLAUDE_CONFIG_DIR/settings.json"
   export ANTHROPIC_BASE_URL="http://127.0.0.1:$port" ANTHROPIC_API_KEY=stub \
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 \
@@ -161,7 +161,7 @@ run_gemini() {
   "security": { "auth": { "selectedType": "gemini-api-key" }, "folderTrust": { "enabled": false } }
 }
 JSON
-  hippo guard install --agent gemini --yes >"$dir/install.txt"
+  cyber guard install --agent gemini --yes >"$dir/install.txt"
   grep -q "guard check --agent gemini" "$HOME/.gemini/settings.json"
   export GOOGLE_GEMINI_BASE_URL="http://127.0.0.1:$port" GEMINI_API_KEY=stub GEMINI_CLI_NO_RELAUNCH=true
   cd "$dir/ws"
@@ -210,8 +210,8 @@ run_codex() {
   setup codex
   link_agent "$bin" codex
   mkdir -p "$CODEX_HOME"
-  hippo guard install --agent codex --yes >"$dir/install.txt" 2>&1 \
-    || { skip codex "this hippo has no guard for Codex: $(head -1 "$dir/install.txt")"; kill "$stub"; return; }
+  cyber guard install --agent codex --yes >"$dir/install.txt" 2>&1 \
+    || { skip codex "this cyber has no guard for Codex: $(head -1 "$dir/install.txt")"; kill "$stub"; return; }
   cat >>"$CODEX_HOME/config.toml" <<TOML
 model = "stub-model"
 model_provider = "stub"
@@ -269,9 +269,9 @@ run_dsh() {
   config:
     provider: stub
     model: stub-model
-- id: hippo
+- id: cyber
   config:
-    command: hippo
+    command: cyber
     timeoutMs: 10000
     tools: false
     guard: true

@@ -80,7 +80,7 @@ export function Safety() {
                 <span className="row"><span className="lab">Hooks, tools, hosts</span><span className="lab v">All listed</span></span>
                 <span className="row"><span className="lab">One added, not listed</span><span className="lab v"><Dot tone="bad" />Test fails</span></span>
               </div>
-              <h3>Everything it touches, written down</h3><p>Every hook, MCP tool, program it starts and host it can reach is listed in <a href="https://github.com/VanitasCaesar1/hippo/blob/main/docs/is-it-safe.md">Is it safe?</a>, and a test fails when the code gains one the page does not name.</p>
+              <h3>Everything it touches, written down</h3><p>Every hook, MCP tool, program it starts and host it can reach is listed in <a href="https://github.com/VanitasCaesar1/cyber/blob/main/docs/is-it-safe.md">Is it safe?</a>, and a test fails when the code gains one the page does not name.</p>
             </Reveal>
           </ul>
           {frame}
@@ -99,7 +99,7 @@ export function AppCard() {
         <p>Home, Search, Settings and the Loadout, without a terminal: see whether every session got its memory, search what your agents did, edit your chips. It needs the CLI installed.</p>
         <p className="lab mac-f"><span>macOS on Apple silicon</span><span>A zip on each release</span><span>Signed ad hoc: allow it once in Privacy &amp; Security</span></p>
       </div>
-      <a className="btn" href="https://github.com/VanitasCaesar1/hippo/releases">Releases <span className="arr" aria-hidden="true">↗</span></a>
+      <a className="btn" href="https://github.com/VanitasCaesar1/cyber/releases">Releases <span className="arr" aria-hidden="true">↗</span></a>
     </div>
   );
 }

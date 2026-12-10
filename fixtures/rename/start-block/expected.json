@@ -1,4 +1,0 @@
-{
- "start": "# Example brain\n\nThe shared notes for agents.\n\nrequired: brain/START HERE.md\nrequired: brain/Rules.md\n\nsession: s1 claude-code 2026-11-10T10:00:00Z\n",
- "prompt": "relevant:\n- Deploy notes: The panel deploys on merge.\n\nlinter: overdue=0 dangling=0\n"
-}

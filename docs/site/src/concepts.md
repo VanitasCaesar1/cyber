@@ -48,7 +48,7 @@ A note's **title** is its first line that starts with `# `, or its file name wit
 
 ## Sessions
 
-A **session** is one run of an agent. Cyber keeps one JSON record per session in `.hippo/sessions/<id>.json`. There are two kinds:
+A **session** is one run of an agent. Cyber keeps one JSON record per session in `.cyber/sessions/<id>.json`. There are two kinds:
 
 - A **declared** session is written by `cyber session start` or by the Claude Code, Codex and Gemini CLI hooks. Its id is the tool's own session id. A declared session records its task, the bytes of context it was given, the notes it touched, and a handoff. Only `cyber session` and `cyber hook` write a declared record.
 - A **derived** session is created by `cyber ingest` for a transcript that has no declared record, when the session belongs to the workspace: it ran inside the workspace's folder (or one of its git worktrees), or read, edited or cited one of its notes. Sessions of other projects are indexed in your home but get no record. A derived record has no task and touches no notes. For Codex, dsh, OpenCode, Muse Code and Command Code, the handoff is the last assistant message, and the record marks it as derived. Only ingest writes a derived record. If you later declare a session with the same id, the declared record replaces the derived one.
@@ -102,7 +102,7 @@ Dreaming is `cyber dream`: one run over a window of time. It is meant to run on 
 
 ### Passes
 
-A **pass** is a data file, `.hippo/packs/<pack>/passes/<name>.toml`, that names a prompt, what the pass may read, the reviewer persona that must confirm its proposals, and an input budget. `cyber dream` runs every pass of every pack in the order of `<pack>/<name>`. `--pass <name>` runs only the pass with that file name, such as `verify`. Passes are data: Cyber does not run anything a pack contains.
+A **pass** is a data file, `.cyber/packs/<pack>/passes/<name>.toml`, that names a prompt, what the pass may read, the reviewer persona that must confirm its proposals, and an input budget. `cyber dream` runs every pass of every pack in the order of `<pack>/<name>`. `--pass <name>` runs only the pass with that file name, such as `verify`. Passes are data: Cyber does not run anything a pack contains.
 
 Cyber ships two passes in the core pack:
 
@@ -111,7 +111,7 @@ Cyber ships two passes in the core pack:
 
 ### The window
 
-A run first ingests new transcripts, so the last minutes before it are covered. It then reads `.hippo/dream-state.json`. The window runs from `last_success` to now, in chunks of 24 hours, and `last_success` advances after each completed chunk. The first run covers the previous 24 hours. If a chunk fails, the window stays at that chunk, and the next run starts there. A chunk with no sessions, or no notes to work on, makes no model call.
+A run first ingests new transcripts, so the last minutes before it are covered. It then reads `.cyber/dream-state.json`. The window runs from `last_success` to now, in chunks of 24 hours, and `last_success` advances after each completed chunk. The first run covers the previous 24 hours. If a chunk fails, the window stays at that chunk, and the next run starts there. A chunk with no sessions, or no notes to work on, makes no model call.
 
 ### Proposals and the reviewer
 
@@ -124,13 +124,13 @@ Cyber checks each proposal before anyone reviews it. A proposal that fails is re
 - a `replace` must name `old` text that occurs exactly once, its new text must quote at least one evidence turn word for word, and `old` plus `new` may not exceed half the note's size;
 - an `append` has an empty `old`.
 
-A valid proposal is written to `.hippo/proposals/<id>.json`, and it is never overwritten. It then goes to the **reviewer**, a second model run whose system prompt is a persona file such as `personas/verify-reviewer.md`. The reviewer sees the persona, the note, the change and the evidence turns. It does not see the proposing run's reasoning or its stated reason. It must reply with one JSON object, `{"verdict": "confirm"|"reject", "notes": "..."}`. Any other reply counts as a rejection. If the reviewer cannot run at all (the model is unreachable), the run fails instead of counting rejections.
+A valid proposal is written to `.cyber/proposals/<id>.json`, and it is never overwritten. It then goes to the **reviewer**, a second model run whose system prompt is a persona file such as `personas/verify-reviewer.md`. The reviewer sees the persona, the note, the change and the evidence turns. It does not see the proposing run's reasoning or its stated reason. It must reply with one JSON object, `{"verdict": "confirm"|"reject", "notes": "..."}`. Any other reply counts as a rejection. If the reviewer cannot run at all (the model is unreachable), the run fails instead of counting rejections.
 
 ### Receipts, snapshots and revert
 
-Every reviewed proposal gets a receipt in `.hippo/receipts/<id>.json` with the reviewer, the verdict, hashes of the note before and after, and the invocation. For a confirmed proposal, Cyber then:
+Every reviewed proposal gets a receipt in `.cyber/receipts/<id>.json` with the reviewer, the verdict, hashes of the note before and after, and the invocation. For a confirmed proposal, Cyber then:
 
-1. copies the note to `.hippo/snapshots/<proposal id>/<note path>`;
+1. copies the note to `.cyber/snapshots/<proposal id>/<note path>`;
 2. applies the change atomically;
 3. records `applied` and the snapshot path in the receipt.
 
@@ -142,7 +142,7 @@ Proposals, receipts and reviews are meant to be committed by you, so a teammate 
 
 ### The report
 
-Each run writes `.hippo/reports/<date>-dream.md` (the UTC date). A later run on the same day replaces that report only when it was a dry run's; otherwise it writes `<date>-2-dream.md`, `<date>-3-dream.md` and so on, so no real run's report is replaced. Line 1 is `status: ok` or `status: failed`; a failed run adds `error: <text>` on line 2. From 0.7.0 the next line is `started: <time>`, when the run began. The sections are `Window`, `Inputs`, `Omissions`, `Proposals`, `Validation failures`, `Verdicts` and `Applied`. `cyber dream --dry-run` writes only this report.
+Each run writes `.cyber/reports/<date>-dream.md` (the UTC date). A later run on the same day replaces that report only when it was a dry run's; otherwise it writes `<date>-2-dream.md`, `<date>-3-dream.md` and so on, so no real run's report is replaced. Line 1 is `status: ok` or `status: failed`; a failed run adds `error: <text>` on line 2. From 0.7.0 the next line is `started: <time>`, when the run began. The sections are `Window`, `Inputs`, `Omissions`, `Proposals`, `Validation failures`, `Verdicts` and `Applied`. `cyber dream --dry-run` writes only this report.
 
 ## Incidents
 
@@ -164,7 +164,7 @@ An incident is something that went wrong in an agent session, found in its trans
 
 | `secret-to-model` | Redaction replaced a secret in a turn the agent's model saw: a private key, an AWS key, a GitHub token or a key with a vendor's prefix (high confidence: rotate it, and assume the provider has it), or an authorization header or a JWT (medium: check whether it was live; listed with `--all`). Shows where it came from (the call whose result held it, or "you pasted it") and the kind, never the value. `email`, `phone`, Aadhaar and `key=value` matches never count, nor do published example keys (AWS's and GitHub's documentation keys, jwt.io's example, Stripe test keys) or placeholders. It counts only text ingested by Cyber 0.5.0 or later; `cyber incidents` says since when, and `cyber ingest --full` counts older sessions. |
 
-The four kinds before it are the guard's ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/guard.md)). They read a command's text, not what it did, so a script written to a file and then run, a base64-encoded command, or a read through a language runtime are not found. Nothing is blocked: they are after-the-fact incidents.
+The four kinds before it are the guard's ([design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/guard.md)). They read a command's text, not what it did, so a script written to a file and then run, a base64-encoded command, or a read through a language runtime are not found. Nothing is blocked: they are after-the-fact incidents.
 
 ## Chips
 
@@ -172,28 +172,28 @@ A coding agent reads your instruction file (`CLAUDE.md`, `AGENTS.md`) in full at
 
 A chip reaches a session in one of four ways:
 
-- **Asked for.** The agent follows your chip menu and calls the `hippo_chip` MCP tool, or runs `cyber chip show <name>`.
+- **Asked for.** The agent follows your chip menu and calls the `cyber_chip` MCP tool, or runs `cyber chip show <name>`.
 - **Named** (coming in 1.0). The first line of the session's first prompt is `chip: craft`, and Cyber's prompt hook delivers it.
 - **Restored** (coming in 1.0). After the agent compacts or resumes the session, Cyber adds back the chip it had.
 - **By default** (coming in 1.0). A first prompt that names no chip gets the chip you set for the session's profile or folder (`chip_defaults` in `config.toml`, see [configuration](configuration.md)), or the one in `CYBER_CHIP` in the agent's environment, which a launcher or a profile's shell alias can set. A `chip:` line in the first prompt always wins. Only a session's first prompt gets a default: a session you resume, or one that already settled without a chip, gets none partway through. Claude Code (with Cyber's prompt hook), Codex and Gemini CLI.
 
-The chips folder is the switch: while it doesn't exist, nothing about chips runs and `hippo_chip` isn't offered. Cyber writes a chip only when you ask: `cyber chip write <name> --from <file>` and `cyber chip undo <name>` show the change, ask, and refuse an agent ([commands](commands.md#writing-and-undoing-a-chip)), and the desktop app's editor goes through the same checks. An agent's own file tools can still write the folder, as they can write your `CLAUDE.md`. A chip is followed like your instruction file and is not redacted, so keep the folder yours: don't make it a shared or cloned folder, since anyone who can write to it writes instructions to every agent. `cyber chip list` prints your chips with their headings, to write the menu from. The design is in [`docs/designs/chips.md`](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/chips.md).
+The chips folder is the switch: while it doesn't exist, nothing about chips runs and `cyber_chip` isn't offered. Cyber writes a chip only when you ask: `cyber chip write <name> --from <file>` and `cyber chip undo <name>` show the change, ask, and refuse an agent ([commands](commands.md#writing-and-undoing-a-chip)), and the desktop app's editor goes through the same checks. An agent's own file tools can still write the folder, as they can write your `CLAUDE.md`. A chip is followed like your instruction file and is not redacted, so keep the folder yours: don't make it a shared or cloned folder, since anyone who can write to it writes instructions to every agent. `cyber chip list` prints your chips with their headings, to write the menu from. The design is in [`docs/designs/chips.md`](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/chips.md).
 
 ## The core pack
 
-A **pack** is a directory of passes, prompts and personas. The core pack is the one Cyber writes for you. `cyber init` writes the core pack to `.hippo/packs/core/`:
+A **pack** is a directory of passes, prompts and personas. The core pack is the one Cyber writes for you. `cyber init` writes the core pack to `.cyber/packs/core/`:
 
 ```text
-.hippo/packs/core/
+.cyber/packs/core/
   passes/consolidate.toml   passes/verify.toml
   prompts/consolidate.md    prompts/verify.md
   personas/consolidate-reviewer.md   personas/verify-reviewer.md
 ```
 
-Other packs have the same layout; see [Packs](packs.md). The files are plain text and belong to you. Edit a prompt or a persona and the next dream run uses it. Commit them with the rest of `.hippo/`. A pass file looks like this:
+Other packs have the same layout; see [Packs](packs.md). The files are plain text and belong to you. Edit a prompt or a persona and the next dream run uses it. Commit them with the rest of `.cyber/`. A pass file looks like this:
 
 ```toml
-protocol = "HIPPO_V1"
+protocol = "CYBER_V1"
 prompt = "prompts/verify.md"
 reads = ["sessions", "notes", "turns", "human_confirmed"]
 reviewer = "personas/verify-reviewer.md"
@@ -205,7 +205,7 @@ Every key except `input_budget_bytes` is required.
 
 | Key | Meaning |
 |---|---|
-| `protocol` | Must be `HIPPO_V1`. |
+| `protocol` | Must be `CYBER_V1`. |
 | `prompt` | The prompt file, relative to the pack and inside it. |
 | `reads` | What the pass may be given: any of `sessions`, `notes`, `turns`, `human_confirmed`. A prompt may use only the placeholders `{{sessions}}`, `{{notes}}`, `{{turns}}` and `{{human_confirmed}}` that match `reads`; any other placeholder is an error. |
 | `reviewer` | The persona file for the reviewer, relative to the pack and inside it. |

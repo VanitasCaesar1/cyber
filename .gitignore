@@ -1,7 +1,7 @@
 target/
 **/*.rs.bk
 .DS_Store
-.hippo/
+.cyber/
 *.sqlite
 *.sqlite-*
 registry/out/

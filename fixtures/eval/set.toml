@@ -1,4 +1,4 @@
-protocol = "HIPPO_V1"
+protocol = "CYBER_V1"
 entry_note = "notes/START HERE.md"
 
 [[context]]

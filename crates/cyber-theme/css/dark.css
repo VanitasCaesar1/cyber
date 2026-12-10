@@ -1,0 +1,21 @@
+/* cyber web theme contract 1: dark */
+:root {
+  --hp-page-bg: #0a0a0a;
+  --hp-content-bg: #121212;
+  --hp-text: #ededed;
+  --hp-muted: #a1a1a1;
+  --hp-link: #ededed;
+  --hp-link-visited: #a1a1a1;
+  --hp-bar-bg: #1e1e1e;
+  --hp-bar-text: #ffffff;
+  --hp-bar-focus: #c8f031;
+  --hp-vote: #8c8c8c;
+  --hp-focus: #ededed;
+  --hp-rule: #2a2a2a;
+  --hp-code-bg: #181818;
+  --hp-input-bg: #181818;
+  --hp-input-text: #ededed;
+  --hp-input-border: #8c8c8c;
+  --hp-error: #f87171;
+  --hp-color-scheme: dark;
+}

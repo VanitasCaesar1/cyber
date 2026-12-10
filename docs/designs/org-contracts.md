@@ -8,39 +8,39 @@ Status: proposed. Written 27 November 2026, against 0.8.6. A child of [org-brain
 
 The org brain has two programs, in two languages, that must agree on every byte they exchange:
 *   the hub, in TypeScript on Cloudflare;
-*   hippo's Rust side: `hippo-sync`, which talks to the hub, and `hippo`, whose hooks read what `hippo-sync` writes.
+*   cyber's Rust side: `cyber-sync`, which talks to the hub, and `cyber`, whose hooks read what `cyber-sync` writes.
 
 This design defines what they exchange, once, as files in `contracts/org/`:
 *   a JSON Schema for each record the hub stores and serves;
-*   a JSON Schema for each request and response body `hippo-sync` needs to keep a mirror and write notes and files;
-*   the layout of the mirror on disk, and of `hippo org export`'s output;
+*   a JSON Schema for each request and response body `cyber-sync` needs to keep a mirror and write notes and files;
+*   the layout of the mirror on disk, and of `cyber org export`'s output;
 *   golden fixtures and test vectors, valid and invalid, that both sides must handle the same way.
 
-It also adds the Rust types for these shapes to `hippo-core`, and the test that keeps network code out of hippo's engine. Both land before any network code exists.
+It also adds the Rust types for these shapes to `cyber-core`, and the test that keeps network code out of cyber's engine. Both land before any network code exists.
 
 **What belongs here:** a shape that both the Rust side and the TypeScript side read or write. A shape only one side touches is owned by the child design that builds that side. A later child design that needs a new shared shape adds it to `contracts/org/` in its own pull request ([Changing a contract](#changing-a-contract)).
 
 ## The problem
 
-[org-brain.md](org-brain.md) chose a TypeScript hub over a Rust one, because Cloudflare ships the OAuth and MCP code in TypeScript. The cost is that hippo's record types can no longer be shared as a Rust crate. Without a contract in between:
+[org-brain.md](org-brain.md) chose a TypeScript hub over a Rust one, because Cloudflare ships the OAuth and MCP code in TypeScript. The cost is that cyber's record types can no longer be shared as a Rust crate. Without a contract in between:
 
-1.  **The two sides drift.** A field renamed in the hub, or a state added to a Message, breaks `hippo-sync` only when it meets real data, possibly on a developer's machine weeks later.
-2.  **The mirror is a file format nobody wrote down.** Hooks read the mirror as files, and HIPPO_V1 says files are the contract. A layout that lives only in `hippo-sync`'s code can change without a design.
+1.  **The two sides drift.** A field renamed in the hub, or a state added to a Message, breaks `cyber-sync` only when it meets real data, possibly on a developer's machine weeks later.
+2.  **The mirror is a file format nobody wrote down.** Hooks read the mirror as files, and CYBER_V1 says files are the contract. A layout that lives only in `cyber-sync`'s code can change without a design.
 3.  **Several child designs need the same shapes.** `org-hub`, `org-sync`, `org-context`, `org-tools` and `org-rules` all read or write these records. If each defines the part it needs, they define it several times.
-4.  **The network rule has no check yet.** The parent design promises that hippo's engine never gains an HTTP or WebSocket crate. Nothing enforces that today. It has to be enforced before `hippo-sync` brings the first such crate into the workspace.
+4.  **The network rule has no check yet.** The parent design promises that cyber's engine never gains an HTTP or WebSocket crate. Nothing enforces that today. It has to be enforced before `cyber-sync` brings the first such crate into the workspace.
 
 ## Goals
 
-*   **One definition of each shared shape.** Every record, and every body `hippo-sync` exchanges with the hub, has exactly one JSON Schema in `contracts/org/schemas/`.
+*   **One definition of each shared shape.** Every record, and every body `cyber-sync` exchanges with the hub, has exactly one JSON Schema in `contracts/org/schemas/`.
 *   **Both sides prove they agree**, by running the same fixtures and vectors in their own tests ([Proving both sides agree](#proving-both-sides-agree)).
-*   **The mirror and export layouts are written down**, so that hooks, `hippo-sync` and `hippo org export` agree, and a person can read an export without hippo.
+*   **The mirror and export layouts are written down**, so that hooks, `cyber-sync` and `cyber org export` agree, and a person can read an export without cyber.
 *   **The network test runs in `cargo test`** from its own pull request on, and passes today.
 
 ## Non-goals
 
 *   **Endpoints, sign-in and handshakes.** URL paths, HTTP methods, tokens and rate limits are `org-hub.md`'s. This design defines the bodies, not the endpoints.
 *   **The D1 schema.** The hub serves records in the shapes here, whatever its tables look like.
-*   **State only one side keeps.** The org hooks' session files (`org-context.md`), `hippo-sync`'s own cursor and log (`org-sync.md`), and the hub's audit rows (`org-hub.md`) are each read and written by one program.
+*   **State only one side keeps.** The org hooks' session files (`org-context.md`), `cyber-sync`'s own cursor and log (`org-sync.md`), and the hub's audit rows (`org-hub.md`) are each read and written by one program.
 *   **Shapes for later designs.** Activity lines (`org-activity.md`), rule proposals and import's bulk shapes (`org-rules.md`), Message answers (`org-tools.md`), and the provenance field and access marker (`org-access.md`) are added to `contracts/org/` by those designs.
 *   **Who sees what.** Which fields the hub fills for which member, such as other teams' member lists in the directory, is `org-hub.md`'s. The schemas mark such fields optional.
 *   **Generating code from the schemas.** Rust types are written by hand and tested against the fixtures. Whether the hub generates its TypeScript types is `org-hub.md`'s choice.
@@ -51,19 +51,19 @@ It also adds the Rust types for these shapes to `hippo-core`, and the test that 
 
 *   **Given**: `hub/` exists. A developer adds a `pinned` field to the note record in the hub, and nowhere else.
 *   **When**: They open the pull request.
-*   **Then**: The hub's contract test fails, because `record/note.json` refuses unknown fields. They add the field to the schema and to `valid/record/note/full.json`. Now the Rust contract test fails, because `hippo-core`'s note type doesn't know the field. The pull request merges only when both sides agree.
+*   **Then**: The hub's contract test fails, because `record/note.json` refuses unknown fields. They add the field to the schema and to `valid/record/note/full.json`. Now the Rust contract test fails, because `cyber-core`'s note type doesn't know the field. The pull request merges only when both sides agree.
 
 ### CUJ 2: A hook reads the mirror
 
 *   **Given**: Shu's mirror holds the platform team brain.
 *   **When**: The org prompt hook needs the plans that changed since this session's last prompt.
-*   **Then**: It reads one file, `manifest.json`, and compares each entry's `seq` with the session's. It reads a note's text from `objects/<sha256>` only when it needs it. A batch `hippo-sync` is applying is never half-visible, because the manifest is replaced in one rename after the objects it names are written.
+*   **Then**: It reads one file, `manifest.json`, and compares each entry's `seq` with the session's. It reads a note's text from `objects/<sha256>` only when it needs it. A batch `cyber-sync` is applying is never half-visible, because the manifest is replaced in one rename after the objects it names are written.
 
 ### CUJ 3: A team goes back to git
 
-*   **Given**: The billing team exports its brain with `hippo org export ./billing-brain`.
+*   **Given**: The billing team exports its brain with `cyber org export ./billing-brain`.
 *   **When**: A leader opens the folder in an editor.
-*   **Then**: `current/` holds every note and file at its path, each with a `.hippo.json` sidecar naming its author, version and time. `history/` holds every version of every note, file, proposal and rule. Nothing needs hippo to read.
+*   **Then**: `current/` holds every note and file at its path, each with a `.cyber.json` sidecar naming its author, version and time. `history/` holds every version of every note, file, proposal and rule. Nothing needs cyber to read.
 
 ## Technical plan
 
@@ -78,7 +78,7 @@ contracts/org/
     envelope.json           the envelope, referenced by every record
     record/                 what the hub stores and serves
       note.json  file.json  proposal.json  rule.json  inbox-message.json
-    wire/                   what hippo-sync sends and receives
+    wire/                   what cyber-sync sends and receives
       hello.json  changes-request.json  changes.json  notice.json
       put.json  put-ticket.json  commit.json  delete.json
       link-request.json  link.json  result.json  error.json  pending.json
@@ -103,7 +103,7 @@ contracts/org/
 | `member_id` | a `ulid` the hub mints, linked to a Lullaby `sub` |
 | `slug` | 1 to 40 characters matching `^[a-z0-9]+(-[a-z0-9]+)*$` |
 | `stream` | `team:<slug>`, `member:<member_id>` (a shared brain), or `inbox:<member_id>` (a Message inbox) |
-| `path` | 1 to 512 characters. Segments are separated by `/`, and none is empty, `.` or `..`. No leading `/`, no backslash, no control character, and no path ends in `.hippo.json`. A **note path** ends in `.md`; a **file path** doesn't. |
+| `path` | 1 to 512 characters. Segments are separated by `/`, and none is empty, `.` or `..`. No leading `/`, no backslash, no control character, and no path ends in `.cyber.json`. A **note path** ends in `.md`; a **file path** doesn't. |
 | `sha256` | 64 lowercase hex characters |
 | `time` | RFC 3339 in UTC with exactly three fractional digits and `Z`: `2026-11-27T13:04:00.000Z`, as JavaScript's `toISOString` writes it. No sign before the year. It must be a real time: the schema checks each field's range, and code checks that the day exists in its month. |
 | `count` | an integer from 0 to 9,007,199,254,740,991 (2^53 − 1), so JavaScript reads it exactly, written as plain digits (never `1.0`, `1e3` or `-0`), as every number in a body is. `seq`, `version` and `size` are counts. |
@@ -112,14 +112,14 @@ contracts/org/
 | `drafted_by` | `person` or `agent` |
 | `content_type` | a media type such as `application/pdf`: `type/subtype`, at most 127 characters, no parameters |
 | `https_url` | `https://` and at least one more character, at most 2,048 characters, with no whitespace |
-| `version` | `major.minor.patch` with an optional `-` or `+` suffix, at most 60 characters; `hippo_version` is a `version` or `hub-` and a `version`, at most 64 characters |
+| `version` | `major.minor.patch` with an optional `-` or `+` suffix, at most 60 characters; `cyber_version` is a `version` or `hub-` and a `version`, at most 64 characters |
 
 *   **Lengths are in characters** (Unicode code points), because that is what JSON Schema's `maxLength` counts and both sides can check the same way. A body's size in bytes is the separate `size` count.
 *   **Optional fields are left out, never `null`.** There are two exceptions: `base_version` is `null` for a new path (Rust writes the `null`, it doesn't leave the field out), and `put_ticket`'s `upload` is `null` when nothing needs uploading.
 *   **Strings are well-formed.** The hub refuses a body with an unpaired surrogate before it validates anything, as Rust can't hold one; the schemas refuse them in every bounded string too.
 *   **The text is plain JSON.** No key repeats within an object, every number is an integer written as plain digits, and an object is never written as an array. `JSON.parse` hides the first two, so the hub checks the raw text for them before it validates, as it does for unpaired surrogates. Rust refuses all three: it reads the text with repeated keys refused, and refuses anything its type would write back differently.
 *   **Whitespace and upper case** mean the same on both sides: Unicode `White_Space` plus U+FEFF, and the Unicode `Uppercase` property.
-*   **Paths are NFC.** The hub normalises every path it receives to Unicode NFC before any check, and serves only NFC paths. hippo compares paths only as the hub returned them.
+*   **Paths are NFC.** The hub normalises every path it receives to Unicode NFC before any check, and serves only NFC paths. cyber compares paths only as the hub returned them.
 
 **Normalising a repository address.** The org hooks (Rust) and the hub (TypeScript) both turn a git `origin` URL into a `repo`:
 1. Drop surrounding whitespace (`git remote get-url` ends with a newline), then lower-case the whole address. The code hosts we use treat owner and repository names case-insensitively.
@@ -128,7 +128,7 @@ contracts/org/
 4. Drop trailing `/` characters, then a trailing `.git`, then trailing `/` characters again.
 5. The result is `host/path`, for example `github.com/acme/api`, and must be a valid `repo`: at most 300 characters, with no empty segment, no whitespace, no character that is still upper case after step 1 (some have no lower-case form), and not ending in `.git`. Anything else is refused.
 
-hippo already reads origins in two places (`guard/check.rs` for allow entries and `rollup/work.rs`), with slightly different rules. They are left alone: changing them would change what existing guard allow entries match.
+cyber already reads origins in two places (`guard/check.rs` for allow entries and `rollup/work.rs`), with slightly different rules. They are left alone: changing them would change what existing guard allow entries match.
 
 ### The envelope
 
@@ -136,7 +136,7 @@ hippo already reads origins in two places (`guard/check.rs` for allow entries an
 
 | Field | Type | Note |
 |---|---|---|
-| `protocol` | `"HIPPO_V1"` | |
+| `protocol` | `"CYBER_V1"` | |
 | `id` | `ulid` | Names the object: a note, a file, a proposal, a rule, or one recipient's copy of a Message. It stays the same across the object's versions. |
 | `brain` | `stream` | Messages live in the recipient's `inbox:` stream, which has its own order. |
 | `seq` | `count`, from 1 | Per stream |
@@ -147,9 +147,9 @@ hippo already reads origins in two places (`guard/check.rs` for allow entries an
 | `via` | `via` | |
 | `drafted_by` | `drafted_by` | `person` for versions the hub makes itself |
 | `request_id` | `ulid`, optional | Absent on versions the hub makes itself |
-| `hippo_version` | string | `0.9.0`, or `hub-` and the hub's version: `hub-` exactly when `via` is `hub`, `hub-page` or `mcp:` |
+| `cyber_version` | string | `0.9.0`, or `hub-` and the hub's version: `hub-` exactly when `via` is `hub`, `hub-page` or `mcp:` |
 
-Every field but `request_id` is required on every record. The envelope schema and the Rust types both check the `hippo_version` rule and the two rules for versions the hub makes itself.
+Every field but `request_id` is required on every record. The envelope schema and the Rust types both check the `cyber_version` rule and the two rules for versions the hub makes itself.
 
 ### Records
 
@@ -165,13 +165,13 @@ Every field but `request_id` is required on every record. The envelope schema an
 *   **`purged`** is `{at, by}`: a `time` and a `member_id`. A purge writes a new version of the record, with a new `seq`, that carries `purged` and no `sha256` or `size`. Mirrors drop the bytes when they see it.
 *   **Not records here:** access requests and grants, the audit log, and activity as the hub serves it. No Rust code reads them; agents see them through hub tools, and people on hub pages.
 
-### What `hippo-sync` exchanges with the hub
+### What `cyber-sync` exchanges with the hub
 
 `org-hub.md` puts these bodies on endpoints. Each request names the replies it can get.
 
 | Body | Direction | Fields |
 |---|---|---|
-| `hello` | hub → client | `api` (integer), `org_id` (`ulid`), `member_id`, `lullaby_issuer` (an `https` URL), `hub_version` (a version such as `0.1.0`, the same rule `hippo_version` uses after `hub-`) |
+| `hello` | hub → client | `api` (integer), `org_id` (`ulid`), `member_id`, `lullaby_issuer` (an `https` URL), `hub_version` (a version such as `0.1.0`, the same rule `cyber_version` uses after `hub-`) |
 | `changes_request` | client → hub | `stream`; `after` (`count`: the last `seq` the client has); `snapshot` (boolean); optional `limit` (1 to 1,000, default 500) |
 | `changes` | hub → client | `stream`; `head` (the stream's newest `seq`); `changes` (a list of `{kind, record}` in `seq` order, where `kind` is `note`, `file`, `proposal`, `rule` or `inbox_message`); `next_after` (`count`, present when there is more, to send as the next `after`) |
 | `notice` | hub → client, on the socket | `{type: "seq", stream, seq}` or `{type: "directory", version}` |
@@ -198,37 +198,37 @@ Every field but `request_id` is required on every record. The envelope schema an
 
 ### Files on the member's machine
 
-**The directory**, `$HIPPO_HOME/mirror/<org_id>/directory.json`: `protocol`, `api`, `version` (`count`), and:
+**The directory**, `$CYBER_HOME/mirror/<org_id>/directory.json`: `protocol`, `api`, `version` (`count`), and:
 *   `members`: `{member_id, display_name, email, role}`, where `display_name` is 1 to 64 characters, `email` 3 to 254 characters with an `@`, and `role` is `owner`, `admin` or `member`;
 *   `teams`: `{slug, description, members?, leaders?}`, where `description` is up to 500 characters and the two lists hold `member_id`s;
 *   `repos`: `{repo, team}`, where `team` is a `slug`.
 
-**The mirror of one stream**, `$HIPPO_HOME/mirror/<org_id>/<folder>/`, where the folder is `team-<slug>` or `member-<member_id>`:
+**The mirror of one stream**, `$CYBER_HOME/mirror/<org_id>/<folder>/`, where the folder is `team-<slug>` or `member-<member_id>`:
 *   `manifest.json`: `protocol`, `api`, `stream`, `seq` (the last one applied), `synced_at` (`time`), and `entries`: a list ordered by `id`, one entry per object, holding its newest version as `{kind, record, remote}`. `remote` is true only for a file whose bytes are not in `objects/`, because it is over the size limit or the mirror is at its cap. Deleted and purged objects keep their entry.
 *   `objects/<sha256>`: note texts and mirrored file bytes, named by content, written read-only (0400).
 
-Notes and files are not kept at their paths in the mirror. Content-named objects let `hippo-sync` write a whole batch, then replace the manifest in one rename, so no reader sees a note from one batch beside a record from another. Objects no manifest names are deleted after the rename. The Message inbox (`$HIPPO_HOME/org/inbox/`) holds one `inbox_message` record per file, each replaced in one rename.
+Notes and files are not kept at their paths in the mirror. Content-named objects let `cyber-sync` write a whole batch, then replace the manifest in one rename, so no reader sees a note from one batch beside a record from another. Objects no manifest names are deleted after the rename. The Message inbox (`$CYBER_HOME/org/inbox/`) holds one `inbox_message` record per file, each replaced in one rename.
 
-**Export**, written by `hippo org export <dir>` for one stream:
+**Export**, written by `cyber org export <dir>` for one stream:
 *   `export.json`: `protocol`, `api`, `org_id`, `stream`, `head`, `exported_at`.
-*   `current/<path>`, with its record beside it in `current/<path>.hippo.json`, for every note and file that isn't deleted. No path can end in `.hippo.json`, so the two never collide.
-*   `history/<id>/<version>.hippo.json`: the record of every version of every object. When a version has content, it sits beside the record as `history/<id>/<version>` followed by the path's extension, so `3.md` for a note and `3.pdf` for `specs/launch.pdf`.
+*   `current/<path>`, with its record beside it in `current/<path>.cyber.json`, for every note and file that isn't deleted. No path can end in `.cyber.json`, so the two never collide.
+*   `history/<id>/<version>.cyber.json`: the record of every version of every object. When a version has content, it sits beside the record as `history/<id>/<version>` followed by the path's extension, so `3.md` for a note and `3.pdf` for `specs/launch.pdf`.
 
 The export is for people and git, so it keeps paths and sidecars. The mirror is for hooks, so it keeps one manifest.
 
 ### The Rust side
 
-A new module, `crates/hippo-core/src/org/`, holds one type per schema, plus:
+A new module, `crates/cyber-core/src/org/`, holds one type per schema, plus:
 *   newtypes that check `ulid`, `slug`, `path`, `sha256`, `count`, `time` and `repo` while parsing, so an invalid value never becomes a typed one;
 *   `repo::normalise`, which the org hooks will use.
 
 How it fits the existing code:
 *   **No flattening.** serde ignores `deny_unknown_fields` on a struct with a `#[serde(flatten)]` field, so each record type repeats the envelope's fields, written once in a macro. Every type uses `deny_unknown_fields`.
-*   **`protocol`** is a field of every top-level type here, because the envelope has it, so the org types don't go through `records.rs`'s `save` and `load`, which add `protocol` and `hippo_version` themselves. They reuse its `check_protocol`.
+*   **`protocol`** is a field of every top-level type here, because the envelope has it, so the org types don't go through `records.rs`'s `save` and `load`, which add `protocol` and `cyber_version` themselves. They reuse its `check_protocol`.
 *   **`time`** uses a custom `time::serde` format with three fractional digits that refuses any offset but `Z`. The existing `rfc3339` format writes no fraction.
 *   **`ulid`**: the newtype checks the string against the pattern above and keeps it as written. It doesn't go through the `ulid` crate's `Ulid::from_string`, which accepts lower case and silently drops bits when the first character is above `7`.
 *   **`slug`** reuses `packs::files::is_slug`, with the 40-character limit added. It and `check_protocol` are `pub(crate)`, which a module in the same crate can call, so neither changes.
-*   **No I/O.** The module parses and writes values; reading and writing the files is `org-sync.md`'s and `org-context.md`'s. Whether `util::write_atomic` becomes public for `hippo-sync` is `org-sync.md`'s decision.
+*   **No I/O.** The module parses and writes values; reading and writing the files is `org-sync.md`'s and `org-context.md`'s. Whether `util::write_atomic` becomes public for `cyber-sync` is `org-sync.md`'s decision.
 
 ### Proving both sides agree
 
@@ -237,11 +237,11 @@ contracts/org/schemas ──► hub test (org-hub.md): every valid fixture valid
         │                  every invalid one fails, the vectors match
 contracts/org/fixtures ─┤
         │
-hippo-core org types ───► Rust test: every valid fixture parses and writes back
+cyber-core org types ───► Rust test: every valid fixture parses and writes back
                            equal as JSON, every invalid one fails, the vectors match
 ```
 
-*   **Rust: `crates/hippo-core/tests/org_contracts.rs`.**
+*   **Rust: `crates/cyber-core/tests/org_contracts.rs`.**
     *   A table in the test maps each schema path to a parse-and-write function for its type.
     *   The test fails if a schema under `record/`, `wire/` or `local/` has no table entry, if a table entry has no schema, or if a schema lacks `minimal.json`, `full.json` or at least one invalid fixture. `common.json` and `envelope.json` have no fixtures of their own; the records exercise them.
     *   Each valid fixture must parse and write back equal as JSON, key order and spacing aside. `full.json` sets every optional field, so a field the Rust type lacks fails here, and a field the schema lacks fails the hub's validation.
@@ -260,14 +260,14 @@ hippo-core org types ───► Rust test: every valid fixture parses and writ
 
 ### The network test
 
-`crates/hippo/tests/network_crates.rs` reads `Cargo.lock` and `app/Cargo.lock`, found from `CARGO_MANIFEST_DIR`. It needs no network and runs no `cargo` subcommand.
-*   **Where it starts.** Every member listed in the `members` of `Cargo.toml` and `app/Cargo.toml` (both list members by name), except `hippo-feed`, the community feed server, and `hippo-sync`, once it exists. That covers `hippo-registry` and `hippo-theme` too, beyond the four crates the parent design names; new crates are covered unless someone exempts them.
+`crates/cyber/tests/network_crates.rs` reads `Cargo.lock` and `app/Cargo.lock`, found from `CARGO_MANIFEST_DIR`. It needs no network and runs no `cargo` subcommand.
+*   **Where it starts.** Every member listed in the `members` of `Cargo.toml` and `app/Cargo.toml` (both list members by name), except `cyber-feed`, the community feed server, and `cyber-sync`, once it exists. That covers `cyber-registry` and `cyber-theme` too, beyond the four crates the parent design names; new crates are covered unless someone exempts them.
 *   **What it walks.** Each package's `dependencies` in the lockfile, which are written `name`, `name version` or `name version (source)`. Cargo writes the source only when two packages share a name and a version, and the walk matches it, so a clean copy can't hide a networked one.
 *   **What fails it.** Reaching any of `reqwest`, `hyper`, `h2`, `ureq`, `isahc`, `curl`, `attohttpc`, `surf`, `tungstenite`, `tokio-tungstenite` or `async-tungstenite`, which most HTTP and WebSocket crates depend on, or one that speaks the protocols on its own sockets: `minreq`, `http_req`, `tiny_http`, `async-h1`, `awc`, `actix-http`, `h3`, `ntex`, `ntex-http`, `ntex-h2`, `xitca-http`, `trillium-http`, `wtx`, `hreq`, `hreq-h1`, `hreq-h2`, `ratchet_rs`, `reqwless`, `oxhttp`, `quiche`, `tokio-websockets`, `fastwebsockets`, `ws`, `soketto`, `websocket-lite`, `websocket-codec`, `websocket-base` or `may_minihttp`. `httparse` is banned too, as a backstop: almost every hand-written HTTP/1 or WebSocket handshake uses it. Names match with `-` and `_` taken as the same, as Cargo does. A member missing from its lockfile, or a dependency entry that matches no package, fails it too. The failure prints the path from the member to that crate.
 *   **What it allows.** Crates that describe HTTP without moving bytes, such as `http`, `http-body` and Zed's `http_client` interface, which `app/Cargo.lock` reaches through `gpui`.
 *   **Stricter than asked.** A lockfile lists a member's normal, build and dev dependencies together, so a networked test-only crate also fails the test. That is intended.
 
-It passes today: in `Cargo.lock`, only `hippo-feed` reaches `ureq` and, through `axum`, `hyper`; `app/Cargo.lock` reaches none of the listed crates.
+It passes today: in `Cargo.lock`, only `cyber-feed` reaches `ureq` and, through `axum`, `hyper`; `app/Cargo.lock` reaches none of the listed crates.
 
 ## Non-functional requirements
 
@@ -278,20 +278,20 @@ It passes today: in `Cargo.lock`, only `hippo-feed` reaches `ureq` and, through 
 ## Alternatives considered
 
 #### Rust types as the source, with schemas generated from them
-*   **Pros**: One definition, in the language most of hippo is written in.
+*   **Pros**: One definition, in the language most of cyber is written in.
 *   **Cons**: The hub would need a Rust build step to get its types, and the schema could say only what the derive macro expresses, not rules such as `path`'s.
 *   **Reason for rejection**: Schemas written by hand are readable by both sides and by people, and the fixtures keep the Rust types honest.
 
 #### Schemas only, validated at run time in Rust too
-`hippo-core` would load the schemas and validate every record with a JSON Schema crate.
+`cyber-core` would load the schemas and validate every record with a JSON Schema crate.
 *   **Pros**: No hand-written Rust types to keep in step.
 *   **Cons**: A new dependency (the common crate fetches remote references unless its default features are off), slower parsing on the hook path, and untyped records in the code that reads them.
 *   **Reason for rejection**: Typed records with strict parsing, tested against the same fixtures, give the same guarantee.
 
 #### Protocol Buffers or another schema language
 *   **Pros**: Code generation on both sides, and a binary format.
-*   **Cons**: Files are the contract in hippo, and they are JSON. A second format means two contracts.
-*   **Reason for rejection**: JSON Schema describes the files hippo already writes.
+*   **Cons**: Files are the contract in cyber, and they are JSON. A second format means two contracts.
+*   **Reason for rejection**: JSON Schema describes the files cyber already writes.
 
 #### Sidecars beside each note in the mirror, as in the export
 *   **Pros**: The mirror would read like the export, and a person could browse it.
@@ -305,7 +305,7 @@ It passes today: in `Cargo.lock`, only `hippo-feed` reaches `ureq` and, through 
 
 #### `cargo deny`'s ban list
 *   **Pros**: Already runs in CI.
-*   **Cons**: A ban applies to the whole workspace, and its exceptions name a banned crate's direct parents, not the member it came from. `hippo-feed` reaches `hyper` through `axum`, so allowing that would allow any member that used `axum`.
+*   **Cons**: A ban applies to the whole workspace, and its exceptions name a banned crate's direct parents, not the member it came from. `cyber-feed` reaches `hyper` through `axum`, so allowing that would allow any member that used `axum`.
 *   **Reason for rejection**: It can't say "every member except these two".
 
 #### Defining every shared shape now, including activity, rules, answers and the access marker
@@ -330,19 +330,19 @@ Documents only. It lands first, so the code pull requests can link to it.
 *   **Proposed Changes**:
     *   CUJ 11: "The PDF's sidecar is marked `remote`" becomes "The PDF's manifest entry is marked `remote`".
     *   [The record envelope](org-brain.md#the-record-envelope), the `brain` row: "`team:<slug>`, `member:<member id>` for a shared brain, or `inbox:<member id>` for a Message inbox".
-    *   The sentence after that table: "The envelope is never written into a note's Markdown. It lives in the mirror's `manifest.json`, in the export's `.hippo.json` sidecars, and in D1 on the hub."
-    *   [The mirror and hippo-sync](org-brain.md#the-mirror-and-hippo-sync):
-        *   "each under `$HIPPO_HOME/mirror/<org>/<brain>/` with their sidecars" becomes "each under `$HIPPO_HOME/mirror/<org>/<brain>/`, as a `manifest.json` and content-named objects ([org-contracts.md](org-contracts.md#files-on-the-members-machine))";
+    *   The sentence after that table: "The envelope is never written into a note's Markdown. It lives in the mirror's `manifest.json`, in the export's `.cyber.json` sidecars, and in D1 on the hub."
+    *   [The mirror and cyber-sync](org-brain.md#the-mirror-and-cyber-sync):
+        *   "each under `$CYBER_HOME/mirror/<org>/<brain>/` with their sidecars" becomes "each under `$CYBER_HOME/mirror/<org>/<brain>/`, as a `manifest.json` and content-named objects ([org-contracts.md](org-contracts.md#files-on-the-members-machine))";
         *   "the sidecar is marked `remote`" becomes "the manifest entry is marked `remote`";
         *   "so they never see a note from one version beside a sidecar from another" becomes "so they never see a note from one batch beside a record from another".
     *   [Teams and membership](org-brain.md#teams-and-membership): "`org-hub.md` sets the normalising rule" becomes "[org-contracts.md](org-contracts.md#shared-definitions-commonjson) sets the normalising rule".
     *   [Limits](org-brain.md#limits), the mirrored-file row: "Sidecar marked `remote`" becomes "Manifest entry marked `remote`".
-    *   [Child designs](org-brain.md#child-designs), row 1: "The mirror layout, with manifest and sidecars" becomes "The mirror layout and its manifest"; "The envelope and records defined here, as schemas" becomes "The envelope, the records and the bodies `hippo-sync` exchanges, as schemas".
-    *   [The bar every later pull request meets](org-brain.md#the-bar-every-later-pull-request-meets), the network test: the `cargo tree` sub-bullets become "It reads `Cargo.lock` and `app/Cargo.lock` and walks from every workspace member except `hippo-feed` and `hippo-sync`, failing on the crates [org-contracts.md](org-contracts.md#the-network-test) lists."
+    *   [Child designs](org-brain.md#child-designs), row 1: "The mirror layout, with manifest and sidecars" becomes "The mirror layout and its manifest"; "The envelope and records defined here, as schemas" becomes "The envelope, the records and the bodies `cyber-sync` exchanges, as schemas".
+    *   [The bar every later pull request meets](org-brain.md#the-bar-every-later-pull-request-meets), the network test: the `cargo tree` sub-bullets become "It reads `Cargo.lock` and `app/Cargo.lock` and walks from every workspace member except `cyber-feed` and `cyber-sync`, failing on the crates [org-contracts.md](org-contracts.md#the-network-test) lists."
 
 ### Pull request 2: the network test
 
-#### `crates/hippo/tests/network_crates.rs` (Create)
+#### `crates/cyber/tests/network_crates.rs` (Create)
 *   **Type / Scope**: Integration test.
 *   **Proposed Changes**:
     *   Read both workspaces' `members` and both lockfiles with `toml`, as [The network test](#the-network-test) describes, and walk the graph.
@@ -366,25 +366,25 @@ Documents only. It lands first, so the code pull requests can link to it.
 *   **Type / Scope**: Test data.
 *   **Proposed Changes**:
     *   For each schema under `record/`, `wire/` and `local/`, `minimal.json` and `full.json`. Also: a plan, a deleted file, a purged note, a snapshot page with `next_after`, and each `notice` type.
-    *   Invalid fixtures, at least one per schema, covering: an unknown field; a `null` optional field; a missing `base_version`; a `slug` with a capital or of 41 characters; a `ulid` starting with `8` or in lower case; a path with `..`, an empty segment, a leading `/`, or ending `.hippo.json`; a note path not ending `.md`; an upper-case `sha256`; a `time` without milliseconds or with `+00:00`; a `count` above 2^53 − 1; a purged note with a `sha256`; an unknown error code; a `put` whose `content_type` is set for a note.
+    *   Invalid fixtures, at least one per schema, covering: an unknown field; a `null` optional field; a missing `base_version`; a `slug` with a capital or of 41 characters; a `ulid` starting with `8` or in lower case; a path with `..`, an empty segment, a leading `/`, or ending `.cyber.json`; a note path not ending `.md`; an upper-case `sha256`; a `time` without milliseconds or with `+00:00`; a `count` above 2^53 − 1; a purged note with a `sha256`; an unknown error code; a `put` whose `content_type` is set for a note.
     *   `vectors/repo-url.json`: https, http, ssh with a user and a port, `git://`, scp-style with and without a user, upper case, `.git`, `.git/` and a trailing `/`, each with its output; refused `file://`, a local path, a query string and an empty string.
     *   `vectors/path.json`: valid note and file paths, including non-ASCII ones in NFC; and the refused cases above.
 
-#### `crates/hippo-core/src/org/` (Create)
+#### `crates/cyber-core/src/org/` (Create)
 *   **Type / Scope**: Library code.
 *   **Proposed Changes**: The module of [The Rust side](#the-rust-side): the newtypes, the envelope macro, a type per schema, `repo::normalise`, and `API: u32 = 1`.
 
-#### `crates/hippo-core/src/lib.rs` (Modify)
+#### `crates/cyber-core/src/lib.rs` (Modify)
 *   **Type / Scope**: Library code.
 *   **Proposed Changes**: Add `pub mod org;`, and a line for it in the crate documentation's module list.
 
-#### `crates/hippo-core/tests/org_contracts.rs` (Create)
+#### `crates/cyber-core/tests/org_contracts.rs` (Create)
 *   **Type / Scope**: Integration test.
-*   **Proposed Changes**: The checks in [Proving both sides agree](#proving-both-sides-agree). The table of schemas and types lives in this file. Because the test is in `tests/`, it reaches the types through `hippo_core::org`.
+*   **Proposed Changes**: The checks in [Proving both sides agree](#proving-both-sides-agree). The table of schemas and types lives in this file. Because the test is in `tests/`, it reaches the types through `cyber_core::org`.
 
 #### `CHANGELOG.md` (Modify)
 *   **Type / Scope**: Changelog.
-*   **Proposed Changes**: Under Unreleased: "The org brain's shared contracts (`contracts/org/`) and their Rust types, and a test that keeps network crates out of hippo's engine. Nothing uses the contracts yet."
+*   **Proposed Changes**: Under Unreleased: "The org brain's shared contracts (`contracts/org/`) and their Rust types, and a test that keeps network crates out of cyber's engine. Nothing uses the contracts yet."
 
 ### Verification plan
 

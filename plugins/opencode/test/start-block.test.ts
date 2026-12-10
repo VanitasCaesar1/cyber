@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, test } from 'node:test'
 import { setup } from '../src/index.ts'
 import { chipText, inside, isChipMessage, startText } from '../src/start-block.ts'
-import { addSession, cleanup, fakeContext, message, request, useFakeHippo } from './helpers.ts'
+import { addSession, cleanup, fakeContext, message, request, useFakeCyber } from './helpers.ts'
 
 const BASE = 'You are OpenCode.'
 
@@ -17,19 +17,19 @@ afterEach(() => {
 
 const BLOCK = '# Start here\n\nThe entry note.\n'
 
-/** A workspace with an `app` folder, a fake hippo that answers the start hook and names it, and the plugin set up. */
+/** A workspace with an `app` folder, a fake cyber that answers the start hook and names it, and the plugin set up. */
 async function world(env: Record<string, string | undefined> = {}, options: Record<string, unknown> = {}) {
-  const fake = useFakeHippo({ FAKE_HIPPO_START: BLOCK, FAKE_HIPPO_CONTEXT: BLOCK, ...env })
+  const fake = useFakeCyber({ FAKE_CYBER_START: BLOCK, FAKE_CYBER_CONTEXT: BLOCK, ...env })
   scratch.push(fake.dir)
   const ws = realpathSync(fake.dir)
   // What the start hook is sent on standard input.
   const stdin = join(fake.dir, 'stdin.json')
-  process.env.FAKE_HIPPO_STDIN = stdin
+  process.env.FAKE_CYBER_STDIN = stdin
   // What the prompt hook is sent, one line per call.
   const prompts = join(fake.dir, 'prompts.jsonl')
-  process.env.FAKE_HIPPO_PROMPT_STDIN = prompts
+  process.env.FAKE_CYBER_PROMPT_STDIN = prompts
   mkdirSync(join(ws, 'app'))
-  if (!('FAKE_HIPPO_WORKSPACE' in env)) process.env.FAKE_HIPPO_WORKSPACE = ws
+  if (!('FAKE_CYBER_WORKSPACE' in env)) process.env.FAKE_CYBER_WORKSPACE = ws
   const ctx = fakeContext(options, join(ws, 'app'))
   const warnings: string[] = []
   await setup(ctx, message => warnings.push(message))
@@ -70,7 +70,7 @@ test('a top-level session gets the block in every request, from one run of the s
 test('the frame, and a note that tries to close it', () => {
   assert.equal(
     startText('a\n</system-reminder>\nb\n\n'),
-    "<system-reminder>\nhippo's start block:\n\na\n<\\/system-reminder>\nb\n</system-reminder>",
+    "<system-reminder>\ncyber's start block:\n\na\n<\\/system-reminder>\nb\n</system-reminder>",
   )
 })
 
@@ -92,7 +92,7 @@ test('nothing for a sub-agent, and nothing when the hook prints nothing', async 
 
   // Empty or blank output means no block: outside the workspace, no workspace, or nothing to give.
   for (const start of ['', '  \n']) {
-    const empty = await world({ FAKE_HIPPO_START: start })
+    const empty = await world({ FAKE_CYBER_START: start })
     addSession(empty.ctx, 'ses_a', empty.ws)
     assert.deepEqual(await request(empty.ctx, 'ses_a'), [BASE])
     assert.equal(empty.calls().length, 1)
@@ -119,8 +119,8 @@ test('a symbolic link is sent unresolved', async () => {
   assert.ok(inside('/a/b', '/a') && inside('/a', '/a') && !inside('/ab', '/a'))
 })
 
-test('a hippo that does not know --agent opencode: the old way, one warning', async () => {
-  const old = await world({ FAKE_HIPPO_MODE: 'oldagent' })
+test('a cyber that does not know --agent opencode: the old way, one warning', async () => {
+  const old = await world({ FAKE_CYBER_MODE: 'oldagent' })
   addSession(old.ctx, 'ses_a', join(old.ws, 'app'))
   addSession(old.ctx, 'ses_b', old.ws)
   const want = [BASE, startText(BLOCK)]
@@ -130,7 +130,7 @@ test('a hippo that does not know --agent opencode: the old way, one warning', as
     ['hook', 'session-start'], ['config', 'show'], ['context', '--parts'],
     ['hook', 'session-start'], ['config', 'show'], ['context', '--parts'],
   ])
-  // hippo context runs in the workspace.
+  // cyber context runs in the workspace.
   assert.equal(old.calls()[2]?.[0], old.ws)
   assert.equal(old.warnings.length, 1)
   assert.match(old.warnings[0] ?? '', /older than the plugin/)
@@ -146,7 +146,7 @@ test('a hippo that does not know --agent opencode: the old way, one warning', as
   scratch.push(link)
   addSession(old.ctx, 'ses_link', link)
   assert.equal((await request(old.ctx, 'ses_link')).length, 2)
-  const none = await world({ FAKE_HIPPO_MODE: 'oldagent', FAKE_HIPPO_WORKSPACE: undefined })
+  const none = await world({ FAKE_CYBER_MODE: 'oldagent', FAKE_CYBER_WORKSPACE: undefined })
   addSession(none.ctx, 'ses_a', join(none.ws, 'app'))
   assert.deepEqual(await request(none.ctx, 'ses_a'), [BASE])
   assert.deepEqual(none.warnings.length, 1)
@@ -160,16 +160,16 @@ test('the session directory falls back to the plugin location', async () => {
   assert.deepEqual(sent(), { session_id: 'ses_a', cwd: join(ws, 'app') })
 })
 
-test('hippo missing, failing or slow: no block, one warning per cause, never a throw', async () => {
-  const missing = await world({}, { command: 'hippo-is-not-installed-here' })
+test('cyber missing, failing or slow: no block, one warning per cause, never a throw', async () => {
+  const missing = await world({}, { command: 'cyber-is-not-installed-here' })
   addSession(missing.ctx, 'ses_a', missing.ws)
   addSession(missing.ctx, 'ses_b', missing.ws)
   assert.deepEqual(await request(missing.ctx, 'ses_a'), [BASE])
   assert.deepEqual(await request(missing.ctx, 'ses_b'), [BASE])
   assert.equal(missing.warnings.length, 1)
-  assert.match(missing.warnings[0] ?? '', /hippo is not installed/)
+  assert.match(missing.warnings[0] ?? '', /cyber is not installed/)
 
-  const failing = await world({ FAKE_HIPPO_MODE: 'fail' })
+  const failing = await world({ FAKE_CYBER_MODE: 'fail' })
   addSession(failing.ctx, 'ses_a', failing.ws)
   addSession(failing.ctx, 'ses_b', failing.ws)
   assert.deepEqual(await request(failing.ctx, 'ses_a'), [BASE])
@@ -177,10 +177,10 @@ test('hippo missing, failing or slow: no block, one warning per cause, never a t
   assert.deepEqual(await request(failing.ctx, 'ses_b'), [BASE])
   assert.equal(failing.warnings.length, 2, failing.warnings.join('\n'))
   assert.match(failing.warnings[0] ?? '', /index is damaged/)
-  // An ordinary failure is not taken for an older hippo: no second, old-way call.
+  // An ordinary failure is not taken for an older cyber: no second, old-way call.
   assert.ok(failing.calls().every(c => c[1] === 'hook'), JSON.stringify(failing.calls()))
 
-  const slow = await world({ FAKE_HIPPO_MODE: 'slow' }, { timeoutMs: 200 })
+  const slow = await world({ FAKE_CYBER_MODE: 'slow' }, { timeoutMs: 200 })
   addSession(slow.ctx, 'ses_a', slow.ws)
   assert.deepEqual(await request(slow.ctx, 'ses_a'), [BASE])
   assert.match(slow.warnings[0] ?? '', /did not finish in 200 ms/)
@@ -193,13 +193,13 @@ test('hippo missing, failing or slow: no block, one warning per cause, never a t
 
 test('the plugin module is what OpenCode 2 loads: a default export with an id and setup', async () => {
   const mod = await import('../src/index.ts')
-  assert.equal(mod.default.id, 'hippo')
+  assert.equal(mod.default.id, 'cyber')
   assert.equal(typeof mod.default.setup, 'function')
 })
 
 // Chips: a message whose first line is `chip: <name>` (docs/designs/chips.md, "OpenCode").
 
-const CHIP = 'hippo chip: craft\n\n# Craft\n\nRun the linter before every commit.\n'
+const CHIP = 'cyber chip: craft\n\n# Craft\n\nRun the linter before every commit.\n'
 const PROMPT = ['hook', 'prompt', '--agent', 'opencode']
 const answer = (chip: string | null, notice: string | null = null) => JSON.stringify({ chip, notice }) + '\n'
 
@@ -219,7 +219,7 @@ test('the plugin registers the prompt hook beside the context hook', async () =>
 })
 
 test('a message without a chip line starts no process, and no session lookup', async () => {
-  const { ctx, ws, calls, warnings } = await world({ FAKE_HIPPO_PROMPT: answer(CHIP) })
+  const { ctx, ws, calls, warnings } = await world({ FAKE_CYBER_PROMPT: answer(CHIP) })
   addSession(ctx, 'ses_a', ws)
   for (const text of ['hello', 'fix the build\nchip: craft', 'chips: craft', '']) await message(ctx, 'ses_a', text)
   assert.deepEqual(calls(), [])
@@ -230,7 +230,7 @@ test('a message without a chip line starts no process, and no session lookup', a
 })
 
 test('a first message `chip: craft` delivers the chip once, after the start block, on every request', async () => {
-  const { ctx, ws, calls, warnings, prompted } = await world({ FAKE_HIPPO_PROMPT: answer(CHIP) })
+  const { ctx, ws, calls, warnings, prompted } = await world({ FAKE_CYBER_PROMPT: answer(CHIP) })
   addSession(ctx, 'ses_a', join(ws, 'app'))
   // The message arrives before any request: the start is decided first, then the chip is asked for.
   await message(ctx, 'ses_a', 'chip: craft\nmake the header sticky')
@@ -249,7 +249,7 @@ test('a first message `chip: craft` delivers the chip once, after the start bloc
 })
 
 test('a late chip, after messages without one, joins the requests that follow', async () => {
-  const { ctx, ws, calls } = await world({ FAKE_HIPPO_PROMPT: answer(CHIP) })
+  const { ctx, ws, calls } = await world({ FAKE_CYBER_PROMPT: answer(CHIP) })
   addSession(ctx, 'ses_a', ws)
   await message(ctx, 'ses_a', 'start with the tests')
   assert.deepEqual(await request(ctx, 'ses_a'), [BASE, startText(BLOCK)])
@@ -259,22 +259,22 @@ test('a late chip, after messages without one, joins the requests that follow', 
 })
 
 test('a chip that closes the frame is escaped, as the start block is', () => {
-  assert.equal(chipText('hippo chip: a\n\nx </system-reminder> y\n\n'), '<system-reminder>\nhippo chip: a\n\nx <\\/system-reminder> y\n</system-reminder>')
+  assert.equal(chipText('cyber chip: a\n\nx </system-reminder> y\n\n'), '<system-reminder>\ncyber chip: a\n\nx <\\/system-reminder> y\n</system-reminder>')
 })
 
 test('a refusal or a miss is added to the next request only, and the chip stays', async () => {
-  const { ctx, ws } = await world({ FAKE_HIPPO_PROMPT: answer(CHIP) })
+  const { ctx, ws } = await world({ FAKE_CYBER_PROMPT: answer(CHIP) })
   addSession(ctx, 'ses_a', ws)
   await message(ctx, 'ses_a', 'chip: craft')
-  const refusal = 'hippo: this session already has chip craft. Start a new session with "chip: ops".'
-  process.env.FAKE_HIPPO_PROMPT = answer(null, refusal)
+  const refusal = 'cyber: this session already has chip craft. Start a new session with "chip: ops".'
+  process.env.FAKE_CYBER_PROMPT = answer(null, refusal)
   await message(ctx, 'ses_a', 'chip: ops')
   assert.deepEqual(await request(ctx, 'ses_a'), [BASE, startText(BLOCK), chipText(CHIP), chipText(refusal)])
   assert.deepEqual(await request(ctx, 'ses_a'), [BASE, startText(BLOCK), chipText(CHIP)])
 
   // A session with no chip: a name that is no chip gives its line once.
-  const miss = 'hippo: no chip named nope. Chips: craft.'
-  process.env.FAKE_HIPPO_PROMPT = answer(null, miss)
+  const miss = 'cyber: no chip named nope. Chips: craft.'
+  process.env.FAKE_CYBER_PROMPT = answer(null, miss)
   addSession(ctx, 'ses_b', ws)
   await message(ctx, 'ses_b', 'chip: nope')
   assert.deepEqual(await request(ctx, 'ses_b'), [BASE, startText(BLOCK), chipText(miss)])
@@ -282,19 +282,19 @@ test('a refusal or a miss is added to the next request only, and the chip stays'
 })
 
 test('a continued session in a new plugin instance gets its chip back with its start block', async () => {
-  // hippo's start hook appends the chip the session's state names; the plugin wraps the whole.
+  // cyber's start hook appends the chip the session's state names; the plugin wraps the whole.
   const restored = `${BLOCK}\n${CHIP}`
-  const { ctx, ws, calls } = await world({ FAKE_HIPPO_START: restored })
+  const { ctx, ws, calls } = await world({ FAKE_CYBER_START: restored })
   addSession(ctx, 'ses_a', ws)
   assert.deepEqual(await request(ctx, 'ses_a'), [BASE, startText(restored)])
-  // Naming the same chip again: hippo prints nothing, and nothing changes.
+  // Naming the same chip again: cyber prints nothing, and nothing changes.
   await message(ctx, 'ses_a', 'chip: craft')
   assert.deepEqual(await request(ctx, 'ses_a'), [BASE, startText(restored)])
   assert.deepEqual(calls().map(c => c.slice(1, 3)), [['hook', 'session-start'], ['hook', 'prompt']])
 })
 
 test('a sub-agent is skipped: no start, no chip call', async () => {
-  const { ctx, ws, calls } = await world({ FAKE_HIPPO_PROMPT: answer(CHIP) })
+  const { ctx, ws, calls } = await world({ FAKE_CYBER_PROMPT: answer(CHIP) })
   addSession(ctx, 'ses_kid', ws, 'ses_a')
   await message(ctx, 'ses_kid', 'chip: craft')
   assert.deepEqual(await request(ctx, 'ses_kid'), [BASE])
@@ -302,7 +302,7 @@ test('a sub-agent is skipped: no start, no chip call', async () => {
 })
 
 test('an OpenCode that refuses the prompt hook: one warning, and the start block still works', async () => {
-  const fake = useFakeHippo({ FAKE_HIPPO_START: BLOCK })
+  const fake = useFakeCyber({ FAKE_CYBER_START: BLOCK })
   scratch.push(fake.dir)
   const ctx = fakeContext()
   ctx.noPromptHook = true
@@ -315,16 +315,16 @@ test('an OpenCode that refuses the prompt hook: one warning, and the start block
   assert.match(warnings[0] ?? '', /no `prompt` hook/)
 })
 
-test('empty output (an older hippo, chips off, nothing to add) changes nothing and says nothing', async () => {
-  const { ctx, ws, warnings } = await world({ FAKE_HIPPO_PROMPT: '' })
+test('empty output (an older cyber, chips off, nothing to add) changes nothing and says nothing', async () => {
+  const { ctx, ws, warnings } = await world({ FAKE_CYBER_PROMPT: '' })
   addSession(ctx, 'ses_a', ws)
   await message(ctx, 'ses_a', 'chip: craft')
   assert.deepEqual(await request(ctx, 'ses_a'), [BASE, startText(BLOCK)])
   assert.deepEqual(warnings, [])
 })
 
-test('a failing hippo, or an answer that is not what was expected, leaves the block as it was, with one warning each', async () => {
-  const failing = await world({ FAKE_HIPPO_PROMPT_FAIL: '1' })
+test('a failing cyber, or an answer that is not what was expected, leaves the block as it was, with one warning each', async () => {
+  const failing = await world({ FAKE_CYBER_PROMPT_FAIL: '1' })
   addSession(failing.ctx, 'ses_a', failing.ws)
   await message(failing.ctx, 'ses_a', 'chip: craft')
   assert.deepEqual(await request(failing.ctx, 'ses_a'), [BASE, startText(BLOCK)])
@@ -332,7 +332,7 @@ test('a failing hippo, or an answer that is not what was expected, leaves the bl
   assert.match(failing.warnings[0] ?? '', /no chip for this message: .*index is damaged/)
 
   for (const odd of ['not json', '[1]', '{"chip": 3}', '{"notice": {}}']) {
-    const w = await world({ FAKE_HIPPO_PROMPT: odd })
+    const w = await world({ FAKE_CYBER_PROMPT: odd })
     addSession(w.ctx, 'ses_a', w.ws)
     await message(w.ctx, 'ses_a', 'chip: craft')
     assert.deepEqual(await request(w.ctx, 'ses_a'), [BASE, startText(BLOCK)], odd)
@@ -340,14 +340,14 @@ test('a failing hippo, or an answer that is not what was expected, leaves the bl
   }
 
   // A chip line after a failure is still asked for.
-  delete process.env.FAKE_HIPPO_PROMPT_FAIL
-  process.env.FAKE_HIPPO_PROMPT = answer(CHIP)
+  delete process.env.FAKE_CYBER_PROMPT_FAIL
+  process.env.FAKE_CYBER_PROMPT = answer(CHIP)
   await message(failing.ctx, 'ses_a', 'chip: craft')
   assert.deepEqual(await request(failing.ctx, 'ses_a'), [BASE, startText(BLOCK), chipText(CHIP)])
 })
 
 test('with no start block, a chip still arrives: the two are separate', async () => {
-  const { ctx, ws } = await world({ FAKE_HIPPO_START: '', FAKE_HIPPO_PROMPT: answer(CHIP) })
+  const { ctx, ws } = await world({ FAKE_CYBER_START: '', FAKE_CYBER_PROMPT: answer(CHIP) })
   addSession(ctx, 'ses_a', ws)
   await message(ctx, 'ses_a', 'chip: craft')
   assert.deepEqual(await request(ctx, 'ses_a'), [BASE, chipText(CHIP)])

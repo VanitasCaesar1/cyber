@@ -3,15 +3,15 @@
 //   node brand/icons/draw.mjs
 //
 // Writes, from the geometry below and nothing else:
-//   brand/hippo-mark.svg         the mark, currentColor (hippo-theme includes it)
-//   brand/hippo-mark-dark.svg    the mark in #F4F4F4, for dark backgrounds
-//   brand/hippo-mark-light.svg   the mark in #0B0B0B, for light backgrounds
-//   brand/hippo-icon.svg         the page icon: the 16-pixel cut on graphite
+//   brand/cyber-mark.svg         the mark, currentColor (cyber-theme includes it)
+//   brand/cyber-mark-dark.svg    the mark in #F4F4F4, for dark backgrounds
+//   brand/cyber-mark-light.svg   the mark in #0B0B0B, for light backgrounds
+//   brand/cyber-icon.svg         the page icon: the 16-pixel cut on graphite
 //   brand/cyber-mark-16.svg      the 16-pixel cut, currentColor
 //   brand/cyber-app-icon.svg     the macOS app icon, 1024 px, in 3D
 //   brand/icons/app-icon-16.svg  the app icon's flat 16 px drawing
 //   brand/icons/app-icon-32.svg  the app icon's flat 32 px drawing
-// The file names keep "hippo" where code includes them by path (rename.md,
+// The file names keep "cyber" where code includes them by path (rename.md,
 // Phase 2). No dependencies; the output is the same on every run, and CI
 // checks the committed files against it (brand/icons/check.mjs).
 
@@ -228,10 +228,10 @@ ${art}
 // Run as a script, it writes the files; imported (brand/icons/check.mjs), it
 // only gives the geometry.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  write("hippo-mark.svg", mark("currentColor"));
-  write("hippo-mark-dark.svg", mark("#F4F4F4"));
-  write("hippo-mark-light.svg", mark("#0B0B0B"));
-  write("hippo-icon.svg", pageIcon);
+  write("cyber-mark.svg", mark("currentColor"));
+  write("cyber-mark-dark.svg", mark("#F4F4F4"));
+  write("cyber-mark-light.svg", mark("#0B0B0B"));
+  write("cyber-icon.svg", pageIcon);
   write("cyber-mark-16.svg", cut16("currentColor"));
   write("cyber-app-icon.svg", appIcon3d("a"));
   write("icons/app-icon-16.svg", appIconFlat(16));

@@ -1,0 +1,17 @@
+{
+  "protocol": "CYBER_V1",
+  "id": "01J000000000000000000000N1",
+  "brain": "team:platform",
+  "seq": 1,
+  "version": 1,
+  "base_version": null,
+  "written_at": "2026-11-27T13:04:00.000Z",
+  "author": "01J00000000000000000000051",
+  "via": "cli",
+  "drafted_by": "person",
+  "cyber_version": "1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "path": "webhooks/retries.md",
+  "deleted": false,
+  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "size": 812
+}

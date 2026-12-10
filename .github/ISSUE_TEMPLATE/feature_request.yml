@@ -1,11 +1,11 @@
 name: Feature request
-description: Something hippo does not do and you think it should.
+description: Something cyber does not do and you think it should.
 labels: [enhancement, "triage: pending"]
 body:
   - type: markdown
     attributes:
       value: |
-        Check the [roadmap](https://github.com/VanitasCaesar1/hippo/blob/main/ROADMAP.md) first: it may already be planned. A new feature or contract starts as a design doc in `docs/designs/` before any code.
+        Check the [roadmap](https://github.com/VanitasCaesar1/cyber/blob/main/ROADMAP.md) first: it may already be planned. A new feature or contract starts as a design doc in `docs/designs/` before any code.
   - type: textarea
     id: problem
     attributes:
@@ -20,7 +20,7 @@ body:
   - type: textarea
     id: proposal
     attributes:
-      label: What hippo could do
+      label: What cyber could do
       description: Which agent's files, notes or commands it would read or write. Say if it would send anything off your machine.
   - type: textarea
     id: alternatives

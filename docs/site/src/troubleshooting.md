@@ -4,7 +4,7 @@ Run `cyber doctor` first when something looks wrong. It prints one row per check
 
 ```text
 check | status | detail
-config | ok | /home/you/.hippo/config.toml; workspace /home/you/work
+config | ok | /home/you/.cyber/config.toml; workspace /home/you/work
 notes_dir | ok | /home/you/work/notes
 linter | warn | 9 notes; 0 errors, 5 warnings (2 missing frontmatter, 0 bad frontmatter, 2 dangling links, 1 overdue)
 index | ok | last ingest 2026-11-08T08:37:26.694814Z: 3 files seen, 0 indexed
@@ -30,7 +30,7 @@ Status is `ok`, `warn` or `problem`. `doctor` exits 1 if any row is a `problem`,
 
 | Check | Problem when | Warning when |
 |---|---|---|
-| `config` | `config.toml` or `hippo.toml` fails to load | |
+| `config` | `config.toml` or `cyber.toml` fails to load | |
 | `notes_dir` | the directory is missing | |
 | `linter` | a note has frontmatter that is not valid YAML | any other finding: missing or bad frontmatter, dangling link, overdue note |
 | `index` | the index is missing, `ingest-state.json` is missing, or the last ingest is older than three ingest intervals while the ingest job is installed (macOS). Without the job it is `ok` and says the index updates when you run `cyber` or `cyber ingest` | off macOS, an index older than three intervals; the detail names `cyber schedule` |
@@ -53,19 +53,19 @@ Status is `ok`, `warn` or `problem`. `doctor` exits 1 if any row is a `problem`,
 
 **`launchd | warn`.** One of the two job files is missing. On a Mac, run `cyber schedule install`. On another system this check does not apply; `cyber schedule install` prints cron and systemd lines instead, see [Scheduling](scheduling.md).
 
-**`index | problem`: `no index; run cyber ingest`, or a stale index.** Run `cyber ingest`. If scheduled ingests stopped, look at `logs/dev.hippo.ingest.log` in your home. On a Mac with the workspace or transcripts on an external volume, a launchd job may be waiting on the "removable volume" prompt; see [Scheduling](scheduling.md#the-removable-volume-prompt).
+**`index | problem`: `no index; run cyber ingest`, or a stale index.** Run `cyber ingest`. If scheduled ingests stopped, look at `logs/dev.cyber.ingest.log` in your home. On a Mac with the workspace or transcripts on an external volume, a launchd job may be waiting on the "removable volume" prompt; see [Scheduling](scheduling.md#the-removable-volume-prompt).
 
 **`index` fails with a message about the index format.** The index is of a format Cyber cannot read. Use the Cyber version that wrote it, or run `cyber ingest --full`, which rebuilds the index from the transcripts on disk. It refuses, and changes nothing, when the index holds sessions whose transcripts are gone; it says how many, and `--drop-missing` rebuilds anyway and loses them.
 
 **`sessions | problem`.** Agents are ending sessions without notes, a handoff or a reason. The `session-end` hook alone always records `unspecified`. Ask agents to run `cyber session end --handoff <file>` or `--no-change <reason>` before they finish, in your own instruction files.
 
-**`last report | problem` or `last success | problem`.** The nightly dreaming run failed or has not run. Read the newest `.hippo/reports/<date>-dream.md`: its second line is the error. `cyber context` also prints a `warning:` line at the top of every context block when dreaming is overdue or failed, so agents see it too. A failed run leaves the window at the failed day, so the next run retries it. Fix the cause, often a model that is signed out or rate-limited, and run `cyber dream`. See `logs/dev.hippo.dream.log` in your home for scheduled runs.
+**`last report | problem` or `last success | problem`.** The nightly dreaming run failed or has not run. Read the newest `.cyber/reports/<date>-dream.md`: its second line is the error. `cyber context` also prints a `warning:` line at the top of every context block when dreaming is overdue or failed, so agents see it too. A failed run leaves the window at the failed day, so the next run retries it. Fix the cause, often a model that is signed out or rate-limited, and run `cyber dream`. See `logs/dev.cyber.dream.log` in your home for scheduled runs.
 
 **`model | warn`.** Cyber could not get a reply from `model_command`. The row, like a failed `cyber dream`, shows the model's own message, for example `Not logged in · Please run /login`. When the program is not on `PATH` it says so and names `cyber config set model_command '<JSON array>' --yes`. A common cause is that `claude` is not signed in for the profile Cyber runs under; set `CLAUDE_CONFIG_DIR` and re-run `cyber schedule install`. Run `cyber doctor --model` to check again.
 
-**`receipts | problem`.** A note that dreaming changed less than 24 hours ago matches neither its text before the change nor its text after. Someone edited it right after. Look at the note, and at the receipt named in `.hippo/receipts/`. If the change is wrong, `cyber revert <receipt> --force`.
+**`receipts | problem`.** A note that dreaming changed less than 24 hours ago matches neither its text before the change nor its text after. Someone edited it right after. Look at the note, and at the receipt named in `.cyber/receipts/`. If the change is wrong, `cyber revert <receipt> --force`.
 
-**`snapshots | problem`.** A snapshot directory exists without a receipt, which happens if Cyber stopped between copying the snapshot and writing the receipt. Look in `.hippo/snapshots/` and check the note it names.
+**`snapshots | problem`.** A snapshot directory exists without a receipt, which happens if Cyber stopped between copying the snapshot and writing the receipt. Look in `.cyber/snapshots/` and check the note it names.
 
 **`context over budget`.** The entry note's opening section, the required notes, the session line and any warning exceed `budget_bytes`. Shorten the entry note's text before its first `## ` heading, remove `required_notes`, or raise the budget. Long context makes instructions harder for agents to follow, so shortening is the better fix.
 
@@ -83,7 +83,7 @@ Each line has an `outcome` and, when it is not `delivered`, a `why`:
 - `skipped`, `hooked-elsewhere`: the plugin or the old rules-only hook stood down because the full hook is installed, or cursor-agent ran the Claude Code hook (its line reads `cursor`).
 - `skipped`, `claimed`: a second copy of the hook took the start; look for the line of the other copy.
 - `empty`: the hook ran and had nothing to give: no rules kept yet and no workspace notes in scope.
-- `error`: `why` names the category, `input` (the hook's JSON was missing or too large), `config`, `home`, `budget` (the block did not fit), `timeout` (the session's folder took over a second to read, a sleeping volume), `io` or `panic`. A project's `.hippo/hippo.toml` that fails to load shows as `config`.
+- `error`: `why` names the category, `input` (the hook's JSON was missing or too large), `config`, `home`, `budget` (the block did not fit), `timeout` (the session's folder took over a second to read, a sleeping volume), `io` or `panic`. A project's `.cyber/cyber.toml` that fails to load shows as `config`.
 - `engine-too-old`: the home was written by a newer Cyber than the one on the hook's path. Update Cyber.
 
 To try a hook by hand, give it a session in a folder, and read the line it wrote:

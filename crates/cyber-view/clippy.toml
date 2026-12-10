@@ -1,0 +1,26 @@
+# cyber-view's reads never write. Each entry is a call that writes, with the
+# reason. The no-write test in tests/no_write.rs
+# guards what clippy cannot see, such as `Index::open(home, true)`.
+# Test code opts out with `#![allow(clippy::disallowed_methods)]` (integration
+# tests) or `#[allow(clippy::disallowed_methods)]` (unit-test modules), with a
+# comment saying why: tests must build temporary workspaces.
+disallowed-methods = [
+    { path = "std::fs::write", reason = "cyber-view only reads; the CLI writes" },
+    { path = "std::fs::copy", reason = "cyber-view only reads; the CLI writes" },
+    { path = "std::fs::rename", reason = "cyber-view only reads; the CLI writes" },
+    { path = "std::fs::hard_link", reason = "cyber-view only reads; the CLI writes" },
+    { path = "std::fs::create_dir", reason = "cyber-view only reads; the CLI writes" },
+    { path = "std::fs::create_dir_all", reason = "cyber-view only reads; the CLI writes" },
+    { path = "std::fs::remove_file", reason = "cyber-view only reads; the CLI writes" },
+    { path = "std::fs::remove_dir", reason = "cyber-view only reads; the CLI writes" },
+    { path = "std::fs::remove_dir_all", reason = "cyber-view only reads; the CLI writes" },
+    { path = "std::fs::set_permissions", reason = "cyber-view only reads; the CLI writes" },
+    { path = "std::fs::File::create", reason = "cyber-view only reads; the CLI writes" },
+    { path = "std::fs::File::create_new", reason = "cyber-view only reads; the CLI writes" },
+    { path = "std::fs::File::options", reason = "cyber-view only reads; the CLI writes" },
+    { path = "std::fs::OpenOptions::new", reason = "cyber-view only reads; the CLI writes" },
+    { path = "std::os::unix::fs::symlink", reason = "cyber-view only reads; the CLI writes" },
+    { path = "cyber_core::index::Index::replace_session", reason = "cyber-view reads the index and never writes it; `cyber ingest` does" },
+    { path = "cyber_core::index::Index::record_failure", reason = "cyber-view reads the index and never writes it; `cyber ingest` does" },
+    { path = "cyber_core::index::Index::rebuild", reason = "cyber-view reads the index and never writes it; `cyber ingest` does" },
+]

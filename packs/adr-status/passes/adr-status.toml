@@ -1,4 +1,4 @@
-protocol = "HIPPO_V1"
+protocol = "CYBER_V1"
 prompt = "prompts/adr-status.md"
 reads = ["sessions", "notes", "turns", "human_confirmed"]
 reviewer = "personas/adr-status-reviewer.md"

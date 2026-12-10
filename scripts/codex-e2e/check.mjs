@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Checks what the Codex hooks end-to-end run left in its scratch folder:
-// the requests the canned server received and hippo's session record.
+// the requests the canned server received and cyber's session record.
 //
 // Usage: node check.mjs <scratch>
 
@@ -22,7 +22,7 @@ if (!developer.includes('E2E-START')) fail('the start block is not in a develope
 const user = (requests[0].input ?? []).filter(item => item.role === 'user').map(item => JSON.stringify(item.content)).join('\n')
 if (user.includes('E2E-START')) fail('the start block is in a user message')
 
-const sessions = join(scratch, 'ws', '.hippo', 'sessions')
+const sessions = join(scratch, 'ws', '.cyber', 'sessions')
 const files = readdirSync(sessions).filter(name => name.startsWith('codex-'))
 if (files.length !== 1) fail(`expected one codex- session record, found ${files.length}`)
 const record = JSON.parse(readFileSync(join(sessions, files[0]), 'utf8'))

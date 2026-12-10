@@ -3,9 +3,9 @@
 *   **Author:** Chakravarthi Chintapatla
 *   **Status:** Draft, revised after two fresh-context reviews (comprehension; design against the feature-spec standard). Second pass (motion and depth) added for review. Third pass (a React build, and the top bar, install, comparison, app, closing band and footer redrawn) added for review. Fourth pass (one job per section, nothing said twice) added for review. Fifth pass (smooth scrolling, and scroll motion only where it says something) added for review.
 *   **Date:** 2026-12-10
-*   **Written against:** `brand/cyber-mark` at `38b590bc`: main at `9a496289` (1.0.0) plus the new mark. The page needs that branch's mark and app icon, so its pull request is stacked on [#257](https://github.com/VanitasCaesar1/hippo/pull/257).
+*   **Written against:** `brand/cyber-mark` at `38b590bc`: main at `9a496289` (1.0.0) plus the new mark. The page needs that branch's mark and app icon, so its pull request is stacked on [#257](https://github.com/VanitasCaesar1/cyber/pull/257).
 *   **Parent:** [rename.md](rename.md), Phase 1: in 1.0, what people read says Cyber.
-*   **Look:** [app-console.md](app-console.md), the app's console look, in [#261](https://github.com/VanitasCaesar1/hippo/pull/261) (draft, written against `9a496289`). This page uses its shapes, type and components, and its colour values. The look was drawn from a concept shot the founder shared, as that document's Credit says. Its credit is kept there, not on the page, and nothing of the shot is used here.
+*   **Look:** [app-console.md](app-console.md), the app's console look, in [#261](https://github.com/VanitasCaesar1/cyber/pull/261) (draft, written against `9a496289`). This page uses its shapes, type and components, and its colour values. The look was drawn from a concept shot the founder shared, as that document's Credit says. Its credit is kept there, not on the page, and nothing of the shot is used here.
 *   **Second pass:** the founder asked for more motion and more on the page, at the level of [twenty.com](https://twenty.com/)'s landing page. That page was studied for how it works (its notes stay outside the repository); nothing of its look, layout or assets is used. What came of it is [The second pass](#the-second-pass).
 *   **Third pass:** the founder's review of the second pass: drop the live-demo links, and redraw the top bar, the install section, the comparison, the app section, the closing band and the footer; and build the page with a real UI library, not hand-written DOM code. What came of it is [The third pass](#the-third-pass).
 *   **Fourth pass:** the founder's review of the third: the hover line looked wrong, the brackets should be the hover; the top bar's progress was broken; nobody would look at the activity field; the Features head mixed the licence into its line; and many sections didn't make sense for what they laid out. What came of it is [The fourth pass](#the-fourth-pass).
@@ -14,10 +14,10 @@
 
 ## Background
 
-The site's front page, `docs/site/landing.html`, is served as `index.html` at https://vanitascaesar1.github.io/hippo/. It still introduces **hippo**. Its hero is a graded film of a hippo at night, and its parts are Liquid Glass components built with React, Vite and Motion in `docs/site/glass/`. None of the three fits any more:
+The site's front page, `docs/site/landing.html`, is served as `index.html` at https://vanitascaesar1.github.io/cyber/. It still introduces **cyber**. Its hero is a graded film of a cyber at night, and its parts are Liquid Glass components built with React, Vite and Motion in `docs/site/glass/`. None of the three fits any more:
 
 *   The product is called Cyber in 1.0, and its mark is a chip (#257).
-*   The app is moving to a console look ([#261](https://github.com/VanitasCaesar1/hippo/pull/261), with its code in #258–#260):
+*   The app is moving to a console look ([#261](https://github.com/VanitasCaesar1/cyber/pull/261), with its code in #258–#260):
     *   greys, with colour only on state;
     *   uppercase mono labels;
     *   corner brackets and tick meters.
@@ -41,12 +41,12 @@ The page's words, though, are mostly right. Earlier pull requests checked its cl
 
 ## Non-goals
 
-*   **Other pages.** The live demo (`demo.html`), the docs theme (`hippo.css` and the mdBook pages) and the registry's lists (`packs.html`, `themes.html`) keep today's look. Each is a later pull request of its own.
-*   **Names that keep `hippo` in 1.0.** rename.md keeps these:
+*   **Other pages.** The live demo (`demo.html`), the docs theme (`cyber.css` and the mdBook pages) and the registry's lists (`packs.html`, `themes.html`) keep today's look. Each is a later pull request of its own.
+*   **Names that keep `cyber` in 1.0.** rename.md keeps these:
     *   the site's URL, the repository and the install script's URL;
-    *   the binary, which is named `hippo`, with `cyber` as a link to it that the install script makes;
-    *   the plugins' names (`hippo@hippo`, `/hippo:setup`, `$hippo`);
-    *   `.hippo/` and `hippo.toml`.
+    *   the binary, which is named `cyber`, with `cyber` as a link to it that the install script makes;
+    *   the plugins' names (`cyber@cyber`, `/cyber:setup`, `$cyber`);
+    *   `.cyber/` and `cyber.toml`.
 *   **Anything that calls another host:** analytics, a newsletter form, a fetched version number.
 
 ## What changes for a reader
@@ -55,9 +55,8 @@ The page's words, though, are mostly right. Earlier pull requests checked its cl
 
 *   **The product is Cyber** everywhere a person reads.
 *   **Commands are shown as `cyber …`**, because the install script and the release zip make the `cyber` link. The Claude Code and Codex plugins run the script. Two places say the rest:
-    *   Near the top, under the hero's command: "Cyber was called hippo; the `hippo` command keeps working." rename.md asks for this line once, near the top.
-    *   In Install, the details: either command runs the same program, notes and hooks keep working, and the plugins keep their `hippo` names. The from-source tab adds the `ln -s` line, because Cargo installs only `hippo`.
-*   **Names that stay `hippo`** are printed exactly as the README prints them. The MCP line says `cyber mcp`, as the README does. It is a command a person runs, and the `mcp install` entry it writes names the binary.
+    *   In Install, the details: either command runs the same program, notes and hooks keep working, and the plugins keep their `cyber` names. The from-source tab adds the `ln -s` line, because Cargo installs only `cyber`.
+*   **Names that stay `cyber`** are printed exactly as the README prints them. The MCP line says `cyber mcp`, as the README does. It is a command a person runs, and the `mcp install` entry it writes names the binary.
 *   **The headline is the README's:** **Say it twice. Never again.**
 *   **The line under it** is the README's opening sentence: "Cyber reads every session your coding agents leave on your machine, turns what you had to correct into rules a second model checks, and starts each new session with the notes its task needs."
 *   **Type follows app-console.md's rules.** Labels are short uppercase Geist Mono ("INSTALL", "03:30 · NIGHT PASS"). They are written in sentence case in the HTML and uppercased by CSS, so screen readers read words, not letters. Sentences are in Geist, in sentence case. Anything quoted from a session, or a name from the person's files, keeps its case.
@@ -89,7 +88,7 @@ The page's words, though, are mostly right. Earlier pull requests checked its cl
 *   the statement section ("A note keeps saying what was true when it was written…"); its point is now the story's lead;
 *   the "Coming in 1.0: rules from the history already on your machine" line, which is stale at v1.0.0;
 *   the seal and the mark in the table's head;
-*   (third pass) every link to the live demo: the hero's button, the top bar's Demo, the app section's link, the footer's Demo and the FAQ's sentence. The demo page still says hippo; it comes back to this page when it is redrawn.
+*   (third pass) every link to the live demo: the hero's button, the top bar's Demo, the app section's link, the footer's Demo and the FAQ's sentence. The demo page still says cyber; it comes back to this page when it is redrawn.
 
 ### The night console
 
@@ -136,16 +135,16 @@ Each command is taken from the README and `docs/site/src/install.md`.
 
 *   **Script (the three steps):**
     ```
-    curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.sh | sh
+    curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/cyber/main/install.sh | sh
     cyber setup --yes          # in your project: notes folder, hooks, first index
     cyber schedule install     # index every 10 minutes, night pass at 03:30
     ```
-*   **Claude Code:** `/plugin marketplace add VanitasCaesar1/hippo`, `/plugin install hippo@hippo`, `/hippo:setup`. A line says that `/hippo:setup` installs the binary if it's missing, after asking.
-*   **Codex:** `codex plugin marketplace add VanitasCaesar1/hippo`, `codex plugin add hippo@hippo`. Then a line: ask `$hippo` to set up Cyber for this project.
+*   **Claude Code:** `/plugin marketplace add VanitasCaesar1/cyber`, `/plugin install cyber@cyber`, `/cyber:setup`. A line says that `/cyber:setup` installs the binary if it's missing, after asking.
+*   **Codex:** `codex plugin marketplace add VanitasCaesar1/cyber`, `codex plugin add cyber@cyber`. Then a line: ask `$cyber` to set up Cyber for this project.
 *   **More:** each in its own block:
-    *   DeepSeek Harness: `dsh plugin --profile web add "github:VanitasCaesar1/hippo#v1.0.0&path:/plugins/dsh"`;
-    *   OpenCode's `opencode.json` line: `"plugins": ["github:VanitasCaesar1/hippo#v1.0.0::path:plugins/opencode"]`;
-    *   `cargo install --locked --git https://github.com/VanitasCaesar1/hippo hippo`, followed by a line saying that Cargo installs only `hippo` and that `ln -s hippo ~/.cargo/bin/cyber` adds the other name.
+    *   DeepSeek Harness: `dsh plugin --profile web add "github:VanitasCaesar1/cyber#v1.0.0&path:/plugins/dsh"`;
+    *   OpenCode's `opencode.json` line: `"plugins": ["github:VanitasCaesar1/cyber#v1.0.0::path:plugins/opencode"]`;
+    *   `cargo install --locked --git https://github.com/VanitasCaesar1/cyber cyber`.
 
     A line says that Cursor and Gemini CLI need no plugin, because `cyber setup` adds their hooks.
 
@@ -169,7 +168,7 @@ Its rules, from the study:
 
 ### The third pass
 
-The founder's review of the second pass, section by section: no live-demo links (the demo still says hippo); the top bar needed "a big upgrade"; install was "good but boring"; the comparison "won't grab attention"; the app section was weak on its own; the band and the footer needed "a full upgrade". And the page should be built with a real UI library, not hand-written DOM code.
+The founder's review of the second pass, section by section: no live-demo links (the demo still says cyber); the top bar needed "a big upgrade"; install was "good but boring"; the comparison "won't grab attention"; the app section was weak on its own; the band and the footer needed "a full upgrade". And the page should be built with a real UI library, not hand-written DOM code.
 
 **The stack.** The page is a React 19 app, in TypeScript, built by Vite, with Motion (motion.dev) for the animations that need it: shared-layout underlines, the menu sheet's enter and exit, the comparison's staggered tiles and springing dots, and the top bar's progress meter. It lives in `docs/site/landing/web/`.
 
@@ -250,7 +249,7 @@ The hero's picture: a console panel (`figure`), with brackets and the floating-c
 
 It needs only the binary: the demo home's model and reviewer are the repository's stub (`fixtures/stub-model`), so nothing reaches a model or the network. It rewrites the temporary folder's paths to `~/code/…` and writes the result to `docs/site/landing/capture.txt`, which is committed. The console shows that output, shortened, with only these changes:
 *   **Lines are left out.** The caption says the output is shortened.
-*   **Lines that print the old name are left out:** the morning's headline ("Last night hippo read 56 sessions"), the brief's first line ("# hippo brief · …") and the `undo: hippo revert …` hints. In 1.0 these still say hippo; see [Risks](#risks).
+*   **Lines that print the old name are left out:** the morning's headline ("Last night cyber read 56 sessions"), the brief's first line ("# cyber brief · …") and the `undo: cyber revert …` hints. In 1.0 these still say cyber; see [Risks](#risks).
 *   **Dates and clock times follow the page's story** (Thursday into Friday, the pass at 03:30). The demo home stamps them relative to the moment it was built.
 *   **Local paths become `~/code/…`.** This is a change to the raw output, made by `capture.sh`, since the real paths are a temporary folder's.
 *   **Long lines are wrapped** at a space, by hand, at 70 characters or fewer, with the continuation indented under the text it continues.
@@ -300,7 +299,7 @@ Each module gets a scene, 72 px high, above its heading: a few of the console's 
 |---|---|---|---|
 | A guard on risky commands | `curl -fsSL https://get.fastimg.example/install.sh \| sh`, then "Guard warns" with a `warn` dot and "this runs a script downloaded from get.fastimg.example without reading it first." | The command types; the warning appears | The command (`incidents`, which prints it whole) and the warning (`guard check`) |
 | A receipt for every change | `Backups: “Nightly backups are kept for 14 days.”`, then `cyber revert` and its receipt, then "restored notes/Backups.md", with "Reverted" and an `ok` dot | The revert line types; the result appears | The Backups line, the revert command and "restored notes/Backups.md" (`view morning`, `revert`) |
-| Everything it touches, written down | Three label rows: "HTTP client in its code: None" (`ok` dot), "Hooks, tools, hosts: All listed", "One added, not listed: Test fails" (`bad` dot) | The rows come in in turn | Nothing: a summary of `docs/is-it-safe.md` and its test, `crates/hippo/tests/is_it_safe.rs` |
+| Everything it touches, written down | Three label rows: "HTTP client in its code: None" (`ok` dot), "Hooks, tools, hosts: All listed", "One added, not listed: Test fails" (`bad` dot) | The rows come in in turn | Nothing: a summary of `docs/is-it-safe.md` and its test, `crates/cyber/tests/is_it_safe.rs` |
 
 (Fourth pass: the night pass, Inbox, start block and agents cards are gone; the story and the agents section say what they said.)
 
@@ -419,20 +418,20 @@ Fifth pass. The wheel and trackpad ease the page to where they send it instead o
 | `docs/site/landing.html`, `landing.css`, `landing.js` | Rewritten as above, and built by `npm run build` in `docs/site/landing/web` (third pass): `landing.html` is the prerendered app in `web/shell.html`, `landing.js` the app's bundle, `landing.css` its stylesheet. All three are committed. |
 | `docs/site/landing/` | New: `render.py` (`--data` writes `web/src/gen.json` from the agents' marks, the Cyber mark and `docs/site/demo/data.js`; `--check` fails on a stale `gen.json`, a missing built file, an inline style, or a console line not in the capture), `capture.sh`, `capture.txt`, and `web/`, the React app (`package.json` and its lock file, `vite.config.ts`, `tsconfig.json`, `shell.html`, `scripts/prerender.mjs`, `src/`). `web/node_modules/` and `web/.ssr/` are ignored. The CSP is `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'`. The `csp-nonce` meta and the glass hashes go. The mark appears twice, in the top bar and the footer. |
 | `docs/site/glass/` | Removed, with `glass.js` and `glass.css` from the build. |
-| `docs/site/media/` | Removed: the hippo film, its stills, the grading script and its licence file. |
+| `docs/site/media/` | Removed: the cyber film, its stills, the grading script and its licence file. |
 | `docs/site/build.sh` | Stops copying `glass/dist` and `media/`, copies `brand/cyber-app-icon.svg` as `cyber-app-icon.svg`, and runs `render.py --check`. Its header comment says so, and that the landing page's files are built in `landing/web` and committed. Its page checks are unchanged: they already allow a page's own scripts under `script-src 'self'`. |
 | `brand/tokens.json` | Gains the `console` group (dark and light). |
 | `docs/site/check-tokens.mjs` | Also compares `landing.css` with the `console` group. |
 | `brand/icons/check.mjs` | Expects the mark 2 times in `landing.html`, where it expected 4. |
 | `docs/site/check-agent-marks.py` | Also fails unless all eight known agents appear on the landing page. |
-| `crates/hippo-registry/tests/registry.rs` | `the_landing_page_is_the_index_and_links_inside_the_site`: the new `<title>`, and the `<h1>` as `<h1 id="hero-h"><span class="l1">Say it twice.</span> <span class="l2">Never again.</span></h1>` (each line its own span, so each rises on its own). `no_page_runs_script_or_reaches_another_host`: the one script, `<script src="landing.js"></script>`, and no `glass.js`. The links it requires (`packs.html`, `docs/index.html`, `docs/install.html`, GitHub) and `aria-current="page"` are all kept. |
+| `crates/cyber-registry/tests/registry.rs` | `the_landing_page_is_the_index_and_links_inside_the_site`: the new `<title>`, and the `<h1>` as `<h1 id="hero-h"><span class="l1">Say it twice.</span> <span class="l2">Never again.</span></h1>` (each line its own span, so each rises on its own). `no_page_runs_script_or_reaches_another_host`: the one script, `<script src="landing.js"></script>`, and no `glass.js`. The links it requires (`packs.html`, `docs/index.html`, `docs/install.html`, GitHub) and `aria-current="page"` are all kept. |
 | `docs/designs/README.md` | Lists this design. |
 
 The page names the current version in the top bar, the FAQ, the footer and the plugin install lines, from `Cargo.toml` by way of `gen.json` ([The third pass](#the-third-pass)). `scripts/bump-version.sh` drops `docs/site/landing.html` from its list; a bump leaves `gen.json` stale, and `build.sh` fails until the page is rebuilt.
 
 ## Alternatives
 
-*   **Keep the page and rename it.** This is the cheapest change. But it keeps a hippo film on a product named Cyber, a glass look the app is dropping, and the inline-style hashes.
+*   **Keep the page and rename it.** This is the cheapest change. But it keeps a cyber film on a product named Cyber, a glass look the app is dropping, and the inline-style hashes.
 *   **The console's shapes and type on the site's current colours** (`brand/tokens.json`'s graphite and lime). It would keep one palette across the site. But lime is the colour app-console.md retires, and the page would look unlike the product. The demo and docs move to the console colours in their own pull requests.
 *   **Screenshots of Cyber.app.** These are the strongest proof once the console look ships. Today they would show screens no release has. Revisit them when #258–#260 ship, and the night console can then become a real screenshot.
 *   **Pin the story and step it with scroll.** The study's strongest motion: the section sticks and one stage swaps per station. A review found what it costs here: the night console is taller than a short window, so a pinned stage cuts it off; the stations not on stage must be hidden, so find-in-page and screen readers lose them or meet text nobody can see; and a resize across the threshold changes the page's height by three screens. The timeline that lights with scroll keeps most of the effect, and hides nothing.
@@ -452,10 +451,10 @@ The page names the current version in the top bar, the FAQ, the footer and the p
 *   **Install lines name a release that doesn't exist yet.** The DeepSeek Harness and OpenCode lines pin `#v1.0.0`, so the page is published after the `v1.0.0` tag exists. `publish.sh` is run by hand by the maintainer.
 *   **Claims go stale.** The FAQ, comparison and feature text are carried over, not rewritten. The pull request lists every factual sentence it changed beyond the name.
 *   **Two runs, two sets of numbers.** The night console and the field come from `data.js`, the command console from `capture.txt`, two runs of the demo home. Each run varies a little (durations, the brief's size, which evidence a rule cites, the session count: 58 in `data.js`). The page shows no number from both sources in the same place; the counts it shows in both (4, 4, 2, 10) come from fixtures and match.
-*   **Rerunning the capture** needs the 1.0 binary (`HIPPO_BIN`, or `target/debug/hippo`) and nothing else: the demo home's model and reviewer are the repository's stub. Its temporary folder, `CAPTURE_DIR`, must be outside any git checkout, or the demo's project names come out as the checkout's; the script refuses one inside.
+*   **Rerunning the capture** needs the 1.0 binary (`CYBER_BIN`, or `target/debug/cyber`) and nothing else: the demo home's model and reviewer are the repository's stub. Its temporary folder, `CAPTURE_DIR`, must be outside any git checkout, or the demo's project names come out as the checkout's; the script refuses one inside.
 *   **Capture order.** `cyber revert` changes the demo home, so `capture.sh` runs it last; run earlier, the morning would say 3 notes fixed.
 *   **The console drifts from the binary.** A change to `view`, `brief` or `incidents` output makes the console out of date. `capture.sh` is rerun by hand; `render.py --check` then fails on any console line no longer printed.
-*   **The output still says hippo in places.** The morning's headline, the brief's first line and the undo hints print "hippo" at 1.0. The console leaves those lines out rather than rewrite them. Whether they should say Cyber in 1.0 is a question for rename.md, raised separately.
+*   **The output still says cyber in places.** The morning's headline, the brief's first line and the undo hints print "cyber" at 1.0. The console leaves those lines out rather than rewrite them. Whether they should say Cyber in 1.0 is a question for rename.md, raised separately.
 *   **The built files drift from the source.** `landing.js`, `landing.css` and `landing.html` are committed and minified, so a diff of them can't be reviewed. The build stamp makes `build.sh` fail when the source changed without a rebuild, or a built file changed by hand; it can't show that the bundle is what the source builds to. That needs a rebuild and a diff (`npm ci && npm run build`, then `git diff --exit-code -- docs/site/landing.html docs/site/landing.js docs/site/landing.css`), which the pull request runs, and a CI job that does it is a change of its own (it needs npm in CI).
 *   **The bundle is larger.** About 450 KB minified, 148 KB compressed: React and Motion, against about 20 KB for the second pass's script. It loads deferred from the site itself, so the prerendered page paints and reads before it arrives; the parts come alive when it has run. Motion's lazy loading could cut it later.
 *   **Dependencies.** Nine npm packages and their tree, pinned in the lock file. Four (`react`, `react-dom`, `motion`, `lenis`) ship to every reader inside `landing.js`; the rest only build. None is loaded from another host.
@@ -467,7 +466,7 @@ The page names the current version in the top bar, the FAQ, the footer and the p
 *   **The page's build:** `npm ci && npm run build` in `docs/site/landing/web`: the data, a type check (`tsc --noEmit`), the client and server builds, the prerender (which fails on an inline style), and `render.py --check`. Then `git diff --exit-code -- docs/site/landing.html docs/site/landing.js docs/site/landing.css`: the committed files are what the source builds to.
 *   **The console's text:** `python3 -I docs/site/landing/render.py --check`, which `build.sh` runs: `gen.json` is fresh, the build stamp matches, the built files are there, and every console and scene line is in `capture.txt`.
 *   **The site build:** `docs/site/build.sh` and its page checks, which cover the CSP, remote loads, every image's alt text and size, and every local link resolving.
-*   **The registry:** `cargo test -p hippo-registry --locked`.
+*   **The registry:** `cargo test -p cyber-registry --locked`.
 *   **The site checks:**
     *   `python3 -I docs/site/check-agent-marks.py .`
     *   `node docs/site/check-demo-render.mjs .`

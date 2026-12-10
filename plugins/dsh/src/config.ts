@@ -5,17 +5,17 @@
  */
 
 export interface Config {
-  /** The hippo binary: a name looked up on PATH (then ~/.local/bin, ~/.cargo/bin), or a path. */
+  /** The cyber binary: a name looked up on PATH (then ~/.local/bin, ~/.cargo/bin), or a path. */
   command: string
-  /** How long one hippo command may run, in milliseconds. */
+  /** How long one cyber command may run, in milliseconds. */
   timeoutMs: number
-  /** Register the hippo_ask and hippo_day tools; their results reach the session's model. */
+  /** Register the cyber_ask and cyber_day tools; their results reach the session's model. */
   tools: boolean
-  /** Run `hippo guard check` before every tool call (warn-only in hippo 0.6). */
+  /** Run `cyber guard check` before every tool call (warn-only in cyber 0.6). */
   guard: boolean
 }
 
-export const defaults: Config = { command: 'hippo', timeoutMs: 10_000, tools: true, guard: false }
+export const defaults: Config = { command: 'cyber', timeoutMs: 10_000, tools: true, guard: false }
 
 interface Issue {
   message: string
@@ -27,13 +27,13 @@ type Result = { value: Config; issues?: undefined } | { issues: Issue[] }
 /** Fill defaults and check each field; an unknown field is an error. */
 export function validate(input: unknown): Result {
   if (input !== undefined && input !== null && (typeof input !== 'object' || Array.isArray(input))) {
-    return { issues: [{ message: 'dsh-plugin-hippo: config must be an object' }] }
+    return { issues: [{ message: 'dsh-plugin-cyber: config must be an object' }] }
   }
   const issues: Issue[] = []
   const value: Config = { ...defaults }
   for (const [key, raw] of Object.entries(input ?? {})) {
     if (raw === undefined) continue
-    const issue = (message: string) => issues.push({ message: `dsh-plugin-hippo: ${key} ${message}`, path: [key] })
+    const issue = (message: string) => issues.push({ message: `dsh-plugin-cyber: ${key} ${message}`, path: [key] })
     if (key === 'command') {
       if (typeof raw === 'string' && raw.trim() !== '') value.command = raw
       else issue('must be a non-empty string')
@@ -57,7 +57,7 @@ export function validate(input: unknown): Result {
 export const Config = {
   '~standard': {
     version: 1 as const,
-    vendor: 'dsh-plugin-hippo',
+    vendor: 'dsh-plugin-cyber',
     validate,
   },
 }

@@ -175,12 +175,12 @@ export function Hero() {
         <div className="hero-c">
           <h1 id="hero-h"><span className="l1">Say it twice.</span> <span className="l2">Never again.</span></h1>
           <p className="lede">Cyber reads every session your coding agents leave on your machine, turns what you had to correct into <b>rules a second model checks</b>, and starts each new session with the notes its task needs.</p>
-          <Cmd id="cmd-hero" lines={[<><P />curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.sh | sh</>]} />
+          <Cmd id="cmd-hero" lines={[<><P />curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/cyber/main/install.sh | sh</>]} />
           <div className="acts">
             <a className="btn lg primary" href="#install">Install <span className="arr" aria-hidden="true">↓</span></a>
             <a className="btn lg" href="docs/index.html">Read the docs <span className="arr" aria-hidden="true">→</span></a>
           </div>
-          <p className="hero-note">macOS or Linux, no sudo. Then <code>cyber setup --yes</code> in your project.<br />Cyber was called hippo; the <code>hippo</code> command keeps working.</p>
+          <p className="hero-note">macOS or Linux, no sudo. Then <code>cyber setup --yes</code> in your project.</p>
         </div>
         <Console />
       </div>

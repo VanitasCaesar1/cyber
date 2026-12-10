@@ -1,6 +1,6 @@
 // Runs the live demo (docs/site/demo/demo.js on docs/site/demo/data.js) in
 // Node with a stub page, for Morning and Brain in dark and light, and fails
-// when an agent hippo knows is drawn without its own mark from
+// when an agent cyber knows is drawn without its own mark from
 // brand/agents/, or when anything is drawn as an agent's letters.
 //
 //   node docs/site/check-demo-render.mjs <repository root>
@@ -16,7 +16,7 @@ import vm from 'node:vm';
 const root = process.argv[2] || '.';
 const read = (p) => readFileSync(join(root, p), 'utf8');
 
-const src = read('crates/hippo-view/src/night/mod.rs');
+const src = read('crates/cyber-view/src/night/mod.rs');
 const block = /pub const KNOWN[^=]*=\s*\[([\s\S]*?)\];/.exec(src);
 const known = block
   ? [...block[1].matchAll(/\("([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"\)/g)].map((m) => ({
@@ -24,7 +24,7 @@ const known = block
     }))
   : [];
 if (known.length < 6) {
-  console.error(`error: could not read KNOWN from hippo-view (found ${known.length})`);
+  console.error(`error: could not read KNOWN from cyber-view (found ${known.length})`);
   process.exit(1);
 }
 const squeeze = (s) => s.replace(/\s+/g, ' ').trim();
@@ -142,14 +142,14 @@ for (const view of ['morning', 'brain']) {
 }
 
 // The demo's port of the arranger lays out the map Rust arranged
-// (data.js's `arranged`, from hippo view map --arrangement) the same.
+// (data.js's `arranged`, from cyber view map --arrangement) the same.
 {
   const ctx = { globalThis: {}, window: {} };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(dataJs, ctx, { filename: 'data.js' });
   vm.runInContext(arrangeJs, ctx, { filename: 'arrange.js' });
-  const D = ctx.window.HIPPO_DEMO, A = ctx.window.HippoArrange;
+  const D = ctx.window.CYBER_DEMO, A = ctx.window.CyberArrange;
   if (!D || !D.arranged || !A) {
     errors.push('arrange: data.js has no arranged map or arrange.js did not load');
   } else {
@@ -169,29 +169,29 @@ for (const view of ['morning', 'brain']) {
     };
     for (const L of ['out', 'mid', 'in']) {
       const d = diff(got[L], D.arranged[L], `arranged.${L}`);
-      if (d) errors.push(`arrange: the demo lays the arranged map out differently from hippo: ${d}`);
+      if (d) errors.push(`arrange: the demo lays the arranged map out differently from cyber: ${d}`);
     }
     const da = diff(got.arrangement, D.arranged.arrangement, 'arrangement');
     if (da) errors.push(`arrange: ${da}`);
-    // Hippo's layout for one view: the same columns, laid out the same.
+    // Cyber's layout for one view: the same columns, laid out the same.
     if (!D.fitted) {
       errors.push('fit: data.js has no fitted map');
     } else {
       const [w, h] = D.fitted.view;
       const arr = A.viewArrangement(D.map, w, h);
       const df = diff(arr, D.fitted.arrangement, 'fitted.arrangement');
-      if (df) errors.push(`fit: the demo chooses other columns than hippo: ${df}`);
+      if (df) errors.push(`fit: the demo chooses other columns than cyber: ${df}`);
       const lay = A.layout(D.map, arr);
       for (const L of ['out', 'mid', 'in']) {
         const d = diff(lay[L], D.fitted[L], `fitted.${L}`);
-        if (d) errors.push(`fit: the demo lays the fitted map out differently from hippo: ${d}`);
+        if (d) errors.push(`fit: the demo lays the fitted map out differently from cyber: ${d}`);
       }
     }
   }
 }
 
-// The demo steps through the zoom table hippo's style holds
-// (hippo_view::night::map::Style::step), and its badges count what its
+// The demo steps through the zoom table cyber's style holds
+// (cyber_view::night::map::Style::step), and its badges count what its
 // status says.
 {
   const ctx = { globalThis: {}, window: {} };
@@ -199,7 +199,7 @@ for (const view of ['morning', 'brain']) {
   vm.createContext(ctx);
   vm.runInContext(dataJs, ctx, { filename: 'data.js' });
   vm.runInContext(arrangeJs, ctx, { filename: 'arrange.js' });
-  const D = ctx.window.HIPPO_DEMO, A = ctx.window.HippoArrange, st = D && D.map && D.map.style;
+  const D = ctx.window.CYBER_DEMO, A = ctx.window.CyberArrange, st = D && D.map && D.map.style;
   if (!st || !Array.isArray(st.steps)) {
     errors.push('zoom: the map has no zoom table (style.steps)');
   } else {
@@ -207,10 +207,10 @@ for (const view of ['morning', 'brain']) {
     const want = [[fit, 1, 0.5], [fit, -1, fit], [1, 1, 1.25], [1, -1, 0.85], [3, 1, 3]];
     for (const [z, dir, to] of want) {
       const got = A.step(st, z, dir, fit);
-      if (Math.abs(got - to) > 1e-6) errors.push(`zoom: one step ${dir > 0 ? 'in' : 'out'} from ${z} goes to ${got}, hippo's style to ${to}`);
+      if (Math.abs(got - to) > 1e-6) errors.push(`zoom: one step ${dir > 0 ? 'in' : 'out'} from ${z} goes to ${got}, cyber's style to ${to}`);
     }
-    if (!/HippoArrange\.step\(/.test(demoJs) || /\* \(act === 'zin' \? 1\.25/.test(demoJs)) {
-      errors.push('zoom: demo.js does not step with HippoArrange.step');
+    if (!/CyberArrange\.step\(/.test(demoJs) || /\* \(act === 'zin' \? 1\.25/.test(demoJs)) {
+      errors.push('zoom: demo.js does not step with CyberArrange.step');
     }
     for (const L of ['out', 'mid', 'in']) {
       const lay = D.map[L];
@@ -274,4 +274,4 @@ if (errors.length) {
   for (const e of [...new Set(errors)]) console.error(`error: ${e}`);
   process.exit(1);
 }
-console.log(`demo render: Morning and Brain, dark and light, ${drawn} agent marks drawn, each its own (brand/agents/), no letters; the arranged and fitted maps laid out as hippo does`);
+console.log(`demo render: Morning and Brain, dark and light, ${drawn} agent marks drawn, each its own (brand/agents/), no letters; the arranged and fitted maps laid out as cyber does`);

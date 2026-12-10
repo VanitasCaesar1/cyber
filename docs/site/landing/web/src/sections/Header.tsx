@@ -116,7 +116,7 @@ export function Header() {
         <nav className="ends" aria-label="Site">
           <a className="lk" href="docs/index.html">Docs</a>
           <a className="lk" href="packs.html">Packs</a>
-          <a className="lk gh" href="https://github.com/VanitasCaesar1/hippo" aria-label={`GitHub, v${V}`}><GitHubIcon /><span className="num" aria-hidden="true">v{V}</span></a>
+          <a className="lk gh" href="https://github.com/VanitasCaesar1/cyber" aria-label={`GitHub, v${V}`}><GitHubIcon /><span className="num" aria-hidden="true">v{V}</span></a>
           <a className="btn primary" href="#install">Install</a>
           <button ref={menuBtn} type="button" className="btn menu" hidden={!mounted} aria-expanded={open} aria-controls="menu-sheet" onClick={() => setOpen((o) => !o)}>
             <span className="vh">{open ? 'Close the menu' : 'Menu'}</span>
@@ -139,7 +139,7 @@ export function Header() {
                 </motion.li>
               ))}
             </ul>
-            <p className="sheet-l"><a href="docs/index.html" onClick={close}>Docs</a><a href="packs.html" onClick={close}>Packs</a><a href="https://github.com/VanitasCaesar1/hippo" onClick={close}>GitHub</a></p>
+            <p className="sheet-l"><a href="docs/index.html" onClick={close}>Docs</a><a href="packs.html" onClick={close}>Packs</a><a href="https://github.com/VanitasCaesar1/cyber" onClick={close}>GitHub</a></p>
           </motion.nav>
         )}
       </AnimatePresence>

@@ -1,5 +1,5 @@
 {
-  "name": "hippo",
+  "name": "cyber",
   "owner": {
     "name": "VanitasCaesar1",
     "url": "https://github.com/VanitasCaesar1"
@@ -7,9 +7,9 @@
   "description": "Cyber for Claude Code: one brain for all your coding agents.",
   "plugins": [
     {
-      "name": "hippo",
+      "name": "cyber",
       "source": "./plugin",
-      "description": "Your notes at session start when Cyber is set up, and /hippo:setup, /hippo:ask and /hippo:day.",
+      "description": "Your notes at session start when Cyber is set up, and /cyber:setup, /cyber:ask and /cyber:day.",
       "category": "productivity"
     }
   ]

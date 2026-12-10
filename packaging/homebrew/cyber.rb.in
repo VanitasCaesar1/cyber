@@ -1,0 +1,52 @@
+# The Homebrew formula for cyber. scripts/release.sh fills the version,
+# URLs and checksums and writes cyber.rb into the dist folder, for a tap.
+class Cyber < Formula
+  desc "One brain for all your coding agents"
+  homepage "https://github.com/VanitasCaesar1/cyber"
+  version "@VERSION@"
+  license "MIT"
+
+  on_macos do
+    on_arm do
+      url "@URL_aarch64-apple-darwin@"
+      sha256 "@SHA_aarch64-apple-darwin@"
+    end
+    on_intel do
+      url "@URL_x86_64-apple-darwin@"
+      sha256 "@SHA_x86_64-apple-darwin@"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "@URL_aarch64-unknown-linux-musl@"
+      sha256 "@SHA_aarch64-unknown-linux-musl@"
+    end
+    on_intel do
+      url "@URL_x86_64-unknown-linux-musl@"
+      sha256 "@SHA_x86_64-unknown-linux-musl@"
+    end
+  end
+
+  def install
+    bin.install "cyber"
+  end
+
+  def caveats
+    <<~EOS
+      `cyber setup` and `cyber hooks install` add cyber's hooks to every
+      Claude Code profile and agent (~/.claude*/settings.json,
+      ~/.codex/hooks.json, ~/.gemini/settings.json, ~/.cursor/hooks.json),
+      naming #{HOMEBREW_PREFIX}/bin/cyber. Before `brew uninstall cyber`, run
+
+        cyber hooks uninstall --all
+
+      or every agent session shows a hook error until those entries are
+      removed.
+    EOS
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/cyber --version")
+  end
+end

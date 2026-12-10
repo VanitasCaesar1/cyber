@@ -1,11 +1,11 @@
 {
-  "name": "hippo",
+  "name": "cyber",
   "interface": {
     "displayName": "Cyber"
   },
   "plugins": [
     {
-      "name": "hippo",
+      "name": "cyber",
       "source": {
         "source": "local",
         "path": "./plugins/codex"

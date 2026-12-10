@@ -2,7 +2,7 @@
  * The plugin's options, from its entry in `opencode.json`:
  * `{ "package": "…", "options": { "tools": false } }`.
  */
-export const defaults = { command: 'hippo', timeoutMs: 10_000, tools: true, guard: false };
+export const defaults = { command: 'cyber', timeoutMs: 10_000, tools: true, guard: false };
 /**
  * Fill defaults and check each option. A wrong or unknown option is
  * reported and its default used, so a typo never stops OpenCode.
@@ -23,7 +23,7 @@ export function readConfig(input) {
             if (typeof raw === 'string' && raw.trim() !== '')
                 config.command = raw;
             else
-                issue('must be a non-empty string; using hippo');
+                issue('must be a non-empty string; using cyber');
         }
         else if (key === 'timeoutMs') {
             if (typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0)

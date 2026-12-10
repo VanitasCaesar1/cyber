@@ -5,8 +5,8 @@
 #
 # target is aarch64-apple-darwin (the default) or x86_64-apple-darwin. It
 # writes Cyber-<version>-<target>-unsigned.zip, and a .sha256 beside it, into
-# $HIPPO_DIST_DIR, else <repository>/../hippo-dist/<version>. The bundle holds
-# the one binary, an Info.plist and the icon (app/hippo-app/assets/Cyber.icns,
+# $CYBER_DIST_DIR, else <repository>/../cyber-dist/<version>. The bundle holds
+# the one binary, an Info.plist and the icon (app/cyber-app/assets/Cyber.icns,
 # made by brand/icons/render.mjs; docs/designs/cyber-mark.md), and no copy of
 # the CLI in 1.0 (docs/designs/desktop.md, "The engine the app uses").
 #
@@ -15,7 +15,7 @@
 #     needs to run the code. It carries no identity and is not notarised, so
 #     the first open needs System Settings > Privacy & Security > Open Anyway
 #     when a browser downloaded the zip. The zip's name ends in -unsigned.
-#   - HIPPO_SIGN_IDENTITY set (a Developer ID Application identity already in
+#   - CYBER_SIGN_IDENTITY set (a Developer ID Application identity already in
 #     a keychain the caller unlocked): signed with it, hardened runtime and a
 #     secure timestamp. The name drops -unsigned. Notarising is not done here
 #     (1.x).
@@ -38,12 +38,12 @@ case $target in aarch64-apple-darwin | x86_64-apple-darwin) ;; *) die "unknown t
 [ "$(uname -s)" = Darwin ] || die "Cyber.app builds on macOS only"
 case $version in *[!0-9A-Za-z.+-]* | "") die "version $version is not a plain version" ;; esac
 
-dist=${HIPPO_DIST_DIR:-$root/../hippo-dist/$version}
+dist=${CYBER_DIST_DIR:-$root/../cyber-dist/$version}
 mkdir -p "$dist"
 dist=$(cd "$dist" && pwd)
 case $dist/ in "$root"/*) die "the dist folder $dist is inside the repository" ;; esac
 
-identity=${HIPPO_SIGN_IDENTITY:--}
+identity=${CYBER_SIGN_IDENTITY:--}
 if [ "$identity" = - ]; then suffix=-unsigned; else suffix=; fi
 name=Cyber-$version-$target$suffix
 
@@ -59,19 +59,19 @@ sha256() {
 # paths out of the binary.
 CARGO_PROFILE_RELEASE_STRIP=symbols
 export CARGO_PROFILE_RELEASE_STRIP
-RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/home --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/rustup --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$root=/hippo"
+RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/home --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/rustup --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$root=/cyber"
 export RUSTFLAGS
 target_dir=${CARGO_TARGET_DIR:-$app_dir/target}
 (cd "$app_dir" && cargo build --release --locked --target "$target")
-bin=$target_dir/$target/release/hippo-app
+bin=$target_dir/$target/release/cyber-app
 [ -x "$bin" ] || die "no binary at $bin"
 
-stage=$(mktemp -d "${TMPDIR:-/tmp}/hippo-app.XXXXXX")
+stage=$(mktemp -d "${TMPDIR:-/tmp}/cyber-app.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 bundle=$stage/Cyber.app
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
-cp "$bin" "$bundle/Contents/MacOS/hippo-app"
-cp "$app_dir/hippo-app/assets/Cyber.icns" "$bundle/Contents/Resources/Cyber.icns"
+cp "$bin" "$bundle/Contents/MacOS/cyber-app"
+cp "$app_dir/cyber-app/assets/Cyber.icns" "$bundle/Contents/Resources/Cyber.icns"
 cat >"$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -79,8 +79,8 @@ cat >"$bundle/Contents/Info.plist" <<PLIST
 <dict>
   <key>CFBundleName</key><string>Cyber</string>
   <key>CFBundleDisplayName</key><string>Cyber</string>
-  <key>CFBundleIdentifier</key><string>dev.hippo.app</string>
-  <key>CFBundleExecutable</key><string>hippo-app</string>
+  <key>CFBundleIdentifier</key><string>dev.cyber.app</string>
+  <key>CFBundleExecutable</key><string>cyber-app</string>
   <key>CFBundleIconFile</key><string>Cyber</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>

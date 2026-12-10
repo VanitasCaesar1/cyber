@@ -1,41 +1,41 @@
 # Contributing
 
-Thanks for looking. Cyber (renamed from hippo; the repository, the crates and the `hippo` binary keep the old name for now, see [`AGENTS.md`](AGENTS.md)) is one person's project. The core, CLI, dreaming, eval and packs are built; a new desktop app is planned for 1.0. What helps most now: packs for the notes your team keeps, adapters for agents Cyber does not read yet, docs that are wrong or unclear, and bug reports from machines that are not mine.
+Thanks for looking. Cyber is one person's project (see [`AGENTS.md`](AGENTS.md)). The core, CLI, dreaming, eval and packs are built; a new desktop app is planned for 1.0. What helps most now: packs for the notes your team keeps, adapters for agents Cyber does not read yet, docs that are wrong or unclear, and bug reports from machines that are not mine.
 
 ## Get it running
 
 You need Rust (the version in `rust-toolchain.toml`) and git. On macOS the synthetic home below also uses the system `sqlite3`.
 
 ```sh
-git clone https://github.com/VanitasCaesar1/hippo
-cd hippo
-cargo build -p hippo
+git clone https://github.com/VanitasCaesar1/cyber
+cd cyber
+cargo build -p cyber
 scripts/first-run-check.sh
 ```
 
-To profile Cyber, build with `cargo build --profile profiling -p hippo`; the [contributing page on the docs site](docs/site/src/contributing.md#profiling) says how to sample it.
+To profile Cyber, build with `cargo build --profile profiling -p cyber`; the [contributing page on the docs site](docs/site/src/contributing.md#profiling) says how to sample it.
 
 `first-run-check.sh` walks a new user's first run on synthetic data in a temporary home and fails on any dead end. It sends nothing anywhere and touches nothing outside its temporary folder.
 
-To poke at Cyber by hand without touching your own agents' history or your own home, point `HOME` and `HIPPO_HOME` at a scratch folder and build a synthetic home there:
+To poke at Cyber by hand without touching your own agents' history or your own home, point `HOME` and `CYBER_HOME` at a scratch folder and build a synthetic home there:
 
 ```sh
 scratch=$(mktemp -d)
-HOME=$scratch HIPPO_BIN=$PWD/target/debug/hippo scripts/demo-home.sh "$scratch/demo"
-export HOME=$scratch HIPPO_HOME=$scratch/demo/home
-target/debug/hippo            # the overview
-target/debug/hippo doctor
-target/debug/hippo recall export
+HOME=$scratch CYBER_BIN=$PWD/target/debug/cyber scripts/demo-home.sh "$scratch/demo"
+export HOME=$scratch CYBER_HOME=$scratch/demo/home
+target/debug/cyber            # the overview
+target/debug/cyber doctor
+target/debug/cyber recall export
 ```
 
-The home's model command is a stub in `fixtures/stub-model/`, so nothing goes to a real model. `cyber ask` still prints its ranked sources; the written answer fails with a stub error, which is expected. Do not run `cyber schedule install` or `cyber hooks install` against a scratch home: they write to launchd and to your real agents' settings (`HIPPO_HOME` moves only Cyber's own files). To try `cyber hooks install`, use `--dry-run`, or point `HOME` (and `CLAUDE_CONFIG_DIR`, `CODEX_HOME`) at a scratch folder as well.
+The home's model command is a stub in `fixtures/stub-model/`, so nothing goes to a real model. `cyber ask` still prints its ranked sources; the written answer fails with a stub error, which is expected. Do not run `cyber schedule install` or `cyber hooks install` against a scratch home: they write to launchd and to your real agents' settings (`CYBER_HOME` moves only Cyber's own files). To try `cyber hooks install`, use `--dry-run`, or point `HOME` (and `CLAUDE_CONFIG_DIR`, `CODEX_HOME`) at a scratch folder as well.
 
 ## Where to start
 
 - **A pack.** A pack lives in your own public GitHub repository, and a pull request here adds one entry file that pins it. Read [`registry/README.md`](registry/README.md) and [Writing a pack](docs/site/src/writing-packs.md). No pack by another author exists yet, so the first one will find the rough edges.
 - **An adapter.** Cyber reads Claude Code and Codex transcripts, DeepSeek Harness (dsh) session logs ([its design](docs/designs/dsh-adapter.md) shows what an adapter decides), OpenCode's database ([its design](docs/designs/opencode-adapter.md) covers a database that holds many sessions), Muse Code session logs ([its design](docs/designs/muse-adapter.md) covers a closed-source tool) and Command Code sessions. Cursor and Gemini folders are detected but not read. Open an issue first to agree on the record shape. A new adapter comes with a redaction test.
 - **Docs.** The docs site's source is [`docs/site/src/`](docs/site/src/SUMMARY.md). If a page says one thing and Cyber does another, that is a bug in one of them.
-- Issues labelled [`good first issue`](https://github.com/VanitasCaesar1/hippo/labels/good%20first%20issue) or [`help wanted`](https://github.com/VanitasCaesar1/hippo/labels/help%20wanted), when there are any.
+- Issues labelled [`good first issue`](https://github.com/VanitasCaesar1/cyber/labels/good%20first%20issue) or [`help wanted`](https://github.com/VanitasCaesar1/cyber/labels/help%20wanted), when there are any.
 
 Read the [roadmap](ROADMAP.md) and [Architecture](docs/site/src/architecture.md) before a larger change.
 
@@ -66,15 +66,15 @@ Open an issue first. A new feature or contract starts as a design doc in [`docs/
 - If a pull request needs another one's code, base it on that branch and say so at the top ("Stacked on #3"). Say when one must merge after another.
 - Fill in the template: what changed and why, the commands you ran, and what you did not verify. A pass on Linux or in CI is not a pass on a Mac with real agents, so say which it was. Link the issue with `Fixes #n` or the design doc.
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked` must pass. CI runs the same commands on Linux and macOS, plus `gitleaks` and `cargo deny check`. If a check fails for a reason unrelated to your change, say so in the pull request.
-- A change to what a new user sees (`cyber` alone, `start`, `init`, `doctor`, errors and empty results) also runs `scripts/first-run-check.sh` after `cargo build -p hippo`.
-- A change to `index.sqlite` (tables, `user_version`, what a binary writes there) also runs `scripts/compat-check.sh <old-hippo> target/debug/hippo` against the latest release's binary: an older Cyber must still read the index. The `compat` workflow runs it on Linux.
+- A change to what a new user sees (`cyber` alone, `start`, `init`, `doctor`, errors and empty results) also runs `scripts/first-run-check.sh` after `cargo build -p cyber`.
+- A change to `index.sqlite` (tables, `user_version`, what a binary writes there) also runs `scripts/compat-check.sh <old-cyber> target/debug/cyber` against the latest release's binary: an older Cyber must still read the index.
 - New adapters include a redaction test. New record formats include a round-trip test.
-- A change that moves the eval numbers updates the pinned lines in `crates/hippo/tests/eval.rs` and says why in the pull request. Answers in `fixtures/eval/set.toml` are never changed to match output.
-- Before merging a change to `crates/hippo-core/packs/core/`, a maintainer runs `cargo run --release -p hippo -- eval fixtures/eval --with-model`, with `model_command` pinned to the latest baseline's `--model`, and compares the `dreaming:` line with that baseline in `docs/eval/`. CI does not measure prompts or personas.
+- A change that moves the eval numbers updates the pinned lines in `crates/cyber/tests/eval.rs` and says why in the pull request. Answers in `fixtures/eval/set.toml` are never changed to match output.
+- Before merging a change to `crates/cyber-core/packs/core/`, a maintainer runs `cargo run --release -p cyber -- eval fixtures/eval --with-model`, with `model_command` pinned to the latest baseline's `--model`, and compares the `dreaming:` line with that baseline in `docs/eval/`. CI does not measure prompts or personas.
 - Add a line under *Unreleased* in [`CHANGELOG.md`](CHANGELOG.md) for anything a user would notice.
 - Answer every review comment with a change or a reason. Pull requests are squash-merged; the squash commit takes the pull request's title and description.
 
-Tags and releases are made by the owner. To prepare one, branch `release/<version>` and run `scripts/bump-version.sh <old> <new>`. It rewrites the version in every file that names it (the manifest, the lock file, the plugin lock files, the docs, `install.sh`, the landing page and the issue template) and leaves `CHANGELOG.md` and the other design docs alone. Then write the CHANGELOG section for the new version and run `scripts/release.sh <new> --no-build`. In every mode, including the tag jobs, it fails when a manifest or a hippo crate in `Cargo.lock` is not the new version. Run by hand as `--no-build` (not in GitHub Actions) it also fails when the CHANGELOG section is missing or has no entries, or when a file outside the CHANGELOG, the lock files, design docs and Rust comments still names the previous version.
+Tags and releases are made by the owner. To prepare one, branch `release/<version>` and run `scripts/bump-version.sh <old> <new>`. It rewrites the version in every file that names it (the manifest, the lock file, the plugin lock files, the docs, `install.sh`, the landing page and the issue template) and leaves `CHANGELOG.md` and the other design docs alone. Then write the CHANGELOG section for the new version and run `scripts/release.sh <new> --no-build`. In every mode, including the tag jobs, it fails when a manifest or a cyber crate in `Cargo.lock` is not the new version. Run by hand as `--no-build` (not in GitHub Actions) it also fails when the CHANGELOG section is missing or has no entries, or when a file outside the CHANGELOG, the lock files, design docs and Rust comments still names the previous version.
 
 ## Style
 

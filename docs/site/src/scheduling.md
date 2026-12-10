@@ -4,8 +4,8 @@ On macOS, `cyber schedule` installs two launchd jobs for the current user. There
 
 | Job label | Runs | When |
 |---|---|---|
-| `dev.hippo.ingest` | `cyber ingest` | Once when loaded, then every `ingest_interval_minutes` (10 by default) |
-| `dev.hippo.dream` | `cyber dream` | Daily at `dream_at` (`03:30` by default). It does not run when loaded. |
+| `dev.cyber.ingest` | `cyber ingest` | Once when loaded, then every `ingest_interval_minutes` (10 by default) |
+| `dev.cyber.dream` | `cyber dream` | Daily at `dream_at` (`03:30` by default). It does not run when loaded. |
 
 Both jobs run at background priority, so they stay out of the way of the agents you are working with. On macOS the job files set `Nice` 10 and `ProcessType` `Background`, which also slows the job's disk and network use and, on Apple silicon, keeps it on the efficiency cores; the model command the dreaming job starts inherits this. A job in the background can take longer when the Mac is busy. Each model call is still stopped after 600 s, or after a runner's [`timeout_secs`](configuration.md).
 
@@ -18,16 +18,16 @@ cyber schedule install
 ```
 
 ```text
-installed /Users/you/Library/LaunchAgents/dev.hippo.ingest.plist
-installed /Users/you/Library/LaunchAgents/dev.hippo.dream.plist
+installed /Users/you/Library/LaunchAgents/dev.cyber.ingest.plist
+installed /Users/you/Library/LaunchAgents/dev.cyber.dream.plist
 ```
 
 For each job, `install` writes `~/Library/LaunchAgents/<label>.plist`, unloads any earlier version, and loads the new one with `launchctl bootstrap gui/<your user id>`. Running it again is safe and is how you apply a changed `ingest_interval_minutes` or `dream_at`.
 
-The jobs run the absolute path of the `hippo` binary (the real file, even when you ran `cyber`) that ran `install`, with the environment of the shell that ran it:
+The jobs run the absolute path of the `cyber` binary that ran `install`, with the environment of the shell that ran it:
 
 - `PATH` and `HOME`, always;
-- `CYBER_HOME` and `HIPPO_HOME`, when either is set, each set to the home in use (so a job finds the same home even after a downgrade), and `CLAUDE_CONFIG_DIR`, when it is set and not empty. launchd starts jobs with almost no environment. Without `CLAUDE_CONFIG_DIR`, the dreaming job's `claude` would use the default profile, which may not be signed in.
+- `CYBER_HOME`, when it is set, set to the home in use, and `CLAUDE_CONFIG_DIR`, when it is set and not empty. launchd starts jobs with almost no environment. Without `CLAUDE_CONFIG_DIR`, the dreaming job's `claude` would use the default profile, which may not be signed in.
 
 Output of both jobs, standard output and standard error, goes to `logs/<label>.log` in your home.
 
@@ -40,8 +40,8 @@ cyber schedule status
 ```
 
 ```text
-dev.hippo.ingest: launchctl print exit status 0
-dev.hippo.dream: launchctl print exit status 0
+dev.cyber.ingest: launchctl print exit status 0
+dev.cyber.dream: launchctl print exit status 0
 ```
 
 `status` prints the exit status of `launchctl print` for each job. 0 means launchd knows the job. Any other number means it does not. `cyber doctor` has a `launchd` row that warns when either job's file is missing from `~/Library/LaunchAgents` or was written by an older Cyber, and is a problem when launchd cannot start a job.
@@ -68,12 +68,12 @@ It sends one word through `model_command` and reports a model that is signed out
 
 If your workspace or your transcripts are on an external volume, macOS asks the first time a launchd job reads them: access to "files on a removable volume". Until someone answers, that run waits, and no other ingest starts, because ingest holds a lock. `cyber doctor` then reports a stale index and says a launchd job may be waiting on this prompt.
 
-macOS stores the answer for the binary's path: a rebuilt `~/.cargo/bin/hippo` runs without asking again, but installing to a new path may ask again.
+macOS stores the answer for the binary's path: a rebuilt `~/.cargo/bin/cyber` runs without asking again, but installing to a new path may ask again.
 
 To get the prompt while you are at the Mac, run:
 
 ```sh
-launchctl kickstart gui/$UID/dev.hippo.ingest
+launchctl kickstart gui/$UID/dev.cyber.ingest
 ```
 
 and click Allow.
@@ -82,4 +82,4 @@ and click Allow.
 
 On Linux and other systems, `cyber schedule install` writes nothing. It prints, for the same two jobs, a crontab block to add with `crontab -e` and a systemd user timer pair (a `.service` and a `.timer` for each job, to save under `~/.config/systemd/user/`), with the commands that enable the timers. Choose one. Both lower the jobs' priority: the systemd services get `Nice=10`, best-effort IO at its lowest priority and `CPUWeight=20`, and the cron lines run the job under `nice -n 10` (and `ionice -c2 -n7` on Linux, which is not on every system). On Linux these weigh the job against other processes in its own group, so they do less than macOS's background mode. The jobs use the same binary path, environment, interval, time and log files as on macOS, and `--job ingest` or `--job dream` prints one job only. Without a notes folder it prints the ingest job only.
 
-`cyber schedule status` prints the commands that check cron and systemd, `crontab -l | grep cyber` and `systemctl --user list-timers 'hippo-*'`, because Cyber cannot see them. `cyber schedule uninstall` prints the commands that remove what you added. All three exit 0. Off macOS, `cyber doctor` cannot see cron or systemd either: an index older than three ingest intervals is a warning that names `cyber schedule`, not a problem.
+`cyber schedule status` prints the commands that check cron and systemd, `crontab -l | grep cyber` and `systemctl --user list-timers 'cyber-*'`, because Cyber cannot see them. `cyber schedule uninstall` prints the commands that remove what you added. All three exit 0. Off macOS, `cyber doctor` cannot see cron or systemd either: an index older than three ingest intervals is a warning that names `cyber schedule`, not a problem.

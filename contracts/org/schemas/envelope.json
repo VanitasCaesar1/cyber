@@ -41,8 +41,8 @@
     "request_id": {
       "$ref": "common.json#/$defs/ulid"
     },
-    "hippo_version": {
-      "$ref": "common.json#/$defs/hippo_version"
+    "cyber_version": {
+      "$ref": "common.json#/$defs/cyber_version"
     }
   },
   "required": [
@@ -56,7 +56,7 @@
     "author",
     "via",
     "drafted_by",
-    "hippo_version"
+    "cyber_version"
   ],
   "allOf": [
     {
@@ -97,7 +97,7 @@
       },
       "then": {
         "properties": {
-          "hippo_version": {
+          "cyber_version": {
             "type": "string",
             "pattern": "^hub-"
           }
@@ -105,7 +105,7 @@
       },
       "else": {
         "properties": {
-          "hippo_version": {
+          "cyber_version": {
             "not": {
               "type": "string",
               "pattern": "^hub-"

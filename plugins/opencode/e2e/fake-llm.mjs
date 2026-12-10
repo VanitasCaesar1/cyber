@@ -5,8 +5,8 @@
 //
 // The script, decided from the request alone:
 //   - a request without tools (a title, a summary): a short plain answer;
-//   - no tool result yet: call hippo_ask;
-//   - one tool result: call hippo_day for the day the synthetic history is on;
+//   - no tool result yet: call cyber_ask;
+//   - one tool result: call cyber_day for the day the synthetic history is on;
 //   - two or more: a final answer that quotes both results' first lines.
 //
 // Usage: FAKE_LLM_LOG=requests.jsonl node fake-llm.mjs [port]
@@ -22,11 +22,11 @@ const question = process.env.FAKE_LLM_QUESTION ?? 'what thumbnail sizes do we ma
 function reply(body) {
   const messages = body.messages ?? []
   const results = messages.filter(m => m.role === 'tool')
-  if (!Array.isArray(body.tools) || body.tools.length === 0) return { text: 'hippo plugin check' }
-  if (results.length === 0) return { call: { name: 'hippo_ask', arguments: { question } } }
-  if (results.length === 1) return { call: { name: 'hippo_day', arguments: { date: day } } }
+  if (!Array.isArray(body.tools) || body.tools.length === 0) return { text: 'cyber plugin check' }
+  if (results.length === 0) return { call: { name: 'cyber_ask', arguments: { question } } }
+  if (results.length === 1) return { call: { name: 'cyber_day', arguments: { date: day } } }
   const first = m => String(typeof m.content === 'string' ? m.content : m.content?.map(c => c.text ?? '').join('')).split('\n')[0]
-  return { text: `Done. hippo_ask said: ${first(results[0])} | hippo_day said: ${first(results[1])}` }
+  return { text: `Done. cyber_ask said: ${first(results[0])} | cyber_day said: ${first(results[1])}` }
 }
 
 function chunk(id, model, delta, finish = null, usage) {

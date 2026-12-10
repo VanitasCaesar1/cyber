@@ -13,16 +13,16 @@ At a session's first prompt, an arm is drawn only when all of these hold, each k
 1.  The holdout is on.
 2.  A default applies: the first prompt names no chip, and the session has a default.
 3.  The default's chip would be delivered: it exists, fits the cap and can be read.
-4.  The agent is Claude Code (a profile with hippo's prompt hook) or Codex. Gemini CLI's default picks get the chip and no arm.
+4.  The agent is Claude Code (a profile with cyber's prompt hook) or Codex. Gemini CLI's default picks get the chip and no arm.
 5.  The session is new: it has a real session id and no chip state. A resumed session that finds no state settles as `resumed` and gets no arm.
-6.  It isn't a program's run, where the hook can tell: hippo's own runs, sub-agents, and a Claude Code session whose `CLAUDE_CODE_ENTRYPOINT` starts with `sdk-` get no arm. Runs the hook can't tell get an arm and are left out of the comparison by the rollup (below).
+6.  It isn't a program's run, where the hook can tell: cyber's own runs, sub-agents, and a Claude Code session whose `CLAUDE_CODE_ENTRYPOINT` starts with `sdk-` get no arm. Runs the hook can't tell get an arm and are left out of the comparison by the rollup (below).
 
 A chip the person names with a `chip:` line is never held out.
 
 ### The assignment
 
-*   **The arm:** `holdout` when the first 8 bytes of `SHA-256("hippo-scorecard-1" ‖ session id)`, read as a big-endian number, are even; `chip` otherwise. The session id is the one the hook log records.
-*   **The salt** is the string `hippo-scorecard-1`. It is public, and so is every arm: anyone can recompute each one from the hook log.
+*   **The arm:** `holdout` when the first 8 bytes of `SHA-256("cyber-scorecard-1" ‖ session id)`, read as a big-endian number, are even; `chip` otherwise. The session id is the one the hook log records.
+*   **The salt** is the string `cyber-scorecard-1`. It is public, and so is every arm: anyone can recompute each one from the hook log.
 *   **One in two, fixed.** The setting is a switch, not a rate.
 
 ### Who is compared
@@ -64,7 +64,7 @@ Counts are recomputed whenever they are read, so a change to `detect::correction
 
 The outcome is the second row. With μ = 0.190 and σ²/μ = 1.97, σ²/μ² = 1.97/0.190 = 10.38, and 10.38 × (2/n) ≤ 0.1741² = 0.0303 gives n ≥ 10.38 × 2 × 32.99 ≈ **686 compared sessions per arm**, about 1,372 in all. If every one of the 182 eligible sessions a week got an arm, that would take about 7.5 weeks. To reach 1,372 within the window's 16 weeks, at least 86 a week must, which is 47% of them.
 
-These figures were counted over the maintainer's own index with a throwaway read-only program; `hippo stats scorecard --baseline` reproduces them for a past range, and refuses a range that reaches into an open window.
+These figures were counted over the maintainer's own index with a throwaway read-only program; `cyber stats scorecard --baseline` reproduces them for a past range, and refuses a range that reaches into an open window.
 
 ## Before the window opens
 
@@ -76,7 +76,7 @@ The window also opens only after the rename's build is installed (it doesn't mov
 
 Fixed now, copied word for word from [scorecard.md](../designs/scorecard.md#the-rule).
 
-1.  **The window opens** on the day the maintainer turns the holdout on (`hippo config set scorecard_holdout on --yes`). That is after the rename's build is installed (it doesn't move the home), after chips.md's rollout has every profile and Codex on the base, and after the week with at least 86 eligible default picks ([above](#before-the-window-opens)). The day and the counting commit are recorded in `docs/eval/installs.md`.
+1.  **The window opens** on the day the maintainer turns the holdout on (`cyber config set scorecard_holdout on --yes`). That is after the rename's build is installed (it doesn't move the home), after chips.md's rollout has every profile and Codex on the base, and after the week with at least 86 eligible default picks ([above](#before-the-window-opens)). The day and the counting commit are recorded in `docs/eval/installs.md`.
 2.  **Weekly checks,** every seven days from the opening, look only at counts and the pooled SE ([How many sessions](#how-many-sessions)). No ratio between the arms is computed before the verdict is due.
 3.  **The verdict is due** at the first weekly check at or after day 28 where the pooled SE is at most 0.1741.
 4.  **Not decided,** and chips stay as they are, when any of these holds:
@@ -84,7 +84,7 @@ Fixed now, copied word for word from [scorecard.md](../designs/scorecard.md#the-
     *   More than 20% of the holdout arm's compared sessions are crossovers: the holdout didn't hold.
     *   The labelled sample fails ([Labelling](#labelling)).
     *   The holdout was turned off and on again inside the window more than once, or once without a stated technical reason.
-    *   A build installed during the window changed the counter (`crates/hippo-core/src/lessons/detect.rs`) or where the home lives (1.x's home merge). Both wait for the verdict; one that can't is installed only after the window is closed and reported.
+    *   A build installed during the window changed the counter (`crates/cyber-core/src/lessons/detect.rs`) or where the home lives (1.x's home merge). Both wait for the verdict; one that can't is installed only after the window is closed and reported.
 
     Every window, abandoned or not, is reported. A "not decided" can be run again once, with a new window.
 5.  **Chips stay** when the verdict is due, none of item 4 holds, and the outcome's ratio over every compared session, crossovers included, chip over holdout, is 0.80 or less.
@@ -134,7 +134,7 @@ The maintainer can change any of these until the window opens, which is when thi
 3.  **Resampling.** The balance check uses 10,000 bootstrap resamples by session, within each arm, with the seed. The 97.5% interval is the 1.25th to the 98.75th percentile of the resampled differences.
 4.  **The pooled SE** is the design's: SE = √(σ²/μ² × (1/n₁ + 1/n₀)), with μ and σ² the mean and the sample variance (denominator n − 1) of the outcome over the pooled compared sessions of both arms, and n₁ and n₀ the compared sessions in the chip and holdout arms. It uses no per-arm mean or variance, so the weekly checks show no number that reveals which arm is ahead ([Blinding](#blinding)). With equal arms, 1/n₁ + 1/n₀ = 2/n, which is the planning arithmetic above (σ²/μ² × 2/n). The SE is the same at the weekly checks and in the report.
 5.  **The 80% interval** of the ratio is exp(ln ratio ± 1.2816 × SE), with that SE. At SE = 0.1741 around a ratio of 1 it reaches down to exp(−0.2231) = 0.80, as the rule says. **The precision-adjusted ratio**, reported only and deciding nothing, is (m_c × p_c) / (m_h × p_h), where m is each arm's mean outcome and p is each arm's labelled precision (the share of its counted corrections labelled real).
-6.  **A stated technical reason** (rule, item 4) for turning the holdout off and on again is a hippo defect or a data-loss fix, recorded in [`installs.md`](installs.md) with a link to its issue or pull request. It is never a reason drawn from the arms' results.
+6.  **A stated technical reason** (rule, item 4) for turning the holdout off and on again is a cyber defect or a data-loss fix, recorded in [`installs.md`](installs.md) with a link to its issue or pull request. It is never a reason drawn from the arms' results.
 7.  **Days and weeks.** Days are UTC days. Weeks are ISO weeks, Monday 00:00 UTC to Sunday 24:00 UTC.
 8.  **Amendment.** Once a window opens, this file is never edited. A re-run window ([the rule](#the-rule), item 4) gets a new file, `scorecard-method-2.md`, merged before that window opens.
 
@@ -143,7 +143,7 @@ The maintainer can change any of these until the window opens, which is when thi
 The person is also the labeller, so the result must not be visible before the verdict is due.
 
 *   **Held back by the code:** `stats scorecard` shows no mean, correction count or ratio per arm while the window runs; `--baseline` refuses a range that reaches into an open window; the labelling file holds no session ids.
-*   **Not held back:** each session's arm is in its chip state, its hook-log lines, `hippo xray` and the desktop app's search results, and the person can read their own sessions. Hiding those would hide what chips.md shows about every session.
+*   **Not held back:** each session's arm is in its chip state, its hook-log lines, `cyber xray` and the desktop app's search results, and the person can read their own sessions. Hiding those would hide what chips.md shows about every session.
 *   **So the rest rests on the maintainer's restraint:** not reading arms against corrections during the window, and not looking up a labelled session. The report states that it held, or what was seen.
 
 ## Recorded before the window opens
@@ -156,5 +156,5 @@ These are measurements the design says this file records. Each is filled in by t
 | The `source` of a Codex fork's start, and, if it is `startup`, that a Codex fork can't be told from a new session at the hook, so the report counts Codex default picks whose index shows replayed turns, in each arm | Scorecard PR 2's setup-e2e case | |
 | Whether `CLAUDE_CODE_ENTRYPOINT` reaches the hook | Scorecard PR 3's setup-e2e case | |
 | How often the agent asks for a chip anyway under the holdout note | chips.md's eval harness, `held-out` arm (Scorecard PR 3 adds it) | |
-| The week's eligible default picks with the holdout off (`no_arm`), at least 86 to open | `hippo stats scorecard` | |
+| The week's eligible default picks with the holdout off (`no_arm`), at least 86 to open | `cyber stats scorecard` | |
 | The window's opening day and the counting commit | [`installs.md`](installs.md), row W | |

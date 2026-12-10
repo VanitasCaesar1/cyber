@@ -1,12 +1,12 @@
 /**
- * hippo's guard in dsh (`guard: true`): before every tool call, the plugin
- * runs `hippo guard check --agent dsh` with the call on standard input
+ * cyber's guard in dsh (`guard: true`): before every tool call, the plugin
+ * runs `cyber guard check --agent dsh` with the call on standard input
  * (docs/designs/guard.md). A refusal becomes dsh's `deny`; a warning lets
  * the call run and goes to the model with the call's result, and to dsh's
- * log. In hippo 0.6 only hippo's self-protection rules refuse; everything
+ * log. In cyber 0.6 only cyber's self-protection rules refuse; everything
  * else warns.
  *
- * When hippo cannot answer (missing, failing, too slow), the call goes on,
+ * When cyber cannot answer (missing, failing, too slow), the call goes on,
  * unless `guard/compiled.json` in the home says `fail = "closed"`.
  */
 import { execFile } from 'node:child_process';
@@ -14,10 +14,10 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { resolveCommand, resolveHome, searchPath } from "./hippo.js";
-/** hippo's guard timeout is its own; this is the backstop. */
+import { resolveCommand, resolveHome, searchPath } from "./cyber.js";
+/** cyber's guard timeout is its own; this is the backstop. */
 const BACKSTOP_MS = 5_000;
-/** `fail` in the compiled rules: `closed` refuses a call hippo could not check. */
+/** `fail` in the compiled rules: `closed` refuses a call cyber could not check. */
 export function failMode(env = process.env, home = homedir()) {
     try {
         const compiled = JSON.parse(readFileSync(join(resolveHome(env, home).path, 'guard', 'compiled.json'), 'utf8'));
@@ -31,13 +31,13 @@ function failed(why) {
     if (failMode() === 'closed') {
         return {
             decision: 'block',
-            reason: `hippo guard could not check this call (${why}) and fail = "closed", so it is refused. Tell the person.`,
+            reason: `cyber guard could not check this call (${why}) and fail = "closed", so it is refused. Tell the person.`,
             failed: why,
         };
     }
     return { decision: 'none', failed: why };
 }
-/** Run `hippo guard check --agent dsh` on one call. */
+/** Run `cyber guard check --agent dsh` on one call. */
 export function checkCall(config, call, cwd) {
     return new Promise(resolve => {
         const child = execFile(resolveCommand(config.command), ['guard', 'check', '--agent', 'dsh'], {
@@ -74,7 +74,7 @@ export function guardMessage(reason) {
         id: randomUUID(),
         role: 'user',
         content: [{ type: 'text', text: `<system-reminder>\n${safe}\n</system-reminder>` }],
-        source: { kind: 'hippo-guard' },
+        source: { kind: 'cyber-guard' },
     };
 }
 /** Add the guard's two listeners to `ctx`. */
@@ -90,9 +90,9 @@ export function addGuard(ctx, config) {
             headless: false,
         }, cwd);
         if (answer.failed !== undefined)
-            ctx.logger.warn(`hippo guard: ${answer.failed}`);
+            ctx.logger.warn(`cyber guard: ${answer.failed}`);
         if (answer.decision === 'block')
-            return { kind: 'deny', reason: answer.reason ?? 'hippo guard refused this call' };
+            return { kind: 'deny', reason: answer.reason ?? 'cyber guard refused this call' };
         if (answer.decision === 'ask')
             return { kind: 'ask', reason: answer.reason };
         if (answer.decision === 'warn' && answer.reason) {

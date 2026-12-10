@@ -1,5 +1,5 @@
 {
-  "protocol": "HIPPO_V1",
+  "protocol": "CYBER_V1",
   "id": "01J000000000000000000000N3",
   "brain": "team:platform",
   "seq": 9,
@@ -9,7 +9,7 @@
   "author": "01J000000000000000000000D1",
   "via": "hub",
   "drafted_by": "agent",
-  "hippo_version": "hub-0.1.0",
+  "cyber_version": "hub-0.1.0",
   "path": "leaked.md",
   "deleted": false,
   "purged": {

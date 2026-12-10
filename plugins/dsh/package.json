@@ -1,19 +1,19 @@
 {
-  "name": "dsh-plugin-hippo",
+  "name": "dsh-plugin-cyber",
   "version": "1.0.0",
   "description": "Cyber for DeepSeek Harness (dsh): Cyber's start block in each new session, and tools to search past agent sessions and show a day's work.",
   "keywords": [
     "dsh-plugin",
     "deepseek-harness",
-    "hippo",
+    "cyber",
     "memory",
     "context",
     "notes"
   ],
-  "homepage": "https://github.com/VanitasCaesar1/hippo/tree/main/plugins/dsh",
+  "homepage": "https://github.com/VanitasCaesar1/cyber/tree/main/plugins/dsh",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/VanitasCaesar1/hippo.git",
+    "url": "git+https://github.com/VanitasCaesar1/cyber.git",
     "directory": "plugins/dsh"
   },
   "license": "MIT",

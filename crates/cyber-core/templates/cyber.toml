@@ -1,0 +1,26 @@
+# cyber workspace settings, written by `cyber init`.
+# The keys are described at https://vanitascaesar1.github.io/cyber/docs/configuration.html
+# Paths are relative to the workspace.
+
+# Names this workspace's accepted security settings on each machine.
+# Written once; do not change it.
+# `workspace_id`
+workspace_id = "{{workspace_id}}"
+
+# `notes_dir` (required)
+notes_dir = "{{notes_dir}}"
+
+# `entry_note` (required)
+entry_note = "{{entry_note}}"
+
+# `required_notes` (`[]`)
+required_notes = []
+
+# `budget_bytes` (25600)
+budget_bytes = 25600
+
+# `log_path` (`"<notes_dir>/Session log.md"`)
+log_path = "{{notes_dir}}/Session log.md"
+
+# `sample_tasks` (`[]`)
+sample_tasks = []

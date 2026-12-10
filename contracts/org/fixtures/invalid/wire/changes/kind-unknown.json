@@ -5,7 +5,7 @@
     {
       "kind": "plan",
       "record": {
-        "protocol": "HIPPO_V1",
+        "protocol": "CYBER_V1",
         "id": "01J000000000000000000000N1",
         "brain": "team:platform",
         "seq": 1,
@@ -15,7 +15,7 @@
         "author": "01J00000000000000000000051",
         "via": "cli",
         "drafted_by": "person",
-        "hippo_version": "0.9.0",
+        "cyber_version": "0.9.0",
         "path": "webhooks/retries.md",
         "deleted": false,
         "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds hippo's release binaries and publishes nothing.
+# Builds cyber's release binaries and publishes nothing.
 #
 #   scripts/release.sh <version> [target]…
 #   scripts/release.sh <version> --no-build    # the preflight: check every place the version
@@ -8,18 +8,17 @@
 # Targets: aarch64-apple-darwin and x86_64-apple-darwin (built on macOS with
 # cargo), x86_64-unknown-linux-musl and aarch64-unknown-linux-musl (static,
 # built with cargo zigbuild, which needs zig on PATH). All four when none is
-# named. For each target it writes hippo-<version>-<target>.tar.gz (a
-# folder of that name holding hippo, cyber (a symbolic link to hippo), LICENSE
-# and README.md) and a .sha256
-# beside it, into $HIPPO_DIST_DIR, else <repository>/../hippo-dist/<version>.
+# named. For each target it writes cyber-<version>-<target>.tar.gz (a
+# folder of that name holding cyber, LICENSE and README.md) and a .sha256
+# beside it, into $CYBER_DIST_DIR, else <repository>/../cyber-dist/<version>.
 # When all four tarballs are there, it fills the Homebrew formula
-# (packaging/homebrew/hippo.rb.in) into the same folder.
+# (packaging/homebrew/cyber.rb.in) into the same folder.
 
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 all="aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-musl aarch64-unknown-linux-musl"
-repo=https://github.com/VanitasCaesar1/hippo
+repo=https://github.com/VanitasCaesar1/cyber
 
 die() {
   echo "release.sh: $*" >&2
@@ -60,15 +59,15 @@ if [ -f "$opencode_plugin" ]; then
   [ "$version" = "$ov" ] || die "version $version is not the OpenCode plugin's ($ov in plugins/opencode/package.json)"
 fi
 # The docs name the version in two places; both must be this release's.
-grep -qx "hippo $version" "$root/docs/site/src/install.md" || die "install.md's sample --version output is not hippo $version"
+grep -qx "cyber $version" "$root/docs/site/src/install.md" || die "install.md's sample --version output is not cyber $version"
 grep -q "at version $version\." "$root/docs/site/src/limits.md" || die "limits.md does not say version $version"
-# The release builds use --locked, so hippo's own entries in the lock file
+# The release builds use --locked, so cyber's own entries in the lock file
 # must be this version. Checked by name, offline: a lock file nobody
 # regenerated fails here, before the tag, not in the tag build.
 for lock in Cargo.lock app/Cargo.lock; do
   [ -f "$root/$lock" ] || continue
-  bad=$(V=$version perl -0ne 'while (/\nname = "(hippo[-a-z]*)"\nversion = "([^"]+)"/g) { print "$1 $2\n" if $2 ne $ENV{V} }' "$root/$lock")
-  [ -z "$bad" ] || { echo "$bad" >&2; die "$lock names the hippo crates above at the wrong version (want $version; run scripts/bump-version.sh)"; }
+  bad=$(V=$version perl -0ne 'while (/\nname = "(cyber[-a-z]*)"\nversion = "([^"]+)"/g) { print "$1 $2\n" if $2 ne $ENV{V} }' "$root/$lock")
+  [ -z "$bad" ] || { echo "$bad" >&2; die "$lock names the cyber crates above at the wrong version (want $version; run scripts/bump-version.sh)"; }
 done
 # The preflight is `--no-build` run by a person. The tag jobs in release.yml
 # (GITHUB_ACTIONS is set) keep the equality checks above and skip what follows:
@@ -81,7 +80,7 @@ if [ "$build" = no ] && [ -z "${GITHUB_ACTIONS:-}" ] && [ -f "$changelog" ]; the
   entries=$(awk -v h="## [$version]" 'index($0, h) == 1 { on = 1; next } /^## \[/ { on = 0 } on && /^- /' "$changelog" | wc -l | tr -d ' ')
   [ "$entries" -gt 0 ] || die "the CHANGELOG.md section for $version has no entries"
   # The version before this one is the next heading down. No file outside
-  # CHANGELOG.md, the lock files (their hippo crates are checked above by name;
+  # CHANGELOG.md, the lock files (their cyber crates are checked above by name;
   # the pathspec skips them because a third-party crate may share the number)
   # and the allowed cases below may still name it as a whole version;
   # scripts/bump-version.sh moves them all.
@@ -94,17 +93,13 @@ if [ "$build" = no ] && [ -z "${GITHUB_ACTIONS:-}" ] && [ -f "$changelog" ]; the
         # (the two plugin designs show an install pin, which is bumped), and a
         # Rust comment that says since when something is so.
         next if m{^docs/designs/(?!(?:dsh|opencode)-plugin\.md:)};
-        # The 1.0 plan names the release its baseline is measured on, and the
-        # compat workflow pins the binaries of older releases to test against.
+        # The 1.0 plan names the release its baseline is measured on.
         next if m{^docs/plan-1\.0\.md:};
-        next if m{^\.github/workflows/compat\.yml:};
         next if m{^[^:]+\.rs:[0-9]+:\s*//};
-        # 1.0 can be rolled back to the last 0.x release, and a test, a script or a page says
-        # so by name: the install script and its tests, the rollback docs and
-        # the doctor warning, and the compat and setup checks. The sample writer
+        # The compat and setup checks name older releases, the sample writer
         # version in the org contract fixtures is data, and one pack has a test
         # note that names that number for a dependency of its own.
-        next if m{^(?:install\.sh|README\.md|ROADMAP\.md|scripts/(?:compat-check|setup-e2e/run)\.sh|docs/site/src/(?:install|commands)\.md|crates/hippo/tests/rename_upgrade\.rs|crates/hippo-core/src/doctor/security\.rs):};
+        next if m{^scripts/(?:compat-check|setup-e2e/run)\.sh:};
         next if m{^(?:contracts/org/fixtures|packs/dependency-changes/tests)/};
         print' | cut -c1-160 || true)
     if [ -n "$stale" ]; then
@@ -114,7 +109,7 @@ if [ "$build" = no ] && [ -z "${GITHUB_ACTIONS:-}" ] && [ -f "$changelog" ]; the
   fi
 fi
 
-dist=${HIPPO_DIST_DIR:-$root/../hippo-dist/$version}
+dist=${CYBER_DIST_DIR:-$root/../cyber-dist/$version}
 mkdir -p "$dist"
 dist=$(cd "$dist" && pwd)
 case $dist/ in "$root"/*) die "the dist folder $dist is inside the repository" ;; esac
@@ -127,20 +122,6 @@ sha256() {
   fi
 }
 
-# check_link <tarball> <folder>: unpacking it leaves `cyber` a symbolic link
-# to the file `hippo` beside it, which is a plain file.
-check_link() {
-  unpacked=$(mktemp -d "${TMPDIR:-/tmp}/hippo-release-check.XXXXXX")
-  tar -xzf "$1" -C "$unpacked"
-  if [ -L "$unpacked/$2/cyber" ] && [ "$(readlink "$unpacked/$2/cyber")" = hippo ] &&
-    [ -f "$unpacked/$2/hippo" ] && [ ! -L "$unpacked/$2/hippo" ]; then
-    rm -rf "$unpacked"
-  else
-    rm -rf "$unpacked"
-    die "$1 does not hold cyber as a link to hippo"
-  fi
-}
-
 if [ "$build" = yes ]; then
   target_dir=${CARGO_TARGET_DIR:-$root/target}
   # Strip symbols from the release binary; nothing else about the profile changes.
@@ -149,35 +130,31 @@ if [ "$build" = yes ]; then
   # Keep the build machine's paths out of the binary (panic messages carry
   # source paths). With several matches rustc uses the last, so the most
   # specific prefix comes last. Paths with spaces are not supported here.
-  RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/home --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/rustup --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$root=/hippo"
+  RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/home --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/rustup --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$root=/cyber"
   export RUSTFLAGS
   for t in $targets; do
     case " $all " in *" $t "*) ;; *) die "unknown target $t (one of: $all)" ;; esac
     case $t in
       *-apple-darwin)
         [ "$(uname -s)" = Darwin ] || die "$t builds on macOS only"
-        (cd "$root" && cargo build --release --locked -p hippo --target "$t")
+        (cd "$root" && cargo build --release --locked -p cyber --target "$t")
         ;;
       *-linux-musl)
         command -v cargo-zigbuild >/dev/null 2>&1 || die "$t needs cargo-zigbuild (cargo install --locked cargo-zigbuild)"
         command -v zig >/dev/null 2>&1 || die "$t needs zig on PATH (https://ziglang.org/download/)"
-        (cd "$root" && cargo zigbuild --release --locked -p hippo --target "$t")
+        (cd "$root" && cargo zigbuild --release --locked -p cyber --target "$t")
         ;;
     esac
-    bin=$target_dir/$t/release/hippo
+    bin=$target_dir/$t/release/cyber
     [ -x "$bin" ] || die "no binary at $bin"
-    name=hippo-$version-$t
-    stage=$(mktemp -d "${TMPDIR:-/tmp}/hippo-release.XXXXXX")
+    name=cyber-$version-$t
+    stage=$(mktemp -d "${TMPDIR:-/tmp}/cyber-release.XXXXXX")
     mkdir "$stage/$name"
-    cp "$bin" "$stage/$name/hippo"
-    # `cyber` is a link to the real hippo (docs/designs/rename.md, The link);
-    # tar keeps it as one. It is never a copy.
-    ln -s hippo "$stage/$name/cyber"
+    cp "$bin" "$stage/$name/cyber"
     cp "$root/LICENSE" "$root/README.md" "$stage/$name/"
     # COPYFILE_DISABLE keeps macOS's tar from adding ._ files.
     (cd "$stage" && COPYFILE_DISABLE=1 tar -czf "$dist/$name.tar.gz" "$name")
     rm -rf "$stage"
-    check_link "$dist/$name.tar.gz" "$name"
     (cd "$dist" && sha256 "$name.tar.gz" >"$name.tar.gz.sha256")
     echo "wrote $dist/$name.tar.gz ($(wc -c <"$bin" | tr -d ' ') bytes unpacked)"
   done
@@ -186,7 +163,7 @@ fi
 # The Homebrew formula, once all four are there.
 missing=
 for t in $all; do
-  [ -f "$dist/hippo-$version-$t.tar.gz.sha256" ] || missing="$missing $t"
+  [ -f "$dist/cyber-$version-$t.tar.gz.sha256" ] || missing="$missing $t"
 done
 if [ -n "$missing" ]; then
   echo "formula not written: no tarball yet for$missing"
@@ -194,13 +171,12 @@ if [ -n "$missing" ]; then
 fi
 script=
 for t in $all; do
-  hash=$(cut -d ' ' -f 1 "$dist/hippo-$version-$t.tar.gz.sha256")
-  url=$repo/releases/download/v$version/hippo-$version-$t.tar.gz
+  hash=$(cut -d ' ' -f 1 "$dist/cyber-$version-$t.tar.gz.sha256")
+  url=$repo/releases/download/v$version/cyber-$version-$t.tar.gz
   script="$script s|@URL_$t@|$url|; s|@SHA_$t@|$hash|;"
 done
-sed -e "s|@VERSION@|$version|g;$script" "$root/packaging/homebrew/hippo.rb.in" >"$dist/hippo.rb"
-if grep -q '@[A-Z_]*[a-z0-9_-]*@' "$dist/hippo.rb"; then
-  die "a placeholder is left in $dist/hippo.rb"
+sed -e "s|@VERSION@|$version|g;$script" "$root/packaging/homebrew/cyber.rb.in" >"$dist/cyber.rb"
+if grep -q '@[A-Z_]*[a-z0-9_-]*@' "$dist/cyber.rb"; then
+  die "a placeholder is left in $dist/cyber.rb"
 fi
-grep -q 'bin.install_symlink "hippo" => "cyber"' "$dist/hippo.rb" || die "$dist/hippo.rb does not link cyber to hippo"
-echo "wrote $dist/hippo.rb"
+echo "wrote $dist/cyber.rb"

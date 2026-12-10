@@ -1,8 +1,8 @@
 # Themes
 
-Cyber's web pages take their look from one stylesheet, which is the web theme contract. The registry site and this documentation both use it, with the site theme `registry/site/theme.css`, which gives them the landing page's colours and type. A theme changes the look by setting the contract's custom properties, such as `--hp-page-bg` and `--hp-text`. The full list of properties, class names and rules is in [`docs/themes.md`](https://github.com/VanitasCaesar1/hippo/blob/main/docs/themes.md) in the repository. This page does not repeat it.
+Cyber's web pages take their look from one stylesheet, which is the web theme contract. The registry site and this documentation both use it, with the site theme `registry/site/theme.css`, which gives them the landing page's colours and type. A theme changes the look by setting the contract's custom properties, such as `--hp-page-bg` and `--hp-text`. The full list of properties, class names and rules is in [`docs/themes.md`](https://github.com/VanitasCaesar1/cyber/blob/main/docs/themes.md) in the repository. This page does not repeat it.
 
-The stylesheet and its checks are in the `hippo-theme` crate. No site that lets a reader pick a theme is running.
+The stylesheet and its checks are in the `cyber-theme` crate. No site that lets a reader pick a theme is running.
 
 ## Personal CSS
 
@@ -41,7 +41,7 @@ To check a file from Rust, with the crate:
 
 ```rust
 let css = std::fs::read_to_string("theme.css")?;
-hippo_theme::check_theme_pack_css(&css)?; // an error reads `theme.css:<line>: <what>`
+cyber_theme::check_theme_pack_css(&css)?; // an error reads `theme.css:<line>: <what>`
 ```
 
 `cyber add` applies these rules before it writes anything, and the registry applies them again. A pack review judges what no rule can: whether a theme imitates another product's branding, or does not do what its README says.
@@ -52,7 +52,7 @@ hippo_theme::check_theme_pack_css(&css)?; // an error reads `theme.css:<line>: <
 cyber add ./packs/paper
 ```
 
-or, from a built index, `cyber add paper --registry registry/out/index.json` ([The registry](registry.md)). Cyber copies the files into `.hippo/packs/paper/`, as for any pack. Adding a theme pack changes no page by itself.
+or, from a built index, `cyber add paper --registry registry/out/index.json` ([The registry](registry.md)). Cyber copies the files into `.cyber/packs/paper/`, as for any pack. Adding a theme pack changes no page by itself.
 
 The web themes are used only by the registry site and this documentation. No desktop app reads the desktop themes: the one in 1.0 draws with its own ([Desktop themes](#desktop-themes)).
 
@@ -70,13 +70,13 @@ Three theme packs are built. All three are listed in [the registry](registry.md)
 
 ## Desktop themes
 
-A theme pack can carry a desktop theme as `theme.json`. The first desktop app, Hippo.app, drew with these themes; it is retired, and the desktop app of Cyber 1.0 ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/desktop.md)) does not read pack themes. `cyber add` still checks a pack's `theme.json` as below. Themes are data: no code, includes or URLs.
+A theme pack can carry a desktop theme as `theme.json`. The desktop app of Cyber 1.0 ([design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/desktop.md)) does not read pack themes. `cyber add` still checks a pack's `theme.json` as below. Themes are data: no code, includes or URLs.
 
-A theme file is a theme family in the JSON format of the Zed editor's themes, version 0.2.0, with one optional `hippo` object in each theme for `font_family` and `font_size` (10 to 24, default 13). A theme pack's `theme.json` is checked strictly, by `cyber add`. A colour is `#rrggbb` or `#rrggbbaa`.
+A theme file is a theme family in the JSON format of the Zed editor's themes, version 0.2.0, with one optional `cyber` object in each theme for `font_family` and `font_size` (10 to 24, default 13). A theme pack's `theme.json` is checked strictly, by `cyber add`. A colour is `#rrggbb` or `#rrggbbaa`.
 
-Hippo.app read these 31 style keys and ignored every other key. Semicolons separate the colours of one row; commas separate the keys tried for one colour, in order.
+Cyber.app read these 31 style keys and ignored every other key. Semicolons separate the colours of one row; commas separate the keys tried for one colour, in order.
 
-| What Hippo.app drew | Style keys, tried in order |
+| What Cyber.app drew | Style keys, tried in order |
 |---|---|
 | Window background | `background` |
 | Dock | `panel.background`, `surface.background` |
@@ -97,4 +97,4 @@ Hippo.app read these 31 style keys and ignored every other key. Semicolons separ
 
 ## See your page in a theme
 
-Build the registry site (`cargo run -p hippo-registry -- build --out registry/out`), open `registry/out/packs.html`, and open the page at 360 pixels wide. Look for anything that scrolls sideways or is hard to read.
+Build the registry site (`cargo run -p cyber-registry -- build --out registry/out`), open `registry/out/packs.html`, and open the page at 360 pixels wide. Look for anything that scrolls sideways or is hard to read.

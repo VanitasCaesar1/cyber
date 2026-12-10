@@ -1,13 +1,13 @@
 [workspace]
 resolver = "2"
-members = ["crates/hippo-core", "crates/hippo", "crates/hippo-registry", "crates/hippo-theme", "crates/hippo-view", "crates/hippo-bench"]
+members = ["crates/cyber-core", "crates/cyber", "crates/cyber-registry", "crates/cyber-theme", "crates/cyber-view", "crates/cyber-bench"]
 
 [workspace.package]
 version = "1.0.0"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/VanitasCaesar1/hippo"
-homepage = "https://github.com/VanitasCaesar1/hippo"
+repository = "https://github.com/VanitasCaesar1/cyber"
+homepage = "https://github.com/VanitasCaesar1/cyber"
 # 1.89 stabilised std::fs::File::try_lock, which ingest uses for its lock.
 rust-version = "1.89"
 
@@ -16,9 +16,9 @@ rust-version = "1.89"
 undocumented_unsafe_blocks = "warn"
 
 [workspace.dependencies]
-hippo-core = { path = "crates/hippo-core" }
-hippo-theme = { path = "crates/hippo-theme" }
-hippo-view = { path = "crates/hippo-view" }
+cyber-core = { path = "crates/cyber-core" }
+cyber-theme = { path = "crates/cyber-theme" }
+cyber-view = { path = "crates/cyber-view" }
 aho-corasick = "1.1"
 # FTS5 is compiled in by `bundled`.
 rusqlite = { version = "0.41.1", features = ["bundled"] }

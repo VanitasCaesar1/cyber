@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "local/manifest.json",
-  "title": "$HIPPO_HOME/mirror/<org_id>/<folder>/manifest.json",
+  "title": "$CYBER_HOME/mirror/<org_id>/<folder>/manifest.json",
   "type": "object",
   "properties": {
     "protocol": {

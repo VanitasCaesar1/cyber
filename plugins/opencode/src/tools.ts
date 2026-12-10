@@ -1,17 +1,17 @@
 /**
- * The tools: `hippo_ask` (has an agent already solved this?), `hippo_day`
- * (what did the agents do on a day?) and, while chips are on, `hippo_chip`
- * (load one of the person's chips). All run read-only hippo commands, in the
+ * The tools: `cyber_ask` (has an agent already solved this?), `cyber_day`
+ * (what did the agents do on a day?) and, while chips are on, `cyber_chip`
+ * (load one of the person's chips). All run read-only cyber commands, in the
  * home folder, and return text.
  */
 
 import { homedir } from 'node:os'
 import type { Config } from './config.ts'
-import { runHippo } from './hippo.ts'
+import { runCyber } from './cyber.ts'
 import type { ToolInfo } from './opencode.ts'
 
 const MAX_QUESTION = 2000
-/** Far over any chip name (hippo allows 32 characters): a bound on what the model can send. */
+/** Far over any chip name (cyber allows 32 characters): a bound on what the model can send. */
 const MAX_CHIP_NAME = 200
 
 /** A tool argument the model got wrong; OpenCode shows the message as the tool's error. */
@@ -57,7 +57,7 @@ export function askArgs(args: unknown): string[] {
   return ['ask', '--sources-only', '--json', '--', question.trim()]
 }
 
-/** `hippo chip show <name>`; hippo checks the name and answers a line for one that is no chip. */
+/** `cyber chip show <name>`; cyber checks the name and answers a line for one that is no chip. */
 export function chipArgs(args: unknown): string[] {
   const { name, ...rest } = argsObject(args)
   noOthers(rest)
@@ -93,7 +93,7 @@ interface Source {
 const oneLine = (text: unknown) => String(text ?? '').split(/\s+/).filter(Boolean).join(' ')
 
 /**
- * `hippo ask --json` as text, the way `hippo ask` prints it plus each
+ * `cyber ask --json` as text, the way `cyber ask` prints it plus each
  * source's session id. Output that is not the JSON expected comes back as
  * it is.
  */
@@ -122,20 +122,20 @@ export function renderAsk(stdout: string): string {
 /**
  * The tools, as OpenCode's tool editor takes them: plain JSON Schemas, and
  * `codemode: false` so the model calls them directly instead of through
- * OpenCode's code-mode tool. `hippo_chip` only when `chips` says the chips
+ * OpenCode's code-mode tool. `cyber_chip` only when `chips` says the chips
  * folder exists.
  */
-export function hippoTools(config: Config, chips = false): ToolInfo[] {
+export function cyberTools(config: Config, chips = false): ToolInfo[] {
   const run = (args: string[], signal: AbortSignal) =>
-    runHippo(args, { command: config.command, cwd: homedir(), timeoutMs: config.timeoutMs, signal })
+    runCyber(args, { command: config.command, cwd: homedir(), timeoutMs: config.timeoutMs, signal })
   const tools: ToolInfo[] = [
     {
-      name: 'hippo_ask',
+      name: 'cyber_ask',
       description: 'Search what coding agents on this machine already did (Claude Code, Codex, DeepSeek Harness and OpenCode sessions, '
-        + 'indexed by hippo) and the workspace notes, for a question in plain words. Returns ranked past sessions and notes, '
+        + 'indexed by cyber) and the workspace notes, for a question in plain words. Returns ranked past sessions and notes, '
         + 'each with why it matched and its session id or note path. Use it before solving something an agent may have solved before. '
         + 'Answer from the sources and cite each by its session id and date, or its note path. '
-        + 'Read-only: hippo calls no model; the result becomes part of this session.',
+        + 'Read-only: cyber calls no model; the result becomes part of this session.',
       input: {
         type: 'object',
         properties: {
@@ -148,8 +148,8 @@ export function hippoTools(config: Config, chips = false): ToolInfo[] {
       execute: async (input, context) => ({ content: renderAsk(await run(askArgs(input), context.signal)) }),
     },
     {
-      name: 'hippo_day',
-      description: "Show what the coding agents on this machine did on a day, from hippo's index as of its last ingest: "
+      name: 'cyber_day',
+      description: "Show what the coding agents on this machine did on a day, from cyber's index as of its last ingest: "
         + "the day's sessions, how each ended, the corrections, and its pull requests. Today in this machine's time zone "
         + 'unless a date is given. Read-only.',
       input: {
@@ -165,8 +165,8 @@ export function hippoTools(config: Config, chips = false): ToolInfo[] {
   ]
   if (chips) {
     tools.push({
-      name: 'hippo_chip',
-      // The description and the input are those of hippo's MCP tool of the same name.
+      name: 'cyber_chip',
+      // The description and the input are those of cyber's MCP tool of the same name.
       description: "Returns one of the person's chips: their own instructions for a kind of work, to follow for the rest of the session. "
         + 'Call it when the chip menu in your instructions names a chip for the work at hand. '
         + 'The text is the person\'s own file and is not redacted.',

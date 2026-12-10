@@ -1,13 +1,13 @@
 # The app writes nothing of its own except its preferences file (appearance and
 # the menu-bar switch), from a prefs.rs that arrives with the settings. Every
-# other write goes through a hippo-core function the CLI also calls
+# other write goes through a cyber-core function the CLI also calls
 # (docs/designs/desktop.md, "What the app reads and writes"). Each entry below
 # is a std call that writes. prefs.rs opts out with
 # `#![allow(clippy::disallowed_methods)]`; test code opts out the same way, with
 # a comment saying why (tests build temporary homes). `tests/read_only.rs`,
 # which arrives with the first screen that reads a home, checks that loading each
 # screen's data leaves a scratch home as it was: it guards what clippy cannot
-# see, such as a write made by a function in hippo-core.
+# see, such as a write made by a function in cyber-core.
 disallowed-methods = [
     { path = "std::fs::write", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
     { path = "std::fs::copy", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },

@@ -1,19 +1,19 @@
 {
-  "name": "opencode-plugin-hippo",
+  "name": "opencode-plugin-cyber",
   "version": "1.0.0",
   "description": "Cyber for OpenCode: Cyber's start block in each top-level session's system prompt, and tools to search past agent sessions and show a day's work.",
   "keywords": [
     "opencode-plugin",
     "opencode",
-    "hippo",
+    "cyber",
     "memory",
     "context",
     "notes"
   ],
-  "homepage": "https://github.com/VanitasCaesar1/hippo/tree/main/plugins/opencode",
+  "homepage": "https://github.com/VanitasCaesar1/cyber/tree/main/plugins/opencode",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/VanitasCaesar1/hippo.git",
+    "url": "git+https://github.com/VanitasCaesar1/cyber.git",
     "directory": "plugins/opencode"
   },
   "license": "MIT",

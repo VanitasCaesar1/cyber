@@ -1,7 +1,7 @@
-/* Arranging Brain in the live demo: a port of hippo_view::night::map's
+/* Arranging Brain in the live demo: a port of cyber_view::night::map's
    arrangement, packer and link router (docs/designs/brain-arrange.md).
    Each block (a folder, or a note read in every session) is moved with its
-   own cards, words and marks from the default layout that hippo wrote into
+   own cards, words and marks from the default layout that cyber wrote into
    data.js; the links are routed again. docs/site/check-demo-render.mjs
    checks this port against a map Rust arranged. Nothing is saved. */
 (function (root) {
@@ -604,7 +604,7 @@
     });
     return p;
   }
-  /* Hippo's layout in `cols` columns (Rust: default_arrangement_in). */
+  /* Cyber's layout in `cols` columns (Rust: default_arrangement_in). */
   function defaultIn(M, cols, mid) {
     cols = Math.max(1, cols);
     var columns = [], heights = [];
@@ -689,7 +689,7 @@
     return [col, at, ly, [colX(col), colX(col) + COL_W], col === n];
   }
 
-  root.HippoArrange = {
+  root.CyberArrange = {
     layout: layout, settle: settle, moveTo: moveTo, nudge: nudge, same: same, find: find,
     blockKey: blockKey, handleAt: handleAt, blockRect: blockRect, dropAt: dropAt,
     preview: preview, viewArrangement: viewArrangement, fit: fit,

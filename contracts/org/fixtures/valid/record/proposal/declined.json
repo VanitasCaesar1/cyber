@@ -1,5 +1,5 @@
 {
-  "protocol": "HIPPO_V1",
+  "protocol": "CYBER_V1",
   "id": "01J000000000000000000000P2",
   "brain": "team:platform",
   "seq": 12,
@@ -9,7 +9,7 @@
   "author": "01J00000000000000000000051",
   "via": "hub-page",
   "drafted_by": "person",
-  "hippo_version": "hub-0.1.0",
+  "cyber_version": "hub-0.1.0",
   "request_id": "01J000000000000000000000R7",
   "plan_id": "01J000000000000000000000N2",
   "plan_base_version": 3,

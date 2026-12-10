@@ -4,14 +4,14 @@ Status: accepted, to build in 0.4.0. Reading `taste.md` into the Inbox is consid
 
 ## The problem
 
-hippo reads what Claude Code, Codex, DeepSeek Harness and OpenCode did. [Command Code](https://commandcode.ai/docs) is a coding agent CLI (`npm i -g command-code`) that learns a person's preferences ("taste") from their sessions. People who use it next to the others get only part of their day in hippo: its sessions are missing from the overview, Fleet, Incidents, the x-ray, `recall`, `ask`, `brief`, lessons and dreaming.
+cyber reads what Claude Code, Codex, DeepSeek Harness and OpenCode did. [Command Code](https://commandcode.ai/docs) is a coding agent CLI (`npm i -g command-code`) that learns a person's preferences ("taste") from their sessions. People who use it next to the others get only part of their day in cyber: its sessions are missing from the overview, Fleet, Incidents, the x-ray, `recall`, `ask`, `brief`, lessons and dreaming.
 
-Command Code keeps each session as an append-only JSON Lines file, so hippo can read it like the others.
+Command Code keeps each session as an append-only JSON Lines file, so cyber can read it like the others.
 
 ## What changes for a user
 
-- `hippo` with no arguments counts Command Code history among what it found, before setup.
-- `~/.commandcode/projects` joins the default `transcript_roots`. A configuration that already lists its roots does not change: `hippo start --add-root ~/.commandcode/projects` adds the folder.
+- `cyber` with no arguments counts Command Code history among what it found, before setup.
+- `~/.commandcode/projects` joins the default `transcript_roots`. A configuration that already lists its roots does not change: `cyber start --add-root ~/.commandcode/projects` adds the folder.
 - Command Code sessions appear everywhere the other tools' sessions do, with the tool name `command-code` and ids `command-code-<session id>`.
 
 Nothing else changes. No hook or start block is written for Command Code.
@@ -22,7 +22,7 @@ The `command-code` package, version 1.88.5 (November 2026), installed into a scr
 
 ## What Command Code writes
 
-**Where.** `~/.commandcode/projects/<slug>/<session id>.jsonl`, where `<slug>` is the working directory lowercased with every run of other characters as `-`. The slug cannot be turned back into a path, so the directory comes from the file itself. No setting moves the folder. Beside each session are `<id>.meta.json`, `<id>.checkpoints.jsonl`, `<id>.prompts.jsonl`, `<id>.share.json` and `<id>.scheduled-tasks.json`, and after a migration `<id>.v2.bak`; hippo reads none of them. Nothing is written until the first assistant reply.
+**Where.** `~/.commandcode/projects/<slug>/<session id>.jsonl`, where `<slug>` is the working directory lowercased with every run of other characters as `-`. The slug cannot be turned back into a path, so the directory comes from the file itself. No setting moves the folder. Beside each session are `<id>.meta.json`, `<id>.checkpoints.jsonl`, `<id>.prompts.jsonl`, `<id>.share.json` and `<id>.scheduled-tasks.json`, and after a migration `<id>.v2.bak`; cyber reads none of them. Nothing is written until the first assistant reply.
 
 **The first line** is the header:
 
@@ -45,7 +45,7 @@ with an optional `parentSession` when the session continues another. Command Cod
 
 A tool result is a `user` message with `meta.source` `tool` and content blocks `{"type": "tool_result", "tool_use_id", "content": [{"type": "text", "text"}]}`. The person's own messages have `meta.source` `user`.
 
-## Mapping onto hippo
+## Mapping onto cyber
 
 - **The session** is `command-code-<header id>`; its start is the header's `timestamp`, its directory the header's `cwd`. A file whose first line is not a version 3 header is not read: ingest reports it as a file it could not parse, with the reason.
 - **Turns**, one per content block of each `message` entry, stamped with the entry's `timestamp`, in file order:
@@ -60,8 +60,8 @@ A tool result is a `user` message with `meta.source` `tool` and content blocks `
 
 ## What is not supported
 
-- **Branches.** hippo reads every message in file order, so a branch the person went back from is indexed along with the one they kept. Following the tree to the newest leaf is possible later; the file does not mark which branch was kept.
-- **`parentSession`.** A continued session is its own session in hippo.
+- **Branches.** cyber reads every message in file order, so a branch the person went back from is indexed along with the one they kept. Following the tree to the newest leaf is possible later; the file does not mark which branch was kept.
+- **`parentSession`.** A continued session is its own session in cyber.
 - **Compaction summaries**, `custom_message` and `branch_summary` entries: text Command Code wrote for the model, not the person or the agent.
 - **Sub-agents.** Not seen in a real file; not read.
 - **Older versions.** Version 1 and 2 files are reported, not read; Command Code converts them itself the next time it opens them.
@@ -71,7 +71,7 @@ A tool result is a `user` message with `meta.source` `tool` and content blocks `
 
 Command Code also learns a person's preferences into Markdown files: `<project>/.commandcode/taste/taste.md` and `~/.commandcode/taste/taste.md`, each with categories under `# ` headings and one bullet per preference ending in `Confidence: <0..1>`, a category moved to `<category>/taste.md` once it has more than five. Its learner rewrites these files.
 
-These are the closest thing another agent has to hippo's rules, so hippo could offer them to the Inbox as proposals. Not built in 0.4.0, for three reasons. A proposal in the Inbox carries the sessions and turns it came from, and a taste bullet carries none, so the person could not check it against what happened. Its format is Command Code's to change and is rewritten by its learner, so a proposal would need a stable identity hippo cannot give it. And the learner can itself import Claude Code and Codex sessions, so the same correction could come back twice. A later design can add taste as a source with its own record kind, never kept without the person.
+These are the closest thing another agent has to cyber's rules, so cyber could offer them to the Inbox as proposals. Not built in 0.4.0, for three reasons. A proposal in the Inbox carries the sessions and turns it came from, and a taste bullet carries none, so the person could not check it against what happened. Its format is Command Code's to change and is rewritten by its learner, so a proposal would need a stable identity cyber cannot give it. And the learner can itself import Claude Code and Codex sessions, so the same correction could come back twice. A later design can add taste as a source with its own record kind, never kept without the person.
 
 ## Fixtures and tests
 

@@ -5,7 +5,7 @@ import { afterEach, test } from 'node:test'
 import { Config, validate } from '../src/config.ts'
 import { apply } from '../src/index.ts'
 import { dayArgs, renderAsk, utcOffset } from '../src/tools.ts'
-import { cleanup, fakeContext, fakeSession, useFakeHippo } from './helpers.ts'
+import { cleanup, fakeContext, fakeSession, useFakeCyber } from './helpers.ts'
 
 let scratch: string[] = []
 afterEach(() => {
@@ -14,7 +14,7 @@ afterEach(() => {
 })
 
 async function tools(config: Record<string, unknown> = {}, env: Record<string, string> = {}) {
-  const fake = useFakeHippo(env)
+  const fake = useFakeCyber(env)
   scratch.push(fake.dir)
   const ctx = fakeContext()
   await apply(ctx, config)
@@ -29,7 +29,7 @@ async function tools(config: Record<string, unknown> = {}, env: Record<string, s
 
 test('two tools, each with a JSON Schema and a text renderer', async () => {
   const { ctx } = await tools()
-  assert.deepEqual(ctx.tools_.map(t => t.name), ['hippo_ask', 'hippo_day'])
+  assert.deepEqual(ctx.tools_.map(t => t.name), ['cyber_ask', 'cyber_day'])
   for (const tool of ctx.tools_) {
     assert.equal(tool.parameters.type, 'object')
     assert.deepEqual(tool.output.schema, { type: 'string' })
@@ -49,9 +49,9 @@ const ASKED = JSON.stringify({
   answer: null,
 })
 
-test('hippo_ask runs ask --sources-only --json in the home folder and writes the sources with their ids', async () => {
-  const { call, calls, cwd } = await tools({}, { FAKE_HIPPO_OUTPUT: ASKED })
-  assert.equal(await call('hippo_ask', { question: '  what thumbnail sizes?  ' }), [
+test('cyber_ask runs ask --sources-only --json in the home folder and writes the sources with their ids', async () => {
+  const { call, calls, cwd } = await tools({}, { FAKE_CYBER_OUTPUT: ASKED })
+  assert.equal(await call('cyber_ask', { question: '  what thumbnail sizes?  ' }), [
     'searched 41 sessions and 12 notes for: thumbnail sizes',
     '[1] the grid thumbnails look soft  (session · claude-code · tern · 2026-11-02 10:31)',
     '    agent: The pipeline writes 320 and 1280.',
@@ -64,43 +64,43 @@ test('hippo_ask runs ask --sources-only --json in the home folder and writes the
   assert.deepEqual(calls(), [[cwd, 'ask', '--sources-only', '--json', '--', 'what thumbnail sizes?']])
 })
 
-test('renderAsk: no terms, no match, and output that is not hippo\'s JSON', () => {
+test('renderAsk: no terms, no match, and output that is not cyber\'s JSON', () => {
   assert.equal(renderAsk('{"terms":[],"sources":[]}'), 'nothing to search for in that question\n')
   assert.equal(renderAsk('{"terms":["x"],"searched":{"sessions":1,"notes":0},"sources":[]}'), 'searched 1 sessions and 0 notes for: x\nno session or note matched\n')
-  assert.equal(renderAsk('no index; run hippo ingest\n'), 'no index; run hippo ingest\n')
+  assert.equal(renderAsk('no index; run cyber ingest\n'), 'no index; run cyber ingest\n')
 })
 
 test('a question that starts with a dash stays a question', async () => {
   const { call, calls } = await tools()
-  await call('hippo_ask', { question: '--json' })
+  await call('cyber_ask', { question: '--json' })
   assert.deepEqual(calls()[0]?.slice(1), ['ask', '--sources-only', '--json', '--', '--json'])
 })
 
-test('hippo_ask refuses bad arguments before running hippo', async () => {
+test('cyber_ask refuses bad arguments before running cyber', async () => {
   const { call, calls } = await tools()
-  await assert.rejects(call('hippo_ask', {}), /question must be a non-empty string/)
-  await assert.rejects(call('hippo_ask', { question: ' ' }), /question must be a non-empty string/)
-  await assert.rejects(call('hippo_ask', { question: 'x'.repeat(2001) }), /at most 2000 characters/)
-  await assert.rejects(call('hippo_ask', { question: 'x', limit: 3 }), /unknown argument limit/)
-  await assert.rejects(call('hippo_ask', { question: 'x', extra: 1 }), /unknown argument extra/)
-  await assert.rejects(call('hippo_ask', 'x'), /arguments must be an object/)
+  await assert.rejects(call('cyber_ask', {}), /question must be a non-empty string/)
+  await assert.rejects(call('cyber_ask', { question: ' ' }), /question must be a non-empty string/)
+  await assert.rejects(call('cyber_ask', { question: 'x'.repeat(2001) }), /at most 2000 characters/)
+  await assert.rejects(call('cyber_ask', { question: 'x', limit: 3 }), /unknown argument limit/)
+  await assert.rejects(call('cyber_ask', { question: 'x', extra: 1 }), /unknown argument extra/)
+  await assert.rejects(call('cyber_ask', 'x'), /arguments must be an object/)
   assert.deepEqual(calls(), [])
 })
 
-test('hippo_day shows today, or a given day, with the machine\'s UTC offset', async () => {
-  const { call, calls } = await tools({}, { FAKE_HIPPO_OUTPUT: 'the day' })
-  assert.equal(await call('hippo_day', {}), 'the day')
-  await call('hippo_day', { date: '2026-11-03' })
+test('cyber_day shows today, or a given day, with the machine\'s UTC offset', async () => {
+  const { call, calls } = await tools({}, { FAKE_CYBER_OUTPUT: 'the day' })
+  assert.equal(await call('cyber_day', {}), 'the day')
+  await call('cyber_day', { date: '2026-11-03' })
   const [today, day] = calls().map(c => c.slice(1))
   assert.deepEqual(today?.slice(0, 3), ['show', 'day', '--offset'])
   assert.match(today?.[3] ?? '', /^[+-]\d\d:\d\d$/)
   assert.deepEqual(day?.slice(0, 4), ['show', 'day', '2026-11-03', '--offset'])
 })
 
-test('hippo_day refuses a malformed date', async () => {
+test('cyber_day refuses a malformed date', async () => {
   const { call, calls } = await tools()
-  await assert.rejects(call('hippo_day', { date: 'yesterday' }), /date must be a day as YYYY-MM-DD/)
-  await assert.rejects(call('hippo_day', { date: '2026-13-45' }), /YYYY-MM-DD/)
+  await assert.rejects(call('cyber_day', { date: 'yesterday' }), /date must be a day as YYYY-MM-DD/)
+  await assert.rejects(call('cyber_day', { date: '2026-13-45' }), /YYYY-MM-DD/)
   assert.deepEqual(calls(), [])
 })
 
@@ -112,13 +112,13 @@ test('the offset for a date is taken on that date, and written as +HH:MM', () =>
   assert.deepEqual(dayArgs(undefined, date => `at ${date ?? 'now'}`), ['show', 'day', '--offset', 'at now'])
 })
 
-test('hippo not set up, missing or failing: the tool fails with what to do', async () => {
-  const notSetUp = await tools({}, { FAKE_HIPPO_MODE: 'notsetup' })
-  await assert.rejects(notSetUp.call('hippo_ask', { question: 'x' }), /hippo is not set up yet .*run hippo/)
-  const missing = await tools({ command: 'hippo-is-not-installed-here' })
-  await assert.rejects(missing.call('hippo_day', {}), /hippo is not installed.*install\.sh.*hippo start/)
-  const failing = await tools({}, { FAKE_HIPPO_MODE: 'fail' })
-  await assert.rejects(failing.call('hippo_day', {}), /hippo show day --offset \S+ failed \(exit 2\): hippo: the index is damaged/)
+test('cyber not set up, missing or failing: the tool fails with what to do', async () => {
+  const notSetUp = await tools({}, { FAKE_CYBER_MODE: 'notsetup' })
+  await assert.rejects(notSetUp.call('cyber_ask', { question: 'x' }), /cyber is not set up yet .*run cyber/)
+  const missing = await tools({ command: 'cyber-is-not-installed-here' })
+  await assert.rejects(missing.call('cyber_day', {}), /cyber is not installed.*install\.sh.*cyber start/)
+  const failing = await tools({}, { FAKE_CYBER_MODE: 'fail' })
+  await assert.rejects(failing.call('cyber_day', {}), /cyber show day --offset \S+ failed \(exit 2\): cyber: the index is damaged/)
 })
 
 test('tools off: none registered, the start block still on', async () => {
@@ -128,9 +128,9 @@ test('tools off: none registered, the start block still on', async () => {
 })
 
 test('the config fills defaults and refuses what it does not know', () => {
-  assert.deepEqual(validate(undefined), { value: { command: 'hippo', timeoutMs: 10000, tools: true, guard: false } })
+  assert.deepEqual(validate(undefined), { value: { command: 'cyber', timeoutMs: 10000, tools: true, guard: false } })
   assert.equal(Config['~standard'].version, 1)
-  assert.deepEqual(Config['~standard'].validate({ timeoutMs: 500 }), { value: { command: 'hippo', timeoutMs: 500, tools: true, guard: false } })
+  assert.deepEqual(Config['~standard'].validate({ timeoutMs: 500 }), { value: { command: 'cyber', timeoutMs: 500, tools: true, guard: false } })
   const bad = validate({ timeoutMs: -1, command: '', subagents: true })
   assert.deepEqual(bad.issues?.map(issue => issue.path?.[0]), ['timeoutMs', 'command', 'subagents'])
   assert.ok(validate([]).issues)
@@ -140,38 +140,28 @@ test('apply refuses an invalid config', async () => {
   await assert.rejects(apply(fakeContext(), { timeoutMs: 0 }), /timeoutMs must be a positive whole number/)
 })
 
-test('hippo runs by the path in the home\'s bin-path, else from PATH (hippo, then cyber)', async () => {
+test('cyber runs by the path in the home\'s bin-path, else from PATH', async () => {
   const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')
   const { join } = await import('node:path')
-  const { resolveCommand } = await import('../src/hippo.ts')
-  const home = mkdtempSync(join(tmpdir(), 'hippo-bin-path-'))
+  const { resolveCommand } = await import('../src/cyber.ts')
+  const home = mkdtempSync(join(tmpdir(), 'cyber-bin-path-'))
   scratch.push(home)
-  const env = { HIPPO_HOME: join(home, 'h'), PATH: join(home, 'none') }
-  assert.equal(resolveCommand('hippo', env, home), 'hippo')
-  mkdirSync(env.HIPPO_HOME)
-  const bin = join(home, 'hippo-binary')
+  const env = { CYBER_HOME: join(home, 'h'), PATH: join(home, 'none') }
+  assert.equal(resolveCommand('cyber', env, home), 'cyber')
+  mkdirSync(env.CYBER_HOME)
+  const bin = join(home, 'cyber-binary')
   writeFileSync(bin, '#!/bin/sh\n')
-  writeFileSync(join(env.HIPPO_HOME, 'bin-path'), `${bin}\n`)
-  assert.equal(resolveCommand('hippo', env, home), bin)
+  writeFileSync(join(env.CYBER_HOME, 'bin-path'), `${bin}\n`)
+  assert.equal(resolveCommand('cyber', env, home), bin)
   // A configured command is used as given; a relative or missing path falls back.
-  assert.equal(resolveCommand('/opt/other/hippo', env, home), '/opt/other/hippo')
-  writeFileSync(join(env.HIPPO_HOME, 'bin-path'), 'relative/hippo\n')
-  assert.equal(resolveCommand('hippo', env, home), 'hippo')
-  writeFileSync(join(env.HIPPO_HOME, 'bin-path'), join(home, 'gone'))
-  assert.equal(resolveCommand('hippo', env, home), 'hippo')
-  // Without a bin-path, `hippo` is looked up first and `cyber` second, on PATH,
-  // then in ~/.local/bin and ~/.cargo/bin.
-  const { chmodSync } = await import('node:fs')
-  const place = (dir: string, name: string) => {
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, name), '#!/bin/sh\n')
-    chmodSync(join(dir, name), 0o755)
-  }
+  assert.equal(resolveCommand('/opt/other/cyber', env, home), '/opt/other/cyber')
+  writeFileSync(join(env.CYBER_HOME, 'bin-path'), 'relative/cyber\n')
+  assert.equal(resolveCommand('cyber', env, home), 'cyber')
+  writeFileSync(join(env.CYBER_HOME, 'bin-path'), join(home, 'gone'))
+  assert.equal(resolveCommand('cyber', env, home), 'cyber')
+  // Without a bin-path, the name is left to PATH.
   const onlyPath = { PATH: join(home, 'bin') }
-  place(join(home, 'bin'), 'cyber')
-  assert.equal(resolveCommand('hippo', onlyPath, home), 'cyber')
-  place(join(home, '.cargo', 'bin'), 'hippo')
-  assert.equal(resolveCommand('hippo', onlyPath, home), 'hippo', 'a hippo in ~/.cargo/bin beats a cyber on PATH')
-  assert.equal(resolveCommand('/opt/other/hippo', onlyPath, home), '/opt/other/hippo')
+  assert.equal(resolveCommand('cyber', onlyPath, home), 'cyber')
+  assert.equal(resolveCommand('/opt/other/cyber', onlyPath, home), '/opt/other/cyber')
 })
