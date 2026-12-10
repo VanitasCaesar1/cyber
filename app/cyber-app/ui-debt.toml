@@ -4,12 +4,6 @@
 # `UI_DEBT_RESET=1` writes what the run found, for a change to the rule set only.
 # The goal is an empty file before 1.0 is published.
 
-["scene/search"]
-scene-copy = 1
-
-["scene/search-empty"]
-scene-copy = 1
-scene-state-key = 1
 
 ["scene/settings-instincts"]
 scene-copy = 1
@@ -30,7 +24,7 @@ spacing-literal = 35
 state-token = 8
 
 ["src/lib.rs"]
-scene-coverage = 6
+scene-coverage = 4
 
 ["src/loadout.rs"]
 banned-copy = 1
@@ -51,12 +45,6 @@ spacing-literal = 4
 colour-literal = 1
 spacing-literal = 29
 state-token = 5
-
-["src/sheet.rs"]
-banned-copy = 1
-colour-literal = 1
-spacing-literal = 12
-state-token = 1
 
 ["src/ui/button.rs"]
 spacing-literal = 1

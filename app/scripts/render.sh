@@ -174,7 +174,9 @@ for theme in dark light; do
   for scene in home-empty home-repository; do
     render "$scene" "$theme" "$scene-small-$theme" "$empty/home" "$empty" --size 880x600 --at 1
   done
-  render search-empty "$theme" "search-empty-$theme" "$empty/home" "$empty"
+  for scene in search-empty search-loading search-error; do
+    render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty"
+  done
   # The Loadout over the chips made above, and with no chips folder at all.
   render loadout "$theme" "loadout-$theme" "$empty/chips-home" "$empty"
   render loadout "$theme" "loadout-empty-$theme" "$empty/home" "$empty"
@@ -197,7 +199,7 @@ done
 # health codes add 10, and the two small ones 2; each extra demo home adds 1. All of them in two
 # appearances.
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18 + 24))
+count=$((count + 18 + 24 + 4))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"

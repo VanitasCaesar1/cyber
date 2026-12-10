@@ -1,28 +1,56 @@
+use std::time::Instant;
+
 use rune::{El, col, el, row, text, text_input};
 
 use crate::State;
-use crate::search::{Group, Item, PER_GROUP, Results};
-use crate::tokens::Tokens;
+use crate::search::{Group, Item, Results};
+use crate::tokens::{Tokens, space};
+use crate::ui::button::{Button, Tier};
+use crate::ui::state::{self, BlockSize, EmptyKind, Loadable, Preview};
 use crate::ui::{console, ty};
+
+const TALL: f32 = 560.0;
+const STATE_HEIGHT: f32 = 360.0;
+const LIST_AFTER: usize = 6;
+const SKELETON_ROWS: usize = 3;
+const BLOCK_HEIGHT: f32 = 270.0;
 
 pub fn build(t: &Tokens, s: &State, layer: &mut Vec<El>) {
     if !s.search.open {
         return;
     }
-    let height = if row_count(&s.search.results) > 6 {
-        console::ModalHeight::Fixed(560.0)
-    } else {
-        console::ModalHeight::Fit
+    let now = Instant::now();
+    let rows = s.shown_rows().len();
+    let height = match state::stage(&s.search.results, now) {
+        state::Stage::Ready | state::Stage::Stale if rows > LIST_AFTER => {
+            console::ModalHeight::Fixed(TALL)
+        }
+        state::Stage::Ready | state::Stage::Stale => console::ModalHeight::Fit,
+        _ => console::ModalHeight::Fixed(STATE_HEIGHT),
     };
-    console::Modal::new("search", "Search", body(t, s))
-        .width(640.0)
+    let modal = console::Modal::new("search", "Search", body(t, s, now))
+        .header(field(t, s))
         .height(height)
-        .focus_return("search")
-        .build(t, layer, |s: &mut State| s.search.open = false);
+        .at_top()
+        .focus_return("search");
+    let modal = if has_body(&s.search.results, now) {
+        modal
+    } else {
+        modal.without_body()
+    };
+    modal.build(t, layer, |s: &mut State| s.search.open = false);
 }
 
-fn body(t: &Tokens, s: &State) -> El {
-    let input = text_input(&s.search.query, ty::ITEM)
+fn has_body(results: &Loadable<Results>, now: Instant) -> bool {
+    match results {
+        Loadable::Ready(r) => !r.query.is_empty(),
+        Loadable::Loading { .. } => results.skeleton_at(now),
+        _ => true,
+    }
+}
+
+fn field(t: &Tokens, s: &State) -> El {
+    let input = text_input(&s.search.query, ty::FIELD)
         .key("search/input")
         .color(t.text)
         .label("Search")
@@ -33,51 +61,97 @@ fn body(t: &Tokens, s: &State) -> El {
         .on_input_change(|s: &mut State, _| s.ask())
         .on_key_preview(|s: &mut State, ev: &rune::KeyEvent, _: &mut rune::Tx| s.arrows(ev))
         .on_submit(|s: &mut State, tx| s.activate_selected(tx));
-    let field = col()
+    row()
         .key("search/field")
         .w_full()
-        .px(12.0)
-        .py(8.0)
-        .fill(t.well)
-        .border(1.0, t.edge_strong)
-        .child(input);
-    let mut out = col().key("search").w_full().gap(14.0).child(field);
-    let r = &s.search.results;
-    if r.query.is_empty() {
-        return out;
+        .h(space::CONTROL + space::XL)
+        .px(space::L + space::XS)
+        .gap(space::M)
+        .center_y()
+        .child(console::search_glyph(t))
+        .child(input.grow(1.0).min_w(0.0))
+        .child(console::pill(t, "ESC", None).a11y_hidden())
+}
+
+fn body(t: &Tokens, s: &State, now: Instant) -> El {
+    let results = state::view(
+        t,
+        "search/results",
+        &s.search.results,
+        now,
+        || skeleton(t),
+        |kind| empty(t, kind),
+        |p| try_again(t, p),
+        |r| ready(t, s, r),
+    );
+    let shell = col().key("search").w_full();
+    match state::stage(&s.search.results, now) {
+        state::Stage::Ready | state::Stage::Stale => shell.child(results),
+        _ => shell.min_h(BLOCK_HEIGHT).child(results),
     }
-    if r.is_empty() && r.problem.is_none() {
-        return out.child(nothing_found(t, &r.query));
+}
+
+fn empty(t: &Tokens, kind: EmptyKind) -> El {
+    state::block(
+        t,
+        "search/empty",
+        kind,
+        Some(Preview::Results),
+        "No sessions or notes match",
+        Some("Try fewer words, or a word from the rule's title."),
+        None,
+        BlockSize::Full,
+    )
+}
+
+fn try_again(t: &Tokens, p: &crate::ui::error::Presentation) -> Option<El> {
+    let action = p.action.as_ref()?;
+    Some(
+        Button::new(t, "search/try-again", action.label, Tier::Secondary)
+            .build()
+            .on_press(|s: &mut State| s.ask()),
+    )
+}
+
+fn skeleton(t: &Tokens) -> El {
+    let kit = t.kit();
+    let mut out = col().key("search/skeleton").w_full().gap(space::M);
+    for i in 0..SKELETON_ROWS {
+        let step = i as f32 * space::XL;
+        out = out.child(
+            col()
+                .w_full()
+                .h(space::ROW_TALL)
+                .px(space::M)
+                .gap(space::S)
+                .justify_center()
+                .child(console::skeleton_bar(t, &kit, 220.0 - step, 13.0))
+                .child(console::skeleton_bar(t, &kit, 420.0 - step, 11.0)),
+        );
     }
+    out
+}
+
+fn ready(t: &Tokens, s: &State, r: &Results) -> El {
+    let mut out = col().key("search/found").w_full().gap(space::L);
     let mut index = 0;
-    for (label, group) in [
+    for (n, (label, group)) in [
         ("Memory", &r.memory),
         ("Notes", &r.notes),
         ("Sessions", &r.sessions),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         if group.total == 0 {
             continue;
         }
-        out = out.child(group_view(t, s, label, group, &mut index));
-    }
-    if let Some(problem) = &r.problem {
-        out = out.child(text(problem.clone()).font(ty::BODY).color(t.bad));
+        out = out.child(group_view(t, s, n, label, group, &mut index));
     }
     if let Some(copied) = copied_line(t, s) {
         out = out.child(copied);
     }
     out
-}
-
-fn nothing_found(t: &Tokens, query: &str) -> El {
-    col()
-        .key("search/empty")
-        .w_full()
-        .items_center()
-        .gap(4.0)
-        .py(20.0)
-        .child(text("Nothing found").font(ty::LEAD).color(t.text))
-        .child(text(format!("“{query}”")).font(ty::BODY).color(t.muted))
 }
 
 fn copied_line(t: &Tokens, s: &State) -> Option<El> {
@@ -96,36 +170,80 @@ fn copied_line(t: &Tokens, s: &State) -> Option<El> {
     })
 }
 
-fn group_view(t: &Tokens, s: &State, label: &str, group: &Group, index: &mut usize) -> El {
+fn group_view(
+    t: &Tokens,
+    s: &State,
+    n: usize,
+    label: &str,
+    group: &Group,
+    index: &mut usize,
+) -> El {
+    let expanded = s.search.expanded[n];
+    let key = label.to_lowercase();
     let mut head = row()
-        .gap(8.0)
+        .gap(space::S)
         .center_y()
         .child(text(label.to_uppercase()).font(ty::TITLE).color(t.muted))
         .child(
             text(group.total.to_string())
-                .font(ty::NUMBER)
-                .color(t.faint),
+                .font(ty::READING)
+                .color(t.muted),
         )
         .role("heading")
         .level(3)
         .label(format!("{label}, {}", group.total));
-    if group.total > group.items.len() {
+    let more = group.more(expanded);
+    if more > 0 {
         head = head.child(el().grow(1.0)).child(
-            text(format!("{} more", group.total - PER_GROUP))
-                .font(ty::ROW)
-                .color(t.faint),
+            Button::new(
+                t,
+                format!("search/{key}/more"),
+                format!("{more} more"),
+                Tier::Quiet,
+            )
+            .compact()
+            .build()
+            .on_press(move |s: &mut State| s.show_more(n)),
         );
     }
     let mut list = col()
-        .key(format!("search/{}", label.to_lowercase()))
+        .key(format!("search/{key}"))
         .role("list")
-        .label(label.to_owned())
-        .gap(2.0);
-    for item in &group.items {
+        .label(label.to_owned());
+    for item in group.shown(expanded) {
         list = list.child(row_view(t, s, item, *index));
         *index += 1;
     }
-    col().gap(6.0).child(head).child(list)
+    col().gap(space::S).child(head).child(list)
+}
+
+fn marked(t: &Tokens, item: &Item) -> El {
+    let mut line = row().w_full().min_w(0.0);
+    let mut at = 0;
+    let part = |from: usize, to: usize, hit: bool| {
+        let words = item.detail[from..to].to_owned();
+        if hit {
+            text(words).font(ty::ROW).color(t.text)
+        } else {
+            let words = text(words).font(ty::BODY).color(t.muted);
+            if to == item.detail.len() {
+                words.truncate()
+            } else {
+                words
+            }
+        }
+    };
+    for (start, end) in &item.marks {
+        if *start > at {
+            line = line.child(part(at, *start, false));
+        }
+        line = line.child(part(*start, *end, true));
+        at = *end;
+    }
+    if at < item.detail.len() {
+        line = line.child(part(at, item.detail.len(), false));
+    }
+    line
 }
 
 fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
@@ -140,34 +258,23 @@ fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
         .focusable(true)
         .hit()
         .w_full()
-        .px(12.0)
-        .py(8.0)
-        .gap(2.0)
-        .hover_fill(t.raised.alpha(0.5))
+        .h(space::ROW_TALL)
+        .px(space::M)
+        .justify_center()
+        .gap(space::XS)
+        .hover_fill(t.raised)
         .press_scale(0.99)
         .focus_ring(2.0, 0.0, t.bright)
         .on_press(move |s: &mut State, tx: &mut rune::Tx| s.activate(tx, &key, &action))
         .child(
             text(item.title.clone())
-                .font(ty::LEAD)
+                .font(ty::ROW)
                 .color(t.text)
                 .truncate(),
         )
-        .child(
-            text(item.detail.clone())
-                .font(ty::BODY)
-                .color(t.muted)
-                .truncate(),
-        );
+        .child(marked(t, item));
     if selected {
-        r = r
-            .fill(t.raised)
-            .border(1.0, t.edge_strong)
-            .child(console::leading_bar(t));
+        r = r.fill(t.raised).child(console::leading_bar(t));
     }
     r
-}
-
-pub fn row_count(r: &Results) -> usize {
-    r.rows().len()
 }
