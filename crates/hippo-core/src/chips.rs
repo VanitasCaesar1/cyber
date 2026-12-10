@@ -19,6 +19,9 @@ use crate::error::{Error, Result};
 use crate::hook_log::IdSource;
 use crate::util::write_atomic_relaxed;
 
+mod count;
+pub use count::{session_chip, stats, How, SessionChip, Stats};
+
 /// The most bytes a chip may hold.
 pub const CAP: u64 = 9_000;
 /// The longest chip name.

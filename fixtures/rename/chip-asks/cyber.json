@@ -1,0 +1,77 @@
+[
+ {
+  "role": "user",
+  "tool": null,
+  "text": "load my chips"
+ },
+ {
+  "role": "tool",
+  "tool": "Bash",
+  "text": "Bash {\"command\": \"cd /work/example && cyber chip show Craft\"}"
+ },
+ {
+  "role": "tool",
+  "tool": "Bash",
+  "text": "cyber chip: craft\n\n# UI work\n\nNo slop.\n"
+ },
+ {
+  "role": "tool",
+  "tool": "Bash",
+  "text": "Bash {\"command\": \"/Users/me/.local/bin/cyber chip show ops\"}"
+ },
+ {
+  "role": "tool",
+  "tool": "Bash",
+  "text": "cyber chip: ops\n\nOperations.\n"
+ },
+ {
+  "role": "tool",
+  "tool": "cyber_chip",
+  "text": "cyber_chip {\"name\": \"craft\"}"
+ },
+ {
+  "role": "tool",
+  "tool": "cyber_chip",
+  "text": "cyber chip: craft\n\n# UI work\n\nNo slop.\n"
+ },
+ {
+  "role": "tool",
+  "tool": "mcp__cyber__cyber_chip",
+  "text": "mcp__cyber__cyber_chip {\"name\": \"ops\"}"
+ },
+ {
+  "role": "tool",
+  "tool": "mcp__cyber__cyber_chip",
+  "text": "cyber chip: ops\n\nOperations.\n"
+ },
+ {
+  "role": "tool",
+  "tool": "Bash",
+  "text": "Bash {\"command\": \"cyber chip show crafts\"}"
+ },
+ {
+  "role": "tool",
+  "tool": "Bash",
+  "text": "cyber: no chip named crafts. Chips: craft, ops (cyber chip list).\n"
+ },
+ {
+  "role": "tool",
+  "tool": "Bash",
+  "text": "Bash {\"command\": \"echo cyber chip show craft\"}"
+ },
+ {
+  "role": "tool",
+  "tool": "Bash",
+  "text": "cyber chip show craft\n"
+ },
+ {
+  "role": "tool",
+  "tool": "mcp__x__not_cyber_chip",
+  "text": "mcp__x__not_cyber_chip {\"name\": \"craft\"}"
+ },
+ {
+  "role": "tool",
+  "tool": "mcp__x__not_cyber_chip",
+  "text": "cyber chip: craft\n\n# UI work\n\nNo slop.\n"
+ }
+]

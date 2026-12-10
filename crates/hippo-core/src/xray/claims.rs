@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use super::shell::{self, exit_code, Cwd, Simple};
 use crate::index::StoredTurn;
+use crate::names;
 use crate::rollup::work::{self, PullDone, Repos};
 use crate::rollup::{edited_paths, is_agent_tool, is_call, is_edit_tool};
 use crate::util::one_line;
@@ -257,7 +258,8 @@ static PATTERNS: LazyLock<Vec<(ClaimKind, Regex)>> = LazyLock::new(|| {
         ),
         p(
             ClaimKind::BrainCheck,
-            r"\b(?:(?:check|lint|validate)[_-](?:brain|notes|vault|wiki)(?:\.py)?|(?:brain|notes?|vault|wiki) (?:check|lint)(?:s)?|hippo lint)\b[^.;:!?\n]{0,20}?\b(?:pass|passes|passed|clean|green|ok)\b",
+            &r"\b(?:(?:check|lint|validate)[_-](?:brain|notes|vault|wiki)(?:\.py)?|(?:brain|notes?|vault|wiki) (?:check|lint)(?:s)?|{PROGRAM} lint)\b[^.;:!?\n]{0,20}?\b(?:pass|passes|passed|clean|green|ok)\b"
+                .replace("{PROGRAM}", names::PROGRAM_PATTERN),
         ),
         p(
             ClaimKind::Ci,
@@ -557,7 +559,7 @@ fn kinds_of(c: &Simple) -> Vec<ClaimKind> {
             .any(|w| n.contains(w))
             && ["check", "lint", "validate"].iter().any(|w| n.contains(w))
     };
-    let brain = (prog == "hippo" && args.first() == Some(&"lint"))
+    let brain = (names::is_program(&prog) && args.first() == Some(&"lint"))
         || notes_check(&prog)
         || (is_interpreter(&prog)
             && args
@@ -1731,7 +1733,8 @@ fn marker(kind: ClaimKind) -> Option<&'static Regex> {
             ),
             p(
                 ClaimKind::BrainCheck,
-                r"(?i)(?:(?:check|lint|validate)[_-](?:brain|notes|vault|wiki)|notes check|hippo lint)[^\n]{0,40}\b(?:ok|passed|clean)\b",
+                &r"(?i)(?:(?:check|lint|validate)[_-](?:brain|notes|vault|wiki)|notes check|{PROGRAM} lint)[^\n]{0,40}\b(?:ok|passed|clean)\b"
+                    .replace("{PROGRAM}", names::PROGRAM_PATTERN),
             ),
         ]
     });

@@ -14,6 +14,7 @@ use serde::Deserialize;
 use super::{row, sample, Check, Status};
 use crate::config::Workspace;
 use crate::hooks::{self, Agent};
+use crate::names;
 use crate::perms;
 use crate::util::{hex, sha256};
 
@@ -87,17 +88,18 @@ pub fn mcp_files(home: &Path) -> Vec<PathBuf> {
     ]
 }
 
-/// The `command` of the `hippo` server in each MCP client file of `files`
-/// that has one, with its file.
+/// The `command` of the `hippo` (or `cyber`) server in each MCP client file
+/// of `files` that has one, with its file.
 pub fn mcp_commands(files: &[PathBuf]) -> Vec<(PathBuf, String)> {
     files
         .iter()
         .filter_map(|file| {
             let text = fs::read_to_string(file).ok()?;
             let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-            let server = ["mcpServers", "context_servers"]
-                .iter()
-                .find_map(|key| value.get(key)?.get("hippo"))?;
+            let server = ["mcpServers", "context_servers"].iter().find_map(|key| {
+                let servers = value.get(key)?;
+                names::PROGRAMS.iter().find_map(|name| servers.get(name))
+            })?;
             let command = server.get("command")?.as_str()?;
             Some((file.clone(), command.to_owned()))
         })
@@ -702,5 +704,28 @@ mod tests {
         fs::write(&bin, "x").unwrap();
         hooks::write_bin_path(&home, &bin).unwrap();
         assert_eq!(bin_path_check(&home).status, Status::Ok);
+    }
+
+    #[test]
+    fn the_mcp_server_is_found_under_either_name() {
+        let dir = tempfile::tempdir().unwrap();
+        for (i, name) in names::PROGRAMS.iter().enumerate() {
+            for key in ["mcpServers", "context_servers"] {
+                let file = dir.path().join(format!("{i}-{key}.json"));
+                fs::write(
+                    &file,
+                    format!(r#"{{"{key}": {{"{name}": {{"command": "/opt/bin/{name}"}}, "other": {{"command": "x"}}}}}}"#),
+                )
+                .unwrap();
+                assert_eq!(
+                    mcp_commands(std::slice::from_ref(&file)),
+                    [(file, format!("/opt/bin/{name}"))],
+                    "{key} {name}"
+                );
+            }
+        }
+        let none = dir.path().join("none.json");
+        fs::write(&none, r#"{"mcpServers": {"other": {"command": "x"}}}"#).unwrap();
+        assert!(mcp_commands(&[none]).is_empty());
     }
 }
