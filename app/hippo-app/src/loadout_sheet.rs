@@ -6,14 +6,14 @@
 //! the button that writes. Only the confirm button's handler (`State::confirm_save`,
 //! `State::confirm_undo`) builds the proof of the person.
 
-use rune::{Curve, Easing, Edge, El, LiveRegion, Shadow, Transition, col, el, row, text};
+use rune::{Curve, Easing, Edge, El, LiveRegion, Transition, col, el, row, text};
 use rune_kit::{Dialog, Kit};
 
 use crate::State;
 use crate::loadout_edit::{Confirm, Sheet, Toast};
 use crate::skill_edit;
 use crate::tokens::{Tokens, motion};
-use crate::ui::{glass, ty};
+use crate::ui::{console, ty};
 
 /// A diff of at most this many lines sizes the sheet to fit; a longer one scrolls in a fixed
 /// height.
@@ -130,9 +130,8 @@ fn key_block(t: &Tokens, lines: &str) -> El {
         .w_full()
         .gap(3.0)
         .padding(10.0)
-        .radius(12.0)
         .border(1.0, t.edge)
-        .fill(t.glass[1]);
+        .fill(t.well);
     for (i, line) in lines.lines().enumerate() {
         out = out.child(
             text(line.to_owned())
@@ -151,7 +150,7 @@ fn key_block(t: &Tokens, lines: &str) -> El {
 }
 
 /// The unified diff, in Geist Mono, with hidden characters already escaped. Added lines sit on
-/// raised glass and removed lines are muted: the `+` and `-` say it, never a colour.
+/// raised and removed lines are muted: the `+` and `-` say it, never a colour.
 fn diff_block(t: &Tokens, diff: &str) -> El {
     let mut lines = col()
         .key("chip-sheet/diff")
@@ -160,16 +159,15 @@ fn diff_block(t: &Tokens, diff: &str) -> El {
         .w_full()
         .gap(1.0)
         .padding(10.0)
-        .radius(12.0)
         .border(1.0, t.edge)
-        .fill(t.glass[1]);
+        .fill(t.well);
     if diff.is_empty() {
         // A deletion of nothing, or a text equal to the file: there is nothing to show.
         return lines.child(text("Nothing differs.").font(ty::MONO).color(t.muted));
     }
     for (i, line) in diff.lines().enumerate() {
         let (ink, fill) = match line.chars().next() {
-            Some('+') if !line.starts_with("+++") => (t.text, Some(t.glass_raised[1])),
+            Some('+') if !line.starts_with("+++") => (t.text, Some(t.raised)),
             Some('-') if !line.starts_with("---") => (t.muted, None),
             Some('@') => (t.faint, None),
             _ if line.starts_with("---") || line.starts_with("+++") => (t.faint, None),
@@ -181,7 +179,6 @@ fn diff_block(t: &Tokens, diff: &str) -> El {
             .key(format!("chip-sheet/diff/{i}"))
             .w_full()
             .px(4.0)
-            .radius(4.0)
             .child(
                 text(shown.to_owned())
                     .font(ty::MONO)
@@ -201,7 +198,7 @@ fn diff_block(t: &Tokens, diff: &str) -> El {
 /// go on only closes.
 fn footer(t: &Tokens, s: &State, c: &Confirm) -> El {
     let close = |label: &str| {
-        glass::capsule_button(t, "chip-sheet/cancel", label, false)
+        console::button(t, "chip-sheet/cancel", label, false)
             .autofocus()
             .press_on_return()
             .on_press(|s: &mut State| s.close_sheet())
@@ -221,11 +218,10 @@ fn footer(t: &Tokens, s: &State, c: &Confirm) -> El {
         ),
         Sheet::SkillUndo(_) => ("Put back skill", "chip-sheet/confirm"),
     };
-    // The one primary action of the sheet is lime, but never the one Return presses.
-    let mut confirm = glass::capsule_button(t, key, label, true);
-    if s.person.why_not().is_some() {
-        confirm = confirm.disabled(true);
-    } else {
+    // The one primary action of the sheet is bright, but never the one Return presses.
+    let can = s.person.why_not().is_none();
+    let mut confirm = console::button_enabled(t, key, label, true, can);
+    if can {
         confirm = match &c.sheet {
             Sheet::Save(_) => confirm.on_press(|s: &mut State| s.confirm_save()),
             Sheet::Undo(_) => confirm.on_press(|s: &mut State| s.confirm_undo()),
@@ -274,35 +270,33 @@ fn toast_view(t: &Tokens, toast: &Toast) -> El {
     let mut actions = row().gap(8.0).center_y();
     if let Some(name) = toast.undo.clone() {
         actions = actions.child(
-            glass::capsule_button(t, &format!("toast/{id}/undo"), "Undo", false)
+            console::button(t, &format!("toast/{id}/undo"), "Undo", false)
                 .on_press(move |s: &mut State| s.open_undo_sheet(&name)),
         );
     }
     if let Some(profile) = toast.undo_skill.clone() {
         actions = actions.child(
-            glass::capsule_button(t, &format!("toast/{id}/undo"), "Undo", false)
+            console::button(t, &format!("toast/{id}/undo"), "Undo", false)
                 .on_press(move |s: &mut State| s.open_skill_undo_sheet(&profile)),
         );
     }
     actions = actions.child(
-        glass::capsule_button(t, &format!("toast/{id}/close"), "Dismiss", false)
+        console::button(t, &format!("toast/{id}/close"), "Dismiss", false)
             .on_press(move |s: &mut State| s.dismiss_toast(id)),
     );
     let sentence = match &toast.detail {
         Some(d) => format!("{}. {d}", toast.title),
         None => toast.title.clone(),
     };
-    // The glass is translucent, so it sits on an opaque base: a toast over the editor must not
-    // show the buttons through it. It comes in from the bottom edge and leaves the same way, on
-    // the app's sheet timings; Reduce Motion and a change nobody caused play none of it.
+    // It comes in from the bottom edge and leaves the same way, on the app's sheet timings;
+    // Reduce Motion and a change nobody caused play none of it. A floating card: frame fill,
+    // square corners and a shadow (brackets come with the sheets' restyle).
     col()
         .key(format!("toast/{id}"))
         .role("status")
         .label(sentence)
         .live_region(LiveRegion::Polite)
         .w(360.0)
-        .radius(16.0)
-        .continuous_corners()
         .fill(t.canvas)
         .shadow(y, blur, color)
         .transition(Transition::move_edge(Edge::Bottom))
@@ -315,17 +309,8 @@ fn toast_view(t: &Tokens, toast: &Toast) -> El {
                 .w_full()
                 .padding(14.0)
                 .gap(10.0)
-                .radius(16.0)
-                .continuous_corners()
-                .gradient(t.glass_raised[0], t.glass_raised[1])
+                .fill(t.frame)
                 .border(1.0, t.edge_strong)
-                .box_shadow(Shadow {
-                    y: 1.0,
-                    blur: 0.0,
-                    color: t.highlight,
-                    inset: true,
-                    ..Shadow::default()
-                })
                 .child(top)
                 .child(row().w_full().child(el().grow(1.0)).child(actions)),
         )

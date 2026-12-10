@@ -165,15 +165,15 @@ fn every_control_on_home_has_a_name() {
 }
 
 #[test]
-fn the_bell_has_its_dot_only_when_something_needs_the_person() {
+fn the_bell_has_its_count_only_when_something_needs_the_person() {
     let mut d = data(&working(), true);
-    assert!(runtime(Some(d.clone()), true).find("bell/dot").is_none());
+    assert!(runtime(Some(d.clone()), true).find("bell/count").is_none());
     d.needs.push(Need {
         key: "hook-failing",
         title: "A hook is failing".into(),
         fix: None,
     });
-    assert!(runtime(Some(d), true).find("bell/dot").is_some());
+    assert!(runtime(Some(d), true).find("bell/count").is_some());
 }
 
 #[test]

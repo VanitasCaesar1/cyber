@@ -4,7 +4,7 @@
 //! **Open in editor**, which is also what the Loadout falls back to if the editor were not there.
 //! Nothing in this file writes: Save and Undo open the confirmation sheets (`loadout_sheet.rs`).
 //!
-//! Chips are told apart by name, glyph and letter, never by colour, and lime is not used here
+//! Chips are told apart by name, glyph and letter, never by colour, and the bright accent is not used here
 //! except on the screen's one primary button.
 
 use rune::{El, TextEdit, Tx, col, el, row, text, text_input};
@@ -15,7 +15,7 @@ use crate::loadout::{ChipRow, Health, LoadoutData, State as ChipState, grouped, 
 use crate::loadout_edit::{self, Editor, Mode, NewChip};
 use crate::tokens::{Tokens, space};
 use crate::ui::chip_mark;
-use crate::ui::{glass, ty};
+use crate::ui::{console, ty};
 
 /// A socket's width: two or three across as the board allows.
 const SOCKET_W: f32 = 210.0;
@@ -69,13 +69,13 @@ fn board(t: &Tokens, s: &State, rows: &[ChipRow], selected: usize) -> El {
         .iter()
         .enumerate()
         .map(|(i, c)| socket(t, c, s.editor(&c.name), i == selected && !naming));
-    glass::tile(t)
+    console::panel(t)
         .key("tile/loadout/board")
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)
         .gap(14.0)
-        .child(glass::tile_title(
+        .child(console::panel_title(
             t,
             &format!("{n} chip{}", if n == 1 { "" } else { "s" }),
             None,
@@ -117,13 +117,11 @@ fn new_socket(t: &Tokens, naming: bool) -> El {
         .h(112.0)
         .center()
         .gap(8.0)
-        .radius(space::SUBCARD_RADIUS)
-        .continuous_corners()
         .border(1.0, t.edge_strong)
         .border_dash(5.0, 4.0)
-        .hover_fill(t.glass_raised[0].alpha(0.35))
+        .hover_fill(t.raised.alpha(0.35))
         .press_scale(0.99)
-        .focus_ring(2.0, 0.0, t.you_mark)
+        .focus_ring(2.0, 0.0, t.bright)
         .on_press(|s: &mut State| s.start_new_chip())
         .child(text("+").font(ty::ITEM).color(t.muted).a11y_hidden())
         .child(
@@ -133,7 +131,7 @@ fn new_socket(t: &Tokens, naming: bool) -> El {
                 .a11y_hidden(),
         );
     if naming {
-        e = e.fill(t.glass_raised[0]);
+        e = e.fill(t.raised);
     }
     e
 }
@@ -152,12 +150,10 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
         .w(SOCKET_W)
         .padding(14.0)
         .gap(6.0)
-        .radius(space::SUBCARD_RADIUS)
-        .continuous_corners()
         .border(1.0, t.edge)
-        .hover_fill(t.glass_raised[0].alpha(0.5))
+        .hover_fill(t.raised.alpha(0.5))
         .press_scale(0.99)
-        .focus_ring(2.0, 0.0, t.you_mark)
+        .focus_ring(2.0, 0.0, t.bright)
         .on_press(move |s: &mut State| s.select_chip(&name))
         .child(
             row()
@@ -177,7 +173,11 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
         .child(text(fraction).font(ty::NUMBER).color(t.text))
         .child(state_line(t, c, &state));
     if selected {
-        e = e.fill(t.glass_raised[0]).border(1.0, t.edge_strong);
+        // Selection is never a fill alone: the bar on the leading edge says it.
+        e = e
+            .fill(t.raised)
+            .border(1.0, t.edge_strong)
+            .child(console::leading_bar(t));
     }
     e
 }
@@ -248,7 +248,7 @@ fn title_row(t: &Tokens, c: &ChipRow, status: Option<&ChipState>) -> El {
 }
 
 fn detail_tile(t: &Tokens, c: &ChipRow) -> El {
-    glass::tile(t)
+    console::panel(t)
         .key(format!("tile/loadout/{}", c.name))
         .w(DETAIL_W)
         .h_full()
@@ -261,7 +261,7 @@ fn file_links(t: &Tokens, c: &ChipRow, folder: &std::path::Path) -> El {
     if c.can_open {
         let open_path = c.path.clone();
         links = links.child(
-            glass::capsule_button(t, "loadout/open", "Open in editor", false).on_press(
+            console::button(t, "loadout/open", "Open in editor", false).on_press(
                 move |s: &mut State, tx: &mut Tx| {
                     // Looked at again now: the file may have been swapped for a link since the read.
                     s.loadout_problem = if crate::loadout::is_regular_file(&open_path) {
@@ -277,7 +277,7 @@ fn file_links(t: &Tokens, c: &ChipRow, folder: &std::path::Path) -> El {
     }
     let folder = folder.to_path_buf();
     links.child(
-        glass::capsule_button(t, "loadout/finder", "Show in Finder", false).on_press(
+        console::button(t, "loadout/finder", "Show in Finder", false).on_press(
             move |s: &mut State, tx: &mut Tx| {
                 s.loadout_problem = tx
                     .open_path(&folder)
@@ -335,7 +335,6 @@ fn editor(t: &Tokens, s: &State, c: &ChipRow, ed: &Editor) -> El {
                 .w_full()
                 .gap(8.0)
                 .padding(12.0)
-                .radius(12.0)
                 .border(1.0, t.edge_strong)
                 .child(
                     text(format!(
@@ -351,11 +350,11 @@ fn editor(t: &Tokens, s: &State, c: &ChipRow, ed: &Editor) -> El {
                     row()
                         .gap(8.0)
                         .child(
-                            glass::capsule_button(t, "loadout/editor/reload", "Reload", false)
+                            console::button(t, "loadout/editor/reload", "Reload", false)
                                 .on_press(|s: &mut State| s.reload_editor()),
                         )
                         .child(
-                            glass::capsule_button(
+                            console::button(
                                 t,
                                 "loadout/editor/copy-mine",
                                 "Copy my text",
@@ -385,9 +384,8 @@ fn editor(t: &Tokens, s: &State, c: &ChipRow, ed: &Editor) -> El {
             .grow(1.0)
             .min_h(120.0)
             .padding(12.0)
-            .radius(12.0)
             .border(1.0, t.edge)
-            .fill(t.glass[1])
+            .fill(t.well)
             .scroll(rune::ScrollSpec::default())
             .child(field),
     );
@@ -417,23 +415,21 @@ fn editor(t: &Tokens, s: &State, c: &ChipRow, ed: &Editor) -> El {
     if ed.undo.is_some() && refused.is_none() {
         let undo_name = ed.name.clone();
         buttons = buttons.child(
-            glass::capsule_button(t, "loadout/editor/undo", "Undo last save", false)
+            console::button(t, "loadout/editor/undo", "Undo last save", false)
                 .on_press(move |s: &mut State| s.open_undo_sheet(&undo_name)),
         );
     }
     if ed.dirty() || ed.is_new() {
         buttons = buttons.child(
-            glass::capsule_button(t, "loadout/editor/revert", "Revert", false)
+            console::button(t, "loadout/editor/revert", "Revert", false)
                 .on_press(|s: &mut State| s.revert()),
         );
     }
     let mut save =
-        glass::capsule_button(t, "loadout/editor/save", "Save ⌘S", can_save).label("Save");
-    save = if can_save {
-        save.on_press(|s: &mut State| s.open_save_sheet())
-    } else {
-        save.disabled(true).opacity(0.5)
-    };
+        console::button_enabled(t, "loadout/editor/save", "Save ⌘S", true, can_save).label("Save");
+    if can_save {
+        save = save.on_press(|s: &mut State| s.open_save_sheet());
+    }
     tile = tile
         .child(
             row()
@@ -534,26 +530,23 @@ fn new_chip_form(t: &Tokens, s: &State, new: &NewChip) -> El {
         state_row = state_row.child(el().size(6.0, 6.0).radius(3.0).fill(d));
     }
     state_row = state_row.child(text(line).font(ty::BODY).color(t.muted).wrap());
-    let mut start = glass::capsule_button(t, "loadout/new/start", "Start chip", ready);
-    start = if ready {
-        start.on_press(|s: &mut State| s.submit_new_chip())
-    } else {
-        start.disabled(true).opacity(0.5)
-    };
-    glass::tile(t)
+    let mut start = console::button_enabled(t, "loadout/new/start", "Start chip", true, ready);
+    if ready {
+        start = start.on_press(|s: &mut State| s.submit_new_chip());
+    }
+    console::panel(t)
         .key("tile/loadout/new")
         .w(DETAIL_W)
         .h_full()
         .gap(12.0)
-        .child(glass::tile_title(t, "New chip", None, false))
+        .child(console::panel_title(t, "New chip", None, false))
         .child(text(rule).font(ty::BODY).color(t.muted).wrap().w_full())
         .child(
             col()
                 .w_full()
                 .padding(12.0)
-                .radius(12.0)
                 .border(1.0, t.edge)
-                .fill(t.glass[1])
+                .fill(t.well)
                 .child(field),
         )
         .child(state_row)
@@ -569,7 +562,7 @@ fn new_chip_form(t: &Tokens, s: &State, new: &NewChip) -> El {
                 .gap(8.0)
                 .child(el().grow(1.0))
                 .child(
-                    glass::capsule_button(t, "loadout/new/cancel", "Cancel", false)
+                    console::button(t, "loadout/new/cancel", "Cancel", false)
                         .on_press(|s: &mut State| s.cancel_new_chip()),
                 )
                 .child(start),
@@ -645,8 +638,6 @@ fn empty(t: &Tokens, s: &State, data: &LoadoutData) -> El {
             .gap(10.0)
             .padding(12.0)
             .center_y()
-            .radius(space::SUBCARD_RADIUS)
-            .continuous_corners()
             .border(1.0, t.edge)
             .child(
                 row()
@@ -687,26 +678,26 @@ fn empty(t: &Tokens, s: &State, data: &LoadoutData) -> El {
         Some(fix) => body.child(copy_button(t, s, "loadout/empty/copy", fix, true)),
         None => body.child(row().child(new_chip_button(t))),
     };
-    glass::tile(t)
+    console::panel(t)
         .key("tile/loadout/empty")
         .w_full()
         .h_full()
         .gap(14.0)
-        .child(glass::tile_title(t, "0 chips", None, false))
+        .child(console::panel_title(t, "0 chips", None, false))
         .child(body)
 }
 
 /// The folder exists and holds no chip: the action is **New chip**, which asks for a name.
 /// Nothing is written until Save.
 fn new_chip_button(t: &Tokens) -> El {
-    glass::capsule_button(t, "loadout/empty/new", "New chip", true)
+    console::button(t, "loadout/empty/new", "New chip", true)
         .on_press(|s: &mut State| s.start_new_chip())
 }
 
 /// The board's frame while the home is read; bars only after the delay.
 fn skeleton(t: &Tokens, show: bool) -> El {
     let kit = t.kit();
-    let mut tile = glass::tile(t)
+    let mut tile = console::panel(t)
         .key("loadout/loading")
         .w_full()
         .h_full()
@@ -715,7 +706,7 @@ fn skeleton(t: &Tokens, show: bool) -> El {
         let bar = |w: f32, h: f32| {
             rune_kit::Skeleton::new()
                 .height(h)
-                .radius((h / 2.0).min(12.0))
+                .radius(space::CORNER)
                 .width(w)
                 .build(&kit)
         };

@@ -83,7 +83,7 @@ pub fn size_of(text: &str, dot: f32, gap: f32) -> (f32, f32) {
 /// accessible name is the text itself.
 pub fn dotmatrix(t: &Tokens, text: &str, dot: f32, gap: f32, lit_colour: Color) -> El {
     let (w, h) = size_of(text, dot, gap);
-    let unlit = t.dot;
+    let unlit = t.tick_unlit;
     let chars: Vec<char> = text.chars().collect();
     canvas_with(move |_, _| {
         let pitch = dot + gap;

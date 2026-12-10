@@ -10,7 +10,7 @@ use crate::data::{Fix, Tone};
 use crate::home::{copier, copy_button};
 use crate::settings::{AgentRow, SettingsData, SourceRow, bytes_text};
 use crate::tokens::{Tokens, space};
-use crate::ui::{glass, power, ty};
+use crate::ui::{console, power, ty};
 
 /// The sections, in the design's order. Backup is not here: hippo has no backup yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -80,13 +80,13 @@ pub fn screen(t: &Tokens, s: &State) -> El {
         .gap(space::GAP)
         .child(list(t, s.pane))
         .child(
-            glass::tile(t)
+            console::panel(t)
                 .key(format!("tile/settings/{}", s.pane.slug()))
                 .grow(1.0)
                 .min_w(0.0)
                 .min_h(0.0)
                 .gap(14.0)
-                .child(glass::tile_title(t, s.pane.label(), None, false))
+                .child(console::panel_title(t, s.pane.label(), None, false))
                 .child(
                     col()
                         .key("settings/content")
@@ -116,10 +116,9 @@ fn list(t: &Tokens, chosen: Pane) -> El {
             .h(36.0)
             .px(12.0)
             .center_y()
-            .radius(12.0)
-            .hover_fill(t.glass_raised[0].alpha(0.5))
+            .hover_fill(t.raised.alpha(0.5))
             .press_scale(0.99)
-            .focus_ring(2.0, 0.0, t.you_mark)
+            .focus_ring(2.0, 0.0, t.bright)
             .on_press(move |s: &mut State| s.pane = target)
             .child(
                 text(p.label())
@@ -127,11 +126,14 @@ fn list(t: &Tokens, chosen: Pane) -> El {
                     .color(if selected { t.text } else { t.muted }),
             );
         if selected {
-            r = r.fill(t.glass_raised[0]).border(1.0, t.edge_strong);
+            r = r
+                .fill(t.raised)
+                .border(1.0, t.edge_strong)
+                .child(console::leading_bar(t));
         }
         r
     });
-    glass::tile(t)
+    console::panel(t)
         .key("settings/list")
         .role("list")
         .label("Settings sections")
@@ -242,11 +244,11 @@ fn agent_line(t: &Tokens, s: &State, index: usize, a: &AgentRow) -> El {
     let mut right = row()
         .gap(10.0)
         .center_y()
-        .child(glass::chip(t, &a.state, Some(dot)));
+        .child(console::pill(t, &a.state, Some(dot)));
     if let Some(fix) = &a.fix {
         right = right.child(copy_button(t, s, &format!("{key}/copy"), fix, false));
     }
-    glass::subcard(t)
+    console::inset(t)
         .key(key.clone())
         .role("group")
         .label(format!("{}: {detail}", a.name))
@@ -287,7 +289,7 @@ fn sources(t: &Tokens, s: &State, d: &SettingsData) -> El {
 fn source_line(t: &Tokens, s: &State, r: &SourceRow) -> El {
     let key = format!("settings/source/{}", r.id);
     let dot = if r.on { t.ok } else { t.faint };
-    glass::subcard(t)
+    console::inset(t)
         .key(key.clone())
         .role("group")
         .label(format!("{}: {}", r.name, r.state))
@@ -303,7 +305,7 @@ fn source_line(t: &Tokens, s: &State, r: &SourceRow) -> El {
                         .min_w(0.0)
                         .child(text(r.name.clone()).font(ty::LEAD).color(t.text).truncate()),
                 )
-                .child(glass::chip(t, &r.state, Some(dot)))
+                .child(console::pill(t, &r.state, Some(dot)))
                 .child(copy_button(t, s, &format!("{key}/copy"), &r.fix, false)),
         )
 }
@@ -402,7 +404,7 @@ fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
         command: "cyber doctor --json".to_owned(),
     };
     let path = d.config_path.clone();
-    let open = glass::capsule_button(t, "settings/open-config", "Open in editor", false).on_press(
+    let open = console::button(t, "settings/open-config", "Open in editor", false).on_press(
         move |s: &mut State, _: &mut Tx| {
             if let Err(e) = rune::open_path(&path) {
                 s.problem = Some(format!("Can't open config.toml: {e}"));
@@ -506,7 +508,7 @@ pub(crate) fn empty(
     sentence: &str,
     fix: Option<Fix>,
 ) -> El {
-    let bar = |w: f32| el().w(w).h(6.0).radius(3.0).fill(t.dot);
+    let bar = |w: f32| el().w(w).h(6.0).radius(3.0).fill(t.tick_unlit);
     let mut c = col()
         .key(key.to_owned())
         .w_full()
@@ -516,7 +518,6 @@ pub(crate) fn empty(
         .child(
             el().w(220.0)
                 .h(52.0)
-                .radius(space::SUBCARD_RADIUS)
                 .border(1.0, t.edge)
                 .padding(12.0)
                 .gap(8.0)

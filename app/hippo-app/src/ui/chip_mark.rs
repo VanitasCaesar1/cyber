@@ -1,6 +1,6 @@
 //! The chip mark (desktop.md, "Telling chips apart"): a glyph and the name's letter, both in
 //! the text colour and both from the chip's name alone, so they never change when another chip
-//! is added or removed. Colour never tells chips apart: lime stays the one accent.
+//! is added or removed. Colour never tells chips apart: the bright accent stays the one accent.
 //!
 //! The glyph is one of eight outline shapes, chosen by the first byte of the SHA-256 of the
 //! name modulo 8. Two chips can share a glyph, or a letter, or both; the name tells them apart.
