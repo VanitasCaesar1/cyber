@@ -214,6 +214,8 @@ fn state_round_trips_and_a_generated_id_writes_none() {
         at,
         via: None,
         from: None,
+        held_out: None,
+        arm: None,
     };
     assert!(state.save(home.path(), "s-1", &IdSource::Input).unwrap());
     assert_eq!(State::load(home.path(), "s-1"), Some(state.clone()));
@@ -266,6 +268,8 @@ fn a_settled_state_has_no_chip_and_says_why_and_where_a_default_came_from() {
         at,
         via: Some(Via::Default),
         from: Some(From::Project),
+        held_out: None,
+        arm: None,
     };
     assert!(gave.save(home.path(), "a", &IdSource::Input).unwrap());
     assert_eq!(
@@ -286,6 +290,8 @@ fn a_settled_state_has_no_chip_and_says_why_and_where_a_default_came_from() {
             at,
             via: Some(via),
             from: None,
+            held_out: None,
+            arm: None,
         };
         assert!(settled.save(home.path(), "b", &IdSource::Input).unwrap());
         assert_eq!(
@@ -294,6 +300,51 @@ fn a_settled_state_has_no_chip_and_says_why_and_where_a_default_came_from() {
         );
         assert_eq!(State::load(home.path(), "b"), Some(settled));
     }
+}
+
+#[test]
+fn a_held_out_state_keeps_the_withheld_chip_and_its_arm_and_never_a_stray_name() {
+    let home = tempfile::tempdir().unwrap();
+    let at = OffsetDateTime::from_unix_timestamp(1_765_000_000).unwrap();
+    let held = State {
+        chip: None,
+        at,
+        via: Some(Via::HeldOut),
+        from: Some(From::Profile),
+        held_out: Some("craft".to_owned()),
+        arm: Some(Arm::Holdout),
+    };
+    assert!(held.save(home.path(), "h", &IdSource::Input).unwrap());
+    assert_eq!(
+        fs::read_to_string(state_path(home.path(), "h")).unwrap(),
+        concat!(
+            r#"{"at":"2025-12-06T05:46:40Z","via":"held-out","from":"profile","#,
+            r#""held_out":"craft","arm":"holdout"}"#
+        )
+    );
+    assert_eq!(State::load(home.path(), "h"), Some(held.clone()));
+    // A crossover: a chip loaded later keeps what was withheld.
+    let crossed = State {
+        chip: Some("ops".to_owned()),
+        via: Some(Via::Named),
+        ..held
+    };
+    assert!(crossed.save(home.path(), "h", &IdSource::Input).unwrap());
+    assert_eq!(State::load(home.path(), "h"), Some(crossed));
+    // The chip arm keeps its arm beside the chip.
+    fs::write(
+        state_path(home.path(), "c"),
+        r#"{"chip":"craft","at":"2025-12-06T05:46:40Z","via":"default","from":"env","arm":"chip"}"#,
+    )
+    .unwrap();
+    assert_eq!(State::load(home.path(), "c").unwrap().arm, Some(Arm::Chip));
+    // A withheld name that isn't a chip name is no state.
+    fs::write(
+        state_path(home.path(), "x"),
+        r#"{"at":"2025-12-06T05:46:40Z","via":"held-out","held_out":"../x","arm":"holdout"}"#,
+    )
+    .unwrap();
+    assert_eq!(State::load(home.path(), "x"), None);
 }
 
 fn entries(list: &[&str]) -> Vec<Entry> {

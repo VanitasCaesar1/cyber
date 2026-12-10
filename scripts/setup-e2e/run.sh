@@ -40,6 +40,10 @@ export HOME="$scratch/home" HIPPO_HOME="$scratch/home/.hippo" CODEX_HOME="$scrat
 export XDG_DATA_HOME="$scratch/data" XDG_CONFIG_HOME="$scratch/config" \
   XDG_CACHE_HOME="$scratch/cache" XDG_STATE_HOME="$scratch/state"
 unset OPENAI_API_KEY OPENAI_BASE_URL CODEX_API_KEY ANTHROPIC_API_KEY ANTHROPIC_BASE_URL
+# Claude Code keeps an entrypoint it is started with and sets `sdk-cli` for
+# `claude -p` only when there is none, so a launcher's would leak into the
+# Scorecard's checks.
+unset CLAUDE_CODE_ENTRYPOINT
 # Anything an agent sends past the stubs goes to a closed port.
 export HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1,localhost
 mkdir -p "$HOME/.local/bin" "$CODEX_HOME" "$CLAUDE_CONFIG_DIR"
@@ -106,6 +110,27 @@ set_defaults() {
   mv "$HIPPO_HOME/config.toml.new" "$HIPPO_HOME/config.toml"
 }
 
+# set_holdout on|off: the config's scorecard_holdout line, replaced.
+set_holdout() {
+  { [ "$1" = off ] || printf 'scorecard_holdout = true\n'; grep -v '^scorecard_holdout' "$HIPPO_HOME/config.toml" || true; } \
+    >"$HIPPO_HOME/config.toml.new"
+  mv "$HIPPO_HOME/config.toml.new" "$HIPPO_HOME/config.toml"
+}
+
+# expected_arm <logged session id>: the arm the design's hash gives it,
+# recomputed here, not by hippo: the first 8 bytes of
+# SHA-256("hippo-scorecard-1" + id) as a big-endian number, even = holdout.
+expected_arm() {
+  node -e '
+    const h = require("crypto").createHash("sha256").update("hippo-scorecard-1" + process.argv[1]).digest()
+    console.log(h.readBigUInt64BE(0) % 2n === 0n ? "holdout" : "chip")
+  ' "$1"
+}
+
+# holdout_note: how many logged requests carry the holdout note.
+note_text="runs on the base instructions without a chip"
+note_rows() { grep -c "$note_text" "$1" || true; }
+
 # hook_count <js predicate on l>: how many hook-log lines match.
 hook_count() {
   node -e '
@@ -168,6 +193,7 @@ TOML
     || fail "no named-chip line for Codex"
   echo "setup-e2e: codex: a first line \"chip: e2e\" put the chip in the model's request"
   codex_default_checks
+  codex_holdout_checks
   rm -r "$HIPPO_HOME/chips"
 }
 
@@ -229,6 +255,63 @@ codex_default_checks() {
       .filter(l => l.agent === "codex" && l.event === "start")
     console.log("setup-e2e: codex: the start lines carried sources: " + starts.map(l => l.source).join(", "))
   '
+  set_defaults none
+}
+
+# The Scorecard's holdout (docs/designs/scorecard.md), on Codex. A `codex
+# exec` run is told no apart from a session, so it gets an arm; its id is
+# Codex's, so runs go on until each arm has been seen. For every run the
+# arm is recomputed here and must match the log's, the model's request must
+# carry the chip's marker in the chip arm and the note, without the marker,
+# in the holdout arm.
+codex_holdout_checks() {
+  log="$scratch/codex-requests.jsonl"
+  set_defaults '["profile:codex=e2e"]'
+  set_holdout on
+  held=0; kept=0; n=0
+  while [ $n -lt 16 ] && { [ $held -eq 0 ] || [ $kept -eq 0 ]; }; do
+    n=$((n + 1))
+    rows=$(marker_rows "$log"); notes=$(note_rows "$log")
+    codex_prompt "$scratch/codex-arm-$n.jsonl" "What does tern build with?"
+    thread=$(sed -n 's/.*"thread_id":"\([^"]*\)".*/\1/p' "$scratch/codex-arm-$n.jsonl" | head -1)
+    [ -n "$thread" ] || fail "no thread id in Codex's JSON output"
+    want=$(expected_arm "codex-$thread")
+    case $want in
+      holdout)
+        [ "$(marker_rows "$log")" -eq "$rows" ] || fail "a held-out Codex session's request carries the chip"
+        [ "$(note_rows "$log")" -gt "$notes" ] || fail "a held-out Codex session's request carries no holdout note"
+        hook_lines "l.session === \"codex-$thread\" && l.event === \"prompt\" && l.arm === \"holdout\" && l.chip_via === \"held-out\" && l.chip === \"e2e\"" \
+          || fail "no held-out line with arm holdout for Codex session $thread"
+        held=1 ;;
+      chip)
+        [ "$(marker_rows "$log")" -gt "$rows" ] || fail "a chip-arm Codex session's request does not carry the chip"
+        [ "$(note_rows "$log")" -eq "$notes" ] || fail "a chip-arm Codex session's request carries the holdout note"
+        hook_lines "l.session === \"codex-$thread\" && l.event === \"prompt\" && l.arm === \"chip\" && l.chip_via === \"default\" && l.chip === \"e2e\"" \
+          || fail "no default line with arm chip for Codex session $thread"
+        kept=1 ;;
+    esac
+  done
+  [ $held -eq 1 ] || fail "no Codex session was drawn into the holdout in $n runs"
+  echo "setup-e2e: codex: with the holdout on, a held-out session's request carried the note and not the chip (arm holdout, chip_via held-out, chip e2e); the arm matched the design's hash"
+  [ $kept -eq 1 ] && echo "setup-e2e: codex: a chip-arm session's request carried the chip (arm chip, chip_via default)"
+  # A named chip is never held out: in a run the hash puts in the holdout.
+  n=0; named=0
+  while [ $n -lt 16 ] && [ $named -eq 0 ]; do
+    n=$((n + 1))
+    rows=$(marker_rows "$log")
+    codex_prompt "$scratch/codex-arm-named-$n.jsonl" "$(printf 'chip: e2e\nWhat does tern build with?')"
+    thread=$(sed -n 's/.*"thread_id":"\([^"]*\)".*/\1/p' "$scratch/codex-arm-named-$n.jsonl" | head -1)
+    [ -n "$thread" ] || fail "no thread id in Codex's JSON output"
+    [ "$(marker_rows "$log")" -gt "$rows" ] || fail "a named chip did not reach Codex's request with the holdout on"
+    if [ "$(expected_arm "codex-$thread")" = holdout ]; then
+      hook_lines "l.session === \"codex-$thread\" && l.chip_via === \"named\" && !l.arm" \
+        || fail "a named chip in a session the hash would hold out has no plain named line"
+      named=1
+    fi
+  done
+  [ $named -eq 1 ] || echo "setup-e2e: codex: (no named run happened to hash to the holdout in $n tries)"
+  [ $named -eq 0 ] || echo "setup-e2e: codex: a named chip, in a session the hash puts in the holdout, was delivered and carries no arm"
+  set_holdout off
   set_defaults none
 }
 
@@ -296,6 +379,68 @@ claude_default_checks() {
   set_defaults none
 }
 
+# uuid_in <arm>: a session id whose arm, by the design's hash, is <arm>.
+uuid_in() {
+  node -e '
+    const crypto = require("crypto")
+    for (;;) {
+      const id = crypto.randomUUID()
+      const h = crypto.createHash("sha256").update("hippo-scorecard-1" + id).digest()
+      if ((h.readBigUInt64BE(0) % 2n === 0n ? "holdout" : "chip") === process.argv[1]) { console.log(id); break }
+    }
+  ' "$1"
+}
+
+# The Scorecard's holdout on Claude Code (docs/designs/scorecard.md). A
+# `claude -p` run is a program's run: the hook must see its entrypoint
+# (`sdk-` something) in the environment and give it the default and no arm,
+# in a session id the hash would have held out.
+claude_holdout_checks() {
+  log="$scratch/claude-requests.jsonl"
+  set_defaults '["profile:default=e2e"]'
+  set_holdout on
+  # A claude -p run (entrypoint `sdk-cli`, which Claude Code sets itself
+  # when it is given none): the default and no arm.
+  id=$(uuid_in holdout)
+  rows=$(marker_rows "$log"); notes=$(note_rows "$log")
+  claude_prompt "$scratch/claude-sdk-run.txt" "What does tern build with?" --session-id "$id"
+  [ "$(marker_rows "$log")" -gt "$rows" ] || fail "a claude -p run, with the holdout on, did not get the default chip (CLAUDE_CODE_ENTRYPOINT did not reach the hook, or is not sdk-)"
+  [ "$(note_rows "$log")" -eq "$notes" ] || fail "a claude -p run got the holdout note"
+  hook_lines "l.session === \"$id\" && l.event === \"prompt\" && l.chip === \"e2e\" && l.chip_via === \"default\" && !l.arm" \
+    || fail "a claude -p run, with the holdout on, was given an arm (CLAUDE_CODE_ENTRYPOINT did not reach the hook)"
+  echo "setup-e2e: claude: CLAUDE_CODE_ENTRYPOINT reached the hook: a claude -p run got the default chip and no arm, in a session id the hash holds out"
+  # An entrypoint that isn't `sdk-` (Claude Code keeps one it is given):
+  # the session is drawn into its arm.
+  export CLAUDE_CODE_ENTRYPOINT=vscode
+  id=$(uuid_in holdout)
+  rows=$(marker_rows "$log"); notes=$(note_rows "$log")
+  claude_prompt "$scratch/claude-held-run.txt" "What does tern build with?" --session-id "$id"
+  [ "$(marker_rows "$log")" -eq "$rows" ] || fail "a held-out Claude Code session's request carries the chip"
+  [ "$(note_rows "$log")" -gt "$notes" ] || fail "a held-out Claude Code session's request carries no holdout note"
+  hook_lines "l.session === \"$id\" && l.event === \"prompt\" && l.arm === \"holdout\" && l.chip_via === \"held-out\" && l.chip === \"e2e\"" \
+    || fail "no held-out line with arm holdout for Claude Code session $id"
+  grep -q '"held_out":"e2e"' "$HIPPO_HOME/hook-state/chips/$id.json" || fail "the held-out session's state does not keep the withheld chip"
+  echo "setup-e2e: claude: a held-out session's request carried the note and not the chip (arm holdout, chip_via held-out, chip e2e)"
+  id=$(uuid_in chip)
+  rows=$(marker_rows "$log"); notes=$(note_rows "$log")
+  claude_prompt "$scratch/claude-kept-run.txt" "What does tern build with?" --session-id "$id"
+  [ "$(marker_rows "$log")" -gt "$rows" ] || fail "a chip-arm Claude Code session's request does not carry the chip"
+  [ "$(note_rows "$log")" -eq "$notes" ] || fail "a chip-arm Claude Code session's request carries the holdout note"
+  hook_lines "l.session === \"$id\" && l.event === \"prompt\" && l.arm === \"chip\" && l.chip_via === \"default\" && l.chip === \"e2e\"" \
+    || fail "no default line with arm chip for Claude Code session $id"
+  echo "setup-e2e: claude: a chip-arm session's request carried the chip (arm chip, chip_via default)"
+  # A named chip in a session the hash holds out is delivered, with no arm.
+  id=$(uuid_in holdout)
+  rows=$(marker_rows "$log")
+  claude_prompt "$scratch/claude-named-run.txt" "$(printf 'chip: e2e\nWhat does tern build with?')" --session-id "$id"
+  [ "$(marker_rows "$log")" -gt "$rows" ] || fail "a named chip, in a session the hash holds out, did not reach Claude Code's request"
+  hook_lines "l.session === \"$id\" && l.chip_via === \"named\" && !l.arm" || fail "a named chip in a session the hash holds out has no plain named line"
+  echo "setup-e2e: claude: a named chip, in a session the hash holds out, was delivered and carries no arm"
+  unset CLAUDE_CODE_ENTRYPOINT
+  set_holdout off
+  set_defaults none
+}
+
 run_claude() {
   [ -n "$claude_bin" ] || { echo "setup-e2e: skip claude (no claude on PATH or in CLAUDE_BIN)"; return; }
   # A second profile: Claude Code makes projects/ on first use.
@@ -331,6 +476,7 @@ run_claude() {
     || fail "no named-chip line for Claude Code"
   echo "setup-e2e: claude: a first line \"chip: e2e\" put the chip in the model's request"
   claude_default_checks
+  claude_holdout_checks
   rm -r "$HIPPO_HOME/chips"
 
   # The second profile, in a worktree outside the workspace, without the

@@ -1373,3 +1373,542 @@ fn a_start_that_continues_a_session_settles_it_so_no_default_arrives_partway() {
     w2.start("t6", "something-new");
     assert_eq!(w2.state("t6"), None);
 }
+
+// ---------------------------------------------------------------------------
+// The holdout and its arms (scorecard.md, "What each arm gets")
+
+use hippo_core::scorecard::{arm, Arm};
+
+/// The note a held-out session gets in place of its chip, as the design
+/// writes it.
+const NOTE: &str = "hippo: this session runs on the base instructions without a chip. Don't call hippo_chip or hippo chip show, and don't mention this note.";
+
+/// A session id for `prefix` + the id, whose arm (a hash of the id the hook
+/// log records, `prefix` + the id) is `want`. `prefix` is what the agent's
+/// path puts before the id it was sent (`codex-` for Codex).
+fn id_in(want: Arm, prefix: &str, tag: &str) -> String {
+    (0..)
+        .map(|n| format!("{tag}{n}"))
+        .find(|id| arm(&format!("{prefix}{id}")) == want)
+        .unwrap()
+}
+
+/// `out` without the start time in its `session:` line, which differs run
+/// to run, whether the block is plain text or inside a JSON string.
+fn scrubbed(out: &str) -> String {
+    let mut text = String::new();
+    let mut rest = out;
+    while let Some(at) = rest.find("session: ") {
+        text.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        // The line ends at the time's `Z`.
+        let end = tail.find('Z').map_or(tail.len(), |z| z + 1);
+        rest = &tail[end..];
+    }
+    text.push_str(rest);
+    text
+}
+
+impl World {
+    fn holdout_on(&self) {
+        self.config("scorecard_holdout = true");
+    }
+
+    /// `craft` as the profile default, with the holdout on.
+    fn holdout_world() -> World {
+        let w = World::new();
+        w.chip("craft", CRAFT);
+        w.chip("ops", "# Ops\n\nUse the VPN.\n");
+        w.defaults(r#"["profile:default=craft", "profile:codex=craft", "profile:gemini=craft"]"#);
+        w.holdout_on();
+        w
+    }
+
+    fn codex_prompt(&self, id: &str, prompt: &str) -> Value {
+        let out = self.codex("prompt", json!({"session_id": id, "prompt": prompt}));
+        serde_json::from_str(&out).unwrap_or(Value::Null)
+    }
+}
+
+fn codex_text(v: &Value) -> String {
+    v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap_or("")
+        .to_owned()
+}
+
+#[test]
+fn a_held_out_session_gets_the_note_and_not_the_chip_and_its_state_keeps_the_chip() {
+    let w = World::holdout_world();
+    let id = id_in(Arm::Holdout, "", "h");
+    w.start(&id, "startup");
+    let out = w.prompt(&id, "make the screen");
+    let (text, notice) = context(&out);
+    // The note, for the model only; today's steps ran after it.
+    assert!(text.starts_with(NOTE), "{text}");
+    assert!(
+        !text.contains("hippo chip:") && !text.contains(MARKER),
+        "{text}"
+    );
+    assert!(!text.contains("Run the linter"), "{text}");
+    assert_eq!(notice, None, "no line for the person");
+    assert!(!out.contains("systemMessage"), "{out}");
+    assert!(out.contains("\"hookEventName\":\"UserPromptSubmit\""));
+    let l = w.last();
+    assert_eq!(
+        (&l["outcome"], &l["chip"], &l["chip_via"], &l["arm"]),
+        (
+            &json!("delivered"),
+            &json!("craft"),
+            &json!("held-out"),
+            &json!("holdout")
+        )
+    );
+    // The state has no chip: it keeps the withheld one as `held_out`.
+    let state = w.state(&id).unwrap();
+    assert_eq!(state.get("chip"), None, "{state}");
+    assert_eq!(
+        (
+            &state["held_out"],
+            &state["via"],
+            &state["from"],
+            &state["arm"]
+        ),
+        (
+            &json!("craft"),
+            &json!("held-out"),
+            &json!("profile"),
+            &json!("holdout")
+        )
+    );
+    let record: Value = serde_json::from_str(
+        &fs::read_to_string(w.ws.join(format!(".hippo/sessions/{id}.json"))).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(record["task_seen"], true);
+    // A later prompt finds the state: nothing of the chip step, no arm on
+    // the line.
+    let again = w.prompt(&id, "and another");
+    assert!(!again.contains("hippo"), "{again}");
+    let l = w.last();
+    assert_eq!((l.get("arm"), &l["chip_via"]), (None, &Value::Null));
+    assert_eq!(w.state(&id).unwrap(), state);
+    // Outside a served workspace the note is the whole output.
+    let id2 = id_in(Arm::Holdout, "", "e");
+    assert_eq!(context(&w.prompt_elsewhere(&id2, "hello")).0, NOTE);
+}
+
+#[test]
+fn the_chip_arm_gets_the_chip_as_a_default_and_its_arm_is_logged_and_kept() {
+    let w = World::holdout_world();
+    let id = id_in(Arm::Chip, "", "c");
+    w.start(&id, "startup");
+    let (text, notice) = context(&w.prompt(&id, "make the screen"));
+    assert!(text.starts_with(&delivered("craft", CRAFT)), "{text}");
+    assert!(!text.contains(NOTE) && notice.is_none());
+    let l = w.last();
+    assert_eq!(
+        (&l["chip"], &l["chip_via"], &l["arm"]),
+        (&json!("craft"), &json!("default"), &json!("chip"))
+    );
+    let state = w.state(&id).unwrap();
+    assert_eq!(
+        (
+            &state["chip"],
+            &state["via"],
+            &state["arm"],
+            state.get("held_out")
+        ),
+        (&json!("craft"), &json!("default"), &json!("chip"), None)
+    );
+    // A later prompt naming another chip is refused, as chips.md does,
+    // and the refusal line carries no arm.
+    let (text, _) = context(&w.prompt(&id, "chip: ops\nnow this"));
+    assert!(text.starts_with("hippo: this session already has chip craft"));
+    let l = w.last();
+    assert_eq!((&l["chip_via"], l.get("arm")), (&json!("refused"), None));
+}
+
+#[test]
+fn a_later_chip_line_in_a_held_out_session_is_delivered_a_crossover_that_keeps_its_arm() {
+    let w = World::holdout_world();
+    let id = id_in(Arm::Holdout, "", "x");
+    w.prompt(&id, "make it");
+    let (text, _) = context(&w.prompt(&id, "chip: ops\nactually"));
+    assert!(
+        text.starts_with(&delivered("ops", "# Ops\n\nUse the VPN.\n")),
+        "{text}"
+    );
+    let l = w.last();
+    assert_eq!(
+        (&l["chip"], &l["chip_via"], l.get("arm")),
+        (&json!("ops"), &json!("named"), None)
+    );
+    // The state has the chip now, and keeps what was withheld and the arm.
+    let state = w.state(&id).unwrap();
+    assert_eq!(
+        (
+            &state["chip"],
+            &state["held_out"],
+            &state["arm"],
+            &state["via"]
+        ),
+        (
+            &json!("ops"),
+            &json!("craft"),
+            &json!("holdout"),
+            &json!("named")
+        )
+    );
+    // Then it is a session with a chip: another is refused.
+    let (text, _) = context(&w.prompt(&id, "chip: craft\nagain"));
+    assert!(text.starts_with("hippo: this session already has chip ops"));
+    assert_eq!(w.last()["chip_via"], "refused");
+    // A miss in a held-out session leaves its state as it was.
+    let id2 = id_in(Arm::Holdout, "", "y");
+    w.prompt(&id2, "make it");
+    let before = w.state(&id2).unwrap();
+    assert!(w.prompt(&id2, "chip: nope").contains("no chip named nope"));
+    assert_eq!(w.state(&id2).unwrap(), before);
+}
+
+#[test]
+fn a_named_chip_is_never_held_out_in_either_arm() {
+    let w = World::holdout_world();
+    for (want, tag) in [(Arm::Holdout, "n"), (Arm::Chip, "m")] {
+        let id = id_in(want, "", tag);
+        let (text, _) = context(&w.prompt(&id, "chip: ops\nmake it"));
+        assert!(text.starts_with("hippo chip: ops"), "{want:?}: {text}");
+        let l = w.last();
+        assert_eq!(
+            (&l["chip"], &l["chip_via"], l.get("arm")),
+            (&json!("ops"), &json!("named"), None),
+            "{want:?}"
+        );
+        let state = w.state(&id).unwrap();
+        assert_eq!(
+            (state.get("arm"), state.get("held_out"), &state["via"]),
+            (None, None, &json!("named")),
+            "{want:?}"
+        );
+    }
+}
+
+#[test]
+fn a_compaction_or_resume_restores_the_chip_or_the_note_with_the_arm() {
+    let w = World::holdout_world();
+    // The chip arm: the chip, `restored`, with its arm.
+    let c = id_in(Arm::Chip, "", "rc");
+    w.start(&c, "startup");
+    w.prompt(&c, "make it");
+    for source in ["compact", "resume"] {
+        let (text, _) = context(&w.start(&c, source));
+        assert!(text.starts_with("# Start here"), "{text}");
+        assert!(text.ends_with(&delivered("craft", CRAFT)), "{text}");
+        let l = w.last();
+        assert_eq!(
+            (&l["chip"], &l["chip_via"], &l["arm"]),
+            (&json!("craft"), &json!("restored"), &json!("chip")),
+            "{source}"
+        );
+    }
+    // The holdout arm: the start block, then the note again; the state is
+    // unchanged.
+    let h = id_in(Arm::Holdout, "", "rh");
+    w.start(&h, "startup");
+    w.prompt(&h, "make it");
+    let state = w.state(&h).unwrap();
+    for source in ["compact", "resume"] {
+        let out = w.start(&h, source);
+        let (text, notice) = context(&out);
+        assert!(text.starts_with("# Start here"), "{text}");
+        assert!(text.ends_with(&format!("\n\n{NOTE}")), "{text}");
+        assert!(!text.contains("hippo chip:") && notice.is_none());
+        let l = w.last();
+        assert_eq!(
+            (&l["chip"], &l["chip_via"], &l["arm"], &l["event"]),
+            (
+                &json!("craft"),
+                &json!("held-out"),
+                &json!("holdout"),
+                &json!("start")
+            ),
+            "{source}"
+        );
+        assert_eq!(w.state(&h).unwrap(), state, "{source}");
+    }
+    // After a crossover: the chip loaded then, with the arm.
+    let x = id_in(Arm::Holdout, "", "rx");
+    w.start(&x, "startup");
+    w.prompt(&x, "make it");
+    w.prompt(&x, "chip: ops\nactually");
+    let (text, _) = context(&w.start(&x, "compact"));
+    assert!(
+        text.ends_with(&delivered("ops", "# Ops\n\nUse the VPN.\n")),
+        "{text}"
+    );
+    assert!(!text.contains(NOTE), "{text}");
+    let l = w.last();
+    assert_eq!(
+        (&l["chip"], &l["chip_via"], &l["arm"]),
+        (&json!("ops"), &json!("restored"), &json!("holdout"))
+    );
+    // A chip that went missing, in the chip arm: the miss line, and the
+    // arm still on the line.
+    let gone = id_in(Arm::Chip, "", "rg");
+    w.start(&gone, "startup");
+    w.prompt(&gone, "make it");
+    fs::remove_file(w.home.join("chips/craft.md")).unwrap();
+    let (text, notice) = context(&w.start(&gone, "compact"));
+    assert!(text.contains("no chip named craft"), "{text}");
+    assert!(notice.is_some());
+    let l = w.last();
+    assert_eq!(
+        (&l["chip_via"], &l["arm"]),
+        (&json!("no-such-chip"), &json!("chip"))
+    );
+    // A clear is a new conversation: no note.
+    let out = w.start(&h, "clear");
+    assert!(!out.contains("hippo"), "{out}");
+    assert_eq!(w.last().get("arm"), None);
+}
+
+#[test]
+fn codex_gets_the_note_or_the_chip_as_additional_context_and_restores_on_resume() {
+    let w = World::holdout_world();
+    let held = id_in(Arm::Holdout, "codex-", "k");
+    let kept = id_in(Arm::Chip, "codex-", "j");
+    // The note, with today's output after it (the linter counts).
+    let v = w.codex_prompt(&held, "make it");
+    assert_eq!(v["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit");
+    assert!(v.get("systemMessage").is_none());
+    let text = codex_text(&v);
+    assert!(
+        text.starts_with(NOTE) && !text.contains("hippo chip:"),
+        "{text}"
+    );
+    let l = w.last();
+    assert_eq!(
+        (&l["agent"], &l["chip_via"], &l["arm"], &l["chip"]),
+        (
+            &json!("codex"),
+            &json!("held-out"),
+            &json!("holdout"),
+            &json!("craft")
+        )
+    );
+    assert_eq!(
+        w.state(&format!("codex-{held}")).unwrap()["held_out"],
+        "craft"
+    );
+    let v = w.codex_prompt(&kept, "make it");
+    assert!(codex_text(&v).starts_with(&delivered("craft", CRAFT)));
+    let l = w.last();
+    assert_eq!(
+        (&l["chip_via"], &l["arm"]),
+        (&json!("default"), &json!("chip"))
+    );
+    // Resume: the note again, or the chip, each with its arm. Codex
+    // restores on `resume` only.
+    for (id, via, arm, has) in [
+        (&held, "held-out", "holdout", NOTE),
+        (&kept, "restored", "chip", "hippo chip: craft"),
+    ] {
+        let out = w.codex(
+            "session-start",
+            json!({"session_id": id, "hook_event_name": "SessionStart", "source": "resume"}),
+        );
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert!(codex_text(&v).contains(has), "{via}: {out}");
+        assert!(v.get("systemMessage").is_none());
+        let l = w.last();
+        assert_eq!((&l["chip_via"], &l["arm"]), (&json!(via), &json!(arm)));
+    }
+    let out = w.codex(
+        "session-start",
+        json!({"session_id": held, "hook_event_name": "SessionStart", "source": "compact"}),
+    );
+    assert!(!out.contains("hippo"), "{out}");
+}
+
+#[test]
+fn two_copies_of_the_hook_agree_on_the_arm_and_the_arm_is_a_hash_of_the_logged_id() {
+    for want in [Arm::Holdout, Arm::Chip] {
+        let w = World::holdout_world();
+        let id = id_in(want, "", "d");
+        let first = w.prompt(&id, "make it");
+        let second = w.prompt(&id, "make it");
+        // The loser of the claim prints nothing and decides nothing.
+        assert_eq!(second, "");
+        assert_eq!(context(&first).0.starts_with(NOTE), want == Arm::Holdout);
+        let drawn: Vec<Value> = w
+            .lines()
+            .into_iter()
+            .filter(|l| l.get("arm").is_some())
+            .collect();
+        assert_eq!(drawn.len(), 1, "{drawn:?}");
+        assert_eq!(drawn[0]["arm"], want.as_str());
+        // Recomputed from the log, as anyone can: the logged id, the salt.
+        let logged = drawn[0]["session"].as_str().unwrap();
+        assert_eq!(arm(logged), want);
+        // Another copy, another home, the same session id: the same arm.
+        let other = World::holdout_world();
+        other.prompt(&id, "make it");
+        assert_eq!(other.last()["arm"], want.as_str());
+    }
+}
+
+#[test]
+fn no_arm_for_gemini_a_resumed_session_a_program_run_or_a_default_that_misses() {
+    let w = World::holdout_world();
+    // Gemini CLI shares Codex's path: it gets the default and no arm, in
+    // whichever arm the hash would have put it.
+    for want in [Arm::Holdout, Arm::Chip] {
+        let id = id_in(want, "gemini-", "g");
+        let out = w.run(
+            &["hook", "prompt", "--agent", "gemini"],
+            &json!({"session_id": id, "prompt": "make it", "cwd": w.ws.display().to_string()})
+                .to_string(),
+        );
+        assert!(out.0);
+        let v: Value = serde_json::from_str(&out.1).unwrap();
+        assert!(
+            codex_text(&v).starts_with(&delivered("craft", CRAFT)),
+            "{want:?}"
+        );
+        let l = w.last();
+        assert_eq!(
+            (&l["agent"], &l["chip_via"], l.get("arm")),
+            (&json!("gemini"), &json!("default"), None),
+            "{want:?}"
+        );
+        let state = w.state(&format!("gemini-{id}")).unwrap();
+        assert_eq!((state.get("arm"), state.get("held_out")), (None, None));
+    }
+    // A resumed session settles as `resumed`: no default, no arm.
+    let id = id_in(Arm::Holdout, "", "u");
+    w.start(&id, "resume");
+    assert!(!w.prompt(&id, "carry on").contains("hippo"));
+    assert_eq!(w.state(&id).unwrap().get("arm"), None);
+    assert!(w.lines().iter().all(|l| l.get("arm").is_none()));
+    // Claude Code's `claude -p` and the Agent SDK (an `sdk-` entrypoint)
+    // get the default and no arm, whichever arm the hash picks.
+    for entry in ["sdk-cli", "sdk-ts"] {
+        let id = id_in(Arm::Holdout, "", &format!("s{entry}"));
+        w.set_env("CLAUDE_CODE_ENTRYPOINT", entry);
+        let (text, _) = context(&w.prompt(&id, "make it"));
+        assert!(text.starts_with(&delivered("craft", CRAFT)), "{entry}");
+        let l = w.last();
+        assert_eq!(
+            (&l["chip_via"], l.get("arm")),
+            (&json!("default"), None),
+            "{entry}"
+        );
+        let state = w.state(&id).unwrap();
+        assert_eq!((state.get("arm"), &state["via"]), (None, &json!("default")));
+    }
+    // An interactive entrypoint is an ordinary session.
+    let w2 = World::holdout_world();
+    w2.set_env("CLAUDE_CODE_ENTRYPOINT", "cli");
+    let id = id_in(Arm::Holdout, "", "ec");
+    assert!(context(&w2.prompt(&id, "make it")).0.starts_with(NOTE));
+    assert_eq!(w2.last()["arm"], "holdout");
+    // A default that misses is given as a miss, with no arm.
+    let w3 = World::new();
+    w3.chip("craft", CRAFT);
+    w3.defaults(r#"["profile:default=nope"]"#);
+    w3.holdout_on();
+    let id = id_in(Arm::Holdout, "", "mi");
+    assert!(w3.prompt(&id, "make it").contains("no chip named nope"));
+    assert_eq!(w3.last().get("arm"), None);
+    assert_eq!(w3.state(&id).unwrap().get("arm"), None);
+    // And one with no default for the session is settled with no arm.
+    let w4 = World::new();
+    w4.chip("craft", CRAFT);
+    w4.defaults(r#"["profile:work=craft"]"#);
+    w4.holdout_on();
+    w4.prompt(&id, "make it");
+    assert_eq!(w4.state(&id).unwrap()["via"], "none");
+    assert_eq!(w4.last().get("arm"), None);
+}
+
+#[test]
+fn a_sub_agent_gets_no_arm_and_leaves_no_state() {
+    let w = World::holdout_world();
+    let id = id_in(Arm::Holdout, "", "sa");
+    let out = w.claude(
+        "prompt",
+        json!({"session_id": id, "agent_id": "sub", "prompt": "hello"}),
+        None,
+    );
+    assert_eq!(out, "");
+    assert_eq!(w.state(&id), None);
+    assert!(w.lines().iter().all(|l| l.get("arm").is_none()));
+}
+
+/// The same script against two homes, one with the holdout off (absent or
+/// written `false`) and one with the default and no holdout key: the same
+/// output, the same state files, no `arm` anywhere, whichever arm the hash
+/// would have drawn.
+#[test]
+fn with_the_holdout_off_a_default_pick_is_what_the_default_chip_gave_and_no_arm() {
+    let script = |w: &World| -> Vec<String> {
+        let mut seen = Vec::new();
+        for want in [Arm::Holdout, Arm::Chip] {
+            let id = id_in(want, "", "o");
+            seen.push(scrubbed(&w.start(&id, "startup")));
+            seen.push(w.prompt(&id, "make the screen"));
+            seen.push(w.prompt(&id, "chip: ops\nmore"));
+            seen.push(scrubbed(&w.start(&id, "compact")));
+            seen.push(scrubbed(&w.start(&id, "resume")));
+            let cid = id_in(want, "codex-", "oc");
+            seen.push(w.codex_prompt(&cid, "make it").to_string());
+        }
+        seen
+    };
+    let make = |extra: &str| {
+        let w = World::new();
+        w.chip("craft", CRAFT);
+        w.chip("ops", "# Ops\n\nUse the VPN.\n");
+        w.defaults(r#"["profile:default=craft", "profile:codex=craft"]"#);
+        if !extra.is_empty() {
+            w.config(extra);
+        }
+        w
+    };
+    let absent = make("");
+    let off = make("scorecard_holdout = false");
+    let (a, b) = (script(&absent), script(&off));
+    assert_eq!(a, b);
+    // Every pick got its chip.
+    for want in [Arm::Holdout, Arm::Chip] {
+        let id = id_in(want, "", "o");
+        assert!(!a.iter().any(|o| o.contains(NOTE)));
+        let state = absent.state(&id).unwrap();
+        assert_eq!(state["chip"], "craft");
+        assert_eq!(state.get("arm"), None);
+        assert_eq!(state.get("held_out"), None);
+        let mut off_state = off.state(&id).unwrap();
+        let mut state = state;
+        off_state.as_object_mut().unwrap().remove("at");
+        state.as_object_mut().unwrap().remove("at");
+        assert_eq!(state, off_state);
+    }
+    for w in [&absent, &off] {
+        for l in w.lines() {
+            assert!(l.get("arm").is_none(), "{l}");
+            assert_ne!(l["chip_via"], "held-out");
+        }
+    }
+    // With the holdout on and no default set, nothing is new either: no
+    // state file for a prompt that names no chip.
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.holdout_on();
+    let id = id_in(Arm::Holdout, "", "z");
+    w.start(&id, "startup");
+    assert!(!w.prompt(&id, "make it").contains("hippo"));
+    assert_eq!(w.state(&id), None);
+    assert!(!w.home.join("hook-state/chips").exists());
+    assert!(w.lines().iter().all(|l| l.get("arm").is_none()));
+}

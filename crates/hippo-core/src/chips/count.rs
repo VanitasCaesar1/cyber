@@ -251,6 +251,8 @@ pub fn session_chip(home: &Path, session: &str, turns: &[StoredTurn]) -> Option<
                     _ => How::Named,
                 };
                 seen.push((state.at, 0, chip, how));
+            } else if let Some(withheld) = state.held_out {
+                held_out.get_or_insert(withheld);
             }
         }
     }
