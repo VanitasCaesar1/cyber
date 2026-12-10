@@ -37,6 +37,7 @@ const GROUPS: [(&str, &[&str]); 6] = [
             "resume",
             "brief",
             "chip",
+            "skills",
         ],
     ),
     (
@@ -125,6 +126,8 @@ enum Command {
     /// Your instructions for a kind of work, from $HIPPO_HOME/chips/: list them, show one, or write or undo one (write and undo are for you, at a terminal)
     #[command(subcommand)]
     Chip(cmd::chip::Command),
+    /// The skills your agents have installed, and a switch for Claude Code's personal ones: list them, or turn one on or off, or undo it (set and undo are for you, at a terminal)
+    Skills(cmd::skills::Args),
     /// Start or end a declared session record
     #[command(subcommand)]
     Session(cmd::session::Command),
@@ -218,6 +221,7 @@ fn main() -> ExitCode {
         Command::Context(args) => cmd::context::run(args),
         Command::Brief(args) => cmd::brief::run(args),
         Command::Chip(command) => cmd::chip::run(command),
+        Command::Skills(args) => cmd::skills::run(args),
         Command::Session(command) => cmd::session::run(command),
         Command::Hook(command) => return cmd::hook::run(command),
         Command::Hooks(command) => cmd::hooks::run(command),

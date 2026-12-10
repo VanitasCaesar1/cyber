@@ -26,6 +26,7 @@ use time::{OffsetDateTime, UtcOffset};
 
 use crate::error::{Error, Result};
 use crate::hook_log::{age, logs_dir, month_end, LOG_KEEP};
+use crate::skills::SkillValue;
 
 /// The line format this build writes, and the newest it reads.
 pub const VERSION: u64 = 1;
@@ -81,6 +82,26 @@ pub enum Entry {
         /// The chip after it, `None` when the undo deleted it.
         after: Option<Digest>,
     },
+    /// `skill-set`: `skillOverrides.<skill>` in the Claude Code profile
+    /// `profile`'s `settings.json` was set to `"off"`, or removed
+    /// (`docs/designs/skill-toggles.md`, "The log of writes"). The values
+    /// are the key's, `None` for absent.
+    SkillSet {
+        profile: String,
+        skill: String,
+        /// `"on"`, `"off"` or absent before the write.
+        before: Option<SkillValue>,
+        /// `"off"`, or absent.
+        after: Option<SkillValue>,
+    },
+    /// `skill-undo`: the last `skill-set` of `skill` in `profile` was put
+    /// back; `before` and `after` are the key's values around the undo.
+    SkillUndo {
+        profile: String,
+        skill: String,
+        before: Option<SkillValue>,
+        after: Option<SkillValue>,
+    },
 }
 
 impl Entry {
@@ -89,13 +110,19 @@ impl Entry {
         match self {
             Entry::ChipWrite { .. } => "chip-write",
             Entry::ChipUndo { .. } => "chip-undo",
+            Entry::SkillSet { .. } => "skill-set",
+            Entry::SkillUndo { .. } => "skill-undo",
         }
     }
 
-    /// The line's `target`: what changed, in the action's own form.
-    pub fn target(&self) -> &str {
+    /// The line's `target`: what changed, in the action's own form: a
+    /// chip's name, or `claude-code/<profile>/<skill>`.
+    pub fn target(&self) -> String {
         match self {
-            Entry::ChipWrite { name, .. } | Entry::ChipUndo { name, .. } => name,
+            Entry::ChipWrite { name, .. } | Entry::ChipUndo { name, .. } => name.clone(),
+            Entry::SkillSet { profile, skill, .. } | Entry::SkillUndo { profile, skill, .. } => {
+                format!("claude-code/{profile}/{skill}")
+            }
         }
     }
 
@@ -106,6 +133,9 @@ impl Entry {
             }
             Entry::ChipUndo { before, after, .. } => {
                 json!({ "chip_before": before, "chip_after": after })
+            }
+            Entry::SkillSet { before, after, .. } | Entry::SkillUndo { before, after, .. } => {
+                json!({ "value_before": before, "value_after": after })
             }
         }
     }
@@ -194,6 +224,12 @@ fn parse(text: &str) -> Option<Line> {
             other => Some(Some(serde_json::from_value(other.clone()).ok()?)),
         }
     };
+    let skill_value = |key: &str| -> Option<Option<SkillValue>> {
+        match value.get(key)? {
+            Value::Null => Some(None),
+            other => Some(Some(serde_json::from_value(other.clone()).ok()?)),
+        }
+    };
     let entry = match value.get("action")?.as_str()? {
         "chip-write" => Entry::ChipWrite {
             name,
@@ -205,6 +241,26 @@ fn parse(text: &str) -> Option<Line> {
             before: digest("chip_before")??,
             after: digest("chip_after")?,
         },
+        action @ ("skill-set" | "skill-undo") => {
+            let (profile, skill) = name.strip_prefix("claude-code/")?.split_once('/')?;
+            let (profile, skill) = (profile.to_owned(), skill.to_owned());
+            let (before, after) = (skill_value("value_before")?, skill_value("value_after")?);
+            if action == "skill-set" {
+                Entry::SkillSet {
+                    profile,
+                    skill,
+                    before,
+                    after,
+                }
+            } else {
+                Entry::SkillUndo {
+                    profile,
+                    skill,
+                    before,
+                    after,
+                }
+            }
+        }
         _ => return None,
     };
     Some(Line { at, via, entry })

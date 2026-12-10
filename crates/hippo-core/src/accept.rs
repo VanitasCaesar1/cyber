@@ -535,6 +535,25 @@ pub enum Action {
     /// `hippo chip undo`: the chip `name`, undone from the undo record
     /// whose SHA-256 is `record_sha256`, the record whose diff was shown.
     ChipUndo { name: String, record_sha256: String },
+    /// `hippo skills set`: turn the skill `name` of `agent`'s `profile`
+    /// `value` (`docs/designs/skill-toggles.md`, "Who may write").
+    SkillSet {
+        agent: crate::hooks::RowAgent,
+        profile: String,
+        name: String,
+        value: crate::skills::SkillValue,
+    },
+    /// `hippo skills undo`: put back what the last `skills set` of `skill`
+    /// in `profile` replaced. `before` and `after` are the record the
+    /// question showed: the key's value before that set and after it (`None`
+    /// for absent), so a record replaced after the question is refused.
+    SkillUndo {
+        agent: crate::hooks::RowAgent,
+        profile: String,
+        skill: String,
+        before: Option<crate::skills::SkillValue>,
+        after: Option<crate::skills::SkillValue>,
+    },
 }
 
 impl Action {
@@ -543,6 +562,8 @@ impl Action {
         match self {
             Action::ChipWrite { .. } => "hippo chip write",
             Action::ChipUndo { .. } => "hippo chip undo",
+            Action::SkillSet { .. } => "hippo skills set",
+            Action::SkillUndo { .. } => "hippo skills undo",
         }
     }
 }
@@ -649,8 +670,13 @@ mod tests {
         callers.sort();
         assert_eq!(
             callers,
-            // The write is asked once and the undo once.
-            ["hippo/src/cmd/chip.rs", "hippo/src/cmd/chip.rs"],
+            // Each write is asked once and each undo once.
+            [
+                "hippo/src/cmd/chip.rs",
+                "hippo/src/cmd/chip.rs",
+                "hippo/src/cmd/skills.rs",
+                "hippo/src/cmd/skills.rs"
+            ],
             "PersonConfirmed::terminal_yes callers"
         );
     }
@@ -670,6 +696,23 @@ mod tests {
         };
         let why = PersonConfirmed::terminal_yes(undo).unwrap_err();
         assert!(why.starts_with("hippo chip undo "), "{why}");
+        let set = Action::SkillSet {
+            agent: crate::hooks::RowAgent::ClaudeCode,
+            profile: "default".into(),
+            name: "design".into(),
+            value: crate::skills::SkillValue::Off,
+        };
+        let why = PersonConfirmed::terminal_yes(set).unwrap_err();
+        assert!(why.starts_with("hippo skills set "), "{why}");
+        let undo = Action::SkillUndo {
+            agent: crate::hooks::RowAgent::ClaudeCode,
+            profile: "default".into(),
+            skill: "design".into(),
+            before: None,
+            after: Some(crate::skills::SkillValue::Off),
+        };
+        let why = PersonConfirmed::terminal_yes(undo).unwrap_err();
+        assert!(why.starts_with("hippo skills undo "), "{why}");
     }
 
     /// One test per row of rule 3's table that exists in this release.

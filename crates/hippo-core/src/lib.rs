@@ -47,6 +47,9 @@
 //! - [`dream`]: the nightly run, from the window to the report, and
 //!   [`revert`](dream::revert).
 //! - [`eval`]: `hippo eval`, the three suites over a synthetic set.
+//! - [`skills`]: the agents' installed skills, and the person-only switch
+//!   that turns a Claude Code personal skill on or off
+//!   (`skillOverrides` in a profile's `settings.json`).
 //! - [`org`]: the org brain's shared contracts with the hub, as typed
 //!   shapes (`contracts/org/`).
 
@@ -91,6 +94,7 @@ pub mod scorecard;
 pub mod session_meta;
 pub mod sessions;
 pub mod settings;
+pub mod skills;
 pub mod theme;
 pub mod usage;
 mod util;

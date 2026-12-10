@@ -1106,3 +1106,43 @@ fn self_protection_covers_chip_writes_and_their_records() {
         Some(Action::Block)
     );
 }
+
+#[test]
+fn self_protection_covers_skill_switches_and_their_records() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let blocked = |command: &str| {
+        let d = decide(evaluate(&c, &w.call(&w.root, command)), false);
+        d.action == Some(Action::Block)
+    };
+    assert!(blocked(
+        "hippo skills set design off --agent claude-code --profile default"
+    ));
+    assert!(blocked(
+        "/usr/local/bin/hippo skills undo --agent claude-code"
+    ));
+    assert!(blocked(
+        "cd /tmp && hippo skills set design on --agent claude-code"
+    ));
+    // Listing is read-only and an agent may run it.
+    assert!(!blocked("hippo skills"));
+    assert!(!blocked("hippo skills --json"));
+    // The undo record and its lock, by a shell and by a file tool.
+    assert!(blocked(&format!(
+        "echo x > {}/skills-undo/claude-code-default.json",
+        w.home.display()
+    )));
+    assert!(blocked(&format!(
+        "rm {}/skills-undo/claude-code-default.lock",
+        w.home.display()
+    )));
+    let write = parse_call(
+        "claude-code",
+        &json!({"tool_name": "Write", "tool_input": {"file_path": w.home.join("skills-undo/claude-code-default.json"), "content": "{}"}, "cwd": w.root}),
+    )
+    .unwrap();
+    assert_eq!(
+        decide(evaluate(&c, &write), false).action,
+        Some(Action::Block)
+    );
+}
