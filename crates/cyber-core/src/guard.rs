@@ -232,15 +232,6 @@ pub fn merge(accepted: &RuleSet, candidate: &RuleSet) -> (RuleSet, Vec<String>) 
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct BlockSpec {
-    #[serde(default)]
-    allow: AllowSpec,
-    #[serde(default)]
-    rule: Vec<RuleSpec>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct AllowSpec {
     #[serde(default)]
     hosts: Vec<String>,
@@ -308,11 +299,50 @@ pub fn fenced_blocks(note: &str) -> Vec<String> {
     out
 }
 
+const BLOCK_KEYS: &[&str] = &["allow", "rule"];
+const ALLOW_KEYS: &[&str] = &["hosts", "clone_origins", "keychain", "paths"];
+const RULE_KEYS: &[&str] = &["kind", "name", "match", "path", "action", "reason"];
+
+pub const KEY_SINCE: &[(&str, &str)] = &[
+    ("command", "1.2.0"),
+    ("args", "1.2.0"),
+    ("unless", "1.2.0"),
+    ("repo", "1.2.0"),
+];
+
+pub fn note_floor(note: &str) -> Option<(&'static str, &'static str)> {
+    let mut newest: Option<(&'static str, &'static str)> = None;
+    for block in fenced_blocks(note) {
+        let Ok(table) = toml::from_str::<toml::Table>(&block) else {
+            continue;
+        };
+        let Some(toml::Value::Array(rules)) = table.get("rule") else {
+            continue;
+        };
+        for key in rules
+            .iter()
+            .filter_map(|r| r.as_table())
+            .flat_map(|t| t.keys())
+        {
+            let Some(&(k, v)) = KEY_SINCE.iter().find(|(k, _)| k == key) else {
+                continue;
+            };
+            let later = newest.is_none_or(|(_, n)| {
+                crate::config::parse_version(v) > crate::config::parse_version(n)
+            });
+            if later {
+                newest = Some((k, v));
+            }
+        }
+    }
+    newest
+}
+
 /// Reads one block's TOML into rules and allow entries for `layer`,
 /// adding a line to `problems` for anything it cannot use.
 fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: &mut Vec<String>) {
-    let spec: BlockSpec = match toml::from_str(text) {
-        Ok(spec) => spec,
+    let table: toml::Table = match toml::from_str(text) {
+        Ok(table) => table,
         Err(e) => {
             problems.push(format!(
                 "{from}: a cyber-guard block does not parse: {}",
@@ -321,12 +351,31 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
             return;
         }
     };
+    for key in table.keys().filter(|k| !BLOCK_KEYS.contains(&k.as_str())) {
+        problems.push(format!("{from}: unknown table [{key}]; skipped"));
+    }
+    let allow = read_allow(table.get("allow"), from, problems);
+    let rules: &[toml::Value] = match table.get("rule") {
+        None => &[],
+        Some(toml::Value::Array(rules)) => rules,
+        Some(_) => {
+            problems.push(format!(
+                "{from}: rule is not a list of [[rule]] tables; skipped"
+            ));
+            &[]
+        }
+    };
+    let spec_rules: Vec<RuleSpec> = rules
+        .iter()
+        .enumerate()
+        .filter_map(|(i, entry)| read_rule(entry, i, from, problems))
+        .collect();
     let packs = layer.starts_with("pack:");
     if packs
-        && !(spec.allow.hosts.is_empty()
-            && spec.allow.clone_origins.is_empty()
-            && spec.allow.keychain.is_empty()
-            && spec.allow.paths.is_empty())
+        && !(allow.hosts.is_empty()
+            && allow.clone_origins.is_empty()
+            && allow.keychain.is_empty()
+            && allow.paths.is_empty())
     {
         problems.push(format!(
             "{from}: a pack cannot add allow entries; they are ignored"
@@ -334,10 +383,10 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
     }
     if !packs {
         for (what, values) in [
-            ("host", &spec.allow.hosts),
-            ("origin", &spec.allow.clone_origins),
-            ("keychain", &spec.allow.keychain),
-            ("path", &spec.allow.paths),
+            ("host", &allow.hosts),
+            ("origin", &allow.clone_origins),
+            ("keychain", &allow.keychain),
+            ("path", &allow.paths),
         ] {
             for v in values {
                 let v = v
@@ -355,17 +404,7 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
             }
         }
     }
-    for r in spec.rule {
-        let given = [r.kind.is_some(), r.pattern.is_some(), r.path.is_some()]
-            .iter()
-            .filter(|b| **b)
-            .count();
-        if given != 1 {
-            problems.push(format!(
-                "{from}: a rule needs exactly one of kind, match or path"
-            ));
-            continue;
-        }
+    for r in spec_rules {
         if let Some(kind) = &r.kind {
             if !KINDS.contains(&kind.as_str()) && !LATER_KINDS.contains(&kind.as_str()) {
                 problems.push(format!("{from}: unknown kind {kind:?}"));
@@ -396,6 +435,87 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
             reason: r.reason,
             action: r.action,
         });
+    }
+}
+
+fn read_allow(value: Option<&toml::Value>, from: &str, problems: &mut Vec<String>) -> AllowSpec {
+    let Some(value) = value else {
+        return AllowSpec::default();
+    };
+    let Some(table) = value.as_table() else {
+        problems.push(format!("{from}: allow is not a table; skipped"));
+        return AllowSpec::default();
+    };
+    let mut known = toml::Table::new();
+    for (key, v) in table {
+        if ALLOW_KEYS.contains(&key.as_str()) {
+            known.insert(key.clone(), v.clone());
+        } else {
+            problems.push(format!(
+                "{from}: [allow] uses {key}, which this Cyber does not know; skipped"
+            ));
+        }
+    }
+    match toml::Value::Table(known).try_into() {
+        Ok(allow) => allow,
+        Err(e) => {
+            problems.push(format!(
+                "{from}: [allow] cannot be read: {}; skipped",
+                flatten(&e.to_string())
+            ));
+            AllowSpec::default()
+        }
+    }
+}
+
+fn read_rule(
+    entry: &toml::Value,
+    index: usize,
+    from: &str,
+    problems: &mut Vec<String>,
+) -> Option<RuleSpec> {
+    let label = match entry.get("name").and_then(toml::Value::as_str) {
+        Some(name) => format!("rule {name:?}"),
+        None => format!("rule #{}", index + 1),
+    };
+    let Some(table) = entry.as_table() else {
+        problems.push(format!("{from}: {label} is not a table; skipped"));
+        return None;
+    };
+    let unknown: Vec<&str> = table
+        .keys()
+        .map(String::as_str)
+        .filter(|k| !RULE_KEYS.contains(k))
+        .collect();
+    if !unknown.is_empty() {
+        problems.push(format!(
+            "{from}: {label} uses {}, which this Cyber does not know; skipped",
+            unknown.join(", ")
+        ));
+        return None;
+    }
+    let matchers = ["kind", "match", "path"]
+        .iter()
+        .filter(|k| table.contains_key(**k))
+        .count();
+    if matchers != 1 {
+        let what = if matchers == 0 {
+            "has no matcher (kind, match or path)"
+        } else {
+            "has more than one matcher (kind, match or path)"
+        };
+        problems.push(format!("{from}: {label} {what}; skipped"));
+        return None;
+    }
+    match entry.clone().try_into() {
+        Ok(spec) => Some(spec),
+        Err(e) => {
+            problems.push(format!(
+                "{from}: {label} cannot be read: {}; skipped",
+                flatten(&e.to_string())
+            ));
+            None
+        }
     }
 }
 

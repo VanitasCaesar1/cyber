@@ -299,11 +299,28 @@ pub fn guard_check(
         status = Status::Warn;
         parts.push(format!("cannot use: {}", compiled.problems.join("; ")));
     }
+    if let Some(floor) = ws.and_then(note_floor_problem) {
+        status = Status::Warn;
+        parts.push(floor);
+    }
     if !missing.is_empty() {
         status = Status::Problem;
         parts.push(missing.join("; "));
     }
     row("guard", status, parts.join("; "))
+}
+
+pub fn note_floor_problem(ws: &Workspace) -> Option<String> {
+    let note = fs::read_to_string(ws.guard_note_path()).ok()?;
+    let (key, needs) = crate::guard::note_floor(&note)?;
+    let parse = crate::config::parse_version;
+    let floor = ws.min_cyber_version.as_deref().and_then(parse);
+    if floor.is_some_and(|floor| Some(floor) >= parse(needs)) {
+        return None;
+    }
+    Some(format!(
+        "the guard note uses {key}, which needs Cyber {needs}; set min_cyber_version = \"{needs}\" in .cyber/cyber.toml"
+    ))
 }
 
 /// Whether git tracks `path` in the work tree at `root`. `false` when git
@@ -546,6 +563,29 @@ mod tests {
         )
         .unwrap();
         Workspace::load(&crate::config::Config::load_in(&cfg_home).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_guard_note_with_a_newer_key_names_the_floor_to_set() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let w = ws(root);
+        assert_eq!(note_floor_problem(&w), None);
+        fs::create_dir_all(w.guard_note_path().parent().unwrap()).unwrap();
+        fs::write(
+            w.guard_note_path(),
+            "```cyber-guard\n[[rule]]\nname = \"x\"\nmatch = 'eas'\nunless = 'local'\naction = \"block\"\n```\n",
+        )
+        .unwrap();
+        assert_eq!(
+            note_floor_problem(&w).as_deref(),
+            Some("the guard note uses unless, which needs Cyber 1.2.0; set min_cyber_version = \"1.2.0\" in .cyber/cyber.toml")
+        );
+        let mut raised = w.clone();
+        raised.min_cyber_version = Some("1.2.0".into());
+        assert_eq!(note_floor_problem(&raised), None);
+        raised.min_cyber_version = Some("1.1.9".into());
+        assert!(note_floor_problem(&raised).is_some());
     }
 
     #[test]
