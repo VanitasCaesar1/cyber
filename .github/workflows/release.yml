@@ -110,7 +110,7 @@ jobs:
           plist="$out/Cyber.app/Contents/Info.plist"
           [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$plist")" = Cyber ] ||
             { echo "Info.plist does not name the app Cyber" >&2; exit 1; }
-          # The identifier and the executable keep their 0.9.0 names: saved settings carry over.
+          # The identifier and the executable keep their names from before the rename: saved settings carry over.
           [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = dev.hippo.app ] ||
             { echo "CFBundleIdentifier is not dev.hippo.app" >&2; exit 1; }
           [ -x "$out/Cyber.app/Contents/MacOS/hippo-app" ] ||

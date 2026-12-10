@@ -1,7 +1,7 @@
 [package]
 name = "hippo-app"
 description = "The hippo desktop app: a window over hippo's files, built on Rune"
-version = "0.9.0"
+version = "1.0.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/VanitasCaesar1/hippo"

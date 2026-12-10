@@ -65,7 +65,7 @@ grep -q "at version $version\." "$root/docs/site/src/limits.md" || die "limits.m
 # The release builds use --locked, so hippo's own entries in the lock file
 # must be this version. Checked by name, offline: a lock file nobody
 # regenerated fails here, before the tag, not in the tag build.
-for lock in Cargo.lock; do
+for lock in Cargo.lock app/Cargo.lock; do
   [ -f "$root/$lock" ] || continue
   bad=$(V=$version perl -0ne 'while (/\nname = "(hippo[-a-z]*)"\nversion = "([^"]+)"/g) { print "$1 $2\n" if $2 ne $ENV{V} }' "$root/$lock")
   [ -z "$bad" ] || { echo "$bad" >&2; die "$lock names the hippo crates above at the wrong version (want $version; run scripts/bump-version.sh)"; }
@@ -87,7 +87,7 @@ if [ "$build" = no ] && [ -z "${GITHUB_ACTIONS:-}" ] && [ -f "$changelog" ]; the
   # scripts/bump-version.sh moves them all.
   previous=$(sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' "$changelog" | grep -vx "$version" | head -n 1)
   if [ -n "$previous" ] && command -v git >/dev/null 2>&1 && git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
-    stale=$(git -C "$root" grep -n -F "$previous" -- . ':!CHANGELOG.md' ':!Cargo.lock' ':!scripts/bump-version.sh' |
+    stale=$(git -C "$root" grep -n -F "$previous" -- . ':!CHANGELOG.md' ':!Cargo.lock' ':!app/Cargo.lock' ':!scripts/bump-version.sh' |
       OLD=$previous perl -ne 'BEGIN { $o = quotemeta $ENV{OLD} }
         next unless /(?<![0-9.])$o(?![0-9]|\.[0-9])/;
         # Allowed on purpose: a design doc that says when something was decided
@@ -99,6 +99,13 @@ if [ "$build" = no ] && [ -z "${GITHUB_ACTIONS:-}" ] && [ -f "$changelog" ]; the
         next if m{^docs/plan-1\.0\.md:};
         next if m{^\.github/workflows/compat\.yml:};
         next if m{^[^:]+\.rs:[0-9]+:\s*//};
+        # 1.0 can be rolled back to the last 0.x release, and a test, a script or a page says
+        # so by name: the install script and its tests, the rollback docs and
+        # the doctor warning, and the compat and setup checks. The sample writer
+        # version in the org contract fixtures is data, and one pack has a test
+        # note that names that number for a dependency of its own.
+        next if m{^(?:install\.sh|README\.md|ROADMAP\.md|scripts/(?:compat-check|setup-e2e/run)\.sh|docs/site/src/(?:install|commands)\.md|crates/hippo/tests/rename_upgrade\.rs|crates/hippo-core/src/doctor/security\.rs):};
+        next if m{^(?:contracts/org/fixtures|packs/dependency-changes/tests)/};
         print' | cut -c1-160 || true)
     if [ -n "$stale" ]; then
       echo "$stale" >&2

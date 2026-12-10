@@ -4,7 +4,7 @@
 
 - **A start block.** A top-level OpenCode session gets the block Cyber's session-start hook gives, as a Claude Code session does: in a folder Cyber's workspace serves, your entry note and required notes, under Cyber's byte budget; elsewhere, the rules you kept for every folder. A sub-agent gets none, and when Cyber has nothing to give, nothing is added. The plugin asks `hippo hook session-start --agent opencode`, which reads the session's folder and adds a line to Cyber's hook log; a Cyber too old to know that form is asked the old way (`hippo context`), without a log line.
 - **Two tools the model can call.** `hippo_ask` answers "has an agent on this machine already solved this?" from `hippo ask --sources-only`, with each source's session id. `hippo_day` shows what the agents did today, or on a date, from `hippo show day`.
-- **Chips, while you have a chips folder.** A message whose first line is `chip: craft` puts that chip, one of your own instruction files in the `chips/` folder of your home, into the session's system prompt from the next request on, after the start block. A chip that can't be loaded, or a second chip in the same session, is answered with one line, added to the next request only. A session you continue in a new OpenCode process gets its chip back with its start block. The model also gets a `hippo_chip` tool, which runs `hippo chip show <name>`, for the chip menu in your instructions. A message with no chip line starts no process, and there is no default chip in OpenCode: a chip comes from a `chip:` line, the tool or restore ([chips](../../docs/designs/chips.md#opencode)). It needs a Cyber with `hippo hook prompt --agent opencode` (the release after 0.9.0); an older one prints nothing for that call, and the rest works. The `prompt` hook it uses is in OpenCode from 2.0.0 (read from OpenCode's source at tags v2.0.0, v2.2.0 and v2.5.0, where the same event is triggered; tried by hand only against OpenCode 2.5.0), so every OpenCode this plugin loads in has it. If registering it ever fails, the plugin warns once and carries on without naming chips.
+- **Chips, while you have a chips folder.** A message whose first line is `chip: craft` puts that chip, one of your own instruction files in the `chips/` folder of your home, into the session's system prompt from the next request on, after the start block. A chip that can't be loaded, or a second chip in the same session, is answered with one line, added to the next request only. A session you continue in a new OpenCode process gets its chip back with its start block. The model also gets a `hippo_chip` tool, which runs `hippo chip show <name>`, for the chip menu in your instructions. A message with no chip line starts no process, and there is no default chip in OpenCode: a chip comes from a `chip:` line, the tool or restore ([chips](../../docs/designs/chips.md#opencode)). It needs a Cyber with `hippo hook prompt --agent opencode` (1.0.0 or later); an older one prints nothing for that call, and the rest works. The `prompt` hook it uses is in OpenCode from 2.0.0 (read from OpenCode's source at tags v2.0.0, v2.2.0 and v2.5.0, where the same event is triggered; tried by hand only against OpenCode 2.5.0), so every OpenCode this plugin loads in has it. If registering it ever fails, the plugin warns once and carries on without naming chips.
 
 The plugin only runs the `hippo` binary (or `cyber`, the link to it, when no `hippo` is on `PATH`). Its one look at Cyber's files is whether the chips folder exists (so it adds `hippo_chip` only then). It writes nothing itself (the `hippo` it runs adds its line to the hook log, and a `chip:` line writes the session's chip state), and opens no network connection. Design: [`docs/designs/opencode-plugin.md`](../../docs/designs/opencode-plugin.md). MIT.
 
@@ -17,7 +17,7 @@ The plugin is not on npm. Add it to `plugins` in `~/.config/opencode/opencode.js
 ```json
 {
   "plugins": [
-    { "package": "github:VanitasCaesar1/hippo#v0.9.0::path:plugins/opencode", "options": { "tools": true } }
+    { "package": "github:VanitasCaesar1/hippo#v1.0.0::path:plugins/opencode", "options": { "tools": true } }
   ]
 }
 ```
@@ -68,7 +68,7 @@ The end-to-end check runs a real `opencode` against a canned OpenAI-compatible s
 
 ```sh
 plugins/opencode/e2e/run.sh "$(command -v opencode)" /path/to/hippo
-plugins/opencode/e2e/run.sh "$(command -v opencode)" /path/to/hippo "github:VanitasCaesar1/hippo#v0.9.0::path:plugins/opencode"
+plugins/opencode/e2e/run.sh "$(command -v opencode)" /path/to/hippo "github:VanitasCaesar1/hippo#v1.0.0::path:plugins/opencode"
 ```
 
 It writes an `opencode.json` with the canned provider and the plugin, makes a chip, runs one task whose first line is `chip: craft` and whose canned model calls both tools, and checks that every model request held the start block once and the chip once, both in its system prompt, that `hippo_chip` was offered, that both tool results came back, and that Cyber kept the session's chip and logged the line that named it. Then it ingests the database OpenCode wrote and must find the session. The second form installs the plugin from GitHub (it needs the network). Run it before a release that changes the plugin and after a new OpenCode minor version.
