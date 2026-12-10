@@ -53,6 +53,7 @@ On 10 December 2026, after reviewing drawn mockups, the founder asked for it to 
 | frame | `#111111` | `#E4E4E4` | The top bar, the rail, panels, cards, label plates |
 | well | `#030303` | `#FFFFFF` | Inset areas: the card's drawing, inputs, the tab strip's cards |
 | raised | `#1A1A1A` | `#D8D8D8` | A hovered or pressed control's fill |
+| skeleton | `#383838` | `#BEBEBE` | Loading bars, at least 1.3:1 against frame, well and canvas (raised is too close to the frame) |
 | edge | `#2F2F2F` | `#CFCFCF` | Hairlines, dividers and the map's grid (decoration) |
 | edge strong | `#6A6A6A` | `#757575` | The edge of a control; a block's outline; a street |
 | text / muted / faint | `#F4F4F4` / `#A0A0A0` / `#8A8A8A` | `#0B0B0B` / `#4A4A4A` / `#5A5A5A` | Text levels |
