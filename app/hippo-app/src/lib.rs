@@ -4,6 +4,8 @@
 
 pub mod data;
 pub mod home;
+pub mod search;
+pub mod sheet;
 pub mod shell;
 pub mod tokens;
 pub mod ui;
@@ -12,7 +14,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use hippo_core::hooks::AgentDirs;
-use rune::{App, AppSpec, Cx, El, Latest, Titlebar, Tx, Waker};
+use rune::{App, AppSpec, Cx, El, Key, KeyEvent, Latest, TextEdit, Titlebar, Tx, Waker};
 use time::OffsetDateTime;
 
 use crate::data::HomeData;
@@ -23,6 +25,29 @@ use crate::shell::Section;
 const TICK: Duration = Duration::from_millis(250);
 /// The home is read again this often (the design's file events come later).
 const RELOAD_EVERY_TICKS: u32 = 80;
+
+/// The search sheet's state: whether it is open, the field, the latest results and the row
+/// the arrow keys are on.
+pub struct SearchState {
+    pub open: bool,
+    pub query: TextEdit,
+    pub results: search::Results,
+    /// Reads of the home for a query; the latest wins, after a short pause in typing.
+    pub loader: Latest<search::Results>,
+    pub selected: usize,
+}
+
+impl Default for SearchState {
+    fn default() -> Self {
+        SearchState {
+            open: false,
+            query: TextEdit::default(),
+            results: search::Results::default(),
+            loader: Latest::default().debounce(Duration::from_millis(60)),
+            selected: 0,
+        }
+    }
+}
 
 /// The window's state. One value; every screen reads it.
 pub struct State {
@@ -35,6 +60,7 @@ pub struct State {
     pub home: PathBuf,
     /// Where the agents keep their files: the process's environment, or a test's own.
     pub dirs: AgentDirs,
+    pub search: SearchState,
     /// The copy button last pressed and when.
     pub copied: Option<(String, Instant)>,
     /// Reads are held back: the headless "loading" scene shows the skeleton and stays there.
@@ -52,6 +78,7 @@ impl Default for State {
             loader: Latest::default(),
             home: data::home(),
             dirs: AgentDirs::from_env(),
+            search: SearchState::default(),
             copied: None,
             paused: false,
             skeleton: false,
@@ -87,8 +114,105 @@ impl State {
         ));
     }
 
+    /// Searches for what the field holds, in the background.
+    pub fn ask(&mut self) {
+        let query = self.search.query.text.trim().to_owned();
+        if query.is_empty() {
+            // Nothing to find: clear at once, and drop any search still on its way.
+            self.search.loader.cancel();
+            self.search.results = search::Results::default();
+            self.search.selected = 0;
+            return;
+        }
+        let home = self.home.clone();
+        self.search
+            .loader
+            .request((query, home), |(q, home)| search::search(&home, &q));
+    }
+
+    /// Does what ↵ does on a row: copies a command, or opens a note in the editor.
+    pub fn activate(&mut self, tx: &mut Tx, key: &str, action: &search::Action) {
+        match action {
+            search::Action::Copy(text) => {
+                tx.copy(text.clone());
+                self.copied = Some((format!("search/copy/{text}"), Instant::now()));
+            }
+            search::Action::Open(path) => {
+                if let Err(e) = rune::open_path(path) {
+                    self.search.results.problem = Some(format!("Can't open {key}: {e}"));
+                }
+            }
+        }
+    }
+
+    /// ↵ in the field: the row the arrow keys are on, or the first.
+    pub fn activate_selected(&mut self, tx: &mut Tx) {
+        let found = {
+            let rows = self.search.results.rows();
+            rows.get(self.search.selected)
+                .or(rows.first())
+                .map(|i| (i.key.clone(), i.action.clone()))
+        };
+        if let Some((key, action)) = found {
+            self.activate(tx, &key, &action);
+        }
+    }
+
+    /// Searches on this thread: for the headless scenes, which have no time to wait.
+    pub fn ask_now(&mut self, query: &str) {
+        self.search.query.text = query.to_owned();
+        self.search.results = search::search(&self.home, query);
+        self.search.selected = 0;
+    }
+
+    /// Opens or closes the sheet, keeping what was typed.
+    pub fn toggle_search(&mut self) {
+        self.search.open = !self.search.open;
+    }
+
+    /// A key the focused control left alone: ⌘K, ⌘1 to ⌘4 and ⌘, anywhere; the arrows in the sheet.
+    fn key(&mut self, ev: &KeyEvent) -> bool {
+        if ev.is_command('k') {
+            self.toggle_search();
+            return true;
+        }
+        for (i, section) in Section::ALL.iter().enumerate() {
+            if ev.is_command(char::from(b'1' + i as u8)) {
+                self.section = *section;
+                self.search.open = false;
+                return true;
+            }
+        }
+        if ev.is_command(',') {
+            self.section = Section::Settings;
+            self.search.open = false;
+            return true;
+        }
+        self.arrows(ev)
+    }
+
+    /// ↑ and ↓ in the sheet move the row ↵ opens; the field passes them here before it uses them.
+    pub fn arrows(&mut self, ev: &KeyEvent) -> bool {
+        if self.search.open {
+            let rows = sheet::row_count(&self.search.results);
+            match ev.key {
+                Key::Down if rows > 0 => {
+                    self.search.selected = (self.search.selected + 1).min(rows - 1);
+                    return true;
+                }
+                Key::Up => {
+                    self.search.selected = self.search.selected.saturating_sub(1);
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
     fn start(&mut self, waker: Waker) {
         self.loader.set_waker(waker.clone());
+        self.search.loader.set_waker(waker.clone());
         self.reload();
         let _ = std::thread::Builder::new()
             .name("hippo-tick".to_owned())
@@ -105,6 +229,14 @@ impl State {
     fn tick(&mut self, tx: &mut Tx) -> bool {
         let mut changed = false;
         self.ticks = self.ticks.wrapping_add(1);
+        if let Some(found) = self.search.loader.take() {
+            // An answer to a query the field no longer holds is stale; keep what it has.
+            if found.query == self.search.query.text.trim() {
+                self.search.results = found;
+                self.search.selected = 0;
+                changed = true;
+            }
+        }
         if let Some(d) = self.loader.take() {
             self.data = Some(d);
             self.skeleton = false;
@@ -163,6 +295,20 @@ pub fn spec() -> AppSpec<State> {
                 s.section = Section::Home;
                 s.load_now();
             }),
+            // The sheet over Home, for the words in `HIPPO_APP_QUERY` (default "hook").
+            ("search", |s| {
+                s.section = Section::Home;
+                s.load_now();
+                s.search.open = true;
+                let q = std::env::var("HIPPO_APP_QUERY").unwrap_or_else(|_| "hook".to_owned());
+                s.ask_now(&q);
+            }),
+            ("search-empty", |s| {
+                s.section = Section::Home;
+                s.load_now();
+                s.search.open = true;
+                s.ask_now("zebra crossing");
+            }),
             ("loading", |s| {
                 s.section = Section::Home;
                 s.paused = true;
@@ -182,6 +328,7 @@ pub fn spec() -> AppSpec<State> {
             }),
         ],
         setup: Some(|s: &mut State, waker| s.start(waker)),
+        on_key: Some(|s: &mut State, ev: &KeyEvent, _: &mut Tx| s.key(ev)),
         poll: Some(|s: &mut State, _, tx: &mut Tx| s.tick(tx)),
         ..AppSpec::new("hippo", tokens::space::WINDOW, State::default, view)
     }

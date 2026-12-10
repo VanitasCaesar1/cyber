@@ -54,7 +54,9 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
         Section::Home => crate::home::screen(&t, s),
         other => placeholder(&t, other),
     };
-    col()
+    let mut layer = Vec::new();
+    crate::sheet::build(&t, &kit, s, &mut layer);
+    let window = col()
         .key("window")
         .w_full()
         .h_full()
@@ -74,7 +76,8 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
                 .px(space::MARGIN)
                 .pb(space::MARGIN)
                 .child(body),
-        )
+        );
+    rune_kit::root(window, layer)
 }
 
 /// The canvas is graphite lifted in two soft pools, top left and bottom right.
@@ -120,13 +123,10 @@ fn top_bar(t: &Tokens, kit: &rune_kit::Kit, section: Section, inset: f32, needs_
             row()
                 .key("top-bar/buttons")
                 .gap(8.0)
-                .child(glass::round_button(
-                    t,
-                    "search",
-                    "Search",
-                    glass::search_glyph(t),
-                    false,
-                ))
+                .child(
+                    glass::round_button(t, "search", "Search", glass::search_glyph(t), false)
+                        .on_press(|s: &mut State| s.search.open = true),
+                )
                 .child(glass::round_button(
                     t,
                     "bell",

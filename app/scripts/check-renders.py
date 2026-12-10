@@ -58,7 +58,9 @@ def main():
         if tree.get("warnings"):
             problems.append(f"{png.name}: Rune warnings {tree['warnings']}")
         names = json.dumps(tree.get("accessibility", {}))
-        for need in ('"Sections"', '"Search"', '"Needs you"'):
+        # An open sheet is modal: the tree holds the sheet alone, behind it nothing is reachable.
+        needs = ('"Search"',) if png.name.startswith("search") else ('"Sections"', '"Search"', '"Needs you"')
+        for need in needs:
             if need not in names:
                 problems.append(f"{png.name}: no {need} in the accessibility tree")
     for p in problems:
