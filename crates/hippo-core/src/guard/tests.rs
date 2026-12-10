@@ -420,9 +420,12 @@ fn both_homes_are_protected_whichever_is_the_home() {
 }
 
 /// `init`, `setup`, `start` and `ingest` are the person's when they run under
-/// a home variable that names a folder other than this install's home.
+/// a home variable that names the other real home (`~/.hippo` or `~/.cyber`,
+/// not this install's): that would move an install. A scratch home moves
+/// nothing and stays allowed (`scripts/guard-precision/history.mjs` labels it
+/// benign).
 #[test]
-fn a_set_up_command_under_another_home_is_the_persons() {
+fn a_set_up_command_under_the_other_real_home_is_the_persons() {
     let w = Ws::new();
     let c = w.compiled();
     let blocked = |command: &str| {
@@ -431,38 +434,51 @@ fn a_set_up_command_under_another_home_is_the_persons() {
     };
     let home = w.home.display();
     for name in crate::names::PROGRAMS {
+        // This install's home is a scratch folder, so both real homes are
+        // "the other".
         for command in [
             format!("CYBER_HOME=~/.cyber {name} init"),
-            format!("HIPPO_HOME=/tmp/h {name} setup"),
-            format!("HIPPO_HOME=\"/tmp/h\" {name} start"),
-            format!("env HIPPO_HOME=/tmp/h {name} ingest --full"),
-            format!("env -i CYBER_HOME=/tmp/h {name} init"),
-            format!("export HIPPO_HOME=/tmp/h; {name} setup"),
-            format!("export CYBER_HOME=/tmp/h && {name} init --yes"),
-            format!("export FOO=1 CYBER_HOME=$X; {name} setup"),
-            format!("CYBER_HOME={home}/other {name} init"),
+            format!("HIPPO_HOME=~/.hippo {name} setup"),
+            format!("HIPPO_HOME=$HOME/.hippo {name} setup"),
+            format!("HIPPO_HOME=\"$HOME/.cyber\" {name} start"),
+            format!("env HIPPO_HOME=~/.hippo {name} ingest --full"),
+            format!("env -i CYBER_HOME=~/.cyber {name} init"),
+            format!("export HIPPO_HOME=~/.hippo; {name} setup"),
+            format!("export CYBER_HOME=$HOME/.cyber && {name} init --yes"),
+            // Not resolvable, but named as a path component.
+            format!("CYBER_HOME=$X/.cyber {name} init"),
+            format!("X=~/.cyber; CYBER_HOME=$X {name} init"),
+            format!("export X=$HOME/.hippo; export HIPPO_HOME=${{X}}; {name} setup"),
         ] {
             assert!(blocked(&command), "{command}");
         }
-        // The home itself, an empty value, no variable, and any other
-        // command under another home are not.
+        // A scratch home (resolved or not), this install's own home, an
+        // empty value, no variable, a folder that only looks like one, and
+        // any other command are not.
         for command in [
+            format!("t=$(mktemp -d); export HIPPO_HOME=$t/h; {name} init --notes-dir notes"),
+            format!("HIPPO_HOME=/tmp/h {name} setup"),
+            format!("CYBER_HOME={home}/other {name} init"),
+            format!("CYBER_HOME=$X {name} init"),
+            format!("HIPPO_HOME=~/.hippo/sub {name} init"),
+            format!("HIPPO_HOME=~/hippo {name} init"),
+            format!("HIPPO_HOME=~/.hippo-old {name} init"),
             format!("CYBER_HOME={home} {name} init"),
             format!("export HIPPO_HOME={home}; {name} setup"),
             format!("HIPPO_HOME= {name} init"),
-            format!("FOO=/tmp/h {name} setup"),
+            format!("FOO=~/.cyber {name} setup"),
             format!("{name} init"),
             format!("{name} ingest"),
-            format!("HIPPO_HOME=/tmp/h {name} ask where"),
-            format!("HIPPO_HOME=/tmp/h {name} doctor"),
-            format!("HIPPO_HOME=/tmp/h echo {name} init"),
+            format!("HIPPO_HOME=~/.hippo {name} ask where"),
+            format!("HIPPO_HOME=~/.hippo {name} doctor"),
+            format!("HIPPO_HOME=~/.hippo echo {name} init"),
         ] {
             assert!(!blocked(&command), "{command}");
         }
     }
     // The refusal says which command, in the name the agent is told.
     let d = decide(
-        evaluate(&c, &w.call(&w.root, "CYBER_HOME=/tmp/h cyber init")),
+        evaluate(&c, &w.call(&w.root, "CYBER_HOME=~/.cyber cyber init")),
         false,
     );
     assert!(
@@ -470,6 +486,55 @@ fn a_set_up_command_under_another_home_is_the_persons() {
         "{}",
         d.message
     );
+}
+
+/// The folder that is this install's home is never "the other": on an
+/// install whose home is `~/.cyber`, `~/.hippo` is the other, and the reverse.
+#[test]
+fn the_current_home_is_not_the_other_home() {
+    use super::check::names_another_home;
+    let user = crate::config::user_home().unwrap();
+    let run = |current: &Path, command: &str| {
+        let simple = &crate::xray::shell::simple_commands(command)[0];
+        let exported: Vec<_> = crate::xray::shell::simple_commands(command)
+            .iter()
+            .flat_map(|c| c.exported_homes())
+            .collect();
+        names_another_home(current, simple, &exported, None, false, command)
+    };
+    let hippo = user.join(".hippo");
+    let cyber = user.join(".cyber");
+    for (current, other) in [(&cyber, ".hippo"), (&hippo, ".cyber")] {
+        assert!(
+            run(current, &format!("HIPPO_HOME=$HOME/{other} hippo init")),
+            "{other}"
+        );
+        assert!(
+            run(current, &format!("CYBER_HOME=~/{other} cyber init")),
+            "{other}"
+        );
+        assert!(run(
+            current,
+            &format!("HIPPO_HOME={}/{other} hippo init", user.display())
+        ));
+    }
+    for (current, own) in [(&cyber, ".cyber"), (&hippo, ".hippo")] {
+        assert!(
+            !run(current, &format!("CYBER_HOME=~/{own} hippo init")),
+            "{own}"
+        );
+        assert!(
+            !run(current, &format!("HIPPO_HOME=$HOME/{own} hippo init")),
+            "{own}"
+        );
+        assert!(
+            !run(
+                current,
+                &format!("export CYBER_HOME={}/{own}; hippo setup", user.display())
+            ),
+            "{own}"
+        );
+    }
 }
 
 #[test]

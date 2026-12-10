@@ -588,23 +588,68 @@ fn protected(home: &Path, path: &Path) -> Option<&'static str> {
     None
 }
 
-/// Whether `c` runs under a home variable that names a folder other than
-/// this install's home: set before the program, an `env` argument, or an
-/// earlier `export` in the same command line. A value the text doesn't fix
-/// (`$X`, a folder that isn't known) counts as another folder.
-fn names_another_home(
-    compiled: &Compiled,
+/// Whether `c` runs under a home variable that names the other real home:
+/// `~/.hippo` or `~/.cyber`, when that folder is not `current`, this
+/// install's home. Setting one up would move an install; a scratch home
+/// moves nothing, because the rule reads only those two folders. The
+/// variable counts when it is set before the program, an `env` argument, or
+/// an earlier `export` in the same command line. A value that resolves is
+/// compared as a folder; one that can't be resolved (`$X/.cyber`) counts
+/// only if its text, or the text an earlier assignment in `script` gave
+/// the variables it names, has `.hippo` or `.cyber` as a path component.
+pub(super) fn names_another_home(
+    current: &Path,
     c: &shell::Simple,
     exported: &[(&str, String)],
     dir: Option<&Path>,
     home_moved: bool,
+    script: &str,
 ) -> bool {
-    let current = kinds::real_path(&compiled.home);
+    let current = kinds::real_path(current);
+    let real_homes: Vec<PathBuf> = names::HOME_DIRS
+        .iter()
+        .map(|d| kinds::real_path(Path::new(&expand_home(&format!("~/{d}")))))
+        .collect();
     c.home_assignments()
         .iter()
         .chain(exported)
         .filter(|(_, value)| !value.is_empty())
-        .any(|(_, value)| resolve(dir, value, home_moved).as_deref() != Some(current.as_path()))
+        .any(|(_, value)| match resolve(dir, value, home_moved) {
+            Some(path) => path != current && real_homes.contains(&path),
+            None => names_a_home_dir(value, script),
+        })
+}
+
+/// Whether `value`, a path the shell would expand, has `.hippo` or `.cyber`
+/// as a component, in its own text or in what `script` assigns to a
+/// variable it names (`X=~/.cyber; … $X`).
+fn names_a_home_dir(value: &str, script: &str) -> bool {
+    static VARS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
+            .expect("valid regex")
+    });
+    let has_dir = |text: &str| {
+        text.split('/').any(|part| {
+            names::is_home_dir(
+                part.trim_matches(|c| matches!(c, '"' | '\'' | ';' | '&' | '|' | ')')),
+            )
+        })
+    };
+    if has_dir(value) {
+        return true;
+    }
+    VARS.captures_iter(value).any(|cap| {
+        let name = cap.get(1).or_else(|| cap.get(2)).map_or("", |m| m.as_str());
+        let assigned = regex::Regex::new(&format!(
+            r"(?:^|[\s;&|(])(?:export\s+)?{}=(\S+)",
+            regex::escape(name)
+        ))
+        .expect("valid regex");
+        let found = assigned
+            .captures_iter(script)
+            .any(|a| has_dir(a.get(1).map_or("", |m| m.as_str())));
+        found
+    })
 }
 
 /// The self-protection rules (`docs/designs/guard.md`, Self-protection):
@@ -655,11 +700,12 @@ fn self_protection(
                 let what = match sub.as_slice() {
                     [first @ ("init" | "setup" | "start" | "ingest"), ..]
                         if names_another_home(
-                            compiled,
+                            &compiled.home,
                             &c,
                             &exported,
                             dir.as_deref(),
                             home_moved,
+                            script,
                         ) =>
                     {
                         Some(format!("hippo {first} under another home"))
