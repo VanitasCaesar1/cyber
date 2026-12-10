@@ -113,7 +113,7 @@ fn write_text_of(
         print_days(&hints, offset, out)?;
     }
     if let Some(note) = counted_since(config) {
-        writeln!(out, "\n{}", &note)?;
+        writeln!(out, "\n{note}")?;
     }
     Ok(())
 }
