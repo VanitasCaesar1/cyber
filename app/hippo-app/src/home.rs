@@ -23,7 +23,7 @@ pub const COPIED_FOR: f64 = 2.0;
 /// set` only prints the change without `--yes`, so the command carries it.
 pub fn auto_keep_command(on: bool) -> String {
     format!(
-        "hippo config set auto_keep {} --yes",
+        "cyber config set auto_keep {} --yes",
         if on { "off" } else { "on" }
     )
 }
@@ -349,7 +349,7 @@ fn this_week(t: &Tokens, d: &HomeData) -> El {
         .min_w(0.0)
         .gap(8.0)
         .child(glass::tile_title(t, "This week", None, false))
-        .child(line("Kept by hippo", w.kept_by_hippo))
+        .child(line("Kept by Cyber", w.kept_by_hippo))
         .child(line("Kept by you", w.kept_by_you))
         .child(line("Dismissed", w.dismissed))
         .child(line("Waiting", w.waiting))

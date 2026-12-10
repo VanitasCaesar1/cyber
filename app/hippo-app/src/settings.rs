@@ -115,7 +115,7 @@ pub fn agent_row(
     };
     let fix = repair.filter(|_| installable).map(|verb| Fix {
         label: format!("{verb} hook for {name}"),
-        command: format!("hippo hooks install --agent {}", agent.as_str()),
+        command: format!("cyber hooks install --agent {}", agent.as_str()),
     });
     Some(AgentRow {
         name,
@@ -162,7 +162,7 @@ pub fn source_rows(sources: &[Source], cfg: &Config) -> Vec<SourceRow> {
                 .to_owned(),
                 fix: Fix {
                     label: format!("{verb} {name}"),
-                    command: format!("hippo lessons sources {flag} {}", hooks::shell_quote(&s.id)),
+                    command: format!("cyber lessons sources {flag} {}", hooks::shell_quote(&s.id)),
                 },
             }
         })
@@ -298,7 +298,7 @@ mod tests {
         assert_eq!(missing.tone, Tone::Warn);
         assert_eq!(
             missing.fix.unwrap().command,
-            "hippo hooks install --agent codex"
+            "cyber hooks install --agent codex"
         );
         let broken = agent_row(
             RowAgent::ClaudeCode,
@@ -405,12 +405,12 @@ mod tests {
         assert_eq!(rows[0].state, "On");
         assert_eq!(
             rows[0].fix.command,
-            "hippo lessons sources --off codex:AGENTS.md"
+            "cyber lessons sources --off codex:AGENTS.md"
         );
         assert_eq!(rows[1].state, "Off");
         assert_eq!(
             rows[1].fix.command,
-            "hippo lessons sources --on gemini:GEMINI.md"
+            "cyber lessons sources --on gemini:GEMINI.md"
         );
         assert_eq!(rows[2].state, "Not asked");
         assert_eq!(rows[2].name, "Claude Code, work: CLAUDE.md");

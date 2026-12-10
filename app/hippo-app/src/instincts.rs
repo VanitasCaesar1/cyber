@@ -301,7 +301,7 @@ pub fn defaults(home: &Path, entries: &[String]) -> Vec<DefaultRow> {
                     _ => Vec::new(),
                 };
                 let line = chips::miss_line(&chip, miss, &listed);
-                capitalise(line.strip_prefix("hippo: ").unwrap_or(&line))
+                capitalise(&crate::words::plain(&line))
             });
             DefaultRow {
                 entry: entry.clone(),
@@ -326,19 +326,19 @@ fn capitalise(s: &str) -> String {
 /// terminal.
 pub fn remove_default_command(entry: &str) -> String {
     format!(
-        "hippo config remove chip_defaults {} --yes",
+        "cyber config remove chip_defaults {} --yes",
         hooks::shell_quote(entry)
     )
 }
 
 /// `hippo config add chip_defaults <entry> --yes`, with the placeholder the page shows.
 pub const ADD_DEFAULT_COMMAND: &str =
-    "hippo config add chip_defaults profile:<profile>=<chip> --yes";
+    "cyber config add chip_defaults profile:<profile>=<chip> --yes";
 
 /// `hippo config set scorecard_holdout on|off --yes`, to the side the holdout is not on.
 pub fn holdout_command(on: bool) -> String {
     format!(
-        "hippo config set scorecard_holdout {} --yes",
+        "cyber config set scorecard_holdout {} --yes",
         if on { "off" } else { "on" }
     )
 }
@@ -472,17 +472,17 @@ mod tests {
     fn the_commands_are_the_clis_with_the_yes_that_skips_its_question() {
         assert_eq!(
             holdout_command(true),
-            "hippo config set scorecard_holdout off --yes"
+            "cyber config set scorecard_holdout off --yes"
         );
         assert_eq!(
             holdout_command(false),
-            "hippo config set scorecard_holdout on --yes"
+            "cyber config set scorecard_holdout on --yes"
         );
         assert_eq!(
             remove_default_command("profile:default=craft"),
-            "hippo config remove chip_defaults profile:default=craft --yes"
+            "cyber config remove chip_defaults profile:default=craft --yes"
         );
-        assert!(ADD_DEFAULT_COMMAND.starts_with("hippo config add chip_defaults "));
+        assert!(ADD_DEFAULT_COMMAND.starts_with("cyber config add chip_defaults "));
     }
 
     #[test]

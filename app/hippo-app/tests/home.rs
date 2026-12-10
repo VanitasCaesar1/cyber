@@ -114,7 +114,7 @@ fn a_working_home_reads_as_sentences_in_both_appearances() {
         });
         let tree = runtime(Some(d), dark).accessibility_json();
         assert!(
-            named(&tree, "heading", "Hippo is working").is_some(),
+            named(&tree, "heading", "Cyber is working").is_some(),
             "dark={dark}"
         );
         assert!(
@@ -130,7 +130,7 @@ fn a_working_home_reads_as_sentences_in_both_appearances() {
             has_name(&tree, "1.9 KB"),
             "the start block's size has a name"
         );
-        assert!(has_name(&tree, "Kept by hippo: 0"));
+        assert!(has_name(&tree, "Kept by Cyber: 0"));
         assert!(has_name(&tree, "Repositories"));
     }
 }
@@ -143,7 +143,7 @@ fn every_control_on_home_has_a_name() {
         title: "2 rules wait for you".into(),
         fix: Some(Fix {
             label: "Review".into(),
-            command: "hippo lessons".into(),
+            command: "cyber lessons".into(),
         }),
     });
     for dark in [true, false] {
@@ -197,7 +197,7 @@ fn a_new_install_says_nothing_learned_and_when_the_first_run_is() {
         named(
             &tree,
             "status",
-            "hippo learns from your sessions; the first nightly run is at 03:30"
+            "Cyber learns from your sessions; the first nightly run is at 03:30"
         )
         .is_some()
     );
@@ -209,7 +209,7 @@ fn the_fix_button_copies_its_command_and_then_says_so() {
     let mut d = data(&working(), true);
     d.status.fix = Some(Fix {
         label: "Install hook in work2".into(),
-        command: "hippo hooks install --agent claude-code --profile work2".into(),
+        command: "cyber hooks install --agent claude-code --profile work2".into(),
     });
     let mut rt = runtime(Some(d), true);
     assert!(rt.state.copied.is_none());
@@ -247,11 +247,11 @@ fn the_switch_shows_the_setting_and_copies_the_command_that_changes_it() {
     // `hippo config set` only prints a change without `--yes`, so the copy has it.
     assert_eq!(
         clipboard.text().as_deref().map(String::as_str),
-        Some("hippo config set auto_keep off --yes")
+        Some("cyber config set auto_keep off --yes")
     );
     assert_eq!(
         hippo_app::home::auto_keep_command(false),
-        "hippo config set auto_keep on --yes"
+        "cyber config set auto_keep on --yes"
     );
 }
 

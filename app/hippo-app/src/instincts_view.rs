@@ -623,41 +623,44 @@ fn check_line(t: &Tokens, s: &State) -> El {
             .role("status")
             .font(ty::MONO)
             .color(t.muted),
-        Some(why) => row()
-            .key("instincts/skills/check")
-            .role("group")
-            .label(format!("{why}. Use /skills in Claude Code."))
-            .w_full()
-            .center_y()
-            .gap(12.0)
-            .child(
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .gap(2.0)
-                    .child(
-                        row().gap(8.0).center_y().child(dot(t.warn)).child(
-                            text(why)
+        Some(why) => {
+            let why = crate::words::plain(&why);
+            row()
+                .key("instincts/skills/check")
+                .role("group")
+                .label(format!("{why}. Use /skills in Claude Code."))
+                .w_full()
+                .center_y()
+                .gap(12.0)
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(
+                            row().gap(8.0).center_y().child(dot(t.warn)).child(
+                                text(why)
+                                    .font(ty::BODY)
+                                    .color(t.text)
+                                    .wrap()
+                                    .grow(1.0)
+                                    .min_w(0.0),
+                            ),
+                        )
+                        .child(
+                            text("Skills are read-only. Use /skills in Claude Code.")
                                 .font(ty::BODY)
-                                .color(t.text)
-                                .wrap()
-                                .grow(1.0)
-                                .min_w(0.0),
+                                .color(t.muted),
                         ),
-                    )
-                    .child(
-                        text("Skills are read-only. Use /skills in Claude Code.")
-                            .font(ty::BODY)
-                            .color(t.muted),
-                    ),
-            )
-            .child(copy_command(
-                t,
-                s,
-                "instincts/skills/check/copy",
-                "Copy /skills",
-                SKILLS_MENU,
-            )),
+                )
+                .child(copy_command(
+                    t,
+                    s,
+                    "instincts/skills/check/copy",
+                    "Copy /skills",
+                    SKILLS_MENU,
+                ))
+        }
     }
 }
 

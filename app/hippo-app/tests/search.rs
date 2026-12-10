@@ -84,7 +84,7 @@ fn found() -> Results {
             items: vec![item(
                 "session/abc",
                 "Claude Code, 9 Dec",
-                Action::Copy("hippo show session abc".into()),
+                Action::Copy("cyber show session abc".into()),
             )],
         },
         problem: None,
@@ -190,7 +190,7 @@ fn the_arrows_move_and_stop_at_the_ends_and_a_row_copies_its_command() {
     rt.frame(1.0 / 60.0);
     assert_eq!(
         rt.state.copied.as_ref().map(|c| c.0.as_str()),
-        Some("search/copy/hippo show session abc")
+        Some("search/copy/cyber show session abc")
     );
 }
 

@@ -38,12 +38,11 @@ pub struct Found {
 /// A refusal as one plain sentence for the page: without the CLI's "hippo:" and its advice to
 /// run the command again, and ending "Nothing was written." or "Nothing was undone."
 pub fn say(e: &SkillError) -> String {
-    let line = e.to_string();
-    let line = line.strip_prefix("hippo: ").unwrap_or(&line);
+    let line = crate::words::plain(&e.to_string());
     let (head, tail) = match line.split_once("; nothing ") {
         Some((head, rest)) if rest.starts_with("undone") => (head, " Nothing was undone."),
         Some((head, _)) => (head, " Nothing was written."),
-        None => (line, ""),
+        None => (line.as_str(), ""),
     };
     let head = head.trim_end_matches('.');
     let mut c = head.chars();
@@ -143,11 +142,12 @@ pub fn undo_title(plan: &UndoPlan) -> String {
 
 /// What the undo sheet asks: the question the CLI asks, without its `[y/N]`.
 pub fn undo_lead(plan: &UndoPlan) -> String {
-    plan.question
+    let asked = plan
+        .question
         .trim_end()
         .trim_end_matches("[y/N]")
-        .trim_end()
-        .to_owned()
+        .trim_end();
+    crate::words::plain(asked)
 }
 
 /// What the sheet says about sessions, which is only what Claude Code documents.
@@ -158,14 +158,14 @@ pub fn sessions_line(profile: &str) -> String {
 /// The CLI command a switch is the same as.
 pub fn set_command(name: &str, value: SkillValue, profile: &str) -> String {
     format!(
-        "hippo skills set {name} {} --agent claude-code --profile {profile}",
+        "cyber skills set {name} {} --agent claude-code --profile {profile}",
         word(value)
     )
 }
 
 /// The CLI command an undo is the same as.
 pub fn undo_command(profile: &str) -> String {
-    format!("hippo skills undo --agent claude-code --profile {profile}")
+    format!("cyber skills undo --agent claude-code --profile {profile}")
 }
 
 impl State {

@@ -1,10 +1,10 @@
 #!/bin/sh
-# Builds Hippo.app in release mode and packs it as a zip. Publishes nothing.
+# Builds Cyber.app in release mode and packs it as a zip. Publishes nothing.
 #
 #   app/scripts/bundle.sh <version> [target]
 #
 # target is aarch64-apple-darwin (the default) or x86_64-apple-darwin. It
-# writes Hippo-<version>-<target>-unsigned.zip, and a .sha256 beside it, into
+# writes Cyber-<version>-<target>-unsigned.zip, and a .sha256 beside it, into
 # $HIPPO_DIST_DIR, else <repository>/../hippo-dist/<version>. The bundle holds
 # the one binary and an Info.plist: no icon, and no copy of the CLI in 1.0
 # (docs/designs/desktop.md, "The engine the app uses").
@@ -34,7 +34,7 @@ die() {
 version=$1
 target=${2:-aarch64-apple-darwin}
 case $target in aarch64-apple-darwin | x86_64-apple-darwin) ;; *) die "unknown target $target" ;; esac
-[ "$(uname -s)" = Darwin ] || die "Hippo.app builds on macOS only"
+[ "$(uname -s)" = Darwin ] || die "Cyber.app builds on macOS only"
 case $version in *[!0-9A-Za-z.+-]* | "") die "version $version is not a plain version" ;; esac
 
 dist=${HIPPO_DIST_DIR:-$root/../hippo-dist/$version}
@@ -44,7 +44,7 @@ case $dist/ in "$root"/*) die "the dist folder $dist is inside the repository" ;
 
 identity=${HIPPO_SIGN_IDENTITY:--}
 if [ "$identity" = - ]; then suffix=-unsigned; else suffix=; fi
-name=Hippo-$version-$target$suffix
+name=Cyber-$version-$target$suffix
 
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -67,7 +67,7 @@ bin=$target_dir/$target/release/hippo-app
 
 stage=$(mktemp -d "${TMPDIR:-/tmp}/hippo-app.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
-bundle=$stage/Hippo.app
+bundle=$stage/Cyber.app
 mkdir -p "$bundle/Contents/MacOS"
 cp "$bin" "$bundle/Contents/MacOS/hippo-app"
 cat >"$bundle/Contents/Info.plist" <<PLIST
@@ -75,8 +75,8 @@ cat >"$bundle/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Hippo</string>
-  <key>CFBundleDisplayName</key><string>Hippo</string>
+  <key>CFBundleName</key><string>Cyber</string>
+  <key>CFBundleDisplayName</key><string>Cyber</string>
   <key>CFBundleIdentifier</key><string>dev.hippo.app</string>
   <key>CFBundleExecutable</key><string>hippo-app</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -97,7 +97,7 @@ fi
 codesign --verify --strict "$bundle" || die "the signature does not verify"
 
 # ditto keeps what a Finder zip keeps (symbolic links, permissions); the zip
-# holds one top-level Hippo.app.
+# holds one top-level Cyber.app.
 rm -f "$dist/$name.zip"
 ditto -c -k --keepParent "$bundle" "$dist/$name.zip"
 (cd "$dist" && sha256 "$name.zip" >"$name.zip.sha256")

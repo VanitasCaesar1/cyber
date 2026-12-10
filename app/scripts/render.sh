@@ -86,7 +86,7 @@ for variant in ("user", "user-noclaude"):
     skill(claude / "skills", "review", description="Review a change before it merges.")
     skill(claude / "skills", "wiki", description="Keep the notes folder tidy.")
     skill(claude / "skills", "legacy", description="Only you start this one.")
-    skill(claude / "skills", "odd", description="Its override is a value hippo does not know.")
+    skill(claude / "skills", "odd", description="Its override is a value Cyber does not know.")
     skill(claude / "skills", "tidy", name="tidy-up", description="Its name differs from its folder.")
     skill(plugin / "skills", "audit", description="A skill a plugin brings.")
     (claude / "plugins" / "installed_plugins.json").write_text(json.dumps(

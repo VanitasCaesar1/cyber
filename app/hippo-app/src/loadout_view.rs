@@ -580,7 +580,7 @@ fn new_chip_form(t: &Tokens, s: &State, new: &NewChip) -> El {
 fn state_help(state: &ChipState) -> Option<&'static str> {
     match state {
         ChipState::Fits | ChipState::Unsaved | ChipState::ChangedOnDisk => None,
-        ChipState::OverCap => Some("hippo delivers it to no agent. Shorten the file."),
+        ChipState::OverCap => Some("Cyber delivers it to no agent. Shorten the file."),
         ChipState::Empty => Some("Write the chip into the file."),
         ChipState::Unreadable(_) => Some("Make it a plain UTF-8 text file you can read."),
         ChipState::BadName => Some(
