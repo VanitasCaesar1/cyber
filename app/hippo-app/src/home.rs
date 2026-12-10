@@ -595,11 +595,24 @@ fn stage(
         .child(vignette(t, v.section));
 
     // Plates are placed in turn, the chosen and hovered blocks first, and a plate that would sit
-    // on one already placed is left off; its option is still there for a screen reader.
+    // on one already placed, or on another block's marker, is left off; its option is still
+    // there for a screen reader, and its label shows on hover and when selected.
     let mut placed: Vec<[f32; 4]> = Vec::new();
+    let markers: Vec<(usize, [f32; 2])> = blocks
+        .iter()
+        .map(|b| (b.index, map::faces(b, &cam).marker))
+        .collect();
     let mut order: Vec<&Block> = blocks.iter().collect();
-    order.sort_by_key(|b| (selected != Some(b.index), v.hover != Some(b.index), b.index));
-    let mut shown_plates = std::collections::HashSet::new();
+    // After the chosen and hovered blocks, a block with a miss is labelled before a covered one.
+    order.sort_by_key(|b| {
+        (
+            selected != Some(b.index),
+            v.hover != Some(b.index),
+            b.missed() == 0,
+            b.index,
+        )
+    });
+    let mut plates = std::collections::HashMap::new();
     for b in order {
         let wanted =
             b.index < map::LABELLED || selected == Some(b.index) || v.hover == Some(b.index);
@@ -608,20 +621,42 @@ fn stage(
         }
         let m = map::faces(b, &cam).marker;
         let w = (b.label.chars().count() as f32 * 7.0 + 14.0).min(220.0);
-        let r = [m[0] + 12.0, m[1] - 10.0, m[0] + 12.0 + w, m[1] + 10.0];
         let must = selected == Some(b.index) || v.hover == Some(b.index);
-        let clash = placed
-            .iter()
-            .any(|p| r[0] < p[2] && p[0] < r[2] && r[1] < p[3] && p[1] < r[3]);
-        if must || !clash {
+        // A plate keeps a gap from every plate already placed, and off every other block's
+        // marker and its ring, so no label touches another or hides a miss. It sits right of
+        // its marker, or left when the right is taken.
+        let g = PLATE_GAP;
+        let clashes = |r: [f32; 4]| {
+            placed
+                .iter()
+                .any(|p| r[0] < p[2] + g && p[0] - g < r[2] && r[1] < p[3] + g && p[1] - g < r[3])
+                || markers.iter().any(|&(i, m)| {
+                    i != b.index
+                        && r[0] < m[0] + MARKER_CLEAR
+                        && m[0] - MARKER_CLEAR < r[2]
+                        && r[1] < m[1] + MARKER_CLEAR
+                        && m[1] - MARKER_CLEAR < r[3]
+                })
+        };
+        let right = [m[0] + 12.0, m[1] - 10.0, m[0] + 12.0 + w, m[1] + 10.0];
+        let left = [m[0] - 12.0 - w, m[1] - 10.0, m[0] - 12.0, m[1] + 10.0];
+        let chosen = if !clashes(right) {
+            Some(right)
+        } else if !clashes(left) {
+            Some(left)
+        } else if must {
+            Some(right)
+        } else {
+            None
+        };
+        if let Some(r) = chosen {
             placed.push(r);
-            shown_plates.insert(b.index);
+            plates.insert(b.index, [r[0], r[1]]);
         }
     }
     for b in blocks {
         let f = map::faces(b, &cam);
         let on = selected == Some(b.index);
-        let shown = shown_plates.contains(&b.index);
         let index = b.index;
         // The option a screen reader reads, at the marker.
         stage = stage.child(
@@ -633,8 +668,8 @@ fn stage(
                 .absolute(f.marker[0], f.marker[1])
                 .on_press(move |s: &mut State| s.select_block(index)),
         );
-        if shown {
-            stage = stage.child(plate(t, b, f.marker, on, v.focused && on));
+        if let Some(&at) = plates.get(&b.index) {
+            stage = stage.child(plate(t, b, at, on, v.focused && on));
         }
     }
     if empty {
@@ -642,6 +677,11 @@ fn stage(
     }
     stage
 }
+
+/// The space kept between two label plates.
+const PLATE_GAP: f32 = 4.0;
+/// How far a plate keeps from another block's marker centre: the marker, its ring and a gap.
+const MARKER_CLEAR: f32 = 10.0;
 
 fn map_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
     use map::Step;
@@ -667,11 +707,12 @@ fn map_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
 }
 
 /// A label plate beside a marker: the frame colour with a hairline edge, the text colour on it.
-fn plate(t: &Tokens, b: &Block, marker: [f32; 2], selected: bool, ring: bool) -> El {
+/// A label plate with its top-left corner at `at`.
+fn plate(t: &Tokens, b: &Block, at: [f32; 2], selected: bool, ring: bool) -> El {
     let index = b.index;
     row()
         .key(format!("map/label/{index}"))
-        .absolute(marker[0] + 12.0, marker[1] - 10.0)
+        .absolute(at[0], at[1])
         .h(20.0)
         .px(6.0)
         .center_y()
@@ -1027,10 +1068,12 @@ fn status_card(t: &Tokens, s: &State, d: &HomeData) -> Status {
     if let Some(fix) = &status.fix {
         rows = rows
             .child(
+                // The whole command, wrapped: the person reads what the button copies.
                 text(fix.command.clone())
                     .font(ty::MONO)
                     .color(t.muted)
-                    .truncate(),
+                    .w_full()
+                    .wrap(),
             )
             .child(row().child(copy_button(t, s, "fix", fix, true)));
     }
