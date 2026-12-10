@@ -144,24 +144,38 @@ test('the options fill defaults; a wrong or unknown one is reported and its defa
   assert.equal(ctx.tools_.length, 2)
 })
 
-test('hippo runs by the path in $HIPPO_HOME/bin-path, else from PATH', async () => {
+test('hippo runs by the path in the home\'s bin-path, else from PATH (hippo, then cyber)', async () => {
   const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')
   const { join } = await import('node:path')
   const { resolveCommand } = await import('../src/hippo.ts')
   const home = mkdtempSync(join(tmpdir(), 'hippo-bin-path-'))
   scratch.push(home)
-  const env = { HIPPO_HOME: join(home, 'h') }
-  assert.equal(resolveCommand('hippo', env), 'hippo')
+  const env = { HIPPO_HOME: join(home, 'h'), PATH: join(home, 'none') }
+  assert.equal(resolveCommand('hippo', env, home), 'hippo')
   mkdirSync(env.HIPPO_HOME)
   const bin = join(home, 'hippo-binary')
   writeFileSync(bin, '#!/bin/sh\n')
   writeFileSync(join(env.HIPPO_HOME, 'bin-path'), `${bin}\n`)
-  assert.equal(resolveCommand('hippo', env), bin)
+  assert.equal(resolveCommand('hippo', env, home), bin)
   // A configured command is used as given; a relative or missing path falls back.
-  assert.equal(resolveCommand('/opt/other/hippo', env), '/opt/other/hippo')
+  assert.equal(resolveCommand('/opt/other/hippo', env, home), '/opt/other/hippo')
   writeFileSync(join(env.HIPPO_HOME, 'bin-path'), 'relative/hippo\n')
-  assert.equal(resolveCommand('hippo', env), 'hippo')
+  assert.equal(resolveCommand('hippo', env, home), 'hippo')
   writeFileSync(join(env.HIPPO_HOME, 'bin-path'), join(home, 'gone'))
-  assert.equal(resolveCommand('hippo', env), 'hippo')
+  assert.equal(resolveCommand('hippo', env, home), 'hippo')
+  // Without a bin-path, `hippo` is looked up first and `cyber` second, on PATH,
+  // then in ~/.local/bin and ~/.cargo/bin.
+  const { chmodSync } = await import('node:fs')
+  const place = (dir: string, name: string) => {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, name), '#!/bin/sh\n')
+    chmodSync(join(dir, name), 0o755)
+  }
+  const onlyPath = { PATH: join(home, 'bin') }
+  place(join(home, 'bin'), 'cyber')
+  assert.equal(resolveCommand('hippo', onlyPath, home), 'cyber')
+  place(join(home, '.cargo', 'bin'), 'hippo')
+  assert.equal(resolveCommand('hippo', onlyPath, home), 'hippo', 'a hippo in ~/.cargo/bin beats a cyber on PATH')
+  assert.equal(resolveCommand('/opt/other/hippo', onlyPath, home), '/opt/other/hippo')
 })

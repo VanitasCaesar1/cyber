@@ -26,6 +26,7 @@ spec=${3:-$plugin}
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/opencode-plugin-hippo-e2e.XXXXXX")
 export HOME="$scratch/home" HIPPO_HOME="$scratch/home/.hippo" TZ=UTC
+unset CYBER_HOME
 export XDG_DATA_HOME="$scratch/data" XDG_CONFIG_HOME="$scratch/config" \
   XDG_CACHE_HOME="$scratch/cache" XDG_STATE_HOME="$scratch/state"
 export OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_MODELS_FETCH=1 \

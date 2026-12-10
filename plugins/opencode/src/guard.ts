@@ -11,7 +11,7 @@
  * refuse; everything else warns.
  *
  * When hippo cannot answer, the call goes on, unless
- * `$HIPPO_HOME/guard/compiled.json` says `fail = "closed"`.
+ * `guard/compiled.json` in the home says `fail = "closed"`.
  */
 
 import { execFile } from 'node:child_process'
@@ -21,7 +21,7 @@ import { join } from 'node:path'
 
 import type { Config } from './config.ts'
 import type { Context, ToolExecuteAfter } from './opencode.ts'
-import { resolveCommand, searchPath } from './hippo.ts'
+import { resolveCommand, resolveHome, searchPath } from './hippo.ts'
 import type { Warn } from './start-block.ts'
 
 /** What `hippo guard check --agent opencode` answers. */
@@ -35,9 +35,8 @@ const BACKSTOP_MS = 5_000
 
 /** `fail` in the compiled rules. */
 export function failMode(env: NodeJS.ProcessEnv = process.env, home = homedir()): 'open' | 'closed' {
-  const hippoHome = env.HIPPO_HOME ? env.HIPPO_HOME : join(home, '.hippo')
   try {
-    const compiled = JSON.parse(readFileSync(join(hippoHome, 'guard', 'compiled.json'), 'utf8')) as { fail?: unknown }
+    const compiled = JSON.parse(readFileSync(join(resolveHome(env, home).path, 'guard', 'compiled.json'), 'utf8')) as { fail?: unknown }
     return compiled.fail === 'closed' ? 'closed' : 'open'
   } catch {
     return 'open'
