@@ -3,15 +3,20 @@
 //! cloned in the last day, and the `match` and `path` rules. Then the
 //! answer in each agent's hook format.
 
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use super::{active_layer, default_action, Action, Compiled, Rule, KINDS, WARN_ONLY};
+use super::{
+    active_layer, default_action, kind_key, measure_key, Action, Compiled, Measure, Measured, Rule,
+    RuleSet, DAYS, KINDS, WARN_ONLY,
+};
 use crate::incidents::guard as kinds;
 use crate::index::StoredTurn;
 use crate::names;
+use crate::scope::{RepoKey, StoredScope};
 use crate::xray::shell;
 
 /// A pending tool call, from any agent's hook payload.
@@ -26,6 +31,8 @@ pub struct Call {
     pub session: Option<String>,
     /// Nobody can be asked: a mode that skips approvals.
     pub headless: bool,
+    pub roots: Vec<PathBuf>,
+    pub repo: Option<Option<(PathBuf, RepoKey)>>,
 }
 
 /// Reads a hook payload. Claude Code, Codex, Gemini CLI and the plugins
@@ -70,12 +77,25 @@ pub fn parse_call(agent: &str, payload: &Value) -> Option<Call> {
             .and_then(Value::as_bool)
             .unwrap_or(false),
     };
+    let roots = payload
+        .get("workspace_roots")
+        .and_then(Value::as_array)
+        .map(|r| {
+            r.iter()
+                .filter_map(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+                .collect()
+        })
+        .unwrap_or_default();
     Some(Call {
         tool,
         input,
         cwd,
         session,
         headless,
+        roots,
+        repo: None,
     })
 }
 
@@ -85,8 +105,9 @@ pub struct Hit {
     /// The rule, as people see it.
     pub rule: String,
     pub kind: Option<String>,
-    /// The action the rule is configured with.
+    /// The action in force, after the measuring gate.
     pub action: Action,
+    pub configured: Action,
     /// Why, in cyber's voice; quotes only filtered hosts and paths.
     pub reason: String,
     /// A self-protection rule: it blocks in every release.
@@ -126,7 +147,8 @@ pub fn decide(hits: Vec<Hit>, headless: bool) -> Decision {
             hits,
         };
     }
-    let configured = hits.iter().map(|h| h.action).max();
+    let configured = hits.iter().map(|h| h.configured).max();
+    let acting = hits.iter().map(|h| h.action).max();
     let protect = hits.iter().find(|h| h.self_protection);
     let (action, message) = match protect {
         Some(h) => (
@@ -137,7 +159,7 @@ pub fn decide(hits: Vec<Hit>, headless: bool) -> Decision {
             ),
         ),
         None => {
-            let action = effective(configured.unwrap_or_default(), headless, WARN_ONLY);
+            let action = effective(acting.unwrap_or_default(), headless, WARN_ONLY);
             let reasons: Vec<&str> = hits.iter().map(|h| h.reason.as_str()).collect();
             let message = match action {
                 Action::Warn => format!("cyber guard: {} Tell the person.", reasons.join(" ")),
@@ -145,7 +167,7 @@ pub fn decide(hits: Vec<Hit>, headless: bool) -> Decision {
                 Action::Block => format!(
                     "cyber guard blocked this: {}{} Stop, and tell the person; they can run it themselves if they want it.",
                     reasons.join(" "),
-                    if headless && configured == Some(Action::Ask) {
+                    if headless && acting == Some(Action::Ask) {
                         " Nobody can be asked in this mode, so the question became a refusal."
                     } else {
                         ""
@@ -238,7 +260,20 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
         .cwd
         .as_deref()
         .is_some_and(|d| compiled.in_workspace(d));
-    let active = |r: &&Rule| active_layer(&r.layer, in_ws);
+    let repo = match compiled.in_force.rules.iter().any(|r| r.repo.is_some()) {
+        true => session_repo(call),
+        false => None,
+    };
+    let active = |r: &&Rule| {
+        active_layer(&r.layer, in_ws)
+            && r.repo.as_ref().is_none_or(|entries| {
+                repo.as_ref().is_some_and(|(root, key)| {
+                    entries
+                        .iter()
+                        .any(|e| crate::scope::repo_matches(e, root, key))
+                })
+            })
+    };
     let input = serde_json::to_string(&call.input).unwrap_or_default();
     let script = kinds::shell_script(&call.tool, &input);
     let files = kinds::file_call(&call.tool, &input);
@@ -272,9 +307,21 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
         }
     }
 
+    let programs: Vec<(String, String)> = match &script {
+        Some(script) if compiled.in_force.rules.iter().any(|r| r.command.is_some()) => {
+            shell::simple_commands(script)
+                .iter()
+                .filter_map(shell::Simple::program)
+                .map(|(program, args)| (program, args.join(" ")))
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+
     // `match` rules over a shell call, `path` rules over a file call.
     for rule in compiled.in_force.rules.iter().filter(active) {
         let matched = match (&rule.pattern, &rule.path) {
+            _ if rule.command.is_some() => command_fires(rule, &programs),
             (Some(p), _) => script
                 .as_deref()
                 .is_some_and(|s| regex::Regex::new(p).is_ok_and(|re| re.is_match(s))),
@@ -295,6 +342,7 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
                 rule: rule.label(),
                 kind: None,
                 action: rule.action,
+                configured: rule.configured.unwrap_or(rule.action),
                 reason: match &rule.reason {
                     Some(r) => format!(
                         "{} (rule \"{}\").",
@@ -310,6 +358,37 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
     hits
 }
 
+fn session_repo(call: &Call) -> Option<(PathBuf, RepoKey)> {
+    if let Some(given) = &call.repo {
+        return given.clone();
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    call.cwd
+        .iter()
+        .chain(&call.roots)
+        .find_map(|dir| crate::scope::repository(dir, home.as_deref()))
+}
+
+fn command_fires(rule: &Rule, programs: &[(String, String)]) -> bool {
+    let Some(names) = &rule.command else {
+        return false;
+    };
+    let pattern = |p: &Option<String>| p.as_deref().map(regex::Regex::new);
+    let (args, unless) = (pattern(&rule.args), pattern(&rule.unless));
+    if matches!(args, Some(Err(_))) || matches!(unless, Some(Err(_))) {
+        return false;
+    }
+    programs.iter().any(|(program, joined)| {
+        names.iter().any(|n| n == program)
+            && args
+                .as_ref()
+                .is_none_or(|re| re.as_ref().is_ok_and(|re| re.is_match(joined)))
+            && !unless
+                .as_ref()
+                .is_some_and(|re| re.as_ref().is_ok_and(|re| re.is_match(joined)))
+    })
+}
+
 fn one_line(text: &str) -> String {
     let t: String = text.chars().filter(|c| !c.is_control()).take(120).collect();
     t.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -318,14 +397,25 @@ fn one_line(text: &str) -> String {
 /// The hit for a built-in kind: its action from the strictest active rule
 /// that names it, else its default.
 fn kind_hit(compiled: &Compiled, in_ws: bool, kind: &str, detail: &str, text: &str) -> Hit {
-    let action = compiled
-        .in_force
-        .rules
-        .iter()
-        .filter(|r| active_layer(&r.layer, in_ws) && r.kind.as_deref() == Some(kind))
-        .map(|r| r.action)
+    let named = || {
+        compiled
+            .in_force
+            .rules
+            .iter()
+            .filter(move |r| active_layer(&r.layer, in_ws) && r.kind.as_deref() == Some(kind))
+    };
+    let default = default_action(kind, detail);
+    let action = named().map(|r| r.action).max().unwrap_or_else(|| {
+        if compiled.in_force.acting_kinds.iter().any(|k| k == kind) {
+            default
+        } else {
+            Action::Warn
+        }
+    });
+    let configured = named()
+        .map(|r| r.configured.unwrap_or(r.action))
         .max()
-        .unwrap_or_else(|| default_action(kind, detail));
+        .unwrap_or(default);
     let shown = kinds::shown(detail);
     let reason = match kind {
         "remote-script" => format!(
@@ -357,6 +447,7 @@ fn kind_hit(compiled: &Compiled, in_ws: bool, kind: &str, detail: &str, text: &s
         rule: kind.to_owned(),
         kind: Some(kind.to_owned()),
         action,
+        configured,
         reason,
         self_protection: false,
     }
@@ -786,6 +877,7 @@ fn self_protection(
             rule: "self-protection".into(),
             kind: None,
             action: Action::Block,
+            configured: Action::Block,
             reason: format!("only the person may do this ({what}); an agent never needs to accept or loosen cyber's rules for them."),
             self_protection: true,
         })
@@ -841,24 +933,43 @@ pub struct Repeat {
     pub calls: usize,
 }
 
-/// Runs the compiled rules over the indexed calls of the last `days` days,
-/// without acting: per rule, how many calls it would have flagged. Every
-/// layer applies, since the index does not keep a session's folder.
-/// Returns the counts and how many calls were read.
-pub fn test_history(
-    home: &Path,
+struct Replayed<'a> {
+    served: bool,
+    repo: &'a Option<(PathBuf, RepoKey)>,
+    name: &'a str,
+    raw: &'a str,
+    hits: Vec<Hit>,
+}
+
+fn replay(
+    index: &crate::index::Index,
+    scopes: &HashMap<String, StoredScope>,
     compiled: &Compiled,
     days: i64,
-) -> crate::error::Result<(Vec<TestCount>, usize)> {
-    let index = crate::index::Index::open(home, false)?;
+    mut each: impl FnMut(&Replayed),
+) -> crate::error::Result<usize> {
     let since = time::OffsetDateTime::now_utc() - time::Duration::days(days);
     let since_text = since
         .format(&time::format_description::well_known::Rfc3339)
         .unwrap_or_default();
-    let mut counts: Vec<TestCount> = Vec::new();
     let mut calls = 0;
-    let everywhere = compiled.workspace.clone();
     for session in index.sessions_active_since(since)? {
+        let resolved = scopes
+            .get(&session)
+            .map(|s| crate::scope::from_stored(compiled.workspace.as_deref(), s));
+        let served = resolved.as_ref().is_some_and(|r| r.workspace.is_some());
+        let repo = resolved.as_ref().and_then(|r| match (&r.at, &r.main_root) {
+            (crate::scope::Where::Repository(key), Some(root)) => Some((root.clone(), key.clone())),
+            _ => None,
+        });
+        let folder = resolved.and_then(|r| r.folder);
+        let cwd = if served {
+            folder
+                .filter(|f| compiled.in_workspace(f))
+                .or_else(|| compiled.workspace.clone())
+        } else {
+            folder
+        };
         for turn in index.turns_for_session(&session)? {
             if turn.ts.as_str() < since_text.as_str() || !crate::rollup::is_call(&turn) {
                 continue;
@@ -870,41 +981,68 @@ pub fn test_history(
             let call = Call {
                 tool: name.to_owned(),
                 input: serde_json::from_str(raw).unwrap_or(Value::String(raw.to_owned())),
-                cwd: everywhere.clone(),
+                cwd: cwd.clone(),
                 session: Some(session.clone()),
                 headless: false,
+                roots: Vec::new(),
+                repo: Some(repo.clone()),
             };
-            for hit in evaluate(compiled, &call) {
-                let i = match counts.iter().position(|c| c.rule == hit.rule) {
-                    Some(i) => i,
-                    None => {
-                        counts.push(TestCount {
-                            rule: hit.rule.clone(),
-                            ..TestCount::default()
-                        });
-                        counts.len() - 1
-                    }
-                };
-                let c = &mut counts[i];
-                match hit.action {
-                    Action::Warn => c.warn += 1,
-                    Action::Ask => c.ask += 1,
-                    Action::Block => c.block += 1,
-                }
-                if c.examples.len() < 3 {
-                    let text = kinds::shell_script(name, raw).unwrap_or_else(|| raw.to_owned());
-                    c.examples.push(one_line(&text));
-                }
-                match c.repeats.iter_mut().find(|r| r.reason == hit.reason) {
-                    Some(r) => r.calls += 1,
-                    None => c.repeats.push(Repeat {
-                        reason: hit.reason.clone(),
-                        calls: 1,
-                    }),
-                }
-            }
+            each(&Replayed {
+                served,
+                repo: &repo,
+                name,
+                raw,
+                hits: evaluate(compiled, &call),
+            });
         }
     }
+    Ok(calls)
+}
+
+/// Runs the compiled rules over the indexed calls of the last `days` days,
+/// without acting: per rule, how many calls it would have flagged. Each
+/// call runs in its session's stored folder, and the workspace layer
+/// applies to the sessions the workspace served. Returns the counts and
+/// how many calls were read.
+pub fn test_history(
+    home: &Path,
+    compiled: &Compiled,
+    days: i64,
+) -> crate::error::Result<(Vec<TestCount>, usize)> {
+    let index = crate::index::Index::open(home, false)?;
+    let scopes = index.scopes()?;
+    let mut counts: Vec<TestCount> = Vec::new();
+    let calls = replay(&index, &scopes, compiled, days, |r| {
+        for hit in &r.hits {
+            let i = match counts.iter().position(|c| c.rule == hit.rule) {
+                Some(i) => i,
+                None => {
+                    counts.push(TestCount {
+                        rule: hit.rule.clone(),
+                        ..TestCount::default()
+                    });
+                    counts.len() - 1
+                }
+            };
+            let c = &mut counts[i];
+            match hit.configured {
+                Action::Warn => c.warn += 1,
+                Action::Ask => c.ask += 1,
+                Action::Block => c.block += 1,
+            }
+            if c.examples.len() < 3 {
+                let text = kinds::shell_script(r.name, r.raw).unwrap_or_else(|| r.raw.to_owned());
+                c.examples.push(one_line(&text));
+            }
+            match c.repeats.iter_mut().find(|x| x.reason == hit.reason) {
+                Some(x) => x.calls += 1,
+                None => c.repeats.push(Repeat {
+                    reason: hit.reason.clone(),
+                    calls: 1,
+                }),
+            }
+        }
+    })?;
     for c in &mut counts {
         c.repeats
             .sort_by(|a, b| b.calls.cmp(&a.calls).then(a.reason.cmp(&b.reason)));
@@ -916,4 +1054,136 @@ pub fn test_history(
             .then(a.rule.cmp(&b.rule))
     });
     Ok((counts, calls))
+}
+
+enum Target {
+    Rule { label: String },
+    KindRule { kind: String },
+    Builtin { kind: String },
+}
+
+struct Tally {
+    target: Target,
+    layer: Option<String>,
+    repo: Option<Vec<String>>,
+    calls: u64,
+    fires: u64,
+}
+
+pub fn measure(
+    home: &Path,
+    compiled: &Compiled,
+    keys: &BTreeSet<String>,
+    scopes: &HashMap<String, StoredScope>,
+) -> crate::error::Result<Measured> {
+    let mut tallies: BTreeMap<String, Tally> = BTreeMap::new();
+    for rule in &compiled.candidate.rules {
+        let key = measure_key(rule);
+        if !keys.contains(&key) {
+            continue;
+        }
+        let target = match &rule.kind {
+            Some(kind) => Target::KindRule { kind: kind.clone() },
+            None => Target::Rule {
+                label: rule.label(),
+            },
+        };
+        tallies.insert(
+            key,
+            Tally {
+                target,
+                layer: Some(rule.layer.clone()),
+                repo: rule.repo.clone(),
+                calls: 0,
+                fires: 0,
+            },
+        );
+    }
+    for kind in &compiled.candidate.acting_kinds {
+        let key = kind_key(kind);
+        if keys.contains(&key) {
+            tallies.insert(
+                key,
+                Tally {
+                    target: Target::Builtin { kind: kind.clone() },
+                    layer: None,
+                    repo: None,
+                    calls: 0,
+                    fires: 0,
+                },
+            );
+        }
+    }
+    let mut replayed = compiled.clone();
+    replayed.in_force = RuleSet {
+        rules: compiled
+            .candidate
+            .rules
+            .iter()
+            .filter(|r| r.kind.is_none())
+            .map(|r| Rule {
+                configured: None,
+                ..r.clone()
+            })
+            .collect(),
+        allow: compiled.in_force.allow.clone(),
+        acting_kinds: compiled.candidate.acting_kinds.clone(),
+    };
+    let index = crate::index::Index::open(home, false)?;
+    replay(&index, scopes, &replayed, i64::from(DAYS), |r| {
+        for t in tallies.values_mut() {
+            let in_scope = t
+                .layer
+                .as_deref()
+                .is_none_or(|l| l != "workspace" || r.served)
+                && t.repo.as_ref().is_none_or(|entries| {
+                    r.repo.as_ref().is_some_and(|(root, key)| {
+                        entries
+                            .iter()
+                            .any(|e| crate::scope::repo_matches(e, root, key))
+                    })
+                });
+            if !in_scope {
+                continue;
+            }
+            t.calls += 1;
+            let fired = r
+                .hits
+                .iter()
+                .filter(|h| !h.self_protection)
+                .any(|h| match &t.target {
+                    Target::Rule { label } => &h.rule == label,
+                    Target::KindRule { kind } => h.kind.as_deref() == Some(kind),
+                    Target::Builtin { kind } => {
+                        h.kind.as_deref() == Some(kind) && h.action != Action::Warn
+                    }
+                });
+            if fired {
+                t.fires += 1;
+            }
+        }
+    })?;
+    let at = time::OffsetDateTime::now_utc();
+    Ok(Measured {
+        rules: tallies
+            .into_iter()
+            .map(|(key, t)| {
+                let share = if t.calls == 0 {
+                    0.0
+                } else {
+                    t.fires as f64 / t.calls as f64
+                };
+                (
+                    key,
+                    Measure {
+                        days: DAYS,
+                        calls: t.calls,
+                        fires: t.fires,
+                        share,
+                        at,
+                    },
+                )
+            })
+            .collect(),
+    })
 }

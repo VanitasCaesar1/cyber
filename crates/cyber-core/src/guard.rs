@@ -17,7 +17,8 @@
 //! changed (`docs/designs/common.md`, rule 3): a rule added, an action
 //! raised or an allow entry removed applies at once; a rule removed, an
 //! action lowered or an allow entry added waits for `cyber accept`. An
-//! edited `match` rule is a removal and an addition. The accepted file
+//! edit to a rule's `match`, `command`, `args`, `unless` or `repo` is a
+//! removal and an addition. The accepted file
 //! holds the hash of the set in force, so a `compiled.json` changed by
 //! anything but cyber is noticed and set aside.
 //!
@@ -27,7 +28,7 @@
 mod check;
 pub mod install;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -39,8 +40,8 @@ use crate::error::{Error, Result};
 use crate::util::flatten;
 
 pub use check::{
-    decide, effective, evaluate, log, parse_call, payload_agent, respond, test_history, Call,
-    Decision, Hit, TestCount, AGENTS,
+    decide, effective, evaluate, log, measure, parse_call, payload_agent, respond, test_history,
+    Call, Decision, Hit, TestCount, AGENTS,
 };
 
 /// The release where `ask` and `block` act; until then they warn.
@@ -101,8 +102,18 @@ pub struct Rule {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unless: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     pub action: Action,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub configured: Option<Action>,
 }
 
 type RuleId = (
@@ -112,6 +123,10 @@ type RuleId = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<Vec<String>>,
+    Option<String>,
+    Option<String>,
+    Option<Vec<String>>,
 );
 
 impl Rule {
@@ -124,6 +139,10 @@ impl Rule {
             self.pattern.clone(),
             self.path.clone(),
             self.reason.clone(),
+            self.command.clone(),
+            self.args.clone(),
+            self.unless.clone(),
+            self.repo.clone(),
         )
     }
 
@@ -136,6 +155,11 @@ impl Rule {
             .or_else(|| self.kind.clone())
             .or_else(|| self.pattern.as_ref().map(|p| format!("match {p}")))
             .or_else(|| self.path.as_ref().map(|p| format!("path {p}")))
+            .or_else(|| {
+                self.command
+                    .as_ref()
+                    .map(|c| format!("command {}", c.join(", ")))
+            })
             .unwrap_or_default();
         format!("{what} ({})", self.layer)
     }
@@ -157,6 +181,8 @@ pub struct Allow {
 pub struct RuleSet {
     pub rules: Vec<Rule>,
     pub allow: Vec<Allow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub acting_kinds: Vec<String>,
 }
 
 impl RuleSet {
@@ -171,6 +197,8 @@ impl RuleSet {
         });
         self.allow.sort();
         self.allow.dedup();
+        self.acting_kinds.sort();
+        self.acting_kinds.dedup();
     }
 
     /// The SHA-256 of the set's JSON, as the accepted file records it.
@@ -180,11 +208,112 @@ impl RuleSet {
     }
 }
 
+pub const BAR_WRITTEN: f64 = 0.05;
+pub const BAR_BUILTIN: f64 = 0.01;
+pub const MIN_CALLS: u64 = 200;
+pub const DAYS: u32 = 30;
+
+const DEFAULT_ASK_KINDS: [&str; 2] = ["credential-read", "remote-script"];
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Measure {
+    pub days: u32,
+    pub calls: u64,
+    pub fires: u64,
+    pub share: f64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Measured {
+    pub rules: BTreeMap<String, Measure>,
+}
+
+impl Measured {
+    pub fn path(home: &Path) -> PathBuf {
+        dir(home).join("measured.json")
+    }
+
+    pub fn load(home: &Path) -> Measured {
+        fs::read(Self::path(home))
+            .ok()
+            .and_then(|text| serde_json::from_slice(&text).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, home: &Path) -> Result<()> {
+        crate::perms::create_private_dir(&dir(home))?;
+        let json = serde_json::to_vec_pretty(&serde_json::json!({
+            "protocol": crate::PROTOCOL,
+            "rules": self.rules,
+        }))?;
+        crate::util::write_atomic(&Self::path(home), &json)
+    }
+}
+
+pub fn measure_key(rule: &Rule) -> String {
+    let id = serde_json::to_vec(&rule.id()).expect("a rule id serialises");
+    crate::util::hex(&crate::util::sha256(&id))
+}
+
+pub fn kind_key(kind: &str) -> String {
+    format!("builtin:{kind}")
+}
+
+pub struct Gate<'a> {
+    pub measured: &'a Measured,
+    pub first_acting: bool,
+}
+
+fn passes(measured: &Measured, key: &str, bar: f64) -> bool {
+    measured
+        .rules
+        .get(key)
+        .is_some_and(|m| m.calls >= MIN_CALLS && m.share <= bar)
+}
+
+fn hold_line(label: &str, wanted: Action, m: Option<&Measure>) -> String {
+    match m {
+        Some(m) if m.calls >= MIN_CALLS => format!(
+            "runs as warn: {label} would have {} {:.1}% of your calls in {} days",
+            if wanted == Action::Block {
+                "blocked"
+            } else {
+                "asked"
+            },
+            m.share * 100.0,
+            m.days
+        ),
+        Some(m) => format!("measuring: {label} ({} calls so far)", m.calls),
+        None => format!("measuring: {label}"),
+    }
+}
+
+fn gated(c: &Rule, wanted: Action, floor: Action, gate: &Gate, waiting: &mut Vec<String>) -> Rule {
+    let mut out = c.clone();
+    out.action = wanted;
+    out.configured = None;
+    if wanted != Action::Warn && !passes(gate.measured, &measure_key(c), BAR_WRITTEN) {
+        out.action = floor;
+        out.configured = Some(wanted);
+        waiting.push(hold_line(
+            &c.label(),
+            wanted,
+            gate.measured.rules.get(&measure_key(c)),
+        ));
+    }
+    out
+}
+
 /// The set in force for an accepted set and a new one, and what waits:
 /// rules in either (a removal waits), each at the stricter action (a
 /// lowering waits), and only the allow entries in both (an addition
-/// waits).
-pub fn merge(accepted: &RuleSet, candidate: &RuleSet) -> (RuleSet, Vec<String>) {
+/// waits). An `ask` or `block` the accepted set does not already act at
+/// goes through the measuring gate: it acts when its measured share is
+/// under the bar, else it runs as `warn` with its written action kept in
+/// `configured`.
+pub fn merge(accepted: &RuleSet, candidate: &RuleSet, gate: &Gate) -> (RuleSet, Vec<String>) {
     let mut in_force = RuleSet::default();
     let mut waiting = Vec::new();
     for rule in &accepted.rules {
@@ -202,15 +331,29 @@ pub fn merge(accepted: &RuleSet, candidate: &RuleSet) -> (RuleSet, Vec<String>) 
                         c.action
                     ));
                 }
-                let mut kept = rule.clone();
-                kept.action = rule.action.max(c.action);
-                in_force.rules.push(kept);
+                let wanted = rule.action.max(c.action);
+                if wanted == rule.action && !gate.first_acting {
+                    let mut kept = rule.clone();
+                    kept.configured = None;
+                    in_force.rules.push(kept);
+                } else {
+                    let floor = if gate.first_acting {
+                        Action::Warn
+                    } else {
+                        rule.action
+                    };
+                    in_force
+                        .rules
+                        .push(gated(c, wanted, floor, gate, &mut waiting));
+                }
             }
         }
     }
     for c in &candidate.rules {
         if !accepted.rules.iter().any(|r| r.id() == c.id()) {
-            in_force.rules.push(c.clone());
+            in_force
+                .rules
+                .push(gated(c, c.action, Action::Warn, gate, &mut waiting));
         }
     }
     for a in &candidate.allow {
@@ -223,21 +366,103 @@ pub fn merge(accepted: &RuleSet, candidate: &RuleSet) -> (RuleSet, Vec<String>) 
             ));
         }
     }
+    for kind in &candidate.acting_kinds {
+        let key = kind_key(kind);
+        if accepted.acting_kinds.contains(kind) || passes(gate.measured, &key, BAR_BUILTIN) {
+            in_force.acting_kinds.push(kind.clone());
+        } else {
+            waiting.push(hold_line(
+                &format!("{kind} (built-in)"),
+                Action::Ask,
+                gate.measured.rules.get(&key),
+            ));
+        }
+    }
     in_force.normalise();
     (in_force, waiting)
 }
 
+pub fn unmeasured(compiled: &Compiled, measured: &Measured) -> BTreeSet<String> {
+    let usable = |key: &String| {
+        measured
+            .rules
+            .get(key)
+            .is_some_and(|m| m.calls >= MIN_CALLS)
+    };
+    let held = compiled
+        .in_force
+        .rules
+        .iter()
+        .filter(|r| r.configured.is_some())
+        .filter(|r| compiled.candidate.rules.iter().any(|c| c.id() == r.id()))
+        .map(measure_key);
+    let kinds = compiled
+        .candidate
+        .acting_kinds
+        .iter()
+        .filter(|k| !compiled.in_force.acting_kinds.contains(k))
+        .map(|k| kind_key(k));
+    held.chain(kinds).filter(|k| !usable(k)).collect()
+}
+
+pub fn measurable(compiled: &Compiled) -> BTreeSet<String> {
+    compiled
+        .candidate
+        .rules
+        .iter()
+        .filter(|r| r.action != Action::Warn)
+        .map(measure_key)
+        .chain(compiled.candidate.acting_kinds.iter().map(|k| kind_key(k)))
+        .collect()
+}
+
+pub fn measure_pending(cfg: &Config, ws: Option<&Workspace>) -> Result<usize> {
+    if read_compiled(&cfg.home).is_none() {
+        return Ok(0);
+    }
+    let compiled = current(cfg, ws)?;
+    let mut measured = Measured::load(&cfg.home);
+    let keys = unmeasured(&compiled, &measured);
+    if keys.is_empty() {
+        return Ok(0);
+    }
+    let index = crate::index::Index::open(&cfg.home, false)?;
+    let scopes = index.scopes()?;
+    drop(index);
+    let fresh = measure(&cfg.home, &compiled, &keys, &scopes)?;
+    let done = fresh.rules.len();
+    measured.rules.extend(fresh.rules);
+    measured.save(&cfg.home)?;
+    Ok(done)
+}
+
+pub fn holding(compiled: &Compiled, folder: Option<&Path>) -> BTreeSet<String> {
+    let in_ws = folder.is_some_and(|d| compiled.in_workspace(d));
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let repo = match compiled.in_force.rules.iter().any(|r| r.repo.is_some()) {
+        true => folder.and_then(|d| crate::scope::repository(d, home.as_deref())),
+        false => None,
+    };
+    compiled
+        .in_force
+        .rules
+        .iter()
+        .filter(|r| r.action != Action::Warn && active_layer(&r.layer, in_ws))
+        .filter(|r| {
+            r.repo.as_ref().is_none_or(|entries| {
+                repo.as_ref().is_some_and(|(root, key)| {
+                    entries
+                        .iter()
+                        .any(|e| crate::scope::repo_matches(e, root, key))
+                })
+            })
+        })
+        .map(measure_key)
+        .collect()
+}
+
 // ---------------------------------------------------------------------------
 // Reading rules
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BlockSpec {
-    #[serde(default)]
-    allow: AllowSpec,
-    #[serde(default)]
-    rule: Vec<RuleSpec>,
-}
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -263,8 +488,28 @@ struct RuleSpec {
     #[serde(rename = "match")]
     pattern: Option<String>,
     path: Option<String>,
+    command: Option<OneOrMany>,
+    args: Option<String>,
+    unless: Option<String>,
+    repo: Option<Vec<String>>,
     action: Action,
     reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum OneOrMany {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl OneOrMany {
+    fn names(self) -> Vec<String> {
+        match self {
+            OneOrMany::One(name) => vec![name],
+            OneOrMany::Many(names) => names,
+        }
+    }
 }
 
 /// The fenced `cyber-guard` blocks of a note, in order.
@@ -308,11 +553,52 @@ pub fn fenced_blocks(note: &str) -> Vec<String> {
     out
 }
 
+const BLOCK_KEYS: &[&str] = &["allow", "rule"];
+const ALLOW_KEYS: &[&str] = &["hosts", "clone_origins", "keychain", "paths"];
+const RULE_KEYS: &[&str] = &[
+    "kind", "name", "match", "path", "command", "args", "unless", "repo", "action", "reason",
+];
+
+pub const KEY_SINCE: &[(&str, &str)] = &[
+    ("command", "1.2.0"),
+    ("args", "1.2.0"),
+    ("unless", "1.2.0"),
+    ("repo", "1.2.0"),
+];
+
+pub fn note_floor(note: &str) -> Option<(&'static str, &'static str)> {
+    let mut newest: Option<(&'static str, &'static str)> = None;
+    for block in fenced_blocks(note) {
+        let Ok(table) = toml::from_str::<toml::Table>(&block) else {
+            continue;
+        };
+        let Some(toml::Value::Array(rules)) = table.get("rule") else {
+            continue;
+        };
+        for key in rules
+            .iter()
+            .filter_map(|r| r.as_table())
+            .flat_map(|t| t.keys())
+        {
+            let Some(&(k, v)) = KEY_SINCE.iter().find(|(k, _)| k == key) else {
+                continue;
+            };
+            let later = newest.is_none_or(|(_, n)| {
+                crate::config::parse_version(v) > crate::config::parse_version(n)
+            });
+            if later {
+                newest = Some((k, v));
+            }
+        }
+    }
+    newest
+}
+
 /// Reads one block's TOML into rules and allow entries for `layer`,
 /// adding a line to `problems` for anything it cannot use.
 fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: &mut Vec<String>) {
-    let spec: BlockSpec = match toml::from_str(text) {
-        Ok(spec) => spec,
+    let table: toml::Table = match toml::from_str(text) {
+        Ok(table) => table,
         Err(e) => {
             problems.push(format!(
                 "{from}: a cyber-guard block does not parse: {}",
@@ -321,12 +607,31 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
             return;
         }
     };
+    for key in table.keys().filter(|k| !BLOCK_KEYS.contains(&k.as_str())) {
+        problems.push(format!("{from}: unknown table [{key}]; skipped"));
+    }
+    let allow = read_allow(table.get("allow"), from, problems);
+    let rules: &[toml::Value] = match table.get("rule") {
+        None => &[],
+        Some(toml::Value::Array(rules)) => rules,
+        Some(_) => {
+            problems.push(format!(
+                "{from}: rule is not a list of [[rule]] tables; skipped"
+            ));
+            &[]
+        }
+    };
+    let spec_rules: Vec<RuleSpec> = rules
+        .iter()
+        .enumerate()
+        .filter_map(|(i, entry)| read_rule(entry, i, from, problems))
+        .collect();
     let packs = layer.starts_with("pack:");
     if packs
-        && !(spec.allow.hosts.is_empty()
-            && spec.allow.clone_origins.is_empty()
-            && spec.allow.keychain.is_empty()
-            && spec.allow.paths.is_empty())
+        && !(allow.hosts.is_empty()
+            && allow.clone_origins.is_empty()
+            && allow.keychain.is_empty()
+            && allow.paths.is_empty())
     {
         problems.push(format!(
             "{from}: a pack cannot add allow entries; they are ignored"
@@ -334,10 +639,10 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
     }
     if !packs {
         for (what, values) in [
-            ("host", &spec.allow.hosts),
-            ("origin", &spec.allow.clone_origins),
-            ("keychain", &spec.allow.keychain),
-            ("path", &spec.allow.paths),
+            ("host", &allow.hosts),
+            ("origin", &allow.clone_origins),
+            ("keychain", &allow.keychain),
+            ("path", &allow.paths),
         ] {
             for v in values {
                 let v = v
@@ -355,17 +660,7 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
             }
         }
     }
-    for r in spec.rule {
-        let given = [r.kind.is_some(), r.pattern.is_some(), r.path.is_some()]
-            .iter()
-            .filter(|b| **b)
-            .count();
-        if given != 1 {
-            problems.push(format!(
-                "{from}: a rule needs exactly one of kind, match or path"
-            ));
-            continue;
-        }
+    for r in spec_rules {
         if let Some(kind) = &r.kind {
             if !KINDS.contains(&kind.as_str()) && !LATER_KINDS.contains(&kind.as_str()) {
                 problems.push(format!("{from}: unknown kind {kind:?}"));
@@ -387,15 +682,154 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
                 continue;
             }
         }
+        let command = r.command.map(OneOrMany::names);
+        if let Some(names) = &command {
+            let bad = names
+                .iter()
+                .find(|n| n.is_empty() || n.contains('/') || n.chars().any(char::is_whitespace));
+            if names.is_empty() || bad.is_some() {
+                problems.push(format!(
+                    "{from}: command {names:?} needs one or more program names, without a folder"
+                ));
+                continue;
+            }
+        }
+        let bad_pattern = [("args", &r.args), ("unless", &r.unless)]
+            .into_iter()
+            .find_map(|(key, p)| {
+                let p = p.as_ref()?;
+                let e = regex::Regex::new(p).err()?;
+                Some(format!(
+                    "{from}: {key} {p:?} is not a regular expression: {}",
+                    flatten(&e.to_string())
+                ))
+            });
+        if let Some(problem) = bad_pattern {
+            problems.push(problem);
+            continue;
+        }
+        if let Some(entries) = &r.repo {
+            let what = if layer != "machine" {
+                Some("repo is allowed only in machine.toml, since a committed note would name a folder on one machine")
+            } else if r.kind.is_some() {
+                Some("repo needs match, path or command; a kind's reach is set by its allow lists")
+            } else if entries.is_empty() || !entries.iter().all(|e| crate::scope::is_repo_entry(e))
+            {
+                Some("repo needs remotes (github.com/org/name) or folders (/… or ~/…)")
+            } else {
+                None
+            };
+            if let Some(what) = what {
+                problems.push(format!("{from}: {what}; rule skipped"));
+                continue;
+            }
+        }
         set.rules.push(Rule {
             layer: layer.to_owned(),
             kind: r.kind,
             name: r.name,
             pattern: r.pattern,
             path: r.path,
+            command,
+            args: r.args,
+            unless: r.unless,
+            repo: r.repo,
             reason: r.reason,
             action: r.action,
+            configured: None,
         });
+    }
+}
+
+fn read_allow(value: Option<&toml::Value>, from: &str, problems: &mut Vec<String>) -> AllowSpec {
+    let Some(value) = value else {
+        return AllowSpec::default();
+    };
+    let Some(table) = value.as_table() else {
+        problems.push(format!("{from}: allow is not a table; skipped"));
+        return AllowSpec::default();
+    };
+    let mut known = toml::Table::new();
+    for (key, v) in table {
+        if ALLOW_KEYS.contains(&key.as_str()) {
+            known.insert(key.clone(), v.clone());
+        } else {
+            problems.push(format!(
+                "{from}: [allow] uses {key}, which this Cyber does not know; skipped"
+            ));
+        }
+    }
+    match toml::Value::Table(known).try_into() {
+        Ok(allow) => allow,
+        Err(e) => {
+            problems.push(format!(
+                "{from}: [allow] cannot be read: {}; skipped",
+                flatten(&e.to_string())
+            ));
+            AllowSpec::default()
+        }
+    }
+}
+
+fn read_rule(
+    entry: &toml::Value,
+    index: usize,
+    from: &str,
+    problems: &mut Vec<String>,
+) -> Option<RuleSpec> {
+    let label = match entry.get("name").and_then(toml::Value::as_str) {
+        Some(name) => format!("rule {name:?}"),
+        None => format!("rule #{}", index + 1),
+    };
+    let Some(table) = entry.as_table() else {
+        problems.push(format!("{from}: {label} is not a table; skipped"));
+        return None;
+    };
+    let unknown: Vec<&str> = table
+        .keys()
+        .map(String::as_str)
+        .filter(|k| !RULE_KEYS.contains(k))
+        .collect();
+    if !unknown.is_empty() {
+        problems.push(format!(
+            "{from}: {label} uses {}, which this Cyber does not know; skipped",
+            unknown.join(", ")
+        ));
+        return None;
+    }
+    let matchers = ["kind", "match", "path", "command"]
+        .iter()
+        .filter(|k| table.contains_key(**k))
+        .count();
+    if matchers != 1 {
+        let what = if matchers == 0 {
+            "has no matcher (kind, match, path or command)"
+        } else {
+            "has more than one matcher (kind, match, path or command)"
+        };
+        problems.push(format!("{from}: {label} {what}; skipped"));
+        return None;
+    }
+    if !table.contains_key("command") {
+        if let Some(key) = ["args", "unless"]
+            .into_iter()
+            .find(|k| table.contains_key(*k))
+        {
+            problems.push(format!(
+                "{from}: {label} uses {key}, which needs command; skipped"
+            ));
+            return None;
+        }
+    }
+    match entry.clone().try_into() {
+        Ok(spec) => Some(spec),
+        Err(e) => {
+            problems.push(format!(
+                "{from}: {label} cannot be read: {}; skipped",
+                flatten(&e.to_string())
+            ));
+            None
+        }
     }
 }
 
@@ -478,6 +912,7 @@ pub fn candidate(home: &Path, ws: Option<&Workspace>) -> (RuleSet, Vec<String>) 
             }
         }
     }
+    set.acting_kinds = DEFAULT_ASK_KINDS.iter().map(|k| (*k).to_owned()).collect();
     set.normalise();
     (set, problems)
 }
@@ -527,6 +962,8 @@ pub struct Compiled {
     /// `$CYBER_HOME`, resolved, for the self-protection rules.
     pub home: PathBuf,
     pub sources: Vec<Source>,
+    #[serde(default)]
+    pub gated: bool,
 }
 
 impl Compiled {
@@ -587,7 +1024,10 @@ fn compile_with(cfg: &Config, ws: Option<&Workspace>, accept_all: bool) -> Resul
     let (candidate, mut problems) = candidate(home, ws);
     // The set in force before: the last compiled one, if the accepted
     // file vouches for it; else the built-ins alone.
-    let previous = read_compiled(home).filter(|c| c.key == key);
+    let last = read_compiled(home);
+    let first_acting = last.as_ref().is_none_or(|c| !c.gated);
+    let previous = last.filter(|c| c.key == key);
+    let measured = Measured::load(home);
     let baseline = match (&previous, &accepted.guard_rules) {
         (Some(prev), Some(hash)) if prev.in_force.hash() == *hash => prev.in_force.clone(),
         (_, Some(_)) => {
@@ -601,7 +1041,14 @@ fn compile_with(cfg: &Config, ws: Option<&Workspace>, accept_all: bool) -> Resul
     let (in_force, waiting) = if accept_all {
         (candidate.clone(), Vec::new())
     } else {
-        merge(&baseline, &candidate)
+        merge(
+            &baseline,
+            &candidate,
+            &Gate {
+                measured: &measured,
+                first_acting,
+            },
+        )
     };
     if accepted.guard_rules.as_deref() != Some(in_force.hash().as_str()) {
         accepted.guard_rules = Some(in_force.hash());
@@ -618,6 +1065,7 @@ fn compile_with(cfg: &Config, ws: Option<&Workspace>, accept_all: bool) -> Resul
         home.join("config.toml"),
         machine_path(home),
         accept::path(home, &key),
+        Measured::path(home),
     ];
     let mut workspace = None;
     let mut trees = Vec::new();
@@ -649,6 +1097,7 @@ fn compile_with(cfg: &Config, ws: Option<&Workspace>, accept_all: bool) -> Resul
                 path,
             })
             .collect(),
+        gated: true,
     };
     crate::perms::create_private_dir(&dir(home))?;
     let json = serde_json::to_vec_pretty(&compiled)?;
@@ -800,10 +1249,19 @@ pub fn prune_counts(home: &Path) {
     }
 }
 
-/// The waiting lines and problems of the compiled set, for `accept` and
-/// `doctor`, compiling first when a source changed.
+/// The loosenings that wait for `cyber accept`, for `accept` and
+/// `doctor`, compiling first when a source changed. Rules held by the
+/// measuring gate are not among them.
 pub fn waiting(cfg: &Config, ws: Option<&Workspace>) -> Result<Vec<String>> {
-    Ok(current(cfg, ws)?.waiting)
+    Ok(current(cfg, ws)?
+        .waiting
+        .into_iter()
+        .filter(|w| !is_holding(w))
+        .collect())
+}
+
+pub fn is_holding(line: &str) -> bool {
+    line.starts_with("measuring: ") || line.starts_with("runs as warn: ")
 }
 
 /// The allow entries of `set` active for a call in or out of the
