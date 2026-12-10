@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::time::Instant;
 
 use cyber_core::accept::{Action, PersonConfirmed, agent_marker};
 use cyber_core::chips::{self, CAP, Editable, Expected, UndoStatus, UndoView, WriteError, Written};
@@ -7,12 +6,11 @@ use cyber_core::packs::escape_block;
 use rune::TextEdit;
 use time::OffsetDateTime;
 
+use std::sync::Arc;
+
 use crate::State;
 use crate::loadout::{self, ChipRow, grouped};
-
-pub const TOAST_UNDO_SECS: f32 = 8.0;
-pub const TOAST_PLAIN_SECS: f32 = 4.0;
-pub const TOAST_MAX: usize = 3;
+use crate::ui::toast::{Toast, Undo};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Person {
@@ -454,16 +452,7 @@ pub struct Confirm {
     pub sheet: Sheet,
     pub problem: Option<String>,
     pub refused: bool,
-}
-
-pub struct Toast {
-    pub id: u64,
-    pub title: String,
-    pub detail: Option<String>,
-    pub undo: Option<String>,
-    pub undo_skill: Option<String>,
-    pub at: Instant,
-    pub secs: f32,
+    pub details: bool,
 }
 
 impl State {
@@ -559,6 +548,7 @@ impl State {
                     sheet: Sheet::Save(plan),
                     problem: None,
                     refused: false,
+                    details: false,
                 });
             }
             Err(why) => editor.note = Some(why),
@@ -575,6 +565,7 @@ impl State {
                     sheet: Sheet::Undo(plan),
                     problem: None,
                     refused: false,
+                    details: false,
                 });
             }
             Err(why) => {
@@ -588,6 +579,12 @@ impl State {
 
     pub fn close_sheet(&mut self) {
         self.confirm = None;
+    }
+
+    pub fn toggle_sheet_details(&mut self) {
+        if let Some(c) = &mut self.confirm {
+            c.details = !c.details;
+        }
     }
 
     pub fn confirm_save(&mut self) {
@@ -730,35 +727,24 @@ impl State {
     }
 
     pub fn push_toast(&mut self, title: String, detail: Option<String>, undo: Option<String>) {
-        self.toast_id += 1;
-        let secs = if undo.is_some() {
-            TOAST_UNDO_SECS
-        } else {
-            TOAST_PLAIN_SECS
+        let mut toast = match undo {
+            Some(name) => Toast::undo(title, chip_undo(name)),
+            None => Toast::info(title),
         };
-        self.toasts.push(Toast {
-            id: self.toast_id,
-            title,
-            detail,
-            undo,
-            undo_skill: None,
-            at: Instant::now(),
-            secs,
-        });
-        while self.toasts.len() > TOAST_MAX {
-            self.toasts.remove(0);
+        if let Some(d) = detail {
+            toast = toast.detail(d);
         }
+        self.toast(toast);
     }
+}
 
-    pub fn expire_toasts(&mut self) -> bool {
-        let before = self.toasts.len();
-        self.toasts
-            .retain(|t| t.at.elapsed().as_secs_f32() < t.secs);
-        self.toasts.len() != before
-    }
-
-    pub fn dismiss_toast(&mut self, id: u64) {
-        self.toasts.retain(|t| t.id != id);
+fn chip_undo(name: String) -> Undo {
+    Undo {
+        label: format!("the last save of {name}"),
+        before: String::new(),
+        after: String::new(),
+        read: Arc::new(|_: &State| String::new()),
+        apply: Arc::new(move |s: &mut State, _: &str| s.open_undo_sheet(&name)),
     }
 }
 

@@ -1,0 +1,38 @@
+# Known violations of the interface rules (tests/ui_rules.rs), counted per file and rule.
+# More than listed fails. Fewer than listed also fails, until the entry is lowered:
+# `UI_DEBT_UPDATE=1 cargo test --test ui_rules` lowers entries and never raises or adds one.
+# The goal is an empty file before 1.0 is published.
+
+["src/home.rs"]
+banned-copy = 1
+spacing-literal = 26
+
+["src/instincts_view.rs"]
+banned-copy = 3
+spacing-literal = 32
+state-colour-on-text = 1
+
+["src/loadout.rs"]
+banned-copy = 1
+
+["src/loadout_sheet.rs"]
+spacing-literal = 6
+state-colour-on-text = 1
+
+["src/loadout_view.rs"]
+spacing-literal = 30
+state-colour-on-text = 2
+
+["src/settings_view.rs"]
+spacing-literal = 24
+state-colour-on-text = 1
+
+["src/sheet.rs"]
+spacing-literal = 11
+state-colour-on-text = 1
+
+["src/shell.rs"]
+spacing-literal = 2
+
+["src/ui/console.rs"]
+spacing-literal = 20

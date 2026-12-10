@@ -617,7 +617,7 @@ fn the_bell_and_the_hooks_reading_open_home_on_their_tabs_and_focus_the_first_bu
     assert_eq!(rt.state.home_tab(), Tab::NeedsYou);
     assert_eq!(rt.presented_focus_key(), Some("need/waiting/copy"));
 
-    rt.click("top-bar/tab/memory");
+    rt.click("top-bar/tab/loadout");
     rt.frame(3.0 / 60.0);
     rt.click("top-bar/hooks");
     rt.frame(4.0 / 60.0);
@@ -632,7 +632,7 @@ fn coming_back_to_home_opens_its_default_tab_again() {
     rt.click("home/tab/hooks");
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.home_tab(), Tab::Hooks);
-    rt.click("top-bar/tab/memory");
+    rt.click("top-bar/tab/loadout");
     rt.frame(2.0 / 60.0);
     rt.click("top-bar/tab/home");
     rt.frame(3.0 / 60.0);

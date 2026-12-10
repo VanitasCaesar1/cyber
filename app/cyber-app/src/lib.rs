@@ -6,6 +6,8 @@ pub mod loadout;
 pub mod loadout_edit;
 pub mod loadout_sheet;
 pub mod loadout_view;
+pub mod parts;
+pub mod run;
 pub mod search;
 pub mod settings;
 pub mod settings_view;
@@ -67,8 +69,10 @@ pub struct State {
     pub editors: Vec<loadout_edit::Editor>,
     pub new_chip: Option<loadout_edit::NewChip>,
     pub confirm: Option<loadout_edit::Confirm>,
-    pub toasts: Vec<loadout_edit::Toast>,
-    pub toast_id: u64,
+    pub toasts: ui::toast::Toasts,
+    pub clock: f64,
+    pub runner: run::Runner,
+    pub read_at: Option<OffsetDateTime>,
     pub person: loadout_edit::Person,
     pub problem: Option<String>,
     pub lookup: cyber_core::skills::Lookup,
@@ -82,6 +86,7 @@ pub struct State {
     pub skeleton: bool,
     pub ticks: u32,
     pub home_view: home::HomeView,
+    pub parts: bool,
 }
 
 impl Default for State {
@@ -99,8 +104,10 @@ impl Default for State {
             editors: Vec::new(),
             new_chip: None,
             confirm: None,
-            toasts: Vec::new(),
-            toast_id: 0,
+            toasts: ui::toast::Toasts::default(),
+            clock: 0.0,
+            runner: run::Runner::default(),
+            read_at: None,
             person: loadout_edit::Person::from_env(),
             problem: None,
             lookup: cyber_core::skills::Lookup::system(),
@@ -114,6 +121,7 @@ impl Default for State {
             skeleton: false,
             ticks: 0,
             home_view: home::HomeView::default(),
+            parts: false,
         }
     }
 }
@@ -153,6 +161,7 @@ impl State {
             &self.dirs,
             OffsetDateTime::now_utc(),
         ));
+        self.read_at = Some(shell::local_now());
         self.size = Some((Instant::now(), settings::dir_size(&self.home)));
         self.sync_editors();
         self.sync_map();
@@ -227,15 +236,20 @@ impl State {
             self.reload();
             return true;
         }
-        for (i, section) in Section::ALL.iter().enumerate() {
-            if ev.is_command(char::from(b'1' + i as u8)) {
-                self.go(*section);
-                self.search.open = false;
-                return true;
-            }
+        if ev.is_command('2') {
+            return true;
         }
-        if ev.is_command(',') {
-            self.go(Section::Settings);
+        let section = [
+            ('1', Section::Home),
+            ('3', Section::Loadout),
+            ('4', Section::Settings),
+            (',', Section::Settings),
+        ]
+        .into_iter()
+        .find(|(key, _)| ev.is_command(*key))
+        .map(|(_, section)| section);
+        if let Some(section) = section {
+            self.go(section);
             self.search.open = false;
             return true;
         }
@@ -306,6 +320,7 @@ impl State {
         self.search.loader.set_waker(waker.clone());
         self.size_loader.set_waker(waker.clone());
         self.check_loader.set_waker(waker.clone());
+        self.runner.set_waker(waker.clone());
         self.reload();
         let _ = std::thread::Builder::new()
             .name("cyber-tick".to_owned())
@@ -334,12 +349,15 @@ impl State {
         }
         if let Some(d) = self.loader.take() {
             self.data = Some(d);
+            self.read_at = Some(shell::local_now());
             self.sync_map();
             self.skeleton = false;
             self.sync_editors();
             changed = true;
         }
-        changed |= self.expire_toasts();
+        self.clock = now;
+        changed |= self.toasts.tick(now);
+        changed |= self.land_runs();
         changed |= self.measure_size();
         changed |= self.check_claude();
         if self.data.is_none() && !self.skeleton {
@@ -359,6 +377,90 @@ impl State {
         }
         if changed {
             tx.instant();
+        }
+        changed
+    }
+}
+
+impl State {
+    fn cyber_binary(&mut self) -> Option<std::path::PathBuf> {
+        let found = run::resolve(&self.home, self.dirs.user_home.as_deref());
+        if found.is_none() {
+            let error = ui::error::AppError::new(
+                ui::error::ErrorCode::CliNotFound,
+                format!(
+                    "Looked for cyber in {} and the usual install folders.",
+                    self.home.display()
+                ),
+            );
+            self.toast(ui::toast::Toast::failure(error, None));
+        }
+        found
+    }
+
+    pub fn start_dream(&mut self) -> bool {
+        if let Some(why) = self.person.why_not_to("Running the nightly run") {
+            self.toast(ui::toast::Toast::info(why));
+            return false;
+        }
+        let Some(bin) = self.cyber_binary() else {
+            return false;
+        };
+        match self.runner.start_dream(bin, self.home.clone()) {
+            run::Started::Yes => true,
+            run::Started::AlreadyRunning => {
+                self.toast(ui::toast::Toast::info(run::ALREADY_RUNNING));
+                false
+            }
+        }
+    }
+
+    pub fn open_init_in_terminal(&mut self) -> bool {
+        if let Some(why) = self.person.why_not_to("Opening Terminal") {
+            self.toast(ui::toast::Toast::info(why));
+            return false;
+        }
+        let Some(bin) = self.cyber_binary() else {
+            return false;
+        };
+        match run::open_in_terminal(&bin, &self.home, &["init"]) {
+            Ok(()) => {
+                self.toast(
+                    ui::toast::Toast::info("Opened cyber init in Terminal")
+                        .detail("It asks you there."),
+                );
+                true
+            }
+            Err(e) => {
+                let error = ui::error::AppError::new(
+                    ui::error::ErrorCode::CommandFailed {
+                        args: "init".to_owned(),
+                        code: None,
+                    },
+                    e,
+                );
+                self.toast(ui::toast::Toast::failure(error, None));
+                false
+            }
+        }
+    }
+
+    fn land_runs(&mut self) -> bool {
+        let done = self.runner.finished();
+        let changed = !done.is_empty();
+        for outcome in done {
+            if outcome.ok {
+                self.toast(ui::toast::Toast::info("The nightly run finished"));
+            } else {
+                let error = ui::error::AppError::new(
+                    ui::error::ErrorCode::CommandFailed {
+                        args: "dream".to_owned(),
+                        code: None,
+                    },
+                    outcome.problem.unwrap_or_default(),
+                );
+                self.toast(ui::toast::Toast::failure(error, None));
+            }
         }
         changed
     }
@@ -392,6 +494,10 @@ pub fn spec() -> AppSpec<State> {
             ("home-week", |s| home_tab_scene(s, home::Tab::ThisWeek)),
             ("home-start", |s| home_tab_scene(s, home::Tab::StartBlock)),
             ("home-hooks", |s| home_tab_scene(s, home::Tab::Hooks)),
+            ("parts", |s| {
+                s.parts = true;
+                parts::raise_toasts(s);
+            }),
             ("home-small", |s| {
                 s.section = Section::Home;
                 s.load_now();

@@ -242,7 +242,7 @@ fn save_opens_a_sheet_that_shows_the_change_and_only_its_confirm_button_writes()
     );
     let lead = name_starting(&rt, "Write chip craft:").unwrap_or_default();
     assert!(
-        has_name(&rt, "Write chip") && has_name(&rt, "Not now"),
+        has_name(&rt, "Write chip") && has_name(&rt, "Cancel"),
         "{lead}"
     );
     let summary = match &rt.state.confirm.as_ref().unwrap().sheet {
@@ -253,12 +253,12 @@ fn save_opens_a_sheet_that_shows_the_change_and_only_its_confirm_button_writes()
         summary,
         "Write chip craft: 30 → 54 bytes of 9 000, 1 line changed"
     );
-    assert!(is_focused(&rt, "Not now"), "the sheet focuses Not now");
+    assert!(is_focused(&rt, "Cancel"), "the sheet focuses Cancel");
     press(&mut rt, Key::Enter);
     assert_eq!(on_disk(&home, "craft"), CRAFT, "Return did not write");
     assert!(
         rt.state.confirm.is_none(),
-        "Return pressed Not now, which closes the sheet"
+        "Return pressed Cancel, which closes the sheet"
     );
     click(&mut rt, "loadout/editor/save");
     click(&mut rt, "chip-sheet/confirm");
@@ -754,7 +754,7 @@ fn n_starts_a_new_chip_from_the_board_and_return_never_presses_the_confirm_butto
     assert!(rt.state.new_chip.is_none());
     type_at_end(&mut rt, "craft", "more\n");
     click(&mut rt, "loadout/editor/save");
-    assert!(is_focused(&rt, "Not now"));
+    assert!(is_focused(&rt, "Cancel"));
     press(&mut rt, Key::Tab);
     press(&mut rt, Key::Enter);
     assert_eq!(

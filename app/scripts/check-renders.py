@@ -66,8 +66,8 @@ def main():
         if png.name.startswith("search"):
             needs = ('"Search"',)
         elif png.name.startswith(("loadout-sheet", "settings-instincts-sheet", "settings-instincts-undo")):
-            # The chip sheets are modal too; **Not now** is their first button.
-            needs = ('"Not now"',)
+            # The chip sheets are modal too; Cancel is their first button.
+            needs = ('"Cancel"',)
         else:
             needs = ('"Sections"', '"Search"', '"Needs you"')
         for need in needs:

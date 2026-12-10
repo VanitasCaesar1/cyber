@@ -1,10 +1,12 @@
+use cyber_core::usage::local_offset_at;
 use rune::{Color, Cx, El, Tx, col, el, row, text};
+use time::OffsetDateTime;
 
 use crate::State;
 use crate::data::{Hooks, Tone};
 use crate::home::Tab;
 use crate::tokens::{Tokens, space};
-use crate::ui::console::{self, Bracket, Item, TabStyle};
+use crate::ui::console::{self, Item, TabStyle};
 use crate::ui::ty;
 
 pub const TOP_BAR: f32 = 48.0;
@@ -19,12 +21,7 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 4] = [
-        Section::Home,
-        Section::Memory,
-        Section::Loadout,
-        Section::Settings,
-    ];
+    pub const ALL: [Section; 3] = [Section::Home, Section::Loadout, Section::Settings];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -46,6 +43,7 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     s.home_view.reduce_motion.set(cx.is_reduced_motion());
     cx.tab_into_view();
     let body = match s.section {
+        _ if s.parts => crate::parts::screen(&t, s),
         Section::Home => crate::home::screen(&t, s),
         Section::Loadout => crate::loadout_view::screen(&t, s),
         Section::Settings => crate::settings_view::screen(&t, s),
@@ -54,6 +52,11 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     let mut layer = Vec::new();
     crate::sheet::build(&t, s, &mut layer);
     crate::loadout_sheet::build(&t, s, &mut layer);
+    layer.extend(crate::ui::toast::layer(
+        &t,
+        s,
+        crate::ui::toast::bottom_inset(s.section == Section::Home),
+    ));
     let needs = s.data.as_ref().map_or(0, |d| d.needs.len());
     let window = col()
         .key("window")
@@ -65,6 +68,10 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
             s.section,
             insets.leading,
             s.data.as_ref().map(|d| d.hooks),
+            Read {
+                at: s.read_at,
+                reading: s.loader.is_pending(),
+            },
         ))
         .child(
             row()
@@ -72,7 +79,7 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .child(rail(&t, needs, s.loader.is_pending()))
+                .child(rail(&t, needs))
                 .child(
                     el().key("body")
                         .grow(1.0)
@@ -142,7 +149,28 @@ impl Reading {
     }
 }
 
-fn top_bar(t: &Tokens, section: Section, inset: f32, hooks: Option<Hooks>) -> El {
+#[derive(Clone, Copy, Debug)]
+pub struct Read {
+    pub at: Option<OffsetDateTime>,
+    pub reading: bool,
+}
+
+pub fn local_now() -> OffsetDateTime {
+    let now = OffsetDateTime::now_utc();
+    now.to_offset(local_offset_at(now))
+}
+
+impl Read {
+    pub fn words(&self) -> Option<String> {
+        if self.reading {
+            return Some("Reading".to_owned());
+        }
+        self.at
+            .map(|t| format!("Read {:02}:{:02}", t.hour(), t.minute()))
+    }
+}
+
+fn top_bar(t: &Tokens, section: Section, inset: f32, hooks: Option<Hooks>, read: Read) -> El {
     let items: Vec<Item> = Section::ALL
         .iter()
         .map(|s| {
@@ -182,8 +210,13 @@ fn top_bar(t: &Tokens, section: Section, inset: f32, hooks: Option<Hooks>) -> El
                 .label("Cyber"),
         )
         .child(el().grow(1.0))
-        .child(tabs)
-        .child(el().grow(1.0));
+        .child(
+            row()
+                .key("top-bar/centre")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .center()
+                .child(tabs),
+        );
     if let Some(h) = hooks {
         let reading = Reading::of(&h);
         let reading = console::pill(t, reading.words.as_str(), Some(reading.dot(t)))
@@ -197,16 +230,36 @@ fn top_bar(t: &Tokens, section: Section, inset: f32, hooks: Option<Hooks>) -> El
             .on_press(|s: &mut State, tx: &mut Tx| s.open_home(Tab::Hooks, tx));
         bar = bar.child(console::focusable(reading, t));
     }
-    bar.child(el().w(20.0))
-        .child(console::brackets(t, Bracket::Inside))
+    if let Some(words) = read.words() {
+        let name = if read.reading {
+            "Reading the home".to_owned()
+        } else {
+            format!("{words}. Read again")
+        };
+        bar = bar.child(
+            crate::ui::button::Button::new(
+                t,
+                "top-bar/read",
+                words,
+                crate::ui::button::Tier::Quiet,
+            )
+            .compact()
+            .enabled(!read.reading)
+            .build()
+            .label(name)
+            .help("Read again ⌘R")
+            .on_press(|s: &mut State| s.reload()),
+        );
+    }
+    bar.child(el().w(space::M))
 }
 
-fn rail(t: &Tokens, needs: usize, busy: bool) -> El {
+fn rail(t: &Tokens, needs: usize) -> El {
     col()
         .key("rail")
         .w(space::RAIL)
         .h_full()
-        .py(20.0)
+        .py(space::PAGE)
         .gap(8.0)
         .items_center()
         .fill(t.frame)
@@ -219,7 +272,6 @@ fn rail(t: &Tokens, needs: usize, busy: bool) -> El {
                 "Search ⌘K",
                 console::search_glyph(t),
                 0,
-                false,
             )
             .on_press(|s: &mut State| s.toggle_search()),
         )
@@ -231,24 +283,9 @@ fn rail(t: &Tokens, needs: usize, busy: bool) -> El {
                 "Needs you",
                 console::bell_glyph(t),
                 needs,
-                false,
             )
             .on_press(|s: &mut State, tx: &mut Tx| s.open_home(Tab::NeedsYou, tx)),
         )
-        .child(el().grow(1.0))
-        .child(
-            console::rail_button(
-                t,
-                "reload",
-                "Read again",
-                "Read again ⌘R",
-                console::refresh_glyph(t),
-                0,
-                busy,
-            )
-            .on_press(|s: &mut State| s.reload()),
-        )
-        .child(console::brackets(t, Bracket::Inside))
 }
 
 fn placeholder(t: &Tokens, section: Section) -> El {

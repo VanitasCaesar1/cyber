@@ -122,3 +122,34 @@ fn loading_each_screen_leaves_the_home_as_it_was() {
         "a tightened setting is not recorded by a read"
     );
 }
+
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            rust_files(&p, out);
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            out.push(p);
+        }
+    }
+}
+
+#[test]
+fn only_the_runner_spawns_a_process() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let mut spawners = Vec::new();
+    for f in files {
+        let text = std::fs::read_to_string(&f).unwrap();
+        let code = text.split("#[cfg(test)]").next().unwrap_or("");
+        if code.contains("Command::new") || code.contains("process::Command") {
+            spawners.push(f.strip_prefix(&src).unwrap().to_path_buf());
+        }
+    }
+    assert_eq!(
+        spawners,
+        [PathBuf::from("run.rs")],
+        "the runner is the one process-spawning path"
+    );
+}

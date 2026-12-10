@@ -75,20 +75,16 @@ fn the_window_builds_in_both_appearances_with_the_top_bar_and_the_rail() {
             .iter()
             .filter_map(|c| c["name"].as_str())
             .collect();
-        assert_eq!(
-            tabs,
-            ["Home", "Memory", "Loadout", "Settings"],
-            "dark={dark}"
-        );
+        assert_eq!(tabs, ["Home", "Loadout", "Settings"], "dark={dark}");
         assert!(
             named(&tree, "tab", "Home").is_some_and(selected),
             "the current section's tab is selected, dark={dark}"
         );
         assert!(
-            named(&tree, "tab", "Memory").is_some_and(|n| !selected(n)),
+            named(&tree, "tab", "Loadout").is_some_and(|n| !selected(n)),
             "and no other is, dark={dark}"
         );
-        for button in ["Search", "Needs you", "Read again"] {
+        for button in ["Search", "Needs you"] {
             assert!(
                 named(&tree, "button", button).is_some(),
                 "the rail's {button} button has a name, dark={dark}"
@@ -113,17 +109,17 @@ fn the_top_bar_is_48_points_the_rail_48_wide_and_the_bar_spans_the_window() {
 #[test]
 fn a_section_opens_from_its_tab() {
     let mut rt = runtime(true);
-    rt.click("top-bar/tab/memory");
+    rt.click("top-bar/tab/loadout");
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.section, Section::Memory);
-    assert!(
-        rt.find("placeholder/memory").is_some(),
-        "Memory's panel is on screen"
-    );
+    assert_eq!(rt.state.section, Section::Loadout);
     assert!(rt.find("home/loading").is_none(), "and Home is gone");
     let tree = rt.accessibility_json();
-    assert!(named(&tree, "tab", "Memory").is_some_and(selected));
+    assert!(named(&tree, "tab", "Loadout").is_some_and(selected));
+    assert!(
+        named(&tree, "tab", "Memory").is_none(),
+        "Memory has no tab until it is built"
+    );
 }
 
 #[test]
@@ -132,20 +128,20 @@ fn the_tabs_are_one_stop_and_left_and_right_move_between_them() {
     press(&mut rt, Key::Tab);
     assert_eq!(rt.presented_focus_key(), Some("top-bar/tab/home"));
     press(&mut rt, Key::Right);
-    assert_eq!(rt.presented_focus_key(), Some("top-bar/tab/memory"));
-    assert_eq!(rt.state.section, Section::Memory);
-    press(&mut rt, Key::Right);
+    assert_eq!(rt.presented_focus_key(), Some("top-bar/tab/loadout"));
     assert_eq!(rt.state.section, Section::Loadout);
+    press(&mut rt, Key::Right);
+    assert_eq!(rt.state.section, Section::Settings);
     press(&mut rt, Key::Left);
-    assert_eq!(rt.state.section, Section::Memory, "Left goes back");
+    assert_eq!(rt.state.section, Section::Loadout, "Left goes back");
     press(&mut rt, Key::Enter);
     assert_eq!(
         rt.state.section,
-        Section::Memory,
+        Section::Loadout,
         "Return opens the one focused"
     );
     press(&mut rt, Key::Text(" ".to_owned()));
-    assert_eq!(rt.state.section, Section::Memory, "Space does too");
+    assert_eq!(rt.state.section, Section::Loadout, "Space does too");
     press(&mut rt, Key::Tab);
     assert_ne!(
         rt.presented_focus_key(),
@@ -181,7 +177,9 @@ fn the_rails_buttons_search_open_home_and_read_again() {
     assert_eq!(rt.state.section, Section::Home, "the bell opens Home");
 
     assert!(!rt.state.loader.is_pending());
-    rt.click("reload");
+    rt.state.read_at = Some(cyber_app::shell::local_now());
+    rt.frame(1.0 / 60.0);
+    rt.click("top-bar/read");
     assert!(read_lands(&mut rt), "Read again starts a read");
 }
 

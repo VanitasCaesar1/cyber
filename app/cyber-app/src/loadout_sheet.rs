@@ -1,9 +1,9 @@
-use rune::{Curve, Easing, Edge, El, LiveRegion, Transition, col, el, row, text};
+use rune::{El, col, row, text};
 
 use crate::State;
-use crate::loadout_edit::{Confirm, Sheet, Toast};
+use crate::loadout_edit::{Confirm, Sheet};
 use crate::skill_edit;
-use crate::tokens::{Tokens, motion};
+use crate::tokens::Tokens;
 use crate::ui::console::{self, Label};
 use crate::ui::ty;
 
@@ -12,9 +12,6 @@ const FIT_LINES: usize = 16;
 pub fn build(t: &Tokens, s: &State, layer: &mut Vec<El>) {
     if let Some(c) = &s.confirm {
         sheet(t, s, c, layer);
-    }
-    if !s.toasts.is_empty() {
-        layer.push(toasts(t, s));
     }
 }
 
@@ -47,15 +44,14 @@ fn sheet(t: &Tokens, s: &State, c: &Confirm, layer: &mut Vec<El>) {
     };
     let long = diff.lines().count() > FIT_LINES;
     let name = title.name();
-    let mut modal = console::Modal::new(key, name, body(t, c))
+    let mut modal = footer(t, s, c, console::Modal::new(key, name, body(t, c)))
         .title(title)
         .width(660.0)
         .height(if long {
             console::ModalHeight::Fixed(600.0)
         } else {
             console::ModalHeight::Fit
-        })
-        .footer(footer(t, s, c));
+        });
     if !back.is_empty() {
         modal = modal.focus_return(back);
     }
@@ -68,7 +64,7 @@ fn body(t: &Tokens, c: &Confirm) -> El {
         Sheet::Save(p) => (&p.summary, &p.notes, &p.diff),
         Sheet::Undo(p) => (&p.question, &[], &p.diff),
         Sheet::SkillSet(p) => {
-            skill_lead = skill_edit::set_lead(p, &p.file.display().to_string());
+            skill_lead = skill_edit::set_lead(p);
             (&skill_lead, &[], &p.shown)
         }
         Sheet::SkillUndo(p) => {
@@ -93,10 +89,23 @@ fn body(t: &Tokens, c: &Confirm) -> El {
                 .w_full(),
         );
     }
-    out = out.child(match &c.sheet {
-        Sheet::SkillSet(_) | Sheet::SkillUndo(_) => key_block(t, diff),
-        _ => diff_block(t, diff),
-    });
+    match &c.sheet {
+        Sheet::SkillSet(p) => {
+            let sessions = skill_edit::sessions_line(&p.target.profile);
+            out = out.child(note(t, sessions.clone()));
+            let more = format!(
+                "{}\n{}",
+                skill_edit::set_detail(p, &p.file.display().to_string()),
+                skill_edit::set_command(&p.name, p.value, &p.target.profile)
+            );
+            out = details(t, out, c.details, &more, diff, &sessions);
+        }
+        Sheet::SkillUndo(p) => {
+            let more = skill_edit::undo_command(&p.target.profile);
+            out = details(t, out, c.details, &more, diff, "");
+        }
+        _ => out = out.child(diff_block(t, diff)),
+    }
     if let Some(p) = &c.problem {
         out = out.child(
             text(p.clone())
@@ -107,6 +116,33 @@ fn body(t: &Tokens, c: &Confirm) -> El {
                 .wrap()
                 .w_full(),
         );
+    }
+    out
+}
+
+fn note(t: &Tokens, words: String) -> El {
+    text(words).font(ty::BODY).color(t.muted).wrap().w_full()
+}
+
+fn details(t: &Tokens, out: El, open: bool, more: &str, shown: &str, skip: &str) -> El {
+    let toggle = crate::ui::button::Button::new(
+        t,
+        "chip-sheet/details",
+        if open { "Hide details" } else { "Details" },
+        crate::ui::button::Tier::Quiet,
+    )
+    .compact()
+    .build()
+    .on_press(|s: &mut State| s.toggle_sheet_details());
+    let mut out = out.child(row().child(toggle));
+    if open {
+        let lines: String = shown
+            .lines()
+            .filter(|l| skip.is_empty() || *l != skip)
+            .chain(more.lines())
+            .collect::<Vec<_>>()
+            .join("\n");
+        out = out.child(key_block(t, &lines));
     }
     out
 }
@@ -179,15 +215,15 @@ fn diff_block(t: &Tokens, diff: &str) -> El {
     lines
 }
 
-fn footer(t: &Tokens, s: &State, c: &Confirm) -> El {
-    let close = |label: &str| {
+fn footer<'a>(t: &Tokens, s: &State, c: &Confirm, modal: console::Modal<'a>) -> console::Modal<'a> {
+    let cancel = |label: &str| {
         console::button(t, "chip-sheet/cancel", label, false)
             .autofocus()
             .press_on_return()
             .on_press(|s: &mut State| s.close_sheet())
     };
     if c.refused {
-        return row().gap(10.0).child(close("Close"));
+        return modal.person_only(cancel("Close"), None);
     }
     let (label, key) = match &c.sheet {
         Sheet::Save(_) => ("Write chip", "chip-sheet/confirm"),
@@ -211,74 +247,5 @@ fn footer(t: &Tokens, s: &State, c: &Confirm) -> El {
             Sheet::SkillUndo(_) => confirm.on_press(|s: &mut State| s.confirm_skill_undo()),
         };
     }
-    row().gap(10.0).child(close("Not now")).child(confirm)
-}
-
-fn toasts(t: &Tokens, s: &State) -> El {
-    let mut stack = col()
-        .key("toasts")
-        .role("region")
-        .label("Notifications")
-        .gap(10.0)
-        .pin(None, None, Some(24.0), Some(24.0));
-    for toast in &s.toasts {
-        stack = stack.child(toast_view(t, toast));
-    }
-    stack
-}
-
-fn toast_view(t: &Tokens, toast: &Toast) -> El {
-    let id = toast.id;
-    let mut top = col().gap(2.0).grow(1.0).min_w(0.0).child(
-        text(toast.title.clone())
-            .font(ty::LEAD)
-            .color(t.text)
-            .wrap()
-            .w_full(),
-    );
-    if let Some(d) = &toast.detail {
-        top = top.child(
-            text(d.clone())
-                .font(ty::BODY)
-                .color(t.muted)
-                .wrap()
-                .w_full(),
-        );
-    }
-    let mut actions = row().gap(8.0).center_y();
-    if let Some(name) = toast.undo.clone() {
-        actions = actions.child(
-            console::button(t, &format!("toast/{id}/undo"), "Undo", false)
-                .on_press(move |s: &mut State| s.open_undo_sheet(&name)),
-        );
-    }
-    if let Some(profile) = toast.undo_skill.clone() {
-        actions = actions.child(
-            console::button(t, &format!("toast/{id}/undo"), "Undo", false)
-                .on_press(move |s: &mut State| s.open_skill_undo_sheet(&profile)),
-        );
-    }
-    actions = actions.child(
-        console::button(t, &format!("toast/{id}/close"), "Dismiss", false)
-            .on_press(move |s: &mut State| s.dismiss_toast(id)),
-    );
-    let sentence = match &toast.detail {
-        Some(d) => format!("{}. {d}", toast.title),
-        None => toast.title.clone(),
-    };
-    console::floating_card(t)
-        .key(format!("toast/{id}"))
-        .role("status")
-        .label(sentence)
-        .live_region(LiveRegion::Polite)
-        .w(360.0)
-        .padding(14.0)
-        .gap(10.0)
-        .transition(Transition::move_edge(Edge::Bottom))
-        .transition_motion(
-            Curve::tween(motion::SHEET_IN, Easing::EASE_OUT),
-            Curve::tween(motion::SHEET_OUT, Easing::EASE_OUT),
-        )
-        .child(top)
-        .child(row().w_full().child(el().grow(1.0)).child(actions))
+    modal.person_only(cancel("Cancel"), Some(confirm))
 }
