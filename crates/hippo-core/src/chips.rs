@@ -20,9 +20,11 @@ use crate::error::{Error, Result};
 use crate::hook_log::IdSource;
 use crate::util::write_atomic_relaxed;
 
+mod count;
 mod diff;
 mod edit;
 
+pub use count::{session_chip, stats, How, SessionChip, Stats};
 pub use diff::{unified as unified_diff, Diff};
 pub use edit::{
     check_name, check_on, check_text, digest, read_for_edit, read_source, undo, undo_dir,
