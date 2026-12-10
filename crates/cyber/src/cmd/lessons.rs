@@ -97,6 +97,11 @@ pub enum Command {
     },
     /// Share your lessons with the team's Inbox: shows each file first and asks (you, at a terminal)
     Share,
+    /// Retire the pending lessons read from agents' memory files: lists them, retires them with --yes (you, at a terminal)
+    RetireSources {
+        #[arg(long)]
+        yes: bool,
+    },
     /// Add the lesson marker to bullets kept before 0.6.0; prints each, writes with --yes (cyber revert undoes it)
     Markers {
         #[arg(long)]
@@ -245,6 +250,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Share) => share(),
+        Some(Command::RetireSources { yes }) => retire_sources(yes),
         Some(Command::Markers { yes }) => markers(yes),
         Some(Command::Dismiss { id, .. }) => {
             let (cfg, _) = load_for_write()?;
@@ -303,6 +309,46 @@ pub fn run(args: Args) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
     }
+}
+
+fn retire_sources(yes: bool) -> Result<ExitCode> {
+    let (cfg, _) = if yes { load_for_write()? } else { load()? };
+    if yes {
+        if let Some(why) = cyber_core::accept::person_refusal("cyber lessons retire-sources") {
+            anyhow::bail!(why);
+        }
+    }
+    let now = OffsetDateTime::now_utc();
+    let found = lessons::retire_sources(&cfg.home, !yes, now)?;
+    let mut out = io::stdout().lock();
+    if found.is_empty() {
+        writeln!(out, "no pending lessons came from agents' memory files")?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    for l in &found {
+        writeln!(
+            out,
+            "{} {}: {}",
+            l.id,
+            l.links.source.as_deref().unwrap_or_default(),
+            l.title
+        )?;
+    }
+    if yes {
+        writeln!(
+            out,
+            "retired {} {}; kept lessons are unchanged",
+            found.len(),
+            if found.len() == 1 {
+                "lesson"
+            } else {
+                "lessons"
+            }
+        )?;
+    } else {
+        writeln!(out, "run cyber lessons retire-sources --yes to retire them")?;
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// `cyber lessons share`: the person's consent, at a terminal.
@@ -469,6 +515,7 @@ fn list(as_json: bool, all: bool) -> Result<ExitCode> {
         lessons::pending(&cfg.home)?
     };
     let state = State::load(&cfg.home);
+    let store = lessons::groups::Store::load(&cfg.home).unwrap_or_default();
     let mut out = io::stdout().lock();
     if as_json {
         writeln!(
@@ -480,6 +527,13 @@ fn list(as_json: bool, all: bool) -> Result<ExitCode> {
     }
     if items.is_empty() {
         writeln!(out, "no lessons waiting")?;
+    }
+    let from_memory = items
+        .iter()
+        .filter(|l| l.status == Status::Pending && l.links.source.is_some())
+        .count();
+    if from_memory > 0 {
+        writeln!(out, "{}", lessons::retire_sources_hint(from_memory))?;
     }
     for l in &items {
         let target = l.target.as_ref().map_or(String::new(), |t| {
@@ -504,6 +558,22 @@ fn list(as_json: bool, all: bool) -> Result<ExitCode> {
             l.title
         )?;
         writeln!(out, "    {}", l.rule)?;
+        let support: std::collections::BTreeSet<&str> = l
+            .links
+            .group
+            .and_then(|g| store.get(g))
+            .into_iter()
+            .flat_map(|g| &g.members)
+            .filter_map(|m| m.memory.as_ref())
+            .map(|m| m.source.as_str())
+            .collect();
+        if !support.is_empty() && l.links.source.is_none() {
+            writeln!(
+                out,
+                "    also in agents' memory: {}",
+                support.into_iter().collect::<Vec<_>>().join(", ")
+            )?;
+        }
     }
     if let Some(s) = state {
         writeln!(
@@ -604,7 +674,7 @@ fn sources(on: Option<String>, off: Option<String>, as_json: bool) -> Result<Exi
         );
     }
     println!(
-        "A source that is on is read at each scan, read-only; its rule lines go to your lessons runner{} and each is checked by a reviewer before it waits in the Inbox.",
+        "A source that is on is read at each scan, read-only; its rule lines go to your lessons runner{} to join groups, where they support a rule your own corrections start but never start one.",
         domain.map(|d| format!(" ({d})")).unwrap_or_default()
     );
     println!("Turn one on with `cyber lessons sources --on <id>`, in a terminal: an agent cannot.");

@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Changed
 
 - **A lesson keeps what a newer Cyber wrote into it.** Saving a lesson used to drop any field this Cyber didn't know, so keeping or dismissing a lesson in an older Cyber erased what a newer one had added. Unknown fields now survive a save, written once each, and a lesson can be `retired`, which is never delivered or reopened. This is so 1.2's routed lessons (a rule held by the guard or a repository check) don't turn back into plain lines when a teammate's older Cyber touches them ([design](docs/designs/routes.md)).
+- **Agents' memory files no longer make lessons on their own.** A rule line from an agent memory you turned on (`cyber lessons sources`) used to become a lesson after one review, so most of the Inbox was rules agents had written for themselves rather than corrections you made. Those lines now join the groups of your corrections and are listed beside a rule as support, but only your own corrections in two sessions start a lesson. `cyber lessons retire-sources` lists the pending lessons an earlier Cyber made from memory lines, and `--yes` (you, at a terminal) retires them, each logged; kept ones stay kept. `cyber lessons` and `cyber doctor` say how many remain ([design](docs/designs/routes.md#agent-written-lines-are-support-not-evidence)).
 
 ## [1.0.0] - 2026-12-11
 

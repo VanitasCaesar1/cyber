@@ -553,6 +553,7 @@ pub fn propose(
         ask: Some(question.to_owned()),
         shared: None,
         route: None,
+        retired_reason: None,
         links: Default::default(),
         other: Default::default(),
     };
@@ -709,6 +710,7 @@ pub fn propose_miss(cfg: &Config, ws: &Workspace, session: &str, ordinal: u32) -
         ask: Some(miss.query.clone()),
         shared: None,
         route: None,
+        retired_reason: None,
         links: Default::default(),
         other: Default::default(),
     };
@@ -803,6 +805,7 @@ pub fn propose_reported(cfg: &Config, ws: &Workspace, reported: &Reported) -> Re
         ask: None,
         shared: None,
         route: None,
+        retired_reason: None,
         links: Default::default(),
         other: Default::default(),
     };

@@ -137,13 +137,6 @@ impl Key {
 pub fn oracle(key: &Key, system: &str, prompt: &str) -> String {
     let reply = if system.contains("correction matcher") {
         oracle_match(key, prompt)
-    } else if system.contains("memory reviewer") {
-        let ok = block(prompt, "line").iter().any(|v| {
-            v.get("line")
-                .and_then(Value::as_str)
-                .is_some_and(|l| key.rule_of(l).is_some())
-        });
-        json!({"verdict": if ok { "confirm" } else { "reject" }, "notes": "oracle"}).to_string()
     } else if system.contains("lesson reviewer") {
         json!({"verdict": "confirm", "notes": "oracle"}).to_string()
     } else if system.contains("lessons pass") {

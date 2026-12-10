@@ -349,6 +349,8 @@ pub struct Lesson {
     pub shared: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route: Option<Route>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retired_reason: Option<String>,
     #[serde(flatten)]
     pub links: Links,
     #[serde(flatten)]
@@ -1116,6 +1118,35 @@ fn remove_line(
     }
 }
 
+pub fn memory_pending(home: &Path) -> Result<Vec<Lesson>> {
+    Ok(list(home)?
+        .into_iter()
+        .filter(|l| l.status == Status::Pending && l.links.source.is_some())
+        .collect())
+}
+
+pub fn retire_sources(home: &Path, dry_run: bool, now: OffsetDateTime) -> Result<Vec<Lesson>> {
+    let mut out = Vec::new();
+    for mut lesson in memory_pending(home)? {
+        if !dry_run {
+            lesson.status = Status::Retired;
+            lesson.retired_reason = Some("source-file".to_owned());
+            lesson.updated = now;
+            lesson.save(home)?;
+            log_kept(home, Ulid::generate(), &lesson, "retire-source", now)?;
+        }
+        out.push(lesson);
+    }
+    Ok(out)
+}
+
+pub fn retire_sources_hint(count: usize) -> String {
+    format!(
+        "{count} pending {} came from agents' memory files; cyber lessons retire-sources --yes retires them",
+        if count == 1 { "lesson" } else { "lessons" }
+    )
+}
+
 /// Dismisses pending lesson `id`: it reopens only after
 /// [`REOPEN_AFTER`] more sessions.
 pub fn dismiss(cfg: &Config, id: Ulid, now: OffsetDateTime) -> Result<Lesson> {
@@ -1556,50 +1587,6 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
             }
         }
     }
-    // A rule found only in agent memories becomes a memory lesson once a
-    // reviewer in a fresh context confirms the line: no drafting call, the
-    // line is the rule.
-    let mut made: BTreeMap<String, usize> = BTreeMap::new();
-    let wanted: Vec<(Ulid, String, String)> = store
-        .groups
-        .iter()
-        .filter(|g| g.lesson.is_none() && g.has_memory() && g.sessions().len() < 2)
-        .filter_map(|g| {
-            let m = g
-                .members
-                .iter()
-                .rev()
-                .find(|m| m.source == groups::Source::Memory)?;
-            Some((g.id, m.memory.as_ref()?.source.clone(), m.quote.clone()))
-        })
-        .collect();
-    for (gid, source, text) in wanted {
-        let n = made.entry(source.clone()).or_default();
-        if *n >= memory::PER_SOURCE {
-            continue;
-        }
-        *n += 1;
-        out.state.model_calls += 1;
-        let review = match memory::review(cfg, &source, &text) {
-            Ok(r) => r,
-            Err(err) => {
-                out.notes.push(format!("memory review failed: {err}"));
-                break;
-            }
-        };
-        let lesson = memory_record(gid, &source, &text, review, now);
-        if lesson.status == Status::Pending {
-            out.state.confirmed += 1;
-            out.confirmed.push(lesson.clone());
-        }
-        if !dry_run {
-            lesson.save(&cfg.home)?;
-        }
-        if let Some(g) = store.get_mut(gid) {
-            g.lesson = Some(lesson.id);
-        }
-        records.push(lesson);
-    }
     let mut clusters: Vec<(Option<Ulid>, detect::Cluster)> = Vec::new();
     for g in &store.groups {
         let Some(mut c) = g.cluster(offset) else {
@@ -1799,56 +1786,6 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
         out.state.save(&cfg.home)?;
     }
     Ok(out)
-}
-
-/// A memory lesson for group `gid`: the line is the rule, machine-wide,
-/// with no target note; pending when the reviewer confirmed it.
-fn memory_record(
-    gid: Ulid,
-    source: &str,
-    text: &str,
-    review: LessonReview,
-    now: OffsetDateTime,
-) -> Lesson {
-    let confirmed = review.verdict == Verdict::Confirm;
-    Lesson {
-        id: Ulid::generate(),
-        kind: Kind::Correction,
-        key: format!("memory:{source}"),
-        terms: detect::key_terms(text),
-        title: detect::one_line(text, 80),
-        rule: text.to_owned(),
-        target: None,
-        evidence: Vec::new(),
-        seen: Seen {
-            sessions: 0,
-            profiles: Vec::new(),
-            first: now,
-            last: now,
-            most_in_a_day: 0,
-        },
-        status: if confirmed {
-            Status::Pending
-        } else {
-            Status::Rejected
-        },
-        review: Some(review),
-        created: now,
-        updated: now,
-        closed_sessions: None,
-        kept: None,
-        ask: None,
-        shared: None,
-        route: None,
-        links: Links {
-            group: Some(gid),
-            scope: Some(Scope::Machine),
-            source: Some(source.to_owned()),
-            drafts: Some(1),
-            ..Links::default()
-        },
-        other: BTreeMap::new(),
-    }
 }
 
 /// The rule group `g` reverses: its lesson's id and rule, or, with no
@@ -2118,6 +2055,7 @@ fn record_for_shared(cfg: &Config, ws: &Workspace, dir: &str) -> Result<Lesson> 
         ask: None,
         shared: Some(dir.to_owned()),
         route: None,
+        retired_reason: None,
         links: Links::default(),
         other: BTreeMap::new(),
     })
@@ -2350,6 +2288,7 @@ fn new_record(cluster: &detect::Cluster, now: OffsetDateTime) -> Lesson {
         ask: None,
         shared: None,
         route: None,
+        retired_reason: None,
         links: Links::default(),
         other: BTreeMap::new(),
     }

@@ -1239,7 +1239,7 @@ fn a_newer_rule_that_reverses_a_kept_one_replaces_it_when_kept() {
 }
 
 #[test]
-fn a_rule_in_an_agent_memory_that_is_on_is_reviewed_and_kept_machine_wide() {
+fn a_line_only_in_an_agent_memory_makes_no_lesson() {
     let mut s = grouped();
     let home = tempfile::tempdir().unwrap();
     let put = |p: &str, t: &str| {
@@ -1250,10 +1250,6 @@ fn a_rule_in_an_agent_memory_that_is_on_is_reviewed_and_kept_machine_wide() {
     put(
         ".claude-work/CLAUDE.md",
         "# Me\n\n- Use pnpm in every repository, never npm.\n- ok\n",
-    );
-    put(
-        ".gemini/GEMINI.md",
-        "- Answer in French in every session.\n",
     );
     s.cfg.remember.memory_sources = vec!["claude-code:work/CLAUDE.md".to_owned()];
     let index = s.index();
@@ -1276,33 +1272,52 @@ fn a_rule_in_an_agent_memory_that_is_on_is_reviewed_and_kept_machine_wide() {
         },
     };
     let out = scan_with(&s.cfg, &s.ws, &opts).unwrap();
-    assert_eq!(out.confirmed.len(), 1, "{:?}", out.notes);
-    let l = &out.confirmed[0];
-    assert_eq!(l.rule, "Use pnpm in every repository, never npm.");
-    assert_eq!(
-        l.links.source.as_deref(),
-        Some("claude-code:work/CLAUDE.md")
-    );
-    assert_eq!(l.links.scope, Some(Scope::Machine));
-    assert!(l.target.is_none());
-    assert_eq!(l.review.as_ref().unwrap().reviewer, memory::REVIEWER);
-    // The reviewer saw the line as untrusted data, with its source.
-    let asked = fs::read_to_string(s.stubs.path().join("reviewer.stdin")).unwrap();
-    assert!(asked.contains("<<<UNTRUSTED line>>>") && asked.contains("claude-code:work/CLAUDE.md"));
-    // A second scan reads the line again and makes nothing new.
-    let again = scan_with(&s.cfg, &s.ws, &opts).unwrap();
-    assert!(again.confirmed.is_empty());
+    assert!(out.confirmed.is_empty(), "{:?}", out.confirmed);
+    assert!(list(&s.cfg.home).unwrap().is_empty());
+    assert!(!s.stubs.path().join("reviewer.stdin").exists());
+    let store = groups::Store::load(&s.cfg.home).unwrap();
+    assert!(store.groups.iter().any(|g| g.has_memory()));
+}
 
-    let note = s.workspace.path().join("notes/Agent rules.md");
-    let before = fs::read_to_string(&note).unwrap();
-    let kept = keep_rule(&s.cfg, Some(&s.ws), l.id, None, None, false, s.now).unwrap();
-    assert_eq!(kept.note, None);
-    assert_eq!(fs::read_to_string(&note).unwrap(), before);
-    assert_eq!(get(&s.cfg.home, l.id).unwrap().status, Status::Kept);
-    let log = fs::read_to_string(kept_log(&s.cfg.home)).unwrap();
-    assert!(log.contains(&kept.receipt.to_string()) && log.contains("\"keep\""));
-    // A memory lesson is never shared with a team.
-    assert!(shareable(&s.cfg, &s.ws).unwrap().is_empty());
+#[test]
+fn pending_memory_lessons_retire_and_kept_ones_stay() {
+    let home = tempfile::tempdir().unwrap();
+    let mut from_memory = newer_lesson("pending", Some("machine"));
+    from_memory.links.source = Some("claude-code:work/CLAUDE.md".into());
+    let mut kept_memory = newer_lesson("kept", Some("machine"));
+    kept_memory.links.source = Some("claude-code:work/CLAUDE.md".into());
+    let corrected = newer_lesson("pending", Some("machine"));
+    for l in [&from_memory, &kept_memory, &corrected] {
+        l.save(home.path()).unwrap();
+    }
+    assert_eq!(memory_pending(home.path()).unwrap().len(), 1);
+    assert_eq!(
+        retire_sources_hint(1),
+        "1 pending lesson came from agents' memory files; cyber lessons retire-sources --yes retires them"
+    );
+    let now = OffsetDateTime::now_utc();
+    let listed = retire_sources(home.path(), true, now).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        get(home.path(), from_memory.id).unwrap().status,
+        Status::Pending
+    );
+    let retired = retire_sources(home.path(), false, now).unwrap();
+    assert_eq!(retired.len(), 1);
+    let after = get(home.path(), from_memory.id).unwrap();
+    assert_eq!(after.status, Status::Retired);
+    assert_eq!(after.retired_reason.as_deref(), Some("source-file"));
+    assert_eq!(
+        get(home.path(), kept_memory.id).unwrap().status,
+        Status::Kept
+    );
+    assert_eq!(
+        get(home.path(), corrected.id).unwrap().status,
+        Status::Pending
+    );
+    let log = fs::read_to_string(kept_log(home.path())).unwrap();
+    assert!(log.contains("\"retire-source\"") && log.contains(&from_memory.id.to_string()));
+    assert!(memory_pending(home.path()).unwrap().is_empty());
 }
 
 #[test]
