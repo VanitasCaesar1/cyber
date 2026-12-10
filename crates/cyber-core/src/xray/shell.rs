@@ -73,16 +73,24 @@ impl Simple {
             let first = *w.first()?;
             let base = base(first);
             match base.as_str() {
+                "command" if matches!(w.get(1).copied(), Some("-v" | "-V")) => return None,
                 "env" | "time" | "nice" | "nohup" | "npx" | "bunx" | "caffeinate" | "sudo"
-                | "command" | "exec" => {
+                | "command" | "exec" | "xargs" => {
                     w.remove(0);
                     while let Some(x) = w.first().copied() {
                         if !x.starts_with('-') {
                             break;
                         }
                         w.remove(0);
-                        // `nice -n 10`
-                        if x == "-n" && base == "nice" && !w.is_empty() {
+                        let takes_value = match base.as_str() {
+                            "nice" => x == "-n",
+                            "sudo" => matches!(x, "-u" | "-g" | "-h"),
+                            "xargs" => {
+                                matches!(x, "-n" | "-I" | "-L" | "-P" | "-s" | "-E" | "-d")
+                            }
+                            _ => false,
+                        };
+                        if takes_value && !w.is_empty() {
                             w.remove(0);
                         }
                     }
@@ -281,16 +289,80 @@ pub(crate) fn simple_commands(script: &str) -> Vec<Simple> {
 }
 
 fn simple_commands_at(script: &str, depth: u8) -> Vec<Simple> {
-    let (script, _) = heredocs(script);
+    let (plain, _) = heredocs(script);
     let mut out = Vec::new();
-    for s in plain_commands(&script) {
-        let inner = s.words.windows(3).find_map(|w| {
-            (matches!(base(&w[0]).as_str(), "bash" | "sh" | "zsh") && w[1] == "-c")
-                .then(|| w[2].clone())
-        });
-        match inner {
+    for s in plain_commands(&plain) {
+        match inner_script(&s) {
             Some(inner) if depth < 3 => out.extend(simple_commands_at(&inner, depth + 1)),
             _ => out.push(s),
+        }
+    }
+    if depth < 3 {
+        for body in shell_fed_heredocs(script) {
+            out.extend(simple_commands_at(&body, depth + 1));
+        }
+    }
+    out
+}
+
+fn is_shell(program: &str) -> bool {
+    matches!(program, "bash" | "sh" | "zsh")
+}
+
+fn inner_script(s: &Simple) -> Option<String> {
+    let (program, args) = s.program()?;
+    if program == "eval" {
+        return (!args.is_empty()).then(|| args.join(" "));
+    }
+    if matches!(program.as_str(), "echo" | "printf") {
+        return None;
+    }
+    if !is_shell(&program) {
+        return s
+            .words
+            .windows(3)
+            .find_map(|w| (is_shell(&base(&w[0])) && w[1] == "-c").then(|| w[2].clone()));
+    }
+    let mut args = args.into_iter();
+    while let Some(a) = args.next() {
+        if !a.starts_with('-') || a == "--" {
+            return None;
+        }
+        if matches!(a, "-o" | "-O") {
+            args.next();
+            continue;
+        }
+        if a.len() > 1 && !a.starts_with("--") && a[1..].contains('c') {
+            return args.next().map(str::to_owned);
+        }
+    }
+    None
+}
+
+fn shell_fed_heredocs(script: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut lines = script.lines();
+    while let Some(line) = lines.next() {
+        let Some(delim) = heredoc_delimiter(line) else {
+            continue;
+        };
+        let mut body = String::new();
+        for l in lines.by_ref() {
+            if l.trim() == delim {
+                break;
+            }
+            body.push_str(l);
+            body.push('\n');
+        }
+        let before = &line[..line.find("<<").unwrap_or(line.len())];
+        let fed = plain_commands(before)
+            .last()
+            .and_then(Simple::program)
+            .is_some_and(|(program, args)| {
+                is_shell(&program) && args.iter().all(|a| a.starts_with('-') && !a.contains('c'))
+            });
+        if fed {
+            out.push(body);
         }
     }
     out

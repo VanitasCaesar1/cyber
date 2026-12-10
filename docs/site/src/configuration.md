@@ -189,9 +189,17 @@ reason = "Production deploys go through CI with a release tag."
 name = "no edits to the lockfile"
 path = "**/package-lock.json"           # a glob over a file tool's paths
 action = "warn"
+
+[[rule]]
+name = "No EAS"
+command = ["eas", "eas-cli"]            # the program that runs, by name
+args = '^build'                         # optional: a regular expression over its arguments
+unless = '--local'                      # optional: when this matches the arguments, the rule does not fire
+action = "block"
+reason = "This repository builds locally, never through EAS."
 ```
 
-A rule has exactly one of `kind`, `match` or `path`. A block or rule Cyber cannot use (a bad expression, an unknown kind or key) is left out, and `cyber doctor`'s `guard` row names it.
+A rule has exactly one of `kind`, `match`, `path` or `command`, and `args` and `unless` go only with `command`. A `command` rule reads the commands a shell call runs, not its text: `npx eas build`, `bash -c 'eas build'`, `eval`, `xargs`, `sudo -u ci`, `timeout 600` and a heredoc fed to `bash` run `eas`; `grep 'eas build'`, `echo eas build`, `command -v eas`, a commit message and a heredoc fed to `python3` only mention it. `args` and `unless` read that command's arguments, joined by spaces with quotes removed, so `eas build; echo --local` still fires. A rule or table Cyber cannot use (a bad expression, an unknown kind, a key from a newer release) is left out on its own, and `cyber doctor`'s `guard` row names it.
 
 ## The `.cyber/` directory
 

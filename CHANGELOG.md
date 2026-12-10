@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **Guard `command` rules.** A rule can name the program a shell call runs (`command = ["eas", "eas-cli"]`), with optional `args` (a regular expression over its arguments) and `unless` (when it matches, the rule does not fire). It reads the commands the call runs, through `npx`, `bash -c`, `eval`, `xargs`, `sudo -u`, `timeout` and a heredoc fed to a shell, so `grep 'eas build'`, `echo eas build`, `command -v eas` and a heredoc fed to `python3` don't fire it. Editing a rule's `command`, `args` or `unless` is a removal plus an addition, so the old rule stays until `cyber accept`. A Cyber from before this release skips such a rule and keeps the rest of the note; `cyber doctor` names the `min_cyber_version` to set ([design](docs/designs/guard-rules.md#matching-a-command)).
+
 ### Changed
 
 - **A guard rule Cyber cannot read is skipped on its own.** Before, one unknown key in a `cyber-guard` block (in the team's guard note, `guard/machine.toml` or a pack) dropped every rule in that block. Now only that rule, `[allow]` key or table is skipped, the rest apply, and `cyber doctor` says what was skipped and why (`rule "No EAS" uses unless, which this Cyber does not know; skipped`). When the guard note uses a key added in a later release, `doctor` names the `min_cyber_version` to set. This is so a team note can gain a rule from 1.2 without leaving older teammates with no rules ([design](docs/designs/guard-rules.md#reading-rules-skip-one-keep-the-rest)).

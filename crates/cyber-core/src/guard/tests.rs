@@ -87,7 +87,7 @@ fn rules_that_cannot_be_used_are_named() {
 
 #[test]
 fn a_rule_with_a_newer_key_is_skipped_and_the_block_keeps_the_rest() {
-    let block = "[allow]\nhosts = [\"a.example\"]\nlater = [\"x\"]\n\n[[rule]]\nkind = \"remote-script\"\naction = \"block\"\n\n[[rule]]\nname = \"No EAS\"\ncommand = \"eas\"\nunless = 'local'\naction = \"block\"\n\n[[rule]]\nmatch = 'kubectl .*prod'\naction = \"ask\"\n\n[[rule]]\naction = \"warn\"\n\n[later]\nx = 1\n";
+    let block = "[allow]\nhosts = [\"a.example\"]\nlater = [\"x\"]\n\n[[rule]]\nkind = \"remote-script\"\naction = \"block\"\n\n[[rule]]\nname = \"No EAS\"\ncommand = \"eas\"\nrepo = [\"github.com/acme/shop\"]\naction = \"block\"\n\n[[rule]]\nmatch = 'kubectl .*prod'\naction = \"ask\"\n\n[[rule]]\naction = \"warn\"\n\n[later]\nx = 1\n";
     let mut s = RuleSet::default();
     let mut problems = Vec::new();
     read_block(block, "workspace", "Guard.md", &mut s, &mut problems);
@@ -96,8 +96,8 @@ fn a_rule_with_a_newer_key_is_skipped_and_the_block_keeps_the_rest() {
         [
             "Guard.md: unknown table [later]; skipped",
             "Guard.md: [allow] uses later, which this Cyber does not know; skipped",
-            "Guard.md: rule \"No EAS\" uses command, unless, which this Cyber does not know; skipped",
-            "Guard.md: rule #4 has no matcher (kind, match or path); skipped",
+            "Guard.md: rule \"No EAS\" uses repo, which this Cyber does not know; skipped",
+            "Guard.md: rule #4 has no matcher (kind, match, path or command); skipped",
         ]
     );
     assert_eq!(s.allow, [allow("workspace", "a.example")]);
@@ -1228,4 +1228,79 @@ fn an_edit_to_a_new_key_is_a_removal_and_an_addition() {
         assert!(in_force.rules.contains(&base) && in_force.rules.contains(&edited));
         assert_eq!(waiting, ["rule removed: command eas, eas-cli (machine)"]);
     }
+}
+
+#[test]
+fn a_command_rule_fires_on_runs_and_not_on_mentions() {
+    let w = Ws::new();
+    fs::create_dir_all(machine_path(&w.home).parent().unwrap()).unwrap();
+    fs::write(
+        machine_path(&w.home),
+        "[[rule]]\nname = \"No EAS\"\ncommand = [\"eas\", \"eas-cli\"]\nargs = '^build'\nunless = '--local'\naction = \"warn\"\n",
+    )
+    .unwrap();
+    let c = w.compiled();
+    assert!(c.problems.is_empty(), "{:?}", c.problems);
+    let fires = |command: &str| {
+        evaluate(&c, &w.call(&w.root, command))
+            .iter()
+            .any(|h| h.rule == "No EAS (machine)")
+    };
+    for run in [
+        "eas build --platform ios",
+        "npx eas build",
+        "npx eas \"build\"",
+        "cd app && eas-cli build",
+        "bash -c 'eas build'",
+        "bash -lc 'eas build'",
+        "eval eas build",
+        "echo app | xargs -n 1 eas build",
+        "sudo -u bob eas build",
+        "timeout 5 eas build",
+        "bash <<'EOF'\neas build\nEOF",
+        "eas build; echo --local",
+    ] {
+        assert!(fires(run), "should fire: {run}");
+    }
+    for mention in [
+        "grep -rn 'eas build' .",
+        "find . -name eas",
+        "echo eas build",
+        "echo bash -c 'eas build'",
+        "command -v eas",
+        "git commit -m 'eas build is banned'",
+        "python3 - <<'EOF'\nimport os; os.system('true')\neas build\nEOF",
+        "eas build --local",
+        "eas submit",
+    ] {
+        assert!(!fires(mention), "should not fire: {mention}");
+    }
+}
+
+#[test]
+fn the_new_keys_are_checked_when_read() {
+    let mut s = RuleSet::default();
+    let mut problems = Vec::new();
+    for bad in [
+        "[[rule]]\nmatch = 'x'\nunless = 'y'\naction = \"warn\"\n",
+        "[[rule]]\nkind = \"remote-script\"\nargs = 'y'\naction = \"warn\"\n",
+        "[[rule]]\ncommand = \"eas\"\nmatch = 'x'\naction = \"warn\"\n",
+        "[[rule]]\ncommand = \"/usr/bin/eas\"\naction = \"warn\"\n",
+        "[[rule]]\ncommand = []\naction = \"warn\"\n",
+        "[[rule]]\ncommand = \"eas\"\nunless = '('\naction = \"warn\"\n",
+    ] {
+        read_block(bad, "machine", "machine.toml", &mut s, &mut problems);
+    }
+    assert_eq!(problems.len(), 6, "{problems:?}");
+    assert!(s.rules.is_empty());
+    read_block(
+        "[[rule]]\ncommand = \"eas\"\naction = \"block\"\n",
+        "workspace",
+        "Guard.md",
+        &mut s,
+        &mut problems,
+    );
+    assert_eq!(s.rules.len(), 1);
+    assert_eq!(s.rules[0].command, Some(vec!["eas".to_owned()]));
+    assert_eq!(s.rules[0].label(), "command eas (workspace)");
 }
