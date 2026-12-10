@@ -100,8 +100,17 @@ fn record(ws: &Workspace, id: &str) -> Session {
     Session::load(&path).unwrap()
 }
 
+/// Runs this file's tests one at a time. One of them sets `HIPPO_HOME`, and
+/// ingest reads the environment from C (`localtime_r` reads `TZ`) without
+/// Rust's lock, so no other test may be ingesting while it does.
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 #[test]
 fn ingest_indexes_the_fixtures_and_recall_finds_them_without_leaks() {
+    let _one = one_at_a_time();
     // Integration tests keep HIPPO_HOME in a temporary directory; ingest
     // itself uses the configuration's home.
     let home = tempfile::tempdir().unwrap();
@@ -236,6 +245,7 @@ fn ingest_indexes_the_fixtures_and_recall_finds_them_without_leaks() {
 /// transcript).
 #[test]
 fn sessions_that_ran_in_a_model_run_folder_are_not_indexed() {
+    let _one = one_at_a_time();
     let home = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();
     let (mut config, ws) = setup(home.path(), workspace.path());

@@ -1712,28 +1712,26 @@ mod tests {
 
     #[test]
     fn load_reads_hippo_home_and_expands_tilde() {
-        // The only test that sets HIPPO_HOME; it restores the old value.
-        let dir = tempfile::tempdir().unwrap();
-        let text =
-            "workspace = \"~/notes\"\ntranscript_roots = [\"~/.codex/sessions\", \"/var/t\"]\n";
-        fs::write(dir.path().join("config.toml"), text).unwrap();
-        let previous = std::env::var_os("HIPPO_HOME");
-        let cyber = std::env::var_os("CYBER_HOME");
+        // HIPPO_HOME is set only in a process of its own.
+        const TEST: &str = "config::tests::load_reads_hippo_home_and_expands_tilde";
+        if !crate::util::rerun::is_child(TEST) {
+            let dir = tempfile::tempdir().unwrap();
+            let text =
+                "workspace = \"~/notes\"\ntranscript_roots = [\"~/.codex/sessions\", \"/var/t\"]\n";
+            fs::write(dir.path().join("config.toml"), text).unwrap();
+            let _serial = crate::util::serial();
+            crate::util::rerun::alone(TEST, &[("HIPPO_HOME", dir.path().as_os_str())]);
+            return;
+        }
+        let dir = PathBuf::from(std::env::var_os("HIPPO_HOME").unwrap());
+        // CYBER_HOME is read first; this process is the test's alone.
         std::env::remove_var("CYBER_HOME");
-        std::env::set_var("HIPPO_HOME", dir.path());
         let found = home();
         let loaded = Config::load();
-        match previous {
-            Some(value) => std::env::set_var("HIPPO_HOME", value),
-            None => std::env::remove_var("HIPPO_HOME"),
-        }
-        if let Some(value) = cyber {
-            std::env::set_var("CYBER_HOME", value);
-        }
 
-        assert_eq!(found, dir.path());
+        assert_eq!(found, dir);
         let config = loaded.unwrap();
-        assert_eq!(config.home, dir.path());
+        assert_eq!(config.home, dir);
         let user = require_user_home();
         assert_eq!(config.workspace, Some(user.join("notes")));
         let codex = user.join(".codex/sessions").to_string_lossy().into_owned();

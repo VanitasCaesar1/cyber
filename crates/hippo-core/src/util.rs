@@ -338,6 +338,44 @@ pub(crate) fn serial() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Running a test alone in a process of its own, for a test that needs its
+/// own environment. It goes through here instead of `std::env::set_var`: the
+/// child is given its environment when it starts, so no thread of the test
+/// process changes the environment while another reads it. C code such as
+/// `localtime_r` reads it without Rust's lock, and [`serial()`] cannot stop
+/// that.
+#[cfg(test)]
+pub(crate) mod rerun {
+    /// Marks the child process [`alone`] starts; its value is the test.
+    const VAR: &str = "HIPPO_TEST_RERUN";
+
+    /// Whether this process is the child [`alone`] started for `test`.
+    pub(crate) fn is_child(test: &str) -> bool {
+        std::env::var_os(VAR).is_some_and(|value| value == test)
+    }
+
+    /// Runs `test` (its path in this binary, as `cargo test` prints it)
+    /// alone in a new process of this test binary, with `vars` added to its
+    /// environment, and panics unless it ran and passed. The caller holds
+    /// [`super::serial()`], as every test that spawns a process does.
+    pub(crate) fn alone(test: &str, vars: &[(&str, &std::ffi::OsStr)]) {
+        let exe = std::env::current_exe().expect("the test binary");
+        let out = std::process::Command::new(exe)
+            .args([test, "--exact", "--test-threads=1", "--nocapture"])
+            .env(VAR, test)
+            .envs(vars.iter().copied())
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("the test binary runs");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.contains("test result: ok. 1 passed"),
+            "{test} failed in its own process:\n{stdout}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
 /// Restores the default action for `SIGPIPE` on Unix, so a command whose
 /// output goes into a closed pipe (`hippo dream | head`) ends quietly,
 /// as other command-line tools do, instead of panicking in `println!`.
