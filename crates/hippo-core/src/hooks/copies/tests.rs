@@ -36,6 +36,8 @@ fn machine_in(tmp: tempfile::TempDir) -> Machine {
     }
     fs::write(&bin, "").unwrap();
     fs::write(&other_bin, "").unwrap();
+    // A set-up `~/.hippo` is the default home (the home rule), not `~/.cyber`.
+    fs::write(home.join("config.toml"), "").unwrap();
     Machine {
         _tmp: tmp,
         base,

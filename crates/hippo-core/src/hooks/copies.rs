@@ -18,6 +18,7 @@
 //! `unfinished`, never slow, and an unfinished scan removes nothing.
 
 use std::collections::{BTreeMap, HashSet};
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -116,9 +117,10 @@ pub(crate) struct ScanCtx {
 }
 
 impl ScanCtx {
-    /// `<user_home>/.hippo`, the home an unprefixed hook serves.
+    /// The home an unprefixed hook serves when no variable is set: the home
+    /// rule's `~/.hippo` if it is set up, else `~/.cyber`.
     fn default_home(&self) -> Option<PathBuf> {
-        self.dirs.user_home.as_ref().map(|h| h.join(".hippo"))
+        names::home(None, None, self.dirs.user_home.as_deref())
     }
 }
 
@@ -492,6 +494,19 @@ fn judge(command: &str, sub: &str, plain: bool, workspace_local: bool, ctx: &Sca
     } else {
         KeptWhy::Elsewhere
     })
+}
+
+/// Whether `command` is pinned with a `HIPPO_HOME=<path>` prefix that an
+/// exported `CYBER_HOME` (`cyber_home`, as set and not empty) overrides: the
+/// home rule reads `CYBER_HOME` first, so a hook run where it is exported
+/// serves that folder, not the pinned one. False when both name one folder.
+pub fn pin_overridden(command: &str, cyber_home: Option<&OsStr>) -> bool {
+    let Some(cyber) = cyber_home.filter(|c| !c.is_empty()) else {
+        return false;
+    };
+    split_home(command)
+        .0
+        .is_some_and(|pinned| !same(&pinned, Path::new(cyber)))
 }
 
 /// A command's `HIPPO_HOME=<path> ` prefix, if any, and the rest.
