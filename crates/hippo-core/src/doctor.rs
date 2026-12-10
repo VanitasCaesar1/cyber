@@ -155,9 +155,11 @@ pub fn run_with_options(home: &Path, options: &ModelOptions) -> Report {
     match loaded {
         Ok((cfg, Some(ws))) => run_with(&cfg, &ws, &env),
         Ok((cfg, None)) => run_history(&cfg, &env),
-        Err(err) => Report {
-            checks: vec![row("config", Status::Problem, err.to_string())],
-        },
+        Err(err) => {
+            let mut checks = vec![row("config", Status::Problem, err.to_string())];
+            checks.extend(home_checks(home, &env));
+            Report { checks }
+        }
     }
 }
 
@@ -174,6 +176,7 @@ fn run_history(cfg: &Config, env: &Env) -> Report {
             cfg.home.join("config.toml").display()
         ),
     )];
+    checks.extend(home_checks(&cfg.home, env));
     let (index_row, index) = index_check(cfg, env);
     checks.push(index_row);
     checks.push(parse_failures_check(index.as_ref()));
@@ -301,6 +304,9 @@ struct Env {
     /// The folders whose agent settings the guard and rules rows read;
     /// [`AgentDirs::default`](crate::hooks::AgentDirs) skips them.
     dirs: crate::hooks::AgentDirs,
+    /// `CYBER_HOME` and `HIPPO_HOME` as set and not empty, which the home
+    /// rows say what the rule made of.
+    home_vars: (Option<std::ffi::OsString>, Option<std::ffi::OsString>),
     /// What launchd says about an installed job: `launchctl print
     /// gui/$UID/<label>`'s output, `None` when launchd has no such job
     /// loaded. `None` here (off macOS, and in tests that do not set it)
@@ -345,6 +351,7 @@ impl Env {
             check_canary: false,
             only_runner: None,
             user_hook_files: user_hook_files(&dirs),
+            home_vars: crate::names::home_vars(),
             mcp_files: dirs
                 .user_home
                 .as_deref()
@@ -365,6 +372,83 @@ impl Env {
             .as_ref()
             .map(|dir| dir.join(format!("{label}.plist")).is_file())
     }
+}
+
+/// The `home` row: the folder in use and which rule chose it, then one
+/// `home warning` row for each case the rule leaves a person to look at
+/// (`docs/designs/rename.md`, The home), and the `names cyber` row
+/// ([`security::names_cyber_check`]).
+fn home_checks(home: &Path, env: &Env) -> Vec<Check> {
+    use crate::names::{self, HomeRule, HomeWarning};
+    let user = env.dirs.user_home.as_deref();
+    let show = |path: &Path| match user.and_then(|u| path.strip_prefix(u).ok()) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    };
+    let (cyber, hippo) = (env.home_vars.0.as_deref(), env.home_vars.1.as_deref());
+    let choice = names::home_choice(cyber, hippo, user);
+    let [cyber_var, hippo_var] = names::HOME_VARS;
+    let detail = match &choice {
+        Some(c) if c.path == home => {
+            let why = match c.rule {
+                HomeRule::CyberHome => format!("{cyber_var} is set"),
+                HomeRule::HippoHome => format!("{hippo_var} is set"),
+                HomeRule::SetUpHippo => format!(
+                    "{} is set up (it has config.toml or guard/machine.toml), so an existing home stays where it is",
+                    show(&c.path)
+                ),
+                HomeRule::NewInstall => {
+                    "a new install: no set-up ~/.hippo, so ~/.cyber".to_owned()
+                }
+            };
+            format!("{}; chosen because {why}", show(home))
+        }
+        _ => format!("{}; given, not found by the home rule", show(home)),
+    };
+    let mut out = vec![row("home", Status::Ok, detail)];
+    let program = names::invoked();
+    for warning in names::home_warnings(cyber, hippo, user, home) {
+        let text = match warning {
+            HomeWarning::BothSetUp { hippo, cyber } => {
+                let advice = if home == cyber {
+                    String::new()
+                } else {
+                    format!(
+                        "; to use {} instead: stop the scheduled jobs ({program} schedule uninstall), move {} aside (mv {} {}.old), then install the jobs again ({program} schedule install)",
+                        show(&cyber),
+                        show(&hippo),
+                        show(&hippo),
+                        show(&hippo)
+                    )
+                };
+                format!(
+                    "{} and {} are both set up; {} is used, and what the other holds (notes, chips, guard rules) is not read{advice}. Otherwise the two stay apart",
+                    show(&hippo),
+                    show(&cyber),
+                    show(home)
+                )
+            }
+            HomeWarning::UnusedNotEmpty { folder } => format!(
+                "{} is not the home and is not empty; chips and notes there are not read ({} is used)",
+                show(&folder),
+                show(home)
+            ),
+            HomeWarning::VarsDiffer { cyber, hippo } => format!(
+                "{cyber_var} ({}) and {hippo_var} ({}) differ; {cyber_var} wins, and a hook pinned with {hippo_var}=... reads {} wherever {cyber_var} is exported",
+                show(&cyber),
+                show(&hippo),
+                show(&cyber)
+            ),
+        };
+        out.push(row("home warning", Status::Warn, text));
+    }
+    out.push(security::names_cyber_check(
+        home,
+        &with_recorded(&env.user_hook_files, home),
+        &env.mcp_files,
+        env.launch_agents.as_deref(),
+    ));
+    out
 }
 
 /// `workspace path`: the path `config.toml` holds is not the folder's own
@@ -399,6 +483,7 @@ fn run_with(cfg: &Config, ws: &Workspace, env: &Env) -> Report {
         ),
     )];
     checks.extend(cfg.workspace.as_deref().and_then(workspace_path_check));
+    checks.extend(home_checks(&cfg.home, env));
     checks.push(notes_dir_check(ws));
     checks.push(linter_check(ws));
     let (index_row, index) = index_check(cfg, env);
@@ -1977,6 +2062,7 @@ mod tests {
             user_hook_files: Vec::new(),
             dirs: crate::hooks::AgentDirs::default(),
             mcp_files: Vec::new(),
+            home_vars: (None, None),
             launchctl_print: None,
         }
     }
@@ -2974,11 +3060,23 @@ mod tests {
     }
 
     #[test]
-    fn a_configuration_that_fails_to_load_is_the_only_row() {
+    fn a_configuration_that_fails_to_load_is_the_only_problem_row() {
         let home = tempfile::tempdir().unwrap();
         let r = run_with_options(home.path(), &ModelOptions::default());
-        assert_eq!(r.checks.len(), 1);
+        // The config problem, then only the home rows: no other check runs.
+        assert_eq!(r.checks[0].name, "config");
         assert_eq!(status(&r, "config"), Status::Problem);
+        assert!(r.checks[1..]
+            .iter()
+            .all(|c| ["home", "home warning", "names cyber"].contains(&c.name)));
+        assert_eq!(
+            r.checks
+                .iter()
+                .filter(|c| c.status == Status::Problem)
+                .count(),
+            1,
+            "{r}"
+        );
         assert!(r.has_problem());
     }
 
@@ -3117,5 +3215,176 @@ mod tests {
             "{}",
             check.detail
         );
+    }
+    /// The report with `user` as the person's home folder and the variables
+    /// as given.
+    fn home_report(
+        s: &Setup,
+        user: &Path,
+        cyber: Option<&str>,
+        hippo: Option<&str>,
+        home: &Path,
+    ) -> Report {
+        let mut cfg = s.cfg.clone();
+        cfg.home = home.to_path_buf();
+        let env = Env {
+            dirs: crate::hooks::AgentDirs {
+                user_home: Some(user.to_path_buf()),
+                ..crate::hooks::AgentDirs::default()
+            },
+            home_vars: (
+                cyber.map(std::ffi::OsString::from),
+                hippo.map(std::ffi::OsString::from),
+            ),
+            ..env()
+        };
+        run_with(&cfg, &s.ws, &env)
+    }
+
+    fn warnings(r: &Report) -> Vec<&str> {
+        r.checks
+            .iter()
+            .filter(|c| c.name == "home warning")
+            .map(|c| c.detail.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn the_home_row_says_which_rule_chose_it() {
+        let s = setup();
+        let user = tempfile::tempdir().unwrap();
+        let (hippo, cyber) = (user.path().join(".hippo"), user.path().join(".cyber"));
+        // A new install.
+        let r = home_report(&s, user.path(), None, None, &cyber);
+        assert_eq!(status(&r, "home"), Status::Ok);
+        assert_eq!(
+            detail(&r, "home"),
+            "~/.cyber; chosen because a new install: no set-up ~/.hippo, so ~/.cyber"
+        );
+        assert!(warnings(&r).is_empty(), "{r}");
+        // An upgrader keeps ~/.hippo.
+        write(&hippo.join("config.toml"), "");
+        let r = home_report(&s, user.path(), None, None, &hippo);
+        assert!(detail(&r, "home").starts_with("~/.hippo; chosen because ~/.hippo is set up"));
+        // A variable.
+        let scratch = user.path().join("scratch");
+        let r = home_report(&s, user.path(), Some("/x"), None, Path::new("/x"));
+        assert_eq!(detail(&r, "home"), "/x; chosen because CYBER_HOME is set");
+        let r = home_report(&s, user.path(), None, scratch.to_str(), &scratch);
+        assert!(detail(&r, "home").ends_with("chosen because HIPPO_HOME is set"));
+        // A home the caller gave is not the rule's.
+        let r = home_report(&s, user.path(), None, None, &scratch);
+        assert!(detail(&r, "home").ends_with("given, not found by the home rule"));
+    }
+
+    #[test]
+    fn both_folders_set_up_warns_and_advises_moving_hippo_aside() {
+        let s = setup();
+        let user = tempfile::tempdir().unwrap();
+        let (hippo, cyber) = (user.path().join(".hippo"), user.path().join(".cyber"));
+        write(&hippo.join("config.toml"), "");
+        write(&cyber.join("guard/machine.toml"), "");
+        let r = home_report(&s, user.path(), None, None, &hippo);
+        let found = warnings(&r);
+        assert_eq!(found.len(), 1, "{r}");
+        assert_eq!(status_of(&r, "home warning"), Status::Warn);
+        for expected in [
+            "~/.hippo and ~/.cyber are both set up",
+            "~/.hippo is used",
+            "schedule uninstall",
+            "mv ~/.hippo ~/.hippo.old",
+            "schedule install",
+        ] {
+            assert!(found[0].contains(expected), "{expected}: {}", found[0]);
+        }
+        assert!(
+            r.checks
+                .iter()
+                .filter(|c| c.name.starts_with("home"))
+                .all(|c| c.status != Status::Problem),
+            "a home warning is never a problem\n{r}"
+        );
+    }
+
+    fn status_of(report: &Report, name: &str) -> Status {
+        report
+            .checks
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap_or_else(|| panic!("no {name} row"))
+            .status
+    }
+
+    #[test]
+    fn an_unused_folder_that_is_not_empty_warns_and_an_empty_one_does_not() {
+        let s = setup();
+        let user = tempfile::tempdir().unwrap();
+        let (hippo, cyber) = (user.path().join(".hippo"), user.path().join(".cyber"));
+        write(&hippo.join("config.toml"), "");
+        fs::create_dir_all(&cyber).unwrap();
+        let r = home_report(&s, user.path(), None, None, &hippo);
+        assert!(warnings(&r).is_empty(), "{r}");
+        fs::create_dir_all(cyber.join("chips")).unwrap();
+        let r = home_report(&s, user.path(), None, None, &hippo);
+        let found = warnings(&r);
+        assert_eq!(found.len(), 1, "{r}");
+        assert!(found[0].starts_with("~/.cyber is not the home and is not empty"));
+        assert!(found[0].contains("chips and notes there are not read"));
+    }
+
+    #[test]
+    fn both_variables_set_and_different_warn_and_name_both() {
+        let s = setup();
+        let user = tempfile::tempdir().unwrap();
+        let r = home_report(&s, user.path(), Some("/a"), Some("/b"), Path::new("/a"));
+        let found = warnings(&r);
+        assert_eq!(found.len(), 1, "{r}");
+        for expected in ["CYBER_HOME (/a)", "HIPPO_HOME (/b)", "CYBER_HOME wins"] {
+            assert!(found[0].contains(expected), "{expected}: {}", found[0]);
+        }
+        let r = home_report(&s, user.path(), Some("/a"), Some("/a"), Path::new("/a"));
+        assert!(warnings(&r).is_empty(), "{r}");
+    }
+
+    #[test]
+    fn the_names_cyber_row_lists_what_runs_a_binary_named_cyber() {
+        let s = setup();
+        let user = tempfile::tempdir().unwrap();
+        let r = home_report(&s, user.path(), None, None, user.path());
+        assert_eq!(status(&r, "names cyber"), Status::Ok, "{r}");
+        // A hook, a launchd job and the plugins' bin-path that run `cyber`.
+        let settings = user.path().join(".claude/settings.json");
+        crate::hooks::install_file(
+            &settings,
+            crate::hooks::Agent::ClaudeCodeUser,
+            "/opt/bin/cyber",
+        )
+        .unwrap();
+        let agents = user.path().join("LaunchAgents");
+        write(
+            &agents.join("dev.hippo.ingest.plist"),
+            "<plist><dict><key>ProgramArguments</key><array>\
+             <string>/opt/bin/cyber</string><string>ingest</string></array></dict></plist>",
+        );
+        write(&user.path().join("bin-path"), "/opt/bin/cyber\n");
+        let env = Env {
+            user_hook_files: vec![(settings.clone(), crate::hooks::Agent::ClaudeCodeUser)],
+            launch_agents: Some(agents),
+            ..env()
+        };
+        let row = home_checks(user.path(), &env)
+            .into_iter()
+            .find(|c| c.name == "names cyber")
+            .unwrap();
+        assert_eq!(row.status, Status::Warn, "{}", row.detail);
+        for expected in [
+            "hook in ",
+            "launchd job ",
+            "dev.hippo.ingest.plist",
+            "plugin bin-path ",
+            "change each back to hippo",
+        ] {
+            assert!(row.detail.contains(expected), "{expected}: {}", row.detail);
+        }
     }
 }
