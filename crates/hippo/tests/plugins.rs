@@ -172,3 +172,22 @@ fn the_claude_code_plugin_is_valid_and_its_paths_exist() {
         assert!(setup.contains(command), "{command}");
     }
 }
+
+/// `scripts/release.sh` bumps the OpenCode plugin with the workspace and
+/// refuses a release whose versions differ; a pull request that moves one
+/// must not leave the others behind.
+#[test]
+fn the_opencode_plugins_version_is_the_workspaces() {
+    let dir = root().join("plugins/opencode");
+    assert_eq!(
+        json(&dir.join("package.json"))["version"],
+        VERSION,
+        "the OpenCode plugin's package.json version"
+    );
+    let lock = json(&dir.join("package-lock.json"));
+    assert_eq!(lock["version"], VERSION, "package-lock.json's version");
+    assert_eq!(
+        lock["packages"][""]["version"], VERSION,
+        "package-lock.json's root package version"
+    );
+}
