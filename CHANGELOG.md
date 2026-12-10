@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **A lesson keeps what a newer Cyber wrote into it.** Saving a lesson used to drop any field this Cyber didn't know, so keeping or dismissing a lesson in an older Cyber erased what a newer one had added. Unknown fields now survive a save, written once each, and a lesson can be `retired`, which is never delivered or reopened. This is so 1.2's routed lessons (a rule held by the guard or a repository check) don't turn back into plain lines when a teammate's older Cyber touches them ([design](docs/designs/routes.md)).
+
 ## [1.0.0] - 2026-12-11
 
 1.0 is the project's new name, Cyber (it was called hippo), and adds chips. The name changed everywhere at once and nothing reads the old one: the command is `cyber`, the home is `~/.cyber` (or `$CYBER_HOME`), a workspace keeps `.cyber/cyber.toml` and the format is `CYBER_V1`. A chip is one of your own instruction files for one kind of work, loaded when a session names it (Claude Code, Codex and OpenCode), with an optional default chip per profile or project and a holdout for the Scorecard, which is off until you turn it on. The new desktop app, Cyber.app (macOS, Apple silicon), has Home, Search, Settings and the Loadout, where a chip is edited; Settings has a page for your instruction files, chips and defaults, and `cyber skills` turns a Claude Code skill on or off. None of this has been measured yet: whether chips or the Scorecard help is a report after the tag, and `cyber stats scorecard`, which will count the Scorecard's arms, is not in 1.0.

@@ -1468,3 +1468,67 @@ fn a_lessons_pass_writes_a_newer_lessons_values_back_unchanged() {
     // reopened.
     assert!(calls <= 2, "{calls} model calls");
 }
+
+#[test]
+fn fields_from_a_newer_cyber_survive_a_save_once_each() {
+    let home = tempfile::tempdir().unwrap();
+    let lesson = newer_lesson("kept", None);
+    lesson.save(home.path()).unwrap();
+    let path = dir(home.path()).join(format!("{}.json", lesson.id));
+    let mut raw: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    raw["route"] = json!("guard");
+    raw["proposal"] = json!({"guard": {"command": ["eas"], "action": "block"}});
+    raw["applied"] = json!({"at": "2026-12-20T10:00:00Z", "by": "person"});
+    raw["cyber_version"] = json!("9.9.9");
+    fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+
+    let mut loaded = Lesson::load(&path).unwrap();
+    assert_eq!(loaded.route, Some(Route::Guard));
+    assert!(!loaded.other.contains_key("protocol"));
+    assert!(!loaded.other.contains_key("cyber_version"));
+    loaded.seen.sessions += 1;
+    loaded.save(home.path()).unwrap();
+
+    let text = fs::read_to_string(&path).unwrap();
+    assert_eq!(text.matches("\"protocol\"").count(), 1, "{text}");
+    assert_eq!(text.matches("\"cyber_version\"").count(), 1, "{text}");
+    let back: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(back["cyber_version"], crate::config::CYBER_VERSION);
+    assert_eq!(back["route"], "guard");
+    assert_eq!(back["proposal"], raw["proposal"]);
+    assert_eq!(back["applied"], raw["applied"]);
+    assert_eq!(
+        Lesson::load(&path)
+            .unwrap()
+            .other
+            .keys()
+            .collect::<Vec<_>>(),
+        ["applied", "proposal"]
+    );
+}
+
+#[test]
+fn a_retired_lesson_and_an_unknown_route_are_kept_as_written() {
+    for raw in ["guard", "check", "prose"] {
+        let route: Route = serde_json::from_value(json!(raw)).unwrap();
+        assert!(!matches!(route, Route::Unknown(_)), "{raw}");
+        assert_eq!(serde_json::to_value(&route).unwrap(), json!(raw));
+    }
+    let route: Route = serde_json::from_value(json!("hook")).unwrap();
+    assert_eq!(route, Route::Unknown("hook".into()));
+    assert_eq!(serde_json::to_value(&route).unwrap(), json!("hook"));
+
+    let home = tempfile::tempdir().unwrap();
+    let kept = newer_lesson("kept", None);
+    let retired = newer_lesson("retired", None);
+    assert_eq!(retired.status, Status::Retired);
+    assert!(!retired.status.closed());
+    for l in [&kept, &retired] {
+        l.save(home.path()).unwrap();
+    }
+    let rules = kept_rules(home.path(), None);
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].id, kept.id);
+    let back = serde_json::to_value(&retired).unwrap();
+    assert_eq!(back["status"], "retired");
+}
