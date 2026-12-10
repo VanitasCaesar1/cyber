@@ -61,6 +61,23 @@ jobs:
           pattern: dist-*
           merge-multiple: true
           path: ${{ runner.temp }}/dist
+      - name: Check the cyber link survived packing
+        env:
+          DIST: ${{ runner.temp }}/dist
+        run: |
+          # Each archive unpacks to a hippo that is a plain file and a cyber
+          # that links to it (docs/designs/rename.md, The link).
+          set -eu
+          count=0
+          for archive in "$DIST"/hippo-*.tar.gz; do
+            out=$(mktemp -d)
+            tar -xzf "$archive" -C "$out"
+            folder=$out/$(basename "$archive" .tar.gz)
+            [ -f "$folder/hippo" ] && [ ! -L "$folder/hippo" ] || { echo "$archive: hippo is not a plain file" >&2; exit 1; }
+            [ -L "$folder/cyber" ] && [ "$(readlink "$folder/cyber")" = hippo ] || { echo "$archive: cyber is not a link to hippo" >&2; exit 1; }
+            count=$((count + 1))
+          done
+          [ "$count" -eq 4 ] || { echo "expected four archives, found $count" >&2; exit 1; }
       - name: Fill the formula
         env:
           HIPPO_DIST_DIR: ${{ runner.temp }}/dist
