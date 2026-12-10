@@ -22,23 +22,22 @@ fn home_data(settings: SettingsData) -> HomeData {
     ) else {
         panic!("a home that is not there measures nothing");
     };
-    let mut d = Inputs {
-        now: datetime!(2026-12-09 12:00 UTC),
-        cov: &coverage,
-        absent: None,
-        set_up: true,
-        config_error: None,
-        index_error: None,
-        dream_failed: None,
-        engine_too_old: None,
-        auto_keep: false,
-        dream_at: "03:30".into(),
-        budget: 25600,
-        runs: &[],
-        lessons: &[],
-    }
-    .build();
-    d.settings = settings;
+    let mut d = HomeData::of(
+        Inputs {
+            now: datetime!(2026-12-09 12:00 UTC),
+            cov: &coverage,
+            absent: None,
+            set_up: true,
+            dream_failed: None,
+            auto_keep: false,
+            dream_at: "03:30".into(),
+            budget: 25600,
+            runs: &[],
+            lessons: &[],
+        }
+        .build(),
+    );
+    d.settings = Ok(settings);
     d
 }
 
@@ -97,10 +96,13 @@ fn runtime_sized(
     dark: bool,
     size: Option<Option<u64>>,
 ) -> Runtime<State> {
+    let (data, paused) = waiting(settings, home_data);
     let state = State {
         section: Section::Settings,
         pane,
-        data: settings.map(home_data),
+        data,
+        paused,
+        skeleton: paused,
         size: size.map(|n| (std::time::Instant::now(), n)),
         home: "/nonexistent-cyber-home".into(),
         dirs: AgentDirs::default(),
@@ -117,6 +119,21 @@ fn runtime_sized(
     );
     rt.frame(0.0);
     rt
+}
+
+fn waiting<T>(
+    d: Option<T>,
+    f: impl Fn(T) -> HomeData,
+) -> (cyber_app::ui::state::Loadable<HomeData>, bool) {
+    match d {
+        Some(d) => (cyber_app::ui::state::Loadable::Ready(f(d)), false),
+        None => (
+            cyber_app::ui::state::Loadable::Loading {
+                since: std::time::Instant::now() - std::time::Duration::from_secs(1),
+            },
+            true,
+        ),
+    }
 }
 
 fn nodes(tree: &Value) -> Vec<&Value> {
@@ -259,7 +276,7 @@ fn advanced_reads_the_home_and_copies_diagnostics() {
     let tree = rt.accessibility_json();
     assert!(has_name(&tree, "Cyber's home: ~/.cyber"));
     assert!(has_name(&tree, "Size: 12 MB"));
-    assert!(has_name(&tree, "Free space: 52.0 GB"));
+    assert!(has_name(&tree, "Free space: 52 GB"));
     assert!(has_name(&tree, "config.toml: ~/.cyber/config.toml"));
     assert!(named(&rt.accessibility_json(), "button", "Open in editor").is_some());
     assert!(named(&tree, "button", "Copy command: Copy diagnostics").is_some());

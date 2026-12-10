@@ -1,5 +1,5 @@
 use cyber_core::usage::local_offset_at;
-use rune::{Color, Cx, El, Tx, col, el, row, text};
+use rune::{Cx, El, Tx, col, el, row, text};
 use time::OffsetDateTime;
 
 use crate::State;
@@ -41,6 +41,7 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     let t = Tokens::for_appearance(cx.system_dark());
     let insets = cx.chrome_insets();
     s.home_view.reduce_motion.set(cx.is_reduced_motion());
+    crate::ui::button::set_reduced_motion(cx.is_reduced_motion());
     cx.tab_into_view();
     let body = match s.section {
         _ if s.parts => crate::parts::screen(&t, s),
@@ -57,7 +58,7 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
         s,
         crate::ui::toast::bottom_inset(s.section == Section::Home),
     ));
-    let needs = s.data.as_ref().map_or(0, |d| d.needs.len());
+    let needs = s.overview().map_or(0, |d| d.needs.len());
     let window = col()
         .key("window")
         .w_full()
@@ -67,7 +68,7 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
             &t,
             s.section,
             insets.leading,
-            s.data.as_ref().map(|d| d.hooks),
+            s.overview().map(|d| d.hooks),
             Read {
                 at: s.read_at,
                 reading: s.loader.is_pending(),
@@ -139,13 +140,8 @@ impl Reading {
         }
     }
 
-    pub fn dot(&self, t: &Tokens) -> Color {
-        match self.tone {
-            None => t.faint,
-            Some(Tone::Ok) => t.ok,
-            Some(Tone::Warn) => t.warn,
-            Some(Tone::Bad) => t.bad,
-        }
+    pub fn dot(&self, t: &Tokens) -> El {
+        crate::ui::state::dot_of(t, self.tone)
     }
 }
 
@@ -201,7 +197,7 @@ fn top_bar(t: &Tokens, section: Section, inset: f32, hooks: Option<Hooks>, read:
         .child(
             row()
                 .key("name")
-                .gap(8.0)
+                .gap(space::S)
                 .center_y()
                 .child(console::cyber_mark(t, 16.0))
                 .child(text("CYBER").font(ty::TITLE).color(t.text).a11y_hidden())
@@ -219,7 +215,7 @@ fn top_bar(t: &Tokens, section: Section, inset: f32, hooks: Option<Hooks>, read:
         );
     if let Some(h) = hooks {
         let reading = Reading::of(&h);
-        let reading = console::pill(t, reading.words.as_str(), Some(reading.dot(t)))
+        let reading = console::pill_with(t, reading.words.as_str(), Some(reading.dot(t)))
             .key("top-bar/hooks")
             .role("button")
             .label(reading.full.clone())
@@ -260,7 +256,7 @@ fn rail(t: &Tokens, needs: usize) -> El {
         .w(space::RAIL)
         .h_full()
         .py(space::PAGE)
-        .gap(8.0)
+        .gap(space::S)
         .items_center()
         .fill(t.frame)
         .border_sides([0.0, 1.0, 0.0, 0.0], t.edge)

@@ -13,8 +13,9 @@ pub fn bytes_text(bytes: u64) -> String {
     for (unit, size) in UNITS {
         if bytes as f64 >= size {
             let n = bytes as f64 / size;
-            return if unit == "GB" {
-                format!("{n:.1} GB")
+            let one = format!("{n:.1}");
+            return if n < 10.0 && one != "10.0" {
+                format!("{one} {unit}")
             } else {
                 format!("{n:.0} {unit}")
             };
@@ -368,7 +369,8 @@ mod tests {
     #[test]
     fn sizes_are_human_not_raw_bytes() {
         assert_eq!(bytes_text(23_433), "23 KB");
-        assert_eq!(bytes_text(1_400_000), "1 MB");
+        assert_eq!(bytes_text(1_400_000), "1.4 MB");
+        assert_eq!(bytes_text(9_960), "10 KB");
         assert_eq!(bytes_text(12), "12 B");
         assert_eq!(bytes_text(340_000_000), "340 MB");
         assert_eq!(bytes_text(1_234_000_000), "1.2 GB");

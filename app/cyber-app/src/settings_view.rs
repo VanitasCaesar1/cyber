@@ -61,10 +61,24 @@ impl Pane {
 }
 
 pub fn screen(t: &Tokens, s: &State) -> El {
-    let content = match &s.data {
-        Some(d) => pane(t, s, &d.settings),
-        None => skeleton(t, s.skeleton),
-    };
+    let content = crate::ui::state::view(
+        t,
+        "settings/content",
+        &s.data,
+        std::time::Instant::now(),
+        || skeleton(t, s.skeleton),
+        |_| el(),
+        crate::ui::error::failure_action(t, "settings/failure"),
+        |d| {
+            crate::ui::state::part(
+                t,
+                "settings/data",
+                &d.settings,
+                crate::ui::error::failure_action(t, "settings/data/failure"),
+                |data| pane(t, s, data),
+            )
+        },
+    );
     row()
         .key("settings")
         .w_full()
@@ -387,7 +401,7 @@ fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
         command: "cyber doctor --json".to_owned(),
     };
     let path = d.config_path.clone();
-    let open = console::button(t, "settings/open-config", "Open in editor", false).on_press(
+    let open = console::button(t, "settings/open-config", "Open in editor").on_press(
         move |s: &mut State, _: &mut Tx| {
             if let Err(e) = rune::open_path(&path) {
                 s.problem = Some(format!("Can't open config.toml: {e}"));

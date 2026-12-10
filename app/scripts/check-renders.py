@@ -16,6 +16,7 @@ from pathlib import Path
 WINDOW = (1100, 720)
 # Home's collapsed layout is rendered at the window's least size (880 by 600).
 SMALL = (880, 600)
+PARTS = (1440, 1000)
 
 
 def png_size(data):
@@ -53,7 +54,7 @@ def main():
     for png in pngs:
         data = png.read_bytes()
         size = png_size(data)
-        want = SMALL if png.name.startswith("home-small") else WINDOW
+        want = SMALL if png.name.startswith("home-small") else PARTS if png.name.startswith("parts") else WINDOW
         if size != (want[0] * scale, want[1] * scale):
             problems.append(f"{png.name}: size {size}")
         if distinct_colours(data) < 8:

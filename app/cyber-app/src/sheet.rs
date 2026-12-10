@@ -112,7 +112,7 @@ fn group_view(t: &Tokens, s: &State, label: &str, group: &Group, index: &mut usi
     if group.total > group.items.len() {
         head = head.child(el().grow(1.0)).child(
             text(format!("{} more", group.total - PER_GROUP))
-                .font(ty::LABEL)
+                .font(ty::ROW)
                 .color(t.faint),
         );
     }

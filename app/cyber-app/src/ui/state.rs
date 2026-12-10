@@ -16,6 +16,15 @@ pub enum Loadable<T> {
     Stale(T, AppError),
 }
 
+impl<T> From<Option<T>> for Loadable<T> {
+    fn from(d: Option<T>) -> Loadable<T> {
+        match d {
+            Some(d) => Loadable::Ready(d),
+            None => Loadable::loading(),
+        }
+    }
+}
+
 impl<T> Loadable<T> {
     pub fn loading() -> Loadable<T> {
         Loadable::Loading {
@@ -24,6 +33,13 @@ impl<T> Loadable<T> {
     }
 
     pub fn data(&self) -> Option<&T> {
+        match self {
+            Loadable::Ready(d) | Loadable::Stale(d, _) => Some(d),
+            _ => None,
+        }
+    }
+
+    pub fn data_mut(&mut self) -> Option<&mut T> {
         match self {
             Loadable::Ready(d) | Loadable::Stale(d, _) => Some(d),
             _ => None,
@@ -314,6 +330,7 @@ fn block_marked(
     mark: Option<Tone>,
 ) -> El {
     let role = if kind.is_error() { "alert" } else { "group" };
+    let key = format!("state/{key}");
     let mut head = row().gap(space::S).center_y();
     if let Some(tone) = mark {
         head = head.child(dot(t, tone));
@@ -325,7 +342,7 @@ fn block_marked(
                 None => headline.to_owned(),
             };
             let mut line = row()
-                .key(key.to_owned())
+                .key(key.clone())
                 .role(role)
                 .label(words)
                 .w_full()
@@ -351,7 +368,7 @@ fn block_marked(
         }
         BlockSize::Full => {
             let mut out = col()
-                .key(key.to_owned())
+                .key(key.clone())
                 .role(role)
                 .label(match sentence {
                     Some(s) => format!("{headline}. {s}"),
@@ -408,8 +425,7 @@ pub fn notice(t: &Tokens, key: &str, tone: Tone, sentence: &str, action: Option<
         .px(space::L)
         .py(space::S)
         .center_y()
-        .fill(t.frame)
-        .border(1.0, t.edge)
+        .border_sides([1.0, 0.0, 1.0, 0.0], t.edge)
         .child(dot(t, tone))
         .child(
             text(sentence.to_owned())
@@ -441,8 +457,32 @@ pub fn dot(t: &Tokens, tone: Tone) -> El {
         .a11y_hidden()
 }
 
+pub fn dot_of(t: &Tokens, tone: Option<Tone>) -> El {
+    match tone {
+        Some(tone) => dot(t, tone),
+        None => el().size(6.0, 6.0).radius(3.0).fill(t.faint).a11y_hidden(),
+    }
+}
+
 pub fn ring(t: &Tokens, tone: Tone, e: El) -> El {
     e.border(space::FOCUS_WEIGHT, tone_color(t, tone))
+}
+
+pub fn part<T>(
+    t: &Tokens,
+    key: &str,
+    r: &Result<T, AppError>,
+    act: impl Fn(&Presentation) -> Option<El>,
+    ready: impl Fn(&T) -> El,
+) -> El {
+    match r {
+        Ok(d) => ready(d),
+        Err(e) => {
+            let p = error::presentation(e);
+            let action = act(&p);
+            error_block(t, key, &p, action, BlockSize::Full)
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -479,8 +519,8 @@ pub fn view<T>(
 ) -> El {
     match (stage(l, now), l) {
         (Stage::Blank, _) => el().key(key.to_owned()).grow(1.0),
-        (Stage::Skeleton, _) => skeleton().key(key.to_owned()),
-        (Stage::Empty(k), _) => empty(k).key(key.to_owned()),
+        (Stage::Skeleton, _) => skeleton(),
+        (Stage::Empty(k), _) => empty(k),
         (_, Loadable::Failed(e)) => {
             let p = error::presentation(e);
             let action = act(&p);
@@ -502,7 +542,7 @@ pub fn view<T>(
                 ))
                 .child(ready(d))
         }
-        (_, Loadable::Ready(d)) => ready(d).key(key.to_owned()),
+        (_, Loadable::Ready(d)) => ready(d),
         _ => el().key(key.to_owned()),
     }
 }

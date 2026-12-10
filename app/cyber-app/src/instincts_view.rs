@@ -22,15 +22,15 @@ pub const DEFAULTS_DOC_URL: &str =
 pub const SKILLS_MENU: &str = "/skills";
 
 pub fn pane(t: &Tokens, s: &State, d: &SettingsData) -> El {
-    let Some(home) = s.data.as_ref() else {
+    let Some(loadout) = s.home_data().and_then(|h| h.loadout()) else {
         return col();
     };
     col()
         .key("instincts")
         .w_full()
         .gap(26.0)
-        .child(instincts(t, s, d, &home.loadout))
-        .child(chips(t, s, d, &home.loadout))
+        .child(instincts(t, s, d, loadout))
+        .child(chips(t, s, d, loadout))
         .child(skills(t, s, d))
 }
 
@@ -56,14 +56,14 @@ fn part_head(t: &Tokens, name: &str, count: Option<usize>, after: Option<String>
 
 fn copy_command(t: &Tokens, s: &State, key: &str, idle: &str, command: &str) -> El {
     let label = if copied(s, key) { "Copied" } else { idle };
-    console::button(t, key, label, false)
+    console::button(t, key, label)
         .label(format!("{label}: {command}"))
         .help(command.to_owned())
         .on_press(copier(key, command.to_owned()))
 }
 
 fn link_button(t: &Tokens, key: &str, label: &str, url: &'static str) -> El {
-    console::button(t, key, label, false).on_press(move |s: &mut State, tx: &mut Tx| {
+    console::button(t, key, label).on_press(move |s: &mut State, tx: &mut Tx| {
         s.problem = tx
             .open_url(url)
             .err()
@@ -156,7 +156,7 @@ fn chips_off(t: &Tokens, s: &State, folder: &str, create: Option<&Fix>) -> El {
     let mut actions = row().gap(8.0).center_y();
     if let Some(fix) = create {
         actions = actions.child(
-            console::button(
+            crate::ui::button::screen_primary(
                 t,
                 "instincts/chips-off/copy",
                 if copied(s, "instincts/chips-off/copy") {
@@ -164,8 +164,8 @@ fn chips_off(t: &Tokens, s: &State, folder: &str, create: Option<&Fix>) -> El {
                 } else {
                     "Copy command"
                 },
-                true,
             )
+            .build()
             .label(format!("Copy command: {}", fix.label))
             .help(fix.command.clone())
             .on_press(copier("instincts/chips-off/copy", fix.command.clone())),
@@ -228,7 +228,7 @@ fn base_line(t: &Tokens, index: usize, b: &BaseRow) -> El {
         .child(text(size).font(ty::NUMBER).color(t.muted));
     if let Some(target) = b.open.clone() {
         line = line.child(
-            console::button(t, &format!("{key}/open"), "Open", false)
+            console::button(t, &format!("{key}/open"), "Open")
                 .label(format!("Open {} for {}", file_name(&target), b.name))
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     s.problem = match crate::instincts::openable(&target) {
@@ -314,8 +314,13 @@ fn chips(t: &Tokens, s: &State, d: &SettingsData, loadout: &crate::loadout::Load
                 None,
             )
             .child(
-                console::button(t, "instincts/chips/empty/open", "Open in Loadout", true)
-                    .on_press(|s: &mut State| s.section = Section::Loadout),
+                crate::ui::button::screen_primary(
+                    t,
+                    "instincts/chips/empty/open",
+                    "Open in Loadout",
+                )
+                .build()
+                .on_press(|s: &mut State| s.section = Section::Loadout),
             ),
         );
     }
@@ -375,7 +380,6 @@ fn chip_line(t: &Tokens, c: &ChipRow) -> El {
             t,
             &format!("instincts/chip/{}/open", c.name),
             "Open in Loadout",
-            false,
         )
         .label(format!("Open {} in Loadout", c.name))
         .on_press(move |s: &mut State| {
@@ -672,7 +676,7 @@ fn skill_line(t: &Tokens, s: &State, d: &SettingsData, r: &SkillRow, offered: bo
                 if person.is_none() && d.instincts.undo_for(&profile, &r.name, *on) {
                     let undo_profile = profile.clone();
                     right = right.child(
-                        console::button(t, &format!("{key}/undo"), "Undo", false)
+                        console::button(t, &format!("{key}/undo"), "Undo")
                             .label(format!("Undo the last switch of {}", r.name))
                             .on_press(move |s: &mut State| s.open_skill_undo_sheet(&undo_profile)),
                     );

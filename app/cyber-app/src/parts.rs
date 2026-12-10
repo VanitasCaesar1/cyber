@@ -11,13 +11,7 @@ use crate::ui::toast::{Toast, Undo};
 use crate::ui::ty;
 
 pub fn raise_toasts(s: &mut State) {
-    let entry = Undo {
-        label: "the move".to_owned(),
-        before: String::new(),
-        after: String::new(),
-        read: std::sync::Arc::new(|_: &State| String::new()),
-        apply: std::sync::Arc::new(|_: &mut State, _: &str| {}),
-    };
+    let entry = Undo::sheet(|_: &mut State| {});
     s.toast(
         Toast::undo("Moved craft to ops", entry).detail("New sessions in borrro start with craft."),
     );
@@ -46,33 +40,40 @@ fn section(t: &Tokens, title: &str, body: El) -> El {
         .child(body)
 }
 
+fn tier_button<'a>(t: &'a Tokens, key: String, name: &str, tier: Option<Tier>) -> Button<'a> {
+    match tier {
+        Some(tier) => Button::new(t, key, name, tier),
+        None => crate::ui::button::screen_primary(t, &key, name),
+    }
+}
+
 fn tiers(t: &Tokens) -> El {
     let mut out = col().gap(space::M);
     for (tier, name) in [
-        (Tier::Primary, "Run now"),
-        (Tier::Secondary, "Run checks"),
-        (Tier::Quiet, "Details"),
-        (Tier::Destructive, "Dismiss all"),
+        (None, "Run now"),
+        (Some(Tier::Secondary), "Run checks"),
+        (Some(Tier::Quiet), "Details"),
+        (Some(Tier::Destructive), "Dismiss all"),
     ] {
         let k = format!("parts/{name}");
         out = out.child(
             row()
                 .gap(space::M)
                 .center_y()
-                .child(Button::new(t, format!("{k}/ready"), name, tier).build())
+                .child(tier_button(t, format!("{k}/ready"), name, tier).build())
                 .child(
-                    Button::new(t, format!("{k}/compact"), name, tier)
+                    tier_button(t, format!("{k}/compact"), name, tier)
                         .compact()
                         .build(),
                 )
                 .child(
-                    Button::new(t, format!("{k}/running"), name, tier)
+                    tier_button(t, format!("{k}/running"), name, tier)
                         .running(true)
                         .still()
                         .build(),
                 )
                 .child(
-                    Button::new(t, format!("{k}/disabled"), name, tier)
+                    tier_button(t, format!("{k}/disabled"), name, tier)
                         .because("The limit resets at 05:00.")
                         .build(),
                 ),
@@ -206,7 +207,7 @@ fn blocks(t: &Tokens) -> El {
         ErrorCode::IndexUnreadable,
         "database is locked",
     ));
-    let run = Button::new(t, "parts/state/err-act", "Run checks", Tier::Primary).build();
+    let run = crate::ui::button::screen_primary(t, "parts/state/err-act", "Run checks").build();
     cards.push(state_cell(
         t,
         error_block(t, "parts/state/error", &p, Some(run), BlockSize::Full),

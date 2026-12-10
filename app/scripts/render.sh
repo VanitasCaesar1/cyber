@@ -134,7 +134,11 @@ PY
 
 for theme in dark light; do
   render home "$theme" "empty-$theme" "$empty/home" "$empty"
-  render loading "$theme" "loading-$theme" "$empty/home" "$empty"
+  render home-loading "$theme" "home-loading-$theme" "$empty/home" "$empty"
+  for scene in home-error loadout-error settings-error; do
+    render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty"
+  done
+  render parts "$theme" "parts-$theme" "$empty/home" "$empty" --size 1440x1000
   for scene in memory; do
     render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty"
   done
@@ -179,9 +183,10 @@ for theme in dark light; do
   render settings-instincts "$theme" "settings-instincts-empty-$theme" "$empty/home" "$empty"
 done
 # 46 renders over scratch homes, or 48 with the demo home; Home's four tabs and its least size add
-# 5; each extra demo home adds 1. All of them in two appearances.
+# 5; the error scenes and the parts sheet add 4; each extra demo home adds 1. All of them in two
+# appearances.
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 10))
+count=$((count + 18))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"

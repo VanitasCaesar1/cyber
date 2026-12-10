@@ -38,15 +38,34 @@ fn home_data(loadout: LoadoutData) -> HomeData {
         std::path::Path::new("/nonexistent-cyber-home"),
         &AgentDirs::default(),
         time::macros::datetime!(2026-12-09 12:00 UTC),
-    );
-    d.loadout = loadout;
+    )
+    .unwrap();
+    d.loadout = Ok(loadout);
     d
 }
 
+fn waiting<T>(
+    d: Option<T>,
+    f: impl Fn(T) -> HomeData,
+) -> (cyber_app::ui::state::Loadable<HomeData>, bool) {
+    match d {
+        Some(d) => (cyber_app::ui::state::Loadable::Ready(f(d)), false),
+        None => (
+            cyber_app::ui::state::Loadable::Loading {
+                since: std::time::Instant::now() - std::time::Duration::from_secs(1),
+            },
+            true,
+        ),
+    }
+}
+
 fn runtime(loadout: Option<LoadoutData>, dark: bool) -> Runtime<State> {
+    let (data, paused) = waiting(loadout, home_data);
     let state = State {
         section: Section::Loadout,
-        data: loadout.map(home_data),
+        data,
+        paused,
+        skeleton: paused,
         home: "/nonexistent-cyber-home".into(),
         dirs: AgentDirs::default(),
         ..State::default()

@@ -8,7 +8,7 @@ use rune::{
 use rune_kit::Skeleton;
 
 use crate::State;
-use crate::data::{Fix, Headline, HomeData, Need, Repository, Tone};
+use crate::data::{Fix, Headline, Need, Overview, Repository, Tone};
 use crate::settings::AgentRow;
 use crate::tokens::{Tokens, space};
 use crate::ui::console::{self, Item, TabStyle, Ticks};
@@ -112,7 +112,7 @@ impl HomeView {
 
 impl State {
     pub fn map_blocks(&self) -> Vec<Block> {
-        let Some(d) = &self.data else {
+        let Some(d) = self.overview() else {
             return Vec::new();
         };
         let placement = self.home_view.placement.reconciled(&d.repositories);
@@ -128,7 +128,7 @@ impl State {
     }
 
     pub fn map_is_empty(&self) -> bool {
-        self.data.as_ref().is_some_and(|d| {
+        self.overview().is_some_and(|d| {
             d.repositories.is_empty()
                 && matches!(d.status.headline, Headline::Working | Headline::Empty)
         })
@@ -234,7 +234,7 @@ impl State {
     }
 
     pub fn sync_map(&mut self) {
-        let Some(d) = &self.data else { return };
+        let Some(d) = self.overview() else { return };
         let repos: Vec<Repository> = d.repositories.clone();
         self.home_view.placement.reconcile(&repos);
         let blocks = self.map_blocks();
@@ -283,18 +283,17 @@ impl State {
     }
 
     fn first_button(&self, tab: Tab) -> Option<String> {
-        let d = self.data.as_ref()?;
+        let d = self.overview()?;
         match tab {
             Tab::NeedsYou => d
                 .needs
                 .iter()
                 .find(|n| n.fix.is_some())
                 .map(|n| format!("need/{}/copy", n.key)),
-            Tab::Hooks => d
-                .settings
-                .agents
-                .iter()
-                .position(|a| a.fix.is_some())
+            Tab::Hooks => self
+                .home_data()
+                .and_then(|h| h.settings())
+                .and_then(|st| st.agents.iter().position(|a| a.fix.is_some()))
                 .map(|i| format!("hook/{i}/copy")),
             _ => None,
         }
@@ -302,7 +301,7 @@ impl State {
 
     pub fn home_tab(&self) -> Tab {
         self.home_view.tab.unwrap_or_else(|| {
-            if self.data.as_ref().is_some_and(|d| d.needs_you()) {
+            if self.overview().is_some_and(|d| d.needs_you()) {
                 Tab::NeedsYou
             } else {
                 Tab::ThisWeek
@@ -332,10 +331,24 @@ impl State {
 }
 
 pub fn screen(t: &Tokens, s: &State) -> El {
-    match &s.data {
-        Some(d) => loaded(t, s, d),
-        None => skeleton(t, s),
-    }
+    crate::ui::state::view(
+        t,
+        "home",
+        &s.data,
+        std::time::Instant::now(),
+        || skeleton(t, s),
+        |_| el(),
+        crate::ui::error::failure_action(t, "home/failure"),
+        |d| {
+            crate::ui::state::part(
+                t,
+                "home/overview",
+                &d.overview,
+                crate::ui::error::failure_action(t, "home/overview/failure"),
+                |o| loaded(t, s, o),
+            )
+        },
+    )
 }
 
 fn copied(s: &State, key: &str) -> bool {
@@ -350,7 +363,12 @@ pub(crate) fn copy_button(t: &Tokens, s: &State, key: &str, fix: &Fix, primary: 
     } else {
         "Copy command"
     };
-    console::button(t, key, label, primary)
+    let button = if primary {
+        crate::ui::button::screen_primary(t, key, label).build()
+    } else {
+        console::button(t, key, label)
+    };
+    button
         .label(format!("{label}: {}", fix.label))
         .on_press(copier(key, fix.command.clone()))
 }
@@ -359,7 +377,7 @@ fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
 
-fn loaded(t: &Tokens, s: &State, d: &HomeData) -> El {
+fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
     let v = &s.home_view;
     let blocks = s.map_blocks();
     let empty = s.map_is_empty();
@@ -644,7 +662,7 @@ fn plate(t: &Tokens, b: &Block, at: [f32; 2], selected: bool, ring: bool) -> El 
         .on_press(move |s: &mut State| s.select_block(index))
         .child(
             text(b.label.clone())
-                .font(ty::LABEL)
+                .font(ty::ROW)
                 .color(t.text)
                 .truncate()
                 .max_w(220.0)
@@ -798,7 +816,7 @@ impl Detail {
     }
 }
 
-fn detail_card(t: &Tokens, b: &Block, d: &HomeData) -> Detail {
+fn detail_card(t: &Tokens, b: &Block, d: &Overview) -> Detail {
     let _ = d;
     let (tt, h) = (*t, b.height);
     let wire = console::inset(t)
@@ -929,12 +947,11 @@ struct Status {
     rows: El,
 }
 
-fn status_card(t: &Tokens, s: &State, d: &HomeData) -> Status {
+fn status_card(t: &Tokens, s: &State, d: &Overview) -> Status {
     let status = &d.status;
-    let tone = match status.headline {
-        Headline::Working => t.ok,
-        Headline::Empty => t.muted,
-        Headline::NotWorking | Headline::Error | Headline::EngineTooOld => t.bad,
+    let tone = match (status.headline, status.tone) {
+        (Headline::Empty, _) | (_, None) => t.muted,
+        (_, Some(tone)) => crate::ui::state::tone_color(t, tone),
     };
     let first = row()
         .gap(8.0)
@@ -972,7 +989,7 @@ fn status_card(t: &Tokens, s: &State, d: &HomeData) -> Status {
     Status { rows }
 }
 
-fn coverage_panel(t: &Tokens, s: &State, d: &HomeData, collapsed: bool) -> El {
+fn coverage_panel(t: &Tokens, s: &State, d: &Overview, collapsed: bool) -> El {
     let lead = |dot: f32, gap: f32, words: &str| match d.percent {
         Some(p) => row()
             .key("home/lead")
@@ -1022,7 +1039,7 @@ fn coverage_panel(t: &Tokens, s: &State, d: &HomeData, collapsed: bool) -> El {
     if !d.not_measured.is_empty() {
         details = details.child(
             text(format!("Not measured: {}", d.not_measured.join(", ")))
-                .font(ty::LABEL)
+                .font(ty::ROW)
                 .color(t.muted),
         );
     }
@@ -1052,19 +1069,14 @@ fn coverage_panel(t: &Tokens, s: &State, d: &HomeData, collapsed: bool) -> El {
             .child(details));
     }
     let open = s.home_view.coverage_open;
-    let show = console::button(
-        t,
-        "home/coverage/show",
-        if open { "Hide" } else { "Show" },
-        false,
-    )
-    .label(if open {
-        "Hide the coverage field"
-    } else {
-        "Show the coverage field"
-    })
-    .h(24.0)
-    .on_press(|s: &mut State| s.home_view.coverage_open = !s.home_view.coverage_open);
+    let show = console::button(t, "home/coverage/show", if open { "Hide" } else { "Show" })
+        .label(if open {
+            "Hide the coverage field"
+        } else {
+            "Show the coverage field"
+        })
+        .h(24.0)
+        .on_press(|s: &mut State| s.home_view.coverage_open = !s.home_view.coverage_open);
     let bar = console::floating_card(t)
         .key("home/coverage")
         .h(36.0)
@@ -1108,7 +1120,7 @@ const STAT: TextStyle = TextStyle {
 
 const CARD_H: f32 = 112.0;
 
-fn tab_strip(t: &Tokens, s: &State, d: &HomeData) -> El {
+fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
     let chosen = s.home_tab();
     let n = d.needs.len();
     let items: Vec<Item> = Tab::ALL
@@ -1147,7 +1159,10 @@ fn tab_strip(t: &Tokens, s: &State, d: &HomeData) -> El {
         Tab::NeedsYou => needs_cards(t, s, d),
         Tab::ThisWeek => week_cards(t, s, d),
         Tab::StartBlock => start_block_cards(t, d),
-        Tab::Hooks => hooks_cards(t, s, &d.settings.agents),
+        Tab::Hooks => match s.home_data().and_then(|h| h.settings()) {
+            Some(st) => hooks_cards(t, s, &st.agents),
+            None => Vec::new(),
+        },
     };
     let strip = row()
         .key("home/cards")
@@ -1194,7 +1209,7 @@ fn card(t: &Tokens, key: impl Into<String>, width: f32) -> El {
         .gap(6.0)
 }
 
-fn needs_cards(t: &Tokens, s: &State, d: &HomeData) -> Vec<El> {
+fn needs_cards(t: &Tokens, s: &State, d: &Overview) -> Vec<El> {
     if d.needs.is_empty() {
         let bar = |w: f32| el().w(w).h(6.0).fill(t.tick_unlit);
         return vec![
@@ -1225,7 +1240,7 @@ fn need_card(t: &Tokens, s: &State, need: &Need) -> El {
     c
 }
 
-fn week_cards(t: &Tokens, s: &State, d: &HomeData) -> Vec<El> {
+fn week_cards(t: &Tokens, s: &State, d: &Overview) -> Vec<El> {
     let w = d.week;
     let count = |key: &str, name: &str, n: usize| {
         card(t, key.to_owned(), 120.0)
@@ -1270,7 +1285,7 @@ fn week_cards(t: &Tokens, s: &State, d: &HomeData) -> Vec<El> {
     ]
 }
 
-fn start_block_cards(t: &Tokens, d: &HomeData) -> Vec<El> {
+fn start_block_cards(t: &Tokens, d: &Overview) -> Vec<El> {
     let Some(b) = d.start_block else {
         return vec![
             card(t, "start-block/none", 300.0)

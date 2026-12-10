@@ -106,11 +106,12 @@ fn state(w: &World, person: Person) -> State {
         &w.home,
         &dirs,
         time::macros::datetime!(2026-12-10 12:00 UTC),
-    );
+    )
+    .unwrap();
     let mut s = State {
         section: Section::Settings,
         pane: Pane::Instincts,
-        data: Some(data),
+        data: cyber_app::ui::state::Loadable::Ready(data),
         home: w.home.clone(),
         dirs,
         person,
@@ -284,7 +285,14 @@ fn with_the_holdout_off_the_warning_goes_and_the_command_turns_it_on() {
 fn each_skill_shows_its_source_who_sees_it_and_the_four_values() {
     let w = world(Some("2.1.340"));
     let rt = runtime(state(&w, Person::present()));
-    let rows = &rt.state.data.as_ref().unwrap().settings.instincts.skills;
+    let rows = &rt
+        .state
+        .home_data()
+        .unwrap()
+        .settings()
+        .unwrap()
+        .instincts
+        .skills;
     let control = |name: &str| {
         rows.iter()
             .find(|r| r.name == name)
@@ -482,7 +490,14 @@ fn pressing_the_switch_opens_a_sheet_and_only_its_confirm_button_writes() {
         has_name(&rt, "Undo the last switch of design"),
         "and so does the row"
     );
-    let rows = &rt.state.data.as_ref().unwrap().settings.instincts.skills;
+    let rows = &rt
+        .state
+        .home_data()
+        .unwrap()
+        .settings()
+        .unwrap()
+        .instincts
+        .skills;
     assert_eq!(
         rows.iter().find(|r| r.name == "design").unwrap().control,
         Control::Switch { on: false }

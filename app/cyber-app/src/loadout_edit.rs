@@ -6,8 +6,6 @@ use cyber_core::packs::escape_block;
 use rune::TextEdit;
 use time::OffsetDateTime;
 
-use std::sync::Arc;
-
 use crate::State;
 use crate::loadout::{self, ChipRow, grouped};
 use crate::ui::toast::{Toast, Undo};
@@ -457,7 +455,7 @@ pub struct Confirm {
 
 impl State {
     pub fn board(&self) -> Vec<ChipRow> {
-        let Some(data) = self.data.as_ref().map(|d| &d.loadout) else {
+        let Some(data) = self.home_data().and_then(|d| d.loadout()) else {
             return Vec::new();
         };
         loadout::board(data, &self.editors)
@@ -498,7 +496,7 @@ impl State {
     }
 
     pub fn sync_editors(&mut self) {
-        let Some(data) = self.data.as_ref().map(|d| &d.loadout) else {
+        let Some(data) = self.home_data().and_then(|d| d.loadout()) else {
             return;
         };
         if !data.on {
@@ -525,8 +523,8 @@ impl State {
     }
 
     pub fn reload_loadout(&mut self) {
-        if let Some(d) = self.data.as_mut() {
-            d.loadout = loadout::load(&self.home);
+        if let Some(d) = self.data.data_mut() {
+            d.loadout = Ok(loadout::load(&self.home));
         }
         self.sync_editors();
     }
@@ -739,13 +737,7 @@ impl State {
 }
 
 fn chip_undo(name: String) -> Undo {
-    Undo {
-        label: format!("the last save of {name}"),
-        before: String::new(),
-        after: String::new(),
-        read: Arc::new(|_: &State| String::new()),
-        apply: Arc::new(move |s: &mut State, _: &str| s.open_undo_sheet(&name)),
-    }
+    Undo::sheet(move |s: &mut State| s.open_undo_sheet(&name))
 }
 
 impl Editor {

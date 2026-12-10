@@ -97,10 +97,13 @@ fn loading_each_screen_leaves_the_home_as_it_was() {
         "nothing is recorded yet"
     );
 
-    let loaded = data::load(&home, &dirs, datetime!(2026-12-09 12:00 UTC));
-    assert!(loaded.eligible <= 1, "the scratch home was read");
+    let loaded = data::load(&home, &dirs, datetime!(2026-12-09 12:00 UTC)).unwrap();
+    assert!(
+        loaded.overview().unwrap().eligible <= 1,
+        "the scratch home was read"
+    );
 
-    assert!(!loaded.settings.dream_at.is_empty());
+    assert!(!loaded.settings().unwrap().dream_at.is_empty());
     assert!(cyber_app::settings::dir_size(&home).is_some());
     assert!(cyber_app::settings::free_bytes(&home).is_some());
 

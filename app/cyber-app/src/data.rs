@@ -13,6 +13,7 @@ use time::{Date, Duration, OffsetDateTime};
 use crate::loadout::LoadoutData;
 use crate::settings::SettingsData;
 use crate::ui::coverage::Day;
+use crate::ui::error::{AppError, ErrorCode, classify_dream, present};
 
 pub const WINDOW_DAYS: i64 = 14;
 
@@ -23,8 +24,7 @@ pub const DEFAULT_DREAM_AT: &str = "03:30";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Headline {
-    EngineTooOld,
-    Error,
+    Problem,
     NotWorking,
     Working,
     Empty,
@@ -39,6 +39,7 @@ pub struct Fix {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     pub headline: Headline,
+    pub tone: Option<Tone>,
     pub first: String,
     pub second: String,
     pub fix: Option<Fix>,
@@ -89,6 +90,39 @@ pub struct Hooks {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct HomeData {
+    pub overview: Result<Overview, AppError>,
+    pub settings: Result<SettingsData, AppError>,
+    pub loadout: Result<LoadoutData, AppError>,
+}
+
+impl HomeData {
+    pub fn of(overview: Overview) -> HomeData {
+        HomeData {
+            overview: Ok(overview),
+            settings: Ok(SettingsData::default()),
+            loadout: Ok(LoadoutData::default()),
+        }
+    }
+
+    pub fn overview(&self) -> Option<&Overview> {
+        self.overview.as_ref().ok()
+    }
+
+    pub fn settings(&self) -> Option<&SettingsData> {
+        self.settings.as_ref().ok()
+    }
+
+    pub fn loadout(&self) -> Option<&LoadoutData> {
+        self.loadout.as_ref().ok()
+    }
+
+    pub fn loadout_mut(&mut self) -> Option<&mut LoadoutData> {
+        self.loadout.as_mut().ok()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Overview {
     pub status: Status,
     pub days: Vec<Day>,
     pub today: usize,
@@ -108,32 +142,45 @@ pub struct HomeData {
     pub hooks: Hooks,
     pub not_measured_why: Option<String>,
     pub dream_at: String,
-    pub settings: SettingsData,
-    pub loadout: LoadoutData,
 }
 
-impl HomeData {
+impl Overview {
     pub fn needs_you(&self) -> bool {
         !self.needs.is_empty()
     }
 }
 
-pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> HomeData {
+pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> Result<HomeData, AppError> {
     let format = config::home_format(home);
+    if format.format > config::HOME_FORMAT {
+        return Err(AppError::new(
+            ErrorCode::AppTooOld {
+                by: format.engine.clone(),
+            },
+            format!(
+                "format.json says format {}, written by {}; this app reads format {}.",
+                format.format,
+                format.engine.as_deref().unwrap_or("a newer Cyber"),
+                config::HOME_FORMAT
+            ),
+        ));
+    }
     let cfg = match Config::load_quiet_in(home) {
-        Ok(cfg) => Ok(cfg),
-        Err(Error::NotSetUp(_)) => Err(None),
-        Err(e) => Err(Some(e.to_string())),
+        Ok(cfg) => Some(cfg),
+        Err(Error::NotSetUp(_)) => None,
+        Err(e) => return Err(AppError::new(ErrorCode::ConfigUnreadable, e.to_string())),
     };
-    let setup = match &cfg {
-        Ok(cfg) => cfg.clone(),
-        Err(_) => Config::defaults_in(home),
-    };
+    let set_up = cfg.is_some();
+    let setup = cfg.unwrap_or_else(|| Config::defaults_in(home));
     let index = Index::open_read_only(home);
-    let index_error = match &index {
-        Err(Error::MissingIndex) | Ok(_) => None,
-        Err(e) => Some(format!("The index can't be opened: {e}")),
-    };
+    if let Err(e) = &index
+        && !matches!(e, Error::MissingIndex)
+    {
+        return Err(AppError::new(
+            ErrorCode::IndexUnreadable,
+            format!("The index can't be opened: {e}"),
+        ));
+    }
     let measure = coverage::measure(
         &setup,
         index.as_ref().ok(),
@@ -154,8 +201,13 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> HomeData {
         .and_then(|w| cyber_core::dream::report::newest(w).ok().flatten())
         .filter(|r| r.failed)
         .map(|r| {
-            r.error
-                .unwrap_or_else(|| "the last dreaming run failed".to_owned())
+            let at = std::fs::metadata(&r.path)
+                .and_then(|m| m.modified())
+                .map_or(now, OffsetDateTime::from);
+            let message = r
+                .error
+                .unwrap_or_else(|| "the last dreaming run failed".to_owned());
+            classify_dream(&message, at)
         });
     let runs = hook_log::read(
         home,
@@ -170,15 +222,12 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> HomeData {
     );
     let lessons = lessons::list(home).unwrap_or_default();
     let settings = crate::settings::load(&cov, &setup, dirs, now);
-    let mut data = Inputs {
+    let overview = Inputs {
         now,
         cov: &cov,
         absent,
-        set_up: cfg.is_ok() || !matches!(cfg, Err(None)),
-        config_error: cfg.as_ref().err().cloned().flatten(),
-        index_error,
+        set_up,
         dream_failed,
-        engine_too_old: (format.format > config::HOME_FORMAT).then(|| format.engine.clone()),
         auto_keep: setup.remember.auto_keep,
         dream_at: if setup.dream_at.is_empty() {
             DEFAULT_DREAM_AT.to_owned()
@@ -190,9 +239,11 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> HomeData {
         lessons: &lessons,
     }
     .build();
-    data.settings = settings;
-    data.loadout = crate::loadout::load(home);
-    data
+    Ok(HomeData {
+        overview: Ok(overview),
+        settings: Ok(settings),
+        loadout: Ok(crate::loadout::load(home)),
+    })
 }
 
 pub struct Inputs<'a> {
@@ -200,10 +251,7 @@ pub struct Inputs<'a> {
     pub cov: &'a Coverage,
     pub absent: Option<Absent>,
     pub set_up: bool,
-    pub config_error: Option<String>,
-    pub index_error: Option<String>,
-    pub dream_failed: Option<String>,
-    pub engine_too_old: Option<Option<String>>,
+    pub dream_failed: Option<AppError>,
     pub auto_keep: bool,
     pub dream_at: String,
     pub budget: usize,
@@ -211,8 +259,20 @@ pub struct Inputs<'a> {
     pub lessons: &'a [Lesson],
 }
 
+pub fn next_dream(now: OffsetDateTime, dream_at: &str) -> Option<OffsetDateTime> {
+    let (h, m) = dream_at.split_once(':')?;
+    let time = time::Time::from_hms(h.parse().ok()?, m.parse().ok()?, 0).ok()?;
+    let local = now.to_offset(local_offset_at(now));
+    let today = local.replace_time(time);
+    Some(if today > local {
+        today
+    } else {
+        today + Duration::days(1)
+    })
+}
+
 impl Inputs<'_> {
-    pub fn build(self) -> HomeData {
+    pub fn build(self) -> Overview {
         let today_date = local_date(self.now);
         let kept_days: Vec<Date> = self
             .lessons
@@ -262,7 +322,7 @@ impl Inputs<'_> {
             .filter(|r| r.event == Event::Start && r.outcome == Outcome::Delivered && r.bytes > 0)
             .map(|r| r.bytes)
             .max();
-        HomeData {
+        Overview {
             status,
             today: days.len() - 1,
             days,
@@ -285,8 +345,6 @@ impl Inputs<'_> {
             hooks,
             not_measured_why: self.absent.map(|a| a.text().to_owned()),
             dream_at: self.dream_at,
-            settings: SettingsData::default(),
-            loadout: LoadoutData::default(),
         }
     }
 
@@ -294,43 +352,27 @@ impl Inputs<'_> {
         let cov = self.cov;
         let line = |headline, first: &str, second: String, fix| Status {
             headline,
+            tone: Some(match headline {
+                Headline::Working => Tone::Ok,
+                _ => Tone::Bad,
+            }),
             first: first.to_owned(),
             second,
             fix,
         };
-        if let Some(engine) = &self.engine_too_old {
-            let second = match engine {
-                Some(v) => format!("This home was upgraded by Cyber {v}. Update the app."),
-                None => "This home was upgraded by a newer Cyber. Update the app.".to_owned(),
-            };
-            return line(
-                Headline::EngineTooOld,
-                "Cyber needs an update",
-                second,
-                None,
-            );
-        }
-        let error = self
-            .config_error
-            .as_ref()
-            .map(|e| {
-                format!(
-                    "Cyber can't read its configuration: {}",
-                    sentence(&crate::words::plain(e))
-                )
-            })
-            .or_else(|| self.index_error.as_deref().map(crate::words::plain))
-            .or_else(|| {
-                self.dream_failed
-                    .as_ref()
-                    .map(|e| format!("The last nightly run failed: {}", sentence(e)))
+        let problems: Vec<AppError> = self.dream_failed.iter().cloned().collect();
+        if let Some(shown) = present(&problems, self.now, next_dream(self.now, &self.dream_at)) {
+            let fix = shown.action.as_ref().map(|a| Fix {
+                label: a.label.to_owned(),
+                command: "cyber dream".to_owned(),
             });
-        if let Some(error) = error {
-            let fix = Fix {
-                label: "Run cyber doctor".to_owned(),
-                command: "cyber doctor".to_owned(),
+            return Status {
+                headline: Headline::Problem,
+                tone: Some(shown.tone),
+                first: shown.headline,
+                second: shown.sentence,
+                fix,
             };
-            return line(Headline::Error, "Cyber hit a problem", error, Some(fix));
         }
         if !self.set_up {
             return self.empty();
@@ -380,6 +422,7 @@ impl Inputs<'_> {
     fn empty(&self) -> Status {
         Status {
             headline: Headline::Empty,
+            tone: None,
             first: "Nothing learned yet".to_owned(),
             second: format!(
                 "Cyber learns from your sessions; the first nightly run is at {}",
@@ -450,16 +493,6 @@ impl Inputs<'_> {
 
 fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
-}
-
-fn sentence(raw: &str) -> String {
-    let line = raw
-        .lines()
-        .next()
-        .unwrap_or("")
-        .trim()
-        .trim_end_matches('.');
-    format!("{line}.")
 }
 
 pub fn local_date(t: OffsetDateTime) -> Date {
@@ -583,6 +616,7 @@ pub fn home() -> PathBuf {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod tests {
     use super::*;
     use cyber_core::coverage::{AgentRate, Day as CovDay, Rate, RepositoryRate};
@@ -648,10 +682,7 @@ mod tests {
             cov,
             absent: None,
             set_up: true,
-            config_error: None,
-            index_error: None,
             dream_failed: None,
-            engine_too_old: None,
             auto_keep: false,
             dream_at: "03:30".to_owned(),
             budget: 25600,
@@ -689,35 +720,90 @@ mod tests {
     }
 
     #[test]
-    fn the_first_match_wins() {
+    fn a_nightly_failure_comes_before_the_coverage_problem() {
         let cov = measured(100, 50);
         let now = datetime!(2026-12-09 12:00 UTC);
-        let mut i = inputs(&cov, now);
-        i.engine_too_old = Some(Some("0.12.0".to_owned()));
-        i.index_error = Some("The index can't be opened: locked".to_owned());
-        let s = i.build().status;
-        assert_eq!(s.headline, Headline::EngineTooOld);
-        assert_eq!(
-            s.second,
-            "This home was upgraded by Cyber 0.12.0. Update the app."
-        );
-        let mut i = inputs(&cov, now);
-        i.index_error = Some("The index can't be opened: locked".to_owned());
-        assert_eq!(i.build().status.headline, Headline::Error);
         let s = inputs(&cov, now).build().status;
         assert_eq!(s.headline, Headline::NotWorking);
         assert_eq!(s.first, "Cyber is not working");
         assert_eq!(s.second, "50% of 100 sessions got their memory in 14 days.");
+        let mut i = inputs(&cov, now);
+        i.dream_failed = Some(classify_dream("the model exited 1", now));
+        assert_eq!(i.build().status.headline, Headline::Problem);
     }
 
     #[test]
-    fn a_failed_nightly_run_is_an_error_in_one_sentence() {
+    fn a_failed_nightly_run_is_the_error_systems_sentence_and_offers_to_run_again() {
         let cov = measured(100, 100);
-        let mut i = inputs(&cov, datetime!(2026-12-09 12:00 UTC));
-        i.dream_failed = Some("the model exited 1\nsecond line".to_owned());
+        let now = datetime!(2026-12-09 12:00 UTC);
+        let mut i = inputs(&cov, now);
+        i.dream_failed = Some(classify_dream("the model exited 1\nsecond line", now));
         let s = i.build().status;
-        assert_eq!(s.second, "The last nightly run failed: the model exited 1.");
-        assert_eq!(s.fix.map(|f| f.command), Some("cyber doctor".to_owned()));
+        assert_eq!(s.first, "Last night's run failed");
+        assert_eq!(s.tone, Some(Tone::Bad));
+        assert_eq!(
+            s.fix,
+            Some(Fix {
+                label: "Run again".to_owned(),
+                command: "cyber dream".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn a_usage_limit_is_a_warning_that_names_the_reset_and_the_next_run() {
+        let cov = measured(100, 100);
+        let now = datetime!(2026-12-09 12:00 UTC);
+        let mut i = inputs(&cov, now);
+        i.dream_failed = Some(AppError::new(
+            ErrorCode::NightlyUsageLimit {
+                resets: Some(datetime!(2026-12-09 05:00 UTC)),
+            },
+            "limit",
+        ));
+        let s = i.build().status;
+        assert_eq!(s.tone, Some(Tone::Warn));
+        assert!(s.second.starts_with("The limit has reset."), "{}", s.second);
+    }
+
+    #[test]
+    fn the_next_run_is_the_next_time_the_clock_reads_dream_at() {
+        let now = datetime!(2026-12-09 12:00 UTC);
+        let next = next_dream(now, "03:30").unwrap();
+        assert!(next > now && next - now <= Duration::hours(24));
+        assert_eq!(next.hour(), 3);
+        assert_eq!(next_dream(now, "soon"), None);
+    }
+
+    fn a_home_with(format: &str) -> (tempfile::TempDir, AgentDirs) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("format.json"), format).unwrap();
+        (dir, AgentDirs::default())
+    }
+
+    #[test]
+    fn a_home_written_by_a_newer_cyber_fails_the_whole_read_as_app_too_old() {
+        let (dir, dirs) = a_home_with(r#"{"format": 99, "engine": "9.9.9"}"#);
+        let e = load(dir.path(), &dirs, datetime!(2026-12-09 12:00 UTC)).unwrap_err();
+        assert_eq!(
+            e.code,
+            ErrorCode::AppTooOld {
+                by: Some("9.9.9".to_owned())
+            }
+        );
+    }
+
+    #[test]
+    fn a_config_that_does_not_parse_fails_the_whole_read() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("config.toml"), "this is = not [valid").unwrap();
+        let e = load(
+            dir.path(),
+            &AgentDirs::default(),
+            datetime!(2026-12-09 12:00 UTC),
+        )
+        .unwrap_err();
+        assert_eq!(e.code, ErrorCode::ConfigUnreadable);
     }
 
     #[test]
@@ -814,12 +900,6 @@ mod tests {
         let cov = measured(0, 0);
         let h = hooks_chip(&cov);
         assert_eq!((h.with_hook, h.found, h.tone), (0, 0, Tone::Ok));
-    }
-
-    #[test]
-    fn sentences_end_in_one_full_stop() {
-        assert_eq!(sentence("disk full."), "disk full.");
-        assert_eq!(sentence("disk full\nmore"), "disk full.");
     }
 
     #[test]

@@ -16,9 +16,27 @@ fn edit_access<F: for<'a> Fn(&'a mut State) -> Option<&'a mut TextEdit> + 'stati
 }
 
 pub fn screen(t: &Tokens, s: &State) -> El {
-    let Some(data) = s.data.as_ref().map(|d| &d.loadout) else {
-        return skeleton(t, s.skeleton);
-    };
+    crate::ui::state::view(
+        t,
+        "loadout",
+        &s.data,
+        std::time::Instant::now(),
+        || skeleton(t, s.skeleton),
+        |_| el(),
+        crate::ui::error::failure_action(t, "loadout/failure"),
+        |d| {
+            crate::ui::state::part(
+                t,
+                "loadout/data",
+                &d.loadout,
+                crate::ui::error::failure_action(t, "loadout/data/failure"),
+                |data| loaded(t, s, data),
+            )
+        },
+    )
+}
+
+fn loaded(t: &Tokens, s: &State, data: &LoadoutData) -> El {
     let rows = s.board();
     if rows.is_empty() && s.new_chip.is_none() {
         return empty(t, s, data);
@@ -247,7 +265,7 @@ fn file_links(t: &Tokens, c: &ChipRow, folder: &std::path::Path) -> El {
     if c.can_open {
         let open_path = c.path.clone();
         links = links.child(
-            console::button(t, "loadout/open", "Open in editor", false).on_press(
+            console::button(t, "loadout/open", "Open in editor").on_press(
                 move |s: &mut State, tx: &mut Tx| {
                     s.loadout_problem = if crate::loadout::is_regular_file(&open_path) {
                         tx.open_path(&open_path)
@@ -262,7 +280,7 @@ fn file_links(t: &Tokens, c: &ChipRow, folder: &std::path::Path) -> El {
     }
     let folder = folder.to_path_buf();
     links.child(
-        console::button(t, "loadout/finder", "Show in Finder", false).on_press(
+        console::button(t, "loadout/finder", "Show in Finder").on_press(
             move |s: &mut State, tx: &mut Tx| {
                 s.loadout_problem = tx
                     .open_path(&folder)
@@ -332,16 +350,14 @@ fn editor(t: &Tokens, s: &State, c: &ChipRow, ed: &Editor) -> El {
                     row()
                         .gap(8.0)
                         .child(
-                            console::button(t, "loadout/editor/reload", "Reload", false)
+                            console::button(t, "loadout/editor/reload", "Reload")
                                 .on_press(|s: &mut State| s.reload_editor()),
                         )
                         .child(
                             console::button(
                                 t,
                                 "loadout/editor/copy-mine",
-                                "Copy my text",
-                                false,
-                            )
+                                "Copy my text")
                             .on_press(move |tx: &mut Tx| tx.copy(mine.clone())),
                         ),
                 ),
@@ -397,18 +413,20 @@ fn editor(t: &Tokens, s: &State, c: &ChipRow, ed: &Editor) -> El {
     if ed.undo.is_some() && refused.is_none() {
         let undo_name = ed.name.clone();
         buttons = buttons.child(
-            console::button(t, "loadout/editor/undo", "Undo last save", false)
+            console::button(t, "loadout/editor/undo", "Undo last save")
                 .on_press(move |s: &mut State| s.open_undo_sheet(&undo_name)),
         );
     }
     if ed.dirty() || ed.is_new() {
         buttons = buttons.child(
-            console::button(t, "loadout/editor/revert", "Revert", false)
+            console::button(t, "loadout/editor/revert", "Revert")
                 .on_press(|s: &mut State| s.revert()),
         );
     }
-    let mut save =
-        console::button_enabled(t, "loadout/editor/save", "Save ⌘S", true, can_save).label("Save");
+    let mut save = crate::ui::button::screen_primary(t, "loadout/editor/save", "Save ⌘S")
+        .enabled(can_save)
+        .build()
+        .label("Save");
     if can_save {
         save = save.on_press(|s: &mut State| s.open_save_sheet());
     }
@@ -504,7 +522,9 @@ fn new_chip_form(t: &Tokens, s: &State, new: &NewChip) -> El {
         state_row = state_row.child(el().size(6.0, 6.0).radius(3.0).fill(d));
     }
     state_row = state_row.child(text(line).font(ty::BODY).color(t.muted).wrap());
-    let mut start = console::button_enabled(t, "loadout/new/start", "Start chip", true, ready);
+    let mut start = crate::ui::button::screen_primary(t, "loadout/new/start", "Start chip")
+        .enabled(ready)
+        .build();
     if ready {
         start = start.on_press(|s: &mut State| s.submit_new_chip());
     }
@@ -536,7 +556,7 @@ fn new_chip_form(t: &Tokens, s: &State, new: &NewChip) -> El {
                 .gap(8.0)
                 .child(el().grow(1.0))
                 .child(
-                    console::button(t, "loadout/new/cancel", "Cancel", false)
+                    console::button(t, "loadout/new/cancel", "Cancel")
                         .on_press(|s: &mut State| s.cancel_new_chip()),
                 )
                 .child(start),
@@ -585,7 +605,7 @@ fn limit(
         value = value.child(el().size(6.0, 6.0).radius(3.0).fill(d));
     }
     if !word.is_empty() {
-        value = value.child(text(word.to_owned()).font(ty::LABEL).color(t.muted));
+        value = value.child(text(word.to_owned()).font(ty::ROW).color(t.muted));
     }
     col()
         .key(key.to_owned())
@@ -615,7 +635,7 @@ fn empty(t: &Tokens, s: &State, data: &LoadoutData) -> El {
                     .size(22.0, 22.0)
                     .center()
                     .border(1.0, t.edge)
-                    .child(text(letter.to_string()).font(ty::LABEL).color(t.faint)),
+                    .child(text(letter.to_string()).font(ty::ROW).color(t.faint)),
             )
             .child(text(name.to_owned()).font(ty::BODY).color(t.faint))
     };
@@ -658,7 +678,8 @@ fn empty(t: &Tokens, s: &State, data: &LoadoutData) -> El {
 }
 
 fn new_chip_button(t: &Tokens) -> El {
-    console::button(t, "loadout/empty/new", "New chip", true)
+    crate::ui::button::screen_primary(t, "loadout/empty/new", "New chip")
+        .build()
         .on_press(|s: &mut State| s.start_new_chip())
 }
 

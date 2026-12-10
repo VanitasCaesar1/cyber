@@ -1,4 +1,4 @@
-use cyber_app::data::{Fix, HomeData, Inputs, Need};
+use cyber_app::data::{Fix, HomeData, Inputs, Need, Overview};
 use cyber_app::home::Tab;
 use cyber_app::{State, view};
 use cyber_core::config::Config;
@@ -48,16 +48,13 @@ fn working() -> Coverage {
     c
 }
 
-fn data(cov: &Coverage, set_up: bool) -> HomeData {
+fn data(cov: &Coverage, set_up: bool) -> Overview {
     Inputs {
         now: datetime!(2026-12-09 12:00 UTC),
         cov,
         absent: None,
         set_up,
-        config_error: None,
-        index_error: None,
         dream_failed: None,
-        engine_too_old: None,
         auto_keep: false,
         dream_at: "03:30".into(),
         budget: 25600,
@@ -67,9 +64,12 @@ fn data(cov: &Coverage, set_up: bool) -> HomeData {
     .build()
 }
 
-fn runtime(data: Option<HomeData>, dark: bool) -> Runtime<State> {
+fn runtime(data: Option<Overview>, dark: bool) -> Runtime<State> {
+    let (data, paused) = waiting(data, HomeData::of);
     let state = State {
         data,
+        paused,
+        skeleton: paused,
         home: "/nonexistent-cyber-home".into(),
         dirs: AgentDirs::default(),
         ..State::default()
@@ -81,6 +81,21 @@ fn runtime(data: Option<HomeData>, dark: bool) -> Runtime<State> {
     let mut rt = Runtime::new(state, view, (1100.0, 720.0), env);
     rt.frame(0.0);
     rt
+}
+
+fn waiting<T>(
+    d: Option<T>,
+    f: impl Fn(T) -> HomeData,
+) -> (cyber_app::ui::state::Loadable<HomeData>, bool) {
+    match d {
+        Some(d) => (cyber_app::ui::state::Loadable::Ready(f(d)), false),
+        None => (
+            cyber_app::ui::state::Loadable::Loading {
+                since: std::time::Instant::now() - std::time::Duration::from_secs(1),
+            },
+            true,
+        ),
+    }
 }
 
 fn nodes(tree: &Value) -> Vec<&Value> {
@@ -299,7 +314,7 @@ fn a_home_that_is_not_there_loads_as_a_new_install() {
         ..State::default()
     };
     s.load_now();
-    let d = s.data.expect("loaded");
+    let d = s.overview().expect("loaded");
     assert_eq!(d.status.first, "Nothing learned yet");
     assert!(d.needs.is_empty());
     assert_eq!(d.days.len(), 14);
@@ -321,9 +336,12 @@ fn repositories(n: usize) -> Coverage {
     c
 }
 
-fn runtime_at(data: Option<HomeData>, size: (f32, f32)) -> Runtime<State> {
+fn runtime_at(data: Option<Overview>, size: (f32, f32)) -> Runtime<State> {
+    let (data, paused) = waiting(data, HomeData::of);
     let state = State {
         data,
+        paused,
+        skeleton: paused,
         home: "/nonexistent-cyber-home".into(),
         dirs: AgentDirs::default(),
         ..State::default()
@@ -412,8 +430,7 @@ fn the_map_has_one_block_per_repository_and_nothing_else() {
 fn the_empty_state_is_there_only_under_working_or_empty() {
     use cyber_app::data::Headline;
     for headline in [
-        Headline::EngineTooOld,
-        Headline::Error,
+        Headline::Problem,
         Headline::NotWorking,
         Headline::Working,
         Headline::Empty,

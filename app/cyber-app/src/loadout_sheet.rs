@@ -4,6 +4,7 @@ use crate::State;
 use crate::loadout_edit::{Confirm, Sheet};
 use crate::skill_edit;
 use crate::tokens::Tokens;
+use crate::ui::button::Tier;
 use crate::ui::console::{self, Label};
 use crate::ui::ty;
 
@@ -217,13 +218,13 @@ fn diff_block(t: &Tokens, diff: &str) -> El {
 
 fn footer<'a>(t: &Tokens, s: &State, c: &Confirm, modal: console::Modal<'a>) -> console::Modal<'a> {
     let cancel = |label: &str| {
-        console::button(t, "chip-sheet/cancel", label, false)
+        console::button(t, "chip-sheet/cancel", label)
             .autofocus()
             .press_on_return()
             .on_press(|s: &mut State| s.close_sheet())
     };
     if c.refused {
-        return modal.person_only(cancel("Close"), None);
+        return modal.person_only(cancel("Close"), None, Tier::Secondary);
     }
     let (label, key) = match &c.sheet {
         Sheet::Save(_) => ("Write chip", "chip-sheet/confirm"),
@@ -238,7 +239,9 @@ fn footer<'a>(t: &Tokens, s: &State, c: &Confirm, modal: console::Modal<'a>) -> 
         Sheet::SkillUndo(_) => ("Put back skill", "chip-sheet/confirm"),
     };
     let can = s.person.why_not().is_none();
-    let mut confirm = console::button_enabled(t, key, label, true, can);
+    let mut confirm = crate::ui::button::screen_primary(t, key, label)
+        .enabled(can)
+        .build();
     if can {
         confirm = match &c.sheet {
             Sheet::Save(_) => confirm.on_press(|s: &mut State| s.confirm_save()),
@@ -247,5 +250,5 @@ fn footer<'a>(t: &Tokens, s: &State, c: &Confirm, modal: console::Modal<'a>) -> 
             Sheet::SkillUndo(_) => confirm.on_press(|s: &mut State| s.confirm_skill_undo()),
         };
     }
-    modal.person_only(cancel("Cancel"), Some(confirm))
+    modal.person_only(cancel("Cancel"), Some(confirm), Tier::Secondary)
 }

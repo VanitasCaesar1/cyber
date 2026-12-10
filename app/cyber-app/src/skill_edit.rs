@@ -200,8 +200,8 @@ impl State {
     pub fn reload_skills(&mut self) {
         let dirs = self.dirs.clone();
         let home = self.home.clone();
-        if let Some(d) = self.data.as_mut() {
-            d.settings.instincts.refresh_skills(&home, &dirs);
+        if let Some(Ok(settings)) = self.data.data_mut().map(|d| &mut d.settings) {
+            settings.instincts.refresh_skills(&home, &dirs);
         }
     }
 
@@ -320,15 +320,9 @@ impl State {
     fn push_skill_toast(&mut self, title: String, detail: String, undo_profile: Option<String>) {
         match undo_profile {
             Some(profile) => {
-                let entry = crate::ui::toast::Undo {
-                    label: "the skill switch".to_owned(),
-                    before: String::new(),
-                    after: String::new(),
-                    read: std::sync::Arc::new(|_: &State| String::new()),
-                    apply: std::sync::Arc::new(move |s: &mut State, _: &str| {
-                        s.open_skill_undo_sheet(&profile);
-                    }),
-                };
+                let entry = crate::ui::toast::Undo::sheet(move |s: &mut State| {
+                    s.open_skill_undo_sheet(&profile);
+                });
                 self.toast(crate::ui::toast::Toast::undo(title, entry).detail(detail));
             }
             None => self.toast(crate::ui::toast::Toast::info(title).detail(detail)),

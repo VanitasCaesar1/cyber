@@ -617,7 +617,7 @@ pub fn blocks_shape(
                 true,
                 1.5,
                 LineCap::Butt,
-                t.bad,
+                crate::ui::state::tone_color(t, crate::data::Tone::Bad),
             );
         }
         if look.selected == Some(i) && look.focused {

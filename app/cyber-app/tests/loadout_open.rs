@@ -15,12 +15,13 @@ fn runtime(loadout: LoadoutData) -> Runtime<State> {
         std::path::Path::new("/nonexistent-cyber-home"),
         &AgentDirs::default(),
         time::macros::datetime!(2026-12-09 12:00 UTC),
-    );
-    d.loadout = loadout;
+    )
+    .unwrap();
+    d.loadout = Ok(loadout);
     let data: HomeData = d;
     let state = State {
         section: Section::Loadout,
-        data: Some(data),
+        data: cyber_app::ui::state::Loadable::Ready(data),
         home: "/nonexistent-cyber-home".into(),
         dirs: AgentDirs::default(),
         ..State::default()

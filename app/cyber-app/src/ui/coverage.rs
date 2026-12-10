@@ -123,8 +123,13 @@ fn drawing(t: &Tokens, days: &[Day], today: Option<usize>) -> rune::El {
                         t.tick_lit,
                     );
                 } else {
-                    shape =
-                        shape.stroke_with(ring(c, d / 2.0 + 0.5), true, 1.6, LineCap::Round, t.bad);
+                    shape = shape.stroke_with(
+                        ring(c, d / 2.0 + 0.5),
+                        true,
+                        1.6,
+                        LineCap::Round,
+                        crate::ui::state::tone_color(&t, crate::data::Tone::Bad),
+                    );
                 }
             }
             if day.kept_rule {
@@ -135,7 +140,7 @@ fn drawing(t: &Tokens, days: &[Day], today: Option<usize>) -> rune::El {
                         true,
                         1.2,
                         LineCap::Round,
-                        t.bright.alpha(0.55),
+                        crate::tokens::faded(t.bright, 0.55),
                     )
                     .rounded_rect(
                         [c[0] - d * 0.45, c[1] - d * 0.45, d * 0.9, d * 0.9],

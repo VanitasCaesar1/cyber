@@ -66,7 +66,7 @@ impl From<&String> for Label {
 
 pub fn panel(t: &Tokens) -> El {
     col()
-        .padding(16.0)
+        .padding(space::L)
         .gap(10.0)
         .fill(t.frame)
         .border(1.0, t.edge)
@@ -81,17 +81,17 @@ pub fn titled_panel(t: &Tokens, key: &str, title: &str, body: El) -> El {
             row()
                 .w_full()
                 .h(36.0)
-                .px(16.0)
+                .px(space::L)
                 .center_y()
                 .child(panel_title(t, title, None, false)),
         )
         .child(el().w_full().h(1.0).fill(t.edge).a11y_hidden())
-        .child(body.padding(16.0))
+        .child(body.padding(space::L))
 }
 
 pub fn inset(t: &Tokens) -> El {
     col()
-        .padding(12.0)
+        .padding(space::M)
         .gap(6.0)
         .fill(t.well)
         .border(1.0, t.edge)
@@ -165,15 +165,23 @@ pub fn brackets_around(t: &Tokens, e: El, placement: Bracket) -> El {
 }
 
 pub fn pill(t: &Tokens, label: impl Into<Label>, dot: Option<Color>) -> El {
+    pill_with(
+        t,
+        label,
+        dot.map(|c| el().size(6.0, 6.0).radius(3.0).fill(c).a11y_hidden()),
+    )
+}
+
+pub fn pill_with(t: &Tokens, label: impl Into<Label>, dot: Option<El>) -> El {
     let label = label.into();
     let mut r = row()
         .h(20.0)
-        .px(8.0)
+        .px(space::S)
         .gap(6.0)
         .center_y()
         .border(1.0, t.edge_strong);
-    if let Some(c) = dot {
-        r = r.child(el().size(6.0, 6.0).radius(3.0).fill(c).a11y_hidden());
+    if let Some(d) = dot {
+        r = r.child(d);
     }
     r.child(
         text(label.shown())
@@ -189,7 +197,7 @@ pub fn count_pill(t: &Tokens, n: usize) -> El {
         .key("count")
         .min_w(16.0)
         .h(16.0)
-        .px(4.0)
+        .px(space::XS)
         .center()
         .fill(t.bright)
         .child(
@@ -201,32 +209,18 @@ pub fn count_pill(t: &Tokens, n: usize) -> El {
         .label(format!("{n} waiting"))
 }
 
-pub fn button(t: &Tokens, key: &str, label: impl Into<Label>, primary: bool) -> El {
-    Button::new(t, key, label, tier_of(primary)).build()
+pub fn button(t: &Tokens, key: &str, label: impl Into<Label>) -> El {
+    Button::new(t, key, label, Tier::Secondary).build()
 }
 
-pub fn button_enabled(
-    t: &Tokens,
-    key: &str,
-    label: impl Into<Label>,
-    primary: bool,
-    enabled: bool,
-) -> El {
-    Button::new(t, key, label, tier_of(primary))
+pub fn button_enabled(t: &Tokens, key: &str, label: impl Into<Label>, enabled: bool) -> El {
+    Button::new(t, key, label, Tier::Secondary)
         .enabled(enabled)
         .build()
 }
 
-pub fn button_out(t: &Tokens, key: &str, label: impl Into<Label>, primary: bool) -> El {
-    Button::new(t, key, label, tier_of(primary)).out().build()
-}
-
-fn tier_of(primary: bool) -> Tier {
-    if primary {
-        Tier::Primary
-    } else {
-        Tier::Secondary
-    }
+pub fn button_out(t: &Tokens, key: &str, label: impl Into<Label>) -> El {
+    Button::new(t, key, label, Tier::Secondary).out().build()
 }
 
 pub fn rail_button(t: &Tokens, key: &str, name: &str, tip: &str, glyph: El, count: usize) -> El {
@@ -368,7 +362,7 @@ pub fn meter_row(t: &Tokens, key: &str, name: &str, number: &str, ticks: Ticks) 
                 .a11y_hidden(),
         );
     if ticks.over {
-        r = r.child(el().size(6.0, 6.0).radius(3.0).fill(t.warn).a11y_hidden());
+        r = r.child(super::state::dot(t, crate::data::Tone::Warn));
     }
     r
 }
@@ -471,7 +465,7 @@ pub fn tab_list<S: 'static>(
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .a11y_hidden();
                 tab.h(height)
-                    .fill(if sel { t.frame } else { Color::TRANSPARENT })
+                    .fill(if sel { t.frame } else { crate::tokens::CLEAR })
                     .hover_fill(t.raised)
                     .press_fill(t.edge)
                     .child(cut)
@@ -500,7 +494,7 @@ pub const SWITCH_KNOB: f32 = 12.0;
 pub fn square_switch(t: &Tokens, key: &str, label: &str, on: bool, enabled: bool) -> El {
     let (w, h) = SWITCH_TRACK;
     let (fill, knob, edge) = match (enabled, on) {
-        (false, _) => (Color::TRANSPARENT, t.faint, t.edge),
+        (false, _) => (crate::tokens::CLEAR, t.faint, t.edge),
         (true, true) => (t.bright, t.bright_ink, t.bright),
         (true, false) => (t.well, t.muted, t.edge_strong),
     };
@@ -528,7 +522,7 @@ pub fn square_switch(t: &Tokens, key: &str, label: &str, on: bool, enabled: bool
         .checked(on)
         .hit()
         .h(28.0)
-        .gap(8.0)
+        .gap(space::S)
         .center_y()
         .child(
             el().key(format!("{key}/track"))
@@ -578,6 +572,7 @@ pub struct Modal<'a> {
     at_top: bool,
     no_body: bool,
     person_only: bool,
+    primary: Option<El>,
 }
 
 pub const SCRIM_ALPHA: f32 = 0.78;
@@ -599,6 +594,7 @@ impl<'a> Modal<'a> {
             at_top: false,
             no_body: false,
             person_only: false,
+            primary: None,
         }
     }
 
@@ -632,11 +628,23 @@ impl<'a> Modal<'a> {
         self
     }
 
-    pub fn person_only(mut self, cancel: El, confirm: Option<El>) -> Modal<'a> {
-        let mut footer = row().gap(space::S).child(cancel);
-        if let Some(confirm) = confirm {
-            footer = footer.child(confirm);
-        }
+    pub fn primary(mut self, primary: El) -> Modal<'a> {
+        self.primary = Some(primary.press_on_return());
+        self
+    }
+
+    pub fn person_only(mut self, cancel: El, confirm: Option<El>, tier: Tier) -> Modal<'a> {
+        let cancel = cancel.autofocus().press_on_return();
+        let footer = match confirm {
+            Some(confirm) if tier == Tier::Destructive => row()
+                .w_full()
+                .gap(space::S)
+                .child(confirm)
+                .child(el().grow(1.0))
+                .child(cancel),
+            Some(confirm) => row().gap(space::S).child(cancel).child(confirm),
+            None => row().gap(space::S).child(cancel),
+        };
         self.person_only = true;
         self.footer = Some(footer);
         self
@@ -672,11 +680,11 @@ impl<'a> Modal<'a> {
                         .key(format!("{}-title", self.key))
                         .w_full()
                         .h(40.0)
-                        .px(16.0)
+                        .px(space::L)
                         .center_y()
                         .child(
                             text(title.shown())
-                                .font(ty::LABEL)
+                                .font(ty::TITLE)
                                 .color(t.text)
                                 .truncate()
                                 .role("heading")
@@ -698,14 +706,19 @@ impl<'a> Modal<'a> {
             .shrink()
             .min_h(0.0)
             .scroll(ScrollSpec::default())
-            .child(col().w_full().padding(16.0).child(self.body));
+            .child(col().w_full().padding(space::L).child(self.body));
         if !self.no_body {
             card = match self.height {
                 ModalHeight::Fit => card.child(body),
                 ModalHeight::Fixed(h) => card.h(h).child(body.grow(1.0)),
             };
         }
-        if let Some(footer) = self.footer {
+        let footer = match (self.footer, self.primary) {
+            (Some(rest), Some(primary)) => Some(row().gap(space::S).child(rest).child(primary)),
+            (None, Some(primary)) => Some(primary),
+            (rest, None) => rest,
+        };
+        if let Some(footer) = footer {
             card = card
                 .child(el().w_full().h(1.0).fill(t.edge).a11y_hidden())
                 .child(
@@ -730,11 +743,11 @@ impl<'a> Modal<'a> {
         let mut dialog = rune_kit::headless::Dialog::new(self.key)
             .open(true)
             .label(self.name.clone())
-            .scrim(el().fill(t.canvas.alpha(SCRIM_ALPHA)))
+            .scrim(el().fill(crate::tokens::faded(t.canvas, SCRIM_ALPHA)))
             .layer_box(if self.at_top {
-                col().padding(24.0).pt(TOP_SHEET_Y).items_center()
+                col().padding(space::XL).pt(TOP_SHEET_Y).items_center()
             } else {
-                col().padding(24.0).center()
+                col().padding(space::XL).center()
             })
             .on_close(on_close);
         if let Some(trigger) = self.focus_return.clone() {

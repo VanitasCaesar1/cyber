@@ -31,6 +31,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - **A nightly run stopped at a usage limit is a warning.** `cyber doctor`'s `last report` check used to fail when the newest dreaming report stopped at the model's usage limit. It now warns, with the reset time when the message gives one, because the next run tries again.
 - **A settings write refuses a file that changed under it.** When `config.toml` or the workspace's `cyber.toml` changes between reading it and writing it (another `cyber config set`, or Cyber.app), the write stops with "changed since it was read; nothing written" instead of dropping the other change.
 - **The desktop app's parts are one set.** Buttons, switches, toasts, empty states and error messages are drawn one way on every screen, and a check in the tests fails on copy, colour or spacing that breaks the app's rules. A write only you may make still asks in its sheet, where Cancel takes Return. Run now no longer says it is already running while the scheduled ingest runs.
+- **The desktop app's states and errors.** Every screen loads, fails and comes up empty the same way, an error names what went wrong and what to do, and a nightly run stopped at a usage limit offers Run now with its reset time. Undoing a change only you may make opens its sheet again. With Reduce Motion, toasts and the spinner cross-fade.
 
 ## [1.0.0] - 2026-12-11
 

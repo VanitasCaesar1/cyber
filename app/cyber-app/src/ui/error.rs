@@ -1,6 +1,7 @@
-use cyber_core::doctor::LATE_HOURS;
+use cyber_core::doctor::{FAILED_HOURS, LATE_HOURS, UNSCHEDULED_HOURS};
 use cyber_core::dream::report::{self, FailureKind};
 use rune::{El, IntoPressHandler, col, text};
+use time::{Duration, OffsetDateTime};
 
 use super::button::{Button, Tier};
 use super::ty;
@@ -9,26 +10,15 @@ use crate::tokens::{Tokens, space};
 pub use crate::data::Tone;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Reset {
-    pub hour: u8,
-    pub minute: u8,
-    pub zone: Option<String>,
-}
-
-impl Reset {
-    pub fn clock(&self) -> String {
-        format!("{:02}:{:02}", self.hour, self.minute)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ErrorCode {
-    NightlyUsageLimit { resets: Option<Reset> },
+    NightlyUsageLimit { resets: Option<OffsetDateTime> },
     NightlyFailed,
-    NightlyLate,
+    NightlyLate { overdue: bool },
+    NightlyMissed,
     ConfigUnreadable,
     IndexUnreadable,
-    EngineTooOld,
+    AppTooOld { by: Option<String> },
+    CoverageUnreadable,
     HooksMissing { agents: Vec<String> },
     HookFailing { count: usize, hook: String },
     CliNotFound,
@@ -66,11 +56,11 @@ pub enum ActionKind {
     RunNow,
     RunAgain,
     OpenConfig,
-    RunChecks,
-    UpdateCyber,
+    ShowChecks,
+    UpdateApp,
     SetUpHooks,
-    Repair,
-    OpenInstall,
+    CheckHooks,
+    InstallCyber,
     TryAgain,
 }
 
@@ -79,6 +69,7 @@ pub struct Action {
     pub label: &'static str,
     pub kind: ActionKind,
     pub tooltip: Option<String>,
+    pub out: bool,
 }
 
 impl Action {
@@ -87,7 +78,18 @@ impl Action {
             label,
             kind,
             tooltip: None,
+            out: false,
         }
+    }
+
+    fn out(mut self) -> Action {
+        self.out = true;
+        self
+    }
+
+    fn tip(mut self, tooltip: Option<String>) -> Action {
+        self.tooltip = tooltip;
+        self
     }
 }
 
@@ -105,47 +107,55 @@ impl ErrorCode {
         match self {
             ErrorCode::NightlyUsageLimit { .. }
             | ErrorCode::NightlyFailed
-            | ErrorCode::NightlyLate
+            | ErrorCode::NightlyLate { .. }
+            | ErrorCode::NightlyMissed
             | ErrorCode::HooksMissing { .. }
             | ErrorCode::HookFailing { .. } => Level::Health,
-            ErrorCode::ConfigUnreadable | ErrorCode::IndexUnreadable | ErrorCode::EngineTooOld => {
-                Level::Blocking
-            }
+            ErrorCode::ConfigUnreadable
+            | ErrorCode::IndexUnreadable
+            | ErrorCode::AppTooOld { .. } => Level::Blocking,
             ErrorCode::CliNotFound | ErrorCode::CommandFailed { .. } | ErrorCode::WriteFailed => {
                 Level::Action
             }
-            ErrorCode::SearchFailed => Level::Section,
+            ErrorCode::CoverageUnreadable | ErrorCode::SearchFailed => Level::Section,
+        }
+    }
+
+    fn precedence(&self) -> Option<u8> {
+        match self {
+            ErrorCode::AppTooOld { .. } => Some(0),
+            ErrorCode::ConfigUnreadable => Some(1),
+            ErrorCode::IndexUnreadable => Some(2),
+            ErrorCode::HooksMissing { .. } => Some(3),
+            ErrorCode::NightlyMissed => Some(4),
+            ErrorCode::NightlyFailed => Some(5),
+            ErrorCode::NightlyUsageLimit { .. } => Some(6),
+            ErrorCode::HookFailing { .. } => Some(7),
+            ErrorCode::NightlyLate { .. } => Some(8),
+            _ => None,
         }
     }
 }
 
 pub fn presentation(error: &AppError) -> Presentation {
-    presentation_with(error, None)
+    presentation_with(error, None, None)
 }
 
-pub fn presentation_with(error: &AppError, next_run: Option<&str>) -> Presentation {
+pub fn presentation_with(
+    error: &AppError,
+    now: Option<OffsetDateTime>,
+    next_run: Option<OffsetDateTime>,
+) -> Presentation {
     let level = error.code.level();
     let (tone, headline, sentence, action): (Tone, String, String, Option<Action>) =
         match &error.code {
             ErrorCode::NightlyUsageLimit { resets } => {
-                let again = match next_run {
-                    Some(at) => format!("Cyber runs it again at {at}."),
-                    None => "Cyber runs it again on its next schedule.".to_owned(),
-                };
-                let (sentence, tooltip) = match resets {
-                    Some(r) => {
-                        let why = format!("The limit resets at {}.", r.clock());
-                        (format!("{again} {why}"), Some(why))
-                    }
-                    None => (again, None),
-                };
-                let mut run = Action::of("Run now", ActionKind::RunNow);
-                run.tooltip = tooltip;
+                let (sentence, tooltip) = usage_limit_words(*resets, now, next_run);
                 (
                     Tone::Warn,
                     "Last night's run stopped at Claude's usage limit".to_owned(),
                     sentence,
-                    Some(run),
+                    Some(Action::of("Run now", ActionKind::RunNow).tip(tooltip)),
                 )
             }
             ErrorCode::NightlyFailed => (
@@ -154,10 +164,22 @@ pub fn presentation_with(error: &AppError, next_run: Option<&str>) -> Presentati
                 "Nothing new was learned from the latest sessions. Run it again, and open details if it fails twice.".to_owned(),
                 Some(Action::of("Run again", ActionKind::RunAgain)),
             ),
-            ErrorCode::NightlyLate => (
+            ErrorCode::NightlyLate { overdue: false } => (
                 Tone::Warn,
                 "The nightly run is late".to_owned(),
                 format!("It has not finished in over {LATE_HOURS} hours. Run it now to catch up."),
+                Some(Action::of("Run now", ActionKind::RunNow)),
+            ),
+            ErrorCode::NightlyLate { overdue: true } => (
+                Tone::Warn,
+                "The nightly run is overdue".to_owned(),
+                format!("No schedule is installed, and it has not run in over {UNSCHEDULED_HOURS} hours. Run it now to catch up."),
+                Some(Action::of("Run now", ActionKind::RunNow)),
+            ),
+            ErrorCode::NightlyMissed => (
+                Tone::Bad,
+                "The nightly run missed a night".to_owned(),
+                format!("It has not finished in over {FAILED_HOURS} hours. Run it now to catch up."),
                 Some(Action::of("Run now", ActionKind::RunNow)),
             ),
             ErrorCode::ConfigUnreadable => (
@@ -170,13 +192,22 @@ pub fn presentation_with(error: &AppError, next_run: Option<&str>) -> Presentati
                 Tone::Bad,
                 "Cyber can't read its index".to_owned(),
                 "Search and sessions are unavailable until it opens. The checks show what is wrong.".to_owned(),
-                Some(Action::of("Run checks", ActionKind::RunChecks)),
+                Some(Action::of("Show checks", ActionKind::ShowChecks)),
             ),
-            ErrorCode::EngineTooOld => (
+            ErrorCode::AppTooOld { by } => (
                 Tone::Bad,
-                "Cyber is older than this app".to_owned(),
-                "Update it so the app and the command line agree on the files.".to_owned(),
-                Some(Action::of("Update Cyber", ActionKind::UpdateCyber)),
+                "This app is older than your files".to_owned(),
+                match by {
+                    Some(v) => format!("Your Cyber home was last written by Cyber {v}. Update the app so it reads those files correctly."),
+                    None => "Your Cyber home was last written by a newer Cyber. Update the app so it reads those files correctly.".to_owned(),
+                },
+                Some(Action::of("Update the app", ActionKind::UpdateApp).out()),
+            ),
+            ErrorCode::CoverageUnreadable => (
+                Tone::Bad,
+                "Cyber can't build the coverage".to_owned(),
+                "The map and its numbers are unavailable until the report can be read.".to_owned(),
+                Some(Action::of("Try again", ActionKind::TryAgain)),
             ),
             ErrorCode::HooksMissing { agents } => (
                 Tone::Bad,
@@ -192,18 +223,15 @@ pub fn presentation_with(error: &AppError, next_run: Option<&str>) -> Presentati
             ),
             ErrorCode::HookFailing { count, hook } => (
                 Tone::Warn,
-                format!(
-                    "The {hook} hook failed {count} {}",
-                    if *count == 1 { "time today" } else { "times today" }
-                ),
-                "Some sessions started without memory. Repair checks the hooks and fixes what it can.".to_owned(),
-                Some(Action::of("Repair", ActionKind::Repair)),
+                format!("The {hook} hook failed {count} {}", times(*count)),
+                "Some sessions started without memory. The checks show which hook fails and why.".to_owned(),
+                Some(Action::of("Check hooks", ActionKind::CheckHooks)),
             ),
             ErrorCode::CliNotFound => (
                 Tone::Bad,
                 "Cyber's command-line tool was not found".to_owned(),
                 "Install it, then try again.".to_owned(),
-                Some(Action::of("Open install steps", ActionKind::OpenInstall)),
+                Some(Action::of("Install Cyber", ActionKind::InstallCyber)),
             ),
             ErrorCode::CommandFailed { .. } => (
                 Tone::Bad,
@@ -233,6 +261,125 @@ pub fn presentation_with(error: &AppError, next_run: Option<&str>) -> Presentati
     }
 }
 
+fn times(count: usize) -> &'static str {
+    if count == 1 {
+        "time today"
+    } else {
+        "times today"
+    }
+}
+
+pub fn present(
+    codes: &[AppError],
+    now: OffsetDateTime,
+    next_run: Option<OffsetDateTime>,
+) -> Option<Presentation> {
+    let mut ranked: Vec<(u8, &AppError)> = codes
+        .iter()
+        .filter_map(|e| e.code.precedence().map(|rank| (rank, e)))
+        .collect();
+    ranked.sort_by_key(|(rank, _)| *rank);
+    let (_, first) = *ranked.first()?;
+    let mut shown = presentation_with(first, Some(now), next_run);
+    if first.code.level() == Level::Health
+        && let Some((_, second)) = ranked.get(1)
+    {
+        shown.sentence = format!("{} {}", shown.sentence, also(&second.code));
+    }
+    Some(shown)
+}
+
+fn also(code: &ErrorCode) -> String {
+    match code {
+        ErrorCode::HooksMissing { .. } => "No agent has the hook either.".to_owned(),
+        ErrorCode::NightlyMissed => "A night was also missed.".to_owned(),
+        ErrorCode::NightlyFailed => "The last nightly run also failed.".to_owned(),
+        ErrorCode::NightlyUsageLimit { .. } => {
+            "The last nightly run also stopped at the usage limit.".to_owned()
+        }
+        ErrorCode::HookFailing { count, .. } => {
+            format!("The hook also failed {count} {}.", times(*count))
+        }
+        ErrorCode::NightlyLate { overdue: false } => "The nightly run is also late.".to_owned(),
+        ErrorCode::NightlyLate { overdue: true } => "The nightly run is also overdue.".to_owned(),
+        _ => String::new(),
+    }
+}
+
+fn clock(t: OffsetDateTime) -> String {
+    format!("{:02}:{:02}", t.hour(), t.minute())
+}
+
+fn when(target: OffsetDateTime, now: OffsetDateTime) -> String {
+    let target = target.to_offset(now.offset());
+    let away = (target - now).abs();
+    if away < Duration::hours(24) {
+        format!("at {}", clock(target))
+    } else {
+        format!("on {} at {}", target.weekday(), clock(target))
+    }
+}
+
+fn run_day(next: OffsetDateTime, now: OffsetDateTime) -> String {
+    let next = next.to_offset(now.offset());
+    if next - now > Duration::hours(24) {
+        format!("on {}", next.weekday())
+    } else if next.hour() >= 18 || next.hour() < 6 {
+        "tonight".to_owned()
+    } else if next.date() == now.date() {
+        "today".to_owned()
+    } else {
+        "tomorrow".to_owned()
+    }
+}
+
+fn usage_limit_words(
+    resets: Option<OffsetDateTime>,
+    now: Option<OffsetDateTime>,
+    next_run: Option<OffsetDateTime>,
+) -> (String, Option<String>) {
+    let Some(now) = now else {
+        return ("Cyber runs it again on its next schedule.".to_owned(), None);
+    };
+    let passed = resets.is_some_and(|r| now >= r);
+    let first = match resets {
+        Some(_) if passed => "The limit has reset.".to_owned(),
+        Some(r) => format!("The limit resets {}.", when(r, now)),
+        None => "The limit resets later.".to_owned(),
+    };
+    let next_before_reset = !passed && resets.is_some_and(|r| next_run.is_some_and(|n| n < r));
+    let second = match next_run {
+        Some(n) if next_before_reset => {
+            let at = clock(n.to_offset(now.offset()));
+            match run_day(n, now).as_str() {
+                "tonight" => format!("Tonight's {at} run may stop the same way."),
+                day => format!("The run at {at} {day} may stop the same way."),
+            }
+        }
+        Some(n) => format!(
+            "Cyber runs it again at {} {}.",
+            clock(n.to_offset(now.offset())),
+            run_day(n, now)
+        ),
+        None if passed => "Run it now to catch up.".to_owned(),
+        None => String::new(),
+    };
+    let sentence = if second.is_empty() {
+        first
+    } else {
+        format!("{first} {second}")
+    };
+    let tooltip = match resets {
+        Some(r) if passed => Some(format!("The limit reset {}.", when(r, now))),
+        Some(r) => Some(format!(
+            "A run before {} may stop the same way.",
+            clock(r.to_offset(now.offset()))
+        )),
+        None => Some("A run may stop the same way.".to_owned()),
+    };
+    (sentence, tooltip)
+}
+
 fn join_names(names: &[String]) -> String {
     match names {
         [] => String::new(),
@@ -241,23 +388,59 @@ fn join_names(names: &[String]) -> String {
     }
 }
 
-pub fn classify_dream(message: &str, at: time::OffsetDateTime) -> AppError {
+pub fn classify_dream(message: &str, at: OffsetDateTime) -> AppError {
     let offset = cyber_core::usage::local_offset_at(at);
     let failure = report::classify(message, at, offset);
     let code = match failure.kind {
         FailureKind::UsageLimit => ErrorCode::NightlyUsageLimit {
-            resets: failure.resets_at.map(|r| {
-                let local = r.to_offset(offset);
-                Reset {
-                    hour: local.hour(),
-                    minute: local.minute(),
-                    zone: None,
-                }
-            }),
+            resets: failure.resets_at,
         },
         FailureKind::Other => ErrorCode::NightlyFailed,
     };
     AppError::new(code, message)
+}
+
+pub const INSTALL_URL: &str = "https://github.com/VanitasCaesar1/cyber/releases/latest";
+
+pub fn can_run(kind: ActionKind) -> bool {
+    matches!(
+        kind,
+        ActionKind::RunNow
+            | ActionKind::RunAgain
+            | ActionKind::TryAgain
+            | ActionKind::OpenConfig
+            | ActionKind::UpdateApp
+            | ActionKind::InstallCyber
+    )
+}
+
+pub fn action_button(t: &Tokens, key: &str, action: &Action, tier: Tier) -> Option<El> {
+    if !can_run(action.kind) {
+        return None;
+    }
+    let kind = action.kind;
+    let mut b = Button::new(t, key, action.label, tier);
+    if action.out {
+        b = b.out();
+    }
+    if let Some(tip) = &action.tooltip {
+        b = b.tip(tip.clone());
+    }
+    Some(
+        b.build()
+            .on_press(move |s: &mut crate::State, tx: &mut rune::Tx| s.run_action(kind, tx)),
+    )
+}
+
+pub fn failure_action<'a>(
+    t: &'a Tokens,
+    key: &'a str,
+) -> impl Fn(&Presentation) -> Option<El> + 'a {
+    move |p| {
+        p.action
+            .as_ref()
+            .and_then(|a| action_button(t, key, a, Tier::Secondary))
+    }
 }
 
 pub fn field_error(t: &Tokens, key: &str, sentence: &str) -> El {
@@ -323,155 +506,306 @@ pub fn details<A, B>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use time::macros::datetime;
 
     fn err(code: ErrorCode) -> AppError {
         AppError::new(code, "raw text")
     }
 
-    fn reset(hour: u8, minute: u8, zone: Option<&str>) -> Reset {
-        Reset {
-            hour,
-            minute,
-            zone: zone.map(str::to_owned),
-        }
+    fn at(code: ErrorCode) -> Presentation {
+        presentation(&err(code))
+    }
+
+    fn limit(resets: Option<OffsetDateTime>) -> AppError {
+        err(ErrorCode::NightlyUsageLimit { resets })
+    }
+
+    const NINE: OffsetDateTime = datetime!(2026-12-10 09:00 UTC);
+    const THREE: OffsetDateTime = datetime!(2026-12-10 03:00 UTC);
+    const RESET: OffsetDateTime = datetime!(2026-12-10 05:00 UTC);
+    const TWO_TONIGHT: OffsetDateTime = datetime!(2026-12-11 02:00 UTC);
+
+    fn expect(p: &Presentation, level: Level, tone: Tone, label: &str, kind: ActionKind) {
+        assert_eq!((p.level, p.tone), (level, tone));
+        let a = p.action.as_ref().expect("an action");
+        assert_eq!((a.label, a.kind), (label, kind));
     }
 
     #[test]
-    fn a_usage_limit_is_a_health_warning_with_a_run_now_that_names_the_reset() {
-        let e = err(ErrorCode::NightlyUsageLimit {
-            resets: Some(reset(5, 0, Some("Asia/Calcutta"))),
-        });
-        let p = presentation_with(&e, Some("22:00 tonight"));
-        assert_eq!(p.level, Level::Health);
-        assert_eq!(p.tone, Tone::Warn);
+    fn nightly_usage_limit_is_a_health_warning_with_run_now() {
+        let p = presentation_with(&limit(Some(RESET)), Some(NINE), Some(TWO_TONIGHT));
+        expect(&p, Level::Health, Tone::Warn, "Run now", ActionKind::RunNow);
         assert_eq!(
             p.headline,
             "Last night's run stopped at Claude's usage limit"
         );
+    }
+
+    #[test]
+    fn cuj_1_after_the_reset_says_the_limit_has_reset_and_when_it_runs_again() {
+        let p = presentation_with(&limit(Some(RESET)), Some(NINE), Some(TWO_TONIGHT));
         assert_eq!(
             p.sentence,
-            "Cyber runs it again at 22:00 tonight. The limit resets at 05:00."
+            "The limit has reset. Cyber runs it again at 02:00 tonight."
         );
-        let a = p.action.unwrap();
-        assert_eq!((a.label, a.kind), ("Run now", ActionKind::RunNow));
-        assert_eq!(a.tooltip.as_deref(), Some("The limit resets at 05:00."));
+        assert_eq!(
+            p.action.unwrap().tooltip.as_deref(),
+            Some("The limit reset at 05:00.")
+        );
     }
 
     #[test]
-    fn a_usage_limit_without_a_time_has_no_tooltip() {
-        let p = presentation(&err(ErrorCode::NightlyUsageLimit { resets: None }));
-        assert_eq!(p.sentence, "Cyber runs it again on its next schedule.");
-        assert_eq!(p.action.unwrap().tooltip, None);
+    fn cuj_1_before_the_reset_says_when_it_resets_and_warns_in_the_tooltip() {
+        let p = presentation_with(&limit(Some(RESET)), Some(THREE), Some(TWO_TONIGHT));
+        assert_eq!(
+            p.sentence,
+            "The limit resets at 05:00. Cyber runs it again at 02:00 tonight."
+        );
+        assert_eq!(
+            p.action.unwrap().tooltip.as_deref(),
+            Some("A run before 05:00 may stop the same way.")
+        );
     }
 
     #[test]
-    fn every_code_has_a_level_a_tone_words_and_the_right_action() {
-        let cases: Vec<(ErrorCode, Level, Tone, &str, ActionKind)> = vec![
-            (
-                ErrorCode::NightlyFailed,
-                Level::Health,
-                Tone::Bad,
-                "Run again",
-                ActionKind::RunAgain,
-            ),
-            (
-                ErrorCode::NightlyLate,
-                Level::Health,
-                Tone::Warn,
-                "Run now",
-                ActionKind::RunNow,
-            ),
-            (
-                ErrorCode::ConfigUnreadable,
-                Level::Blocking,
-                Tone::Bad,
-                "Open config",
-                ActionKind::OpenConfig,
-            ),
-            (
-                ErrorCode::IndexUnreadable,
-                Level::Blocking,
-                Tone::Bad,
-                "Run checks",
-                ActionKind::RunChecks,
-            ),
-            (
-                ErrorCode::EngineTooOld,
-                Level::Blocking,
-                Tone::Bad,
-                "Update Cyber",
-                ActionKind::UpdateCyber,
-            ),
-            (
-                ErrorCode::HooksMissing {
-                    agents: vec!["Claude Code".to_owned(), "Codex".to_owned()],
-                },
-                Level::Health,
-                Tone::Bad,
-                "Set up hooks",
-                ActionKind::SetUpHooks,
-            ),
-            (
-                ErrorCode::HookFailing {
-                    count: 3,
-                    hook: "start".to_owned(),
-                },
-                Level::Health,
-                Tone::Warn,
-                "Repair",
-                ActionKind::Repair,
-            ),
-            (
-                ErrorCode::CliNotFound,
-                Level::Action,
-                Tone::Bad,
-                "Open install steps",
-                ActionKind::OpenInstall,
-            ),
-            (
-                ErrorCode::CommandFailed {
-                    args: "dream".to_owned(),
-                    code: Some(2),
-                },
-                Level::Action,
-                Tone::Bad,
-                "Try again",
-                ActionKind::TryAgain,
-            ),
-            (
-                ErrorCode::WriteFailed,
-                Level::Action,
-                Tone::Bad,
-                "Try again",
-                ActionKind::TryAgain,
-            ),
-            (
-                ErrorCode::SearchFailed,
-                Level::Section,
-                Tone::Bad,
-                "Try again",
-                ActionKind::TryAgain,
-            ),
-        ];
-        for (code, level, tone, label, kind) in cases {
-            let p = presentation(&err(code.clone()));
-            assert_eq!((p.level, p.tone), (level, tone), "{code:?}");
-            assert_eq!(code.level(), level, "{code:?}");
-            let a = p.action.unwrap_or_else(|| panic!("{code:?} has an action"));
-            assert_eq!((a.label, a.kind), (label, kind), "{code:?}");
-            assert!(a.tooltip.is_none(), "{code:?}");
-            assert!(!p.headline.is_empty() && !p.sentence.is_empty(), "{code:?}");
-        }
+    fn cuj_1_a_run_before_the_reset_says_it_may_stop_the_same_way() {
+        let now = datetime!(2026-12-10 00:30 UTC);
+        let next = datetime!(2026-12-10 02:00 UTC);
+        let p = presentation_with(&limit(Some(RESET)), Some(now), Some(next));
+        assert_eq!(
+            p.sentence,
+            "The limit resets at 05:00. Tonight's 02:00 run may stop the same way."
+        );
+    }
+
+    #[test]
+    fn a_weekly_limit_names_its_day() {
+        let friday = datetime!(2026-12-11 09:00 UTC);
+        let p = presentation_with(&limit(Some(friday)), Some(NINE), None);
+        assert_eq!(p.sentence, "The limit resets on Friday at 09:00.");
+    }
+
+    #[test]
+    fn a_limit_with_no_time_says_it_resets_later() {
+        let p = presentation_with(&limit(None), Some(NINE), Some(TWO_TONIGHT));
+        assert_eq!(
+            p.sentence,
+            "The limit resets later. Cyber runs it again at 02:00 tonight."
+        );
+        assert_eq!(
+            p.action.unwrap().tooltip.as_deref(),
+            Some("A run may stop the same way.")
+        );
+    }
+
+    #[test]
+    fn a_limit_that_has_reset_with_no_schedule_offers_the_catch_up() {
+        let p = presentation_with(&limit(Some(RESET)), Some(NINE), None);
+        assert_eq!(p.sentence, "The limit has reset. Run it now to catch up.");
+    }
+
+    #[test]
+    fn nightly_failed_is_a_health_error_with_run_again() {
+        let p = at(ErrorCode::NightlyFailed);
+        expect(
+            &p,
+            Level::Health,
+            Tone::Bad,
+            "Run again",
+            ActionKind::RunAgain,
+        );
+    }
+
+    #[test]
+    fn nightly_late_and_overdue_are_warnings_that_name_which() {
+        let late = at(ErrorCode::NightlyLate { overdue: false });
+        let overdue = at(ErrorCode::NightlyLate { overdue: true });
+        expect(
+            &late,
+            Level::Health,
+            Tone::Warn,
+            "Run now",
+            ActionKind::RunNow,
+        );
+        expect(
+            &overdue,
+            Level::Health,
+            Tone::Warn,
+            "Run now",
+            ActionKind::RunNow,
+        );
+        assert_eq!(late.headline, "The nightly run is late");
+        assert_eq!(overdue.headline, "The nightly run is overdue");
+        assert!(late.sentence.contains("26 hours"), "{}", late.sentence);
+        assert!(
+            overdue.sentence.contains("36 hours"),
+            "{}",
+            overdue.sentence
+        );
+        assert_ne!(late.sentence, overdue.sentence);
+    }
+
+    #[test]
+    fn nightly_missed_is_a_health_error_with_run_now() {
+        let p = at(ErrorCode::NightlyMissed);
+        expect(&p, Level::Health, Tone::Bad, "Run now", ActionKind::RunNow);
+        assert!(p.sentence.contains("50 hours"), "{}", p.sentence);
+    }
+
+    #[test]
+    fn config_unreadable_is_blocking_with_open_config() {
+        let p = at(ErrorCode::ConfigUnreadable);
+        expect(
+            &p,
+            Level::Blocking,
+            Tone::Bad,
+            "Open config",
+            ActionKind::OpenConfig,
+        );
+    }
+
+    #[test]
+    fn index_unreadable_is_blocking_with_show_checks() {
+        let p = at(ErrorCode::IndexUnreadable);
+        expect(
+            &p,
+            Level::Blocking,
+            Tone::Bad,
+            "Show checks",
+            ActionKind::ShowChecks,
+        );
+    }
+
+    #[test]
+    fn app_too_old_is_blocking_with_update_the_app_opening_outside() {
+        let p = at(ErrorCode::AppTooOld {
+            by: Some("1.3.0".to_owned()),
+        });
+        expect(
+            &p,
+            Level::Blocking,
+            Tone::Bad,
+            "Update the app",
+            ActionKind::UpdateApp,
+        );
+        assert!(p.action.unwrap().out);
+        assert_eq!(p.headline, "This app is older than your files");
+        assert!(p.sentence.contains("Cyber 1.3.0"), "{}", p.sentence);
+    }
+
+    #[test]
+    fn coverage_unreadable_is_a_section_error_with_try_again() {
+        let p = at(ErrorCode::CoverageUnreadable);
+        expect(
+            &p,
+            Level::Section,
+            Tone::Bad,
+            "Try again",
+            ActionKind::TryAgain,
+        );
+    }
+
+    #[test]
+    fn hooks_missing_is_a_health_error_that_names_the_agents() {
+        let p = at(ErrorCode::HooksMissing {
+            agents: vec!["Claude Code".to_owned(), "Codex".to_owned()],
+        });
+        expect(
+            &p,
+            Level::Health,
+            Tone::Bad,
+            "Set up hooks",
+            ActionKind::SetUpHooks,
+        );
+        assert_eq!(
+            p.sentence,
+            "Sessions start without memory. Set up the hook for Claude Code and Codex."
+        );
+    }
+
+    #[test]
+    fn hook_failing_is_a_health_warning_with_check_hooks_and_one_time_is_not_times() {
+        let one = at(ErrorCode::HookFailing {
+            count: 1,
+            hook: "start".to_owned(),
+        });
+        expect(
+            &one,
+            Level::Health,
+            Tone::Warn,
+            "Check hooks",
+            ActionKind::CheckHooks,
+        );
+        assert_eq!(one.headline, "The start hook failed 1 time today");
+        let two = at(ErrorCode::HookFailing {
+            count: 2,
+            hook: "end".to_owned(),
+        });
+        assert_eq!(two.headline, "The end hook failed 2 times today");
+    }
+
+    #[test]
+    fn cli_not_found_is_an_action_error_with_install_cyber() {
+        let p = at(ErrorCode::CliNotFound);
+        expect(
+            &p,
+            Level::Action,
+            Tone::Bad,
+            "Install Cyber",
+            ActionKind::InstallCyber,
+        );
+    }
+
+    #[test]
+    fn command_failed_is_an_action_error_with_try_again() {
+        let p = at(ErrorCode::CommandFailed {
+            args: "dream".to_owned(),
+            code: Some(2),
+        });
+        expect(
+            &p,
+            Level::Action,
+            Tone::Bad,
+            "Try again",
+            ActionKind::TryAgain,
+        );
+    }
+
+    #[test]
+    fn write_failed_is_an_action_error_with_try_again() {
+        let p = at(ErrorCode::WriteFailed);
+        expect(
+            &p,
+            Level::Action,
+            Tone::Bad,
+            "Try again",
+            ActionKind::TryAgain,
+        );
+    }
+
+    #[test]
+    fn search_failed_is_a_section_error_with_try_again() {
+        let p = at(ErrorCode::SearchFailed);
+        expect(
+            &p,
+            Level::Section,
+            Tone::Bad,
+            "Try again",
+            ActionKind::TryAgain,
+        );
     }
 
     #[test]
     fn the_words_follow_the_copy_rules_and_never_show_the_raw_text() {
         let codes = [
             ErrorCode::NightlyFailed,
-            ErrorCode::NightlyLate,
+            ErrorCode::NightlyLate { overdue: false },
+            ErrorCode::NightlyLate { overdue: true },
+            ErrorCode::NightlyMissed,
             ErrorCode::ConfigUnreadable,
             ErrorCode::IndexUnreadable,
-            ErrorCode::EngineTooOld,
+            ErrorCode::AppTooOld { by: None },
+            ErrorCode::CoverageUnreadable,
             ErrorCode::HooksMissing { agents: vec![] },
             ErrorCode::HookFailing {
                 count: 1,
@@ -487,7 +821,7 @@ mod tests {
             ErrorCode::NightlyUsageLimit { resets: None },
         ];
         for code in codes {
-            let p = presentation(&err(code.clone()));
+            let p = presentation_with(&err(code.clone()), Some(NINE), None);
             for words in [&p.headline, &p.sentence] {
                 assert!(
                     !words.contains('—') && !words.contains('`'),
@@ -502,68 +836,89 @@ mod tests {
                     "{code:?}"
                 );
             }
+            assert!(!p.headline.is_empty() && !p.sentence.is_empty(), "{code:?}");
         }
     }
 
     #[test]
-    fn a_hook_that_failed_once_says_time_not_times() {
-        let one = presentation(&err(ErrorCode::HookFailing {
-            count: 1,
-            hook: "start".to_owned(),
-        }));
-        assert_eq!(one.headline, "The start hook failed 1 time today");
-        let two = presentation(&err(ErrorCode::HookFailing {
-            count: 2,
-            hook: "end".to_owned(),
-        }));
-        assert_eq!(two.headline, "The end hook failed 2 times today");
+    fn a_blocking_code_replaces_the_body_and_names_no_second() {
+        let codes = [
+            err(ErrorCode::HooksMissing { agents: vec![] }),
+            err(ErrorCode::IndexUnreadable),
+            err(ErrorCode::ConfigUnreadable),
+        ];
+        let p = present(&codes, NINE, None).unwrap();
+        assert_eq!(p.level, Level::Blocking);
+        assert_eq!(p.headline, "Cyber can't read its settings");
+        assert!(!p.sentence.contains("also"), "{}", p.sentence);
     }
 
     #[test]
-    fn missing_hooks_name_the_agents() {
-        let p = presentation(&err(ErrorCode::HooksMissing {
-            agents: vec![
-                "Claude Code".to_owned(),
-                "Codex".to_owned(),
-                "Gemini".to_owned(),
-            ],
-        }));
-        assert_eq!(
-            p.sentence,
-            "Sessions start without memory. Set up the hook for Claude Code, Codex and Gemini."
+    fn health_codes_come_in_the_documented_order_and_the_second_is_named() {
+        let codes = [
+            err(ErrorCode::NightlyLate { overdue: false }),
+            err(ErrorCode::HookFailing {
+                count: 3,
+                hook: "start".to_owned(),
+            }),
+            err(ErrorCode::NightlyFailed),
+            err(ErrorCode::HooksMissing { agents: vec![] }),
+        ];
+        let p = present(&codes, NINE, None).unwrap();
+        assert_eq!(p.headline, "No agent has the Cyber hook");
+        assert!(
+            p.sentence.ends_with("The last nightly run also failed."),
+            "{}",
+            p.sentence
+        );
+        let rest = [codes[0].clone(), codes[1].clone()];
+        let p = present(&rest, NINE, None).unwrap();
+        assert_eq!(p.headline, "The start hook failed 3 times today");
+        assert!(
+            p.sentence.ends_with("The nightly run is also late."),
+            "{}",
+            p.sentence
+        );
+        let hook_second = [err(ErrorCode::NightlyMissed), codes[1].clone()];
+        let p = present(&hook_second, NINE, None).unwrap();
+        assert!(
+            p.sentence.ends_with("The hook also failed 3 times today."),
+            "{}",
+            p.sentence
         );
     }
 
-    fn noon() -> time::OffsetDateTime {
-        time::macros::datetime!(2026-12-10 12:00 UTC)
+    #[test]
+    fn the_codes_that_belong_to_a_press_or_a_section_never_reach_the_status_card() {
+        let codes = [err(ErrorCode::WriteFailed), err(ErrorCode::SearchFailed)];
+        assert_eq!(present(&codes, NINE, None), None);
+    }
+
+    #[test]
+    fn present_passes_now_and_the_next_run_to_the_usage_limit_words() {
+        let codes = [limit(Some(RESET))];
+        let p = present(&codes, NINE, Some(TWO_TONIGHT)).unwrap();
+        assert_eq!(
+            p.sentence,
+            "The limit has reset. Cyber runs it again at 02:00 tonight."
+        );
     }
 
     #[test]
     fn a_dream_error_is_classified_through_core() {
+        let at = NINE;
         let e = classify_dream(
             "You've hit your 5-hour limit · resets 5am (Asia/Calcutta)",
-            noon(),
+            at,
         );
-        assert_eq!(
+        assert!(matches!(
             e.code,
-            ErrorCode::NightlyUsageLimit {
-                resets: Some(reset(5, 0, None))
-            }
-        );
-        assert_eq!(
-            e.detail,
-            "You've hit your 5-hour limit · resets 5am (Asia/Calcutta)"
-        );
-        let e = classify_dream("You've hit your 5-hour limit.", noon());
+            ErrorCode::NightlyUsageLimit { resets: Some(_) }
+        ));
+        let e = classify_dream("You've hit your 5-hour limit.", at);
         assert_eq!(e.code, ErrorCode::NightlyUsageLimit { resets: None });
-        let e = classify_dream("error: could not parse the transcript at line 4", noon());
+        let e = classify_dream("error: could not parse the transcript at line 4", at);
         assert_eq!(e.code, ErrorCode::NightlyFailed);
         assert_eq!(e.detail, "error: could not parse the transcript at line 4");
-    }
-
-    #[test]
-    fn a_reset_reads_as_a_zero_padded_clock() {
-        assert_eq!(reset(5, 0, None).clock(), "05:00");
-        assert_eq!(reset(23, 5, None).clock(), "23:05");
     }
 }

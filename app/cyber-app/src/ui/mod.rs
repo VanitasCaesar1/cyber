@@ -26,7 +26,6 @@ pub mod ty {
         features: "'tnum' 1",
         ..TextStyle::new(22.0, 500.0).mono()
     };
-    pub const LABEL: TextStyle = TextStyle::new(11.0, 600.0);
     pub const TITLE: TextStyle = TextStyle {
         tracking: 0.66,
         ..TextStyle::new(11.0, 500.0).mono()
