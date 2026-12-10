@@ -71,7 +71,7 @@ Redaction is best-effort pattern matching, in both directions: it can miss a sec
 - **Not every agent shows a warning to you.** Claude Code, Codex, Cursor, Gemini CLI, dsh and OpenCode run the guard. Codex and Cursor cannot ask a question from their pre-tool hook, so once `ask` takes effect a question there is a refusal (Cursor's shell commands will get its approval prompt). `codex exec` does not print a warning (its TUI does); Cursor gives it to the model only; Gemini CLI shows it to you but gives the model none; dsh's headless profile does not show you one (the model gets it, and the session keeps it).
 - **Cursor has no end-to-end check.** Its hook contract was read from the code `cursor-agent` 2026.11.19 ships and is tested by replaying payloads; `cursor-agent` cannot run against a local model, and Cursor's IDE was not read.
 - **One call at a time.** A clone is followed within one call, and across calls only through the disk: a git repository outside the workspace created in the last day. A clone older than a day, or code run from elsewhere, is not counted.
-- **`guard test` cannot tell where a session ran.** The index does not keep a session's folder, so the test applies the team note's rules to every call.
+- **`guard test` uses the folder a session was first indexed in.** The team note's rules count only the sessions the workspace served. A session indexed before Cyber stored scopes has none, so it counts as outside the workspace.
 - **Not a boundary.** An agent with a shell can remove the hook, unset its markers or edit Cyber's files with a tool the guard does not see. The accept rule's terminal and marker checks stop casual and injected attempts, not a determined one.
 
 ## Teams

@@ -28,7 +28,7 @@
 mod check;
 pub mod install;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -40,8 +40,8 @@ use crate::error::{Error, Result};
 use crate::util::flatten;
 
 pub use check::{
-    decide, effective, evaluate, log, parse_call, payload_agent, respond, test_history, Call,
-    Decision, Hit, TestCount, AGENTS,
+    decide, effective, evaluate, log, measure, parse_call, payload_agent, respond, test_history,
+    Call, Decision, Hit, TestCount, AGENTS,
 };
 
 /// The release where `ask` and `block` act; until then they warn.
@@ -112,6 +112,8 @@ pub struct Rule {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     pub action: Action,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub configured: Option<Action>,
 }
 
 type RuleId = (
@@ -179,6 +181,8 @@ pub struct Allow {
 pub struct RuleSet {
     pub rules: Vec<Rule>,
     pub allow: Vec<Allow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub acting_kinds: Vec<String>,
 }
 
 impl RuleSet {
@@ -193,6 +197,8 @@ impl RuleSet {
         });
         self.allow.sort();
         self.allow.dedup();
+        self.acting_kinds.sort();
+        self.acting_kinds.dedup();
     }
 
     /// The SHA-256 of the set's JSON, as the accepted file records it.
@@ -202,11 +208,112 @@ impl RuleSet {
     }
 }
 
+pub const BAR_WRITTEN: f64 = 0.05;
+pub const BAR_BUILTIN: f64 = 0.01;
+pub const MIN_CALLS: u64 = 200;
+pub const DAYS: u32 = 30;
+
+const DEFAULT_ASK_KINDS: [&str; 2] = ["credential-read", "remote-script"];
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Measure {
+    pub days: u32,
+    pub calls: u64,
+    pub fires: u64,
+    pub share: f64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: time::OffsetDateTime,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Measured {
+    pub rules: BTreeMap<String, Measure>,
+}
+
+impl Measured {
+    pub fn path(home: &Path) -> PathBuf {
+        dir(home).join("measured.json")
+    }
+
+    pub fn load(home: &Path) -> Measured {
+        fs::read(Self::path(home))
+            .ok()
+            .and_then(|text| serde_json::from_slice(&text).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, home: &Path) -> Result<()> {
+        crate::perms::create_private_dir(&dir(home))?;
+        let json = serde_json::to_vec_pretty(&serde_json::json!({
+            "protocol": crate::PROTOCOL,
+            "rules": self.rules,
+        }))?;
+        crate::util::write_atomic(&Self::path(home), &json)
+    }
+}
+
+pub fn measure_key(rule: &Rule) -> String {
+    let id = serde_json::to_vec(&rule.id()).expect("a rule id serialises");
+    crate::util::hex(&crate::util::sha256(&id))
+}
+
+pub fn kind_key(kind: &str) -> String {
+    format!("builtin:{kind}")
+}
+
+pub struct Gate<'a> {
+    pub measured: &'a Measured,
+    pub first_acting: bool,
+}
+
+fn passes(measured: &Measured, key: &str, bar: f64) -> bool {
+    measured
+        .rules
+        .get(key)
+        .is_some_and(|m| m.calls >= MIN_CALLS && m.share <= bar)
+}
+
+fn hold_line(label: &str, wanted: Action, m: Option<&Measure>) -> String {
+    match m {
+        Some(m) if m.calls >= MIN_CALLS => format!(
+            "runs as warn: {label} would have {} {:.1}% of your calls in {} days",
+            if wanted == Action::Block {
+                "blocked"
+            } else {
+                "asked"
+            },
+            m.share * 100.0,
+            m.days
+        ),
+        Some(m) => format!("measuring: {label} ({} calls so far)", m.calls),
+        None => format!("measuring: {label}"),
+    }
+}
+
+fn gated(c: &Rule, wanted: Action, floor: Action, gate: &Gate, waiting: &mut Vec<String>) -> Rule {
+    let mut out = c.clone();
+    out.action = wanted;
+    out.configured = None;
+    if wanted != Action::Warn && !passes(gate.measured, &measure_key(c), BAR_WRITTEN) {
+        out.action = floor;
+        out.configured = Some(wanted);
+        waiting.push(hold_line(
+            &c.label(),
+            wanted,
+            gate.measured.rules.get(&measure_key(c)),
+        ));
+    }
+    out
+}
+
 /// The set in force for an accepted set and a new one, and what waits:
 /// rules in either (a removal waits), each at the stricter action (a
 /// lowering waits), and only the allow entries in both (an addition
-/// waits).
-pub fn merge(accepted: &RuleSet, candidate: &RuleSet) -> (RuleSet, Vec<String>) {
+/// waits). An `ask` or `block` the accepted set does not already act at
+/// goes through the measuring gate: it acts when its measured share is
+/// under the bar, else it runs as `warn` with its written action kept in
+/// `configured`.
+pub fn merge(accepted: &RuleSet, candidate: &RuleSet, gate: &Gate) -> (RuleSet, Vec<String>) {
     let mut in_force = RuleSet::default();
     let mut waiting = Vec::new();
     for rule in &accepted.rules {
@@ -224,15 +331,29 @@ pub fn merge(accepted: &RuleSet, candidate: &RuleSet) -> (RuleSet, Vec<String>) 
                         c.action
                     ));
                 }
-                let mut kept = rule.clone();
-                kept.action = rule.action.max(c.action);
-                in_force.rules.push(kept);
+                let wanted = rule.action.max(c.action);
+                if wanted == rule.action && !gate.first_acting {
+                    let mut kept = rule.clone();
+                    kept.configured = None;
+                    in_force.rules.push(kept);
+                } else {
+                    let floor = if gate.first_acting {
+                        Action::Warn
+                    } else {
+                        rule.action
+                    };
+                    in_force
+                        .rules
+                        .push(gated(c, wanted, floor, gate, &mut waiting));
+                }
             }
         }
     }
     for c in &candidate.rules {
         if !accepted.rules.iter().any(|r| r.id() == c.id()) {
-            in_force.rules.push(c.clone());
+            in_force
+                .rules
+                .push(gated(c, c.action, Action::Warn, gate, &mut waiting));
         }
     }
     for a in &candidate.allow {
@@ -245,8 +366,99 @@ pub fn merge(accepted: &RuleSet, candidate: &RuleSet) -> (RuleSet, Vec<String>) 
             ));
         }
     }
+    for kind in &candidate.acting_kinds {
+        let key = kind_key(kind);
+        if accepted.acting_kinds.contains(kind) || passes(gate.measured, &key, BAR_BUILTIN) {
+            in_force.acting_kinds.push(kind.clone());
+        } else {
+            waiting.push(hold_line(
+                &format!("{kind} (built-in)"),
+                Action::Ask,
+                gate.measured.rules.get(&key),
+            ));
+        }
+    }
     in_force.normalise();
     (in_force, waiting)
+}
+
+pub fn unmeasured(compiled: &Compiled, measured: &Measured) -> BTreeSet<String> {
+    let usable = |key: &String| {
+        measured
+            .rules
+            .get(key)
+            .is_some_and(|m| m.calls >= MIN_CALLS)
+    };
+    let held = compiled
+        .in_force
+        .rules
+        .iter()
+        .filter(|r| r.configured.is_some())
+        .filter(|r| compiled.candidate.rules.iter().any(|c| c.id() == r.id()))
+        .map(measure_key);
+    let kinds = compiled
+        .candidate
+        .acting_kinds
+        .iter()
+        .filter(|k| !compiled.in_force.acting_kinds.contains(k))
+        .map(|k| kind_key(k));
+    held.chain(kinds).filter(|k| !usable(k)).collect()
+}
+
+pub fn measurable(compiled: &Compiled) -> BTreeSet<String> {
+    compiled
+        .candidate
+        .rules
+        .iter()
+        .filter(|r| r.action != Action::Warn)
+        .map(measure_key)
+        .chain(compiled.candidate.acting_kinds.iter().map(|k| kind_key(k)))
+        .collect()
+}
+
+pub fn measure_pending(cfg: &Config, ws: Option<&Workspace>) -> Result<usize> {
+    if read_compiled(&cfg.home).is_none() {
+        return Ok(0);
+    }
+    let compiled = current(cfg, ws)?;
+    let mut measured = Measured::load(&cfg.home);
+    let keys = unmeasured(&compiled, &measured);
+    if keys.is_empty() {
+        return Ok(0);
+    }
+    let index = crate::index::Index::open(&cfg.home, false)?;
+    let scopes = index.scopes()?;
+    drop(index);
+    let fresh = measure(&cfg.home, &compiled, &keys, &scopes)?;
+    let done = fresh.rules.len();
+    measured.rules.extend(fresh.rules);
+    measured.save(&cfg.home)?;
+    Ok(done)
+}
+
+pub fn holding(compiled: &Compiled, folder: Option<&Path>) -> BTreeSet<String> {
+    let in_ws = folder.is_some_and(|d| compiled.in_workspace(d));
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let repo = match compiled.in_force.rules.iter().any(|r| r.repo.is_some()) {
+        true => folder.and_then(|d| crate::scope::repository(d, home.as_deref())),
+        false => None,
+    };
+    compiled
+        .in_force
+        .rules
+        .iter()
+        .filter(|r| r.action != Action::Warn && active_layer(&r.layer, in_ws))
+        .filter(|r| {
+            r.repo.as_ref().is_none_or(|entries| {
+                repo.as_ref().is_some_and(|(root, key)| {
+                    entries
+                        .iter()
+                        .any(|e| crate::scope::repo_matches(e, root, key))
+                })
+            })
+        })
+        .map(measure_key)
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -524,6 +736,7 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
             repo: r.repo,
             reason: r.reason,
             action: r.action,
+            configured: None,
         });
     }
 }
@@ -699,6 +912,7 @@ pub fn candidate(home: &Path, ws: Option<&Workspace>) -> (RuleSet, Vec<String>) 
             }
         }
     }
+    set.acting_kinds = DEFAULT_ASK_KINDS.iter().map(|k| (*k).to_owned()).collect();
     set.normalise();
     (set, problems)
 }
@@ -748,6 +962,8 @@ pub struct Compiled {
     /// `$CYBER_HOME`, resolved, for the self-protection rules.
     pub home: PathBuf,
     pub sources: Vec<Source>,
+    #[serde(default)]
+    pub gated: bool,
 }
 
 impl Compiled {
@@ -808,7 +1024,10 @@ fn compile_with(cfg: &Config, ws: Option<&Workspace>, accept_all: bool) -> Resul
     let (candidate, mut problems) = candidate(home, ws);
     // The set in force before: the last compiled one, if the accepted
     // file vouches for it; else the built-ins alone.
-    let previous = read_compiled(home).filter(|c| c.key == key);
+    let last = read_compiled(home);
+    let first_acting = last.as_ref().is_none_or(|c| !c.gated);
+    let previous = last.filter(|c| c.key == key);
+    let measured = Measured::load(home);
     let baseline = match (&previous, &accepted.guard_rules) {
         (Some(prev), Some(hash)) if prev.in_force.hash() == *hash => prev.in_force.clone(),
         (_, Some(_)) => {
@@ -822,7 +1041,14 @@ fn compile_with(cfg: &Config, ws: Option<&Workspace>, accept_all: bool) -> Resul
     let (in_force, waiting) = if accept_all {
         (candidate.clone(), Vec::new())
     } else {
-        merge(&baseline, &candidate)
+        merge(
+            &baseline,
+            &candidate,
+            &Gate {
+                measured: &measured,
+                first_acting,
+            },
+        )
     };
     if accepted.guard_rules.as_deref() != Some(in_force.hash().as_str()) {
         accepted.guard_rules = Some(in_force.hash());
@@ -839,6 +1065,7 @@ fn compile_with(cfg: &Config, ws: Option<&Workspace>, accept_all: bool) -> Resul
         home.join("config.toml"),
         machine_path(home),
         accept::path(home, &key),
+        Measured::path(home),
     ];
     let mut workspace = None;
     let mut trees = Vec::new();
@@ -870,6 +1097,7 @@ fn compile_with(cfg: &Config, ws: Option<&Workspace>, accept_all: bool) -> Resul
                 path,
             })
             .collect(),
+        gated: true,
     };
     crate::perms::create_private_dir(&dir(home))?;
     let json = serde_json::to_vec_pretty(&compiled)?;
@@ -1021,10 +1249,19 @@ pub fn prune_counts(home: &Path) {
     }
 }
 
-/// The waiting lines and problems of the compiled set, for `accept` and
-/// `doctor`, compiling first when a source changed.
+/// The loosenings that wait for `cyber accept`, for `accept` and
+/// `doctor`, compiling first when a source changed. Rules held by the
+/// measuring gate are not among them.
 pub fn waiting(cfg: &Config, ws: Option<&Workspace>) -> Result<Vec<String>> {
-    Ok(current(cfg, ws)?.waiting)
+    Ok(current(cfg, ws)?
+        .waiting
+        .into_iter()
+        .filter(|w| !is_holding(w))
+        .collect())
+}
+
+pub fn is_holding(line: &str) -> bool {
+    line.starts_with("measuring: ") || line.starts_with("runs as warn: ")
 }
 
 /// The allow entries of `set` active for a call in or out of the
