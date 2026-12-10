@@ -145,6 +145,9 @@ open_enum! {
         Named = "named",
         /// The session's default chip, its first prompt naming none.
         Default = "default",
+        /// The Scorecard's holdout withheld the default chip, whose name
+        /// the line's `chip` carries (`docs/designs/scorecard.md`).
+        HeldOut = "held-out",
         /// Re-added at compaction or resume.
         Restored = "restored",
         /// A prompt named a different chip after one was loaded.
@@ -155,6 +158,26 @@ open_enum! {
         Unreadable = "unreadable",
         /// No chip has that name.
         NoSuchChip = "no-such-chip",
+    }
+}
+
+open_enum! {
+    /// The arm the Scorecard's holdout drew a default pick into
+    /// (`docs/designs/scorecard.md`).
+    LoggedArm {
+        /// The default chip was delivered.
+        Chip = "chip",
+        /// The base and a note, in the chip's place.
+        Holdout = "holdout",
+    }
+}
+
+impl From<crate::scorecard::Arm> for LoggedArm {
+    fn from(arm: crate::scorecard::Arm) -> Self {
+        match arm {
+            crate::scorecard::Arm::Chip => LoggedArm::Chip,
+            crate::scorecard::Arm::Holdout => LoggedArm::Holdout,
+        }
     }
 }
 
@@ -217,6 +240,11 @@ pub struct HookRun {
     /// chip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chip_via: Option<ChipVia>,
+    /// The arm the session was drawn into: on the line where it was drawn
+    /// and on every restore line of a session that has one. Left out when
+    /// unset, so a line without an arm is as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arm: Option<LoggedArm>,
 }
 
 impl HookRun {
@@ -242,6 +270,7 @@ impl HookRun {
             ms: 0,
             chip: None,
             chip_via: None,
+            arm: None,
         }
     }
 }

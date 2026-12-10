@@ -98,7 +98,7 @@ pub struct Config {
 }
 
 /// The keys of `docs/designs/remember.md`, all per machine, and
-/// `chip_defaults`.
+/// `chip_defaults` and `scorecard_holdout`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Remember {
     /// Keep a confirmed rule whose group spans 3 or more sessions without
@@ -128,6 +128,11 @@ pub struct Remember {
     /// hand needs a new field.
     #[serde(default)]
     pub chip_defaults: Vec<String>,
+    /// The Scorecard's holdout (`docs/designs/scorecard.md`): while on, one
+    /// default pick in two, by a hash of its session's id, gets a note in
+    /// place of its chip. Off by default; the person's own switch.
+    #[serde(default)]
+    pub scorecard_holdout: bool,
 }
 
 /// The Rules section's default budget, in bytes.

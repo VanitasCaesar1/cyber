@@ -55,6 +55,13 @@
 //! state yet) settles its chip state whatever it brings, and one that names
 //! no chip gets the session's default; a start whose source isn't `startup`
 //! or `clear` and that finds no state settles it as `resumed`. With no default set, nothing differs.
+//!
+//! The Scorecard's holdout (`docs/designs/scorecard.md`): while
+//! `scorecard_holdout` is on, a default pick on Claude Code or Codex (a new
+//! session, a default whose chip would arrive, not a program's run) is
+//! drawn into an arm by a hash of its session id. The chip arm gets the
+//! chip; the holdout arm gets a one-line note in its place, and the state
+//! keeps the withheld chip as `held_out`. A named chip is never held out.
 
 use std::io::{self, Read, Write};
 use std::panic::{self, AssertUnwindSafe};
@@ -73,6 +80,7 @@ use hippo_core::hook_log::{
 use hippo_core::hooks::{self, AgentDirs, RowAgent};
 use hippo_core::records::Tool;
 use hippo_core::scope::{self, Resolved, Where};
+use hippo_core::scorecard::{self, Arm};
 use hippo_core::{adapters, guard, lessons, sessions};
 use serde_json::Value;
 
@@ -151,6 +159,10 @@ const INPUT_LIMIT: u64 = 1 << 20;
 /// which is at least as many. Source: Claude Code's hooks reference
 /// (code.claude.com/docs/en/hooks), read 2026-12-10.
 const CLAUDE_CONTEXT_LIMIT: usize = 10_000;
+
+/// The variable Claude Code sets to say how it was started; one starting
+/// `sdk-` is a program's run (`claude -p`, the Agent SDK).
+const CLAUDE_ENTRYPOINT_ENV: &str = "CLAUDE_CODE_ENTRYPOINT";
 
 /// How long a hook waits for a read of the session's folder, or of the
 /// workspace's path.
@@ -294,6 +306,7 @@ fn finish(
         draft.run.bytes = 0;
         draft.run.chip = None;
         draft.run.chip_via = None;
+        draft.run.arm = None;
     }
     // After the output is composed, never before: a run that prints
     // nothing leaves the chip to be delivered by a later prompt. A state
@@ -1102,7 +1115,7 @@ impl Run<'_> {
             return Ok(Ending::Empty);
         }
         let prompt = text(self.input, "prompt").unwrap_or_default();
-        let chip = match self.chip_step(prompt, &folder, d)? {
+        let chip = match self.chip_step(prompt, &folder, agent, d)? {
             ChipStep::Stop(end) => return Ok(end),
             ChipStep::None => None,
             ChipStep::Chip(chip) => Some(chip),
@@ -1230,7 +1243,13 @@ impl Run<'_> {
     /// settles the state whatever it brings. Otherwise the prompt is
     /// claimed, then a chip, a refusal or a miss line is composed. The
     /// session's state is saved only once the run prints.
-    fn chip_step(&self, prompt: &str, folder: &Path, d: &mut Draft) -> Result<ChipStep, HookError> {
+    fn chip_step(
+        &self,
+        prompt: &str,
+        folder: &Path,
+        agent: Option<Hooked>,
+        d: &mut Draft,
+    ) -> Result<ChipStep, HookError> {
         let home = &self.cfg.home;
         if !chips::on(home) {
             return Ok(ChipStep::None);
@@ -1271,11 +1290,19 @@ impl Run<'_> {
             // or a settled session loading late.
             (Some(asked), before) => match chips::read(home, &asked) {
                 Ok(chip) => {
+                    // A held-out session that names a chip gets it (a
+                    // crossover), and its state keeps what was withheld
+                    // and its arm.
+                    let (held_out, arm) = before
+                        .as_ref()
+                        .map_or((None, None), |b| (b.held_out.clone(), b.arm));
                     d.chip_state = Some(chips::State {
                         chip: Some(chip.name.clone()),
                         at: time::OffsetDateTime::now_utc(),
-                        via: settling.then_some(chips::Via::Named),
+                        via: (settling || before.is_some()).then_some(chips::Via::Named),
                         from: None,
+                        held_out,
+                        arm,
                     });
                     self.chip_given(d, &chip, ChipVia::Named)
                 }
@@ -1301,15 +1328,7 @@ impl Run<'_> {
                     return Ok(ChipStep::None);
                 };
                 match chips::read(home, &name) {
-                    Ok(chip) => {
-                        d.chip_state = Some(chips::State {
-                            chip: Some(chip.name.clone()),
-                            at: time::OffsetDateTime::now_utc(),
-                            via: Some(chips::Via::Default),
-                            from: Some(from),
-                        });
-                        self.chip_given(d, &chip, ChipVia::Default)
-                    }
+                    Ok(chip) => self.default_given(d, agent, chip, from),
                     Err(miss) => {
                         d.chip_state = Some(settled(chips::Via::of_miss(miss), Some(from)));
                         self.chip_miss(d, &name, miss)
@@ -1318,6 +1337,78 @@ impl Run<'_> {
             }
         };
         Ok(ChipStep::Chip(out))
+    }
+
+    /// A default chip that would arrive: given, or, when the holdout is on
+    /// and the session is drawn into that arm, withheld for the note.
+    fn default_given(
+        &self,
+        d: &mut Draft,
+        agent: Option<Hooked>,
+        chip: chips::Chip,
+        from: chips::From,
+    ) -> ChipOut {
+        let arm = self
+            .draws_an_arm(agent)
+            .then(|| scorecard::arm(&d.run.session));
+        let at = time::OffsetDateTime::now_utc();
+        if arm == Some(Arm::Holdout) {
+            d.chip_state = Some(chips::State {
+                chip: None,
+                at,
+                via: Some(chips::Via::HeldOut),
+                from: Some(from),
+                held_out: Some(chip.name.clone()),
+                arm,
+            });
+            return self.holdout_note(d, &chip.name, Arm::Holdout);
+        }
+        d.chip_state = Some(chips::State {
+            chip: Some(chip.name.clone()),
+            at,
+            via: Some(chips::Via::Default),
+            from: Some(from),
+            held_out: None,
+            arm,
+        });
+        let out = self.chip_given(d, &chip, ChipVia::Default);
+        d.run.arm = arm.map(Into::into);
+        out
+    }
+
+    /// Whether a default pick of this run gets an arm: the holdout is on
+    /// and the agent is Claude Code or Codex. Gemini CLI shares Codex's
+    /// path and isn't compared until its adapter is checked on real
+    /// sessions. A Claude Code session started by a program (`claude -p`,
+    /// the Agent SDK: an entrypoint starting `sdk-`) gets its default and
+    /// no arm. The design's other conditions (a new session, a chip that
+    /// would arrive, not a sub-agent or hippo's own run) hold where this
+    /// is called.
+    fn draws_an_arm(&self, agent: Option<Hooked>) -> bool {
+        if !self.cfg.remember.scorecard_holdout {
+            return false;
+        }
+        match agent {
+            Some(Hooked::Codex) => true,
+            Some(Hooked::Gemini) => false,
+            None => !std::env::var_os(CLAUDE_ENTRYPOINT_ENV)
+                .is_some_and(|v| v.to_string_lossy().starts_with("sdk-")),
+        }
+    }
+
+    /// The holdout note, in a chip's place: for the model only, with no
+    /// line for the person. The log names the withheld chip, `held-out`,
+    /// and the arm. Its bytes don't come off a budget: the arm is the base
+    /// and a note.
+    fn holdout_note(&self, d: &mut Draft, withheld: &str, arm: Arm) -> ChipOut {
+        d.run.chip = Some(withheld.to_owned());
+        d.run.chip_via = Some(ChipVia::HeldOut);
+        d.run.arm = Some(arm.into());
+        ChipOut {
+            text: scorecard::HOLDOUT_NOTE.to_owned(),
+            notice: None,
+            cost: 0,
+        }
     }
 
     /// A chip delivered: its bytes, logged by name and `via`.
@@ -1381,14 +1472,26 @@ impl Run<'_> {
             }
             return (printer, None);
         };
-        // A session settled with no chip has none to give back, and a start
-        // that restores nothing gives nothing.
-        let Some(name) = had.chip.filter(|_| wanted) else {
+        // A start that restores nothing gives nothing.
+        if !wanted {
             return (printer, None);
-        };
-        let chip = match chips::read(home, &name) {
-            Ok(chip) => self.chip_given(d, &chip, ChipVia::Restored),
-            Err(miss) => self.chip_miss(d, &name, miss),
+        }
+        let chip = match (&had.chip, &had.held_out, had.arm) {
+            (Some(name), ..) => {
+                let chip = match chips::read(home, name) {
+                    Ok(chip) => self.chip_given(d, &chip, ChipVia::Restored),
+                    Err(miss) => self.chip_miss(d, name, miss),
+                };
+                // Every restore line of a session with an arm carries it.
+                d.run.arm = had.arm.map(Into::into);
+                chip
+            }
+            // Held out and no crossover: the note again, with the arm.
+            (None, Some(withheld), Some(Arm::Holdout)) => {
+                self.holdout_note(d, withheld, Arm::Holdout)
+            }
+            // A session settled with no chip has none to give back.
+            _ => return (printer, None),
         };
         let printer = printer.with_chip(event);
         d.chip_out = Some(Printed {
@@ -1516,6 +1619,8 @@ fn settled(via: chips::Via, from: Option<chips::From>) -> chips::State {
         at: time::OffsetDateTime::now_utc(),
         via: Some(via),
         from,
+        held_out: None,
+        arm: None,
     }
 }
 

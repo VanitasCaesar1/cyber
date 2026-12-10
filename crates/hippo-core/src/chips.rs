@@ -17,6 +17,7 @@ use time::OffsetDateTime;
 
 use crate::error::{Error, Result};
 use crate::hook_log::IdSource;
+use crate::scorecard::Arm;
 use crate::util::write_atomic_relaxed;
 
 /// The most bytes a chip may hold.
@@ -363,6 +364,9 @@ pub enum Via {
     Named,
     /// The session's default chip ([`default_for`]).
     Default,
+    /// The Scorecard's holdout withheld the default chip
+    /// (`docs/designs/scorecard.md`).
+    HeldOut,
     /// The named chip, or the default, is over the cap.
     OverCap,
     /// The named chip, or the default, isn't a regular file, is empty or
@@ -404,7 +408,8 @@ pub enum From {
 /// delivered, read at later prompts and at compaction or resume.
 ///
 /// With no default set a state is `{"chip", "at"}` and nothing else, as
-/// before; `via` and `from` appear only while a default is set.
+/// before; `via` and `from` appear only while a default is set, and
+/// `held_out` and `arm` only for a session the Scorecard's holdout drew.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
     /// The delivered chip; none when the state only settles the session.
@@ -416,6 +421,14 @@ pub struct State {
     pub via: Option<Via>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<From>,
+    /// The chip the holdout withheld from this session. A later `chip:`
+    /// line can still load a chip (a crossover), and `held_out` stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_out: Option<String>,
+    /// The arm the session was drawn into, kept for the session's life, so
+    /// every restore line carries it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arm: Option<Arm>,
 }
 
 /// `$HIPPO_HOME/hook-state/chips/`.
@@ -436,6 +449,15 @@ impl State {
     pub fn load(home: &Path, session: &str) -> Option<State> {
         let bytes = fs::read(state_path(home, session)).ok()?;
         let state: State = serde_json::from_slice(&bytes).ok()?;
+        // A name the state carries must be a chip name, so a hand-edited
+        // file can't put other text into a line or a path.
+        let held_ok = state
+            .held_out
+            .as_deref()
+            .is_none_or(|held| name(held).as_deref() == Some(held));
+        if !held_ok {
+            return None;
+        }
         match &state.chip {
             Some(chip) => (name(chip).as_deref() == Some(chip.as_str())).then_some(state),
             // A state with no chip is a settled session, which says why.

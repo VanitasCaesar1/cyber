@@ -24,6 +24,8 @@
 //!   ended, by 15-minute bucket, for fast per-day summaries.
 //! - [`sessions`]: session records, declared and derived, and the session
 //!   log.
+//! - [`scorecard`]: the holdout's arm: a hash of a session's id, and the note
+//!   a held-out session gets.
 //! - [`scope`]: where a session worked: its repository, the workspace or
 //!   neither, from its folder alone, the one rule the hook and ingest share.
 //! - [`session_meta`]: a session's origin (working directory, parent,
@@ -81,6 +83,7 @@ pub mod resume;
 pub mod rollup;
 pub mod runners;
 pub mod scope;
+pub mod scorecard;
 pub mod session_meta;
 pub mod sessions;
 pub mod settings;

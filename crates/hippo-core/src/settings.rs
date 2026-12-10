@@ -54,7 +54,7 @@ enum Shape {
 
 /// The keys `hippo config` changes, their file and shape. A key with a
 /// dot lives in a table: `guard.fail` is `fail` under `[guard]`.
-const KEYS: [(&str, File, Shape); 23] = [
+const KEYS: [(&str, File, Shape); 24] = [
     ("transcript_roots", File::Config, Shape::List),
     ("exclude_roots", File::Config, Shape::List),
     ("ingest_interval_minutes", File::Config, Shape::Count),
@@ -90,16 +90,19 @@ const KEYS: [(&str, File, Shape); 23] = [
     ("rules_budget_bytes", File::Config, Shape::Count),
     ("reinject_every", File::Config, Shape::Count),
     ("chip_defaults", File::Config, Shape::ChipDefault),
+    ("scorecard_holdout", File::Config, Shape::Switch),
 ];
 
 /// Keys an agent may not change for the person, beyond [`SECURITY_KEYS`]:
 /// sharing, reading more of the person's files, keeping rules unasked,
-/// choosing which of the person's chips a session starts with.
-pub const PERSON_KEYS: [&str; 4] = [
+/// choosing which of the person's chips a session starts with, and the
+/// Scorecard's holdout, which withholds chips.
+pub const PERSON_KEYS: [&str; 5] = [
     "share_lessons",
     "memory_sources",
     "auto_keep",
     "chip_defaults",
+    "scorecard_holdout",
 ];
 
 /// The keys in rule 3's table (`docs/designs/common.md`): writing one
@@ -860,6 +863,20 @@ mod tests {
     fn chip_defaults_is_a_person_key() {
         assert!(PERSON_KEYS.contains(&"chip_defaults"));
         assert!(keys().any(|k| k == "chip_defaults"));
+    }
+
+    #[test]
+    fn scorecard_holdout_is_a_person_only_switch() {
+        assert!(PERSON_KEYS.contains(&"scorecard_holdout"));
+        assert!(keys().any(|k| k == "scorecard_holdout"));
+        let on = p(CFG, "scorecard_holdout", Op::Set("on".into())).unwrap();
+        assert_eq!(on.after.as_deref(), Some("scorecard_holdout = true"));
+        let cfg: Config = toml::from_str(&on.text).unwrap();
+        assert!(cfg.remember.scorecard_holdout);
+        let off = p(&on.text, "scorecard_holdout", Op::Set("off".into())).unwrap();
+        assert_eq!(off.after.as_deref(), Some("scorecard_holdout = false"));
+        assert!(p(CFG, "scorecard_holdout", Op::Set("half".into())).is_err());
+        assert!(p(CFG, "scorecard_holdout", Op::Add("on".into())).is_err());
     }
 
     #[test]

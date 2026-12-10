@@ -317,6 +317,10 @@ fn self_protection_blocks_even_in_warn_only_mode() {
     assert!(blocked(
         "hippo config remove chip_defaults profile:x=craft --yes"
     ));
+    // So is the Scorecard's holdout: it withholds chips, and turning it
+    // off or on inside a window decides the window.
+    assert!(blocked("hippo config set scorecard_holdout on --yes"));
+    assert!(blocked("hippo config set scorecard_holdout off --yes"));
     assert!(blocked("hippo hooks uninstall"));
     assert!(blocked(&format!(
         "echo x > {}/guard/machine.toml",

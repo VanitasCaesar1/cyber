@@ -433,6 +433,7 @@ fn a_line_without_chips_is_written_as_it_was_and_the_chip_fields_round_trip() {
     for via in [
         ChipVia::Named,
         ChipVia::Default,
+        ChipVia::HeldOut,
         ChipVia::Restored,
         ChipVia::Refused,
         ChipVia::OverCap,
@@ -444,6 +445,20 @@ fn a_line_without_chips_is_written_as_it_was_and_the_chip_fields_round_trip() {
         r.chip_via = Some(via.clone());
         let text = String::from_utf8(line(&r).unwrap()).unwrap();
         assert!(text.contains(&format!(r#""chip":"craft","chip_via":"{}""#, via.as_str())));
+        let back: HookRun = serde_json::from_str(text.trim_end()).unwrap();
+        assert_eq!(back, r);
+    }
+    // The arm follows the chip's fields, and is left out when unset.
+    for arm in [LoggedArm::Chip, LoggedArm::Holdout] {
+        let mut r = run("2026-12-09T10:00:00.000Z", "s1", Event::Prompt);
+        r.chip = Some("craft".into());
+        r.chip_via = Some(ChipVia::HeldOut);
+        r.arm = Some(arm.clone());
+        let text = String::from_utf8(line(&r).unwrap()).unwrap();
+        assert!(text.contains(&format!(
+            r#""chip":"craft","chip_via":"held-out","arm":"{}"}}"#,
+            arm.as_str()
+        )));
         let back: HookRun = serde_json::from_str(text.trim_end()).unwrap();
         assert_eq!(back, r);
     }
