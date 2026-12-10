@@ -626,6 +626,7 @@ pub(crate) fn month_end(year: i32, month: u8) -> Option<SystemTime> {
 pub fn sweep(home: &Path, now: SystemTime) {
     crate::context::topic::sweep(home, now);
     crate::chips::sweep(home, now);
+    crate::skills::sweep(home, now);
     crate::person_log::sweep(home, now);
     sweep_claims(&claims_dir(home), now);
     crate::guard::prune_counts(home);

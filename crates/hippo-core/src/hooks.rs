@@ -40,6 +40,7 @@ use serde_json::Value;
 
 use crate::error::{Error, Result};
 use crate::names;
+use crate::skills;
 
 mod all;
 mod copies;
@@ -377,7 +378,7 @@ pub fn codex_config_declares_hooks(codex_home: &Path) -> bool {
 
 /// A JSON value that keeps the order of an object's keys.
 #[derive(Debug, Clone, PartialEq)]
-enum J {
+pub(crate) enum J {
     Object(Vec<(String, J)>),
     Array(Vec<J>),
     Scalar(Value),
@@ -439,21 +440,21 @@ impl<'de> Deserialize<'de> for J {
 }
 
 impl J {
-    fn get_mut(&mut self, key: &str) -> Option<&mut J> {
+    pub(crate) fn get_mut(&mut self, key: &str) -> Option<&mut J> {
         match self {
             J::Object(entries) => entries.iter_mut().find(|(k, _)| k == key).map(|(_, v)| v),
             _ => None,
         }
     }
 
-    fn get(&self, key: &str) -> Option<&J> {
+    pub(crate) fn get(&self, key: &str) -> Option<&J> {
         match self {
             J::Object(entries) => entries.iter().find(|(k, _)| k == key).map(|(_, v)| v),
             _ => None,
         }
     }
 
-    fn write(&self, out: &mut String, depth: usize) {
+    pub(crate) fn write(&self, out: &mut String, depth: usize) {
         let pad = |n: usize| "  ".repeat(n);
         match self {
             J::Scalar(v) => out.push_str(&v.to_string()),
@@ -689,8 +690,20 @@ pub fn install(workspace: &Path, bin: &str) -> Result<Installed> {
 /// there and runs `bin`. A file that is a symbolic link is written through
 /// to its target ([`write_target`]).
 pub fn install_file(path: &Path, agent: Agent, bin: &str) -> Result<Installed> {
+    install_file_locked(path, agent, bin, &skills::lock_for_write)
+}
+
+/// [`install_file`] with the profile lock taken by `lock`: held from the
+/// read to the write, so a skill toggle in the same profile's file waits.
+pub(crate) fn install_file_locked(
+    path: &Path,
+    agent: Agent,
+    bin: &str,
+    lock: &dyn Fn(&Path) -> Result<Option<skills::ProfileLock>>,
+) -> Result<Installed> {
+    let _held = lock(path)?;
     let plan = plan_install(path, agent, bin)?;
-    plan.apply()?;
+    plan.apply_unlocked()?;
     Ok(Installed {
         added: plan.added,
         updated: plan.updated,
@@ -850,11 +863,21 @@ pub fn uninstall(workspace: &Path) -> Result<Vec<&'static str>> {
 /// as it was, and nothing is written when none was there. An entry left
 /// with no hooks, and an event left with no entries, go too.
 pub fn uninstall_file(path: &Path, agent: Agent) -> Result<Vec<&'static str>> {
+    uninstall_file_locked(path, agent, &skills::lock_for_write)
+}
+
+/// [`uninstall_file`] with the profile lock taken by `lock`.
+pub(crate) fn uninstall_file_locked(
+    path: &Path,
+    agent: Agent,
+    lock: &dyn Fn(&Path) -> Result<Option<skills::ProfileLock>>,
+) -> Result<Vec<&'static str>> {
+    let _held = lock(path)?;
     if read(path)?.is_none() {
         return Ok(Vec::new());
     }
     let plan = plan_uninstall(path, agent)?;
-    plan.apply()?;
+    plan.apply_unlocked()?;
     Ok(plan.removed)
 }
 
@@ -1021,7 +1044,20 @@ impl SettingsPlan {
     /// Writes the plan through a symbolic link to its target
     /// ([`write_target`]), creating the folder when missing. A plan that
     /// changes nothing writes nothing.
+    ///
+    /// When the file is a Claude Code profile's `settings.json`, the write
+    /// takes the profile's lock, the one `skills::set` holds, so a Repair
+    /// and a skill switch never interleave.
     pub fn apply(&self) -> Result<()> {
+        if self.change == "none" {
+            return Ok(());
+        }
+        let _held = skills::lock_for_write(&self.path)?;
+        self.apply_unlocked()
+    }
+
+    /// [`SettingsPlan::apply`] for a caller that already holds the lock.
+    fn apply_unlocked(&self) -> Result<()> {
         if self.change == "none" {
             return Ok(());
         }

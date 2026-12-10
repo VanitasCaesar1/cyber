@@ -39,12 +39,14 @@ The engine makes no network calls of its own. Data leaves the machine only throu
 
 ## Invariants
 
-Four rules hold everywhere in the engine, and the code refers to them by number:
+Rules hold everywhere in the engine, and the code refers to them by number:
 
 1. **No note is written by dreaming without a confirming receipt.** A write needs a receipt that names the proposal, whose `proposal_hash` matches the proposal file, whose verdict is `confirm`, and whose `before_hash` equals the note's current hash. In code, the write function takes a value that only those checks can produce.
 2. **No raw transcript text reaches the index.** Redaction is the only way to make text the index accepts. Reasoning blocks are never indexed.
 3. **A proposal's note path is checked before review.** As written, it is relative, has no `..`, and names a visible `.md` file below `notes_dir`; after links are resolved it is still a regular file inside `notes_dir` and not under `.hippo/`. A proposal that fails is reported and never reviewed.
 4. **A model run is isolated and leaves no transcript.** hippo runs a model only through the argv in `model_command`, with the prompt on stdin. The default runs `claude -p` with no tools, no settings files, no MCP servers and no saved session, from a scratch working directory under `$HIPPO_HOME/model-runs/`, which ingest never reads. A test checks that such a run cannot read a file in its working directory or the workspace.
+
+7. **hippo writes an agent's memory file only through `agent_files::apply`, and an agent's settings only through the paths listed here.** `agent_files::apply` writes no permission or settings file. An agent's settings, hooks or MCP configuration file is written only by: `hooks::install_file` and `hooks::uninstall_file`, for hippo's own hook entries; `SettingsPlan::apply`, for the hook and guard entries its plans name; `hooks::remove_project_copies`, for hippo's own unedited project copies; `hippo mcp install --write` (`cmd/mcp/install.rs`), for hippo's own MCP-server entry; and `skills::set` and `skills::undo`, for the one key `skillOverrides.<name>` in a Claude Code profile's `<profile>/settings.json`, for the person only ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/skill-toggles.md)). No path writes an agent's permission rules, and a new writer or a new key needs a design that amends this list.
 
 ## The index and redaction
 

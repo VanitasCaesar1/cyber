@@ -173,3 +173,58 @@ fn a_file_that_only_looks_like_a_month_is_not_one() {
     }
     assert_eq!(parse_month("person-2026-12.jsonl"), Some((2026, 12)));
 }
+
+#[test]
+fn a_skill_line_has_the_target_and_the_two_values_and_nothing_else() {
+    use crate::skills::SkillValue;
+    let home = tempfile::tempdir().unwrap();
+    let at = datetime!(2026-12-10 14:02:03 UTC);
+    let set = Entry::SkillSet {
+        profile: "default".into(),
+        skill: "design".into(),
+        before: None,
+        after: Some(SkillValue::Off),
+    };
+    let undo = Entry::SkillUndo {
+        profile: "work".into(),
+        skill: "design".into(),
+        before: Some(SkillValue::Off),
+        after: Some(SkillValue::On),
+    };
+    append(home.path(), at, Via::Cli, &set).unwrap();
+    append(home.path(), at, Via::Cli, &undo).unwrap();
+    let text = fs::read_to_string(month_path(home.path(), at)).unwrap();
+    let first: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    assert_eq!(first["action"], "skill-set");
+    assert_eq!(first["target"], "claude-code/default/design");
+    assert!(first["value_before"].is_null());
+    assert_eq!(first["value_after"], "off");
+    assert_eq!(first.as_object().unwrap().len(), 7, "{first}");
+    let second: Value = serde_json::from_str(text.lines().nth(1).unwrap()).unwrap();
+    assert_eq!(second["action"], "skill-undo");
+    assert_eq!(second["target"], "claude-code/work/design");
+    let back: Vec<Entry> = read(home.path()).into_iter().map(|l| l.entry).collect();
+    assert_eq!(back, vec![set, undo]);
+}
+
+#[test]
+fn a_skill_line_with_a_target_or_value_it_cannot_read_is_skipped() {
+    let home = tempfile::tempdir().unwrap();
+    let at = datetime!(2026-12-10 14:02:03 UTC);
+    fs::create_dir_all(logs_dir(home.path())).unwrap();
+    let line = |target: &str, before: &str| {
+        format!(
+            "{{\"v\":1,\"at\":\"2026-12-10T14:02:03Z\",\"action\":\"skill-set\",\"target\":\"{target}\",\"via\":\"cli\",\"value_before\":{before},\"value_after\":\"off\"}}"
+        )
+    };
+    let text = [
+        line("claude-code/default/design", "null"),
+        line("design", "null"),
+        line("claude-code/default", "null"),
+        line("claude-code/default/design", "\"name-only\""),
+        line("claude-code/default/design", "3"),
+    ]
+    .join("\n");
+    fs::write(month_path(home.path(), at), text).unwrap();
+    assert_eq!(read(home.path()).len(), 1);
+}

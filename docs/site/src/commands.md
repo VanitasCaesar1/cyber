@@ -30,6 +30,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`resume`](#hippo-resume) | Print the command that resumes a session, with a short handoff |
 | [`brief`](#hippo-brief) | The start block for a new agent on a task |
 | [`chip`](#hippo-chip) | List your chips, show one, or write or undo one |
+| [`skills`](#hippo-skills) | List the skills your agents have installed, and turn a Claude Code skill on or off |
 
 **Notes and dreaming**
 
@@ -214,6 +215,35 @@ Your [chips](concepts.md#chips): instructions for one kind of work, one Markdown
 `write` reads the file once and the current chip once, prints a unified diff of the chip on disk against the new text with every control and direction character escaped (`\u{1b}`, never sent to your terminal raw), a summary line (`craft: 6 412 -> 7 020 bytes of 9 000, 14 lines changed.`, or `new chip craft: 7 020 bytes of 9 000.`), and asks `Write chip craft? [y/N]`. Only `y` goes on, and it writes the bytes it showed. It refuses, and writes nothing, when: the chips folder doesn't exist (it never creates one: that stays your decision), the name isn't a chip name, the file isn't a regular file (a symbolic link or a FIFO is refused, not followed) or is over 9 000 bytes, the text isn't UTF-8, is empty or holds a control or direction character (tabs, line feeds and CRLF are fine), the text is what the chip already holds, another `hippo chip` is writing the same chip (it tries for 5 seconds), or the chip changed since it was read. A chip another editor left over the cap, up to 64 KiB, can be replaced this way; that save can't be undone, and the question says so first.
 
 `undo` shows a diff of the chip on disk against the saved copy and asks `Put back chip craft as it was before hippo chip write on 10 Dec 2026 at 14:02 UTC? [y/N]`, or, when that write created the chip, `Delete chip craft, which hippo chip write created on 10 Dec 2026 at 14:02 UTC? [y/N]`. One level per chip, kept in `$HIPPO_HOME/chips-undo/` for 90 days. It refuses when the chip was edited after the write (it never throws away a later edit), when the saved copy isn't one `chip write` made, or when it changed since you were asked. Both commands exit 1 on a refusal or a `n`. Each write and undo adds one line, with sizes and hashes and no text, to `$HIPPO_HOME/logs/person-<yyyy-mm>.jsonl`.
+
+## hippo skills
+
+```text
+hippo skills [--json]
+hippo skills set <name> on|off --agent claude-code [--profile <name>]
+hippo skills undo --agent claude-code [--profile <name>]
+```
+
+The skills your agents have installed, and Claude Code's per-skill switch. The list writes nothing; `set` and `undo` are for you, at a terminal ([below](#turning-a-skill-on-or-off)).
+
+`hippo skills` prints the `claude` it checked (`Claude Code 2.1.340 at ~/.local/bin/claude`), then one block per Claude Code profile, named as [`hippo hooks status`](#hippo-hooks) names them (`default` is `~/.claude`), with each personal skill's name, description and state, and Codex's skills under `~/.agents/skills` after them. A profile's skills are its own `skills/` folder and the plugins its `settings.json` enables; a skill is a folder with a `SKILL.md`, and only its frontmatter's `name` and `description` are read. The state is the profile's `skillOverrides` value for the skill: absent or `"on"` is **On**, `"off"` is **Off**, `"name-only"` is **Name only** and `"user-invocable-only"` is **You only** (hippo reads these two and never writes them); any other value is shown as **Unknown value**. It is the profile's value, not the session's: a repository's or an organisation's settings can set the same name, and Claude Code decides which applies. A plugin's skills are listed with the `claude plugin disable <plugin>` command that turns the plugin off; a Codex skill has no switch yet. `--json` prints one object: `claude_code` (`check`, `version`, `path`, `switch`, `read_only_why`), `profiles` (each with its `skills`) and `codex`.
+
+### Turning a skill on or off
+
+`set <name> off` writes `skillOverrides.<name>: "off"` in the profile's `settings.json`, and `set <name> on` removes the key; `undo` puts back what the last `set` in that profile replaced. These are the only things hippo writes in that file for a skill, and it never writes `"name-only"` or `"user-invocable-only"`. Both commands are for you: they refuse when an agent's marker is set or when stdin or stdout is not a terminal, before they read or show anything.
+
+`set` shows the one key and the file it lands in (after following a symbolic link, which is kept), never the rest of the file, which can hold tokens:
+
+```text
+Claude Code (default): /Users/me/.claude/settings.json
+skillOverrides.design: (absent, so on) -> "off"
+New Claude Code sessions in default use this. A running session may not; restart it to be sure.
+Turn off skill design for Claude Code (default)? [y/N]
+```
+
+Only `y` writes. It refuses, and writes nothing, when: `claude --version` can't be run within 2 seconds, isn't a `X.Y.Z (Claude Code)` line or is below 2.1.129 (the first version where `skillOverrides` works; the skills are then read-only and `/skills` in Claude Code is the way); the name is not a personal skill of that profile, is a plugin's, or differs from its folder's name; the file isn't strict JSON (a comment, a trailing comma or a duplicate key is named, and the file is left alone) or isn't a regular file, or is a link to a folder that doesn't exist (hippo never creates folders where a link points); the key already holds a value hippo doesn't write; another hippo write to the same profile holds the lock (it tries for 5 seconds); or the file changed since it was read, so a rule you added with `/permissions` while the question waited is never overwritten. A switch already in the state asked for prints `hippo: design is already off for Claude Code (default).`, writes nothing, keeps no record and exits 0. A missing `settings.json` is created, mode 0600. The write checks that the new file differs from the old only in that key and that `permissions` is identical, keeps the keys' order, and rewrites whitespace with two-space indentation, as `hippo hooks install` does; when that changes more than the one key, the question says `This also reformats the file.`
+
+`undo` reads its record and the file once, shows the change, and asks `Put back skillOverrides.design ("off" -> absent) in ~/.claude/settings.json, as before hippo skills set on 10 Dec 2026 at 14:02 UTC? [y/N]`. One level per profile, kept in `$HIPPO_HOME/skills-undo/` for 90 days; the record holds the one value and no path. It refuses when the record isn't one `skills set` made, when the key changed after the write (it never throws away a later edit), or when the record or the file changed since you were asked. `set`'s `--agent` accepts `claude-code` only; Codex and OpenCode have no switch hippo writes. Each `set` and `undo` adds one line, with the profile, the skill and the two values, to `$HIPPO_HOME/logs/person-<yyyy-mm>.jsonl`. Both commands exit 1 on a refusal or a `n`.
 
 ## hippo init
 

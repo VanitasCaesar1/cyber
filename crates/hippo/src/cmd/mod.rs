@@ -30,6 +30,7 @@ pub mod session;
 pub mod settings;
 pub mod setup;
 pub mod show;
+pub mod skills;
 pub mod start;
 pub mod stats;
 pub mod view;

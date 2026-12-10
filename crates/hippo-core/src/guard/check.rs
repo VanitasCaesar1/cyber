@@ -566,7 +566,8 @@ fn resolve(cwd: Option<&Path>, word: &str, home_moved: bool) -> Option<PathBuf> 
 
 /// The places only the person may write, in this install's real
 /// homes: `$HIPPO_HOME/guard/`, `$HIPPO_HOME/accepted/`,
-/// `$HIPPO_HOME/chips-undo/`, `$HIPPO_HOME/logs/person-*.jsonl` and
+/// `$HIPPO_HOME/chips-undo/`, `$HIPPO_HOME/skills-undo/`,
+/// `$HIPPO_HOME/logs/person-*.jsonl` and
 /// `$HIPPO_HOME/config.toml` (the hook's own `$HIPPO_HOME`, and
 /// `~/.hippo` and `~/.cyber`, whichever is the home). The chips folder
 /// itself is not here: an agent may draft a chip in place
@@ -589,6 +590,9 @@ fn protected(home: &Path, path: &Path) -> Option<&'static str> {
         }
         if path.starts_with(h.join("chips-undo")) {
             return Some("$HIPPO_HOME/chips-undo/");
+        }
+        if path.starts_with(h.join("skills-undo")) {
+            return Some("$HIPPO_HOME/skills-undo/");
         }
         if path.parent() == Some(h.join("logs").as_path())
             && path
@@ -668,8 +672,8 @@ fn names_a_home_dir(value: &str, script: &str) -> bool {
 
 /// The self-protection rules (`docs/designs/guard.md`, Self-protection):
 /// an agent's call to the commands only the person may run, and an
-/// agent's write under `$HIPPO_HOME/guard/`, `accepted/`, `chips-undo/` or
-/// to `config.toml` or `logs/person-*.jsonl`.
+/// agent's write under `$HIPPO_HOME/guard/`, `accepted/`, `chips-undo/`,
+/// `skills-undo/` or to `config.toml` or `logs/person-*.jsonl`.
 fn self_protection(
     compiled: &Compiled,
     call: &Call,
@@ -730,6 +734,7 @@ fn self_protection(
                     }
                     ["hooks", "uninstall", ..] => Some("hippo hooks uninstall".to_owned()),
                     ["chip", w @ ("write" | "undo"), ..] => Some(format!("hippo chip {w}")),
+                    ["skills", w @ ("set" | "undo"), ..] => Some(format!("hippo skills {w}")),
                     ["lessons", "share", ..] => Some("hippo lessons share".to_owned()),
                     ["lessons", "sources", ..] if args.contains(&"--on") => {
                         Some("hippo lessons sources --on".to_owned())
