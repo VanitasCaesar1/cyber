@@ -20,6 +20,7 @@ use crate::config::Workspace;
 use crate::dream::observed::{self, Kind, Resolver};
 use crate::error::{Error, Result};
 use crate::index::{Index, StoredTurn};
+use crate::names;
 use crate::notes::{normalise, Notes};
 use crate::records::Session;
 use crate::rollup::Rollup;
@@ -137,7 +138,7 @@ pub fn transcript_block(path: &Path) -> (Option<String>, Option<String>) {
             }
             continue;
         }
-        if !line.contains("hook_success") || !line.contains("hippo") {
+        if !line.contains("hook_success") || !names::mentions_program(&line) {
             continue;
         }
         let Ok(v) = serde_json::from_str::<Value>(&line) else {
@@ -171,14 +172,12 @@ pub fn transcript_block(path: &Path) -> (Option<String>, Option<String>) {
     (start, prompt)
 }
 
-/// Whether a hook command runs `hippo hook <sub>`.
+/// Whether a hook command runs `hippo hook <sub>` (or `cyber hook <sub>`).
 fn is_hippo_hook(command: &str, sub: &str) -> bool {
     let words: Vec<&str> = command.split_whitespace().collect();
-    words.windows(3).any(|w| {
-        Path::new(w[0]).file_name().and_then(|n| n.to_str()) == Some("hippo")
-            && w[1] == "hook"
-            && w[2] == sub
-    })
+    words
+        .windows(3)
+        .any(|w| names::is_program_path(w[0]) && w[1] == "hook" && w[2] == sub)
 }
 
 // ---------------------------------------------------------------------------

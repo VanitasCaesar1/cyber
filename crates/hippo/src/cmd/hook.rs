@@ -395,9 +395,9 @@ fn serve(command: &Command, d: &mut Draft) -> Result<Ending, HookError> {
 
 /// `$HIPPO_HOME` when set and not empty, else `~/.hippo`.
 fn hippo_home(dirs: &AgentDirs) -> Option<PathBuf> {
-    match std::env::var_os("HIPPO_HOME") {
-        Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
-        _ => dirs.user_home.as_ref().map(|h| h.join(".hippo")),
+    match hippo_core::names::home_override() {
+        Some(dir) => Some(PathBuf::from(dir)),
+        None => dirs.user_home.as_ref().map(|h| h.join(".hippo")),
     }
 }
 

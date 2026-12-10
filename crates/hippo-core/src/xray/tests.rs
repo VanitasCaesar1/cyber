@@ -1372,3 +1372,42 @@ fn checks_after_putting_work_aside_count_for_the_committed_state() {
         .say("All 9 tests pass.");
     assert_eq!(one(&t.turns).status, Status::Verified);
 }
+
+// ---------------------------------------------------------------------------
+// Chips asked for, under either name (`fixtures/rename/chip-asks/`)
+
+#[test]
+fn chips_are_asked_for_under_either_name() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/rename/chip-asks");
+    let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap();
+    let turns = |name: &str| -> Vec<StoredTurn> {
+        let v: Value = serde_json::from_str(&read(name)).unwrap();
+        v.as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                turn(
+                    i as u32,
+                    t["role"].as_str().unwrap(),
+                    t["tool"].as_str(),
+                    t["text"].as_str().unwrap(),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        read("cyber.json"),
+        read("hippo.json").replace("hippo", "cyber"),
+        "the twins differ only in the name"
+    );
+    let expected: Vec<(usize, String)> = serde_json::from_str(&read("expected.json")).unwrap();
+    // Each way of asking, a miss, a look-alike and another server's tool.
+    for name in ["hippo", "cyber"] {
+        assert_eq!(
+            shell::chip_asks(&turns(&format!("{name}.json"))),
+            expected,
+            "{name}"
+        );
+    }
+}
