@@ -122,6 +122,11 @@ fn loading_each_screen_leaves_the_home_as_it_was() {
     let loaded = data::load(&home, &dirs, datetime!(2026-12-09 12:00 UTC));
     assert!(loaded.eligible <= 1, "the scratch home was read");
 
+    // Settings: its own parts come with Home's data; the size walk and the free space are reads.
+    assert!(!loaded.settings.dream_at.is_empty());
+    assert!(hippo_app::settings::dir_size(&home).is_some());
+    assert!(hippo_app::settings::free_bytes(&home).is_some());
+
     // Search: rules, notes and the index.
     let found = hippo_app::search::search(&home, "migrations");
     assert_eq!(found.problem, None);

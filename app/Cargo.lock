@@ -1242,6 +1242,7 @@ name = "hippo-app"
 version = "0.9.0"
 dependencies = [
  "hippo-core",
+ "libc",
  "rune",
  "rune-kit",
  "serde_json",

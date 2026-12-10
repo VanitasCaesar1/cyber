@@ -26,6 +26,7 @@ use hippo_core::lessons::{self, Keeper, Lesson, Status as LessonStatus};
 use hippo_core::usage::local_offset_at;
 use time::{Date, Duration, OffsetDateTime};
 
+use crate::settings::SettingsData;
 use crate::ui::coverage::Day;
 
 /// The window the lead tile shows: the same 14 days `hippo doctor --coverage` reads.
@@ -37,7 +38,7 @@ pub const NOT_WORKING_BELOW_PERCENT: usize = 90;
 pub const NOT_WORKING_FROM: usize = 20;
 
 /// The default nightly run time when the configuration does not say.
-const DEFAULT_DREAM_AT: &str = "03:30";
+pub const DEFAULT_DREAM_AT: &str = "03:30";
 
 /// The status sentence's state, in the design's order of precedence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,6 +151,8 @@ pub struct HomeData {
     /// When the brake or the home has nothing to measure from, why.
     pub not_measured_why: Option<String>,
     pub dream_at: String,
+    /// What Settings draws; read with the rest, so one background load serves both screens.
+    pub settings: SettingsData,
 }
 
 impl HomeData {
@@ -215,7 +218,8 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> HomeData {
         ],
     );
     let lessons = lessons::list(home).unwrap_or_default();
-    Inputs {
+    let settings = crate::settings::load(&cov, &setup, dirs);
+    let mut data = Inputs {
         now,
         cov: &cov,
         absent,
@@ -234,7 +238,9 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> HomeData {
         runs: &runs,
         lessons: &lessons,
     }
-    .build()
+    .build();
+    data.settings = settings;
+    data
 }
 
 /// What [`HomeData`] is made from, so a test can hand each part in.
@@ -332,6 +338,7 @@ impl Inputs<'_> {
             hooks,
             not_measured_why: self.absent.map(|a| a.text().to_owned()),
             dream_at: self.dream_at,
+            settings: SettingsData::default(),
         }
     }
 

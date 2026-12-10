@@ -5,6 +5,8 @@
 pub mod data;
 pub mod home;
 pub mod search;
+pub mod settings;
+pub mod settings_view;
 pub mod sheet;
 pub mod shell;
 pub mod tokens;
@@ -25,6 +27,15 @@ use crate::shell::Section;
 const TICK: Duration = Duration::from_millis(250);
 /// The home is read again this often (the design's file events come later).
 const RELOAD_EVERY_TICKS: u32 = 80;
+/// The home's size is measured at most this often, and only while Settings' Advanced pane
+/// shows it: the walk looks at every file in the home.
+const SIZE_EVERY: Duration = Duration::from_secs(60);
+
+/// Whether the home's size should be measured now: the pane that shows it is open, no walk
+/// is running, and the last one is a minute old or there is none.
+fn size_due(shown: bool, running: bool, last: Option<Instant>, now: Instant) -> bool {
+    shown && !running && last.is_none_or(|at| now.duration_since(at) >= SIZE_EVERY)
+}
 
 /// The search sheet's state: whether it is open, the field, the latest results and the row
 /// the arrow keys are on.
@@ -61,6 +72,15 @@ pub struct State {
     /// Where the agents keep their files: the process's environment, or a test's own.
     pub dirs: AgentDirs,
     pub search: SearchState,
+    /// The Settings section on show.
+    pub pane: settings_view::Pane,
+    /// Something Settings tried and could not do, such as opening the editor.
+    pub problem: Option<String>,
+    /// The home's size and when it was measured: none until measured, and `None` inside when
+    /// the home held more files than the walk looks at.
+    pub size: Option<(Instant, Option<u64>)>,
+    /// The walk that measures it.
+    pub size_loader: Latest<Option<u64>>,
     /// The copy button last pressed and when.
     pub copied: Option<(String, Instant)>,
     /// Reads are held back: the headless "loading" scene shows the skeleton and stays there.
@@ -79,6 +99,10 @@ impl Default for State {
             home: data::home(),
             dirs: AgentDirs::from_env(),
             search: SearchState::default(),
+            pane: settings_view::Pane::default(),
+            problem: None,
+            size: None,
+            size_loader: Latest::default(),
             copied: None,
             paused: false,
             skeleton: false,
@@ -105,6 +129,23 @@ impl State {
         self.loader.request((), move |()| read());
     }
 
+    /// Takes a landed size, and starts a new walk when one is due. Whether anything changed.
+    pub fn measure_size(&mut self) -> bool {
+        let mut changed = false;
+        if let Some(n) = self.size_loader.take() {
+            self.size = Some((Instant::now(), n));
+            changed = true;
+        }
+        let shown = self.section == Section::Settings && self.pane == settings_view::Pane::Advanced;
+        let running = self.size_loader.is_pending();
+        if !self.paused && size_due(shown, running, self.size.map(|s| s.0), Instant::now()) {
+            let home = self.home.clone();
+            self.size_loader
+                .request(home, |home| settings::dir_size(&home));
+        }
+        changed
+    }
+
     /// Reads the home now, on this thread: for the headless scenes, which have no time to wait.
     pub fn load_now(&mut self) {
         self.data = Some(data::load(
@@ -112,6 +153,7 @@ impl State {
             &self.dirs,
             OffsetDateTime::now_utc(),
         ));
+        self.size = Some((Instant::now(), settings::dir_size(&self.home)));
     }
 
     /// Searches for what the field holds, in the background.
@@ -213,6 +255,7 @@ impl State {
     fn start(&mut self, waker: Waker) {
         self.loader.set_waker(waker.clone());
         self.search.loader.set_waker(waker.clone());
+        self.size_loader.set_waker(waker.clone());
         self.reload();
         let _ = std::thread::Builder::new()
             .name("hippo-tick".to_owned())
@@ -242,6 +285,7 @@ impl State {
             self.skeleton = false;
             changed = true;
         }
+        changed |= self.measure_size();
         if self.data.is_none() && !self.skeleton {
             self.skeleton = true;
             changed = true;
@@ -326,6 +370,16 @@ pub fn spec() -> AppSpec<State> {
                 s.section = Section::Settings;
                 s.load_now();
             }),
+            ("settings-agents", |s| {
+                s.section = Section::Settings;
+                s.pane = settings_view::Pane::Agents;
+                s.load_now();
+            }),
+            ("settings-advanced", |s| {
+                s.section = Section::Settings;
+                s.pane = settings_view::Pane::Advanced;
+                s.load_now();
+            }),
         ],
         setup: Some(|s: &mut State, waker| s.start(waker)),
         on_key: Some(|s: &mut State, ev: &KeyEvent, _: &mut Tx| s.key(ev)),
@@ -387,5 +441,55 @@ mod tests {
         // Once it has landed the next reload starts a read again.
         s.reload();
         assert!(s.loader.is_pending());
+    }
+
+    #[test]
+    fn the_size_is_due_only_while_shown_and_a_minute_after_the_last() {
+        let t0 = Instant::now();
+        let later = t0 + SIZE_EVERY;
+        assert!(!size_due(false, false, None, t0), "not shown");
+        assert!(!size_due(true, true, None, t0), "one is running");
+        assert!(size_due(true, false, None, t0), "never measured");
+        assert!(!size_due(
+            true,
+            false,
+            Some(t0),
+            later - Duration::from_secs(1)
+        ));
+        assert!(size_due(true, false, Some(t0), later));
+    }
+
+    #[test]
+    fn the_home_is_walked_only_while_the_advanced_pane_is_open_and_then_once() {
+        let tmp = std::env::temp_dir();
+        let mut s = State {
+            home: tmp.join("hippo-app-size-test-never-written"),
+            dirs: AgentDirs::default(),
+            ..State::default()
+        };
+        // Home, and Settings on another pane: no walk.
+        assert!(!s.measure_size());
+        assert!(!s.size_loader.is_pending());
+        s.section = Section::Settings;
+        s.measure_size();
+        assert!(!s.size_loader.is_pending());
+        // Advanced: one walk, which lands.
+        s.pane = settings_view::Pane::Advanced;
+        s.measure_size();
+        assert!(s.size_loader.is_pending());
+        let until = Instant::now() + Duration::from_secs(5);
+        while s.size.is_none() {
+            assert!(Instant::now() < until, "the walk never landed");
+            std::thread::sleep(Duration::from_millis(20));
+            s.measure_size();
+        }
+        assert_eq!(
+            s.size.map(|s| s.1),
+            Some(Some(0)),
+            "a home that is not there is empty"
+        );
+        // A minute has not passed: the next tick starts nothing.
+        s.measure_size();
+        assert!(!s.size_loader.is_pending());
     }
 }
