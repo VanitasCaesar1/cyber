@@ -1025,6 +1025,22 @@ fn record_body(skill: &str, before: &str, after: &str, profile: &str) -> String 
 }
 
 #[test]
+fn undo_record_reads_a_record_as_an_undo_would_and_nothing_else() {
+    let w = World::new();
+    assert_eq!(undo_record(&w.ctx.home, &w.target()), Ok(None));
+    write_record(&w, &record_body("design", "null", "\"off\"", "default"));
+    let record = undo_record(&w.ctx.home, &w.target()).unwrap().unwrap();
+    assert_eq!(record.skill, "design");
+    assert_eq!((record.before, record.after), (None, Some(SkillValue::Off)));
+    // A record an undo would refuse is refused here, so a page never offers it.
+    write_record(&w, &record_body("design", "null", "\"off\"", "work"));
+    assert!(matches!(
+        undo_record(&w.ctx.home, &w.target()),
+        Err(SkillError::BadRecord { .. })
+    ));
+}
+
+#[test]
 fn undo_refuses_a_record_that_was_edited() {
     let w = World::new();
     w.write_settings("{\"skillOverrides\": {\"design\": \"off\"}}");

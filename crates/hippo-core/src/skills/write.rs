@@ -532,6 +532,17 @@ fn parse_record(target: &Target, bytes: &[u8]) -> Result<Record, SkillError> {
     }
 }
 
+/// The undo record of `target`'s last set, read and checked as an undo reads
+/// it (`None` when there is none), so a page can offer Undo only for a record
+/// an undo would accept. It reads nothing else and writes nothing; whether the
+/// key still holds the value the set wrote is for [`plan_undo`] to say.
+pub fn undo_record(home: &Path, target: &Target) -> Result<Option<Record>, SkillError> {
+    match read_record_bytes(home, target)? {
+        None => Ok(None),
+        Some(bytes) => parse_record(target, &bytes).map(Some),
+    }
+}
+
 fn read_record_bytes(home: &Path, target: &Target) -> Result<Option<Vec<u8>>, SkillError> {
     match read_capped(&record_path(home, &target.profile), RECORD_MAX) {
         Raw::Absent => Ok(None),
