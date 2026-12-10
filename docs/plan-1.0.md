@@ -366,7 +366,7 @@ What the second review found, for `lesson-gates.md` to answer: 4.1 depends on 3.
 
 | PR | What |
 |---|---|
-| 4.9 | Memory sources (`CLAUDE.md`, `AGENTS.md`, the agents' memory files) become context the lessons pass reads, not lessons it drafts; a one-time migration retires their pending lessons with `retired_reason = "source-file"`, with a dry run. |
+| 4.9 | Memory sources (`CLAUDE.md`, `AGENTS.md`, the agents' memory files) become context the lessons pass reads, not lessons it drafts; a one-time migration retires their pending lessons with `retired_reason = "source-file"`, with a dry run. Moved to [the 1.2 plan](plan-1.2.md#p3-agent-written-lines-are-weak-evidence) as 3.1. |
 
 **Group C**
 

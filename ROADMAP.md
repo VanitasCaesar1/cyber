@@ -57,9 +57,10 @@ The cuts are done: the community feed, the first desktop app and the card comman
   4. the app notarised, with the CLI bundled, a Homebrew cask, Activity and a menu-bar item;
   5. backup and restore: an encrypted backup in the restic format, a recovery key you keep, and `forget` that reaches the backup;
   6. memory beyond corrections: facts, decisions and open work, with nightly upkeep;
-  7. rules kept without waiting, when a second model confirms them from your own words in three sessions;
+  7. rules kept without waiting, when a second model confirms them from your own words in three sessions, held until the Poteto plan's report shows repeats falling;
   8. speed budgets that CI holds;
   9. an `npx` package.
+- **1.2, the Poteto plan:** each repeated correction goes where it holds. A guard rule when a command shows the mistake, a check in the repository when a lint rule, test or hook can catch it, and a line of prose only where nothing else fits; the guard learns to match the command that runs, "without", one repository, `ask` and `block`; repeats counted by route ([plan](https://github.com/VanitasCaesar1/cyber/blob/main/docs/plan-1.2.md)).
 - **Then:** teams and a hub.
 
 ## Planned
