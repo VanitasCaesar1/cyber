@@ -732,7 +732,9 @@ mod tests {
             ),
             [
                 "app/hippo-app/src/loadout_edit.rs",
-                "app/hippo-app/src/loadout_edit.rs"
+                "app/hippo-app/src/loadout_edit.rs",
+                "app/hippo-app/src/skill_edit.rs",
+                "app/hippo-app/src/skill_edit.rs"
             ],
             "PersonConfirmed::sheet callers"
         );

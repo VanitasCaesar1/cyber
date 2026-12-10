@@ -65,6 +65,8 @@ pub struct SettingsData {
     pub config_path: PathBuf,
     pub config_exists: bool,
     pub free: Option<u64>,
+    /// The Instincts, chips and skills page (`instincts.rs`); the chips are the Loadout's data.
+    pub instincts: crate::instincts::InstinctsData,
 }
 
 /// The hook of each row the coverage report found, in its order. A folder that is no profile
@@ -170,7 +172,7 @@ pub fn source_rows(sources: &[Source], cfg: &Config) -> Vec<SourceRow> {
 /// Reads Settings' own parts: the configuration, the sources and the free space. The home's
 /// size is not read here: [`dir_size`] walks the whole home, so the window asks for it only
 /// while the Advanced pane is open, and at most once a minute.
-pub fn load(cov: &Coverage, cfg: &Config, dirs: &AgentDirs) -> SettingsData {
+pub fn load(cov: &Coverage, cfg: &Config, dirs: &AgentDirs, now: OffsetDateTime) -> SettingsData {
     let home = &cfg.home;
     let config_path = home.join("config.toml");
     SettingsData {
@@ -188,6 +190,7 @@ pub fn load(cov: &Coverage, cfg: &Config, dirs: &AgentDirs) -> SettingsData {
         config_exists: config_path.exists(),
         config_path,
         free: free_bytes(home),
+        instincts: crate::instincts::load(home, cfg, dirs, now),
     }
 }
 

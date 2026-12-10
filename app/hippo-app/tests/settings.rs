@@ -86,6 +86,7 @@ fn filled() -> SettingsData {
         config_path: PathBuf::from("/nonexistent-hippo-home/config.toml"),
         config_exists: true,
         free: Some(52_000_000_000),
+        instincts: Default::default(),
     }
 }
 

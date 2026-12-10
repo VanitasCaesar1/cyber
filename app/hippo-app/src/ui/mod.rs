@@ -8,6 +8,7 @@ pub mod dotmatrix;
 pub mod gauge;
 pub mod glass;
 pub mod power;
+pub mod skill_switch;
 
 use rune::TextStyle;
 

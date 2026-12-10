@@ -61,7 +61,7 @@ def main():
         # An open sheet is modal: the tree holds the sheet alone, behind it nothing is reachable.
         if png.name.startswith("search"):
             needs = ('"Search"',)
-        elif png.name.startswith("loadout-sheet"):
+        elif png.name.startswith(("loadout-sheet", "settings-instincts-sheet", "settings-instincts-undo")):
             # The chip sheets are modal too; **Not now** is their first button.
             needs = ('"Not now"',)
         else:

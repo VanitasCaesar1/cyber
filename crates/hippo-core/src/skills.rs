@@ -35,9 +35,9 @@ pub use read::{
 };
 pub(crate) use write::{lock_for_write, ProfileLock};
 pub use write::{
-    lock_path, plan_set, plan_undo, read_settings, record_path, set, sweep, undo, undo_dir, Ctx,
-    Expected, Record, Set, SetPlan, Settings, SkillError, Target, UndoPlan, UndoStatus, Undone,
-    SESSIONS_LINE,
+    lock_path, plan_set, plan_undo, read_settings, record_path, set, sweep, undo, undo_dir,
+    undo_record, Ctx, Expected, Record, Set, SetPlan, Settings, SkillError, Target, UndoPlan,
+    UndoStatus, Undone, SESSIONS_LINE,
 };
 
 /// A value hippo writes to `skillOverrides.<name>`, or restores. Claude Code

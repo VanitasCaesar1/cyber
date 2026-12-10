@@ -56,6 +56,66 @@ ops = (chips / "ops.md").read_text()
 (undo / "ops.json").write_text(json.dumps(record(None, ops)))
 PY
 
+# A home and a user folder for the Instincts, chips and skills page: the chips above, a config
+# with the holdout on and three defaults (one names a chip that does not exist), a Claude Code
+# profile "default" and one called "work", Codex's folder, a fake `claude` that only prints a
+# version, skills of each kind (on, off, "name-only", "user-invocable-only", an unknown value, a
+# name that differs from its folder's, a plugin's, Codex's) and an undo record for one switch.
+# Made-up text, nothing from anyone's files. `user-noclaude` is the same without the fake claude.
+ins="$empty/instincts-home"
+cp -R "$empty/chips-home" "$ins"
+cat >"$ins/config.toml" <<'TOML'
+scorecard_holdout = true
+chip_defaults = ["profile:default=craft", "project:~/code/site=architect", "profile:work=crafts"]
+TOML
+python3 -I - "$empty" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+def skill(base, folder, name=None, description="A made-up skill for the render."):
+    d = base / folder
+    d.mkdir(parents=True, exist_ok=True)
+    front = ["---"] + ([f"name: {name}"] if name else []) + [f"description: {description}", "---", "", "Body."]
+    (d / "SKILL.md").write_text("\n".join(front) + "\n")
+for variant in ("user", "user-noclaude"):
+    user = root / f"instincts-{variant}"
+    claude = user / ".claude"
+    plugin = user / "plugin-store" / "review-kit"
+    (claude / "plugins").mkdir(parents=True, exist_ok=True)
+    (claude / "CLAUDE.md").write_text("# Base\n" + "Be brief.\n" * 400)
+    skill(claude / "skills", "design", description="Native feel, motion and empty states for every screen.")
+    skill(claude / "skills", "review", description="Review a change before it merges.")
+    skill(claude / "skills", "wiki", description="Keep the notes folder tidy.")
+    skill(claude / "skills", "legacy", description="Only you start this one.")
+    skill(claude / "skills", "odd", description="Its override is a value hippo does not know.")
+    skill(claude / "skills", "tidy", name="tidy-up", description="Its name differs from its folder.")
+    skill(plugin / "skills", "audit", description="A skill a plugin brings.")
+    (claude / "plugins" / "installed_plugins.json").write_text(json.dumps(
+        {"plugins": {"review-kit@market": [{"installPath": str(plugin)}]}}))
+    (claude / "settings.json").write_text(json.dumps({
+        "enabledPlugins": {"review-kit@market": True},
+        "skillOverrides": {"review": "off", "wiki": "name-only", "legacy": "user-invocable-only", "odd": "maybe"},
+    }, indent=2))
+    work = user / ".claude-work"
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "CLAUDE.md").write_text("# Work base\n")
+    (work / "settings.json").write_text("{}\n")
+    skill(work / "skills", "deploy", description="Ship the work profile's service.")
+    skill(user / ".agents" / "skills", "release", description="Cut a release from Codex.")
+    (user / ".codex").mkdir(parents=True, exist_ok=True)
+    (user / ".codex" / "AGENTS.md").write_text("# Codex base\n" * 30)
+    if variant == "user":
+        bindir = user / ".local" / "bin"
+        bindir.mkdir(parents=True, exist_ok=True)
+        fake = bindir / "claude"
+        fake.write_text("#!/bin/sh\necho '2.1.340 (Claude Code)'\n")
+        fake.chmod(0o755)
+undo = root / "instincts-home" / "skills-undo"
+undo.mkdir(parents=True, exist_ok=True)
+(undo / "claude-code-default.json").write_text(json.dumps({
+    "at": "2026-12-10T14:02:11Z", "agent": "claude-code", "profile": "default",
+    "skill": "review", "before": None, "after": "off", "added_parent": False}))
+PY
+
 for theme in dark light; do
   render home "$theme" "empty-$theme" "$empty/home" "$empty"
   render loading "$theme" "loading-$theme" "$empty/home" "$empty"
@@ -85,5 +145,12 @@ for theme in dark light; do
     loadout-sheet-undo loadout-sheet-undo-new loadout-toast loadout-new; do
     render "$scene" "$theme" "$scene-$theme" "$empty/chips-home" "$empty"
   done
+  # Instincts, chips and skills: filled, its two sheets, with no `claude` found, and with no
+  # chips folder and no skills.
+  for scene in settings-instincts settings-instincts-sheet settings-instincts-undo; do
+    render "$scene" "$theme" "$scene-$theme" "$ins" "$empty/instincts-user"
+  done
+  render settings-instincts "$theme" "settings-instincts-readonly-$theme" "$ins" "$empty/instincts-user-noclaude"
+  render settings-instincts "$theme" "settings-instincts-empty-$theme" "$empty/home" "$empty"
 done
-python3 -I "$here/check-renders.py" "$out" "$scale" "$([ -n "$demo" ] && echo 38 || echo 36)"
+python3 -I "$here/check-renders.py" "$out" "$scale" "$([ -n "$demo" ] && echo 48 || echo 46)"
