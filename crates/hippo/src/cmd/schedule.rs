@@ -83,9 +83,17 @@ pub fn run(command: Command) -> Result<ExitCode> {
     }
 }
 
+/// The program a job runs: the stable path hooks name
+/// ([`hippo_core::hooks::binary_path`]), never the path this process was
+/// started as. Run through the `cyber` link, `current_exe()` is that link on
+/// macOS, and a plist naming it would break the way back to 0.9.0.
+fn job_binary() -> Result<PathBuf> {
+    hippo_core::hooks::binary_path().context("cannot find the running hippo binary")
+}
+
 fn install(only: Option<JobName>) -> Result<ExitCode> {
     let config = Config::load()?;
-    let exe = std::env::current_exe().context("cannot find the running hippo binary")?;
+    let exe = job_binary()?;
     let agents = launch_agents()?;
     let logs = config.home.join("logs");
     for dir in [&agents, &logs] {
@@ -156,7 +164,7 @@ fn elsewhere(command: Command) -> Result<ExitCode> {
     match command {
         Command::Install { job } => {
             let config = Config::load()?;
-            let exe = std::env::current_exe().context("cannot find the running hippo binary")?;
+            let exe = job_binary()?;
             let jobs = jobs(&config, &exe, &environment(&config.home)?)?;
             let chosen: Vec<&Job> = jobs
                 .iter()

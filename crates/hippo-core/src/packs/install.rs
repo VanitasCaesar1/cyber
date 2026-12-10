@@ -2445,6 +2445,16 @@ mod tests {
         std::os::unix::fs::symlink(&exe, &link).unwrap();
         plist(&link);
         assert_eq!(schedule_warning(agents.path(), &exe), None);
+        // Run as `cyber`, a link to the binary the job runs: the same
+        // binary, so no warning, as canonical paths are compared.
+        let cyber = bin.path().join("cyber");
+        std::os::unix::fs::symlink("hippo", &cyber).unwrap();
+        plist(&exe);
+        assert_eq!(schedule_warning(agents.path(), &cyber), None);
+        plist(&cyber);
+        assert_eq!(schedule_warning(agents.path(), &exe), None);
+        // But a link to some other binary is another binary.
+        assert!(schedule_warning(agents.path(), &other).is_some());
     }
 
     #[test]

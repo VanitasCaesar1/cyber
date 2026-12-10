@@ -138,6 +138,9 @@ pub fn print_schedule_warning() {
     let (Some(home), Ok(exe)) = (config::user_home(), std::env::current_exe()) else {
         return;
     };
+    // Run through the `cyber` link, `exe` is the link on macOS: compare, and
+    // name, the real file.
+    let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
     let agents = home.join("Library").join("LaunchAgents");
     if let Some(text) = install::schedule_warning(&agents, &exe) {
         println!("warning: {text}");
