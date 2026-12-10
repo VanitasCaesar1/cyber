@@ -9,7 +9,8 @@
 # cargo), x86_64-unknown-linux-musl and aarch64-unknown-linux-musl (static,
 # built with cargo zigbuild, which needs zig on PATH). All four when none is
 # named. For each target it writes hippo-<version>-<target>.tar.gz (a
-# folder of that name holding hippo, LICENSE and README.md) and a .sha256
+# folder of that name holding hippo, cyber (a symbolic link to hippo), LICENSE
+# and README.md) and a .sha256
 # beside it, into $HIPPO_DIST_DIR, else <repository>/../hippo-dist/<version>.
 # When all four tarballs are there, it fills the Homebrew formula
 # (packaging/homebrew/hippo.rb.in) into the same folder.
@@ -119,6 +120,20 @@ sha256() {
   fi
 }
 
+# check_link <tarball> <folder>: unpacking it leaves `cyber` a symbolic link
+# to the file `hippo` beside it, which is a plain file.
+check_link() {
+  unpacked=$(mktemp -d "${TMPDIR:-/tmp}/hippo-release-check.XXXXXX")
+  tar -xzf "$1" -C "$unpacked"
+  if [ -L "$unpacked/$2/cyber" ] && [ "$(readlink "$unpacked/$2/cyber")" = hippo ] &&
+    [ -f "$unpacked/$2/hippo" ] && [ ! -L "$unpacked/$2/hippo" ]; then
+    rm -rf "$unpacked"
+  else
+    rm -rf "$unpacked"
+    die "$1 does not hold cyber as a link to hippo"
+  fi
+}
+
 if [ "$build" = yes ]; then
   target_dir=${CARGO_TARGET_DIR:-$root/target}
   # Strip symbols from the release binary; nothing else about the profile changes.
@@ -148,10 +163,14 @@ if [ "$build" = yes ]; then
     stage=$(mktemp -d "${TMPDIR:-/tmp}/hippo-release.XXXXXX")
     mkdir "$stage/$name"
     cp "$bin" "$stage/$name/hippo"
+    # `cyber` is a link to the real hippo (docs/designs/rename.md, The link);
+    # tar keeps it as one. It is never a copy.
+    ln -s hippo "$stage/$name/cyber"
     cp "$root/LICENSE" "$root/README.md" "$stage/$name/"
     # COPYFILE_DISABLE keeps macOS's tar from adding ._ files.
     (cd "$stage" && COPYFILE_DISABLE=1 tar -czf "$dist/$name.tar.gz" "$name")
     rm -rf "$stage"
+    check_link "$dist/$name.tar.gz" "$name"
     (cd "$dist" && sha256 "$name.tar.gz" >"$name.tar.gz.sha256")
     echo "wrote $dist/$name.tar.gz ($(wc -c <"$bin" | tr -d ' ') bytes unpacked)"
   done
@@ -176,4 +195,5 @@ sed -e "s|@VERSION@|$version|g;$script" "$root/packaging/homebrew/hippo.rb.in" >
 if grep -q '@[A-Z_]*[a-z0-9_-]*@' "$dist/hippo.rb"; then
   die "a placeholder is left in $dist/hippo.rb"
 fi
+grep -q 'bin.install_symlink "hippo" => "cyber"' "$dist/hippo.rb" || die "$dist/hippo.rb does not link cyber to hippo"
 echo "wrote $dist/hippo.rb"
