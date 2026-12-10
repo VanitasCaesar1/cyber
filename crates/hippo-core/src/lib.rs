@@ -40,6 +40,8 @@
 //!   `.claude/settings.json`, merged with what is there.
 //! - [`model`]: isolated model invocation through `model_command`.
 //! - [`perms`]: `$HIPPO_HOME` private: 0700 directories, 0600 files.
+//! - [`person_log`]: the log of what the person changed through hippo
+//!   (`logs/person-<yyyy-mm>.jsonl`).
 //! - [`dream`]: the nightly run, from the window to the report, and
 //!   [`revert`](dream::revert).
 //! - [`eval`]: `hippo eval`, the three suites over a synthetic set.
@@ -73,6 +75,7 @@ pub mod notes;
 pub mod org;
 pub mod packs;
 pub mod perms;
+pub mod person_log;
 pub mod records;
 pub mod redact;
 #[cfg(test)]
