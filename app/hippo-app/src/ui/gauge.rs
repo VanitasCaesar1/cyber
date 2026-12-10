@@ -1,4 +1,4 @@
-//! The gauge: a 220° arc with ticks and a lime end dot. Home's "repeats avoided".
+//! The gauge: a 220° arc with ticks and a bright end dot. Home's "repeats avoided".
 //!
 //! Fallback if Rune could not draw it (desktop.md): a plain line and "11 of 13".
 
@@ -34,7 +34,7 @@ pub fn arc_points(centre: [f32; 2], radius: f32, from: f32, to: f32) -> Vec<[f32
 /// carries the words ("Repeats avoided, 11 of 13"), since the drawing has no value.
 pub fn gauge(t: &Tokens, fraction: f32, size: f32, name: &str) -> rune::El {
     let fraction = fraction.clamp(0.0, 1.0);
-    let (track, tick, mark) = (t.dot, t.faint, t.you_mark);
+    let (track, tick, mark) = (t.tick_unlit, t.faint, t.bright);
     canvas_with(move |[w, h], _| {
         let centre = [w / 2.0, h / 2.0];
         let radius = w.min(h) / 2.0 - 12.0;

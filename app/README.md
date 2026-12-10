@@ -68,7 +68,7 @@ Saving is the one person-only action the window makes. The confirm button's hand
 
 | Component (desktop.md) | Result |
 |---|---|
-| Bento tile, glass sub-card, round and capsule buttons, chip | Drawn: a gradient fill, a 1-point inset highlight, a border, a drop shadow and Apple's continuous corners (`El::continuous_corners`; shadows keep circular corners). Hover, press and focus come from `hover_fill`, `press_scale` and `focus_ring`. The capsule buttons are plain elements, not the kit's `Button`: its variants have fixed skins, and a fully round uppercase lime capsule is simpler to draw than to override |
+| Panel, floating card, pill, square button, chip | Console look: the frame fill, a 1-point hairline edge, square corners, corner brackets on a separate piece (`ui/console.rs`). Hover, press and focus come from `hover_fill`, `press_border` and `focus_ring`. The buttons are plain elements, not the kit's `Button` (its variants have fixed skins); the kit's own controls take the console kit (`tokens::Tokens::kit`: bright accent, zero radii), and `examples/map_spike.rs` records what each one does under it |
 | Tile title | Two uppercase lines; the accessible name is the sentence-case words (asserted in `tests/shell.rs`) |
 | Coverage field | One canvas of rounded rectangles, rings and lines. It is one `img` in the accessibility tree, so its dots are not individually inspectable; its name carries the report's sentence |
 | Dot-matrix numeral | One canvas, 5 × 7 dots a glyph. Digits, `.`, `%`, `K`, `B` so far |
@@ -77,7 +77,7 @@ Saving is the one person-only action the window makes. The confirm button's hand
 | Section capsule | The kit's `SegmentedControl`, with its radio-group semantics |
 | Geist and Geist Mono | Ship in the binary through `AppSpec::fonts` (SIL OFL, `hippo-app/fonts/OFL.txt`); tabular figures through the `tnum` feature |
 | Status item | Rune has `App::tray` (an `NSStatusItem` on macOS, with a menu or an activate event). It is not used yet; the frosted panel the design draws would be an overlay with a system material, and has not been tried |
-| Real background blur | Rune has `El::system_material` (a native visual-effect view on macOS). Not used yet; tiles are drawn glass, as the design says |
+| Real background blur | Rune has `El::system_material` (a native visual-effect view on macOS). Not used yet; the console look draws no glass |
 
 The top bar's search and bell buttons are drawn and named but do nothing yet: the bell opens Home's Needs-you tile (next pull request) and search opens ⌘K (the one after).
 

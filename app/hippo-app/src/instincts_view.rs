@@ -20,7 +20,7 @@ use crate::settings::SettingsData;
 use crate::settings_view::{copied, empty};
 use crate::shell::Section;
 use crate::tokens::Tokens;
-use crate::ui::{chip_mark, glass, skill_switch, ty};
+use crate::ui::{chip_mark, console, skill_switch, ty};
 
 /// The design of chips and defaults, which the page links to.
 pub const CHIPS_DOC_URL: &str =
@@ -72,7 +72,7 @@ fn part_head(t: &Tokens, name: &str, count: Option<usize>, after: Option<String>
 /// in the hover text, and it is the CLI's own.
 fn copy_command(t: &Tokens, s: &State, key: &str, idle: &str, command: &str) -> El {
     let label = if copied(s, key) { "Copied" } else { idle };
-    glass::capsule_button(t, key, label, false)
+    console::button(t, key, label, false)
         .label(format!("{label}: {command}"))
         .help(command.to_owned())
         .on_press(copier(key, command.to_owned()))
@@ -80,7 +80,7 @@ fn copy_command(t: &Tokens, s: &State, key: &str, idle: &str, command: &str) -> 
 
 /// A link that opens in the person's browser: the app opens no connection of its own.
 fn link_button(t: &Tokens, key: &str, label: &str, url: &'static str) -> El {
-    glass::capsule_button(t, key, label, false).on_press(move |s: &mut State, tx: &mut Tx| {
+    console::button(t, key, label, false).on_press(move |s: &mut State, tx: &mut Tx| {
         s.problem = tx
             .open_url(url)
             .err()
@@ -105,7 +105,7 @@ fn problem_line(t: &Tokens, key: &str, problem: &str) -> El {
 /// Rows in one raised card, a hairline between each: a list of chips, defaults or skills reads
 /// as a table, not as a stack of cards.
 fn table(t: &Tokens, key: &str, rows: Vec<El>) -> El {
-    let mut card = glass::subcard(t)
+    let mut card = console::inset(t)
         .key(key.to_owned())
         .role("list")
         .w_full()
@@ -130,10 +130,9 @@ fn table_row(t: &Tokens, key: String, label: String) -> El {
         .w_full()
         .px(10.0)
         .py(8.0)
-        .radius(10.0)
         .center_y()
         .gap(12.0)
-        .hover_fill(t.glass_raised[0].alpha(0.35))
+        .hover_fill(t.raised.alpha(0.35))
 }
 
 // ---------------------------------------------------------------- instincts
@@ -181,7 +180,7 @@ fn chips_off(t: &Tokens, s: &State, folder: &str, create: Option<&Fix>) -> El {
     let mut actions = row().gap(8.0).center_y();
     if let Some(fix) = create {
         actions = actions.child(
-            glass::capsule_button(
+            console::button(
                 t,
                 "instincts/chips-off/copy",
                 if copied(s, "instincts/chips-off/copy") {
@@ -202,7 +201,7 @@ fn chips_off(t: &Tokens, s: &State, folder: &str, create: Option<&Fix>) -> El {
         "Read how chips work",
         CHIPS_DOC_URL,
     ));
-    glass::subcard(t)
+    console::inset(t)
         .key("instincts/chips-off")
         .role("group")
         .label(format!("Chips are off. Create {folder} to turn chips on."))
@@ -253,7 +252,7 @@ fn base_line(t: &Tokens, index: usize, b: &BaseRow) -> El {
         .child(text(size).font(ty::NUMBER).color(t.muted));
     if let Some(target) = b.open.clone() {
         line = line.child(
-            glass::capsule_button(t, &format!("{key}/open"), "Open", false)
+            console::button(t, &format!("{key}/open"), "Open", false)
                 .label(format!("Open {} for {}", file_name(&target), b.name))
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     // Looked at again now: the file may have been swapped for another since the read.
@@ -314,7 +313,7 @@ fn holdout_line(t: &Tokens, s: &State, h: &HoldoutRow) -> El {
                         .gap(8.0)
                         .center_y()
                         .help(hover)
-                        .child(dot(if h.on { t.you_mark } else { t.faint }))
+                        .child(dot(if h.on { t.bright } else { t.faint }))
                         .child(text(word).font(ty::LEAD).color(t.text)),
                 )
                 .child(text(under).font(ty::BODY).color(t.muted).wrap().w_full()),
@@ -344,7 +343,7 @@ fn chips(t: &Tokens, s: &State, d: &SettingsData, loadout: &crate::loadout::Load
                 None,
             )
             .child(
-                glass::capsule_button(t, "instincts/chips/empty/open", "Open in Loadout", true)
+                console::button(t, "instincts/chips/empty/open", "Open in Loadout", true)
                     .on_press(|s: &mut State| s.section = Section::Loadout),
             ),
         );
@@ -392,7 +391,7 @@ fn chip_line(t: &Tokens, c: &ChipRow) -> El {
             .child(text(words.to_uppercase()).font(ty::TITLE).color(t.muted)),
     )
     .child(
-        glass::capsule_button(
+        console::button(
             t,
             &format!("instincts/chip/{}/open", c.name),
             "Open in Loadout",
@@ -699,7 +698,7 @@ fn skill_line(t: &Tokens, s: &State, d: &SettingsData, r: &SkillRow, offered: bo
                 if person.is_none() && d.instincts.undo_for(&profile, &r.name, *on) {
                     let undo_profile = profile.clone();
                     right = right.child(
-                        glass::capsule_button(t, &format!("{key}/undo"), "Undo", false)
+                        console::button(t, &format!("{key}/undo"), "Undo", false)
                             .label(format!("Undo the last switch of {}", r.name))
                             .on_press(move |s: &mut State| s.open_skill_undo_sheet(&undo_profile)),
                     );
@@ -721,7 +720,7 @@ fn skill_line(t: &Tokens, s: &State, d: &SettingsData, r: &SkillRow, offered: bo
             } else {
                 // No confirmed Claude Code: the state in words, no switch.
                 right = right.child(
-                    glass::chip(t, &state_words, Some(if *on { t.ok } else { t.faint }))
+                    console::pill(t, &state_words, Some(if *on { t.ok } else { t.faint }))
                         .help("Read-only until Claude Code 2.1.129 or later is found".to_owned()),
                 );
             }
@@ -729,7 +728,7 @@ fn skill_line(t: &Tokens, s: &State, d: &SettingsData, r: &SkillRow, offered: bo
         Control::Words { words, why } => {
             state_words = words.clone();
             why_line = Some(why.clone());
-            right = right.child(glass::chip(t, words, None).help(why.clone()));
+            right = right.child(console::pill(t, words, None).help(why.clone()));
         }
         Control::Plugin { command } => {
             state_words = "Plugin".to_owned();
@@ -745,7 +744,7 @@ fn skill_line(t: &Tokens, s: &State, d: &SettingsData, r: &SkillRow, offered: bo
         Control::ReadOnly { why } => {
             state_words = "Read only".to_owned();
             why_line = Some(why.clone());
-            right = right.child(glass::chip(t, "Read only", None).help(why.clone()));
+            right = right.child(console::pill(t, "Read only", None).help(why.clone()));
         }
     }
     let mut left = col().grow(1.0).min_w(0.0).gap(2.0).child(first).child(

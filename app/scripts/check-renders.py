@@ -5,7 +5,7 @@
 
 The checks are the ones that catch a blank or broken render without a person:
 the PNG has the window's size at the scale, is not one flat colour, and the tree
-has no Rune warnings and holds the top bar and the section capsule.
+has no Rune warnings and holds the top bar and the section tabs.
 """
 import json
 import struct
@@ -22,7 +22,8 @@ def png_size(data):
 
 
 def distinct_colours(data):
-    """The number of distinct values among a sample of the PNG's decoded bytes."""
+    """The number of distinct values among a sample of the PNG's decoded bytes (the console look is
+    greys, so the sample is large enough to reach the brackets and the text)."""
     pos, idat = 8, b""
     while pos < len(data):
         n, kind = struct.unpack(">I4s", data[pos : pos + 8])
@@ -30,7 +31,7 @@ def distinct_colours(data):
             idat += data[pos + 8 : pos + 8 + n]
         pos += 12 + n
     raw = zlib.decompress(idat)
-    return len(set(raw[:: max(1, len(raw) // 4096)]))
+    return len(set(raw[:: max(1, len(raw) // 65536)]))
 
 
 def keys(tree):

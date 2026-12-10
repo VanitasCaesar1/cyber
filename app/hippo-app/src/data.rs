@@ -66,7 +66,7 @@ pub struct Fix {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     pub headline: Headline,
-    /// The first line: lime when working, muted when not.
+    /// The first line: bright when working, muted when not.
     pub first: String,
     /// The second line.
     pub second: String,

@@ -1,18 +1,20 @@
-//! Home: the bento grid of `docs/designs/desktop.md`, drawn from [`HomeData`].
+//! Home: the tiles of `docs/designs/desktop.md`, drawn from [`HomeData`] in the console look's
+//! panels (`docs/designs/app-console.md`). The map and the bottom tab strip come in their own
+//! pull requests.
 //!
 //! One lead tile (the status sentence, the coverage field, the repository cards), three small
 //! tiles under it (Start block, Needs you, This week) and one tall tile on the right
-//! (Learning from, Auto keep, Repeats avoided, the Hooks chip). The app only reads in this
+//! (Learning from, Auto keep, Repeats avoided; the hooks reading is the top bar's). The app only reads in this
 //! stage, so every button that would change something copies the command that does it.
 
 use rune::{El, Tx, col, el, row, text};
 use rune_kit::Skeleton;
 
 use crate::State;
-use crate::data::{Fix, Headline, HomeData, Need, Tone};
+use crate::data::{Fix, Headline, HomeData, Need};
 use crate::tokens::{Tokens, space};
 use crate::ui::coverage;
-use crate::ui::{dotmatrix, gauge, glass, power, ty};
+use crate::ui::{console, dotmatrix, gauge, power, ty};
 
 /// How many Needs-you items the tile shows.
 const NEEDS_SHOWN: usize = 3;
@@ -58,7 +60,7 @@ pub(crate) fn copy_button(t: &Tokens, s: &State, key: &str, fix: &Fix, primary: 
     } else {
         "Copy command"
     };
-    glass::capsule_button(t, key, label, primary)
+    console::button(t, key, label, primary)
         .label(format!("{label}: {}", fix.label))
         .on_press(copier(key, fix.command.clone()))
 }
@@ -103,7 +105,7 @@ fn lead(t: &Tokens, s: &State, d: &HomeData) -> El {
                 &format!("{p}%"),
                 5.0,
                 2.5,
-                t.you_mark,
+                t.bright,
             ))
             .child(
                 text("of sessions got their memory")
@@ -169,11 +171,11 @@ fn lead(t: &Tokens, s: &State, d: &HomeData) -> El {
         foot = foot.child(copy_button(t, s, "fix", fix, true));
     }
 
-    glass::tile(t)
+    console::panel(t)
         .key("tile/lead")
         .grow(1.0)
         .gap(14.0)
-        .child(glass::tile_title(t, &status.first, None, working))
+        .child(console::panel_title(t, &status.first, None, working))
         .child(sentence)
         .child(middle)
         .child(el().grow(1.0))
@@ -187,7 +189,7 @@ fn repositories(t: &Tokens, d: &HomeData) -> El {
             .checked_div(r.sessions)
             .map(|p| format!("{p}% covered"))
             .unwrap_or_default();
-        glass::subcard(t)
+        console::inset(t)
             .key(format!("repo/{i}"))
             .w(170.0)
             .child(text(r.name.clone()).font(ty::LEAD).color(t.text).truncate())
@@ -211,17 +213,17 @@ fn repositories(t: &Tokens, d: &HomeData) -> El {
 // -------------------------------------------------------------- small tiles
 
 fn start_block(t: &Tokens, d: &HomeData) -> El {
-    let mut tile = glass::tile(t)
+    let mut tile = console::panel(t)
         .key("tile/start-block")
         .grow(1.0)
         .min_w(0.0)
-        .child(glass::tile_title(t, "Start block", None, false));
+        .child(console::panel_title(t, "Start block", None, false));
     match d.start_block {
         Some(b) => {
             tile = tile
                 .child(
                     row().child(
-                        glass::subcard(t)
+                        console::inset(t)
                             .key("start-block/size")
                             .role("group")
                             .label(kb(b.bytes))
@@ -270,13 +272,13 @@ fn needs_you(t: &Tokens, s: &State, d: &HomeData) -> El {
     let mut head = row()
         .w_full()
         .center_y()
-        .child(glass::tile_title(t, "Needs you", None, false))
+        .child(console::panel_title(t, "Needs you", None, false))
         .child(el().grow(1.0));
     if n > 0 {
         head = head
-            .child(glass::chip(t, &n.to_string(), Some(t.you_mark)).label(format!("{n} waiting")));
+            .child(console::pill(t, n.to_string(), Some(t.bright)).label(format!("{n} waiting")));
     }
-    let mut tile = glass::tile(t)
+    let mut tile = console::panel(t)
         .key("tile/needs-you")
         .grow(1.3)
         .min_w(0.0)
@@ -300,7 +302,7 @@ fn needs_you(t: &Tokens, s: &State, d: &HomeData) -> El {
 
 fn need_card(t: &Tokens, s: &State, need: &Need) -> El {
     let key = format!("need/{}", need.key);
-    let mut card = glass::subcard(t)
+    let mut card = console::inset(t)
         .key(key.clone())
         .child(text(need.title.clone()).font(ty::BODY).color(t.text));
     if let Some(fix) = &need.fix {
@@ -311,7 +313,7 @@ fn need_card(t: &Tokens, s: &State, need: &Need) -> El {
 
 /// The empty tile keeps its frame and shows a faint preview of what would sit there.
 fn nothing_needs_you(t: &Tokens) -> El {
-    let bar = |w: f32| el().w(w).h(6.0).radius(3.0).fill(t.dot);
+    let bar = |w: f32| el().w(w).h(6.0).radius(3.0).fill(t.tick_unlit);
     col()
         .key("needs-you/empty")
         .w_full()
@@ -321,7 +323,6 @@ fn nothing_needs_you(t: &Tokens) -> El {
         .child(
             el().w(150.0)
                 .h(44.0)
-                .radius(space::SUBCARD_RADIUS)
                 .border(1.0, t.edge)
                 .padding(10.0)
                 .gap(6.0)
@@ -343,12 +344,12 @@ fn this_week(t: &Tokens, d: &HomeData) -> El {
             .role("group")
             .label(format!("{label}: {n}"))
     };
-    glass::tile(t)
+    console::panel(t)
         .key("tile/week")
         .grow(1.0)
         .min_w(0.0)
         .gap(8.0)
-        .child(glass::tile_title(t, "This week", None, false))
+        .child(console::panel_title(t, "This week", None, false))
         .child(line("Kept by Cyber", w.kept_by_hippo))
         .child(line("Kept by you", w.kept_by_you))
         .child(line("Dismissed", w.dismissed))
@@ -374,21 +375,12 @@ fn tall(t: &Tokens, s: &State, d: &HomeData) -> El {
     } else {
         text("").font(ty::MONO)
     };
-    let hooks = &d.hooks;
-    let (hooks_label, hooks_dot) = match (hooks.found, hooks.tone) {
-        (0, _) => ("Hooks: no agent found".to_owned(), t.faint),
-        (_, Tone::Ok) => (format!("Hooks {}", count(hooks.with_hook, "agent")), t.ok),
-        (_, tone) => (
-            format!("Hooks {} of {}", hooks.with_hook, hooks.found),
-            if tone == Tone::Warn { t.warn } else { t.bad },
-        ),
-    };
-    glass::tile(t)
+    console::panel(t)
         .key("tile/tall")
         .w(260.0)
         .h_full()
         .gap(14.0)
-        .child(glass::tile_title(
+        .child(console::panel_title(
             t,
             "Learning from",
             Some(&format!("{agents} · {repos}")),
@@ -402,7 +394,7 @@ fn tall(t: &Tokens, s: &State, d: &HomeData) -> El {
                 .w_full()
                 .items_center()
                 .gap(10.0)
-                .child(glass::tile_title(t, "Repeats avoided", None, false))
+                .child(console::panel_title(t, "Repeats avoided", None, false))
                 .child(gauge::gauge(
                     t,
                     0.0,
@@ -412,16 +404,6 @@ fn tall(t: &Tokens, s: &State, d: &HomeData) -> El {
                 .child(text("Not measured yet").font(ty::BODY).color(t.muted)),
         )
         .child(el().grow(1.0))
-        .child(
-            row()
-                .w_full()
-                .center()
-                .child(glass::chip(t, &hooks_label, Some(hooks_dot))),
-        )
-}
-
-fn count(n: usize, noun: &str) -> String {
-    format!("{n} {noun}{}", plural(n))
 }
 
 fn plural(n: usize) -> &'static str {
@@ -435,13 +417,13 @@ fn plural(n: usize) -> &'static str {
 fn skeleton(t: &Tokens, show: bool) -> El {
     let kit = t.kit();
     let bar = |w: Option<f32>, h: f32| {
-        let mut b = Skeleton::new().height(h).radius((h / 2.0).min(12.0));
+        let mut b = Skeleton::new().height(h).radius(space::CORNER);
         if let Some(w) = w {
             b = b.width(w);
         }
         b.build(&kit)
     };
-    let tile = |key: &str| glass::tile(t).key(key.to_owned());
+    let tile = |key: &str| console::panel(t).key(key.to_owned());
     let fill = |tile: El, bars: Vec<El>| {
         if show { tile.children(bars) } else { tile }
     };

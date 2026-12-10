@@ -1,7 +1,7 @@
 //! The coverage field: `hippo doctor --coverage`'s report for 14 days, one column per
 //! day and one dot per eligible session, at most 15 a column.
 //!
-//! A red ring is a miss; a ringed lime node above a column is a day hippo kept a rule; the
+//! A red ring is a miss; a ringed bright node above a column is a day hippo kept a rule; the
 //! cross marks today. A busier day shows its count above the column.
 //!
 //! Fallback if Rune could not draw it (desktop.md): one bar per day, misses in red.
@@ -132,7 +132,11 @@ fn drawing(t: &Tokens, days: &[Day], today: Option<usize>) -> rune::El {
             // The grid behind: every slot a faint dot, so an empty day reads as empty.
             for row in 0..MAX_DOTS {
                 let c = m.dot_centre(col, row);
-                shape = shape.rounded_rect([c[0] - d / 2.0, c[1] - d / 2.0, d, d], d / 2.0, t.dot);
+                shape = shape.rounded_rect(
+                    [c[0] - d / 2.0, c[1] - d / 2.0, d, d],
+                    d / 2.0,
+                    t.tick_unlit,
+                );
             }
             let shown = day.sessions.len().min(MAX_DOTS);
             for (row, &got) in day.sessions.iter().take(shown).enumerate() {
@@ -141,7 +145,7 @@ fn drawing(t: &Tokens, days: &[Day], today: Option<usize>) -> rune::El {
                     shape = shape.rounded_rect(
                         [c[0] - d / 2.0, c[1] - d / 2.0, d, d],
                         d / 2.0,
-                        t.dot_lit,
+                        t.tick_lit,
                     );
                 } else {
                     // A miss: a red ring.
@@ -150,7 +154,7 @@ fn drawing(t: &Tokens, days: &[Day], today: Option<usize>) -> rune::El {
                 }
             }
             if day.kept_rule {
-                // A ringed lime node above the column.
+                // A ringed bright node above the column.
                 let c = m.node_centre(col);
                 shape = shape
                     .stroke_with(
@@ -158,12 +162,12 @@ fn drawing(t: &Tokens, days: &[Day], today: Option<usize>) -> rune::El {
                         true,
                         1.2,
                         LineCap::Round,
-                        t.you_mark.alpha(0.55),
+                        t.bright.alpha(0.55),
                     )
                     .rounded_rect(
                         [c[0] - d * 0.45, c[1] - d * 0.45, d * 0.9, d * 0.9],
                         d * 0.45,
-                        t.you_mark,
+                        t.bright,
                     );
             }
             if today == Some(col) {

@@ -256,10 +256,15 @@ impl State {
         self.search.open = !self.search.open;
     }
 
-    /// A key the focused control left alone: ⌘K, ⌘1 to ⌘4 and ⌘, anywhere; the arrows in the sheet.
+    /// A key the focused control left alone: ⌘K, ⌘R, ⌘1 to ⌘4 and ⌘, anywhere; the arrows in the sheet.
     fn key(&mut self, ev: &KeyEvent) -> bool {
         if ev.is_command('k') {
             self.toggle_search();
+            return true;
+        }
+        // ⌘R reads the home now, as the rail's Read again does.
+        if ev.is_command('r') {
+            self.reload();
             return true;
         }
         for (i, section) in Section::ALL.iter().enumerate() {

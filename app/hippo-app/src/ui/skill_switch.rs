@@ -13,9 +13,9 @@ use crate::tokens::Tokens;
 /// switch can't be pressed (no confirming person); its accessible name still says the state.
 pub fn skill_switch(t: &Tokens, key: &str, label: &str, on: bool, enabled: bool) -> El {
     let (track, knob, border) = if on {
-        (t.you_fill, t.you_ink, t.you_fill)
+        (t.bright, t.bright_ink, t.bright)
     } else {
-        (t.glass_raised[0], t.muted, t.edge_strong)
+        (t.raised, t.muted, t.edge_strong)
     };
     // The knob sits at the end the state names: a spacer takes the rest of the track.
     let mut inner = row().w_full().h_full().center_y().px(3.0);
@@ -36,7 +36,7 @@ pub fn skill_switch(t: &Tokens, key: &str, label: &str, on: bool, enabled: bool)
         .h(28.0)
         .gap(8.0)
         .center_y()
-        .focus_ring(2.0, 3.0, t.you_mark)
+        .focus_ring(2.0, 3.0, t.bright)
         .child(
             el().key(format!("{key}/track"))
                 .size(38.0, 22.0)

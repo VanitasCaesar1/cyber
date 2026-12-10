@@ -7,7 +7,7 @@ use rune_kit::{Dialog, Kit};
 use crate::State;
 use crate::search::{Group, Item, PER_GROUP, Results};
 use crate::tokens::Tokens;
-use crate::ui::ty;
+use crate::ui::{console, ty};
 
 /// Adds the sheet to `layer` when it is open.
 pub fn build(t: &Tokens, kit: &Kit, s: &State, layer: &mut Vec<El>) {
@@ -143,10 +143,9 @@ fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
         .px(12.0)
         .py(8.0)
         .gap(2.0)
-        .radius(12.0)
-        .hover_fill(t.glass_raised[0].alpha(0.5))
+        .hover_fill(t.raised.alpha(0.5))
         .press_scale(0.99)
-        .focus_ring(2.0, 0.0, t.you_mark)
+        .focus_ring(2.0, 0.0, t.bright)
         .on_press(move |s: &mut State, tx: &mut rune::Tx| s.activate(tx, &key, &action))
         .child(
             text(item.title.clone())
@@ -161,7 +160,10 @@ fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
                 .truncate(),
         );
     if selected {
-        r = r.fill(t.glass_raised[0]).border(1.0, t.edge_strong);
+        r = r
+            .fill(t.raised)
+            .border(1.0, t.edge_strong)
+            .child(console::leading_bar(t));
     }
     r
 }

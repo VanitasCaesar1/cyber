@@ -23,9 +23,9 @@ fn power_glyph(ink: rune::Color) -> El {
 /// checked state, so a screen reader says "on" or "off".
 pub fn auto_keep(t: &Tokens, on: bool) -> El {
     let (fill, ink) = if on {
-        (t.you_fill, t.you_ink)
+        (t.bright, t.bright_ink)
     } else {
-        (t.glass_raised[0], t.muted)
+        (t.raised, t.muted)
     };
     let button = row()
         .key("auto-keep/button")
@@ -33,7 +33,7 @@ pub fn auto_keep(t: &Tokens, on: bool) -> El {
         .center()
         .radius(22.0)
         .fill(fill)
-        .border(1.0, if on { t.you_fill } else { t.edge_strong })
+        .border(1.0, if on { t.bright } else { t.edge_strong })
         .child(power_glyph(ink))
         .press_scale(0.94);
     let capsule = row()
@@ -55,14 +55,14 @@ pub fn auto_keep(t: &Tokens, on: bool) -> El {
         .hit()
         .gap(10.0)
         .center_y()
-        .focus_ring(2.0, 3.0, t.you_mark)
+        .focus_ring(2.0, 3.0, t.bright)
         .child(button)
         .child(capsule)
 }
 
 fn segment(t: &Tokens, label: &str, active: bool) -> El {
     let (fill, ink) = if active {
-        (t.you_fill, t.you_ink)
+        (t.bright, t.bright_ink)
     } else {
         (rune::Color::TRANSPARENT, t.muted)
     };
