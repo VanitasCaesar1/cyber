@@ -1037,3 +1037,68 @@ fn call_counts_older_than_14_days_are_pruned() {
         assert_eq!(calls_path(h, &day(ago)).exists(), kept, "{ago} days ago");
     }
 }
+
+#[test]
+fn self_protection_covers_chip_writes_and_their_records() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let blocked = |command: &str| {
+        let d = decide(evaluate(&c, &w.call(&w.root, command)), false);
+        d.action == Some(Action::Block)
+    };
+    assert!(blocked("hippo chip write craft --from /tmp/craft.md"));
+    assert!(blocked("/usr/local/bin/hippo chip undo craft"));
+    assert!(blocked("cd /tmp && hippo chip write craft --from x"));
+    assert!(!blocked("hippo chip show craft"));
+    assert!(!blocked("hippo chip list --json"));
+    // The undo records and the write log.
+    assert!(blocked(&format!(
+        "echo x > {}/chips-undo/craft.json",
+        w.home.display()
+    )));
+    assert!(blocked(&format!(
+        "rm {}/chips-undo/craft.lock",
+        w.home.display()
+    )));
+    assert!(blocked(&format!(
+        "echo x >> {}/logs/person-2026-12.jsonl",
+        w.home.display()
+    )));
+    assert!(blocked(&format!(
+        "rm \"{}/logs/person-2026-12.jsonl\"",
+        w.home.display()
+    )));
+    // Not protected: the chips folder (the known limit), the hook log, and
+    // a file merely named like the log elsewhere.
+    assert!(!blocked(&format!(
+        "echo x > {}/chips/craft.md",
+        w.home.display()
+    )));
+    assert!(!blocked(&format!(
+        "echo x >> {}/logs/hooks-2026-12.jsonl",
+        w.home.display()
+    )));
+    assert!(!blocked(&format!(
+        "echo x > {}/person-2026-12.jsonl",
+        w.home.display()
+    )));
+    // A file tool's write into chips-undo/ and into the write log.
+    for target in ["chips-undo/craft.json", "logs/person-2026-12.jsonl"] {
+        let write = parse_call(
+            "claude-code",
+            &json!({"tool_name": "Write", "tool_input": {"file_path": w.home.join(target), "content": "{}"}, "cwd": w.root}),
+        )
+        .unwrap();
+        let d = decide(evaluate(&c, &write), false);
+        assert_eq!(d.action, Some(Action::Block), "{target}");
+    }
+    let write = parse_call(
+        "claude-code",
+        &json!({"tool_name": "Write", "tool_input": {"file_path": w.home.join("chips/craft.md"), "content": "x"}, "cwd": w.root}),
+    )
+    .unwrap();
+    assert_ne!(
+        decide(evaluate(&c, &write), false).action,
+        Some(Action::Block)
+    );
+}

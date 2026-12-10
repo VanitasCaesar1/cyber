@@ -525,12 +525,151 @@ pub fn person_refusal(command: &str) -> Option<String> {
     None
 }
 
+/// What a [`PersonConfirmed`] was given for: one action, on one target,
+/// with what the person was shown. Later designs add variants.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// `hippo chip write`: the chip `name`, to hold the bytes whose
+    /// SHA-256 (lowercase hex) is `after_sha256`.
+    ChipWrite { name: String, after_sha256: String },
+    /// `hippo chip undo`: the chip `name`, undone from the undo record
+    /// whose SHA-256 is `record_sha256`, the record whose diff was shown.
+    ChipUndo { name: String, record_sha256: String },
+}
+
+impl Action {
+    /// The command that asks for it, as a refusal names it.
+    fn command(&self) -> &'static str {
+        match self {
+            Action::ChipWrite { .. } => "hippo chip write",
+            Action::ChipUndo { .. } => "hippo chip undo",
+        }
+    }
+}
+
+/// The proof that a person said yes to one [`Action`] (`docs/designs/chips.md`,
+/// "The proof in code").
+///
+/// - It is built only after the yes: [`PersonConfirmed::terminal_yes`] after
+///   the person typed `y` at a terminal, and (in the desktop app's own
+///   pull request) a `sheet` constructor in the confirm button's handler.
+///   No code path builds one before the question is answered.
+/// - It is bound to its action, and so to what was shown. A write refuses a
+///   proof made for another name, other bytes or another action.
+/// - It is used once: it is passed by value and is neither `Clone` nor
+///   `Copy`, so a write consumes it.
+/// - It is not a sandbox. Any code that links `hippo-core` could build one;
+///   it keeps a write path from skipping the check by mistake, and a test
+///   lists every caller of each constructor.
+///
+/// ```compile_fail,E0277
+/// fn is_clone<T: Clone>() {}
+/// is_clone::<hippo_core::accept::PersonConfirmed>();
+/// ```
+///
+/// ```compile_fail,E0277
+/// fn is_copy<T: Copy>() {}
+/// is_copy::<hippo_core::accept::PersonConfirmed>();
+/// ```
+#[derive(Debug)]
+pub struct PersonConfirmed {
+    action: Action,
+    via: crate::person_log::Via,
+}
+
+impl PersonConfirmed {
+    /// The proof for `action`, after the person typed `y` at a terminal.
+    /// It runs [`person_refusal`] again at that moment, so an agent's marker
+    /// or a missing terminal never yields one.
+    pub fn terminal_yes(action: Action) -> std::result::Result<PersonConfirmed, String> {
+        if let Some(why) = person_refusal(action.command()) {
+            return Err(why);
+        }
+        Ok(PersonConfirmed {
+            action,
+            via: crate::person_log::Via::Cli,
+        })
+    }
+
+    /// What this proof was made for.
+    pub fn action(&self) -> &Action {
+        &self.action
+    }
+
+    /// How the person said yes, as the write log records it.
+    pub(crate) fn via(&self) -> crate::person_log::Via {
+        self.via
+    }
+
+    /// A proof without a terminal, for this crate's tests of the writers.
+    #[cfg(test)]
+    pub(crate) fn for_test(action: Action) -> PersonConfirmed {
+        PersonConfirmed {
+            action,
+            via: crate::person_log::Via::Cli,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn v() -> Values {
         Values::default()
+    }
+
+    /// Every place that calls `PersonConfirmed::terminal_yes`, in the
+    /// workspace's sources. A new caller has to be added here on purpose,
+    /// and read in review: each is a place that must ask the person first.
+    #[test]
+    fn the_proof_has_only_its_named_callers() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
+        let root = root.canonicalize().unwrap();
+        // Built from pieces so this test does not count itself.
+        let call = concat!("PersonConfirmed::terminal", "_yes(");
+        let mut callers = Vec::new();
+        let mut stack = vec![root.clone()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs")
+                    && !path.ends_with("hippo-core/src/accept.rs")
+                {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    for _ in 0..text.matches(call).count() {
+                        let rel = path.strip_prefix(&root).unwrap();
+                        callers.push(rel.to_string_lossy().replace('\\', "/"));
+                    }
+                }
+            }
+        }
+        callers.sort();
+        assert_eq!(
+            callers,
+            // The write is asked once and the undo once.
+            ["hippo/src/cmd/chip.rs", "hippo/src/cmd/chip.rs"],
+            "PersonConfirmed::terminal_yes callers"
+        );
+    }
+
+    #[test]
+    fn a_proof_without_a_terminal_or_under_an_agent_marker_is_refused() {
+        // The test harness has no terminal on stdin and stdout.
+        let action = Action::ChipWrite {
+            name: "craft".into(),
+            after_sha256: "0".repeat(64),
+        };
+        let why = PersonConfirmed::terminal_yes(action).unwrap_err();
+        assert!(why.starts_with("hippo chip write "), "{why}");
+        let undo = Action::ChipUndo {
+            name: "craft".into(),
+            record_sha256: "0".repeat(64),
+        };
+        let why = PersonConfirmed::terminal_yes(undo).unwrap_err();
+        assert!(why.starts_with("hippo chip undo "), "{why}");
     }
 
     /// One test per row of rule 3's table that exists in this release.

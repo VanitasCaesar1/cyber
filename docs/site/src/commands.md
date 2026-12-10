@@ -29,7 +29,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`view`](#hippo-view) | The night's Morning, Brain and Guard, as text or JSON |
 | [`resume`](#hippo-resume) | Print the command that resumes a session, with a short handoff |
 | [`brief`](#hippo-brief) | The start block for a new agent on a task |
-| [`chip`](#hippo-chip) | List your chips, or show one |
+| [`chip`](#hippo-chip) | List your chips, show one, or write or undo one |
 
 **Notes and dreaming**
 
@@ -197,13 +197,23 @@ The start block for a new agent on a task: required and relevant notes, past ses
 ```text
 hippo chip list [--json]
 hippo chip show <name>
+hippo chip write <name> --from <file>
+hippo chip undo <name>
 ```
 
-Your [chips](concepts.md#chips): instructions for one kind of work, one Markdown file each in `$HIPPO_HOME/chips/`. Neither command needs hippo to be set up, and neither writes anything.
+Your [chips](concepts.md#chips): instructions for one kind of work, one Markdown file each in `$HIPPO_HOME/chips/`. `list` and `show` need hippo to be set up no more than a folder, and write nothing; `write` and `undo` are for you, at a terminal ([below](#writing-and-undoing-a-chip)).
 
 `chip list` prints one line per chip, sorted by name: the name, a tab, and its first `# ` heading (nothing after the name when it has none). A file that can't be loaded is listed with why instead: `over cap (<n> bytes)`, `unreadable (<why>)` or `bad name`. Only files ending in `.md` count; dotfiles and folders are passed over. With no chips folder it prints `hippo: chips are off; create <path> to turn them on.` `--json` prints an array of `{"name", "heading", "bytes", "problem"}`, where `problem` is `over-cap`, `unreadable`, `bad-name` or null; with no folder it prints `[]`.
 
 `chip show <name>` prints the chip under a one-line header, `hippo chip: <name>`, then a blank line, then the file as written. When the chip can't be loaded it prints one line saying why and how to fix it. It exits 0 either way: the line is the answer, so an agent's shell tool reads it instead of reporting a failure. The `hippo_chip` [MCP tool](mcp.md) returns the same text.
+
+### Writing and undoing a chip
+
+`chip write <name> --from <file>` makes the chip, or replaces it, with the text of `<file>`; `chip undo <name>` puts back what the last `chip write` replaced. Both are for you: they refuse when an agent's marker is set (`CLAUDECODE`, Codex's, OpenCode's and the others) or when stdin or stdout is not a terminal, before they read or show anything. That is why the text comes from a file and not from stdin: stdin is the terminal the question is asked on.
+
+`write` reads the file once and the current chip once, prints a unified diff of the chip on disk against the new text with every control and direction character escaped (`\u{1b}`, never sent to your terminal raw), a summary line (`craft: 6 412 -> 7 020 bytes of 9 000, 14 lines changed.`, or `new chip craft: 7 020 bytes of 9 000.`), and asks `Write chip craft? [y/N]`. Only `y` goes on, and it writes the bytes it showed. It refuses, and writes nothing, when: the chips folder doesn't exist (it never creates one: that stays your decision), the name isn't a chip name, the file isn't a regular file (a symbolic link or a FIFO is refused, not followed) or is over 9 000 bytes, the text isn't UTF-8, is empty or holds a control or direction character (tabs, line feeds and CRLF are fine), the text is what the chip already holds, another `hippo chip` is writing the same chip (it tries for 5 seconds), or the chip changed since it was read. A chip another editor left over the cap, up to 64 KiB, can be replaced this way; that save can't be undone, and the question says so first.
+
+`undo` shows a diff of the chip on disk against the saved copy and asks `Put back chip craft as it was before hippo chip write on 10 Dec 2026 at 14:02 UTC? [y/N]`, or, when that write created the chip, `Delete chip craft, which hippo chip write created on 10 Dec 2026 at 14:02 UTC? [y/N]`. One level per chip, kept in `$HIPPO_HOME/chips-undo/` for 90 days. It refuses when the chip was edited after the write (it never throws away a later edit), when the saved copy isn't one `chip write` made, or when it changed since you were asked. Both commands exit 1 on a refusal or a `n`. Each write and undo adds one line, with sizes and hashes and no text, to `$HIPPO_HOME/logs/person-<yyyy-mm>.jsonl`.
 
 ## hippo init
 

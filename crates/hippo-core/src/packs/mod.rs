@@ -29,7 +29,7 @@ use crate::records::{Input, Pass};
 
 /// Whether `c` is hidden from a reader or moves a terminal: a control, a
 /// line separator or a bidirectional or format mark.
-fn is_hidden(c: char) -> bool {
+pub(crate) fn is_hidden(c: char) -> bool {
     let code = u32::from(c);
     c.is_control() || matches!(code, 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x2069 | 0xFEFF)
 }
