@@ -93,7 +93,7 @@ Copy (the subtractive rules of [unslop-ui](https://github.com/felipebasurto/unsl
 - No caption that narrates what a standard control does. A hint for something people can't guess goes where they look for it, such as a tooltip.
 - A chain of facts joined by `·` keeps the facts a person acts on.
 - No badge, dot or "live" word that isn't drawn from real state.
-- Sentence case, plain words, no em dashes, no exclamation marks. One exception, from [the design](docs/designs/desktop.md#type): tile titles and capsule buttons are short uppercase labels, at most two lines, and their accessible names are the same words in sentence case.
+- Sentence case, plain words, no em dashes, no exclamation marks. One exception, from [the design](docs/designs/app-console.md#type): labels are short uppercase Geist Mono, at most two lines, and their accessible names are the same words in sentence case. Labels are the top bar's name and hooks reading, the section tabs and bottom tabs, panel titles, sheet and dialog titles, the Settings section list, pills, the words on buttons and switches, the status card's first line, the coverage panel's lead line, the detail card's row labels, table headers and the unit after a number. Anything taken from the person's files or names (a repository, profile, chip, skill, file name, command, path or id) keeps its case, even inside an uppercase label.
 
 Behaviour:
 

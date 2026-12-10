@@ -13,7 +13,8 @@
 //! * A label is uppercase by the part, never a command, path, id or repository name. The
 //!   accessible name is the words as the caller gave them, in sentence case.
 
-use rune::{Color, Curve, Easing, El, LineCap, Shape, canvas_with, col, el, row, text};
+use rune::{Color, Curve, Easing, El, LineCap, ScrollSpec, Shape, canvas_with, col, el, row, text};
+use rune_kit::Kit;
 
 use super::ty;
 use crate::tokens::{Tokens, motion, space};
@@ -703,6 +704,239 @@ pub fn leading_bar(t: &Tokens) -> El {
         .w(space::FOCUS_WEIGHT)
         .fill(t.text)
         .a11y_hidden()
+}
+
+// ----------------------------------------------------------- square switch
+
+/// The square switch's track and knob, in points.
+pub const SWITCH_TRACK: (f32, f32) = (36.0, 20.0);
+pub const SWITCH_KNOB: f32 = 12.0;
+
+/// The square switch (the kit's `Switch` is a round pill): a square track, a square knob that
+/// sits at the end the state names, and the word ON or OFF beside it, so the state is never the
+/// knob's place or a colour alone. It is a switch with a checked state, named `label`; pressing
+/// is the caller's `on_press`. A switch that can't be pressed (`enabled` false) has faint words,
+/// an edge-coloured track and no hover. The caller moves the knob when what it writes has
+/// landed, never before.
+pub fn square_switch(t: &Tokens, key: &str, label: &str, on: bool, enabled: bool) -> El {
+    let (w, h) = SWITCH_TRACK;
+    let (fill, knob, edge) = match (enabled, on) {
+        (false, _) => (Color::TRANSPARENT, t.faint, t.edge),
+        (true, true) => (t.bright, t.bright_ink, t.bright),
+        (true, false) => (t.well, t.muted, t.edge_strong),
+    };
+    // The knob sits at the end the state names: a spacer takes the rest of the track.
+    let mut inner = row().w_full().h_full().center_y().px(3.0);
+    if on {
+        inner = inner.child(el().grow(1.0));
+    }
+    inner = inner.child(
+        el().key(format!("{key}/knob"))
+            .size(SWITCH_KNOB, SWITCH_KNOB)
+            .fill(knob),
+    );
+    if !on {
+        inner = inner.child(el().grow(1.0));
+    }
+    let word_ink = match (enabled, on) {
+        (false, _) => t.faint,
+        (true, true) => t.text,
+        (true, false) => t.muted,
+    };
+    let r = row()
+        .key(key.to_owned())
+        .role("switch")
+        .label(label.to_owned())
+        .checked(on)
+        .hit()
+        .h(28.0)
+        .gap(8.0)
+        .center_y()
+        .child(
+            el().key(format!("{key}/track"))
+                .size(w, h)
+                .fill(fill)
+                .border(1.0, edge)
+                .child(inner)
+                .a11y_hidden(),
+        )
+        .child(
+            text(if on { "ON" } else { "OFF" })
+                .font(ty::TITLE)
+                .color(word_ink)
+                .a11y_hidden(),
+        );
+    if !enabled {
+        return focusable(r.disabled(true), t);
+    }
+    quick(focusable(r, t).hover_fill(t.raised).press_border(t.text))
+}
+
+// ---------------------------------------------------------------- skeleton
+
+/// One loading placeholder bar: square, in the skeleton token, which reads at 1.3:1 or better on
+/// the frame, the well and the canvas in both appearances (the kit's own bar is nearly invisible
+/// in light). It pulses like the kit's, holds still with Reduce Motion and is out of the
+/// accessibility tree.
+pub fn skeleton_bar(t: &Tokens, kit: &Kit, w: f32, h: f32) -> El {
+    rune_kit::Skeleton::new()
+        .width(w)
+        .height(h)
+        .radius(space::CORNER)
+        .color(t.skeleton)
+        .build(kit)
+}
+
+// ------------------------------------------------------------------- modal
+
+/// How tall a [`Modal`] is: as tall as its content, or fixed with the body scrolling.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ModalHeight {
+    Fit,
+    Fixed(f32),
+}
+
+/// A sheet or the search dialog: a floating card (brackets 4 points outside it and the shadow)
+/// over a scrim of the canvas at 60% with no blur. It is Rune's headless dialog, so the modal
+/// focus trap, Escape and a press on the scrim closing it, and the focus returning to the
+/// control that opened it all stay. A title row (uppercase, over a hairline) is optional; the
+/// footer, when there is one, sits under a hairline at the right.
+pub struct Modal<'a> {
+    key: &'a str,
+    name: String,
+    title: Option<Label>,
+    width: f32,
+    height: ModalHeight,
+    body: El,
+    footer: Option<El>,
+    focus_return: Option<String>,
+}
+
+/// The scrim's opacity: the canvas at 60%.
+pub const SCRIM_ALPHA: f32 = 0.60;
+
+impl<'a> Modal<'a> {
+    /// A modal keyed `key` (its panel is `{key}-dialog`), named `name` for a screen reader, with
+    /// `body`.
+    pub fn new(key: &'a str, name: impl Into<String>, body: El) -> Modal<'a> {
+        Modal {
+            key,
+            name: name.into(),
+            title: None,
+            width: 640.0,
+            height: ModalHeight::Fit,
+            body,
+            footer: None,
+            focus_return: None,
+        }
+    }
+
+    /// An uppercase title row over a hairline. The person's names in it keep their case and the
+    /// accessible name is the title as written ([`Label`]).
+    pub fn title(mut self, title: impl Into<Label>) -> Modal<'a> {
+        self.title = Some(title.into());
+        self
+    }
+
+    pub fn width(mut self, width: f32) -> Modal<'a> {
+        self.width = width;
+        self
+    }
+
+    pub fn height(mut self, height: ModalHeight) -> Modal<'a> {
+        self.height = height;
+        self
+    }
+
+    pub fn footer(mut self, footer: El) -> Modal<'a> {
+        self.footer = Some(footer);
+        self
+    }
+
+    /// The keyed control focus goes back to when the modal closes.
+    pub fn focus_return(mut self, trigger: impl Into<String>) -> Modal<'a> {
+        self.focus_return = Some(trigger.into());
+        self
+    }
+
+    /// The card alone: title row, scrolling body and footer inside a floating card. Pure, so
+    /// tests look at it without a runtime.
+    pub fn card(self, t: &Tokens) -> El {
+        let mut card = floating_card(t)
+            .key(format!("{}-card", self.key))
+            .w_full()
+            .max_w(self.width)
+            .padding(0.0)
+            .gap(0.0)
+            .shrink()
+            .min_h(0.0);
+        if let Some(title) = &self.title {
+            card = card
+                .child(
+                    row()
+                        .key(format!("{}-title", self.key))
+                        .w_full()
+                        .h(40.0)
+                        .px(16.0)
+                        .center_y()
+                        .child(
+                            text(title.shown())
+                                .font(ty::TITLE)
+                                .color(t.text)
+                                .truncate()
+                                .role("heading")
+                                .level(2)
+                                .label(title.name()),
+                        ),
+                )
+                .child(el().w_full().h(1.0).fill(t.edge).a11y_hidden());
+        }
+        let body = col()
+            .key(format!("{}-body", self.key))
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec::default())
+            .child(col().w_full().padding(16.0).child(self.body));
+        card = match self.height {
+            ModalHeight::Fit => card.child(body),
+            ModalHeight::Fixed(h) => card.h(h).child(body.grow(1.0)),
+        };
+        if let Some(footer) = self.footer {
+            card = card
+                .child(el().w_full().h(1.0).fill(t.edge).a11y_hidden())
+                .child(
+                    row()
+                        .key(format!("{}-footer", self.key))
+                        .w_full()
+                        .padding(14.0)
+                        .center_y()
+                        .child(el().grow(1.0))
+                        .child(footer),
+                );
+        }
+        card
+    }
+
+    /// Adds the scrim and the card to `layer`, with `on_close` for Escape and a press on the
+    /// scrim.
+    pub fn build<S: 'static>(
+        self,
+        t: &Tokens,
+        layer: &mut Vec<El>,
+        on_close: impl Fn(&mut S) + 'static,
+    ) {
+        let mut dialog = rune_kit::headless::Dialog::new(self.key)
+            .open(true)
+            .label(self.name.clone())
+            .scrim(el().fill(t.canvas.alpha(SCRIM_ALPHA)))
+            .layer_box(col().padding(24.0).center())
+            .on_close(on_close);
+        if let Some(trigger) = self.focus_return.clone() {
+            dialog = dialog.focus_return(trigger);
+        }
+        dialog.content(self.card(t)).build(layer);
+    }
 }
 
 // ------------------------------------------------------------------- tests
