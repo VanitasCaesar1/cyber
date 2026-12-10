@@ -6,7 +6,6 @@ pub mod chip_mark;
 pub mod console;
 pub mod coverage;
 pub mod dotmatrix;
-pub mod gauge;
 pub mod map;
 pub mod power;
 pub mod skill_switch;

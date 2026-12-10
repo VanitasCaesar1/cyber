@@ -72,11 +72,13 @@ Saving is the one person-only action the window makes. The confirm button's hand
 | Tile title | Two uppercase lines; the accessible name is the sentence-case words (asserted in `tests/shell.rs`) |
 | Coverage field | One canvas of rounded rectangles, rings and lines. It is one `img` in the accessibility tree, so its dots are not individually inspectable; its name carries the report's sentence |
 | Dot-matrix numeral | One canvas, 5 × 7 dots a glyph. Digits, `.`, `%`, `K`, `B` so far |
-| Gauge | A 220° arc as a polyline with ticks and an end dot |
-| Auto-keep switch | A round power button and an On/Off capsule in one element with the `switch` role and a checked state; the whole thing presses (on Home that copies the command that changes the setting) |
+| Tick meter | One canvas of 32 ticks, lit and unlit, with a cursor tick past the whole (`console::Ticks::of`); its number is always beside it, so it is out of the accessibility tree. The Loadout's sockets and limit, the Settings chip table and Home's start block use it |
+| Switch | The kit's `Switch` is a round pill, so the app draws its own square one (`console::square_switch`): a square track and knob and the word ON or OFF, in one element with the `switch` role and a checked state. A skill's switch and the auto-keep switch (on Home and in Settings) are this; the whole thing presses |
 | Section capsule | The kit's `SegmentedControl`, with its radio-group semantics |
 | Geist and Geist Mono | Ship in the binary through `AppSpec::fonts` (SIL OFL, `hippo-app/fonts/OFL.txt`); tabular figures through the `tnum` feature |
 | Status item | Rune has `App::tray` (an `NSStatusItem` on macOS, with a menu or an activate event). It is not used yet; the frosted panel the design draws would be an overlay with a system material, and has not been tried |
+| Sheet, search dialog and toast | The kit's `Dialog` can't take brackets or the app's scrim, so `console::Modal` is built on Rune's headless `Dialog`: a floating card over the canvas at 60% with no blur, with the modal focus trap, Escape, a press outside and the focus returning to the control that opened it. The toast is a floating card too |
+| Skeleton | The kit's bar is nearly invisible in light, so the kit is seeded with the app's `skeleton` token (at least 1.3:1 on the frame, the well and the canvas) and the screens draw `console::skeleton_bar` |
 | Real background blur | Rune has `El::system_material` (a native visual-effect view on macOS). Not used yet; the console look draws no glass |
 
 The top bar's search and bell buttons are drawn and named but do nothing yet: the bell opens Home's Needs-you tile (next pull request) and search opens ⌘K (the one after).

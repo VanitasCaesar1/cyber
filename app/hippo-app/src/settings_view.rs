@@ -100,7 +100,8 @@ pub fn screen(t: &Tokens, s: &State) -> El {
         )
 }
 
-/// The section list: one button per section, the chosen one raised.
+/// The section list: one button per section in uppercase mono, the chosen one raised with the
+/// bar on its leading edge. The accessible name is the section's words as written.
 fn list(t: &Tokens, chosen: Pane) -> El {
     let rows = Pane::ALL.iter().map(|p| {
         let selected = *p == chosen;
@@ -121,9 +122,10 @@ fn list(t: &Tokens, chosen: Pane) -> El {
             .focus_ring(2.0, 0.0, t.bright)
             .on_press(move |s: &mut State| s.pane = target)
             .child(
-                text(p.label())
-                    .font(ty::LEAD)
-                    .color(if selected { t.text } else { t.muted }),
+                text(p.label().to_uppercase())
+                    .font(ty::TITLE)
+                    .color(if selected { t.text } else { t.muted })
+                    .a11y_hidden(),
             );
         if selected {
             r = r
@@ -146,13 +148,7 @@ fn list(t: &Tokens, chosen: Pane) -> El {
 /// Bars show only after the delay, so a quick read never flashes them.
 fn skeleton(t: &Tokens, show: bool) -> El {
     let kit = t.kit();
-    let bar = |w: f32| {
-        rune_kit::Skeleton::new()
-            .height(14.0)
-            .radius(7.0)
-            .width(w)
-            .build(&kit)
-    };
+    let bar = |w: f32| console::skeleton_bar(t, &kit, w, 14.0);
     let mut c = col().key("settings/skeleton").gap(18.0);
     if show {
         c = c.child(bar(180.0)).child(bar(260.0)).child(bar(220.0));
@@ -508,7 +504,7 @@ pub(crate) fn empty(
     sentence: &str,
     fix: Option<Fix>,
 ) -> El {
-    let bar = |w: f32| el().w(w).h(6.0).radius(3.0).fill(t.tick_unlit);
+    let bar = |w: f32| el().w(w).h(6.0).fill(t.skeleton);
     let mut c = col()
         .key(key.to_owned())
         .w_full()

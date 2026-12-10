@@ -24,6 +24,7 @@ use hippo_core::skills::{
 
 use crate::State;
 use crate::loadout_edit::{Confirm, Person, Sheet};
+use crate::ui::console::Label;
 
 /// The version check is run again after this long, when the page is open.
 pub const CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(300);
@@ -123,6 +124,15 @@ pub fn set_title(plan: &SetPlan) -> String {
     )
 }
 
+/// [`set_title`] for the sheet's title row: the skill's name and the profile keep their case.
+pub fn set_label(plan: &SetPlan) -> Label {
+    Label::words(format!("Turn {} ", word(plan.value)))
+        .then_verbatim(plan.name.clone())
+        .then(" for Claude Code (")
+        .then_verbatim(plan.target.profile.clone())
+        .then(")")
+}
+
 /// The sheet's one sentence: what changes and where, as desktop.md words it.
 pub fn set_lead(plan: &SetPlan, shown_file: &str) -> String {
     let after = match plan.after {
@@ -138,6 +148,15 @@ pub fn undo_title(plan: &UndoPlan) -> String {
         "Put back {} for Claude Code ({})",
         plan.record.skill, plan.target.profile
     )
+}
+
+/// [`undo_title`] for the sheet's title row.
+pub fn undo_label(plan: &UndoPlan) -> Label {
+    Label::words("Put back ")
+        .then_verbatim(plan.record.skill.clone())
+        .then(" for Claude Code (")
+        .then_verbatim(plan.target.profile.clone())
+        .then(")")
 }
 
 /// What the undo sheet asks: the question the CLI asks, without its `[y/N]`.

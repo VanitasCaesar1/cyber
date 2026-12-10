@@ -7,66 +7,71 @@
 //! `State::confirm_undo`) builds the proof of the person.
 
 use rune::{Curve, Easing, Edge, El, LiveRegion, Transition, col, el, row, text};
-use rune_kit::{Dialog, Kit};
 
 use crate::State;
 use crate::loadout_edit::{Confirm, Sheet, Toast};
 use crate::skill_edit;
 use crate::tokens::{Tokens, motion};
-use crate::ui::{console, ty};
+use crate::ui::console::{self, Label};
+use crate::ui::ty;
 
 /// A diff of at most this many lines sizes the sheet to fit; a longer one scrolls in a fixed
 /// height.
 const FIT_LINES: usize = 16;
 
 /// Adds the confirmation sheet and the toasts to `layer`.
-pub fn build(t: &Tokens, kit: &Kit, s: &State, layer: &mut Vec<El>) {
+pub fn build(t: &Tokens, s: &State, layer: &mut Vec<El>) {
     if let Some(c) = &s.confirm {
-        sheet(t, kit, s, c, layer);
+        sheet(t, s, c, layer);
     }
     if !s.toasts.is_empty() {
         layer.push(toasts(t, s));
     }
 }
 
-fn sheet(t: &Tokens, kit: &Kit, s: &State, c: &Confirm, layer: &mut Vec<El>) {
-    let (key, title, diff) = match &c.sheet {
+fn sheet(t: &Tokens, s: &State, c: &Confirm, layer: &mut Vec<El>) {
+    // The title row's words in capitals, the chip's or skill's name as the person wrote it.
+    let (key, title, diff, back) = match &c.sheet {
         Sheet::Save(p) => (
             "chip-save",
-            if p.new_chip {
-                format!("New chip {}", p.name)
+            Label::words(if p.new_chip {
+                "New chip "
             } else {
-                format!("Save chip {}", p.name)
-            },
+                "Save chip "
+            })
+            .then_verbatim(p.name.clone()),
             &p.diff,
+            "loadout/editor/save",
         ),
         Sheet::Undo(p) => (
             "chip-undo",
-            if p.deletes {
-                format!("Undo: delete chip {}", p.name)
+            Label::words(if p.deletes {
+                "Undo: delete chip "
             } else {
-                format!("Undo last save of {}", p.name)
-            },
+                "Undo last save of "
+            })
+            .then_verbatim(p.name.clone()),
             &p.diff,
+            "loadout/editor/undo",
         ),
-        Sheet::SkillSet(p) => ("skill-set", skill_edit::set_title(p), &p.shown),
-        Sheet::SkillUndo(p) => ("skill-undo", skill_edit::undo_title(p), &p.shown),
+        Sheet::SkillSet(p) => ("skill-set", skill_edit::set_label(p), &p.shown, ""),
+        Sheet::SkillUndo(p) => ("skill-undo", skill_edit::undo_label(p), &p.shown, ""),
     };
     let long = diff.lines().count() > FIT_LINES;
-    let dialog = Dialog::new(key, title)
-        .open(true)
+    let name = title.name();
+    let mut modal = console::Modal::new(key, name, body(t, c))
+        .title(title)
         .width(660.0)
-        .body_padded(true)
-        .body_scrollable(true)
-        .footer(footer(t, s, c))
-        .on_close(|s: &mut State| s.close_sheet())
-        .child(body(t, c));
-    let dialog = if long {
-        dialog.height(600.0)
-    } else {
-        dialog.fit()
-    };
-    dialog.build(kit, layer);
+        .height(if long {
+            console::ModalHeight::Fixed(600.0)
+        } else {
+            console::ModalHeight::Fit
+        })
+        .footer(footer(t, s, c));
+    if !back.is_empty() {
+        modal = modal.focus_return(back);
+    }
+    modal.build(t, layer, |s: &mut State| s.close_sheet());
 }
 
 /// What the sheet says: the summary or the question, anything else to read, the diff.
@@ -250,7 +255,6 @@ fn toasts(t: &Tokens, s: &State) -> El {
 
 fn toast_view(t: &Tokens, toast: &Toast) -> El {
     let id = toast.id;
-    let (y, blur, color) = t.shadow;
     let mut top = col().gap(2.0).grow(1.0).min_w(0.0).child(
         text(toast.title.clone())
             .font(ty::LEAD)
@@ -289,29 +293,21 @@ fn toast_view(t: &Tokens, toast: &Toast) -> El {
         None => toast.title.clone(),
     };
     // It comes in from the bottom edge and leaves the same way, on the app's sheet timings;
-    // Reduce Motion and a change nobody caused play none of it. A floating card: frame fill,
-    // square corners and a shadow (brackets come with the sheets' restyle).
-    col()
+    // Reduce Motion and a change nobody caused play none of it. A floating card: the frame fill,
+    // square corners, brackets and the shadow.
+    console::floating_card(t)
         .key(format!("toast/{id}"))
         .role("status")
         .label(sentence)
         .live_region(LiveRegion::Polite)
         .w(360.0)
-        .fill(t.canvas)
-        .shadow(y, blur, color)
+        .padding(14.0)
+        .gap(10.0)
         .transition(Transition::move_edge(Edge::Bottom))
         .transition_motion(
             Curve::tween(motion::SHEET_IN, Easing::EASE_OUT),
             Curve::tween(motion::SHEET_OUT, Easing::EASE_OUT),
         )
-        .child(
-            col()
-                .w_full()
-                .padding(14.0)
-                .gap(10.0)
-                .fill(t.frame)
-                .border(1.0, t.edge_strong)
-                .child(top)
-                .child(row().w_full().child(el().grow(1.0)).child(actions)),
-        )
+        .child(top)
+        .child(row().w_full().child(el().grow(1.0)).child(actions))
 }

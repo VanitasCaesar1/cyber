@@ -33,6 +33,9 @@ pub struct Tokens {
     /// A tick meter's lit tick and unlit tick (and the coverage field's dots).
     pub tick_lit: Color,
     pub tick_unlit: Color,
+    /// A loading placeholder's bar: at least 1.3:1 against the frame, the well and the canvas it
+    /// sits on, so it reads in both appearances.
+    pub skeleton: Color,
     /// A repository block's three visible faces: top, left and right.
     pub block: [Color; 3],
     /// The person's marks, the kept-rule nodes, the bell's count, the primary button's fill, hero
@@ -69,6 +72,7 @@ impl Tokens {
             faint: c("#8A8A8A"),
             tick_lit: c("#CFCFCF"),
             tick_unlit: c("#333333"),
+            skeleton: c("#383838"),
             block: [c("#333333"), c("#222222"), c("#151515")],
             bright: c("#F4F4F4"),
             bright_ink: c("#080808"),
@@ -93,6 +97,7 @@ impl Tokens {
             faint: c("#5A5A5A"),
             tick_lit: c("#2A2A2A"),
             tick_unlit: c("#C9C9C9"),
+            skeleton: c("#BEBEBE"),
             block: [c("#FFFFFF"), c("#D4D4D4"), c("#C4C4C4")],
             bright: c("#0B0B0B"),
             bright_ink: c("#F4F4F4"),
@@ -123,6 +128,9 @@ impl Tokens {
             },
             PaletteFocus::Ink,
         );
+        // The kit's own bar is nearly invisible in light; every kit skeleton reads at 1.3:1 or
+        // better with the app's token.
+        kit.c.surface_base = self.skeleton;
         kit.radius = Radius {
             xs: space::CORNER,
             sm: space::CORNER,
@@ -238,6 +246,7 @@ mod tests {
                 ("muted", t.muted),
                 ("faint", t.faint),
                 ("tick unlit", t.tick_unlit),
+                ("skeleton", t.skeleton),
                 ("block left", t.block[1]),
                 ("block right", t.block[2]),
                 ("ok", t.ok),
@@ -370,6 +379,29 @@ mod tests {
                     name(&t)
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_skeleton_bar_reads_at_1_3_to_1_on_every_panel_it_sits_on() {
+        // The kit's own bar is nearly invisible in light; the app's reads on the frame (a panel),
+        // the well (an inset) and the canvas.
+        for t in both() {
+            for (surface, bg) in [("frame", t.frame), ("well", t.well), ("canvas", t.canvas)] {
+                let r = contrast(t.skeleton, bg);
+                assert!(
+                    r >= 1.3,
+                    "skeleton on {surface} in {} is {r:.2}:1, under 1.3:1",
+                    name(&t)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_kit_seeds_its_skeleton_from_the_token() {
+        for t in both() {
+            assert_eq!(t.kit().c.surface_base, t.skeleton);
         }
     }
 

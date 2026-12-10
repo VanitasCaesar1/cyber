@@ -170,7 +170,7 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
                 .truncate()
                 .min_h(18.0),
         )
-        .child(text(fraction).font(ty::NUMBER).color(t.text))
+        .child(size_meter(t, c))
         .child(state_line(t, c, &state));
     if selected {
         // Selection is never a fill alone: the bar on the leading edge says it.
@@ -180,6 +180,23 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
             .child(console::leading_bar(t));
     }
     e
+}
+
+/// A socket's size against the cap: a tick meter with its number beside it ("8 963 B"), and a warn
+/// dot after the number when the chip is past the cap, where the scale becomes the size
+/// (`console::Ticks::of`). The full "8 963 / 9 000 B" is the socket's accessible name.
+fn size_meter(t: &Tokens, c: &ChipRow) -> El {
+    let ticks = console::Ticks::of(c.bytes as f64, crate::loadout::CAP_BYTES as f64);
+    console::meter_row(
+        t,
+        &format!("loadout/socket/{}/meter", c.name),
+        &format!(
+            "Size, {}",
+            fraction_text(c.bytes, crate::loadout::CAP_BYTES, "B")
+        ),
+        &format!("{} B", grouped(c.bytes)),
+        ticks,
+    )
 }
 
 /// The state in words, with its dot: ok for a chip that fits, warn near the cap or when the file
@@ -603,11 +620,16 @@ fn limit(
     } else {
         format!("{name}: {fraction}, {word}")
     };
-    let mut value = row().gap(8.0).center_y();
-    if let Some(d) = dot {
+    // The meter's own warn dot says "past the cap"; a chip near the cap has the dot with no cursor.
+    let ticks = console::Ticks::of(used as f64, limit as f64);
+    let mut value = row()
+        .gap(10.0)
+        .center_y()
+        .child(console::tick_meter(t, ticks))
+        .child(text(fraction).font(ty::NUMBER).color(t.text));
+    if let Some(d) = dot.filter(|_| !ticks.over).or(ticks.over.then_some(t.warn)) {
         value = value.child(el().size(6.0, 6.0).radius(3.0).fill(d));
     }
-    value = value.child(text(fraction).font(ty::NUMBER).color(t.text));
     if !word.is_empty() {
         value = value.child(text(word.to_owned()).font(ty::LABEL).color(t.muted));
     }
@@ -643,7 +665,6 @@ fn empty(t: &Tokens, s: &State, data: &LoadoutData) -> El {
                 row()
                     .size(22.0, 22.0)
                     .center()
-                    .radius(7.0)
                     .border(1.0, t.edge)
                     .child(text(letter.to_string()).font(ty::LABEL).color(t.faint)),
             )
@@ -703,13 +724,7 @@ fn skeleton(t: &Tokens, show: bool) -> El {
         .h_full()
         .gap(14.0);
     if show {
-        let bar = |w: f32, h: f32| {
-            rune_kit::Skeleton::new()
-                .height(h)
-                .radius(space::CORNER)
-                .width(w)
-                .build(&kit)
-        };
+        let bar = |w: f32, h: f32| console::skeleton_bar(t, &kit, w, h);
         tile = tile.child(bar(90.0, 12.0)).child(
             row()
                 .gap(12.0)
