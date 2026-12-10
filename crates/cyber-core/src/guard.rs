@@ -279,6 +279,7 @@ struct RuleSpec {
     command: Option<OneOrMany>,
     args: Option<String>,
     unless: Option<String>,
+    repo: Option<Vec<String>>,
     action: Action,
     reason: Option<String>,
 }
@@ -343,7 +344,7 @@ pub fn fenced_blocks(note: &str) -> Vec<String> {
 const BLOCK_KEYS: &[&str] = &["allow", "rule"];
 const ALLOW_KEYS: &[&str] = &["hosts", "clone_origins", "keychain", "paths"];
 const RULE_KEYS: &[&str] = &[
-    "kind", "name", "match", "path", "command", "args", "unless", "action", "reason",
+    "kind", "name", "match", "path", "command", "args", "unless", "repo", "action", "reason",
 ];
 
 pub const KEY_SINCE: &[(&str, &str)] = &[
@@ -495,6 +496,22 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
             problems.push(problem);
             continue;
         }
+        if let Some(entries) = &r.repo {
+            let what = if layer != "machine" {
+                Some("repo is allowed only in machine.toml, since a committed note would name a folder on one machine")
+            } else if r.kind.is_some() {
+                Some("repo needs match, path or command; a kind's reach is set by its allow lists")
+            } else if entries.is_empty() || !entries.iter().all(|e| crate::scope::is_repo_entry(e))
+            {
+                Some("repo needs remotes (github.com/org/name) or folders (/… or ~/…)")
+            } else {
+                None
+            };
+            if let Some(what) = what {
+                problems.push(format!("{from}: {what}; rule skipped"));
+                continue;
+            }
+        }
         set.rules.push(Rule {
             layer: layer.to_owned(),
             kind: r.kind,
@@ -504,7 +521,7 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
             command,
             args: r.args,
             unless: r.unless,
-            repo: None,
+            repo: r.repo,
             reason: r.reason,
             action: r.action,
         });

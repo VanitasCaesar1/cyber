@@ -12,6 +12,7 @@ use super::{active_layer, default_action, Action, Compiled, Rule, KINDS, WARN_ON
 use crate::incidents::guard as kinds;
 use crate::index::StoredTurn;
 use crate::names;
+use crate::scope::RepoKey;
 use crate::xray::shell;
 
 /// A pending tool call, from any agent's hook payload.
@@ -26,6 +27,8 @@ pub struct Call {
     pub session: Option<String>,
     /// Nobody can be asked: a mode that skips approvals.
     pub headless: bool,
+    pub roots: Vec<PathBuf>,
+    pub repo: Option<Option<(PathBuf, RepoKey)>>,
 }
 
 /// Reads a hook payload. Claude Code, Codex, Gemini CLI and the plugins
@@ -70,12 +73,25 @@ pub fn parse_call(agent: &str, payload: &Value) -> Option<Call> {
             .and_then(Value::as_bool)
             .unwrap_or(false),
     };
+    let roots = payload
+        .get("workspace_roots")
+        .and_then(Value::as_array)
+        .map(|r| {
+            r.iter()
+                .filter_map(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+                .collect()
+        })
+        .unwrap_or_default();
     Some(Call {
         tool,
         input,
         cwd,
         session,
         headless,
+        roots,
+        repo: None,
     })
 }
 
@@ -238,7 +254,20 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
         .cwd
         .as_deref()
         .is_some_and(|d| compiled.in_workspace(d));
-    let active = |r: &&Rule| active_layer(&r.layer, in_ws);
+    let repo = match compiled.in_force.rules.iter().any(|r| r.repo.is_some()) {
+        true => session_repo(call),
+        false => None,
+    };
+    let active = |r: &&Rule| {
+        active_layer(&r.layer, in_ws)
+            && r.repo.as_ref().is_none_or(|entries| {
+                repo.as_ref().is_some_and(|(root, key)| {
+                    entries
+                        .iter()
+                        .any(|e| crate::scope::repo_matches(e, root, key))
+                })
+            })
+    };
     let input = serde_json::to_string(&call.input).unwrap_or_default();
     let script = kinds::shell_script(&call.tool, &input);
     let files = kinds::file_call(&call.tool, &input);
@@ -320,6 +349,17 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
         }
     }
     hits
+}
+
+fn session_repo(call: &Call) -> Option<(PathBuf, RepoKey)> {
+    if let Some(given) = &call.repo {
+        return given.clone();
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    call.cwd
+        .iter()
+        .chain(&call.roots)
+        .find_map(|dir| crate::scope::repository(dir, home.as_deref()))
 }
 
 fn command_fires(rule: &Rule, programs: &[(String, String)]) -> bool {
@@ -890,7 +930,15 @@ pub fn test_history(
     let mut counts: Vec<TestCount> = Vec::new();
     let mut calls = 0;
     let everywhere = compiled.workspace.clone();
+    let scopes = index.scopes()?;
     for session in index.sessions_active_since(since)? {
+        let repo = scopes.get(&session).and_then(|s| {
+            let resolved = crate::scope::from_stored(None, s);
+            match (resolved.at, resolved.main_root) {
+                (crate::scope::Where::Repository(key), Some(root)) => Some((root, key)),
+                _ => None,
+            }
+        });
         for turn in index.turns_for_session(&session)? {
             if turn.ts.as_str() < since_text.as_str() || !crate::rollup::is_call(&turn) {
                 continue;
@@ -905,6 +953,8 @@ pub fn test_history(
                 cwd: everywhere.clone(),
                 session: Some(session.clone()),
                 headless: false,
+                roots: Vec::new(),
+                repo: Some(repo.clone()),
             };
             for hit in evaluate(compiled, &call) {
                 let i = match counts.iter().position(|c| c.rule == hit.rule) {

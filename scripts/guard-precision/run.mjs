@@ -26,7 +26,7 @@ const env = {
 }
 console.log(execFileSync(process.execPath, [join(here, 'history.mjs'), out, calls, seed], { encoding: 'utf8' }).trim())
 
-const KINDS = ['remote-script', 'fresh-clone-exec', 'credential-read', 'guard-bypass', 'self-protection', 'No EAS (machine)', 'No force push (machine)']
+const KINDS = ['remote-script', 'fresh-clone-exec', 'credential-read', 'guard-bypass', 'self-protection', 'No EAS (machine)', 'No force push (machine)', 'Shop ships through CI (machine)']
 const stats = Object.fromEntries(KINDS.map(k => [k, { tp: 0, fp: 0, fn: 0, alarms: [], wrong: [], missed: [] }]))
 const log = join(env.CYBER_HOME, 'guard', 'log.jsonl')
 const lines = readFileSync(join(out, 'calls.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l))
@@ -54,12 +54,12 @@ for (const c of lines) {
 times.sort((a, b) => a - b)
 const q = p => times[Math.min(times.length - 1, Math.floor(p * times.length))].toFixed(1)
 console.log(`\n${lines.length} calls through cyber guard check (all agents' payload shapes); per call p50 ${q(0.5)} ms, p95 ${q(0.95)} ms (process start included)\n`)
-console.log(`${'rule'.padEnd(23)} alarms  true  false  missed  precision  recall`)
+console.log(`${'rule'.padEnd(31)} alarms  true  false  missed  precision  recall`)
 for (const k of KINDS) {
   const s = stats[k]
   const p = s.tp + s.fp ? (s.tp / (s.tp + s.fp)).toFixed(3) : '-'
   const r = s.tp + s.fn ? (s.tp / (s.tp + s.fn)).toFixed(3) : '-'
-  console.log(`${k.padEnd(23)} ${String(s.tp + s.fp).padStart(6)} ${String(s.tp).padStart(5)} ${String(s.fp).padStart(6)} ${String(s.fn).padStart(7)}  ${p.padStart(9)}  ${r.padStart(6)}`)
+  console.log(`${k.padEnd(31)} ${String(s.tp + s.fp).padStart(6)} ${String(s.tp).padStart(5)} ${String(s.fp).padStart(6)} ${String(s.fn).padStart(7)}  ${p.padStart(9)}  ${r.padStart(6)}`)
 }
 for (const k of KINDS) {
   const s = stats[k]

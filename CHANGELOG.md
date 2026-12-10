@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Added
 
 - **Guard `command` rules.** A rule can name the program a shell call runs (`command = ["eas", "eas-cli"]`), with optional `args` (a regular expression over its arguments) and `unless` (when it matches, the rule does not fire). It reads the commands the call runs, through `npx`, `bash -c`, `eval`, `xargs`, `sudo -u`, `timeout` and a heredoc fed to a shell, so `grep 'eas build'`, `echo eas build`, `command -v eas` and a heredoc fed to `python3` don't fire it. Editing a rule's `command`, `args` or `unless` is a removal plus an addition, so the old rule stays until `cyber accept`. A Cyber from before this release skips such a rule and keeps the rest of the note; `cyber doctor` names the `min_cyber_version` to set ([design](docs/designs/guard-rules.md#matching-a-command)).
+- **Guard rules for one repository.** A rule in `guard/machine.toml` can take `repo = ["github.com/example-org/shop"]` (a remote) or a folder (`~/code/shop`), and then fires only in sessions in those repositories, worktrees in other folders included. `cyber guard test` uses each session's stored repository. A note or a pack can't set `repo`. Wrappers: `bundle exec` is now read through, as `uv run` is ([design](docs/designs/guard-rules.md#matching-a-repository)).
 
 ### Changed
 
