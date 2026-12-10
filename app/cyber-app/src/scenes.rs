@@ -4,7 +4,7 @@ use cyber_core::hooks::AgentDirs;
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
-use crate::data::{self, HomeData, Inputs, MissRow, Overview, Repository, RuleRow};
+use crate::data::{self, HomeData, Hooks, Inputs, MissRow, Overview, Repository, RuleRow, Tone};
 use crate::loadout_edit::Person;
 use crate::shell::Section;
 use crate::ui::error::{AppError, ErrorCode, classify_dream};
@@ -80,6 +80,11 @@ pub fn overview(configure: impl FnOnce(&mut Inputs)) -> Overview {
         repository("docs", "/Users/sample/code/docs", 6, 6),
     ];
     o.repositories_seen = o.repositories.len();
+    o.hooks = Hooks {
+        with_hook: 2,
+        found: 2,
+        tone: Tone::Ok,
+    };
     o
 }
 
@@ -87,6 +92,7 @@ fn show(s: &mut State, o: Overview) {
     s.section = Section::Home;
     s.paused = true;
     s.person = Person::present();
+    s.read_at = Some(crate::shell::local_now());
     s.data = Loadable::Ready(HomeData::of(o));
     s.sync_map();
 }
@@ -158,12 +164,20 @@ pub fn repository_panel(s: &mut State) {
 
 pub fn code(s: &mut State, which: &str) {
     let o = match which {
-        "hooks-missing" => with_code(
-            ErrorCode::HooksMissing {
-                agents: vec!["Claude Code".to_owned(), "Codex".to_owned()],
-            },
-            "No hook was found for: Claude Code, Codex.",
-        ),
+        "hooks-missing" => {
+            let mut o = with_code(
+                ErrorCode::HooksMissing {
+                    agents: vec!["Claude Code".to_owned(), "Codex".to_owned()],
+                },
+                "No hook was found for: Claude Code, Codex.",
+            );
+            o.hooks = Hooks {
+                with_hook: 0,
+                found: 2,
+                tone: Tone::Bad,
+            };
+            o
+        }
         "nightly-missed" => with_code(
             ErrorCode::NightlyMissed,
             "The last successful nightly run was at 2026-12-06 02:00.",

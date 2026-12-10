@@ -439,18 +439,27 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
     let room = section[1] - space::MARGIN - map::STRIP - space::GAP - space::GAP;
     let status = (d.status.headline != Headline::Empty).then(|| status_card(t, s, d));
     let panel = selected.map(|i| repository_panel(t, s, &blocks[i], d));
-    let scrolling = |inner: El| {
+    let panel_body = |(fixed, rest): (El, El)| {
         col()
             .w_full()
+            .gap(space::M)
             .shrink()
             .min_h(0.0)
-            .scroll(ScrollSpec::default())
-            .child(inner)
+            .child(fixed)
+            .child(
+                col()
+                    .key("home/detail/scroll")
+                    .w_full()
+                    .shrink()
+                    .min_h(0.0)
+                    .scroll(ScrollSpec::default())
+                    .child(rest),
+            )
     };
     let left = if collapsed && status.is_none() && panel.is_none() {
         el().key("home/left")
     } else if collapsed {
-        let mut rows = col().w_full().gap(space::M);
+        let mut rows = col().w_full().gap(space::M).shrink().min_h(0.0);
         if let Some(status) = status {
             rows = rows.child(status);
         }
@@ -458,7 +467,7 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
         if let Some(panel) = panel {
             rows = rows
                 .child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden())
-                .child(panel);
+                .child(panel_body(panel));
         }
         let card = if selected_panel {
             console::floating_card(t)
@@ -475,7 +484,7 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
                     .w_full()
                     .shrink()
                     .min_h(0.0)
-                    .child(scrolling(rows)),
+                    .child(rows),
             )
     } else {
         let mut c = col()
@@ -491,7 +500,7 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
                     .w_full()
                     .shrink()
                     .min_h(0.0)
-                    .child(scrolling(panel)),
+                    .child(panel_body(panel)),
             );
         }
         if let Some(status) = status {
@@ -913,7 +922,7 @@ fn rule_line(t: &Tokens, words: &str) -> El {
         .wrap()
 }
 
-fn repository_panel(t: &Tokens, s: &State, b: &Block, d: &Overview) -> El {
+fn repository_panel(t: &Tokens, s: &State, b: &Block, d: &Overview) -> (El, El) {
     let repo = d.repositories.iter().find(|r| map::Id::of(r) == b.id);
     let key = b.id.key.clone().unwrap_or_default();
     let waiting = d.rules.waiting_in(&key);
@@ -1083,16 +1092,21 @@ fn repository_panel(t: &Tokens, s: &State, b: &Block, d: &Overview) -> El {
                 .a11y_hidden(),
         );
     let _ = s;
-    col()
-        .w_full()
-        .gap(space::M)
-        .role("group")
-        .label(format!("Repository: {}", b.name()))
-        .child(head)
-        .child(numbers)
-        .child(here)
-        .child(learned)
-        .child(default_chip)
+    (
+        col()
+            .w_full()
+            .gap(space::M)
+            .role("group")
+            .label(format!("Repository: {}", b.name()))
+            .child(head)
+            .child(numbers),
+        col()
+            .w_full()
+            .gap(space::M)
+            .child(here)
+            .child(learned)
+            .child(default_chip),
+    )
 }
 
 fn miss_row(t: &Tokens, m: &MissRow) -> El {
@@ -1349,12 +1363,14 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: b
         d.repositories_seen,
         if d.repositories_seen == 1 { "y" } else { "ies" }
     );
-    details = details.child(console::panel_title(
-        t,
-        "Learning from",
-        Some(&format!("{agents} · {repos}")),
-        false,
-    ));
+    if d.agents_seen + d.repositories_seen > 0 {
+        details = details.child(console::panel_title(
+            t,
+            "Learning from",
+            Some(&format!("{agents} · {repos}")),
+            false,
+        ));
+    }
 
     let key_line = text(KEY_LINE)
         .key("map/key")
@@ -1579,8 +1595,28 @@ fn need_card(t: &Tokens, need: &Need) -> El {
         .child(row().child(button))
 }
 
+fn waiting_block(t: &Tokens, key: &str, headline: &str) -> El {
+    crate::ui::state::block(
+        t,
+        key,
+        crate::ui::state::EmptyKind::Waiting,
+        None,
+        headline,
+        None,
+        None,
+        crate::ui::state::BlockSize::Compact,
+    )
+}
+
 fn week_cards(t: &Tokens, d: &Overview) -> Vec<El> {
     let w = d.week;
+    if w.kept_by_cyber + w.kept_by_you + w.dismissed + w.waiting == 0 {
+        return vec![waiting_block(
+            t,
+            "home/week",
+            "Numbers appear after the first nightly run",
+        )];
+    }
     let count = |key: &str, name: &str, n: usize| {
         card(t, key.to_owned(), COUNT_W)
             .role("group")
@@ -1614,6 +1650,13 @@ const START_W: f32 = 320.0;
 
 fn start_block_cards(t: &Tokens, d: &Overview) -> Vec<El> {
     let Some(b) = d.start_block else {
+        if d.status.headline == crate::data::Headline::Empty {
+            return vec![waiting_block(
+                t,
+                "home/start-block",
+                "Sizes appear after the first session",
+            )];
+        }
         return vec![
             card(t, "start-block/none", START_NONE_W)
                 .child(label(t, "Start block"))

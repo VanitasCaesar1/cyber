@@ -55,7 +55,9 @@ fn has_name(tree: &Value, name: &str) -> bool {
     nodes(tree).iter().any(|n| n["name"] == name)
 }
 
-fn tree_of(build: fn(&mut State), size: (f32, f32)) -> Value {
+type Build = fn(&mut State);
+
+fn tree_of(build: Build, size: (f32, f32)) -> Value {
     let mut state = State {
         home: "/nonexistent-cyber-home".into(),
         dirs: AgentDirs::default(),
@@ -518,4 +520,33 @@ fn no_rule_is_written_without_a_person_present() {
     s.keep_rule("01J00000000000000000000C01");
     s.dismiss_rule("01J00000000000000000000C01");
     assert_eq!(status_of(&home), LessonStatus::Pending);
+}
+
+#[test]
+fn the_top_bar_shows_read_after_a_load_and_in_every_home_scene() {
+    let loaded = tree_of(State::load_now, (1100.0, 720.0));
+    assert!(has_key(&loaded, "top-bar/read"), "a load shows READ");
+    let scenes: [(&str, Build); 4] = [
+        ("empty", scenes::empty),
+        ("repository", scenes::repository_panel),
+        ("usage-limit", |s| scenes::code(s, "usage-limit")),
+        ("hooks-missing", |s| scenes::code(s, "hooks-missing")),
+    ];
+    for (name, build) in scenes {
+        let tree = tree_of(build, (1100.0, 720.0));
+        assert!(has_key(&tree, "top-bar/read"), "{name} shows READ");
+    }
+}
+
+#[test]
+fn an_empty_home_shows_one_waiting_block_instead_of_zero_cards() {
+    let tree = tree_of(
+        |s| {
+            scenes::empty(s);
+            s.home_view.tab = Some(cyber_app::home::Tab::ThisWeek);
+        },
+        (1100.0, 720.0),
+    );
+    assert!(has_key(&tree, "state/home/week"));
+    assert!(!has_key(&tree, "week/kept-by-cyber"));
 }

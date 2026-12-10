@@ -192,13 +192,20 @@ pub fn taken(section: [f32; 2], collapsed: bool) -> Vec<[f32; 4]> {
     };
     let zoom_h = 3.0 * ZOOM_BUTTON + 2.0 * space::S;
     let zoom_bottom = h - space::MARGIN - STRIP - GAP_STRIP;
+    let key_top = space::MARGIN + coverage_h;
     vec![
         [0.0, 0.0, space::MARGIN + left_width(section), h],
         [
             w - space::MARGIN - COVERAGE_W,
             0.0,
             w,
-            space::MARGIN + coverage_h + KEY_LINE_H,
+            space::MARGIN + coverage_h,
+        ],
+        [
+            w - space::MARGIN - KEY_LINE_W,
+            key_top,
+            w,
+            key_top + KEY_LINE_H,
         ],
         [
             w - space::MARGIN - ZOOM_BUTTON,
@@ -743,7 +750,7 @@ mod tests {
     #[test]
     fn the_floating_panels_are_taken() {
         let full = taken([1052.0, 664.0], false);
-        assert_eq!(full.len(), 4);
+        assert_eq!(full.len(), 5);
         assert!(full[0][2] > 280.0, "the left column");
         let collapsed = taken([832.0, 544.0], true);
         assert!(
