@@ -12,7 +12,11 @@ const SUBCOMMANDS: &[&str] = &[
 /// `cyber …` and the product called Cyber. Paths and files (`.hippo`, `hippo.toml`,
 /// `$HIPPO_HOME`) are the file contract and stay as they are.
 pub fn plain(line: &str) -> String {
-    let line = line.strip_prefix("hippo: ").unwrap_or(line);
+    let [old, new] = hippo_core::names::PROGRAMS;
+    let line = line
+        .strip_prefix(old)
+        .and_then(|rest| rest.strip_prefix(": "))
+        .unwrap_or(line);
     let mut out = String::with_capacity(line.len());
     let mut skip = 0;
     for (at, c) in line.char_indices() {
@@ -20,18 +24,18 @@ pub fn plain(line: &str) -> String {
             skip -= 1;
             continue;
         }
-        let starts = line[at..].starts_with("hippo")
+        let starts = line[at..].starts_with(old)
             && !line[..at].chars().next_back().is_some_and(is_name_char)
-            && ends_the_word(&line[at + 5..]);
+            && ends_the_word(&line[at + old.len()..]);
         if starts {
-            let next = line[at + 5..].strip_prefix(' ').unwrap_or("");
+            let next = line[at + old.len()..].strip_prefix(' ').unwrap_or("");
             let word: String = next.chars().take_while(char::is_ascii_lowercase).collect();
             out.push_str(if SUBCOMMANDS.contains(&word.as_str()) {
-                "cyber"
+                new
             } else {
                 "Cyber"
             });
-            skip = 4;
+            skip = old.len() - 1;
         } else {
             out.push(c);
         }
