@@ -12,6 +12,7 @@ The parent is [hippo 1.0](hippo-1.0.md) (to be renamed Cyber). [The 1.0 plan](..
 *   [Removing what nobody uses](cuts.md): the community feed, the first desktop app and the commands only they used.
 *   [Rules cache](rules-cache.md): the kept rules served from one file, so a hook run reads no lesson files.
 *   [The desktop app](desktop.md): its screens, look and feel, on Rune.
+*   [The app's console look](app-console.md): greys, brackets and tick meters, and Home as a map of the person's repositories.
 *   [Chips](chips.md): one instruction file per kind of work, one per session.
 *   [The Scorecard](scorecard.md): whether chips cut corrections, with a holdout and a kill rule fixed before the start.
 *   [Skill toggles](skill-toggles.md): the person's switch for an agent's personal skill.
