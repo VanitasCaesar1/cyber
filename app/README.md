@@ -2,7 +2,7 @@
 
 The desktop app designed in [`docs/designs/desktop.md`](../docs/designs/desktop.md): a window over hippo's files, built on [Rune](https://github.com/anomalyco/rune), a Rust UI framework (MIT, pre-release).
 
-**Status: a first window, Home, Search, the Loadout and Settings.** The window opens with its top bar and Home, drawn from a hippo home it reads (`$HIPPO_HOME`, else `~/.hippo`), and ⌘K opens a search over rules, notes and sessions. Settings shows hooks, memory sources, learning, the schedule and the home; The Loadout lists the chips folder and opens a chip in the editor, and writes none; Memory and Welcome come after. The app only reads: a button that would change something copies the command that does it.
+**Status: a first window, Home, Search, the Loadout and Settings.** The window opens with its top bar and Home, drawn from a hippo home it reads (`$HIPPO_HOME`, else `~/.hippo`), and ⌘K opens a search over rules, notes and sessions. Settings shows hooks, memory sources, learning, the schedule and the home. The Loadout lists the chips folder, edits a chip in its own text field, and saves and undoes it through the same two functions `hippo chip write` and `hippo chip undo` call, behind a confirmation sheet whose confirm button is not the default; New chip starts one, and each chip's mark (one of eight shapes and its letter) comes from its name alone. Memory and Welcome come after. Everything else only reads: a button that would change something copies the command that does it.
 
 It is its own Cargo workspace, so the engine's build, lockfile and CI never compile Rune. macOS only in 1.0.
 
@@ -40,6 +40,21 @@ To bump it (its own pull request, at most once per minor release, and the headle
 3. `cargo update -p rune`, then `cargo fmt --all --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`, `cargo deny check`, and compare the renders.
 
 Rune's default features include audio and video decoding (MPL-2.0 crates). The app turns them off and keeps the Metal back end, the accessibility tree, PNG, SVG and the headless tooling, so `deny.toml` allows only the licences the root one does.
+
+## What the Loadout's editor checked against Rune
+
+`desktop.md` asks the check of Rune's text input before the editor is built. The chip editor is `rune::text_input`, and it needed no fallback:
+
+| Needed | Result |
+|---|---|
+| Many lines | Multi-line by default; `return_inserts_newline(true)` makes Return break a line, so a chip's paragraphs are typed as in any editor |
+| The text on each change | The field edits a `TextEdit` the app owns (`on_edit_opt`), so the size against the cap, the Save button and the socket's "Unsaved" are drawn from the text as it is typed. `tests/loadout_edit.rs` types with a paste and reads the size back |
+| The system's text undo | `TextEdit` keeps its own history, so ⌘Z inside the field undoes typing; the screen has no ⌘Z for chips (decision 8). A test presses ⌘Z in the field |
+| Monospace | `ty::MONO` is Geist Mono, shipped in the binary |
+
+The read-only fallback the design names (the chip's size and state with **Open in editor**, writing nothing) is still the view for a chip the editor can't hold: over 64 KiB (`chips::read_for_edit` refuses it), a link or other file that is not a plain one, and a name no prompt can use. It is also what the Loadout shows while a home is unreadable. `tests/loadout.rs` and `tests/loadout_edit.rs` keep it working.
+
+Saving is the one person-only action the window makes. The confirm button's handler is the only code that calls `PersonConfirmed::sheet` (a test in `hippo-core` lists every caller), the app refuses it when it started with an agent marker (`CLAUDECODE`, Codex's, OpenCode's and the others in `accept.rs`) and in headless mode, and `app/clippy.toml` still bans every `std::fs` write, so the app's writes are `chips::write` and `chips::undo` and nothing else.
 
 ## What the first window checked against Rune
 
