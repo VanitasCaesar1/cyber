@@ -28,6 +28,16 @@ enum Command {
     Install(install::Args),
 }
 
+impl Args {
+    /// `mcp install` is a person's command; the server is an agent's.
+    pub fn voice(&self) -> crate::person::Voice {
+        match self.command {
+            Some(Command::Install(_)) => crate::person::Voice::Person,
+            None => crate::person::Voice::Agent,
+        }
+    }
+}
+
 pub fn run(args: Args) -> Result<ExitCode> {
     match args.command {
         Some(Command::Install(args)) => install::run(args),

@@ -224,9 +224,12 @@ impl Config {
         // the first command that loads it, once.
         if let Some(old) = tighten.then(|| crate::perms::tighten_home(home)).flatten() {
             eprintln!(
-                "hippo: {} was open to other accounts (mode {old:o}); it is 0700 now. \
-                 hippo doctor lists files inside that are still readable by others.",
-                home.display()
+                "{}",
+                crate::names::say(&format!(
+                    "hippo: {} was open to other accounts (mode {old:o}); it is 0700 now. \
+                     hippo doctor lists files inside that are still readable by others.",
+                    home.display()
+                ))
             );
         }
         let mut config: Config = toml::from_str(&read(&path)?)?;

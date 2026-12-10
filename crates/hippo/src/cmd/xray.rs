@@ -105,7 +105,10 @@ pub fn run(args: Args) -> Result<ExitCode> {
         for t in &f.tips {
             println!("  {}", t.text);
             if t.action.as_deref() == Some("unrequire") {
-                println!("    hippo xray unrequire '{}'", t.note.display());
+                println!(
+                    "{}",
+                    crate::person::say(&format!("    hippo xray unrequire '{}'", t.note.display()))
+                );
             }
         }
         println!("\nCLAIMS  {}", f.claims.line());
