@@ -30,7 +30,7 @@ pub enum Command {
         #[arg(long)]
         yes: bool,
     },
-    /// Add a value to a list: transcript_roots, exclude_roots, required_notes, passes_off
+    /// Add a value to a list: transcript_roots, exclude_roots, required_notes, passes_off, chip_defaults (profile:<profile>=<chip> or project:<folder>=<chip>)
     Add {
         key: String,
         value: String,
@@ -86,6 +86,21 @@ pub fn run(command: Command) -> Result<ExitCode> {
     // without a terminal.
     if key == "share_lessons" && matches!(&op, Op::Set(v) if v.trim() != "off") && yes {
         if let Some(why) = hippo_core::accept::person_refusal("hippo config set share_lessons") {
+            anyhow::bail!(why);
+        }
+    }
+    // chip_defaults picks which of the person's chips a session starts
+    // with: the person's choice, in both directions.
+    if key == "chip_defaults" && yes {
+        let what = match &op {
+            Op::Set(_) => "set",
+            Op::Unset => "unset",
+            Op::Add(_) => "add",
+            Op::Remove(_) => "remove",
+        };
+        if let Some(why) =
+            hippo_core::accept::person_refusal(&format!("hippo config {what} chip_defaults"))
+        {
             anyhow::bail!(why);
         }
     }

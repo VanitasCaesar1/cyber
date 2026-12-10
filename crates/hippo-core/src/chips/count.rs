@@ -203,8 +203,9 @@ pub fn stats(
 ///
 /// The hook log is read from a day before the session's first turn. The
 /// chip state is used only when the log has no line that delivered a chip
-/// (the log is kept shorter than the state), and says `named`, the one way
-/// that leaves state and nothing else. When the log shows the Scorecard's
+/// (the log is kept shorter than the state): `default` when the state says
+/// the default delivered it, else `named`; a state with no chip only settles
+/// the session and names none. When the log shows the Scorecard's
 /// holdout withheld a chip and no chip was received, that chip's name is
 /// returned as `held-out`.
 pub fn session_chip(home: &Path, session: &str, turns: &[StoredTurn]) -> Option<SessionChip> {
@@ -242,7 +243,15 @@ pub fn session_chip(home: &Path, session: &str, turns: &[StoredTurn]) -> Option<
     }
     if seen.is_empty() {
         if let Some(state) = crate::chips::State::load(home, session) {
-            seen.push((state.at, 0, state.chip, How::Named));
+            // A state with no chip only settles the session; one with a chip
+            // says how it came: `default` while a default is set, else named.
+            if let Some(chip) = state.chip {
+                let how = match state.via {
+                    Some(crate::chips::Via::Default) => How::Default,
+                    _ => How::Named,
+                };
+                seen.push((state.at, 0, chip, how));
+            }
         }
     }
     for (i, name) in crate::xray::shell::chip_asks(turns) {

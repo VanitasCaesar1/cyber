@@ -46,11 +46,15 @@ enum Shape {
     Version,
     /// A member handle: letters, digits, `-` and `_`, at most 32.
     Handle,
+    /// A one-line array of default chips: `profile:<profile>=<chip>` or
+    /// `project:<absolute folder>=<chip>`. Changed as a list, but an added
+    /// entry must parse.
+    ChipDefault,
 }
 
 /// The keys `hippo config` changes, their file and shape. A key with a
 /// dot lives in a table: `guard.fail` is `fail` under `[guard]`.
-const KEYS: [(&str, File, Shape); 22] = [
+const KEYS: [(&str, File, Shape); 23] = [
     ("transcript_roots", File::Config, Shape::List),
     ("exclude_roots", File::Config, Shape::List),
     ("ingest_interval_minutes", File::Config, Shape::Count),
@@ -85,11 +89,18 @@ const KEYS: [(&str, File, Shape); 22] = [
     ("memory_sources_off", File::Config, Shape::List),
     ("rules_budget_bytes", File::Config, Shape::Count),
     ("reinject_every", File::Config, Shape::Count),
+    ("chip_defaults", File::Config, Shape::ChipDefault),
 ];
 
 /// Keys an agent may not change for the person, beyond [`SECURITY_KEYS`]:
-/// sharing, reading more of the person's files, keeping rules unasked.
-pub const PERSON_KEYS: [&str; 3] = ["share_lessons", "memory_sources", "auto_keep"];
+/// sharing, reading more of the person's files, keeping rules unasked,
+/// choosing which of the person's chips a session starts with.
+pub const PERSON_KEYS: [&str; 4] = [
+    "share_lessons",
+    "memory_sources",
+    "auto_keep",
+    "chip_defaults",
+];
 
 /// The keys in rule 3's table (`docs/designs/common.md`): writing one
 /// raises `min_hippo_version` to the first release that understands it,
@@ -331,12 +342,12 @@ pub fn plan_text(
                     .join(", ")
             ))
         }
-        (Op::Set(_), Shape::List) => {
+        (Op::Set(_), Shape::List | Shape::ChipDefault) => {
             return Err(bad(format!(
                 "{key} is a list: use hippo config add or remove"
             )))
         }
-        (Op::Add(_) | Op::Remove(_), s) if s != Shape::List => {
+        (Op::Add(_) | Op::Remove(_), s) if !matches!(s, Shape::List | Shape::ChipDefault) => {
             return Err(bad(format!("{key} is not a list: use hippo config set")))
         }
         (Op::Add(v) | Op::Remove(v), _) => {
@@ -353,6 +364,17 @@ pub fn plan_text(
                         return Err(bad(format!("no note at {}", rel.display())));
                     }
                     rel.to_string_lossy().into_owned()
+                }
+                "chip_defaults" => {
+                    // An entry already in the list is removed as written,
+                    // so one that no longer parses can still go.
+                    let raw = v.trim();
+                    if matches!(op, Op::Remove(_)) && items.iter().any(|i| i == raw) {
+                        raw.to_owned()
+                    } else {
+                        crate::chips::normalise_entry(raw)
+                            .map_err(|why| bad(format!("{raw:?} is not a chip default: {why}; write profile:<profile>=<chip> or project:<absolute folder>=<chip>")))?
+                    }
                 }
                 _ => v.trim().to_owned(),
             };
@@ -746,6 +768,98 @@ mod tests {
         .unwrap();
         assert_eq!(removed.after.as_deref(), Some("exclude_roots = []"));
         assert!(p(CFG, "exclude_roots", Op::Remove("/x".into())).is_err());
+    }
+
+    #[test]
+    fn chip_defaults_add_and_remove_entries_and_are_never_set_whole() {
+        let added = p(
+            CFG,
+            "chip_defaults",
+            Op::Add("profile:default=craft".into()),
+        )
+        .unwrap();
+        assert_eq!(
+            added.after.as_deref(),
+            Some("chip_defaults = [\"profile:default=craft\"]")
+        );
+        let more = p(
+            &added.text,
+            "chip_defaults",
+            Op::Add("project:/Users/me/code/site=UI".into()),
+        )
+        .unwrap();
+        // The chip is written lower-case, the profile and folder as given.
+        assert_eq!(
+            more.after.as_deref(),
+            Some("chip_defaults = [\"profile:default=craft\", \"project:/Users/me/code/site=ui\"]")
+        );
+        let cfg: Config = toml::from_str(&more.text).unwrap();
+        assert_eq!(cfg.remember.chip_defaults.len(), 2);
+        // Adding it again changes nothing; a `~/` folder is allowed.
+        assert!(
+            !p(
+                &more.text,
+                "chip_defaults",
+                Op::Add("profile:default=CRAFT".into())
+            )
+            .unwrap()
+            .changed
+        );
+        assert!(
+            p(CFG, "chip_defaults", Op::Add("project:~/code=ui".into()))
+                .unwrap()
+                .changed
+        );
+        let removed = p(
+            &more.text,
+            "chip_defaults",
+            Op::Remove("profile:default=craft".into()),
+        )
+        .unwrap();
+        assert_eq!(
+            removed.after.as_deref(),
+            Some("chip_defaults = [\"project:/Users/me/code/site=ui\"]")
+        );
+        assert!(p(CFG, "chip_defaults", Op::Remove("profile:x=craft".into())).is_err());
+        // A list: set is refused as for any list.
+        let err = p(CFG, "chip_defaults", Op::Set("profile:x=craft".into())).unwrap_err();
+        assert!(err.to_string().contains("is a list"), "{err}");
+        assert!(p(&added.text, "chip_defaults", Op::Unset).is_ok());
+    }
+
+    #[test]
+    fn a_chip_default_that_does_not_parse_is_refused_but_can_be_removed() {
+        for bad in [
+            "team:x=craft",
+            "profile:work",
+            "profile:=craft",
+            "profile:work=Not A Chip",
+            "profile:work=../x",
+            "project:relative/dir=craft",
+            "project:/a/../b=craft",
+            "project:=craft",
+            "craft",
+        ] {
+            assert!(
+                p(CFG, "chip_defaults", Op::Add(bad.into())).is_err(),
+                "{bad}"
+            );
+        }
+        // An entry the person wrote by hand that no longer parses goes.
+        let hand = "chip_defaults = [\"project:relative=craft\"]\n";
+        let removed = p(
+            hand,
+            "chip_defaults",
+            Op::Remove("project:relative=craft".into()),
+        )
+        .unwrap();
+        assert_eq!(removed.after.as_deref(), Some("chip_defaults = []"));
+    }
+
+    #[test]
+    fn chip_defaults_is_a_person_key() {
+        assert!(PERSON_KEYS.contains(&"chip_defaults"));
+        assert!(keys().any(|k| k == "chip_defaults"));
     }
 
     #[test]

@@ -490,8 +490,10 @@ fn a_session_chip_comes_from_the_log_then_the_ask_then_the_state() {
 
     // Only the chip state, kept longer than the log: named.
     let state = crate::chips::State {
-        chip: "craft".into(),
+        chip: Some("craft".into()),
         at: at(2, 9),
+        via: None,
+        from: None,
     };
     state
         .save(h.path(), "stateful", &crate::hook_log::IdSource::Input)
@@ -503,6 +505,34 @@ fn a_session_chip_comes_from_the_log_then_the_ask_then_the_state() {
             via: How::Named
         })
     );
+
+    // A state the default wrote says `default`; a settled state names none.
+    let state = crate::chips::State {
+        chip: Some("ops".into()),
+        at: at(2, 9),
+        via: Some(crate::chips::Via::Default),
+        from: None,
+    };
+    state
+        .save(h.path(), "defaulted", &crate::hook_log::IdSource::Input)
+        .unwrap();
+    assert_eq!(
+        session_chip(h.path(), "defaulted", &turns_of(plain())),
+        Some(SessionChip {
+            name: "ops".into(),
+            via: How::Default
+        })
+    );
+    let settled = crate::chips::State {
+        chip: None,
+        at: at(2, 9),
+        via: Some(crate::chips::Via::Resumed),
+        from: None,
+    };
+    settled
+        .save(h.path(), "settled", &crate::hook_log::IdSource::Input)
+        .unwrap();
+    assert_eq!(session_chip(h.path(), "settled", &turns_of(plain())), None);
 
     // The holdout withheld it: the withheld name, not a received chip.
     log(

@@ -97,7 +97,8 @@ pub struct Config {
     pub remember: Remember,
 }
 
-/// The keys of `docs/designs/remember.md`, all per machine.
+/// The keys of `docs/designs/remember.md`, all per machine, and
+/// `chip_defaults`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Remember {
     /// Keep a confirmed rule whose group spans 3 or more sessions without
@@ -119,6 +120,14 @@ pub struct Remember {
     /// [`REINJECT_EVERY`].
     #[serde(default)]
     pub reinject_every: Option<usize>,
+    /// The chip a profile or a folder starts its sessions with
+    /// (`docs/designs/chips.md`, "The default chip"): `profile:<profile>=<chip>`
+    /// and `project:<folder>=<chip>`. An entry that doesn't parse is
+    /// skipped by [`crate::chips::parse_entries`], and `hippo doctor` names
+    /// it. Kept here, with the other flat keys, so no `Config` built by
+    /// hand needs a new field.
+    #[serde(default)]
+    pub chip_defaults: Vec<String>,
 }
 
 /// The Rules section's default budget, in bytes.

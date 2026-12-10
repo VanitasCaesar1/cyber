@@ -143,6 +143,8 @@ open_enum! {
     ChipVia {
         /// The first line of a prompt named it.
         Named = "named",
+        /// The session's default chip, its first prompt naming none.
+        Default = "default",
         /// Re-added at compaction or resume.
         Restored = "restored",
         /// A prompt named a different chip after one was loaded.

@@ -49,6 +49,12 @@
 //! leaves the chip; and a start with source `compact` or `resume` gets
 //! back the chip the session had. Without the folder, a prompt costs one
 //! `stat` and every output and log line is what it was.
+//!
+//! The default chip (same design): while `chip_defaults` has an entry or
+//! `CYBER_CHIP` is set, the first prompt of a session with a real id (no
+//! state yet) settles its chip state whatever it brings, and one that names
+//! no chip gets the session's default; a start whose source isn't `startup`
+//! or `clear` and that finds no state settles it as `resumed`. With no default set, nothing differs.
 
 use std::io::{self, Read, Write};
 use std::panic::{self, AssertUnwindSafe};
@@ -289,9 +295,18 @@ fn finish(
         draft.run.chip = None;
         draft.run.chip_via = None;
     }
-    if let (Some(_), Some(state), Some(home)) = (&out, &draft.chip_state, &draft.home) {
-        // After the output is composed, never before: a run that prints
-        // nothing leaves the chip to be delivered by a later prompt.
+    // After the output is composed, never before: a run that prints
+    // nothing leaves the chip to be delivered by a later prompt. A state
+    // that only settles the session (no default applies, or a resume) has
+    // nothing to print, so a run that ended with nothing to give still
+    // writes it; a run that failed or stood down doesn't.
+    let settles_quietly =
+        draft.chip_state.as_ref().is_some_and(|s| s.chip.is_none()) && outcome == Outcome::Empty;
+    if let (true, Some(state), Some(home)) = (
+        out.is_some() || settles_quietly,
+        &draft.chip_state,
+        &draft.home,
+    ) {
         let _ = state.save(home, &draft.run.session, &draft.run.id_source);
     }
     if let Some(out) = out {
@@ -1087,7 +1102,7 @@ impl Run<'_> {
             return Ok(Ending::Empty);
         }
         let prompt = text(self.input, "prompt").unwrap_or_default();
-        let chip = match self.chip_step(prompt, d)? {
+        let chip = match self.chip_step(prompt, &folder, d)? {
             ChipStep::Stop(end) => return Ok(end),
             ChipStep::None => None,
             ChipStep::Chip(chip) => Some(chip),
@@ -1195,27 +1210,56 @@ impl Run<'_> {
         Ok(end)
     }
 
+    /// The defaults in force: `chip_defaults`' entries that parse and
+    /// `CYBER_CHIP` in this process's environment.
+    fn defaults(&self) -> Defaults {
+        Defaults {
+            entries: chips::parse_entries(
+                &self.cfg.remember.chip_defaults,
+                self.dirs.user_home.as_deref(),
+            ),
+            env: chips::env_chip(std::env::var_os(chips::ENV_VAR)),
+        }
+    }
+
     /// The chip step of a prompt, by the design's table: nothing when the
-    /// chips folder is missing or the first line isn't a chip line (one
-    /// `stat`); otherwise the prompt is claimed, then a chip, a refusal or
-    /// a miss line is composed. The session's chip is saved only once the
-    /// run prints.
-    fn chip_step(&self, prompt: &str, d: &mut Draft) -> Result<ChipStep, HookError> {
+    /// chips folder is missing, or when the first line isn't a chip line
+    /// and no default is set (one `stat`, one environment read). While a
+    /// default is set, a prompt with no chip line also reads the session's
+    /// chip state and goes on only if there is none: a first prompt, which
+    /// settles the state whatever it brings. Otherwise the prompt is
+    /// claimed, then a chip, a refusal or a miss line is composed. The
+    /// session's state is saved only once the run prints.
+    fn chip_step(&self, prompt: &str, folder: &Path, d: &mut Draft) -> Result<ChipStep, HookError> {
         let home = &self.cfg.home;
         if !chips::on(home) {
             return Ok(ChipStep::None);
         }
-        let Some(asked) = chips::named_in(prompt) else {
+        let asked = chips::named_in(prompt);
+        let defaults = self.defaults();
+        let settling = defaults.set() && d.run.id_source != IdSource::Generated;
+        if asked.is_none() && (!settling || chips::State::load(home, &d.run.session).is_some()) {
             return Ok(ChipStep::None);
-        };
+        }
         if let Some(end) = self.prompt_claim(prompt, d)? {
             return Ok(ChipStep::Stop(end));
         }
-        let out = match chips::State::load(home, &d.run.session) {
-            Some(had) if had.chip == asked => return Ok(ChipStep::None),
-            Some(had) => {
-                let line = chips::refusal_line(&had.chip, &asked);
-                d.run.chip = Some(had.chip);
+        let before = chips::State::load(home, &d.run.session);
+        let out = match (asked, before) {
+            (
+                Some(asked),
+                Some(chips::State {
+                    chip: Some(had), ..
+                }),
+            ) if had == asked => return Ok(ChipStep::None),
+            (
+                Some(asked),
+                Some(chips::State {
+                    chip: Some(had), ..
+                }),
+            ) => {
+                let line = chips::refusal_line(&had, &asked);
+                d.run.chip = Some(had);
                 d.run.chip_via = Some(ChipVia::Refused);
                 ChipOut {
                     text: line.clone(),
@@ -1223,16 +1267,55 @@ impl Run<'_> {
                     cost: 0,
                 }
             }
-            None => match chips::read(home, &asked) {
+            // A chip line in a session with no chip yet: a first prompt,
+            // or a settled session loading late.
+            (Some(asked), before) => match chips::read(home, &asked) {
                 Ok(chip) => {
                     d.chip_state = Some(chips::State {
-                        chip: chip.name.clone(),
+                        chip: Some(chip.name.clone()),
                         at: time::OffsetDateTime::now_utc(),
+                        via: settling.then_some(chips::Via::Named),
+                        from: None,
                     });
                     self.chip_given(d, &chip, ChipVia::Named)
                 }
-                Err(miss) => self.chip_miss(d, &asked, miss),
+                Err(miss) => {
+                    // A first prompt's named miss settles the state; a
+                    // settled one stays as it was.
+                    if settling && before.is_none() {
+                        d.chip_state = Some(settled(chips::Via::of_miss(miss), None));
+                    }
+                    self.chip_miss(d, &asked, miss)
+                }
             },
+            // No chip line, a first prompt, a default set: the default.
+            (None, _) => {
+                let profile = d.run.profile.clone().unwrap_or_default();
+                let Some((name, from)) = chips::default_for(
+                    &defaults.entries,
+                    &profile,
+                    folder,
+                    defaults.env.as_deref(),
+                ) else {
+                    d.chip_state = Some(settled(chips::Via::None, None));
+                    return Ok(ChipStep::None);
+                };
+                match chips::read(home, &name) {
+                    Ok(chip) => {
+                        d.chip_state = Some(chips::State {
+                            chip: Some(chip.name.clone()),
+                            at: time::OffsetDateTime::now_utc(),
+                            via: Some(chips::Via::Default),
+                            from: Some(from),
+                        });
+                        self.chip_given(d, &chip, ChipVia::Default)
+                    }
+                    Err(miss) => {
+                        d.chip_state = Some(settled(chips::Via::of_miss(miss), Some(from)));
+                        self.chip_miss(d, &name, miss)
+                    }
+                }
+            }
         };
         Ok(ChipStep::Chip(out))
     }
@@ -1271,7 +1354,11 @@ impl Run<'_> {
     /// A start that restores the session's chip: one whose `source` is in
     /// `sources`, from a top-level session, with chips on and a chip the
     /// state names. The state is kept as it is, whatever the file now is.
-    /// The path's printer for the run, and the chip to add after its block.
+    /// A default applies only at a session's real start (`startup` or
+    /// `clear`), so a start with any other source (`resume`, `compact`, a
+    /// fork, one this hippo doesn't know) that finds no state settles it as
+    /// `resumed` while a default is set. The path's printer for the run,
+    /// and the chip to add after its block.
     fn restore(
         &self,
         d: &mut Draft,
@@ -1280,20 +1367,28 @@ impl Run<'_> {
         event: &'static str,
     ) -> (Printer, Option<ChipOut>) {
         let home = &self.cfg.home;
-        let wanted = d
-            .run
-            .source
-            .as_deref()
-            .is_some_and(|source| sources.contains(&source));
-        if !wanted || is_subagent(self.input) || !chips::on(home) {
+        let source = d.run.source.as_deref();
+        let wanted = source.is_some_and(|source| sources.contains(&source));
+        let continued = source.is_some_and(|source| !matches!(source, "startup" | "clear"));
+        if !(wanted || continued) || is_subagent(self.input) || !chips::on(home) {
             return (printer, None);
         }
         let Some(had) = chips::State::load(home, &d.run.session) else {
+            // A session from before the default, or copied into a new id: it
+            // gets no default at its next prompt.
+            if continued && d.run.id_source != IdSource::Generated && self.defaults().set() {
+                d.chip_state = Some(settled(chips::Via::Resumed, None));
+            }
             return (printer, None);
         };
-        let chip = match chips::read(home, &had.chip) {
+        // A session settled with no chip has none to give back, and a start
+        // that restores nothing gives nothing.
+        let Some(name) = had.chip.filter(|_| wanted) else {
+            return (printer, None);
+        };
+        let chip = match chips::read(home, &name) {
             Ok(chip) => self.chip_given(d, &chip, ChipVia::Restored),
-            Err(miss) => self.chip_miss(d, &had.chip, miss),
+            Err(miss) => self.chip_miss(d, &name, miss),
         };
         let printer = printer.with_chip(event);
         d.chip_out = Some(Printed {
@@ -1395,6 +1490,32 @@ impl Run<'_> {
             text
         };
         Ok(deliver(d, &text, raw))
+    }
+}
+
+/// The chips a session may start with: what `chip_defaults` and
+/// `CYBER_CHIP` give.
+struct Defaults {
+    entries: Vec<chips::Entry>,
+    env: Option<String>,
+}
+
+impl Defaults {
+    /// Whether any default is set: the first prompt of a session then
+    /// settles its chip state.
+    fn set(&self) -> bool {
+        self.env.is_some() || !self.entries.is_empty()
+    }
+}
+
+/// A state that only settles the session: no chip was delivered, and `via`
+/// says why.
+fn settled(via: chips::Via, from: Option<chips::From>) -> chips::State {
+    chips::State {
+        chip: None,
+        at: time::OffsetDateTime::now_utc(),
+        via: Some(via),
+        from,
     }
 }
 

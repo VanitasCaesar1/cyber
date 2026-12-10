@@ -309,8 +309,10 @@ fn xray_prints_a_sessions_chip_and_how_it_came() {
     f.transcript("asked", 5, &[("mcp__hippo__hippo_chip", mcp("ops"), OPS)]);
     f.transcript("stateful", 5, &[]);
     let state = hippo_core::chips::State {
-        chip: "craft".into(),
+        chip: Some("craft".into()),
         at: f.ago(5),
+        via: None,
+        from: None,
     };
     state
         .save(f.home.path(), "stateful", &hook_log::IdSource::Input)
