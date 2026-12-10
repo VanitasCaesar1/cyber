@@ -19,6 +19,7 @@ Everything here is synthetic: invented for these tests, and copied from no real 
 | `opencode/` | SQL that builds OpenCode databases: the schema, seven sessions, and one database of a future schema | adapter, ingest, detect, doctor, Fleet and first-run tests |
 | `eval/` | A synthetic eval set: notes, transcripts and the questions and answers of `set.toml` | `hippo eval`, `crates/hippo/tests/eval.rs` |
 | `eval/remember.toml` | The remember suite's synthetic history and answer key: planted rules, the sessions that say and need them, an account memory ([remember.md](../docs/designs/remember.md#eval)) | `hippo eval`, `crates/hippo/tests/eval.rs` |
+| `rename/` | Both of hippo's names, [rename.md](../docs/designs/rename.md): `counts/` is a session with each kind of call the detectors count, under `hippo` and under `cyber`, and `expected.json`, what the detectors counted before the rename; `start-block/` is a Claude Code transcript with start-block hooks under each name; `printed-lines.json` is lines hippo printed, and lines that only look like them | `crates/hippo-core/tests/rename_detectors.rs` |
 | `stub-model/` | `model.sh`, a stand-in model and reviewer that print canned replies | `crates/hippo/tests/dream_stub_model.rs` |
 
 ## Transcripts

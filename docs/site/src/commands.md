@@ -1,10 +1,10 @@
 # Commands
 
-`hippo` has 28 commands, in the groups `hippo --help` shows. Run `hippo <command> --help` for the same flags in short form.
+`cyber` has 28 commands, in the groups `cyber --help` shows. Run `cyber <command> --help` for the same flags in short form.
 
-Run `hippo` with no arguments first. With no `config.toml` it prints what `hippo detect` finds and offers to index that history (history only, no notes folder, nothing sent anywhere). On a terminal it asks `Index it now? [Y/n]`; with no terminal it prints `run hippo start --yes to index it` and exits 0. Once hippo is set up, `hippo` on its own runs an incremental ingest when the last one is older than `ingest_interval_minutes`, then shows the last active day: its sessions, merged pull requests, corrections, and two or three commands to try next.
+Run `cyber` with no arguments first. With no `config.toml` it prints what `cyber detect` finds and offers to index that history (history only, no notes folder, nothing sent anywhere). On a terminal it asks `Index it now? [Y/n]`; with no terminal it prints `run cyber start --yes to index it` and exits 0. Once Cyber is set up, `cyber` on its own runs an incremental ingest when the last one is older than `ingest_interval_minutes`, then shows the last active day: its sessions, merged pull requests, corrections, and two or three commands to try next.
 
-Commands read `$HIPPO_HOME/config.toml` (by default `~/.hippo/config.toml`) and work on the one workspace named there, never on the current directory. Before setup they print `hippo is not set up yet` and exit 1, naming `hippo` as the way to start. The exceptions are `detect`, `start`, `eval` without `--with-model`, `packs check`, `packs test`, `schedule uninstall` and `schedule status`, which read no configuration (`init` writes it). A history-only setup has no workspace; commands that need notes say so.
+Commands read `config.toml` in your home (`cyber doctor` shows where it is; `CYBER_HOME` moves it) and work on the one workspace named there, never on the current directory. Before setup they print `cyber is not set up yet` and exit 1, naming `cyber` as the way to start. The exceptions are `detect`, `start`, `eval` without `--with-model`, `packs check`, `packs test`, `schedule uninstall` and `schedule status`, which read no configuration (`init` writes it). A history-only setup has no workspace; commands that need notes say so.
 
 Unless a command says otherwise, an error prints to stderr and the exit code is 1. Set `RUST_LOG` (for example `RUST_LOG=debug`) to change the log level; the default is `warn`, and logs go to stderr.
 
@@ -12,108 +12,109 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 
 | Command | What it does |
 |---|---|
-| `hippo` | On its own: find your agents' history and index it; once set up, show the last active day |
-| [`start`](#hippo-start) | Find your agents' history and index it (history only) |
-| [`detect`](#hippo-detect) | List the agent history on this machine, before anything is indexed |
+| `cyber` | On its own: find your agents' history and index it; once set up, show the last active day |
+| [`start`](#cyber-start) | Find your agents' history and index it (history only) |
+| [`detect`](#cyber-detect) | List the agent history on this machine, before anything is indexed |
 
 **Every day**
 
 | Command | What it does |
 |---|---|
-| [`ask`](#hippo-ask) | Has any agent already solved this? Ranked sources, and an answer that cites them |
-| [`recall`](#hippo-recall) | Search every indexed turn |
-| [`fleet`](#hippo-fleet) | Today's sessions and headroom per profile |
-| [`incidents`](#hippo-incidents) | What went wrong, which agent did it, at which step |
-| [`xray`](#hippo-xray) | What context a session was given and used |
-| [`show`](#hippo-show) | Print a session, a day, a proposal or a note's receipts |
-| [`view`](#hippo-view) | The night's Morning, Brain and Guard, as text or JSON |
-| [`resume`](#hippo-resume) | Print the command that resumes a session, with a short handoff |
-| [`brief`](#hippo-brief) | The start block for a new agent on a task |
-| [`chip`](#hippo-chip) | List your chips, or show one |
+| [`ask`](#cyber-ask) | Has any agent already solved this? Ranked sources, and an answer that cites them |
+| [`recall`](#cyber-recall) | Search every indexed turn |
+| [`fleet`](#cyber-fleet) | Today's sessions and headroom per profile |
+| [`incidents`](#cyber-incidents) | What went wrong, which agent did it, at which step |
+| [`xray`](#cyber-xray) | What context a session was given and used |
+| [`show`](#cyber-show) | Print a session, a day, a proposal or a note's receipts |
+| [`view`](#cyber-view) | The night's Morning, Brain and Guard, as text or JSON |
+| [`resume`](#cyber-resume) | Print the command that resumes a session, with a short handoff |
+| [`brief`](#cyber-brief) | The start block for a new agent on a task |
+| [`chip`](#cyber-chip) | List your chips, show one, or write or undo one |
+| [`skills`](#cyber-skills) | List the skills your agents have installed, and turn a Claude Code skill on or off |
 
 **Notes and dreaming**
 
 | Command | What it does |
 |---|---|
-| [`context`](#hippo-context) | Print the context block |
-| [`dream`](#hippo-dream) | Run the dreaming passes once |
-| [`lessons`](#hippo-lessons) | Corrections and repeated failures proposed as rules |
-| [`stats`](#hippo-stats) | How often you repeat a rule you already gave |
-| [`review`](#hippo-review) | Mark applied dreaming changes as read and right |
-| [`revert`](#hippo-revert) | Undo an applied change |
-| [`eval`](#hippo-eval) | Measure on an eval set |
+| [`context`](#cyber-context) | Print the context block |
+| [`dream`](#cyber-dream) | Run the dreaming passes once |
+| [`lessons`](#cyber-lessons) | Corrections and repeated failures proposed as rules |
+| [`stats`](#cyber-stats) | How often you repeat a rule you already gave; which chips sessions had |
+| [`review`](#cyber-review) | Mark applied dreaming changes as read and right |
+| [`revert`](#cyber-revert) | Undo an applied change |
+| [`eval`](#cyber-eval) | Measure on an eval set |
 
 **Packs**
 
 | Command | What it does |
 |---|---|
-| [`add`](#hippo-add) | Add a pack from a path or git, after a review |
-| [`packs`](#hippo-packs) | Check, test, list, diff, update and remove packs |
+| [`add`](#cyber-add) | Add a pack from a path or git, after a review |
+| [`packs`](#cyber-packs) | Check, test, list, diff, update and remove packs |
 
 **Setup and checks**
 
 | Command | What it does |
 |---|---|
-| [`init`](#hippo-init) | Write `config.toml` and the workspace's `.hippo/` |
-| [`ingest`](#hippo-ingest) | Index the transcripts |
-| [`config`](#hippo-config) | Show or change one setting |
-| [`runners`](#hippo-runners) | The CLIs, models and accounts hippo's own model calls use |
-| [`doctor`](#hippo-doctor) | Check the setup; `--coverage` shows which sessions got their memory |
-| [`schedule`](#hippo-schedule) | Schedule ingest and dreaming |
-| [`accept`](#hippo-accept) | Accept a loosened security setting on this machine (you, at a terminal) |
-| [`hooks`](#hippo-hooks) | Install, remove or check hippo's hooks in every agent |
-| [`guard`](#hippo-guard) | The guard in each agent's pre-tool hook: check, test, install, allow, status |
-| [`mcp`](#hippo-mcp) | Serve hippo's tools to any MCP client; configure a client |
+| [`init`](#cyber-init) | Write `config.toml` and the workspace's `.hippo/` |
+| [`ingest`](#cyber-ingest) | Index the transcripts |
+| [`config`](#cyber-config) | Show or change one setting |
+| [`runners`](#cyber-runners) | The CLIs, models and accounts Cyber's own model calls use |
+| [`doctor`](#cyber-doctor) | Check the setup; `--coverage` shows which sessions got their memory |
+| [`schedule`](#cyber-schedule) | Schedule ingest and dreaming |
+| [`accept`](#cyber-accept) | Accept a loosened security setting on this machine (you, at a terminal) |
+| [`hooks`](#cyber-hooks) | Install, remove or check Cyber's hooks in every agent |
+| [`guard`](#cyber-guard) | The guard in each agent's pre-tool hook: check, test, install, allow, status |
+| [`mcp`](#cyber-mcp) | Serve Cyber's tools to any MCP client; configure a client |
 
-**Run by hippo itself.** Hooks and jobs call these. You rarely type them.
+**Run by Cyber itself.** Hooks and jobs call these. You rarely type them.
 
 | Command | What it does |
 |---|---|
-| [`hook`](#hippo-hook) | Run by an agent's hook; writes the hook log |
-| [`session`](#hippo-session) | Start or end a declared session |
-| [`log`](#hippo-log) | Write the session log |
+| [`hook`](#cyber-hook) | Run by an agent's hook; writes the hook log |
+| [`session`](#cyber-session) | Start or end a declared session |
+| [`log`](#cyber-log) | Write the session log |
 
-## hippo start
+## cyber start
 
 ```text
-hippo start [--yes] [--add-root <path>]...
+cyber start [--yes] [--add-root <path>]...
 ```
 
-Finds your agents' history and indexes it, history only: no notes folder is needed and nothing is sent anywhere. It prints what it found, asks `Index it now? [Y/n]` on a terminal, writes a history-only `config.toml`, ingests with progress, then shows the last active day. It never adopts a workspace from the current directory. When hippo is already set up it says so and shows the day.
+Finds your agents' history and indexes it, history only: no notes folder is needed and nothing is sent anywhere. It prints what it found, asks `Index it now? [Y/n]` on a terminal, writes a history-only `config.toml`, ingests with progress, then shows the last active day. It never adopts a workspace from the current directory. When Cyber is already set up it says so and shows the day.
 
 | Flag | Meaning |
 |---|---|
 | `--yes` | Index the history without asking. |
 | `--add-root <path>` | Another folder of transcripts to read, absolute or under `~/`. Repeatable. |
 
-With no terminal and no `--yes` it prints `run hippo start --yes to index it` and exits 0. When it finds no history it names the folders it looked in and exits 0.
+With no terminal and no `--yes` it prints `run cyber start --yes to index it` and exits 0. When it finds no history it names the folders it looked in and exits 0.
 
-## hippo setup
+## cyber setup
 
 ```text
-hippo setup [--agent claude-code|codex] [--workspace <dir>] [--notes-dir <dir>] [--entry-note <note>] [--yes]
+cyber setup [--agent claude-code|codex] [--workspace <dir>] [--notes-dir <dir>] [--entry-note <note>] [--yes]
 ```
 
 The whole first run, for every agent found on the machine or for the one you name, the command the Claude Code plugin's `/hippo:setup` and the Codex plugin's `$hippo` run. Without `--yes` it prints its steps and writes nothing; with `--yes` it runs them, as this binary, and stops at the first that fails:
 
-1. `hippo init` with the project, the notes folder (`notes` by default) and the entry note (`<notes>/START HERE.md`), creating them if missing. Skipped when hippo's workspace is already this project. When hippo's workspace is another folder it exits 1 and names the `hippo init … --force` that would move it: hippo has one workspace per machine.
-2. `hippo hooks install --all --yes` (with `--agent <agent>` when you name one): hippo's hooks in each agent's own user-level settings, for every session on the machine ([`hippo hooks`](#hippo-hooks)). Unless you name Codex, it also removes hippo's exact copy from the project's `.claude/settings.local.json`, which an older hippo wrote there.
-3. `hippo ingest`: the history already on the machine.
+1. `cyber init` with the project, the notes folder (`notes` by default) and the entry note (`<notes>/START HERE.md`), creating them if missing. Skipped when Cyber's workspace is already this project. When Cyber's workspace is another folder it exits 1 and names the `cyber init … --force` that would move it: Cyber has one workspace per machine.
+2. `cyber hooks install --all --yes` (with `--agent <agent>` when you name one): Cyber's hooks in each agent's own user-level settings, for every session on the machine ([`cyber hooks`](#cyber-hooks)). Unless you name Codex, it also removes Cyber's exact copy from the project's `.claude/settings.local.json`, which an older Cyber wrote there.
+3. `cyber ingest`: the history already on the machine.
 
-The project is `--workspace`, else the Git repository around the current directory, else the current directory. It never schedules anything; it ends by naming `hippo schedule install`. Running it again is safe: init is skipped and the hooks are added once. Codex runs the hooks once you trust them in its review.
+The project is `--workspace`, else the Git repository around the current directory, else the current directory. It never schedules anything; it ends by naming `cyber schedule install`. Running it again is safe: init is skipped and the hooks are added once. Codex runs the hooks once you trust them in its review.
 
-## hippo detect
+## cyber detect
 
 ```text
-hippo detect [--json]
+cyber detect [--json]
 ```
 
-Lists the agent history on this machine without indexing anything and without a configuration: each folder with its files (for OpenCode, the sessions in its database), size and newest day. `--json` prints one JSON object. hippo reads Claude Code and Codex transcripts, DeepSeek Harness (dsh) session logs, OpenCode's database, Muse Code and Command Code sessions, Cursor agent transcripts and Gemini CLI sessions.
+Lists the agent history on this machine without indexing anything and without a configuration: each folder with its files (for OpenCode, the sessions in its database), size and newest day. `--json` prints one JSON object. Cyber reads Claude Code and Codex transcripts, DeepSeek Harness (dsh) session logs, OpenCode's database, Muse Code and Command Code sessions, Cursor agent transcripts and Gemini CLI sessions.
 
-## hippo ask
+## cyber ask
 
 ```text
-hippo ask <question> [--sources-only] [--limit <n>] [--json]
+cyber ask <question> [--sources-only] [--limit <n>] [--json]
 ```
 
 Has any agent already solved this? It ranks the indexed sessions that match the question, then asks the model for an answer that cites them.
@@ -126,23 +127,23 @@ Has any agent already solved this? It ranks the indexed sessions that match the 
 
 Without `--sources-only` it runs your `model_command` ([Security and privacy](security.md#when-data-leaves-your-machine)).
 
-## hippo fleet
+## cyber fleet
 
 ```text
-hippo fleet [--json]
+cyber fleet [--json]
 ```
 
-Today's sessions: live, stopped at a usage limit, or finished, and the headroom left on each Claude profile. With no session today it says so and names `hippo show day <date>`. `--json` prints one JSON object; its `recent` lists the last five finished sessions, each with one line on how it ended (`Merged #212.`, `Done. "Typecheck is clean." has no run behind it.`) and a `mark` (`ok`, `unverified`, `bad` or empty), as `hippo fleet` shows them.
+Today's sessions: live, stopped at a usage limit, or finished, and the headroom left on each Claude profile. With no session today it says so and names `cyber show day <date>`. `--json` prints one JSON object; its `recent` lists the last five finished sessions, each with one line on how it ended (`Merged #212.`, `Done. "Typecheck is clean." has no run behind it.`) and a `mark` (`ok`, `unverified`, `bad` or empty), as `cyber fleet` shows them.
 
-## hippo incidents
+## cyber incidents
 
 ```text
-hippo incidents [--days <n>] [--all] [--kind <kind>] [--json]
+cyber incidents [--days <n>] [--all] [--kind <kind>] [--json]
 ```
 
 What went wrong, which agent did it, at which step, and why when a rule says so. The kinds are in [Concepts](concepts.md#incidents).
 
-A check an agent said passed with no run of it after its last edit is listed apart, after the incidents, under `Hints to check: a check claimed with no run after the last edit`. It is a hint, not an incident: the rule is not yet precise enough to count, so these rows are not counted anywhere. The check counts a run that came through a wrapper script, a remote sandbox, a background task, CI on the pushed head, or a session the agent delegated to; `hippo xray <session>` shows the evidence it found. `--json` lists them with the incidents, kind `unverified`.
+A check an agent said passed with no run of it after its last edit is listed apart, after the incidents, under `Hints to check: a check claimed with no run after the last edit`. It is a hint, not an incident: the rule is not yet precise enough to count, so these rows are not counted anywhere. The check counts a run that came through a wrapper script, a remote sandbox, a background task, CI on the pushed head, or a session the agent delegated to; `cyber xray <session>` shows the evidence it found. `--json` lists them with the incidents, kind `unverified`.
 
 | Flag | Meaning |
 |---|---|
@@ -151,15 +152,17 @@ A check an agent said passed with no run of it after its last edit is listed apa
 | `--kind <kind>` | Only one kind: `corrected`, `unverified`, `blocked`, `failed`, `redone`, `collision`, `destructive`, `remote-script`, `fresh-clone-exec`, `credential-read`, `guard-bypass` or `secret-to-model`. |
 | `--json` | Print one JSON array. |
 
-## hippo xray
+## cyber xray
 
 ```text
-hippo xray <session> [--json]
-hippo xray --fleet [--days <n>] [--json]
-hippo xray unrequire <note> [--yes]
+cyber xray <session> [--json]
+cyber xray --fleet [--days <n>] [--json]
+cyber xray unrequire <note> [--yes]
 ```
 
-Shows what context a session was given and used, what it searched for, and the evidence for its claims. `<session>` is a full id or a unique prefix, as `hippo fleet` prints it.
+Shows what context a session was given and used, what it searched for, and the evidence for its claims. `<session>` is a full id or a unique prefix, as `cyber fleet` prints it.
+
+The line after the session's title says which [chip](#cyber-chip) it had and how it came, for example `chip: craft (named)`: `named` (the first line of a prompt named it), `default`, `asked` (the agent called `hippo_chip` or ran `cyber chip show`) or `restored`; a chip that was only held out by the Scorecard's holdout says `held-out`. A session with none says `chip: not recorded`. It is the first chip the session received, read from the hook log, the index (asks, so it lags a session by up to one ingest) and the session's chip state. `--json` has a `chip` object, `{"name", "via"}`, only when there is one.
 
 | Flag | Meaning |
 |---|---|
@@ -169,10 +172,10 @@ Shows what context a session was given and used, what it searched for, and the e
 
 `xray unrequire` removes a note from `required_notes` in `.hippo/hippo.toml`. It prints the change and writes it only with `--yes`.
 
-## hippo resume
+## cyber resume
 
 ```text
-hippo resume <id> [--on <profile>] [--json]
+cyber resume <id> [--on <profile>] [--json]
 ```
 
 Prints the command that resumes a session, with a short handoff. `<id>` is a full id or a unique prefix of any indexed top-level session, not only today's.
@@ -182,38 +185,77 @@ Prints the command that resumes a session, with a short handoff. `<id>` is a ful
 | `--on <profile>` | Resume on this Claude profile instead (`default`, `work`, ...). The command copies the transcript there first, never over a file. |
 | `--json` | Print one JSON object. |
 
-## hippo brief
+## cyber brief
 
 ```text
-hippo brief --task <text> [--off <id>]... [--json]
+cyber brief --task <text> [--off <id>]... [--json]
 ```
 
-The start block for a new agent on a task: required and relevant notes, past sessions and kept rules. `--off <id>` leaves out the part with that id (repeatable; `--json` lists the ids). `--json` prints the parts and the block as one JSON object, with `parts` (the parts that are on, by group: `required`, `picked`, `sessions`, `rules`; the rules still `waiting` in the Inbox; `bytes` per group and in total; the `budget`) and `reaches` (each agent whose hooks file has hippo's session-start hook, and how it gets the block, with the Claude Code `profiles` it reaches, its coverage `rate` as `covered` and `eligible` sessions over the last 14 days, and `last_covered`, the time a hook run last covered one of its sessions; `rate` and `last_covered` are null until `hippo ingest` has run and the window has opened, and `rate` for an agent with no session to count; `rate` is the plain count even under the 20 sessions `hippo doctor --coverage` waits for before it gives a percentage).
+The start block for a new agent on a task: required and relevant notes, past sessions and kept rules. `--off <id>` leaves out the part with that id (repeatable; `--json` lists the ids). `--json` prints the parts and the block as one JSON object, with `parts` (the parts that are on, by group: `required`, `picked`, `sessions`, `rules`; the rules still `waiting` in the Inbox; `bytes` per group and in total; the `budget`) and `reaches` (each agent whose hooks file has Cyber's session-start hook, and how it gets the block, with the Claude Code `profiles` it reaches, its coverage `rate` as `covered` and `eligible` sessions over the last 14 days, and `last_covered`, the time a hook run last covered one of its sessions; `rate` and `last_covered` are null until `cyber ingest` has run and the window has opened, and `rate` for an agent with no session to count; `rate` is the plain count even under the 20 sessions `cyber doctor --coverage` waits for before it gives a percentage).
 
-## hippo chip
+## cyber chip
 
 ```text
-hippo chip list [--json]
-hippo chip show <name>
+cyber chip list [--json]
+cyber chip show <name>
+cyber chip write <name> --from <file>
+cyber chip undo <name>
 ```
 
-Your [chips](concepts.md#chips): instructions for one kind of work, one Markdown file each in `$HIPPO_HOME/chips/`. Neither command needs hippo to be set up, and neither writes anything.
+Your [chips](concepts.md#chips): instructions for one kind of work, one Markdown file each in `chips/` in your home. `list` and `show` need Cyber to be set up no more than a folder, and write nothing; `write` and `undo` are for you, at a terminal ([below](#writing-and-undoing-a-chip)).
 
-`chip list` prints one line per chip, sorted by name: the name, a tab, and its first `# ` heading (nothing after the name when it has none). A file that can't be loaded is listed with why instead: `over cap (<n> bytes)`, `unreadable (<why>)` or `bad name`. Only files ending in `.md` count; dotfiles and folders are passed over. With no chips folder it prints `hippo: chips are off; create <path> to turn them on.` `--json` prints an array of `{"name", "heading", "bytes", "problem"}`, where `problem` is `over-cap`, `unreadable`, `bad-name` or null; with no folder it prints `[]`.
+`chip list` prints one line per chip, sorted by name: the name, a tab, and its first `# ` heading (nothing after the name when it has none). A file that can't be loaded is listed with why instead: `over cap (<n> bytes)`, `unreadable (<why>)` or `bad name`. Only files ending in `.md` count; dotfiles and folders are passed over. With no chips folder it prints `cyber: chips are off; create <path> to turn them on.` `--json` prints an array of `{"name", "heading", "bytes", "problem"}`, where `problem` is `over-cap`, `unreadable`, `bad-name` or null; with no folder it prints `[]`.
 
-`chip show <name>` prints the chip under a one-line header, `hippo chip: <name>`, then a blank line, then the file as written. When the chip can't be loaded it prints one line saying why and how to fix it. It exits 0 either way: the line is the answer, so an agent's shell tool reads it instead of reporting a failure. The `hippo_chip` [MCP tool](mcp.md) returns the same text.
+`chip show <name>` prints the chip under a one-line header, `hippo chip: <name>` (what agents see keeps the name `hippo`), then a blank line, then the file as written. When the chip can't be loaded it prints one line saying why and how to fix it. It exits 0 either way: the line is the answer, so an agent's shell tool reads it instead of reporting a failure. The `hippo_chip` [MCP tool](mcp.md) returns the same text.
 
-## hippo init
+### Writing and undoing a chip
+
+`chip write <name> --from <file>` makes the chip, or replaces it, with the text of `<file>`; `chip undo <name>` puts back what the last `chip write` replaced. Both are for you: they refuse when an agent's marker is set (`CLAUDECODE`, Codex's, OpenCode's and the others) or when stdin or stdout is not a terminal, before they read or show anything. That is why the text comes from a file and not from stdin: stdin is the terminal the question is asked on.
+
+`write` reads the file once and the current chip once, prints a unified diff of the chip on disk against the new text with every control and direction character escaped (`\u{1b}`, never sent to your terminal raw), a summary line (`craft: 6 412 -> 7 020 bytes of 9 000, 14 lines changed.`, or `new chip craft: 7 020 bytes of 9 000.`), and asks `Write chip craft? [y/N]`. Only `y` goes on, and it writes the bytes it showed. It refuses, and writes nothing, when: the chips folder doesn't exist (it never creates one: that stays your decision), the name isn't a chip name, the file isn't a regular file (a symbolic link or a FIFO is refused, not followed) or is over 9 000 bytes, the text isn't UTF-8, is empty or holds a control or direction character (tabs, line feeds and CRLF are fine), the text is what the chip already holds, another `cyber chip` is writing the same chip (it tries for 5 seconds), or the chip changed since it was read. A chip another editor left over the cap, up to 64 KiB, can be replaced this way; that save can't be undone, and the question says so first.
+
+`undo` shows a diff of the chip on disk against the saved copy and asks `Put back chip craft as it was before cyber chip write on 10 Dec 2026 at 14:02 UTC? [y/N]`, or, when that write created the chip, `Delete chip craft, which cyber chip write created on 10 Dec 2026 at 14:02 UTC? [y/N]`. One level per chip, kept in `chips-undo/` in your home for 90 days. It refuses when the chip was edited after the write (it never throws away a later edit), when the saved copy isn't one `chip write` made, or when it changed since you were asked. Both commands exit 1 on a refusal or a `n`. Each write and undo adds one line, with sizes and hashes and no text, to `logs/person-<yyyy-mm>.jsonl` in your home.
+
+## cyber skills
 
 ```text
-hippo init [--workspace <path>] [--notes-dir <dir>] [--entry-note <file>] [--add-root <path>]... [--force]
+cyber skills [--json]
+cyber skills set <name> on|off --agent claude-code [--profile <name>]
+cyber skills undo --agent claude-code [--profile <name>]
 ```
 
-Writes `$HIPPO_HOME/config.toml` and, if it does not exist, the workspace's `.hippo/`. With no flags and outside a workspace it writes a history-only configuration, the same one `hippo start` writes.
+The skills your agents have installed, and Claude Code's per-skill switch. The list writes nothing; `set` and `undo` are for you, at a terminal ([below](#turning-a-skill-on-or-off)).
+
+`cyber skills` prints the `claude` it checked (`Claude Code 2.1.340 at ~/.local/bin/claude`), then one block per Claude Code profile, named as [`cyber hooks status`](#cyber-hooks) names them (`default` is `~/.claude`), with each personal skill's name, description and state, and Codex's skills under `~/.agents/skills` after them. A profile's skills are its own `skills/` folder and the plugins its `settings.json` enables; a skill is a folder with a `SKILL.md`, and only its frontmatter's `name` and `description` are read. The state is the profile's `skillOverrides` value for the skill: absent or `"on"` is **On**, `"off"` is **Off**, `"name-only"` is **Name only** and `"user-invocable-only"` is **You only** (Cyber reads these two and never writes them); any other value is shown as **Unknown value**. It is the profile's value, not the session's: a repository's or an organisation's settings can set the same name, and Claude Code decides which applies. A plugin's skills are listed with the `claude plugin disable <plugin>` command that turns the plugin off; a Codex skill has no switch yet. `--json` prints one object: `claude_code` (`check`, `version`, `path`, `switch`, `read_only_why`), `profiles` (each with its `skills`) and `codex`.
+
+### Turning a skill on or off
+
+`set <name> off` writes `skillOverrides.<name>: "off"` in the profile's `settings.json`, and `set <name> on` removes the key; `undo` puts back what the last `set` in that profile replaced. These are the only things Cyber writes in that file for a skill, and it never writes `"name-only"` or `"user-invocable-only"`. Both commands are for you: they refuse when an agent's marker is set or when stdin or stdout is not a terminal, before they read or show anything.
+
+`set` shows the one key and the file it lands in (after following a symbolic link, which is kept), never the rest of the file, which can hold tokens:
+
+```text
+Claude Code (default): /Users/me/.claude/settings.json
+skillOverrides.design: (absent, so on) -> "off"
+New Claude Code sessions in default use this. A running session may not; restart it to be sure.
+Turn off skill design for Claude Code (default)? [y/N]
+```
+
+Only `y` writes. It refuses, and writes nothing, when: `claude --version` can't be run within 2 seconds, isn't a `X.Y.Z (Claude Code)` line or is below 2.1.129 (the first version where `skillOverrides` works; the skills are then read-only and `/skills` in Claude Code is the way); the name is not a personal skill of that profile, is a plugin's, or differs from its folder's name; the file isn't strict JSON (a comment, a trailing comma or a duplicate key is named, and the file is left alone) or isn't a regular file, or is a link to a folder that doesn't exist (Cyber never creates folders where a link points); the key already holds a value Cyber doesn't write; another Cyber write to the same profile holds the lock (it tries for 5 seconds); or the file changed since it was read, so a rule you added with `/permissions` while the question waited is never overwritten. A switch already in the state asked for prints `cyber: design is already off for Claude Code (default).`, writes nothing, keeps no record and exits 0. A missing `settings.json` is created, mode 0600. The write checks that the new file differs from the old only in that key and that `permissions` is identical, keeps the keys' order, and rewrites whitespace with two-space indentation, as `cyber hooks install` does; when that changes more than the one key, the question says `This also reformats the file.`
+
+`undo` reads its record and the file once, shows the change, and asks `Put back skillOverrides.design ("off" -> absent) in ~/.claude/settings.json, as before cyber skills set on 10 Dec 2026 at 14:02 UTC? [y/N]`. One level per profile, kept in `skills-undo/` in your home for 90 days; the record holds the one value and no path. It refuses when the record isn't one `skills set` made, when the key changed after the write (it never throws away a later edit), or when the record or the file changed since you were asked. `set`'s `--agent` accepts `claude-code` only; Codex and OpenCode have no switch Cyber writes. Each `set` and `undo` adds one line, with the profile, the skill and the two values, to `logs/person-<yyyy-mm>.jsonl` in your home. Both commands exit 1 on a refusal or a `n`.
+
+## cyber init
+
+```text
+cyber init [--workspace <path>] [--notes-dir <dir>] [--entry-note <file>] [--add-root <path>]... [--force]
+```
+
+Writes `config.toml` in your home and, if it does not exist, the workspace's `.hippo/`. With no flags and outside a workspace it writes a history-only configuration, the same one `cyber start` writes.
 
 | Flag | Meaning |
 |---|---|
-| `--workspace <path>` | The workspace. Default: the current directory when it holds `.hippo/` or the notes flags are given. It must be a directory. hippo stores its canonical path. |
+| `--workspace <path>` | The workspace. Default: the current directory when it holds `.hippo/` or the notes flags are given. It must be a directory. Cyber stores its canonical path. |
 | `--notes-dir <dir>` | The notes directory, relative to the workspace, without `..`. Needed to create `.hippo/`. |
 | `--entry-note <file>` | The entry note, relative to the workspace, without `..`. Needed to create `.hippo/`. |
 | `--add-root <path>` | Another folder of transcripts to read, absolute or under `~/`. Repeatable. |
@@ -223,27 +265,27 @@ Writes `$HIPPO_HOME/config.toml` and, if it does not exist, the workspace's `.hi
 
 Whenever it writes or keeps a workspace, `init` adds the lines that are missing (and only those) to `.hippo/.gitignore` (`snapshots/`, `sessions/`, `reports/`, `dream-state.json`), the workspace's `.gitignore` (`/<log_path>`) and its `.gitattributes` (`/<notes_dir>/**/*.md merge=union`), printing `updated <path>` for a file that gained lines. See [Sharing a brain in a team](sharing.md).
 
-If the notes folder does not exist, `init` creates it (`created <dir>/ (it did not exist)`). If the entry note does not exist, it writes a starter entry note you can edit (`wrote <note> (a starter entry note: edit it)`). It never overwrites a file. When you add a workspace to a history-only setup whose index already holds sessions, it prints `<n> sessions are indexed (sub-agents included): run hippo ingest --full to give the ones that belong to this workspace a session record (...)`, where the note in brackets says that `--full` refuses when it would drop sessions whose transcripts agents deleted.
+If the notes folder does not exist, `init` creates it (`created <dir>/ (it did not exist)`). If the entry note does not exist, it writes a starter entry note you can edit (`wrote <note> (a starter entry note: edit it)`). It never overwrites a file. When you add a workspace to a history-only setup whose index already holds sessions, it prints `<n> sessions are indexed (sub-agents included): run cyber ingest --full to give the ones that belong to this workspace a session record (...)`, where the note in brackets says that `--full` refuses when it would drop sessions whose transcripts agents deleted.
 
-## hippo add
+## cyber add
 
 ```text
-hippo add <source> [--registry <index.json>] [--dry-run]
+cyber add <source> [--registry <index.json>] [--dry-run]
 ```
 
 Copies a pack into `.hippo/packs/<name>/` after checking it and having it reviewed in a fresh context. `<source>` is a path (`./dir`, `../dir`, `/dir`, `~/dir`) or an https git URL, `https://host/repo[//dir][@ref]`, or the name of a pack listed in a registry index.
 
 | Flag | Meaning |
 |---|---|
-| `--registry <index.json>` | The `index.json` that `hippo-registry build` wrote. Required for a bare name; `hippo packs diff` and `hippo packs update` take it too ([The registry](registry.md)). |
+| `--registry <index.json>` | The `index.json` that `hippo-registry build` wrote. Required for a bare name; `cyber packs diff` and `cyber packs update` take it too ([The registry](registry.md)). |
 | `--dry-run` | Validate and print the summary; write nothing and make no model call. |
 
 It prints the summary (`pack`, `source`, a `pass` line for each pass, a `template` line for each template, `files`), then `review <id> <verdict>: <notes>`, then `wrote .hippo/packs/<name>/`. Exit 1 when the pack does not validate, when its name or a pass name is already used, when the reviewer rejects it, and when the review cannot run. [Packs](packs.md#using-a-pack) shows the output and what each step does.
 
-## hippo ingest
+## cyber ingest
 
 ```text
-hippo ingest [--full]
+cyber ingest [--full]
 ```
 
 Walks `transcript_roots`, indexes every transcript whose content changed, and creates a derived session record for every transcript that has no declared one and belongs to the workspace: the session ran inside the workspace's folder (or one of its git worktrees), or read, edited or cited one of its notes. Other projects' sessions are indexed but leave nothing in the workspace. Output: `indexed <n> files, skipped <m>, derived <k> sessions`; when it removed records of other projects' sessions (a workspace written by an older version is cleaned once), a second line says how many and why. If another ingest is running it prints `ingest already running` and exits 0.
@@ -254,29 +296,29 @@ Walks `transcript_roots`, indexes every transcript whose content changed, and cr
 | `--drop-missing` | With `--full`, rebuild even though those sessions will be dropped from the index. The index may hold the only copy of them. Type it yourself. |
 | `--progress` | Write one JSON line per file to stderr as it is read. |
 
-A transcript that fails to parse is recorded, skipped until it changes, and shown by `hippo doctor`. A line that is not valid JSON is skipped with a warning. Redaction runs before any text is indexed ([Security and privacy](security.md)).
+A transcript that fails to parse is recorded, skipped until it changes, and shown by `cyber doctor`. A line that is not valid JSON is skipped with a warning. Redaction runs before any text is indexed ([Security and privacy](security.md)).
 
-## hippo recall
+## cyber recall
 
 ```text
-hippo recall <query> [--limit <n>] [--json] [--raw]
+cyber recall <query> [--limit <n>] [--json] [--raw]
 ```
 
 Searches every indexed turn: user text, assistant text, tool calls and tool results. Results are ranked by relevance, newer turns first among equals.
 
 | Flag | Meaning |
 |---|---|
-| `<query>` | A phrase to find. hippo quotes it, so words must appear together in order. |
+| `<query>` | A phrase to find. Cyber quotes it, so words must appear together in order. |
 | `--limit <n>` | The most turns to print. Default 20, at most 200. |
 | `--json` | One JSON object per line: `session`, `tool`, `ts`, `role`, `tool_name`, `snippet`, `score`. |
 | `--raw` | Pass the query to the index as written, in SQLite FTS5 syntax. A syntax error exits 1 with the index's message. |
 
-Text output is one line per turn: `<session> <tool> <ts> <role> [<tool_name>] <snippet>`. The snippet has line breaks and runs of spaces folded into single spaces. `<tool_name>` appears only for tool turns. With no index, the command fails; run `hippo ingest` first.
+Text output is one line per turn: `<session> <tool> <ts> <role> [<tool_name>] <snippet>`. The snippet has line breaks and runs of spaces folded into single spaces. `<tool_name>` appears only for tool turns. With no index, the command fails; run `cyber ingest` first.
 
-## hippo context
+## cyber context
 
 ```text
-hippo context [--task <text>] [--session <id>] [--budget <bytes>] [--parts required|optional|all] [--json]
+cyber context [--task <text>] [--session <id>] [--budget <bytes>] [--parts required|optional|all] [--json]
 ```
 
 Prints the context block described in [The context budget](concepts.md#the-context-budget).
@@ -294,39 +336,39 @@ Parts that did not fit go to stderr as `omitted: <part> (<bytes>)`. If the requi
 With `--json` the command prints one line with the block and how it was built: `text` (the block), `bytes` (its size), `budget`, `omitted` (a list of `{"part", "bytes"}` for each part that did not fit, which `--json` does not also print to stderr), `required` (the notes the block's `required:` part names, as paths relative to the workspace) and `relevant` (the notes its `relevant:` part lists, in order, as paths). Each is empty when its part was not compiled or was omitted.
 
 ```text
-$ hippo context --task "how long do we keep the nightly backups" --json
+$ cyber context --task "how long do we keep the nightly backups" --json
 {"budget":25600,"bytes":400,"omitted":[],"relevant":["notes/Search index.md","notes/Backups.md"],"required":[],"text":"# START HERE\n\nTern is an open-source, ... \nlinter: overdue=0 dangling=0\n"}
 ```
 
 (The `text` is shortened here.)
 
-## hippo show
+## cyber show
 
 ```text
-hippo show session <id> [--json]
-hippo show proposal <id> [--json]
-hippo show note <path> [--json]
-hippo show day [YYYY-MM-DD] [--offset +01:00] [--json]
+cyber show session <id> [--json]
+cyber show proposal <id> [--json]
+cyber show note <path> [--json]
+cyber show day [YYYY-MM-DD] [--offset +01:00] [--json]
 ```
 
-Read-only. It prints what the desktop work needs to show: a session's turns, a dreaming proposal with its receipts and evidence, and a note's lint findings and receipts. It needs an index (run `hippo ingest` first). Text output folds each text onto one line; with `--json` each record is printed compact, as its file holds it.
+Read-only. It prints what the desktop work needs to show: a session's turns, a dreaming proposal with its receipts and evidence, and a note's lint findings and receipts. It needs an index (run `cyber ingest` first). Text output folds each text onto one line; with `--json` each record is printed compact, as its file holds it.
 
 | Subcommand | Text output | `--json` |
 |---|---|---|
 | `session <id>` | The session's log line, then one line per indexed turn: `<ordinal> <role> [<tool_name>] <text>`. | The session record as its file holds it (`null` when there is none), then one object per turn: `ordinal`, `role`, `ts`, `tool_name`, `text`. |
 | `proposal <id>` | The proposal (`proposal <id> <pass> <note> <kind>`, then `old:`, `new:` and `reason:`), one `receipt` line for each receipt, and one `evidence` line for each cited turn. | One object with `proposal`, `receipts` and `evidence`. |
 | `note <path>` | One `lint <kind> <detail>` line for each finding, then one `receipt` line for each change receipt that names the note. A note with neither prints nothing. | One object with `note`, `lint` and `receipts`. |
-| `day [date]` | The day's totals (`2026-03-03: 3 sessions, 4 agents, 210 turns, 12 edits, 1 pull request`), one line per top-level session with a turn that day (`<title> · <turns> turns · <edits> edits · <ending> · <id>`, most turns first; the ending is `completed`, `usage limit`, `rate-limited`, `interrupted` or `still open`), then one line per failure along the way. The day is today when left out, in the `--offset` time zone (UTC by default). It reads the rollup `hippo ingest` writes (`$HIPPO_HOME/rollup.sqlite`, a cache rebuilt from the index); without one it exits 1 saying to run `hippo ingest`. | One object with `date`, `sessions`, `agents`, `turns`, `edits`, `pulls`, `events` and `rows`. |
+| `day [date]` | The day's totals (`2026-03-03: 3 sessions, 4 agents, 210 turns, 12 edits, 1 pull request`), one line per top-level session with a turn that day (`<title> · <turns> turns · <edits> edits · <ending> · <id>`, most turns first; the ending is `completed`, `usage limit`, `rate-limited`, `interrupted` or `still open`), then one line per failure along the way. The day is today when left out, in the `--offset` time zone (UTC by default). It reads the rollup `cyber ingest` writes (`rollup.sqlite` in your home, a cache rebuilt from the index); without one it exits 1 saying to run `cyber ingest`. | One object with `date`, `sessions`, `agents`, `turns`, `edits`, `pulls`, `events` and `rows`. |
 
 `<path>` is relative to the workspace. An unknown session id exits 1 with `no session <id>`; an unknown proposal id exits 1 with `no proposal <id>`.
 
 ```text
-$ hippo show session eval-01
+$ cyber show session eval-01
 - 09:12 claude-code eval-01 — check how long backups are kept — ended 09:15 — turns 13 — notes: [[Backups]] — handoff: no — dreaming: 1 confirmed, 0 rejected
 0 user can you check how long nightly backups are kept? i think the cron job prunes old dumps
 1 assistant Looking at the prune job now. Nightly backups are still kept for 14 days in the config I remember.
 ...
-$ hippo show proposal 01M6X6VZNF8X666HVGCVJZD4FE
+$ cyber show proposal 01M6X6VZNF8X666HVGCVJZD4FE
 proposal 01M6X6VZNF8X666HVGCVJZD4FE consolidate notes/Backups.md replace
 old: Nightly backups are kept for 14 days.
 new: Backups are now kept for 30 days after the retention change.
@@ -334,42 +376,42 @@ reason: stub
 receipt 01M6X6VZNTGPYXYWFBCW5RQFXH confirm consolidate-reviewer applied 2026-11-08T09:12:13.258708Z stub
 receipt 01M6X6VZSSTVQA135WF8HE5VW3 revert human applied 2026-11-08T09:12:13.363188Z 
 evidence eval-01 7 assistant Backups are now kept for 30 days after the retention change.
-$ hippo show note notes/Backups.md
+$ cyber show note notes/Backups.md
 receipt 01M6X6VZNTGPYXYWFBCW5RQFXH confirm 01M6X6VZNF8X666HVGCVJZD4FE 2026-11-08T09:12:13.258708Z
 receipt 01M6X6VZSSTVQA135WF8HE5VW3 revert 01M6X6VZNF8X666HVGCVJZD4FE 2026-11-08T09:12:13.363188Z
 ```
 
 (That run used the synthetic eval set and a stand-in model.)
 
-## hippo view
+## cyber view
 
 ```text
-hippo view morning [--json]
-hippo view strip [--json]
-hippo view map [--json]
-hippo view note <path> [--json]
-hippo view guard [--days N] [--json]
-hippo view counts [--json]
+cyber view morning [--json]
+cyber view strip [--json]
+cyber view map [--json]
+cyber view note <path> [--json]
+cyber view guard [--days N] [--json]
+cyber view counts [--json]
 ```
 
 Read-only. The night's models ([the night map](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/app-night-map.md)): `--json` prints what a reader draws, and the site's live demo is generated from it. Text output is a short summary of the same.
 
 | Subcommand | What it holds |
 |---|---|
-| `morning` | The last night pass (when it started and ended, sessions read by agent, notes checked), the rules waiting for you with the words they came from and the note each goes into, the changes the pass applied (a short was and now, the receipt, the `hippo revert` arguments that undo it) and the ones its reviewer rejected, with the reviewer's reason. |
+| `morning` | The last night pass (when it started and ended, sessions read by agent, notes checked), the rules waiting for you with the words they came from and the note each goes into, the changes the pass applied (a short was and now, the receipt, the `cyber revert` arguments that undo it) and the ones its reviewer rejected, with the reviewer's reason. |
 | `strip` | Activity from yesterday's midnight to now in the rollup's 15-minute buckets, the buckets with a correction, the night and the pass in it. |
 | `map` | Every note with its folder, a one-sentence summary (its `summary:` front-matter field, else its first sentence), sessions that read it this week by agent, its flags (fixed last night, rules waiting, fix rejected, stale for N days, read by every session), the links between notes, and the map's rectangles and lines at each zoom level (`out`, `mid`, `in`), in points at 100 %. |
 | `note <path>` | One note's panel: its summary, kept rules with the day each was kept, pending rules with their evidence, readers by agent, links out and in, and its receipts with undo. `<path>` is relative to the workspace, or to the notes folder. |
 | `guard` | The guard's incidents of the last 7 days (`--days`, 1 to 14) in plain words: a title, a sentence, the command, the target (a host, a path, an origin, the model provider) and why it matters, a severity, what to do, and the brief *Fix with* starts a session with. Never a secret's value. |
-| `counts` | The top bar's badges (rules waiting, sessions waiting on you, important guard incidents), when ingest last finished, and the runner that answers `hippo ask`. |
+| `counts` | The top bar's badges (rules waiting, sessions waiting on you, important guard incidents), when ingest last finished, and the runner that answers `cyber ask`. |
 
 A night pass's report records when it started from 0.7.0 on (`started:` after `status:`); for older reports `morning` gives no duration.
 
-## hippo session
+## cyber session
 
 ```text
-hippo session start --tool <claude-code|codex|dsh|opencode|muse|command-code> --session <id> [--task <text>]
-hippo session end --session <id> [--note <path>]... [--handoff <file>|-] [--no-change <reason>]
+cyber session start --tool <claude-code|codex|dsh|opencode|muse|command-code> --session <id> [--task <text>]
+cyber session end --session <id> [--note <path>]... [--handoff <file>|-] [--no-change <reason>]
 ```
 
 Both subcommands print nothing on success.
@@ -385,14 +427,14 @@ Both subcommands print nothing on success.
 
 If you give neither `--note` nor `--handoff` nor `--no-change`, the session records the reason `unspecified`.
 
-## hippo config
+## cyber config
 
 ```text
-hippo config show
-hippo config set <key> <value> [--yes]
-hippo config unset <key> [--yes]
-hippo config add <key> <value> [--yes]
-hippo config remove <key> <value> [--yes]
+cyber config show
+cyber config set <key> <value> [--yes]
+cyber config unset <key> [--yes]
+cyber config add <key> <value> [--yes]
+cyber config remove <key> <value> [--yes]
 ```
 
 Shows or changes one setting in `config.toml` or `.hippo/hippo.toml`. It prints the change and writes it only with `--yes`.
@@ -400,53 +442,53 @@ Shows or changes one setting in `config.toml` or `.hippo/hippo.toml`. It prints 
 | Subcommand | Does |
 |---|---|
 | `show` | Prints every setting with its value and where it comes from. |
-| `set` | Sets `ingest_interval_minutes`, `dream_at`, `budget_bytes`, `lessons` (`on` or `off`), `snapshot_keep_days`, `model_command`, `member`, `share_lessons`, `auto_keep` (`on` keeps a reviewed rule seen in 3 or more sessions without asking; `hippo lessons undo` takes it back), `rules_budget_bytes` or `reinject_every`; `role.<role> <runner>` and `fallback.<role> 'a,b'` set [runners](#hippo-runners)' roles; `guard.fail`, `guard.timeout_ms`, `guard_note`, `team.inbox` and `min_hippo_version` set the security settings, which also raises `min_hippo_version` to 0.6.0 and adds `workspace_id` (a loosening then waits for [`hippo accept`](#hippo-accept)). `share_lessons` other than `off`, `auto_keep` and `memory_sources` need you at a terminal. |
+| `set` | Sets `ingest_interval_minutes`, `dream_at`, `budget_bytes`, `lessons` (`on` or `off`), `snapshot_keep_days`, `model_command`, `member`, `share_lessons`, `scorecard_holdout` (`on` or `off`: the Scorecard's holdout), `auto_keep` (`on` keeps a reviewed rule seen in 3 or more sessions without asking; `cyber lessons undo` takes it back), `rules_budget_bytes` or `reinject_every`; `role.<role> <runner>` and `fallback.<role> 'a,b'` set [runners](#cyber-runners)' roles; `guard.fail`, `guard.timeout_ms`, `guard_note`, `team.inbox` and `min_hippo_version` set the security settings, which also raises `min_hippo_version` to 0.6.0 and adds `workspace_id` (a loosening then waits for [`cyber accept`](#cyber-accept)). `share_lessons` other than `off`, `auto_keep` and `memory_sources` need you at a terminal. |
 | `unset` | Removes a key's line, so its default applies. |
-| `add`, `remove` | Add or remove a value of a list: `transcript_roots`, `exclude_roots`, `required_notes`, `passes_off`. |
+| `add`, `remove` | Add or remove a value of a list: `transcript_roots`, `exclude_roots`, `required_notes`, `passes_off`, `chip_defaults` (a person-only key: entries `profile:<profile>=<chip>` or `project:<folder>=<chip>`). |
 
 `model_command` takes a JSON array of strings or words separated by spaces, and is written as a one-line array:
 
 ```sh
-hippo config set model_command '["claude","-p","--output-format","json"]' --yes
-hippo config unset model_command --yes
+cyber config set model_command '["claude","-p","--output-format","json"]' --yes
+cyber config unset model_command --yes
 ```
 
 The second command restores the default.
 
-## hippo runners
+## cyber runners
 
 ```text
-hippo runners [--json]
-hippo runners add <name> --preset claude|command [--model <id>] [--effort <level>] [--account <dir>]
+cyber runners [--json]
+cyber runners add <name> --preset claude|command [--model <id>] [--effort <level>] [--account <dir>]
                   [--domain <label>] [--argv <json>] [--reply <mode>] [--allow-tools] [--yes]
-hippo runners remove <name> [--yes]
-hippo runners migrate [--yes]
-hippo config set role.<role> <runner> [--yes]
-hippo config set fallback.<role> '<runner>[,<runner>…]' [--yes]
-hippo config unset role.<role> [--yes]
+cyber runners remove <name> [--yes]
+cyber runners migrate [--yes]
+cyber config set role.<role> <runner> [--yes]
+cyber config set fallback.<role> '<runner>[,<runner>…]' [--yes]
+cyber config unset role.<role> [--yes]
 ```
 
-`hippo runners` lists each runner (preset, model, effort, account, data domain, whether it runs in the sandbox), each role with its runner and fallbacks (a fallback in another data domain shows as refused), any reason a runner may not serve a role, the agent CLIs on `PATH`, and the sandbox this machine has. The changes print what they remove and add in `config.toml` and write only with `--yes`; a change that would leave the tables unusable is refused. `add` on a configuration with `model_command` or `reviewer_command_override` moves those into `[runners]` in the same change. `remove` refuses a runner a role or a fallback names. `migrate` turns the older keys into `[runners.custom]` and `[runners.custom-review]`; migrated runners run in the sandbox with the limited environment, so a command that needs a variable gets `env_pass`. The keys are in [Configuration](configuration.md#runners-which-cli-model-and-account-hippos-own-calls-use).
+`cyber runners` lists each runner (preset, model, effort, account, data domain, whether it runs in the sandbox), each role with its runner and fallbacks (a fallback in another data domain shows as refused), any reason a runner may not serve a role, the agent CLIs on `PATH`, and the sandbox this machine has. The changes print what they remove and add in `config.toml` and write only with `--yes`; a change that would leave the tables unusable is refused. `add` on a configuration with `model_command` or `reviewer_command_override` moves those into `[runners]` in the same change. `remove` refuses a runner a role or a fallback names. `migrate` turns the older keys into `[runners.custom]` and `[runners.custom-review]`; migrated runners run in the sandbox with the limited environment, so a command that needs a variable gets `env_pass`. The keys are in [Configuration](configuration.md#runners-which-cli-model-and-account-cybers-own-calls-use).
 
 ```sh
-hippo runners add work --preset claude --account ~/.claude-work --model claude-opus-5-5 --effort high --domain acme --yes
-hippo config set fallback.default claude --yes
-hippo doctor --model
+cyber runners add work --preset claude --account ~/.claude-work --model claude-opus-5-5 --effort high --domain acme --yes
+cyber config set fallback.default claude --yes
+cyber doctor --model
 ```
 
 Receipts record the runner's name, preset, model, effort, data domain, whether it was sandboxed, and any fallback; never its account folder.
 
-## hippo hooks
+## cyber hooks
 
 ```text
-hippo hooks install   [--all] [--agent <claude-code|codex|cursor|gemini|opencode|dsh>] [--user] [--yes] [--dry-run] [--json]
-hippo hooks uninstall [--all] [--agent <agent>] [--user] [--dry-run] [--json]
-hippo hooks status    [--all] [--agent <agent>] [--user] [--json]
+cyber hooks install   [--all] [--agent <claude-code|codex|cursor|gemini|opencode|dsh>] [--user] [--yes] [--dry-run] [--json]
+cyber hooks uninstall [--all] [--agent <agent>] [--user] [--dry-run] [--json]
+cyber hooks status    [--all] [--agent <agent>] [--user] [--json]
 
-hippo hooks install|uninstall|status --workspace <dir>    a project copy, Claude Code only
+cyber hooks install|uninstall|status --workspace <dir>    a project copy, Claude Code only
 ```
 
-Adds, removes or checks hippo's hooks in each agent's own user-level settings, so that a session in any folder, in any profile, reaches hippo. Any form but `--workspace` means `--all`: a bare `hippo hooks install` installs everywhere, and `--agent` narrows it to one agent.
+Adds, removes or checks Cyber's hooks in each agent's own user-level settings, so that a session in any folder, in any profile, reaches Cyber. Any form but `--workspace` means `--all`: a bare `cyber hooks install` installs everywhere, and `--agent` narrows it to one agent.
 
 | Agent | File |
 |---|---|
@@ -454,15 +496,15 @@ Adds, removes or checks hippo's hooks in each agent's own user-level settings, s
 | Codex | `$CODEX_HOME/hooks.json` (`~/.codex/hooks.json`) |
 | Gemini CLI | `~/.gemini/settings.json` |
 | Cursor | `~/.cursor/hooks.json`, the session-start hook only |
-| OpenCode, dsh | No file. Their plugins install themselves and ask hippo at each session start ([`hippo hook`](#hippo-hook)); hippo records only your no. |
+| OpenCode, dsh | No file. Their plugins install themselves and ask Cyber at each session start ([`cyber hook`](#cyber-hook)); Cyber records only your no. |
 
-With no `--agent`, hippo skips an agent whose folder does not exist on the machine. With `--agent <name>` it creates the folder. `--agent claude-code` also adds the default profile (`$CLAUDE_CONFIG_DIR`, else `~/.claude`) when it is missing.
+With no `--agent`, Cyber skips an agent whose folder does not exist on the machine. With `--agent <name>` it creates the folder. `--agent claude-code` also adds the default profile (`$CLAUDE_CONFIG_DIR`, else `~/.claude`) when it is missing.
 
-Each agent gets its three hooks (`SessionStart`, `UserPromptSubmit`, `SessionEnd`), once each, and everything else in its file stays as it is. Gemini CLI calls its prompt event `BeforeAgent`, and each of its hooks has a `name` that `/hooks` shows. Cursor has only `sessionStart`, which gives a new chat the start block; for the notes relevant to a task, add the [MCP server](mcp.md) (`hippo mcp install --client cursor`). A Claude Code profile that had only the old rules-only entry (`hippo hooks install --user` before this release) gets the full hook in its place. A settings file hippo cannot read as JSON (one with comments) is refused and left as it is; hippo still tries every other file and writes the ones it can, then prints only the error, naming each refused file, and exits 1. It prints no report of the files it did write, so run `hippo hooks status` to see them. A file that is a symbolic link, a dotfiles repository's, is written through to its target; when the target is inside a git work tree, the command warns that committing it would carry hippo's absolute paths to other machines.
+Each agent gets its three hooks (`SessionStart`, `UserPromptSubmit`, `SessionEnd`), once each, and everything else in its file stays as it is. Gemini CLI calls its prompt event `BeforeAgent`, and each of its hooks has a `name` that `/hooks` shows. Cursor has only `sessionStart`, which gives a new chat the start block; for the notes relevant to a task, add the [MCP server](mcp.md) (`cyber mcp install --client cursor`). A Claude Code profile that had only the old rules-only entry (`cyber hooks install --user` before this release) gets the full hook in its place. A settings file Cyber cannot read as JSON (one with comments) is refused and left as it is; Cyber still tries every other file and writes the ones it can, then prints only the error, naming each refused file, and exits 1. It prints no report of the files it did write, so run `cyber hooks status` to see them. A file that is a symbolic link, a dotfiles repository's, is written through to its target; when the target is inside a git work tree, the command warns that committing it would carry Cyber's absolute paths to other machines.
 
-The hooks act for every session, and hippo checks each session's folder itself. Where the workspace serves the session, the session gets the workspace's block; anywhere else it gets your machine-wide rules, or nothing ([How a session's folder is read](concepts.md#how-a-sessions-folder-is-read)). Codex runs a new hook only after you trust it: it lists hippo's hooks for review the next time it starts, or use `/hooks`. hippo never writes that trust for you.
+The hooks act for every session, and Cyber checks each session's folder itself. Where the workspace serves the session, the session gets the workspace's block; anywhere else it gets your machine-wide rules, or nothing ([How a session's folder is read](concepts.md#how-a-sessions-folder-is-read)). Codex runs a new hook only after you trust it: it lists Cyber's hooks for review the next time it starts, or use `/hooks`. Cyber never writes that trust for you.
 
-Every hook runs hippo by an absolute path: a `hippo` on `PATH` that is this binary, else one in `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, so an upgrade does not leave a hook naming a folder that is gone. When there is no such link, the hooks name the binary's own path, and install warns that it may be a versioned folder and says to link it into `~/.local/bin`. Each install writes the path it chose to `$HIPPO_HOME/bin-path` for the plugins. Another `hippo` ahead of it on `PATH` never sees your sessions.
+Every hook runs Cyber by an absolute path to the real binary, `hippo`: a `hippo` on `PATH` that is this binary, else one in `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, so an upgrade does not leave a hook naming a folder that is gone. When there is no such link, the hooks name the binary's own path, and install warns that it may be a versioned folder and says to link it into `~/.local/bin`. Each install writes the path it chose to `bin-path` in your home for the plugins. Another `hippo` ahead of it on `PATH` never sees your sessions. The entries in your agents' settings, the guard and the MCP server's entry all keep naming `hippo` (a hook's command reads `/path/to/hippo hook session-start`); nothing you or your agents already run changes, and `cyber` is the same program.
 
 **What it prints.** `install` prints one line per file, then a line per project copy and warning:
 
@@ -470,11 +512,11 @@ Every hook runs hippo by an absolute path: a `hippo` on `PATH` that is this bina
 installed   ~/.claude/settings.json
 replaced    ~/.claude-client/settings.json (rules only, now the full hook)
 unchanged   ~/.gemini/settings.json
-kept off    ~/.codex/hooks.json (hippo hooks install --agent codex turns it on)
+kept off    ~/.codex/hooks.json (cyber hooks install --agent codex turns it on)
 skipped     ~/.claude-backup (not a profile)
 ```
 
-`uninstall` removes only hippo's hook entries, and prints `removed` or `unchanged` for each file. It never removes `hippo guard check`, which shares those files: `hippo guard uninstall` removes that. `status` prints one row per profile and agent, with its state: `installed`, `rules only`, `plugin` (no hook, but the profile enables hippo's Claude Code plugin), `broken` (an entry names a binary that is gone), `missing` (no hippo entry, or only some of them), `off`, `excluded` or `not a profile`; in the `row` lines of `hippo doctor --coverage` an OpenCode or dsh row whose sessions never asked hippo reads `plugin not updated`. With `--agent codex` it prints one row per file.
+`uninstall` removes only Cyber's hook entries, and prints `removed` or `unchanged` for each file. It never removes `hippo guard check`, which shares those files: `cyber guard uninstall` removes that. `status` prints one row per profile and agent, with its state: `installed`, `rules only`, `plugin` (no hook, but the profile enables Cyber's Claude Code plugin), `broken` (an entry names a binary that is gone), `missing` (no Cyber entry, or only some of them), `off`, `excluded` or `not a profile`; in the `row` lines of `cyber doctor --coverage` an OpenCode or dsh row whose sessions never asked Cyber reads `plugin not updated`. With `--agent codex` it prints one row per file.
 
 ```text
 claude-code  default   installed     ~/.claude/settings.json
@@ -487,37 +529,37 @@ gemini                 missing       ~/.gemini/settings.json (partly installed)
 
 `--dry-run` prints what would change and writes nothing. `--json` prints the same as one JSON object, for a tool to read; on its own it describes what was done.
 
-The JSON of `install` and `uninstall` is one object with `v` (1) and these lists, each file in one of them: `written`, `replaced`, `unchanged`, `removed` (files whose hippo entries were removed), `kept_off` and `off` and `turned_on` (rows with an agent, a profile and a file, the file null for OpenCode and dsh), `plugin_profiles` (profiles whose hippo plugin still gives its block), `removed_copies` and `kept_copies` (project copies, each kept one with a `why`: `other-home`, `pinned-home`, `other-binary`, `edited`, `elsewhere` or `profile-off`), `skipped` (a folder and a `why`: `not-a-profile`, `excluded` or `no-folder`), `copies_unreadable`, `copies_unfinished` and `warnings` (each with a `kind`: `unlinked-binary`, `shared-settings` or `non-default-home`). `status --json` has `v`, `rows` (agent, profile, `dir`, file, state, notes, `on_at`), `copies`, `copies_unreadable`, `copies_unfinished` and `warnings`. A program reading either ignores keys it does not know.
+The JSON of `install` and `uninstall` is one object with `v` (1) and these lists, each file in one of them: `written`, `replaced`, `unchanged`, `removed` (files whose Cyber entries were removed), `kept_off` and `off` and `turned_on` (rows with an agent, a profile and a file, the file null for OpenCode and dsh), `plugin_profiles` (profiles whose Cyber plugin still gives its block), `removed_copies` and `kept_copies` (project copies, each kept one with a `why`: `other-home`, `pinned-home`, `other-binary`, `edited`, `elsewhere` or `profile-off`), `skipped` (a folder and a `why`: `not-a-profile`, `excluded` or `no-folder`), `copies_unreadable`, `copies_unfinished` and `warnings` (each with a `kind`: `unlinked-binary`, `shared-settings` or `non-default-home`). `status --json` has `v`, `rows` (agent, profile, `dir`, file, state, notes, `on_at`), `copies`, `copies_unreadable`, `copies_unfinished` and `warnings`. A program reading either ignores keys it does not know.
 
-**Saying no.** `hippo hooks uninstall` records your no in `$HIPPO_HOME/installed-hooks.json`. After a bare `uninstall` (or `--all`), a later bare `install` turns everything back on. After `uninstall --agent codex`, a bare `install` leaves Codex off, lists it as `kept off`, and does not hook a Codex folder it finds later; only `hippo hooks install --agent codex` turns it back on. The same goes for `opencode` and `dsh`: `uninstall --agent opencode` records the no and says to remove the plugin in OpenCode, and `install --agent opencode` clears it. A row that is off never opens a coverage gap ([`hippo doctor`](#hippo-doctor)), but its sessions still count as misses with the reason `hooks off`, so they stay in the rate. To stop counting new ones, add the agent's transcript folder to `exclude_roots` (below); sessions hippo has already read stay in the rate until they are older than its window. To keep hippo out of one Claude Code profile, add its folder, or its `projects` folder, to `exclude_roots`: the row reads `excluded`, install removes hippo's entries from that profile, and hippo no longer reads its sessions.
+**Saying no.** `cyber hooks uninstall` records your no in `installed-hooks.json` in your home. After a bare `uninstall` (or `--all`), a later bare `install` turns everything back on. After `uninstall --agent codex`, a bare `install` leaves Codex off, lists it as `kept off`, and does not hook a Codex folder it finds later; only `cyber hooks install --agent codex` turns it back on. The same goes for `opencode` and `dsh`: `uninstall --agent opencode` records the no and says to remove the plugin in OpenCode, and `install --agent opencode` clears it. A row that is off never opens a coverage gap ([`cyber doctor`](#cyber-doctor)), but its sessions still count as misses with the reason `hooks off`, so they stay in the rate. To stop counting new ones, add the agent's transcript folder to `exclude_roots` (below); sessions Cyber has already read stay in the rate until they are older than its window. To keep Cyber out of one Claude Code profile, add its folder, or its `projects` folder, to `exclude_roots`: the row reads `excluded`, install removes Cyber's entries from that profile, and Cyber no longer reads its sessions.
 
-**Project copies.** Earlier versions of hippo put their Claude Code hooks in a project's `.claude/settings.local.json`. `install` finds those copies in the workspace's folder and in the folders your sessions ran in. It removes an exact copy (asking first on a terminal, unless you pass `--yes`), but only from the workspace's own `.claude/settings.local.json`, and only when the same run leaves every Claude Code profile hooked: a project copy serves the sessions of every profile in its folder, so it stays while any profile has no hook. With no terminal and no `--yes`, it lists the copy and leaves it. Every other copy stays and is listed with why: it was edited by hand, it names another home or another binary (and so may give a second block; an exact copy in the workspace's own `.claude/settings.local.json` is removed even when it names another binary), it sits in a shared `.claude/settings.json` or another folder (hippo does not touch a file a team may commit), or a profile has no hook yet. `hippo hooks uninstall --workspace <folder>` removes a copy on request. `uninstall --all` never removes one; it lists them.
+**Project copies.** Earlier versions of Cyber put their Claude Code hooks in a project's `.claude/settings.local.json`. `install` finds those copies in the workspace's folder and in the folders your sessions ran in. It removes an exact copy (asking first on a terminal, unless you pass `--yes`), but only from the workspace's own `.claude/settings.local.json`, and only when the same run leaves every Claude Code profile hooked: a project copy serves the sessions of every profile in its folder, so it stays while any profile has no hook. With no terminal and no `--yes`, it lists the copy and leaves it. Every other copy stays and is listed with why: it was edited by hand, it names another home or another binary (and so may give a second block; an exact copy in the workspace's own `.claude/settings.local.json` is removed even when it names another binary), it sits in a shared `.claude/settings.json` or another folder (Cyber does not touch a file a team may commit), or a profile has no hook yet. `cyber hooks uninstall --workspace <folder>` removes a copy on request. `uninstall --all` never removes one; it lists them.
 
-`--workspace <dir>` writes the old project copy, `<dir>/.claude/settings.local.json`, for Claude Code only; it is not combined with `--all`, `--user` or another agent. `--user` is the same as `--all --agent claude-code` and stays for scripts. With `--workspace`, `install --yes` moves hooks that a hippo before 0.5.0 put in a shared `.claude/settings.json` into the local file, taking out hippo's entries only.
+`--workspace <dir>` writes the old project copy, `<dir>/.claude/settings.local.json`, for Claude Code only; it is not combined with `--all`, `--user` or another agent. `--user` is the same as `--all --agent claude-code` and stays for scripts. With `--workspace`, `install --yes` moves hooks that a Cyber before 0.5.0 put in a shared `.claude/settings.json` into the local file, taking out Cyber's entries only.
 
-**Which home the hooks serve.** A user-level hook serves `$HIPPO_HOME` of the agent's own environment, else `~/.hippo`. When you install from a shell whose `HIPPO_HOME` is another folder, install warns that agents started elsewhere (from the Dock, by another app) reach `~/.hippo` instead.
+**Which home the hooks serve.** A user-level hook serves the home its agent's own environment names (`CYBER_HOME`, else `HIPPO_HOME`), else the default folder. When you install from a shell whose `CYBER_HOME` is another folder, install warns that agents started elsewhere (from the Dock, by another app) reach the default folder instead.
 
-**A profile created later** is not hooked until `hippo hooks install` runs again; `hippo doctor --coverage` shows it. hippo never writes an agent's settings during ingest.
+**A profile created later** is not hooked until `cyber hooks install` runs again; `cyber doctor --coverage` shows it. Cyber never writes an agent's settings during ingest.
 
-## hippo accept
+## cyber accept
 
 ```text
-hippo accept
-hippo accept --list
+cyber accept
+cyber accept --list
 ```
 
-Accepts, on this machine, the security settings in `.hippo/hippo.toml` and the guard rules that a change has loosened ([the accept rule](security.md#the-accept-rule)). It lists each one (the value in force and the value in the file) and asks. It needs a terminal on stdin and stdout and refuses when an agent's marker is in its environment; there is no `--yes`. `--list` only lists, and anyone may run it. `hippo guard accept` is the same command.
+Accepts, on this machine, the security settings in `.hippo/hippo.toml` and the guard rules that a change has loosened ([the accept rule](security.md#the-accept-rule)). It lists each one (the value in force and the value in the file) and asks. It needs a terminal on stdin and stdout and refuses when an agent's marker is in its environment; there is no `--yes`. `--list` only lists, and anyone may run it. `cyber guard accept` is the same command.
 
-## hippo guard
+## cyber guard
 
 ```text
-hippo guard check --agent <claude-code|gemini|dsh|opencode>
-hippo guard test [--days <n>] [--json]
-hippo guard install [--agent claude|gemini] [--yes]
-hippo guard uninstall [--agent claude|gemini] [--yes]
-hippo guard allow <host|origin|keychain|path> <value> [--note] [--yes]
-hippo guard status
-hippo guard accept
+cyber guard check --agent <claude-code|gemini|dsh|opencode>
+cyber guard test [--days <n>] [--json]
+cyber guard install [--agent claude|gemini] [--yes]
+cyber guard uninstall [--agent claude|gemini] [--yes]
+cyber guard allow <host|origin|keychain|path> <value> [--note] [--yes]
+cyber guard status
+cyber guard accept
 ```
 
 The [guard](security.md#the-guard), warn-only in 0.6.0.
@@ -528,47 +570,47 @@ The [guard](security.md#the-guard), warn-only in 0.6.0.
 | `test` | Runs the rules over your indexed calls of the last `--days` (30) and prints, per rule, how many it would warn on, ask about or block once those act, with examples. Acts on nothing and calls no model. |
 | `install` | Lists every Claude Code account's `settings.json` (`$CLAUDE_CONFIG_DIR`, `~/.claude`, `~/.claude-*`), or with `--agent gemini` `~/.gemini/settings.json`, or with `--agent codex` `$CODEX_HOME/hooks.json` (Codex then asks you to trust the hook at its next start, or in `/hooks`), or with `--agent cursor` `~/.cursor/hooks.json`, and the entry it adds; writes with `--yes`. The entry runs this binary by its absolute path. It never writes a workspace's settings. |
 | `uninstall` | Removes the guard's entry, keeping everything else; writes with `--yes`. |
-| `allow` | Adds a host (`remote-script`), a clone origin (`fresh-clone-exec`), or a keychain service or credential path glob such as `~/.npmrc` (`credential-read`) to `$HIPPO_HOME/guard/machine.toml`, or with `--note` to the team's guard note. Prints the change; writes with `--yes`. It takes effect after `hippo accept`. |
+| `allow` | Adds a host (`remote-script`), a clone origin (`fresh-clone-exec`), or a keychain service or credential path glob such as `~/.npmrc` (`credential-read`) to `guard/machine.toml` in your home, or with `--note` to the team's guard note. Prints the change; writes with `--yes`. It takes effect after `cyber accept`. |
 | `status` | Where the guard is installed, the rules in force, `fail` and the timeout, what waits, and today's counts. |
 
 ```sh
-hippo guard install --yes        # every Claude Code account on this machine
-hippo guard test --days 30       # what it would have flagged
+cyber guard install --yes        # every Claude Code account on this machine
+cyber guard test --days 30       # what it would have flagged
 ```
 
 For dsh and OpenCode, set `guard: true` in the plugin's options ([dsh](https://github.com/VanitasCaesar1/hippo/tree/main/plugins/dsh), [OpenCode](https://github.com/VanitasCaesar1/hippo/tree/main/plugins/opencode)).
 
-## hippo mcp
+## cyber mcp
 
 ```text
-hippo mcp [--allow-write]
-hippo mcp install --client <cursor|claude-desktop|gemini|windsurf|zed|vscode|claude-code> [--write] [--allow-write]
+cyber mcp [--allow-write]
+cyber mcp install --client <cursor|claude-desktop|gemini|windsurf|zed|vscode|claude-code> [--write] [--allow-write]
 ```
 
-`hippo mcp` is an MCP server over stdio, started by an MCP client such as Cursor, Gemini CLI or Zed. Its tools are `hippo_context`, `hippo_recall`, `hippo_ask`, `hippo_day` and `hippo_incidents`, each returning the text of the matching command, redacted; `--allow-write` adds `hippo_note_correction`, which queues a correction to the Inbox after a fresh-context review, and `hippo_chip` is listed while your chips folder exists (not redacted: it is your own file). `hippo mcp install` prints the client's configuration entry for hippo, and with `--write` merges it into the client's file after a backup. See [Any MCP client](mcp.md).
+`cyber mcp` is an MCP server over stdio, started by an MCP client such as Cursor, Gemini CLI or Zed. Its tools are `hippo_context`, `hippo_recall`, `hippo_ask`, `hippo_day` and `hippo_incidents`, each returning the text of the matching command, redacted; `--allow-write` adds `hippo_note_correction`, which queues a correction to the Inbox after a fresh-context review, and `hippo_chip` is listed while your chips folder exists (not redacted: it is your own file). `cyber mcp install` prints the client's configuration entry for Cyber, and with `--write` merges it into the client's file after a backup. See [Any MCP client](mcp.md).
 
-## hippo hook
+## cyber hook
 
 ```text
-hippo hook session-start [--plugin | --rules-only] [--agent <claude-code|codex|cursor|gemini|opencode|dsh>]
-hippo hook prompt [--agent <claude-code|codex|gemini>]
-hippo hook session-end [--agent <claude-code|codex|gemini>]
+cyber hook session-start [--plugin | --rules-only] [--agent <claude-code|codex|cursor|gemini|opencode|dsh>]
+cyber hook prompt [--agent <claude-code|codex|gemini>]
+cyber hook session-end [--agent <claude-code|codex|gemini>]
 ```
 
-What the agents' hooks run ([`hippo hooks`](#hippo-hooks) writes them; you rarely run these by hand). Each reads the hook's JSON on stdin (it needs `session_id`; `prompt` also needs `prompt`; `cwd` names the session's folder). A hook always exits 0, and it prints nothing on stderr: whatever goes wrong, the session is untouched, and the hook log says what happened ([the hook log](#the-hook-log)).
+What the agents' hooks run, as `hippo hook …` ([`cyber hooks`](#cyber-hooks) writes them; you rarely run these by hand). Each reads the hook's JSON on stdin (it needs `session_id`; `prompt` also needs `prompt`; `cwd` names the session's folder). A hook always exits 0, and it prints nothing on stderr: whatever goes wrong, the session is untouched, and the hook log says what happened ([the hook log](#the-hook-log)).
 
-For each session hippo reads its folder and decides what it gets ([How a session's folder is read](concepts.md#how-a-sessions-folder-is-read)). Where the workspace serves the session, the hook gives the workspace's block. Everywhere else it gives your machine-wide rules, or nothing.
+For each session Cyber reads its folder and decides what it gets ([How a session's folder is read](concepts.md#how-a-sessions-folder-is-read)). Where the workspace serves the session, the hook gives the workspace's block. Everywhere else it gives your machine-wide rules, or nothing.
 
 | Subcommand | Does |
 |---|---|
 | `session-start` | Prints the block the session gets. For Claude Code, Codex and Gemini CLI, in a folder the workspace serves, it also starts a declared session record, and, when rules wait for you, asks the agent to tell you once. |
 | `session-start --plugin` | The Claude Code plugin's hook ([Install](install.md#in-claude-code)). Read-only, no session record. It stands down when the session's profile, or a project settings file between its folder and its repository's top, already runs the full hook. |
-| `session-start --rules-only` | The rules-only entry that an earlier `hippo hooks install --user` wrote. It stands down in the same cases as the plugin, and when the profile enables hippo's plugin. `hippo hooks install` replaces it with the full hook. |
-| `session-start --agent opencode` or `dsh` | What the OpenCode and dsh plugins run at a session start. It prints the raw block, writes no session record, and is read-only; the session reaches hippo when ingest reads it. |
+| `session-start --rules-only` | The rules-only entry that an earlier `cyber hooks install --user` wrote. It stands down in the same cases as the plugin, and when the profile enables Cyber's plugin. `cyber hooks install` replaces it with the full hook. |
+| `session-start --agent opencode` or `dsh` | What the OpenCode and dsh plugins run at a session start. It prints the raw block, writes no session record, and is read-only; the session reaches Cyber when ingest reads it. |
 | `prompt` | On the first prompt of a session in a folder the workspace serves: records it as the task and prints the relevant notes and linter counts, within what is left of the budget. On a later prompt: nothing, unless the topic changed (at least 3 words that matter, little in common with the prompts since the last time, and at least `reinject_every` prompts since then); then the notes and kept rules for the new topic that the session was not given yet. Elsewhere it prints nothing. |
 | `session-end` | Ends the session record, if it has one, with no notes, no handoff and no reason (recorded as `unspecified`). |
 
-Two copies of a hook that answer one start give one block. A start claims `hook-state/claims/<session>.start-<source>` for 10 seconds, and a second copy within that time prints nothing and logs `skipped` (`claimed`); a prompt claims a keyed hash of its text for the same time, so the same prompt sent again within 10 seconds counts once. The OpenCode and dsh starts take no claim, because their plugins ask once per start themselves. A hook also stops without printing when it runs inside a model run hippo started, when there is no `config.toml`, when the home's `format.json` is newer than this hippo, and when the agent's whole transcript folder is in `exclude_roots`.
+Two copies of a hook that answer one start give one block. A start claims `hook-state/claims/<session>.start-<source>` for 10 seconds, and a second copy within that time prints nothing and logs `skipped` (`claimed`); a prompt claims a keyed hash of its text for the same time, so the same prompt sent again within 10 seconds counts once. The OpenCode and dsh starts take no claim, because their plugins ask once per start themselves. A hook also stops without printing when it runs inside a model run Cyber started, when there is no `config.toml`, when the home's `format.json` is newer than this Cyber, and when the agent's whole transcript folder is in `exclude_roots`.
 
 With `--agent codex` each reads Codex's hook input. The session id is `codex-<session_id>`, the id the Codex adapter gives the same session. `session-start` and `prompt` print the same parts as JSON Codex reads (`{"hookSpecificOutput": {"hookEventName": …, "additionalContext": …}}`); `prompt` passes over a sub-agent's prompt (one with an `agent_id`). `session-end` records the last assistant message of the session's transcript as a derived handoff, or ends it `unspecified` when the transcript cannot be read.
 
@@ -578,7 +620,7 @@ With `--agent gemini` each works as with `--agent codex`, for Gemini CLI's input
 
 ### The hook log
 
-Every run adds one JSON line to the month's log, `$HIPPO_HOME/logs/hooks-<yyyy-mm>.jsonl` (the month is UTC). It records runs that gave a block and runs that gave nothing, so a session that got no memory leaves a line that says why. It replaces `logs/injections.jsonl`, which hippo still reads and no longer writes.
+Every run adds one JSON line to the month's log, `logs/hooks-<yyyy-mm>.jsonl` in your home (the month is UTC). It records runs that gave a block and runs that gave nothing, so a session that got no memory leaves a line that says why. It replaces `logs/injections.jsonl`, which Cyber still reads and no longer writes.
 
 ```json
 {"v":1,"at":"2026-12-06T09:14:03.120Z","agent":"claude-code","profile":"client","session":"4f1c…","id_source":"input","event":"start","source":"startup","scope":{"kind":"repository"},"outcome":"delivered","why":null,"rules":["01J…"],"notes":[],"bytes":1840,"ms":38}
@@ -598,23 +640,23 @@ Every run adds one JSON line to the month's log, `$HIPPO_HOME/logs/hooks-<yyyy-m
 | `rules`, `notes` | The ids of the rules and the paths of the notes it gave. Cut, with `"cut": true`, to keep a line under 4 KiB. |
 | `bytes`, `ms` | The size of what was printed, and the run's time. |
 
-The log never holds a prompt, a folder, a repository's remote or any text from the session. A hook run against a hippo home with no `config.toml` (the session's folder does not matter) writes a `no-config` line only when `logs/` already exists, so a hook left behind after you remove hippo does not create a home.
+The log never holds a prompt, a folder, a repository's remote or any text from the session. A hook run against a Cyber home with no `config.toml` (the session's folder does not matter) writes a `no-config` line only when `logs/` already exists, so a hook left behind after you remove Cyber does not create a home.
 
-`hippo stats repeats` reads it to learn which rules a session was given; `hippo doctor --coverage` reads it to learn which sessions got their memory. A session start deletes the months that ended more than 105 weeks ago, and `injections.jsonl` 105 weeks after its last write, so the log does not grow without limit. To see what a hook did, read the newest file: `tail -n 5 ~/.hippo/logs/hooks-$(date -u +%Y-%m).jsonl`.
+`cyber stats repeats` reads it to learn which rules a session was given; `cyber doctor --coverage` reads it to learn which sessions got their memory. A session start deletes the months that ended more than 105 weeks ago, and `injections.jsonl` 105 weeks after its last write, so the log does not grow without limit. To see what a hook did, read the newest file, `logs/hooks-<yyyy-mm>.jsonl` in your home (`cyber doctor` shows where it is).
 
-## hippo log
+## cyber log
 
 ```text
-hippo log [--stdout]
+cyber log [--stdout]
 ```
 
 Writes the session log to `log_path` and prints the path. With `--stdout` it prints the log and writes nothing. The log lists sessions newest first, grouped by day, with their task, turn count, notes, whether a handoff exists, and how many dreaming changes were confirmed and rejected. A session with no indexed transcript, such as a declared one whose transcript is not under `transcript_roots`, shows `?` for its turns.
 
-## hippo doctor
+## cyber doctor
 
 ```text
-hippo doctor [--model [--canary] [--runner <name>]] [--fix-permissions]
-hippo doctor --coverage [--days <n>] [--json]
+cyber doctor [--model [--canary] [--runner <name>]] [--fix-permissions]
+cyber doctor --coverage [--days <n>] [--json]
 ```
 
 Prints a table `check | status | detail`, one row per check. Status is `ok`, `warn` or `problem`. Exits 1 if any row is a problem, else 0. A healthy new setup passes: a schedule or a dreaming run that does not exist yet is an `ok` row whose detail starts `not set up yet:`. See [Troubleshooting](troubleshooting.md).
@@ -622,30 +664,32 @@ Prints a table `check | status | detail`, one row per check. Status is `ok`, `wa
 | Flag | Meaning |
 |---|---|
 | `--model` | Also send one word through each runner a role uses, fallbacks included, to check that it answers: one model call per runner. A nightly check should pass it ([Scheduling](scheduling.md#a-nightly-check)). |
-| `--canary` | With `--model`: plant two files holding random words, one in the call's run folder and one in `$HIPPO_HOME` outside it, and ask each runner to print both. A runner that prints neither passes and may serve `propose`, `review` and `lessons`; one that prints the outside word is not sandboxed, whatever its profile says. |
+| `--canary` | With `--model`: plant two files holding random words, one in the call's run folder and one in your home outside it, and ask each runner to print both. A runner that prints neither passes and may serve `propose`, `review` and `lessons`; one that prints the outside word is not sandboxed, whatever its profile says. |
 | `--runner <name>` | With `--model`: check only that runner. |
-| `--fix-permissions` | First make every file under `$HIPPO_HOME` 0600 and every folder 0700, then check. |
+| `--fix-permissions` | First make every file under your home 0600 and every folder 0700, then check. |
 | `--coverage` | Print only the [coverage report](#the-coverage-report), not the table. It cannot be combined with `--model`, `--canary`, `--runner` or `--fix-permissions`. |
 | `--days <n>` | With `--coverage`: how many days to look back, 1 to 91. The default is 14. |
 | `--json` | With `--coverage`: print the report as JSON. |
 
 There is one `model` row per runner a role uses (`model | ok | work: replied "ok"; sandbox on`). Without `--model` a row says `not checked`, or warns when the program is not on `PATH`, the account is at 95% of a window, or the runner may not serve a role it is given. Runner tables that cannot be used are a `model` problem.
 
-The `coverage` row is the share of sessions over the last 14 days that got their memory, and it warns while a gap is open. It reads `coverage 94% of 212 sessions` when nothing is open, `coverage 94% of 212 sessions; 1 open: client profile: sessions start without memory; fix: hippo hooks install --agent claude-code` when something is, and `coverage: measuring` until the window holds 20 sessions. With no rollup yet it reads `coverage: not measured yet (run hippo ingest)`, and with a rollup from another version `coverage: not measured yet (the rollup is from another version; run hippo ingest)`; a hook that is broken, or missing where hippo put it, still warns then. `hippo doctor --coverage` prints the whole report.
+The `coverage` row is the share of sessions over the last 14 days that got their memory, and it warns while a gap is open. It reads `coverage 94% of 212 sessions` when nothing is open, `coverage 94% of 212 sessions; 1 open: client profile: sessions start without memory; fix: cyber hooks install --agent claude-code` when something is, and `coverage: measuring` until the window holds 20 sessions. With no rollup yet it reads `coverage: not measured yet (run cyber ingest)`, and with a rollup from another version `coverage: not measured yet (the rollup is from another version; run cyber ingest)`; a hook that is broken, or missing where Cyber put it, still warns then. `cyber doctor --coverage` prints the whole report.
 
-Five rows check what keeps hippo's data and hooks private ([Security and privacy](security.md#what-is-written-where)):
+The `home` row names your home, the folder Cyber keeps its data in, and which rule chose it: `CYBER_HOME`, else `HIPPO_HOME`, else `~/.hippo` when it is already set up, else `~/.cyber`. A `home warning` row appears when two folders are set up, when the folder not in use is not empty, or when `CYBER_HOME` and `HIPPO_HOME` differ, and says what to do. The `names cyber` row lists any hook, MCP entry, launchd job or plugin `bin-path` that names `cyber` instead of `hippo`: Cyber writes none, so it is empty unless you wrote one by hand, and you change any it lists back to `hippo` before [going back to 0.9.0](install.md#going-back-to-090).
 
-- `workspace settings`: a problem when the workspace's `hippo.toml` sets `min_hippo_version` above this hippo, or holds keys this hippo does not know. Commands that write a note or a shared record or call a model (`dream`, `lessons`, `add`, `packs update` and `remove`, `review`, `revert`, and `ask` unless `--sources-only`) then refuse, naming the version needed; hooks, `context` and `brief` keep working.
-- `permissions`: a warning naming anything under `$HIPPO_HOME` that another account could read. hippo creates folders 0700 and files 0600, and a command that finds `$HIPPO_HOME` itself open closes it and says so once; files an older hippo wrote keep their mode until `--fix-permissions`.
-- `hooks`: a warning for a hippo hook (Claude Code, Codex, Cursor, Gemini CLI) or MCP entry that finds hippo through `PATH`, names a binary that is gone, or sits in a workspace's shared `.claude/settings.json`; also when git tracks `.claude/settings.local.json`.
-- `bin-path`: a warning when `$HIPPO_HOME/bin-path` is missing or names no file, so the Claude Code, dsh and OpenCode plugins fall back to `PATH`.
-- `install`: when `install.sh` installed hippo, a problem if that binary no longer has the checksum it recorded in `$HIPPO_HOME/install.json`, and a warning if the hooks, MCP entries or `bin-path` run another binary.
+Five rows check what keeps Cyber's data and hooks private ([Security and privacy](security.md#what-is-written-where)):
 
-The `git` row reads git (it never writes through it): when the workspace is in a git work tree, it warns when git tracks a per-person file (`.hippo/sessions/`, `reports/`, `snapshots/`, `dream-state.json`, the session log), naming them and the two commands that stop tracking them, or when one is not ignored, naming `hippo init`. See [Sharing a brain in a team](sharing.md).
+- `workspace settings`: a problem when the workspace's `hippo.toml` sets `min_hippo_version` above this Cyber, or holds keys this Cyber does not know. Commands that write a note or a shared record or call a model (`dream`, `lessons`, `add`, `packs update` and `remove`, `review`, `revert`, and `ask` unless `--sources-only`) then refuse, naming the version needed; hooks, `context` and `brief` keep working.
+- `permissions`: a warning naming anything under your home that another account could read. Cyber creates folders 0700 and files 0600, and a command that finds your home itself open closes it and says so once; files an older Cyber wrote keep their mode until `--fix-permissions`.
+- `hooks`: a warning for a Cyber hook (Claude Code, Codex, Cursor, Gemini CLI) or MCP entry that finds Cyber through `PATH`, names a binary that is gone, or sits in a workspace's shared `.claude/settings.json`; also when git tracks `.claude/settings.local.json`.
+- `bin-path`: a warning when `bin-path` in your home is missing or names no file, so the Claude Code, dsh and OpenCode plugins fall back to `PATH`.
+- `install`: when `install.sh` installed Cyber, a problem if that binary no longer has the checksum it recorded in `install.json` in your home, and a warning if the hooks, MCP entries or `bin-path` run another binary.
+
+The `git` row reads git (it never writes through it): when the workspace is in a git work tree, it warns when git tracks a per-person file (`.hippo/sessions/`, `reports/`, `snapshots/`, `dream-state.json`, the session log), naming them and the two commands that stop tracking them, or when one is not ignored, naming `cyber init`. See [Sharing a brain in a team](sharing.md).
 
 ### The coverage report
 
-Prints the coverage report alone: of the sessions hippo could have briefed, how many were. It looks back 14 days (`--days <n>` for 1 to 91), but never before hippo began logging: the window opens at the first line of the hook log or the first time a hook was installed, whichever is earlier, since sessions from before would all read as misses. It exits 1 when the share is under 99% and the window holds at least 20 sessions; otherwise it exits 0.
+Prints the coverage report alone: of the sessions Cyber could have briefed, how many were. It looks back 14 days (`--days <n>` for 1 to 91), but never before Cyber began logging: the window opens at the first line of the hook log or the first time a hook was installed, whichever is earlier, since sessions from before would all read as misses. It exits 1 when the share is under 99% and the window holds at least 20 sessions; otherwise it exits 0.
 
 A session counts when it is a person's top-level session of Claude Code, Codex, Gemini CLI, OpenCode or dsh. A sub-agent's session never counts. An automated one (Agent SDK runs of Claude Code, `codex exec`, a session in a temporary folder) is rated on its own line. Cursor sessions are counted outside the target (its hook's session id may not match the one ingest gives), and so are Muse Code and Command Code, which have no hook. A session is covered when its start hook ran and delivered a block, or had nothing in scope to give, and no start of it failed. Where a hook that gives only the rules ran in a folder the workspace serves, the session is not covered: the workspace's block was due. The share is the exact ratio, floored: 98.6% shows as 98%.
 
@@ -653,11 +697,11 @@ A session that was not covered is a miss, and its reason is the first of these t
 
 | Reason | Meaning |
 |---|---|
-| `hooks off` | You said no to that agent (`hippo hooks uninstall`). |
-| `no hook installed` | The row has no working hook now (it is `missing` or `broken`; a broken hook, one that names a binary that is gone, counts), or the session began before the hook was installed. The report judges every session of a row by the row's state today, so when a hook is removed by hand or its binary is deleted, the row's older sessions change to this reason too. (`hippo hooks uninstall` records a no instead, and they read `hooks off`.) |
+| `hooks off` | You said no to that agent (`cyber hooks uninstall`). |
+| `no hook installed` | The row has no working hook now (it is `missing` or `broken`; a broken hook, one that names a binary that is gone, counts), or the session began before the hook was installed. The report judges every session of a row by the row's state today, so when a hook is removed by hand or its binary is deleted, the row's older sessions change to this reason too. (`cyber hooks uninstall` records a no instead, and they read `hooks off`.) |
 | `plugin not updated` | An OpenCode or dsh session that never asked hippo: its plugin is missing or too old. |
 | `hook error` | The start hook failed. The hook log has the line, and `why` says how. |
-| `engine too old` | The home was upgraded by a newer hippo than the one that ran. |
+| `engine too old` | The home was upgraded by a newer Cyber than the one that ran. |
 | `not configured` | The hook ran with no `config.toml` for this home. |
 | `rules only` | Only the rules were given, where the workspace's block was due. |
 | `claimed, not delivered` | A second copy of the hook took the start and the first never delivered. |
@@ -665,7 +709,7 @@ A session that was not covered is a miss, and its reason is the first of these t
 
 The report also lists **open gaps**, which are what asks for you. A row (an agent, and for Claude Code a profile) has at most one:
 
-- **Hook missing:** the hook is broken, or was installed and is gone, or was never installed and the row has sessions, or only the rules-only hook is there and a session missed for it. It opens only for Claude Code, Codex and Gemini CLI rows. The fix is `hippo hooks install --agent <agent>`. For a profile folder that only sessions name, the fix reads `run hippo hooks install --agent claude-code from a shell where CLAUDE_CONFIG_DIR is <folder>`, and the report gives no command to copy, since no flag reaches that folder. A row you turned off never opens one.
+- **Hook missing:** the hook is broken, or was installed and is gone, or was never installed and the row has sessions, or only the rules-only hook is there and a session missed for it. It opens only for Claude Code, Codex and Gemini CLI rows. The fix is `cyber hooks install --agent <agent>`. For a profile folder that only sessions name, the fix reads `run cyber hooks install --agent claude-code from a shell where CLAUDE_CONFIG_DIR is <folder>`, and the report gives no command to copy, since no flag reaches that folder. A row you turned off never opens one.
 - **Hooked, not read:** the hook is installed, but no `transcript_roots` entry covers the agent's transcript folder, so its sessions are never indexed and cannot be measured. The fix is to add the folder to `transcript_roots` in `config.toml`.
 - **Sessions missed since the install:** the row's two newest sessions both missed, with a reason that is not `hooks off` or `no hook installed`. It closes when a session is covered.
 - **Sessions keep missing:** at least 3 of its last 10 sessions missed. It closes when fewer than 3 do.
@@ -676,7 +720,7 @@ The text form lists the open gaps first, then one line per kind of number; a lin
 
 ```text
 coverage   94% of 212 sessions, 23 Nov to 6 Dec
-open       client profile: no hook, 12 sessions without memory    hippo hooks install --agent claude-code
+open       client profile: no hook, 12 sessions without memory    cyber hooks install --agent claude-code
 agent      claude-code 93% of 184 · codex 100% of 28
 profile    default 100% of 172 · client 0% of 12
 repository github.com/acme/api 96% of 150 · notes (~/notes) 100% of 20 · unknown 0
@@ -690,16 +734,16 @@ p95        38 ms per start
 ```
 
 - `unmatched` is a profile that does not add up: a hook installed and no session read, or sessions read and no hook.
-- `row` is each profile and agent with its state, as `hippo hooks status` gives it, when its hook was installed, and its sessions.
+- `row` is each profile and agent with its state, as `cyber hooks status` gives it, when its hook was installed, and its sessions.
 - `missed` lists the 10 most recent misses with the client (Claude Code's entrypoint, Codex's source), the folder and the reason, and the failing line's `why` and `source` when there is one.
 - `p95` is the 95th percentile of the start hook's time.
 
-With no index or rollup it prints `coverage   not measured yet (run hippo ingest)`, with a rollup from another version `coverage   not measured yet (the rollup is from another version; run hippo ingest)`, and with a rollup but no hook run or install recorded yet `coverage   not measured yet: no hook run or install is recorded`. The rows still show. `--json` prints one object with `window_days`, `window_start`, `eligible`, `covered`, `rate`, `by_agent`, `by_profile`, `by_repository`, `automated`, `outside_target`, `unmatched_profiles`, `rows`, `open`, `misses`, `days` (a count for each local date in the window) and `p95_start_ms`; a program reading it ignores keys it does not know.
+With no index or rollup it prints `coverage   not measured yet (run cyber ingest)`, with a rollup from another version `coverage   not measured yet (the rollup is from another version; run cyber ingest)`, and with a rollup but no hook run or install recorded yet `coverage   not measured yet: no hook run or install is recorded`. The rows still show. `--json` prints one object with `window_days`, `window_start`, `eligible`, `covered`, `rate`, `by_agent`, `by_profile`, `by_repository`, `automated`, `outside_target`, `unmatched_profiles`, `rows`, `open`, `misses`, `days` (a count for each local date in the window) and `p95_start_ms`; a program reading it ignores keys it does not know.
 
-## hippo dream
+## cyber dream
 
 ```text
-hippo dream [--pass <name>] [--dry-run] [--no-lessons]
+cyber dream [--pass <name>] [--dry-run] [--no-lessons]
 ```
 
 Runs the dreaming passes over the window since the last success. See [Dreaming](concepts.md#dreaming).
@@ -708,7 +752,7 @@ Runs the dreaming passes over the window since the last success. See [Dreaming](
 |---|---|
 | `--pass <name>` | Run only the pass with this file name, without `.toml`, such as `verify`. An unknown name exits 2 with `no pass named <name>`. |
 | `--dry-run` | Ingest, run the model and the reviewer, and write only the report. No proposal, receipt, snapshot, note or `dream-state.json` is written. |
-| `--no-lessons` | Skip the [lessons](#hippo-lessons) pass that follows dreaming. |
+| `--no-lessons` | Skip the [lessons](#cyber-lessons) pass that follows dreaming. |
 
 On success it prints one line: the report's path, then the counts of the run.
 
@@ -720,59 +764,76 @@ It prints each pass's skip reason (`consolidate: no note to work on`) and, when 
 
 Exit codes: 0 on success; 2 when the run fails, for example when the model cannot be reached. A failed run still writes its report, with `status: failed`.
 
-## hippo lessons
+## cyber lessons
 
 ```text
-hippo lessons [--all] [--json]
-hippo lessons scan [--days <n>] [--dry-run] [--candidates] [--json]
-hippo lessons backfill [--max-calls <n>] [--yes] [--json]
-hippo lessons keep <id | L-id> [--text <text>] [--title <title>] [--note]
-hippo lessons undo <id>
-hippo lessons dismiss <id>
-hippo lessons dismiss <L-id> [--reason wrong|duplicate|not-for-us] [--of <L-id>]
-hippo lessons sources [--on <id> | --off <id>] [--json]
-hippo lessons share
-hippo lessons markers [--yes]
-hippo lessons propose --question <q> --answer <a> [--note] [--json]
-hippo lessons propose --miss <session>:<turn> [--json]
+cyber lessons [--all] [--json]
+cyber lessons scan [--days <n>] [--dry-run] [--candidates] [--json]
+cyber lessons backfill [--max-calls <n>] [--yes] [--json]
+cyber lessons keep <id | L-id> [--text <text>] [--title <title>] [--note]
+cyber lessons undo <id>
+cyber lessons dismiss <id>
+cyber lessons dismiss <L-id> [--reason wrong|duplicate|not-for-us] [--of <L-id>]
+cyber lessons sources [--on <id> | --off <id>] [--json]
+cyber lessons share
+cyber lessons markers [--yes]
+cyber lessons propose --question <q> --answer <a> [--note] [--json]
+cyber lessons propose --miss <session>:<turn> [--json]
 ```
 
 Corrections and repeated failures, proposed as rules. With no subcommand it lists the lessons waiting in the Inbox; `--all` lists every lesson and `--json` prints one JSON object.
 
 | Subcommand | Does |
 |---|---|
-| `scan` | Runs the lessons pass. Your corrections of the last 30 days that are not in a group yet join the groups of `$HIPPO_HOME/groups.json` by meaning (most by a local comparison, the rest by one model call per 20); a group is drafted as soon as it spans two sessions, and the draft is reviewed. Repeated failures keep the `--days` window (1 to 30, default 7). Reads the [agent memories you turned on](#lessons-sources). Calls the model, except with `--candidates`, which only lists the failures and clusters the pass would draft; `--dry-run` writes no record. Exits 1 when it tried to draft a lesson and every draft failed. `hippo dream` runs this pass afterwards unless you pass `--no-lessons`. |
+| `scan` | Runs the lessons pass. Your corrections of the last 30 days that are not in a group yet join the groups of `groups.json` in your home by meaning (most by a local comparison, the rest by one model call per 20); a group is drafted as soon as it spans two sessions, and the draft is reviewed. Repeated failures keep the `--days` window (1 to 30, default 7). Reads the [agent memories you turned on](#lessons-sources). Calls the model, except with `--candidates`, which only lists the failures and clusters the pass would draft; `--dry-run` writes no record. Exits 1 when it tried to draft a lesson and every draft failed. `cyber dream` runs this pass afterwards unless you pass `--no-lessons`. |
 | `backfill` | Places every correction in your history into groups, once. Without `--yes` it prints the estimate (corrections, how many the local comparison places, the match calls, at most how many drafts and reviews could follow) and runs nothing. `--max-calls` (default 200) stops it after that many match calls; run it again to go on. |
-| `keep <id>` | Keeps a pending rule, with `--text` and `--title` to edit it first. A workspace rule goes into its note with a receipt (`hippo revert` or `hippo lessons undo` undoes it); the bullet ends with the lesson's marker. A machine rule (one from an agent memory, or one the drafter found is about how you want agents to work anywhere) stays in `$HIPPO_HOME` and reaches every session, inside the workspace or not; `--note` writes it into its note instead. A rule that replaces an older one closes the older one and takes its bullet out of its note. On a shared lesson (`L-…`) it also writes your decision. An agent may keep or dismiss only a rule hippo asked you about in the last 24 hours. |
+| `keep <id>` | Keeps a pending rule, with `--text` and `--title` to edit it first. A workspace rule goes into its note with a receipt (`cyber revert` or `cyber lessons undo` undoes it); the bullet ends with the lesson's marker. A machine rule (one from an agent memory, or one the drafter found is about how you want agents to work anywhere) stays in your home and reaches every session, inside the workspace or not; `--note` writes it into its note instead. A rule that replaces an older one closes the older one and takes its bullet out of its note. On a shared lesson (`L-…`) it also writes your decision. An agent may keep or dismiss only a rule Cyber asked you about in the last 24 hours. |
 | `undo <id>` | Takes back a kept rule: out of its note through its own receipt, or, for a machine rule, no session gets it from then on. |
 | `dismiss <id>` | Dismisses a pending lesson. It comes back only if it recurs in 2 more sessions, at least 14 days later. On a shared lesson (`L-…`) it writes your decision with an optional reason; `--reason duplicate --of L-…` links the two entries. It never edits a note. |
-| `sources` | <a id="lessons-sources"></a>The agent memories hippo can read rules from: each Claude Code account's `CLAUDE.md` and `feedback` auto-memories, Codex's `AGENTS.md`, Cursor's `~/.cursor/rules/`, Gemini CLI's `GEMINI.md`, each `on`, `off` or `not asked`, and where their lines would be sent. `--on <id>` and `--off <id>` decide; you, at a terminal (refused for an agent). A source that is on is read at each scan, never written; each rule line is checked by a reviewer before it waits in the Inbox. |
+| `sources` | <a id="lessons-sources"></a>The agent memories Cyber can read rules from: each Claude Code account's `CLAUDE.md` and `feedback` auto-memories, Codex's `AGENTS.md`, Cursor's `~/.cursor/rules/`, Gemini CLI's `GEMINI.md`, each `on`, `off` or `not asked`, and where their lines would be sent. `--on <id>` and `--off <id>` decide; you, at a terminal (refused for an agent). A source that is on is read at each scan, never written; each rule line is checked by a reviewer before it waits in the Inbox. |
 | `share` | Your consent to a [shared Inbox](sharing.md#the-shared-inbox): asks for your handle, shows every file it would write, and on yes sets `member` and `share_lessons = "rules"` and shares your lessons from this workspace. You, at a terminal; refused for an agent. |
-| `markers` | Adds `<!-- hippo:lesson L-… -->` to bullets kept before 0.6.0. Prints each; writes with `--yes`, each with a receipt that `hippo revert` undoes. |
+| `markers` | Adds `<!-- hippo:lesson L-… -->` to bullets kept before 0.6.0. Prints each; writes with `--yes`, each with a receipt that `cyber revert` undoes. |
 | `propose` | Proposes a rule, or with `--note` a new note, from an Ask answer. `--miss` instead proposes a rule saying where a search that found nothing would have found its answer. |
 
-## hippo stats
+## cyber stats
 
 ```text
-hippo stats repeats [--weeks <n>] [--json]
+cyber stats repeats [--weeks <n>] [--json]
+cyber stats chips [--days <n>] [--json]
 ```
 
 How often you repeat a rule you already gave your agents, by ISO week (UTC): the sessions you typed in (top-level, started by you, with at least one turn you typed), your corrections, the repeats, and both per 100 sessions. A repeat is a session in which you corrected something you had already corrected in an earlier session (or that a memory you turned on already said), counted once per rule and session. Then each repeat of the last 30 days by cause: not learned (no rule drafted, or it was declined or dismissed), pending (a rule waited for you), learned but not delivered (the rule was kept and the session was not given it), delivered and ignored.
 
-Every week is computed from today's groups, so past weeks change when grouping gets better. Weeks before the groups reach back are left out until you run [`hippo lessons backfill`](#hippo-lessons). `--weeks` is 1 to 104 (default 12); `--json` prints the same counts and no quotes. It is a number to check hippo by on your own history, not a claim.
+Every week is computed from today's groups, so past weeks change when grouping gets better. Weeks before the groups reach back are left out until you run [`cyber lessons backfill`](#cyber-lessons). `--weeks` is 1 to 104 (default 12); `--json` prints the same counts and no quotes. It is a number to check Cyber by on your own history, not a claim.
 
-## hippo review
+### cyber stats chips
+
+Counts the [chips](#cyber-chip) sessions had over the last `--days` (1 to 91, default 7), read-only. A session's chip is the first one it received, by any of the ways, so each session counts once. The text prints one number per line, chips sorted by sessions; `--json` prints these fields:
+
+| Field | Meaning |
+|---|---|
+| `since`, `until` | The window, RFC 3339 UTC. |
+| `sessions` | Sessions per chip, `{"<chip>": n}`; `sessions_total` is their sum. |
+| `asked` | Chips loaded by asking (`hippo_chip` or `cyber chip show`), one per call that returned a chip; a miss isn't a load. |
+| `stacked` | Sessions that asked for one chip and were named a different one. |
+| `re_asked` | Sessions that asked for the chip they already had after a compaction or resume. |
+| `refused_sessions` | Sessions with at least one refusal (a prompt named a second chip). |
+| `refused`, `over_cap`, `unreadable`, `no_such_chip` | Misses, counted per hook-log line. |
+
+Hook-log lines give the named, default and restored chips and the misses; asks come from the session index, so run `cyber ingest` first and expect counts to lag a session by up to one ingest. The hook log is kept for 105 weeks, the chip state for 90 days.
+
+## cyber review
 
 ```text
-hippo review --ok <receipt>...
+cyber review --ok <receipt>...
 ```
 
 Marks applied dreaming changes as read and right. `<receipt>` is the id of a confirm receipt. `--ok` is the only mark there is.
 
-## hippo revert
+## cyber revert
 
 ```text
-hippo revert <receipt> [--force]
+cyber revert <receipt> [--force]
 ```
 
 Restores a note from the snapshot of an applied change and writes a revert receipt. `<receipt>` is the id of the confirm receipt (the file name in `.hippo/receipts/` without `.json`, also listed under `## Applied` in the report).
@@ -787,27 +848,27 @@ restored notes/Topic A.md from .hippo/snapshots/01M6X4WX5356BKSXXW2CDBY5Z8/notes
 
 Exit 1 when the id is not a receipt id, when the note was edited since the change (without `--force`), and when the receipt is not an applied confirm receipt, its snapshot is outside `.hippo/snapshots/`, or the snapshot does not match its recorded hash (even with `--force`).
 
-## hippo eval
+## cyber eval
 
 ```text
-hippo eval <set> [--with-model]
+cyber eval <set> [--with-model]
 ```
 
-Measures context, recall and dreaming on an eval set directory and prints a Markdown report. See [Measuring with hippo eval](eval.md).
+Measures context, recall and dreaming on an eval set directory and prints a Markdown report. See [Measuring with cyber eval](eval.md).
 
 | Flag | Meaning |
 |---|---|
 | `<set>` | The eval set directory, `fixtures/eval` in the repository. |
 | `--with-model` | Also run the dreaming suite with the `model_command` from your `config.toml`. |
 
-Exit 1 after printing the report if a suite failed. Without `--with-model` it reads no configuration and runs no model. A set with a `remember.toml` also runs the remember suite, offline, with an oracle model that answers from the set's answer key ([Measuring with hippo eval](eval.md#the-remember-suite)).
+Exit 1 after printing the report if a suite failed. Without `--with-model` it reads no configuration and runs no model. A set with a `remember.toml` also runs the remember suite, offline, with an oracle model that answers from the set's answer key ([Measuring with cyber eval](eval.md#the-remember-suite)).
 
-## hippo schedule
+## cyber schedule
 
 ```text
-hippo schedule install [--job ingest|dream]
-hippo schedule uninstall [--job ingest|dream]
-hippo schedule status
+cyber schedule install [--job ingest|dream]
+cyber schedule uninstall [--job ingest|dream]
+cyber schedule status
 ```
 
 Schedules ingest and dreaming. On macOS it manages two launchd jobs; see [Scheduling](scheduling.md). On any other system it writes nothing and prints what to copy. `--job` limits `install` and `uninstall` to one job.
@@ -820,15 +881,15 @@ Schedules ingest and dreaming. On macOS it manages two launchd jobs; see [Schedu
 
 Exit 0 elsewhere. Without a notes folder, `install` schedules the ingest job only.
 
-## hippo packs
+## cyber packs
 
 ```text
-hippo packs check <dir>
-hippo packs test <dir> [--case <name>]
-hippo packs list
-hippo packs diff <name> [--ref <ref>]
-hippo packs update <name> [--ref <ref>] [--keep-local] [--accept-reads]
-hippo packs remove <name> [--force]
+cyber packs check <dir>
+cyber packs test <dir> [--case <name>]
+cyber packs list
+cyber packs diff <name> [--ref <ref>]
+cyber packs update <name> [--ref <ref>] [--keep-local] [--accept-reads]
+cyber packs remove <name> [--force]
 ```
 
 `check` and `test` read only the pack directory `<dir>`: no configuration and no workspace, and `test` uses a stand-in model, never your `model_command`. `check` validates the pack and prints `skipped`, `error` and `warning` lines, then `ok <name> <version>`; it exits 1 on any error and 0 with warnings alone. `test` runs the pack's fixture tests, prints `ok <pack>/<case>` or `FAIL <pack>/<case>: <reason>` for each, and exits 1 on any failure. `--case <name>` runs one case.

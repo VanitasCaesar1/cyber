@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { realpathSync } from 'node:fs'
+import { mkdirSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, test } from 'node:test'
 import { readConfig } from '../src/config.ts'
 import { setup } from '../src/index.ts'
-import { dayArgs, renderAsk, utcOffset } from '../src/tools.ts'
+import { chipArgs, dayArgs, renderAsk, utcOffset } from '../src/tools.ts'
 import { cleanup, fakeContext, useFakeHippo } from './helpers.ts'
 
 let scratch: string[] = []
@@ -13,9 +14,11 @@ afterEach(() => {
   scratch = []
 })
 
-async function tools(options: Record<string, unknown> = {}, env: Record<string, string> = {}) {
+/** The plugin set up with the fake hippo; `chips` makes the chips folder of the fake home. */
+async function tools(options: Record<string, unknown> = {}, env: Record<string, string> = {}, chips = false) {
   const fake = useFakeHippo(env)
   scratch.push(fake.dir)
+  if (chips) mkdirSync(join(fake.dir, 'hippo-home', 'chips'), { recursive: true })
   const ctx = fakeContext(options)
   const warnings: string[] = []
   await setup(ctx, message => warnings.push(message))
@@ -144,24 +147,91 @@ test('the options fill defaults; a wrong or unknown one is reported and its defa
   assert.equal(ctx.tools_.length, 2)
 })
 
-test('hippo runs by the path in $HIPPO_HOME/bin-path, else from PATH', async () => {
+test('hippo runs by the path in the home\'s bin-path, else from PATH (hippo, then cyber)', async () => {
   const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')
   const { join } = await import('node:path')
   const { resolveCommand } = await import('../src/hippo.ts')
   const home = mkdtempSync(join(tmpdir(), 'hippo-bin-path-'))
   scratch.push(home)
-  const env = { HIPPO_HOME: join(home, 'h') }
-  assert.equal(resolveCommand('hippo', env), 'hippo')
+  const env = { HIPPO_HOME: join(home, 'h'), PATH: join(home, 'none') }
+  assert.equal(resolveCommand('hippo', env, home), 'hippo')
   mkdirSync(env.HIPPO_HOME)
   const bin = join(home, 'hippo-binary')
   writeFileSync(bin, '#!/bin/sh\n')
   writeFileSync(join(env.HIPPO_HOME, 'bin-path'), `${bin}\n`)
-  assert.equal(resolveCommand('hippo', env), bin)
+  assert.equal(resolveCommand('hippo', env, home), bin)
   // A configured command is used as given; a relative or missing path falls back.
-  assert.equal(resolveCommand('/opt/other/hippo', env), '/opt/other/hippo')
+  assert.equal(resolveCommand('/opt/other/hippo', env, home), '/opt/other/hippo')
   writeFileSync(join(env.HIPPO_HOME, 'bin-path'), 'relative/hippo\n')
-  assert.equal(resolveCommand('hippo', env), 'hippo')
+  assert.equal(resolveCommand('hippo', env, home), 'hippo')
   writeFileSync(join(env.HIPPO_HOME, 'bin-path'), join(home, 'gone'))
-  assert.equal(resolveCommand('hippo', env), 'hippo')
+  assert.equal(resolveCommand('hippo', env, home), 'hippo')
+  // Without a bin-path, `hippo` is looked up first and `cyber` second, on PATH,
+  // then in ~/.local/bin and ~/.cargo/bin.
+  const { chmodSync } = await import('node:fs')
+  const place = (dir: string, name: string) => {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, name), '#!/bin/sh\n')
+    chmodSync(join(dir, name), 0o755)
+  }
+  const onlyPath = { PATH: join(home, 'bin') }
+  place(join(home, 'bin'), 'cyber')
+  assert.equal(resolveCommand('hippo', onlyPath, home), 'cyber')
+  place(join(home, '.cargo', 'bin'), 'hippo')
+  assert.equal(resolveCommand('hippo', onlyPath, home), 'hippo', 'a hippo in ~/.cargo/bin beats a cyber on PATH')
+  assert.equal(resolveCommand('/opt/other/hippo', onlyPath, home), '/opt/other/hippo')
+})
+
+test('hippo_chip is added only while the chips folder exists, in the same single transform', async () => {
+  const off = await tools()
+  assert.deepEqual(off.ctx.tools_.map(t => t.name), ['hippo_ask', 'hippo_day'])
+  const on = await tools({}, {}, true)
+  assert.equal(on.ctx.transforms, 1)
+  assert.deepEqual(on.ctx.tools_.map(t => t.name), ['hippo_ask', 'hippo_day', 'hippo_chip'])
+  const chip = on.ctx.tools_[2]
+  assert.deepEqual(chip?.input, {
+    type: 'object',
+    properties: { name: { type: 'string', description: "The chip's name, as the chip menu gives it" } },
+    required: ['name'],
+    additionalProperties: false,
+  })
+  assert.deepEqual(chip?.options, { codemode: false })
+  assert.match(chip?.description ?? '', /^Returns one of the person's chips: their own instructions for a kind of work, to follow for the rest of the session\./)
+  // A file is not a folder: chips are off.
+  const fake = useFakeHippo()
+  scratch.push(fake.dir)
+  mkdirSync(join(fake.dir, 'hippo-home'))
+  const { writeFileSync } = await import('node:fs')
+  writeFileSync(join(fake.dir, 'hippo-home', 'chips'), 'x')
+  const file = fakeContext()
+  await setup(file, () => {})
+  assert.equal(file.tools_.some(t => t.name === 'hippo_chip'), false)
+  // `tools: false` turns every tool off, this one too.
+  const none = await tools({ tools: false }, {}, true)
+  assert.deepEqual(none.ctx.tools_, [])
+})
+
+test('hippo_chip runs hippo chip show in the home folder and returns what hippo prints', async () => {
+  const CHIP = 'hippo chip: craft\n\n# Craft\n\nRun the linter.'
+  const { call, calls, cwd } = await tools({}, { FAKE_HIPPO_CHIP: CHIP }, true)
+  assert.equal(await call('hippo_chip', { name: ' craft ' }), `${CHIP}\n`)
+  assert.deepEqual(calls(), [[cwd, 'chip', 'show', '--', 'craft']])
+  // A name that is no chip: hippo's own line comes back as the answer.
+  const none = await tools({}, {}, true)
+  assert.equal(await none.call('hippo_chip', { name: 'nope' }), 'hippo: no chip named nope.\n')
+})
+
+test('hippo_chip refuses bad arguments before running hippo, and keeps a dashed name a name', async () => {
+  const { call, calls } = await tools({}, {}, true)
+  for (const bad of [undefined, {}, { name: '' }, { name: '  ' }, { name: 3 }, { name: 'a', other: 1 }, { name: 'x'.repeat(201) }, 'craft']) {
+    await assert.rejects(call('hippo_chip', bad), /name must be|unknown argument|arguments must be an object/, JSON.stringify(bad))
+  }
+  assert.deepEqual(calls(), [])
+  assert.deepEqual(chipArgs({ name: '--help' }), ['chip', 'show', '--', '--help'])
+})
+
+test('hippo_chip fails with what to do when hippo is missing', async () => {
+  const missing = await tools({ command: 'hippo-is-not-installed-here' }, {}, true)
+  await assert.rejects(missing.call('hippo_chip', { name: 'craft' }), /hippo is not installed/)
 })

@@ -14,6 +14,7 @@ use serde::Deserialize;
 use super::{row, sample, Check, Status};
 use crate::config::Workspace;
 use crate::hooks::{self, Agent};
+use crate::names;
 use crate::perms;
 use crate::util::{hex, sha256};
 
@@ -87,17 +88,18 @@ pub fn mcp_files(home: &Path) -> Vec<PathBuf> {
     ]
 }
 
-/// The `command` of the `hippo` server in each MCP client file of `files`
-/// that has one, with its file.
+/// The `command` of the `hippo` (or `cyber`) server in each MCP client file
+/// of `files` that has one, with its file.
 pub fn mcp_commands(files: &[PathBuf]) -> Vec<(PathBuf, String)> {
     files
         .iter()
         .filter_map(|file| {
             let text = fs::read_to_string(file).ok()?;
             let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-            let server = ["mcpServers", "context_servers"]
-                .iter()
-                .find_map(|key| value.get(key)?.get("hippo"))?;
+            let server = ["mcpServers", "context_servers"].iter().find_map(|key| {
+                let servers = value.get(key)?;
+                names::PROGRAMS.iter().find_map(|name| servers.get(name))
+            })?;
             let command = server.get("command")?.as_str()?;
             Some((file.clone(), command.to_owned()))
         })
@@ -411,6 +413,81 @@ pub fn hooks_check(
 }
 
 /// `bin-path`: the file the plugins read to run hippo by its path.
+/// The `names cyber` row (`docs/designs/rename.md`, Rollback, step 1):
+/// every hook entry, MCP entry, launchd job and the plugins' `bin-path` that
+/// runs a binary named `cyber`. 1.0 writes none, so the list is empty unless
+/// a person wrote one; 0.9.0 has no `cyber`, so each is changed back to
+/// `hippo` before a rollback.
+pub fn names_cyber_check(
+    home: &Path,
+    hook_files: &[(PathBuf, Agent)],
+    mcp: &[PathBuf],
+    launch_agents: Option<&Path>,
+) -> Check {
+    let mut found: Vec<String> = Vec::new();
+    for hook in hook_commands(hook_files) {
+        let named = hooks::command_program(&hook.command)
+            .is_some_and(|program| names::is_second_program_path(&program));
+        let line = format!("hook in {}", hook.file.display());
+        if named && !found.contains(&line) {
+            found.push(line);
+        }
+    }
+    for (file, command) in mcp_commands(mcp) {
+        if names::is_second_program_path(&command) {
+            found.push(format!("MCP entry in {}", file.display()));
+        }
+    }
+    if let Some(dir) = launch_agents {
+        let mut plists: Vec<PathBuf> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("dev.hippo.") && n.ends_with(".plist"))
+            })
+            .collect();
+        plists.sort();
+        for plist in plists {
+            let program = fs::read_to_string(&plist).ok().and_then(|text| {
+                let after = &text[text.find("<key>ProgramArguments</key>")?..];
+                let start = after.find("<string>")? + "<string>".len();
+                let end = start + after[start..].find("</string>")?;
+                Some(after[start..end].to_owned())
+            });
+            if program.is_some_and(|p| names::is_second_program_path(&p)) {
+                found.push(format!("launchd job {}", plist.display()));
+            }
+        }
+    }
+    if let Some(path) = hooks::read_bin_path(home) {
+        if names::is_second_program_path(&path.to_string_lossy()) {
+            found.push(format!(
+                "plugin bin-path {}",
+                hooks::bin_path_file(home).display()
+            ));
+        }
+    }
+    if found.is_empty() {
+        return row(
+            "names cyber",
+            Status::Ok,
+            "nothing runs a binary named cyber",
+        );
+    }
+    row(
+        "names cyber",
+        Status::Warn,
+        format!(
+            "these run a binary named cyber, which 0.9.0 does not have; change each back to hippo before going back to 0.9.0: {}",
+            found.join("; ")
+        ),
+    )
+}
+
 pub fn bin_path_check(home: &Path) -> Check {
     let file = hooks::bin_path_file(home);
     match hooks::read_bin_path(home) {
@@ -702,5 +779,28 @@ mod tests {
         fs::write(&bin, "x").unwrap();
         hooks::write_bin_path(&home, &bin).unwrap();
         assert_eq!(bin_path_check(&home).status, Status::Ok);
+    }
+
+    #[test]
+    fn the_mcp_server_is_found_under_either_name() {
+        let dir = tempfile::tempdir().unwrap();
+        for (i, name) in names::PROGRAMS.iter().enumerate() {
+            for key in ["mcpServers", "context_servers"] {
+                let file = dir.path().join(format!("{i}-{key}.json"));
+                fs::write(
+                    &file,
+                    format!(r#"{{"{key}": {{"{name}": {{"command": "/opt/bin/{name}"}}, "other": {{"command": "x"}}}}}}"#),
+                )
+                .unwrap();
+                assert_eq!(
+                    mcp_commands(std::slice::from_ref(&file)),
+                    [(file, format!("/opt/bin/{name}"))],
+                    "{key} {name}"
+                );
+            }
+        }
+        let none = dir.path().join("none.json");
+        fs::write(&none, r#"{"mcpServers": {"other": {"command": "x"}}}"#).unwrap();
+        assert!(mcp_commands(&[none]).is_empty());
     }
 }

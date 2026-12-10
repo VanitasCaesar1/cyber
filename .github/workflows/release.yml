@@ -1,17 +1,25 @@
 name: release
 
 # On a pushed v* tag: the four release binaries, built by the same
-# scripts/release.sh as a local release, attached to the tag's release with
-# their checksums and the filled Homebrew formula.
+# scripts/release.sh as a local release, and Cyber.app, built by
+# app/scripts/bundle.sh, attached to the tag's release with their checksums and
+# the filled Homebrew formula.
+#
+# The app's job also runs by hand on any branch (Actions > release > Run
+# workflow, or `gh workflow run release.yml --ref <branch>`): it builds and
+# checks the zip and keeps it as a workflow artifact, and nothing is published,
+# because the other jobs, which attach to a release, run for a tag only.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   macos:
+    if: github.event_name == 'push'
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -28,7 +36,105 @@ jobs:
           name: dist-macos
           path: ${{ runner.temp }}/dist/hippo-*
 
+  # Cyber.app, Apple silicon, in a zip. With a Developer ID certificate in the
+  # repository's secrets it is signed with it; without one (today) it is signed
+  # ad hoc and its name ends in -unsigned. Neither is notarised (1.x).
+  app:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # app/rust-toolchain.toml pins the toolchain Rune pins; app.yml says the same.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+      - name: Version
+        id: version
+        run: |
+          # A tag names its version; a run by hand uses the workspace's.
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version=${GITHUB_REF_NAME#v}
+          else
+            version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          fi
+          [ -n "$version" ] || { echo "no version" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Skips, with a notice, when the certificate is not in the secrets. The
+      # secrets are read into the step's environment and never printed.
+      - name: Developer ID certificate, when there is one
+        env:
+          CERT_P12_BASE64: ${{ secrets.MACOS_DEVELOPER_ID_P12 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_PASSWORD }}
+          SIGN_IDENTITY: ${{ secrets.MACOS_DEVELOPER_ID_IDENTITY }}
+        run: |
+          if [ -z "$CERT_P12_BASE64" ] || [ -z "$CERT_PASSWORD" ] || [ -z "$SIGN_IDENTITY" ]; then
+            echo "::notice::No Developer ID certificate in the secrets: Cyber.app is not signed with one"
+            exit 0
+          fi
+          set -eu
+          keychain=$RUNNER_TEMP/hippo-signing.keychain-db
+          keychain_password=$(openssl rand -hex 24)
+          printf %s "$CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          existing=$(security list-keychains -d user | tr -d '"')
+          # shellcheck disable=SC2086
+          security list-keychains -d user -s "$keychain" $existing
+          echo "HIPPO_SIGN_IDENTITY=$SIGN_IDENTITY" >> "$GITHUB_ENV"
+      - name: Build
+        env:
+          HIPPO_DIST_DIR: ${{ runner.temp }}/dist
+        run: app/scripts/bundle.sh "${{ steps.version.outputs.version }}" aarch64-apple-darwin
+      - name: Check the zip
+        env:
+          DIST: ${{ runner.temp }}/dist
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -eu
+          zips=$(ls "$DIST"/Cyber-*.zip)
+          [ "$(echo "$zips" | wc -l)" -eq 1 ] || { echo "expected one zip" >&2; exit 1; }
+          (cd "$DIST" && shasum -a 256 -c "$(basename "$zips").sha256")
+          out=$(mktemp -d)
+          ditto -x -k "$zips" "$out"
+          [ "$(ls "$out")" = Cyber.app ] || { echo "the zip does not hold exactly Cyber.app" >&2; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$out/Cyber.app/Contents/Info.plist")" = "$VERSION" ] ||
+            { echo "Info.plist does not say version $VERSION" >&2; exit 1; }
+          plist="$out/Cyber.app/Contents/Info.plist"
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$plist")" = Cyber ] ||
+            { echo "Info.plist does not name the app Cyber" >&2; exit 1; }
+          # The identifier and the executable keep their 0.9.0 names: saved settings carry over.
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = dev.hippo.app ] ||
+            { echo "CFBundleIdentifier is not dev.hippo.app" >&2; exit 1; }
+          [ -x "$out/Cyber.app/Contents/MacOS/hippo-app" ] ||
+            { echo "the executable is not hippo-app" >&2; exit 1; }
+          codesign --verify --strict "$out/Cyber.app"
+          # The name must say what the signature is: -unsigned if and only if ad hoc.
+          if codesign -dv "$out/Cyber.app" 2>&1 | grep -q 'Signature=adhoc'; then
+            case $zips in *-unsigned.zip) ;; *) echo "ad-hoc signed but not named -unsigned" >&2; exit 1 ;; esac
+          else
+            case $zips in *-unsigned.zip) echo "named -unsigned but signed with an identity" >&2; exit 1 ;; esac
+            codesign -dv "$out/Cyber.app" 2>&1 | grep -E 'Authority=Developer ID Application' >/dev/null
+          fi
+          echo "$zips"
+          codesign -dv "$out/Cyber.app" 2>&1 | grep -E 'Identifier|Signature|Authority|TeamIdentifier' || true
+      - name: Remove the signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/hippo-signing.keychain-db" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-app
+          path: ${{ runner.temp }}/dist/Cyber-*
+
   linux:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -50,7 +156,8 @@ jobs:
           path: ${{ runner.temp }}/dist/hippo-*
 
   publish:
-    needs: [macos, linux]
+    if: github.event_name == 'push'
+    needs: [macos, linux, app]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -61,6 +168,23 @@ jobs:
           pattern: dist-*
           merge-multiple: true
           path: ${{ runner.temp }}/dist
+      - name: Check the cyber link survived packing
+        env:
+          DIST: ${{ runner.temp }}/dist
+        run: |
+          # Each archive unpacks to a hippo that is a plain file and a cyber
+          # that links to it (docs/designs/rename.md, The link).
+          set -eu
+          count=0
+          for archive in "$DIST"/hippo-*.tar.gz; do
+            out=$(mktemp -d)
+            tar -xzf "$archive" -C "$out"
+            folder=$out/$(basename "$archive" .tar.gz)
+            [ -f "$folder/hippo" ] && [ ! -L "$folder/hippo" ] || { echo "$archive: hippo is not a plain file" >&2; exit 1; }
+            [ -L "$folder/cyber" ] && [ "$(readlink "$folder/cyber")" = hippo ] || { echo "$archive: cyber is not a link to hippo" >&2; exit 1; }
+            count=$((count + 1))
+          done
+          [ "$count" -eq 4 ] || { echo "expected four archives, found $count" >&2; exit 1; }
       - name: Fill the formula
         env:
           HIPPO_DIST_DIR: ${{ runner.temp }}/dist
@@ -70,9 +194,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DIST: ${{ runner.temp }}/dist
         run: |
+          notes="See CHANGELOG.md for what this release holds."
+          if ls "$DIST"/Cyber-*-unsigned.zip >/dev/null 2>&1; then
+            notes="$notes
+
+          The Cyber-*-unsigned.zip file is Cyber, the desktop app, for Apple silicon. It is not signed with a Developer ID and not notarised, so macOS stops a copy downloaded in a browser: open it once, then allow it in System Settings > Privacy & Security > Open Anyway. Check the zip against its .sha256 first."
+          fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$DIST"/* --clobber
           else
             gh release create "$GITHUB_REF_NAME" "$DIST"/* --verify-tag \
-              --title "hippo ${GITHUB_REF_NAME#v}" --notes "See CHANGELOG.md for what this release holds."
+              --title "hippo ${GITHUB_REF_NAME#v}" --notes "$notes"
           fi

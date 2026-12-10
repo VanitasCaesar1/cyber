@@ -2,13 +2,20 @@
 //! 100 person-typed sessions, by week, and why each repeat of the last 30
 //! days happened (`docs/designs/remember.md`, "The metric"). Read-only;
 //! `--json` carries counts only, never a quote.
+//!
+//! `hippo stats chips [--days N] [--json]`: the chips sessions had and how
+//! they came (`docs/designs/chips.md`). The counting is
+//! `hippo_core::chips::stats`; this file turns `--days` into a window and
+//! prints.
 
 use std::process::ExitCode;
 
 use anyhow::Result;
+use hippo_core::chips;
 use hippo_core::config::{Config, Workspace};
+use hippo_core::index::Index;
 use hippo_core::lessons::repeats;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 
 #[derive(clap::Subcommand)]
 pub enum Command {
@@ -21,10 +28,57 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Chips sessions had, and how they came: named, default, asked, restored
+    Chips {
+        /// Days to count, ending now
+        #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(u32).range(1..=91))]
+        days: u32,
+        /// Print one JSON object
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 pub fn run(command: Command) -> Result<ExitCode> {
-    let Command::Repeats { weeks, json } = command;
+    match command {
+        Command::Repeats { weeks, json } => repeats_command(weeks, json),
+        Command::Chips { days, json } => chips_command(days, json),
+    }
+}
+
+fn chips_command(days: u32, json: bool) -> Result<ExitCode> {
+    let cfg = Config::load()?;
+    let until = OffsetDateTime::now_utc();
+    let since = until - Duration::days(i64::from(days));
+    let index = Index::open_read_only(&cfg.home)?;
+    let stats = chips::stats(&cfg.home, &index, since, until)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&stats)?);
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!(
+        "chips over the last {days} days ({} to {})",
+        stats.since.date(),
+        stats.until.date()
+    );
+    println!("sessions with a chip  {}", stats.sessions_total);
+    let mut each: Vec<(&String, &u32)> = stats.sessions.iter().collect();
+    each.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+    for (name, n) in each {
+        println!("  {name:<30} {n}");
+    }
+    println!("loaded by asking      {}", stats.asked);
+    println!("stacked               {}", stats.stacked);
+    println!("re-asked              {}", stats.re_asked);
+    println!("refused sessions      {}", stats.refused_sessions);
+    println!("refused               {}", stats.refused);
+    println!("over the cap          {}", stats.over_cap);
+    println!("unreadable            {}", stats.unreadable);
+    println!("no such chip          {}", stats.no_such_chip);
+    Ok(ExitCode::SUCCESS)
+}
+
+fn repeats_command(weeks: u32, json: bool) -> Result<ExitCode> {
     let cfg = Config::load()?;
     let ws = match cfg.workspace {
         Some(_) => Workspace::load(&cfg).ok(),

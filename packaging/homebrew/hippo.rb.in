@@ -30,6 +30,10 @@ class Hippo < Formula
 
   def install
     bin.install "hippo"
+    # `cyber` is a link to hippo, made with it and replaced with it by
+    # `brew upgrade`. A formula from before 1.0 has none, so going back to
+    # one with `brew reinstall` removes it.
+    bin.install_symlink "hippo" => "cyber"
   end
 
   def caveats
@@ -48,5 +52,7 @@ class Hippo < Formula
 
   test do
     assert_match version.to_s, shell_output("#{bin}/hippo --version")
+    assert_predicate bin/"cyber", :symlink?
+    assert_equal (bin/"hippo").realpath, (bin/"cyber").realpath
   end
 end

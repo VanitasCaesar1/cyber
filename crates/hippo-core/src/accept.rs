@@ -525,12 +525,273 @@ pub fn person_refusal(command: &str) -> Option<String> {
     None
 }
 
+/// What a [`PersonConfirmed`] was given for: one action, on one target,
+/// with what the person was shown. Later designs add variants.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// `hippo chip write`: the chip `name`, to hold the bytes whose
+    /// SHA-256 (lowercase hex) is `after_sha256`.
+    ChipWrite { name: String, after_sha256: String },
+    /// `hippo chip undo`: the chip `name`, undone from the undo record
+    /// whose SHA-256 is `record_sha256`, the record whose diff was shown.
+    ChipUndo { name: String, record_sha256: String },
+    /// `hippo skills set`: turn the skill `name` of `agent`'s `profile`
+    /// `value` (`docs/designs/skill-toggles.md`, "Who may write").
+    SkillSet {
+        agent: crate::hooks::RowAgent,
+        profile: String,
+        name: String,
+        value: crate::skills::SkillValue,
+    },
+    /// `hippo skills undo`: put back what the last `skills set` of `skill`
+    /// in `profile` replaced. `before` and `after` are the record the
+    /// question showed: the key's value before that set and after it (`None`
+    /// for absent), so a record replaced after the question is refused.
+    SkillUndo {
+        agent: crate::hooks::RowAgent,
+        profile: String,
+        skill: String,
+        before: Option<crate::skills::SkillValue>,
+        after: Option<crate::skills::SkillValue>,
+    },
+}
+
+impl Action {
+    /// The command that asks for it, as a refusal names it.
+    fn command(&self) -> &'static str {
+        match self {
+            Action::ChipWrite { .. } => "hippo chip write",
+            Action::ChipUndo { .. } => "hippo chip undo",
+            Action::SkillSet { .. } => "hippo skills set",
+            Action::SkillUndo { .. } => "hippo skills undo",
+        }
+    }
+}
+
+/// The proof that a person said yes to one [`Action`] (`docs/designs/chips.md`,
+/// "The proof in code").
+///
+/// - It is built only after the yes: [`PersonConfirmed::terminal_yes`] after
+///   the person typed `y` at a terminal, and [`PersonConfirmed::sheet`] in
+///   the desktop app's confirm button's handler. No code path builds one
+///   before the question is answered.
+/// - It is bound to its action, and so to what was shown. A write refuses a
+///   proof made for another name, other bytes or another action.
+/// - It is used once: it is passed by value and is neither `Clone` nor
+///   `Copy`, so a write consumes it.
+/// - It is not a sandbox. Any code that links `hippo-core` could build one;
+///   it keeps a write path from skipping the check by mistake, and a test
+///   lists every caller of each constructor.
+///
+/// ```compile_fail,E0277
+/// fn is_clone<T: Clone>() {}
+/// is_clone::<hippo_core::accept::PersonConfirmed>();
+/// ```
+///
+/// ```compile_fail,E0277
+/// fn is_copy<T: Copy>() {}
+/// is_copy::<hippo_core::accept::PersonConfirmed>();
+/// ```
+#[derive(Debug)]
+pub struct PersonConfirmed {
+    action: Action,
+    via: crate::person_log::Via,
+}
+
+impl PersonConfirmed {
+    /// The proof for `action`, after the person typed `y` at a terminal.
+    /// It runs [`person_refusal`] again at that moment, so an agent's marker
+    /// or a missing terminal never yields one.
+    pub fn terminal_yes(action: Action) -> std::result::Result<PersonConfirmed, String> {
+        if let Some(why) = person_refusal(action.command()) {
+            return Err(why);
+        }
+        Ok(PersonConfirmed {
+            action,
+            via: crate::person_log::Via::Cli,
+        })
+    }
+
+    /// The proof for `action`, after the person pressed the confirm button of
+    /// the desktop app's confirmation sheet (`docs/designs/desktop.md`,
+    /// "Person-only actions"). Only that button's handler calls it.
+    ///
+    /// The app has no terminal, so its refusals are the ones the design
+    /// names: `agent_at_start` is the agent marker the app found in its
+    /// environment when it started (see [`agent_marker`]), and `headless` is
+    /// whether it runs without a window (a render, a script). Either yields no
+    /// proof and the sentence that says why. The write log records `via: app`.
+    pub fn sheet(
+        action: Action,
+        agent_at_start: Option<(&'static str, &'static str)>,
+        headless: bool,
+    ) -> std::result::Result<PersonConfirmed, String> {
+        let command = action.command();
+        if let Some((var, agent)) = agent_at_start {
+            return Err(format!(
+                "{command} is for the person, not an agent: {var} was set when the app started, so {agent} started it. Open the app yourself."
+            ));
+        }
+        if headless {
+            return Err(format!(
+                "{command} is for the person: this app is running without a window, so nobody can confirm."
+            ));
+        }
+        Ok(PersonConfirmed {
+            action,
+            via: crate::person_log::Via::App,
+        })
+    }
+
+    /// What this proof was made for.
+    pub fn action(&self) -> &Action {
+        &self.action
+    }
+
+    /// How the person said yes, as the write log records it.
+    pub(crate) fn via(&self) -> crate::person_log::Via {
+        self.via
+    }
+
+    /// A proof without a terminal, for this crate's tests of the writers.
+    #[cfg(test)]
+    pub(crate) fn for_test(action: Action) -> PersonConfirmed {
+        PersonConfirmed {
+            action,
+            via: crate::person_log::Via::Cli,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn v() -> Values {
         Values::default()
+    }
+
+    /// Every place in `roots`' sources that calls `call`, as a path relative
+    /// to the workspace root, once per call.
+    fn callers(call: &str, roots: &[&str]) -> Vec<String> {
+        let top = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let top = top.canonicalize().unwrap();
+        let mut found = Vec::new();
+        let mut stack: Vec<_> = roots.iter().map(|r| top.join(r)).collect();
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs")
+                    && !path.ends_with("hippo-core/src/accept.rs")
+                {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    for _ in 0..text.matches(call).count() {
+                        let rel = path.strip_prefix(&top).unwrap();
+                        found.push(rel.to_string_lossy().replace('\\', "/"));
+                    }
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+
+    /// Every place that calls `PersonConfirmed::terminal_yes`, in the
+    /// workspace's sources. A new caller has to be added here on purpose,
+    /// and read in review: each is a place that must ask the person first.
+    #[test]
+    fn the_proof_has_only_its_named_callers() {
+        // Built from pieces so this test does not count itself.
+        let call = concat!("PersonConfirmed::terminal", "_yes(");
+        assert_eq!(
+            callers(call, &["crates"]),
+            // Each write is asked once and each undo once.
+            [
+                "crates/hippo/src/cmd/chip.rs",
+                "crates/hippo/src/cmd/chip.rs",
+                "crates/hippo/src/cmd/skills.rs",
+                "crates/hippo/src/cmd/skills.rs"
+            ],
+            "PersonConfirmed::terminal_yes callers"
+        );
+    }
+
+    /// The same for the desktop app's constructor, which the confirm
+    /// button's handler calls: once for the write sheet and once for the
+    /// undo sheet, both in `loadout_edit.rs`. The app is its own workspace,
+    /// so its sources are scanned by path.
+    #[test]
+    fn the_sheet_proof_has_only_its_named_callers() {
+        let call = concat!("PersonConfirmed::", "sheet(");
+        assert_eq!(
+            callers(
+                call,
+                &["crates", "app/hippo-app/src", "app/hippo-app/tests"]
+            ),
+            [
+                "app/hippo-app/src/loadout_edit.rs",
+                "app/hippo-app/src/loadout_edit.rs",
+                "app/hippo-app/src/skill_edit.rs",
+                "app/hippo-app/src/skill_edit.rs"
+            ],
+            "PersonConfirmed::sheet callers"
+        );
+    }
+
+    #[test]
+    fn the_sheet_proof_is_refused_under_an_agent_marker_and_without_a_window() {
+        let action = || Action::ChipWrite {
+            name: "craft".into(),
+            after_sha256: "0".repeat(64),
+        };
+        let why = PersonConfirmed::sheet(action(), Some(("CLAUDECODE", "Claude Code")), false)
+            .unwrap_err();
+        assert!(
+            why.starts_with("hippo chip write is for the person"),
+            "{why}"
+        );
+        assert!(why.contains("CLAUDECODE"), "{why}");
+        let why = PersonConfirmed::sheet(action(), None, true).unwrap_err();
+        assert!(why.contains("without a window"), "{why}");
+        let ok = PersonConfirmed::sheet(action(), None, false).unwrap();
+        assert_eq!(ok.via(), crate::person_log::Via::App);
+        assert_eq!(*ok.action(), action());
+    }
+
+    #[test]
+    fn a_proof_without_a_terminal_or_under_an_agent_marker_is_refused() {
+        // The test harness has no terminal on stdin and stdout.
+        let action = Action::ChipWrite {
+            name: "craft".into(),
+            after_sha256: "0".repeat(64),
+        };
+        let why = PersonConfirmed::terminal_yes(action).unwrap_err();
+        assert!(why.starts_with("hippo chip write "), "{why}");
+        let undo = Action::ChipUndo {
+            name: "craft".into(),
+            record_sha256: "0".repeat(64),
+        };
+        let why = PersonConfirmed::terminal_yes(undo).unwrap_err();
+        assert!(why.starts_with("hippo chip undo "), "{why}");
+        let set = Action::SkillSet {
+            agent: crate::hooks::RowAgent::ClaudeCode,
+            profile: "default".into(),
+            name: "design".into(),
+            value: crate::skills::SkillValue::Off,
+        };
+        let why = PersonConfirmed::terminal_yes(set).unwrap_err();
+        assert!(why.starts_with("hippo skills set "), "{why}");
+        let undo = Action::SkillUndo {
+            agent: crate::hooks::RowAgent::ClaudeCode,
+            profile: "default".into(),
+            skill: "design".into(),
+            before: None,
+            after: Some(crate::skills::SkillValue::Off),
+        };
+        let why = PersonConfirmed::terminal_yes(undo).unwrap_err();
+        assert!(why.starts_with("hippo skills undo "), "{why}");
     }
 
     /// One test per row of rule 3's table that exists in this release.

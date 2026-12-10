@@ -17,8 +17,8 @@
 - [Configuration](configuration.md)
 - [Sharing a brain in a team](sharing.md)
 - [Scheduling on macOS](scheduling.md)
-- [Troubleshooting with hippo doctor](troubleshooting.md)
-- [Measuring with hippo eval](eval.md)
+- [Troubleshooting with cyber doctor](troubleshooting.md)
+- [Measuring with cyber eval](eval.md)
 
 # Packs and themes
 

@@ -39,12 +39,16 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::error::{Error, Result};
+use crate::names;
+use crate::skills;
 
 mod all;
 mod copies;
 mod gaps;
 pub use all::*;
-pub use copies::{project_copies, remove_copies, remove_project_copies, CopyReport, SCAN_LIMIT};
+pub use copies::{
+    pin_overridden, project_copies, remove_copies, remove_project_copies, CopyReport, SCAN_LIMIT,
+};
 pub use gaps::*;
 
 /// Each hook event and the `hippo hook` subcommand it runs.
@@ -376,7 +380,7 @@ pub fn codex_config_declares_hooks(codex_home: &Path) -> bool {
 
 /// A JSON value that keeps the order of an object's keys.
 #[derive(Debug, Clone, PartialEq)]
-enum J {
+pub(crate) enum J {
     Object(Vec<(String, J)>),
     Array(Vec<J>),
     Scalar(Value),
@@ -438,21 +442,21 @@ impl<'de> Deserialize<'de> for J {
 }
 
 impl J {
-    fn get_mut(&mut self, key: &str) -> Option<&mut J> {
+    pub(crate) fn get_mut(&mut self, key: &str) -> Option<&mut J> {
         match self {
             J::Object(entries) => entries.iter_mut().find(|(k, _)| k == key).map(|(_, v)| v),
             _ => None,
         }
     }
 
-    fn get(&self, key: &str) -> Option<&J> {
+    pub(crate) fn get(&self, key: &str) -> Option<&J> {
         match self {
             J::Object(entries) => entries.iter().find(|(k, _)| k == key).map(|(_, v)| v),
             _ => None,
         }
     }
 
-    fn write(&self, out: &mut String, depth: usize) {
+    pub(crate) fn write(&self, out: &mut String, depth: usize) {
         let pad = |n: usize| "  ".repeat(n);
         match self {
             J::Scalar(v) => out.push_str(&v.to_string()),
@@ -489,7 +493,7 @@ impl J {
         };
         let mut changed = false;
         let mut fix = |h: &mut J| {
-            if is_hippo(h, wanted) {
+            if is_ours(h, wanted) {
                 if let J::Object(fields) = h {
                     for (k, v) in fields.iter_mut() {
                         if k == "command" && *v != J::Scalar(Value::from(command)) {
@@ -518,8 +522,8 @@ impl J {
         // Claude Code and Codex group hooks under `hooks`; Cursor lists
         // them directly.
         entries.iter().any(|entry| {
-            is_hippo(entry, wanted)
-                || matches!(entry.get("hooks"), Some(J::Array(hooks)) if hooks.iter().any(|h| is_hippo(h, wanted)))
+            is_ours(entry, wanted)
+                || matches!(entry.get("hooks"), Some(J::Array(hooks)) if hooks.iter().any(|h| is_ours(h, wanted)))
         })
     }
 }
@@ -607,7 +611,7 @@ pub fn hippo_commands(path: &Path, agent: Agent) -> Vec<String> {
                 hooks.extend(inner.iter());
             }
             for h in hooks {
-                if is_hippo(h, &wanted) {
+                if is_ours(h, &wanted) {
                     if let Some(J::Scalar(Value::String(c))) = h.get("command") {
                         out.push(c.clone());
                     }
@@ -688,8 +692,20 @@ pub fn install(workspace: &Path, bin: &str) -> Result<Installed> {
 /// there and runs `bin`. A file that is a symbolic link is written through
 /// to its target ([`write_target`]).
 pub fn install_file(path: &Path, agent: Agent, bin: &str) -> Result<Installed> {
+    install_file_locked(path, agent, bin, &skills::lock_for_write)
+}
+
+/// [`install_file`] with the profile lock taken by `lock`: held from the
+/// read to the write, so a skill toggle in the same profile's file waits.
+pub(crate) fn install_file_locked(
+    path: &Path,
+    agent: Agent,
+    bin: &str,
+    lock: &dyn Fn(&Path) -> Result<Option<skills::ProfileLock>>,
+) -> Result<Installed> {
+    let _held = lock(path)?;
     let plan = plan_install(path, agent, bin)?;
-    plan.apply()?;
+    plan.apply_unlocked()?;
     Ok(Installed {
         added: plan.added,
         updated: plan.updated,
@@ -819,10 +835,13 @@ fn install_tree(tree: &mut J, path: &Path, agent: Agent, bin: &str) -> Result<In
     Ok(done)
 }
 
-/// Whether hook object `h` is hippo's, its command ending with `wanted`.
-fn is_hippo(h: &J, wanted: &str) -> bool {
+/// Whether hook object `h` is hippo's under either name (`hippo` or
+/// `cyber`), its command ending with `wanted`.
+fn is_ours(h: &J, wanted: &str) -> bool {
     match h.get("command") {
-        Some(J::Scalar(Value::String(c))) => c.contains("hippo") && c.trim_end().ends_with(wanted),
+        Some(J::Scalar(Value::String(c))) => {
+            names::mentions_program(c) && c.trim_end().ends_with(wanted)
+        }
         _ => false,
     }
 }
@@ -846,11 +865,21 @@ pub fn uninstall(workspace: &Path) -> Result<Vec<&'static str>> {
 /// as it was, and nothing is written when none was there. An entry left
 /// with no hooks, and an event left with no entries, go too.
 pub fn uninstall_file(path: &Path, agent: Agent) -> Result<Vec<&'static str>> {
+    uninstall_file_locked(path, agent, &skills::lock_for_write)
+}
+
+/// [`uninstall_file`] with the profile lock taken by `lock`.
+pub(crate) fn uninstall_file_locked(
+    path: &Path,
+    agent: Agent,
+    lock: &dyn Fn(&Path) -> Result<Option<skills::ProfileLock>>,
+) -> Result<Vec<&'static str>> {
+    let _held = lock(path)?;
     if read(path)?.is_none() {
         return Ok(Vec::new());
     }
     let plan = plan_uninstall(path, agent)?;
-    plan.apply()?;
+    plan.apply_unlocked()?;
     Ok(plan.removed)
 }
 
@@ -867,12 +896,12 @@ fn uninstall_tree(tree: &mut J, agent: Agent) -> Vec<&'static str> {
             continue;
         };
         let before = entries.len();
-        entries.retain(|e| !is_hippo(e, &wanted));
+        entries.retain(|e| !is_ours(e, &wanted));
         let mut any = entries.len() != before;
         for entry in entries.iter_mut() {
             if let Some(J::Array(hooks)) = entry.get_mut("hooks") {
                 let n = hooks.len();
-                hooks.retain(|h| !is_hippo(h, &wanted));
+                hooks.retain(|h| !is_ours(h, &wanted));
                 any |= hooks.len() != n;
             }
         }
@@ -1017,7 +1046,20 @@ impl SettingsPlan {
     /// Writes the plan through a symbolic link to its target
     /// ([`write_target`]), creating the folder when missing. A plan that
     /// changes nothing writes nothing.
+    ///
+    /// When the file is a Claude Code profile's `settings.json`, the write
+    /// takes the profile's lock, the one `skills::set` holds, so a Repair
+    /// and a skill switch never interleave.
     pub fn apply(&self) -> Result<()> {
+        if self.change == "none" {
+            return Ok(());
+        }
+        let _held = skills::lock_for_write(&self.path)?;
+        self.apply_unlocked()
+    }
+
+    /// [`SettingsPlan::apply`] for a caller that already holds the lock.
+    fn apply_unlocked(&self) -> Result<()> {
         if self.change == "none" {
             return Ok(());
         }
@@ -1070,7 +1112,7 @@ pub fn guard_installed(path: &Path, agent: GuardAgent) -> Result<Option<String>>
             _ => flat,
         };
         for h in hooks {
-            if is_hippo(h, &wanted) {
+            if is_ours(h, &wanted) {
                 if let Some(J::Scalar(Value::String(c))) = h.get("command") {
                     return Ok(Some(c.clone()));
                 }
@@ -1116,8 +1158,8 @@ pub fn guard_plan(
         }
         Some((_, J::Array(items))) => {
             let found = items.iter().position(|e| {
-                is_hippo(e, &wanted)
-                    || matches!(e.get("hooks"), Some(J::Array(h)) if h.iter().any(|h| is_hippo(h, &wanted)))
+                is_ours(e, &wanted)
+                    || matches!(e.get("hooks"), Some(J::Array(h)) if h.iter().any(|h| is_ours(h, &wanted)))
             });
             match found {
                 Some(i) if items[i] == entry => "none",
@@ -1170,12 +1212,12 @@ pub fn guard_remove_plan(path: &Path, agent: GuardAgent) -> Result<GuardPlan> {
     if let Some(J::Object(events)) = tree.get_mut("hooks") {
         if let Some((_, J::Array(items))) = events.iter_mut().find(|(k, _)| k == event) {
             let n = items.len();
-            items.retain(|e| !is_hippo(e, &wanted));
+            items.retain(|e| !is_ours(e, &wanted));
             removed |= items.len() != n;
             for entry in items.iter_mut() {
                 if let Some(J::Array(hooks)) = entry.get_mut("hooks") {
                     let n = hooks.len();
-                    hooks.retain(|h| !is_hippo(h, &wanted));
+                    hooks.retain(|h| !is_ours(h, &wanted));
                     removed |= hooks.len() != n;
                 }
             }
@@ -1274,7 +1316,11 @@ mod tests {
         };
         for (text, has) in [
             (hook("hippo hook session-start"), true),
+            (hook("cyber hook session-start"), true),
             (hook("/opt/bin/hippo hook session-start "), true),
+            (hook("/opt/bin/cyber hook session-start "), true),
+            (hook("cyber hook session-start --rules-only"), false),
+            (hook("cyber hook prompt"), false),
             (hook("PATH=\"$PATH:$HOME/.local/bin\"; command -v hippo >/dev/null 2>&1 && hippo hook session-start --plugin 2>/dev/null; exit 0"), false),
             (hook("hippo hook session-start --rules-only"), false),
             (hook("hippo hook prompt"), false),
@@ -1735,5 +1781,50 @@ mod tests {
         removed.apply().unwrap();
         assert_eq!(guard_installed(&path, GuardAgent::Codex).unwrap(), None);
         assert_eq!(uninstall_file(&path, Agent::Codex).unwrap().len(), 3);
+    }
+    #[test]
+    fn entries_under_either_name_are_ours() {
+        for name in names::PROGRAMS {
+            let dir = tempfile::tempdir().unwrap();
+            let path = codex_hooks_path(dir.path());
+            assert_eq!(
+                install_file(&path, Agent::Codex, name).unwrap().added.len(),
+                3
+            );
+            assert!(install_file(&path, Agent::Codex, name).unwrap().is_empty());
+            assert!(status_file(&path, Agent::Codex)
+                .unwrap()
+                .iter()
+                .all(|s| s.1));
+            assert_eq!(hippo_commands(&path, Agent::Codex).len(), 3, "{name}");
+            assert_eq!(
+                uninstall_file(&path, Agent::Codex).unwrap().len(),
+                3,
+                "{name}"
+            );
+            assert!(status_file(&path, Agent::Codex)
+                .unwrap()
+                .iter()
+                .all(|s| !s.1));
+        }
+        // Entries written under one name are followed to the other, never
+        // doubled.
+        let dir = tempfile::tempdir().unwrap();
+        let path = codex_hooks_path(dir.path());
+        install_file(&path, Agent::Codex, "hippo").unwrap();
+        let done = install_file(&path, Agent::Codex, "cyber").unwrap();
+        assert!(done.added.is_empty(), "{done:?}");
+        assert_eq!(done.updated.len(), 3);
+        // Someone else's hook is not ours under either name.
+        let other = dir.path().join("other.json");
+        fs::write(
+            &other,
+            r#"{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "team-tool hook session-start"}]}]}}"#,
+        )
+        .unwrap();
+        assert!(status_file(&other, Agent::Codex)
+            .unwrap()
+            .iter()
+            .all(|s| !s.1));
     }
 }

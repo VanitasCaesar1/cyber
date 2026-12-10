@@ -18,17 +18,17 @@ use crate::packs;
 const CONFIG_TEMPLATE: &str = include_str!("../templates/config.toml");
 const WORKSPACE_TEMPLATE: &str = include_str!("../templates/hippo.toml");
 
-/// hippo's machine directory: `$HIPPO_HOME` if set and not empty, else
-/// `~/.hippo`.
+/// hippo's machine directory, by the home rule ([`crate::names::home`]):
+/// `$CYBER_HOME`, else `$HIPPO_HOME`, else `~/.hippo` if it is set up, else
+/// `~/.cyber`.
 ///
 /// # Panics
 ///
-/// If `HIPPO_HOME` is unset and there is no home directory.
+/// If neither variable is set and there is no home directory.
 pub fn home() -> PathBuf {
-    match std::env::var_os("HIPPO_HOME") {
-        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
-        _ => require_user_home().join(".hippo"),
-    }
+    crate::names::home_choice_from_env(user_home().as_deref())
+        .expect("cannot find the home directory; set HOME")
+        .path
 }
 
 /// `$HIPPO_HOME/config.toml`. Missing keys take the Records defaults.
@@ -97,7 +97,8 @@ pub struct Config {
     pub remember: Remember,
 }
 
-/// The keys of `docs/designs/remember.md`, all per machine.
+/// The keys of `docs/designs/remember.md`, all per machine, and
+/// `chip_defaults` and `scorecard_holdout`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Remember {
     /// Keep a confirmed rule whose group spans 3 or more sessions without
@@ -119,6 +120,19 @@ pub struct Remember {
     /// [`REINJECT_EVERY`].
     #[serde(default)]
     pub reinject_every: Option<usize>,
+    /// The chip a profile or a folder starts its sessions with
+    /// (`docs/designs/chips.md`, "The default chip"): `profile:<profile>=<chip>`
+    /// and `project:<folder>=<chip>`. An entry that doesn't parse is
+    /// skipped by [`crate::chips::parse_entries`], and `hippo doctor` names
+    /// it. Kept here, with the other flat keys, so no `Config` built by
+    /// hand needs a new field.
+    #[serde(default)]
+    pub chip_defaults: Vec<String>,
+    /// The Scorecard's holdout (`docs/designs/scorecard.md`): while on, one
+    /// default pick in two, by a hash of its session's id, gets a note in
+    /// place of its chip. Off by default; the person's own switch.
+    #[serde(default)]
+    pub scorecard_holdout: bool,
 }
 
 /// The Rules section's default budget, in bytes.
@@ -210,9 +224,12 @@ impl Config {
         // the first command that loads it, once.
         if let Some(old) = tighten.then(|| crate::perms::tighten_home(home)).flatten() {
             eprintln!(
-                "hippo: {} was open to other accounts (mode {old:o}); it is 0700 now. \
-                 hippo doctor lists files inside that are still readable by others.",
-                home.display()
+                "{}",
+                crate::names::say(&format!(
+                    "hippo: {} was open to other accounts (mode {old:o}); it is 0700 now. \
+                     hippo doctor lists files inside that are still readable by others.",
+                    home.display()
+                ))
             );
         }
         let mut config: Config = toml::from_str(&read(&path)?)?;
@@ -1707,6 +1724,8 @@ mod tests {
             return;
         }
         let dir = PathBuf::from(std::env::var_os("HIPPO_HOME").unwrap());
+        // CYBER_HOME is read first; this process is the test's alone.
+        std::env::remove_var("CYBER_HOME");
         let found = home();
         let loaded = Config::load();
 

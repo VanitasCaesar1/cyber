@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use super::{active_layer, default_action, Action, Compiled, Rule, KINDS, WARN_ONLY};
 use crate::incidents::guard as kinds;
 use crate::index::StoredTurn;
+use crate::names;
 use crate::xray::shell;
 
 /// A pending tool call, from any agent's hook payload.
@@ -565,13 +566,18 @@ fn resolve(cwd: Option<&Path>, word: &str, home_moved: bool) -> Option<PathBuf> 
 
 /// The places only the person may write, in this install's real
 /// homes: `$HIPPO_HOME/guard/`, `$HIPPO_HOME/accepted/`,
+/// `$HIPPO_HOME/chips-undo/`, `$HIPPO_HOME/skills-undo/`,
+/// `$HIPPO_HOME/logs/person-*.jsonl` and
 /// `$HIPPO_HOME/config.toml` (the hook's own `$HIPPO_HOME`, and
-/// `~/.hippo`).
+/// `~/.hippo` and `~/.cyber`, whichever is the home). The chips folder
+/// itself is not here: an agent may draft a chip in place
+/// (`docs/designs/chips.md`, "Known limit").
 fn protected(home: &Path, path: &Path) -> Option<&'static str> {
-    let homes = [
-        kinds::real_path(home),
-        kinds::real_path(Path::new(&expand_home("~/.hippo"))),
-    ];
+    let homes = std::iter::once(kinds::real_path(home)).chain(
+        names::HOME_DIRS
+            .iter()
+            .map(|d| kinds::real_path(Path::new(&expand_home(&format!("~/{d}"))))),
+    );
     for h in homes {
         if path == h.join("config.toml") {
             return Some("$HIPPO_HOME/config.toml");
@@ -582,14 +588,92 @@ fn protected(home: &Path, path: &Path) -> Option<&'static str> {
         if path.starts_with(h.join("accepted")) {
             return Some("$HIPPO_HOME/accepted/");
         }
+        if path.starts_with(h.join("chips-undo")) {
+            return Some("$HIPPO_HOME/chips-undo/");
+        }
+        if path.starts_with(h.join("skills-undo")) {
+            return Some("$HIPPO_HOME/skills-undo/");
+        }
+        if path.parent() == Some(h.join("logs").as_path())
+            && path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("person-") && n.ends_with(".jsonl"))
+        {
+            return Some("$HIPPO_HOME/logs/person-*.jsonl");
+        }
     }
     None
 }
 
+/// Whether `c` runs under a home variable that names the other real home:
+/// `~/.hippo` or `~/.cyber`, when that folder is not `current`, this
+/// install's home. Setting one up would move an install; a scratch home
+/// moves nothing, because the rule reads only those two folders. The
+/// variable counts when it is set before the program, an `env` argument, or
+/// an earlier `export` in the same command line. A value that resolves is
+/// compared as a folder; one that can't be resolved (`$X/.cyber`) counts
+/// only if its text, or the text an earlier assignment in `script` gave
+/// the variables it names, has `.hippo` or `.cyber` as a path component.
+pub(super) fn names_another_home(
+    current: &Path,
+    c: &shell::Simple,
+    exported: &[(&str, String)],
+    dir: Option<&Path>,
+    home_moved: bool,
+    script: &str,
+) -> bool {
+    let current = kinds::real_path(current);
+    let real_homes: Vec<PathBuf> = names::HOME_DIRS
+        .iter()
+        .map(|d| kinds::real_path(Path::new(&expand_home(&format!("~/{d}")))))
+        .collect();
+    c.home_assignments()
+        .iter()
+        .chain(exported)
+        .filter(|(_, value)| !value.is_empty())
+        .any(|(_, value)| match resolve(dir, value, home_moved) {
+            Some(path) => path != current && real_homes.contains(&path),
+            None => names_a_home_dir(value, script),
+        })
+}
+
+/// Whether `value`, a path the shell would expand, has `.hippo` or `.cyber`
+/// as a component, in its own text or in what `script` assigns to a
+/// variable it names (`X=~/.cyber; … $X`).
+fn names_a_home_dir(value: &str, script: &str) -> bool {
+    static VARS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
+            .expect("valid regex")
+    });
+    let has_dir = |text: &str| {
+        text.split('/').any(|part| {
+            names::is_home_dir(
+                part.trim_matches(|c| matches!(c, '"' | '\'' | ';' | '&' | '|' | ')')),
+            )
+        })
+    };
+    if has_dir(value) {
+        return true;
+    }
+    VARS.captures_iter(value).any(|cap| {
+        let name = cap.get(1).or_else(|| cap.get(2)).map_or("", |m| m.as_str());
+        let assigned = regex::Regex::new(&format!(
+            r"(?:^|[\s;&|(])(?:export\s+)?{}=(\S+)",
+            regex::escape(name)
+        ))
+        .expect("valid regex");
+        let found = assigned
+            .captures_iter(script)
+            .any(|a| has_dir(a.get(1).map_or("", |m| m.as_str())));
+        found
+    })
+}
+
 /// The self-protection rules (`docs/designs/guard.md`, Self-protection):
 /// an agent's call to the commands only the person may run, and an
-/// agent's write under `$HIPPO_HOME/guard/`, `accepted/` or to
-/// `config.toml`.
+/// agent's write under `$HIPPO_HOME/guard/`, `accepted/`, `chips-undo/`,
+/// `skills-undo/` or to `config.toml` or `logs/person-*.jsonl`.
 fn self_protection(
     compiled: &Compiled,
     call: &Call,
@@ -612,6 +696,7 @@ fn self_protection(
     if let Some(script) = script {
         let home_moved = kinds::moves_home(script);
         let mut dir = cwd.clone();
+        let mut exported: Vec<(&str, String)> = Vec::new();
         for c in shell::simple_commands(script) {
             let Some((program, args)) = c.program() else {
                 continue;
@@ -622,7 +707,8 @@ fn self_protection(
                 }
                 continue;
             }
-            if program == "hippo" {
+            exported.extend(c.exported_homes());
+            if names::is_program(&program) {
                 let sub: Vec<&str> = args
                     .iter()
                     .copied()
@@ -630,11 +716,25 @@ fn self_protection(
                     .collect();
                 let listing = args.contains(&"--list");
                 let what = match sub.as_slice() {
+                    [first @ ("init" | "setup" | "start" | "ingest"), ..]
+                        if names_another_home(
+                            &compiled.home,
+                            &c,
+                            &exported,
+                            dir.as_deref(),
+                            home_moved,
+                            script,
+                        ) =>
+                    {
+                        Some(format!("hippo {first} under another home"))
+                    }
                     ["accept", ..] if !listing => Some("hippo accept".to_owned()),
                     ["guard", w @ ("accept" | "allow" | "uninstall"), ..] => {
                         Some(format!("hippo guard {w}"))
                     }
                     ["hooks", "uninstall", ..] => Some("hippo hooks uninstall".to_owned()),
+                    ["chip", w @ ("write" | "undo"), ..] => Some(format!("hippo chip {w}")),
+                    ["skills", w @ ("set" | "undo"), ..] => Some(format!("hippo skills {w}")),
                     ["lessons", "share", ..] => Some("hippo lessons share".to_owned()),
                     ["lessons", "sources", ..] if args.contains(&"--on") => {
                         Some("hippo lessons sources --on".to_owned())

@@ -1,42 +1,44 @@
 # Configuration
 
-hippo has two configuration files and one environment variable.
+Cyber has two configuration files and one environment variable, `CYBER_HOME`.
 
 | File | Scope | Written by |
 |---|---|---|
-| `$HIPPO_HOME/config.toml` | The machine: which workspace, where transcripts are, which model, when to schedule | `hippo start`, `hippo init`, `hippo config` |
-| `<workspace>/.hippo/hippo.toml` | The workspace: where notes are and how big the context may be | `hippo init`, `hippo config` |
+| `config.toml` in your home | The machine: which workspace, where transcripts are, which model, when to schedule | `cyber start`, `cyber init`, `cyber config` |
+| `<workspace>/.hippo/hippo.toml` | The workspace: where notes are and how big the context may be | `cyber init`, `cyber config` |
 
-`HIPPO_HOME` is the machine directory. If it is unset or empty, hippo uses `~/.hippo`. Besides `config.toml` it holds `index.sqlite`, `ingest.lock`, `ingest-state.json`, `installed-hooks.json` (where hippo's hooks are, and your no), `hook-state/`, `cache/` (the rules cache, `cache/rules.json`: the kept rules and the ask's candidates, rebuilt from `lessons/` whenever it is missing or stale, and safe to delete; delete it after editing a lesson file by hand in an editor that rewrites it in place), `logs/` (the hook log, `hooks-<yyyy-mm>.jsonl`, and the jobs' output) and `model-runs/`.
+`CYBER_HOME` is the machine directory, which this documentation calls your home. If it is unset or empty, Cyber reads `HIPPO_HOME`, the name it had before. If that is unset too, it uses `~/.hippo` when that folder is already set up (it holds `config.toml` or `guard/machine.toml`), and `~/.cyber` otherwise, so a machine that had Cyber as hippo keeps its home and a new install gets the new one. `cyber doctor` shows which folder is used and why. Besides `config.toml` it holds `index.sqlite`, `ingest.lock`, `ingest-state.json`, `installed-hooks.json` (where Cyber's hooks are, and your no), `hook-state/`, `cache/` (the rules cache, `cache/rules.json`: the kept rules and the ask's candidates, rebuilt from `lessons/` whenever it is missing or stale, and safe to delete; delete it after editing a lesson file by hand in an editor that rewrites it in place), `logs/` (the hook log, `hooks-<yyyy-mm>.jsonl`, and the jobs' output) and `model-runs/`.
 
-`.hippo/hippo.toml` is meant to be committed with the workspace, so a new machine that clones the workspace needs only `hippo init` (with no flags) to pick it up.
+`.hippo/hippo.toml` is meant to be committed with the workspace, so a new machine that clones the workspace needs only `cyber init` (with no flags) to pick it up.
 
-A value that breaks the rules below makes the file fail to load, and the command fails with the reason. `hippo doctor` then reports the failure as its one row.
+A value that breaks the rules below makes the file fail to load, and the command fails with the reason. `cyber doctor` then reports the failure as its one row.
 
-`hippo config show` prints the settings, and `hippo config set`, `unset`, `add` and `remove` change one. Each prints the change and writes it only with `--yes`.
+`cyber config show` prints the settings, and `cyber config set`, `unset`, `add` and `remove` change one. Each prints the change and writes it only with `--yes`.
 
-## `$HIPPO_HOME/config.toml`
+## `config.toml` in your home
 
-`hippo start` and `hippo init` write this file with every key set to its default except `workspace`, which a history-only setup leaves out until `hippo init` names one. In this file only, a leading `~` is expanded to your home directory.
+`cyber start` and `cyber init` write this file with every key set to its default except `workspace`, which a history-only setup leaves out until `cyber init` names one. In this file only, a leading `~` is expanded to your home directory.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `workspace` | path | none; required for notes, context, dreaming and hooks | The one workspace every command uses. Absolute once `~` is expanded. `hippo init` writes the canonical path of the directory you ran it in, or of `--workspace`. |
-| `transcript_roots` | list of glob patterns | `["~/.claude*/projects", "~/.codex/sessions", "~/.dsh/sessions", "~/.local/share/opencode", "~/.local/share/muse/sessions", "~/.commandcode/projects", "~/.cursor/projects", "~/.gemini/tmp"]` | Where transcripts live. hippo walks every root. A `*.jsonl` file whose name starts with `rollout-` is read as a Codex rollout; a `session.v<N>.jsonl` or `session.v<N>.jsonl.zstd` in a session folder of a dsh project folder (`--<project>--`) is read as a DeepSeek Harness log, the newest generation only; a `*.jsonl` file under an `agent-transcripts` folder is read as a Cursor agent transcript; a `session-*.json` or `session-*.jsonl` in a `chats` folder under `.gemini` is read as a Gemini CLI session; any other `*.jsonl` file is read as a Claude Code transcript. dsh keeps its sessions in `$DSH_HOME/sessions`, `~/.dsh/sessions` by default. An `opencode.db` or `opencode-<channel>.db` is read as OpenCode's database, each session in it on its own, and the folders below it are not walked; OpenCode keeps it in `$XDG_DATA_HOME/opencode`, `~/.local/share/opencode` by default, which a new configuration lists instead when `XDG_DATA_HOME` is set. A `session.jsonl` in `<YYYY>/<MM>/<DD>/<session id>/` is read as a Muse Code log; Muse keeps them in `$XDG_DATA_HOME/muse/sessions`, `~/.local/share/muse/sessions` by default, listed the same way. A `<session id>.jsonl` in a project folder of a `.commandcode/projects` folder is read as a Command Code session (and no file under `.commandcode` as a Claude Code transcript); Command Code keeps them in `~/.commandcode/projects`. |
-| `exclude_roots` | list of paths | `[]` | Folders that `transcript_roots` matches and hippo skips, with everything below them: a profile or an agent you keep out of hippo. `~` is expanded. Ingest reads no transcript there, and `hippo hooks install` takes hippo's hooks out of the profile or agent instead of adding them (its row reads `excluded`), and the hooks that are still there stand down. An entry has to be the whole transcript folder (`~/.claude-work/projects`) or a folder above it; an entry for one project inside it changes nothing. `hippo config add exclude_roots <path>` adds one. |
-| `model_command` | list of strings | the `claude` command below | The command hippo runs for dreaming and for the reviewer. Each element `{system_prompt}` is replaced by the system prompt. The user prompt is written to the command's standard input. |
-| `ingest_interval_minutes` | integer, at least 1 | `10` | Minutes between scheduled ingests. Read by `hippo schedule install`, and by `hippo doctor` to decide when the index is stale (older than three intervals). |
-| `dream_at` | string `HH:MM` | `"03:30"` | The time of day the scheduled dreaming run starts, on a 24-hour clock. Read by `hippo schedule install`. |
-| `member` | string | unset | Your handle in a shared workspace's files (`.hippo/inbox/`): letters, digits, `-` and `_`, at most 32 characters. A label, not an identity: anyone with push access can write any name, and hippo shows each file's git commit author beside it. `hippo lessons share` asks for it. |
-| `share_lessons` | `"off"` or `"rules"` | `"off"` | What of yours may be written to a [shared Inbox](sharing.md#the-shared-inbox): nothing, or your lessons' titles, rules, match terms and counts (no quotes). Your consent: `hippo lessons share` (or `hippo config set share_lessons rules`) needs you at a terminal and refuses an agent. |
-| `auto_keep` | `true` or `false` | `false` | Keep a reviewed rule seen in 3 or more sessions without asking, recorded as kept by `auto`; never one from an agent memory or one that replaces another. `hippo lessons undo` takes it back. You, at a terminal: the guard blocks an agent's `hippo config set auto_keep`. |
-| `memory_sources` | list of source ids | `[]` | The agent memories hippo reads rules from (`hippo lessons sources`). Turned on with `hippo lessons sources --on <id>`, by you at a terminal. |
+| `workspace` | path | none; required for notes, context, dreaming and hooks | The one workspace every command uses. Absolute once `~` is expanded. `cyber init` writes the canonical path of the directory you ran it in, or of `--workspace`. |
+| `transcript_roots` | list of glob patterns | `["~/.claude*/projects", "~/.codex/sessions", "~/.dsh/sessions", "~/.local/share/opencode", "~/.local/share/muse/sessions", "~/.commandcode/projects", "~/.cursor/projects", "~/.gemini/tmp"]` | Where transcripts live. Cyber walks every root. A `*.jsonl` file whose name starts with `rollout-` is read as a Codex rollout; a `session.v<N>.jsonl` or `session.v<N>.jsonl.zstd` in a session folder of a dsh project folder (`--<project>--`) is read as a DeepSeek Harness log, the newest generation only; a `*.jsonl` file under an `agent-transcripts` folder is read as a Cursor agent transcript; a `session-*.json` or `session-*.jsonl` in a `chats` folder under `.gemini` is read as a Gemini CLI session; any other `*.jsonl` file is read as a Claude Code transcript. dsh keeps its sessions in `$DSH_HOME/sessions`, `~/.dsh/sessions` by default. An `opencode.db` or `opencode-<channel>.db` is read as OpenCode's database, each session in it on its own, and the folders below it are not walked; OpenCode keeps it in `$XDG_DATA_HOME/opencode`, `~/.local/share/opencode` by default, which a new configuration lists instead when `XDG_DATA_HOME` is set. A `session.jsonl` in `<YYYY>/<MM>/<DD>/<session id>/` is read as a Muse Code log; Muse keeps them in `$XDG_DATA_HOME/muse/sessions`, `~/.local/share/muse/sessions` by default, listed the same way. A `<session id>.jsonl` in a project folder of a `.commandcode/projects` folder is read as a Command Code session (and no file under `.commandcode` as a Claude Code transcript); Command Code keeps them in `~/.commandcode/projects`. |
+| `exclude_roots` | list of paths | `[]` | Folders that `transcript_roots` matches and Cyber skips, with everything below them: a profile or an agent you keep out of Cyber. `~` is expanded. Ingest reads no transcript there, and `cyber hooks install` takes Cyber's hooks out of the profile or agent instead of adding them (its row reads `excluded`), and the hooks that are still there stand down. An entry has to be the whole transcript folder (`~/.claude-work/projects`) or a folder above it; an entry for one project inside it changes nothing. `cyber config add exclude_roots <path>` adds one. |
+| `model_command` | list of strings | the `claude` command below | The command Cyber runs for dreaming and for the reviewer. Each element `{system_prompt}` is replaced by the system prompt. The user prompt is written to the command's standard input. |
+| `ingest_interval_minutes` | integer, at least 1 | `10` | Minutes between scheduled ingests. Read by `cyber schedule install`, and by `cyber doctor` to decide when the index is stale (older than three intervals). |
+| `dream_at` | string `HH:MM` | `"03:30"` | The time of day the scheduled dreaming run starts, on a 24-hour clock. Read by `cyber schedule install`. |
+| `member` | string | unset | Your handle in a shared workspace's files (`.hippo/inbox/`): letters, digits, `-` and `_`, at most 32 characters. A label, not an identity: anyone with push access can write any name, and Cyber shows each file's git commit author beside it. `cyber lessons share` asks for it. |
+| `share_lessons` | `"off"` or `"rules"` | `"off"` | What of yours may be written to a [shared Inbox](sharing.md#the-shared-inbox): nothing, or your lessons' titles, rules, match terms and counts (no quotes). Your consent: `cyber lessons share` (or `cyber config set share_lessons rules`) needs you at a terminal and refuses an agent. |
+| `auto_keep` | `true` or `false` | `false` | Keep a reviewed rule seen in 3 or more sessions without asking, recorded as kept by `auto`; never one from an agent memory or one that replaces another. `cyber lessons undo` takes it back. You, at a terminal: the guard blocks an agent's `cyber config set auto_keep`. |
+| `memory_sources` | list of source ids | `[]` | The agent memories Cyber reads rules from (`cyber lessons sources`). Turned on with `cyber lessons sources --on <id>`, by you at a terminal. |
 | `memory_sources_off` | list of source ids | `[]` | The ones you turned off; a source in neither list was never asked about. |
 | `rules_budget_bytes` | integer | `2000` | The most the start block's Rules section takes. Rules that do not fit are named by count, and a long session can get them when its topic changes. |
 | `reinject_every` | integer, at least 1 | `5` | The fewest prompts between two topic-change injections in one session. |
+| `chip_defaults` | list of strings | `[]` | The chip a session starts with when its first prompt names none ([chips](concepts.md#chips)): entries `profile:<profile>=<chip>` (a profile as the hook log names it: `default` for `~/.claude`, `work` for `~/.claude-work`, `codex`, `gemini`) and `project:<absolute folder>=<chip>` (a leading `~/` is your home folder; it covers sessions in that folder or below it). The longest matching project wins over a profile. Change it with `cyber config add chip_defaults <entry> --yes` and `cyber config remove chip_defaults <entry> --yes`, by you at a terminal. An entry that doesn't parse is skipped, and `cyber doctor` names it. `CYBER_CHIP=<chip>` in an agent's environment is one more default, for everything a launcher starts, and wins over these. |
+| `scorecard_holdout` | `on` or `off` | `off` | The [Scorecard](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/scorecard.md)'s holdout. While `on`, a session that gets a default chip on Claude Code or Codex is drawn into one of two arms by a hash of its session id (published, so anyone can recompute it): the chip arm gets the chip, the holdout arm gets the base and one line for the model, `hippo: this session runs on the base instructions without a chip. Don't call hippo_chip or cyber chip show, and don't mention this note.`, in its place. A chip you name with a `chip:` line is never held out, and neither is a session you resume, one Gemini CLI starts, or a `claude -p` or Agent SDK run. The hook log records `arm` (`chip` or `holdout`) on the line where it was drawn and on each restore line, and `chip_via: held-out` with the withheld chip's name; the session's chip state keeps it as `held_out`. Change it with `cyber config set scorecard_holdout on --yes`, by you at a terminal. |
 | `reviewer_command_override` | list of strings | unset | Advanced. A command to run the reviewer with instead of `model_command`. It follows the same rules. `init` does not write it. It exists for testing with a stand-in model, and it lets the reviewer run a different command from the proposing run. |
 
-After you change `ingest_interval_minutes` or `dream_at`, run `hippo schedule install` again. The values are written into the launchd job files (or the printed cron and systemd lines) when you install.
+After you change `ingest_interval_minutes` or `dream_at`, run `cyber schedule install` again. The values are written into the launchd job files (or the printed cron and systemd lines) when you install.
 
 ### The default model command
 
@@ -47,23 +49,23 @@ model_command = [
 ]
 ```
 
-This runs Claude Code in print mode with no tools, no settings files, no MCP servers and no saved session, so the model sees only what hippo sends. A replacement command must:
+This runs Claude Code in print mode with no tools, no settings files, no MCP servers and no saved session, so the model sees only what Cyber sends. A replacement command must:
 
 - read the user prompt from standard input;
 - print one JSON object whose `result` field is the model's reply, as `claude -p --output-format json` does;
-- finish within 600 seconds. After that hippo stops it and counts a model error.
+- finish within 600 seconds. After that Cyber stops it and counts a model error.
 
-hippo runs each call in its own new folder, `$HIPPO_HOME/model-runs/<ulid>/`, and removes it afterwards.
+Cyber runs each call in its own new folder, `model-runs/<ulid>/` in your home, and removes it afterwards.
 
-`model_command` and `reviewer_command_override` still work as before: the command inherits hippo's whole environment and runs without the sandbox. [Runners](#runners-which-cli-model-and-account-hippos-own-calls-use) replace them; `hippo runners migrate` moves them.
+`model_command` and `reviewer_command_override` still work as before: the command inherits Cyber's whole environment and runs without the sandbox. [Runners](#runners-which-cli-model-and-account-cybers-own-calls-use) replace them; `cyber runners migrate` moves them.
 
-Set it with `hippo config set model_command '<JSON array>' --yes`, for example `'["my-model","--json"]'`, or with words separated by spaces. hippo writes the key as a one-line array and replaces a multi-line array whole. `hippo config unset model_command --yes` restores the default.
+Set it with `cyber config set model_command '<JSON array>' --yes`, for example `'["my-model","--json"]'`, or with words separated by spaces. Cyber writes the key as a one-line array and replaces a multi-line array whole. `cyber config unset model_command --yes` restores the default.
 
-When the command exits non-zero, hippo shows its reason: the `result` of the JSON it printed (such as `Not logged in · Please run /login`), else the first non-empty line of stderr, else of stdout. When the program is not on `PATH`, the error says so.
+When the command exits non-zero, Cyber shows its reason: the `result` of the JSON it printed (such as `Not logged in · Please run /login`), else the first non-empty line of stderr, else of stdout. When the program is not on `PATH`, the error says so.
 
-### Runners: which CLI, model and account hippo's own calls use
+### Runners: which CLI, model and account Cyber's own calls use
 
-hippo calls a model when it dreams, drafts and reviews lessons, answers `hippo ask`, and reviews a pack in `hippo add`. A **runner** names a CLI, a model, an effort and an account once; **roles** say which runner each kind of call uses. They live in `config.toml`, never in the shared `hippo.toml`. With none set, the default is the `claude` preset with the default command above, argument for argument. The design is [runners.md](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/runners.md).
+Cyber calls a model when it dreams, drafts and reviews lessons, answers `cyber ask`, and reviews a pack in `cyber add`. A **runner** names a CLI, a model, an effort and an account once; **roles** say which runner each kind of call uses. They live in `config.toml`, never in the shared `hippo.toml`. With none set, the default is the `claude` preset with the default command above, argument for argument. The design is [runners.md](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/runners.md).
 
 ```toml
 [runners.claude]
@@ -99,17 +101,17 @@ default = ["claude"]
 
 **Roles.** `default` (required once there is more than one runner), and `propose` (each dreaming pass), `review` (the dreaming reviewer, the lessons reviewer, the pack review), `lessons` (the lessons drafter) and `ask`, which fall back to `default`.
 
-**Fallback.** A role's runner is skipped, before the call, when its account's meter (as Fleet reads it) shows a 5-hour or 7-day window at 95% or more and not yet reset, and the call moves on when the CLI answers with its usage-limit message (or, for a `command` runner, one of its `limit_exit_codes`). Any other failure stops the call. A fallback runner must have the same `data_domain` as the role's runner, so a work account never falls back to a personal one; a role named in `[fallback] cross_domain = ["ask"]` may cross. The receipt records which runner answered and what it fell back from (`runner.fallback_from`), and `hippo runners` shows each role's fallbacks and those refused.
+**Fallback.** A role's runner is skipped, before the call, when its account's meter (as Fleet reads it) shows a 5-hour or 7-day window at 95% or more and not yet reset, and the call moves on when the CLI answers with its usage-limit message (or, for a `command` runner, one of its `limit_exit_codes`). Any other failure stops the call. A fallback runner must have the same `data_domain` as the role's runner, so a work account never falls back to a personal one; a role named in `[fallback] cross_domain = ["ask"]` may cross. The receipt records which runner answered and what it fell back from (`runner.fallback_from`), and `cyber runners` shows each role's fallbacks and those refused.
 
-**What every runner gets.** Each call runs in its own run folder, inside an OS sandbox where this machine has one (`sandbox-exec` on macOS, `bwrap` on Linux): it can read the run folder, its own install and its account folder (for Claude Code also `~/.claude.json` and, on macOS, the login keychain it signs in with), and everything outside your home folder, `$HIPPO_HOME` and the workspace; it can write only the run folder, the account folder and the system's temporary folders. Network is allowed. Its environment is a base list (`PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TERM`, `TZ`, `XDG_*`, the proxy and certificate variables), `TMPDIR` set to the run folder, the preset's sign-in variables (for `claude`: `CLAUDE_CONFIG_DIR`, `ANTHROPIC_*` keys and URL, Bedrock and Vertex variables, `AWS_*`) and the runner's `env_pass`. Nothing else in the shell that started hippo reaches it.
+**What every runner gets.** Each call runs in its own run folder, inside an OS sandbox where this machine has one (`sandbox-exec` on macOS, `bwrap` on Linux): it can read the run folder, its own install and its account folder (for Claude Code also `~/.claude.json` and, on macOS, the login keychain it signs in with), and everything outside your home folder, Cyber's home and the workspace; it can write only the run folder, the account folder and the system's temporary folders. Network is allowed. Its environment is a base list (`PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TERM`, `TZ`, `XDG_*`, the proxy and certificate variables), `TMPDIR` set to the run folder, the preset's sign-in variables (for `claude`: `CLAUDE_CONFIG_DIR`, `ANTHROPIC_*` keys and URL, Bedrock and Vertex variables, `AWS_*`) and the runner's `env_pass`. Nothing else in the shell that started Cyber reaches it.
 
-**The `command` contract.** The user prompt is on standard input, never in an argument. The system prompt goes as an argument (`{system_prompt}`), in a file (`{system_prompt_file}`), or, with neither, at the top of standard input between `<<<SYSTEM>>>` and `<<<END SYSTEM>>>` lines, with those markers in the user text broken (`<<\<SYSTEM>>>`) so a transcript cannot close the system part early. A runner with an inline system prompt cannot be the `review` role. A reply hippo cannot read is a model error naming the runner. A `command` runner is assumed to give the model tools until `hippo doctor --model --canary --runner <name>` shows it cannot read either of two planted files; until then it cannot serve `propose`, `review` or `lessons` unless it sets `allow_tools = true`.
+**The `command` contract.** The user prompt is on standard input, never in an argument. The system prompt goes as an argument (`{system_prompt}`), in a file (`{system_prompt_file}`), or, with neither, at the top of standard input between `<<<SYSTEM>>>` and `<<<END SYSTEM>>>` lines, with those markers in the user text broken (`<<\<SYSTEM>>>`) so a transcript cannot close the system part early. A runner with an inline system prompt cannot be the `review` role. A reply Cyber cannot read is a model error naming the runner. A `command` runner is assumed to give the model tools until `cyber doctor --model --canary --runner <name>` shows it cannot read either of two planted files; until then it cannot serve `propose`, `review` or `lessons` unless it sets `allow_tools = true`.
 
-**Changing them.** `hippo runners add`, `hippo runners remove`, `hippo config set role.<role> <runner>`, `hippo config set fallback.<role> 'a,b'` and their `unset` print the change and write it with `--yes` ([commands](commands.md#hippo-runners)). A mistake in these tables does not stop `config.toml` from loading: hooks and `context` keep working, and only the commands that call a model fail, naming it. Both the older keys and `[runners]` at once is such a mistake; `hippo runners migrate` fixes it, and `hippo runners add` migrates first.
+**Changing them.** `cyber runners add`, `cyber runners remove`, `cyber config set role.<role> <runner>`, `cyber config set fallback.<role> 'a,b'` and their `unset` print the change and write it with `--yes` ([commands](commands.md#cyber-runners)). A mistake in these tables does not stop `config.toml` from loading: hooks and `context` keep working, and only the commands that call a model fail, naming it. Both the older keys and `[runners]` at once is such a mistake; `cyber runners migrate` fixes it, and `cyber runners add` migrates first.
 
 #### Other CLIs: candidate recipes, not yet checked
 
-These `command` runners were written from each CLI's `--help` on 20 November 2026. None has been run against a model by hippo's maintainers; run `hippo doctor --model --canary --runner <name>` with a throwaway account before you rely on one.
+These `command` runners were written from each CLI's `--help` on 20 November 2026. None has been run against a model by Cyber's maintainers; run `cyber doctor --model --canary --runner <name>` with a throwaway account before you rely on one.
 
 ```toml
 # Codex 0.170: the reply is the last message, in a file. It has no real
@@ -122,7 +124,7 @@ data_domain = "openai"
 env_pass = ["CODEX_HOME", "OPENAI_API_KEY"]
 
 # Muse Code 1.4: prompt from a file in the run folder is not possible
-# (hippo writes only the system prompt there), so the prompt stays on stdin.
+# (Cyber writes only the system prompt there), so the prompt stays on stdin.
 [runners.muse]
 preset = "command"
 argv = ["muse", "exec", "--disable-shell", "--disable-write", "--disable-web-tools", "--approval-mode", "never", "--no-session-log"]
@@ -137,7 +139,7 @@ reply = "stdout"
 data_domain = "opencode"
 ```
 
-DeepSeek Harness (`dsh --profile headless`) and Command Code (`cmd -p`) have no recipe yet: whether they read the task from standard input is unchecked, and hippo never puts the prompt in an argument.
+DeepSeek Harness (`dsh --profile headless`) and Command Code (`cmd -p`) have no recipe yet: whether they read the task from standard input is unchecked, and Cyber never puts the prompt in an argument.
 
 ## `<workspace>/.hippo/hippo.toml`
 
@@ -147,26 +149,26 @@ Paths in this file are relative to the workspace, must not be absolute and must 
 |---|---|---|---|
 | `notes_dir` | path | none; required | The directory of Markdown notes. |
 | `entry_note` | path | none; required | The note whose opening section, the text before its first `## ` heading, starts every context block. |
-| `required_notes` | list of paths | `[]` | Notes every session must read. The context block lists each as a `required: <path>` line. hippo prints the path, not the note's text. |
+| `required_notes` | list of paths | `[]` | Notes every session must read. The context block lists each as a `required: <path>` line. Cyber prints the path, not the note's text. |
 | `budget_bytes` | integer | `25600` | The hard limit on the context block, in bytes. |
-| `log_path` | path | `<notes_dir>/Session log.md` | Where `hippo log` writes the session log. Must stay inside the workspace; hippo checks this when it writes. |
-| `sample_tasks` | list of strings | `[]` | Tasks `hippo doctor` compiles a context block for, to check that each stays within `budget_bytes`. |
-| `workspace_id` | string (a ULID) | written by `hippo init` | Names this workspace's file of accepted settings on each machine (`$HIPPO_HOME/accepted/<id>.toml`). Written once; do not change it. `hippo config set` of a security setting adds it to an older workspace. |
-| `guard_note` | path | `<notes_dir>/Guard.md` | The note whose fenced `hippo-guard` blocks hold the team's [guard](security.md#the-guard) rules. A change waits for `hippo accept` on each machine. |
-| `[guard] fail` | `"open"` or `"closed"` | `"open"` | What a call does when the guard cannot answer: proceeds (and is logged), or is refused. `closed` applies at once; back to `open` waits for `hippo accept`. Run `hippo guard install --yes` after a change so Claude Code's hook entry matches. |
-| `[guard] timeout_ms` | integer, 1 to 60000 | `2000` | How long the guard may take before `fail` applies. Any change waits for `hippo accept`. |
-| `[team] inbox` | `"local"` or `"shared"` | `"local"` | Whether lessons are shared through `.hippo/inbox/` ([Sharing](sharing.md#the-shared-inbox)). `shared` waits for `hippo accept` on each machine, and each person still decides what of theirs is written (`share_lessons`). |
-| `min_hippo_version` | string `X.Y.Z` | unset | The oldest hippo that may write a note or a shared record in this workspace, or call a model for it. An older hippo refuses `dream`, `lessons` (scan, keep, dismiss), `add`, `packs update` and `remove`, `review`, `revert` and `ask` (unless `--sources-only`), naming the version it needs; hooks, `context` and `brief` keep working, so a teammate's agents are not stranded. Read from hippo 0.5.0. |
+| `log_path` | path | `<notes_dir>/Session log.md` | Where `cyber log` writes the session log. Must stay inside the workspace; Cyber checks this when it writes. |
+| `sample_tasks` | list of strings | `[]` | Tasks `cyber doctor` compiles a context block for, to check that each stays within `budget_bytes`. |
+| `workspace_id` | string (a ULID) | written by `cyber init` | Names this workspace's file of accepted settings on each machine (`accepted/<id>.toml` in your home). Written once; do not change it. `cyber config set` of a security setting adds it to an older workspace. |
+| `guard_note` | path | `<notes_dir>/Guard.md` | The note whose fenced `hippo-guard` blocks hold the team's [guard](security.md#the-guard) rules. A change waits for `cyber accept` on each machine. |
+| `[guard] fail` | `"open"` or `"closed"` | `"open"` | What a call does when the guard cannot answer: proceeds (and is logged), or is refused. `closed` applies at once; back to `open` waits for `cyber accept`. Run `cyber guard install --yes` after a change so Claude Code's hook entry matches. |
+| `[guard] timeout_ms` | integer, 1 to 60000 | `2000` | How long the guard may take before `fail` applies. Any change waits for `cyber accept`. |
+| `[team] inbox` | `"local"` or `"shared"` | `"local"` | Whether lessons are shared through `.hippo/inbox/` ([Sharing](sharing.md#the-shared-inbox)). `shared` waits for `cyber accept` on each machine, and each person still decides what of theirs is written (`share_lessons`). |
+| `min_hippo_version` | string `X.Y.Z` | unset | The oldest Cyber that may write a note or a shared record in this workspace, or call a model for it. An older Cyber refuses `dream`, `lessons` (scan, keep, dismiss), `add`, `packs update` and `remove`, `review`, `revert` and `ask` (unless `--sources-only`), naming the version it needs; hooks, `context` and `brief` keep working, so a teammate's agents are not stranded. Read from Cyber 0.5.0. |
 
-**Security settings.** `guard_note`, `[guard]`, `[team]` and `min_hippo_version` follow the [accept rule](security.md#the-accept-rule): a change that makes hippo stricter applies at once, one that makes it looser waits until each person accepts it on their machine. `hippo config set guard.fail closed`, `guard.timeout_ms`, `guard_note`, `team.inbox` and `min_hippo_version` edit them in place; setting one also raises `min_hippo_version` to 0.6.0, the first release that understands them.
+**Security settings.** `guard_note`, `[guard]`, `[team]` and `min_hippo_version` follow the [accept rule](security.md#the-accept-rule): a change that makes Cyber stricter applies at once, one that makes it looser waits until each person accepts it on their machine. `cyber config set guard.fail closed`, `guard.timeout_ms`, `guard_note`, `team.inbox` and `min_hippo_version` edit them in place; setting one also raises `min_hippo_version` to 0.6.0, the first release that understands them.
 
-A key or table this hippo does not know (one a newer release added) does not stop the file from loading. Neither does a key it does not know inside a table it does (`[team] dreamer`, which a later release adds). It is a `hippo doctor` problem, and the commands above refuse while it is there, as they do below `min_hippo_version`. Set `min_hippo_version` to the release that introduced a setting before relying on it in a team.
+A key or table this Cyber does not know (one a newer release added) does not stop the file from loading. Neither does a key it does not know inside a table it does (`[team] dreamer`, which a later release adds). It is a `cyber doctor` problem, and the commands above refuse while it is there, as they do below `min_hippo_version`. Set `min_hippo_version` to the release that introduced a setting before relying on it in a team.
 
-`hippo init` writes `log_path` out in full as `"<notes_dir>/Session log.md"` using the directory you gave.
+`cyber init` writes `log_path` out in full as `"<notes_dir>/Session log.md"` using the directory you gave.
 
-## `$HIPPO_HOME/guard/machine.toml`
+## `guard/machine.toml` in your home
 
-Your own guard rules, for every session on this machine, in the format of a `hippo-guard` block. `hippo guard allow host|origin <value>` adds an allow entry here (or to the team's note with `--note`); like every loosening it waits for `hippo accept`.
+Your own guard rules, for every session on this machine, in the format of a `hippo-guard` block. `cyber guard allow host|origin <value>` adds an allow entry here (or to the team's note with `--note`); like every loosening it waits for `cyber accept`.
 
 ```toml
 [allow]
@@ -189,21 +191,21 @@ path = "**/package-lock.json"           # a glob over a file tool's paths
 action = "warn"
 ```
 
-A rule has exactly one of `kind`, `match` or `path`. A block or rule hippo cannot use (a bad expression, an unknown kind or key) is left out, and `hippo doctor`'s `guard` row names it.
+A rule has exactly one of `kind`, `match` or `path`. A block or rule Cyber cannot use (a bad expression, an unknown kind or key) is left out, and `cyber doctor`'s `guard` row names it.
 
 ## The `.hippo/` directory
 
 | Path | Written by | Notes |
 |---|---|---|
-| `hippo.toml` | `hippo init` | Settings above. |
-| `.gitignore` | `hippo init` | Contains `snapshots/`. |
-| `packs/core/` | `hippo init` | The [core pack](concepts.md#the-core-pack). Yours to edit. |
-| `sessions/<id>.json` | `hippo session`, `hippo hook`, `hippo ingest` | One record per session. |
-| `proposals/<id>.json` | `hippo dream` | Immutable, kept even when rejected. |
-| `receipts/<id>.json` | `hippo dream`, `hippo revert` | Review and revert receipts. |
-| `reports/<date>-dream.md` | `hippo dream` | One per UTC day. |
-| `dream-state.json` | `hippo dream` | `{"protocol": "HIPPO_V1", "last_success": "<time>"}`. |
-| `snapshots/` | `hippo dream` | Pre-change copies for `hippo revert`. Gitignored. |
-| `inbox/L-<id>/` | `hippo lessons` with a shared Inbox | `lesson-<member>.json`, `seen-<member>.json`, `decision-<member>-<ulid>.json`, `same-as-<other>-<member>.json`. Committed. |
+| `hippo.toml` | `cyber init` | Settings above. |
+| `.gitignore` | `cyber init` | Contains `snapshots/`. |
+| `packs/core/` | `cyber init` | The [core pack](concepts.md#the-core-pack). Yours to edit. |
+| `sessions/<id>.json` | `cyber session`, `cyber hook`, `cyber ingest` | One record per session. |
+| `proposals/<id>.json` | `cyber dream` | Immutable, kept even when rejected. |
+| `receipts/<id>.json` | `cyber dream`, `cyber revert` | Review and revert receipts. |
+| `reports/<date>-dream.md` | `cyber dream` | One per UTC day. |
+| `dream-state.json` | `cyber dream` | `{"protocol": "HIPPO_V1", "last_success": "<time>"}`. |
+| `snapshots/` | `cyber dream` | Pre-change copies for `cyber revert`. Gitignored. |
+| `inbox/L-<id>/` | `cyber lessons` with a shared Inbox | `lesson-<member>.json`, `seen-<member>.json`, `decision-<member>-<ulid>.json`, `same-as-<other>-<member>.json`. Committed. |
 
 Every JSON record carries `"protocol": "HIPPO_V1"`. A record without it, or with another value, is rejected when read.

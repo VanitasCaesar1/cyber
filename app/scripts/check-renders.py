@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Check what scripts/render.sh wrote: a real image and a sane element tree for each.
+
+    python3 -I check-renders.py <output dir> <scale> <number of renders>
+
+The checks are the ones that catch a blank or broken render without a person:
+the PNG has the window's size at the scale, is not one flat colour, and the tree
+has no Rune warnings and holds the top bar and the section capsule.
+"""
+import json
+import struct
+import sys
+import zlib
+from pathlib import Path
+
+WINDOW = (1100, 720)
+
+
+def png_size(data):
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
+    return struct.unpack(">II", data[16:24])
+
+
+def distinct_colours(data):
+    """The number of distinct values among a sample of the PNG's decoded bytes."""
+    pos, idat = 8, b""
+    while pos < len(data):
+        n, kind = struct.unpack(">I4s", data[pos : pos + 8])
+        if kind == b"IDAT":
+            idat += data[pos + 8 : pos + 8 + n]
+        pos += 12 + n
+    raw = zlib.decompress(idat)
+    return len(set(raw[:: max(1, len(raw) // 4096)]))
+
+
+def keys(tree):
+    out = []
+    for el in tree.get("elements", []):
+        if isinstance(el, dict) and el.get("key"):
+            out.append(el["key"])
+    return out
+
+
+def main():
+    out, scale, expected = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+    problems = []
+    pngs = sorted(out.glob("*.png"))
+    if len(pngs) != expected:
+        problems.append(f"expected {expected} renders, found {len(pngs)}")
+    for png in pngs:
+        data = png.read_bytes()
+        size = png_size(data)
+        if size != (WINDOW[0] * scale, WINDOW[1] * scale):
+            problems.append(f"{png.name}: size {size}")
+        if distinct_colours(data) < 8:
+            problems.append(f"{png.name}: looks blank")
+        tree = json.loads(png.with_suffix(".json").read_text())
+        if tree.get("warnings"):
+            problems.append(f"{png.name}: Rune warnings {tree['warnings']}")
+        names = json.dumps(tree.get("accessibility", {}))
+        # An open sheet is modal: the tree holds the sheet alone, behind it nothing is reachable.
+        if png.name.startswith("search"):
+            needs = ('"Search"',)
+        elif png.name.startswith(("loadout-sheet", "settings-instincts-sheet", "settings-instincts-undo")):
+            # The chip sheets are modal too; **Not now** is their first button.
+            needs = ('"Not now"',)
+        else:
+            needs = ('"Sections"', '"Search"', '"Needs you"')
+        for need in needs:
+            if need not in names:
+                problems.append(f"{png.name}: no {need} in the accessibility tree")
+    for p in problems:
+        print("FAIL", p)
+    if problems:
+        sys.exit(1)
+    print(f"ok: {len(pngs)} renders checked")
+
+
+main()

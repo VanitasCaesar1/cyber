@@ -1,0 +1,37 @@
+# The repository root's deny.toml, plus what Rune's dependency tree needs.
+# Licences are added only when `cargo deny check` names a crate that needs one,
+# each with the crate and the reason, never as a blanket allowance.
+[graph]
+# The app is macOS only in 1.0 ("No Linux app in 1.0"). Rune's Linux and Windows
+# back ends are not linked into it.
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+
+[licenses]
+version = 2
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Zlib",
+  "Unlicense",
+]
+
+[advisories]
+version = 2
+ignore = [
+  { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml via serde_yaml_ng (hippo-core); parser replacement is an open question" },
+]
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+# Rune at one pinned revision, and the nine crates it patches (app/Cargo.toml),
+# which Rune serves from the same repository.
+allow-git = ["https://github.com/anomalyco/rune"]

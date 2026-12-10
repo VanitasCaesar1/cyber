@@ -20,6 +20,7 @@ use crate::config::Workspace;
 use crate::dream::observed::{self, Kind, Resolver};
 use crate::error::{Error, Result};
 use crate::index::{Index, StoredTurn};
+use crate::names;
 use crate::notes::{normalise, Notes};
 use crate::records::Session;
 use crate::rollup::Rollup;
@@ -137,7 +138,7 @@ pub fn transcript_block(path: &Path) -> (Option<String>, Option<String>) {
             }
             continue;
         }
-        if !line.contains("hook_success") || !line.contains("hippo") {
+        if !line.contains("hook_success") || !names::mentions_program(&line) {
             continue;
         }
         let Ok(v) = serde_json::from_str::<Value>(&line) else {
@@ -171,14 +172,12 @@ pub fn transcript_block(path: &Path) -> (Option<String>, Option<String>) {
     (start, prompt)
 }
 
-/// Whether a hook command runs `hippo hook <sub>`.
+/// Whether a hook command runs `hippo hook <sub>` (or `cyber hook <sub>`).
 fn is_hippo_hook(command: &str, sub: &str) -> bool {
     let words: Vec<&str> = command.split_whitespace().collect();
-    words.windows(3).any(|w| {
-        Path::new(w[0]).file_name().and_then(|n| n.to_str()) == Some("hippo")
-            && w[1] == "hook"
-            && w[2] == sub
-    })
+    words
+        .windows(3)
+        .any(|w| names::is_program_path(w[0]) && w[1] == "hook" && w[2] == sub)
 }
 
 // ---------------------------------------------------------------------------
@@ -597,6 +596,12 @@ pub struct Xray {
     pub totals: Totals,
     pub searches: Vec<Search>,
     pub claims: Vec<Claim>,
+    /// The session's chip and how it came; left out of the JSON when
+    /// there is none. [`analyse`] reads transcripts only and leaves it
+    /// empty; [`of`] fills it from the hook log, the index and the chip
+    /// state.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chip: Option<crate::chips::SessionChip>,
 }
 
 /// What [`analyse`] reads for one session.
@@ -646,12 +651,14 @@ pub fn analyse(inp: &Inputs<'_>) -> Xray {
         parts,
         searches,
         claims,
+        chip: None,
     }
 }
 
 /// The x-ray of session `id` from the index (and the workspace's notes,
-/// with `ws`).
-pub fn of(ws: Option<&Workspace>, index: &Index, id: &str) -> Result<Xray> {
+/// with `ws`), with the session's chip from `home`'s hook log and chip
+/// state.
+pub fn of(home: &Path, ws: Option<&Workspace>, index: &Index, id: &str) -> Result<Xray> {
     let (tool, transcript) = index
         .source(id)?
         .ok_or_else(|| Error::InvalidSessionId(format!("{id} is not in the index")))?;
@@ -680,7 +687,7 @@ pub fn of(ws: Option<&Workspace>, index: &Index, id: &str) -> Result<Xray> {
         (Some((ws, notes)), Some(r)) => Some((*ws, notes, r)),
         _ => None,
     };
-    Ok(analyse(&Inputs {
+    let mut x = analyse(&Inputs {
         id,
         tool: &tool,
         transcript: &transcript,
@@ -688,7 +695,9 @@ pub fn of(ws: Option<&Workspace>, index: &Index, id: &str) -> Result<Xray> {
         subs: &subs,
         record: record.as_ref(),
         notes,
-    }))
+    });
+    x.chip = crate::chips::session_chip(home, id, &turns);
+    Ok(x)
 }
 
 // ---------------------------------------------------------------------------

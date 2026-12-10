@@ -2,12 +2,18 @@
 //! stderr and exit 1, except where a command says otherwise; `RUST_LOG`
 //! sets the log level (warnings by default).
 
+// First, so its `println!` family is the one every module below uses.
+#[macro_use]
+mod person;
+
 mod cmd;
 
 use std::process::ExitCode;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use tracing_subscriber::EnvFilter;
+
+use person::Voice;
 
 #[derive(Parser)]
 #[command(
@@ -37,6 +43,7 @@ const GROUPS: [(&str, &[&str]); 6] = [
             "resume",
             "brief",
             "chip",
+            "skills",
         ],
     ),
     (
@@ -77,11 +84,11 @@ fn grouped_help(cmd: &clap::Command) -> String {
         .max(6);
     let mut out = String::new();
     for (title, names) in GROUPS {
-        out.push_str(&format!("\n{title}:\n"));
+        out.push_str(&format!("\n{}:\n", person::say(title)));
         if title == "Start here" {
             out.push_str(&format!(
                 "  {:<width$}  On its own: find your agents' history and index it; once set up, show the last active day\n",
-                "hippo"
+                hippo_core::names::invoked()
             ));
         }
         for name in names {
@@ -122,9 +129,11 @@ enum Command {
     Context(cmd::context::Args),
     /// The start block for a new agent on a task: required and relevant notes, past sessions, kept rules
     Brief(cmd::brief::Args),
-    /// Your instructions for a kind of work, from $HIPPO_HOME/chips/: list them, or show one
+    /// Your instructions for a kind of work, from $HIPPO_HOME/chips/: list them, show one, or write or undo one (write and undo are for you, at a terminal)
     #[command(subcommand)]
     Chip(cmd::chip::Command),
+    /// The skills your agents have installed, and a switch for Claude Code's personal ones: list them, or turn one on or off, or undo it (set and undo are for you, at a terminal)
+    Skills(cmd::skills::Args),
     /// Start or end a declared session record
     #[command(subcommand)]
     Session(cmd::session::Command),
@@ -182,7 +191,7 @@ fn main() -> ExitCode {
     // Everything hippo creates is the person's alone: 0700 directories and
     // 0600 files (docs/designs/common.md, rule 4).
     hippo_core::perms::private_umask();
-    let mut command = Cli::command();
+    let mut command = in_the_name_run_as(Cli::command());
     let groups = grouped_help(&command);
     command = command.help_template(format!(
         "{{before-help}}{{about-with-newline}}\n{{usage-heading}} {{usage}}\n{groups}\nOptions:\n{{options}}{{after-help}}"
@@ -200,8 +209,10 @@ fn main() -> ExitCode {
         .with_writer(std::io::stderr)
         .init();
     let Some(command) = cli.command else {
+        person::set(Voice::Person);
         return finish(cmd::start::bare());
     };
+    person::set(voice(&command));
     let result = match command {
         Command::Start(args) => cmd::start::run(args),
         Command::Setup(args) => cmd::setup::run(args),
@@ -218,6 +229,7 @@ fn main() -> ExitCode {
         Command::Context(args) => cmd::context::run(args),
         Command::Brief(args) => cmd::brief::run(args),
         Command::Chip(command) => cmd::chip::run(command),
+        Command::Skills(args) => cmd::skills::run(args),
         Command::Session(command) => cmd::session::run(command),
         Command::Hook(command) => return cmd::hook::run(command),
         Command::Hooks(command) => cmd::hooks::run(command),
@@ -240,6 +252,95 @@ fn main() -> ExitCode {
         Command::Mcp(args) => cmd::mcp::run(args),
     };
     finish(result)
+}
+
+/// Who `command`'s messages are for ([`person`]). Agents run `hook`, `guard`,
+/// `mcp`, the start block and the searches, and the commands a person
+/// types alone (`chip write`, `skills set`) refuse an agent in words an agent
+/// reads: all of those say `hippo` whatever the name. `--json` is data, not a
+/// message.
+fn voice(command: &Command) -> Voice {
+    let voice = match command {
+        Command::Start(_)
+        | Command::Setup(_)
+        | Command::Init(_)
+        | Command::Add(_)
+        | Command::Detect(_)
+        | Command::Ingest(_)
+        | Command::Config(_)
+        | Command::Accept(_)
+        | Command::Runners(_)
+        | Command::Doctor(_)
+        | Command::Dream(_)
+        | Command::Stats(_)
+        | Command::Review(_)
+        | Command::Revert(_)
+        | Command::Eval(_)
+        | Command::Packs(_)
+        | Command::Schedule(_)
+        | Command::Hooks(_) => Voice::Person,
+        Command::Mcp(args) => args.voice(),
+        Command::Fleet(_)
+        | Command::Resume(_)
+        | Command::Xray(_)
+        | Command::Incidents(_)
+        | Command::Show(_)
+        | Command::View(_)
+        | Command::Lessons(_) => Voice::Reader,
+        Command::Recall(_)
+        | Command::Ask(_)
+        | Command::Context(_)
+        | Command::Brief(_)
+        | Command::Chip(_)
+        | Command::Skills(_)
+        | Command::Session(_)
+        | Command::Hook(_)
+        | Command::Guard(_)
+        | Command::Log(_) => Voice::Agent,
+    };
+    if voice == Voice::Person && std::env::args_os().any(|a| a == "--json") {
+        Voice::Reader
+    } else {
+        voice
+    }
+}
+
+/// `command` and its subcommands, with the program named as it was run:
+/// the usage line, `--version`, and every help text that names the program.
+/// Run as `hippo`, it is `command` unchanged.
+fn in_the_name_run_as(command: clap::Command) -> clap::Command {
+    let program = hippo_core::names::invoked();
+    if program == hippo_core::names::PROGRAMS[0] {
+        return command;
+    }
+    say_in(command.bin_name(program).display_name(program))
+}
+
+fn say_in(mut command: clap::Command) -> clap::Command {
+    let say = |text: &clap::builder::StyledStr| person::say(&text.to_string()).into_owned();
+    if let Some(about) = command.get_about().map(say) {
+        command = command.about(about);
+    }
+    if let Some(about) = command.get_long_about().map(say) {
+        command = command.long_about(about);
+    }
+    command = command.mut_args(|mut arg| {
+        if let Some(help) = arg.get_help().map(say) {
+            arg = arg.help(help);
+        }
+        if let Some(help) = arg.get_long_help().map(say) {
+            arg = arg.long_help(help);
+        }
+        arg
+    });
+    let names: Vec<String> = command
+        .get_subcommands()
+        .map(|c| c.get_name().to_owned())
+        .collect();
+    for name in names {
+        command = command.mut_subcommand(name, say_in);
+    }
+    command
 }
 
 /// A command's exit code, or its error on stderr and exit 1.

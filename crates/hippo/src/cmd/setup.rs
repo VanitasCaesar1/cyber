@@ -170,12 +170,36 @@ fn project(args: &Args) -> Result<PathBuf> {
 }
 
 fn command_line(step: &Step) -> String {
-    let mut out = String::from("hippo");
+    let mut out = String::from(hippo_core::names::invoked());
     for a in &step.args {
         out.push(' ');
         out.push_str(&shell_quote(a));
     }
     out
+}
+
+/// The program setup runs its steps through: the path this process was
+/// started as, so `cyber setup` runs `cyber init`, `cyber hooks install` and
+/// the rest, and says so. `std::env::current_exe()` would name the real file
+/// on Linux and the link on macOS. Every step still writes the stable
+/// `hippo` path ([`hippo_core::hooks::binary_path`]) into settings, whatever
+/// it was run as.
+fn invoked_path() -> Result<PathBuf> {
+    let current = || std::env::current_exe().context("cannot find the running hippo binary");
+    let Some(arg0) = std::env::args_os().next().map(PathBuf::from) else {
+        return current();
+    };
+    if arg0.components().count() > 1 {
+        // A path: make it absolute now, since the steps run in the project.
+        return std::path::absolute(&arg0).or_else(|_| current());
+    }
+    // A bare name: the first file of that name on PATH, as the shell found it.
+    let found = std::env::var_os("PATH").and_then(|path| {
+        std::env::split_paths(&path)
+            .map(|dir| dir.join(&arg0))
+            .find(|candidate| candidate.is_absolute() && candidate.is_file())
+    });
+    found.map_or_else(current, Ok)
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
@@ -195,7 +219,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
         println!("It schedules nothing. Run it with --yes to do these steps.");
         return Ok(ExitCode::SUCCESS);
     }
-    let exe = std::env::current_exe().context("cannot find the running hippo binary")?;
+    let exe = invoked_path()?;
     for (i, step) in steps.iter().enumerate() {
         println!("[{}/{}] {}", i + 1, steps.len(), command_line(step));
         let status = Command::new(&exe)

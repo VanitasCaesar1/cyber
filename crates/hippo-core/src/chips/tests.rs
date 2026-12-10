@@ -210,8 +210,12 @@ fn state_round_trips_and_a_generated_id_writes_none() {
     let home = tempfile::tempdir().unwrap();
     let at = OffsetDateTime::from_unix_timestamp(1_765_000_000).unwrap();
     let state = State {
-        chip: "craft".to_owned(),
+        chip: Some("craft".to_owned()),
         at,
+        via: None,
+        from: None,
+        held_out: None,
+        arm: None,
     };
     assert!(state.save(home.path(), "s-1", &IdSource::Input).unwrap());
     assert_eq!(State::load(home.path(), "s-1"), Some(state.clone()));
@@ -246,6 +250,215 @@ fn a_corrupt_state_or_one_naming_no_chip_reads_as_none() {
     .unwrap();
     assert_eq!(State::load(home.path(), "a"), None);
     assert_eq!(State::load(home.path(), "b"), None);
+    // No chip and no reason is no state either.
+    fs::write(
+        state_path(home.path(), "c"),
+        r#"{"at":"2025-12-06T05:46:40Z"}"#,
+    )
+    .unwrap();
+    assert_eq!(State::load(home.path(), "c"), None);
+}
+
+#[test]
+fn a_settled_state_has_no_chip_and_says_why_and_where_a_default_came_from() {
+    let home = tempfile::tempdir().unwrap();
+    let at = OffsetDateTime::from_unix_timestamp(1_765_000_000).unwrap();
+    let gave = State {
+        chip: Some("craft".to_owned()),
+        at,
+        via: Some(Via::Default),
+        from: Some(From::Project),
+        held_out: None,
+        arm: None,
+    };
+    assert!(gave.save(home.path(), "a", &IdSource::Input).unwrap());
+    assert_eq!(
+        fs::read_to_string(state_path(home.path(), "a")).unwrap(),
+        r#"{"chip":"craft","at":"2025-12-06T05:46:40Z","via":"default","from":"project"}"#
+    );
+    assert_eq!(State::load(home.path(), "a"), Some(gave));
+    for (via, word) in [
+        (Via::Named, "named"),
+        (Via::OverCap, "over-cap"),
+        (Via::Unreadable, "unreadable"),
+        (Via::NoSuchChip, "no-such-chip"),
+        (Via::None, "none"),
+        (Via::Resumed, "resumed"),
+    ] {
+        let settled = State {
+            chip: None,
+            at,
+            via: Some(via),
+            from: None,
+            held_out: None,
+            arm: None,
+        };
+        assert!(settled.save(home.path(), "b", &IdSource::Input).unwrap());
+        assert_eq!(
+            fs::read_to_string(state_path(home.path(), "b")).unwrap(),
+            format!(r#"{{"at":"2025-12-06T05:46:40Z","via":"{word}"}}"#)
+        );
+        assert_eq!(State::load(home.path(), "b"), Some(settled));
+    }
+}
+
+#[test]
+fn a_held_out_state_keeps_the_withheld_chip_and_its_arm_and_never_a_stray_name() {
+    let home = tempfile::tempdir().unwrap();
+    let at = OffsetDateTime::from_unix_timestamp(1_765_000_000).unwrap();
+    let held = State {
+        chip: None,
+        at,
+        via: Some(Via::HeldOut),
+        from: Some(From::Profile),
+        held_out: Some("craft".to_owned()),
+        arm: Some(Arm::Holdout),
+    };
+    assert!(held.save(home.path(), "h", &IdSource::Input).unwrap());
+    assert_eq!(
+        fs::read_to_string(state_path(home.path(), "h")).unwrap(),
+        concat!(
+            r#"{"at":"2025-12-06T05:46:40Z","via":"held-out","from":"profile","#,
+            r#""held_out":"craft","arm":"holdout"}"#
+        )
+    );
+    assert_eq!(State::load(home.path(), "h"), Some(held.clone()));
+    // A crossover: a chip loaded later keeps what was withheld.
+    let crossed = State {
+        chip: Some("ops".to_owned()),
+        via: Some(Via::Named),
+        ..held
+    };
+    assert!(crossed.save(home.path(), "h", &IdSource::Input).unwrap());
+    assert_eq!(State::load(home.path(), "h"), Some(crossed));
+    // The chip arm keeps its arm beside the chip.
+    fs::write(
+        state_path(home.path(), "c"),
+        r#"{"chip":"craft","at":"2025-12-06T05:46:40Z","via":"default","from":"env","arm":"chip"}"#,
+    )
+    .unwrap();
+    assert_eq!(State::load(home.path(), "c").unwrap().arm, Some(Arm::Chip));
+    // A withheld name that isn't a chip name is no state.
+    fs::write(
+        state_path(home.path(), "x"),
+        r#"{"at":"2025-12-06T05:46:40Z","via":"held-out","held_out":"../x","arm":"holdout"}"#,
+    )
+    .unwrap();
+    assert_eq!(State::load(home.path(), "x"), None);
+}
+
+fn entries(list: &[&str]) -> Vec<Entry> {
+    let list: Vec<String> = list.iter().map(|s| (*s).to_owned()).collect();
+    parse_entries(&list, Some(Path::new("/Users/me")))
+}
+
+#[test]
+fn entries_parse_as_the_design_writes_them_and_the_rest_are_named() {
+    assert_eq!(
+        entries(&[
+            "profile:work=craft",
+            "profile:codex=Ops",
+            "project:/Users/me/code/site=ui",
+            "project:~/code/api=ops",
+        ]),
+        [
+            Entry::Profile {
+                profile: "work".into(),
+                chip: "craft".into()
+            },
+            Entry::Profile {
+                profile: "codex".into(),
+                chip: "ops".into()
+            },
+            Entry::Project {
+                folder: "/Users/me/code/site".into(),
+                chip: "ui".into()
+            },
+            Entry::Project {
+                folder: "/Users/me/code/api".into(),
+                chip: "ops".into()
+            },
+        ]
+    );
+    for bad in [
+        "craft",
+        "profile:work",
+        "profile:=craft",
+        "profile:a b=craft",
+        "profile:work=../x",
+        "project:site=craft",
+        "project:/a/../b=craft",
+        "project:~x=craft",
+        "team:x=craft",
+        "",
+    ] {
+        assert!(entry_problem(bad).is_some(), "{bad}");
+        assert!(entries(&[bad]).is_empty(), "{bad}");
+    }
+    assert_eq!(entry_problem("profile:work=craft"), None);
+    // `~/` needs a home.
+    assert!(parse_entries(&["project:~/a=x".to_owned()], None).is_empty());
+    assert_eq!(
+        normalise_entry(" project:/a/b = UI ").as_deref(),
+        Ok("project:/a/b=ui")
+    );
+}
+
+#[test]
+fn the_environment_beats_a_project_and_a_project_beats_a_profile() {
+    let e = entries(&[
+        "profile:work=profile-chip",
+        "project:/u/code=outer",
+        "project:/u/code/site=inner",
+    ]);
+    let at = |profile: &str, folder: &str, env: Option<&str>| {
+        default_for(&e, profile, Path::new(folder), env)
+    };
+    let got = |name: &str, from| Some((name.to_owned(), from));
+    assert_eq!(at("work", "/u/code/site", Some("e")), got("e", From::Env));
+    // The longest folder that holds the session's folder wins.
+    assert_eq!(
+        at("work", "/u/code/site/src", None),
+        got("inner", From::Project)
+    );
+    assert_eq!(
+        at("work", "/u/code/other", None),
+        got("outer", From::Project)
+    );
+    assert_eq!(at("work", "/u/code", None), got("outer", From::Project));
+    // `/u/codex` is not inside `/u/code`.
+    assert_eq!(
+        at("work", "/u/codex", None),
+        got("profile-chip", From::Profile)
+    );
+    assert_eq!(
+        at("work", "/elsewhere", None),
+        got("profile-chip", From::Profile)
+    );
+    assert_eq!(at("other", "/elsewhere", None), None);
+    assert_eq!(default_for(&[], "work", Path::new("/x"), None), None);
+}
+
+#[test]
+fn a_symbolic_link_to_a_project_folder_still_matches_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().canonicalize().unwrap().join("code");
+    fs::create_dir_all(real.join("src")).unwrap();
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let e = parse_entries(&[format!("project:{}=ui", real.display())], None);
+    assert_eq!(
+        default_for(&e, "p", &link.join("src"), None),
+        Some(("ui".to_owned(), From::Project))
+    );
+}
+
+#[test]
+fn an_environment_value_counts_only_when_it_is_not_blank() {
+    assert_eq!(env_chip(None), None);
+    assert_eq!(env_chip(Some("".into())), None);
+    assert_eq!(env_chip(Some("  ".into())), None);
+    assert_eq!(env_chip(Some(" craft ".into())).as_deref(), Some("craft"));
 }
 
 #[test]

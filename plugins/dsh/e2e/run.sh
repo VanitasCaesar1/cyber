@@ -22,6 +22,7 @@ hippo_bin=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/dsh-plugin-hippo-e2e.XXXXXX")
 export HOME="$scratch/home" HIPPO_HOME="$scratch/home/.hippo" TZ=UTC
+unset CYBER_HOME
 unset DSH_HOME DSH_AGENTS_HOME DSH_PERMISSION_MODE
 mkdir -p "$HOME/.local/bin"
 # The hippo under test only in the scratch ~/.local/bin, where the plugin
