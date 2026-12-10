@@ -287,7 +287,7 @@ fn save_opens_a_sheet_that_shows_the_change_and_only_its_confirm_button_writes()
     // A toast with Undo, the editor clean, the record there.
     assert!(has_name(
         &rt,
-        "Saved craft. Same as `hippo chip write craft --from <file>`."
+        "Saved craft. Same as `cyber chip write craft --from <file>`."
     ));
     assert!(has_name(&rt, "Undo"), "the toast offers Undo");
     assert!(!rt.state.editor("craft").unwrap().dirty());
@@ -415,7 +415,7 @@ fn undoing_a_new_chip_deletes_it() {
         "the undo deleted the chip"
     );
     assert!(chips::undo_record(&home, "ci").unwrap().is_none());
-    assert!(has_name(&rt, "Undone. Same as `hippo chip undo ci`."));
+    assert!(has_name(&rt, "Undone. Same as `cyber chip undo ci`."));
     let log = log_lines(&home);
     assert_eq!(log.iter().filter(|l| l["action"] == "chip-undo").count(), 1);
     assert!(log.iter().all(|l| l["via"] == "app"));

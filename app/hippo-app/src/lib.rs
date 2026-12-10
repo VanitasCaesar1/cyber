@@ -18,6 +18,7 @@ pub mod shell;
 pub mod skill_edit;
 pub mod tokens;
 pub mod ui;
+pub mod words;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -487,7 +488,7 @@ pub fn spec() -> AppSpec<State> {
                 loadout_scene(s, "craft");
                 s.push_toast(
                     "Saved craft".to_owned(),
-                    Some("Same as `hippo chip write craft --from <file>`.".to_owned()),
+                    Some("Same as `cyber chip write craft --from <file>`.".to_owned()),
                     Some("craft".to_owned()),
                 );
             }),
@@ -528,7 +529,7 @@ pub fn spec() -> AppSpec<State> {
         setup: Some(|s: &mut State, waker| s.start(waker)),
         on_key: Some(|s: &mut State, ev: &KeyEvent, _: &mut Tx| s.key(ev)),
         poll: Some(|s: &mut State, _, tx: &mut Tx| s.tick(tx)),
-        ..AppSpec::new("hippo", tokens::space::WINDOW, State::default, view)
+        ..AppSpec::new("Cyber", tokens::space::WINDOW, State::default, view)
     }
 }
 

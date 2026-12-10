@@ -175,7 +175,7 @@ fn pane(t: &Tokens, s: &State, d: &SettingsData) -> El {
 fn general(t: &Tokens, s: &State) -> El {
     let setup = Fix {
         label: "Run Welcome again".to_owned(),
-        command: "hippo setup".to_owned(),
+        command: "cyber setup".to_owned(),
     };
     col()
         .gap(10.0)
@@ -202,10 +202,10 @@ fn agents(t: &Tokens, s: &State, d: &SettingsData) -> El {
             s,
             "settings/agents/empty",
             "No agents found",
-            "hippo adds its hook to each agent it finds.",
+            "Cyber adds its hook to each agent it finds.",
             Some(Fix {
-                label: "Set hippo up".to_owned(),
-                command: "hippo setup".to_owned(),
+                label: "Set Cyber up".to_owned(),
+                command: "cyber setup".to_owned(),
             }),
         );
     }
@@ -356,7 +356,7 @@ fn learning(t: &Tokens, s: &State, d: &SettingsData) -> El {
 fn schedule(t: &Tokens, s: &State, d: &SettingsData) -> El {
     let run = Fix {
         label: "Run dreaming now".to_owned(),
-        command: "hippo dream".to_owned(),
+        command: "cyber dream".to_owned(),
     };
     col()
         .gap(10.0)
@@ -383,7 +383,7 @@ fn schedule(t: &Tokens, s: &State, d: &SettingsData) -> El {
         ))
         .child(
             text(
-                "To change the time: hippo config set dream_at HH:MM, then hippo schedule install",
+                "To change the time: cyber config set dream_at HH:MM, then cyber schedule install",
             )
             .font(ty::MONO)
             .color(t.muted),
@@ -399,7 +399,7 @@ fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
     let free = d.free.map_or("Unknown".to_owned(), bytes_text);
     let doctor = Fix {
         label: "Copy diagnostics".to_owned(),
-        command: "hippo doctor --json".to_owned(),
+        command: "cyber doctor --json".to_owned(),
     };
     let path = d.config_path.clone();
     let open = glass::capsule_button(t, "settings/open-config", "Open in editor", false).on_press(
@@ -433,7 +433,7 @@ fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
         .child(line(
             t,
             "settings/home",
-            "hippo's home",
+            "Cyber's home",
             Some(&d.home),
             None,
         ))
@@ -444,7 +444,7 @@ fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
             t,
             "settings/diagnostics",
             "Diagnostics",
-            Some("hippo doctor --json, with nothing secret in it"),
+            Some("cyber doctor --json, with nothing secret in it"),
             Some(copy_button(
                 t,
                 s,

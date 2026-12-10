@@ -245,7 +245,7 @@ fn the_page_has_every_part_and_is_listed_among_the_sections() {
     assert!(name_starting(&rt, "Holdout on: ").is_some());
     assert!(has_name(
         &rt,
-        "Copy off command: hippo config set scorecard_holdout off --yes"
+        "Copy off command: cyber config set scorecard_holdout off --yes"
     ));
     // Each chip, against the cap, with the way to its editor.
     assert!(has_name(&rt, "craft: 30 / 9 000 B, Fits"));
@@ -255,16 +255,16 @@ fn the_page_has_every_part_and_is_listed_among_the_sections() {
     assert!(name_starting(&rt, "Default, ~/code/site: ops").is_some());
     let missing = name_starting(&rt, "Default, Profile work: crafts").unwrap();
     assert!(
-        missing.contains("No chip named crafts. Chips: craft, ops (hippo chip list)."),
+        missing.contains("No chip named crafts. Chips: craft, ops (cyber chip list)."),
         "a default naming no chip says chips.md's words: {missing}"
     );
     assert!(has_name(
         &rt,
-        "Copy remove command: hippo config remove chip_defaults profile:default=craft --yes"
+        "Copy remove command: cyber config remove chip_defaults profile:default=craft --yes"
     ));
     assert!(has_name(
         &rt,
-        "Copy command: hippo config add chip_defaults profile:<profile>=<chip> --yes"
+        "Copy command: cyber config add chip_defaults profile:<profile>=<chip> --yes"
     ));
     assert!(has_name(&rt, "Read about defaults"));
     // The launcher's variable and the holdout warning.
@@ -289,7 +289,7 @@ fn with_the_holdout_off_the_warning_goes_and_the_command_turns_it_on() {
     assert!(name_starting(&rt, "Holdout off: ").is_some());
     assert!(has_name(
         &rt,
-        "Copy on command: hippo config set scorecard_holdout on --yes"
+        "Copy on command: cyber config set scorecard_holdout on --yes"
     ));
     assert!(!has_name(
         &rt,
@@ -381,7 +381,7 @@ fn without_a_claude_that_says_2_1_129_or_later_the_skills_are_read_only() {
             0,
             "no switch for {version:?}: the check fails safe"
         );
-        let said = name_starting(&rt, "hippo found no Claude Code")
+        let said = name_starting(&rt, "Cyber found no Claude Code")
             .or_else(|| name_starting(&rt, "Claude Code 2.1.128"))
             .or_else(|| name_starting(&rt, "/"))
             .unwrap_or_default();
@@ -687,27 +687,39 @@ fn cli(file: &str) -> String {
     read(&path)
 }
 
+/// What follows the program name. The CLI's subcommands are the same under `cyber` and `hippo`
+/// (`cyber` is a link to `hippo`), so either name is stripped.
+fn after_program(command: &str) -> &str {
+    command
+        .strip_prefix("cyber ")
+        .or_else(|| command.strip_prefix("hippo "))
+        .unwrap_or_else(|| panic!("a command starts with cyber or hippo: {command}"))
+}
+
 #[test]
 fn every_command_the_page_copies_exists_in_the_cli() {
     let settings = cli("settings.rs");
     for variant in ["Set {", "Add {", "Remove {"] {
-        assert!(settings.contains(variant), "hippo config has no {variant}");
+        assert!(
+            settings.contains(variant),
+            "the CLI has no config {variant}"
+        );
     }
     // The two keys are the person's own keys, which the CLI takes with --yes.
     for key in ["chip_defaults", "scorecard_holdout"] {
         assert!(hippo_core::settings::PERSON_KEYS.contains(&key), "{key}");
         assert!(hippo_core::settings::keys().any(|k| k == key), "{key}");
     }
-    assert!(settings.contains("yes"), "hippo config takes --yes");
+    assert!(settings.contains("yes"), "the CLI's config takes --yes");
     for command in [
         instincts::holdout_command(true),
         instincts::holdout_command(false),
         instincts::remove_default_command("profile:default=craft"),
         instincts::ADD_DEFAULT_COMMAND.to_owned(),
     ] {
-        assert!(command.starts_with("hippo config "), "{command}");
+        assert!(after_program(&command).starts_with("config "), "{command}");
         assert!(command.ends_with(" --yes"), "{command}");
-        let verb = command.split_whitespace().nth(2).unwrap();
+        let verb = after_program(&command).split_whitespace().nth(1).unwrap();
         assert!(["set", "add", "remove"].contains(&verb), "{command}");
     }
     // The switch's own commands, which its toast says it is the same as.
@@ -717,7 +729,7 @@ fn every_command_the_page_copies_exists_in_the_cli() {
         skill_edit::set_command("design", SkillValue::Off, "default"),
         skill_edit::undo_command("default"),
     ] {
-        assert!(command.starts_with("hippo skills "), "{command}");
+        assert!(after_program(&command).starts_with("skills "), "{command}");
         assert!(
             command.contains("--agent claude-code --profile default"),
             "{command}"

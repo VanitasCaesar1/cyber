@@ -123,17 +123,14 @@ pub fn say(e: &WriteError) -> String {
             format!("{name} changed on disk since you opened it. Nothing was written.")
         }
         WriteError::Busy { name } => {
-            format!("{name} is being written by another hippo. Try again.")
+            format!("{name} is being written by another Cyber. Try again.")
         }
         WriteError::TooLarge { name, bytes } => format!(
             "{name} is {} bytes, too large to edit here. Open it in your editor.",
             grouped(*bytes)
         ),
         WriteError::Off(_) => "Chips are off: there is no chips folder.".to_owned(),
-        other => {
-            let line = other.to_string();
-            line.strip_prefix("hippo: ").unwrap_or(&line).to_owned()
-        }
+        other => crate::words::plain(&other.to_string()),
     }
 }
 
@@ -723,7 +720,7 @@ impl State {
                     e.reopen_from_write(&plan);
                 }
                 self.reload_loadout();
-                let mut detail = format!("Same as `hippo chip write {} --from <file>`.", plan.name);
+                let mut detail = format!("Same as `cyber chip write {} --from <file>`.", plan.name);
                 if let UndoStatus::Unavailable(why) = &done.undo {
                     detail = format!("It can't be undone: {why}.");
                 } else if let UndoStatus::Failed(why) = &done.undo {
@@ -779,7 +776,7 @@ impl State {
                 }
                 self.push_toast(
                     "Undone".to_owned(),
-                    Some(format!("Same as `hippo chip undo {}`.", plan.name)),
+                    Some(format!("Same as `cyber chip undo {}`.", plan.name)),
                     None,
                 );
             }

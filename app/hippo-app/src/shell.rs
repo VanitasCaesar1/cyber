@@ -118,7 +118,7 @@ fn top_bar(t: &Tokens, kit: &rune_kit::Kit, section: Section, inset: f32, needs_
         .center_y()
         .window_drag()
         .child(el().w(inset.max(78.0)))
-        .child(text("hippo").font(ty::LEAD).color(t.text).key("name"))
+        .child(text("Cyber").font(ty::LEAD).color(t.text).key("name"))
         .child(el().grow(1.0))
         .child(capsule)
         .child(el().grow(1.0))

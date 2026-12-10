@@ -64,7 +64,7 @@ fn filled() -> SettingsData {
                 last: None,
                 fix: Some(Fix {
                     label: "Install hook for Codex".into(),
-                    command: "hippo hooks install --agent codex".into(),
+                    command: "cyber hooks install --agent codex".into(),
                 }),
             },
         ],
@@ -75,7 +75,7 @@ fn filled() -> SettingsData {
             state: "Not asked".into(),
             fix: Fix {
                 label: "Turn on Codex: AGENTS.md".into(),
-                command: "hippo lessons sources --on codex:AGENTS.md".into(),
+                command: "cyber lessons sources --on codex:AGENTS.md".into(),
             },
         }],
         auto_keep: false,
@@ -222,7 +222,7 @@ fn a_source_button_copies_the_lessons_sources_command() {
     rt.frame(1.0 / 60.0);
     assert_eq!(
         clipboard.text().as_deref().map(String::as_str),
-        Some("hippo lessons sources --on codex:AGENTS.md")
+        Some("cyber lessons sources --on codex:AGENTS.md")
     );
 }
 
@@ -262,7 +262,7 @@ fn schedule_reads_the_time_and_run_now_copies_the_dream_command() {
 fn advanced_reads_the_home_and_copies_diagnostics() {
     let rt = runtime(Some(filled()), Pane::Advanced, true);
     let tree = rt.accessibility_json();
-    assert!(has_name(&tree, "hippo's home: ~/.hippo"));
+    assert!(has_name(&tree, "Cyber's home: ~/.hippo"));
     assert!(has_name(&tree, "Size: 12 MB"));
     assert!(has_name(&tree, "Free space: 52.0 GB"));
     assert!(has_name(&tree, "config.toml: ~/.hippo/config.toml"));
@@ -279,7 +279,7 @@ fn a_home_with_no_agents_or_sources_keeps_the_frame_and_says_what_will_fill_it()
         named(&tree, "heading", "Agents").is_some(),
         "the frame stays"
     );
-    assert!(named(&tree, "button", "Copy command: Set hippo up").is_some());
+    assert!(named(&tree, "button", "Copy command: Set Cyber up").is_some());
     rt.click("settings/section/sources");
     rt.frame(1.0 / 60.0);
     assert!(rt.find("settings/sources/empty").is_some());

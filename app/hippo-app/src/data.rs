@@ -358,12 +358,12 @@ impl Inputs<'_> {
         };
         if let Some(engine) = &self.engine_too_old {
             let second = match engine {
-                Some(v) => format!("This home was upgraded by hippo {v}. Update the app."),
-                None => "This home was upgraded by a newer hippo. Update the app.".to_owned(),
+                Some(v) => format!("This home was upgraded by Cyber {v}. Update the app."),
+                None => "This home was upgraded by a newer Cyber. Update the app.".to_owned(),
             };
             return line(
                 Headline::EngineTooOld,
-                "hippo needs an update",
+                "Cyber needs an update",
                 second,
                 None,
             );
@@ -371,8 +371,13 @@ impl Inputs<'_> {
         let error = self
             .config_error
             .as_ref()
-            .map(|e| format!("hippo can't read its configuration: {}", sentence(e)))
-            .or_else(|| self.index_error.clone())
+            .map(|e| {
+                format!(
+                    "Cyber can't read its configuration: {}",
+                    sentence(&crate::words::plain(e))
+                )
+            })
+            .or_else(|| self.index_error.as_deref().map(crate::words::plain))
             .or_else(|| {
                 self.dream_failed
                     .as_ref()
@@ -380,10 +385,10 @@ impl Inputs<'_> {
             });
         if let Some(error) = error {
             let fix = Fix {
-                label: "Run hippo doctor".to_owned(),
-                command: "hippo doctor".to_owned(),
+                label: "Run cyber doctor".to_owned(),
+                command: "cyber doctor".to_owned(),
             };
-            return line(Headline::Error, "hippo hit a problem", error, Some(fix));
+            return line(Headline::Error, "Cyber hit a problem", error, Some(fix));
         }
         if !self.set_up {
             return self.empty();
@@ -393,7 +398,7 @@ impl Inputs<'_> {
         let no_hooks = hooks.with_hook == 0 && hooks.found > 0;
         if no_hooks || problem {
             let why = if no_hooks {
-                "No agent has hippo's hook yet, so no session gets its memory.".to_owned()
+                "No agent has Cyber's hook yet, so no session gets its memory.".to_owned()
             } else {
                 let p = cov.covered * 100 / cov.eligible;
                 format!(
@@ -403,7 +408,7 @@ impl Inputs<'_> {
             };
             return line(
                 Headline::NotWorking,
-                "hippo is not working",
+                "Cyber is not working",
                 why,
                 self.first_fix(),
             );
@@ -424,7 +429,7 @@ impl Inputs<'_> {
         };
         line(
             Headline::Working,
-            "hippo is working",
+            "Cyber is working",
             second,
             self.first_fix(),
         )
@@ -435,15 +440,15 @@ impl Inputs<'_> {
             headline: Headline::Empty,
             first: "Nothing learned yet".to_owned(),
             second: format!(
-                "hippo learns from your sessions; the first nightly run is at {}",
+                "Cyber learns from your sessions; the first nightly run is at {}",
                 self.dream_at
             ),
             fix: Some(Fix {
                 label: "Run now".to_owned(),
                 command: if self.set_up {
-                    "hippo dream"
+                    "cyber dream"
                 } else {
-                    "hippo init"
+                    "cyber init"
                 }
                 .to_owned(),
             }),
@@ -456,7 +461,7 @@ impl Inputs<'_> {
             let command = o.command.as_ref()?;
             Some(Fix {
                 label: o.menu.clone(),
-                command: format!("hippo {}", command.join(" ")),
+                command: format!("cyber {}", command.join(" ")),
             })
         })
     }
@@ -476,7 +481,7 @@ impl Inputs<'_> {
                 ),
                 fix: Some(Fix {
                     label: "Review".to_owned(),
-                    command: "hippo lessons".to_owned(),
+                    command: "cyber lessons".to_owned(),
                 }),
             });
         }
@@ -496,7 +501,7 @@ impl Inputs<'_> {
                 },
                 fix: Some(Fix {
                     label: "Repair".to_owned(),
-                    command: "hippo doctor --coverage".to_owned(),
+                    command: "cyber doctor --coverage".to_owned(),
                 }),
             });
         }
@@ -752,7 +757,7 @@ mod tests {
         let cov = measured(214, 211);
         let d = inputs(&cov, datetime!(2026-12-09 12:00 UTC)).build();
         assert_eq!(d.status.headline, Headline::Working);
-        assert_eq!(d.status.first, "hippo is working");
+        assert_eq!(d.status.first, "Cyber is working");
         assert_eq!(d.status.second, "98% of sessions got their memory");
     }
 
@@ -775,7 +780,7 @@ mod tests {
         assert_eq!(s.headline, Headline::EngineTooOld);
         assert_eq!(
             s.second,
-            "This home was upgraded by hippo 0.12.0. Update the app."
+            "This home was upgraded by Cyber 0.12.0. Update the app."
         );
         // Without it, the error wins over the problem.
         let mut i = inputs(&cov, now);
@@ -784,7 +789,7 @@ mod tests {
         // Without that, the problem.
         let s = inputs(&cov, now).build().status;
         assert_eq!(s.headline, Headline::NotWorking);
-        assert_eq!(s.first, "hippo is not working");
+        assert_eq!(s.first, "Cyber is not working");
         assert_eq!(s.second, "50% of 100 sessions got their memory in 14 days.");
     }
 
@@ -795,7 +800,7 @@ mod tests {
         i.dream_failed = Some("the model exited 1\nsecond line".to_owned());
         let s = i.build().status;
         assert_eq!(s.second, "The last nightly run failed: the model exited 1.");
-        assert_eq!(s.fix.map(|f| f.command), Some("hippo doctor".to_owned()));
+        assert_eq!(s.fix.map(|f| f.command), Some("cyber doctor".to_owned()));
     }
 
     #[test]
@@ -808,9 +813,9 @@ mod tests {
         assert_eq!(s.first, "Nothing learned yet");
         assert_eq!(
             s.second,
-            "hippo learns from your sessions; the first nightly run is at 03:30"
+            "Cyber learns from your sessions; the first nightly run is at 03:30"
         );
-        assert_eq!(s.fix.map(|f| f.command), Some("hippo init".to_owned()));
+        assert_eq!(s.fix.map(|f| f.command), Some("cyber init".to_owned()));
     }
 
     #[test]

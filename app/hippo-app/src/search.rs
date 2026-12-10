@@ -193,7 +193,7 @@ pub fn session_rows(hits: &[Hit]) -> Vec<Item> {
             key: format!("session/{}", hit.session),
             title: format!("{}, {}", agent_name(&hit.tool), day_label(&hit.ts)),
             detail: one_line(&hit.snippet),
-            action: Action::Copy(format!("hippo show session {}", hit.session)),
+            action: Action::Copy(format!("cyber show session {}", hit.session)),
         });
     }
     out
@@ -310,7 +310,7 @@ mod tests {
         assert!(rows[0].title.starts_with("Claude Code, "));
         assert_eq!(
             rows[1].action,
-            Action::Copy("hippo show session b".to_owned())
+            Action::Copy("cyber show session b".to_owned())
         );
     }
 

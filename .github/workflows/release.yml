@@ -1,7 +1,7 @@
 name: release
 
 # On a pushed v* tag: the four release binaries, built by the same
-# scripts/release.sh as a local release, and Hippo.app, built by
+# scripts/release.sh as a local release, and Cyber.app, built by
 # app/scripts/bundle.sh, attached to the tag's release with their checksums and
 # the filled Homebrew formula.
 #
@@ -36,7 +36,7 @@ jobs:
           name: dist-macos
           path: ${{ runner.temp }}/dist/hippo-*
 
-  # Hippo.app, Apple silicon, in a zip. With a Developer ID certificate in the
+  # Cyber.app, Apple silicon, in a zip. With a Developer ID certificate in the
   # repository's secrets it is signed with it; without one (today) it is signed
   # ad hoc and its name ends in -unsigned. Neither is notarised (1.x).
   app:
@@ -72,7 +72,7 @@ jobs:
           SIGN_IDENTITY: ${{ secrets.MACOS_DEVELOPER_ID_IDENTITY }}
         run: |
           if [ -z "$CERT_P12_BASE64" ] || [ -z "$CERT_PASSWORD" ] || [ -z "$SIGN_IDENTITY" ]; then
-            echo "::notice::No Developer ID certificate in the secrets: Hippo.app is not signed with one"
+            echo "::notice::No Developer ID certificate in the secrets: Cyber.app is not signed with one"
             exit 0
           fi
           set -eu
@@ -99,31 +99,39 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -eu
-          zips=$(ls "$DIST"/Hippo-*.zip)
+          zips=$(ls "$DIST"/Cyber-*.zip)
           [ "$(echo "$zips" | wc -l)" -eq 1 ] || { echo "expected one zip" >&2; exit 1; }
           (cd "$DIST" && shasum -a 256 -c "$(basename "$zips").sha256")
           out=$(mktemp -d)
           ditto -x -k "$zips" "$out"
-          [ "$(ls "$out")" = Hippo.app ] || { echo "the zip does not hold exactly Hippo.app" >&2; exit 1; }
-          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$out/Hippo.app/Contents/Info.plist")" = "$VERSION" ] ||
+          [ "$(ls "$out")" = Cyber.app ] || { echo "the zip does not hold exactly Cyber.app" >&2; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$out/Cyber.app/Contents/Info.plist")" = "$VERSION" ] ||
             { echo "Info.plist does not say version $VERSION" >&2; exit 1; }
-          codesign --verify --strict "$out/Hippo.app"
+          plist="$out/Cyber.app/Contents/Info.plist"
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$plist")" = Cyber ] ||
+            { echo "Info.plist does not name the app Cyber" >&2; exit 1; }
+          # The identifier and the executable keep their 0.9.0 names: saved settings carry over.
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = dev.hippo.app ] ||
+            { echo "CFBundleIdentifier is not dev.hippo.app" >&2; exit 1; }
+          [ -x "$out/Cyber.app/Contents/MacOS/hippo-app" ] ||
+            { echo "the executable is not hippo-app" >&2; exit 1; }
+          codesign --verify --strict "$out/Cyber.app"
           # The name must say what the signature is: -unsigned if and only if ad hoc.
-          if codesign -dv "$out/Hippo.app" 2>&1 | grep -q 'Signature=adhoc'; then
+          if codesign -dv "$out/Cyber.app" 2>&1 | grep -q 'Signature=adhoc'; then
             case $zips in *-unsigned.zip) ;; *) echo "ad-hoc signed but not named -unsigned" >&2; exit 1 ;; esac
           else
             case $zips in *-unsigned.zip) echo "named -unsigned but signed with an identity" >&2; exit 1 ;; esac
-            codesign -dv "$out/Hippo.app" 2>&1 | grep -E 'Authority=Developer ID Application' >/dev/null
+            codesign -dv "$out/Cyber.app" 2>&1 | grep -E 'Authority=Developer ID Application' >/dev/null
           fi
           echo "$zips"
-          codesign -dv "$out/Hippo.app" 2>&1 | grep -E 'Identifier|Signature|Authority|TeamIdentifier' || true
+          codesign -dv "$out/Cyber.app" 2>&1 | grep -E 'Identifier|Signature|Authority|TeamIdentifier' || true
       - name: Remove the signing keychain
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/hippo-signing.keychain-db" 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         with:
           name: dist-app
-          path: ${{ runner.temp }}/dist/Hippo-*
+          path: ${{ runner.temp }}/dist/Cyber-*
 
   linux:
     if: github.event_name == 'push'
@@ -187,10 +195,10 @@ jobs:
           DIST: ${{ runner.temp }}/dist
         run: |
           notes="See CHANGELOG.md for what this release holds."
-          if ls "$DIST"/Hippo-*-unsigned.zip >/dev/null 2>&1; then
+          if ls "$DIST"/Cyber-*-unsigned.zip >/dev/null 2>&1; then
             notes="$notes
 
-          The Hippo-*-unsigned.zip file is the desktop app for Apple silicon. It is not signed with a Developer ID and not notarised, so macOS stops a copy downloaded in a browser: open it once, then allow it in System Settings > Privacy & Security > Open Anyway. Check the zip against its .sha256 first."
+          The Cyber-*-unsigned.zip file is Cyber, the desktop app, for Apple silicon. It is not signed with a Developer ID and not notarised, so macOS stops a copy downloaded in a browser: open it once, then allow it in System Settings > Privacy & Security > Open Anyway. Check the zip against its .sha256 first."
           fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$DIST"/* --clobber
