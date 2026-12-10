@@ -2,7 +2,7 @@
 
 The registry is a list of packs in the repository's `registry/` directory. Each entry names a public GitHub repository, a directory in it and one commit. Nothing is listed without a passing check and a fresh-context review of exactly that content.
 
-The registry pages (`packs.html`, `themes.html`) and `index.json` are built from this repository and published with these docs at <https://vanitascaesar1.github.io/hippo/>. The published copy is as of the last publish. `hippo add --registry` reads an index file on your disk, not a URL.
+The registry pages (`packs.html`, `themes.html`) and `index.json` are built from this repository and published with these docs at <https://vanitascaesar1.github.io/hippo/>. The published copy is as of the last publish. `cyber add --registry` reads an index file on your disk, not a URL.
 
 All 26 first-party packs are listed (23 pass packs and 3 theme packs), each with its fresh-context review in `registry/reviews/`.
 
@@ -17,7 +17,7 @@ No pack by another author is listed yet. Outside authors are welcome: see [Submi
 | `reviews/*.json` | The fresh-context review of each listed content, written by a maintainer's run of `hippo-registry review`. |
 | `pending/<name>.toml` | Entries not listed yet, waiting for a change their review asked for (none today). `check` and `build` do not read them. |
 
-The tool is the `hippo-registry` crate. It is not installed with `hippo`; you run it with `cargo run -p hippo-registry --` from a checkout. It has three commands: `check`, `review` and `build`.
+The tool is the `hippo-registry` crate. It is not installed with Cyber; you run it with `cargo run -p hippo-registry --` from a checkout. It has three commands: `check`, `review` and `build`.
 
 ## What `check` verifies
 
@@ -28,7 +28,7 @@ cargo run -p hippo-registry -- check
 For each entry, `check`:
 
 - reads the entry and fetches the pinned commit;
-- validates the pack, as [`hippo packs check`](writing-packs.md) does;
+- validates the pack, as [`cyber packs check`](writing-packs.md) does;
 - checks the pack's name, its licence against the settings, and that a `LICENSE` file is present;
 - runs the pack's fixture tests against a stand-in model;
 - looks for a confirming review of exactly that content;
@@ -45,7 +45,7 @@ cargo run -p hippo-registry -- build --out registry/out
 
 This runs the same checks, then writes into `registry/out/`:
 
-- `index.json`, the list of packs that `hippo add` reads;
+- `index.json`, the list of packs that `cyber add` reads;
 - `packs.html`, `themes.html` and one `packs/<name>.html` page for each pack, and, with `--landing <file>`, that HTML fragment in the same page frame as `index.html` (the site's landing page);
 - `hippo.css` (the contract's base stylesheet, then the site theme `registry/site/theme.css`, which must pass the [shared theme rules](https://github.com/VanitasCaesar1/hippo/blob/main/docs/themes.md#shared-theme-rules)), `registry.css` and `icon.svg`.
 
@@ -65,10 +65,10 @@ To build the whole site (the landing page, the registry pages and these docs) ru
 ## Install a listed pack by name
 
 ```sh
-hippo add decision-log --registry registry/out/index.json
+cyber add decision-log --registry registry/out/index.json
 ```
 
-A name with no path or URL in front of it is looked up in the index you give with `--registry`. `hippo packs diff` and `hippo packs update` take the same flag. hippo then:
+A name with no path or URL in front of it is looked up in the index you give with `--registry`. `cyber packs diff` and `cyber packs update` take the same flag. Cyber then:
 
 1. checks the index's entry against the registry's rules for an entry;
 2. fetches the pack from the entry's repository at the pinned commit;

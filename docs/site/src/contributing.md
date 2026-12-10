@@ -2,7 +2,7 @@
 
 ## Contributing
 
-Thanks for looking. The most useful contributions right now are packs, adapters for tools you use, and fixes to docs that are wrong. [`CONTRIBUTING.md`](https://github.com/VanitasCaesar1/hippo/blob/main/CONTRIBUTING.md) in the repository says how to build hippo and run it on synthetic data, and how to report a bug.
+Thanks for looking. The most useful contributions right now are packs, adapters for tools you use, and fixes to docs that are wrong. [`CONTRIBUTING.md`](https://github.com/VanitasCaesar1/hippo/blob/main/CONTRIBUTING.md) in the repository says how to build Cyber and run it on synthetic data, and how to report a bug.
 
 - Read the [roadmap](roadmap.md) and [Architecture](architecture.md) first.
 - A new feature or contract starts as a design doc in `docs/designs/` in the repository, written for a public reader and reviewed before the code. Changing the shape of a note's frontmatter, a session record, a pass file, a dreaming report or the security model is a design change. Open an issue before a large change.
@@ -24,8 +24,8 @@ Thanks for looking. The most useful contributions right now are packs, adapters 
 
 ## Principles
 
-1. Files are the contract. The index is built from transcripts, but it can hold the only copy of sessions whose transcripts agents deleted, so it is never deleted; `hippo ingest --full` refuses to drop them without `--drop-missing`.
-2. Copy and own. Packs are source you keep and edit; hippo tracks where they came from.
+1. Files are the contract. The index is built from transcripts, but it can hold the only copy of sessions whose transcripts agents deleted, so it is never deleted; `cyber ingest --full` refuses to drop them without `--drop-missing`.
+2. Copy and own. Packs are source you keep and edit; Cyber tracks where they came from.
 3. Nothing promotes or publishes without a fresh-context review.
 4. Measure it. An eval harness ships in the box.
 5. Injected context has a hard budget that fails loudly.
@@ -35,10 +35,10 @@ Thanks for looking. The most useful contributions right now are packs, adapters 
 
 ```text
 crates/hippo-core              the engine
-crates/hippo-core/packs/core   the core pack that hippo init writes
+crates/hippo-core/packs/core   the core pack that cyber init writes
 crates/hippo                   the CLI
 crates/hippo-theme             the web theme contract: stylesheet, built-in themes, CSS checks
-crates/hippo-view              the read models `hippo view` and a desktop app draw (no window code)
+crates/hippo-view              the read models `cyber view` and a desktop app draw (no window code)
 crates/hippo-registry          the registry tool: check, review, build the index and the site
 packs/                         first-party packs
 registry/                      the registry: entries, pack reviews, settings
@@ -60,17 +60,17 @@ Released binaries (`scripts/release.sh`) have their symbols stripped, and a loca
 cargo build --profile profiling -p hippo
 ```
 
-The binary is `target/profiling/hippo`. Run it against a throwaway `HIPPO_HOME`, never your real one.
+The binary is `target/profiling/hippo`. Run it against a throwaway home (`HIPPO_HOME` or `CYBER_HOME`), never your real one.
 
-- **macOS.** For a short command, `xcrun xctrace record --template 'Time Profiler' --launch -- target/profiling/hippo recall <word>`. For a long run such as `hippo ingest --full`, start it and run `sample <pid> 5 -file /tmp/hippo.txt` from another terminal. On macOS the debug info stays in the object files under `target/`, so do not `cargo clean` between building and profiling.
+- **macOS.** For a short command, `xcrun xctrace record --template 'Time Profiler' --launch -- target/profiling/hippo recall <word>`. For a long run such as `cyber ingest --full`, start it and run `sample <pid> 5 -file /tmp/hippo.txt` from another terminal. On macOS the debug info stays in the object files under `target/`, so do not `cargo clean` between building and profiling.
 - **Linux.** `perf record --call-graph dwarf -- target/profiling/hippo recall <word>`, then `perf report`. The release profile does not keep frame pointers, so the default `-g` call graphs would be wrong.
 
 The profile does not change `scripts/release.sh` or the release workflow, which keep building `--release`.
 
 ## Licence
 
-hippo is released under the MIT licence, copyright 2026 Vanitas Caesar. By contributing you agree that your contribution is licensed under the same terms.
+Cyber is released under the MIT licence, copyright 2026 Vanitas Caesar. By contributing you agree that your contribution is licensed under the same terms.
 
-The hippo mark is copyright Vanitas Caesar and may be used to refer to this project.
+The Cyber mark is copyright Vanitas Caesar and may be used to refer to this project.
 
 The icons on the site and in the live demo are from [Lucide](https://lucide.dev) (ISC). The coding agents' marks are from LobeHub's icon set (MIT) and belong to their owners; they are used only to say which agent a session came from ([brand/agents/README.md](https://github.com/VanitasCaesar1/hippo/blob/main/brand/agents/README.md)).

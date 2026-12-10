@@ -1,6 +1,7 @@
 # Agent instructions
 
 - `ROADMAP.md` says what is built and what is next (the docs site's `roadmap.md` includes it); `docs/site/src/architecture.md` says how it works.
+- The product is called Cyber (renamed from hippo). These names stay `hippo`: the binary (`cyber` is a link to it), the crates, `HIPPO_V1`, the workspace's `.hippo/` and `hippo.toml`, the MCP key and `hippo_*` tool names, the plugins' ids, and every text an agent reads (start blocks, the guard's refusals, chip lines). Docs and what a person reads say Cyber and show `cyber …`; docs name the home as "your home (`cyber doctor` shows it)", never a literal path inside it. [`docs/designs/rename.md`](docs/designs/rename.md) says why and what changes when.
 - Design before code: a new feature or contract gets a design doc in `docs/designs/`, written for a public reader and reviewed before the code. Record formats, the pack format and the security model change only through one.
 - Files are the contract (`HIPPO_V1`). Changing the shape of a note's frontmatter, a session record, a pack manifest, a dreaming report, the registry index or the web theme contract ([`docs/themes.md`](docs/themes.md)) is a design change, not a refactor.
 - Rust, stable toolchain. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked` must pass before a pull request. CI runs them on Linux and macOS, plus `gitleaks` and `cargo deny check`.
