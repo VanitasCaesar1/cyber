@@ -453,6 +453,7 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
                     .shrink()
                     .min_h(0.0)
                     .scroll(ScrollSpec::default())
+                    .scroll_edge_fade(SCROLL_FADE)
                     .child(rest),
             )
     };
@@ -1112,13 +1113,11 @@ fn repository_panel(t: &Tokens, s: &State, b: &Block, d: &Overview) -> (El, El) 
 fn miss_row(t: &Tokens, m: &MissRow) -> El {
     let (words, kind) = crate::data::reason_words(m.reason);
     let stamp = when(m.started);
-    let mut r = col()
-        .key(format!("miss/{}", m.session))
-        .role("group")
-        .label(format!("{stamp}, {}: {words}", m.agent))
-        .w_full()
+    let lead = col()
+        .grow(1.0)
+        .min_w(0.0)
         .gap(space::XS)
-        .child(text(words).font(ty::BODY).color(t.text).w_full().wrap())
+        .child(text(words).font(ty::ROW).color(t.text).w_full().truncate())
         .child(
             text(format!("{stamp} · {}", m.agent))
                 .font(ty::BODY)
@@ -1126,23 +1125,28 @@ fn miss_row(t: &Tokens, m: &MissRow) -> El {
                 .w_full()
                 .truncate(),
         );
+    let mut r = row()
+        .key(format!("miss/{}", m.session))
+        .role("group")
+        .label(format!("{stamp}, {}: {words}", m.agent))
+        .w_full()
+        .gap(space::S)
+        .child(lead);
     if let Some(why) = &m.why {
         r = r.help(why.clone());
     }
     if let Some(kind) = kind {
         let action = crate::data::reason_action(kind);
         r = r.child(
-            row().child(
-                Button::new(
-                    t,
-                    format!("miss/{}/act", m.session),
-                    action.label,
-                    Tier::Quiet,
-                )
-                .compact()
-                .build()
-                .on_press(move |s: &mut State, tx: &mut Tx| s.run_action(kind, tx)),
-            ),
+            Button::new(
+                t,
+                format!("miss/{}/act", m.session),
+                action.label,
+                Tier::Quiet,
+            )
+            .compact()
+            .build()
+            .on_press(move |s: &mut State, tx: &mut Tx| s.run_action(kind, tx)),
         );
     }
     r
@@ -1151,36 +1155,45 @@ fn miss_row(t: &Tokens, m: &MissRow) -> El {
 fn here_rule(t: &Tokens, r: &RuleRow) -> El {
     let key = format!("here/rule/{}", r.id);
     let (keep_id, dismiss_id) = (r.id.clone(), r.id.clone());
-    col()
-        .key(key.clone())
-        .w_full()
+    let lead = col()
+        .grow(1.0)
+        .min_w(0.0)
         .gap(space::XS)
         .child(
             text(crate::actions::short(&r.title, TITLE_CHARS))
-                .font(ty::BODY)
+                .font(ty::ROW)
                 .color(t.text)
                 .w_full()
-                .wrap(),
+                .truncate(),
         )
-        .child(rule_line(t, &crate::actions::short(&r.rule, RULE_CHARS)))
         .child(
-            row()
-                .gap(space::S)
-                .child(
-                    Button::new(t, format!("{key}/keep"), "Keep", Tier::Secondary)
-                        .compact()
-                        .build()
-                        .on_press(move |s: &mut State| s.keep_rule(&keep_id)),
-                )
-                .child(
-                    Button::new(t, format!("{key}/dismiss"), "Dismiss", Tier::Quiet)
-                        .compact()
-                        .build()
-                        .on_press(move |s: &mut State| s.dismiss_rule(&dismiss_id)),
-                ),
+            text(crate::actions::short(&r.rule, RULE_CHARS))
+                .font(ty::BODY)
+                .color(t.muted)
+                .w_full()
+                .truncate()
+                .help(r.rule.clone()),
+        );
+    row()
+        .key(key.clone())
+        .w_full()
+        .gap(space::S)
+        .child(lead)
+        .child(
+            Button::new(t, format!("{key}/keep"), "Keep", Tier::Secondary)
+                .compact()
+                .build()
+                .on_press(move |s: &mut State| s.keep_rule(&keep_id)),
+        )
+        .child(
+            Button::new(t, format!("{key}/dismiss"), "Dismiss", Tier::Quiet)
+                .compact()
+                .build()
+                .on_press(move |s: &mut State| s.dismiss_rule(&dismiss_id)),
         )
 }
 
+const SCROLL_FADE: f32 = 24.0;
 const TITLE_CHARS: usize = 80;
 const RULE_CHARS: usize = 90;
 
