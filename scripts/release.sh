@@ -101,6 +101,10 @@ if [ "$build" = no ] && [ -z "${GITHUB_ACTIONS:-}" ] && [ -f "$changelog" ]; the
         # note that names that number for a dependency of its own.
         next if m{^scripts/(?:compat-check|setup-e2e/run)\.sh:};
         next if m{^(?:contracts/org/fixtures|packs/dependency-changes/tests)/};
+        # The roadmap says in which release each thing was built, and the npm
+        # lock files hold other packages version ranges.
+        next if m{^ROADMAP\.md:};
+        next if m{(?:^|/)package-lock\.json:};
         print' | cut -c1-160 || true)
     if [ -n "$stale" ]; then
       echo "$stale" >&2
