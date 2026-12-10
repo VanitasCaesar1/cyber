@@ -11,6 +11,7 @@
 //! is what hippo writes: agent-facing text and the commands written into
 //! settings say `hippo` through 1.x.
 
+use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -302,10 +303,83 @@ pub fn invoked_as(arg0: Option<&OsStr>) -> &'static str {
         .unwrap_or(PROGRAMS[0])
 }
 
+/// `text` as a person reads it from the program that was run: every word
+/// `hippo` that names the program becomes [`invoked`]'s name, so
+/// `cyber doctor` says `run cyber hooks install` and `hippo doctor` says
+/// `run hippo hooks install`. Only for person-facing text: agent-facing
+/// text says `hippo` through 1.x whatever the name
+/// (`docs/designs/rename.md`, Text).
+pub fn say(text: &str) -> Cow<'_, str> {
+    say_as(invoked(), text)
+}
+
+/// [`say`] for a given program name.
+///
+/// A word is the program's name when it stands alone: not inside a path
+/// (`~/.hippo`, `/bin/hippo`, `.hippo/hippo.toml`), a file name
+/// (`hippo.toml`), a longer name (`hippo-guard`, `hippo_ask`,
+/// `min_hippo_version`) or an id (`hippo@hippo`). `Hippo` and `HIPPO_HOME`
+/// are different words.
+pub fn say_as<'a>(program: &str, text: &'a str) -> Cow<'a, str> {
+    let name = PROGRAMS[0];
+    if program == name || !text.contains(name) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut copied = 0;
+    for (at, _) in text.match_indices(name) {
+        let end = at + name.len();
+        let before = text[..at].chars().next_back();
+        let mut after = text[end..].chars();
+        let next = after.next();
+        let joins_before = before.is_some_and(|c| {
+            c.is_alphanumeric() || matches!(c, '_' | '.' | '/' | '~' | '@' | '-' | '\\')
+        });
+        let joins_after = next
+            .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '@' | '/'))
+            || (next == Some('.') && after.next().is_some_and(char::is_alphanumeric));
+        if joins_before || joins_after {
+            continue;
+        }
+        out.push_str(&text[copied..at]);
+        out.push_str(program);
+        copied = end;
+    }
+    out.push_str(&text[copied..]);
+    Cow::Owned(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use regex::Regex;
+
+    #[test]
+    fn say_renames_the_program_and_nothing_inside_a_path_or_a_longer_name() {
+        let say = |t: &str| say_as("cyber", t).into_owned();
+        assert_eq!(
+            say("run hippo hooks install --agent codex; hippo's hooks (`hippo doctor`)."),
+            "run cyber hooks install --agent codex; cyber's hooks (`cyber doctor`)."
+        );
+        for same in [
+            "~/.hippo and ~/.cyber",
+            "/usr/local/bin/hippo hook session-start",
+            ".hippo/hippo.toml",
+            "hippo-guard hippo_ask min_hippo_version hippo@hippo",
+            "$HIPPO_HOME/config.toml, Hippo.app, github.com/VanitasCaesar1/hippo",
+            "dev.hippo.ingest.log",
+        ] {
+            assert_eq!(say(same), same);
+        }
+        assert_eq!(say("by hippo."), "by cyber.");
+        assert_eq!(say("hippo"), "cyber");
+        assert_eq!(say("as hippo hook: hippo"), "as cyber hook: cyber");
+        // Run as hippo, nothing changes, and nothing is copied.
+        assert!(matches!(
+            say_as("hippo", "run hippo ingest"),
+            Cow::Borrowed(_)
+        ));
+    }
 
     #[test]
     fn both_names_are_programs() {

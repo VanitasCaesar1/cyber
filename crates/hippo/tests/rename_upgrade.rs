@@ -714,8 +714,13 @@ impl Machine {
         }
         let jobs = step(&["schedule", "install"]);
         if !cfg!(target_os = "macos") {
-            // It prints the jobs, ready to copy: they name hippo too.
-            assert!(!jobs.contains("cyber"), "{jobs}");
+            // It prints the jobs, ready to copy: they name hippo too. Only
+            // its own sentence above them says the name it was run as.
+            let copied: Vec<&str> = jobs
+                .lines()
+                .filter(|l| !l.starts_with("cyber does not install jobs"))
+                .collect();
+            assert!(!copied.iter().any(|l| l.contains("cyber")), "{jobs}");
         }
     }
 

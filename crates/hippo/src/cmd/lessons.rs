@@ -177,10 +177,13 @@ pub fn run(args: Args) -> Result<ExitCode> {
                     OffsetDateTime::now_utc(),
                 )?;
                 println!(
-                    "{id}: kept in {} (receipt {}; hippo revert {} undoes it)",
-                    kept.proposal.note.display(),
-                    kept.receipt.id,
-                    kept.receipt.id
+                    "{}",
+                    crate::person::say(&format!(
+                        "{id}: kept in {} (receipt {}; hippo revert {} undoes it)",
+                        kept.proposal.note.display(),
+                        kept.receipt.id,
+                        kept.receipt.id
+                    ))
                 );
                 return Ok(ExitCode::SUCCESS);
             }
@@ -200,12 +203,10 @@ pub fn run(args: Args) -> Result<ExitCode> {
                 OffsetDateTime::now_utc(),
             )?;
             match &kept.note {
-                Some(path) => println!(
-                    "{id}: kept in {} (receipt {}; hippo revert {} undoes it)",
+                Some(path) => println!("{}", crate::person::say(&format!("{id}: kept in {} (receipt {}; hippo revert {} undoes it)",
                     path.display(),
                     kept.receipt,
-                    kept.receipt
-                ),
+                    kept.receipt))),
                 None => println!(
                     "{id}: kept as a machine rule: every agent session on this machine gets it (receipt {})",
                     kept.receipt
@@ -386,7 +387,7 @@ fn markers(yes: bool) -> Result<ExitCode> {
         println!("+ {}", p.new.trim_end());
     }
     if !yes {
-        println!("nothing written; add --yes to write these (each gets a receipt; hippo revert undoes it)");
+        println!("{}", crate::person::say("nothing written; add --yes to write these (each gets a receipt; hippo revert undoes it)"));
         return Ok(ExitCode::SUCCESS);
     }
     let receipts = lessons::write_markers(&ws, &plans, OffsetDateTime::now_utc())?;
@@ -606,7 +607,12 @@ fn sources(on: Option<String>, off: Option<String>, as_json: bool) -> Result<Exi
         "A source that is on is read at each scan, read-only; its rule lines go to your lessons runner{} and each is checked by a reviewer before it waits in the Inbox.",
         domain.map(|d| format!(" ({d})")).unwrap_or_default()
     );
-    println!("Turn one on with `hippo lessons sources --on <id>`, in a terminal: an agent cannot.");
+    println!(
+        "{}",
+        crate::person::say(
+            "Turn one on with `hippo lessons sources --on <id>`, in a terminal: an agent cannot."
+        )
+    );
     Ok(ExitCode::SUCCESS)
 }
 
@@ -632,7 +638,10 @@ fn backfill(max_calls: usize, yes: bool, as_json: bool) -> Result<ExitCode> {
                 e.draft_calls_max,
                 e.reviews_max
             );
-            println!("Run `hippo lessons backfill --yes` to place them.");
+            println!(
+                "{}",
+                crate::person::say("Run `hippo lessons backfill --yes` to place them.")
+            );
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -666,8 +675,11 @@ fn backfill(max_calls: usize, yes: bool, as_json: bool) -> Result<ExitCode> {
     );
     if s.left > 0 {
         println!(
-            "{} corrections are left: run `hippo lessons backfill --yes` again to go on",
-            s.left
+            "{}",
+            crate::person::say(&format!(
+                "{} corrections are left: run `hippo lessons backfill --yes` again to go on",
+                s.left
+            ))
         );
     }
     for note in &scanned.notes {

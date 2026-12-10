@@ -179,19 +179,23 @@ fn elsewhere(command: Command) -> Result<ExitCode> {
             println!(
                 "hippo does not install jobs on this system; it prints them. Use one of the two.\n"
             );
-            print!("{}", cron_text(&chosen, cfg!(target_os = "linux")));
+            // The jobs are file contents to copy, not a message: they name
+            // `hippo`, whatever the name this was run as (rename.md, Text).
+            ::std::print!("{}", cron_text(&chosen, cfg!(target_os = "linux")));
             println!();
-            print!("{}", systemd_text(&chosen));
+            ::std::print!("{}", systemd_text(&chosen));
             println!("logs: {}", config.home.join("logs").display());
         }
         Command::Status => {
             println!("hippo cannot see cron or systemd here. Check them with:");
-            println!("  crontab -l | grep hippo");
-            println!("  systemctl --user list-timers 'hippo-*'");
+            // The jobs are named `hippo-…`, so these search for that name.
+            ::std::println!("  crontab -l | grep hippo");
+            ::std::println!("  systemctl --user list-timers 'hippo-*'");
         }
         Command::Uninstall { .. } => {
             println!("hippo installed nothing here. To remove what you added:");
-            println!("  crontab -e   (delete the lines that run hippo)");
+            // The lines run `hippo`, whatever the name this was run as.
+            ::std::println!("  crontab -e   (delete the lines that run hippo)");
             println!("  systemctl --user disable --now hippo-ingest.timer hippo-dream.timer");
             println!(
                 "  rm ~/.config/systemd/user/hippo-ingest.* ~/.config/systemd/user/hippo-dream.*"
