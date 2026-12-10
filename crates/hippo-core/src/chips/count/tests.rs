@@ -494,6 +494,8 @@ fn a_session_chip_comes_from_the_log_then_the_ask_then_the_state() {
         at: at(2, 9),
         via: None,
         from: None,
+        held_out: None,
+        arm: None,
     };
     state
         .save(h.path(), "stateful", &crate::hook_log::IdSource::Input)
@@ -512,6 +514,8 @@ fn a_session_chip_comes_from_the_log_then_the_ask_then_the_state() {
         at: at(2, 9),
         via: Some(crate::chips::Via::Default),
         from: None,
+        held_out: None,
+        arm: None,
     };
     state
         .save(h.path(), "defaulted", &crate::hook_log::IdSource::Input)
@@ -528,11 +532,31 @@ fn a_session_chip_comes_from_the_log_then_the_ask_then_the_state() {
         at: at(2, 9),
         via: Some(crate::chips::Via::Resumed),
         from: None,
+        held_out: None,
+        arm: None,
     };
     settled
         .save(h.path(), "settled", &crate::hook_log::IdSource::Input)
         .unwrap();
     assert_eq!(session_chip(h.path(), "settled", &turns_of(plain())), None);
+    // A state the holdout wrote, with no chip received: the withheld name.
+    let held = crate::chips::State {
+        chip: None,
+        at: at(2, 9),
+        via: Some(crate::chips::Via::HeldOut),
+        from: None,
+        held_out: Some("craft".into()),
+        arm: Some(crate::scorecard::Arm::Holdout),
+    };
+    held.save(h.path(), "withheld", &crate::hook_log::IdSource::Input)
+        .unwrap();
+    assert_eq!(
+        session_chip(h.path(), "withheld", &turns_of(plain())),
+        Some(SessionChip {
+            name: "craft".into(),
+            via: How::HeldOut
+        })
+    );
 
     // The holdout withheld it: the withheld name, not a received chip.
     log(

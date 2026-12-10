@@ -313,6 +313,8 @@ fn xray_prints_a_sessions_chip_and_how_it_came() {
         at: f.ago(5),
         via: None,
         from: None,
+        held_out: None,
+        arm: None,
     };
     state
         .save(f.home.path(), "stateful", &hook_log::IdSource::Input)
