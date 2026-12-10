@@ -1,4 +1,3 @@
-use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -7,7 +6,6 @@ use rune::Waker;
 
 pub const HOMEBREW_BINS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
 pub const ALREADY_RUNNING: &str = "Already running";
-const LOCK_FILE: &str = "ingest.lock";
 const DREAM: &str = "dream";
 
 pub fn resolve(home: &Path, user_home: Option<&Path>) -> Option<PathBuf> {
@@ -34,11 +32,6 @@ pub fn resolve_in(home: &Path, user_home: Option<&Path>, homebrew: &[&Path]) -> 
 fn executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-}
-
-pub fn dream_is_running(home: &Path) -> bool {
-    File::open(home.join(LOCK_FILE))
-        .is_ok_and(|f| matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,7 +135,7 @@ impl Runner {
     }
 
     pub fn start_dream(&mut self, bin: PathBuf, home: PathBuf) -> Started {
-        if self.running || dream_is_running(&home) {
+        if self.running {
             return Started::AlreadyRunning;
         }
         self.running = true;
@@ -224,20 +217,26 @@ mod tests {
     }
 
     #[test]
-    fn a_held_lock_means_already_running_and_nothing_starts() {
+    fn a_second_start_while_the_first_runs_starts_nothing() {
         let home = tempfile::tempdir().unwrap();
         let bin = home.path().join("cyber");
-        exe(&bin, "#!/bin/sh\ntouch started\n");
-        let held = File::create(home.path().join(LOCK_FILE)).unwrap();
-        held.try_lock().unwrap();
-        assert!(dream_is_running(home.path()));
+        exe(
+            &bin,
+            "#!/bin/sh\necho x >> \"$CYBER_HOME/starts\"\nsleep 1\n",
+        );
         let mut runner = Runner::default();
-        let started = runner.start_dream(bin, home.path().to_path_buf());
-        assert_eq!(started, Started::AlreadyRunning);
-        assert!(!runner.dream_running());
-        assert!(!home.path().join("started").exists());
-        held.unlock().unwrap();
-        assert!(!dream_is_running(home.path()));
+        assert_eq!(
+            runner.start_dream(bin.clone(), home.path().to_path_buf()),
+            Started::Yes
+        );
+        assert_eq!(
+            runner.start_dream(bin, home.path().to_path_buf()),
+            Started::AlreadyRunning
+        );
+        assert!(runner.dream_running());
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let starts = std::fs::read_to_string(home.path().join("starts")).unwrap();
+        assert_eq!(starts.lines().count(), 1);
     }
 
     #[test]
