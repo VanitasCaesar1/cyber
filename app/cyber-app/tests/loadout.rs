@@ -211,7 +211,7 @@ fn no_chips_folder_keeps_the_frame_and_offers_the_command_that_makes_it() {
         !has_name(&tree, "craft"),
         "the sample sockets are a picture, not chips"
     );
-    assert!(named(&tree, "button", "Copy command: Create the chips folder").is_some());
+    assert!(named(&tree, "button", "Copy: Create the chips folder").is_some());
     rt.click("loadout/empty/copy");
     rt.frame(1.0 / 60.0);
     assert_eq!(
@@ -234,7 +234,7 @@ fn an_empty_folder_offers_a_new_chip_and_nothing_is_created() {
         "desktop.md: with the folder and no chip, the action is New chip"
     );
     assert!(named(&tree, "heading", "Split your instructions by work").is_some());
-    assert!(!has_name(&tree, "Copy command: Create the chips folder"));
+    assert!(!has_name(&tree, "Copy: Create the chips folder"));
 }
 
 #[test]

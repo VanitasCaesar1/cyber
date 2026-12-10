@@ -117,6 +117,7 @@ impl Tokens {
 }
 
 pub mod space {
+    pub const HAIRLINE: f32 = 1.0;
     pub const XS: f32 = 4.0;
     pub const S: f32 = 8.0;
     pub const M: f32 = 12.0;

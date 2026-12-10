@@ -173,7 +173,8 @@ reviewer_command_override = ["env", "CYBER_STUB_REVIEW=1", "$model", "--system-p
 CFG
 
 # CYBER_DEMO_REPOS=<n> (1 to 20) makes a small home for the app's Home map in place of the whole
-# demo: exactly <n> made-up repositories, the first "tern-web", each with a few sessions in the
+# demo: exactly <n> made-up repositories, the first "tern-web", each a git folder with a remote (so
+# the app draws it as a repository) and a few sessions in the
 # last three days, so a repository's block is as tall as its sessions. Most sessions got their
 # memory; every third repository has one that did not (a red ring on its block). It has no
 # workspace content, lessons, notes or other panels: the app's renders use it for a home with one
@@ -198,6 +199,8 @@ if [ -n "${CYBER_DEMO_REPOS:-}" ]; then
     [ "$k" -lt "$repos" ] || break
     count=$(echo "$counts" | cut -d' ' -f$((k + 1)))
     mkdir -p "$profile/projects/-$name"
+    mkdir -p "$dir/projects/$name/.git"
+    printf '[remote "origin"]\n\turl = https://github.com/tern-labs/%s.git\n' "$name" >"$dir/projects/$name/.git/config"
     j=0
     while [ "$j" -lt "$count" ]; do
       # Every third repository, from the second, has a miss: its first session has no start line.

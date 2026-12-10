@@ -60,6 +60,7 @@ pub enum ActionKind {
     UpdateApp,
     SetUpHooks,
     CheckHooks,
+    SetUpCyber,
     InstallCyber,
     TryAgain,
 }
@@ -73,7 +74,7 @@ pub struct Action {
 }
 
 impl Action {
-    fn of(label: &'static str, kind: ActionKind) -> Action {
+    pub fn of(label: &'static str, kind: ActionKind) -> Action {
         Action {
             label,
             kind,
@@ -87,7 +88,7 @@ impl Action {
         self
     }
 
-    fn tip(mut self, tooltip: Option<String>) -> Action {
+    pub fn tip(mut self, tooltip: Option<String>) -> Action {
         self.tooltip = tooltip;
         self
     }
@@ -269,20 +270,29 @@ fn times(count: usize) -> &'static str {
     }
 }
 
-pub fn present(
-    codes: &[AppError],
-    now: OffsetDateTime,
-    next_run: Option<OffsetDateTime>,
-) -> Option<Presentation> {
+fn ranked(codes: &[AppError]) -> Vec<&AppError> {
     let mut ranked: Vec<(u8, &AppError)> = codes
         .iter()
         .filter_map(|e| e.code.precedence().map(|rank| (rank, e)))
         .collect();
     ranked.sort_by_key(|(rank, _)| *rank);
-    let (_, first) = *ranked.first()?;
+    ranked.into_iter().map(|(_, e)| e).collect()
+}
+
+pub fn worst(codes: &[AppError]) -> Option<&AppError> {
+    ranked(codes).first().copied()
+}
+
+pub fn present(
+    codes: &[AppError],
+    now: OffsetDateTime,
+    next_run: Option<OffsetDateTime>,
+) -> Option<Presentation> {
+    let ranked = ranked(codes);
+    let first = *ranked.first()?;
     let mut shown = presentation_with(first, Some(now), next_run);
     if first.code.level() == Level::Health
-        && let Some((_, second)) = ranked.get(1)
+        && let Some(second) = ranked.get(1)
     {
         shown.sentence = format!("{} {}", shown.sentence, also(&second.code));
     }
@@ -402,34 +412,27 @@ pub fn classify_dream(message: &str, at: OffsetDateTime) -> AppError {
 
 pub const INSTALL_URL: &str = "https://github.com/VanitasCaesar1/cyber/releases/latest";
 
-pub fn can_run(kind: ActionKind) -> bool {
-    matches!(
-        kind,
-        ActionKind::RunNow
-            | ActionKind::RunAgain
-            | ActionKind::TryAgain
-            | ActionKind::OpenConfig
-            | ActionKind::UpdateApp
-            | ActionKind::InstallCyber
-    )
+pub fn action_button(t: &Tokens, key: &str, action: &Action, tier: Tier) -> Option<El> {
+    Some(action_press(
+        action,
+        Button::new(t, key, action.label, tier),
+    ))
 }
 
-pub fn action_button(t: &Tokens, key: &str, action: &Action, tier: Tier) -> Option<El> {
-    if !can_run(action.kind) {
-        return None;
-    }
+pub fn primary_action_button(t: &Tokens, key: &str, action: &Action) -> El {
+    action_press(action, super::button::screen_primary(t, key, action.label))
+}
+
+fn action_press(action: &Action, mut b: Button) -> El {
     let kind = action.kind;
-    let mut b = Button::new(t, key, action.label, tier);
     if action.out {
         b = b.out();
     }
     if let Some(tip) = &action.tooltip {
         b = b.tip(tip.clone());
     }
-    Some(
-        b.build()
-            .on_press(move |s: &mut crate::State, tx: &mut rune::Tx| s.run_action(kind, tx)),
-    )
+    b.build()
+        .on_press(move |s: &mut crate::State, tx: &mut rune::Tx| s.run_action(kind, tx))
 }
 
 pub fn failure_action<'a>(

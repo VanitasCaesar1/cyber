@@ -1,707 +1,521 @@
-use cyber_app::data::{Fix, HomeData, Inputs, Need, Overview};
-use cyber_app::home::Tab;
+#![allow(clippy::disallowed_methods)]
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use cyber_app::actions::restore_by_id;
+use cyber_app::data::{
+    self, Headline, Inputs, Overview, reason_words, repository_label, repository_labels,
+};
+use cyber_app::loadout_edit::Person;
+use cyber_app::scenes;
+use cyber_app::ui::error::{ActionKind, AppError, ErrorCode};
 use cyber_app::{State, view};
+use cyber_core::chips;
 use cyber_core::config::Config;
-use cyber_core::coverage::{self, AgentRate, Coverage, Measure, Rate, RepositoryRate};
-use cyber_core::hooks::AgentDirs;
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use cyber_core::coverage::{self, Coverage, Measure, Miss, Rate, Reason, RepositoryRate};
+use cyber_core::hooks::{AgentDirs, RowAgent};
+use cyber_core::lessons::{self, Lesson, Status as LessonStatus};
+use cyber_core::scope::StoredScope;
+use rune::{Env, Runtime};
 use serde_json::Value;
-use std::path::Path;
-use time::Duration;
 use time::macros::datetime;
+use time::{Duration, OffsetDateTime};
+
+fn now() -> OffsetDateTime {
+    datetime!(2026-12-09 12:00 UTC)
+}
 
 fn base() -> Coverage {
     let Measure::NotMeasured { coverage, .. } = coverage::measure(
-        &Config::defaults_in(Path::new("/nonexistent-cyber-home")),
+        &Config::defaults_in(std::path::Path::new("/nonexistent-cyber-home")),
         None,
         &AgentDirs::default(),
         Duration::days(14),
-        datetime!(2026-12-09 12:00 UTC),
+        now(),
     ) else {
         panic!("a home that is not there measures nothing");
     };
     coverage
 }
 
-fn working() -> Coverage {
-    let mut c = base();
-    c.eligible = 214;
-    c.covered = 211;
-    c.by_agent = vec![AgentRate {
-        name: "claude-code".into(),
-        rate: Rate::of(214, 211),
-    }];
-    c.by_repository = vec![
-        RepositoryRate {
-            name: "acme/api".into(),
-            key: None,
-            repository: true,
-            rate: Rate::of(120, 120),
-        },
-        RepositoryRate {
-            name: "acme/web".into(),
-            key: None,
-            repository: true,
-            rate: Rate::of(94, 91),
-        },
-    ];
-    c
-}
-
-fn data(cov: &Coverage, set_up: bool) -> Overview {
-    Inputs {
-        now: datetime!(2026-12-09 12:00 UTC),
-        cov,
-        absent: None,
-        set_up,
-        dream_failed: None,
-        auto_keep: false,
-        dream_at: "03:30".into(),
-        budget: 25600,
-        runs: &[],
-        lessons: &[],
-    }
-    .build()
-}
-
-fn runtime(data: Option<Overview>, dark: bool) -> Runtime<State> {
-    let (data, paused) = waiting(data, HomeData::of);
-    let state = State {
-        data,
-        paused,
-        skeleton: paused,
-        home: "/nonexistent-cyber-home".into(),
-        dirs: AgentDirs::default(),
-        ..State::default()
-    };
-    let env = Env {
-        system_dark: dark,
-        scale: 2.0,
-    };
-    let mut rt = Runtime::new(state, view, (1100.0, 720.0), env);
-    rt.frame(0.0);
-    rt
-}
-
-fn waiting<T>(
-    d: Option<T>,
-    f: impl Fn(T) -> HomeData,
-) -> (cyber_app::ui::state::Loadable<HomeData>, bool) {
-    match d {
-        Some(d) => (cyber_app::ui::state::Loadable::Ready(f(d)), false),
-        None => (
-            cyber_app::ui::state::Loadable::Loading {
-                since: std::time::Instant::now() - std::time::Duration::from_secs(1),
-            },
-            true,
-        ),
-    }
-}
-
 fn nodes(tree: &Value) -> Vec<&Value> {
     let mut out = vec![tree];
-    if let Some(children) = tree["children"].as_array() {
-        for child in children {
-            out.extend(nodes(child));
-        }
+    for child in tree["children"].as_array().into_iter().flatten() {
+        out.extend(nodes(child));
     }
     out
 }
 
-fn named<'a>(tree: &'a Value, role: &str, name: &str) -> Option<&'a Value> {
-    nodes(tree)
-        .into_iter()
-        .find(|n| n["role"] == role && n["name"] == name)
+fn has_key(tree: &Value, key: &str) -> bool {
+    nodes(tree).iter().any(|n| n["key"] == key)
 }
 
 fn has_name(tree: &Value, name: &str) -> bool {
     nodes(tree).iter().any(|n| n["name"] == name)
 }
 
-#[test]
-fn a_working_home_reads_as_sentences_in_both_appearances() {
-    for dark in [true, false] {
-        let mut d = data(&working(), true);
-        d.start_block = Some(cyber_app::data::StartBlock {
-            bytes: 1948,
-            budget: 25600,
-        });
-        let mut rt = runtime(Some(d), dark);
-        let tree = rt.accessibility_json();
-        assert!(
-            named(&tree, "heading", "Cyber is working").is_some(),
-            "dark={dark}"
-        );
-        assert!(
-            named(&tree, "status", "98% of sessions got their memory").is_some(),
-            "the sentence is one status, dark={dark}"
-        );
-        assert!(
-            named(&tree, "group", "98% of sessions got their memory").is_some(),
-            "the coverage lead reads as a sentence, dark={dark}"
-        );
-        assert!(has_name(
-            &tree,
-            "Coverage, 14 days: 98% of 214 sessions got their memory, 3 missed"
-        ));
-        assert!(named(&tree, "heading", "Learning from: 1 agent · 2 repositories").is_some());
-        assert!(has_name(&tree, "Repositories"));
-        rt.click("home/tab/start-block");
-        rt.frame(1.0 / 60.0);
-        assert!(
-            has_name(&rt.accessibility_json(), "1.9 KB"),
-            "the start block's size has a name"
-        );
-        rt.click("home/tab/this-week");
-        rt.frame(1.0 / 60.0);
-        assert!(has_name(&rt.accessibility_json(), "Kept by Cyber: 0"));
-    }
-}
-
-#[test]
-fn every_control_on_home_has_a_name() {
-    let mut d = data(&working(), true);
-    d.needs.push(Need {
-        key: "waiting",
-        title: "2 rules wait for you".into(),
-        fix: Some(Fix {
-            label: "Review".into(),
-            command: "cyber lessons".into(),
-        }),
-    });
-    for dark in [true, false] {
-        let tree = runtime(Some(d.clone()), dark).accessibility_json();
-        for n in nodes(&tree) {
-            let role = n["role"].as_str().unwrap_or("");
-            if ["button", "switch", "radio-button", "link"].contains(&role) {
-                assert!(
-                    !n["name"].as_str().unwrap_or("").is_empty(),
-                    "a {role} has no name: {n}"
-                );
-            }
-        }
-        assert!(
-            named(&tree, "button", "Copy command: Review").is_some(),
-            "a copy button says what it copies"
-        );
-    }
-}
-
-#[test]
-fn the_bell_has_its_count_only_when_something_needs_the_person() {
-    let mut d = data(&working(), true);
-    assert!(runtime(Some(d.clone()), true).find("bell/count").is_none());
-    d.needs.push(Need {
-        key: "hook-failing",
-        title: "A hook is failing".into(),
-        fix: None,
-    });
-    assert!(runtime(Some(d), true).find("bell/count").is_some());
-}
-
-#[test]
-fn a_clear_needs_you_says_so_and_keeps_its_frame() {
-    let mut rt = runtime(Some(data(&working(), true)), true);
-    assert_eq!(rt.state.home_tab(), Tab::ThisWeek);
-    rt.click("home/tab/needs-you");
-    rt.frame(1.0 / 60.0);
-    let tree = rt.accessibility_json();
-    assert!(named(&tree, "tab", "Needs you").is_some());
-    assert!(
-        nodes(&tree)
-            .iter()
-            .any(|n| n["value"] == "Nothing needs you" || n["name"] == "Nothing needs you"),
-        "the empty card says so"
-    );
-    assert!(
-        rt.find("needs-you/empty").is_some(),
-        "in its card, in the frame"
-    );
-}
-
-#[test]
-fn a_new_install_says_nothing_learned_and_when_the_first_run_is() {
-    let d = data(&base(), false);
-    let tree = runtime(Some(d), true).accessibility_json();
-    assert!(named(&tree, "heading", "Nothing learned yet").is_some());
-    assert!(
-        named(
-            &tree,
-            "status",
-            "Cyber learns from your sessions; the first nightly run is at 03:30"
-        )
-        .is_some()
-    );
-}
-
-#[test]
-fn the_fix_button_copies_its_command_and_then_says_so() {
-    let mut d = data(&working(), true);
-    d.status.fix = Some(Fix {
-        label: "Install hook in work2".into(),
-        command: "cyber hooks install --agent claude-code --profile work2".into(),
-    });
-    let mut rt = runtime(Some(d), true);
-    assert!(rt.state.copied.is_none());
-    rt.click("fix");
-    rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.copied.as_ref().map(|c| c.0.as_str()), Some("fix"));
-    let tree = rt.accessibility_json();
-    assert!(
-        named(&tree, "button", "Copied: Install hook in work2").is_some(),
-        "the button says Copied"
-    );
-}
-
-#[test]
-fn the_switch_shows_the_setting_and_copies_the_command_that_changes_it() {
-    let mut d = data(&working(), true);
-    d.auto_keep = true;
-    let mut rt = runtime(Some(d), true);
-    let clipboard = rune::clipboard::memory();
-    rt.use_clipboard(&clipboard);
-    let tree = rt.accessibility_json();
-    let sw = named(&tree, "switch", "Automatic keeping").expect("a named switch");
-    assert!(
-        sw["states"]
-            .as_array()
-            .is_some_and(|s| s.iter().any(|v| v == "checked")),
-        "it reads on: {sw}"
-    );
-    rt.click("auto-keep");
-    rt.frame(1.0 / 60.0);
-    assert_eq!(
-        rt.state.copied.as_ref().map(|c| c.0.as_str()),
-        Some("auto-keep")
-    );
-    assert_eq!(
-        clipboard.text().as_deref().map(String::as_str),
-        Some("cyber config set auto_keep off --yes")
-    );
-    assert_eq!(
-        cyber_app::home::auto_keep_command(false),
-        "cyber config set auto_keep on --yes"
-    );
-}
-
-#[test]
-fn while_the_home_is_read_the_grid_keeps_its_shape_with_no_spinner() {
-    let rt = runtime(None, true);
-    assert!(
-        rt.find("home/loading").is_some(),
-        "the tile frames are there"
-    );
-    for part in [
-        "skeleton/detail",
-        "skeleton/status",
-        "skeleton/coverage",
-        "skeleton/strip",
-    ] {
-        assert!(rt.find(part).is_some(), "{part}");
-    }
-    let tree = rt.accessibility_json();
-    assert!(
-        !nodes(&tree).iter().any(|n| n["role"] == "progressbar"),
-        "no spinner in the middle of the screen"
-    );
-}
-
-#[test]
-fn a_home_that_is_not_there_loads_as_a_new_install() {
-    let mut s = State {
+fn tree_of(build: fn(&mut State), size: (f32, f32)) -> Value {
+    let mut state = State {
         home: "/nonexistent-cyber-home".into(),
         dirs: AgentDirs::default(),
+        ..State::default()
+    };
+    build(&mut state);
+    let mut rt = Runtime::new(
+        state,
+        view,
+        size,
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
+    rt.frame(0.0);
+    rt.accessibility_json()
+}
+
+fn lesson(id: &str, status: &str, session: &str, extra: Value) -> Lesson {
+    let mut record = serde_json::json!({
+        "id": id,
+        "kind": "correction",
+        "key": format!("k-{id}"),
+        "title": "Run the formatter",
+        "rule": "Run cargo fmt before every commit",
+        "evidence": [{
+            "session": session,
+            "ordinal": 0,
+            "project": "api",
+            "at": "2026-12-08T10:00:00Z",
+            "quote": "format it",
+        }],
+        "seen": {"sessions": 3, "profiles": [], "first": "2026-12-08T10:00:00Z", "last": "2026-12-08T10:00:00Z"},
+        "status": status,
+        "created": "2026-12-08T10:00:00Z",
+        "updated": "2026-12-08T10:00:00Z",
+    });
+    for (k, v) in extra.as_object().cloned().unwrap_or_default() {
+        record[k] = v;
+    }
+    serde_json::from_value(record).expect("a lesson record")
+}
+
+fn scope(kind: &str, key: &str, root: &str, at: OffsetDateTime) -> StoredScope {
+    StoredScope {
+        kind: kind.to_owned(),
+        key: Some(key.to_owned()),
+        folder: Some(PathBuf::from(root)),
+        root: Some(PathBuf::from(root)),
+        resolved_at: at,
+    }
+}
+
+fn miss(session: &str, reason: Reason) -> Miss {
+    Miss {
+        session: session.to_owned(),
+        agent: RowAgent::ClaudeCode,
+        profile: Some("work".to_owned()),
+        dir: None,
+        client: None,
+        folder: None,
+        started: now() - Duration::hours(3),
+        reason,
+        why: Some("the hook timed out".to_owned()),
+        source: None,
+    }
+}
+
+fn joined() -> Overview {
+    let mut cov = base();
+    cov.eligible = 30;
+    cov.covered = 28;
+    cov.by_repository = vec![
+        RepositoryRate {
+            name: "github.com/acme/api".to_owned(),
+            key: Some("github.com/acme/api".to_owned()),
+            repository: true,
+            rate: Rate::of(20, 18),
+        },
+        RepositoryRate {
+            name: "/Users/me/notes".to_owned(),
+            key: Some("/Users/me/notes".to_owned()),
+            repository: false,
+            rate: Rate::of(4, 4),
+        },
+    ];
+    cov.misses = vec![
+        miss("s1", Reason::HookError),
+        miss("s2", Reason::NoHookInstalled),
+    ];
+    let mut scopes = HashMap::new();
+    scopes.insert(
+        "s1".to_owned(),
+        scope(
+            "repository-remote",
+            "github.com/acme/api",
+            "/code/api-old",
+            now() - Duration::days(5),
+        ),
+    );
+    scopes.insert(
+        "s2".to_owned(),
+        scope(
+            "repository-remote",
+            "github.com/acme/api",
+            "/code/api",
+            now() - Duration::days(1),
+        ),
+    );
+    scopes.insert(
+        "s3".to_owned(),
+        scope("folder", "/Users/me/notes", "/Users/me/notes", now()),
+    );
+    let lessons = [
+        lesson(
+            "01J00000000000000000000A01",
+            "pending",
+            "s1",
+            serde_json::json!({}),
+        ),
+        lesson(
+            "01J00000000000000000000A02",
+            "pending",
+            "s3",
+            serde_json::json!({}),
+        ),
+        lesson(
+            "01J00000000000000000000A03",
+            "kept",
+            "s2",
+            serde_json::json!({"kept": {"receipt": "01J00000000000000000000B01", "at": "2026-12-08T11:00:00Z", "edited": false}}),
+        ),
+    ];
+    let entries = chips::parse_entries(&["project:/code/api=craft".to_owned()], None);
+    let mut i = Inputs::new(now(), &cov, &scopes);
+    i.lessons = &lessons;
+    i.chip_entries = &entries;
+    i.build()
+}
+
+#[test]
+fn a_session_joins_its_repository_through_the_stored_scope_and_nothing_else() {
+    let o = joined();
+    assert_eq!(o.repositories.len(), 1, "only real repositories are drawn");
+    let api = &o.repositories[0];
+    assert_eq!(api.label, "acme/api");
+    assert_eq!(
+        api.folder,
+        Some(PathBuf::from("/code/api")),
+        "the newest stored scope's root"
+    );
+    assert_eq!(api.misses.len(), 2);
+    assert_eq!(
+        o.other_folders, 4,
+        "folders outside a repository are counted"
+    );
+    let key = api.key.clone().unwrap();
+    let waiting: Vec<_> = o
+        .rules
+        .waiting_in(&key)
+        .iter()
+        .map(|r| r.id.clone())
+        .collect();
+    assert_eq!(
+        waiting,
+        ["01J00000000000000000000A01"],
+        "by session, not by the folder's name"
+    );
+    let kept: Vec<_> = o.rules.kept_in(&key).iter().map(|r| r.id.clone()).collect();
+    assert_eq!(kept, ["01J00000000000000000000A03"]);
+    assert_eq!(
+        o.rules.waiting.len(),
+        2,
+        "every rule waits in the strip, placed or not"
+    );
+}
+
+#[test]
+fn the_default_chip_is_computed_from_chip_defaults_and_cannot_be_set_here() {
+    let o = joined();
+    assert_eq!(o.repositories[0].default_chip.as_deref(), Some("craft"));
+    let tree = tree_of(scenes::repository_panel, (1100.0, 720.0));
+    assert!(has_name(&tree, "Default chip: craft"));
+    let buttons: Vec<&str> = nodes(&tree)
+        .into_iter()
+        .filter(|n| n["role"] == "button")
+        .filter_map(|n| n["name"].as_str())
+        .collect();
+    assert!(
+        !buttons
+            .iter()
+            .any(|b| b.to_lowercase().contains("default chip")),
+        "{buttons:?}"
+    );
+}
+
+#[test]
+fn names_are_the_last_two_segments_with_the_parent_folder_on_a_clash() {
+    assert_eq!(
+        repository_label("https://github.com/acme/api.git"),
+        "acme/api"
+    );
+    assert_eq!(repository_label("git@github.com:acme/api.git"), "acme/api");
+    assert_eq!(repository_label("github.com/acme/api"), "acme/api");
+    assert_eq!(repository_label("/Users/me/code/web"), "web");
+    let labels = repository_labels(&[
+        (
+            "/Users/me/a/web".to_owned(),
+            Some("/Users/me/a/web".to_owned()),
+        ),
+        (
+            "/Users/me/b/web".to_owned(),
+            Some("/Users/me/b/web".to_owned()),
+        ),
+        ("/Users/me/api".to_owned(), Some("/Users/me/api".to_owned())),
+    ]);
+    assert_eq!(labels, ["a/web", "b/web", "api"]);
+}
+
+#[test]
+fn every_reason_has_its_words_and_the_action_the_design_names() {
+    let all = [
+        Reason::HooksOff,
+        Reason::NoHookInstalled,
+        Reason::PluginNotUpdated,
+        Reason::HookError,
+        Reason::EngineTooOld,
+        Reason::NotConfigured,
+        Reason::RulesOnly,
+        Reason::ClaimedNotDelivered,
+        Reason::NoHookRun,
+    ];
+    let mut seen = Vec::new();
+    for r in all {
+        let (words, action) = reason_words(r);
+        assert!(!words.is_empty());
+        seen.push((words, action));
+    }
+    assert_eq!(seen[0].1, None, "hooks off: the reason is the answer");
+    assert_eq!(seen[1].1, Some(ActionKind::SetUpHooks));
+    assert_eq!(seen[5].1, Some(ActionKind::SetUpCyber));
+    assert_eq!(seen[3].1, Some(ActionKind::CheckHooks));
+    let words: std::collections::HashSet<_> = seen.iter().map(|s| s.0).collect();
+    assert_eq!(words.len(), all.len(), "no two reasons share their words");
+}
+
+#[test]
+fn the_worst_code_speaks_and_the_next_adds_one_sentence() {
+    let health = vec![
+        AppError::new(
+            ErrorCode::HookFailing {
+                count: 3,
+                hook: "session start".to_owned(),
+            },
+            "raw",
+        ),
+        AppError::new(ErrorCode::NightlyFailed, "the model exited 1"),
+    ];
+    let s = data::problem_status(&health, now(), "03:30").unwrap();
+    assert_eq!(s.headline, Headline::Problem);
+    assert_eq!(s.first, "Last night's run failed");
+    assert!(
+        s.second.ends_with("The hook also failed 3 times today."),
+        "{}",
+        s.second
+    );
+    assert_eq!(s.action.map(|a| a.kind), Some(ActionKind::RunAgain));
+    assert_eq!(s.error.map(|e| e.code), Some(ErrorCode::NightlyFailed));
+}
+
+#[test]
+fn a_hook_that_fails_alone_sends_the_person_to_check_hooks() {
+    let health = vec![AppError::new(
+        ErrorCode::HookFailing {
+            count: 1,
+            hook: "prompt".to_owned(),
+        },
+        "raw",
+    )];
+    let s = data::problem_status(&health, now(), "03:30").unwrap();
+    assert_eq!(s.action.map(|a| a.kind), Some(ActionKind::CheckHooks));
+}
+
+#[test]
+fn each_health_code_has_its_own_scene() {
+    let names: Vec<&str> = cyber_app::spec().scenes.iter().map(|s| s.0).collect();
+    for scene in [
+        "home-empty",
+        "home-repository",
+        "home-checks",
+        "home-rules",
+        "home-hooks-missing",
+        "home-nightly-missed",
+        "home-nightly-failed",
+        "home-usage-limit",
+        "home-hook-failing",
+        "home-nightly-late",
+    ] {
+        assert!(names.contains(&scene), "{scene}");
+    }
+}
+
+#[test]
+fn the_first_open_has_one_headline_and_one_action_on_the_map() {
+    let tree = tree_of(scenes::empty, (1100.0, 720.0));
+    assert!(has_key(&tree, "state/home/map"));
+    assert!(has_name(
+        &tree,
+        "Your repositories appear here. Each block is a repository your agents work in."
+    ));
+    let primaries: Vec<&str> = nodes(&tree)
+        .into_iter()
+        .filter_map(|n| n["key"].as_str())
+        .filter(|k| {
+            matches!(
+                *k,
+                "home/empty/primary" | "top-bar/next" | "home/status/primary"
+            )
+        })
+        .collect();
+    assert_eq!(primaries, ["home/empty/primary"]);
+    assert!(!has_key(&tree, "home/status"), "no second headline");
+}
+
+#[test]
+fn the_panel_lists_needs_here_learned_here_and_the_default_chip() {
+    let tree = tree_of(scenes::repository_panel, (1100.0, 720.0));
+    for key in [
+        "home/detail",
+        "detail/needs",
+        "detail/learned",
+        "detail/chip",
+        "miss/01SAMPLEMISS0000000000001/act",
+        "here/rule/01SAMPLERULE000000000000A/keep",
+        "here/rule/01SAMPLERULE000000000000A/dismiss",
+        "map/key",
+    ] {
+        assert!(has_key(&tree, key), "{key}");
+    }
+}
+
+fn scratch_home() -> (tempfile::TempDir, PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("config.toml"), "transcript_roots = []\n").unwrap();
+    let l = lesson(
+        "01J00000000000000000000C01",
+        "pending",
+        "s1",
+        serde_json::json!({}),
+    );
+    l.save(&home).unwrap();
+    (tmp, home)
+}
+
+fn status_of(home: &std::path::Path) -> LessonStatus {
+    lessons::list(home)
+        .unwrap()
+        .into_iter()
+        .find(|l| l.id.to_string() == "01J00000000000000000000C01")
+        .unwrap()
+        .status
+}
+
+fn failing_restore(_: &Config, _: &str, _: OffsetDateTime) -> Result<(), String> {
+    Err("the lesson file is locked".to_owned())
+}
+
+#[test]
+fn undoing_a_keep_that_half_lands_says_so_and_try_again_finishes_it() {
+    let (_tmp, home) = scratch_home();
+    let mut s = State {
+        home: home.clone(),
+        dirs: AgentDirs::default(),
+        person: Person::present(),
         ..State::default()
     };
     s.load_now();
-    let d = s.overview().expect("loaded");
-    assert_eq!(d.status.first, "Nothing learned yet");
-    assert!(d.needs.is_empty());
-    assert_eq!(d.days.len(), 14);
-}
+    let id = "01J00000000000000000000C01";
+    s.keep_rule(id);
+    assert_eq!(status_of(&home), LessonStatus::Kept);
+    let receipt = lessons::list(&home)
+        .unwrap()
+        .into_iter()
+        .find_map(|l| l.kept.map(|k| k.receipt.to_string()))
+        .unwrap();
 
-fn repositories(n: usize) -> Coverage {
-    let mut c = working();
-    c.by_repository = (0..n)
-        .map(|i| {
-            let sessions = 40 - i;
-            RepositoryRate {
-                name: format!("repo-{i:02}"),
-                key: None,
-                repository: true,
-                rate: Rate::of(sessions, sessions.saturating_sub(usize::from(i + 1 < n))),
-            }
-        })
+    s.undo_keep(id, "01JWRONG0000000000000000", None, failing_restore);
+    assert_eq!(
+        status_of(&home),
+        LessonStatus::Kept,
+        "a different keep is not undone"
+    );
+
+    s.undo_keep(id, &receipt, Some("Auth"), failing_restore);
+    assert_eq!(
+        status_of(&home),
+        LessonStatus::Dismissed,
+        "the keep is out, the rule is not back"
+    );
+    let titles: Vec<String> = s
+        .toasts
+        .visible()
+        .iter()
+        .map(|e| e.options.title.clone())
         .collect();
-    c
+    assert!(
+        titles.contains(&"Taken out of the Auth note, but still dismissed".to_owned()),
+        "{titles:?}"
+    );
+
+    s.restore_rule(id, restore_by_id);
+    assert_eq!(status_of(&home), LessonStatus::Pending);
 }
 
-fn runtime_at(data: Option<Overview>, size: (f32, f32)) -> Runtime<State> {
-    let (data, paused) = waiting(data, HomeData::of);
-    let state = State {
-        data,
-        paused,
-        skeleton: paused,
-        home: "/nonexistent-cyber-home".into(),
+#[test]
+fn dismissing_can_be_undone_only_while_it_is_unchanged() {
+    let (_tmp, home) = scratch_home();
+    let mut s = State {
+        home: home.clone(),
         dirs: AgentDirs::default(),
+        person: Person::present(),
         ..State::default()
     };
-    let env = Env {
-        system_dark: true,
-        scale: 2.0,
-    };
-    let mut rt = Runtime::new(state, view, size, env);
-    rt.on_key = cyber_app::spec().on_key;
-    rt.frame(0.0);
-    rt.frame(1.0 / 60.0);
-    rt.frame(2.0 / 60.0);
-    rt
-}
-
-fn press(rt: &mut Runtime<State>, key: Key) {
-    rt.key(KeyEvent {
-        key,
-        mods: Mods::default(),
-    });
-    rt.frame(1.0 / 60.0);
-}
-
-fn press_cmd(rt: &mut Runtime<State>, c: char) {
-    rt.key(KeyEvent {
-        key: Key::Command(c),
-        mods: Mods {
-            cmd: true,
-            ..Mods::default()
-        },
-    });
-    rt.frame(1.0 / 60.0);
-}
-
-fn let_time_pass(rt: &mut Runtime<State>, from: f64) {
-    for i in 1..=30 {
-        rt.state.advance_map(from + f64::from(i) * 0.05);
-        rt.frame(from + f64::from(i) * 0.05);
-    }
-}
-
-fn options(tree: &Value) -> Vec<&Value> {
-    nodes(tree)
+    s.load_now();
+    let id = "01J00000000000000000000C01";
+    s.dismiss_rule(id);
+    assert_eq!(status_of(&home), LessonStatus::Dismissed);
+    s.undo_dismiss(id, datetime!(2000-01-01 0:00 UTC));
+    assert_eq!(
+        status_of(&home),
+        LessonStatus::Dismissed,
+        "a stale undo does nothing"
+    );
+    let stamp = lessons::list(&home)
+        .unwrap()
         .into_iter()
-        .filter(|n| n["role"] == "list-box-option")
-        .collect()
-}
-
-fn is_selected(n: &Value) -> bool {
-    n["states"]
-        .as_array()
-        .is_some_and(|s| s.iter().any(|v| v == "selected"))
-}
-
-fn zoom(rt: &Runtime<State>) -> f32 {
-    rt.state.camera(&rt.state.map_blocks()).zoom
+        .find(|l| l.id.to_string() == id)
+        .unwrap()
+        .updated;
+    s.undo_dismiss(id, stamp);
+    assert_eq!(status_of(&home), LessonStatus::Pending);
 }
 
 #[test]
-fn the_map_has_one_block_per_repository_and_nothing_else() {
-    for n in [1, 3, 14] {
-        let rt = runtime(Some(data(&repositories(n), true)), true);
-        let tree = rt.accessibility_json();
-        let options = options(&tree);
-        assert_eq!(options.len(), n, "{n} repositories, {n} blocks");
-        assert!(rt.find("map/canvas").is_some());
-        assert!(
-            rt.find("home/empty").is_none(),
-            "no ghosts beside real blocks"
-        );
-        assert!(is_selected(options[0]));
-        assert!(options.iter().skip(1).all(|o| !is_selected(o)));
-        assert!(
-            options[0]["name"]
-                .as_str()
-                .is_some_and(|name| name.starts_with("repo-00, 40 sessions in 14 days")),
-            "{}",
-            options[0]["name"]
-        );
-        assert!(named(&tree, "list-box", "Repositories").is_some());
-    }
-}
-
-#[test]
-fn the_empty_state_is_there_only_under_working_or_empty() {
-    use cyber_app::data::Headline;
-    for headline in [
-        Headline::Problem,
-        Headline::NotWorking,
-        Headline::Working,
-        Headline::Empty,
-    ] {
-        let mut d = data(&working(), true);
-        d.repositories.clear();
-        d.status.headline = headline;
-        let rt = runtime(Some(d), true);
-        let shows = matches!(headline, Headline::Working | Headline::Empty);
-        assert_eq!(
-            rt.find("home/empty").is_some(),
-            shows,
-            "{headline:?}: the empty state"
-        );
-        assert!(
-            options(&rt.accessibility_json()).is_empty(),
-            "no block is made up"
-        );
-    }
-    let mut d = data(&repositories(1), true);
-    d.status.headline = Headline::Empty;
-    assert!(runtime(Some(d), true).find("home/empty").is_none());
-}
-
-#[test]
-fn a_press_chooses_a_block_and_the_detail_card_follows() {
-    let mut rt = runtime(Some(data(&repositories(5), true)), true);
-    rt.click("map/option/3");
-    rt.frame(1.0 / 60.0);
-    let tree = rt.accessibility_json();
-    let options = options(&tree);
-    assert!(is_selected(options[3]));
-    assert!(!is_selected(options[0]));
-    let card = named(
-        &tree,
-        "group",
-        "Repository: repo-03, 37 sessions in 14 days, 36 got their memory",
-    );
-    assert!(card.is_some(), "the detail card names it");
-    assert!(named(&tree, "group", "Missed: 1").is_some());
-    assert!(rt.find("home/detail").is_some());
-}
-
-#[test]
-fn the_arrows_walk_the_blocks_in_order_and_home_and_end_jump() {
-    let mut rt = runtime(Some(data(&repositories(5), true)), true);
-    let chosen = |rt: &Runtime<State>| {
-        options(&rt.accessibility_json())
-            .iter()
-            .position(|o| is_selected(o))
+fn no_rule_is_written_without_a_person_present() {
+    let (_tmp, home) = scratch_home();
+    let mut s = State {
+        home: home.clone(),
+        dirs: AgentDirs::default(),
+        person: Person {
+            agent: Some(("CLAUDECODE", "Claude Code")),
+            headless: false,
+        },
+        ..State::default()
     };
-    rt.click("map/option/0");
-    rt.frame(1.0 / 60.0);
-    assert_eq!(chosen(&rt), Some(0));
-    press(&mut rt, Key::Right);
-    assert_eq!(chosen(&rt), Some(1));
-    press(&mut rt, Key::Down);
-    assert_eq!(chosen(&rt), Some(2));
-    press(&mut rt, Key::Up);
-    assert_eq!(chosen(&rt), Some(1));
-    press(&mut rt, Key::End);
-    assert_eq!(chosen(&rt), Some(4));
-    press(&mut rt, Key::Right);
-    assert_eq!(chosen(&rt), Some(4), "the list stops at its end");
-    press(&mut rt, Key::Home);
-    assert_eq!(chosen(&rt), Some(0));
-}
-
-#[test]
-fn the_zoom_buttons_and_keys_zoom_and_fit_puts_it_back() {
-    let mut rt = runtime(Some(data(&repositories(6), true)), true);
-    let fit = zoom(&rt);
-    assert!((0.6..=2.0).contains(&fit), "{fit}");
-    rt.click("map/zoom-in");
-    let_time_pass(&mut rt, 1.0);
-    let bigger = zoom(&rt);
-    assert!(
-        bigger > fit || (fit - 2.0).abs() < 1e-3,
-        "{bigger} vs {fit}"
-    );
-    rt.click("map/zoom-out");
-    let_time_pass(&mut rt, 3.0);
-    rt.click("map/zoom-out");
-    let_time_pass(&mut rt, 5.0);
-    let smaller = zoom(&rt);
-    assert!(
-        smaller < bigger && smaller >= 0.6 - 1e-3,
-        "{fit} {bigger} {smaller}"
-    );
-    rt.click("map/fit");
-    let_time_pass(&mut rt, 11.0);
-    assert!((zoom(&rt) - fit).abs() < 1e-3);
-}
-
-#[test]
-fn each_bottom_tab_opens_its_cards() {
-    let mut d = data(&working(), true);
-    d.start_block = Some(cyber_app::data::StartBlock {
-        bytes: 1948,
-        budget: 25600,
-    });
-    d.needs.push(Need {
-        key: "waiting",
-        title: "2 rules wait for you".into(),
-        fix: Some(Fix {
-            label: "Review".into(),
-            command: "cyber lessons".into(),
-        }),
-    });
-    let mut rt = runtime(Some(d), true);
-    assert_eq!(rt.state.home_tab(), Tab::NeedsYou);
-    let tree = rt.accessibility_json();
-    assert!(named(&tree, "tab", "Needs you, 1 waiting").is_some());
-    assert!(rt.find("need/waiting").is_some());
-    assert!(rt.find("need/waiting/copy").is_some());
-
-    let each: [(&str, &str, &[&str]); 4] = [
-        ("needs-you", "Needs you", &["need/waiting"]),
-        (
-            "this-week",
-            "This week",
-            &[
-                "week/kept-by-cyber",
-                "week/kept-by-you",
-                "week/dismissed",
-                "week/waiting",
-                "week/repeats",
-                "week/auto-keep",
-                "auto-keep",
-            ],
-        ),
-        ("start-block", "Start block", &["start-block/size"]),
-        ("hooks", "Hooks", &[]),
-    ];
-    for (slug, name, keys) in each {
-        rt.click(&format!("home/tab/{slug}"));
-        rt.frame(1.0 / 60.0);
-        let tree = rt.accessibility_json();
-        assert!(named(&tree, "list", name).is_some(), "{name}: its cards");
-        let tabs: Vec<_> = nodes(&tree)
-            .into_iter()
-            .filter(|n| {
-                n["role"] == "tab"
-                    && n["key"]
-                        .as_str()
-                        .is_some_and(|k| k.starts_with("home/tab/"))
-            })
-            .collect();
-        assert_eq!(tabs.len(), 4);
-        assert_eq!(
-            tabs.iter()
-                .filter(|t| t["states"].to_string().contains("\"selected\""))
-                .count(),
-            1,
-            "{name}: one tab is chosen"
-        );
-        for key in keys {
-            assert!(rt.find(key).is_some(), "{name}: {key}");
-        }
-    }
-    assert!(!has_name(&rt.accessibility_json(), "Scorecard"));
-}
-
-#[test]
-fn this_week_has_repeats_avoided_and_the_square_auto_keep_switch() {
-    let mut rt = runtime(Some(data(&working(), true)), true);
-    assert_eq!(rt.state.home_tab(), Tab::ThisWeek);
-    let tree = rt.accessibility_json();
-    assert!(named(&tree, "group", "Repeats avoided: not measured yet").is_some());
-    assert!(named(&tree, "switch", "Automatic keeping").is_some());
-    let clipboard = rune::clipboard::memory();
-    rt.use_clipboard(&clipboard);
-    rt.click("auto-keep");
-    rt.frame(1.0 / 60.0);
-    assert_eq!(
-        clipboard.text().as_deref().map(String::as_str),
-        Some("cyber config set auto_keep on --yes")
-    );
-}
-
-#[test]
-fn the_bell_and_the_hooks_reading_open_home_on_their_tabs_and_focus_the_first_button() {
-    use cyber_app::shell::Section;
-    let mut d = data(&working(), true);
-    d.needs.push(Need {
-        key: "waiting",
-        title: "2 rules wait for you".into(),
-        fix: Some(Fix {
-            label: "Review".into(),
-            command: "cyber lessons".into(),
-        }),
-    });
-    let mut rt = runtime(Some(d), true);
-    rt.click("top-bar/tab/settings");
-    rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.section, Section::Settings);
-    rt.click("bell");
-    rt.frame(1.0 / 60.0);
-    rt.frame(2.0 / 60.0);
-    assert_eq!(rt.state.section, Section::Home);
-    assert_eq!(rt.state.home_tab(), Tab::NeedsYou);
-    assert_eq!(rt.presented_focus_key(), Some("need/waiting/copy"));
-
-    rt.click("top-bar/tab/loadout");
-    rt.frame(3.0 / 60.0);
-    rt.click("top-bar/hooks");
-    rt.frame(4.0 / 60.0);
-    rt.frame(5.0 / 60.0);
-    assert_eq!(rt.state.section, Section::Home);
-    assert_eq!(rt.state.home_tab(), Tab::Hooks);
-}
-
-#[test]
-fn coming_back_to_home_opens_its_default_tab_again() {
-    let mut rt = runtime(Some(data(&working(), true)), true);
-    rt.click("home/tab/hooks");
-    rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.home_tab(), Tab::Hooks);
-    rt.click("top-bar/tab/loadout");
-    rt.frame(2.0 / 60.0);
-    rt.click("top-bar/tab/home");
-    rt.frame(3.0 / 60.0);
-    assert_eq!(
-        rt.state.home_tab(),
-        Tab::ThisWeek,
-        "chosen tabs are not remembered"
-    );
-}
-
-#[test]
-fn below_1040_by_700_the_left_column_is_one_card_and_the_coverage_folds_to_its_lead() {
-    let mut rt = runtime_at(Some(data(&repositories(4), true)), (880.0, 600.0));
-    assert!(rt.find("home/left").is_some());
-    assert!(
-        rt.find("home/detail").is_none(),
-        "the detail is a row of the one card"
-    );
-    assert!(rt.find("home/status").is_none());
-    assert!(rt.find("home/field").is_none(), "the field is folded away");
-    assert!(rt.find("home/coverage/show").is_some());
-    rt.click("home/coverage/show");
-    rt.frame(1.0 / 60.0);
-    assert!(
-        rt.find("home/field").is_some(),
-        "SHOW opens the field over the map"
-    );
-    press(&mut rt, Key::Escape);
-    assert!(rt.find("home/field").is_none(), "Escape closes it");
-    assert_eq!(options(&rt.accessibility_json()).len(), 4);
-    let full = runtime_at(Some(data(&repositories(4), true)), (1100.0, 720.0));
-    assert!(full.find("home/detail").is_some() && full.find("home/status").is_some());
-    assert!(full.find("home/coverage/show").is_none());
-}
-
-#[test]
-fn the_zoom_keys_work_on_home_and_zoom_the_map() {
-    let mut rt = runtime_at(Some(data(&repositories(6), true)), (1100.0, 720.0));
-    let fit = zoom(&rt);
-    press_cmd(&mut rt, '-');
-    let_time_pass(&mut rt, 1.0);
-    let out = zoom(&rt);
-    assert!(out < fit, "{out} vs {fit}");
-    press_cmd(&mut rt, '=');
-    let_time_pass(&mut rt, 3.0);
-    assert!(zoom(&rt) > out);
-    press_cmd(&mut rt, '-');
-    let_time_pass(&mut rt, 5.0);
-    press_cmd(&mut rt, '-');
-    let_time_pass(&mut rt, 7.0);
-    assert!(zoom(&rt) < out);
-    press_cmd(&mut rt, '0');
-    let_time_pass(&mut rt, 9.0);
-    assert!((zoom(&rt) - fit).abs() < 1e-3, "{} vs {fit}", zoom(&rt));
+    s.load_now();
+    s.keep_rule("01J00000000000000000000C01");
+    s.dismiss_rule("01J00000000000000000000C01");
+    assert_eq!(status_of(&home), LessonStatus::Pending);
 }

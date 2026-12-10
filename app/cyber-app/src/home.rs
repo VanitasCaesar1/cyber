@@ -2,19 +2,21 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use rune::{
-    Color, Drag, El, Key, KeyEvent, MagnifyEvent, Phase, PointerEvent, Shape, TextStyle, Tween, Tx,
-    WheelEvent, canvas_with, col, el, row, text,
+    Drag, El, Key, KeyEvent, MagnifyEvent, Phase, PointerEvent, ScrollSpec, Shape, TextStyle,
+    Tween, Tx, WheelEvent, canvas_with, col, el, row, text,
 };
 use rune_kit::Skeleton;
 
 use crate::State;
-use crate::data::{Fix, Headline, Need, Overview, Repository, Tone};
+use crate::data::{Fix, Headline, MissRow, Need, NeedAction, Overview, Repository, RuleRow, Tone};
 use crate::settings::AgentRow;
 use crate::tokens::{Tokens, space};
+use crate::ui::button::{Button, Tier};
 use crate::ui::console::{self, Item, TabStyle, Ticks};
 use crate::ui::coverage;
+use crate::ui::error::{Action, ActionKind};
 use crate::ui::map::{self, Block, Camera, Look, Rect};
-use crate::ui::{dotmatrix, power, ty};
+use crate::ui::{dotmatrix, ty};
 
 pub const COPIED_FOR: f64 = 2.0;
 
@@ -79,6 +81,7 @@ pub struct HomeView {
     pub focused: bool,
     pub section: [f32; 2],
     pub coverage_open: bool,
+    pub details_open: bool,
     pub leader: Option<Tween<[f32; 2]>>,
     pub reduce_motion: Cell<bool>,
 }
@@ -98,6 +101,7 @@ impl Default for HomeView {
             focused: false,
             section: [1100.0 - space::RAIL, 720.0 - crate::shell::TOP_BAR],
             coverage_open: false,
+            details_open: false,
             leader: None,
             reduce_motion: Cell::new(false),
         }
@@ -124,14 +128,31 @@ impl State {
             .selected
             .as_ref()
             .and_then(|id| blocks.iter().position(|b| b.id == *id))
-            .or((!blocks.is_empty()).then_some(0))
     }
 
     pub fn map_is_empty(&self) -> bool {
-        self.overview().is_some_and(|d| {
-            d.repositories.is_empty()
-                && matches!(d.status.headline, Headline::Working | Headline::Empty)
-        })
+        self.overview().is_some_and(|d| d.repositories.is_empty())
+    }
+
+    pub fn deselect_block(&mut self) {
+        self.home_view.selected = None;
+        self.home_view.leader = None;
+    }
+
+    pub fn next_step_in_top_bar(&self) -> Option<Action> {
+        let o = self.overview()?;
+        if o.status.action.is_some() || self.map_is_empty() {
+            return None;
+        }
+        o.next_step.clone()
+    }
+
+    pub fn next_step_in_empty_state(&self) -> Option<Action> {
+        let o = self.overview()?;
+        if o.status.action.is_some() {
+            return None;
+        }
+        o.next_step.clone()
     }
 
     pub fn clear_area(&self) -> Rect {
@@ -151,12 +172,7 @@ impl State {
     }
 
     fn fit_camera(&self, blocks: &[Block]) -> Camera {
-        let clear = self.clear_area();
-        if blocks.is_empty() && self.map_is_empty() {
-            map::fit(&map::ghost_blocks(), clear)
-        } else {
-            map::fit(blocks, clear)
-        }
+        map::fit(blocks, self.clear_area())
     }
 
     fn move_camera(&mut self, to: Camera, fitted_after: bool) {
@@ -244,11 +260,7 @@ impl State {
             .as_ref()
             .is_some_and(|id| blocks.iter().any(|b| b.id == *id));
         if !keep {
-            self.home_view.selected = None;
-            if let Some(first) = blocks.first() {
-                let id = first.id.clone();
-                self.set_selected(&id);
-            }
+            self.deselect_block();
         }
         if let Some(h) = self.home_view.hover
             && h >= blocks.len()
@@ -285,16 +297,12 @@ impl State {
     fn first_button(&self, tab: Tab) -> Option<String> {
         let d = self.overview()?;
         match tab {
-            Tab::NeedsYou => d
-                .needs
-                .iter()
-                .find(|n| n.fix.is_some())
-                .map(|n| format!("need/{}/copy", n.key)),
+            Tab::NeedsYou => d.needs().first().map(|n| format!("need/{}/act", n.key)),
             Tab::Hooks => self
                 .home_data()
                 .and_then(|h| h.settings())
                 .and_then(|st| st.agents.iter().position(|a| a.fix.is_some()))
-                .map(|i| format!("hook/{i}/copy")),
+                .map(|i| format!("hook/{i}/act")),
             _ => None,
         }
     }
@@ -322,9 +330,15 @@ impl State {
             self.fit_map();
             return true;
         }
-        if matches!(ev.key, Key::Escape) && self.home_view.coverage_open {
-            self.home_view.coverage_open = false;
-            return true;
+        if matches!(ev.key, Key::Escape) {
+            if self.home_view.coverage_open {
+                self.home_view.coverage_open = false;
+                return true;
+            }
+            if self.home_view.selected.is_some() {
+                self.deselect_block();
+                return true;
+            }
         }
         false
     }
@@ -358,11 +372,7 @@ fn copied(s: &State, key: &str) -> bool {
 }
 
 pub(crate) fn copy_button(t: &Tokens, s: &State, key: &str, fix: &Fix, primary: bool) -> El {
-    let label = if copied(s, key) {
-        "Copied"
-    } else {
-        "Copy command"
-    };
+    let label = if copied(s, key) { "Copied" } else { "Copy" };
     let button = if primary {
         crate::ui::button::screen_primary(t, key, label).build()
     } else {
@@ -375,6 +385,31 @@ pub(crate) fn copy_button(t: &Tokens, s: &State, key: &str, fix: &Fix, primary: 
 
 fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
+}
+
+const RING_SIZE: f32 = 10.0;
+const SHOWN_HERE: usize = 3;
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+const KEY_LINE: &str = "Height: sessions in 14 days · ring: a session missed its memory";
+const CHIP_TIP: &str =
+    "Set with cyber config add chip_defaults. CYBER_CHIP in a session overrides it.";
+
+fn shadowed(t: &Tokens) -> El {
+    let (y, blur, colour) = t.shadow;
+    console::panel(t).shadow(y, blur, colour)
+}
+
+fn when(at: time::OffsetDateTime) -> String {
+    let local = at.to_offset(cyber_core::usage::local_offset_at(at));
+    format!(
+        "{} {}, {:02}:{:02}",
+        MONTHS[usize::from(u8::from(local.month())) - 1],
+        local.day(),
+        local.hour(),
+        local.minute()
+    )
 }
 
 fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
@@ -401,35 +436,68 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
         .child(stage(t, s, &blocks, cam, selected, empty));
 
     let left_w = map::left_width(section);
-    let detail = selected.map(|i| detail_card(t, &blocks[i], d));
-    let status = status_card(t, s, d);
-    let left = if collapsed {
-        let mut card = console::floating_card(t)
-            .key("home/left")
-            .w(left_w)
-            .child(status.rows)
-            .gap(10.0);
-        if let Some(detail) = detail {
-            card = card
-                .child(el().w_full().h(1.0).fill(t.edge).a11y_hidden())
-                .child(detail.body);
+    let room = section[1] - space::MARGIN - map::STRIP - space::GAP - space::GAP;
+    let status = (d.status.headline != Headline::Empty).then(|| status_card(t, s, d));
+    let panel = selected.map(|i| repository_panel(t, s, &blocks[i], d));
+    let scrolling = |inner: El| {
+        col()
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec::default())
+            .child(inner)
+    };
+    let left = if collapsed && status.is_none() && panel.is_none() {
+        el().key("home/left")
+    } else if collapsed {
+        let mut rows = col().w_full().gap(space::M);
+        if let Some(status) = status {
+            rows = rows.child(status);
         }
-        col().absolute(space::MARGIN, space::MARGIN).child(card)
+        let selected_panel = panel.is_some();
+        if let Some(panel) = panel {
+            rows = rows
+                .child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden())
+                .child(panel);
+        }
+        let card = if selected_panel {
+            console::floating_card(t)
+        } else {
+            shadowed(t)
+        };
+        col()
+            .key("home/left")
+            .absolute(space::MARGIN, space::MARGIN)
+            .w(left_w)
+            .max_h(room)
+            .child(
+                card.key("home/left/card")
+                    .w_full()
+                    .shrink()
+                    .min_h(0.0)
+                    .child(scrolling(rows)),
+            )
     } else {
         let mut c = col()
             .key("home/left")
             .absolute(space::MARGIN, space::MARGIN)
             .w(left_w)
+            .max_h(room)
             .gap(space::GAP);
-        if let Some(detail) = detail {
-            c = c.child(detail.card(t));
+        if let Some(panel) = panel {
+            c = c.child(
+                console::floating_card(t)
+                    .key("home/detail")
+                    .w_full()
+                    .shrink()
+                    .min_h(0.0)
+                    .child(scrolling(panel)),
+            );
         }
-        c.child(
-            console::floating_card(t)
-                .key("home/status")
-                .w_full()
-                .child(status.rows),
-        )
+        if let Some(status) = status {
+            c = c.child(shadowed(t).key("home/status").w_full().child(status));
+        }
+        c
     };
     root = root.child(left);
 
@@ -437,11 +505,9 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
         root = root.child(leader(t, &blocks[i], cam, tween, i, section, collapsed));
     }
 
-    root = root
-        .child(coverage_panel(t, s, d, collapsed))
+    root.child(coverage_stack(t, s, d, collapsed, !s.map_is_empty()))
         .child(zoom_buttons(t))
-        .child(tab_strip(t, s, d));
-    root
+        .child(tab_strip(t, s, d))
 }
 
 fn stage(
@@ -458,22 +524,10 @@ fn stage(
         hover: v.hover,
         focused: v.focused,
     };
-    let (tt, bs, ghosts) = (
-        *t,
-        blocks.to_vec(),
-        if empty {
-            map::ghost_blocks()
-        } else {
-            Vec::new()
-        },
-    );
+    let (tt, bs) = (*t, blocks.to_vec());
     let canvas = canvas_with(move |size, _| {
         let ground = map::ground_shape(&tt, &cam, size);
-        if ghosts.is_empty() {
-            map::blocks_shape(ground, &tt, &bs, &cam, look)
-        } else {
-            map::ghosts_shape(ground, &tt, &ghosts, &cam)
-        }
+        map::blocks_shape(ground, &tt, &bs, &cam, look)
     })
     .key("map/canvas")
     .w_full()
@@ -492,8 +546,9 @@ fn stage(
             if !d.cancelled() && d.dx.hypot(d.dy) < map::CLICK_SLOP {
                 let blocks = s.map_blocks();
                 let cam = s.camera(&blocks);
-                if let Some(i) = map::hit(&blocks, &cam, [d.start_x, d.start_y]) {
-                    s.select_block(i);
+                match map::hit(&blocks, &cam, [d.start_x, d.start_y]) {
+                    Some(i) => s.select_block(i),
+                    None => s.deselect_block(),
                 }
             }
         }
@@ -513,7 +568,10 @@ fn stage(
     })
     .on_wheel(|s: &mut State, e: WheelEvent, _tx: &mut Tx| {
         let cam = s.take_camera();
-        s.home_view.camera = cam.panned([e.dx, e.dy]);
+        s.home_view.camera = match map::wheel_zoom(e.dy, e.mods.cmd, e.precise) {
+            Some(factor) => map::zoom_about(cam, factor, [e.x, e.y]),
+            None => cam.panned([e.dx, e.dy]),
+        };
         true
     })
     .on_magnify(|s: &mut State, e: MagnifyEvent, _tx: &mut Tx| {
@@ -523,21 +581,21 @@ fn stage(
     })
     .a11y_hidden();
 
-    let mut stage = el()
-        .key("map")
-        .role("listbox")
-        .label("Repositories")
-        .w_full()
-        .h_full()
-        .fill(t.canvas)
-        .focusable(true)
-        .focus_ring(0.0, 0.0, Color::TRANSPARENT)
-        .on_focus_change(|s: &mut State, on: bool, _tx: &mut Tx| s.home_view.focused = on)
-        .on_key(map_key)
-        .child(canvas)
-        .child(vignette(t, v.section));
+    let mut stage = map::without_focus_ring(
+        el().key("map")
+            .role("listbox")
+            .label("Repositories")
+            .w_full()
+            .h_full()
+            .fill(t.canvas)
+            .focusable(true),
+    )
+    .on_focus_change(|s: &mut State, on: bool, _tx: &mut Tx| s.home_view.focused = on)
+    .on_key(map_key)
+    .child(canvas)
+    .child(map::vignette(t, v.section));
 
-    let mut placed: Vec<[f32; 4]> = Vec::new();
+    let mut placed: Vec<[f32; 4]> = map::taken(v.section, map::collapsed(v.section));
     let markers: Vec<(usize, [f32; 2])> = blocks
         .iter()
         .map(|b| (b.index, map::faces(b, &cam).marker))
@@ -559,8 +617,15 @@ fn stage(
             continue;
         }
         let m = map::faces(b, &cam).marker;
-        let w = (b.label.chars().count() as f32 * 7.0 + 14.0).min(220.0);
-        let must = selected == Some(b.index) || v.hover == Some(b.index);
+        let hovered = v.hover == Some(b.index);
+        let chars = b.label.chars().count().max(if hovered {
+            hover_line(b).chars().count()
+        } else {
+            0
+        });
+        let w = (chars as f32 * PLATE_CHAR + PLATE_PAD).min(PLATE_MAX);
+        let ph = if hovered { PLATE_HOVER_H } else { PLATE_H };
+        let must = selected == Some(b.index) || hovered;
         let g = PLATE_GAP;
         let clashes = |r: [f32; 4]| {
             placed
@@ -574,8 +639,9 @@ fn stage(
                         && m[1] - MARKER_CLEAR < r[3]
                 })
         };
-        let right = [m[0] + 12.0, m[1] - 10.0, m[0] + 12.0 + w, m[1] + 10.0];
-        let left = [m[0] - 12.0 - w, m[1] - 10.0, m[0] - 12.0, m[1] + 10.0];
+        let top = m[1] - PLATE_H / 2.0;
+        let right = [m[0] + PLATE_OFFSET, top, m[0] + PLATE_OFFSET + w, top + ph];
+        let left = [m[0] - PLATE_OFFSET - w, top, m[0] - PLATE_OFFSET, top + ph];
         let chosen = if !clashes(right) {
             Some(right)
         } else if !clashes(left) {
@@ -604,7 +670,14 @@ fn stage(
                 .on_press(move |s: &mut State| s.select_block(index)),
         );
         if let Some(&at) = plates.get(&b.index) {
-            stage = stage.child(plate(t, b, at, on, v.focused && on));
+            stage = stage.child(plate(
+                t,
+                b,
+                at,
+                on,
+                v.focused && on,
+                v.hover == Some(b.index),
+            ));
         }
     }
     if empty {
@@ -615,9 +688,34 @@ fn stage(
 
 const PLATE_GAP: f32 = 4.0;
 const MARKER_CLEAR: f32 = 10.0;
+const PLATE_H: f32 = 20.0;
+const PLATE_HOVER_H: f32 = 38.0;
+const PLATE_CHAR: f32 = 7.0;
+const PLATE_PAD: f32 = 14.0;
+const PLATE_MAX: f32 = 240.0;
+const PLATE_OFFSET: f32 = 12.0;
+const PLATE_PX: f32 = 6.0;
 
-fn map_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
+fn hover_line(b: &Block) -> String {
+    format!("{} sessions · {} got their memory", b.sessions, b.covered)
+}
+
+fn map_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     use map::Step;
+    if matches!(ev.key, Key::Enter) {
+        let blocks = s.map_blocks();
+        if let Some(i) = s
+            .home_view
+            .selected
+            .as_ref()
+            .and_then(|id| blocks.iter().position(|b| b.id == *id))
+        {
+            let _ = i;
+            tx.focus_when_shown("home/detail".to_owned(), true);
+            return true;
+        }
+        return false;
+    }
     let to = match ev.key {
         Key::Left | Key::Up => Step::Prev,
         Key::Right | Key::Down => Step::Next,
@@ -639,13 +737,31 @@ fn map_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
     }
 }
 
-fn plate(t: &Tokens, b: &Block, at: [f32; 2], selected: bool, ring: bool) -> El {
+fn plate(t: &Tokens, b: &Block, at: [f32; 2], selected: bool, ring: bool, hovered: bool) -> El {
     let index = b.index;
+    let mut words = col().gap(space::XS).child(
+        text(b.label.clone())
+            .font(ty::ROW)
+            .color(t.text)
+            .truncate()
+            .max_w(PLATE_MAX)
+            .a11y_hidden(),
+    );
+    if hovered {
+        words = words.child(
+            text(hover_line(b))
+                .font(ty::ROW)
+                .color(t.muted)
+                .truncate()
+                .max_w(PLATE_MAX)
+                .a11y_hidden(),
+        );
+    }
     row()
         .key(format!("map/label/{index}"))
         .absolute(at[0], at[1])
-        .h(20.0)
-        .px(6.0)
+        .min_h(PLATE_H)
+        .px(PLATE_PX)
         .center_y()
         .fill(t.frame)
         .border(
@@ -660,61 +776,34 @@ fn plate(t: &Tokens, b: &Block, at: [f32; 2], selected: bool, ring: bool) -> El 
         )
         .hit()
         .on_press(move |s: &mut State| s.select_block(index))
-        .child(
-            text(b.label.clone())
-                .font(ty::ROW)
-                .color(t.text)
-                .truncate()
-                .max_w(220.0)
-                .a11y_hidden(),
-        )
-        .a11y_hidden()
-}
-
-fn vignette(t: &Tokens, section: [f32; 2]) -> El {
-    let edge = if t.dark {
-        Color::BLACK.alpha(0.4)
-    } else {
-        t.frame
-    };
-    el().key("map/vignette")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .radial_gradient(
-            [0.5, 0.5],
-            [section[0] * 0.75, section[1] * 0.75],
-            [
-                (0.0, Color::TRANSPARENT),
-                (0.55, Color::TRANSPARENT),
-                (1.0, edge),
-            ],
-        )
+        .child(words)
         .a11y_hidden()
 }
 
 fn empty_state(t: &Tokens, s: &State) -> El {
     let clear = s.clear_area();
     let c = clear.centre();
-    col()
-        .key("home/empty")
-        .absolute(c[0] - 150.0, c[1] + 92.0)
-        .w(300.0)
-        .gap(6.0)
-        .items_center()
-        .child(
-            text("No repositories yet")
-                .font(ty::LEAD)
-                .color(t.text)
-                .role("heading")
-                .level(2),
-        )
-        .child(
-            text("Blocks appear here as your agents work in a repository.")
-                .font(ty::BODY)
-                .color(t.muted),
-        )
+    let action = s
+        .next_step_in_empty_state()
+        .map(|a| crate::ui::error::primary_action_button(t, "home/empty/primary", &a));
+    el().key("home/empty")
+        .absolute(c[0] - EMPTY_W / 2.0 - EMPTY_SHIFT, c[1] - EMPTY_UP)
+        .w(EMPTY_W)
+        .child(crate::ui::state::block(
+            t,
+            "home/map",
+            crate::ui::state::EmptyKind::FirstUse,
+            Some(crate::ui::state::Preview::Blocks),
+            "Your repositories appear here",
+            Some("Each block is a repository your agents work in."),
+            action,
+            crate::ui::state::BlockSize::Full,
+        ))
 }
+
+const EMPTY_W: f32 = 340.0;
+const EMPTY_UP: f32 = 120.0;
+const EMPTY_SHIFT: f32 = 90.0;
 
 fn leader(
     t: &Tokens,
@@ -726,9 +815,14 @@ fn leader(
     collapsed: bool,
 ) -> El {
     let from = map::faces(b, &cam).marker;
-    let to_x = space::MARGIN + map::left_width(section) + 6.0;
-    let to_y = space::MARGIN + if collapsed { 40.0 } else { 16.0 + WIRE_H / 2.0 };
-    let elbow = [to_x + 32.0, to_y];
+    let to_x = space::MARGIN + map::left_width(section) + LEADER_OUT;
+    let to_y = space::MARGIN
+        + if collapsed {
+            LEADER_COLLAPSED_Y
+        } else {
+            LEADER_FULL_Y
+        };
+    let elbow = [to_x + LEADER_ELBOW, to_y];
     let ink = t.bright;
     canvas_with(move |_, _| {
         Shape::new().stroke_with(
@@ -746,6 +840,11 @@ fn leader(
     .live_trim(tween)
     .a11y_hidden()
 }
+
+const LEADER_OUT: f32 = 6.0;
+const LEADER_ELBOW: f32 = 32.0;
+const LEADER_COLLAPSED_Y: f32 = 40.0;
+const LEADER_FULL_Y: f32 = 28.0;
 
 fn zoom_buttons(t: &Tokens) -> El {
     let button = |key: &str, glyph: &str, name: &str, tip: &str, on: fn(&mut State)| {
@@ -782,15 +881,19 @@ fn zoom_buttons(t: &Tokens) -> El {
             Some(space::MARGIN),
             Some(space::MARGIN + map::STRIP + space::GAP),
         )
-        .gap(8.0)
-        .child(button("map/zoom-in", "+", "Zoom in", "Zoom in ⌘+", |s| {
-            s.zoom_map(1)
-        }))
+        .gap(space::S)
+        .child(button(
+            "map/zoom-in",
+            "+",
+            "Zoom in",
+            "Zoom in ⌘+, or ⌘ and scroll",
+            |s| s.zoom_map(1),
+        ))
         .child(button(
             "map/zoom-out",
             "\u{2212}",
             "Zoom out",
-            "Zoom out ⌘−",
+            "Zoom out ⌘−, or ⌘ and scroll",
             |s| s.zoom_map(-1),
         ))
         .child(button("map/fit", "FIT", "Fit the map", "Fit ⌘0", |s| {
@@ -798,212 +901,397 @@ fn zoom_buttons(t: &Tokens) -> El {
         }))
 }
 
-const WIRE_H: f32 = 112.0;
-
-struct Detail {
-    wire: El,
-    body: El,
-}
-
-impl Detail {
-    fn card(self, t: &Tokens) -> El {
-        console::floating_card(t)
-            .key("home/detail")
-            .w_full()
-            .gap(10.0)
-            .child(self.wire)
-            .child(self.body)
-    }
-}
-
-fn detail_card(t: &Tokens, b: &Block, d: &Overview) -> Detail {
-    let _ = d;
-    let (tt, h) = (*t, b.height);
-    let wire = console::inset(t)
-        .key("detail/wire")
-        .w_full()
-        .h(WIRE_H)
-        .padding(0.0)
-        .child(
-            canvas_with(move |size, _| map::wireframe_shape(&tt, h, size))
-                .w_full()
-                .h_full()
-                .a11y_hidden(),
-        );
-    let pill = if b.missed() == 0 {
-        console::pill(t, "Covered", Some(t.ok))
-    } else {
-        console::pill(t, format!("Missed {}", b.missed()), Some(t.bad))
-    };
-    let title = row().w_full().gap(8.0).center_y().child(pill).child(
-        text(b.label.clone())
-            .font(ty::LEAD)
-            .color(t.text)
-            .truncate()
-            .grow(1.0),
-    );
-    let (dot, gap) = dot_scale(b.sessions.to_string().len());
-    let sessions = col()
-        .key("detail/sessions")
-        .role("group")
-        .label(format!(
-            "Sessions in {} days: {}, {} got their memory",
-            crate::data::WINDOW_DAYS,
-            b.sessions,
-            b.covered
-        ))
-        .gap(6.0)
-        .child(label(t, "Sessions"))
-        .child(
-            row()
-                .gap(10.0)
-                .center_y()
-                .child(dotmatrix::dotmatrix(
-                    t,
-                    &b.sessions.to_string(),
-                    dot,
-                    gap,
-                    t.bright,
-                ))
-                .child(console::tick_meter(
-                    t,
-                    Ticks::of(b.covered as f64, b.sessions as f64),
-                )),
-        );
-    let line = |key: &str, name: &str, value: String, with_ring: bool| {
-        let mut r = row()
-            .w_full()
-            .center_y()
-            .child(label(t, name))
-            .child(el().grow(1.0));
-        if with_ring {
-            r = r.child(ring(t.bad));
-        }
-        r.child(
-            text(value.clone())
-                .font(ty::READING)
-                .color(t.text)
-                .a11y_hidden(),
-        )
-        .key(key.to_owned())
-        .role("group")
-        .label(format!("{name}: {value}"))
-    };
-    let body = col()
-        .w_full()
-        .gap(10.0)
-        .child(title)
-        .child(sessions)
-        .child(line(
-            "detail/got",
-            "Got their memory",
-            format!("{} of {}", b.covered, b.sessions),
-            false,
-        ))
-        .child(line(
-            "detail/missed",
-            "Missed",
-            b.missed().to_string(),
-            b.missed() > 0,
-        ))
-        .role("group")
-        .label(format!("Repository: {}", b.name()));
-    Detail { wire, body }
-}
-
-fn ring(colour: Color) -> El {
-    canvas_with(move |[w, h], _| {
-        let (c, half) = ([w / 2.0, h / 2.0], w.min(h) / 2.0 - 1.0);
-        Shape::new().stroke_with(
-            vec![
-                [c[0] - half, c[1] - half],
-                [c[0] + half, c[1] - half],
-                [c[0] + half, c[1] + half],
-                [c[0] - half, c[1] + half],
-            ],
-            true,
-            1.5,
-            rune::LineCap::Butt,
-            colour,
-        )
-    })
-    .size(10.0, 10.0)
-    .a11y_hidden()
-}
-
-fn dot_scale(digits: usize) -> (f32, f32) {
-    match digits {
-        0..=3 => (4.0, 2.0),
-        4 => (2.5, 1.5),
-        _ => (2.0, 1.0),
-    }
-}
-
 fn label(t: &Tokens, words: &str) -> El {
     text(words.to_uppercase()).font(ty::TITLE).color(t.muted)
 }
 
-struct Status {
-    rows: El,
+fn rule_line(t: &Tokens, words: &str) -> El {
+    text(words.to_owned())
+        .font(ty::BODY)
+        .color(t.muted)
+        .w_full()
+        .wrap()
 }
 
-fn status_card(t: &Tokens, s: &State, d: &Overview) -> Status {
-    let status = &d.status;
-    let tone = match (status.headline, status.tone) {
-        (Headline::Empty, _) | (_, None) => t.muted,
-        (_, Some(tone)) => crate::ui::state::tone_color(t, tone),
+fn repository_panel(t: &Tokens, s: &State, b: &Block, d: &Overview) -> El {
+    let repo = d.repositories.iter().find(|r| map::Id::of(r) == b.id);
+    let key = b.id.key.clone().unwrap_or_default();
+    let waiting = d.rules.waiting_in(&key);
+    let kept = d.rules.kept_in(&key);
+
+    let mut head = col().w_full().gap(space::XS).child(
+        text(b.label.clone())
+            .font(ty::LEAD)
+            .color(t.text)
+            .truncate()
+            .role("heading")
+            .level(2)
+            .help(repo.map_or_else(|| b.label.clone(), |r| r.detail.clone())),
+    );
+    if let Some(r) = repo {
+        head = head.child(
+            text(r.detail.clone())
+                .font(ty::MONO)
+                .color(t.muted)
+                .truncate()
+                .w_full(),
+        );
+        if let Some(folder) = r.folder.clone() {
+            head = head.child(
+                row().w_full().child(
+                    Button::new(t, "detail/finder", "Open in Finder", Tier::Quiet)
+                        .compact()
+                        .build()
+                        .on_press(move |_: &mut State, tx: &mut Tx| {
+                            let _ = tx.open_path(folder.clone());
+                        }),
+                ),
+            );
+        }
+    }
+
+    let stat = |key: &str, n: usize, unit: &str, name: &str| {
+        col()
+            .key(key.to_owned())
+            .role("group")
+            .label(format!("{name}: {n}"))
+            .gap(space::XS)
+            .child(text(n.to_string()).font(STAT).color(t.text).a11y_hidden())
+            .child(
+                text(unit.to_uppercase())
+                    .font(ty::TITLE)
+                    .color(t.muted)
+                    .a11y_hidden(),
+            )
     };
-    let first = row()
-        .gap(8.0)
+    let mut numbers = col().w_full().gap(space::S).child(
+        row()
+            .w_full()
+            .gap(space::L)
+            .child(stat("detail/sessions", b.sessions, "Sessions", "Sessions"))
+            .child(stat(
+                "detail/got",
+                b.covered,
+                "Got memory",
+                "Got their memory",
+            ))
+            .child(stat("detail/kept", kept.len(), "Kept", "Rules kept")),
+    );
+    if b.missed() > 0 {
+        numbers = numbers.child(
+            row()
+                .key("detail/missed")
+                .role("group")
+                .label(format!("Missed: {}", b.missed()))
+                .gap(space::S)
+                .center_y()
+                .child(crate::ui::state::ring(
+                    t,
+                    Tone::Bad,
+                    el().size(RING_SIZE, RING_SIZE).a11y_hidden(),
+                ))
+                .child(
+                    text(format!("{} missed their memory", b.missed()))
+                        .font(ty::BODY)
+                        .color(t.muted)
+                        .a11y_hidden(),
+                ),
+        );
+    }
+
+    let mut here = col()
+        .key("detail/needs")
+        .w_full()
+        .gap(space::S)
+        .child(label(t, "Needs you here"));
+    let misses = repo.map_or(&[][..], |r| r.misses.as_slice());
+    for m in misses.iter().take(SHOWN_HERE) {
+        here = here.child(miss_row(t, m));
+    }
+    if misses.len() > SHOWN_HERE {
+        here = here.child(rule_line(
+            t,
+            &format!("and {} more missed", misses.len() - SHOWN_HERE),
+        ));
+    }
+    for r in waiting.iter().take(SHOWN_HERE) {
+        here = here.child(here_rule(t, r));
+    }
+    if waiting.len() > SHOWN_HERE {
+        here = here.child(rule_line(
+            t,
+            &format!("and {} more waiting", waiting.len() - SHOWN_HERE),
+        ));
+    }
+    if misses.is_empty() && waiting.is_empty() {
+        here = here.child(crate::ui::state::block(
+            t,
+            "home/here",
+            crate::ui::state::EmptyKind::Cleared,
+            None,
+            "Nothing waits here",
+            None,
+            None,
+            crate::ui::state::BlockSize::Compact,
+        ));
+    }
+
+    let mut learned = col()
+        .key("detail/learned")
+        .w_full()
+        .gap(space::S)
+        .child(label(t, "Learned here"));
+    for r in kept.iter().take(SHOWN_HERE) {
+        learned = learned.child(learned_row(t, d, r));
+    }
+    if kept.len() > SHOWN_HERE {
+        learned = learned.child(rule_line(
+            t,
+            &format!("and {} more kept", kept.len() - SHOWN_HERE),
+        ));
+    }
+    if kept.is_empty() {
+        learned = learned.child(crate::ui::state::block(
+            t,
+            "home/learned",
+            crate::ui::state::EmptyKind::Waiting,
+            None,
+            "Rules learned here appear here",
+            None,
+            None,
+            crate::ui::state::BlockSize::Compact,
+        ));
+    }
+
+    let chip = repo
+        .and_then(|r| r.default_chip.clone())
+        .unwrap_or_else(|| "None".to_owned());
+    let default_chip = row()
+        .key("detail/chip")
+        .role("group")
+        .label(format!("Default chip: {chip}"))
+        .help(CHIP_TIP)
+        .w_full()
         .center_y()
-        .child(el().size(6.0, 6.0).radius(3.0).fill(tone).a11y_hidden())
+        .child(label(t, "Default chip").a11y_hidden())
+        .child(el().grow(1.0))
         .child(
-            text(status.first.to_uppercase())
-                .font(ty::TITLE)
+            text(chip)
+                .font(ty::READING)
                 .color(t.text)
+                .truncate()
                 .a11y_hidden(),
+        );
+    let _ = s;
+    col()
+        .w_full()
+        .gap(space::M)
+        .role("group")
+        .label(format!("Repository: {}", b.name()))
+        .child(head)
+        .child(numbers)
+        .child(here)
+        .child(learned)
+        .child(default_chip)
+}
+
+fn miss_row(t: &Tokens, m: &MissRow) -> El {
+    let (words, kind) = crate::data::reason_words(m.reason);
+    let stamp = when(m.started);
+    let mut r = col()
+        .key(format!("miss/{}", m.session))
+        .role("group")
+        .label(format!("{stamp}, {}: {words}", m.agent))
+        .w_full()
+        .gap(space::XS)
+        .child(text(words).font(ty::BODY).color(t.text).w_full().wrap())
+        .child(
+            text(format!("{stamp} · {}", m.agent))
+                .font(ty::BODY)
+                .color(t.muted)
+                .w_full()
+                .truncate(),
+        );
+    if let Some(why) = &m.why {
+        r = r.help(why.clone());
+    }
+    if let Some(kind) = kind {
+        let action = crate::data::reason_action(kind);
+        r = r.child(
+            row().child(
+                Button::new(
+                    t,
+                    format!("miss/{}/act", m.session),
+                    action.label,
+                    Tier::Quiet,
+                )
+                .compact()
+                .build()
+                .on_press(move |s: &mut State, tx: &mut Tx| s.run_action(kind, tx)),
+            ),
+        );
+    }
+    r
+}
+
+fn here_rule(t: &Tokens, r: &RuleRow) -> El {
+    let key = format!("here/rule/{}", r.id);
+    let (keep_id, dismiss_id) = (r.id.clone(), r.id.clone());
+    col()
+        .key(key.clone())
+        .w_full()
+        .gap(space::XS)
+        .child(
+            text(crate::actions::short(&r.title, TITLE_CHARS))
+                .font(ty::BODY)
+                .color(t.text)
+                .w_full()
+                .wrap(),
         )
-        .role("heading")
-        .level(2)
-        .label(status.first.clone());
-    let mut rows = col().w_full().gap(8.0).child(first).child(
-        text(status.second.clone())
+        .child(rule_line(t, &crate::actions::short(&r.rule, RULE_CHARS)))
+        .child(
+            row()
+                .gap(space::S)
+                .child(
+                    Button::new(t, format!("{key}/keep"), "Keep", Tier::Secondary)
+                        .compact()
+                        .build()
+                        .on_press(move |s: &mut State| s.keep_rule(&keep_id)),
+                )
+                .child(
+                    Button::new(t, format!("{key}/dismiss"), "Dismiss", Tier::Quiet)
+                        .compact()
+                        .build()
+                        .on_press(move |s: &mut State| s.dismiss_rule(&dismiss_id)),
+                ),
+        )
+}
+
+const TITLE_CHARS: usize = 80;
+const RULE_CHARS: usize = 90;
+
+fn learned_row(t: &Tokens, d: &Overview, r: &RuleRow) -> El {
+    let note = r.note_name();
+    let path = r.note.as_ref().map(|n| {
+        let p = std::path::PathBuf::from(n);
+        match (&d.notes_root, p.is_absolute()) {
+            (Some(root), false) => root.join(p),
+            _ => p,
+        }
+    });
+    let mut body = col().grow(1.0).min_w(0.0).gap(space::XS).child(
+        text(crate::actions::short(&r.title, TITLE_CHARS))
             .font(ty::BODY)
             .color(t.text)
             .w_full()
-            .wrap()
-            .role("status")
-            .label(status.second.clone()),
+            .wrap(),
     );
-    if let Some(fix) = &status.fix {
-        rows = rows
-            .child(
-                text(fix.command.clone())
-                    .font(ty::MONO)
-                    .color(t.muted)
-                    .w_full()
-                    .wrap(),
-            )
-            .child(row().child(copy_button(t, s, "fix", fix, true)));
+    if let Some(n) = &note {
+        body = body.child(rule_line(t, &format!("in {n}")));
     }
-    Status { rows }
+    let mut row = row()
+        .key(format!("learned/{}", r.id))
+        .role("button")
+        .label(match &note {
+            Some(n) => format!("{}, in {n}", r.title),
+            None => r.title.clone(),
+        })
+        .w_full()
+        .child(body);
+    if let Some(path) = path {
+        row = row.hit().on_press(move |_: &mut State, tx: &mut Tx| {
+            let _ = tx.open_path(path.clone());
+        });
+    }
+    row
 }
 
-fn coverage_panel(t: &Tokens, s: &State, d: &Overview, collapsed: bool) -> El {
-    let lead = |dot: f32, gap: f32, words: &str| match d.percent {
+fn status_card(t: &Tokens, s: &State, d: &Overview) -> El {
+    let st = &d.status;
+    let tone = match st.headline {
+        Headline::Empty => None,
+        _ => st.tone,
+    };
+    let first = row()
+        .gap(space::S)
+        .center_y()
+        .role("heading")
+        .level(2)
+        .label(st.first.clone())
+        .child(crate::ui::state::dot_of(t, tone))
+        .child(
+            text(st.first.clone())
+                .font(ty::LEAD)
+                .color(t.text)
+                .grow(1.0)
+                .min_w(0.0)
+                .wrap()
+                .a11y_hidden(),
+        );
+    let mut rows = col().w_full().gap(space::S).child(first).child(
+        text(st.second.clone())
+            .font(ty::BODY)
+            .color(t.muted)
+            .w_full()
+            .wrap()
+            .role("status")
+            .label(st.second.clone()),
+    );
+    let mut buttons = row().w_full().gap(space::S).center_y();
+    let mut any = false;
+    if let Some(a) = &st.action {
+        buttons = buttons.child(crate::ui::error::primary_action_button(
+            t,
+            "home/status/primary",
+            a,
+        ));
+        any = true;
+    }
+    let shows_checks = st
+        .action
+        .as_ref()
+        .is_some_and(|a| a.kind == ActionKind::ShowChecks);
+    if (st.error.is_some() || st.headline == Headline::NotWorking) && !shows_checks {
+        buttons = buttons.child(
+            Button::new(t, "home/status/checks", "Show checks", Tier::Quiet)
+                .build()
+                .on_press(|s: &mut State, tx: &mut Tx| s.run_action(ActionKind::ShowChecks, tx)),
+        );
+        any = true;
+    }
+    if any {
+        rows = rows.child(buttons);
+    }
+    if let Some(e) = &st.error {
+        let raw = e.detail.clone();
+        rows = rows.child(crate::ui::error::details(
+            t,
+            "home/status/details",
+            e,
+            s.home_view.details_open,
+            |s: &mut State| s.home_view.details_open = !s.home_view.details_open,
+            move |_: &mut State, tx: &mut Tx| tx.copy(raw.clone()),
+        ));
+    }
+    rows
+}
+
+fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: bool) -> El {
+    let lead = |compact: bool, words: &str| match d.percent {
         Some(p) => row()
             .key("home/lead")
             .role("group")
             .label(format!("{p}% of sessions got their memory"))
-            .gap(12.0)
+            .gap(if compact { space::S } else { space::M })
             .center_y()
-            .child(dotmatrix::dotmatrix(
-                t,
-                &format!("{p}%"),
-                dot,
-                gap,
-                t.bright,
-            ))
+            .child(if compact {
+                text(format!("{p}%"))
+                    .font(STAT)
+                    .color(t.bright)
+                    .a11y_hidden()
+            } else {
+                dotmatrix::dotmatrix(t, &format!("{p}%"), DOT, DOT_GAP, t.bright)
+            })
             .child(
                 text(words.to_owned())
                     .font(ty::TITLE)
@@ -1013,7 +1301,7 @@ fn coverage_panel(t: &Tokens, s: &State, d: &Overview, collapsed: bool) -> El {
                     .min_w(0.0)
                     .wrap(),
             ),
-        None => row().key("home/lead").gap(12.0).center_y().child(
+        None => row().key("home/lead").gap(space::M).center_y().child(
             text("Sessions show here as they start")
                 .font(ty::LEAD)
                 .color(t.text)
@@ -1026,7 +1314,7 @@ fn coverage_panel(t: &Tokens, s: &State, d: &Overview, collapsed: bool) -> El {
         col()
             .key("home/field")
             .w_full()
-            .gap(8.0)
+            .gap(space::S)
             .child(coverage::field(
                 t,
                 &d.days,
@@ -1035,12 +1323,24 @@ fn coverage_panel(t: &Tokens, s: &State, d: &Overview, collapsed: bool) -> El {
                 &d.field_name,
             ))
     };
-    let mut details = col().w_full().gap(8.0);
+    let mut details = col().w_full().gap(space::S);
     if !d.not_measured.is_empty() {
         details = details.child(
             text(format!("Not measured: {}", d.not_measured.join(", ")))
                 .font(ty::ROW)
                 .color(t.muted),
+        );
+    }
+    if d.other_folders > 0 {
+        details = details.child(
+            text(format!(
+                "{} session{} in other folders",
+                d.other_folders,
+                plural(d.other_folders)
+            ))
+            .key("home/other-folders")
+            .font(ty::ROW)
+            .color(t.muted),
         );
     }
     let agents = format!("{} agent{}", d.agents_seen, plural(d.agents_seen));
@@ -1056,17 +1356,29 @@ fn coverage_panel(t: &Tokens, s: &State, d: &Overview, collapsed: bool) -> El {
         false,
     ));
 
-    let at = |card: El| {
-        card.pin(None, Some(space::MARGIN), Some(space::MARGIN), None)
-            .w(map::COVERAGE_W)
-    };
+    let key_line = text(KEY_LINE)
+        .key("map/key")
+        .font(ty::BODY)
+        .color(t.muted)
+        .max_w(map::KEY_LINE_W)
+        .wrap();
+    let stack = col()
+        .key("home/coverage-stack")
+        .pin(None, Some(space::MARGIN), Some(space::MARGIN), None)
+        .items_end()
+        .gap(space::S);
     if !collapsed {
-        return at(console::floating_card(t)
-            .key("home/coverage")
-            .gap(12.0)
-            .child(lead(4.0, 2.0, "OF SESSIONS GOT THEIR MEMORY"))
-            .child(field(96.0))
-            .child(details));
+        return stack
+            .child(
+                shadowed(t)
+                    .key("home/coverage")
+                    .w(map::COVERAGE_W)
+                    .gap(space::M)
+                    .child(lead(false, "OF SESSIONS GOT THEIR MEMORY"))
+                    .child(field(FIELD_H))
+                    .child(details),
+            )
+            .children(keyed.then_some(key_line));
     }
     let open = s.home_view.coverage_open;
     let show = console::button(t, "home/coverage/show", if open { "Hide" } else { "Show" })
@@ -1075,43 +1387,42 @@ fn coverage_panel(t: &Tokens, s: &State, d: &Overview, collapsed: bool) -> El {
         } else {
             "Show the coverage field"
         })
-        .h(24.0)
+        .h(BAR_BUTTON_H)
         .on_press(|s: &mut State| s.home_view.coverage_open = !s.home_view.coverage_open);
-    let bar = console::floating_card(t)
+    let bar = shadowed(t)
         .key("home/coverage")
-        .h(36.0)
+        .w(map::COVERAGE_W)
+        .h(BAR_H)
         .py(0.0)
-        .px(10.0)
+        .px(space::M)
         .center_y()
         .child(
             row()
                 .w_full()
-                .gap(10.0)
+                .gap(space::S)
                 .center_y()
-                .child(
-                    lead(2.75, 0.75, "SESSIONS WITH MEMORY")
-                        .grow(1.0)
-                        .min_w(0.0),
-                )
+                .child(lead(true, "SESSIONS WITH MEMORY").grow(1.0).min_w(0.0))
                 .child(show),
         );
-    let mut stack = col().gap(12.0).child(at_width(bar));
+    let mut stack = stack.child(bar);
     if open {
         stack = stack.child(
-            console::floating_card(t)
+            shadowed(t)
                 .key("home/coverage/field")
                 .w(map::COVERAGE_W)
-                .gap(12.0)
-                .child(field(96.0))
+                .gap(space::M)
+                .child(field(FIELD_H))
                 .child(details),
         );
     }
-    stack.pin(None, Some(space::MARGIN), Some(space::MARGIN), None)
+    stack.children(keyed.then_some(key_line))
 }
 
-fn at_width(card: El) -> El {
-    card.w(map::COVERAGE_W)
-}
+const DOT: f32 = 4.0;
+const DOT_GAP: f32 = 2.0;
+const FIELD_H: f32 = 96.0;
+const BAR_H: f32 = 36.0;
+const BAR_BUTTON_H: f32 = 24.0;
 
 const STAT: TextStyle = TextStyle {
     features: "'tnum' 1",
@@ -1119,10 +1430,21 @@ const STAT: TextStyle = TextStyle {
 };
 
 const CARD_H: f32 = 112.0;
+const CARD_GAP: f32 = 10.0;
+const CARD_TIGHT: f32 = 6.0;
+const NEED_W: f32 = 280.0;
+const COUNT_W: f32 = 120.0;
+const REPEATS_W: f32 = 190.0;
+const STRIP_PX: f32 = 14.0;
+const STRIP_PY: f32 = 7.0;
+const TAB_H: f32 = 30.0;
+const BAR_W: f32 = 150.0;
+const BAR_W_SHORT: f32 = 96.0;
+const BAR_THIN: f32 = 6.0;
 
 fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
     let chosen = s.home_tab();
-    let n = d.needs.len();
+    let n = d.needs().len();
     let items: Vec<Item> = Tab::ALL
         .iter()
         .map(|tab| match tab {
@@ -1150,17 +1472,17 @@ fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
         &items,
         chosen.index(),
         TabStyle::Cut {
-            height: 30.0,
+            height: TAB_H,
             behind: t.canvas,
         },
         |s: &mut State, i: usize| s.home_view.tab = Some(Tab::ALL[i]),
     );
     let cards = match chosen {
-        Tab::NeedsYou => needs_cards(t, s, d),
-        Tab::ThisWeek => week_cards(t, s, d),
+        Tab::NeedsYou => needs_cards(t, d),
+        Tab::ThisWeek => week_cards(t, d),
         Tab::StartBlock => start_block_cards(t, d),
         Tab::Hooks => match s.home_data().and_then(|h| h.settings()) {
-            Some(st) => hooks_cards(t, s, &st.agents),
+            Some(st) => hooks_cards(t, &st.agents),
             None => Vec::new(),
         },
     };
@@ -1175,7 +1497,7 @@ fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
         })
         .w_full()
         .h(CARD_H)
-        .gap(10.0)
+        .gap(CARD_GAP)
         .scroll_x()
         .children(cards);
     col()
@@ -1187,13 +1509,13 @@ fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
             Some(space::MARGIN),
         )
         .h(map::STRIP)
-        .child(row().pl(14.0).child(tabs))
+        .child(row().pl(STRIP_PX).child(tabs))
         .child(
             col()
                 .w_full()
                 .grow(1.0)
-                .py(7.0)
-                .px(14.0)
+                .py(STRIP_PY)
+                .px(STRIP_PX)
                 .fill(t.frame)
                 .border(1.0, t.edge)
                 .child(strip),
@@ -1206,66 +1528,73 @@ fn card(t: &Tokens, key: impl Into<String>, width: f32) -> El {
         .role("listitem")
         .w(width)
         .h(CARD_H)
-        .gap(6.0)
+        .gap(CARD_TIGHT)
 }
 
-fn needs_cards(t: &Tokens, s: &State, d: &Overview) -> Vec<El> {
-    if d.needs.is_empty() {
-        let bar = |w: f32| el().w(w).h(6.0).fill(t.tick_unlit);
+fn needs_cards(t: &Tokens, d: &Overview) -> Vec<El> {
+    let needs = d.needs();
+    if needs.is_empty() {
+        let bar = |w: f32| el().w(w).h(BAR_THIN).fill(t.tick_unlit);
         return vec![
-            card(t, "needs-you/empty", 280.0)
-                .child(bar(150.0))
-                .child(bar(96.0))
+            card(t, "needs-you/empty", NEED_W)
+                .child(bar(BAR_W))
+                .child(bar(BAR_W_SHORT))
                 .child(el().grow(1.0))
                 .child(text("Nothing needs you").font(ty::LEAD).color(t.text)),
         ];
     }
-    d.needs.iter().map(|n| need_card(t, s, n)).collect()
+    needs.iter().map(|n| need_card(t, n)).collect()
 }
 
-fn need_card(t: &Tokens, s: &State, need: &Need) -> El {
+fn need_card(t: &Tokens, need: &Need) -> El {
     let key = format!("need/{}", need.key);
-    let mut c = card(t, key.clone(), 280.0)
+    let (label, kind) = match need.action {
+        NeedAction::ReviewRules => ("Review rules", None),
+        NeedAction::CheckHooks => ("Check hooks", Some(ActionKind::CheckHooks)),
+    };
+    let trigger = format!("{key}/act");
+    let button = Button::new(t, trigger.clone(), label, Tier::Secondary)
+        .compact()
+        .build()
+        .on_press(move |s: &mut State, tx: &mut Tx| match kind {
+            Some(kind) => s.run_action(kind, tx),
+            None => s.open_rules(&trigger),
+        });
+    card(t, key, NEED_W)
         .child(
             text(need.title.clone())
-                .font(ty::BODY)
+                .font(ty::LEAD)
                 .color(t.text)
                 .w_full()
                 .wrap(),
         )
-        .child(el().grow(1.0));
-    if let Some(fix) = &need.fix {
-        c = c.child(row().child(copy_button(t, s, &format!("{key}/copy"), fix, false)));
-    }
-    c
+        .child(
+            text(need.detail.clone())
+                .font(ty::BODY)
+                .color(t.muted)
+                .w_full()
+                .wrap(),
+        )
+        .child(el().grow(1.0))
+        .child(row().child(button))
 }
 
-fn week_cards(t: &Tokens, s: &State, d: &Overview) -> Vec<El> {
+fn week_cards(t: &Tokens, d: &Overview) -> Vec<El> {
     let w = d.week;
     let count = |key: &str, name: &str, n: usize| {
-        card(t, key.to_owned(), 120.0)
+        card(t, key.to_owned(), COUNT_W)
             .role("group")
             .label(format!("{name}: {n}"))
             .child(label(t, name).a11y_hidden())
             .child(el().grow(1.0))
             .child(text(n.to_string()).font(STAT).color(t.text).a11y_hidden())
     };
-    let command = auto_keep_command(d.auto_keep);
-    let switch = power::auto_keep(t, d.auto_keep).on_press(copier("auto-keep", command.clone()));
-    let hint = if copied(s, "auto-keep") {
-        text(format!("Copied: {command}"))
-            .font(ty::MONO)
-            .color(t.muted)
-            .key("auto-keep/copied")
-    } else {
-        text("").font(ty::MONO)
-    };
     vec![
         count("week/kept-by-cyber", "Kept by Cyber", w.kept_by_cyber),
         count("week/kept-by-you", "Kept by you", w.kept_by_you),
         count("week/dismissed", "Dismissed", w.dismissed),
         count("week/waiting", "Waiting", w.waiting),
-        card(t, "week/repeats", 190.0)
+        card(t, "week/repeats", REPEATS_W)
             .role("group")
             .label("Repeats avoided: not measured yet")
             .child(label(t, "Repeats avoided").a11y_hidden())
@@ -1277,18 +1606,16 @@ fn week_cards(t: &Tokens, s: &State, d: &Overview) -> Vec<El> {
                     .color(t.muted)
                     .a11y_hidden(),
             ),
-        card(t, "week/auto-keep", 230.0)
-            .child(label(t, "Auto-keep"))
-            .child(el().grow(1.0))
-            .child(row().w_full().child(switch))
-            .child(hint),
     ]
 }
+
+const START_NONE_W: f32 = 300.0;
+const START_W: f32 = 320.0;
 
 fn start_block_cards(t: &Tokens, d: &Overview) -> Vec<El> {
     let Some(b) = d.start_block else {
         return vec![
-            card(t, "start-block/none", 300.0)
+            card(t, "start-block/none", START_NONE_W)
                 .child(label(t, "Start block"))
                 .child(el().grow(1.0))
                 .child(
@@ -1302,7 +1629,7 @@ fn start_block_cards(t: &Tokens, d: &Overview) -> Vec<El> {
         ];
     };
     vec![
-        card(t, "start-block/size", 320.0)
+        card(t, "start-block/size", START_W)
             .role("group")
             .label(kb(b.bytes))
             .child(label(t, "Largest start block").a11y_hidden())
@@ -1310,7 +1637,7 @@ fn start_block_cards(t: &Tokens, d: &Overview) -> Vec<El> {
             .child(el().grow(1.0))
             .child(
                 row()
-                    .gap(10.0)
+                    .gap(CARD_GAP)
                     .center_y()
                     .child(console::tick_meter(
                         t,
@@ -1330,10 +1657,13 @@ pub fn kb(bytes: usize) -> String {
     format!("{:.1} KB", bytes as f64 / 1024.0)
 }
 
-fn hooks_cards(t: &Tokens, s: &State, agents: &[AgentRow]) -> Vec<El> {
+const NO_AGENT_W: f32 = 360.0;
+const HOOK_W: f32 = 300.0;
+
+fn hooks_cards(t: &Tokens, agents: &[AgentRow]) -> Vec<El> {
     if agents.is_empty() {
         return vec![
-            card(t, "hook/none", 360.0)
+            card(t, "hook/none", NO_AGENT_W)
                 .child(text("No agent found").font(ty::LEAD).color(t.text))
                 .child(
                     text(
@@ -1350,16 +1680,11 @@ fn hooks_cards(t: &Tokens, s: &State, agents: &[AgentRow]) -> Vec<El> {
     agents
         .iter()
         .enumerate()
-        .map(|(i, a)| hook_card(t, s, i, a))
+        .map(|(i, a)| hook_card(t, i, a))
         .collect()
 }
 
-fn hook_card(t: &Tokens, s: &State, i: usize, a: &AgentRow) -> El {
-    let dot = match a.tone {
-        Tone::Ok => t.ok,
-        Tone::Warn => t.warn,
-        Tone::Bad => t.bad,
-    };
+fn hook_card(t: &Tokens, i: usize, a: &AgentRow) -> El {
     let last = a
         .last
         .clone()
@@ -1367,21 +1692,44 @@ fn hook_card(t: &Tokens, s: &State, i: usize, a: &AgentRow) -> El {
     let key = format!("hook/{i}");
     let mut r = row()
         .w_full()
-        .gap(8.0)
+        .gap(space::S)
         .center_y()
-        .child(console::pill(t, &a.state, Some(dot)));
-    if let Some(fix) = &a.fix {
-        r = r
-            .child(el().grow(1.0))
-            .child(copy_button(t, s, &format!("{key}/copy"), fix, false));
+        .child(console::pill_with(
+            t,
+            a.state.as_str(),
+            Some(crate::ui::state::dot(t, a.tone)),
+        ));
+    if a.fix.is_some()
+        && let Some(button) = crate::ui::error::action_button(
+            t,
+            &format!("{key}/act"),
+            &crate::data::reason_action(ActionKind::SetUpHooks),
+            Tier::Quiet,
+        )
+    {
+        r = r.child(el().grow(1.0)).child(button);
     }
-    card(t, key, 300.0)
+    card(t, key, HOOK_W)
         .role("group")
         .label(format!("{}: {} · {last}", a.name, a.state))
         .child(text(a.name.clone()).font(ty::LEAD).color(t.text).truncate())
         .child(r)
         .child(text(last).font(ty::BODY).color(t.muted).truncate())
 }
+
+const SKELETON_DETAIL_H: f32 = 232.0;
+const SKELETON_DETAIL_COLLAPSED_H: f32 = 260.0;
+const SKELETON_COVERAGE_H: f32 = 220.0;
+const SKELETON_BAR: f32 = 14.0;
+const SKELETON_BAR_WIDE: f32 = 28.0;
+const SKELETON_NAME_W: f32 = 120.0;
+const SKELETON_HEAD_W: f32 = 140.0;
+const SKELETON_TAB_W: f32 = 300.0;
+const SKELETON_TAB_H: f32 = 24.0;
+const SKELETON_CARD_H: f32 = 80.0;
+const SKELETON_WIRE: f32 = 112.0;
+const SKELETON_LINE: f32 = 12.0;
+const SKELETON_PICTURE: f32 = 36.0;
 
 fn skeleton(t: &Tokens, s: &State) -> El {
     let show = s.skeleton;
@@ -1412,13 +1760,24 @@ fn skeleton(t: &Tokens, s: &State) -> El {
         console::panel(t)
             .key("skeleton/detail")
             .w_full()
-            .h(if collapsed { 260.0 } else { 232.0 }),
-        vec![bar(None, WIRE_H), bar(Some(120.0), 14.0), bar(None, 36.0)],
+            .h(if collapsed {
+                SKELETON_DETAIL_COLLAPSED_H
+            } else {
+                SKELETON_DETAIL_H
+            }),
+        vec![
+            bar(None, SKELETON_WIRE),
+            bar(Some(SKELETON_NAME_W), SKELETON_BAR),
+            bar(None, SKELETON_PICTURE),
+        ],
     ));
     if !collapsed {
         left = left.child(fill(
             console::panel(t).key("skeleton/status").w_full(),
-            vec![bar(Some(140.0), 12.0), bar(None, 28.0)],
+            vec![
+                bar(Some(SKELETON_HEAD_W), SKELETON_LINE),
+                bar(None, SKELETON_BAR_WIDE),
+            ],
         ));
     }
     let coverage = fill(
@@ -1426,11 +1785,15 @@ fn skeleton(t: &Tokens, s: &State) -> El {
             .key("skeleton/coverage")
             .pin(None, Some(space::MARGIN), Some(space::MARGIN), None)
             .w(map::COVERAGE_W)
-            .h(if collapsed { 36.0 } else { 220.0 }),
+            .h(if collapsed {
+                BAR_H
+            } else {
+                SKELETON_COVERAGE_H
+            }),
         if collapsed {
             Vec::new()
         } else {
-            vec![bar(Some(150.0), 28.0), bar(None, 96.0)]
+            vec![bar(Some(BAR_W), SKELETON_BAR_WIDE), bar(None, FIELD_H)]
         },
     );
     let strip = fill(
@@ -1443,7 +1806,10 @@ fn skeleton(t: &Tokens, s: &State) -> El {
                 Some(space::MARGIN),
             )
             .h(map::STRIP),
-        vec![bar(Some(300.0), 24.0), bar(None, 80.0)],
+        vec![
+            bar(Some(SKELETON_TAB_W), SKELETON_TAB_H),
+            bar(None, SKELETON_CARD_H),
+        ],
     );
     el().key("home/loading")
         .w_full()

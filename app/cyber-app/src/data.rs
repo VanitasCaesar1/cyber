@@ -1,19 +1,24 @@
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use cyber_core::chips;
 use cyber_core::config::{self, Config, Workspace};
-use cyber_core::coverage::{self, Absent, Coverage, Measure};
+use cyber_core::coverage::{self, Absent, Coverage, Measure, Miss, Reason};
+use cyber_core::doctor::{self, Lateness};
 use cyber_core::error::Error;
 use cyber_core::hook_log::{self, Event, Outcome};
 use cyber_core::hooks::{AgentDirs, RowAgent, RowState};
 use cyber_core::index::Index;
-use cyber_core::lessons::{self, Keeper, Lesson, Status as LessonStatus};
+use cyber_core::lessons::{self, Keeper, Lesson, Scope, Status as LessonStatus};
+use cyber_core::records::DreamState;
+use cyber_core::scope::StoredScope;
 use cyber_core::usage::local_offset_at;
 use time::{Date, Duration, OffsetDateTime};
 
 use crate::loadout::LoadoutData;
 use crate::settings::SettingsData;
 use crate::ui::coverage::Day;
-use crate::ui::error::{AppError, ErrorCode, classify_dream, present};
+use crate::ui::error::{Action, ActionKind, AppError, ErrorCode, classify_dream, present, worst};
 
 pub const WINDOW_DAYS: i64 = 14;
 
@@ -42,22 +47,117 @@ pub struct Status {
     pub tone: Option<Tone>,
     pub first: String,
     pub second: String,
-    pub fix: Option<Fix>,
+    pub action: Option<Action>,
+    pub error: Option<AppError>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MissRow {
+    pub session: String,
+    pub started: OffsetDateTime,
+    pub agent: String,
+    pub reason: Reason,
+    pub why: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Repository {
     pub name: String,
     pub key: Option<String>,
+    pub label: String,
+    pub detail: String,
     pub sessions: usize,
     pub covered: usize,
+    pub folder: Option<PathBuf>,
+    pub profile: Option<String>,
+    pub misses: Vec<MissRow>,
+    pub default_chip: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuleRow {
+    pub id: String,
+    pub title: String,
+    pub rule: String,
+    pub origin: String,
+    pub places: Vec<String>,
+    pub note: Option<String>,
+    pub created: OffsetDateTime,
+    pub kept_at: Option<OffsetDateTime>,
+    pub receipt: Option<String>,
+    pub updated: OffsetDateTime,
+}
+
+impl RuleRow {
+    pub fn note_name(&self) -> Option<String> {
+        self.note.as_deref().map(|n| {
+            Path::new(n)
+                .file_stem()
+                .map_or_else(|| n.to_owned(), |s| s.to_string_lossy().into_owned())
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Rules {
+    pub waiting: Vec<RuleRow>,
+    pub kept: Vec<RuleRow>,
+}
+
+impl Rules {
+    pub fn waiting_in(&self, key: &str) -> Vec<&RuleRow> {
+        self.waiting
+            .iter()
+            .filter(|r| r.places.iter().any(|p| p == key))
+            .collect()
+    }
+
+    pub fn kept_in(&self, key: &str) -> Vec<&RuleRow> {
+        self.kept
+            .iter()
+            .filter(|r| r.places.iter().any(|p| p == key))
+            .collect()
+    }
+
+    pub fn take_waiting(&mut self, id: &str) -> Option<RuleRow> {
+        let at = self.waiting.iter().position(|r| r.id == id)?;
+        Some(self.waiting.remove(at))
+    }
+
+    pub fn take_kept(&mut self, id: &str) -> Option<RuleRow> {
+        let at = self.kept.iter().position(|r| r.id == id)?;
+        Some(self.kept.remove(at))
+    }
+
+    pub fn put_waiting(&mut self, mut row: RuleRow) {
+        row.kept_at = None;
+        row.receipt = None;
+        self.waiting.retain(|r| r.id != row.id);
+        self.waiting.push(row);
+        self.waiting.sort_by_key(|a| std::cmp::Reverse(a.created));
+    }
+
+    pub fn put_kept(&mut self, mut row: RuleRow, receipt: String, at: OffsetDateTime) {
+        row.kept_at = Some(at);
+        row.receipt = Some(receipt);
+        self.kept.retain(|r| r.id != row.id);
+        self.kept.push(row);
+        self.kept.sort_by_key(|a| std::cmp::Reverse(a.kept_at));
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NeedAction {
+    ReviewRules,
+    CheckHooks,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Need {
     pub key: &'static str,
     pub title: String,
-    pub fix: Option<Fix>,
+    pub detail: String,
+    pub action: NeedAction,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -108,6 +208,10 @@ impl HomeData {
         self.overview.as_ref().ok()
     }
 
+    pub fn overview_mut(&mut self) -> Option<&mut Overview> {
+        self.overview.as_mut().ok()
+    }
+
     pub fn settings(&self) -> Option<&SettingsData> {
         self.settings.as_ref().ok()
     }
@@ -124,19 +228,23 @@ impl HomeData {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Overview {
     pub status: Status,
+    pub health: Vec<AppError>,
+    pub next_step: Option<Action>,
     pub days: Vec<Day>,
     pub today: usize,
     pub field_name: String,
     pub percent: Option<usize>,
     pub eligible: usize,
     pub covered: usize,
+    pub other_folders: usize,
     pub not_measured: Vec<String>,
     pub repositories: Vec<Repository>,
     pub agents_seen: usize,
     pub repositories_seen: usize,
     pub start_block: Option<StartBlock>,
     pub budget: usize,
-    pub needs: Vec<Need>,
+    pub rules: Rules,
+    pub notes_root: Option<PathBuf>,
     pub week: Week,
     pub auto_keep: bool,
     pub hooks: Hooks,
@@ -145,8 +253,153 @@ pub struct Overview {
 }
 
 impl Overview {
+    pub fn needs(&self) -> Vec<Need> {
+        let mut out = Vec::new();
+        let n = self.rules.waiting.len();
+        if n > 0 {
+            out.push(Need {
+                key: "waiting",
+                title: format!(
+                    "{n} rule{} wait{} for you",
+                    plural(n),
+                    if n == 1 { "s" } else { "" }
+                ),
+                detail: self.waiting_origin(),
+                action: NeedAction::ReviewRules,
+            });
+        }
+        if let Some(code) = self.health.iter().find_map(|e| match &e.code {
+            ErrorCode::HookFailing { count, hook } => Some((count, hook)),
+            _ => None,
+        }) {
+            let (count, hook) = code;
+            out.push(Need {
+                key: "hook-failing",
+                title: if *count == 1 {
+                    "A hook is failing".to_owned()
+                } else {
+                    format!("A hook failed {count} times today")
+                },
+                detail: format!("The {hook} hook, in the last 24 hours"),
+                action: NeedAction::CheckHooks,
+            });
+        }
+        out
+    }
+
+    fn waiting_origin(&self) -> String {
+        let mut places: HashSet<&str> = HashSet::new();
+        let mut memory = false;
+        for r in &self.rules.waiting {
+            if r.places.is_empty() {
+                memory = true;
+            }
+            places.extend(r.places.iter().map(String::as_str));
+        }
+        let repos = format!(
+            "{} repositor{}",
+            places.len(),
+            if places.len() == 1 { "y" } else { "ies" }
+        );
+        match (places.is_empty(), memory) {
+            (false, true) => format!("From {repos} and agents' memory"),
+            (false, false) => format!("From {repos}"),
+            (true, _) => "From agents' memory and your sessions".to_owned(),
+        }
+    }
+
     pub fn needs_you(&self) -> bool {
-        !self.needs.is_empty()
+        !self.needs().is_empty()
+    }
+
+    pub fn repository(&self, name: &str, key: Option<&str>) -> Option<&Repository> {
+        self.repositories
+            .iter()
+            .find(|r| r.name == name && r.key.as_deref() == key)
+    }
+}
+
+pub fn repository_label(name: &str) -> String {
+    if name.starts_with('/') {
+        return Path::new(name)
+            .file_name()
+            .map_or_else(|| name.to_owned(), |n| n.to_string_lossy().into_owned());
+    }
+    let rest = name.split_once("://").map_or(name, |(_, rest)| rest);
+    let rest = rest.rsplit_once('@').map_or(rest, |(_, rest)| rest);
+    let path = match rest.split_once(':') {
+        Some((host, path)) if !path.starts_with("//") && !host.contains('/') => {
+            format!("{host}/{path}")
+        }
+        _ => rest.to_owned(),
+    };
+    let mut parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    if parts.len() > 1 {
+        parts.remove(0);
+    }
+    if let Some(last) = parts.last_mut() {
+        *last = last.strip_suffix(".git").unwrap_or(last);
+    }
+    let from = parts.len().saturating_sub(2);
+    parts[from..].join("/")
+}
+
+fn parent_label(key: &str) -> String {
+    let parts: Vec<&str> = key.split('/').filter(|p| !p.is_empty()).collect();
+    let from = parts.len().saturating_sub(2);
+    parts[from..].join("/")
+}
+
+pub fn repository_labels(names: &[(String, Option<String>)]) -> Vec<String> {
+    let first: Vec<String> = names.iter().map(|(n, _)| repository_label(n)).collect();
+    names
+        .iter()
+        .zip(&first)
+        .map(|((name, key), label)| {
+            let clash = first.iter().filter(|l| *l == label).count() > 1;
+            match (clash, key) {
+                (false, _) => label.clone(),
+                (true, Some(key)) if key.starts_with('/') => parent_label(key),
+                (true, _) => name.clone(),
+            }
+        })
+        .collect()
+}
+
+pub fn reason_words(reason: Reason) -> (&'static str, Option<ActionKind>) {
+    match reason {
+        Reason::HooksOff => ("You turned hooks off for this agent", None),
+        Reason::NoHookInstalled => (
+            "No hook was installed when it started",
+            Some(ActionKind::SetUpHooks),
+        ),
+        Reason::PluginNotUpdated => (
+            "The agent's plugin doesn't call the hook yet",
+            Some(ActionKind::CheckHooks),
+        ),
+        Reason::HookError => ("The hook failed", Some(ActionKind::CheckHooks)),
+        Reason::EngineTooOld => ("The hook's Cyber was too old", Some(ActionKind::CheckHooks)),
+        Reason::NotConfigured => ("Cyber had no config yet", Some(ActionKind::SetUpCyber)),
+        Reason::RulesOnly => (
+            "Only rules arrived, without the workspace's memory",
+            Some(ActionKind::SetUpHooks),
+        ),
+        Reason::ClaimedNotDelivered => (
+            "The hook started but delivered nothing",
+            Some(ActionKind::CheckHooks),
+        ),
+        Reason::NoHookRun => (
+            "The hook was installed but never ran",
+            Some(ActionKind::CheckHooks),
+        ),
+    }
+}
+
+pub fn reason_action(kind: ActionKind) -> Action {
+    match kind {
+        ActionKind::SetUpHooks => Action::of("Set up hooks", ActionKind::SetUpHooks),
+        ActionKind::SetUpCyber => Action::of("Set up Cyber", ActionKind::SetUpCyber),
+        other => Action::of("Check hooks", other),
     }
 }
 
@@ -209,6 +462,14 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> Result<HomeDa
                 .unwrap_or_else(|| "the last dreaming run failed".to_owned());
             classify_dream(&message, at)
         });
+    let last_success = ws
+        .as_ref()
+        .and_then(|w| DreamState::load(&w.cyber_dir().join("dream-state.json")).ok())
+        .and_then(|s| s.last_success);
+    let scheduled = dirs.user_home.as_ref().is_some_and(|h| {
+        h.join("Library/LaunchAgents/dev.cyber.dream.plist")
+            .is_file()
+    });
     let runs = hook_log::read(
         home,
         now - Duration::days(WINDOW_DAYS),
@@ -221,6 +482,12 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> Result<HomeDa
         ],
     );
     let lessons = lessons::list(home).unwrap_or_default();
+    let scopes = index
+        .as_ref()
+        .ok()
+        .and_then(|i| i.scopes().ok())
+        .unwrap_or_default();
+    let entries = chips::parse_entries(&setup.remember.chip_defaults, dirs.user_home.as_deref());
     let settings = crate::settings::load(&cov, &setup, dirs, now);
     let overview = Inputs {
         now,
@@ -228,6 +495,8 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> Result<HomeDa
         absent,
         set_up,
         dream_failed,
+        last_success,
+        scheduled,
         auto_keep: setup.remember.auto_keep,
         dream_at: if setup.dream_at.is_empty() {
             DEFAULT_DREAM_AT.to_owned()
@@ -237,6 +506,9 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> Result<HomeDa
         budget,
         runs: &runs,
         lessons: &lessons,
+        scopes: &scopes,
+        chip_entries: &entries,
+        notes_root: ws.as_ref().map(|w| w.root.clone()),
     }
     .build();
     Ok(HomeData {
@@ -252,11 +524,47 @@ pub struct Inputs<'a> {
     pub absent: Option<Absent>,
     pub set_up: bool,
     pub dream_failed: Option<AppError>,
+    pub last_success: Option<OffsetDateTime>,
+    pub scheduled: bool,
     pub auto_keep: bool,
     pub dream_at: String,
     pub budget: usize,
     pub runs: &'a [hook_log::HookRun],
     pub lessons: &'a [Lesson],
+    pub scopes: &'a HashMap<String, StoredScope>,
+    pub chip_entries: &'a [chips::Entry],
+    pub notes_root: Option<PathBuf>,
+}
+
+impl<'a> Inputs<'a> {
+    pub fn new(
+        now: OffsetDateTime,
+        cov: &'a Coverage,
+        scopes: &'a HashMap<String, StoredScope>,
+    ) -> Self {
+        Inputs {
+            now,
+            cov,
+            absent: None,
+            set_up: true,
+            dream_failed: None,
+            last_success: None,
+            scheduled: true,
+            auto_keep: false,
+            dream_at: DEFAULT_DREAM_AT.to_owned(),
+            budget: cyber_core::DEFAULT_CONTEXT_BUDGET,
+            runs: &[],
+            lessons: &[],
+            scopes,
+            chip_entries: &[],
+            notes_root: None,
+        }
+    }
+}
+
+pub fn no_scopes() -> &'static HashMap<String, StoredScope> {
+    static NONE: std::sync::OnceLock<HashMap<String, StoredScope>> = std::sync::OnceLock::new();
+    NONE.get_or_init(HashMap::new)
 }
 
 pub fn next_dream(now: OffsetDateTime, dream_at: &str) -> Option<OffsetDateTime> {
@@ -271,6 +579,29 @@ pub fn next_dream(now: OffsetDateTime, dream_at: &str) -> Option<OffsetDateTime>
     })
 }
 
+struct Place<'a> {
+    scope: &'a StoredScope,
+    session: &'a str,
+}
+
+fn repository_scope(scope: &StoredScope) -> Option<&str> {
+    match scope.kind.as_str() {
+        "repository-remote" | "repository-path" => scope.key.as_deref(),
+        _ => None,
+    }
+}
+
+fn clock(t: OffsetDateTime) -> String {
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        t.year(),
+        u8::from(t.month()),
+        t.day(),
+        t.hour(),
+        t.minute()
+    )
+}
+
 impl Inputs<'_> {
     pub fn build(self) -> Overview {
         let today_date = local_date(self.now);
@@ -282,8 +613,9 @@ impl Inputs<'_> {
         let days = day_cells(self.cov, today_date, &kept_days);
         let hooks = hooks_chip(self.cov);
         let week = week(self.lessons, self.now);
-        let needs = self.needs(&week);
-        let status = self.status(&hooks);
+        let health = self.health(&hooks);
+        let next_step = self.next_step(&hooks);
+        let status = self.status(&hooks, &health, &next_step);
         let not_measured = self
             .cov
             .outside_target
@@ -303,18 +635,15 @@ impl Inputs<'_> {
                 .iter()
                 .filter(|o| o.sessions > 0)
                 .count();
-        let repositories: Vec<Repository> = self
+        let repositories = self.repositories();
+        let other_folders = self
             .cov
             .by_repository
             .iter()
-            .filter(|r| r.rate.eligible > 0)
-            .map(|r| Repository {
-                name: r.name.clone(),
-                key: r.key.clone(),
-                sessions: r.rate.eligible,
-                covered: r.rate.covered,
-            })
-            .collect();
+            .filter(|r| !r.repository)
+            .map(|r| r.rate.eligible)
+            .sum();
+        let rules = self.rules();
         let field_name = field_name(self.cov);
         let biggest = self
             .runs
@@ -324,12 +653,15 @@ impl Inputs<'_> {
             .max();
         Overview {
             status,
+            health,
+            next_step,
             today: days.len() - 1,
             days,
             field_name,
             percent: self.cov.share().percent().filter(|_| self.cov.measured()),
             eligible: self.cov.eligible,
             covered: self.cov.covered,
+            other_folders,
             not_measured,
             agents_seen,
             repositories_seen: repositories.len(),
@@ -339,7 +671,8 @@ impl Inputs<'_> {
                 budget: self.budget,
             }),
             budget: self.budget,
-            needs,
+            rules,
+            notes_root: self.notes_root.clone(),
             week,
             auto_keep: self.auto_keep,
             hooks,
@@ -348,9 +681,206 @@ impl Inputs<'_> {
         }
     }
 
-    fn status(&self, hooks: &Hooks) -> Status {
+    fn newest_places(&self) -> HashMap<&str, Place<'_>> {
+        let mut newest: HashMap<&str, Place> = HashMap::new();
+        for (session, scope) in self.scopes {
+            let Some(key) = repository_scope(scope) else {
+                continue;
+            };
+            let place = Place { scope, session };
+            match newest.get(key) {
+                Some(have)
+                    if (have.scope.resolved_at, have.session)
+                        >= (place.scope.resolved_at, place.session) => {}
+                _ => {
+                    newest.insert(key, place);
+                }
+            }
+        }
+        newest
+    }
+
+    fn repositories(&self) -> Vec<Repository> {
+        let real: Vec<_> = self
+            .cov
+            .by_repository
+            .iter()
+            .filter(|r| r.repository && r.rate.eligible > 0)
+            .collect();
+        let names: Vec<(String, Option<String>)> = real
+            .iter()
+            .map(|r| (r.name.clone(), r.key.clone()))
+            .collect();
+        let labels = repository_labels(&names);
+        let newest = self.newest_places();
+        let mut misses: HashMap<&str, Vec<MissRow>> = HashMap::new();
+        for miss in &self.cov.misses {
+            let key = self
+                .scopes
+                .get(&miss.session)
+                .and_then(repository_scope)
+                .unwrap_or_default();
+            misses.entry(key).or_default().push(miss_row(miss));
+        }
+        real.iter()
+            .zip(labels)
+            .map(|(r, label)| {
+                let key = r.key.as_deref().unwrap_or_default();
+                let place = newest.get(key);
+                let folder = place.and_then(|p| p.scope.root.clone());
+                let profile = place.and_then(|p| {
+                    self.runs
+                        .iter()
+                        .filter(|run| run.session == p.session)
+                        .find_map(|run| run.profile.clone())
+                });
+                let default_chip = folder.as_ref().and_then(|f| {
+                    chips::default_for(
+                        self.chip_entries,
+                        profile.as_deref().unwrap_or_default(),
+                        f,
+                        None,
+                    )
+                    .map(|(name, _)| name)
+                });
+                let mut rows = misses.remove(key).unwrap_or_default();
+                rows.sort_by_key(|a| std::cmp::Reverse(a.started));
+                Repository {
+                    name: r.name.clone(),
+                    key: r.key.clone(),
+                    label,
+                    detail: r.key.clone().unwrap_or_else(|| r.name.clone()),
+                    sessions: r.rate.eligible,
+                    covered: r.rate.covered,
+                    folder,
+                    profile,
+                    misses: rows,
+                    default_chip,
+                }
+            })
+            .collect()
+    }
+
+    fn rules(&self) -> Rules {
+        let mut waiting = Vec::new();
+        let mut kept = Vec::new();
+        for l in self.lessons {
+            match l.status {
+                LessonStatus::Pending => waiting.push(self.rule_row(l)),
+                LessonStatus::Kept => kept.push(self.rule_row(l)),
+                _ => {}
+            }
+        }
+        waiting.sort_by_key(|a: &RuleRow| std::cmp::Reverse(a.created));
+        kept.sort_by_key(|a: &RuleRow| std::cmp::Reverse(a.kept_at));
+        Rules { waiting, kept }
+    }
+
+    fn rule_row(&self, l: &Lesson) -> RuleRow {
+        let mut places: Vec<String> = Vec::new();
+        for e in &l.evidence {
+            if let Some(key) = self.scopes.get(&e.session).and_then(repository_scope)
+                && !places.iter().any(|p| p == key)
+            {
+                places.push(key.to_owned());
+            }
+        }
+        let into_note = l.links.scope != Some(Scope::Machine);
+        let note = l
+            .target
+            .as_ref()
+            .filter(|_| into_note)
+            .map(|t| t.note.to_string_lossy().into_owned());
+        RuleRow {
+            id: l.id.to_string(),
+            title: l.title.clone(),
+            rule: l.rule.clone(),
+            origin: origin_words(&places, l),
+            places,
+            note,
+            created: l.created,
+            kept_at: l.kept.as_ref().map(|k| k.at),
+            receipt: l.kept.as_ref().map(|k| k.receipt.to_string()),
+            updated: l.updated,
+        }
+    }
+
+    fn hook_failing(&self) -> Option<(usize, String)> {
+        let since = self.now - Duration::days(1);
+        let mut counts: Vec<(&str, usize)> = Vec::new();
+        for r in self
+            .runs
+            .iter()
+            .filter(|r| r.outcome == Outcome::Error && r.at >= since)
+        {
+            let event = r.event.as_str();
+            match counts.iter_mut().find(|(e, _)| *e == event) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((event, 1)),
+            }
+        }
+        let (event, count) = counts
+            .iter()
+            .copied()
+            .reduce(|best, next| if next.1 > best.1 { next } else { best })?;
+        Some((count, event.replace('-', " ")))
+    }
+
+    fn health(&self, hooks: &Hooks) -> Vec<AppError> {
+        let mut out = Vec::new();
+        if self.set_up && hooks.with_hook == 0 && hooks.found > 0 {
+            let agents = found_agents(self.cov);
+            out.push(AppError::new(
+                ErrorCode::HooksMissing {
+                    agents: agents.clone(),
+                },
+                format!("No hook was found for: {}.", agents.join(", ")),
+            ));
+        }
+        out.extend(self.dream_failed.iter().cloned());
+        if let Some((count, hook)) = self.hook_failing() {
+            out.push(AppError::new(
+                ErrorCode::HookFailing {
+                    count,
+                    hook: hook.clone(),
+                },
+                format!("{count} runs of the {hook} hook ended in an error in the last 24 hours."),
+            ));
+        }
+        if let Some(last) = self.last_success {
+            let words = format!("The last successful nightly run was at {}.", clock(last));
+            match doctor::lateness(last, self.now, self.scheduled) {
+                Lateness::Missed => out.push(AppError::new(ErrorCode::NightlyMissed, words)),
+                Lateness::Late => out.push(AppError::new(
+                    ErrorCode::NightlyLate { overdue: false },
+                    words,
+                )),
+                Lateness::Overdue => out.push(AppError::new(
+                    ErrorCode::NightlyLate { overdue: true },
+                    words,
+                )),
+                Lateness::OnTime => {}
+            }
+        }
+        out
+    }
+
+    fn next_step(&self, hooks: &Hooks) -> Option<Action> {
+        if !self.set_up {
+            return Some(Action::of("Set up Cyber", ActionKind::SetUpCyber));
+        }
+        let gap = self.cov.open.iter().any(|o| o.command.is_some());
+        if gap || (hooks.with_hook == 0 && hooks.found > 0) {
+            return Some(Action::of("Set up hooks", ActionKind::SetUpHooks));
+        }
+        let nothing_yet =
+            self.cov.eligible == 0 && self.lessons.is_empty() && self.cov.outside_target.is_empty();
+        nothing_yet.then(|| Action::of("Run now", ActionKind::RunNow))
+    }
+
+    fn status(&self, hooks: &Hooks, health: &[AppError], next_step: &Option<Action>) -> Status {
         let cov = self.cov;
-        let line = |headline, first: &str, second: String, fix| Status {
+        let line = |headline, first: &str, second: String, action| Status {
             headline,
             tone: Some(match headline {
                 Headline::Working => Tone::Ok,
@@ -358,45 +888,32 @@ impl Inputs<'_> {
             }),
             first: first.to_owned(),
             second,
-            fix,
+            action,
+            error: None,
         };
-        let problems: Vec<AppError> = self.dream_failed.iter().cloned().collect();
-        if let Some(shown) = present(&problems, self.now, next_dream(self.now, &self.dream_at)) {
-            let fix = shown.action.as_ref().map(|a| Fix {
-                label: a.label.to_owned(),
-                command: "cyber dream".to_owned(),
-            });
-            return Status {
-                headline: Headline::Problem,
-                tone: Some(shown.tone),
-                first: shown.headline,
-                second: shown.sentence,
-                fix,
-            };
+        if let Some(status) = problem_status(health, self.now, &self.dream_at) {
+            return status;
         }
         if !self.set_up {
             return self.empty();
         }
         let problem = cov.eligible >= NOT_WORKING_FROM
             && cov.covered * 100 < cov.eligible * NOT_WORKING_BELOW_PERCENT;
-        let no_hooks = hooks.with_hook == 0 && hooks.found > 0;
-        if no_hooks || problem {
-            let why = if no_hooks {
-                "No agent has Cyber's hook yet, so no session gets its memory.".to_owned()
-            } else {
-                let p = cov.covered * 100 / cov.eligible;
-                format!(
-                    "{p}% of {} sessions got their memory in {} days.",
-                    cov.eligible, WINDOW_DAYS
-                )
-            };
+        if problem {
+            let p = cov.covered * 100 / cov.eligible;
             return line(
                 Headline::NotWorking,
                 "Cyber is not working",
-                why,
-                self.first_fix(),
+                format!(
+                    "{p}% of {} sessions got their memory in {} days.",
+                    cov.eligible, WINDOW_DAYS
+                ),
+                next_step
+                    .clone()
+                    .or_else(|| Some(Action::of("Show checks", ActionKind::ShowChecks))),
             );
         }
+        let _ = hooks;
         if cov.eligible == 0 && self.lessons.is_empty() && cov.outside_target.is_empty() {
             return self.empty();
         }
@@ -411,84 +928,91 @@ impl Inputs<'_> {
                 |a| a.text().to_owned(),
             ),
         };
-        line(
-            Headline::Working,
-            "Cyber is working",
-            second,
-            self.first_fix(),
-        )
+        line(Headline::Working, "Cyber is working", second, None)
     }
 
     fn empty(&self) -> Status {
+        let (first, second) = if self.set_up {
+            (
+                "Cyber is waiting for sessions",
+                format!(
+                    "It learns from them, and the first nightly run is at {}.",
+                    self.dream_at
+                ),
+            )
+        } else {
+            (
+                "Cyber isn't set up yet",
+                "Set it up, and it starts learning from your sessions.".to_owned(),
+            )
+        };
         Status {
             headline: Headline::Empty,
             tone: None,
-            first: "Nothing learned yet".to_owned(),
-            second: format!(
-                "Cyber learns from your sessions; the first nightly run is at {}",
-                self.dream_at
-            ),
-            fix: Some(Fix {
-                label: "Run now".to_owned(),
-                command: if self.set_up {
-                    "cyber dream"
-                } else {
-                    "cyber init"
-                }
-                .to_owned(),
-            }),
+            first: first.to_owned(),
+            second,
+            action: None,
+            error: None,
         }
     }
+}
 
-    fn first_fix(&self) -> Option<Fix> {
-        self.cov.open.iter().find_map(|o| {
-            let command = o.command.as_ref()?;
-            Some(Fix {
-                label: o.menu.clone(),
-                command: format!("cyber {}", command.join(" ")),
-            })
-        })
-    }
+pub fn problem_status(health: &[AppError], now: OffsetDateTime, dream_at: &str) -> Option<Status> {
+    let shown = present(health, now, next_dream(now, dream_at))?;
+    Some(Status {
+        headline: Headline::Problem,
+        tone: Some(shown.tone),
+        first: shown.headline,
+        second: shown.sentence,
+        action: shown.action,
+        error: worst(health).cloned(),
+    })
+}
 
-    fn needs(&self, week: &Week) -> Vec<Need> {
-        let mut out = Vec::new();
-        if week.waiting > 0 {
-            let n = week.waiting;
-            out.push(Need {
-                key: "waiting",
-                title: format!(
-                    "{n} rule{} wait{} for you",
-                    plural(n),
-                    if n == 1 { "s" } else { "" }
-                ),
-                fix: Some(Fix {
-                    label: "Review".to_owned(),
-                    command: "cyber lessons".to_owned(),
-                }),
-            });
-        }
-        let since = self.now - Duration::days(1);
-        let failing = self
-            .runs
-            .iter()
-            .filter(|r| r.outcome == Outcome::Error && r.at >= since)
-            .count();
-        if failing > 0 {
-            out.push(Need {
-                key: "hook-failing",
-                title: if failing == 1 {
-                    "A hook is failing".to_owned()
-                } else {
-                    format!("A hook failed {failing} times today")
-                },
-                fix: Some(Fix {
-                    label: "Repair".to_owned(),
-                    command: "cyber doctor --coverage".to_owned(),
-                }),
-            });
-        }
-        out
+fn miss_row(m: &Miss) -> MissRow {
+    MissRow {
+        session: m.session.clone(),
+        started: m.started,
+        agent: agent_name(m.agent.as_str()),
+        reason: m.reason,
+        why: m.why.clone(),
     }
+}
+
+fn origin_words(places: &[String], l: &Lesson) -> String {
+    match places {
+        [first] => repository_label(first),
+        [first, rest @ ..] => format!("{} and {} more", repository_label(first), rest.len()),
+        [] => match l.links.source.as_deref() {
+            Some(source) => {
+                let agent = source.split(':').next().unwrap_or(source);
+                format!("from {}'s memory", agent_name(agent))
+            }
+            None => match l.evidence.iter().find_map(|e| e.project.clone()) {
+                Some(project) => project,
+                None => "from your sessions".to_owned(),
+            },
+        },
+    }
+}
+
+fn found_agents(cov: &Coverage) -> Vec<String> {
+    let found = |s: RowState| {
+        !matches!(
+            s,
+            RowState::Off | RowState::Excluded | RowState::NotAProfile
+        )
+    };
+    let mut out: Vec<String> = Vec::new();
+    for row in &cov.rows {
+        if row.state.is_some_and(found) {
+            let name = agent_name(row.agent.as_str());
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+    }
+    out
 }
 
 fn plural(n: usize) -> &'static str {
@@ -677,18 +1201,7 @@ mod tests {
     }
 
     fn inputs<'a>(cov: &'a Coverage, now: OffsetDateTime) -> Inputs<'a> {
-        Inputs {
-            now,
-            cov,
-            absent: None,
-            set_up: true,
-            dream_failed: None,
-            auto_keep: false,
-            dream_at: "03:30".to_owned(),
-            budget: 25600,
-            runs: &[],
-            lessons: &[],
-        }
+        Inputs::new(now, cov, no_scopes())
     }
 
     fn measured(eligible: usize, covered: usize) -> Coverage {
@@ -742,11 +1255,8 @@ mod tests {
         assert_eq!(s.first, "Last night's run failed");
         assert_eq!(s.tone, Some(Tone::Bad));
         assert_eq!(
-            s.fix,
-            Some(Fix {
-                label: "Run again".to_owned(),
-                command: "cyber dream".to_owned()
-            })
+            s.action.map(|a| (a.label, a.kind)),
+            Some(("Run again", ActionKind::RunAgain))
         );
     }
 
@@ -807,18 +1317,14 @@ mod tests {
     }
 
     #[test]
-    fn a_new_install_says_nothing_learned_and_when_the_first_run_is() {
+    fn a_new_install_has_one_next_step_and_no_second_headline() {
         let cov = empty_cov();
         let mut i = inputs(&cov, datetime!(2026-12-09 12:00 UTC));
         i.set_up = false;
-        let s = i.build().status;
-        assert_eq!(s.headline, Headline::Empty);
-        assert_eq!(s.first, "Nothing learned yet");
-        assert_eq!(
-            s.second,
-            "Cyber learns from your sessions; the first nightly run is at 03:30"
-        );
-        assert_eq!(s.fix.map(|f| f.command), Some("cyber init".to_owned()));
+        let o = i.build();
+        assert_eq!(o.status.headline, Headline::Empty);
+        assert_eq!(o.status.first, "Cyber isn't set up yet");
+        assert_eq!(o.next_step.map(|a| a.kind), Some(ActionKind::SetUpCyber));
     }
 
     #[test]

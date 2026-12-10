@@ -47,10 +47,6 @@ impl Id {
     }
 }
 
-pub fn is_street(y: i32) -> bool {
-    y.rem_euclid(4) == 2
-}
-
 pub fn cell_order(a: (i32, i32), b: (i32, i32)) -> Ordering {
     let key = |(x, y): (i32, i32)| (x.abs().max(y.abs()), x.abs() + y.abs(), y, x);
     key(a).cmp(&key(b))
@@ -61,7 +57,6 @@ pub fn cells(n: usize) -> Vec<(i32, i32)> {
     loop {
         let mut all: Vec<(i32, i32)> = (-ring..=ring)
             .flat_map(|x| (-ring..=ring).map(move |y| (x, y)))
-            .filter(|&(_, y)| !is_street(y))
             .collect();
         if all.len() >= n {
             all.sort_by(|a, b| cell_order(*a, *b));
@@ -78,7 +73,7 @@ pub fn height(sessions: usize, busiest: usize) -> f32 {
     } else {
         (sessions as f32 / busiest as f32).clamp(0.0, 1.0)
     };
-    MIN_HEIGHT + HEIGHT_RANGE * share.sqrt()
+    MIN_HEIGHT + HEIGHT_RANGE * share
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -159,22 +154,11 @@ impl Block {
 pub fn blocks(placement: &Placement, repos: &[Repository]) -> Vec<Block> {
     let busiest = repos.iter().map(|r| r.sessions).max().unwrap_or(0);
     let cell_of = cells(placement.slots().len());
-    let mut shown: HashSet<&str> = HashSet::new();
-    let mut twice: HashSet<&str> = HashSet::new();
-    for r in repos {
-        if !shown.insert(r.name.as_str()) {
-            twice.insert(r.name.as_str());
-        }
-    }
     let mut out = Vec::new();
     for (slot, id) in placement.slots().iter().enumerate() {
         let Some(id) = id else { continue };
         let Some(r) = repos.iter().find(|r| Id::of(r) == *id) else {
             continue;
-        };
-        let label = match (&r.key, twice.contains(r.name.as_str())) {
-            (Some(key), true) => format!("{} · {}", r.name, short_key(key)),
-            _ => r.name.clone(),
         };
         out.push(Block {
             id: id.clone(),
@@ -183,19 +167,84 @@ pub fn blocks(placement: &Placement, repos: &[Repository]) -> Vec<Block> {
             sessions: r.sessions,
             covered: r.covered,
             height: height(r.sessions, busiest),
-            label,
+            label: r.label.clone(),
         });
     }
     out
 }
 
-fn short_key(key: &str) -> String {
-    let parts: Vec<&str> = key.split('/').filter(|p| !p.is_empty()).collect();
-    match parts.len() {
-        0 | 1 => key.to_owned(),
-        n => parts[n - 2..].join("/"),
+pub fn wheel_zoom(dy: f32, cmd: bool, precise: bool) -> Option<f32> {
+    if !cmd && precise {
+        return None;
     }
+    Some((dy / WHEEL_PER_STEP).clamp(-WHEEL_MAX, WHEEL_MAX).exp())
 }
+
+const WHEEL_PER_STEP: f32 = 200.0;
+const WHEEL_MAX: f32 = 0.25;
+
+pub fn taken(section: [f32; 2], collapsed: bool) -> Vec<[f32; 4]> {
+    let (w, h) = (section[0], section[1]);
+    let coverage_h = if collapsed {
+        COVERAGE_BAR_H
+    } else {
+        COVERAGE_FULL_H
+    };
+    let zoom_h = 3.0 * ZOOM_BUTTON + 2.0 * space::S;
+    let zoom_bottom = h - space::MARGIN - STRIP - GAP_STRIP;
+    vec![
+        [0.0, 0.0, space::MARGIN + left_width(section), h],
+        [
+            w - space::MARGIN - COVERAGE_W,
+            0.0,
+            w,
+            space::MARGIN + coverage_h + KEY_LINE_H,
+        ],
+        [
+            w - space::MARGIN - ZOOM_BUTTON,
+            zoom_bottom - zoom_h,
+            w,
+            zoom_bottom,
+        ],
+        [0.0, h - space::MARGIN - STRIP, w, h],
+    ]
+}
+
+const COVERAGE_FULL_H: f32 = 290.0;
+const COVERAGE_BAR_H: f32 = 40.0;
+const KEY_LINE_H: f32 = 40.0;
+pub const KEY_LINE_W: f32 = 420.0;
+
+pub fn without_focus_ring(stage: rune::El) -> rune::El {
+    stage.focus_ring(0.0, 0.0, rune::Color::TRANSPARENT)
+}
+
+pub fn vignette(t: &Tokens, section: [f32; 2]) -> rune::El {
+    let edge = if t.dark {
+        rune::Color::BLACK.alpha(VIGNETTE_DARK)
+    } else {
+        t.frame
+    };
+    rune::el()
+        .key("map/vignette")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .radial_gradient(
+            [0.5, 0.5],
+            [section[0] * VIGNETTE_REACH, section[1] * VIGNETTE_REACH],
+            [
+                (0.0, rune::Color::TRANSPARENT),
+                (VIGNETTE_CLEAR, rune::Color::TRANSPARENT),
+                (1.0, edge),
+            ],
+        )
+        .a11y_hidden()
+}
+
+const VIGNETTE_DARK: f32 = 0.4;
+const VIGNETTE_REACH: f32 = 0.75;
+const VIGNETTE_CLEAR: f32 = 0.55;
 
 pub fn ground(cell: (i32, i32)) -> [f32; 2] {
     ground_f(cell.0 as f32, cell.1 as f32)
@@ -566,16 +615,6 @@ pub fn ground_shape(t: &Tokens, cam: &Camera, size: [f32; 2]) -> Shape {
         let f = y as f32 - 0.5;
         shape = line(shape, [x0 as f32 - 0.5, f], [x1 as f32 + 0.5, f], t.edge);
     }
-    for y in y0..=y1 {
-        if is_street(y) {
-            shape = line(
-                shape,
-                [x0 as f32 - 0.5, y as f32],
-                [x1 as f32 + 0.5, y as f32],
-                t.edge_strong,
-            );
-        }
-    }
     shape
 }
 
@@ -628,36 +667,6 @@ pub fn blocks_shape(
                 LineCap::Butt,
                 t.text,
             );
-        }
-    }
-    shape
-}
-
-pub fn ghost_blocks() -> Vec<Block> {
-    cells(3)
-        .into_iter()
-        .zip([34.0, 62.0, 46.0])
-        .enumerate()
-        .map(|(index, (cell, height))| Block {
-            id: Id {
-                name: String::new(),
-                key: None,
-            },
-            index,
-            cell,
-            sessions: 0,
-            covered: 0,
-            height,
-            label: String::new(),
-        })
-        .collect()
-}
-
-pub fn ghosts_shape(mut shape: Shape, t: &Tokens, ghosts: &[Block], cam: &Camera) -> Shape {
-    for i in draw_order(ghosts) {
-        let f = faces(&ghosts[i], cam);
-        for face in [f.left, f.right, f.top] {
-            shape = shape.stroke_with(face.to_vec(), true, 1.0, LineCap::Butt, t.edge_strong);
         }
     }
     shape
@@ -720,12 +729,41 @@ mod tests {
         assert_eq!(clip_segment([0.0, -5.0], [100.0, -1.0], size), None);
     }
 
+    #[test]
+    fn command_and_scroll_zooms_and_a_trackpad_scroll_pans() {
+        assert_eq!(wheel_zoom(40.0, false, true), None);
+        let away = wheel_zoom(40.0, true, true).unwrap();
+        let toward = wheel_zoom(-40.0, true, true).unwrap();
+        assert!(away > 1.0 && toward < 1.0);
+        assert!(wheel_zoom(-40.0, false, false).unwrap() < 1.0);
+        let flung = wheel_zoom(10_000.0, true, true).unwrap();
+        assert!(flung <= 0.25_f32.exp() + f32::EPSILON);
+    }
+
+    #[test]
+    fn the_floating_panels_are_taken() {
+        let full = taken([1052.0, 664.0], false);
+        assert_eq!(full.len(), 4);
+        assert!(full[0][2] > 280.0, "the left column");
+        let collapsed = taken([832.0, 544.0], true);
+        assert!(
+            collapsed[1][3] < full[1][3],
+            "the bar is shorter than the card"
+        );
+    }
+
     fn repo(name: &str, key: Option<&str>, sessions: usize, covered: usize) -> Repository {
         Repository {
             name: name.to_owned(),
             key: key.map(str::to_owned),
+            label: name.to_owned(),
+            detail: name.to_owned(),
             sessions,
             covered,
+            folder: None,
+            profile: None,
+            misses: Vec::new(),
+            default_chip: None,
         }
     }
 
@@ -745,17 +783,7 @@ mod tests {
     }
 
     #[test]
-    fn streets_are_the_rows_with_y_two_more_than_a_multiple_of_four() {
-        for y in [-6, -2, 2, 6, 10] {
-            assert!(is_street(y), "{y}");
-        }
-        for y in [-5, -4, -3, -1, 0, 1, 3, 4, 5] {
-            assert!(!is_street(y), "{y}");
-        }
-    }
-
-    #[test]
-    fn cells_go_by_ring_then_distance_then_y_then_x_and_skip_streets() {
+    fn cells_go_by_ring_then_distance_then_y_then_x() {
         let c = cells(9);
         assert_eq!(c[0], (0, 0));
         assert_eq!(
@@ -773,18 +801,16 @@ mod tests {
             ]
         );
         let many = cells(60);
-        assert!(many.iter().all(|&(_, y)| !is_street(y)));
         assert_eq!(many.iter().collect::<HashSet<_>>().len(), 60);
-        assert!(!many.contains(&(0, 2)) && !many.contains(&(0, -2)));
         let rings: Vec<i32> = many.iter().map(|&(x, y)| x.abs().max(y.abs())).collect();
         assert!(rings.windows(2).all(|w| w[0] <= w[1]), "{rings:?}");
     }
 
     #[test]
-    fn a_blocks_height_is_twelve_plus_eighty_four_times_the_root_of_its_share() {
+    fn a_blocks_height_is_twelve_plus_eighty_four_times_its_share() {
         assert_eq!(height(100, 100), 96.0);
         assert_eq!(height(0, 100), 12.0);
-        assert_eq!(height(25, 100), 12.0 + 84.0 * 0.5);
+        assert_eq!(height(25, 100), 12.0 + 84.0 * 0.25);
         assert_eq!(height(4, 0), 12.0, "no busiest is not a division by zero");
         assert_eq!(height(500, 100), 96.0);
     }
@@ -859,7 +885,7 @@ mod tests {
     }
 
     #[test]
-    fn identity_is_name_and_key_and_a_shared_name_shows_its_key() {
+    fn identity_is_name_and_key_and_the_label_is_the_repository_s() {
         let repos = [
             repo("web", Some("/code/a/web"), 3, 3),
             repo("web", Some("/code/b/web"), 2, 1),
@@ -869,12 +895,12 @@ mod tests {
         p.reconcile(&repos);
         let bs = blocks(&p, &repos);
         assert_eq!(bs.len(), 3, "two folders of one name are two blocks");
-        assert_eq!(bs[0].label, "web · a/web");
-        assert_eq!(bs[1].label, "web · b/web");
+        assert_eq!(bs[0].label, "web");
+        assert_eq!(bs[1].label, "web");
         assert_eq!(bs[2].label, "api");
         assert_eq!(
             bs[1].name(),
-            "web · b/web, 2 sessions in 14 days, 1 got their memory"
+            "web, 2 sessions in 14 days, 1 got their memory"
         );
         assert_eq!(
             bs[2].name(),
