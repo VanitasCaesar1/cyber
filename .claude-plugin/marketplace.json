@@ -4,12 +4,12 @@
     "name": "VanitasCaesar1",
     "url": "https://github.com/VanitasCaesar1"
   },
-  "description": "hippo for Claude Code: one brain for all your coding agents.",
+  "description": "Cyber for Claude Code: one brain for all your coding agents.",
   "plugins": [
     {
       "name": "hippo",
       "source": "./plugin",
-      "description": "Your notes at session start when hippo is set up, and /hippo:setup, /hippo:ask and /hippo:day.",
+      "description": "Your notes at session start when Cyber is set up, and /hippo:setup, /hippo:ask and /hippo:day.",
       "category": "productivity"
     }
   ]

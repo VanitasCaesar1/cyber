@@ -7,7 +7,7 @@
  * else warns.
  *
  * When hippo cannot answer (missing, failing, too slow), the call goes on,
- * unless `$HIPPO_HOME/guard/compiled.json` says `fail = "closed"`.
+ * unless `guard/compiled.json` in the home says `fail = "closed"`.
  */
 
 import { execFile } from 'node:child_process'
@@ -18,7 +18,7 @@ import { randomUUID } from 'node:crypto'
 
 import type { Config } from './config.ts'
 import type { Context, PreToolDecision, UserMessage } from './dsh.ts'
-import { resolveCommand, searchPath } from './hippo.ts'
+import { resolveCommand, resolveHome, searchPath } from './hippo.ts'
 
 /** What `hippo guard check --agent dsh` answers. */
 export interface GuardAnswer {
@@ -33,9 +33,8 @@ const BACKSTOP_MS = 5_000
 
 /** `fail` in the compiled rules: `closed` refuses a call hippo could not check. */
 export function failMode(env: NodeJS.ProcessEnv = process.env, home = homedir()): 'open' | 'closed' {
-  const hippoHome = env.HIPPO_HOME ? env.HIPPO_HOME : join(home, '.hippo')
   try {
-    const compiled = JSON.parse(readFileSync(join(hippoHome, 'guard', 'compiled.json'), 'utf8')) as { fail?: unknown }
+    const compiled = JSON.parse(readFileSync(join(resolveHome(env, home).path, 'guard', 'compiled.json'), 'utf8')) as { fail?: unknown }
     return compiled.fail === 'closed' ? 'closed' : 'open'
   } catch {
     return 'open'
