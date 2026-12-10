@@ -58,6 +58,7 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     };
     let mut layer = Vec::new();
     crate::sheet::build(&t, &kit, s, &mut layer);
+    crate::loadout_sheet::build(&t, &kit, s, &mut layer);
     let window = col()
         .key("window")
         .w_full()

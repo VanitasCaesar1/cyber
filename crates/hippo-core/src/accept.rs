@@ -572,9 +572,9 @@ impl Action {
 /// "The proof in code").
 ///
 /// - It is built only after the yes: [`PersonConfirmed::terminal_yes`] after
-///   the person typed `y` at a terminal, and (in the desktop app's own
-///   pull request) a `sheet` constructor in the confirm button's handler.
-///   No code path builds one before the question is answered.
+///   the person typed `y` at a terminal, and [`PersonConfirmed::sheet`] in
+///   the desktop app's confirm button's handler. No code path builds one
+///   before the question is answered.
 /// - It is bound to its action, and so to what was shown. A write refuses a
 ///   proof made for another name, other bytes or another action.
 /// - It is used once: it is passed by value and is neither `Clone` nor
@@ -612,6 +612,37 @@ impl PersonConfirmed {
         })
     }
 
+    /// The proof for `action`, after the person pressed the confirm button of
+    /// the desktop app's confirmation sheet (`docs/designs/desktop.md`,
+    /// "Person-only actions"). Only that button's handler calls it.
+    ///
+    /// The app has no terminal, so its refusals are the ones the design
+    /// names: `agent_at_start` is the agent marker the app found in its
+    /// environment when it started (see [`agent_marker`]), and `headless` is
+    /// whether it runs without a window (a render, a script). Either yields no
+    /// proof and the sentence that says why. The write log records `via: app`.
+    pub fn sheet(
+        action: Action,
+        agent_at_start: Option<(&'static str, &'static str)>,
+        headless: bool,
+    ) -> std::result::Result<PersonConfirmed, String> {
+        let command = action.command();
+        if let Some((var, agent)) = agent_at_start {
+            return Err(format!(
+                "{command} is for the person, not an agent: {var} was set when the app started, so {agent} started it. Open the app yourself."
+            ));
+        }
+        if headless {
+            return Err(format!(
+                "{command} is for the person: this app is running without a window, so nobody can confirm."
+            ));
+        }
+        Ok(PersonConfirmed {
+            action,
+            via: crate::person_log::Via::App,
+        })
+    }
+
     /// What this proof was made for.
     pub fn action(&self) -> &Action {
         &self.action
@@ -640,17 +671,13 @@ mod tests {
         Values::default()
     }
 
-    /// Every place that calls `PersonConfirmed::terminal_yes`, in the
-    /// workspace's sources. A new caller has to be added here on purpose,
-    /// and read in review: each is a place that must ask the person first.
-    #[test]
-    fn the_proof_has_only_its_named_callers() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
-        let root = root.canonicalize().unwrap();
-        // Built from pieces so this test does not count itself.
-        let call = concat!("PersonConfirmed::terminal", "_yes(");
-        let mut callers = Vec::new();
-        let mut stack = vec![root.clone()];
+    /// Every place in `roots`' sources that calls `call`, as a path relative
+    /// to the workspace root, once per call.
+    fn callers(call: &str, roots: &[&str]) -> Vec<String> {
+        let top = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let top = top.canonicalize().unwrap();
+        let mut found = Vec::new();
+        let mut stack: Vec<_> = roots.iter().map(|r| top.join(r)).collect();
         while let Some(dir) = stack.pop() {
             for entry in std::fs::read_dir(&dir).unwrap() {
                 let path = entry.unwrap().path();
@@ -661,24 +688,74 @@ mod tests {
                 {
                     let text = std::fs::read_to_string(&path).unwrap();
                     for _ in 0..text.matches(call).count() {
-                        let rel = path.strip_prefix(&root).unwrap();
-                        callers.push(rel.to_string_lossy().replace('\\', "/"));
+                        let rel = path.strip_prefix(&top).unwrap();
+                        found.push(rel.to_string_lossy().replace('\\', "/"));
                     }
                 }
             }
         }
-        callers.sort();
+        found.sort();
+        found
+    }
+
+    /// Every place that calls `PersonConfirmed::terminal_yes`, in the
+    /// workspace's sources. A new caller has to be added here on purpose,
+    /// and read in review: each is a place that must ask the person first.
+    #[test]
+    fn the_proof_has_only_its_named_callers() {
+        // Built from pieces so this test does not count itself.
+        let call = concat!("PersonConfirmed::terminal", "_yes(");
         assert_eq!(
-            callers,
+            callers(call, &["crates"]),
             // Each write is asked once and each undo once.
             [
-                "hippo/src/cmd/chip.rs",
-                "hippo/src/cmd/chip.rs",
-                "hippo/src/cmd/skills.rs",
-                "hippo/src/cmd/skills.rs"
+                "crates/hippo/src/cmd/chip.rs",
+                "crates/hippo/src/cmd/chip.rs",
+                "crates/hippo/src/cmd/skills.rs",
+                "crates/hippo/src/cmd/skills.rs"
             ],
             "PersonConfirmed::terminal_yes callers"
         );
+    }
+
+    /// The same for the desktop app's constructor, which the confirm
+    /// button's handler calls: once for the write sheet and once for the
+    /// undo sheet, both in `loadout_edit.rs`. The app is its own workspace,
+    /// so its sources are scanned by path.
+    #[test]
+    fn the_sheet_proof_has_only_its_named_callers() {
+        let call = concat!("PersonConfirmed::", "sheet(");
+        assert_eq!(
+            callers(
+                call,
+                &["crates", "app/hippo-app/src", "app/hippo-app/tests"]
+            ),
+            [
+                "app/hippo-app/src/loadout_edit.rs",
+                "app/hippo-app/src/loadout_edit.rs"
+            ],
+            "PersonConfirmed::sheet callers"
+        );
+    }
+
+    #[test]
+    fn the_sheet_proof_is_refused_under_an_agent_marker_and_without_a_window() {
+        let action = || Action::ChipWrite {
+            name: "craft".into(),
+            after_sha256: "0".repeat(64),
+        };
+        let why = PersonConfirmed::sheet(action(), Some(("CLAUDECODE", "Claude Code")), false)
+            .unwrap_err();
+        assert!(
+            why.starts_with("hippo chip write is for the person"),
+            "{why}"
+        );
+        assert!(why.contains("CLAUDECODE"), "{why}");
+        let why = PersonConfirmed::sheet(action(), None, true).unwrap_err();
+        assert!(why.contains("without a window"), "{why}");
+        let ok = PersonConfirmed::sheet(action(), None, false).unwrap();
+        assert_eq!(ok.via(), crate::person_log::Via::App);
+        assert_eq!(*ok.action(), action());
     }
 
     #[test]

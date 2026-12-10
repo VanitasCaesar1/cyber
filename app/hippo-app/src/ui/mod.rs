@@ -2,6 +2,7 @@
 //! (`docs/designs/desktop.md`, Components). Each takes the appearance's
 //! [`Tokens`](crate::tokens::Tokens) and returns an element; none keeps state.
 
+pub mod chip_mark;
 pub mod coverage;
 pub mod dotmatrix;
 pub mod gauge;

@@ -5,6 +5,8 @@
 pub mod data;
 pub mod home;
 pub mod loadout;
+pub mod loadout_edit;
+pub mod loadout_sheet;
 pub mod loadout_view;
 pub mod search;
 pub mod settings;
@@ -80,6 +82,17 @@ pub struct State {
     pub chip: Option<String>,
     /// Something the Loadout tried and could not do, such as opening the editor.
     pub loadout_problem: Option<String>,
+    /// The Loadout's open editors, one per chip the person has looked at or started.
+    pub editors: Vec<loadout_edit::Editor>,
+    /// The name being typed for a new chip.
+    pub new_chip: Option<loadout_edit::NewChip>,
+    /// The confirmation sheet for a save or an undo of a chip.
+    pub confirm: Option<loadout_edit::Confirm>,
+    /// Toasts after a change, newest last.
+    pub toasts: Vec<loadout_edit::Toast>,
+    pub toast_id: u64,
+    /// Whether a person can confirm a write here, read when the app starts.
+    pub person: loadout_edit::Person,
     /// Something Settings tried and could not do, such as opening the editor.
     pub problem: Option<String>,
     /// The home's size and when it was measured: none until measured, and `None` inside when
@@ -108,6 +121,12 @@ impl Default for State {
             pane: settings_view::Pane::default(),
             chip: None,
             loadout_problem: None,
+            editors: Vec::new(),
+            new_chip: None,
+            confirm: None,
+            toasts: Vec::new(),
+            toast_id: 0,
+            person: loadout_edit::Person::from_env(),
             problem: None,
             size: None,
             size_loader: Latest::default(),
@@ -162,6 +181,7 @@ impl State {
             OffsetDateTime::now_utc(),
         ));
         self.size = Some((Instant::now(), settings::dir_size(&self.home)));
+        self.sync_editors();
     }
 
     /// Searches for what the field holds, in the background.
@@ -238,12 +258,27 @@ impl State {
             self.search.open = false;
             return true;
         }
+        if self.section == Section::Loadout && !self.search.open && self.confirm.is_none() {
+            // ⌘S opens the save sheet; N starts a new chip from the board.
+            if ev.is_command('s') {
+                self.open_save_sheet();
+                return true;
+            }
+            if let Key::Text(t) = &ev.key
+                && (t == "n" || t == "N")
+                && !ev.mods.cmd
+                && self.new_chip.is_none()
+            {
+                self.start_new_chip();
+                return true;
+            }
+        }
         self.arrows(ev)
     }
 
     /// ↑ and ↓ in the sheet move the row ↵ opens; the field passes them here before it uses them.
     pub fn arrows(&mut self, ev: &KeyEvent) -> bool {
-        if !self.search.open && self.section == Section::Loadout {
+        if !self.search.open && self.confirm.is_none() && self.section == Section::Loadout {
             return self.move_chip(ev);
         }
         if self.search.open {
@@ -266,18 +301,20 @@ impl State {
     /// The arrows move the Loadout's chip: right and down to the next, left and up to the
     /// previous, stopping at either end.
     fn move_chip(&mut self, ev: &KeyEvent) -> bool {
-        let Some(data) = self.data.as_ref().map(|d| &d.loadout) else {
+        let rows = self.board();
+        if rows.is_empty() {
             return false;
-        };
-        let at = loadout_view::selected(self, data);
+        }
+        let at = loadout_view::selected(self, &rows);
         let to = match ev.key {
-            Key::Right | Key::Down => (at + 1).min(data.chips.len().saturating_sub(1)),
+            Key::Right | Key::Down => (at + 1).min(rows.len().saturating_sub(1)),
             Key::Left | Key::Up => at.saturating_sub(1),
             _ => return false,
         };
-        match data.chips.get(to) {
+        match rows.get(to) {
             Some(c) => {
-                self.chip = Some(c.name.clone());
+                let name = c.name.clone();
+                self.select_chip(&name);
                 true
             }
             None => false,
@@ -315,8 +352,11 @@ impl State {
         if let Some(d) = self.loader.take() {
             self.data = Some(d);
             self.skeleton = false;
+            // The editors look at their files again, so a change made elsewhere shows.
+            self.sync_editors();
             changed = true;
         }
+        changed |= self.expire_toasts();
         changed |= self.measure_size();
         if self.data.is_none() && !self.skeleton {
             self.skeleton = true;
@@ -398,6 +438,49 @@ pub fn spec() -> AppSpec<State> {
                 s.section = Section::Loadout;
                 s.load_now();
             }),
+            // The Loadout's editor and its sheets, as a person at the window sees them: the
+            // scenes stand in for the person (`loadout_scene`), so Save and Undo show enabled.
+            // Nothing is ever written: no scene presses a confirm button.
+            ("loadout-edit", |s| {
+                loadout_scene(s, "craft");
+                type_into(s, "craft", "Sheets leave in 150 ms.\n");
+            }),
+            ("loadout-overcap", |s| {
+                loadout_scene(s, "migrations");
+            }),
+            ("loadout-sheet-save", |s| {
+                loadout_scene(s, "craft");
+                type_into(s, "craft", "Sheets leave in 150 ms.\n");
+                s.open_save_sheet();
+            }),
+            ("loadout-sheet-fit", |s| {
+                loadout_scene(s, "migrations");
+                cut_to_lines(s, "migrations", 60);
+                s.open_save_sheet();
+            }),
+            ("loadout-sheet-undo", |s| {
+                loadout_scene(s, "craft");
+                s.open_undo_sheet("craft");
+            }),
+            ("loadout-sheet-undo-new", |s| {
+                loadout_scene(s, "ops");
+                s.open_undo_sheet("ops");
+            }),
+            ("loadout-toast", |s| {
+                loadout_scene(s, "craft");
+                s.push_toast(
+                    "Saved craft".to_owned(),
+                    Some("Same as `hippo chip write craft --from <file>`.".to_owned()),
+                    Some("craft".to_owned()),
+                );
+            }),
+            ("loadout-new", |s| {
+                loadout_scene(s, "craft");
+                s.start_new_chip();
+                if let Some(n) = s.new_chip.as_mut() {
+                    n.name.text = "ci".to_owned();
+                }
+            }),
             ("settings", |s| {
                 s.section = Section::Settings;
                 s.load_now();
@@ -417,6 +500,31 @@ pub fn spec() -> AppSpec<State> {
         on_key: Some(|s: &mut State, ev: &KeyEvent, _: &mut Tx| s.key(ev)),
         poll: Some(|s: &mut State, _, tx: &mut Tx| s.tick(tx)),
         ..AppSpec::new("hippo", tokens::space::WINDOW, State::default, view)
+    }
+}
+
+/// A Loadout scene: the chips folder read, `chip` on show, and a person present, since a render
+/// shows the window as the person has it. The scenes only ever open a sheet; none presses
+/// a confirm button.
+fn loadout_scene(s: &mut State, chip: &str) {
+    s.section = Section::Loadout;
+    s.person = loadout_edit::Person::present();
+    s.load_now();
+    s.select_chip(chip);
+}
+
+/// Types `more` at the end of `chip`'s editor.
+fn type_into(s: &mut State, chip: &str, more: &str) {
+    if let Some(e) = s.editor_mut(chip) {
+        e.edit.text.push_str(more);
+    }
+}
+
+/// Cuts `chip`'s editor down to its first `n` lines.
+fn cut_to_lines(s: &mut State, chip: &str, n: usize) {
+    if let Some(e) = s.editor_mut(chip) {
+        let kept: Vec<&str> = e.edit.text.lines().take(n).collect();
+        e.edit.text = format!("{}\n", kept.join("\n"));
     }
 }
 

@@ -39,9 +39,22 @@ mkdir -p "$chips"
 printf '# Craft\nUI work: native feel, motion and empty states.\nPress answers at once; exits take about 70%% of the enter time.\n' >"$chips/craft.md"
 printf '# Ops\nRunbooks and releases.\n' >"$chips/ops.md"
 { printf '# Architect\n'; head -c 8950 /dev/zero | tr '\0' 'x'; printf '\n'; } >"$chips/architect.md"
-{ printf '# Migrations\n'; head -c 9500 /dev/zero | tr '\0' 'x'; printf '\n'; } >"$chips/migrations.md"
+awk 'BEGIN { print "# Migrations"; for (i = 1; i <= 165; i++) printf "Step %d: run the migrations before the tests, then seed.\n", i }' >"$chips/migrations.md"
 : >"$chips/notes.md"
 printf '# Scratch\n' >"$chips/old_notes.md"
+
+# An undo record for two chips, as hippo chip write leaves them: craft was replaced, ops was made.
+python3 -I - "$chips" "$empty/chips-home/chips-undo" <<'PY'
+import json, pathlib, sys
+chips, undo = (pathlib.Path(p) for p in sys.argv[1:3])
+undo.mkdir(parents=True, exist_ok=True)
+def record(before, after):
+    return {"at": "2026-12-10T14:02:11Z", "before": before, "after": after}
+craft = (chips / "craft.md").read_text()
+ops = (chips / "ops.md").read_text()
+(undo / "craft.json").write_text(json.dumps(record("# Craft\nUI work: native feel and motion.\n", craft)))
+(undo / "ops.json").write_text(json.dumps(record(None, ops)))
+PY
 
 for theme in dark light; do
   render home "$theme" "empty-$theme" "$empty/home" "$empty"
@@ -66,5 +79,11 @@ for theme in dark light; do
   # The Loadout over the chips made above, and with no chips folder at all.
   render loadout "$theme" "loadout-$theme" "$empty/chips-home" "$empty"
   render loadout "$theme" "loadout-empty-$theme" "$empty/home" "$empty"
+  # The editor, its refusal over the cap, the sheets, the toast and the new-chip name. Each
+  # reads the chips made above; none writes.
+  for scene in loadout-edit loadout-overcap loadout-sheet-save loadout-sheet-fit \
+    loadout-sheet-undo loadout-sheet-undo-new loadout-toast loadout-new; do
+    render "$scene" "$theme" "$scene-$theme" "$empty/chips-home" "$empty"
+  done
 done
-python3 -I "$here/check-renders.py" "$out" "$scale" "$([ -n "$demo" ] && echo 22 || echo 20)"
+python3 -I "$here/check-renders.py" "$out" "$scale" "$([ -n "$demo" ] && echo 38 || echo 36)"

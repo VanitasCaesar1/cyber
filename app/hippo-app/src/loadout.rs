@@ -2,8 +2,9 @@
 //! chips folder's entries, each with its first heading, its size against the 9 000-byte cap
 //! (the one limit desktop.md shows), and its state in words.
 //!
-//! Read-only: the app lists, shows and opens a chip, and writes none. Editing and saving a
-//! chip, glyphs, the skills a chip names and the Scorecard are not here.
+//! This file only reads: it lists the chips and decides each socket's state. Editing and saving
+//! a chip is `loadout_edit.rs`, which writes through `hippo_core::chips::write` and `undo`
+//! and nothing else. The skills a chip names and the Scorecard are not here.
 
 use std::path::{Path, PathBuf};
 
@@ -11,6 +12,7 @@ use hippo_core::chips::{self, Listed, Problem, Unreadable};
 use hippo_core::hooks;
 
 use crate::data::Fix;
+use crate::loadout_edit::Editor;
 
 /// The most bytes a chip may hold (`hippo_core::chips::CAP`), as the number the board prints.
 pub const CAP_BYTES: u64 = chips::CAP;
@@ -31,6 +33,11 @@ pub enum State {
     Unreadable(&'static str),
     /// The file name is not a chip name, so no prompt can name it.
     BadName,
+    /// The editor holds changes to this chip, and the file's bytes are no longer the bytes the
+    /// editor opened.
+    ChangedOnDisk,
+    /// The editor holds changes to this chip (or a new chip that is not written yet).
+    Unsaved,
 }
 
 impl State {
@@ -42,12 +49,14 @@ impl State {
             State::Empty => "Empty".to_owned(),
             State::Unreadable(why) => format!("Unreadable: {why}"),
             State::BadName => "Bad name".to_owned(),
+            State::ChangedOnDisk => "Changed on disk".to_owned(),
+            State::Unsaved => "Unsaved".to_owned(),
         }
     }
 
     /// A chip no agent can be given.
     pub fn is_problem(&self) -> bool {
-        *self != State::Fits
+        !matches!(self, State::Fits | State::ChangedOnDisk | State::Unsaved)
     }
 }
 
@@ -123,6 +132,43 @@ pub fn grouped(n: u64) -> String {
         out.push(c);
     }
     out
+}
+
+/// The state a socket prints: the file's own, with the editor's changes over it. The first that
+/// holds, as desktop.md lists them: bad name, unreadable, changed on disk, over the cap, unsaved,
+/// fits. A socket judges the file on disk, so its size and state change when a save lands, not
+/// as the person types.
+pub fn socket_state(disk: &State, editor: Option<&Editor>) -> State {
+    let dirty = editor.is_some_and(Editor::dirty);
+    match disk {
+        State::BadName | State::Unreadable(_) => disk.clone(),
+        _ if dirty && editor.is_some_and(|e| e.changed_on_disk) => State::ChangedOnDisk,
+        State::OverCap => State::OverCap,
+        _ if dirty => State::Unsaved,
+        other => other.clone(),
+    }
+}
+
+/// The board's rows: the chips folder's, and the new chips being written that have no file yet,
+/// by name.
+pub fn board(data: &LoadoutData, editors: &[Editor]) -> Vec<ChipRow> {
+    let mut rows = data.chips.clone();
+    for e in editors.iter().filter(|e| e.is_new()) {
+        if rows.iter().any(|r| r.name == e.name) {
+            continue;
+        }
+        rows.push(ChipRow {
+            letter: letter_for(&e.name),
+            heading: None,
+            bytes: 0,
+            state: State::Unsaved,
+            path: data.folder.join(format!("{}.md", e.name)),
+            can_open: false,
+            name: e.name.clone(),
+        });
+    }
+    rows.sort_by(|a, b| a.name.cmp(&b.name));
+    rows
 }
 
 /// Reads the chips folder of `home`.
