@@ -535,9 +535,23 @@ fn print_copies(removed: &[ProjectCopy], kept: &[KeptCopy], bin: &Path) {
     for (file, events) in by_file(removed.iter().map(|c| (&c.file, &c.event))) {
         println!("{:<11} {}: {}", "removed", tilde(file), events.join(", "));
     }
+    let cyber = hippo_core::names::home_vars().0;
     for ((file, why, removable), events) in kept_groups(kept) {
+        let overridden = kept.iter().any(|c| {
+            c.file == file
+                && c.why == why
+                && c.removable == removable
+                && hooks::pin_overridden(&c.command, cyber.as_deref())
+        });
+        let note = match (&cyber, overridden) {
+            (Some(cyber), true) => format!(
+                "; its pin is overridden here, where CYBER_HOME is {}",
+                tilde(Path::new(cyber))
+            ),
+            _ => String::new(),
+        };
         println!(
-            "{:<11} {}: {} ({})",
+            "{:<11} {}: {} ({}{note})",
             "kept",
             tilde(file),
             events.join(", "),
@@ -599,7 +613,7 @@ fn copy_why(why: Option<KeptWhy>, removable: bool, bin: &Path) -> String {
         None => "left".into(),
         Some(KeptWhy::OtherHome) => format!("another home's; {}", second()),
         Some(KeptWhy::PinnedHome) => {
-            "pinned to this home, which user-level hooks serve only through HIPPO_HOME".into()
+            "pinned to this home, which user-level hooks serve only through CYBER_HOME or HIPPO_HOME".into()
         }
         Some(KeptWhy::OtherBinary) => second(),
         Some(KeptWhy::Edited) => "edited".into(),
@@ -652,10 +666,18 @@ fn warning_text(warning: &Warning) -> String {
             tilde(file),
             tilde(repository)
         ),
-        Warning::NonDefaultHome { home } => format!(
-            "this home is {}; user-level hooks serve ~/.hippo unless the agent's environment sets HIPPO_HOME",
-            tilde(home)
-        ),
+        Warning::NonDefaultHome { home } => {
+            let served = hippo_core::names::home(
+                None,
+                None,
+                hippo_core::config::user_home().as_deref(),
+            )
+            .map_or_else(|| "~/.cyber".to_owned(), |h| tilde(&h));
+            format!(
+                "this home is {}; user-level hooks serve {served} unless the agent's environment sets CYBER_HOME or HIPPO_HOME",
+                tilde(home)
+            )
+        }
     }
 }
 

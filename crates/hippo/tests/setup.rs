@@ -326,7 +326,7 @@ fn setup_hooks_every_profile_and_removes_only_the_exact_workspace_copy() {
         "{said}"
     );
     assert!(
-        !said.contains("unless the agent's environment sets HIPPO_HOME"),
+        !said.contains("unless the agent's environment sets CYBER_HOME or HIPPO_HOME"),
         "{said}"
     );
     for profile in [m.home.join(".claude"), work.clone()] {
@@ -414,7 +414,7 @@ fn setup_in_another_home_keeps_a_copy_pinned_to_it_and_says_so() {
     let said = text(&out);
     assert_eq!(out.status.code(), Some(0), "{said}");
     assert!(
-        said.contains("unless the agent's environment sets HIPPO_HOME"),
+        said.contains("unless the agent's environment sets CYBER_HOME or HIPPO_HOME"),
         "{said}"
     );
     assert_eq!(session_start(&local), [pinned.as_str()]);

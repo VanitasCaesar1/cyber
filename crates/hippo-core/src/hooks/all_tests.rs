@@ -535,6 +535,9 @@ fn a_linked_settings_file_is_written_through_and_named_when_in_a_repository() {
 #[test]
 fn a_home_other_than_the_default_is_warned_of() {
     let mut w = world();
+    // A set-up `~/.hippo` is the default home (the home rule), not `~/.cyber`.
+    fs::create_dir_all(&w.home).unwrap();
+    fs::write(w.home.join("config.toml"), "").unwrap();
     w.profile(".claude");
     assert!(w.install(&[]).warnings.is_empty());
     w.home = w.base.join("other-home");
