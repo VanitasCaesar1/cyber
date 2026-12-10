@@ -2186,7 +2186,9 @@ pub fn plan_markers(cfg: &Config, ws: &Workspace) -> Result<Vec<MarkerPlan>> {
         let found: Vec<&str> = text
             .lines()
             .filter(|l| {
-                l.starts_with(&start) && l.contains("*(lesson kept") && !l.contains("hippo:lesson")
+                l.starts_with(&start)
+                    && l.contains("*(lesson kept")
+                    && !l.contains(team::MARKER_WORD)
             })
             .collect();
         if let [line] = found.as_slice() {

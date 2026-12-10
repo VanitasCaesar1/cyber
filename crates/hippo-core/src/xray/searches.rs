@@ -11,6 +11,7 @@ use serde_json::Value;
 use super::shell::{self, exit_code, output_lines, Cwd};
 use crate::index::StoredTurn;
 use crate::lessons::detect::key_terms;
+use crate::names;
 use crate::session_meta::{classify, TurnKind};
 use crate::util::one_line;
 
@@ -321,17 +322,20 @@ fn one_producer(commands: &[(shell::Simple, Option<PathBuf>)]) -> bool {
     producers <= 1
 }
 
-/// A `Grep` or `Glob` call, or the dsh or OpenCode plugin's `hippo_ask`.
+/// A `Grep` or `Glob` call, or the dsh or OpenCode plugin's `hippo_ask`
+/// (`cyber_ask` too).
 fn tool_search(t: &StoredTurn) -> Option<Found> {
     let (name, v) = shell::input(t)?;
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
-    match name {
-        "hippo_ask" => Some(Found {
+    if names::tool_base(name) == Some("ask") {
+        return Some(Found {
             tool: "ask".to_owned(),
             query: s("question")?,
             paths: Vec::new(),
             anywhere: true,
-        }),
+        });
+    }
+    match name {
         "Grep" | "Glob" => {
             let pattern = s("pattern")?;
             let mut paths: Vec<PathBuf> = s("path").map(PathBuf::from).into_iter().collect();
@@ -354,7 +358,7 @@ fn shell_search(c: &shell::Simple) -> Option<Found> {
     let (prog, args) = c.program()?;
     {
         match prog.as_str() {
-            "hippo" if matches!(args.first(), Some(&"recall") | Some(&"ask")) => {
+            p if names::is_program(p) && matches!(args.first(), Some(&"recall") | Some(&"ask")) => {
                 let query: Vec<&str> = args[1..]
                     .iter()
                     .copied()

@@ -71,6 +71,7 @@ pub mod ingest;
 pub mod lessons;
 pub mod log_notes;
 pub mod model;
+pub mod names;
 pub mod notes;
 pub mod org;
 pub mod packs;

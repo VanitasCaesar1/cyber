@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use crate::dream::observed::{call, split_commands};
 use crate::index::StoredTurn;
+use crate::names;
 use crate::rollup::is_call;
 use crate::rollup::work::command_of;
 
@@ -144,6 +145,41 @@ impl Simple {
             .collect();
         Some((prog, args))
     }
+}
+
+impl Simple {
+    /// The home variables ([`names::HOME_VARS`]) this command sets for its
+    /// own run, as `(name, value)`: assignments before the program
+    /// (`CYBER_HOME=/x cyber init`) and `env` arguments, both read before
+    /// [`Simple::program`] strips them. Words after the program are its
+    /// arguments and don't count.
+    pub fn home_assignments(&self) -> Vec<(&'static str, String)> {
+        self.words
+            .iter()
+            .take_while(|w| is_assignment(w) || !names::is_program_path(w))
+            .filter_map(|w| home_assignment(w))
+            .collect()
+    }
+
+    /// The home variables an `export` command sets for the commands after
+    /// it (`export HIPPO_HOME=/tmp/h`); empty for any other command.
+    pub fn exported_homes(&self) -> Vec<(&'static str, String)> {
+        match self.words.split_first() {
+            Some((first, rest)) if base(first) == "export" => {
+                rest.iter().filter_map(|w| home_assignment(w)).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// `word` as `NAME=value` for one of [`names::HOME_VARS`], its quotes taken
+/// off.
+fn home_assignment(word: &str) -> Option<(&'static str, String)> {
+    let (name, value) = word.split_once('=')?;
+    let name = names::HOME_VARS.iter().find(|v| **v == name)?;
+    let value = value.trim_matches(|c| c == '"' || c == '\'');
+    Some((name, value.to_owned()))
 }
 
 fn base(word: &str) -> String {
@@ -349,7 +385,8 @@ pub(crate) fn output_lines(result: &str) -> Vec<&str> {
 /// `turns` and the chip's name: a `hippo_chip` tool call (the name as the
 /// agent gives it: `hippo_chip`, or `mcp__hippo__hippo_chip`) or a shell
 /// command `hippo chip show <name>` (any path to `hippo`, found by parsing
-/// the command), whose result's first line starts `hippo chip: `. A miss
+/// the command), whose result's first line starts `hippo chip: `, all of
+/// them under `cyber` too ([`crate::names`]). A miss
 /// starts `hippo: `, and a call with no result is not known to have loaded
 /// anything, so neither counts.
 pub(crate) fn chip_asks(turns: &[StoredTurn]) -> Vec<(usize, String)> {
@@ -358,7 +395,7 @@ pub(crate) fn chip_asks(turns: &[StoredTurn]) -> Vec<(usize, String)> {
         let Some(result) = result else { continue };
         let loaded = output_lines(&turns[result].text)
             .first()
-            .is_some_and(|l| l.starts_with("hippo chip: "));
+            .is_some_and(|l| names::is_chip_line(l));
         if !loaded {
             continue;
         }
@@ -373,14 +410,14 @@ pub(crate) fn chip_asks(turns: &[StoredTurn]) -> Vec<(usize, String)> {
 /// a `hippo chip show <name>` command.
 fn asked_chip(turn: &StoredTurn) -> Option<String> {
     let (tool, input) = input(turn)?;
-    if tool == "hippo_chip" || tool.ends_with("__hippo_chip") {
+    if names::is_chip_tool(tool) {
         return crate::chips::name(input.get("name")?.as_str()?);
     }
     let script = script(turn)?;
     simple_commands(&script).iter().find_map(|c| {
         let (program, args) = c.program()?;
-        match (program.as_str(), args.as_slice()) {
-            ("hippo", ["chip", "show", name]) => crate::chips::name(name),
+        match args.as_slice() {
+            ["chip", "show", name] if names::is_program(&program) => crate::chips::name(name),
             _ => None,
         }
     })
