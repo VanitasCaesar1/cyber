@@ -1063,8 +1063,10 @@ fn coverage_panel(t: &Tokens, s: &State, d: &HomeData, collapsed: bool) -> El {
                     .min_w(0.0)
                     .wrap(),
             ),
+        // Nothing measured yet: the status card already says why, so the panel says what will
+        // fill it, in the words the field's caption used.
         None => row().key("home/lead").gap(12.0).center_y().child(
-            text(d.status.second.clone())
+            text("Sessions show here as they start")
                 .font(ty::LEAD)
                 .color(t.text)
                 .grow(1.0)

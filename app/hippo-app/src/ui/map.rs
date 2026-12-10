@@ -619,6 +619,38 @@ fn square(c: [f32; 2], half: f32) -> Vec<[f32; 2]> {
     ]
 }
 
+/// The part of the segment `a`–`b` inside `[0, 0, size]` (Liang–Barsky), or `None` when none
+/// of it is.
+pub fn clip_segment(a: [f32; 2], b: [f32; 2], size: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let (mut t0, mut t1) = (0.0f32, 1.0f32);
+    for (p, q) in [
+        (-d[0], a[0]),
+        (d[0], size[0] - a[0]),
+        (-d[1], a[1]),
+        (d[1], size[1] - a[1]),
+    ] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return None;
+            }
+        } else {
+            let r = q / p;
+            if p < 0.0 {
+                t0 = t0.max(r);
+            } else {
+                t1 = t1.min(r);
+            }
+        }
+    }
+    (t0 <= t1).then(|| {
+        (
+            [a[0] + t0 * d[0], a[1] + t0 * d[1]],
+            [a[0] + t1 * d[0], a[1] + t1 * d[1]],
+        )
+    })
+}
+
 /// The ground: the grid in the edge colour and the streets in edge strong, over `size` canvas
 /// points.
 pub fn ground_shape(t: &Tokens, cam: &Camera, size: [f32; 2]) -> Shape {
@@ -638,14 +670,15 @@ pub fn ground_shape(t: &Tokens, cam: &Camera, size: [f32; 2]) -> Shape {
     };
     let (x0, x1) = (lo(0).floor() as i32 - 1, hi(0).ceil() as i32 + 1);
     let (y0, y1) = (lo(1).floor() as i32 - 1, hi(1).ceil() as i32 + 1);
+    // A canvas doesn't clip what it draws, so each line is cut to the canvas first; otherwise
+    // the grid runs over the top bar and the rail.
     let line = |s: Shape, a: [f32; 2], b: [f32; 2], colour| {
-        s.line(
-            cam.point(ground_f(a[0], a[1])),
-            cam.point(ground_f(b[0], b[1])),
-            1.0,
-            LineCap::Butt,
-            colour,
-        )
+        let a = cam.point(ground_f(a[0], a[1]));
+        let b = cam.point(ground_f(b[0], b[1]));
+        match clip_segment(a, b, size) {
+            Some((a, b)) => s.line(a, b, 1.0, LineCap::Butt, colour),
+            None => s,
+        }
     };
     let mut shape = Shape::new();
     // The grid: the boundaries between cells, so each cell sits in a diamond.
@@ -806,6 +839,24 @@ pub fn wireframe_shape(t: &Tokens, height: f32, size: [f32; 2]) -> Shape {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ground_line_is_cut_to_the_canvas() {
+        let size = [100.0, 50.0];
+        // Inside: unchanged.
+        assert_eq!(
+            clip_segment([10.0, 10.0], [90.0, 40.0], size),
+            Some(([10.0, 10.0], [90.0, 40.0]))
+        );
+        // Across: cut at both edges.
+        assert_eq!(
+            clip_segment([-50.0, 25.0], [150.0, 25.0], size),
+            Some(([0.0, 25.0], [100.0, 25.0]))
+        );
+        // Outside: nothing drawn.
+        assert_eq!(clip_segment([-10.0, -10.0], [-1.0, 60.0], size), None);
+        assert_eq!(clip_segment([0.0, -5.0], [100.0, -1.0], size), None);
+    }
 
     fn repo(name: &str, key: Option<&str>, sessions: usize, covered: usize) -> Repository {
         Repository {
