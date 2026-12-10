@@ -2,7 +2,7 @@
 
 An entry here is not listed: `check` and `build` do not read this folder. It waits for a change its fresh-context review asked for.
 
-Every first-party pack waits here after the rename to Cyber (docs/designs/rename.md, [The whole rename, in 1.0](../../docs/designs/rename.md#the-whole-rename-in-10)): its content changed, so its pin and its review must be made again against the renamed `main`.
+No entry waits here today.
 
 To list an entry once its pack is fixed and the fix is on `main`:
 

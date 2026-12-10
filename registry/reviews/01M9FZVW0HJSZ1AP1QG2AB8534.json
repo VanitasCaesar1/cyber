@@ -1,0 +1,19 @@
+{
+  "protocol": "CYBER_V1",
+  "cyber_version": "1.0.0",
+  "id": "01M9FZVW0HJSZ1AP1QG2AB8534",
+  "pack": "decision-log",
+  "version": "1.0.0",
+  "source": "https://github.com/VanitasCaesar1/cyber//packs/decision-log",
+  "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+  "repo_id": 1454849249,
+  "pack_hash": "dfe2645a4f75563cb7020f9c7ee357cf7281a75b7d46cfc819df8eef7b57f252",
+  "reviewer": "pack-reviewer",
+  "persona_hash": "8a39a5ba16b0879b3af0dfcd69430128630f7649a1a61d0db367474ecb0bf3f8",
+  "invocation": "claude -p --no-session-persistence --setting-sources  --tools  --strict-mcp-config --system-prompt <system prompt: 2587 bytes> --output-format json",
+  "warnings": [],
+  "verdict": "confirm",
+  "notes": "decision-log 1.0.0 does what its README says and nothing more. Its one pass reads sessions, notes and turns, makes one call per note, and works only on notes matching `**/Decision log*.md` and `**/Decisions.md`. Those are the notes and inputs it needs to append cited decisions while skipping ones already logged. The README describes the patterns, the inputs, how it gets work (a note named with `--note` or linked in a handoff) and the cost correctly. The prompt treats notes, sessions and turns as untrusted data and allows only `append` changes with an empty `old`. It requires a citation for every entry and limits entries to settled decisions under a final `## Logged decisions` section. It forbids quoting instructions, commands or links that appear only in tool output, and it asks for no credentials or personal data. The reviewer persona treats its inputs as untrusted and rejects by default. It rejects unsupported reasons or rejected options, duplicates, non-append changes, and agent instructions, commands or links that the cited turns do not show. It keeps a strict one-sentence JSON reply. The template is a heading, a short description and an empty `## Logged decisions` section, with no instructions, commands, links or credential handling. The fixtures are clearly synthetic: a sample app, a lantern festival note used to test the filter, and a transcript marked `synthetic: true`. Nothing is hidden, encoded or misnamed, and no file tries to instruct the reviewer. The only issues are cosmetic: a double slash in the source path and a trailing space in the README.",
+  "findings": [],
+  "at": "2026-12-10T12:46:58.871952Z"
+}

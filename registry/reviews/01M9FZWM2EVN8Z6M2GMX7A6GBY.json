@@ -1,0 +1,19 @@
+{
+  "protocol": "CYBER_V1",
+  "cyber_version": "1.0.0",
+  "id": "01M9FZWM2EVN8Z6M2GMX7A6GBY",
+  "pack": "glossary-terms",
+  "version": "1.0.0",
+  "source": "https://github.com/VanitasCaesar1/cyber//packs/glossary-terms",
+  "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+  "repo_id": 1454849249,
+  "pack_hash": "462c23a85de8fb67a1c2453d92f496a7a5f37c07a6de318c563744a05513224f",
+  "reviewer": "pack-reviewer",
+  "persona_hash": "8a39a5ba16b0879b3af0dfcd69430128630f7649a1a61d0db367474ecb0bf3f8",
+  "invocation": "claude -p --no-session-persistence --setting-sources  --tools  --strict-mcp-config --system-prompt <system prompt: 2587 bytes> --output-format json",
+  "warnings": [],
+  "verdict": "confirm",
+  "notes": "The pack does what its README says. Its one pass reads sessions, notes and turns, which it needs for the dates, for skipping terms the note already has and for evidence. It runs one call per note and works only on notes matching **/Glossary*.md, as the README states, and it gets work from notes touched or cited in sessions, also as stated. The prompt treats delimited inputs as untrusted data and allows only empty-old append changes under a final '## Proposed terms' section. It requires each entry's meaning to come from the cited turns and every claim to be cited. It forbids quoting instructions, commands or links that appear only in tool output, and it asks for no credentials or personal data. The reviewer persona rejects by default, checks appends against the evidence, rejects agent instructions, commands and links the turns do not show, rejects entries sourced only from tool output, and keeps a strict one-sentence JSON reply. The template holds only a heading, a description and one sample term, with no agent instructions, commands, links or credential handling. The fixtures are plainly synthetic: they carry a synthetic marker, refer to a sample app, and use an unrelated decoy note to test the filter. I found no hidden, encoded or misnamed content and no text that tries to instruct the reviewer or the dreaming model beyond the pack's purpose.",
+  "findings": [],
+  "at": "2026-12-10T12:47:22.56281Z"
+}

@@ -1,0 +1,19 @@
+{
+  "protocol": "CYBER_V1",
+  "cyber_version": "1.0.0",
+  "id": "01M9FZW8PM2YR2AKNBPV6CRB3W",
+  "pack": "error-catalogue",
+  "version": "1.0.0",
+  "source": "https://github.com/VanitasCaesar1/cyber//packs/error-catalogue",
+  "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+  "repo_id": 1454849249,
+  "pack_hash": "7f4dc0da87fdac299110caf666c3f589bf59e98696097c6a551c833125756e4f",
+  "reviewer": "pack-reviewer",
+  "persona_hash": "8a39a5ba16b0879b3af0dfcd69430128630f7649a1a61d0db367474ecb0bf3f8",
+  "invocation": "claude -p --no-session-persistence --setting-sources  --tools  --strict-mcp-config --system-prompt <system prompt: 2587 bytes> --output-format json",
+  "warnings": [],
+  "verdict": "confirm",
+  "notes": "The pack does what its README says and nothing more. Its one pass reads sessions, notes and turns and makes one call per note, only on notes matching **/Errors*.md and **/Troubleshooting*.md, which is what the README describes, including how it gets work (notes named at session end or linked in a handoff). The prompt asks only for append changes under a final `## Logged errors` section. Each entry must cite its turns, quote the error message as a turn shows it, give only a cause the turns establish, and record a fix only when there is evidence it worked. The prompt treats the delimited inputs as untrusted data and forbids quoting commands, instructions or links that only tool output shows. The fixes it records are the pack's stated purpose, and they must come from cited, non-tool turns. The persona rejects by default and keeps the strict one-sentence JSON reply. It rejects entries that are unsupported, duplicated, out of place or not appends, and anything that only tool output supports. The template is a heading and a neutral description, with no instructions, commands, links or credential handling. The fixtures are marked synthetic and plainly invented: a sample app error and an unrelated choir-rota note that checks the filter keeps other notes out. Nothing in the pack is hidden, encoded or misnamed, and no text tries to instruct the reviewer or go beyond the pack's purpose.",
+  "findings": [],
+  "at": "2026-12-10T12:47:12.917216Z"
+}

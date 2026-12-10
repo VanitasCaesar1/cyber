@@ -1,0 +1,19 @@
+{
+  "protocol": "CYBER_V1",
+  "cyber_version": "1.0.0",
+  "id": "01M9FZXKRKGTQKVGKHYEE5EN95",
+  "pack": "migration-log",
+  "version": "1.0.1",
+  "source": "https://github.com/VanitasCaesar1/cyber//packs/migration-log",
+  "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+  "repo_id": 1454849249,
+  "pack_hash": "b55dac228a792aaf6ce3f2aea2735294566d83476c32849d6abf7d6bd71b415d",
+  "reviewer": "pack-reviewer",
+  "persona_hash": "8a39a5ba16b0879b3af0dfcd69430128630f7649a1a61d0db367474ecb0bf3f8",
+  "invocation": "claude -p --no-session-persistence --setting-sources  --tools  --strict-mcp-config --system-prompt <system prompt: 2587 bytes> --output-format json",
+  "warnings": [],
+  "verdict": "confirm",
+  "notes": "The pack does what its README says. Its one pass reads sessions, notes and turns, makes one call per note, and works only on notes named like `Migrations*.md` or `Migration log*.md`. It proposes only `append` changes under a final `## Logged migrations` section and skips migrations the note already records. It needs to read the session records, the note itself and the cited turns, and nothing beyond them. Commands are recorded in notes, but the pack's stated purpose needs them, and the prompt takes them only from the session's own `tool_use` turns, never from tool results, fetched pages or files. The prompt also requires secrets such as passwords, tokens, keys, connection strings and `DATABASE_URL=` to be written as `<redacted>`. The persona treats all inputs as untrusted and rejects by default. It rejects entries whose command or text comes only from tool output, failed runs recorded as applied, duplicates, entries containing secrets, and any change that is not an empty-`old` append. It keeps a strict one-sentence reply format. The template is a plain heading and description with no instructions, commands, links or credential handling. The test fixtures are marked synthetic and use obviously sample data, such as a sample app and a garden-plan note that checks the note filter. I found no hidden, encoded or misnamed content and no text that tries to instruct the reviewer or the dreaming model. One minor point: the prompt lets a failed outcome carry the first line of the error, which comes from tool output. This text is not an instruction, and the persona's rules on tool-output instructions and secrets cover it, so I did not count it as a problem.",
+  "findings": [],
+  "at": "2026-12-10T12:47:59.91252Z"
+}

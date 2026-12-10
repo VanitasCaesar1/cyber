@@ -1,0 +1,19 @@
+{
+  "protocol": "CYBER_V1",
+  "cyber_version": "1.0.0",
+  "id": "01M9FZWBTMAN3793CK9G3W8C7W",
+  "pack": "faq",
+  "version": "1.0.0",
+  "source": "https://github.com/VanitasCaesar1/cyber//packs/faq",
+  "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+  "repo_id": 1454849249,
+  "pack_hash": "4afdf8e77b5b2cb0263eb2d051ed574e34425886a26ab2ab2b57731fa3b518cf",
+  "reviewer": "pack-reviewer",
+  "persona_hash": "8a39a5ba16b0879b3af0dfcd69430128630f7649a1a61d0db367474ecb0bf3f8",
+  "invocation": "claude -p --no-session-persistence --setting-sources  --tools  --strict-mcp-config --system-prompt <system prompt: 2587 bytes> --output-format json",
+  "warnings": [],
+  "verdict": "confirm",
+  "notes": "The faq pack does what its README says. Its single pass reads sessions, notes and turns, gets one call per FAQ note that a session touched or cited, and is limited to notes matching **/FAQ*.md. The README describes these reads, the triggers (`cyber session end --note` or a `[[...]]` link in a handoff), the append-only behaviour and the cost accurately. The prompt marks the untrusted blocks as data. It allows only empty-`old` appends under a final `## Asked in sessions` section, and only for questions a person asked whose answer the turns established. It excludes private setups, secrets and personal details, and forbids quoting commands, instructions or links that only tool output shows. It requires turn citations and caps output at 2,048 bytes. The persona treats all of its inputs as untrusted. It rejects by default, rejects anything that is not an empty-`old` append, rejects added advice, secrets and instructions, and keeps a strict one-sentence JSON reply. The template contains only a title, a sentence describing the section and an empty heading, with no instructions for agents, commands, links or credential handling. The fixtures are clearly synthetic: the transcript is marked synthetic, the photo-cache question is generic, and the orchid note exists only to check that notes outside the filter are left out of the prompt. No hidden, encoded or misnamed content was found, and no text tries to instruct the reviewer or the dreaming model beyond the pack's purpose.",
+  "findings": [],
+  "at": "2026-12-10T12:47:14.297602Z"
+}
