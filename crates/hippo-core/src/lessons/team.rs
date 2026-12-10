@@ -56,9 +56,13 @@ pub fn dir_name(id: Ulid) -> String {
     format!("L-{id}")
 }
 
+/// The word a kept lesson's marker starts with. A format of the notes, not
+/// a program name: it stays as it is through the rename.
+pub const MARKER_WORD: &str = "hippo:lesson";
+
 /// The marker a kept lesson's bullet ends with.
 pub fn marker(dir: &str) -> String {
-    format!("<!-- hippo:lesson {dir} -->")
+    format!("<!-- {MARKER_WORD} {dir} -->")
 }
 
 /// The person's choice of what of theirs may be written to the shared

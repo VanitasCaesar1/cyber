@@ -2,14 +2,16 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/hippo-mark-dark.svg">
-  <img src="brand/hippo-mark-light.svg" width="120" alt="hippo">
+  <img src="brand/hippo-mark-light.svg" width="120" alt="Cyber">
 </picture>
 
-# hippo
+# Cyber
 
 **Say it twice. Never again.**
 
-hippo reads every session your coding agents leave on your machine, turns what you had to correct<br>into rules a second model checks against what happened, and starts each new session with the notes its task needs.
+> hippo was renamed Cyber. The `hippo` command and everything it wrote keep working: your notes, your agents' hooks, `.hippo/` and `hippo.toml` are unchanged, and `cyber` runs the same program. Where this page shows `cyber …`, `hippo …` does the same.
+
+Cyber reads every session your coding agents leave on your machine, turns what you had to correct<br>into rules a second model checks against what happened, and starts each new session with the notes its task needs.
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/VanitasCaesar1/hippo/ci.yml?branch=main&style=flat-square&label=tests)](https://github.com/VanitasCaesar1/hippo/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/github/v/release/VanitasCaesar1/hippo?style=flat-square&label=version&color=111)](CHANGELOG.md)
@@ -19,31 +21,31 @@ hippo reads every session your coding agents leave on your machine, turns what y
 [![Codex plugin](https://img.shields.io/badge/Codex-plugin-111?style=flat-square)](#install)
 [![MCP](https://img.shields.io/badge/MCP-server-111?style=flat-square)](docs/mcp.md)
 
-**[Website](https://vanitascaesar1.github.io/hippo/)** · [Live demo](https://vanitascaesar1.github.io/hippo/demo.html) · [Install](#install) · [Docs](https://vanitascaesar1.github.io/hippo/) · [Is it safe?](docs/is-it-safe.md) · [Compared](#hippo-claude-codes-memory-or-) · [FAQ](#faq) · [Contributing](CONTRIBUTING.md)
+**[Website](https://vanitascaesar1.github.io/hippo/)** · [Live demo](https://vanitascaesar1.github.io/hippo/demo.html) · [Install](#install) · [Docs](https://vanitascaesar1.github.io/hippo/) · [Is it safe?](docs/is-it-safe.md) · [Compared](#cyber-claude-codes-memory-or-) · [FAQ](#faq) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
 <br>
 
-<img src="docs/assets/readme/night-report.png" alt="hippo view morning in a terminal: last night's rules, applied changes and the rejected ones with reasons" width="100%">
+<img src="docs/assets/readme/night-report.png" alt="cyber view morning in a terminal: last night's rules, applied changes and the rejected ones with reasons" width="100%">
 
-<p align="center"><sub>A night pass's report (<code>hippo view morning</code>), on the synthetic demo home in this repository. <a href="https://vanitascaesar1.github.io/hippo/demo.html">Try the live demo in your browser.</a></sub></p>
+<p align="center"><sub>A night pass's report (<code>cyber view morning</code>), on the synthetic demo home in this repository. <a href="https://vanitascaesar1.github.io/hippo/demo.html">Try the live demo in your browser.</a></sub></p>
 
 ## In three lines
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.sh | sh
-hippo setup --yes          # in your project: a notes folder, hooks in every agent's settings, the first index
-hippo schedule install     # index every 10 minutes, the night pass at 03:30
+cyber setup --yes          # in your project: a notes folder, hooks in every agent's settings, the first index
+cyber schedule install     # index every 10 minutes, the night pass at 03:30
 ```
 
 Or in Claude Code: `/plugin marketplace add VanitasCaesar1/hippo`, `/plugin install hippo@hippo`, then `/hippo:setup`. Every other way is under [Install](#install).
 
-## Why hippo
+## Why Cyber
 
 Every session starts from zero, and each agent keeps its own memory, if any. You correct the same mistake on Tuesday that you corrected on Monday, in another agent.
 
-- **If you use one agent:** you stop repeating yourself. Correct it twice and hippo drafts the rule; you keep it or dismiss it, and the next session starts with it.
+- **If you use one agent:** you stop repeating yourself. Correct it twice and Cyber drafts the rule; you keep it or dismiss it, and the next session starts with it.
 - **If you run several agents or accounts:** Claude Code, Codex, Cursor and the rest read the same notes and the same rules, and you can ask whether any of them already solved what you are about to start.
 - **If you work in a team:** the notes are Markdown in your repository, every change has a receipt, and rules can go through a shared Inbox in git that each person keeps or dismisses.
 
@@ -56,9 +58,9 @@ Every session starts from zero, and each agent keeps its own memory, if any. You
 <td width="33%" valign="top"><b>A start block per task</b><br>A new session gets the entry note, the required notes and the notes its task needs, about 1.5 KB under a hard budget, not the whole pile.</td>
 </tr>
 <tr>
-<td valign="top"><b>Every agent, and MCP</b><br>Reads Claude Code, Codex, Cursor, Gemini CLI, OpenCode, DeepSeek Harness, Muse Code and Command Code; any MCP client can ask through <code>hippo mcp</code>.</td>
+<td valign="top"><b>Every agent, and MCP</b><br>Reads Claude Code, Codex, Cursor, Gemini CLI, OpenCode, DeepSeek Harness, Muse Code and Command Code; any MCP client can ask through <code>cyber mcp</code>.</td>
 <td valign="top"><b>Guard and secrets</b><br>Flags, by rule and with no model, an agent piping an installer from the internet, reading a credential file or running a fresh clone's code; secrets are redacted before anything is indexed.</td>
-<td valign="top"><b>Receipts and revert</b><br>Every applied change has a receipt and a snapshot; <code>hippo revert &lt;receipt&gt;</code> puts the note back.</td>
+<td valign="top"><b>Receipts and revert</b><br>Every applied change has a receipt and a snapshot; <code>cyber revert &lt;receipt&gt;</code> puts the note back.</td>
 </tr>
 </table>
 
@@ -68,26 +70,26 @@ Taken from the synthetic demo project in this repository (`scripts/demo-home.sh`
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/assets/readme/brief.png" alt="hippo brief in a terminal: the notes and past sessions a new session on the task starts with" width="100%"><br><code>hippo brief</code>: what a new session on a task starts with, and the past sessions that already did part of it.</td>
-<td width="50%" valign="top"><img src="docs/assets/readme/incidents.png" alt="hippo incidents in a terminal: what went wrong, in which session and step" width="100%"><br><code>hippo incidents</code>: what went wrong, in which session and at which step, and whether a rule covered it.</td>
+<td width="50%" valign="top"><img src="docs/assets/readme/brief.png" alt="cyber brief in a terminal: the notes and past sessions a new session on the task starts with" width="100%"><br><code>cyber brief</code>: what a new session on a task starts with, and the past sessions that already did part of it.</td>
+<td width="50%" valign="top"><img src="docs/assets/readme/incidents.png" alt="cyber incidents in a terminal: what went wrong, in which session and step" width="100%"><br><code>cyber incidents</code>: what went wrong, in which session and at which step, and whether a rule covered it.</td>
 </tr>
 </table>
 
-## hippo, Claude Code's memory, or …?
+## Cyber, Claude Code's memory, or …?
 
 Each of these is worth knowing; they answer different questions.
 
-| | **hippo** | **Built-in agent memory** (Claude Code `CLAUDE.md` and auto-memory, Cursor rules and memories, Codex `AGENTS.md`) | **[claude-mem](https://github.com/thedotmack/claude-mem)** | **[Basic Memory](https://github.com/basicmachines-co/basic-memory)** |
+| | **Cyber** | **Built-in agent memory** (Claude Code `CLAUDE.md` and auto-memory, Cursor rules and memories, Codex `AGENTS.md`) | **[claude-mem](https://github.com/thedotmack/claude-mem)** | **[Basic Memory](https://github.com/basicmachines-co/basic-memory)** |
 |---|---|---|---|---|
 | **What it is** | Memory built nightly from every agent's transcripts, kept in your notes folder | A file or store each agent reads at start | A worker that turns each session's tool activity into observations with a second agent | A Markdown knowledge base that AI and people read and write through MCP |
 | **Who writes it** | Drafted from what happened; a second model confirms each change; you keep each rule | You, or the agent when it decides to | The observer agent, as you work | You and the AI, in the same files |
 | **Checked against what happened** | Yes: a fresh-context reviewer must confirm, with cited turns | No | Not described in its README | Not its aim |
 | **Across agents** | Reads 8 agents' history; 6 get the start block; any MCP client can ask | Each agent has its own | Several agents, per its README (Claude Code, Codex, OpenCode, Gemini and more) | Any MCP client |
-| **Where it lives** | `~/.hippo` and your repository's notes, plain files | The agent's own files | `~/.claude-mem` (SQLite), cloud sync opt-in; usage analytics on by default, per its README | Markdown on your disk; cloud optional |
-| **Undo** | A receipt and a snapshot per change, `hippo revert` | git, if committed | Not described in its README | Your files and git |
+| **Where it lives** | Your home folder (`cyber doctor` shows where) and your repository's notes, plain files | The agent's own files | `~/.claude-mem` (SQLite), cloud sync opt-in; usage analytics on by default, per its README | Markdown on your disk; cloud optional |
+| **Undo** | A receipt and a snapshot per change, `cyber revert` | git, if committed | Not described in its README | Your files and git |
 | **Cost** | Model calls each night under your own agent login | Nothing extra | An observer model per its setup; a paid observer is offered | Free locally; paid cloud offered |
 
-**Pick hippo** when you want what your agents learn checked before it lands, shared across agents, and undoable. **Pick your agent's built-in memory** when one agent and a hand-kept file are enough. **Pick claude-mem** when you want every session's activity captured and searchable without keeping notes yourself. **Pick Basic Memory** when you want a knowledge base you and the AI write together. They combine: hippo reads whatever notes folder you point it at.
+**Pick Cyber** when you want what your agents learn checked before it lands, shared across agents, and undoable. **Pick your agent's built-in memory** when one agent and a hand-kept file are enough. **Pick claude-mem** when you want every session's activity captured and searchable without keeping notes yourself. **Pick Basic Memory** when you want a knowledge base you and the AI write together. They combine: Cyber reads whatever notes folder you point it at.
 
 ## Install
 
@@ -98,16 +100,16 @@ Each of these is worth knowing; they answer different questions.
 /plugin install hippo@hippo
 ```
 
-then `/hippo:setup`. It installs the binary if it is missing (after asking), sets up the notes folder and hippo's hooks in your agents, indexes your history, and offers the nightly schedule. No terminal needed.
+then `/hippo:setup`. It installs the binary if it is missing (after asking), sets up the notes folder and Cyber's hooks in your agents, indexes your history, and offers the nightly schedule. No terminal needed.
 
-**Codex plugin.** In the Codex app: Plugins › Add a marketplace › `VanitasCaesar1/hippo`, then **+** on hippo. Or from a terminal:
+**Codex plugin.** In the Codex app: Plugins › Add a marketplace › `VanitasCaesar1/hippo`, then **+** on Cyber. Or from a terminal:
 
 ```sh
 codex plugin marketplace add VanitasCaesar1/hippo
 codex plugin add hippo@hippo
 ```
 
-then ask Codex to *set up hippo for this project* (the `$hippo` skill does the same first run).
+then ask Codex to *set up Cyber for this project* (the `$hippo` skill does the same first run).
 
 **One line.** macOS (Apple silicon or Intel) or Linux (x86_64 or arm64), no `sudo`, into `~/.local/bin`, checked against the published sha256:
 
@@ -119,28 +121,32 @@ curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.s
 
 **Cargo.** `cargo install --locked --git https://github.com/VanitasCaesar1/hippo hippo` (Rust 1.89 or later). DeepSeek Harness and OpenCode have their own plugins: [dsh](plugins/dsh/README.md), [OpenCode](plugins/opencode/README.md); Cursor, Gemini CLI and MCP clients: [Install](docs/site/src/install.md).
 
+**The `cyber` command.** The script, the release archive and Homebrew install `cyber` as a link beside `hippo`, so both names run the same program. Cargo can't make a link: after `cargo install`, run `ln -s hippo ~/.cargo/bin/cyber`.
+
+**Going back to 0.9.0.** Any downgrade removes `cyber` first: an older `hippo` beside a newer `cyber` link would not recognise `cyber …` as its own command. Use the install script from `main`, never 0.9.0's own, which doesn't know the link: `curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.sh | CYBER_VERSION=0.9.0 sh`. It removes the link before it replaces the binary. The steps for each channel, and for a home that is a new install's, are in [Install](docs/site/src/install.md#going-back-to-090).
+
 ## Quick start
 
-1. **Set up the project.** `/hippo:setup` in Claude Code, `$hippo` in Codex, or in a terminal `hippo setup --yes` from the project (it prints the steps first without `--yes`).
-2. **Start a new session.** It begins with hippo's start block. For Codex, trust hippo's hooks when Codex lists them.
-3. **Let it run a night.** `hippo schedule install` indexes every 10 minutes and runs the night pass at 03:30; in the morning, open the Inbox (`hippo lessons`).
+1. **Set up the project.** `/hippo:setup` in Claude Code, `$hippo` in Codex, or in a terminal `cyber setup --yes` from the project (it prints the steps first without `--yes`).
+2. **Start a new session.** It begins with Cyber's start block. For Codex, trust Cyber's hooks when Codex lists them.
+3. **Let it run a night.** `cyber schedule install` indexes every 10 minutes and runs the night pass at 03:30; in the morning, open the Inbox (`cyber lessons`).
 
 ### Things to try
 
-| Ask your agent | Or ask hippo |
+| Ask your agent | Or ask Cyber |
 |---|---|
-| "Has any agent already solved the flaky upload test?" | `hippo ask --sources-only "flaky upload test"` |
-| "What did the agents do yesterday?" | `hippo` or `hippo show day 2026-11-19` |
-| "Brief a new session on the album export" | `hippo brief --task "album export"` |
-| "What's waiting in my hippo Inbox?" | `hippo lessons` |
-| "Did any agent do something risky this week?" | `hippo incidents` |
-| "How often do I repeat a rule I already gave?" | `hippo stats repeats` |
+| "Has any agent already solved the flaky upload test?" | `cyber ask --sources-only "flaky upload test"` |
+| "What did the agents do yesterday?" | `cyber` or `cyber show day 2026-11-19` |
+| "Brief a new session on the album export" | `cyber brief --task "album export"` |
+| "What's waiting in my Cyber Inbox?" | `cyber lessons` |
+| "Did any agent do something risky this week?" | `cyber incidents` |
+| "How often do I repeat a rule I already gave?" | `cyber stats repeats` |
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  A[Agent sessions on disk<br>Claude Code, Codex, Cursor, …] --> B[Index<br>~/.hippo, redacted]
+  A[Agent sessions on disk<br>Claude Code, Codex, Cursor, …] --> B[Index<br>in your home, redacted]
   B --> C[Night pass<br>drafts fixes and rules]
   C --> D{Reviewer<br>fresh context}
   D -- confirmed --> E[Notes and the Inbox<br>with receipts]
@@ -149,22 +155,22 @@ flowchart LR
   G --> A
 ```
 
-Ingest reads each agent's transcripts where the agent already writes them and keeps a local SQLite index, with secrets redacted by pattern. The night pass gives a model the day's sessions and your notes, as untrusted data, and asks for changes that cite the turns behind them. A second model, which never sees the first one's reasoning, confirms or rejects each. Confirmed note fixes are applied with a receipt and a snapshot; rules wait in the Inbox for you. A new session's hook asks hippo for the start block. More: [Architecture](docs/site/src/architecture.md).
+Ingest reads each agent's transcripts where the agent already writes them and keeps a local SQLite index, with secrets redacted by pattern. The night pass gives a model the day's sessions and your notes, as untrusted data, and asks for changes that cite the turns behind them. A second model, which never sees the first one's reasoning, confirms or rejects each. Confirmed note fixes are applied with a receipt and a snapshot; rules wait in the Inbox for you. A new session's hook asks Cyber for the start block. More: [Architecture](docs/site/src/architecture.md).
 
 ## What it adds to your project
 
 - `notes/` (or the folder you choose), with `START HERE.md` if you had none: plain Markdown you own.
 - `.hippo/`: the workspace's settings and packs, plus per-person records (sessions, proposals, receipts, snapshots) that its own `.gitignore` keeps out of git.
-- A line in `.gitignore` and one in `.gitattributes` (a union merge for notes). hippo never commits, pushes or adds anything.
-- Nothing in your project's agent settings. hippo's hooks go in each agent's own user-level settings (every Claude Code profile's `settings.json`, `~/.codex/hooks.json`, `~/.gemini/settings.json`, `~/.cursor/hooks.json`), so they act in any folder; `hippo hooks uninstall --all` takes them out. `hippo hooks install` removes an exact older copy from the project's `.claude/settings.local.json`.
+- A line in `.gitignore` and one in `.gitattributes` (a union merge for notes). Cyber never commits, pushes or adds anything.
+- Nothing in your project's agent settings. Cyber's hooks go in each agent's own user-level settings (every Claude Code profile's `settings.json`, `~/.codex/hooks.json`, `~/.gemini/settings.json`, `~/.cursor/hooks.json`), so they act in any folder; `cyber hooks uninstall --all` takes them out. `cyber hooks install` removes an exact older copy from the project's `.claude/settings.local.json`.
 
 ## Privacy
 
-hippo's own code has no HTTP client and sends nothing. Data leaves your machine only through programs you already use: the model command for the night pass and written answers (by default `claude -p`, under your own login, with no tools), git when you fetch a pack, and curl when you install or update. Transcripts are redacted when indexed. Exactly what runs, reads and writes: [Is it safe?](docs/is-it-safe.md).
+Cyber's own code has no HTTP client and sends nothing. Data leaves your machine only through programs you already use: the model command for the night pass and written answers (by default `claude -p`, under your own login, with no tools), git when you fetch a pack, and curl when you install or update. Transcripts are redacted when indexed. Exactly what runs, reads and writes: [Is it safe?](docs/is-it-safe.md).
 
 ## Status
 
-One person's project, used daily on macOS on Apple silicon and tested on Linux in CI, not used there day to day. Scheduling is launchd on macOS; elsewhere `hippo schedule install` prints cron and systemd lines. Muse Code and Command Code sessions are read but not given the notes. `hippo doctor --coverage` reports the share of sessions that got their memory and why the rest did not; it is new, with little history behind it. Whether the night pass makes agents' work better is not measured. No pack by another author exists yet. The full list: [Limits and known gaps](docs/site/src/limits.md).
+One person's project, used daily on macOS on Apple silicon and tested on Linux in CI, not used there day to day. Scheduling is launchd on macOS; elsewhere `hippo schedule install` prints cron and systemd lines. Muse Code and Command Code sessions are read but not given the notes. `hippo doctor --coverage` reports the share of sessions that got their memory and why the rest did not; it is new, with little history behind it. Whether the night pass makes agents' work better is not measured. Chips: off until you create `$HIPPO_HOME/chips/`; not yet measured against the full instruction file. No pack by another author exists yet. The full list: [Limits and known gaps](docs/site/src/limits.md).
 
 ## Documentation
 
@@ -183,27 +189,27 @@ One person's project, used daily on macOS on Apple silicon and tested on Linux i
 
 <details><summary><b>Is it safe?</b></summary>
 
-hippo installs hooks in your agents and runs a model at night, so the full list is written down: every hook and when it fires, what each reads and writes, every program hippo starts, the network, and what it never does, in [docs/is-it-safe.md](docs/is-it-safe.md). A test fails when a new hook, MCP tool, program or outbound host appears without that page changing.
+Cyber installs hooks in your agents and runs a model at night, so the full list is written down: every hook and when it fires, what each reads and writes, every program Cyber starts, the network, and what it never does, in [docs/is-it-safe.md](docs/is-it-safe.md). A test fails when a new hook, MCP tool, program or outbound host appears without that page changing.
 </details>
 
 <details><summary><b>Does my code leave my computer?</b></summary>
 
-Only through the model command you configure, which for the night pass and written answers is by default your own `claude -p`; it gets session excerpts and notes, with secrets redacted. `hippo ask --sources-only`, `brief`, `incidents` and the hooks send nothing.
+Only through the model command you configure, which for the night pass and written answers is by default your own `claude -p`; it gets session excerpts and notes, with secrets redacted. `cyber ask --sources-only`, `brief`, `incidents` and the hooks send nothing.
 </details>
 
 <details><summary><b>What does it cost?</b></summary>
 
-hippo is free and MIT. The night pass makes model calls under your own agent login, so it counts against that account; how many depends on how many sessions the day had. `hippo dream --dry-run` shows what a pass would propose.
+Cyber is free and MIT. The night pass makes model calls under your own agent login, so it counts against that account; how many depends on how many sessions the day had. `cyber dream --dry-run` shows what a pass would propose.
 </details>
 
 <details><summary><b>Will it change or commit my files?</b></summary>
 
-It never commits, pushes or adds to git. A confirmed night-pass change edits a note in your notes folder, with a receipt and a snapshot (`hippo revert` undoes it). A rule lands only when you keep it. Setup writes the files listed under [What it adds to your project](#what-it-adds-to-your-project).
+It never commits, pushes or adds to git. A confirmed night-pass change edits a note in your notes folder, with a receipt and a snapshot (`cyber revert` undoes it). A rule lands only when you keep it. Setup writes the files listed under [What it adds to your project](#what-it-adds-to-your-project).
 </details>
 
 <details><summary><b>Does it work with my agent?</b></summary>
 
-Sessions are read from Claude Code, Codex, Cursor, Gemini CLI, OpenCode, DeepSeek Harness, Muse Code and Command Code. Claude Code, Codex, Gemini CLI, Cursor, OpenCode and dsh get the start block; any MCP client (Windsurf, Zed, VS Code, Claude Desktop, …) can ask through `hippo mcp`. See [Install](docs/site/src/install.md).
+Sessions are read from Claude Code, Codex, Cursor, Gemini CLI, OpenCode, DeepSeek Harness, Muse Code and Command Code. Claude Code, Codex, Gemini CLI, Cursor, OpenCode and dsh get the start block; any MCP client (Windsurf, Zed, VS Code, Claude Desktop, …) can ask through `cyber mcp`. See [Install](docs/site/src/install.md).
 </details>
 
 <details><summary><b>Teams?</b></summary>
@@ -213,9 +219,9 @@ Through git: the notes and receipts are files in the repository, what your own a
 
 <details><summary><b>Does it make agents better?</b></summary>
 
-Not measured. On the repository's eval set with a real model, the night pass fixed 3 of 7 planted errors and damaged 0 of 8 correct notes; on the maintainer's own notes it has fixed 7 wrong statements, each checked by hand. hippo is one person's project, used daily on macOS; Linux is tested in CI.
+Not measured. On the repository's eval set with a real model, the night pass fixed 3 of 7 planted errors and damaged 0 of 8 correct notes; on the maintainer's own notes it has fixed 7 wrong statements, each checked by hand. Cyber is one person's project, used daily on macOS; Linux is tested in CI.
 
-You can check one thing on your own history: `hippo stats repeats` counts, per 100 sessions you typed in, how often you corrected an agent about something you had already corrected in an earlier session, by week, and why each repeat happened (no rule yet, a rule waiting for you, a kept rule the session was not given, or given and not followed). Run `hippo lessons backfill` first so the count reaches back.
+You can check one thing on your own history: `cyber stats repeats` counts, per 100 sessions you typed in, how often you corrected an agent about something you had already corrected in an earlier session, by week, and why each repeat happened (no rule yet, a rule waiting for you, a kept rule the session was not given, or given and not followed). Run `cyber lessons backfill` first so the count reaches back.
 </details>
 
 ## Contributing and licence

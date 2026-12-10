@@ -1,5 +1,5 @@
 //! hippo's engine has no network code (docs/designs/org-contracts.md, "The
-//! network test"). This reads `Cargo.lock` and walks
+//! network test"). This reads `Cargo.lock`, and the desktop app's `app/Cargo.lock`, and walks
 //! the dependency graph from every workspace member except the one that
 //! is meant to talk to a network (`hippo-sync`), and fails if any of the
 //! others reaches an HTTP or WebSocket crate. It needs no network and
@@ -249,6 +249,43 @@ fn the_engine_reaches_no_network_crate() {
     assert!(
         problems.is_empty(),
         "these workspace members reach a network crate; only hippo-sync may:\n{}",
+        problems.join("\n")
+    );
+}
+
+/// The desktop app is its own Cargo workspace (`app/`), so the walk above
+/// never sees its lockfile; invariant 6 of `docs/designs/hippo-1.0.md` says
+/// it is walked as well. Rune, wgpu and the rest of its tree must reach no
+/// HTTP or WebSocket crate either.
+#[test]
+fn the_app_reaches_no_network_crate() {
+    let dir = repo_root().join("app");
+    let members = checked_members(&dir);
+    assert!(
+        !members.is_empty(),
+        "{}: no workspace members found",
+        dir.display()
+    );
+    let lock = read_toml(&dir.join("Cargo.lock"));
+    let packages = packages(&lock);
+    assert!(
+        packages.iter().any(|p| p.name == "hippo-app"),
+        "{}: the app is not in its lockfile",
+        dir.join("Cargo.lock").display()
+    );
+    let problems: Vec<String> = banned_paths(&packages, &members)
+        .into_iter()
+        .map(|path| {
+            format!(
+                "{}: {}",
+                dir.join("Cargo.lock").display(),
+                path.join(" -> ")
+            )
+        })
+        .collect();
+    assert!(
+        problems.is_empty(),
+        "the app reaches a network crate; only hippo-sync may:\n{}",
         problems.join("\n")
     );
 }

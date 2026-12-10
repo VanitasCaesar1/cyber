@@ -7,21 +7,20 @@
  * else warns.
  *
  * When hippo cannot answer (missing, failing, too slow), the call goes on,
- * unless `$HIPPO_HOME/guard/compiled.json` says `fail = "closed"`.
+ * unless `guard/compiled.json` in the home says `fail = "closed"`.
  */
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { resolveCommand, searchPath } from "./hippo.js";
+import { resolveCommand, resolveHome, searchPath } from "./hippo.js";
 /** hippo's guard timeout is its own; this is the backstop. */
 const BACKSTOP_MS = 5_000;
 /** `fail` in the compiled rules: `closed` refuses a call hippo could not check. */
 export function failMode(env = process.env, home = homedir()) {
-    const hippoHome = env.HIPPO_HOME ? env.HIPPO_HOME : join(home, '.hippo');
     try {
-        const compiled = JSON.parse(readFileSync(join(hippoHome, 'guard', 'compiled.json'), 'utf8'));
+        const compiled = JSON.parse(readFileSync(join(resolveHome(env, home).path, 'guard', 'compiled.json'), 'utf8'));
         return compiled.fail === 'closed' ? 'closed' : 'open';
     }
     catch {

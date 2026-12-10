@@ -1,6 +1,6 @@
 # Themes
 
-hippo's web pages take their look from one stylesheet, which is the web theme contract. The registry site and this documentation both use it, with the site theme `registry/site/theme.css`, which gives them the landing page's colours and type. A theme changes the look by setting the contract's custom properties, such as `--hp-page-bg` and `--hp-text`. The full list of properties, class names and rules is in [`docs/themes.md`](https://github.com/VanitasCaesar1/hippo/blob/main/docs/themes.md) in the repository. This page does not repeat it.
+Cyber's web pages take their look from one stylesheet, which is the web theme contract. The registry site and this documentation both use it, with the site theme `registry/site/theme.css`, which gives them the landing page's colours and type. A theme changes the look by setting the contract's custom properties, such as `--hp-page-bg` and `--hp-text`. The full list of properties, class names and rules is in [`docs/themes.md`](https://github.com/VanitasCaesar1/hippo/blob/main/docs/themes.md) in the repository. This page does not repeat it.
 
 The stylesheet and its checks are in the `hippo-theme` crate. No site that lets a reader pick a theme is running.
 
@@ -22,7 +22,7 @@ Nothing saves personal CSS today. A small example, in the contract's terms:
 A theme pack shares a look with other people, so it is limited to values. It is a pack with `kind = "theme"` in `pack.toml`. It holds only `pack.toml`, `README.md`, a licence, and one or both of:
 
 - `theme.css`, a web theme under the contract;
-- `theme.json`, a theme for a desktop app, in the desktop theme format (no app reads it until the new one in 1.1).
+- `theme.json`, a theme for a desktop app, in the desktop theme format (no app reads it until the new one in 1.0).
 
 It has no passes, prompts, personas or fixture tests. The theme rules are its checks.
 
@@ -33,7 +33,7 @@ What `theme.css` may hold:
 - values from a closed grammar for each property: `#rgb` or `#rrggbb` colours, system font names, and sizes and widths in a range;
 - no `url(`, no `@import` and no `@font-face`, so a theme loads no image or font.
 
-`theme.json` may hold only the format's keys and value types, with no URL or file path. hippo applies the same hidden-character rules to it as to every pack file.
+`theme.json` may hold only the format's keys and value types, with no URL or file path. Cyber applies the same hidden-character rules to it as to every pack file.
 
 A theme must also keep the contrast floors in every colour scheme it sets: 4.5:1 for text pairs and 3:1 for controls and focus outlines. A property it leaves out keeps the `default` theme's value.
 
@@ -44,17 +44,17 @@ let css = std::fs::read_to_string("theme.css")?;
 hippo_theme::check_theme_pack_css(&css)?; // an error reads `theme.css:<line>: <what>`
 ```
 
-`hippo add` applies these rules before it writes anything, and the registry applies them again. A pack review judges what no rule can: whether a theme imitates another product's branding, or does not do what its README says.
+`cyber add` applies these rules before it writes anything, and the registry applies them again. A pack review judges what no rule can: whether a theme imitates another product's branding, or does not do what its README says.
 
 ## Install one
 
 ```sh
-hippo add ./packs/paper
+cyber add ./packs/paper
 ```
 
-or, from a built index, `hippo add paper --registry registry/out/index.json` ([The registry](registry.md)). hippo copies the files into `.hippo/packs/paper/`, as for any pack. Adding a theme pack changes no page by itself.
+or, from a built index, `cyber add paper --registry registry/out/index.json` ([The registry](registry.md)). Cyber copies the files into `.hippo/packs/paper/`, as for any pack. Adding a theme pack changes no page by itself.
 
-The web themes are used only by the registry site and this documentation. No desktop app reads the desktop themes until hippo 1.1 ([Desktop themes](#desktop-themes)).
+The web themes are used only by the registry site and this documentation. No desktop app reads the desktop themes until Cyber 1.0 ([Desktop themes](#desktop-themes)).
 
 ## The three first-party theme packs
 
@@ -70,9 +70,9 @@ Three theme packs are built. All three are listed in [the registry](registry.md)
 
 ## Desktop themes
 
-A theme pack can carry a desktop theme as `theme.json`. The first desktop app, Hippo.app, drew with these themes; it is retired, and the desktop app of hippo 1.1 ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/desktop.md)) decides what it reads. `hippo add` still checks a pack's `theme.json` as below. Themes are data: no code, includes or URLs.
+A theme pack can carry a desktop theme as `theme.json`. The first desktop app, Hippo.app, drew with these themes; it is retired, and the desktop app of Cyber 1.0 ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/desktop.md)) decides what it reads. `cyber add` still checks a pack's `theme.json` as below. Themes are data: no code, includes or URLs.
 
-A theme file is a theme family in the JSON format of the Zed editor's themes, version 0.2.0, with one optional `hippo` object in each theme for `font_family` and `font_size` (10 to 24, default 13). A theme pack's `theme.json` is checked strictly, by `hippo add`. A colour is `#rrggbb` or `#rrggbbaa`.
+A theme file is a theme family in the JSON format of the Zed editor's themes, version 0.2.0, with one optional `hippo` object in each theme for `font_family` and `font_size` (10 to 24, default 13). A theme pack's `theme.json` is checked strictly, by `cyber add`. A colour is `#rrggbb` or `#rrggbbaa`.
 
 Hippo.app read these 31 style keys and ignored every other key. Semicolons separate the colours of one row; commas separate the keys tried for one colour, in order.
 

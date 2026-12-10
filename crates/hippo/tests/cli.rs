@@ -2505,3 +2505,88 @@ fn chip_show_prints_the_chip_or_a_miss_line_and_exits_0() {
         "hippo: chip empty is empty; not loaded. Write the chip into $HIPPO_HOME/chips/empty.md.\n"
     );
 }
+
+/// `program args…` with nothing from the environment but a scratch `HOME`:
+/// the exit code and the text it printed.
+fn run_bare(program: &Path, home: &Path, args: &[&str]) -> (Option<i32>, String) {
+    let out = Command::new(program)
+        .args(args)
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", "/usr/bin:/bin")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    (
+        out.status.code(),
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+    )
+}
+
+/// The command names a help text lists: the first word of each indented line
+/// that starts with a lower-case letter, in its sections of commands.
+fn listed_commands(help: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut in_options = false;
+    for line in help.lines() {
+        if line.is_empty() || !line.starts_with(' ') {
+            in_options = line.starts_with("Options:") || line.starts_with("Arguments:");
+            continue;
+        }
+        let Some(word) = line.split_whitespace().next() else {
+            continue;
+        };
+        let indent = line.len() - line.trim_start().len();
+        if !in_options && indent == 2 && word.starts_with(|c: char| c.is_ascii_lowercase()) {
+            out.push(word.to_owned());
+        }
+    }
+    out
+}
+
+/// R3: a `cyber` link to the binary gives every subcommand's `--help` the
+/// same exit and output, but for the name it prints in its usage line.
+#[test]
+fn every_help_through_a_cyber_link_matches_hippos_but_for_the_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().canonicalize().unwrap();
+    let hippo = PathBuf::from(env!("CARGO_BIN_EXE_hippo"));
+    let cyber = home.join("cyber");
+    std::os::unix::fs::symlink(&hippo, &cyber).unwrap();
+
+    let mut checked = 0;
+    let mut queue: Vec<Vec<String>> = vec![Vec::new()];
+    while let Some(path) = queue.pop() {
+        let mut args: Vec<&str> = path.iter().map(String::as_str).collect();
+        args.push("--help");
+        let (code, said) = run_bare(&hippo, &home, &args);
+        let (cyber_code, cyber_said) = run_bare(&cyber, &home, &args);
+        assert_eq!(code, cyber_code, "{args:?}");
+        assert_eq!(
+            said,
+            cyber_said.replace("cyber", "hippo"),
+            "{args:?}: output differs by more than the name"
+        );
+        assert!(
+            path.is_empty() || cyber_said.contains("Usage: cyber ") || code != Some(0),
+            "{args:?}: {cyber_said}"
+        );
+        checked += 1;
+        if code == Some(0) && (path.is_empty() || said.contains("Commands:")) {
+            for name in listed_commands(&said) {
+                let mut next = path.clone();
+                next.push(name);
+                queue.push(next);
+            }
+        }
+    }
+    // The top level lists dozens of commands, and the nested ones run too.
+    assert!(checked > 40, "only {checked} help texts were compared");
+    let (code, usage) = run_bare(&cyber, &home, &["--help"]);
+    assert_eq!(code, Some(0));
+    assert!(usage.contains("Usage: cyber [COMMAND]"), "{usage}");
+}

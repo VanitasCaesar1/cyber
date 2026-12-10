@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for looking. hippo is one person's project. The core, CLI, dreaming, eval and packs are built; a new desktop app is planned for 1.1. What helps most now: packs for the notes your team keeps, adapters for agents hippo does not read yet, docs that are wrong or unclear, and bug reports from machines that are not mine.
+Thanks for looking. Cyber (renamed from hippo; the repository, the crates and the `hippo` binary keep the old name for now, see [`AGENTS.md`](AGENTS.md)) is one person's project. The core, CLI, dreaming, eval and packs are built; a new desktop app is planned for 1.0. What helps most now: packs for the notes your team keeps, adapters for agents Cyber does not read yet, docs that are wrong or unclear, and bug reports from machines that are not mine.
 
 ## Get it running
 
@@ -13,11 +13,11 @@ cargo build -p hippo
 scripts/first-run-check.sh
 ```
 
-To profile hippo, build with `cargo build --profile profiling -p hippo`; the [contributing page on the docs site](docs/site/src/contributing.md#profiling) says how to sample it.
+To profile Cyber, build with `cargo build --profile profiling -p hippo`; the [contributing page on the docs site](docs/site/src/contributing.md#profiling) says how to sample it.
 
 `first-run-check.sh` walks a new user's first run on synthetic data in a temporary home and fails on any dead end. It sends nothing anywhere and touches nothing outside its temporary folder.
 
-To poke at hippo by hand without touching your own agents' history or `~/.hippo`, point `HOME` and `HIPPO_HOME` at a scratch folder and build a synthetic home there:
+To poke at Cyber by hand without touching your own agents' history or your own home, point `HOME` and `HIPPO_HOME` at a scratch folder and build a synthetic home there:
 
 ```sh
 scratch=$(mktemp -d)
@@ -28,13 +28,13 @@ target/debug/hippo doctor
 target/debug/hippo recall export
 ```
 
-The home's model command is a stub in `fixtures/stub-model/`, so nothing goes to a real model. `hippo ask` still prints its ranked sources; the written answer fails with a stub error, which is expected. Do not run `hippo schedule install` or `hippo hooks install` against a scratch home: they write to launchd and to your real agents' settings (`HIPPO_HOME` moves only hippo's own files). To try `hippo hooks install`, use `--dry-run`, or point `HOME` (and `CLAUDE_CONFIG_DIR`, `CODEX_HOME`) at a scratch folder as well.
+The home's model command is a stub in `fixtures/stub-model/`, so nothing goes to a real model. `cyber ask` still prints its ranked sources; the written answer fails with a stub error, which is expected. Do not run `cyber schedule install` or `cyber hooks install` against a scratch home: they write to launchd and to your real agents' settings (`HIPPO_HOME` moves only Cyber's own files). To try `cyber hooks install`, use `--dry-run`, or point `HOME` (and `CLAUDE_CONFIG_DIR`, `CODEX_HOME`) at a scratch folder as well.
 
 ## Where to start
 
 - **A pack.** A pack lives in your own public GitHub repository, and a pull request here adds one entry file that pins it. Read [`registry/README.md`](registry/README.md) and [Writing a pack](docs/site/src/writing-packs.md). No pack by another author exists yet, so the first one will find the rough edges.
-- **An adapter.** hippo reads Claude Code and Codex transcripts, DeepSeek Harness (dsh) session logs ([its design](docs/designs/dsh-adapter.md) shows what an adapter decides), OpenCode's database ([its design](docs/designs/opencode-adapter.md) covers a database that holds many sessions), Muse Code session logs ([its design](docs/designs/muse-adapter.md) covers a closed-source tool) and Command Code sessions. Cursor and Gemini folders are detected but not read. Open an issue first to agree on the record shape. A new adapter comes with a redaction test.
-- **Docs.** The docs site's source is [`docs/site/src/`](docs/site/src/SUMMARY.md). If a page says one thing and hippo does another, that is a bug in one of them.
+- **An adapter.** Cyber reads Claude Code and Codex transcripts, DeepSeek Harness (dsh) session logs ([its design](docs/designs/dsh-adapter.md) shows what an adapter decides), OpenCode's database ([its design](docs/designs/opencode-adapter.md) covers a database that holds many sessions), Muse Code session logs ([its design](docs/designs/muse-adapter.md) covers a closed-source tool) and Command Code sessions. Cursor and Gemini folders are detected but not read. Open an issue first to agree on the record shape. A new adapter comes with a redaction test.
+- **Docs.** The docs site's source is [`docs/site/src/`](docs/site/src/SUMMARY.md). If a page says one thing and Cyber does another, that is a bug in one of them.
 - Issues labelled [`good first issue`](https://github.com/VanitasCaesar1/hippo/labels/good%20first%20issue) or [`help wanted`](https://github.com/VanitasCaesar1/hippo/labels/help%20wanted), when there are any.
 
 Read the [roadmap](ROADMAP.md) and [Architecture](docs/site/src/architecture.md) before a larger change.
@@ -42,10 +42,10 @@ Read the [roadmap](ROADMAP.md) and [Architecture](docs/site/src/architecture.md)
 ## Issues
 
 - One problem or request per issue. Search open and closed issues first, and add to an existing one rather than opening a duplicate.
-- Use the templates. A bug needs what happened, what you expected, the steps, `hippo --version`, your OS and CPU, how you installed hippo, which agent and version wrote the transcripts, and the output of `hippo doctor`. `doctor` prints paths on your machine; edit out anything you do not want public. A feature request starts with the problem it solves.
+- Use the templates. A bug needs what happened, what you expected, the steps, `cyber --version`, your OS and CPU, how you installed Cyber, which agent and version wrote the transcripts, and the output of `cyber doctor`. `doctor` prints paths on your machine; edit out anything you do not want public. A feature request starts with the problem it solves.
 - The title states the problem ("doctor says ok while launchd cannot start the job"), not the fix.
 - Never paste transcripts, notes, keys or tokens into an issue. If a bug only shows with real data, describe its shape or make up a small file that shows it.
-- Labels: the template sets the kind (`bug`, `enhancement` or `maintenance`) and `triage: pending`. Triage then adds one or more `area:` labels, an `os:` label when it is platform specific and an `urgency:` label for bugs, and moves `triage:` on to `needs info`, `needs human` or `reviewed`. `upstream` marks a fix that needs a change in an agent hippo reads, `regression` a break in a released version, and `agent-able` an issue a coding agent can check on its own.
+- Labels: the template sets the kind (`bug`, `enhancement` or `maintenance`) and `triage: pending`. Triage then adds one or more `area:` labels, an `os:` label when it is platform specific and an `urgency:` label for bugs, and moves `triage:` on to `needs info`, `needs human` or `reviewed`. `upstream` marks a fix that needs a change in an agent Cyber reads, `regression` a break in a released version, and `agent-able` an issue a coding agent can check on its own.
 - Security problems go through private vulnerability reporting ("Report a vulnerability" on the Security tab), not issues. See [`SECURITY.md`](SECURITY.md).
 
 ## Before a large change
@@ -58,7 +58,7 @@ Open an issue first. A new feature or contract starts as a design doc in [`docs/
 - Every commit builds and passes the checks below. The subject says what changed in the repo's style, `area: what changed` in lower case (for example `doctor: a launchd job that cannot start is a problem`), in 72 characters or fewer. The body says why.
 - Commits carry your own Git identity. If an AI tool helped, you are still the author: no AI `Co-authored-by` trailer, and no "Generated with" line in commits or pull request descriptions.
 - Fold fix-up commits in before you ask for review; a pull request should not carry "wip" or "fix typo" commits.
-- Never commit `.env` files, keys, tokens, a `~/.hippo` home or anything from your own agents' history.
+- Never commit `.env` files, keys, tokens, a Cyber home (`cyber doctor` shows where yours is) or anything from your own agents' history.
 
 ## Pull requests
 
@@ -66,8 +66,8 @@ Open an issue first. A new feature or contract starts as a design doc in [`docs/
 - If a pull request needs another one's code, base it on that branch and say so at the top ("Stacked on #3"). Say when one must merge after another.
 - Fill in the template: what changed and why, the commands you ran, and what you did not verify. A pass on Linux or in CI is not a pass on a Mac with real agents, so say which it was. Link the issue with `Fixes #n` or the design doc.
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked` must pass. CI runs the same commands on Linux and macOS, plus `gitleaks` and `cargo deny check`. If a check fails for a reason unrelated to your change, say so in the pull request.
-- A change to what a new user sees (`hippo` alone, `start`, `init`, `doctor`, errors and empty results) also runs `scripts/first-run-check.sh` after `cargo build -p hippo`.
-- A change to `index.sqlite` (tables, `user_version`, what a binary writes there) also runs `scripts/compat-check.sh <old-hippo> target/debug/hippo` against the latest release's binary: an older hippo must still read the index. The `compat` workflow runs it on Linux.
+- A change to what a new user sees (`cyber` alone, `start`, `init`, `doctor`, errors and empty results) also runs `scripts/first-run-check.sh` after `cargo build -p hippo`.
+- A change to `index.sqlite` (tables, `user_version`, what a binary writes there) also runs `scripts/compat-check.sh <old-hippo> target/debug/hippo` against the latest release's binary: an older Cyber must still read the index. The `compat` workflow runs it on Linux.
 - New adapters include a redaction test. New record formats include a round-trip test.
 - A change that moves the eval numbers updates the pinned lines in `crates/hippo/tests/eval.rs` and says why in the pull request. Answers in `fixtures/eval/set.toml` are never changed to match output.
 - Before merging a change to `crates/hippo-core/packs/core/`, a maintainer runs `cargo run --release -p hippo -- eval fixtures/eval --with-model`, with `model_command` pinned to the latest baseline's `--model`, and compares the `dreaming:` line with that baseline in `docs/eval/`. CI does not measure prompts or personas.
@@ -84,7 +84,7 @@ Tags and releases are made by the owner. To prepare one, branch `release/<versio
 
 ## The app's interface
 
-hippo's desktop app ([1.1](docs/designs/desktop.md)) should behave the way macOS already taught people, and say only what a person needs to act. A change to what its window shows follows these rules.
+Cyber's desktop app ([1.0](docs/designs/desktop.md)) should behave the way macOS already taught people, and say only what a person needs to act. A change to what its window shows follows these rules.
 
 Copy (the subtractive rules of [unslop-ui](https://github.com/felipebasurto/unslop-ui), MIT, cut to what the app has):
 
@@ -93,7 +93,7 @@ Copy (the subtractive rules of [unslop-ui](https://github.com/felipebasurto/unsl
 - No caption that narrates what a standard control does. A hint for something people can't guess goes where they look for it, such as a tooltip.
 - A chain of facts joined by `·` keeps the facts a person acts on.
 - No badge, dot or "live" word that isn't drawn from real state.
-- Sentence case, plain words, no em dashes, no exclamation marks.
+- Sentence case, plain words, no em dashes, no exclamation marks. One exception, from [the design](docs/designs/desktop.md#type): tile titles and capsule buttons are short uppercase labels, at most two lines, and their accessible names are the same words in sentence case.
 
 Behaviour:
 

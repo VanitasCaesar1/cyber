@@ -22,6 +22,7 @@ use time::OffsetDateTime;
 use crate::config::{Config, Workspace};
 use crate::error::Result;
 use crate::index::{Index, SessionTurn};
+use crate::names;
 use crate::notes::Notes;
 use crate::rollup::{self, Rollup};
 use crate::session_meta;
@@ -244,11 +245,17 @@ struct Group {
     last: String,
 }
 
-/// A tool call that runs hippo's own search or context. `hippo_ask` is the
-/// dsh and OpenCode plugins' tool (`plugins/dsh/`, `plugins/opencode/`),
-/// which their adapters store as `hippo_ask {"question": …}`.
+/// A tool call that runs hippo's own search or context, under either name.
+/// `hippo_ask` is the dsh and OpenCode plugins' tool (`plugins/dsh/`,
+/// `plugins/opencode/`), which their adapters store as
+/// `hippo_ask {"question": …}`. An MCP call (`mcp__hippo__hippo_ask`) has no
+/// word boundary before its `hippo_ask` and is not counted.
 static HIPPO_CALL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\bhippo(\s+(ask|recall|context)\b|_ask\b)").expect("valid regex")
+    Regex::new(&format!(
+        r"\b{}(\s+(ask|recall|context)\b|_ask\b)",
+        names::PROGRAM_PATTERN
+    ))
+    .expect("valid regex")
 });
 
 /// Whether `t` is a tool call that runs `hippo ask`, `hippo recall` or

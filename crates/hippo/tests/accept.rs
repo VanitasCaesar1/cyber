@@ -248,6 +248,31 @@ fn the_shared_inbox_waits_for_accept_and_sharing_needs_the_person() {
     let out = s.run(&["config", "set", "share_lessons", "rules", "--yes"], &[]);
     assert!(!out.status.success());
     assert!(text(&out.stderr).contains("needs a terminal"));
+    // chip_defaults is the person's choice too, in both directions; a plan
+    // without --yes is only printed.
+    for op in ["add", "remove"] {
+        let out = s.run(
+            &["config", op, "chip_defaults", "profile:x=craft", "--yes"],
+            &[],
+        );
+        assert!(!out.status.success(), "{op}");
+        assert!(text(&out.stderr).contains("needs a terminal"), "{op}");
+        let out = s.run(
+            &["config", op, "chip_defaults", "profile:x=craft", "--yes"],
+            &[("CLAUDECODE", "1")],
+        );
+        assert!(
+            text(&out.stderr).contains("CLAUDECODE"),
+            "{}",
+            text(&out.stderr)
+        );
+    }
+    let out = s.run(&["config", "add", "chip_defaults", "profile:x=craft"], &[]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(text(&out.stdout).contains("+ chip_defaults = [\"profile:x=craft\"]"));
+    assert!(text(&out.stdout).contains("nothing written"));
+    let out = s.run(&["config", "add", "chip_defaults", "x=craft", "--yes"], &[]);
+    assert!(!out.status.success());
     let out = s.run(&["config", "set", "member", "alice", "--yes"], &[]);
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert!(!s

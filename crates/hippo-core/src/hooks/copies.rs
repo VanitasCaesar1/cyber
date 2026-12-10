@@ -18,6 +18,7 @@
 //! `unfinished`, never slow, and an unfinished scan removes nothing.
 
 use std::collections::{BTreeMap, HashSet};
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -26,12 +27,13 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::{
-    command_program, is_hippo, plan_with, Agent, AgentDirs, KeptCopy, KeptWhy, ProjectCopy,
+    command_program, is_ours, plan_with, Agent, AgentDirs, KeptCopy, KeptWhy, ProjectCopy,
     RowAgent, RowState, StatusRow, HOOKS, J,
 };
 use crate::config::Config;
 use crate::error::Result;
 use crate::index::Index;
+use crate::names;
 use crate::rollup::Rollup;
 
 /// How long the scan may take before it stops and says so.
@@ -115,9 +117,10 @@ pub(crate) struct ScanCtx {
 }
 
 impl ScanCtx {
-    /// `<user_home>/.hippo`, the home an unprefixed hook serves.
+    /// The home an unprefixed hook serves when no variable is set: the home
+    /// rule's `~/.hippo` if it is set up, else `~/.cyber`.
     fn default_home(&self) -> Option<PathBuf> {
-        self.dirs.user_home.as_ref().map(|h| h.join(".hippo"))
+        names::home(None, None, self.dirs.user_home.as_deref())
     }
 }
 
@@ -428,7 +431,7 @@ fn classify(
                 continue;
             };
             for h in hooks {
-                if !is_hippo(h, suffix) {
+                if !is_ours(h, suffix) {
                     continue;
                 }
                 let Some(command) = command_of(h) else {
@@ -493,6 +496,19 @@ fn judge(command: &str, sub: &str, plain: bool, workspace_local: bool, ctx: &Sca
     })
 }
 
+/// Whether `command` is pinned with a `HIPPO_HOME=<path>` prefix that an
+/// exported `CYBER_HOME` (`cyber_home`, as set and not empty) overrides: the
+/// home rule reads `CYBER_HOME` first, so a hook run where it is exported
+/// serves that folder, not the pinned one. False when both name one folder.
+pub fn pin_overridden(command: &str, cyber_home: Option<&OsStr>) -> bool {
+    let Some(cyber) = cyber_home.filter(|c| !c.is_empty()) else {
+        return false;
+    };
+    split_home(command)
+        .0
+        .is_some_and(|pinned| !same(&pinned, Path::new(cyber)))
+}
+
 /// A command's `HIPPO_HOME=<path> ` prefix, if any, and the rest.
 fn split_home(command: &str) -> (Option<PathBuf>, &str) {
     let command = command.trim_start();
@@ -517,10 +533,8 @@ fn split_home(command: &str) -> (Option<PathBuf>, &str) {
 fn command_shape(command: &str, sub: &str) -> Option<String> {
     let (_, rest) = split_home(command);
     let program = command_program(rest)?;
-    let named_hippo = Path::new(&program)
-        .file_name()
-        .is_some_and(|n| n == "hippo");
-    (named_hippo && rest == Agent::ClaudeCode.command(&program, sub)).then_some(program)
+    let named_ours = names::is_program_path(&program);
+    (named_ours && rest == Agent::ClaudeCode.command(&program, sub)).then_some(program)
 }
 
 fn command_of(h: &J) -> Option<&str> {

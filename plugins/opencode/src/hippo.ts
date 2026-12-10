@@ -4,7 +4,7 @@
  */
 
 import { execFile } from 'node:child_process'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join } from 'node:path'
 
@@ -39,24 +39,93 @@ export function searchPath(path = process.env.PATH ?? '', home = homedir()): str
   return [...path.split(delimiter).filter(Boolean), ...extra].join(delimiter)
 }
 
+/** Why the home is the folder it is (docs/designs/rename.md, The home). */
+export type HomeRule = 'cyber-home' | 'hippo-home' | 'set-up-hippo' | 'new-install'
+
+/** A folder that holds the file, through links. */
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether `dir` is a set up home: it holds `config.toml`, or the person's own
+ * guard rules, `guard/machine.toml`. `index.sqlite`, a guard check's
+ * `guard/compiled.json` and `accepted/`, chips and an empty folder do not
+ * count, so nothing but a person's own setup moves a home.
+ */
+function isSetUp(dir: string): boolean {
+  return isFile(join(dir, 'config.toml')) || isFile(join(dir, 'guard', 'machine.toml'))
+}
+
+/**
+ * The home, by the same rule as the engine, the hook and `install.sh`
+ * (`fixtures/rename/home-rule.json` is the table every one of them runs):
+ *
+ * 1. `CYBER_HOME`, if set and not empty.
+ * 2. Otherwise `HIPPO_HOME`, if set and not empty.
+ * 3. Otherwise `~/.hippo`, if it is set up.
+ * 4. Otherwise `~/.cyber`.
+ *
+ * Two `stat` calls at most, and nothing is written.
+ */
+export function resolveHome(env: NodeJS.ProcessEnv = process.env, home = homedir()): { path: string; rule: HomeRule } {
+  if (env.CYBER_HOME) return { path: env.CYBER_HOME, rule: 'cyber-home' }
+  if (env.HIPPO_HOME) return { path: env.HIPPO_HOME, rule: 'hippo-home' }
+  const old = join(home, '.hippo')
+  if (isSetUp(old)) return { path: old, rule: 'set-up-hippo' }
+  return { path: join(home, '.cyber'), rule: 'new-install' }
+}
+
+/**
+ * Whether chips are on: the home (`resolveHome`) has a `chips` folder, as
+ * the engine checks it (`chips::on`). One `stat`.
+ */
+export function chipsOn(env: NodeJS.ProcessEnv = process.env, home = homedir()): boolean {
+  try {
+    return statSync(join(resolveHome(env, home).path, 'chips')).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+/** Whether `name` is an executable file in one of the folders of `path`. */
+function onPath(name: string, path: string): boolean {
+  for (const dir of path.split(delimiter).filter(Boolean)) {
+    const file = join(dir, name)
+    try {
+      if (!statSync(file).isFile()) continue
+      accessSync(file, constants.X_OK)
+      return true
+    } catch {
+      // Not here.
+    }
+  }
+  return false
+}
+
 /**
  * The binary to run for `command`. For the default name `hippo`, the
- * absolute path `hippo init` and the installer wrote to
- * `$HIPPO_HOME/bin-path` (default `~/.hippo/bin-path`), so a `hippo`
- * placed earlier on PATH is not the one that runs; PATH only when that file
- * is missing or names no executable file (`hippo doctor` says so). A
+ * absolute path `hippo init` and the installer wrote to `bin-path` in the
+ * home (`resolveHome`), so a `hippo` placed earlier on PATH is not the one
+ * that runs. Without a usable `bin-path` (the file is missing or names no
+ * executable file; `hippo doctor` says so), the name is looked up on PATH:
+ * `hippo`, else `cyber`, which is the same binary under the other name. A
  * command the person configured is used as given.
  */
 export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
   if (command !== 'hippo') return command
-  const hippoHome = env.HIPPO_HOME ? env.HIPPO_HOME : join(home, '.hippo')
   try {
-    const path = readFileSync(join(hippoHome, 'bin-path'), 'utf8').split('\n')[0]?.trim() ?? ''
+    const path = readFileSync(join(resolveHome(env, home).path, 'bin-path'), 'utf8').split('\n')[0]?.trim() ?? ''
     if (isAbsolute(path) && statSync(path).isFile()) return path
   } catch {
     // No bin-path: PATH, below.
   }
-  return command
+  const path = searchPath(env.PATH ?? '', home)
+  return !onPath('hippo', path) && onPath('cyber', path) ? 'cyber' : command
 }
 
 /** Run `hippo <args>` and return its standard output. */

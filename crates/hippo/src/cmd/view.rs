@@ -287,7 +287,13 @@ pub fn run(command: Command) -> Result<ExitCode> {
                     println!("  rule: {} ({})", r.rule, r.kept);
                 }
                 for r in &p.pending {
-                    println!("  waiting: {}  (hippo lessons keep {})", r.rule, r.id);
+                    println!(
+                        "{}",
+                        crate::person::say(&format!(
+                            "  waiting: {}  (hippo lessons keep {})",
+                            r.rule, r.id
+                        ))
+                    );
                 }
                 for (path, title) in &p.links_out {
                     println!("  links to {title}  {}", path.display());
@@ -455,7 +461,10 @@ fn print_morning(m: &morning::Morning) {
                 println!("      {}  {words}", e.when);
             }
             if let Some(n) = &r.note_label {
-                println!("      into {n}  (hippo lessons keep {})", r.id);
+                println!(
+                    "{}",
+                    crate::person::say(&format!("      into {n}  (hippo lessons keep {})", r.id))
+                );
             }
         }
         println!();

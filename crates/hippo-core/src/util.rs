@@ -199,6 +199,101 @@ pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
     })
 }
 
+/// [`write_atomic`] for a file that more than one writer may replace, or
+/// whose folder another program can write: the temporary file has a name of
+/// its own, `.<name>.<16 random hex>.tmp`, so no other writer and no planted
+/// link can share it.
+///
+/// It is created `O_CREAT | O_EXCL | O_NOFOLLOW` and 0600 (a name already
+/// taken is never reused: a new one is tried), written, synced, given the
+/// old file's permissions when there was one, and renamed over `path`; then
+/// the folder is synced (best effort: the rename has happened by then).
+/// A reader sees the old bytes or the new ones, never a mix.
+///
+/// Only `chips.rs` and the skill toggles' writer call it
+/// (`docs/designs/chips.md`, "What a write checks"). `write_atomic` keeps
+/// its fixed temporary name and its callers.
+pub(crate) fn write_atomic_unique(path: &Path, bytes: &[u8]) -> Result<()> {
+    write_atomic_unique_with(path, bytes, &mut random_suffix)
+}
+
+/// 16 random lowercase hex digits.
+fn random_suffix() -> String {
+    let mut raw = [0u8; 8];
+    if getrandom::fill(&mut raw).is_err() {
+        // No randomness: the clock and the process still make a name that
+        // `create_new` will refuse to reuse.
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        raw = ((nanos as u64) ^ u64::from(std::process::id())).to_le_bytes();
+    }
+    hex(&raw)
+}
+
+/// [`write_atomic_unique`] with the temporary name's random part given, so
+/// a test can plant a file at a name that would be tried.
+pub(crate) fn write_atomic_unique_with(
+    path: &Path,
+    bytes: &[u8],
+    suffix: &mut dyn FnMut() -> String,
+) -> Result<()> {
+    let Some(name) = path.file_name() else {
+        let err = io::Error::new(io::ErrorKind::InvalidInput, "not a file path");
+        return Err(Error::io_at(path, err));
+    };
+    let permissions = fs::symlink_metadata(path)
+        .ok()
+        .filter(|m| m.is_file())
+        .map(|m| m.permissions());
+    let mut taken = 0;
+    let (temp, mut file) = loop {
+        let mut temp_name = OsString::from(".");
+        temp_name.push(name);
+        temp_name.push(".");
+        temp_name.push(suffix());
+        temp_name.push(".tmp");
+        let temp = path.with_file_name(temp_name);
+        match create_exclusive(&temp) {
+            Ok(file) => break (temp, file),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists && taken < 16 => taken += 1,
+            Err(err) => return Err(Error::io_at(&temp, err)),
+        }
+    };
+    let written = (|| {
+        file.write_all(bytes)?;
+        if let Some(permissions) = permissions {
+            file.set_permissions(permissions)?;
+        }
+        sync(&file, Durability::Full)?;
+        fs::rename(&temp, path)
+    })();
+    if let Err(err) = written {
+        let _ = fs::remove_file(&temp);
+        return Err(Error::io_at(path, err));
+    }
+    if let Some(folder) = path.parent() {
+        if let Ok(folder) = File::open(folder) {
+            let _ = folder.sync_all();
+        }
+    }
+    Ok(())
+}
+
+/// Creates `path` 0600 with `O_CREAT | O_EXCL | O_NOFOLLOW`: it fails when
+/// anything, a link included, is already there.
+fn create_exclusive(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(crate::perms::FILE_MODE);
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    options.open(path)
+}
+
 /// `.<name>.tmp` beside `path`; `None` when `path` has no file name.
 fn temp_beside(path: &Path) -> Option<PathBuf> {
     let mut name = OsString::from(".");
@@ -355,6 +450,78 @@ mod tests {
         assert_eq!(fs::read(&fresh).unwrap(), b"{}");
         write_atomic(&path, b"full\n").unwrap();
         assert_eq!(WRITES.with(|w| w.get()), (1, 2));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_atomic_unique_replaces_syncs_and_leaves_no_temporary_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("craft.md");
+        // A new file is 0600.
+        WRITES.with(|w| w.set((0, 0)));
+        write_atomic_unique(&path, b"one\n").unwrap();
+        assert_eq!(WRITES.with(|w| w.get()), (1, 0), "a full sync");
+        assert_eq!(fs::read(&path).unwrap(), b"one\n");
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&path), 0o600);
+        // A replaced file keeps its mode.
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+        write_atomic_unique(&path, b"two\n").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"two\n");
+        assert_eq!(mode(&path), 0o640);
+        let names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(names, ["craft.md"], "no temporary file is left");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_atomic_unique_names_its_temporary_file_with_16_random_hex_digits() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("craft.md");
+        let mut seen = Vec::new();
+        // The temporary name is `.craft.md.<hex>.tmp`: the rename needs it
+        // to be beside the target, and the sweep matches this pattern.
+        let hold = dir.path().join(".craft.md.0000000000000000.tmp");
+        fs::write(&hold, b"x").unwrap();
+        let mut next = || {
+            let n = random_suffix();
+            seen.push(n.clone());
+            if seen.len() == 1 {
+                "0000000000000000".to_owned()
+            } else {
+                n
+            }
+        };
+        write_atomic_unique_with(&path, b"ok", &mut next).unwrap();
+        assert_eq!(seen.len(), 2, "a taken name is never reused");
+        assert!(seen.iter().all(|s| s.len() == 16
+            && s.bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())));
+        assert_ne!(seen[0], seen[1], "two writes pick different names");
+        assert_eq!(fs::read(&hold).unwrap(), b"x");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_atomic_unique_refuses_a_folder_and_cleans_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("craft.md");
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("inside"), b"x").unwrap();
+        assert!(write_atomic_unique(&path, b"x").is_err());
+        let names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            ["craft.md"],
+            "the failed write left no temporary file"
+        );
     }
 
     #[test]

@@ -167,9 +167,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
         writeln!(out, "No session today.")?;
         if let Some(day) = last_active_day(&config, offset) {
             writeln!(
-                out,
-                "The last day with one was {day}:  hippo show day {day}  (or just hippo, for its overview)"
-            )?;
+                out, "{}", crate::person::say(&format!("The last day with one was {day}:  hippo show day {day}  (or just hippo, for its overview)")))?;
         }
     }
     for r in &fleet.rows {

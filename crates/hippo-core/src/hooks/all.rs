@@ -30,6 +30,7 @@ use super::{
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::index::Index;
+use crate::names;
 use crate::rollup::Rollup;
 
 /// The record's file name in the hippo home.
@@ -84,8 +85,9 @@ pub enum Warning {
     /// A settings file written through a link whose target is inside a git
     /// work tree: committing it carries hippo's absolute paths elsewhere.
     SharedSettings { file: PathBuf, repository: PathBuf },
-    /// The installing home is not `~/.hippo`, which user-level hooks serve
-    /// unless the agent's environment sets `HIPPO_HOME`.
+    /// The installing home is not the one the home rule picks with no
+    /// variable set, which user-level hooks serve unless the agent's
+    /// environment sets `CYBER_HOME` or `HIPPO_HOME`.
     NonDefaultHome { home: PathBuf },
 }
 
@@ -631,7 +633,7 @@ fn status_with(dirs: &AgentDirs, cfg: &Config, record: &HookRecord) -> Vec<Statu
 
 /// The warnings `status --all` and an install give beside the rows: a
 /// settings file written through a link into a git work tree, and a home
-/// that isn't `~/.hippo`.
+/// that isn't the one the rule picks with no variable set.
 pub fn status_warnings(dirs: &AgentDirs, rows: &[StatusRow], home: &Path) -> Vec<Warning> {
     let mut out = Vec::new();
     for row in rows {
@@ -656,7 +658,7 @@ pub fn status_warnings(dirs: &AgentDirs, rows: &[StatusRow], home: &Path) -> Vec
         }
     }
     if let Some(user_home) = &dirs.user_home {
-        let default = user_home.join(".hippo");
+        let default = names::home(None, None, Some(user_home)).unwrap_or_default();
         if !same_path(&default, home) {
             out.push(Warning::NonDefaultHome {
                 home: home.to_path_buf(),

@@ -1,7 +1,7 @@
 {
   "name": "hippo",
   "version": "0.9.0",
-  "description": "One brain for all your coding agents. Gives a session hippo's start block when hippo is set up with a notes folder, and adds /hippo:setup, /hippo:ask and /hippo:day.",
+  "description": "One brain for all your coding agents. Gives a session Cyber's start block when Cyber is set up with a notes folder, and adds /hippo:setup, /hippo:ask and /hippo:day.",
   "author": {
     "name": "VanitasCaesar1",
     "url": "https://github.com/VanitasCaesar1"

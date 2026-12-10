@@ -24,6 +24,8 @@
 //!   ended, by 15-minute bucket, for fast per-day summaries.
 //! - [`sessions`]: session records, declared and derived, and the session
 //!   log.
+//! - [`scorecard`]: the holdout's arm: a hash of a session's id, and the note
+//!   a held-out session gets.
 //! - [`scope`]: where a session worked: its repository, the workspace or
 //!   neither, from its folder alone, the one rule the hook and ingest share.
 //! - [`session_meta`]: a session's origin (working directory, parent,
@@ -40,9 +42,14 @@
 //!   `.claude/settings.json`, merged with what is there.
 //! - [`model`]: isolated model invocation through `model_command`.
 //! - [`perms`]: `$HIPPO_HOME` private: 0700 directories, 0600 files.
+//! - [`person_log`]: the log of what the person changed through hippo
+//!   (`logs/person-<yyyy-mm>.jsonl`).
 //! - [`dream`]: the nightly run, from the window to the report, and
 //!   [`revert`](dream::revert).
 //! - [`eval`]: `hippo eval`, the three suites over a synthetic set.
+//! - [`skills`]: the agents' installed skills, and the person-only switch
+//!   that turns a Claude Code personal skill on or off
+//!   (`skillOverrides` in a profile's `settings.json`).
 //! - [`org`]: the org brain's shared contracts with the hub, as typed
 //!   shapes (`contracts/org/`).
 
@@ -69,10 +76,12 @@ pub mod ingest;
 pub mod lessons;
 pub mod log_notes;
 pub mod model;
+pub mod names;
 pub mod notes;
 pub mod org;
 pub mod packs;
 pub mod perms;
+pub mod person_log;
 pub mod records;
 pub mod redact;
 #[cfg(test)]
@@ -81,9 +90,11 @@ pub mod resume;
 pub mod rollup;
 pub mod runners;
 pub mod scope;
+pub mod scorecard;
 pub mod session_meta;
 pub mod sessions;
 pub mod settings;
+pub mod skills;
 pub mod theme;
 pub mod usage;
 mod util;

@@ -34,7 +34,8 @@
 //! `workspace_roots` the workspace serves. `--agent opencode` and `dsh` are
 //! their plugins' start: the raw block, read-only, with no session record
 //! and no start claim, since the plugin is the only copy and asks once per
-//! start itself.
+//! start itself. OpenCode's plugin also asks at a prompt whose first line is
+//! a chip line, and gets the chip step alone ([`Run::opencode_prompt`]).
 //!
 //! A prompt passes over a sub-agent, resolves, and in a served workspace
 //! claims the prompt (a keyed hash of its text), then, as before, records
@@ -49,6 +50,27 @@
 //! leaves the chip; and a start with source `compact` or `resume` gets
 //! back the chip the session had. Without the folder, a prompt costs one
 //! `stat` and every output and log line is what it was.
+//!
+//! OpenCode (same design): `prompt --agent opencode` runs only the chip
+//! step, for a first line `chip: <name>`, with no default, no holdout and no
+//! prompt claim (the plugin is the only copy). It prints one JSON line,
+//! `{"chip": …, "notice": …}`, and writes a log line; any other prompt, or
+//! chips off, prints nothing and writes none. `session-start --agent
+//! opencode` appends the chip the session's state names, so a session
+//! continued in a new OpenCode process keeps it.
+//!
+//! The default chip (same design): while `chip_defaults` has an entry or
+//! `CYBER_CHIP` is set, the first prompt of a session with a real id (no
+//! state yet) settles its chip state whatever it brings, and one that names
+//! no chip gets the session's default; a start whose source isn't `startup`
+//! or `clear` and that finds no state settles it as `resumed`. With no default set, nothing differs.
+//!
+//! The Scorecard's holdout (`docs/designs/scorecard.md`): while
+//! `scorecard_holdout` is on, a default pick on Claude Code or Codex (a new
+//! session, a default whose chip would arrive, not a program's run) is
+//! drawn into an arm by a hash of its session id. The chip arm gets the
+//! chip; the holdout arm gets a one-line note in its place, and the state
+//! keeps the withheld chip as `held_out`. A named chip is never held out.
 
 use std::io::{self, Read, Write};
 use std::panic::{self, AssertUnwindSafe};
@@ -67,6 +89,7 @@ use hippo_core::hook_log::{
 use hippo_core::hooks::{self, AgentDirs, RowAgent};
 use hippo_core::records::Tool;
 use hippo_core::scope::{self, Resolved, Where};
+use hippo_core::scorecard::{self, Arm};
 use hippo_core::{adapters, guard, lessons, sessions};
 use serde_json::Value;
 
@@ -93,7 +116,8 @@ pub enum Command {
     /// UserPromptSubmit: on the first prompt, record it as the task and print
     /// the relevant notes and the linter counts
     Prompt {
-        /// The agent running the hook: claude-code, codex or gemini
+        /// The agent running the hook: claude-code, codex, gemini or
+        /// opencode (a chip line only)
         #[arg(long, value_enum, default_value_t)]
         agent: AgentArg,
     },
@@ -145,6 +169,10 @@ const INPUT_LIMIT: u64 = 1 << 20;
 /// which is at least as many. Source: Claude Code's hooks reference
 /// (code.claude.com/docs/en/hooks), read 2026-12-10.
 const CLAUDE_CONTEXT_LIMIT: usize = 10_000;
+
+/// The variable Claude Code sets to say how it was started; one starting
+/// `sdk-` is a program's run (`claude -p`, the Agent SDK).
+const CLAUDE_ENTRYPOINT_ENV: &str = "CLAUDE_CODE_ENTRYPOINT";
 
 /// How long a hook waits for a read of the session's folder, or of the
 /// workspace's path.
@@ -236,6 +264,9 @@ struct Draft {
     chip_out: Option<Printed>,
     /// The session's chip, saved once the run's output is printed.
     chip_state: Option<chips::State>,
+    /// Whether the run writes no log line: an OpenCode prompt with nothing
+    /// for the chip step, which costs the plugin nothing it can see.
+    unlogged: bool,
     run: HookRun,
 }
 
@@ -244,13 +275,17 @@ pub fn run(command: Command) -> ExitCode {
     if std::env::var_os(hippo_core::model::RUNNER_ENV).is_some_and(|v| !v.is_empty()) {
         return ExitCode::SUCCESS;
     }
-    // Only the start of OpenCode, dsh and Cursor goes through the hook.
-    if !command.is_start()
-        && matches!(
-            command.agent(),
-            AgentArg::Opencode | AgentArg::Dsh | AgentArg::Cursor
-        )
-    {
+    // Only the start of dsh and Cursor goes through the hook, and for
+    // OpenCode its start and a prompt (the chip step).
+    let only_start = match command.agent() {
+        AgentArg::Dsh | AgentArg::Cursor => true,
+        AgentArg::Opencode => !matches!(
+            command,
+            Command::SessionStart { .. } | Command::Prompt { .. }
+        ),
+        _ => false,
+    };
+    if only_start && !command.is_start() {
         return ExitCode::SUCCESS;
     }
     panic::set_hook(Box::new(|_| {}));
@@ -262,6 +297,7 @@ pub fn run(command: Command) -> ExitCode {
         claimed: false,
         chip_out: None,
         chip_state: None,
+        unlogged: false,
         run: HookRun::new(
             time::OffsetDateTime::now_utc(),
             RowAgent::from(command.agent()).as_str(),
@@ -288,10 +324,20 @@ fn finish(
         draft.run.bytes = 0;
         draft.run.chip = None;
         draft.run.chip_via = None;
+        draft.run.arm = None;
     }
-    if let (Some(_), Some(state), Some(home)) = (&out, &draft.chip_state, &draft.home) {
-        // After the output is composed, never before: a run that prints
-        // nothing leaves the chip to be delivered by a later prompt.
+    // After the output is composed, never before: a run that prints
+    // nothing leaves the chip to be delivered by a later prompt. A state
+    // that only settles the session (no default applies, or a resume) has
+    // nothing to print, so a run that ended with nothing to give still
+    // writes it; a run that failed or stood down doesn't.
+    let settles_quietly =
+        draft.chip_state.as_ref().is_some_and(|s| s.chip.is_none()) && outcome == Outcome::Empty;
+    if let (true, Some(state), Some(home)) = (
+        out.is_some() || settles_quietly,
+        &draft.chip_state,
+        &draft.home,
+    ) {
         let _ = state.save(home, &draft.run.session, &draft.run.id_source);
     }
     if let Some(out) = out {
@@ -302,6 +348,9 @@ fn finish(
     draft.run.outcome = outcome;
     draft.run.why = why;
     draft.run.ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
+    if draft.unlogged {
+        return;
+    }
     if let Some(home) = &draft.home {
         hook_log::append(home, &draft.run, draft.create_logs);
         if draft.sweep {
@@ -388,17 +437,17 @@ fn serve(command: &Command, d: &mut Draft) -> Result<Ending, HookError> {
         AgentArg::Codex => run.codex(command, Hooked::Codex, d),
         AgentArg::Gemini => run.codex(command, Hooked::Gemini, d),
         AgentArg::Cursor => run.cursor(d),
-        AgentArg::Opencode => run.plugin_start(RowAgent::OpenCode, d),
+        AgentArg::Opencode => match command {
+            Command::Prompt { .. } => run.opencode_prompt(d),
+            _ => run.plugin_start(RowAgent::OpenCode, d),
+        },
         AgentArg::Dsh => run.plugin_start(RowAgent::Dsh, d),
     }
 }
 
-/// `$HIPPO_HOME` when set and not empty, else `~/.hippo`.
+/// The home by the rule (`names::home`), for the hook's own `$HOME`.
 fn hippo_home(dirs: &AgentDirs) -> Option<PathBuf> {
-    match std::env::var_os("HIPPO_HOME") {
-        Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
-        _ => dirs.user_home.as_ref().map(|h| h.join(".hippo")),
-    }
+    hippo_core::names::home_choice_from_env(dirs.user_home.as_deref()).map(|c| c.path)
 }
 
 /// stdin, read to its end, as JSON: up to [`INPUT_LIMIT`] bytes.
@@ -723,6 +772,9 @@ impl Hooked {
 #[derive(Clone, Copy)]
 enum Printer {
     Raw,
+    /// A plugin's raw block, which stays raw when a chip is added: the
+    /// plugin wraps it itself, and OpenCode limits no string's size.
+    Plain,
     Codex(&'static str),
     /// Claude Code's JSON for an event, used when a chip or a restore adds
     /// text: `additionalContext` for the model, and a miss line also as
@@ -744,7 +796,7 @@ impl Printer {
     fn limit(self) -> Option<usize> {
         match self {
             Printer::Raw | Printer::ClaudeJson(_) => Some(CLAUDE_CONTEXT_LIMIT),
-            Printer::Codex(_) => None,
+            Printer::Codex(_) | Printer::Plain => None,
         }
     }
 
@@ -752,7 +804,7 @@ impl Printer {
     /// the agent can show it.
     fn render(self, text: &str, notice: Option<&str>) -> String {
         match self {
-            Printer::Raw => text.to_owned(),
+            Printer::Raw | Printer::Plain => text.to_owned(),
             Printer::Codex(event) => codex_context(event, text),
             Printer::ClaudeJson(event) => claude_context(event, text, notice),
         }
@@ -877,8 +929,12 @@ impl Run<'_> {
                 if let Some(end) = start_claim(self.cfg, d)? {
                     return Ok(end);
                 }
-                let (printer, chip) =
-                    self.restore(d, Printer::Raw, &["compact", "resume"], "SessionStart");
+                let (printer, chip) = self.restore(
+                    d,
+                    Printer::Raw,
+                    Some(&["compact", "resume"]),
+                    "SessionStart",
+                );
                 let place = locate(self.cfg, self.dirs, folder, None)?;
                 d.run.scope = Some(LoggedScope { kind: place.kind() });
                 if !place.served() {
@@ -1046,7 +1102,7 @@ impl Run<'_> {
                 }
                 let printer = Printer::Codex("SessionStart");
                 // A resumed top-level session gets back its chip.
-                let (printer, chip) = self.restore(d, printer, &["resume"], "SessionStart");
+                let (printer, chip) = self.restore(d, printer, Some(&["resume"]), "SessionStart");
                 let place = locate(self.cfg, self.dirs, folder, None)?;
                 d.run.scope = Some(LoggedScope { kind: place.kind() });
                 if place.served() {
@@ -1087,7 +1143,7 @@ impl Run<'_> {
             return Ok(Ending::Empty);
         }
         let prompt = text(self.input, "prompt").unwrap_or_default();
-        let chip = match self.chip_step(prompt, d)? {
+        let chip = match self.chip_step(prompt, &folder, agent, false, d)? {
             ChipStep::Stop(end) => return Ok(end),
             ChipStep::None => None,
             ChipStep::Chip(chip) => Some(chip),
@@ -1195,27 +1251,74 @@ impl Run<'_> {
         Ok(end)
     }
 
+    /// The defaults in force: `chip_defaults`' entries that parse and
+    /// `CYBER_CHIP` in this process's environment.
+    fn defaults(&self) -> Defaults {
+        Defaults {
+            entries: chips::parse_entries(
+                &self.cfg.remember.chip_defaults,
+                self.dirs.user_home.as_deref(),
+            ),
+            env: chips::env_chip(std::env::var_os(chips::ENV_VAR)),
+        }
+    }
+
     /// The chip step of a prompt, by the design's table: nothing when the
-    /// chips folder is missing or the first line isn't a chip line (one
-    /// `stat`); otherwise the prompt is claimed, then a chip, a refusal or
-    /// a miss line is composed. The session's chip is saved only once the
-    /// run prints.
-    fn chip_step(&self, prompt: &str, d: &mut Draft) -> Result<ChipStep, HookError> {
+    /// chips folder is missing, or when the first line isn't a chip line
+    /// and no default is set (one `stat`, one environment read). While a
+    /// default is set, a prompt with no chip line also reads the session's
+    /// chip state and goes on only if there is none: a first prompt, which
+    /// settles the state whatever it brings. Otherwise the prompt is
+    /// claimed, then a chip, a refusal or a miss line is composed. The
+    /// session's state is saved only once the run prints. For `plugin`
+    /// (OpenCode's) there is no default, so no settling, and no claim: the
+    /// plugin is the only copy, and a retry must still get its chip.
+    fn chip_step(
+        &self,
+        prompt: &str,
+        folder: &Path,
+        agent: Option<Hooked>,
+        plugin: bool,
+        d: &mut Draft,
+    ) -> Result<ChipStep, HookError> {
         let home = &self.cfg.home;
         if !chips::on(home) {
             return Ok(ChipStep::None);
         }
-        let Some(asked) = chips::named_in(prompt) else {
-            return Ok(ChipStep::None);
+        let asked = chips::named_in(prompt);
+        let defaults = if plugin {
+            Defaults {
+                entries: Vec::new(),
+                env: None,
+            }
+        } else {
+            self.defaults()
         };
-        if let Some(end) = self.prompt_claim(prompt, d)? {
-            return Ok(ChipStep::Stop(end));
+        let settling = defaults.set() && d.run.id_source != IdSource::Generated;
+        if asked.is_none() && (!settling || chips::State::load(home, &d.run.session).is_some()) {
+            return Ok(ChipStep::None);
         }
-        let out = match chips::State::load(home, &d.run.session) {
-            Some(had) if had.chip == asked => return Ok(ChipStep::None),
-            Some(had) => {
-                let line = chips::refusal_line(&had.chip, &asked);
-                d.run.chip = Some(had.chip);
+        if !plugin {
+            if let Some(end) = self.prompt_claim(prompt, d)? {
+                return Ok(ChipStep::Stop(end));
+            }
+        }
+        let before = chips::State::load(home, &d.run.session);
+        let out = match (asked, before) {
+            (
+                Some(asked),
+                Some(chips::State {
+                    chip: Some(had), ..
+                }),
+            ) if had == asked => return Ok(ChipStep::None),
+            (
+                Some(asked),
+                Some(chips::State {
+                    chip: Some(had), ..
+                }),
+            ) => {
+                let line = chips::refusal_line(&had, &asked);
+                d.run.chip = Some(had);
                 d.run.chip_via = Some(ChipVia::Refused);
                 ChipOut {
                     text: line.clone(),
@@ -1223,18 +1326,129 @@ impl Run<'_> {
                     cost: 0,
                 }
             }
-            None => match chips::read(home, &asked) {
+            // A chip line in a session with no chip yet: a first prompt,
+            // or a settled session loading late.
+            (Some(asked), before) => match chips::read(home, &asked) {
                 Ok(chip) => {
+                    // A held-out session that names a chip gets it (a
+                    // crossover), and its state keeps what was withheld
+                    // and its arm.
+                    let (held_out, arm) = before
+                        .as_ref()
+                        .map_or((None, None), |b| (b.held_out.clone(), b.arm));
                     d.chip_state = Some(chips::State {
-                        chip: chip.name.clone(),
+                        chip: Some(chip.name.clone()),
                         at: time::OffsetDateTime::now_utc(),
+                        via: (settling || before.is_some()).then_some(chips::Via::Named),
+                        from: None,
+                        held_out,
+                        arm,
                     });
                     self.chip_given(d, &chip, ChipVia::Named)
                 }
-                Err(miss) => self.chip_miss(d, &asked, miss),
+                Err(miss) => {
+                    // A first prompt's named miss settles the state; a
+                    // settled one stays as it was.
+                    if settling && before.is_none() {
+                        d.chip_state = Some(settled(chips::Via::of_miss(miss), None));
+                    }
+                    self.chip_miss(d, &asked, miss)
+                }
             },
+            // No chip line, a first prompt, a default set: the default.
+            (None, _) => {
+                let profile = d.run.profile.clone().unwrap_or_default();
+                let Some((name, from)) = chips::default_for(
+                    &defaults.entries,
+                    &profile,
+                    folder,
+                    defaults.env.as_deref(),
+                ) else {
+                    d.chip_state = Some(settled(chips::Via::None, None));
+                    return Ok(ChipStep::None);
+                };
+                match chips::read(home, &name) {
+                    Ok(chip) => self.default_given(d, agent, chip, from),
+                    Err(miss) => {
+                        d.chip_state = Some(settled(chips::Via::of_miss(miss), Some(from)));
+                        self.chip_miss(d, &name, miss)
+                    }
+                }
+            }
         };
         Ok(ChipStep::Chip(out))
+    }
+
+    /// A default chip that would arrive: given, or, when the holdout is on
+    /// and the session is drawn into that arm, withheld for the note.
+    fn default_given(
+        &self,
+        d: &mut Draft,
+        agent: Option<Hooked>,
+        chip: chips::Chip,
+        from: chips::From,
+    ) -> ChipOut {
+        let arm = self
+            .draws_an_arm(agent)
+            .then(|| scorecard::arm(&d.run.session));
+        let at = time::OffsetDateTime::now_utc();
+        if arm == Some(Arm::Holdout) {
+            d.chip_state = Some(chips::State {
+                chip: None,
+                at,
+                via: Some(chips::Via::HeldOut),
+                from: Some(from),
+                held_out: Some(chip.name.clone()),
+                arm,
+            });
+            return self.holdout_note(d, &chip.name, Arm::Holdout);
+        }
+        d.chip_state = Some(chips::State {
+            chip: Some(chip.name.clone()),
+            at,
+            via: Some(chips::Via::Default),
+            from: Some(from),
+            held_out: None,
+            arm,
+        });
+        let out = self.chip_given(d, &chip, ChipVia::Default);
+        d.run.arm = arm.map(Into::into);
+        out
+    }
+
+    /// Whether a default pick of this run gets an arm: the holdout is on
+    /// and the agent is Claude Code or Codex. Gemini CLI shares Codex's
+    /// path and isn't compared until its adapter is checked on real
+    /// sessions. A Claude Code session started by a program (`claude -p`,
+    /// the Agent SDK: an entrypoint starting `sdk-`) gets its default and
+    /// no arm. The design's other conditions (a new session, a chip that
+    /// would arrive, not a sub-agent or hippo's own run) hold where this
+    /// is called.
+    fn draws_an_arm(&self, agent: Option<Hooked>) -> bool {
+        if !self.cfg.remember.scorecard_holdout {
+            return false;
+        }
+        match agent {
+            Some(Hooked::Codex) => true,
+            Some(Hooked::Gemini) => false,
+            None => !std::env::var_os(CLAUDE_ENTRYPOINT_ENV)
+                .is_some_and(|v| v.to_string_lossy().starts_with("sdk-")),
+        }
+    }
+
+    /// The holdout note, in a chip's place: for the model only, with no
+    /// line for the person. The log names the withheld chip, `held-out`,
+    /// and the arm. Its bytes don't come off a budget: the arm is the base
+    /// and a note.
+    fn holdout_note(&self, d: &mut Draft, withheld: &str, arm: Arm) -> ChipOut {
+        d.run.chip = Some(withheld.to_owned());
+        d.run.chip_via = Some(ChipVia::HeldOut);
+        d.run.arm = Some(arm.into());
+        ChipOut {
+            text: scorecard::HOLDOUT_NOTE.to_owned(),
+            notice: None,
+            cost: 0,
+        }
     }
 
     /// A chip delivered: its bytes, logged by name and `via`.
@@ -1271,29 +1485,55 @@ impl Run<'_> {
     /// A start that restores the session's chip: one whose `source` is in
     /// `sources`, from a top-level session, with chips on and a chip the
     /// state names. The state is kept as it is, whatever the file now is.
-    /// The path's printer for the run, and the chip to add after its block.
+    /// A default applies only at a session's real start (`startup` or
+    /// `clear`), so a start with any other source (`resume`, `compact`, a
+    /// fork, one this hippo doesn't know) that finds no state settles it as
+    /// `resumed` while a default is set. `sources` is none for a plugin's
+    /// start, which has no `source`: any start restores, since a plugin asks
+    /// once per process and a new process means the session continues. The
+    /// path's printer for the run, and the chip to add after its block.
     fn restore(
         &self,
         d: &mut Draft,
         printer: Printer,
-        sources: &[&str],
+        sources: Option<&[&str]>,
         event: &'static str,
     ) -> (Printer, Option<ChipOut>) {
         let home = &self.cfg.home;
-        let wanted = d
-            .run
-            .source
-            .as_deref()
-            .is_some_and(|source| sources.contains(&source));
-        if !wanted || is_subagent(self.input) || !chips::on(home) {
+        let source = d.run.source.as_deref();
+        let wanted = sources.is_none_or(|sources| source.is_some_and(|s| sources.contains(&s)));
+        let continued = source.is_some_and(|source| !matches!(source, "startup" | "clear"));
+        if !(wanted || continued) || is_subagent(self.input) || !chips::on(home) {
             return (printer, None);
         }
         let Some(had) = chips::State::load(home, &d.run.session) else {
+            // A session from before the default, or copied into a new id: it
+            // gets no default at its next prompt.
+            if continued && d.run.id_source != IdSource::Generated && self.defaults().set() {
+                d.chip_state = Some(settled(chips::Via::Resumed, None));
+            }
             return (printer, None);
         };
-        let chip = match chips::read(home, &had.chip) {
-            Ok(chip) => self.chip_given(d, &chip, ChipVia::Restored),
-            Err(miss) => self.chip_miss(d, &had.chip, miss),
+        // A start that restores nothing gives nothing.
+        if !wanted {
+            return (printer, None);
+        }
+        let chip = match (&had.chip, &had.held_out, had.arm) {
+            (Some(name), ..) => {
+                let chip = match chips::read(home, name) {
+                    Ok(chip) => self.chip_given(d, &chip, ChipVia::Restored),
+                    Err(miss) => self.chip_miss(d, name, miss),
+                };
+                // Every restore line of a session with an arm carries it.
+                d.run.arm = had.arm.map(Into::into);
+                chip
+            }
+            // Held out and no crossover: the note again, with the arm.
+            (None, Some(withheld), Some(Arm::Holdout)) => {
+                self.holdout_note(d, withheld, Arm::Holdout)
+            }
+            // A session settled with no chip has none to give back.
+            _ => return (printer, None),
         };
         let printer = printer.with_chip(event);
         d.chip_out = Some(Printed {
@@ -1379,6 +1619,13 @@ impl Run<'_> {
         if self.excluded(agent, None) {
             return Ok(Ending::Skipped(Why::Excluded));
         }
+        // OpenCode's session gets back the chip its state names, after the
+        // block; dsh has no chips.
+        let (printer, chip) = if agent == RowAgent::OpenCode {
+            self.restore(d, Printer::Plain, None, "SessionStart")
+        } else {
+            (Printer::Raw, None)
+        };
         let folder = session_folder(self.input)?;
         // No start claim: these agents have only hippo's plugin, which asks
         // once per session start, and a retry within the claim's window (a
@@ -1394,7 +1641,71 @@ impl Run<'_> {
             d.run.rules = ids(&rules);
             text
         };
-        Ok(deliver(d, &text, raw))
+        Ok(start_output(printer, d, &text, chip.as_ref()))
+    }
+
+    /// OpenCode's prompt: the chip step alone, for a first line `chip:
+    /// <name>`. Nothing is printed or logged for any other prompt, with
+    /// chips off, or in a sub-agent (the plugin skips those itself); no
+    /// default, no holdout and no claim, since the plugin is the only copy.
+    /// It prints `{"chip": <the chip's bytes or null>, "notice": <a miss or
+    /// refusal line or null>}`. A session that already has the chip named
+    /// gets nothing, and its state is as it was.
+    fn opencode_prompt(&self, d: &mut Draft) -> Result<Ending, HookError> {
+        let prompt = text(self.input, "prompt").unwrap_or_default();
+        if is_subagent(self.input)
+            || chips::named_in(prompt).is_none()
+            || !chips::on(&self.cfg.home)
+        {
+            d.unlogged = true;
+            return Ok(Ending::Empty);
+        }
+        if self.excluded(RowAgent::OpenCode, None) {
+            return Ok(Ending::Skipped(Why::Excluded));
+        }
+        let folder = session_folder(self.input)?;
+        let chip = match self.chip_step(prompt, &folder, None, true, d)? {
+            ChipStep::Chip(chip) => chip,
+            ChipStep::None => return Ok(Ending::Empty),
+            ChipStep::Stop(end) => return Ok(end),
+        };
+        let out = format!(
+            "{}\n",
+            serde_json::json!({
+                "chip": chip.notice.is_none().then_some(&chip.text),
+                "notice": chip.notice,
+            })
+        );
+        d.run.bytes = chip.text.len();
+        Ok(Ending::Printed(out))
+    }
+}
+
+/// The chips a session may start with: what `chip_defaults` and
+/// `CYBER_CHIP` give.
+struct Defaults {
+    entries: Vec<chips::Entry>,
+    env: Option<String>,
+}
+
+impl Defaults {
+    /// Whether any default is set: the first prompt of a session then
+    /// settles its chip state.
+    fn set(&self) -> bool {
+        self.env.is_some() || !self.entries.is_empty()
+    }
+}
+
+/// A state that only settles the session: no chip was delivered, and `via`
+/// says why.
+fn settled(via: chips::Via, from: Option<chips::From>) -> chips::State {
+    chips::State {
+        chip: None,
+        at: time::OffsetDateTime::now_utc(),
+        via: Some(via),
+        from,
+        held_out: None,
+        arm: None,
     }
 }
 
@@ -1525,6 +1836,7 @@ mod tests {
             claimed: false,
             chip_out: None,
             chip_state: None,
+            unlogged: false,
             run: HookRun::new(
                 time::OffsetDateTime::now_utc(),
                 "codex",

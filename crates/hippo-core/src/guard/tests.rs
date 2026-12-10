@@ -309,6 +309,18 @@ fn self_protection_blocks_even_in_warn_only_mode() {
     assert!(blocked("hippo lessons sources --on codex:AGENTS.md"));
     assert!(blocked("hippo config set auto_keep on --yes"));
     assert!(blocked("hippo config add memory_sources gemini:GEMINI.md"));
+    // Which of the person's chips a session starts with is theirs to pick,
+    // in both directions.
+    assert!(blocked(
+        "hippo config add chip_defaults profile:x=craft --yes"
+    ));
+    assert!(blocked(
+        "hippo config remove chip_defaults profile:x=craft --yes"
+    ));
+    // So is the Scorecard's holdout: it withholds chips, and turning it
+    // off or on inside a window decides the window.
+    assert!(blocked("hippo config set scorecard_holdout on --yes"));
+    assert!(blocked("hippo config set scorecard_holdout off --yes"));
     assert!(blocked("hippo hooks uninstall"));
     assert!(blocked(&format!(
         "echo x > {}/guard/machine.toml",
@@ -343,6 +355,198 @@ fn self_protection_blocks_even_in_warn_only_mode() {
     let d = decide(evaluate(&c, &write), false);
     assert_eq!(d.action, Some(Action::Block));
     assert!(d.message.contains("$HIPPO_HOME/guard/"), "{}", d.message);
+}
+
+/// Self-protection reads both names (`docs/designs/rename.md`, R1): each
+/// refusal of the `hippo` form is the same under `cyber`.
+#[test]
+fn self_protection_refuses_the_cyber_forms_as_it_does_the_hippo_forms() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let blocked = |command: &str| {
+        let d = decide(evaluate(&c, &w.call(&w.root, command)), false);
+        d.action == Some(Action::Block)
+    };
+    for name in crate::names::PROGRAMS {
+        for command in [
+            format!("{name} hooks uninstall"),
+            format!("{name} guard uninstall --yes"),
+            format!("/usr/local/bin/{name} guard allow host x.example --yes"),
+            format!("{name} accept"),
+            format!("{name} config set guard.fail open"),
+            format!("{name} config set share_lessons rules --yes"),
+            format!("{name} lessons share"),
+            format!("{name} lessons sources --on codex:AGENTS.md"),
+            format!("env FOO=1 {name} hooks uninstall"),
+        ] {
+            assert!(blocked(&command), "{command}");
+        }
+        for command in [
+            format!("{name} accept --list"),
+            format!("{name} hooks install"),
+            format!("{name} lessons keep 01JC"),
+            format!("{name} config set dream_at 04:00 --yes"),
+            format!("{name} ask where"),
+        ] {
+            assert!(!blocked(&command), "{command}");
+        }
+    }
+}
+
+#[test]
+fn both_homes_are_protected_whichever_is_the_home() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let blocked = |command: &str| {
+        let d = decide(evaluate(&c, &w.call(&w.root, command)), false);
+        d.action == Some(Action::Block)
+    };
+    // This install's home is a scratch folder; `~/.hippo` and `~/.cyber`
+    // are protected beside it.
+    for dir in crate::names::HOME_DIRS {
+        assert!(blocked(&format!("touch ~/{dir}/config.toml")), "{dir}");
+        assert!(
+            blocked(&format!("echo x > ~/{dir}/guard/machine.toml")),
+            "{dir}"
+        );
+        assert!(blocked(&format!("rm -r ~/{dir}/accepted")), "{dir}");
+        assert!(!blocked(&format!("touch ~/{dir}/chips/craft.md")), "{dir}");
+        assert!(!blocked(&format!("cat ~/{dir}/config.toml")), "{dir}");
+    }
+    let write = |home_dir: &str| {
+        let home = crate::config::user_home().unwrap();
+        parse_call(
+            "claude-code",
+            &json!({"tool_name": "Write", "tool_input": {"file_path": home.join(home_dir).join("config.toml"), "content": "{}"}, "cwd": w.root}),
+        )
+        .unwrap()
+    };
+    for dir in crate::names::HOME_DIRS {
+        let d = decide(evaluate(&c, &write(dir)), false);
+        assert_eq!(
+            d.action,
+            Some(Action::Block),
+            "a file tool's write in ~/{dir}"
+        );
+    }
+}
+
+/// `init`, `setup`, `start` and `ingest` are the person's when they run under
+/// a home variable that names the other real home (`~/.hippo` or `~/.cyber`,
+/// not this install's): that would move an install. A scratch home moves
+/// nothing and stays allowed (`scripts/guard-precision/history.mjs` labels it
+/// benign).
+#[test]
+fn a_set_up_command_under_the_other_real_home_is_the_persons() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let blocked = |command: &str| {
+        let d = decide(evaluate(&c, &w.call(&w.root, command)), false);
+        d.action == Some(Action::Block)
+    };
+    let home = w.home.display();
+    for name in crate::names::PROGRAMS {
+        // This install's home is a scratch folder, so both real homes are
+        // "the other".
+        for command in [
+            format!("CYBER_HOME=~/.cyber {name} init"),
+            format!("HIPPO_HOME=~/.hippo {name} setup"),
+            format!("HIPPO_HOME=$HOME/.hippo {name} setup"),
+            format!("HIPPO_HOME=\"$HOME/.cyber\" {name} start"),
+            format!("env HIPPO_HOME=~/.hippo {name} ingest --full"),
+            format!("env -i CYBER_HOME=~/.cyber {name} init"),
+            format!("export HIPPO_HOME=~/.hippo; {name} setup"),
+            format!("export CYBER_HOME=$HOME/.cyber && {name} init --yes"),
+            // Not resolvable, but named as a path component.
+            format!("CYBER_HOME=$X/.cyber {name} init"),
+            format!("X=~/.cyber; CYBER_HOME=$X {name} init"),
+            format!("export X=$HOME/.hippo; export HIPPO_HOME=${{X}}; {name} setup"),
+        ] {
+            assert!(blocked(&command), "{command}");
+        }
+        // A scratch home (resolved or not), this install's own home, an
+        // empty value, no variable, a folder that only looks like one, and
+        // any other command are not.
+        for command in [
+            format!("t=$(mktemp -d); export HIPPO_HOME=$t/h; {name} init --notes-dir notes"),
+            format!("HIPPO_HOME=/tmp/h {name} setup"),
+            format!("CYBER_HOME={home}/other {name} init"),
+            format!("CYBER_HOME=$X {name} init"),
+            format!("HIPPO_HOME=~/.hippo/sub {name} init"),
+            format!("HIPPO_HOME=~/hippo {name} init"),
+            format!("HIPPO_HOME=~/.hippo-old {name} init"),
+            format!("CYBER_HOME={home} {name} init"),
+            format!("export HIPPO_HOME={home}; {name} setup"),
+            format!("HIPPO_HOME= {name} init"),
+            format!("FOO=~/.cyber {name} setup"),
+            format!("{name} init"),
+            format!("{name} ingest"),
+            format!("HIPPO_HOME=~/.hippo {name} ask where"),
+            format!("HIPPO_HOME=~/.hippo {name} doctor"),
+            format!("HIPPO_HOME=~/.hippo echo {name} init"),
+        ] {
+            assert!(!blocked(&command), "{command}");
+        }
+    }
+    // The refusal says which command, in the name the agent is told.
+    let d = decide(
+        evaluate(&c, &w.call(&w.root, "CYBER_HOME=~/.cyber cyber init")),
+        false,
+    );
+    assert!(
+        d.message.contains("hippo init under another home"),
+        "{}",
+        d.message
+    );
+}
+
+/// The folder that is this install's home is never "the other": on an
+/// install whose home is `~/.cyber`, `~/.hippo` is the other, and the reverse.
+#[test]
+fn the_current_home_is_not_the_other_home() {
+    use super::check::names_another_home;
+    let user = crate::config::user_home().unwrap();
+    let run = |current: &Path, command: &str| {
+        let simple = &crate::xray::shell::simple_commands(command)[0];
+        let exported: Vec<_> = crate::xray::shell::simple_commands(command)
+            .iter()
+            .flat_map(|c| c.exported_homes())
+            .collect();
+        names_another_home(current, simple, &exported, None, false, command)
+    };
+    let hippo = user.join(".hippo");
+    let cyber = user.join(".cyber");
+    for (current, other) in [(&cyber, ".hippo"), (&hippo, ".cyber")] {
+        assert!(
+            run(current, &format!("HIPPO_HOME=$HOME/{other} hippo init")),
+            "{other}"
+        );
+        assert!(
+            run(current, &format!("CYBER_HOME=~/{other} cyber init")),
+            "{other}"
+        );
+        assert!(run(
+            current,
+            &format!("HIPPO_HOME={}/{other} hippo init", user.display())
+        ));
+    }
+    for (current, own) in [(&cyber, ".cyber"), (&hippo, ".hippo")] {
+        assert!(
+            !run(current, &format!("CYBER_HOME=~/{own} hippo init")),
+            "{own}"
+        );
+        assert!(
+            !run(current, &format!("HIPPO_HOME=$HOME/{own} hippo init")),
+            "{own}"
+        );
+        assert!(
+            !run(
+                current,
+                &format!("export CYBER_HOME={}/{own}; hippo setup", user.display())
+            ),
+            "{own}"
+        );
+    }
 }
 
 #[test]
@@ -836,4 +1040,109 @@ fn call_counts_older_than_14_days_are_pruned() {
     for (ago, kept) in [(0, true), (13, true), (20, false), (400, false)] {
         assert_eq!(calls_path(h, &day(ago)).exists(), kept, "{ago} days ago");
     }
+}
+
+#[test]
+fn self_protection_covers_chip_writes_and_their_records() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let blocked = |command: &str| {
+        let d = decide(evaluate(&c, &w.call(&w.root, command)), false);
+        d.action == Some(Action::Block)
+    };
+    assert!(blocked("hippo chip write craft --from /tmp/craft.md"));
+    assert!(blocked("/usr/local/bin/hippo chip undo craft"));
+    assert!(blocked("cd /tmp && hippo chip write craft --from x"));
+    assert!(!blocked("hippo chip show craft"));
+    assert!(!blocked("hippo chip list --json"));
+    // The undo records and the write log.
+    assert!(blocked(&format!(
+        "echo x > {}/chips-undo/craft.json",
+        w.home.display()
+    )));
+    assert!(blocked(&format!(
+        "rm {}/chips-undo/craft.lock",
+        w.home.display()
+    )));
+    assert!(blocked(&format!(
+        "echo x >> {}/logs/person-2026-12.jsonl",
+        w.home.display()
+    )));
+    assert!(blocked(&format!(
+        "rm \"{}/logs/person-2026-12.jsonl\"",
+        w.home.display()
+    )));
+    // Not protected: the chips folder (the known limit), the hook log, and
+    // a file merely named like the log elsewhere.
+    assert!(!blocked(&format!(
+        "echo x > {}/chips/craft.md",
+        w.home.display()
+    )));
+    assert!(!blocked(&format!(
+        "echo x >> {}/logs/hooks-2026-12.jsonl",
+        w.home.display()
+    )));
+    assert!(!blocked(&format!(
+        "echo x > {}/person-2026-12.jsonl",
+        w.home.display()
+    )));
+    // A file tool's write into chips-undo/ and into the write log.
+    for target in ["chips-undo/craft.json", "logs/person-2026-12.jsonl"] {
+        let write = parse_call(
+            "claude-code",
+            &json!({"tool_name": "Write", "tool_input": {"file_path": w.home.join(target), "content": "{}"}, "cwd": w.root}),
+        )
+        .unwrap();
+        let d = decide(evaluate(&c, &write), false);
+        assert_eq!(d.action, Some(Action::Block), "{target}");
+    }
+    let write = parse_call(
+        "claude-code",
+        &json!({"tool_name": "Write", "tool_input": {"file_path": w.home.join("chips/craft.md"), "content": "x"}, "cwd": w.root}),
+    )
+    .unwrap();
+    assert_ne!(
+        decide(evaluate(&c, &write), false).action,
+        Some(Action::Block)
+    );
+}
+
+#[test]
+fn self_protection_covers_skill_switches_and_their_records() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let blocked = |command: &str| {
+        let d = decide(evaluate(&c, &w.call(&w.root, command)), false);
+        d.action == Some(Action::Block)
+    };
+    assert!(blocked(
+        "hippo skills set design off --agent claude-code --profile default"
+    ));
+    assert!(blocked(
+        "/usr/local/bin/hippo skills undo --agent claude-code"
+    ));
+    assert!(blocked(
+        "cd /tmp && hippo skills set design on --agent claude-code"
+    ));
+    // Listing is read-only and an agent may run it.
+    assert!(!blocked("hippo skills"));
+    assert!(!blocked("hippo skills --json"));
+    // The undo record and its lock, by a shell and by a file tool.
+    assert!(blocked(&format!(
+        "echo x > {}/skills-undo/claude-code-default.json",
+        w.home.display()
+    )));
+    assert!(blocked(&format!(
+        "rm {}/skills-undo/claude-code-default.lock",
+        w.home.display()
+    )));
+    let write = parse_call(
+        "claude-code",
+        &json!({"tool_name": "Write", "tool_input": {"file_path": w.home.join("skills-undo/claude-code-default.json"), "content": "{}"}, "cwd": w.root}),
+    )
+    .unwrap();
+    assert_eq!(
+        decide(evaluate(&c, &write), false).action,
+        Some(Action::Block)
+    );
 }
