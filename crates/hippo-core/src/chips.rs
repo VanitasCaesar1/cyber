@@ -616,7 +616,9 @@ pub fn default_for(
     })
 }
 
-/// Removes session state not changed for [`KEEP_DAYS`] days. Passes over
+/// Removes session state not changed for [`KEEP_DAYS`] days, and what a
+/// write leaves behind: undo records over 90 days old and a crashed
+/// write's temporary files over a day old. Passes over
 /// folders and dotfiles (an atomic write's `.<name>.tmp`). Errors are
 /// ignored: this runs inside a hook.
 pub fn sweep(home: &Path, now: SystemTime) {
