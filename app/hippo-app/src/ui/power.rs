@@ -1,4 +1,5 @@
-//! The auto-keep switch: a `Toggle` drawn as a round power button with an On/Off capsule.
+//! The auto-keep switch: a `Toggle` drawn as a square power button with an On/Off capsule (square
+//! corners, as the console look has them).
 //! The caller chains `on_press` on the result, so the button and the capsule do the same.
 //!
 //! Fallback if Rune could not draw it (desktop.md): the kit's `Switch`.
@@ -31,7 +32,6 @@ pub fn auto_keep(t: &Tokens, on: bool) -> El {
         .key("auto-keep/button")
         .size(44.0, 44.0)
         .center()
-        .radius(22.0)
         .fill(fill)
         .border(1.0, if on { t.bright } else { t.edge_strong })
         .child(power_glyph(ink))
@@ -42,7 +42,6 @@ pub fn auto_keep(t: &Tokens, on: bool) -> El {
         .px(4.0)
         .gap(2.0)
         .center_y()
-        .radius(14.0)
         .border(1.0, t.edge_strong)
         .child(segment(t, "On", on))
         .child(segment(t, "Off", !on));
@@ -70,7 +69,6 @@ fn segment(t: &Tokens, label: &str, active: bool) -> El {
         .h(20.0)
         .px(8.0)
         .center()
-        .radius(10.0)
         .fill(fill)
         .child(text(label.to_uppercase()).font(ty::TITLE).color(ink))
 }

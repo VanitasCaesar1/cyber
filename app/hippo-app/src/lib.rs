@@ -119,6 +119,8 @@ pub struct State {
     /// The first read is taking longer than the delay, so skeletons show.
     pub skeleton: bool,
     pub ticks: u32,
+    /// Home's tab, and the map's placement, selection and camera.
+    pub home_view: home::HomeView,
 }
 
 impl Default for State {
@@ -150,6 +152,7 @@ impl Default for State {
             paused: false,
             skeleton: false,
             ticks: 0,
+            home_view: home::HomeView::default(),
         }
     }
 }
@@ -198,6 +201,7 @@ impl State {
         ));
         self.size = Some((Instant::now(), settings::dir_size(&self.home)));
         self.sync_editors();
+        self.sync_map();
     }
 
     /// Searches for what the field holds, in the background.
@@ -256,6 +260,18 @@ impl State {
         self.search.open = !self.search.open;
     }
 
+    /// Shows `section`. Opening Home from another section clears its tab, so it opens on NEEDS
+    /// YOU if anything needs the person and on THIS WEEK otherwise.
+    pub fn go(&mut self, section: Section) {
+        if section != self.section {
+            if section == Section::Home {
+                self.home_view.tab = None;
+                self.home_view.coverage_open = false;
+            }
+            self.section = section;
+        }
+    }
+
     /// A key the focused control left alone: ⌘K, ⌘R, ⌘1 to ⌘4 and ⌘, anywhere; the arrows in the sheet.
     fn key(&mut self, ev: &KeyEvent) -> bool {
         if ev.is_command('k') {
@@ -269,14 +285,17 @@ impl State {
         }
         for (i, section) in Section::ALL.iter().enumerate() {
             if ev.is_command(char::from(b'1' + i as u8)) {
-                self.section = *section;
+                self.go(*section);
                 self.search.open = false;
                 return true;
             }
         }
         if ev.is_command(',') {
-            self.section = Section::Settings;
+            self.go(Section::Settings);
             self.search.open = false;
+            return true;
+        }
+        if self.section == Section::Home && !self.search.open && self.home_key(ev) {
             return true;
         }
         if self.section == Section::Loadout && !self.search.open && self.confirm.is_none() {
@@ -360,8 +379,14 @@ impl State {
 
     /// One wake: take a landed read, expire "Copied", read again now and then. Whether
     /// anything changed, so an idle window draws nothing.
-    fn tick(&mut self, tx: &mut Tx) -> bool {
+    fn tick(&mut self, now: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
+        let (moved, wake) = self.advance_map(now);
+        changed |= moved;
+        if wake {
+            // A glide draws the map frame by frame: ask for the next frame, not a poll round.
+            tx.wake_after(Duration::from_millis(16));
+        }
         self.ticks = self.ticks.wrapping_add(1);
         if let Some(found) = self.search.loader.take() {
             // An answer to a query the field no longer holds is stale; keep what it has.
@@ -373,6 +398,7 @@ impl State {
         }
         if let Some(d) = self.loader.take() {
             self.data = Some(d);
+            self.sync_map();
             self.skeleton = false;
             // The editors look at their files again, so a change made elsewhere shows.
             self.sync_editors();
@@ -431,6 +457,15 @@ pub fn spec() -> AppSpec<State> {
         // shows what the window would (a scratch home, never the real one, in CI and in checks).
         scenes: &[
             ("home", |s| {
+                s.section = Section::Home;
+                s.load_now();
+            }),
+            // Home on each bottom tab, and at the window's least size (the script sets the size).
+            ("home-needs", |s| home_tab_scene(s, home::Tab::NeedsYou)),
+            ("home-week", |s| home_tab_scene(s, home::Tab::ThisWeek)),
+            ("home-start", |s| home_tab_scene(s, home::Tab::StartBlock)),
+            ("home-hooks", |s| home_tab_scene(s, home::Tab::Hooks)),
+            ("home-small", |s| {
                 s.section = Section::Home;
                 s.load_now();
             }),
@@ -533,9 +568,16 @@ pub fn spec() -> AppSpec<State> {
         ],
         setup: Some(|s: &mut State, waker| s.start(waker)),
         on_key: Some(|s: &mut State, ev: &KeyEvent, _: &mut Tx| s.key(ev)),
-        poll: Some(|s: &mut State, _, tx: &mut Tx| s.tick(tx)),
+        poll: Some(|s: &mut State, now, tx: &mut Tx| s.tick(now, tx)),
         ..AppSpec::new("Cyber", tokens::space::WINDOW, State::default, view)
     }
+}
+
+/// Home with `tab` chosen.
+fn home_tab_scene(s: &mut State, tab: home::Tab) {
+    s.section = Section::Home;
+    s.load_now();
+    s.home_view.tab = Some(tab);
 }
 
 /// A Loadout scene: the chips folder read, `chip` on show, and a person present, since a render

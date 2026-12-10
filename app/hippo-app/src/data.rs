@@ -74,10 +74,14 @@ pub struct Status {
     pub fix: Option<Fix>,
 }
 
-/// One repository card.
+/// One repository: a block on Home's map. A repository is identified by its name and key
+/// (`coverage.rs` keeps two folders of one name apart by key).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Repository {
     pub name: String,
+    /// What keeps two repositories of one name apart: a remote, or the folder's path. None when
+    /// the report gave none.
+    pub key: Option<String>,
     /// Eligible sessions in the window.
     pub sessions: usize,
     /// Of those, how many got their memory.
@@ -308,6 +312,7 @@ impl Inputs<'_> {
             .filter(|r| r.rate.eligible > 0)
             .map(|r| Repository {
                 name: r.name.clone(),
+                key: r.key.clone(),
                 sessions: r.rate.eligible,
                 covered: r.rate.covered,
             })
@@ -867,6 +872,26 @@ mod tests {
         assert_eq!(d.repositories.len(), 1);
         assert_eq!(d.repositories_seen, 1);
         assert_eq!(d.repositories[0].name, "acme/api");
+    }
+
+    #[test]
+    fn two_folders_of_one_name_stay_apart_by_key() {
+        let mut cov = measured(5, 5);
+        cov.by_repository = vec![
+            RepositoryRate {
+                name: "web".to_owned(),
+                key: Some("/code/a/web".to_owned()),
+                rate: Rate::of(3, 3),
+            },
+            RepositoryRate {
+                name: "web".to_owned(),
+                key: Some("/code/b/web".to_owned()),
+                rate: Rate::of(2, 2),
+            },
+        ];
+        let d = inputs(&cov, datetime!(2026-12-09 12:00 UTC)).build();
+        let keys: Vec<_> = d.repositories.iter().map(|r| r.key.as_deref()).collect();
+        assert_eq!(keys, [Some("/code/a/web"), Some("/code/b/web")]);
     }
 
     #[test]

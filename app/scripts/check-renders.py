@@ -14,6 +14,8 @@ import zlib
 from pathlib import Path
 
 WINDOW = (1100, 720)
+# Home's collapsed layout is rendered at the window's least size (880 by 600).
+SMALL = (880, 600)
 
 
 def png_size(data):
@@ -51,7 +53,8 @@ def main():
     for png in pngs:
         data = png.read_bytes()
         size = png_size(data)
-        if size != (WINDOW[0] * scale, WINDOW[1] * scale):
+        want = SMALL if png.name.startswith("home-small") else WINDOW
+        if size != (want[0] * scale, want[1] * scale):
             problems.append(f"{png.name}: size {size}")
         if distinct_colours(data) < 8:
             problems.append(f"{png.name}: looks blank")
