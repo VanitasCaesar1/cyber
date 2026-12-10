@@ -53,8 +53,8 @@
 //! The default chip (same design): while `chip_defaults` has an entry or
 //! `CYBER_CHIP` is set, the first prompt of a session with a real id (no
 //! state yet) settles its chip state whatever it brings, and one that names
-//! no chip gets the session's default; a start with source `resume` and no
-//! state settles it as `resumed`. With no default set, nothing differs.
+//! no chip gets the session's default; a start whose source isn't `startup`
+//! or `clear` and that finds no state settles it as `resumed`. With no default set, nothing differs.
 
 use std::io::{self, Read, Write};
 use std::panic::{self, AssertUnwindSafe};
@@ -1354,7 +1354,11 @@ impl Run<'_> {
     /// A start that restores the session's chip: one whose `source` is in
     /// `sources`, from a top-level session, with chips on and a chip the
     /// state names. The state is kept as it is, whatever the file now is.
-    /// The path's printer for the run, and the chip to add after its block.
+    /// A default applies only at a session's real start (`startup` or
+    /// `clear`), so a start with any other source (`resume`, `compact`, a
+    /// fork, one this hippo doesn't know) that finds no state settles it as
+    /// `resumed` while a default is set. The path's printer for the run,
+    /// and the chip to add after its block.
     fn restore(
         &self,
         d: &mut Draft,
@@ -1363,27 +1367,23 @@ impl Run<'_> {
         event: &'static str,
     ) -> (Printer, Option<ChipOut>) {
         let home = &self.cfg.home;
-        let wanted = d
-            .run
-            .source
-            .as_deref()
-            .is_some_and(|source| sources.contains(&source));
-        if !wanted || is_subagent(self.input) || !chips::on(home) {
+        let source = d.run.source.as_deref();
+        let wanted = source.is_some_and(|source| sources.contains(&source));
+        let continued = source.is_some_and(|source| !matches!(source, "startup" | "clear"));
+        if !(wanted || continued) || is_subagent(self.input) || !chips::on(home) {
             return (printer, None);
         }
         let Some(had) = chips::State::load(home, &d.run.session) else {
-            // A resumed session from before the default, or copied into a
-            // new id: it gets no default at its next prompt.
-            if d.run.source.as_deref() == Some("resume")
-                && d.run.id_source != IdSource::Generated
-                && self.defaults().set()
-            {
+            // A session from before the default, or copied into a new id: it
+            // gets no default at its next prompt.
+            if continued && d.run.id_source != IdSource::Generated && self.defaults().set() {
                 d.chip_state = Some(settled(chips::Via::Resumed, None));
             }
             return (printer, None);
         };
-        // A session settled with no chip has none to give back.
-        let Some(name) = had.chip else {
+        // A session settled with no chip has none to give back, and a start
+        // that restores nothing gives nothing.
+        let Some(name) = had.chip.filter(|_| wanted) else {
             return (printer, None);
         };
         let chip = match chips::read(home, &name) {

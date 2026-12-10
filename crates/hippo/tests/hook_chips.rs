@@ -1323,3 +1323,53 @@ fn with_no_chips_folder_a_default_changes_nothing() {
         assert!(line.get("chip").is_none() && line.get("chip_via").is_none());
     }
 }
+
+#[test]
+fn a_start_that_continues_a_session_settles_it_so_no_default_arrives_partway() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    // Begun with no default, which then gets set: a compaction settles it.
+    w.start("t1", "startup");
+    w.prompt("t1", "make it");
+    w.defaults(r#"["profile:default=craft"]"#);
+    let out = w.start("t1", "compact");
+    assert!(
+        out.starts_with("# Start here") && !out.contains("hippo chip"),
+        "{out}"
+    );
+    assert_eq!(w.state("t1").unwrap()["via"], "resumed");
+    assert!(!w.prompt("t1", "next").contains("hippo chip"));
+    assert_eq!(w.last()["chip_via"], Value::Null);
+    // A source this hippo doesn't know (Claude Code's --fork-session, or a
+    // newer one) settles the same way; so does Codex's fork.
+    w.start("t2", "something-new");
+    assert_eq!(w.state("t2").unwrap()["via"], "resumed");
+    assert!(!w.prompt("t2", "next").contains("hippo chip"));
+    w.codex(
+        "session-start",
+        json!({"session_id": "t3", "source": "fork"}),
+    );
+    assert_eq!(w.state("codex-t3").unwrap()["via"], "resumed");
+    let out = w.codex("prompt", json!({"session_id": "t3", "prompt": "next"}));
+    assert!(!out.contains("hippo chip"), "{out}");
+    // A real start, `startup` or `clear`, settles nothing and gets the default.
+    for (id, source) in [("t4", "startup"), ("t5", "clear")] {
+        w.start(id, source);
+        assert_eq!(w.state(id), None, "{source}");
+        assert!(
+            w.prompt(id, "hello").contains("hippo chip: craft"),
+            "{source}"
+        );
+    }
+    // A fork keeps a chip the state already holds, and restores only on
+    // the sources that restore.
+    let out = w.start("t4", "something-new");
+    assert!(!out.contains("hippo chip"), "{out}");
+    assert_eq!(w.state("t4").unwrap()["chip"], "craft");
+    // With no default set, no start leaves a state.
+    let w2 = World::new();
+    w2.chip("craft", CRAFT);
+    w2.start("t6", "compact");
+    w2.start("t6", "something-new");
+    assert_eq!(w2.state("t6"), None);
+}

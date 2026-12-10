@@ -243,7 +243,7 @@ A prompt run checks, in order: the sub-agent check (an input carrying `agent_id`
 **Amended 2026-12-10: a first prompt where a default chip applies** ([chips.md](chips.md#the-default-chip), the Scorecard's PR 2). While a default is set (an entry in `chip_defaults`, or `CYBER_CHIP` in the agent's environment) and the chips folder exists:
 
 *   **A prompt with no chip line reads the session's chip state** and goes on only if there is none: a session's first prompt. That prompt takes the prompt claim, as a chip line's does, before the default is resolved, in any scope, and logs `prompt`, `delivered` and `chip`/`chip_via` (`default`, or the miss), and writes the state. The row for a prompt outside a served workspace holds for a later prompt, and for a first prompt to which no default applies (it settles the state, `via: none`, and prints today's output).
-*   **A start with `source` `resume` and no state** settles the state as `resumed` and prints today's block, so the session gets no default at its next prompt.
+*   **A start with any `source` but `startup` or `clear` (`resume`, `compact`, a fork) and no state** settles the state as `resumed` and prints today's block, so the session gets no default at its next prompt.
 
 With no default set, a prompt with no chip line costs what it did, and nothing else changes.
 

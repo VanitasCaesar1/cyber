@@ -217,8 +217,10 @@ codex_default_checks() {
   # A fork: record the source its start carries (a fork has a new id).
   thread=$(sed -n 's/.*"thread_id":"\([^"]*\)".*/\1/p' "$scratch/codex-before.jsonl" | head -1)
   [ -n "$thread" ] || fail "no thread id in Codex's JSON output"
-  set_defaults none
+  rows=$(marker_rows "$log")
   codex_prompt "$scratch/codex-fork.jsonl" "Forked." fork "$thread"
+  [ "$(marker_rows "$log")" -eq "$rows" ] || fail "a Codex fork got the default chip"
+  [ "$(hook_count "$is_default")" -eq 2 ] || fail "a Codex fork logged a default pick"
   node -e '
     const fs = require("fs"), path = require("path")
     const dir = path.join(process.env.HIPPO_HOME, "logs")
