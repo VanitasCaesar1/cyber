@@ -1,6 +1,6 @@
 # The Scorecard's method
 
-This file fixes how the [Scorecard](../designs/scorecard.md) is judged: who is compared, what is counted, the rule, the labelling and the checks. It is merged before the holdout is first turned on and before any data exists, so the verdict is read against rules written first. It adds no choice of its own: every number and rule here is copied from the design, which says why each is what it is.
+This file fixes how the [Scorecard](../designs/scorecard.md) is judged: who is compared, what is counted, the rule, the labelling and the checks. It is merged before the holdout is first turned on and before any data exists, so the verdict is read against rules written first. Every number and rule here is copied from the design, which says why each is what it is, except the settings the design leaves open; those are listed together in [Settings the design leaves open](#settings-the-design-leaves-open).
 
 The question: do chips cut the corrections a person makes? The measurement is concurrent: while `scorecard_holdout` is on, one default pick in two on Claude Code and Codex is given the base and a one-line note instead of its chip, and the two arms are compared over the same weeks.
 
@@ -123,7 +123,20 @@ Fixed now, copied word for word from [scorecard.md](../designs/scorecard.md#the-
 *   **If it fails,** the verdict is "not decided" (rule, item 4). The counter may then be fixed once, with a test per kind of miscount, and the whole window recounted with the fixed counter and a fresh sample; never during the window.
 *   **Published:** only the shares and counts, never the text.
 
-**The seed:** *to be set by the maintainer in this file before this pull request merges.* It names both the drawing of the sample and the resampling of the balance check. The sample is the same for the same seed.
+**The seed, the drawing and the resampling** are in [Settings the design leaves open](#settings-the-design-leaves-open). The sample is the same for the same seed.
+
+## Settings the design leaves open
+
+The maintainer can change any of these until the window opens, which is when this file is fixed.
+
+1.  **The labelling seed** is **20261210**. It seeds both the drawing of the sample and the resampling of the balance check.
+2.  **Drawing the sample.** Per arm, sessions are drawn uniformly at random without replacement, with the seed, from the compared sessions with at least one counted correction. All of a drawn session's counted corrections are labelled. Drawing stops when the arm reaches at least 60 counted corrections. Then 40 sessions with no counted correction (and at least one turn on the person's side of the session) are drawn the same way.
+3.  **Resampling.** The balance check uses 10,000 bootstrap resamples by session, within each arm, with the seed. The 97.5% interval is the 1.25th to the 98.75th percentile of the resampled differences.
+4.  **The pooled SE** is the design's: SE = √(σ²/μ² × (1/n₁ + 1/n₀)), with μ and σ² the mean and the sample variance (denominator n − 1) of the outcome over the pooled compared sessions of both arms, and n₁ and n₀ the compared sessions in the chip and holdout arms. It uses no per-arm mean or variance, so the weekly checks show no number that reveals which arm is ahead ([Blinding](#blinding)). With equal arms, 1/n₁ + 1/n₀ = 2/n, which is the planning arithmetic above (σ²/μ² × 2/n). The SE is the same at the weekly checks and in the report.
+5.  **The 80% interval** of the ratio is exp(ln ratio ± 1.2816 × SE), with that SE. At SE = 0.1741 around a ratio of 1 it reaches down to exp(−0.2231) = 0.80, as the rule says. **The precision-adjusted ratio**, reported only and deciding nothing, is (m_c × p_c) / (m_h × p_h), where m is each arm's mean outcome and p is each arm's labelled precision (the share of its counted corrections labelled real).
+6.  **A stated technical reason** (rule, item 4) for turning the holdout off and on again is a hippo defect or a data-loss fix, recorded in [`installs.md`](installs.md) with a link to its issue or pull request. It is never a reason drawn from the arms' results.
+7.  **Days and weeks.** Days are UTC days. Weeks are ISO weeks, Monday 00:00 UTC to Sunday 24:00 UTC.
+8.  **Amendment.** Once a window opens, this file is never edited. A re-run window ([the rule](#the-rule), item 4) gets a new file, `scorecard-method-2.md`, merged before that window opens.
 
 ## Blinding
 
