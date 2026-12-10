@@ -92,7 +92,8 @@
 # alone (the CLI stamps "now").
 # The multi-day sessions are the fixture records, copied verbatim.
 #
-# HIPPO_BIN names the hippo binary (default: hippo on PATH).
+# HIPPO_BIN names the hippo binary (default: hippo on PATH). HIPPO_DEMO_REPOS=<n> makes a small
+# home with exactly <n> repositories instead (see below).
 set -eu
 
 usage() {
@@ -170,6 +171,66 @@ transcript_roots = ["$transcripts"]
 model_command = ["$model", "--system-prompt", "{system_prompt}"]
 reviewer_command_override = ["env", "HIPPO_STUB_REVIEW=1", "$model", "--system-prompt", "{system_prompt}"]
 CFG
+
+# HIPPO_DEMO_REPOS=<n> (1 to 20) makes a small home for the app's Home map in place of the whole
+# demo: exactly <n> made-up repositories, the first "tern-web", each with a few sessions in the
+# last three days, so a repository's block is as tall as its sessions. Most sessions got their
+# memory; every third repository has one that did not (a red ring on its block). It has no
+# workspace content, lessons, notes or other panels: the app's renders use it for a home with one
+# repository and one with fourteen. It exits when it is done.
+if [ -n "${HIPPO_DEMO_REPOS:-}" ]; then
+  repos=$HIPPO_DEMO_REPOS
+  case $repos in
+    '' | *[!0-9]*) echo "demo-home.sh: HIPPO_DEMO_REPOS must be a number from 1 to 20" >&2; exit 2 ;;
+  esac
+  [ "$repos" -ge 1 ] && [ "$repos" -le 20 ] || {
+    echo "demo-home.sh: HIPPO_DEMO_REPOS must be a number from 1 to 20" >&2
+    exit 2
+  }
+  names="tern-web atlas harbor lumen quill ember fjord gantry helix iris juno kiln loom mosaic nova opal prism quartz reef sable"
+  counts="22 16 12 9 8 6 5 4 3 3 2 2 1 1 1 1 1 1 1 1"
+  profile=$dir/profiles/.claude
+  mkdir -p "$profile/projects"
+  sed -i '' -e "s|^transcript_roots = .*|transcript_roots = [\"$transcripts\", \"$profile/projects\"]|" "$home/config.toml"
+  mins() { date -u -v-"$1"M +%Y-%m-%dT%H:%M:%SZ; }
+  k=0
+  for name in $names; do
+    [ "$k" -lt "$repos" ] || break
+    count=$(echo "$counts" | cut -d' ' -f$((k + 1)))
+    mkdir -p "$profile/projects/-$name"
+    j=0
+    while [ "$j" -lt "$count" ]; do
+      # Every third repository, from the second, has a miss: its first session has no start line.
+      id=demo-r$k-$j
+      if [ "$j" -eq 0 ] && [ $((k % 3)) -eq 1 ] && [ "$count" -ge 2 ]; then id=demo-rm$k-$j; fi
+      at=$((90 + (k * 131 + j * 47) % 4000))
+      {
+        printf '{"type":"user","sessionId":"%s","timestamp":"%s","cwd":"%s","entrypoint":"cli","message":{"role":"user","content":"Run the tests and tell me what failed."}}\n' "$id" "$(mins $((at + 2)))" "$dir/projects/$name"
+        printf '{"type":"assistant","sessionId":"%s","timestamp":"%s","cwd":"%s","message":{"role":"assistant","content":[{"type":"text","text":"All tests pass."}]}}\n' "$id" "$(mins "$at")" "$dir/projects/$name"
+      } >"$profile/projects/-$name/$id.jsonl"
+      j=$((j + 1))
+    done
+    k=$((k + 1))
+  done
+  hippo ingest >/dev/null
+  # The hook log, as the whole demo makes it: a first line three days ago opens the report's
+  # window, and every session but the misses has a start line that delivered a minute ago.
+  mkdir -p "$home/logs"
+  hook_line() {
+    printf '{"v":1,"at":"%s","agent":"claude-code","profile":"default","session":"%s","id_source":"input","event":"start","source":"startup","scope":{"kind":"workspace"},"outcome":"%s","rules":[],"notes":[],"bytes":0,"ms":12}\n' \
+      "$(date -u -v-"$2"M +%Y-%m-%dT%H:%M:%S.000Z)" "$1" "$3" >>"$home/logs/hooks-$(date -u -v-"$2"M +%Y-%m).jsonl"
+  }
+  hook_line demo-opened 4320 empty
+  for file in "$profile"/projects/*/*.jsonl; do
+    id=$(basename "$file" .jsonl)
+    case $id in demo-rm*) continue ;; esac
+    hook_line "$id" 1 delivered
+  done
+  echo
+  echo "seeded $dir ($repos repositor$([ "$repos" -eq 1 ] && echo y || echo ies))"
+  echo "  HIPPO_HOME=$home"
+  exit 0
+fi
 
 # Eight declared sessions over 1 to 7 November 2026 (fixture records; their
 # notes_touched make the verify pass take the notes the stub corrects).
