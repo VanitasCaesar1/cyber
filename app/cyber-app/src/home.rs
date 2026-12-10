@@ -1441,10 +1441,11 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: b
                 .w(map::COVERAGE_W)
                 .gap(space::M)
                 .child(field(FIELD_H))
-                .child(details),
+                .child(details)
+                .children(keyed.then_some(key_line)),
         );
     }
-    stack.children(keyed.then_some(key_line))
+    stack
 }
 
 const DOT: f32 = 4.0;
