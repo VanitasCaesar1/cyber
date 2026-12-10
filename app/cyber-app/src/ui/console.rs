@@ -671,20 +671,28 @@ pub fn tab_list<S: 'static>(
                 })
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .a11y_hidden();
+                // The outline follows the cut: a square border would run its top and right
+                // edges on past the diagonal, into the corner the cut leaves open.
                 let edge = t.edge_strong;
-                let diagonal = canvas_with(move |[w, _], _| {
+                let outline = canvas_with(move |[w, h], _| {
                     let c = space::TAB_CUT;
-                    Shape::new().line([w - c, 0.5], [w - 0.5, c], 1.0, LineCap::Butt, edge)
+                    let (l, r, top, bot) = (0.5, w - 0.5, 0.5, h - 0.5);
+                    let butt = LineCap::Butt;
+                    Shape::new()
+                        .line([0.0, top], [w - c, top], 1.0, butt, edge)
+                        .line([w - c, top], [r, c], 1.0, butt, edge)
+                        .line([r, c], [r, h], 1.0, butt, edge)
+                        .line([w, bot], [0.0, bot], 1.0, butt, edge)
+                        .line([l, h], [l, 0.0], 1.0, butt, edge)
                 })
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .a11y_hidden();
                 tab.h(height)
-                    .border(1.0, t.edge_strong)
                     .fill(if sel { t.frame } else { Color::TRANSPARENT })
                     .hover_fill(t.raised)
-                    .press_border(t.text)
+                    .press_fill(t.edge)
                     .child(cut)
-                    .child(diagonal)
+                    .child(outline)
             }
         };
         if sel {

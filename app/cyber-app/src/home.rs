@@ -1083,7 +1083,9 @@ fn status_card(t: &Tokens, s: &State, d: &HomeData) -> Status {
 // ---------------------------------------------------------------- coverage
 
 fn coverage_panel(t: &Tokens, s: &State, d: &HomeData, collapsed: bool) -> El {
-    let lead = |dot: f32, gap: f32| match d.percent {
+    // The words beside the numeral: the whole sentence in the open card; in the 36-point bar,
+    // where the sentence would wrap to two lines, the short form on one.
+    let lead = |dot: f32, gap: f32, words: &str| match d.percent {
         Some(p) => row()
             .key("home/lead")
             .role("group")
@@ -1098,7 +1100,7 @@ fn coverage_panel(t: &Tokens, s: &State, d: &HomeData, collapsed: bool) -> El {
                 t.bright,
             ))
             .child(
-                text("OF SESSIONS GOT THEIR MEMORY")
+                text(words.to_owned())
                     .font(ty::TITLE)
                     .color(t.muted)
                     .a11y_hidden()
@@ -1159,7 +1161,7 @@ fn coverage_panel(t: &Tokens, s: &State, d: &HomeData, collapsed: bool) -> El {
         return at(console::floating_card(t)
             .key("home/coverage")
             .gap(12.0)
-            .child(lead(4.0, 2.0))
+            .child(lead(4.0, 2.0, "OF SESSIONS GOT THEIR MEMORY"))
             .child(field(96.0))
             .child(details));
     }
@@ -1189,7 +1191,13 @@ fn coverage_panel(t: &Tokens, s: &State, d: &HomeData, collapsed: bool) -> El {
                 .w_full()
                 .gap(10.0)
                 .center_y()
-                .child(lead(2.0, 1.0).grow(1.0).min_w(0.0))
+                // 2.75-point dots a 0.75 gap apart: 24 points tall, the bar less its padding, so
+                // the numeral reads at a glance and its unlit dots don't crowd the lit ones.
+                .child(
+                    lead(2.75, 0.75, "SESSIONS WITH MEMORY")
+                        .grow(1.0)
+                        .min_w(0.0),
+                )
                 .child(show),
         );
     let mut stack = col().gap(12.0).child(at_width(bar));
