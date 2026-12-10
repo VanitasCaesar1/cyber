@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-hippo",
   "version": "0.9.0",
-  "description": "hippo for DeepSeek Harness (dsh): hippo's start block in each new session, and tools to search past agent sessions and show a day's work.",
+  "description": "Cyber for DeepSeek Harness (dsh): Cyber's start block in each new session, and tools to search past agent sessions and show a day's work.",
   "keywords": [
     "dsh-plugin",
     "deepseek-harness",
