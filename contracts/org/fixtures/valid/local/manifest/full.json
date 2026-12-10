@@ -1,5 +1,5 @@
 {
-  "protocol": "HIPPO_V1",
+  "protocol": "CYBER_V1",
   "api": 1,
   "stream": "team:platform",
   "seq": 21,
@@ -8,7 +8,7 @@
     {
       "kind": "file",
       "record": {
-        "protocol": "HIPPO_V1",
+        "protocol": "CYBER_V1",
         "id": "01J000000000000000000000F1",
         "brain": "team:platform",
         "seq": 2,
@@ -18,7 +18,7 @@
         "author": "01J00000000000000000000051",
         "via": "cli",
         "drafted_by": "person",
-        "hippo_version": "0.9.0",
+        "cyber_version": "0.9.0",
         "path": "specs/launch.pdf",
         "deleted": false,
         "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
@@ -31,7 +31,7 @@
     {
       "kind": "note",
       "record": {
-        "protocol": "HIPPO_V1",
+        "protocol": "CYBER_V1",
         "id": "01J000000000000000000000N1",
         "brain": "team:platform",
         "seq": 1,
@@ -41,7 +41,7 @@
         "author": "01J00000000000000000000051",
         "via": "cli",
         "drafted_by": "person",
-        "hippo_version": "0.9.0",
+        "cyber_version": "0.9.0",
         "path": "webhooks/retries.md",
         "deleted": false,
         "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -52,7 +52,7 @@
     {
       "kind": "note",
       "record": {
-        "protocol": "HIPPO_V1",
+        "protocol": "CYBER_V1",
         "id": "01J000000000000000000000N3",
         "brain": "team:platform",
         "seq": 9,
@@ -62,7 +62,7 @@
         "author": "01J000000000000000000000D1",
         "via": "hub",
         "drafted_by": "person",
-        "hippo_version": "hub-0.1.0",
+        "cyber_version": "hub-0.1.0",
         "path": "leaked.md",
         "deleted": false,
         "purged": {
@@ -75,7 +75,7 @@
     {
       "kind": "proposal",
       "record": {
-        "protocol": "HIPPO_V1",
+        "protocol": "CYBER_V1",
         "id": "01J000000000000000000000P1",
         "brain": "team:platform",
         "seq": 11,
@@ -85,7 +85,7 @@
         "author": "01J00000000000000000000051",
         "via": "cli",
         "drafted_by": "person",
-        "hippo_version": "0.9.0",
+        "cyber_version": "0.9.0",
         "plan_id": "01J000000000000000000000N2",
         "plan_base_version": 3,
         "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -97,7 +97,7 @@
     {
       "kind": "rule",
       "record": {
-        "protocol": "HIPPO_V1",
+        "protocol": "CYBER_V1",
         "id": "01J000000000000000000000Q1",
         "brain": "team:platform",
         "seq": 20,
@@ -107,7 +107,7 @@
         "author": "01J00000000000000000000051",
         "via": "cli",
         "drafted_by": "person",
-        "hippo_version": "0.9.0",
+        "cyber_version": "0.9.0",
         "title": "Previews use staging",
         "rule": "Previews run against staging, never production.",
         "terms": [

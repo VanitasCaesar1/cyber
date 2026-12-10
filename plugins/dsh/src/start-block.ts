@@ -1,6 +1,6 @@
 /**
- * The start block: hippo's required context, given to a new session when
- * `hippo hook session-start` says it should have one, and again after a
+ * The start block: cyber's required context, given to a new session when
+ * `cyber hook session-start` says it should have one, and again after a
  * compaction hides it, as Claude Code's SessionStart hook fires again
  * after /compact.
  */
@@ -11,10 +11,10 @@ import { homedir } from 'node:os'
 import { sep } from 'node:path'
 import type { Config } from './config.ts'
 import type { Context, PreStepDecision, ProjectionHandle, Session, SessionEvent, UserMessage } from './dsh.ts'
-import { HippoError, runHippo } from './hippo.ts'
+import { CyberError, runCyber } from './cyber.ts'
 
 /** The `source.kind` of the start block's message. */
-export const SOURCE_KIND = 'hippo-start'
+export const SOURCE_KIND = 'cyber-start'
 
 /**
  * What a session's log says about the start block: the log position of the
@@ -33,11 +33,11 @@ function isState(value: unknown): value is StartState {
 }
 
 export const projection = {
-  key: 'hippoStart',
+  key: 'cyberStart',
   stateVersion: 1,
   stateSchema: {
     parse(value: unknown): StartState {
-      if (!isState(value)) throw new TypeError('hippoStart state must be { seq, hidden }')
+      if (!isState(value)) throw new TypeError('cyberStart state must be { seq, hidden }')
       return value
     },
   },
@@ -56,11 +56,11 @@ export const projection = {
 }
 
 /**
- * The block hippo gives a session in `cwd`, or `undefined` when there is
- * none. `hippo hook session-start --agent dsh` decides: it reads the
+ * The block cyber gives a session in `cwd`, or `undefined` when there is
+ * none. `cyber hook session-start --agent dsh` decides: it reads the
  * session's `session_id` and `cwd` (sent as they are, so a folder that is
  * gone still reaches it) on standard input, and prints the block or nothing.
- * A hippo too old to know `--agent dsh` is asked the old way, through
+ * A cyber too old to know `--agent dsh` is asked the old way, through
  * `config show` and `context`; `onOld` is told once per run of that.
  */
 export async function startBlock(
@@ -71,7 +71,7 @@ export async function startBlock(
   onOld?: () => void,
 ): Promise<string | undefined> {
   try {
-    const block = await runHippo(['hook', 'session-start', '--agent', 'dsh'], {
+    const block = await runCyber(['hook', 'session-start', '--agent', 'dsh'], {
       command: config.command,
       cwd: homedir(),
       timeoutMs: config.timeoutMs,
@@ -80,24 +80,24 @@ export async function startBlock(
     })
     return block.trim() === '' ? undefined : block
   } catch (error) {
-    if (!(error instanceof HippoError) || !OLD_HIPPO.test(error.message.replace(ANSI, ''))) throw error
+    if (!(error instanceof CyberError) || !OLD_CYBER.test(error.message.replace(ANSI, ''))) throw error
     onOld?.()
     return oldStartBlock(cwd, config, signal)
   }
 }
 
 /**
- * Clap's refusal of `--agent dsh` by a hippo that does not know it:
+ * Clap's refusal of `--agent dsh` by a cyber that does not know it:
  * `invalid value 'dsh'` from 0.4.0 on, where `--agent` is a value list,
  * and `unexpected argument '--agent'` before, where the hook had none.
  * Colour codes, which clap writes when colour is forced, are removed first.
  */
-const OLD_HIPPO = /invalid value 'dsh'|unexpected argument '--agent'/
+const OLD_CYBER = /invalid value 'dsh'|unexpected argument '--agent'/
 const ANSI = /\x1b\[[0-9;]*m/g
 
-/** The block as an older hippo gives it: the workspace's required context for a folder inside it. */
+/** The block as an older cyber gives it: the workspace's required context for a folder inside it. */
 async function oldStartBlock(cwd: string, config: Config, signal?: AbortSignal): Promise<string | undefined> {
-  const run = (args: string[], dir: string) => runHippo(args, { command: config.command, cwd: dir, timeoutMs: config.timeoutMs, signal })
+  const run = (args: string[], dir: string) => runCyber(args, { command: config.command, cwd: dir, timeoutMs: config.timeoutMs, signal })
   const shown = JSON.parse(await run(['config', 'show', '--json'], homedir())) as { workspace?: unknown }
   if (typeof shown.workspace !== 'string' || shown.workspace === '') return undefined
   // A directory that is not on this machine (an SSH workspace) is outside.
@@ -116,7 +116,7 @@ export function inside(dir: string, root: string): boolean {
 export function startMessage(block: string): UserMessage {
   const safe = block.replaceAll('</system-reminder>', '<\\/system-reminder>')
   const text = '<system-reminder>\n'
-    + "hippo's start block:\n\n"
+    + "cyber's start block:\n\n"
     + `${safe.trimEnd()}\n`
     + '</system-reminder>'
   return deepFreeze({
@@ -140,7 +140,7 @@ function deepFreeze<T>(value: T): T {
  * the turn's messages when the session should have it and does not.
  */
 export function addStartBlock(ctx: Context, config: Config, handle: Promise<ProjectionHandle<StartState>>): void {
-  // For each session, the `hidden` count this process last decided at: hippo
+  // For each session, the `hidden` count this process last decided at: cyber
   // is asked once per session, and again only after a compaction hides the block.
   const decided = new WeakMap<Session, number>()
   let warnedMissing = false
@@ -148,7 +148,7 @@ export function addStartBlock(ctx: Context, config: Config, handle: Promise<Proj
   const onOld = () => {
     if (warnedOld) return
     warnedOld = true
-    ctx.logger.warn('hippo: this hippo is older than the plugin and does not know `hook session-start --agent dsh`; the plugin asks it the old way. Update hippo.')
+    ctx.logger.warn('cyber: this cyber is older than the plugin and does not know `hook session-start --agent dsh`; the plugin asks it the old way. Update cyber.')
   }
   ctx.on('agent/pre-step', async ({ agent, step, signal }, next): Promise<PreStepDecision> => {
     const states = await handle
@@ -168,10 +168,10 @@ export function addStartBlock(ctx: Context, config: Config, handle: Promise<Proj
         decided.delete(session)
         return decision
       }
-      const missing = error instanceof HippoError && error.reason === 'missing'
+      const missing = error instanceof CyberError && error.reason === 'missing'
       if (!missing || !warnedMissing) {
-        const why = error instanceof HippoError ? error.message : `unexpected: ${String(error)}`
-        ctx.logger.warn(`hippo: no start block for this session: ${why}`)
+        const why = error instanceof CyberError ? error.message : `unexpected: ${String(error)}`
+        ctx.logger.warn(`cyber: no start block for this session: ${why}`)
       }
       warnedMissing ||= missing
       return decision

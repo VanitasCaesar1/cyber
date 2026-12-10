@@ -1,0 +1,29 @@
+[package]
+name = "cyber-bench"
+description = "Deterministic synthetic transcript history for cyber's benchmarks and guards"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "cyber-bench"
+path = "src/main.rs"
+
+[dependencies]
+rusqlite.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+walkdir.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+
+[dev-dependencies]
+cyber-core.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

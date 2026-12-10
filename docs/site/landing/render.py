@@ -12,7 +12,7 @@ no npm. This script feeds it and checks it:
 
 gen.json holds what the page takes from the rest of the repository:
   agents    brand/agents/<stem>.svg, kept to viewBox, fill and fill-rule
-  mark      the Cyber mark, from brand/hippo-mark.svg
+  mark      the Cyber mark, from brand/cyber-mark.svg
   receipt   the revert receipt in capture.txt
 
   version   the release, from Cargo.toml, so a version bump leaves gen.json
@@ -58,7 +58,7 @@ AGENTS = ["claude-code", "codex", "gemini-cli", "deepseek", "cursor", "opencode"
 
 
 def data():
-    mark = (root / "brand/hippo-mark.svg").read_text().strip()
+    mark = (root / "brand/cyber-mark.svg").read_text().strip()
     mpath = re.search(r'<path d="([^"]+)"', mark).group(1)
     mark_svg = (
         '<svg class="mark" viewBox="6 6 52 52" fill="currentColor" aria-hidden="true" '

@@ -9,7 +9,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { Ag, Cmd, Dot, P, Reveal, V, useFrame, useMounted } from '../lib';
 import { AppCard } from './Features';
 
-// The agents `cyber setup` writes hooks for (crates/hippo/src/cmd/setup.rs,
+// The agents `cyber setup` writes hooks for (crates/cyber/src/cmd/setup.rs,
 // `hooks install --all`). OpenCode and DeepSeek Harness use their plugins.
 const HOOKED: [string, string][] = [['claude-code', 'Claude Code'], ['codex', 'Codex'], ['gemini-cli', 'Gemini CLI'], ['cursor', 'Cursor']];
 
@@ -41,7 +41,7 @@ function Sched() {
 }
 
 const STEPS = [
-  { n: 'Install', h: 'One line installs it.', p: <>The script checks the release’s SHA‑256 and installs into <code>~/.local/bin</code>, without sudo. macOS or Linux.</>, cmd: <><P />curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/hippo/main/install.sh | sh</>, id: 'cmd-s1', viz: <Sha /> },
+  { n: 'Install', h: 'One line installs it.', p: <>The script checks the release’s SHA‑256 and installs into <code>~/.local/bin</code>, without sudo. macOS or Linux.</>, cmd: <><P />curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/cyber/main/install.sh | sh</>, id: 'cmd-s1', viz: <Sha /> },
   { n: 'Set up', h: 'One command in your project.', p: <>Makes the notes folder, adds hooks to the agents it finds, and runs the first index.</>, cmd: <><P />cyber setup --yes</>, id: 'cmd-s2', viz: <Hooks /> },
   { n: 'Schedule', h: 'Then it runs on its own.', p: <>Indexes every 10&nbsp;minutes and runs the night pass at 03:30, when the day’s sessions are in.</>, cmd: <><P />cyber schedule install</>, id: 'cmd-s3', viz: <Sched /> },
 ];
@@ -49,19 +49,19 @@ const STEPS = [
 const WAYS = [
   {
     id: 'claude', name: 'Claude Code', lab: 'Claude Code plugin',
-    body: <><Cmd id="cmd-claude" lines={['/plugin marketplace add VanitasCaesar1/hippo', '/plugin install hippo@hippo', '/hippo:setup']} /><p><code>/hippo:setup</code> installs the binary if it is missing, after asking you, and offers the nightly schedule.</p></>,
+    body: <><Cmd id="cmd-claude" lines={['/plugin marketplace add VanitasCaesar1/cyber', '/plugin install cyber@cyber', '/cyber:setup']} /><p><code>/cyber:setup</code> installs the binary if it is missing, after asking you, and offers the nightly schedule.</p></>,
   },
   {
     id: 'codex', name: 'Codex', lab: 'Codex plugin',
-    body: <><Cmd id="cmd-codex" lines={[<><P />codex plugin marketplace add VanitasCaesar1/hippo</>, <><P />codex plugin add hippo@hippo</>]} /><p>Then ask <code>$hippo</code> to set up Cyber for this project.</p></>,
+    body: <><Cmd id="cmd-codex" lines={[<><P />codex plugin marketplace add VanitasCaesar1/cyber</>, <><P />codex plugin add cyber@cyber</>]} /><p>Then ask <code>$cyber</code> to set up Cyber for this project.</p></>,
   },
   {
     id: 'more', name: 'More', lab: 'DeepSeek Harness, OpenCode, from source',
     body: <>
-      <Cmd id="cmd-dsh" lines={[<><P />dsh plugin --profile web add "github:VanitasCaesar1/hippo#v{V}&amp;path:/plugins/dsh"</>]} />
-      <Cmd id="cmd-oc" lines={[`"plugins": ["github:VanitasCaesar1/hippo#v${V}::path:plugins/opencode"]`]} />
-      <Cmd id="cmd-src" lines={[<><P />cargo install --locked --git https://github.com/VanitasCaesar1/hippo hippo</>]} />
-      <p>The OpenCode line goes in <code>opencode.json</code>. Cargo installs only <code>hippo</code>; <code>ln -s hippo ~/.cargo/bin/cyber</code> adds the other name. Cursor and Gemini CLI need no plugin: <code>cyber setup</code> adds their hooks.</p>
+      <Cmd id="cmd-dsh" lines={[<><P />dsh plugin --profile web add "github:VanitasCaesar1/cyber#v{V}&amp;path:/plugins/dsh"</>]} />
+      <Cmd id="cmd-oc" lines={[`"plugins": ["github:VanitasCaesar1/cyber#v${V}::path:plugins/opencode"]`]} />
+      <Cmd id="cmd-src" lines={[<><P />cargo install --locked --git https://github.com/VanitasCaesar1/cyber cyber</>]} />
+      <p>The OpenCode line goes in <code>opencode.json</code>. Cursor and Gemini CLI need no plugin: <code>cyber setup</code> adds their hooks.</p>
     </>,
   },
 ];

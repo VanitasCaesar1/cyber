@@ -2,21 +2,21 @@
 # Render every screen of the app headless, in both appearances, to a PNG and an
 # element tree each (Rune's --snap and --tree), then check them.
 #
-#   app/scripts/render.sh <hippo-app binary> <output dir> [scale] [demo dir] [one-repository demo dir] [many-repositories demo dir]
+#   app/scripts/render.sh <cyber-app binary> <output dir> [scale] [demo dir] [one-repository demo dir] [many-repositories demo dir]
 #
-# The app reads a hippo home, so each render names one: an empty scratch home
+# The app reads a cyber home, so each render names one: an empty scratch home
 # for the new-install screens, and, when a demo dir is given (what
 # scripts/demo-home.sh made: <dir>/home and <dir>/profiles), that home for the
-# rest. The real ~/.hippo and the real agent folders are never read: HOME and
-# HIPPO_HOME point into scratch, and the variables that name an agent's folder
+# rest. The real ~/.cyber and the real agent folders are never read: HOME and
+# CYBER_HOME point into scratch, and the variables that name an agent's folder
 # are unset. Home is also rendered on each of its bottom tabs and at the window's least size, and,
-# when the two extra demo dirs are given (scripts/demo-home.sh with HIPPO_DEMO_REPOS=1 and =14),
+# when the two extra demo dirs are given (scripts/demo-home.sh with CYBER_DEMO_REPOS=1 and =14),
 # over a home with one repository and a home with 14. Headless needs no display and no signing,
 # and sends nothing anywhere.
 # CI runs this on macOS and keeps the output as an artifact; so can a person.
 set -eu
 
-usage="usage: render.sh <hippo-app binary> <output dir> [scale] [demo dir] [one-repository demo dir] [many-repositories demo dir]"
+usage="usage: render.sh <cyber-app binary> <output dir> [scale] [demo dir] [one-repository demo dir] [many-repositories demo dir]"
 bin=${1:?$usage}
 out=${2:?$usage}
 scale=${3:-2}
@@ -29,11 +29,11 @@ mkdir -p "$out"
 empty=$(mktemp -d)
 trap 'rm -rf "$empty"' EXIT
 
-# render <scene> <theme> <name> <hippo home> <HOME> [more flags for the app]
+# render <scene> <theme> <name> <cyber home> <HOME> [more flags for the app]
 render() {
   scene=$1 theme=$2 name=$3 home=$4 user=$5
   shift 5
-  env -u CLAUDE_CONFIG_DIR -u CODEX_HOME HIPPO_HOME="$home" HOME="$user" \
+  env -u CLAUDE_CONFIG_DIR -u CODEX_HOME CYBER_HOME="$home" HOME="$user" \
     "$bin" --scene "$scene" --theme "$theme" --scale "$scale" --settle "$@" \
     --snap "$out/$name.png" --tree "$out/$name.json" >"$out/$name.log" 2>&1 \
     || { echo "render failed: $name" >&2; cat "$out/$name.log" >&2; exit 1; }
@@ -59,7 +59,7 @@ awk 'BEGIN { print "# Migrations"; for (i = 1; i <= 165; i++) printf "Step %d: r
 : >"$chips/notes.md"
 printf '# Scratch\n' >"$chips/old_notes.md"
 
-# An undo record for two chips, as hippo chip write leaves them: craft was replaced, ops was made.
+# An undo record for two chips, as cyber chip write leaves them: craft was replaced, ops was made.
 python3 -I - "$chips" "$empty/chips-home/chips-undo" <<'PY'
 import json, pathlib, sys
 chips, undo = (pathlib.Path(p) for p in sys.argv[1:3])

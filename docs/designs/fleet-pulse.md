@@ -4,7 +4,7 @@ Status: accepted, to build after 0.4.1. Amended 17 Nov 2026: Pulse is a queue an
 
 ## Background
 
-Hippo.app's Fleet tab lists today's sessions as rows grouped by state (Needs you, Working, To review, Settled), and `L` switches it to Lanes, a replay of one day as a lane per session. Both read `hippo_view::fleet` and `hippo_view::replay`, which read the transcripts, the index and the daily rollup; nothing there writes.
+Cyber.app's Fleet tab lists today's sessions as rows grouped by state (Needs you, Working, To review, Settled), and `L` switches it to Lanes, a replay of one day as a lane per session. Both read `cyber_view::fleet` and `cyber_view::replay`, which read the transcripts, the index and the daily rollup; nothing there writes.
 
 The rows answer "what is each session doing", one line at a time. They do not show the shape of the fleet at a glance: which sessions are busy right now and which have gone quiet, whether an account will run out before its window resets, what memory did today, or which of several things wanting attention matters most. People running several agents at once asked for that view.
 
@@ -26,13 +26,13 @@ Pulse answers "what should I do next?" first and "what is the fleet doing?" seco
 
 Marks: a ring where a session started with a kept rule, a diamond where you corrected it, a square for a destructive command, a dot for a merged pull request.
 
-An item leaves the queue when what it reports is no longer true: the session answers or resumes, the account's window resets, the lesson is kept or dismissed; unverified claims and destructive incidents stay for the day, as Next up ranks them. Acting on an item opens the place where it is dealt with; Pulse keeps no state of its own beyond *Later* for the app's run. Hippo never writes into a session: the ways in open the session where it runs.
+An item leaves the queue when what it reports is no longer true: the session answers or resumes, the account's window resets, the lesson is kept or dismissed; unverified claims and destructive incidents stay for the day, as Next up ranks them. Acting on an item opens the place where it is dealt with; Pulse keeps no state of its own beyond *Later* for the app's run. Cyber never writes into a session: the ways in open the session where it runs.
 
-Nothing new is written anywhere. Pulse is a reading of files hippo already has.
+Nothing new is written anywhere. Pulse is a reading of files cyber already has.
 
 ## What the engine adds
 
-All of it is computed when a reader asks, in `hippo-view` and `hippo-core`. No record format, rollup table or cache file changes.
+All of it is computed when a reader asks, in `cyber-view` and `cyber-core`. No record format, rollup table or cache file changes.
 
 ### 1. Activity in 2-minute beats
 
@@ -96,5 +96,5 @@ Keys: `J`/`K` (or the arrows) move in the queue; `↵` does the selected item's 
 - **Sample the usage meter on a timer.** It would need a writer. The messages already give the series; only the scale is needed.
 - **A radar view** of accounts and sessions was mocked and left for later; the switcher has room for it.
 - **Everything on one screen** (the first build): a header histogram, needs-you lanes, Next up, working waveforms, To review, Quiet and Settled, and a rail of usage, memory and tonight, all at once. Each fact appeared in two or three places and nothing said what to do first. A timeline of every session on one time axis, with usage drawn past the now line, was mocked too; it shows the fleet best but leaves the next action to the reader.
-- **Reply from Pulse.** A reply box under the question, with suggested replies, was mocked. Hippo has no way to write into a running session: T3 Code's link starts a new draft thread, and the other clients take input only in their own window. Suggested replies would also need a model call or a guess at the question's options. The ways in open the session where it runs instead.
+- **Reply from Pulse.** A reply box under the question, with suggested replies, was mocked. Cyber has no way to write into a running session: T3 Code's link starts a new draft thread, and the other clients take input only in their own window. Suggested replies would also need a model call or a guess at the question's options. The ways in open the session where it runs instead.
 - **Approve a plan from Pulse.** The same: approval happens in the session's client.

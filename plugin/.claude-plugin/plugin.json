@@ -1,13 +1,13 @@
 {
-  "name": "hippo",
+  "name": "cyber",
   "version": "1.0.0",
-  "description": "One brain for all your coding agents. Gives a session Cyber's start block when Cyber is set up with a notes folder, and adds /hippo:setup, /hippo:ask and /hippo:day.",
+  "description": "One brain for all your coding agents. Gives a session Cyber's start block when Cyber is set up with a notes folder, and adds /cyber:setup, /cyber:ask and /cyber:day.",
   "author": {
     "name": "VanitasCaesar1",
     "url": "https://github.com/VanitasCaesar1"
   },
-  "homepage": "https://github.com/VanitasCaesar1/hippo",
-  "repository": "https://github.com/VanitasCaesar1/hippo",
+  "homepage": "https://github.com/VanitasCaesar1/cyber",
+  "repository": "https://github.com/VanitasCaesar1/cyber",
   "license": "MIT",
   "keywords": ["memory", "context", "notes", "transcripts", "history"]
 }

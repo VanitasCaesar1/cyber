@@ -2,7 +2,7 @@
 
 The registry is a list of packs in the repository's `registry/` directory. Each entry names a public GitHub repository, a directory in it and one commit. Nothing is listed without a passing check and a fresh-context review of exactly that content.
 
-The registry pages (`packs.html`, `themes.html`) and `index.json` are built from this repository and published with these docs at <https://vanitascaesar1.github.io/hippo/>. The published copy is as of the last publish. `cyber add --registry` reads an index file on your disk, not a URL.
+The registry pages (`packs.html`, `themes.html`) and `index.json` are built from this repository and published with these docs at <https://vanitascaesar1.github.io/cyber/>. The published copy is as of the last publish. `cyber add --registry` reads an index file on your disk, not a URL.
 
 All 26 first-party packs are listed (23 pass packs and 3 theme packs), each with its fresh-context review in `registry/reviews/`.
 
@@ -14,15 +14,15 @@ No pack by another author is listed yet. Outside authors are welcome: see [Submi
 |---|---|
 | `registry.toml` | The settings: the licences a pack may use, the owners whose repositories count as first-party, the reviewer persona hashes whose reviews count, and the name pairs accepted as not confusable. |
 | `packs/<name>.toml` | One entry for each listed pack: its repository and the repository's id, the owner's id, the directory, the pinned commit and the maintainers. |
-| `reviews/*.json` | The fresh-context review of each listed content, written by a maintainer's run of `hippo-registry review`. |
+| `reviews/*.json` | The fresh-context review of each listed content, written by a maintainer's run of `cyber-registry review`. |
 | `pending/<name>.toml` | Entries not listed yet, waiting for a change their review asked for (none today). `check` and `build` do not read them. |
 
-The tool is the `hippo-registry` crate. It is not installed with Cyber; you run it with `cargo run -p hippo-registry --` from a checkout. It has three commands: `check`, `review` and `build`.
+The tool is the `cyber-registry` crate. It is not installed with Cyber; you run it with `cargo run -p cyber-registry --` from a checkout. It has three commands: `check`, `review` and `build`.
 
 ## What `check` verifies
 
 ```sh
-cargo run -p hippo-registry -- check
+cargo run -p cyber-registry -- check
 ```
 
 For each entry, `check`:
@@ -40,18 +40,18 @@ It exits 1 on any error. A fixture test uses a stand-in model, so it shows the w
 ## Build the index and the site
 
 ```sh
-cargo run -p hippo-registry -- build --out registry/out
+cargo run -p cyber-registry -- build --out registry/out
 ```
 
 This runs the same checks, then writes into `registry/out/`:
 
 - `index.json`, the list of packs that `cyber add` reads;
 - `packs.html`, `themes.html` and one `packs/<name>.html` page for each pack, and, with `--landing <file>`, that HTML fragment in the same page frame as `index.html` (the site's landing page);
-- `hippo.css` (the contract's base stylesheet, then the site theme `registry/site/theme.css`, which must pass the [shared theme rules](https://github.com/VanitasCaesar1/hippo/blob/main/docs/themes.md#shared-theme-rules)), `registry.css` and `icon.svg`.
+- `cyber.css` (the contract's base stylesheet, then the site theme `registry/site/theme.css`, which must pass the [shared theme rules](https://github.com/VanitasCaesar1/cyber/blob/main/docs/themes.md#shared-theme-rules)), `registry.css` and `icon.svg`.
 
 The pages use Hacker News's dense layout. They hold no JavaScript and load nothing from another host. Every file of a pack is shown as text. Add `--offline` to skip the GitHub owner check and the entries outside this repository.
 
-To build the whole site (the landing page, the registry pages and these docs) run `docs/site/build.sh`. It writes it under `docs/site/out/`, with relative links so it works at <https://vanitascaesar1.github.io/hippo/> and from a folder on disk. It fails if:
+To build the whole site (the landing page, the registry pages and these docs) run `docs/site/build.sh`. It writes it under `docs/site/out/`, with relative links so it works at <https://vanitascaesar1.github.io/cyber/> and from a folder on disk. It fails if:
 
 - a page has a script, except the live demo (`demo.html`), which may load only its own files under `script-src 'self'`
 - a page loads a resource from another host
@@ -79,7 +79,7 @@ Step 2 uses git over https, so the repository must be reachable. Without `--regi
 
 ## Submit a pack
 
-The steps are in [`registry/README.md`](https://github.com/VanitasCaesar1/hippo/blob/main/registry/README.md). In short: put the pack in a public GitHub repository with a `LICENSE` and, for a pass pack, fixture tests. Then open a pull request that adds one file, `registry/packs/<name>.toml`. A pull request that changes anything else fails.
+The steps are in [`registry/README.md`](https://github.com/VanitasCaesar1/cyber/blob/main/registry/README.md). In short: put the pack in a public GitHub repository with a `LICENSE` and, for a pass pack, fixture tests. Then open a pull request that adds one file, `registry/packs/<name>.toml`. A pull request that changes anything else fails.
 
 A maintainer runs the review from a checkout of `main` and commits the review file. A review file a submitter adds is deleted, because a review is a claim that `check` can verify only in form.
 

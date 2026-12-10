@@ -1,4 +1,4 @@
--- synthetic: seven made-up OpenCode sessions for hippo's tests; see fixtures/README.md.
+-- synthetic: seven made-up OpenCode sessions for cyber's tests; see fixtures/README.md.
 INSERT INTO migration (id, time_completed) VALUES ('20260804233008_loose_psylocke', 1793440800000);
 INSERT INTO migration (id, time_completed) VALUES ('20261029002625_session_part', 1793440800000);
 INSERT INTO migration (id, time_completed) VALUES ('20261029073502_session_time_busy', 1793440800000);

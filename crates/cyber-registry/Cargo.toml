@@ -1,0 +1,28 @@
+[package]
+name = "cyber-registry"
+description = "cyber-registry: checks the pack registry's entries, reviews a pack and builds the registry index"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "cyber-registry"
+path = "src/main.rs"
+
+[dependencies]
+cyber-core.workspace = true
+cyber-theme.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+time.workspace = true
+anyhow.workspace = true
+tempfile.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

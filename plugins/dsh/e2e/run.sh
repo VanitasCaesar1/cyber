@@ -1,53 +1,53 @@
 #!/bin/sh
-# End-to-end check of dsh-plugin-hippo: a real dsh, run from a checkout of
+# End-to-end check of dsh-plugin-cyber: a real dsh, run from a checkout of
 # its repository, with the plugin installed by `dsh plugin add`, against a
-# canned OpenAI-compatible server (e2e/fake-llm.mjs) and a real hippo.
+# canned OpenAI-compatible server (e2e/fake-llm.mjs) and a real cyber.
 # No model, no key and no network are used.
 #
-#   plugins/dsh/e2e/run.sh <dsh checkout> <hippo binary>
+#   plugins/dsh/e2e/run.sh <dsh checkout> <cyber binary>
 #
 # The dsh checkout must be built as its README says (`pnpm install`,
 # `pnpm run build`) plus `pnpm run build:native-system`, and `pnpm` must be
 # on PATH. Everything this script writes is under a new temporary folder,
-# which is its HOME, HIPPO_HOME and DSH_HOME; it prints that folder at the
-# end. It never touches your own ~/.dsh, ~/.hippo or agent history.
+# which is its HOME, CYBER_HOME and DSH_HOME; it prints that folder at the
+# end. It never touches your own ~/.dsh, ~/.cyber or agent history.
 set -eu
 
-[ $# -eq 2 ] || { echo "usage: $0 <dsh checkout> <hippo binary>" >&2; exit 2; }
+[ $# -eq 2 ] || { echo "usage: $0 <dsh checkout> <cyber binary>" >&2; exit 2; }
 plugin=$(cd "$(dirname "$0")/.." && pwd)
 repo=$(cd "$plugin/../.." && pwd)
 dsh=$(cd "$1" && pwd)
-hippo_bin=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
-[ -x "$hippo_bin" ] || { echo "not an executable: $hippo_bin" >&2; exit 2; }
+cyber_bin=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
+[ -x "$cyber_bin" ] || { echo "not an executable: $cyber_bin" >&2; exit 2; }
 
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/dsh-plugin-hippo-e2e.XXXXXX")
-export HOME="$scratch/home" HIPPO_HOME="$scratch/home/.hippo" TZ=UTC
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/dsh-plugin-cyber-e2e.XXXXXX")
+export HOME="$scratch/home" CYBER_HOME="$scratch/home/.cyber" TZ=UTC
 unset CYBER_HOME
 unset DSH_HOME DSH_AGENTS_HOME DSH_PERMISSION_MODE
 mkdir -p "$HOME/.local/bin"
-# The hippo under test only in the scratch ~/.local/bin, where the plugin
-# looks after PATH; every PATH folder that holds another hippo is dropped.
-ln -s "$hippo_bin" "$HOME/.local/bin/hippo"
+# The cyber under test only in the scratch ~/.local/bin, where the plugin
+# looks after PATH; every PATH folder that holds another cyber is dropped.
+ln -s "$cyber_bin" "$HOME/.local/bin/cyber"
 path=
 old_ifs=$IFS
 IFS=:
 for dir in $PATH; do
-  [ -n "$dir" ] && [ ! -e "$dir/hippo" ] && path=${path:+$path:}$dir
+  [ -n "$dir" ] && [ ! -e "$dir/cyber" ] && path=${path:+$path:}$dir
 done
 IFS=$old_ifs
 export PATH="$path"
-! command -v hippo >/dev/null 2>&1 || { echo "a hippo is still on PATH" >&2; exit 1; }
-hippo() { "$hippo_bin" "$@"; }
+! command -v cyber >/dev/null 2>&1 || { echo "a cyber is still on PATH" >&2; exit 1; }
+cyber() { "$cyber_bin" "$@"; }
 
 # A workspace with a notes folder, and synthetic history to search.
 ws="$scratch/ws"
 mkdir -p "$ws/notes" "$ws/app"
 git -C "$ws" init -q
 printf '# Start here\n\nE2E-MARKER: this workspace builds with pnpm and ships on Fridays.\n' >"$ws/notes/START HERE.md"
-(cd "$ws" && hippo init --notes-dir notes --entry-note "notes/START HERE.md" >/dev/null)
+(cd "$ws" && cyber init --notes-dir notes --entry-note "notes/START HERE.md" >/dev/null)
 mkdir -p "$HOME/.claude/projects/-work-tern"
 cp "$repo"/fixtures/eval/transcripts/claude-code/*.jsonl "$HOME/.claude/projects/-work-tern/"
-hippo ingest >/dev/null
+cyber ingest >/dev/null
 
 # The canned model.
 export FAKE_LLM_LOG="$scratch/requests.jsonl"
@@ -85,7 +85,7 @@ dshcli() { TSX_TSCONFIG_PATH="$dsh/tsconfig.json" node --import "file://$tsx" "$
 dshcli --profile e2e --from-default-profile headless --dump-config >/dev/null
 dshcli plugin --profile e2e add "$plugin" >"$scratch/plugin-add.log" 2>&1 || { cat "$scratch/plugin-add.log" >&2; exit 1; }
 dshcli --profile e2e --dump-config >"$scratch/config.yml"
-grep -q 'dsh-plugin-hippo' "$scratch/config.yml"
+grep -q 'dsh-plugin-cyber' "$scratch/config.yml"
 
 # One headless task, in the workspace.
 cd "$ws/app"

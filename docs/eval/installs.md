@@ -5,8 +5,8 @@ Cyber 1.0's reports (Goal 1's coverage, Goal 8's repeat rate, the Scorecard) are
 Each install of code is the same two commands, from a clean checkout of the commit (C, D and W change settings, not code, and are recorded the same way; a 1.0.x install that brings `stats scorecard` before W gets its own row). At W, the notes record the counting commit, the `main` commit of the build installed that day, as scorecard.md's rule requires:
 
 ```sh
-cargo install --path crates/hippo --locked
-hippo hooks install --all   # cargo installs only `hippo`, the real binary
+cargo install --path crates/cyber --locked
+cyber hooks install --all   # cargo installs only `cyber`, the real binary
 ```
 
 | Point | Date | Commit | Notes |

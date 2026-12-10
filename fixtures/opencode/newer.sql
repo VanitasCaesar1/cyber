@@ -1,5 +1,5 @@
 -- synthetic: a database from a future OpenCode whose session_message has no
--- seq column, which hippo reads. Loaded on its own, without schema.sql.
+-- seq column, which cyber reads. Loaded on its own, without schema.sql.
 CREATE TABLE `migration` (id TEXT PRIMARY KEY, time_completed INTEGER NOT NULL);
 INSERT INTO migration (id, time_completed) VALUES ('20261030054400_job', 1793500000000);
 INSERT INTO migration (id, time_completed) VALUES ('20991231000000_synthetic_future', 1793500000000);

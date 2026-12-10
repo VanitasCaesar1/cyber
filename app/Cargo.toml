@@ -1,12 +1,12 @@
-# The hippo desktop app (docs/designs/desktop.md): a window over hippo's files,
+# The cyber desktop app (docs/designs/desktop.md): a window over cyber's files,
 # built on Rune. A Cargo workspace of its own, so the engine's build, lockfile
 # and CI never compile Rune, wgpu or their dependency tree.
 [workspace]
-members = ["hippo-app"]
+members = ["cyber-app"]
 resolver = "3"
 
 # Rune is pre-release. One revision of its `dev` branch is pinned here and in
-# hippo-app/Cargo.toml, and Cargo.lock records it, so a build is the same on
+# cyber-app/Cargo.toml, and Cargo.lock records it, so a build is the same on
 # every machine and nothing moves until a pull request moves it. Cargo does not
 # inherit [patch.crates-io] from a dependency, so Rune's patch list (its root
 # Cargo.toml at this revision) is copied below at the same revision.

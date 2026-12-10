@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "h=${CYBER_HOME:-$HIPPO_HOME}; if [ -z \"$h\" ]; then h=$HOME/.hippo; [ -f \"$h/config.toml\" ] || [ -f \"$h/guard/machine.toml\" ] || h=$HOME/.cyber; fi; b=$(head -n 1 \"$h/bin-path\" 2>/dev/null); case $b in /*) [ -f \"$b\" ] && [ -x \"$b\" ] || b= ;; *) b= ;; esac; if [ -z \"$b\" ]; then PATH=\"$PATH:$HOME/.local/bin:$HOME/.cargo/bin\"; b=$(command -v hippo 2>/dev/null) || b=$(command -v cyber 2>/dev/null); fi; [ -n \"$b\" ] && \"$b\" hook session-start --plugin 2>/dev/null; exit 0",
+            "command": "h=${CYBER_HOME:-$HOME/.cyber}; b=$(head -n 1 \"$h/bin-path\" 2>/dev/null); case $b in /*) [ -f \"$b\" ] && [ -x \"$b\" ] || b= ;; *) b= ;; esac; if [ -z \"$b\" ]; then PATH=\"$PATH:$HOME/.local/bin:$HOME/.cargo/bin\"; b=$(command -v cyber 2>/dev/null); fi; [ -n \"$b\" ] && \"$b\" hook session-start --plugin 2>/dev/null; exit 0",
             "timeout": 10
           }
         ]

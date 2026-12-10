@@ -1,5 +1,5 @@
 {
-  "protocol": "HIPPO_V1",
+  "protocol": "CYBER_V1",
   "api": 1,
   "org_id": "01J00000000000000000000006",
   "stream": "team:platform-ppppppppppppppppppppppppppppppp",

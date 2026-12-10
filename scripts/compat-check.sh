@@ -1,12 +1,12 @@
 #!/bin/sh
-# Check that two hippo binaries can share one index, in both directions.
+# Check that two cyber binaries can share one index, in both directions.
 #
-#   scripts/compat-check.sh <old-hippo> <new-hippo>
+#   scripts/compat-check.sh <old-cyber> <new-cyber>
 #
-# An index written by one hippo must stay readable by the other: `Index::open`
-# accepts formats 1 and 2 (crates/hippo-core/src/index.rs), and a release that
+# An index written by one cyber must stay readable by the other: `Index::open`
+# accepts formats 1 and 2 (crates/cyber-core/src/index.rs), and a release that
 # changes what it writes into `index.sqlite` must keep the previous release
-# working. A throwaway HIPPO_HOME is built from the repository's synthetic
+# working. A throwaway CYBER_HOME is built from the repository's synthetic
 # fixtures (fixtures/eval), so nothing is read from or written to a real home.
 # Four scenarios run against it.
 #
@@ -30,16 +30,16 @@
 # still be 2: a new index format is a decision, not a side effect
 # (docs/designs/). `rollup.sqlite` is not checked.
 #
-# Needs sqlite3. Each command runs under `env -i` with HOME, HIPPO_HOME and
-# HIPPO_T3_STATE set per scenario, so neither binary sees ~/.claude, ~/.codex,
-# ~/.hippo or the host's agent variables. Exits 1 at the first failed check,
+# Needs sqlite3. Each command runs under `env -i` with HOME, CYBER_HOME and
+# CYBER_T3_STATE set per scenario, so neither binary sees ~/.claude, ~/.codex,
+# ~/.cyber or the host's agent variables. Exits 1 at the first failed check,
 # naming it. The scratch folder is deleted on exit; set COMPAT_KEEP=1 to keep
 # it and print where it is.
 
 set -eu
 
 if [ $# -ne 2 ]; then
-  echo "usage: $0 <old-hippo> <new-hippo>" >&2
+  echo "usage: $0 <old-cyber> <new-cyber>" >&2
   exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd)
@@ -53,7 +53,7 @@ done
 command -v sqlite3 >/dev/null || { echo "sqlite3 is needed" >&2; exit 2; }
 [ -d "$fixtures/transcripts" ] || { echo "no fixtures at $fixtures" >&2; exit 2; }
 
-root=$(mktemp -d "${TMPDIR:-/tmp}/hippo-compat.XXXXXX")
+root=$(mktemp -d "${TMPDIR:-/tmp}/cyber-compat.XXXXXX")
 cleanup() {
   if [ "${COMPAT_KEEP:-}" = 1 ]; then echo "kept $root"; else rm -rf "$root"; fi
 }
@@ -62,11 +62,11 @@ trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 step() { printf '  %s\n' "$*"; }
 
-# run <binary> <scenario> <args...>: one hippo command inside a scenario's sandbox.
+# run <binary> <scenario> <args...>: one cyber command inside a scenario's sandbox.
 run() {
   bin=$1 sc=$2
   shift 2
-  env -i HOME="$root/$sc" HIPPO_HOME="$root/$sc/home" HIPPO_T3_STATE="$root/$sc/none" \
+  env -i HOME="$root/$sc" CYBER_HOME="$root/$sc/home" CYBER_T3_STATE="$root/$sc/none" \
     PATH=/usr/bin:/bin LANG=C.UTF-8 "$bin" "$@"
 }
 # ok <binary> <scenario> <args...>: the command must exit 0.
@@ -190,7 +190,7 @@ echo "old: $("$OLD" --version)   new: $("$NEW" --version)"
 old_version=$("$OLD" --version | awk '{print $2}')
 case $old_version in
   [0-9]*.[0-9]*.[0-9]*) ;;
-  *) fail "cannot read the old hippo's version from: $("$OLD" --version)" ;;
+  *) fail "cannot read the old cyber's version from: $("$OLD" --version)" ;;
 esac
 lower=$(printf '%s\n0.9.0\n' "$old_version" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)
 if [ "$lower" = 0.9.0 ]; then old_skips_unchanged=yes; else old_skips_unchanged=no; fi
@@ -240,7 +240,7 @@ step "ok"
 
 echo "4. a file whose size and date do not move: new, old edits it, new"
 if [ "$old_skips_unchanged" = yes ]; then
-  step "skipped: hippo $old_version also skips a file whose size and date did not move"
+  step "skipped: cyber $old_version also skips a file whose size and date did not move"
   echo "compat-check: all scenarios passed"
   exit 0
 fi

@@ -7,11 +7,11 @@ import { GitHubIcon } from './Header';
 
 const FAQ: [string, React.ReactNode][] = [
   ['Does anything leave my machine?', <>Cyber’s own code has no HTTP client. Data leaves through the model command it runs for the nightly pass and for written answers (by default <code>claude -p</code>, under your own login), through git when you fetch a pack, and through curl when you install it. Transcript text is redacted when it is indexed, by pattern, best effort.</>],
-  ['Is it safe?', <>Cyber puts hooks in your agents and runs a model at night, so every hook, MCP tool, program it starts and host it can reach is listed in <a href="https://github.com/VanitasCaesar1/hippo/blob/main/docs/is-it-safe.md">Is it safe?</a>, and a test fails when the code gains one the page does not name.</>],
+  ['Is it safe?', <>Cyber puts hooks in your agents and runs a model at night, so every hook, MCP tool, program it starts and host it can reach is listed in <a href="https://github.com/VanitasCaesar1/cyber/blob/main/docs/is-it-safe.md">Is it safe?</a>, and a test fails when the code gains one the page does not name.</>],
   ['Which agents does it work with?', <>It reads sessions from Claude Code, Codex, Cursor, Gemini CLI, DeepSeek Harness, OpenCode, Muse Code and Command Code. Six of them get the notes: at session start, at chat start (Cursor) or in each request (OpenCode). Any other MCP client can ask for the notes through <code>cyber mcp</code>; its history is not read.</>],
   ['Can it write something wrong into my notes?', <>It can propose something wrong. A second model that never sees the first one’s reasoning has to confirm each change. On the repository’s eval set that fixed 3 of 7 planted errors and damaged 0 of 8 correct notes. Every applied change has a receipt, and <code>cyber revert</code> undoes it.</>],
   ['What does a night cost?', <>It depends on how many sessions the day had. The pass runs under your own agent login, so it counts against that account. <code>cyber dream --dry-run</code> proposes changes without applying any.</>],
-  ['Is there an app?', <>Yes, for macOS on Apple silicon: Cyber.app, a zip on each release from 1.0. It shows Home, Search, Settings and the Loadout, where you edit a chip. It is signed ad hoc, not notarised, so macOS stops it the first time you open it; allow it in System Settings › Privacy &amp; Security. A signed and notarised build comes in 1.x (<a href="https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/desktop.md">design</a>).</>],
+  ['Is there an app?', <>Yes, for macOS on Apple silicon: Cyber.app, a zip on each release from 1.0. It shows Home, Search, Settings and the Loadout, where you edit a chip. It is signed ad hoc, not notarised, so macOS stops it the first time you open it; allow it in System Settings › Privacy &amp; Security. A signed and notarised build comes in 1.x (<a href="https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/desktop.md">design</a>).</>],
   ['How does a team share it?', <>Through git. Notes and receipts are files in the repository; what your own agents did stays ignored. Nothing syncs live.</>],
   ['Does it make agents better?', <>That has not been measured. Cyber is one person’s project at v{V}, used daily on macOS; Linux is tested in CI.</>],
 ];
@@ -64,9 +64,9 @@ function ToTop() {
 }
 
 const COLS: [string, [string, string][]][] = [
-  ['Product', [['Install', '#install'], ['How it works', '#story'], ['Compare', '#compare'], ['Packs', 'packs.html'], ['Cyber.app', 'https://github.com/VanitasCaesar1/hippo/releases']]],
+  ['Product', [['Install', '#install'], ['How it works', '#story'], ['Compare', '#compare'], ['Packs', 'packs.html'], ['Cyber.app', 'https://github.com/VanitasCaesar1/cyber/releases']]],
   ['Docs', [['Introduction', 'docs/index.html'], ['Quick start', 'docs/quick-start.html'], ['Install', 'docs/install.html'], ['Commands', 'docs/commands.html'], ['Architecture', 'docs/architecture.html'], ['Security', 'docs/security.html']]],
-  ['Project', [['GitHub', 'https://github.com/VanitasCaesar1/hippo'], ['Releases', 'https://github.com/VanitasCaesar1/hippo/releases'], ['Issues', 'https://github.com/VanitasCaesar1/hippo/issues'], ['Roadmap', 'docs/roadmap.html'], ['Limits', 'docs/limits.html'], ['Contributing', 'docs/contributing.html']]],
+  ['Project', [['GitHub', 'https://github.com/VanitasCaesar1/cyber'], ['Releases', 'https://github.com/VanitasCaesar1/cyber/releases'], ['Issues', 'https://github.com/VanitasCaesar1/cyber/issues'], ['Roadmap', 'docs/roadmap.html'], ['Limits', 'docs/limits.html'], ['Contributing', 'docs/contributing.html']]],
 ];
 const MARKS: [string, string][] = [['claude-code', 'Claude Code'], ['codex', 'Codex'], ['gemini-cli', 'Gemini CLI'], ['deepseek', 'DeepSeek Harness'], ['cursor', 'Cursor'], ['opencode', 'OpenCode'], ['muse', 'Muse Code'], ['command-code', 'Command Code']];
 
@@ -156,7 +156,7 @@ export function Footer() {
         <div className="foot-bot">
           <p className="lab">Local by design: Cyber’s own code has no HTTP client.</p>
           <div className="foot-end">
-            <a className="lk gh" href="https://github.com/VanitasCaesar1/hippo"><GitHubIcon /><span>VanitasCaesar1/hippo</span></a>
+            <a className="lk gh" href="https://github.com/VanitasCaesar1/cyber"><GitHubIcon /><span>VanitasCaesar1/cyber</span></a>
             <ToTop />
           </div>
         </div>

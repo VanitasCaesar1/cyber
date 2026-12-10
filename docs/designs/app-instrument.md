@@ -1,10 +1,10 @@
-# Hippo.app: the instrument look
+# Cyber.app: the instrument look
 
 Status: accepted 18 Nov 2026, to build on Fleet Pulse ([fleet-pulse.md](fleet-pulse.md)). Covers the app's look, its sidebar, Home and Pulse. Amended 18 Nov 2026: Rows, Lanes, Inbox, Incidents and Memory take the look too (the first build left them with their badges, icons and cards, beside Pulse). The session views (the thread, the x-ray) and Manage keep their layout and take the new look from the shared tokens and kit. Amended 20 Nov 2026 by [app-night-map.md](app-night-map.md): the top bar and the views Morning, Brain, Agents and Guard replace the sidebar, Home and the section views; the tokens take the night map's colours and labels become sentence case. What follows is kept as the record of the instrument look.
 
 ## Background
 
-Two complaints about Hippo.app, from using it: it is cluttered, with many things to see and process at once, and it looks generic, like any dashboard. Home showed the waiting sessions twice (its list and the sidebar's), a headroom card, a memory card, an overnight line of facts joined by dots, note-change chips and a list of corrections, beside a sidebar with five counts and every session of the day. Every row, header and button carried an icon; key hints sat on most controls; titles and reasons were cut to one line; the same thing was called an agent, a session and a thread. Counts disagreed between views because each counted by its own rule.
+Two complaints about Cyber.app, from using it: it is cluttered, with many things to see and process at once, and it looks generic, like any dashboard. Home showed the waiting sessions twice (its list and the sidebar's), a headroom card, a memory card, an overnight line of facts joined by dots, note-change chips and a list of corrections, beside a sidebar with five counts and every session of the day. Every row, header and button carried an icon; key hints sat on most controls; titles and reasons were cut to one line; the same thing was called an agent, a session and a thread. Counts disagreed between views because each counted by its own rule.
 
 Three mocks were made. A calm one (fewer things, sentences) was calmer but generic. A warm one (paper colours, a serif) was rejected as another look every AI product has. The third, an instrument, was accepted: the app reads like a well-made piece of equipment for people who run agents.
 
@@ -43,7 +43,7 @@ Pulse's content and keys are as [fleet-pulse.md](fleet-pulse.md) describes; this
 
 - **Header.** *Fleet*, the switcher (*PULSE LANES ROWS* as labels, the selected one underlined), then on the right the readouts *WAITING 02* and *WORKING 05* and each account's meter: its name, a bar of 10 segments for the share left (red when it runs dry, else the account's colour), the figure, and *T−14M* in red when it runs dry. The span picker and the account filter leave Pulse; Lanes keeps its own.
 - **The scope band** under the header, across the full width, as on Home.
-- **Queue.** Two groups, *WAITING ON YOU* and *COMING UP*, each with its count as a label. A row is a mark, a title, an age (SF Mono, right) and a reason of up to two lines. The selected row has the 2-point bar. For the Next up kinds hippo writes the title: *default runs dry at 16:48*, *A force push lost 2 commits*, *A rule worth keeping*, the session's own title for an unverified claim. No account mark on rows. The foot: *WORKING 05 SUB-AGENTS 07 FLEET →* opens the sheet.
+- **Queue.** Two groups, *WAITING ON YOU* and *COMING UP*, each with its count as a label. A row is a mark, a title, an age (SF Mono, right) and a reason of up to two lines. The selected row has the 2-point bar. For the Next up kinds cyber writes the title: *default runs dry at 16:48*, *A force push lost 2 commits*, *A rule worth keeping*, the session's own title for an unverified claim. No account mark on rows. The foot: *WORKING 05 SUB-AGENTS 07 FLEET →* opens the sheet.
 - **Focus.** One column of at most 680 points, left-aligned with a 48-point gutter.
   - *A waiting session*: its state as a label with a running timer since it asked (*WAITING 10:12*, counting each second), its project and account as labels at the right; its title; the question in 17 points with an amber rule at its left; the buttons; then a table of label and value rows: *Branch*, *Pull request* (number and diff, with *CHECKS PASS* or *FAILING* at the right), *Tests* or the claims (*CHECKED* or *UNVERIFIED*), *Started with* (the kept rules, each on its line). Rows without a value are left out. Then *LAST CALLS*: the last three, time, call (commands in SF Mono) and duration or diff, with *+ N EARLIER* to show the rest.
   - *A plan waiting for approval*: the steps as numbered rows (*01*, *02*), then the buttons.
@@ -65,11 +65,11 @@ Each keeps what it shows and how it is laid out; it is drawn with the same parts
 
 ## What the engine adds
 
-Nothing new is read or written. The titles hippo writes for Next up are made in the app from `pulse::Next`. The scope band reads `replay::Track::beats`, summed across tracks. The timer counts from `State::Waiting::at`.
+Nothing new is read or written. The titles cyber writes for Next up are made in the app from `pulse::Next`. The scope band reads `replay::Track::beats`, summed across tracks. The timer counts from `State::Waiting::at`.
 
 ## The app
 
-- The theme files `hippo-dark.json` and `hippo-light.json` take the new values. Dark: background `#0C0C0C`, panel `#090909`, surface `#131313`, hover `#151515`, selected `#1B1B1B`, text `#EDEDED`, muted `#A3A3A3`, faint `#7A7A7A`, borders `#FFFFFF14` and `#FFFFFF26`, warning `#FFB224`, error `#FF5A4F`, success `#3DD68C`; the accent is the text colour. Light: background `#FAFAFA`, panel `#F3F3F3`, surface `#FFFFFF`, hover `#F0F0F0`, selected `#E9E9E9`, text `#111111`, muted `#505050`, faint `#6B6B6B`, borders `#0000001A` and `#00000033`, warning `#B45309`, error `#C8102E`, success `#15803D`. Every text pair keeps 4.5:1 and every control 3:1.
+- The theme files `cyber-dark.json` and `cyber-light.json` take the new values. Dark: background `#0C0C0C`, panel `#090909`, surface `#131313`, hover `#151515`, selected `#1B1B1B`, text `#EDEDED`, muted `#A3A3A3`, faint `#7A7A7A`, borders `#FFFFFF14` and `#FFFFFF26`, warning `#FFB224`, error `#FF5A4F`, success `#3DD68C`; the accent is the text colour. Light: background `#FAFAFA`, panel `#F3F3F3`, surface `#FFFFFF`, hover `#F0F0F0`, selected `#E9E9E9`, text `#111111`, muted `#505050`, faint `#6B6B6B`, borders `#0000001A` and `#00000033`, warning `#B45309`, error `#C8102E`, success `#15803D`. Every text pair keeps 4.5:1 and every control 3:1.
 - The kit gains a label (SF Mono, capitals, tracked), a readout (label over a large figure), a segmented meter, a spec table (label and value rows with an optional status at the right), the square marks and the scope band; buttons take square corners and an optional key label. Views use these instead of icons and pills.
 - Below about 900 points Pulse stacks as before, and Home's readouts wrap two to a row.
 

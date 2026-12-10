@@ -1,0 +1,15 @@
+{
+ "about": "The home rule's table. Each case builds a person's ~/.cyber folder from the states below, sets CYBER_HOME, and says which folder is the home and why. $HOME is the person's home folder; a variable of null is unset. Folder states: absent; empty; chips (only chips/); index (only index.sqlite); guard-check (only guard/compiled.json and accepted/); machine (guard/machine.toml); config (config.toml). Rules: cyber-home, default. Every test in every language reads this file.",
+ "cases": [
+  {"name": "CYBER_HOME set", "cyber_home": "$HOME/vars/one", "cyber": "absent", "home": "$HOME/vars/one", "rule": "cyber-home"},
+  {"name": "CYBER_HOME beats a set-up ~/.cyber", "cyber_home": "$HOME/vars/one", "cyber": "config", "home": "$HOME/vars/one", "rule": "cyber-home"},
+  {"name": "CYBER_HOME empty", "cyber_home": "", "cyber": "absent", "home": "$HOME/.cyber", "rule": "default"},
+  {"name": "nothing at all", "cyber_home": null, "cyber": "absent", "home": "$HOME/.cyber", "rule": "default"},
+  {"name": "~/.cyber with config.toml", "cyber_home": null, "cyber": "config", "home": "$HOME/.cyber", "rule": "default"},
+  {"name": "~/.cyber with guard/machine.toml only", "cyber_home": null, "cyber": "machine", "home": "$HOME/.cyber", "rule": "default"},
+  {"name": "~/.cyber empty", "cyber_home": null, "cyber": "empty", "home": "$HOME/.cyber", "rule": "default"},
+  {"name": "~/.cyber holding only chips", "cyber_home": null, "cyber": "chips", "home": "$HOME/.cyber", "rule": "default"},
+  {"name": "~/.cyber holding only index", "cyber_home": null, "cyber": "index", "home": "$HOME/.cyber", "rule": "default"},
+  {"name": "~/.cyber holding only a guard check", "cyber_home": null, "cyber": "guard-check", "home": "$HOME/.cyber", "rule": "default"}
+ ]
+}

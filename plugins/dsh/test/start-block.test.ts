@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, test } from 'node:test'
 import { apply } from '../src/index.ts'
 import { SOURCE_KIND, inside, projection, startMessage } from '../src/start-block.ts'
-import { cleanup, commit, fakeContext, fakeSession, preStep, useFakeHippo } from './helpers.ts'
+import { cleanup, commit, fakeContext, fakeSession, preStep, useFakeCyber } from './helpers.ts'
 
 const BLOCK = '# Start here\n\nThis workspace uses pnpm.\n'
 const HOME = realpathSync(homedir())
@@ -16,9 +16,9 @@ afterEach(() => {
   scratch = []
 })
 
-/** A workspace with a project folder in it, and the fake hippo pointed at it. */
+/** A workspace with a project folder in it, and the fake cyber pointed at it. */
 function workspace(env: Record<string, string> = {}) {
-  const fake = useFakeHippo()
+  const fake = useFakeCyber()
   scratch.push(fake.dir)
   const root = realpathSync(fake.dir)
   // What the start hook is sent on standard input.
@@ -26,7 +26,7 @@ function workspace(env: Record<string, string> = {}) {
   const ws = join(root, 'ws')
   const project = join(ws, 'app')
   mkdirSync(project, { recursive: true })
-  Object.assign(process.env, { FAKE_HIPPO_WORKSPACE: ws, FAKE_HIPPO_CONTEXT: BLOCK, FAKE_HIPPO_START: BLOCK, FAKE_HIPPO_STDIN: stdin, ...env })
+  Object.assign(process.env, { FAKE_CYBER_WORKSPACE: ws, FAKE_CYBER_CONTEXT: BLOCK, FAKE_CYBER_START: BLOCK, FAKE_CYBER_STDIN: stdin, ...env })
   return { ...fake, root, ws, project, sent: () => JSON.parse(readFileSync(stdin, 'utf8')) as unknown }
 }
 
@@ -52,7 +52,7 @@ test('a new session in the workspace gets the start block, framed, ahead of its 
   assert.deepEqual(start?.source.sections, [{ name: SOURCE_KIND, text: BLOCK }])
   assert.equal(
     start?.content[0]?.text,
-    "<system-reminder>\nhippo's start block:\n\n"
+    "<system-reminder>\ncyber's start block:\n\n"
       + '# Start here\n\nThis workspace uses pnpm.\n</system-reminder>',
   )
   assert.ok(Object.isFrozen(start) && Object.isFrozen(start?.content[0]))
@@ -114,7 +114,7 @@ test('a session whose folder is gone still reaches the hook, with the folder as 
   assert.deepEqual(ctx.warnings, [])
 })
 
-test('a resumed session or a fork whose log holds a block gets no second one, and hippo is not run', async () => {
+test('a resumed session or a fork whose log holds a block gets no second one, and cyber is not run', async () => {
   const { project, calls } = workspace()
   const ctx = await plugin()
   const session = fakeSession(project)
@@ -126,13 +126,13 @@ test('a resumed session or a fork whose log holds a block gets no second one, an
 
 test('a hook that prints nothing gives nothing: outside the workspace, no workspace, or a blank block', async () => {
   for (const start of ['', '\n']) {
-    const { project, calls } = workspace({ FAKE_HIPPO_START: start })
+    const { project, calls } = workspace({ FAKE_CYBER_START: start })
     const ctx = await plugin()
     const session = fakeSession(project)
     const decision = await preStep(ctx, session)
     assert.ok(decision.kind === 'enter' && decision.messages.length === 1)
     assert.deepEqual(ctx.warnings, [])
-    // Decided once: a later turn of the same session does not run hippo again.
+    // Decided once: a later turn of the same session does not run cyber again.
     await preStep(ctx, session)
     assert.equal(calls().length, 1)
   }
@@ -155,13 +155,13 @@ test('a session reached through a symbolic link is sent with the link, unresolve
   assert.equal((sent() as { cwd: string }).cwd, link)
 })
 
-test('a hippo that does not know --agent dsh: the old way, one warning', async () => {
-  const { root, project, ws, calls } = workspace({ FAKE_HIPPO_MODE: 'oldagent' })
+test('a cyber that does not know --agent dsh: the old way, one warning', async () => {
+  const { root, project, ws, calls } = workspace({ FAKE_CYBER_MODE: 'oldagent' })
   const ctx = await plugin()
   const decision = await preStep(ctx, fakeSession(project))
   assert.ok(decision.kind === 'enter' && decision.messages.length === 2)
   assert.deepEqual(calls().map(c => c.slice(1, 3)), [['hook', 'session-start'], ['config', 'show'], ['context', '--parts']])
-  // hippo context runs in the workspace.
+  // cyber context runs in the workspace.
   assert.equal(calls()[2]?.[0], ws)
   assert.equal(ctx.warnings.length, 1)
   assert.match(ctx.warnings[0] ?? '', /older than the plugin/)
@@ -179,7 +179,7 @@ test('a hippo that does not know --agent dsh: the old way, one warning', async (
   assert.equal(ctx.warnings.length, 1)
 })
 
-test('a sub-agent gets nothing, and hippo is not run', async () => {
+test('a sub-agent gets nothing, and cyber is not run', async () => {
   const { project, calls } = workspace()
   const ctx = await plugin()
   const child = await preStep(ctx, fakeSession(project, { origin: 'subagent' }))
@@ -206,30 +206,30 @@ test('a note cannot close the frame', () => {
   assert.ok(text.includes('<\\/system-reminder> in it'))
 })
 
-test('hippo missing: no block, and one warning for the whole process', async () => {
+test('cyber missing: no block, and one warning for the whole process', async () => {
   const { project } = workspace()
-  const ctx = await plugin({ command: 'hippo-is-not-installed-here' })
+  const ctx = await plugin({ command: 'cyber-is-not-installed-here' })
   for (let i = 0; i < 3; i++) {
     const decision = await preStep(ctx, fakeSession(project))
     assert.ok(decision.kind === 'enter' && decision.messages.length === 1)
   }
   assert.equal(ctx.warnings.length, 1)
-  assert.match(ctx.warnings[0] ?? '', /hippo is not installed/)
+  assert.match(ctx.warnings[0] ?? '', /cyber is not installed/)
 })
 
-test('hippo failing: no block, and a warning with what hippo said', async () => {
-  const { project, calls } = workspace({ FAKE_HIPPO_MODE: 'fail' })
+test('cyber failing: no block, and a warning with what cyber said', async () => {
+  const { project, calls } = workspace({ FAKE_CYBER_MODE: 'fail' })
   const ctx = await plugin()
   const decision = await preStep(ctx, fakeSession(project))
   assert.ok(decision.kind === 'enter' && decision.messages.length === 1)
   assert.equal(ctx.warnings.length, 1)
-  assert.match(ctx.warnings[0] ?? '', /failed \(exit 2\): hippo: the index is damaged/)
-  // An ordinary failure is not taken for an older hippo: no second, old-way call.
+  assert.match(ctx.warnings[0] ?? '', /failed \(exit 2\): cyber: the index is damaged/)
+  // An ordinary failure is not taken for an older cyber: no second, old-way call.
   assert.ok(calls().every(c => c[1] === 'hook'), JSON.stringify(calls()))
 })
 
-test('hippo too slow: no block, and a warning', async () => {
-  const { project } = workspace({ FAKE_HIPPO_MODE: 'slow' })
+test('cyber too slow: no block, and a warning', async () => {
+  const { project } = workspace({ FAKE_CYBER_MODE: 'slow' })
   const ctx = await plugin({ timeoutMs: 300 })
   const started = Date.now()
   const decision = await preStep(ctx, fakeSession(project))

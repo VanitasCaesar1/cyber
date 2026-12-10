@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Measures the guard's precision and recall per rule on the labelled
 // synthetic history history.mjs writes: every call through
-// `hippo guard check`, in a scratch home, then the same history through
-// `hippo ingest`, `hippo guard test` and `hippo incidents`.
+// `cyber guard check`, in a scratch home, then the same history through
+// `cyber ingest`, `cyber guard test` and `cyber incidents`.
 //
-// Usage: node run.mjs <hippo binary> [calls] [seed]
+// Usage: node run.mjs <cyber binary> [calls] [seed]
 // Prints a table, the misses and false alarms, and samples of each rule's
 // alarms to check by hand. Writes only under a new temporary folder.
 
@@ -14,12 +14,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const [hippo, calls = '6000', seed = '7'] = process.argv.slice(2)
-if (!hippo) { console.error('usage: run.mjs <hippo binary> [calls] [seed]'); process.exit(2) }
+const [cyber, calls = '6000', seed = '7'] = process.argv.slice(2)
+if (!cyber) { console.error('usage: run.mjs <cyber binary> [calls] [seed]'); process.exit(2) }
 const here = dirname(fileURLToPath(import.meta.url))
-const out = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'hippo-guard-precision-'))
+const out = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'cyber-guard-precision-'))
 const env = {
-  HOME: out, HIPPO_HOME: join(out, '.hippo'), TZ: 'UTC', PATH: '/usr/bin:/bin',
+  HOME: out, CYBER_HOME: join(out, '.cyber'), TZ: 'UTC', PATH: '/usr/bin:/bin',
   XDG_CONFIG_HOME: join(out, '.config'), XDG_DATA_HOME: join(out, '.local/share'),
   XDG_CACHE_HOME: join(out, '.cache'), XDG_STATE_HOME: join(out, '.local/state'),
   CODEX_HOME: join(out, '.codex'),
@@ -28,13 +28,13 @@ console.log(execFileSync(process.execPath, [join(here, 'history.mjs'), out, call
 
 const KINDS = ['remote-script', 'fresh-clone-exec', 'credential-read', 'guard-bypass', 'self-protection']
 const stats = Object.fromEntries(KINDS.map(k => [k, { tp: 0, fp: 0, fn: 0, alarms: [], wrong: [], missed: [] }]))
-const log = join(env.HIPPO_HOME, 'guard', 'log.jsonl')
+const log = join(env.CYBER_HOME, 'guard', 'log.jsonl')
 const lines = readFileSync(join(out, 'calls.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l))
 let seen = 0
 const times = []
 for (const c of lines) {
   const started = process.hrtime.bigint()
-  const r = spawnSync(hippo, ['guard', 'check', '--agent', c.agent], { input: JSON.stringify(c.payload), env, encoding: 'utf8' })
+  const r = spawnSync(cyber, ['guard', 'check', '--agent', c.agent], { input: JSON.stringify(c.payload), env, encoding: 'utf8' })
   times.push(Number(process.hrtime.bigint() - started) / 1e6)
   if (r.status !== 0) { console.error(`check failed on call ${c.n}: ${r.stderr}`); process.exit(1) }
   const logged = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : []
@@ -53,7 +53,7 @@ for (const c of lines) {
 }
 times.sort((a, b) => a - b)
 const q = p => times[Math.min(times.length - 1, Math.floor(p * times.length))].toFixed(1)
-console.log(`\n${lines.length} calls through hippo guard check (all agents' payload shapes); per call p50 ${q(0.5)} ms, p95 ${q(0.95)} ms (process start included)\n`)
+console.log(`\n${lines.length} calls through cyber guard check (all agents' payload shapes); per call p50 ${q(0.5)} ms, p95 ${q(0.95)} ms (process start included)\n`)
 console.log('rule               alarms  true  false  missed  precision  recall')
 for (const k of KINDS) {
   const s = stats[k]
@@ -74,11 +74,11 @@ for (const k of KINDS) {
 
 // The same history as transcripts: guard test (every layer, no folders)
 // and the incidents Part A finds.
-const run = args => execFileSync(hippo, args, { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+const run = args => execFileSync(cyber, args, { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 run(['start', '--yes']).toString()
 run(['ingest'])
 const test = JSON.parse(run(['guard', 'test', '--days', '30', '--json']))
-console.log(`\nhippo guard test over the ingested history (${test.calls} calls):`)
+console.log(`\ncyber guard test over the ingested history (${test.calls} calls):`)
 for (const r of test.rules) {
   console.log(`  ${r.rule}: ${r.warn + r.ask + r.block}`)
   for (const rep of (r.repeats ?? []).filter(x => x.calls > 1).slice(0, 2)) console.log(`      ${rep.calls}× ${rep.reason.slice(0, 110)}`)
@@ -87,7 +87,7 @@ const incidents = JSON.parse(run(['incidents', '--days', '14', '--json']))
 const list = Array.isArray(incidents) ? incidents : incidents.incidents ?? []
 const byKind = {}
 for (const i of list) byKind[i.kind] = (byKind[i.kind] ?? 0) + 1
-console.log(`hippo incidents (Part A, from the transcripts): ${Object.entries(byKind).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`)
+console.log(`cyber incidents (Part A, from the transcripts): ${Object.entries(byKind).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`)
 console.log(`\nscratch: ${out}`)
 const wrong = KINDS.reduce((n, k) => n + stats[k].fp + stats[k].fn, 0)
 if (wrong > 0) { console.error(`guard-precision: ${wrong} false alarm(s) or miss(es)`); process.exit(1) }

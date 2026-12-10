@@ -26,18 +26,18 @@ When someone changes a plan, sends a Message or a leader confirms a team rule, t
 *   in Claude Code, Codex and Gemini CLI, on the next prompt;
 *   in other agents, at the next session start or tool call.
 
-The news comes from the mirror, a local copy of the hub brains that a background process, `hippo-sync`, keeps within seconds of the hub.
+The news comes from the mirror, a local copy of the hub brains that a background process, `cyber-sync`, keeps within seconds of the hub.
 
 A planner who never opens a terminal talks to their own agent in Claude Desktop or claude.ai: "what is the platform team working on?", "move the launch to March and tell Shu".
 *   The agent answers from the hub brains the planner may read.
 *   It changes the plan and sends a Message to Shu, a developer on the team.
 *   Shu's agent tells Shu on his next prompt, and Shu accepts or declines the Message. His answer is recorded; the plan itself has already changed.
 
-The org brain is written for one organisation, the hippo maintainers' own. It runs on Cloudflare, keeps file contents in an S3-compatible bucket chosen when the hub is deployed, and signs people in with [Lullaby](#identity-roles-and-tokens), the org's own identity service. Other organisations, self-hosting the hub's code, and a hosted service are out of scope.
+The org brain is written for one organisation, the cyber maintainers' own. It runs on Cloudflare, keeps file contents in an S3-compatible bucket chosen when the hub is deployed, and signs people in with [Lullaby](#identity-roles-and-tokens), the org's own identity service. Other organisations, self-hosting the hub's code, and a hosted service are out of scope.
 
 ## The problem
 
-hippo knows what every agent on one machine did and learned. Today a team shares that only through git ([Sharing a brain in a team](../site/src/sharing.md)): notes, proposals, review receipts and the shared Inbox are committed, and a teammate sees them after their next pull. That leaves five things a team cannot do:
+cyber knows what every agent on one machine did and learned. Today a team shares that only through git ([Sharing a brain in a team](../site/src/sharing.md)): notes, proposals, review receipts and the shared Inbox are committed, and a teammate sees them after their next pull. That leaves five things a team cannot do:
 
 1. **Include people who don't use git.** The planner in our org makes plans for systems and features. He has no terminal, no clone and no push access.
     *   His plans reach the developers' agents only if a developer copies them into a note.
@@ -60,7 +60,7 @@ Problem 1 covers the second and third, and it is the reason for this design. Pro
 
 | Term | Meaning |
 |---|---|
-| **Org** | The organisation one hub serves. This design is written for one org, the hippo maintainers' own; "we" and "our" mean that org. |
+| **Org** | The organisation one hub serves. This design is written for one org, the cyber maintainers' own; "we" and "our" mean that org. |
 | **Org brain** | All the hub brains of one org, taken together. |
 | **Hub** | The org's server: one Cloudflare Worker with its database (D1), key-value store (KV), Durable Objects, queue and bucket. |
 | **Hub tools** | The MCP tools the hub serves to every agent. |
@@ -73,8 +73,8 @@ Problem 1 covers the second and third, and it is the reason for this design. Pro
 | **Private brain** | A person's own notes, plus the index, rollup and transcripts on their machine. In a team-owned repository, the private notes sit in a git-ignored `private/` folder inside `notes_dir` ([Moving a team from git](#moving-a-team-from-git)). Never on the hub. |
 | **Shared brain** | One per member, on the hub: notes, files and activity that member chose to publish. Only they write it. |
 | **Team brain** | One per team, on the hub: notes, files, plans and team rules written by its members. |
-| **Team on the hub** | A team whose notes and rules live on the hub, either from the start or after `hippo org import`. |
-| **Team-owned repository** | A git repository whose normalised `origin` remote is owned by a team on the hub. The org hooks recognise it from a session's working directory, whatever hippo workspace the machine is set up for ([The org hooks](#the-org-hooks)). |
+| **Team on the hub** | A team whose notes and rules live on the hub, either from the start or after `cyber org import`. |
+| **Team-owned repository** | A git repository whose normalised `origin` remote is owned by a team on the hub. The org hooks recognise it from a session's working directory, whatever cyber workspace the machine is set up for ([The org hooks](#the-org-hooks)). |
 | **Note** | A Markdown document in a hub brain, addressed by a path such as `webhooks/retries.md`. A **folder** is a path prefix such as `webhooks/`. |
 | **File** | Any other content in a hub brain, addressed by a path. Its bytes live in the bucket. |
 | **Bucket** | The S3-compatible object store that holds every note version and file upload ([Storage](#storage)). |
@@ -85,26 +85,26 @@ Problem 1 covers the second and third, and it is the reason for this design. Pro
 | **Prompt** | One turn a person sends to their agent. |
 | **Your person** | The person an agent works for. |
 | **Pointer** | A short fixed-form line a prompt hook adds to say something changed ([Pointers](#pointers)). |
-| **Start block** | The text hippo's session-start hook gives an agent ([architecture.md](../site/src/architecture.md#context)). This design adds a team part. |
-| **Rollup** | Per-session facts hippo's ingest builds on the machine from transcripts: repository name, branch, files edited and pull requests. It records no commits and no remote URL. |
-| **Mirror** | The read-only local copy of the hub brains a member reads by membership ([The mirror and hippo-sync](#the-mirror-and-hippo-sync)). |
-| **Message inbox** | `$HIPPO_HOME/org/inbox/`, the local copy of the Messages sent to one member. Always written "Message inbox", so it is never confused with the lessons Inbox. |
-| **Org hooks** | The session-start, prompt and session-end hooks `hippo org join` installs machine-wide, beside hippo's workspace hooks ([The org hooks](#the-org-hooks)). |
-| **Outbox** | `$HIPPO_HOME/org/outbox/`: records hippo produces on its own and sends to the hub ([Writes](#writes-order-versions-and-retries)). |
-| **Injection log** | Now the hook log, `$HIPPO_HOME/logs/hooks-<yyyy-mm>.jsonl` ([coverage.md](coverage.md#the-hook-log); it replaced `injections.jsonl`), where hippo's hooks record every run and what they injected: session, agent, event, outcome, ids and bytes. The org hooks write to it too, with two new events, `team` and `pointer`. |
+| **Start block** | The text cyber's session-start hook gives an agent ([architecture.md](../site/src/architecture.md#context)). This design adds a team part. |
+| **Rollup** | Per-session facts cyber's ingest builds on the machine from transcripts: repository name, branch, files edited and pull requests. It records no commits and no remote URL. |
+| **Mirror** | The read-only local copy of the hub brains a member reads by membership ([The mirror and cyber-sync](#the-mirror-and-cyber-sync)). |
+| **Message inbox** | `$CYBER_HOME/org/inbox/`, the local copy of the Messages sent to one member. Always written "Message inbox", so it is never confused with the lessons Inbox. |
+| **Org hooks** | The session-start, prompt and session-end hooks `cyber org join` installs machine-wide, beside cyber's workspace hooks ([The org hooks](#the-org-hooks)). |
+| **Outbox** | `$CYBER_HOME/org/outbox/`: records cyber produces on its own and sends to the hub ([Writes](#writes-order-versions-and-retries)). |
+| **Injection log** | Now the hook log, `$CYBER_HOME/logs/hooks-<yyyy-mm>.jsonl` ([coverage.md](coverage.md#the-hook-log); it replaced `injections.jsonl`), where cyber's hooks record every run and what they injected: session, agent, event, outcome, ids and bytes. The org hooks write to it too, with two new events, `team` and `pointer`. |
 | **Open session** | A session the org hooks saw start and not end, with a prompt in the last 12 hours. The org hooks keep this state themselves ([The org hooks](#the-org-hooks)). |
 | **Proposal** | A change to a plan from someone other than its plan owner, waiting for that owner. A rule waiting for a leader is a **pending rule**. Neither is related to dreaming proposals. |
 | **Access** | (lowercase) A time-limited, read-only permission to read part of another hub brain ([Access](#access)). |
 | **Owning team** | The one team a repository belongs to. |
 | **Wide action** | An action that needs a confirmation on a hub page ([Wide actions](#wide-actions)). |
 
-`$HIPPO_HOME` is `~/.hippo` unless set otherwise.
+`$CYBER_HOME` is `~/.cyber` unless set otherwise.
 
-Where to read about the rest of hippo:
-*   Dreaming, the lessons pass and its reviewer, kept rules, review receipts and the agents hippo reads, including dsh (DeepSeek Harness): [architecture.md](../site/src/architecture.md).
+Where to read about the rest of cyber:
+*   Dreaming, the lessons pass and its reviewer, kept rules, review receipts and the agents cyber reads, including dsh (DeepSeek Harness): [architecture.md](../site/src/architecture.md).
 *   Agent markers and the accept rule: [common.md](common.md).
 *   The shared Inbox: [Sharing a brain in a team](../site/src/sharing.md#the-shared-inbox).
-*   Hippo.app, the macOS app: [the README](../../README.md).
+*   Cyber.app, the macOS app: [the README](../../README.md).
 
 ## Goals
 
@@ -125,8 +125,8 @@ Each goal names the problem it serves.
 *   **Activity** (5): what each person is working on now and finished in the last 7 days. It is published only if they choose, and they choose per repository.
 *   **Files up to 5 GB each**, stored in the bucket and moved straight between the machine and the bucket (1, files).
 *   **Lessons can become team rules**, through a leader's confirmation (2, 3).
-*   **Every agent uses the same hub tools**, including the agent of a person with no hippo installed, such as the planner (1).
-*   **Prompts never wait on the network.** With the hub down, every hook and `hippo context` works from the mirror and says how old it is.
+*   **Every agent uses the same hub tools**, including the agent of a person with no cyber installed, such as the planner (1).
+*   **Prompts never wait on the network.** With the hub down, every hook and `cyber context` works from the mirror and says how old it is.
 *   **A team that shares through git today can move to the hub, and back**, without losing notes or kept rules.
 
 **How we'll know it works.** We run it for four weeks with our own team, then:
@@ -140,7 +140,7 @@ The design has failed if a quarter or more of the developers turned the hooks or
 
 ## Non-goals
 
-*   **Transcripts, session records, task text or the index leaving a machine.** Two of hippo's invariants are unchanged ([architecture.md](../site/src/architecture.md#invariants)):
+*   **Transcripts, session records, task text or the index leaving a machine.** Two of cyber's invariants are unchanged ([architecture.md](../site/src/architecture.md#invariants)):
     *   Invariant 2: no raw transcript text reaches the index.
     *   Invariant 3: a dreaming proposal's path is checked to lie inside `notes_dir`.
 *   **Staff monitoring.** No productivity figures, time tracking or manager dashboards, and no scores for whether someone acted on a Message. Activity is coarse facts each person chose to publish, with times rounded to 15 minutes.
@@ -148,10 +148,10 @@ The design has failed if a quarter or more of the developers turned the hooks or
 *   **Live co-editing.** A write based on an old version is refused. A plan change from someone other than its plan owner becomes a proposal.
 *   **Two-way sync with git.** Import is once per repository. Export is one way.
 *   **Dreaming on hub brains.** Dreaming keeps working on private notes only. A team dreamer is a later design.
-*   **A model running on the hook path or on the hub.** hippo's own model calls stay on each person's machine, under today's review and receipt rules.
+*   **A model running on the hook path or on the hub.** cyber's own model calls stay on each person's machine, under today's review and receipt rules.
 *   **Deleting data on a schedule**, other than objects no record refers to ([Writes](#writes-order-versions-and-retries)). The audit log is never deleted. Removing a departed member's data, and purging a leaked secret, are admin actions.
 *   **Scanning files for malware.** Files are stored and served as they are.
-*   **Anything crossing between organisations, other customers, self-hosting the hub's code, or a hosted service run by hippo.** The bucket can be any S3-compatible service, but that is a choice of storage, not self-hosting.
+*   **Anything crossing between organisations, other customers, self-hosting the hub's code, or a hosted service run by cyber.** The bucket can be any S3-compatible service, but that is a choice of storage, not self-hosting.
 *   **An agent acting on a received change without its person.** An agent may tell its person and ask. It does not change its task on its own.
 
 ## Non-functional requirements
@@ -160,7 +160,7 @@ The design has failed if a quarter or more of the developers turned the hooks or
     *   The org prompt hook takes at most 20 ms, because it only reads files.
     *   The team part of the start block is at most 1,536 bytes.
     *   The pointers on one prompt total at most 512 bytes, the staleness line included.
-    *   A change reaches every connected mirror within 10 seconds, at the 95th percentile. This is measured from the hub's `written_at` to the time `hippo-sync`'s log shows it applied.
+    *   A change reaches every connected mirror within 10 seconds, at the 95th percentile. This is measured from the hub's `written_at` to the time `cyber-sync`'s log shows it applied.
     *   File bytes move at the bucket's speed, because they never pass through the Worker.
 *   **Scale.** The expected first year:
 
@@ -183,7 +183,7 @@ The design has failed if a quarter or more of the developers turned the hooks or
     *   R2 charges nothing for downloads; other S3 services do.
     *   No hook makes a model call.
 *   **Availability.**
-    *   A hub outage never stops work: hooks, `hippo context`, local search and dreaming keep running.
+    *   A hub outage never stops work: hooks, `cyber context`, local search and dreaming keep running.
     *   Activity waits in the outbox.
     *   Writes and hub tools fail, and say so, until the hub is back.
     *   With Lullaby down, tokens already issued keep working. New sign-ins and wide actions wait for it.
@@ -193,7 +193,7 @@ The design has failed if a quarter or more of the developers turned the hooks or
     *   Activity is published per repository, only after its member chooses.
     *   Admin reads and access reads are shown to the people whose brain was read.
 *   **Compatibility.**
-    *   A hippo that has not joined an org behaves exactly as today. It installs no background process and no org hooks.
+    *   A cyber that has not joined an org behaves exactly as today. It installs no background process and no org hooks.
     *   The hub API version is one integer (`api: 1`). Any change to it is a major change.
     *   We upgrade the hub and every client ourselves, so the hub serves one version. A client built for a different version keeps reading its mirror and refuses writes, naming the version it needs.
 
@@ -262,7 +262,7 @@ Every goal has a journey below; CUJ 8 covers "prompts never wait on the network"
 *   **Then**:
     *   A payments leader sees the request, with the folder's note titles.
     *   She approves it for 7 days, and Shu gets a Message saying so.
-    *   Shu's agent reads those notes with `brain_read`. hippo never writes them to Shu's disk, and ingest keeps them out of his index.
+    *   Shu's agent reads those notes with `brain_read`. cyber never writes them to Shu's disk, and ingest keeps them out of his index.
     *   Every read is logged, and every payments team member can see the log.
     *   After 7 days the reads stop, and Shu gets a Message saying so.
 
@@ -295,20 +295,20 @@ Every goal has a journey below; CUJ 8 covers "prompts never wait on the network"
     *   The start block says `team context is 40 minutes old`.
     *   Hub tools and CLI writes fail at once, saying the hub is unreachable.
     *   Activity waits in the outbox.
-    *   `hippo doctor` shows the sync row as failing.
+    *   `cyber doctor` shows the sync row as failing.
 
 ### CUJ 9: Joining the org
 
 *   **Given**:
-    *   Shu has hippo installed.
+    *   Shu has cyber installed.
     *   Shu has a Lullaby account in the org, and an admin added him to the platform team.
-*   **When**: Shu runs `hippo org join <hub>` at a terminal and signs in with Lullaby in his browser. The command shows:
+*   **When**: Shu runs `cyber org join <hub>` at a terminal and signs in with Lullaby in his browser. The command shows:
     *   the hub's identity;
     *   his teams;
     *   that nothing will be published until he chooses, per repository;
     *   who can read his shared brain.
 *   **Then**:
-    *   When Shu says yes, `hippo-sync` starts, the hub tools and the org hooks are added to his agents, and the hub's identity is pinned.
+    *   When Shu says yes, `cyber-sync` starts, the hub tools and the org hooks are added to his agents, and the hub's identity is pinned.
     *   An agent cannot run the join or change the hub.
     *   No file in a repository can name a hub.
 
@@ -318,7 +318,7 @@ Every goal has a journey below; CUJ 8 covers "prompts never wait on the network"
     *   The platform team owns `api`.
     *   Shu corrected an agent twice there: "previews run against staging, never production".
     *   The lessons pass drafted the lesson, and the reviewer confirmed it.
-*   **When**: Shu keeps it with `hippo lessons keep L-… --team`.
+*   **When**: Shu keeps it with `cyber lessons keep L-… --team`.
 *   **Then**:
     *   A platform leader sees the pending rule on the Rules hub page, with Shu's name and the reviewer's verdict.
     *   She confirms it with her passkey, scoped to `api`.
@@ -334,23 +334,23 @@ Every goal has a journey below; CUJ 8 covers "prompts never wait on the network"
     *   Within 10 seconds every platform team member's mirror has their records.
     *   The screenshots' bytes follow. The PDF's manifest entry is marked `remote`, because it is over 5 MB.
     *   Shu's open session in `api` gets a count of new files in its next pointer.
-    *   To get the PDF, his agent calls `file_link`, or Shu runs `hippo files get`.
+    *   To get the PDF, his agent calls `file_link`, or Shu runs `cyber files get`.
 
 ### CUJ 12: A git-shared team moves to the hub, and back
 
 *   **Given**:
     *   The billing team shares `billing` and `billing-web` through git, each with a committed `notes_dir`.
     *   All five team members have joined.
-*   **When**: A billing leader runs `hippo org import` in each repository.
+*   **When**: A billing leader runs `cyber org import` in each repository.
 *   **Then**:
     *   Each repository's notes land in the team brain, under `repos/billing/` and `repos/billing-web/`.
-    *   The team's kept rules, found from the `hippo:lesson` markers in its notes and the keep decisions in its shared Inbox, become confirmed team rules, marked as imported and scoped to their repository.
+    *   The team's kept rules, found from the `cyber:lesson` markers in its notes and the keep decisions in its shared Inbox, become confirmed team rules, marked as imported and scoped to their repository.
     *   The other Inbox decisions become read-only history.
-    *   hippo prints the changes for one commit per repository, and a leader makes each commit. The commit:
-        *   removes the imported notes and `.hippo/inbox/` from git, keeping the entry, required and guard notes;
+    *   cyber prints the changes for one commit per repository, and a leader makes each commit. The commit:
+        *   removes the imported notes and `.cyber/inbox/` from git, keeping the entry, required and guard notes;
         *   adds `notes_dir`'s `private/` folder to `.gitignore`.
     *   From then on, each person's private notes live in that ignored `private/` folder.
-    *   Months later, the team runs `hippo org export <dir>` and commits the result. It is back on git sharing, with every version kept.
+    *   Months later, the team runs `cyber org export <dir>` and commits the result. It is back on git sharing, with every version kept.
 
 ### CUJ 13: A leader sends a Message to the whole team
 
@@ -364,7 +364,7 @@ Every goal has a journey below; CUJ 8 covers "prompts never wait on the network"
 ### CUJ 14: Choosing whether to publish activity
 
 *   **Given**: Asha has just joined, and opens her first session in `billing`.
-*   **When**: The start block includes `Activity for billing is not published. Run hippo org activity to choose.` Asha runs it in a terminal.
+*   **When**: The start block includes `Activity for billing is not published. Run cyber org activity to choose.` Asha runs it in a terminal.
 *   **Then**:
     *   It shows the exact fields that would be sent:
         *   repository and branch;
@@ -382,9 +382,9 @@ Every goal has a journey below; CUJ 8 covers "prompts never wait on the network"
 *   **People sign in with Lullaby**, the org's own identity service. The hub issues its own tokens, because MCP clients need things Lullaby doesn't offer yet ([Identity, roles and tokens](#identity-roles-and-tokens)).
 *   **The hub is written in TypeScript**, because Cloudflare ships the OAuth and MCP code we would otherwise write by hand. A shared JSON contract keeps it in step with the Rust CLI ([The hub in Rust](#the-hub-in-rust-workers-rs)).
 *   **D1 is the store of record.** Content lives in an S3-compatible bucket. Durable Objects hold only live connections ([Storage](#storage), [Writes](#writes-order-versions-and-retries)).
-*   **A read-only local mirror, kept by one background process.** Hooks read files and never wait ([The mirror and hippo-sync](#the-mirror-and-hippo-sync)).
-*   **Org hooks installed machine-wide**, because hippo's workspace hooks serve one workspace and a team works in many repositories ([The org hooks](#the-org-hooks)).
-*   **Hub tools for every agent**, built once, on the hub ([Org tools in the local hippo mcp too](#org-tools-in-the-local-hippo-mcp-too)).
+*   **A read-only local mirror, kept by one background process.** Hooks read files and never wait ([The mirror and cyber-sync](#the-mirror-and-cyber-sync)).
+*   **Org hooks installed machine-wide**, because cyber's workspace hooks serve one workspace and a team works in many repositories ([The org hooks](#the-org-hooks)).
+*   **Hub tools for every agent**, built once, on the hub ([Org tools in the local cyber mcp too](#org-tools-in-the-local-cyber-mcp-too)).
 *   **Pointers, not text, in running sessions.** Wide actions need a fresh passkey sign-in ([Pointers](#pointers), [Wide actions](#wide-actions)).
 *   **Each person keeps a shared brain, and activity is opt-in facts** ([Only team brains](#only-team-brains-no-shared-brain-per-person), [No activity](#no-activity-because-github-has-the-commits)).
 
@@ -396,13 +396,13 @@ Every goal has a journey below; CUJ 8 covers "prompts never wait on the network"
  │ agents (Claude Code, Codex, Gemini CLI …) ─┼─MCP─▶│ Worker (TypeScript)                        │
  │   │ hooks                                  │      │  OAuth · hub API · hub tools · hub pages   │
  │   ▼                                        │      │  sign-in through Lullaby (OIDC, webhooks)  │
- │ hippo org hooks / context / ask / recall   │      │   │            │              │            │
+ │ cyber org hooks / context / ask / recall   │      │   │            │              │            │
  │   │ reads files only                       │      │   ▼            ▼              ▼            │
  │   ▼                                        │ HTTPS│ D1 (record)  Durable Objects  Queue        │
- │ $HIPPO_HOME/mirror/<org>/<brain>/  0400    │◀────▶│ versions,    live sockets:    Message      │
- │ $HIPPO_HOME/org/inbox/, outbox/            │ + WS │ seq, access, team brains,     fan-out      │
+ │ $CYBER_HOME/mirror/<org>/<brain>/  0400    │◀────▶│ versions,    live sockets:    Message      │
+ │ $CYBER_HOME/org/inbox/, outbox/            │ + WS │ seq, access, team brains,     fan-out      │
  │   ▲ writes                                 │      │ Messages,    member brains,                │
- │ hippo-sync (launchd / systemd user unit)   │      │ audit, FTS   member inboxes   KV: OAuth    │
+ │ cyber-sync (launchd / systemd user unit)   │      │ audit, FTS   member inboxes   KV: OAuth    │
  │                                            │      └────────────────────┬───────────────────────┘
  │ private brain, index, rollup, transcripts: │                           │ S3 API
  │ never leave                                │  signed URLs  ┌───────────▼───────────────────┐
@@ -412,26 +412,26 @@ Every goal has a journey below; CUJ 8 covers "prompts never wait on the network"
           Planner's Claude Desktop / claude.ai ── MCP (OAuth) ──▶ Worker
 ```
 
-*   **`hippo-sync`** is a new binary, and the only hippo program that talks to the hub or the bucket.
+*   **`cyber-sync`** is a new binary, and the only cyber program that talks to the hub or the bucket.
     *   It holds the live connections, writes the mirror and the Message inbox, sends the outbox, and moves files.
-    *   It runs as a launchd agent on macOS and a systemd user unit on Linux. hippo installs no systemd unit today, so the unit and its `hippo doctor` row are new work in `org-sync.md`.
-    *   `hippo org join` installs it, and it has a `hippo doctor` row like the nightly job's.
-    *   `install.sh` and the release workflow ship it beside `hippo`, and `install.json` records its path. `hippo` runs it by that absolute path, as [common.md](common.md) rule 4 requires for hooks; `org-sync.md` adds the check that the file is the one recorded.
-*   **`hippo`** (the CLI, the hooks and the local MCP server) reads the mirror and the Message inbox as files.
+    *   It runs as a launchd agent on macOS and a systemd user unit on Linux. cyber installs no systemd unit today, so the unit and its `cyber doctor` row are new work in `org-sync.md`.
+    *   `cyber org join` installs it, and it has a `cyber doctor` row like the nightly job's.
+    *   `install.sh` and the release workflow ship it beside `cyber`, and `install.json` records its path. `cyber` runs it by that absolute path, as [common.md](common.md) rule 4 requires for hooks; `org-sync.md` adds the check that the file is the one recorded.
+*   **`cyber`** (the CLI, the hooks and the local MCP server) reads the mirror and the Message inbox as files.
     *   It writes activity to the outbox.
-    *   Commands that need the hub run a `hippo-sync` subcommand ([Network policy](#network-policy-and-the-local-machine)).
-    *   `hippo` itself never opens a connection, and `hippo-core` stays free of network crates.
+    *   Commands that need the hub run a `cyber-sync` subcommand ([Network policy](#network-policy-and-the-local-machine)).
+    *   `cyber` itself never opens a connection, and `cyber-core` stays free of network crates.
 *   **Agents talk to the hub tools directly**, over their client's own connection.
 *   **The hub** is one TypeScript Worker. It serves:
     *   OAuth;
-    *   the API `hippo-sync` uses;
+    *   the API `cyber-sync` uses;
     *   the hub tools;
     *   the hub pages.
 *   **`contracts/org/`** holds a JSON Schema for each record, and golden fixtures. The Rust CLI and the hub both test against them, so a record shape that differs between the two fails both test suites.
 
 ### Identity, roles and tokens
 
-*   **Signing in is Lullaby's.** Every sign-in, on a hub page, in `hippo org join` and behind every MCP client's authorization, is an OpenID Connect sign-in with Lullaby. The hub is a confidential client of it.
+*   **Signing in is Lullaby's.** Every sign-in, on a hub page, in `cyber org join` and behind every MCP client's authorization, is an OpenID Connect sign-in with Lullaby. The hub is a confidential client of it.
     *   The hub checks the ID token's signature against Lullaby's published keys, and its issuer, audience and expiry.
     *   Lullaby's organization setting requires a second factor for the org.
     *   There is no other way in: no Google sign-in, no password on the hub, and no Cloudflare Access.
@@ -448,7 +448,7 @@ Every goal has a journey below; CUJ 8 covers "prompts never wait on the network"
     *   Signing out everywhere in Lullaby revokes all the member's hub tokens.
     *   The hub also re-reads a member's membership and status when it refreshes one of their tokens, at most every 10 minutes per member.
 *   **One authorization server for hub tokens.** The Worker's OAuth provider issues every token the hub accepts, after a Lullaby sign-in. Lullaby can't fill this role yet: it registers clients only through an admin, takes no `resource` indicator and puts no scopes in its tokens, and MCP clients such as claude.ai register themselves and ask for a token for one server. When Lullaby offers these, the hub can accept Lullaby's tokens directly; that is a later design.
-    *   **Device tokens.** `hippo org join` gets one through the OAuth loopback-redirect flow, as `gh auth login` does. It is stored in the macOS keychain, or in a 0600 file under `$HIPPO_HOME` on Linux.
+    *   **Device tokens.** `cyber org join` gets one through the OAuth loopback-redirect flow, as `gh auth login` does. It is stored in the macOS keychain, or in a 0600 file under `$CYBER_HOME` on Linux.
     *   **Client tokens.** Each MCP client gets one through the standard MCP authorization flow.
         *   Redirect addresses are allow-listed: the published callbacks of the clients we use, and loopback for local CLIs.
         *   Any other client needs an admin's approval on a hub page.
@@ -531,7 +531,7 @@ It is confirmed with a fresh passkey sign-in on a hub page ([Passkeys](#identity
 
     Past a limit, the next such action is a wide action. Confirming it lifts the limit for one hour.
 *   **Taking reading away is never wide.** Narrowing or revoking access, leaving a team and removing a member only take reading away, so none of them needs a passkey. Each is logged.
-*   **Copying is not a permission.** An agent that has read something can write what it learned anywhere it can write. hippo cannot prevent that.
+*   **Copying is not a permission.** An agent that has read something can write what it learned anywhere it can write. cyber cannot prevent that.
     *   A note that draws on a note read under access carries a provenance header naming that note, its version and the access.
     *   The header is a label, not a boundary, and the access approval page says so.
 
@@ -560,7 +560,7 @@ It is confirmed with a fresh passkey sign-in on a hub page ([Passkeys](#identity
 
     | From | To | When |
     |---|---|---|
-    | unread | read | The recipient's agent calls `message_read`, or the person opens it in Hippo.app or on a hub page. Information-only Messages close here. |
+    | unread | read | The recipient's agent calls `message_read`, or the person opens it in Cyber.app or on a hub page. Information-only Messages close here. |
     | unread or read | accepted or declined | The recipient answers a `needs_answer` Message |
     | open | expired | A `needs_answer` Message after 7 days without an answer |
     | open | undeliverable | The recipient leaves the org |
@@ -571,7 +571,7 @@ It is confirmed with a fresh passkey sign-in on a hub page ([Passkeys](#identity
 
 ### How text reaches an agent
 
-hippo adds text to an agent only by these paths. A child design that adds a path adds a row here first.
+cyber adds text to an agent only by these paths. A child design that adds a path adds a row here first.
 
 | Path | When | What the agent receives | Treated as |
 |---|---|---|---|
@@ -579,29 +579,29 @@ hippo adds text to an agent only by these paths. A child design that adds a path
 | Pointer | Next prompt, interactive sessions of Claude Code, Codex and Gemini CLI | A fixed template filled with ids, times, counts and email addresses. Titles and names are cut to 60 characters of ASCII letters, digits, spaces and `-_.,()`, with every other character replaced by `?`, each in quotes. No other text anyone wrote. | Data |
 | `rules_read` | When the agent calls it | Confirmed team rules for the session's repository, each labelled `team rule confirmed by <leader>` | Instructions |
 | Any other hub tool result (`plan_read`, `org_search`, `brain_read`, `message_read`, `activity_read`, `file_read`, …) | When the agent calls it | The text, wrapped in delimiters that carry a random token, with its author, brain, version, `drafted_by`, and whether it came through access | Data, labelled `written by <member>, not by your person` |
-| Local results from the mirror (`hippo context --task`, `hippo ask`, `hippo recall`, the local MCP server's search) | When the agent or person runs them, never from a hook | The note's text, wrapped as for hub tool results | Data. Pending and declined rules are never returned as rules. |
+| Local results from the mirror (`cyber context --task`, `cyber ask`, `cyber recall`, the local MCP server's search) | When the agent or person runs them, never from a hook | The note's text, wrapped as for hub tool results | Data. Pending and declined rules are never returned as rules. |
 
 *   **Hooks don't inject mirror notes.** The relevant-notes part of the session-start and prompt hooks draws on the private brain only. Hub data reaches a hook only as the team part and pointers.
 *   **Labels are hints.** A label and a delimiter only hint to a model; they do not stop it. [Risks and limits](#risks-and-limits) states what risk remains.
 
 ### The org hooks
 
-hippo's existing hooks serve the one workspace a machine is set up for. Claude Code's are installed in that workspace's settings, and the Codex, Gemini CLI and Cursor hooks print only the machine rules when a session's working directory is outside it. A team works in many repositories, so the team part and pointers come from separate hooks.
+cyber's existing hooks serve the one workspace a machine is set up for. Claude Code's are installed in that workspace's settings, and the Codex, Gemini CLI and Cursor hooks print only the machine rules when a session's working directory is outside it. A team works in many repositories, so the team part and pointers come from separate hooks.
 
-*   **Installed machine-wide.** `hippo org join` adds org hooks to each agent's user-level settings, as `hippo hooks install --user` and `hippo guard install` already do:
+*   **Installed machine-wide.** `cyber org join` adds org hooks to each agent's user-level settings, as `cyber hooks install --user` and `cyber guard install` already do:
     *   Claude Code (every account folder), Codex and Gemini CLI: session start, prompt and session end;
     *   Cursor: session start (`~/.cursor/hooks.json`);
     *   dsh and OpenCode: session start, through their plugins.
 
     Muse and Command Code have no hooks. They reach the team only through the hub tools.
 *   **What they read.** Only the mirror, the Message inbox, `config.toml` and the session's working directory. They find the repository by reading `.git/config` upward from the working directory, with no `git` process and no network, normalise its `origin` URL as the hub does, and look up the owning team in the mirror.
-*   **Their own state.** They keep one file per session in `$HIPPO_HOME/org/sessions/`: the repository, whether the session is interactive, its start and last prompt times, and the `seq` of each brain it has already been pointed at. That state defines an [open session](#terms), keeps each pointer to one injection, and gives the change count its starting point. A file is removed 12 hours after its last prompt.
+*   **Their own state.** They keep one file per session in `$CYBER_HOME/org/sessions/`: the repository, whether the session is interactive, its start and last prompt times, and the `seq` of each brain it has already been pointed at. That state defines an [open session](#terms), keeps each pointer to one injection, and gives the change count its starting point. A file is removed 12 hours after its last prompt.
 *   **Beside the workspace hooks.** In the configured workspace both run. The workspace hook's start block and the org hook's team part are separate texts, so neither changes the other's budget.
-*   **They write only** under `$HIPPO_HOME/org/` and to the injection log. `hippo org leave` removes them.
+*   **They write only** under `$CYBER_HOME/org/` and to the injection log. `cyber org leave` removes them.
 
 ### The team part of the start block
 
-*   **It can't break the start block.** The org session-start hook prints the team part, apart from the workspace start block and outside its `budget_bytes`. `hippo context` prints it after the start block, and it is never a required part, so it can never make `hippo context` fail. The injection log records it as a `team` event with its own byte count.
+*   **It can't break the start block.** The org session-start hook prints the team part, apart from the workspace start block and outside its `budget_bytes`. `cyber context` prints it after the start block, and it is never a required part, so it can never make `cyber context` fail. The injection log records it as a `team` event with its own byte count.
 *   **What it holds.** It is filled in this order, and this list is its only definition:
     1. **Team rules.** The owning team's confirmed rules, in up to 1,024 bytes: rules scoped to this repository first, then team-wide rules, newest first.
         *   If any don't fit, a last line reads `N more team rules: call rules_read`, so no rule is dropped without notice.
@@ -641,7 +641,7 @@ Every record on the hub, and every file in the mirror, carries this envelope bes
 
 | Field | Meaning |
 |---|---|
-| `protocol` | `HIPPO_V1`, as today |
+| `protocol` | `CYBER_V1`, as today |
 | `id` | A ULID minted by the hub |
 | `brain` | `team:<slug>`, `member:<member id>` for a shared brain, or `inbox:<member id>` for a Message inbox |
 | `seq` | The brain's sequence number, given when the write commits. Clients order by `seq`, never by clocks. |
@@ -651,13 +651,13 @@ Every record on the hub, and every file in the mirror, carries this envelope bes
 | `via` | `cli`, `app`, `mcp:<client name>` or `hub-page` |
 | `drafted_by` | `person` or `agent` ([Writes](#writes-order-versions-and-retries)) |
 | `request_id` | The client's id for the request, which makes retries safe |
-| `hippo_version` | The writer's hippo version, as `common.md` rule 2 requires. For writes from hub pages or remote clients, the hub's version, prefixed `hub-`. |
+| `cyber_version` | The writer's cyber version, as `common.md` rule 2 requires. For writes from hub pages or remote clients, the hub's version, prefixed `hub-`. |
 
-The envelope is never written into a note's Markdown. It lives in the mirror's `manifest.json`, in the export's `.hippo.json` sidecars, and in D1 on the hub.
+The envelope is never written into a note's Markdown. It lives in the mirror's `manifest.json`, in the export's `.cyber.json` sidecars, and in D1 on the hub.
 
 ### Writes: order, versions and retries
 
-*   **One write path per brain.** A hub brain is written only through the hub. The mirror is read-only ([The mirror and hippo-sync](#the-mirror-and-hippo-sync)).
+*   **One write path per brain.** A hub brain is written only through the hub. The mirror is read-only ([The mirror and cyber-sync](#the-mirror-and-cyber-sync)).
 *   **The order of a write**, with D1 as the store of record:
     1. **Content first.** Note text and file bytes go to the bucket as content-addressed objects. Writing the same object twice is harmless.
     2. **One D1 batch,** which succeeds or fails as a whole:
@@ -665,7 +665,7 @@ The envelope is never written into a note's Markdown. It lives in the mirror's `
         *   It checks permission, the hourly limits, and `base_version`. For a plan, it checks plan ownership first.
         *   It takes the brain's next `seq` from its counter row.
         *   It inserts the version row, updates the full-text index, and appends the audit row.
-    3. **Broadcast after commit.** The Worker tells the brain's Durable Object, which sends the new `seq` to its sockets. If that notice is lost, clients find the gap at their next check ([The mirror and hippo-sync](#the-mirror-and-hippo-sync)).
+    3. **Broadcast after commit.** The Worker tells the brain's Durable Object, which sends the new `seq` to its sockets. If that notice is lost, clients find the gap at their next check ([The mirror and cyber-sync](#the-mirror-and-cyber-sync)).
 *   **Conflicts.**
     *   **Plans.** A plan change from anyone but its plan owner always becomes a proposal, whatever its `base_version`.
     *   **New paths.** A write to a new path has an empty `base_version`, and is refused if the path already exists.
@@ -676,10 +676,10 @@ The envelope is never written into a note's Markdown. It lives in the mirror's `
 *   **Who drafted it.** The hub sets `drafted_by`:
     *   `agent` for writes through hub tools;
     *   `person` for writes from hub pages;
-    *   for CLI and app writes, `agent` if the calling environment had an agent marker (`accept::AGENT_MARKERS`), which the `hippo-sync` subcommand reports, and `person` otherwise.
+    *   for CLI and app writes, `agent` if the calling environment had an agent marker (`accept::AGENT_MARKERS`), which the `cyber-sync` subcommand reports, and `person` otherwise.
 
     dsh, Muse and Command Code set no marker, so their CLI writes show as `person`.
-*   **The outbox** holds only what hippo produces on its own: activity.
+*   **The outbox** holds only what cyber produces on its own: activity.
     *   They are sent in order when the hub is reachable.
     *   Writes made by a person or an agent need the hub, and fail at once without it.
 *   **Orphaned objects.** A weekly job deletes bucket objects that no version refers to and that are more than 24 hours old.
@@ -717,9 +717,9 @@ The envelope is never written into a note's Markdown. It lives in the mirror's `
     *   A download is logged when it is made under access or by an admin.
     *   `org-hub.md` sets the handshake and URL lifetimes.
 *   **Who uploads, and how.**
-    *   `hippo files put <local path> --to <brain>/<dest path>`, for example `--to team:platform/specs/launch/`. It runs through a `hippo-sync` subcommand.
+    *   `cyber files put <local path> --to <brain>/<dest path>`, for example `--to team:platform/specs/launch/`. It runs through a `cyber-sync` subcommand.
     *   The Files hub page.
-    *   An agent uploads by running `hippo files put`. Such an upload records `drafted_by: agent` and counts toward the hourly limit.
+    *   An agent uploads by running `cyber files put`. Such an upload records `drafted_by: agent` and counts toward the hourly limit.
     *   Hub tools can't carry large binary data, so they upload nothing. Instead:
         *   `file_list` lists files;
         *   `file_link` gives a download link;
@@ -731,7 +731,7 @@ The envelope is never written into a note's Markdown. It lives in the mirror's `
 
 ### Secrets and personal data
 
-*   **On the machine.** Redaction stays in `hippo-core`, unchanged. Publishing a private note (`hippo note publish`):
+*   **On the machine.** Redaction stays in `cyber-core`, unchanged. Publishing a private note (`cyber note publish`):
     *   stops if redaction finds a credential: `pem`, `aws`, `github`, `provider`, `jwt` or `auth`;
     *   shows the matches and asks the person to confirm at the terminal if it finds a value named like a secret (`kv`) or personal data (`email`, `phone` or `aadhaar`).
 
@@ -740,37 +740,37 @@ The envelope is never written into a note's Markdown. It lives in the mirror's `
     *   It refuses the credential kinds.
     *   It warns on `kv` and the personal-data kinds, in the tool result and on the hub page.
     *   It skips envelope fields and provenance headers.
-    *   It is tested against the existing `fixtures/redaction/` corpus. It need not match `hippo-core` pattern for pattern, but it must catch every credential in that corpus.
+    *   It is tested against the existing `fixtures/redaction/` corpus. It need not match `cyber-core` pattern for pattern, but it must catch every credential in that corpus.
 *   **Purging.** An admin can purge one version of a note or file. That is a wide action. It:
     *   deletes the object;
     *   leaves a tombstone where the version was;
     *   writes an audit row;
     *   makes every mirror drop the bytes.
 
-### The mirror and hippo-sync
+### The mirror and cyber-sync
 
 *   **What is mirrored**, for each member:
-    *   their team brains, their teammates' shared brains and their own shared brain, each under `$HIPPO_HOME/mirror/<org>/<brain>/`, as a `manifest.json` and content-named objects ([org-contracts.md](org-contracts.md#files-on-the-members-machine));
-    *   their own Message inbox, under `$HIPPO_HOME/org/inbox/`.
+    *   their team brains, their teammates' shared brains and their own shared brain, each under `$CYBER_HOME/mirror/<org>/<brain>/`, as a `manifest.json` and content-named objects ([org-contracts.md](org-contracts.md#files-on-the-members-machine));
+    *   their own Message inbox, under `$CYBER_HOME/org/inbox/`.
 *   **Files.**
     *   Files up to 5 MB are mirrored, until the mirror reaches its cap (2 GB by default, set in `config.toml`).
     *   Past the cap, and for larger files, the manifest entry is marked `remote` and no bytes are kept.
-    *   `hippo files get` downloads a `remote` file into `$HIPPO_HOME/org/files/`. It refuses a file the member can read only under access.
-    *   That folder is cleared for a brain when the brain's mirror is deleted, and cleared completely by `hippo org leave`.
+    *   `cyber files get` downloads a `remote` file into `$CYBER_HOME/org/files/`. It refuses a file the member can read only under access.
+    *   That folder is cleared for a brain when the brain's mirror is deleted, and cleared completely by `cyber org leave`.
 *   **Nothing read under access is mirrored or cached.**
 *   **Consistency.**
-    *   `hippo-sync` applies a batch of changes, then replaces the brain's `manifest.json` in one step. The manifest lists every path, version and hash.
+    *   `cyber-sync` applies a batch of changes, then replaces the brain's `manifest.json` in one step. The manifest lists every path, version and hash.
     *   Hooks read the manifest, so they never see a note from one batch beside a record from another.
-    *   `hippo-sync` checks the hashes of the files in each batch, and of the whole mirror at start and in `hippo doctor`. It fetches again any file that was edited, and `hippo doctor` reports the edit.
+    *   `cyber-sync` checks the hashes of the files in each batch, and of the whole mirror at start and in `cyber doctor`. It fetches again any file that was edited, and `cyber doctor` reports the edit.
 *   **Catching up.**
-    *   `hippo-sync` keeps the last `seq` it applied for each brain. On reconnect, it asks for everything after that.
+    *   `cyber-sync` keeps the last `seq` it applied for each brain. On reconnect, it asks for everything after that.
     *   On each broadcast, it fetches any gap.
     *   Every 10 minutes it also asks the hub for each brain's newest `seq`, to catch a lost notice.
     *   Catching up reads the version rows after that `seq`, which are kept for good. A brand-new mirror starts from a snapshot of current versions instead.
-*   **Staleness.** When `hippo-sync` can't confirm a brain is up to date for more than 5 minutes, `hippo context` and the hooks print `team context is N minutes old`. `org-sync.md` defines "up to date".
-*   **Time-to-live.** If `hippo-sync` can't confirm membership of a brain for 14 days, it deletes that brain's mirror.
+*   **Staleness.** When `cyber-sync` can't confirm a brain is up to date for more than 5 minutes, `cyber context` and the hooks print `team context is N minutes old`. `org-sync.md` defines "up to date".
+*   **Time-to-live.** If `cyber-sync` can't confirm membership of a brain for 14 days, it deletes that brain's mirror.
 *   **Connections.** The first release holds one connection per Durable Object it mirrors. `org-sync.md` may multiplex them over one socket.
-*   **Access text stays out of the index.** Hub tool results read under access carry a marker. `hippo ingest` drops the tool results that carry it, and the agent's turns that follow one, up to the person's next prompt, because those turns may quote it. This is a new ingest rule beside Invariant 2, with a test. The agent's own transcript on disk still holds the text; hippo doesn't write transcripts and can't remove it ([Threat model](#threat-model)).
+*   **Access text stays out of the index.** Hub tool results read under access carry a marker. `cyber ingest` drops the tool results that carry it, and the agent's turns that follow one, up to the person's next prompt, because those turns may quote it. This is a new ingest rule beside Invariant 2, with a test. The agent's own transcript on disk still holds the text; cyber doesn't write transcripts and can't remove it ([Threat model](#threat-model)).
 
 ### Search
 
@@ -814,38 +814,38 @@ The envelope is never written into a note's Markdown. It lives in the mirror's `
 
 ### Team rules and lessons
 
-*   **Where rules live.** For a team on the hub, team rules live on the hub, and its repositories' `.hippo/inbox/` is no longer used.
+*   **Where rules live.** For a team on the hub, team rules live on the hub, and its repositories' `.cyber/inbox/` is no longer used.
 *   **Scope.** A rule applies to all the team's repositories, or to the ones the leader chooses.
 *   **Proposing a rule.** A member proposes a pending rule in one of two ways:
-    *   **From a lesson**, with `hippo lessons keep L-… --team`, or by asking their agent.
+    *   **From a lesson**, with `cyber lessons keep L-… --team`, or by asking their agent.
         *   This is allowed only when all the lesson's evidence comes from sessions in the team's repositories, by the org hooks' session records. It is today's shared Inbox test, evidence inside the workspace, applied to repositories.
         *   It needs the person's `share_lessons` consent, as the shared Inbox does.
         *   What is sent is what the shared Inbox shares today: title, rule, target, match terms and the reviewer's verdict. No quotes and no session ids.
     *   **Written directly**, with `rule_propose`.
 *   **Confirming, editing and removing.** A leader does these on the Rules hub page, with a passkey.
-*   **Keeping a lesson for yourself.** A lesson kept without `--team` is written to a note in the private brain, and its kept-rule record stays under `$HIPPO_HOME/lessons/`, as today.
-*   **No duplicate drafts.** The mirror holds the team's confirmed, pending and declined rules. Before drafting, the lessons pass matches each correction against them by terms, as it matches `.hippo/inbox/` today. A match that is confirmed, pending or declined is not drafted again. Counting sightings across members, and reopening a declined rule, are deferred to `org-rules.md`.
+*   **Keeping a lesson for yourself.** A lesson kept without `--team` is written to a note in the private brain, and its kept-rule record stays under `$CYBER_HOME/lessons/`, as today.
+*   **No duplicate drafts.** The mirror holds the team's confirmed, pending and declined rules. Before drafting, the lessons pass matches each correction against them by terms, as it matches `.cyber/inbox/` today. A match that is confirmed, pending or declined is not drafted again. Counting sightings across members, and reopening a declined rule, are deferred to `org-rules.md`.
 
 ### Moving a team from git
 
-*   **Before importing.** `hippo org import` refuses until every member of the team has joined from at least one machine. `hippo doctor` lists the members who haven't.
-*   **Importing.** A leader runs `hippo org import` in each repository. It:
+*   **Before importing.** `cyber org import` refuses until every member of the team has joined from at least one machine. `cyber doctor` lists the members who haven't.
+*   **Importing.** A leader runs `cyber org import` in each repository. It:
     *   uploads that repository's committed notes, and other files under `notes_dir`, to `repos/<repository name>/` in the team brain, refusing only when paths collide;
-    *   finds the team's kept rules and brings them over as confirmed team rules, marked as imported and scoped to that repository. Kept-rule records live per person under `$HIPPO_HOME/lessons/`, so import reads what the repository holds instead: the `hippo:lesson` markers on kept bullets in its notes, and the keep decisions in `.hippo/inbox/`;
+    *   finds the team's kept rules and brings them over as confirmed team rules, marked as imported and scoped to that repository. Kept-rule records live per person under `$CYBER_HOME/lessons/`, so import reads what the repository holds instead: the `cyber:lesson` markers on kept bullets in its notes, and the keep decisions in `.cyber/inbox/`;
     *   brings the other Inbox decisions over as read-only history.
-*   **The commit.** Import then prints the changes for one commit. hippo does not make the commit; a leader does. The commit:
-    *   removes the imported notes and `.hippo/inbox/` from git;
-    *   keeps `notes_dir`, `.hippo/hippo.toml`, and the notes the workspace settings name (`entry_note`, `required_notes` and `guard_note`), so the start block and the guard work unchanged. Those notes are uploaded too; the committed copy is the one hooks read;
+*   **The commit.** Import then prints the changes for one commit. cyber does not make the commit; a leader does. The commit:
+    *   removes the imported notes and `.cyber/inbox/` from git;
+    *   keeps `notes_dir`, `.cyber/cyber.toml`, and the notes the workspace settings name (`entry_note`, `required_notes` and `guard_note`), so the start block and the guard work unchanged. Those notes are uploaded too; the committed copy is the one hooks read;
     *   adds `<notes_dir>/private/` to `.gitignore`.
 
-    No setting changes, so an older hippo reads the workspace as before.
+    No setting changes, so an older cyber reads the workspace as before.
 *   **The private brain after the move.** Each person's private notes live in `<notes_dir>/private/`, which git ignores.
     *   Paths stay inside `notes_dir`, so the `notes_dir` rules, record paths and Invariant 3 are unchanged.
     *   A lesson kept without `--team` is written to a note there.
-    *   `git clean -x` or `-X` deletes the folder, and each worktree has its own. `hippo doctor` says so once, and `org-rules.md` decides whether hippo keeps a copy under `$HIPPO_HOME`.
-*   **The doctor check.** `hippo doctor` reports a workspace in a team-owned repository that still commits knowledge notes: any tracked note under `notes_dir` other than the entry, required and guard notes. A repository no team owns isn't checked, and nothing in it is published unless its person chooses.
+    *   `git clean -x` or `-X` deletes the folder, and each worktree has its own. `cyber doctor` says so once, and `org-rules.md` decides whether cyber keeps a copy under `$CYBER_HOME`.
+*   **The doctor check.** `cyber doctor` reports a workspace in a team-owned repository that still commits knowledge notes: any tracked note under `notes_dir` other than the entry, required and guard notes. A repository no team owns isn't checked, and nothing in it is published unless its person chooses.
 *   **Going back.**
-    *   `hippo org export <dir>` reads from the hub and writes HIPPO_V1 files to a local directory. It writes:
+    *   `cyber org export <dir>` reads from the hub and writes CYBER_V1 files to a local directory. It writes:
         *   notes and files at their paths, with sidecars, every version;
         *   plans and rules, with their history.
 
@@ -854,8 +854,8 @@ The envelope is never written into a note's Markdown. It lives in the mirror's `
 
 ### Activity
 
-*   **Nothing until the person chooses.** For each repository, the first session there after joining gets one line in the start block: `Activity for <repo> is not published. Run hippo org activity to choose.`
-*   **Making the choice.** `hippo org activity` runs only at a terminal with no agent marker. It shows the exact fields, and the person chooses to publish or not. Nothing is written before that choice.
+*   **Nothing until the person chooses.** For each repository, the first session there after joining gets one line in the start block: `Activity for <repo> is not published. Run cyber org activity to choose.`
+*   **Making the choice.** `cyber org activity` runs only at a terminal with no agent marker. It shows the exact fields, and the person chooses to publish or not. Nothing is written before that choice.
 *   **What is sent.** Once the person chooses to publish, and while publishing isn't paused, the org hooks write a line to the outbox at session start and end:
     *   the repository, as the normalised `origin` the org hooks found, and the branch;
     *   the start time, and the end time with how the session ended.
@@ -865,29 +865,29 @@ The envelope is never written into a note's Markdown. It lives in the mirror's `
 *   **What `activity_read` returns.** The last 7 days. Older activity is kept but not returned.
 *   **While publishing.**
     *   The start block says that activity is published, in one line.
-    *   `hippo org pause` stops activity until `hippo org resume`. It does not stop notes a person publishes.
+    *   `cyber org pause` stops activity until `cyber org resume`. It does not stop notes a person publishes.
 
 ### Network policy and the local machine
 
-*   **Only `hippo-sync` opens network connections**, to the hub and to the bucket's signed URLs.
-    *   These commands run `hippo-sync` subcommands to reach the hub:
-        *   `hippo org`: `join`, `leave`, `status`, `pause`, `resume`, `activity`, `import` and `export`;
-        *   `hippo note write` and `publish`;
-        *   `hippo files put` and `get`;
-        *   `hippo messages accept` and `decline`;
-        *   `hippo lessons keep --team`.
-    *   The existing exceptions stay: the model command (`model_command`), `git` fetching a pack, and `curl` fetching Hippo.app in `hippo app install`.
-*   **The engine has no network code.** `hippo-core`, `hippo`, `hippo-view` and the app's crates have no HTTP or WebSocket crate in their dependency tree, and a test checks this ([The network test](#the-bar-every-later-pull-request-meets)).
-    *   These change in the same pull request that adds `hippo-sync`: [security.md](../site/src/security.md), [architecture.md](../site/src/architecture.md), [is-it-safe.md](../is-it-safe.md) (with what the org hooks install), the README's Privacy section, and the `SHIPPED` list in `crates/hippo/tests/is_it_safe.rs`.
+*   **Only `cyber-sync` opens network connections**, to the hub and to the bucket's signed URLs.
+    *   These commands run `cyber-sync` subcommands to reach the hub:
+        *   `cyber org`: `join`, `leave`, `status`, `pause`, `resume`, `activity`, `import` and `export`;
+        *   `cyber note write` and `publish`;
+        *   `cyber files put` and `get`;
+        *   `cyber messages accept` and `decline`;
+        *   `cyber lessons keep --team`.
+    *   The existing exceptions stay: the model command (`model_command`), `git` fetching a pack, and `curl` fetching Cyber.app in `cyber app install`.
+*   **The engine has no network code.** `cyber-core`, `cyber`, `cyber-view` and the app's crates have no HTTP or WebSocket crate in their dependency tree, and a test checks this ([The network test](#the-bar-every-later-pull-request-meets)).
+    *   These change in the same pull request that adds `cyber-sync`: [security.md](../site/src/security.md), [architecture.md](../site/src/architecture.md), [is-it-safe.md](../is-it-safe.md) (with what the org hooks install), the README's Privacy section, and the `SHIPPED` list in `crates/cyber/tests/is_it_safe.rs`.
 *   **No file in a repository names a hub.**
-    *   The hub address lives only in the member's own `config.toml`, written by `hippo org join` at a terminal.
-    *   `hippo org join` refuses to run with an agent marker set, or without a terminal, as `hippo accept` does.
-    *   The hub's identity is pinned at join: its address, the Lullaby issuer it signs in with, and the org id it returns. `hippo-sync` stops if any of them changes.
+    *   The hub address lives only in the member's own `config.toml`, written by `cyber org join` at a terminal.
+    *   `cyber org join` refuses to run with an agent marker set, or without a terminal, as `cyber accept` does.
+    *   The hub's identity is pinned at join: its address, the Lullaby issuer it signs in with, and the org id it returns. `cyber-sync` stops if any of them changes.
 *   **The guard's self-protection rules** ([guard.md](guard.md)), which block rather than warn, add an agent's reads and writes of:
     *   the device token file on Linux (on macOS the token is in the keychain);
-    *   `$HIPPO_HOME/mirror/`, and `org/inbox/`, `org/outbox/`, `org/files/` and `org/sessions/` under `$HIPPO_HOME`.
+    *   `$CYBER_HOME/mirror/`, and `org/inbox/`, `org/outbox/`, `org/files/` and `org/sessions/` under `$CYBER_HOME`.
 
-    They don't cover hippo's own commands that write to the hub, such as `hippo note write`, because agents are meant to run them. For agents with a shell, the boundaries that hold are wide actions and the hourly limits.
+    They don't cover cyber's own commands that write to the hub, such as `cyber note write`, because agents are meant to run them. For agents with a shell, the boundaries that hold are wide actions and the hourly limits.
 
 ### Leaving
 
@@ -905,8 +905,8 @@ The envelope is never written into a note's Markdown. It lives in the mirror's `
     *   cancels their pending confirmations.
 
     Access they approved stays until it expires. Their shared brain becomes read-only until an admin moves what is needed and deletes it, which removes its objects from the bucket. Audit rows stay.
-*   **`hippo org leave`** disconnects one machine:
-    *   It stops `hippo-sync` and revokes that device's token.
+*   **`cyber org leave`** disconnects one machine:
+    *   It stops `cyber-sync` and revokes that device's token.
     *   It tries once to send the outbox, then lists and drops whatever is left.
     *   It removes the mirror, the files folder, the org hooks and the hub tools from that machine's agents.
     *   It leaves the private brain untouched.
@@ -928,19 +928,19 @@ The envelope is never written into a note's Markdown. It lives in the mirror's `
 
 | What | Kind | Owned by |
 |---|---|---|
-| `hippo org join`, `leave`, `status`, `export` | CLI | `org-sync.md` |
-| `hippo org import`, and the ignored `private/` folder in `notes_dir` | CLI, `.gitignore` | `org-rules.md` |
-| `hippo org activity`, `pause`, `resume` | CLI | `org-activity.md` |
-| `hippo note write`, `hippo note publish` | CLI | `org-tools.md` |
-| `hippo messages list`, `accept`, `decline` | CLI | `org-tools.md` |
-| `hippo files put`, `get` | CLI | `org-sync.md` |
-| `hippo lessons keep --team` | CLI | `org-rules.md` |
-| The org hooks (`hippo org hook start`, `prompt`, `end`) | Agent hooks, machine-wide | `org-context.md` |
-| `hippo-sync`, `hippo-sync --once` | New binary, background process, in `install.sh` and releases | `org-sync.md` |
+| `cyber org join`, `leave`, `status`, `export` | CLI | `org-sync.md` |
+| `cyber org import`, and the ignored `private/` folder in `notes_dir` | CLI, `.gitignore` | `org-rules.md` |
+| `cyber org activity`, `pause`, `resume` | CLI | `org-activity.md` |
+| `cyber note write`, `cyber note publish` | CLI | `org-tools.md` |
+| `cyber messages list`, `accept`, `decline` | CLI | `org-tools.md` |
+| `cyber files put`, `get` | CLI | `org-sync.md` |
+| `cyber lessons keep --team` | CLI | `org-rules.md` |
+| The org hooks (`cyber org hook start`, `prompt`, `end`) | Agent hooks, machine-wide | `org-context.md` |
+| `cyber-sync`, `cyber-sync --once` | New binary, background process, in `install.sh` and releases | `org-sync.md` |
 | `[org]` in `config.toml`: hub address, pinned identity, member id, `mirror_cap` | Per-person config | `org-sync.md` |
 | Team part of the start block, pointers | Agent context | `org-context.md` |
 | Hub tools | MCP | `org-tools.md` |
-| Messages view | Hippo.app | `org-tools.md` |
+| Messages view | Cyber.app | `org-tools.md` |
 | Read log page | Hub page | `org-access.md` |
 | Sign-in through Lullaby; Tokens, Confirmations and Files pages, and minimal Teams pages | Hub pages | `org-hub.md` |
 | Rules page | Hub page | `org-rules.md` |
@@ -956,7 +956,7 @@ The envelope is never written into a note's Markdown. It lives in the mirror's `
 | A teammate's agent is compromised by a web page, an email or a file, and writes text other agents will read | Writes to many people are wide actions. One-person Messages and agent writes are capped per hour. Pointers carry no free text. Tool results are delimited and labelled. **Remaining:** within the limits, a compromised agent can write notes and send Messages that other agents read as labelled data, and a model may still follow them. |
 | An agent publishes or changes something it shouldn't | Every write has `author`, `via` and `drafted_by`, keeps its versions, and can be reverted. Wide actions need a passkey. |
 | A leader adds someone to a team to expose teammates' shared brains | Adding a member is a wide action, announced to the team, so everyone sees who can now read their shared brains. |
-| A repository file points hippo at a hostile hub | No repository file names a hub. Join needs a terminal and no agent marker. The hub's identity is pinned. |
+| A repository file points cyber at a hostile hub | No repository file names a hub. Join needs a terminal and no agent marker. The hub's identity is pinned. |
 | An agent drives the person's signed-in browser to confirm a wide action | Wide actions need a passkey touch. Tool results and Messages carry no confirmation link. |
 | A website registers a fake client to phish a token | Redirect addresses are allow-listed, other clients need an admin's approval, and the hub's consent page shows the redirect host. |
 | A forged sign-in or a forged Lullaby webhook | ID tokens are checked against Lullaby's published keys, issuer and audience. Webhooks are checked against their Standard Webhooks signature and timestamp, seen ids are refused, and an event only makes the hub re-read Lullaby. |
@@ -966,7 +966,7 @@ The envelope is never written into a note's Markdown. It lives in the mirror's `
 | A member probes other teams through search | Search shows another team only through its description, matched on the description's own text. The access check is inside the query. |
 | An admin reads brains quietly | Admin reads happen only on hub pages, and are logged and shown. |
 | Someone with Cloudflare-account or bucket credentials, a Lullaby administrator, or the hub's Lullaby machine client, reads or rewrites data or signs in as someone else | This is outside the admin-read guarantee: these people are trusted, and `org-hub.md` names them. Cloudflare's account audit log, and the bucket's access logging where the provider has it, record what they do. **Remaining:** members are not shown reads made with these credentials, and a holder could alter the hub's audit log. |
-| Access is revoked, but the reader kept the text | hippo never writes text read under access to disk, and ingest keeps it out of the index. **Remaining:** the agent's own transcript keeps the text, and what the reader's agent did with it can't be undone. The approval page says so. |
+| Access is revoked, but the reader kept the text | cyber never writes text read under access to disk, and ingest keeps it out of the index. **Remaining:** the agent's own transcript keeps the text, and what the reader's agent did with it can't be undone. The approval page says so. |
 | A credential is published or uploaded | Local redaction and the hub's check refuse credentials in notes, text files up to 1 MB, and activity. An admin can purge a version. **Remaining:** binary files and larger text files are not scanned, and the upload says so. |
 | A display name impersonates someone | Display names are unique. Pointers and confirmation pages show the email address beside the name. |
 | A download link is shared | Links last 5 minutes and are issued after a permission check. Links issued under access, or to an admin, are logged. |
@@ -1010,13 +1010,13 @@ Each child design:
 
 | # | Design | What it owns | Needs |
 |---|---|---|---|
-| 1 | `org-contracts.md` | The envelope, the records and the bodies `hippo-sync` exchanges, as schemas<br>The mirror layout and its manifest<br>The export layout<br>Golden fixtures<br>The network test, in its first pull request | this design |
+| 1 | `org-contracts.md` | The envelope, the records and the bodies `cyber-sync` exchanges, as schemas<br>The mirror layout and its manifest<br>The export layout<br>Golden fixtures<br>The network test, in its first pull request | this design |
 | 2 | `org-hub.md` | The Worker: sign-in through Lullaby, its webhooks and events check, OAuth, the client allow-list, passkey confirmation, token lifetimes<br>Data: the D1 schema, the write path and hourly limits, the bucket and its checksum tests, Durable Objects, the queue<br>The secret check, purge, backups and the bucket move<br>Hub pages: sign-in, Tokens, Confirmations and Files, plus minimal Teams pages and a seed command for tests<br>`hub/` itself, its `AGENTS.md` bullet and the `hub` CI job | 1 |
-| 3 | `org-sync.md` | `hippo-sync` and its subcommands<br>`hippo org join`, `leave`, `status`, `export`<br>`hippo files`<br>The mirror, manifest, cap and time-to-live<br>The outbox and the Message inbox<br>Adding the hub tools to agents as remote MCP servers (`hippo mcp install` writes local stdio entries only today)<br>launchd, and a new systemd user unit<br>`install.sh`, the release workflow and `install.json`<br>The guard's self-protection additions<br>`hippo doctor` rows<br>The `org-e2e` CI job | 1, 2 |
-| 4 | `org-context.md` | The org hooks: installing them machine-wide, their session state, and the `team` and `pointer` injection-log events<br>The team part of the start block<br>Pointers<br>Interactive-session detection<br>The mirror as a source for `hippo context`, `ask` and `recall` | 1, 3 |
-| 5 | `org-tools.md` | The hub tools, with their delimiters, labels and unread-Messages line<br>`hippo note` and `hippo messages`<br>Hippo.app's Messages view<br>The tool count, weighed against [mcp-server.md](mcp-server.md)'s reasons for having few tools | 2, 4 |
-| 6 | `org-rules.md` | `lessons keep --team` and `rule_propose`<br>Rule matching from the mirror<br>The Rules hub page<br>`hippo org import` end to end: the cutover, the `private/` folder and the doctor check | 2, 5 |
-| 7 | `org-activity.md` | Activity lines and `hippo org activity`<br>The activity question, `pause` and `resume`<br>`activity_read` and its coverage line | 3, 4, 5 |
+| 3 | `org-sync.md` | `cyber-sync` and its subcommands<br>`cyber org join`, `leave`, `status`, `export`<br>`cyber files`<br>The mirror, manifest, cap and time-to-live<br>The outbox and the Message inbox<br>Adding the hub tools to agents as remote MCP servers (`cyber mcp install` writes local stdio entries only today)<br>launchd, and a new systemd user unit<br>`install.sh`, the release workflow and `install.json`<br>The guard's self-protection additions<br>`cyber doctor` rows<br>The `org-e2e` CI job | 1, 2 |
+| 4 | `org-context.md` | The org hooks: installing them machine-wide, their session state, and the `team` and `pointer` injection-log events<br>The team part of the start block<br>Pointers<br>Interactive-session detection<br>The mirror as a source for `cyber context`, `ask` and `recall` | 1, 3 |
+| 5 | `org-tools.md` | The hub tools, with their delimiters, labels and unread-Messages line<br>`cyber note` and `cyber messages`<br>Cyber.app's Messages view<br>The tool count, weighed against [mcp-server.md](mcp-server.md)'s reasons for having few tools | 2, 4 |
+| 6 | `org-rules.md` | `lessons keep --team` and `rule_propose`<br>Rule matching from the mirror<br>The Rules hub page<br>`cyber org import` end to end: the cutover, the `private/` folder and the doctor check | 2, 5 |
+| 7 | `org-activity.md` | Activity lines and `cyber org activity`<br>The activity question, `pause` and `resume`<br>`activity_read` and its coverage line | 3, 4, 5 |
 | 8 | `org-access.md` | Team descriptions<br>Access requests and their states<br>Reading under access, and the ingest rule<br>The provenance header<br>The Read log hub page | 2, 5 |
 | 9 | `org-admin.md` | Full Teams and Admin pages<br>Removing members, and handing over what they owned<br>Admin reads, logged and shown as access reads are | 2, 8 |
 
@@ -1030,13 +1030,13 @@ Each child design:
     *   a local S3-compatible server as the bucket, so the S3 path is what gets tested. It is pinned by version and checksum and runs as a container on Linux. `org-hub.md` picks it: MinIO's last community release, or another server if MinIO's is unmaintained;
     *   a stub Lullaby: an OpenID Connect issuer with its keys, which signs in fixed test members with chosen `amr`, `auth_time`, `nonce` and `sid` values, answers the directory API, and sends signed events;
     *   a fake clock.
-*   **`cargo test` stays Rust-only.** The cross-system tests run only when `HIPPO_ORG_E2E=1`, in the `org-e2e` CI job on Linux, so `cargo test --workspace` never needs Node or the bucket server.
-*   **Several members on one machine.** Client tests run two or three members, each with their own `HOME` and `$HIPPO_HOME`, as `crates/hippo/tests/team.rs` does today.
-*   **No waiting on timers.** `hippo-sync --once` applies everything pending and exits.
+*   **`cargo test` stays Rust-only.** The cross-system tests run only when `CYBER_ORG_E2E=1`, in the `org-e2e` CI job on Linux, so `cargo test --workspace` never needs Node or the bucket server.
+*   **Several members on one machine.** Client tests run two or three members, each with their own `HOME` and `$CYBER_HOME`, as `crates/cyber/tests/team.rs` does today.
+*   **No waiting on timers.** `cyber-sync --once` applies everything pending and exits.
 *   **Both sides test the contract.** The Rust tests and the hub's tests both parse every fixture in `contracts/org/`. The hub's check catches every credential in `fixtures/redaction/`.
 *   **Shared threat tests.** These include:
     *   An instruction planted in a plan, a Message, a note or a text file reaches another session only as delimited, labelled data.
-    *   With the hub stopped, `hippo hook prompt` and `hippo context` return in their usual time and make no connection.
+    *   With the hub stopped, `cyber hook prompt` and `cyber context` return in their usual time and make no connection.
     *   A forged or expired Lullaby ID token, a sign-in from outside the org's Lullaby organization, and a webhook with a bad signature or a seen id are each refused.
     *   A confirmation whose `auth_time` is older than its start, whose `nonce` belongs to another action, whose `amr` lacks `passkey` or `uv`, or which was already spent, is refused.
 
@@ -1051,7 +1051,7 @@ Each child design:
 *   **Multipart uploads** (a later design).
 *   **Whole-org export, and export from the mirror when the hub is gone** (a later design).
 *   **Counting lesson sightings across members, and reopening declined rules** (`org-rules.md`).
-*   **Hippo.app's Activity setting and Read log view, and `hippo org log`** (a later design).
+*   **Cyber.app's Activity setting and Read log view, and `cyber org log`** (a later design).
 
 ## Alternatives considered
 
@@ -1075,10 +1075,10 @@ Linear, Notion, Slack, Google Drive and GitHub, each through its own MCP connect
 *   **Cons**: None of them:
     *   gets a change into a running coding session;
     *   ties a plan to repositories;
-    *   follows hippo's brains and access.
+    *   follows cyber's brains and access.
 *   **Reason for rejection**: They miss pointers in sessions, plans tied to repositories, team rules, and access by request. Activity and plans link to them instead.
 
-#### A self-hosted server (axum and SQLite, from `hippo-feed`)
+#### A self-hosted server (axum and SQLite, from `cyber-feed`)
 *   **Pros**: All Rust, with no dependency on Cloudflare.
 *   **Cons**:
     *   We would run TLS, backups, upgrades, uptime and security ourselves.
@@ -1101,7 +1101,7 @@ The first plan: Cloudflare Access in front of the hub pages, with Google sign-in
 *   **Reason for rejection**: The org already runs Lullaby, which holds its accounts, passkeys, membership and roles.
 
 #### Lullaby as the only authorization server
-MCP clients and `hippo org join` would get Lullaby tokens, and the hub would only check them.
+MCP clients and `cyber org join` would get Lullaby tokens, and the hub would only check them.
 *   **Pros**: One token issuer, and no OAuth server in the hub.
 *   **Cons**: Lullaby registers clients only through an admin, doesn't advertise registration, takes no `resource` indicator, and puts no scopes in its access tokens. MCP clients such as claude.ai register themselves and ask for a token for one server.
 *   **Reason for rejection**: Not possible yet. The hub issues its own tokens after a Lullaby sign-in, and can switch once Lullaby supports these.
@@ -1114,7 +1114,7 @@ MCP clients and `hippo org join` would get Lullaby tokens, and the hub would onl
     *   No conditional writes.
     *   A sign-in for every user.
     *   Rate limits.
-    *   Permissions that don't follow hippo's teams.
+    *   Permissions that don't follow cyber's teams.
 *   **Reason for rejection**: The hub keeps permissions and order, and the bucket keeps the bytes.
 
 #### Content in D1
@@ -1153,12 +1153,12 @@ Each brain's object holds its own records, and D1 becomes a copy for search and 
 *   **Reason for rejection**: A team works in many repositories. Separate org hooks, installed machine-wide, read only the mirror and the working directory.
 
 #### Private notes outside the repository (`notes_dir = "@private"`)
-`notes_dir` would resolve to a folder under `$HIPPO_HOME`, outside the working tree.
+`notes_dir` would resolve to a folder under `$CYBER_HOME`, outside the working tree.
 *   **Pros**: Safe from `git clean`, and shared by every worktree.
 *   **Cons**:
-    *   `notes_dir` must be a relative path inside the workspace, and record note paths are relative to the workspace: both are HIPPO_V1 contracts.
+    *   `notes_dir` must be a relative path inside the workspace, and record note paths are relative to the workspace: both are CYBER_V1 contracts.
     *   The entry, required and guard notes would leave the repository, and the start block would fail.
-    *   Hooks and `hippo context` don't check `min_hippo_version`, so an older hippo would misread the setting.
+    *   Hooks and `cyber context` don't check `min_cyber_version`, so an older cyber would misread the setting.
 *   **Reason for rejection**: An ignored `private/` folder inside `notes_dir` changes no contract.
 
 #### Mirroring brains read under access
@@ -1207,7 +1207,7 @@ Each brain's object holds its own records, and D1 becomes a copy for search and 
 
 ### Agent safety
 
-#### Org tools in the local `hippo mcp` too
+#### Org tools in the local `cyber mcp` too
 *   **Pros**: Reads with no network.
 *   **Cons**:
     *   Every tool would be built twice.
@@ -1268,7 +1268,7 @@ Step 0 changes only documents. The `AGENTS.md` bullet below lands later, in the 
 *   **Proposed Changes**:
     *   Add a paragraph after the Status line:
 
-        > For teams on an org hub, [org-brain.md](org-brain.md) replaces option A and takes the place of option B. Their notes, files and team rules live on the hub, not in `.hippo/inbox/` or committed notes. The non-goal on accounts, roles and permissions does not apply to them; real-time collaboration on notes stays a non-goal there too. Git sharing is unchanged for everyone else.
+        > For teams on an org hub, [org-brain.md](org-brain.md) replaces option A and takes the place of option B. Their notes, files and team rules live on the hub, not in `.cyber/inbox/` or committed notes. The non-goal on accounts, roles and permissions does not apply to them; real-time collaboration on notes stays a non-goal there too. Git sharing is unchanged for everyone else.
     *   In Rollout, item 5, after "Option B only on its triggers, as a separate binary." add " For orgs, that is [org-brain.md](org-brain.md)."
 
 #### `ROADMAP.md` (Modify)
@@ -1276,7 +1276,7 @@ Step 0 changes only documents. The `AGENTS.md` bullet below lands later, in the 
 *   **Proposed Changes**:
     *   Under Planned, add as the last item of the first group, after "More runner presets.":
 
-        > - **The org brain.** One brain for an organisation's people and agents: team and shared brains on a hub, plans that reach running sessions, shared files in an S3-compatible bucket, and access between teams by request. For use inside the maintainer's own organisation first; not released ([design](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/org-brain.md)).
+        > - **The org brain.** One brain for an organisation's people and agents: team and shared brains on a hub, plans that reach running sessions, shared files in an S3-compatible bucket, and access between teams by request. For use inside the maintainer's own organisation first; not released ([design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/org-brain.md)).
     *   In Ideas, replace the item that begins "**Hosted dreaming, live team sync of a shared brain, and private packs.**" with:
 
         > - **Hosted dreaming and private packs.** Not designed in public yet.
@@ -1291,11 +1291,11 @@ Step 0 changes only documents. The `AGENTS.md` bullet below lands later, in the 
 
 *   **Small pull requests.** One branch each, squash-merged to `main`, following [AGENTS.md](../../AGENTS.md).
 *   **The Rust workspace** passes `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked`, and CI's `gitleaks` and `cargo deny check`, as [AGENTS.md](../../AGENTS.md) sets.
-*   **`app/`.** A change under `app/`, such as Hippo.app's Messages view, meets the `app/` bar in AGENTS.md, including running the app.
+*   **`app/`.** A change under `app/`, such as Cyber.app's Messages view, meets the `app/` bar in AGENTS.md, including running the app.
 *   **`hub/`** passes the commands in the `AGENTS.md` bullet above, in the `hub` job that `org-hub.md` adds to `.github/workflows/ci.yml` (Linux, Node 24).
 *   **CI jobs.** `contracts/org/` lands with `org-contracts.md`, before `hub/` exists; until then only the Rust tests parse its fixtures. `org-sync.md` adds the `org-e2e` job.
 *   **Tests for the tables.** Every cell of the read/write table, and every row of the wide-action, Message-state, text-path, limits and threat-model tables, has a test in the child design [Coverage](#coverage) names.
-*   **The network test** lands first, in `org-contracts.md`'s first code pull request, before any network code exists. It reads `Cargo.lock` and `app/Cargo.lock` and walks from every workspace member except `hippo-feed` (the community feed server) and `hippo-sync`, failing on the crates [org-contracts.md](org-contracts.md#the-network-test) lists.
+*   **The network test** lands first, in `org-contracts.md`'s first code pull request, before any network code exists. It reads `Cargo.lock` and `app/Cargo.lock` and walks from every workspace member except `cyber-feed` (the community feed server) and `cyber-sync`, failing on the crates [org-contracts.md](org-contracts.md#the-network-test) lists.
 
 ### Coverage
 
@@ -1303,7 +1303,7 @@ Step 0 changes only documents. The `AGENTS.md` bullet below lands later, in the 
 |---|---|
 | Who can read and write what | `org-hub.md` for the hub's permission checks; `org-access.md` for the access cells; `org-admin.md` for the admin row |
 | Wide actions | `org-hub.md` for the confirmation pages, hourly limits, Messages to many, plan-list changes, adding a member and purges; `org-rules.md` for team rules; `org-access.md` for access; `org-admin.md` for admin reads; `org-tools.md` for the left column, through the hub tools |
-| Message states | `org-hub.md` for the states and their changes; `org-tools.md` for reading and answering through tools and Hippo.app |
+| Message states | `org-hub.md` for the states and their changes; `org-tools.md` for reading and answering through tools and Cyber.app |
 | How text reaches an agent | `org-context.md` for the team part, pointers and local results; `org-tools.md` for `rules_read` and hub tool results |
 | Limits | The design in each row's "Enforced in". The Scale row sizes the design and is not tested. |
 | Threat model | The design that builds each row's defence. The three rows named under [Threat model](#threat-model) are not tested. |
@@ -1317,7 +1317,7 @@ Step 0 changes only documents. The `AGENTS.md` bullet below lands later, in the 
     *   `npx eslint .` and `npm audit --audit-level=high` in `hub/`;
     *   `gitleaks`.
 *   **Test Coverage Requirement**: every cell and row of the six tables in [Coverage](#coverage) has a test, apart from the exceptions it names.
-*   **E2E/Integration**: two and three simulated members against `wrangler dev` and the pinned bucket server, in the `org-e2e` job on Linux (`HIPPO_ORG_E2E=1`).
+*   **E2E/Integration**: two and three simulated members against `wrangler dev` and the pinned bucket server, in the `org-e2e` job on Linux (`CYBER_ORG_E2E=1`).
 *   **Measured in use**: the four-week count and survey from [Goals](#goals).
-    *   The count is read from `hippo-sync`'s log, the injection log and the hub's audit log.
-    *   The 10-second and 20 ms limits are measured over the same four weeks, from `hippo-sync`'s log and the hooks' timings.
+    *   The count is read from `cyber-sync`'s log, the injection log and the hub's audit log.
+    *   The 10-second and 20 ms limits are measured over the same four weeks, from `cyber-sync`'s log and the hooks' timings.

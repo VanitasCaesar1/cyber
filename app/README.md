@@ -2,7 +2,7 @@
 
 The desktop app designed in [`docs/designs/desktop.md`](../docs/designs/desktop.md): a window over Cyber's files, built on [Rune](https://github.com/anomalyco/rune), a Rust UI framework (MIT, pre-release).
 
-**Status: a first window, Home, Search, the Loadout and Settings.** The window opens with its top bar and Home, drawn from a Cyber home it reads (`$HIPPO_HOME`, else `~/.hippo`), and ⌘K opens a search over rules, notes and sessions. Settings shows hooks, memory sources, learning, the schedule, the home, and the page "Instincts, chips and skills": each agent's base, the holdout, the chips and their defaults, and every installed skill, with a switch on Claude Code's personal ones that goes through the same two functions `cyber skills set` and `cyber skills undo` call, behind the same confirmation sheet and only for a `claude` that says 2.1.129 or later. The Loadout lists the chips folder, edits a chip in its own text field, and saves and undoes it through the same two functions `cyber chip write` and `cyber chip undo` call, behind a confirmation sheet whose confirm button is not the default; New chip starts one, and each chip's mark (one of eight shapes and its letter) comes from its name alone. Memory and Welcome come after. Everything else only reads: a button that would change something copies the command that does it.
+**Status: a first window, Home, Search, the Loadout and Settings.** The window opens with its top bar and Home, drawn from a Cyber home it reads (`$CYBER_HOME`, else `~/.cyber`), and ⌘K opens a search over rules, notes and sessions. Settings shows hooks, memory sources, learning, the schedule, the home, and the page "Instincts, chips and skills": each agent's base, the holdout, the chips and their defaults, and every installed skill, with a switch on Claude Code's personal ones that goes through the same two functions `cyber skills set` and `cyber skills undo` call, behind the same confirmation sheet and only for a `claude` that says 2.1.129 or later. The Loadout lists the chips folder, edits a chip in its own text field, and saves and undoes it through the same two functions `cyber chip write` and `cyber chip undo` call, behind a confirmation sheet whose confirm button is not the default; New chip starts one, and each chip's mark (one of eight shapes and its letter) comes from its name alone. Memory and Welcome come after. Everything else only reads: a button that would change something copies the command that does it.
 
 It is its own Cargo workspace, so the engine's build, lockfile and CI never compile Rune. macOS only in 1.0.
 
@@ -18,7 +18,7 @@ The workspace pins the toolchain Rune pins (`rust-toolchain.toml`, 1.99.1). The 
 
 ## The release build
 
-`app/scripts/bundle.sh <version>` builds the app in release mode and packs `Cyber.app` (the binary and an `Info.plist`; no icon, and no copy of the CLI in 1.0) as `Cyber-<version>-aarch64-apple-darwin-unsigned.zip` with a `.sha256` beside it, into `$HIPPO_DIST_DIR`, else `../hippo-dist/<version>` beside the repository. The bundle's `CFBundleIdentifier` stays `dev.hippo.app` and its executable `hippo-app`, so settings saved under the old name carry over. The bundle is signed ad hoc, which Apple silicon needs to run it, and is not notarised, so a copy downloaded in a browser needs System Settings › Privacy & Security › Open Anyway on its first open. Set `HIPPO_SIGN_IDENTITY` to a Developer ID Application identity in an unlocked keychain and it signs with that instead (hardened runtime, secure timestamp) and drops `-unsigned` from the name; nothing in the repository holds a certificate.
+`app/scripts/bundle.sh <version>` builds the app in release mode and packs `Cyber.app` (the binary and an `Info.plist`; no icon, and no copy of the CLI in 1.0) as `Cyber-<version>-aarch64-apple-darwin-unsigned.zip` with a `.sha256` beside it, into `$CYBER_DIST_DIR`, else `../cyber-dist/<version>` beside the repository. The bundle's `CFBundleIdentifier` is `dev.cyber.app` and its executable `cyber-app`. The bundle is signed ad hoc, which Apple silicon needs to run it, and is not notarised, so a copy downloaded in a browser needs System Settings › Privacy & Security › Open Anyway on its first open. Set `CYBER_SIGN_IDENTITY` to a Developer ID Application identity in an unlocked keychain and it signs with that instead (hardened runtime, secure timestamp) and drops `-unsigned` from the name; nothing in the repository holds a certificate.
 
 On a version tag, `release.yml`'s `app` job runs it and attaches the zip and its checksum to the release. It reads the certificate from three repository secrets (`MACOS_DEVELOPER_ID_P12`, `MACOS_DEVELOPER_ID_PASSWORD`, `MACOS_DEVELOPER_ID_IDENTITY`) and ships unsigned while they are not all set. Run it on any branch without publishing: `gh workflow run release.yml --ref <branch>` (Actions › release › Run workflow); the zip is kept as the run's `dist-app` artifact. Apple silicon only in 1.0; there is no Intel build.
 
@@ -28,16 +28,16 @@ Rune renders the real view, with its renderer and layout, on a virtual clock, wi
 
 ```sh
 cargo build
-scripts/render.sh target/debug/hippo-app /tmp/hippo-screens   # PNG + element tree per screen, light and dark
-HIPPO_HOME=<a scratch home> target/debug/hippo-app --scene home --theme dark --snap home.png --tree home.json
-target/debug/hippo-app --list-scenes
+scripts/render.sh target/debug/cyber-app /tmp/cyber-screens   # PNG + element tree per screen, light and dark
+CYBER_HOME=<a scratch home> target/debug/cyber-app --scene home --theme dark --snap home.png --tree home.json
+target/debug/cyber-app --list-scenes
 ```
 
-`scripts/render.sh <binary> <dir> [scale] [demo dir] [one-repository demo dir] [many-repositories demo dir]` renders every screen in both appearances, Home on each bottom tab and at the window's least size, over an empty scratch home and, when `scripts/demo-home.sh` made a demo dir (`HIPPO_DEMO_REPOS=1` and `=14` make the homes with one repository and with 14), over those too (it never reads the real `~/.hippo` or the real agent folders), and checks them with `scripts/check-renders.py`: the PNG has the window's size and is not blank, the tree has no Rune warnings, and the accessibility tree holds the top bar. CI runs it as the `app-screens` job and keeps the output as an artifact. `tests/` runs the same view in Rune's headless runtime and asserts on its accessibility tree.
+`scripts/render.sh <binary> <dir> [scale] [demo dir] [one-repository demo dir] [many-repositories demo dir]` renders every screen in both appearances, Home on each bottom tab and at the window's least size, over an empty scratch home and, when `scripts/demo-home.sh` made a demo dir (`CYBER_DEMO_REPOS=1` and `=14` make the homes with one repository and with 14), over those too (it never reads the real `~/.cyber` or the real agent folders), and checks them with `scripts/check-renders.py`: the PNG has the window's size and is not blank, the tree has no Rune warnings, and the accessibility tree holds the top bar. CI runs it as the `app-screens` job and keeps the output as an artifact. `tests/` runs the same view in Rune's headless runtime and asserts on its accessibility tree.
 
 ## The Rune pin
 
-`app/Cargo.toml` and `hippo-app/Cargo.toml` pin one revision of Rune's `dev` branch (`140be42`), and `Cargo.lock` records it. Cargo does not inherit `[patch.crates-io]` from a dependency, so Rune's nine patch entries are copied into `app/Cargo.toml` at the same revision. The pin is by revision, not vendored in the tree: Rune's repository is about 280 MB, and a pinned revision of an append-only branch rebuilds the same. `cargo vendor` can make an offline copy on a machine that needs one.
+`app/Cargo.toml` and `cyber-app/Cargo.toml` pin one revision of Rune's `dev` branch (`140be42`), and `Cargo.lock` records it. Cargo does not inherit `[patch.crates-io]` from a dependency, so Rune's nine patch entries are copied into `app/Cargo.toml` at the same revision. The pin is by revision, not vendored in the tree: Rune's repository is about 280 MB, and a pinned revision of an append-only branch rebuilds the same. `cargo vendor` can make an offline copy on a machine that needs one.
 
 To bump it (its own pull request, at most once per minor release, and the headless renders must not change without a reason):
 
@@ -60,7 +60,7 @@ Rune's default features include audio and video decoding (MPL-2.0 crates). The a
 
 The read-only fallback the design names (the chip's size and state with **Open in editor**, writing nothing) is still the view for a chip the editor can't hold: over 64 KiB (`chips::read_for_edit` refuses it), a link or other file that is not a plain one, and a name no prompt can use. It is also what the Loadout shows while a home is unreadable. `tests/loadout.rs` and `tests/loadout_edit.rs` keep it working.
 
-Saving is the one person-only action the window makes. The confirm button's handler is the only code that calls `PersonConfirmed::sheet` (a test in `hippo-core` lists every caller), the app refuses it when it started with an agent marker (`CLAUDECODE`, Codex's, OpenCode's and the others in `accept.rs`) and in headless mode, and `app/clippy.toml` still bans every `std::fs` write, so the app's writes are `chips::write` and `chips::undo` and nothing else.
+Saving is the one person-only action the window makes. The confirm button's handler is the only code that calls `PersonConfirmed::sheet` (a test in `cyber-core` lists every caller), the app refuses it when it started with an agent marker (`CLAUDECODE`, Codex's, OpenCode's and the others in `accept.rs`) and in headless mode, and `app/clippy.toml` still bans every `std::fs` write, so the app's writes are `chips::write` and `chips::undo` and nothing else.
 
 ## What the first window checked against Rune
 
@@ -75,7 +75,7 @@ Saving is the one person-only action the window makes. The confirm button's hand
 | Tick meter | One canvas of 32 ticks, lit and unlit, with a cursor tick past the whole (`console::Ticks::of`); its number is always beside it, so it is out of the accessibility tree. The Loadout's sockets and limit, the Settings chip table and Home's start block use it |
 | Switch | The kit's `Switch` is a round pill, so the app draws its own square one (`console::square_switch`): a square track and knob and the word ON or OFF, in one element with the `switch` role and a checked state. A skill's switch and the auto-keep switch (on Home and in Settings) are this; the whole thing presses |
 | Section capsule | The kit's `SegmentedControl`, with its radio-group semantics |
-| Geist and Geist Mono | Ship in the binary through `AppSpec::fonts` (SIL OFL, `hippo-app/fonts/OFL.txt`); tabular figures through the `tnum` feature |
+| Geist and Geist Mono | Ship in the binary through `AppSpec::fonts` (SIL OFL, `cyber-app/fonts/OFL.txt`); tabular figures through the `tnum` feature |
 | Status item | Rune has `App::tray` (an `NSStatusItem` on macOS, with a menu or an activate event). It is not used yet; the frosted panel the design draws would be an overlay with a system material, and has not been tried |
 | Sheet, search dialog and toast | The kit's `Dialog` can't take brackets or the app's scrim, so `console::Modal` is built on Rune's headless `Dialog`: a floating card over the canvas at 60% with no blur, with the modal focus trap, Escape, a press outside and the focus returning to the control that opened it. The toast is a floating card too |
 | Skeleton | The kit's bar is nearly invisible in light, so the kit is seeded with the app's `skeleton` token (at least 1.3:1 on the frame, the well and the canvas) and the screens draw `console::skeleton_bar` |
@@ -85,4 +85,4 @@ The top bar's search and bell buttons are drawn and named but do nothing yet: th
 
 ## Fonts
 
-Geist and Geist Mono © The Geist Project Authors, SIL Open Font License 1.1: `hippo-app/fonts/OFL.txt`.
+Geist and Geist Mono © The Geist Project Authors, SIL Open Font License 1.1: `cyber-app/fonts/OFL.txt`.

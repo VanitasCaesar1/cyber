@@ -1,0 +1,15 @@
+[package]
+name = "cyber-theme"
+description = "cyber web theme contract: the base stylesheet, the built-in themes and the checks for custom CSS"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

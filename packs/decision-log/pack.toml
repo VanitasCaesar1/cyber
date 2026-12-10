@@ -1,4 +1,4 @@
-protocol = "HIPPO_V1"
+protocol = "CYBER_V1"
 name = "decision-log"
 version = "1.0.0"
 description = "Appends the decisions sessions made, with the reason and the rejected options, to a decision log note."

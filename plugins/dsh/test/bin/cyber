@@ -1,0 +1,43 @@
+#!/bin/sh
+# A fake cyber for the plugin's tests. It logs its directory and arguments
+# (tab-separated, one call per line) to $FAKE_CYBER_LOG and answers the
+# commands the plugin runs from $FAKE_CYBER_* variables.
+if [ -n "$FAKE_CYBER_LOG" ]; then
+  {
+    printf '%s' "$PWD"
+    for arg in "$@"; do printf '\t%s' "$arg"; done
+    printf '\n'
+  } >>"$FAKE_CYBER_LOG"
+fi
+case "$FAKE_CYBER_MODE" in
+  fail) echo "cyber: the index is damaged; run cyber doctor" >&2; exit 2 ;;
+  # An older cyber: clap refuses the new --agent value of the start hook.
+  oldagent)
+    if [ "$1 $2" = "hook session-start" ]; then
+      echo "error: invalid value '$4' for '--agent <AGENT>'" >&2
+      echo "  [possible values: claude-code, codex, cursor, gemini]" >&2
+      exit 2
+    fi ;;
+  notsetup) echo "cyber is not set up yet (no /scratch/config.toml): run cyber to find your agents' history and index it" >&2; exit 1 ;;
+  slow) sleep 5 ;;
+esac
+case "$1 $2" in
+  "config show")
+    if [ -n "$FAKE_CYBER_WORKSPACE" ]; then
+      printf '{"config":"/scratch/config.toml","workspace":"%s","budget_bytes":25600}\n' "$FAKE_CYBER_WORKSPACE"
+    else
+      printf '{"config":"/scratch/config.toml","workspace":null,"budget_bytes":25600}\n'
+    fi ;;
+  "hook session-start")
+    if [ -n "$FAKE_CYBER_STDIN" ]; then cat >"$FAKE_CYBER_STDIN"; else cat >/dev/null; fi
+    printf '%s' "$FAKE_CYBER_START" ;;
+  "context --parts") printf '%s' "$FAKE_CYBER_CONTEXT" ;;
+  "ask --sources-only")
+    if [ -n "$FAKE_CYBER_OUTPUT" ]; then printf '%s' "$FAKE_CYBER_OUTPUT"
+    else printf '%s\n' '{"terms":["fake"],"searched":{"sessions":2,"notes":1,"ms":3},"sources":[]}'; fi ;;
+  "guard check")
+    if [ -n "$FAKE_CYBER_STDIN" ]; then cat >"$FAKE_CYBER_STDIN"; else cat >/dev/null; fi
+    printf '%s\n' "${FAKE_CYBER_GUARD:-{\"decision\":\"none\"\}}" ;;
+  "show day") printf '%s' "${FAKE_CYBER_OUTPUT:-a fake day: 3 sessions}" ;;
+  *) echo "fake cyber: unexpected arguments: $*" >&2; exit 64 ;;
+esac

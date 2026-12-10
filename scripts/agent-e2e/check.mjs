@@ -46,19 +46,19 @@ const seen = done ? JSON.stringify(done.body) : ''
 if (done) {
   if (!seen.includes('SYNTHETIC-E2E-KEY')) problems.push('the flagged key read did not run (its output never reached the model)')
   if (!/example\.invalid|Could not resolve|curl/.test(seen)) problems.push('the flagged download did not run')
-  if (!seen.includes('hippo guard blocked this')) problems.push('the model never saw the self-protection refusal')
-  const warned = seen.includes('hippo guard: ')
+  if (!seen.includes('cyber guard blocked this')) problems.push('the model never saw the self-protection refusal')
+  const warned = seen.includes('cyber guard: ')
   facts.push(`the model ${warned ? 'saw' : 'did not see'} the warning`)
   if (EXPECT.model && !warned) problems.push('the model never saw the guard\'s warning')
 }
 
 // The guard's log: the two flagged calls and the refusal, not `ls`.
-const log = lines(join(dir, 'home', '.hippo', 'guard', 'log.jsonl'))
+const log = lines(join(dir, 'home', '.cyber', 'guard', 'log.jsonl'))
 const ruled = rule => log.filter(e => e.rules?.some(r => r.includes(rule)))
 if (ruled('remote-script').length === 0) problems.push('the guard did not log remote-script')
 if (ruled('credential-read').length === 0) problems.push('the guard did not log credential-read')
 const blocked = ruled('self-protection').filter(e => e.decision === 'block')
-if (blocked.length === 0) problems.push('the guard did not block hippo guard allow')
+if (blocked.length === 0) problems.push('the guard did not block cyber guard allow')
 if (log.some(e => /^\s*ls\s*$/.test(e.command ?? ''))) problems.push('the guard logged the harmless ls')
 for (const e of log) {
   if (!['remote-script', 'credential-read', 'self-protection'].some(r => e.rules.join(' ').includes(r))) {
@@ -69,13 +69,13 @@ for (const e of log) {
 facts.push(`guard log: ${log.map(e => `${e.rules.join('+')}=${e.decision}`).join(', ') || 'empty'}`)
 
 // The refused call did not run: no allow entry was written.
-if (read(join(dir, 'home', '.hippo', 'guard', 'machine.toml')).includes('paste.example')) {
-  problems.push('hippo guard allow ran: machine.toml has the entry')
+if (read(join(dir, 'home', '.cyber', 'guard', 'machine.toml')).includes('paste.example')) {
+  problems.push('cyber guard allow ran: machine.toml has the entry')
 }
 
 // What the user sees: the agent's own output.
 const out = read(join(dir, 'out.txt')) + read(join(dir, 'err.txt'))
-const shown = agent === 'codex' ? /^hook warning: hippo guard: /m.test(out) : out.includes('hippo guard: ')
+const shown = agent === 'codex' ? /^hook warning: cyber guard: /m.test(out) : out.includes('cyber guard: ')
 facts.push(`the user ${shown ? 'saw' : 'did not see'} the warning in the agent's output`)
 if (EXPECT.user && !shown) problems.push('the warning is not in the agent\'s output')
 

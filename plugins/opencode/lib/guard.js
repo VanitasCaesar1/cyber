@@ -1,23 +1,23 @@
 /**
- * hippo's guard in OpenCode (`guard: true`): before every tool call, the
- * plugin runs `hippo guard check --agent opencode` with the call on
+ * cyber's guard in OpenCode (`guard: true`): before every tool call, the
+ * plugin runs `cyber guard check --agent opencode` with the call on
  * standard input (docs/designs/guard.md). A refusal is thrown from
  * `execute.before`, which refuses the call, and the model reads the
  * reason as the call's error. A warning lets the call run and is put at
  * the top of its result in `execute.after`, so the model reads it and the
  * person sees it in the tool's output; it also goes where the plugin
  * reports problems. Checked against a running OpenCode 2.3.2 by
- * scripts/agent-e2e. In hippo 0.6 only hippo's self-protection rules
+ * scripts/agent-e2e. In cyber 0.6 only cyber's self-protection rules
  * refuse; everything else warns.
  *
- * When hippo cannot answer, the call goes on, unless
+ * When cyber cannot answer, the call goes on, unless
  * `guard/compiled.json` in the home says `fail = "closed"`.
  */
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { resolveCommand, resolveHome, searchPath } from "./hippo.js";
+import { resolveCommand, resolveHome, searchPath } from "./cyber.js";
 const BACKSTOP_MS = 5_000;
 /** `fail` in the compiled rules. */
 export function failMode(env = process.env, home = homedir()) {
@@ -33,13 +33,13 @@ function failed(why) {
     if (failMode() === 'closed') {
         return {
             decision: 'block',
-            reason: `hippo guard could not check this call (${why}) and fail = "closed", so it is refused. Tell the person.`,
+            reason: `cyber guard could not check this call (${why}) and fail = "closed", so it is refused. Tell the person.`,
             failed: why,
         };
     }
     return { decision: 'none', failed: why };
 }
-/** Run `hippo guard check --agent opencode` on one call. */
+/** Run `cyber guard check --agent opencode` on one call. */
 export function checkCall(config, call, cwd) {
     return new Promise(resolve => {
         const child = execFile(resolveCommand(config.command), ['guard', 'check', '--agent', 'opencode'], {
@@ -83,7 +83,7 @@ export function withWarning(event, warning) {
 /** Add the guard's `execute.before` and `execute.after` hooks. */
 export async function addGuard(ctx, config, warn) {
     if (ctx.tool.hook === undefined) {
-        warn('hippo: guard is on, but this OpenCode has no tool hooks; the guard is not running');
+        warn('cyber: guard is on, but this OpenCode has no tool hooks; the guard is not running');
         return;
     }
     // Warnings waiting for their call's result, by session and call id.
@@ -106,9 +106,9 @@ export async function addGuard(ctx, config, warn) {
         }
         const answer = await checkCall(config, { tool_name: event.tool, tool_input: event.input ?? null, cwd, session_id: event.sessionID, headless: false }, cwd);
         if (answer.failed !== undefined)
-            warn(`hippo guard: ${answer.failed}`);
+            warn(`cyber guard: ${answer.failed}`);
         if (answer.decision === 'block' || answer.decision === 'ask') {
-            throw new Error(answer.reason ?? 'hippo guard refused this call');
+            throw new Error(answer.reason ?? 'cyber guard refused this call');
         }
         if (answer.decision === 'warn' && answer.reason) {
             warn(answer.reason);

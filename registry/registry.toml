@@ -1,6 +1,6 @@
-protocol = "HIPPO_V1"
-repo = "https://github.com/VanitasCaesar1/hippo"    # this repository: its pins are read from the local clone
+protocol = "CYBER_V1"
+repo = "https://github.com/VanitasCaesar1/cyber"    # this repository: its pins are read from the local clone
 first_party = ["VanitasCaesar1"]                    # owners whose repositories are first-party
 licenses = ["MIT", "MIT-0", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "Zlib", "Unlicense", "CC0-1.0", "CC-BY-4.0"]
-personas = ["ae3c8d66675e936fc0f2bd55a536de5b6a514a5222cd8978d34e4cbcb1a4eb8f"]   # pack-reviewer persona hashes whose reviews count
+personas = ["8a39a5ba16b0879b3af0dfcd69430128630f7649a1a61d0db367474ecb0bf3f8"]   # pack-reviewer persona hashes whose reviews count
 confusable_ok = []                                  # name pairs accepted after a look: [["a", "b"], ...], order ignored

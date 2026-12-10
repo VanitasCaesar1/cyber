@@ -3,9 +3,9 @@
 *   **Author:** Chakravarthi Chintapatla
 *   **Status:** Draft, revised after its second fresh-context review
 *   **Date:** 2026-12-10
-*   **Written against:** `main` at e19b9d3, with chips.md's PRs 1 to 4 merged, and chips.md as [#234](https://github.com/VanitasCaesar1/hippo/pull/234) amends it (writing a chip)
-*   **Merge order:** after #234, on which this pull request is stacked; before [#228](https://github.com/VanitasCaesar1/hippo/pull/228) (desktop.md), which uses its words. [#236](https://github.com/VanitasCaesar1/hippo/pull/236) (skill-toggles.md) doesn't depend on it.
-*   **Parent:** [hippo 1.0](hippo-1.0.md) (to be renamed Cyber) and [chips.md](chips.md), which records the fields this design reads. This design also amends chips.md: it adds the default chip ([chips.md](chips.md#the-default-chip)).
+*   **Written against:** `main` at e19b9d3, with chips.md's PRs 1 to 4 merged, and chips.md as [#234](https://github.com/VanitasCaesar1/cyber/pull/234) amends it (writing a chip)
+*   **Merge order:** after #234, on which this pull request is stacked; before [#228](https://github.com/VanitasCaesar1/cyber/pull/228) (desktop.md), which uses its words. [#236](https://github.com/VanitasCaesar1/cyber/pull/236) (skill-toggles.md) doesn't depend on it.
+*   **Parent:** [cyber 1.0](cyber-1.0.md) and [chips.md](chips.md), which records the fields this design reads. This design also amends chips.md: it adds the default chip ([chips.md](chips.md#the-default-chip)).
 *   **Release:** the method, the default chip and the holdout are in 1.0. The counts by arm and by chip may follow in 1.0.x, merged before the window opens ([The cut line](#the-cut-line)). The verdict is read after the tag, from data gathered then ([In 1.x](#in-1x-the-verdict)).
 *   **Terms:** [below](#terms)
 
@@ -15,19 +15,19 @@
 
 [Chips](chips.md) split a person's instruction file into a short base and one chip per kind of work. A test on eight small tasks found base plus the right chip about as good as the full file, at lower cost. Whether chips cut corrections in real work, over weeks, nobody knows.
 
-The Scorecard measures it on one person's sessions, the maintainer's, and its verdict decides whether hippo keeps chip delivery for everyone.
+The Scorecard measures it on one person's sessions, the maintainer's, and its verdict decides whether cyber keeps chip delivery for everyone.
 
 *   **A default chip.** chips.md gains a standing default: a chip set for a Claude Code profile, for Codex, or for a project folder. A session whose first prompt names no chip gets its scope's default. A launcher that sets the agent's environment can set the default for what it starts with `CYBER_CHIP`.
 *   **A holdout.** While the person turns it on, every Claude Code or Codex session that gets a default chip is put, by a hash of its id, in one of two arms. The chip arm gets the chip. The holdout arm gets the base and a one-line note instead. A chip the person names with a `chip:` line is never held out.
 *   **The comparison.** Every session with an arm that the session rollup counts as a person's top-level session, whether or not anyone typed in it and whatever happened after the draw: corrections per session, counting at most 3 in one session, chip over holdout.
 *   **The rule, read after the tag.** Chips stay if chip sessions have at least 20% fewer corrections on that capped count (about 27% fewer counted one by one), once there are enough sessions, the holdout held and a labelled sample shows the counts are real. With too few sessions there is no verdict: data that doesn't exist never counts as chips failing.
 
-1.0 builds the default chip, the arms, the holdout note and their logging. `hippo stats scorecard` (counts by arm and by chip, never a ratio while the window runs) and the arm in `hippo xray` follow, in 1.0 or 1.0.x, before the window opens. The verdict and its tools come after the tag.
+1.0 builds the default chip, the arms, the holdout note and their logging. `cyber stats scorecard` (counts by arm and by chip, never a ratio while the window runs) and the arm in `cyber xray` follow, in 1.0 or 1.0.x, before the window opens. The verdict and its tools come after the tag.
 
 ## The problem
 
 *   **The only measurement so far is a small test.** chips.md's eval reruns eight tasks, three times each, scored by a model judge. It checks that delivery works and that base plus chip is no worse than the full file. It can't say whether chips cut the corrections a person makes over weeks of their own work.
-*   **A before-and-after comparison can't answer it.** The repeats rate on the maintainer's main home moved between 3.6 and 36.7 per 100 typed sessions from one week to the next over the seven full weeks before this design (2026-W43 to W49, `hippo stats repeats`), with nothing new installed. Releases, agent versions and the person's own edits to the base all land in the same weeks as chips. A change from chips would be lost in that.
+*   **A before-and-after comparison can't answer it.** The repeats rate on the maintainer's main home moved between 3.6 and 36.7 per 100 typed sessions from one week to the next over the seven full weeks before this design (2026-W43 to W49, `cyber stats repeats`), with nothing new installed. Releases, agent versions and the person's own edits to the base all land in the same weeks as chips. A change from chips would be lost in that.
 *   **A concurrent holdout can.** Sessions are split by chance in the same weeks. Whatever else changes reaches both arms at once, so the difference between them is the chip.
 *   **Withholding needs a pick the person didn't make for this session.** A `chip:` line is the person saying what this session's work needs, and the experiment must not overrule it. A default is chosen once for a scope, not for the session's work, so it can be withheld.
 *   **The counters exist, unsplit.** `detect::corrections` finds corrections and `stats repeats` counts them. Nothing splits them by chip, and nothing records which sessions were held out.
@@ -37,7 +37,7 @@ The Scorecard measures it on one person's sessions, the maintainer's, and its ve
 | Term | Meaning |
 |---|---|
 | **Base, chip, chip menu, launcher** | As in [chips.md](chips.md#overview). |
-| **Home** | hippo's folder, `$HIPPO_HOME` (`~/.hippo` by default): its config, logs, index and state. The maintainer's **main home** is the one their Claude Code profiles and Codex share. |
+| **Home** | cyber's folder, `$CYBER_HOME` (`~/.cyber` by default): its config, logs, index and state. The maintainer's **main home** is the one their Claude Code profiles and Codex share. |
 | **Home merge** | 1.x's move of several homes into one ([plan-1.0.md](../plan-1.0.md), Stage 3). Not in 1.0. |
 | **Profile** | A Claude Code configuration folder: `default` for `~/.claude`, `<name>` for `~/.claude-<name>`, as the hook log and the rollup name it. Codex is one profile, `codex`. |
 | **Project** | A folder, and everything inside it, given as an absolute path. |
@@ -69,7 +69,7 @@ In 1.0:
 
 In 1.0, or in 1.0.x before the window opens:
 
-6.  **Counts by arm and by chip,** from `hippo stats scorecard`, with no ratio between the arms while the window runs, and each session's arm in `hippo xray`.
+6.  **Counts by arm and by chip,** from `cyber stats scorecard`, with no ratio between the arms while the window runs, and each session's arm in `cyber xray`.
 
 After the tag:
 
@@ -82,7 +82,7 @@ After the tag:
 *   **A model that labels corrections** ([why](#a-model-labels-the-sample)).
 *   **Holding out named picks** ([why](#hold-out-named-picks-too)).
 *   **A launcher entry per chip.** `CYBER_CHIP` sets one default for everything a launcher starts. Choosing a chip for a session's work is a `chip:` line's job ([why](#the-launchers-variable-picks-the-chip-per-session)).
-*   **Agents where the holdout isn't compared:** Gemini CLI, OpenCode, Cursor, dsh, and Claude Code profiles without hippo's prompt hook ([Who gets an arm](#who-gets-an-arm)).
+*   **Agents where the holdout isn't compared:** Gemini CLI, OpenCode, Cursor, dsh, and Claude Code profiles without cyber's prompt hook ([Who gets an arm](#who-gets-an-arm)).
 *   **More than one person, or a hub.** 1.0 is local only.
 *   **A significance claim beyond the rule.** The rule is a fixed bar, not a test chosen after the data.
 *   **In 1.0: the verdict, the labelled sample, skills per chip, and a verdict on the desktop app's Home.** All are in [In 1.x](#in-1x-the-verdict).
@@ -117,7 +117,7 @@ a start with source resume, no state -> state {via: resumed}: no default, no arm
 a later chip line: chips.md's rows (a crossover when it loads a chip in the holdout arm)
 compaction or resume: the chip restored, or the holdout note restored, with the arm
 
-hippo stats scorecard
+cyber stats scorecard
    hook log (arm, chip, chip_via) + rollup (eligibility)
    + detect::corrections (index and rollup) + index::chip_asks (chips.md's PR 6)
    -> counts by arm and by chip; whether there are enough sessions
@@ -127,7 +127,7 @@ hippo stats scorecard
 
 The route is specified in [chips.md](chips.md#the-default-chip), amended by this pull request. In short:
 
-*   **Where it is set.** `chip_defaults` in `config.toml`, a list of `profile:<profile>=<chip>` and `project:<folder>=<chip>` entries, changed with `hippo config add|remove chip_defaults <entry> --yes`. It is a person-only key. `CYBER_CHIP=<chip>` in the agent's environment sets the default for every session a launcher starts (a profile's shell alias, a scheduled job); it is named for Cyber from the start, as the rename's design lists it ([#235](https://github.com/VanitasCaesar1/hippo/pull/235)): no release ships `HIPPO_CHIP`, so there is no old name to read.
+*   **Where it is set.** `chip_defaults` in `config.toml`, a list of `profile:<profile>=<chip>` and `project:<folder>=<chip>` entries, changed with `cyber config add|remove chip_defaults <entry> --yes`. It is a person-only key. `CYBER_CHIP=<chip>` in the agent's environment sets the default for every session a launcher starts (a profile's shell alias, a scheduled job).
 *   **Which one applies.** A `chip:` line in the first prompt, then `CYBER_CHIP`, then the project entry whose folder holds the session's folder (the longest wins), then the profile's entry.
 *   **When.** Only at a session's first prompt. While any default is set, the first prompt settles the session's chip state whatever happens (a named chip, a named miss, a default, a default miss, or no default), so a default never applies at a later prompt, and a `chip:` line in the first prompt always wins, even when the chip it names misses.
 *   **Logged** `chip_via: default`, with `chip`. The state also records where the default came from (`from`: `env`, `project` or `profile`).
@@ -140,19 +140,19 @@ At a session's first prompt, the chip step draws an arm when all of these hold, 
 1.  **The holdout is on.**
 2.  **A default applies:** the first prompt names no chip, and the session has a default.
 3.  **The default's chip would be delivered:** it exists, fits the cap and can be read.
-4.  **The agent is Claude Code (a profile with hippo's prompt hook) or Codex.** Gemini CLI shares Codex's path but isn't compared until its adapter is checked on real sessions, so its default picks get the chip and no arm.
+4.  **The agent is Claude Code (a profile with cyber's prompt hook) or Codex.** Gemini CLI shares Codex's path but isn't compared until its adapter is checked on real sessions, so its default picks get the chip and no arm.
 5.  **The session is new.** It has a real session id and no chip state. A start with `source` `resume` that finds no state for its id (a resumed session from before the default, or a Claude Code `--fork-session`) settles the state as `resumed`, so it gets no default and no arm. If PR 2's case shows a Codex fork starts with `source` `startup`, a Codex fork can't be told from a new session at the hook: it gets an arm of its own while its copied history holds its parent's chip or note. The method file then records that, and the report counts Codex default picks whose index shows replayed turns, in each arm.
-6.  **It isn't a program's run, where the hook can tell.** hippo's own runs (`HIPPO_RUNNER`) and sub-agents get nothing, as chips.md says. A Claude Code session whose `CLAUDE_CODE_ENTRYPOINT` starts with `sdk-` (`claude -p` and the Agent SDK) gets its default and no arm; PR 3's e2e case checks that the variable reaches the hook, and if it doesn't, the hook drops this check. A `codex exec` run can't be told at the hook. Runs the hook can't tell get an arm and are left out of the comparison by the rollup ([Who is compared](#who-is-compared), rule 2), so a held-out one loses its chip for nothing.
+6.  **It isn't a program's run, where the hook can tell.** cyber's own runs (`CYBER_RUNNER`) and sub-agents get nothing, as chips.md says. A Claude Code session whose `CLAUDE_CODE_ENTRYPOINT` starts with `sdk-` (`claude -p` and the Agent SDK) gets its default and no arm; PR 3's e2e case checks that the variable reaches the hook, and if it doesn't, the hook drops this check. A `codex exec` run can't be told at the hook. Runs the hook can't tell get an arm and are left out of the comparison by the rollup ([Who is compared](#who-is-compared), rule 2), so a held-out one loses its chip for nothing.
 
 | Agent and path | Default | Arm |
 |---|---|---|
-| Claude Code, a profile with hippo's prompt hook | yes | yes |
+| Claude Code, a profile with cyber's prompt hook | yes | yes |
 | Claude Code, a profile with only the plugin or `--rules-only` hook | no prompt hook | no |
 | Codex | yes | yes |
 | Gemini CLI (shares Codex's path) | yes, unchecked | no |
-| OpenCode | no: the plugin calls hippo at a prompt only for a chip line | no |
+| OpenCode | no: the plugin calls cyber at a prompt only for a chip line | no |
 | Cursor, dsh | no prompt hook | no |
-| A sub-agent, or a run hippo started (`HIPPO_RUNNER`) | no | no |
+| A sub-agent, or a run cyber started (`CYBER_RUNNER`) | no | no |
 
 ### Who is compared
 
@@ -172,7 +172,7 @@ Both are fixed when the session starts, before the arm can matter. Nothing that 
 ### Assignment
 
 *   **When:** in the chip step, at the first prompt, after the claim, when [Who gets an arm](#who-gets-an-arm) holds.
-*   **How:** `holdout` when the first 8 bytes of `SHA-256("hippo-scorecard-1" ‖ session id)`, read as a big-endian number, are even; `chip` otherwise. The session id is the one the hook log records. `sha2` is already a dependency of `hippo-core`.
+*   **How:** `holdout` when the first 8 bytes of `SHA-256("cyber-scorecard-1" ‖ session id)`, read as a big-endian number, are even; `chip` otherwise. The session id is the one the hook log records. `sha2` is already a dependency of `cyber-core`.
 *   **Why a hash, not a random draw:** two hook copies on one prompt compute the same arm, and anyone can recompute every arm from the log to check it.
 *   **Why not a secret key:** nobody knows a session's id before the session exists, so nobody can steer a session into an arm by choosing its id. The salt is published, here and in the method file.
 *   **One in two, fixed.** An even split needs the fewest sessions for a given certainty ([A holdout of 1 in 5](#a-holdout-of-1-in-5-or-a-standing-holdout-after-the-verdict)). The setting is a switch, not a rate, so there is no rate to change in the middle of a window.
@@ -185,18 +185,18 @@ For a default pick with an arm:
 |---|---|---|
 | The first prompt | the chip X, as chips.md delivers it (`default`) | the holdout note; no chip (`held-out`, `chip: X`) |
 | A later prompt names a chip | refused if it names another chip, as chips.md does | delivered (`named`); a crossover |
-| The agent asks with `hippo_chip` or `hippo chip show` | answered | answered; a crossover |
+| The agent asks with `cyber_chip` or `cyber chip show` | answered | answered; a crossover |
 | Compaction or resume | the chip restored (`restored`, `arm: chip`) | the holdout note restored (`held-out`, `chip: X`, `arm: holdout`), or, after a crossover, the chip loaded then |
 
 **The holdout note,** for the model only (Claude Code's `additionalContext`, with no `systemMessage`; Codex's `additionalContext`):
 
-`hippo: this session runs on the base instructions without a chip. Don't call hippo_chip or hippo chip show, and don't mention this note.`
+`cyber: this session runs on the base instructions without a chip. Don't call cyber_chip or cyber chip show, and don't mention this note.`
 
 The note asks the agent not to mention it so the person isn't prompted to restart the session for a chip, which would trade a held-out session for a new one with a fresh arm. Before the window opens, chips.md's eval harness runs its tasks once more in a `held-out` arm, the base with this note added, and reports how often the agent asks anyway (PR 3 adds the arm); the method file records that rate.
 
 **Why a named chip is still delivered in the holdout.** The person's own words outrank the experiment. The session counts as a crossover and stays in the comparison.
 
-**Why `hippo_chip` still answers.** The MCP server doesn't know which session calls it ([chips.md](chips.md#asking-for-a-chip)). Asks are counted from the session index after ingest.
+**Why `cyber_chip` still answers.** The MCP server doesn't know which session calls it ([chips.md](chips.md#asking-for-a-chip)). Asks are counted from the session index after ingest.
 
 ### The outcome
 
@@ -220,7 +220,7 @@ The note asks the agent not to mention it so the person isn't prompted to restar
 
 ### Why the bar is 20%, and what it asks
 
-*   **The basis.** A chip must cut corrections by a fifth to be worth what it costs. Chips are a second place for instructions, a menu to keep current, notes that give way at each prompt, and a dependence on hippo's delivery in every session. A smaller effect, even a real one, doesn't pay for that; a text file is simpler. The bar is a decision rule, not an estimate of what chips do.
+*   **The basis.** A chip must cut corrections by a fifth to be worth what it costs. Chips are a second place for instructions, a menu to keep current, notes that give way at each prompt, and a dependence on cyber's delivery in every session. A smaller effect, even a real one, doesn't pay for that; a text file is simpler. The bar is a decision rule, not an estimate of what chips do.
 *   **The bar is on the capped scale.** The rule's 0.80 is the ratio of means with each session counted at most 3. Counting at most 3 discards the corrections a chip prevents in sessions that keep 3 or more. If a chip prevents each correction with the same chance, independently, then on the seven weeks' sessions:
 
     | Fewer corrections, counted one by one | Ratio on the capped scale | Passes the rule |
@@ -249,13 +249,13 @@ The note asks the agent not to mention it so the person isn't prompted to restar
 
 **Measured before the window opens.** After chips.md's rollout has moved every profile and Codex to the base, and the maintainer has set the defaults, one week runs with the holdout off. `stats scorecard` counts that week's default picks on Claude Code and Codex that are eligible (`no_arm`). The window opens only if there are at least 86. With fewer, it doesn't open, the week's counts are published, and the next step is wider defaults or a new design, not a longer window.
 
-`hippo stats scorecard --baseline --since <date> --until <date>` recomputes the table in [The outcome](#the-outcome) for a past range, over every eligible Claude Code and Codex session, so the estimate can be checked. It refuses a range that reaches into an open window ([`hippo stats scorecard`](#hippo-stats-scorecard)).
+`cyber stats scorecard --baseline --since <date> --until <date>` recomputes the table in [The outcome](#the-outcome) for a past range, over every eligible Claude Code and Codex session, so the estimate can be checked. It refuses a range that reaches into an open window ([`cyber stats scorecard`](#cyber-stats-scorecard)).
 
 ### The rule
 
 Fixed now, copied word for word into `docs/eval/scorecard-method.md` before the holdout is first turned on.
 
-1.  **The window opens** on the day the maintainer turns the holdout on (`hippo config set scorecard_holdout on --yes`). That is after the rename's build is installed (it doesn't move the home), after chips.md's rollout has every profile and Codex on the base, and after the week with at least 86 eligible default picks ([above](#how-many-sessions-and-where-the-number-comes-from)). The day and the counting commit are recorded in `docs/eval/installs.md`.
+1.  **The window opens** on the day the maintainer turns the holdout on (`cyber config set scorecard_holdout on --yes`). That is after the rename's build is installed (it doesn't move the home), after chips.md's rollout has every profile and Codex on the base, and after the week with at least 86 eligible default picks ([above](#how-many-sessions-and-where-the-number-comes-from)). The day and the counting commit are recorded in `docs/eval/installs.md`.
 2.  **Weekly checks,** every seven days from the opening, look only at counts and the pooled SE ([How many sessions](#how-many-sessions-and-where-the-number-comes-from)). No ratio between the arms is computed before the verdict is due.
 3.  **The verdict is due** at the first weekly check at or after day 28 where the pooled SE is at most 0.1741.
 4.  **Not decided,** and chips stay as they are, when any of these holds:
@@ -263,7 +263,7 @@ Fixed now, copied word for word into `docs/eval/scorecard-method.md` before the 
     *   More than 20% of the holdout arm's compared sessions are crossovers: the holdout didn't hold.
     *   The labelled sample fails ([Labelling](#labelling)).
     *   The holdout was turned off and on again inside the window more than once, or once without a stated technical reason.
-    *   A build installed during the window changed the counter (`crates/hippo-core/src/lessons/detect.rs`) or where the home lives (1.x's home merge). Both wait for the verdict; one that can't is installed only after the window is closed and reported.
+    *   A build installed during the window changed the counter (`crates/cyber-core/src/lessons/detect.rs`) or where the home lives (1.x's home merge). Both wait for the verdict; one that can't is installed only after the window is closed and reported.
 
     Every window, abandoned or not, is reported. A "not decided" can be run again once, with a new window.
 5.  **Chips stay** when the verdict is due, none of item 4 holds, and the outcome's ratio over every compared session, crossovers included, chip over holdout, is 0.80 or less.
@@ -304,7 +304,7 @@ Fixed now, copied word for word into `docs/eval/scorecard-method.md` before the 
 
 The comparison is between the base with a chip and the same base without one, in the same weeks.
 
-*   **Why it holds.** Arms are drawn per session, by a hash, in the same days. A change that reaches every session at once reaches both arms at once: a shorter base the person adopts, a hippo release, rules kept or undone, new agent versions.
+*   **Why it holds.** Arms are drawn per session, by a hash, in the same days. A change that reaches every session at once reaches both arms at once: a shorter base the person adopts, a cyber release, rules kept or undone, new agent versions.
 *   **What differs:** the chip's text; the holdout note in its place; and at a prompt that delivers a chip, the notes that give way to it ([chips.md](chips.md#the-prompt-hook)). The last is part of what a chip costs, and stays in the comparison.
 *   **What it means.** The Scorecard can't credit a chip with cutting the base, because held-out sessions have the cut base too.
 *   **What breaks it:**
@@ -318,12 +318,12 @@ The comparison is between the base with a chip and the same base without one, in
 The person is also the labeller, so the result must not be visible before the verdict is due.
 
 *   **Held back by the code:** `stats scorecard` shows no mean, correction count or ratio per arm while the window runs; `--baseline` refuses a range that reaches into an open window; the labelling file holds no session ids.
-*   **Not held back:** each session's arm is in its chip state, its hook-log lines, `hippo xray` and the desktop app's search results, and the person can read their own sessions. Hiding those would hide what chips.md shows about every session.
+*   **Not held back:** each session's arm is in its chip state, its hook-log lines, `cyber xray` and the desktop app's search results, and the person can read their own sessions. Hiding those would hide what chips.md shows about every session.
 *   **So the rest rests on the maintainer's restraint:** not reading arms against corrections during the window, and not looking up a labelled session. The method file says so, and the report states that it held, or what was seen.
 
-### `hippo stats scorecard`
+### `cyber stats scorecard`
 
-`hippo stats scorecard [--since <date>] [--until <date>] [--baseline] [--json]`, read-only, beside `stats repeats` and `stats chips`. By default the range starts at the first hook-log line that carries `arm`, in the months the log keeps, and ends now.
+`cyber stats scorecard [--since <date>] [--until <date>] [--baseline] [--json]`, read-only, beside `stats repeats` and `stats chips`. By default the range starts at the first hook-log line that carries `arm`, in the months the log keeps, and ends now.
 
 *   **The holdout:** on or off, and the first and last day with an arm in the range.
 *   **Per arm:** sessions with an arm; compared sessions among them; crossovers, by kind (a later `chip:` line, an ask); in the chip arm, sessions where the chip didn't arrive (only a hook failure after the draw does that).
@@ -331,15 +331,15 @@ The person is also the labeller, so the result must not be visible before the ve
 *   **No arm:** eligible default picks on Claude Code and Codex with no arm (the holdout off), the count the week before the window reads.
 *   **By chip:** for each chip, its default picks in each arm, and its named picks, which are never held out.
 *   **Enough sessions:** the pooled mean of the outcome, the pooled SE and whether it is at most 0.1741, the compared sessions needed in each arm for that, and the days pending ingest. The number needed is 2 × (σ²/μ²) / 0.1741², rounded up, from the same pooled μ and σ²; it moves as sessions come in, and with fewer than 20 compared sessions in all it is null. Never a mean, a correction count or a ratio per arm.
-*   **The counter:** the hippo version and commit it was built from, so a reading can be matched to the counting commit.
+*   **The counter:** the cyber version and commit it was built from, so a reading can be matched to the counting commit.
 *   **`--baseline`:** the table in [The outcome](#the-outcome) for a past range, over every eligible Claude Code and Codex session. While the holdout is on, a range that ends after the window's first `arm` line is refused: `scorecard: --baseline can't read inside an open window (open since 2027-01-04).`
-*   **Off:** with the holdout off and no arm ever logged, one line: `scorecard: the holdout is off; hippo config set scorecard_holdout on --yes starts it.`, then the `no_arm` count.
+*   **Off:** with the holdout off and no arm ever logged, one line: `scorecard: the holdout is off; cyber config set scorecard_holdout on --yes starts it.`, then the `no_arm` count.
 
-**JSON**, defined here and nowhere else: `{"holdout": bool, "since", "until", "arms": {"chip": {"sessions", "compared", "not_arrived"}, "holdout": {"sessions", "compared", "crossovers": {"named", "asked"}}}, "no_arm", "left_out", "by_chip": {"<chip>": {"chip", "holdout", "named"}}, "pooled": {"sessions", "mean", "se", "enough": bool, "needed_per_arm"}, "pending_days": [...], "counter": {"version", "commit"}}`. The desktop app reads the same model, `hippo_core::scorecard`.
+**JSON**, defined here and nowhere else: `{"holdout": bool, "since", "until", "arms": {"chip": {"sessions", "compared", "not_arrived"}, "holdout": {"sessions", "compared", "crossovers": {"named", "asked"}}}, "no_arm", "left_out", "by_chip": {"<chip>": {"chip", "holdout", "named"}}, "pooled": {"sessions", "mean", "se", "enough": bool, "needed_per_arm"}, "pending_days": [...], "counter": {"version", "commit"}}`. The desktop app reads the same model, `cyber_core::scorecard`.
 
-### `hippo xray`
+### `cyber xray`
 
-`hippo xray <session>` adds, after chips.md's chip line, one line when the session has an arm: `scorecard: chip arm (craft)` or `scorecard: holdout (craft held out)`. The held-out chip's name comes from the state's `held_out`, or from the hook log once the state is swept. In JSON, `"arm": "chip"` or `"holdout"`, left out when there is none.
+`cyber xray <session>` adds, after chips.md's chip line, one line when the session has an arm: `scorecard: chip arm (craft)` or `scorecard: holdout (craft held out)`. The held-out chip's name comes from the state's `held_out`, or from the hook log once the state is swept. In JSON, `"arm": "chip"` or `"holdout"`, left out when there is none.
 
 ### What is logged, and what is never logged
 
@@ -351,7 +351,7 @@ The person is also the labeller, so the result must not be visible before the ve
 *   **New:** `chip_defaults` and `scorecard_holdout` in `config.toml`; the variable `CYBER_CHIP`; `arm` in the hook log.
 *   **Amended in chips.md, by this pull request:** the default chip; the chip state's optional `via`, `from`, `held_out` and `arm`, with `chip` optional; the chip step's and the restore's new rows, and a named miss that settles the state while a default is set; `default` and `held-out` in `chip_via`; Goal 3, Performance, the claim's risk row and the coverage.md amendment, which held only while no default existed; and two alternatives, "The launcher passes the chip outside the prompt" and "Chips per repository".
 *   **Amended in coverage.md, by PR 2:** the hook log's `chip_via` values, and the prompt claim, now taken for a first prompt where a default applies too.
-*   **Unchanged:** `HIPPO_V1` records, session records, packs and the registry.
+*   **Unchanged:** `CYBER_V1` records, session records, packs and the registry.
 
 ## Non-Functional Requirements
 
@@ -365,16 +365,16 @@ The person is also the labeller, so the result must not be visible before the ve
 ### Security and privacy
 
 *   **A default only names a chip.** It can't carry text into a session; its trust is a `chip:` line's. A process that starts an agent with `CYBER_CHIP` set can pick one of the person's chips, as one that writes a prompt can.
-*   **The holdout and the defaults are the person's.** `scorecard_holdout` and `chip_defaults` join `settings::PERSON_KEYS`, so the guard's self-protection refuses an agent's call where the guard is installed. `hippo config set|add|remove` on either, with `--yes`, also runs `person_refusal` in both directions. That is new: today `cmd/settings.rs` runs it only for `share_lessons`, and only when it is turned on. An agent that turned the holdout on would withhold chips; one that turned it off, or changed a default, would end or change the window.
+*   **The holdout and the defaults are the person's.** `scorecard_holdout` and `chip_defaults` join `settings::PERSON_KEYS`, so the guard's self-protection refuses an agent's call where the guard is installed. `cyber config set|add|remove` on either, with `--yes`, also runs `person_refusal` in both directions. That is new: today `cmd/settings.rs` runs it only for `share_lessons`, and only when it is turned on. An agent that turned the holdout on would withhold chips; one that turned it off, or changed a default, would end or change the window.
 *   **The labelling files hold the person's own words** and are written outside the repository, as Stage 2's sample is.
 
 ### Rollout and rollback
 
 *   **Off by default.** With no default set, chips.md's behaviour is unchanged. With the holdout off, a default pick gets its chip (`default`) and no arm.
-*   **Turning it on:** `hippo config set scorecard_holdout on --yes`, in a terminal, the day the window opens.
+*   **Turning it on:** `cyber config set scorecard_holdout on --yes`, in a terminal, the day the window opens.
 *   **Turning it off:** `off`. Sessions that have an arm keep it in their state, so a held-out session keeps its note at restore; no new session gets one.
-*   **Removing a default:** `hippo config remove chip_defaults <entry> --yes`. Sessions already started keep what their first prompt settled.
-*   **An older hippo** ignores `chip_defaults`, `arm` and the new `chip_via` values, and reads a chip state without `chip` as no state, which delivers a later named chip as before.
+*   **Removing a default:** `cyber config remove chip_defaults <entry> --yes`. Sessions already started keep what their first prompt settled.
+*   **An older cyber** ignores `chip_defaults`, `arm` and the new `chip_via` values, and reads a chip state without `chip` as no state, which delivers a later named chip as before.
 
 ## Alternatives Considered
 
@@ -386,7 +386,7 @@ The person is also the labeller, so the result must not be visible before the ve
 ### Hold out asked chips
 
 *   **For it:** asking is chips.md's main route for sessions that name nothing.
-*   **Why it lost:** the MCP server can't tell which session asks, so hippo can't withhold an answer from held-out sessions only. Asks in held-out sessions are counted as crossovers instead.
+*   **Why it lost:** the MCP server can't tell which session asks, so cyber can't withhold an answer from held-out sessions only. Asks in held-out sessions are counted as crossovers instead.
 
 ### The launcher's variable picks the chip per session
 
@@ -418,7 +418,7 @@ The person is also the labeller, so the result must not be visible before the ve
 *   **For it:** one number, written down in advance.
 *   **Why it lost:** it rests on a correction rate measured before the window, which the window's own changes move. The pooled SE is fixed in advance as a bar, uses the window's own counts, and never looks at the ratio.
 
-### A keyed hash, with the key in hippo's home
+### A keyed hash, with the key in cyber's home
 
 *   **For it:** nobody could compute a future session's arm.
 *   **Why it lost:** nobody knows a session's id before the session exists, so a key protects nothing, and it adds a secret, a state file and a migration item.
@@ -476,14 +476,14 @@ Every pull request passes `cargo fmt --all --check`, `cargo clippy --workspace -
 | File | Create or modify |
 |---|---|
 | `scripts/setup-e2e/run.sh` | Modify, first. For Claude Code and Codex: the agent process gets `CYBER_CHIP=e2e`, and the check passes when the stub model's first request carries the fixture chip's marker and the log line has `chip_via: "default"`; the same with `chip_defaults` naming the run's profile instead; a first prompt `chip: missing` with a default set gets the miss line and no default at the second prompt; a resumed session gets no default. It records the `source` of a Codex fork's start. |
-| `crates/hippo-core/src/chips.rs` | Modify. `State`'s `chip` becomes `Option<String>`, and it gains `via: Option<Via>` and `from: Option<From>` (`skip_serializing_if`). `Via` is `named`, `default`, one of the misses, `none` or `resumed`; `From` is `env`, `project` or `profile`. `default_for(defaults, profile, folder, env) -> Option<(String, From)>` applies the order in [chips.md](chips.md#the-default-chip). |
-| `crates/hippo-core/src/config.rs` | Modify. `chip_defaults: Vec<String>`, `#[serde(default)]`, parsed into entries; an entry that doesn't parse is skipped, and `hippo doctor` names it. |
-| `crates/hippo-core/src/settings.rs` | Modify. `("chip_defaults", File::Config, Shape::ChipDefault)` in `KEYS`: a list whose items are `profile:<profile>=<chip>` or `project:<absolute folder>=<chip>`, with the chip-name pattern. The key joins `PERSON_KEYS`. `plan_text` treats `Shape::ChipDefault` as a list: its match today refuses `Op::Add` and `Op::Remove` for every shape but `Shape::List` ("is not a list: use hippo config set") and refuses `Op::Set` only for `Shape::List`, so both arms also take `Shape::ChipDefault`, and an added entry is checked against the pattern before it is stored. Tests: `add` and `remove` of `profile:default=craft` change the list; `set chip_defaults` is refused as for any list; an entry with another prefix, a relative folder or a bad chip name is refused. |
-| `crates/hippo/src/cmd/settings.rs` | Modify. `hippo config add|remove|set|unset chip_defaults … --yes` runs `person_refusal`, in both directions. |
-| `crates/hippo/src/cmd/hook.rs` | Modify. The chip step's new rows ([chips.md](chips.md#the-default-chip)): the default read at a first prompt with no chip line; the claim; delivery with `default`; a miss given once, with its state; the state settled at the first prompt while any default is set, a named miss included; `resumed` at a resume start with no state; restore of a `default` chip. |
-| `crates/hippo-core/src/hook_log.rs` | Modify. `ChipVia::Default = "default"`. |
-| `crates/hippo/tests/hook_chips.rs` | Modify. A chip line beats every default; `CYBER_CHIP` beats a project, a project beats a profile, the longest project wins; a named miss in the first prompt settles the state, and a later prompt gets no default; a default miss given once; no default after the first prompt; a generated id gets nothing; two hook copies deliver once; restore after compaction; with no default set, every chips.md test passes unedited and no new state file appears. |
-| `crates/hippo-core/src/guard/tests.rs` | Modify. An agent's `hippo config add chip_defaults profile:x=craft --yes` is refused. |
+| `crates/cyber-core/src/chips.rs` | Modify. `State`'s `chip` becomes `Option<String>`, and it gains `via: Option<Via>` and `from: Option<From>` (`skip_serializing_if`). `Via` is `named`, `default`, one of the misses, `none` or `resumed`; `From` is `env`, `project` or `profile`. `default_for(defaults, profile, folder, env) -> Option<(String, From)>` applies the order in [chips.md](chips.md#the-default-chip). |
+| `crates/cyber-core/src/config.rs` | Modify. `chip_defaults: Vec<String>`, `#[serde(default)]`, parsed into entries; an entry that doesn't parse is skipped, and `cyber doctor` names it. |
+| `crates/cyber-core/src/settings.rs` | Modify. `("chip_defaults", File::Config, Shape::ChipDefault)` in `KEYS`: a list whose items are `profile:<profile>=<chip>` or `project:<absolute folder>=<chip>`, with the chip-name pattern. The key joins `PERSON_KEYS`. `plan_text` treats `Shape::ChipDefault` as a list: its match today refuses `Op::Add` and `Op::Remove` for every shape but `Shape::List` ("is not a list: use cyber config set") and refuses `Op::Set` only for `Shape::List`, so both arms also take `Shape::ChipDefault`, and an added entry is checked against the pattern before it is stored. Tests: `add` and `remove` of `profile:default=craft` change the list; `set chip_defaults` is refused as for any list; an entry with another prefix, a relative folder or a bad chip name is refused. |
+| `crates/cyber/src/cmd/settings.rs` | Modify. `cyber config add|remove|set|unset chip_defaults … --yes` runs `person_refusal`, in both directions. |
+| `crates/cyber/src/cmd/hook.rs` | Modify. The chip step's new rows ([chips.md](chips.md#the-default-chip)): the default read at a first prompt with no chip line; the claim; delivery with `default`; a miss given once, with its state; the state settled at the first prompt while any default is set, a named miss included; `resumed` at a resume start with no state; restore of a `default` chip. |
+| `crates/cyber-core/src/hook_log.rs` | Modify. `ChipVia::Default = "default"`. |
+| `crates/cyber/tests/hook_chips.rs` | Modify. A chip line beats every default; `CYBER_CHIP` beats a project, a project beats a profile, the longest project wins; a named miss in the first prompt settles the state, and a later prompt gets no default; a default miss given once; no default after the first prompt; a generated id gets nothing; two hook copies deliver once; restore after compaction; with no default set, every chips.md test passes unedited and no new state file appears. |
+| `crates/cyber-core/src/guard/tests.rs` | Modify. An agent's `cyber config add chip_defaults profile:x=craft --yes` is refused. |
 | `docs/designs/coverage.md` | Modify. The `chip_via` row gains `default`; the claim amendment covers a first prompt where a default applies. |
 | `docs/is-it-safe.md`, `docs/site/src/concepts.md`, `docs/site/src/configuration.md` | Modify. The default chip, `chip_defaults` and `CYBER_CHIP`. |
 | `CHANGELOG.md` | *Added*: default chips. |
@@ -492,16 +492,16 @@ Every pull request passes `cargo fmt --all --check`, `cargo clippy --workspace -
 
 | File | Create or modify |
 |---|---|
-| `crates/hippo-core/src/scorecard.rs` | Create. `Arm` and `arm(session) -> Arm`, the hash with its salt, and its tests (a fixed id gives a fixed arm; about half of 10,000 ids are held out). |
-| `crates/hippo-core/src/lib.rs` | Modify. `pub mod scorecard;` and a line in the module list. |
-| `crates/hippo-core/src/chips.rs` | Modify. `State` gains `held_out: Option<String>` and `arm: Option<Arm>` (`skip_serializing_if`); `Via` gains `held-out`. |
-| `crates/hippo-core/src/settings.rs` | Modify. `("scorecard_holdout", File::Config, Shape::Switch)` in `KEYS`, and the key in `PERSON_KEYS`. |
-| `crates/hippo-core/src/config.rs` | Modify. `scorecard_holdout: bool`, `#[serde(default)]`. |
-| `crates/hippo/src/cmd/settings.rs` | Modify. `hippo config set scorecard_holdout … --yes` runs `person_refusal` in both directions. |
-| `crates/hippo/src/cmd/hook.rs` | Modify. When [Who gets an arm](#who-gets-an-arm) holds: the arm; the note in place of the chip for `holdout`; `arm` and `held_out` in the state; `arm` on the log line; `held-out` with `chip: X`; the note restored at compaction or resume, and `arm` on every restore line; no arm for Gemini CLI or a Claude Code session whose `CLAUDE_CODE_ENTRYPOINT` starts with `sdk-`. |
-| `crates/hippo-core/src/hook_log.rs` | Modify. `arm`, an `open_enum!` with `skip_serializing_if`; `ChipVia::HeldOut = "held-out"`. |
-| `crates/hippo/tests/hook_chips.rs` | Modify. Every row of [What each arm gets](#what-each-arm-gets), on Claude Code's and Codex's output; two hook copies agree on the arm; a named chip in a held-out session; no arm for Gemini CLI, a `resumed` session or an `sdk-` entrypoint; nothing new with the holdout off. |
-| `crates/hippo-core/src/guard/tests.rs` | Modify. An agent's `hippo config set scorecard_holdout on --yes` is refused. |
+| `crates/cyber-core/src/scorecard.rs` | Create. `Arm` and `arm(session) -> Arm`, the hash with its salt, and its tests (a fixed id gives a fixed arm; about half of 10,000 ids are held out). |
+| `crates/cyber-core/src/lib.rs` | Modify. `pub mod scorecard;` and a line in the module list. |
+| `crates/cyber-core/src/chips.rs` | Modify. `State` gains `held_out: Option<String>` and `arm: Option<Arm>` (`skip_serializing_if`); `Via` gains `held-out`. |
+| `crates/cyber-core/src/settings.rs` | Modify. `("scorecard_holdout", File::Config, Shape::Switch)` in `KEYS`, and the key in `PERSON_KEYS`. |
+| `crates/cyber-core/src/config.rs` | Modify. `scorecard_holdout: bool`, `#[serde(default)]`. |
+| `crates/cyber/src/cmd/settings.rs` | Modify. `cyber config set scorecard_holdout … --yes` runs `person_refusal` in both directions. |
+| `crates/cyber/src/cmd/hook.rs` | Modify. When [Who gets an arm](#who-gets-an-arm) holds: the arm; the note in place of the chip for `holdout`; `arm` and `held_out` in the state; `arm` on the log line; `held-out` with `chip: X`; the note restored at compaction or resume, and `arm` on every restore line; no arm for Gemini CLI or a Claude Code session whose `CLAUDE_CODE_ENTRYPOINT` starts with `sdk-`. |
+| `crates/cyber-core/src/hook_log.rs` | Modify. `arm`, an `open_enum!` with `skip_serializing_if`; `ChipVia::HeldOut = "held-out"`. |
+| `crates/cyber/tests/hook_chips.rs` | Modify. Every row of [What each arm gets](#what-each-arm-gets), on Claude Code's and Codex's output; two hook copies agree on the arm; a named chip in a held-out session; no arm for Gemini CLI, a `resumed` session or an `sdk-` entrypoint; nothing new with the holdout off. |
+| `crates/cyber-core/src/guard/tests.rs` | Modify. An agent's `cyber config set scorecard_holdout on --yes` is refused. |
 | `scripts/setup-e2e/run.sh` | Modify. With the holdout on and an id that hashes to the holdout arm: the first request carries the note and not the chip's marker; the log line has `arm: "holdout"`, `chip_via: "held-out"` and `chip: "e2e"`. A `claude -p` run checks whether `CLAUDE_CODE_ENTRYPOINT` reaches the hook. |
 | `scripts/eval-chips/run.mjs`, `docs/eval/chips-method.md` | Modify. A `held-out` arm: the base with the holdout note added and no chip, run on every task that needs a chip; asks are counted as in `asked-only`. It is not one of chips.md's bars. |
 | `docs/site/src/configuration.md`, `docs/is-it-safe.md` | Modify. The setting, the note, `arm`. |
@@ -513,10 +513,10 @@ Stacked on chips.md's PR 6. In 1.0 or 1.0.x ([The cut line](#the-cut-line)).
 
 | File | Create or modify |
 |---|---|
-| `crates/hippo-core/src/scorecard.rs` | Modify. The model: compared sessions by [Who is compared](#who-is-compared); counts by arm and by chip; crossovers from the log and `index::chip_asks`; the outcome from `detect::corrections` over the rollup's eligible sessions, zeros included; the pooled mean and SE; `no_arm`; pending days; `--baseline`, refused inside an open window; the counter's version and commit. A pure function over its inputs, so the app reads the same model. |
-| `crates/hippo/src/cmd/stats.rs` | Modify. `hippo stats scorecard [--since] [--until] [--baseline] [--json]`. |
-| `crates/hippo-core/src/xray.rs`, `crates/hippo/src/cmd/xray.rs` | Modify. `Xray.arm`, its text line (with the held-out chip's name) and JSON. |
-| `crates/hippo/tests/cli.rs` | Modify. On a synthetic log, index and rollup: a session with an arm that isn't eligible is left out; a session nobody typed in counts 0; a crossover by a later `chip:` line and by an ask stays compared; many corrections in one session count 3; the pooled SE against a hand computation; no per-arm mean in any output; `--baseline`, and its refusal inside an open window; `no_arm`; `xray` with each arm, in text and JSON. |
+| `crates/cyber-core/src/scorecard.rs` | Modify. The model: compared sessions by [Who is compared](#who-is-compared); counts by arm and by chip; crossovers from the log and `index::chip_asks`; the outcome from `detect::corrections` over the rollup's eligible sessions, zeros included; the pooled mean and SE; `no_arm`; pending days; `--baseline`, refused inside an open window; the counter's version and commit. A pure function over its inputs, so the app reads the same model. |
+| `crates/cyber/src/cmd/stats.rs` | Modify. `cyber stats scorecard [--since] [--until] [--baseline] [--json]`. |
+| `crates/cyber-core/src/xray.rs`, `crates/cyber/src/cmd/xray.rs` | Modify. `Xray.arm`, its text line (with the held-out chip's name) and JSON. |
+| `crates/cyber/tests/cli.rs` | Modify. On a synthetic log, index and rollup: a session with an arm that isn't eligible is left out; a session nobody typed in counts 0; a crossover by a later `chip:` line and by an ask stays compared; many corrections in one session count 3; the pooled SE against a hand computation; no per-arm mean in any output; `--baseline`, and its refusal inside an open window; `no_arm`; `xray` with each arm, in text and JSON. |
 | `docs/site/src/commands.md` | Modify. `stats scorecard` and the `xray` line. |
 | `CHANGELOG.md` | *Added*: `stats scorecard`. |
 
@@ -532,9 +532,9 @@ After the tag, before the first verdict falls due:
 
 1.  Merge PRs 1 to 4, and chips.md's PRs 5 to 7; pass chips.md's eval, and run its `held-out` arm once. Install a build with the rename.
 2.  Run chips.md's rollout with the holdout off: the one-profile week, then every profile and Codex on the base.
-3.  Set the defaults: `hippo config add chip_defaults profile:<profile>=<chip> --yes` for each profile and for `codex`, and `project:<folder>=<chip>` where a project's work differs. No launcher entry per chip.
-4.  Run one week with the holdout off. If `hippo stats scorecard` shows fewer than 86 eligible default picks (`no_arm`), stop and publish the counts.
+3.  Set the defaults: `cyber config add chip_defaults profile:<profile>=<chip> --yes` for each profile and for `codex`, and `project:<folder>=<chip>` where a project's work differs. No launcher entry per chip.
+4.  Run one week with the holdout off. If `cyber stats scorecard` shows fewer than 86 eligible default picks (`no_arm`), stop and publish the counts.
 5.  Record the day and the counting commit in `docs/eval/installs.md`; turn the holdout on. The window opens.
-6.  Each week, read `hippo stats scorecard`: counts, and whether there are enough sessions.
+6.  Each week, read `cyber stats scorecard`: counts, and whether there are enough sessions.
 7.  When the verdict is due: label the sample, compute the verdict with a build of the counting commit, apply the rule, publish the report.
 8.  Turn the holdout off.

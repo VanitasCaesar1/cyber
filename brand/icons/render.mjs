@@ -9,7 +9,7 @@
 //   npm install --prefix brand/icons && npx --prefix brand/icons playwright-core install webkit
 // or PLAYWRIGHT_CORE=<path to playwright-core's index.mjs> for an install
 // elsewhere. Writes:
-//   app/hippo-app/assets/Cyber.icns         the app icon (app/scripts/bundle.sh)
+//   app/cyber-app/assets/Cyber.icns         the app icon (app/scripts/bundle.sh)
 //   plugins/codex/assets/icon.png           256 px, the Codex plugin's logo
 //   plugins/codex/assets/composer-icon.png  64 px, flat, its composer icon
 //   docs/assets/card-site.png               the site's share card, 2400 x 1260
@@ -62,7 +62,7 @@ const sizes = [
   ["icon_512x512@2x.png", 1024, icon3d],
 ];
 for (const [name, px, src] of sizes) await png(src, px, join(set, name));
-const assets = join(root, "app/hippo-app/assets");
+const assets = join(root, "app/cyber-app/assets");
 mkdirSync(assets, { recursive: true });
 execFileSync("iconutil", ["-c", "icns", set, "-o", join(assets, "Cyber.icns")]);
 

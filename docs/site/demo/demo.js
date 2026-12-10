@@ -1,16 +1,16 @@
-/* The live demo: Morning and Brain from Hippo.app, drawn in the browser from
-   window.HIPPO_DEMO (docs/site/demo/data.js, generated from the synthetic demo
+/* The live demo: Morning and Brain from Cyber.app, drawn in the browser from
+   window.CYBER_DEMO (docs/site/demo/data.js, generated from the synthetic demo
    home by docs/site/demo-data.sh). Nothing here writes anywhere: Keep, Dismiss
    and Undo change only this page. Brain zooms as the app does: the layout comes
    with the data, one per zoom level, and crossing a level keeps the card under
    the pointer there. */
 (function () {
   'use strict';
-  var D = window.HIPPO_DEMO;
+  var D = window.CYBER_DEMO;
   var app = document.getElementById('app');
   if (!D || !app) return;
 
-  // The levels' zooms, from hippo's style (hippo_view::night::map::STYLE).
+  // The levels' zooms, from cyber's style (cyber_view::night::map::STYLE).
   var STY = D.map.style, OUT_BELOW = STY.out_below, IN_ABOVE = STY.in_above,
     MIN_ZOOM = STY.steps[0], MAX_ZOOM = STY.steps[STY.steps.length - 1];
 
@@ -60,7 +60,7 @@
     s = s || 16;
     return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (P[n] || '') + '</svg>';
   }
-  // Cyber's mark (brand/hippo-mark.svg, docs/designs/cyber-mark.md).
+  // Cyber's mark (brand/cyber-mark.svg, docs/designs/cyber-mark.md).
   var MARK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="6 6 52 52" fill="currentColor" aria-hidden="true"><path d="M24 14H54V22H26V42H54V50H24L18 44V20Z M34 26H44V38H32V28Z M26 6h4v8h-4Z M26 50h4v8h-4Z M34 6h4v8h-4Z M34 50h4v8h-4Z M42 6h4v8h-4Z M42 50h4v8h-4Z M10 22h8v4h-8Z M10 30h8v4h-8Z M10 38h8v4h-8Z"/></svg>';
   // Agent marks (brand/agents/README.md: LobeHub icons, MIT; the marks belong to their owners).
   var MARKS = {
@@ -89,7 +89,7 @@
 
   var S = { view: location.hash === '#brain' ? 'brain' : 'morning', rules: {}, undone: {}, sel: D.selected, rule: null, toast: '', zoom: 1, pan: [0, 0], fitted: false };
   try {
-    var t = localStorage.getItem('hippo-demo-theme');
+    var t = localStorage.getItem('cyber-demo-theme');
     if (t) document.documentElement.setAttribute('data-theme', t);
   } catch (e) { /* no storage */ }
   function dark() {
@@ -105,15 +105,15 @@
       var on = S.view === k;
       return '<button data-view="' + k + '"' + (on ? ' aria-current="page"' : '') + '>' + ic(k) + '<span class="name">' + name + '</span>' + (n ? '<span class="count you">' + n + '</span>' : '') + '</button>';
     };
-    // Agents and Guard are not in the replica; their counts are hippo's.
+    // Agents and Guard are not in the replica; their counts are cyber's.
     var off = function (k, name, n, tone) {
       return '<button data-act="inapp" data-name="' + name + '" title="Not in the replica">' + ic(k) + '<span class="name">' + name + '</span>' + (n ? '<span class="count ' + tone + '">' + n + '</span>' : '') + '</button>';
     };
     var c = D.counts;
-    return '<header class="top"><div class="brand">' + MARK + '<b>hippo</b><span class="ws">tern' + ic('down', 12) + '</span>' +
+    return '<header class="top"><div class="brand">' + MARK + '<b>cyber</b><span class="ws">tern' + ic('down', 12) + '</span>' +
       // The replica's note sits in the page's chrome, so the map gets the
-      // whole window, as Hippo.app's does.
-      '<span class="replica" title="A replica of the retired Hippo.app\'s Morning and Brain, drawn from hippo\'s own output for a synthetic project">Replica. Nothing is saved. <a href="index.html">Back to hippo</a></span></div>' +
+      // whole window, as Cyber.app's does.
+      '<span class="replica" title="A replica of the retired Cyber.app\'s Morning and Brain, drawn from cyber\'s own output for a synthetic project">Replica. Nothing is saved. <a href="index.html">Back to cyber</a></span></div>' +
       '<nav class="nav" aria-label="Views">' + tab('morning', 'Morning', waiting) + tab('brain', 'Brain', 0) + off('agents', 'Agents', c.sessions_waiting, 'you') + off('guard', 'Guard', c.guard_important, 'bad') + '</nav>' +
       '<div class="right"><button class="icon-btn boxed" data-act="inapp" data-name="Search" aria-label="Search">' + ic('search', 15) + '</button><span class="idx"><i></i>Indexed ' + esc(c.indexed || '') + '</span>' +
       // Settings is not in the replica, as Agents and Guard are not.
@@ -157,7 +157,7 @@
     var st = S.rules[r.id];
     var note = (r.note_label || '').split('/').pop();
     var actions = st
-      ? '<span style="color:var(--muted)">' + (st === 'kept' ? 'Kept: hippo lessons keep writes the rule into ' + esc(note) + ', with a receipt.' : 'Dismissed: it comes back only if it recurs in 3 more sessions.') + '</span>'
+      ? '<span style="color:var(--muted)">' + (st === 'kept' ? 'Kept: cyber lessons keep writes the rule into ' + esc(note) + ', with a receipt.' : 'Dismissed: it comes back only if it recurs in 3 more sessions.') + '</span>'
       : '<button class="btn go" data-act="keep" data-id="' + r.id + '">Keep</button><button class="btn second" data-act="edit" data-id="' + r.id + '">Edit</button><button class="btn quiet" data-act="dismiss" data-id="' + r.id + '">Dismiss</button><span class="clamp1" style="flex:1;text-align:right;color:var(--faint)">into ' + esc(note) + '</span>';
     return '<div class="card rule' + (S.rule === r.id ? ' sel' : '') + (st ? ' gone' : '') + '" data-rule="' + r.id + '"><div class="row"><span class="tile you">' + ic(r.kind === 'failure' ? 'x' : 'said') + '</span>' +
       '<span class="clamp1" style="flex:1;color:var(--muted)">' + esc(r.from) + '</span>' + (r.agrees ? chip('second model agrees', 'ok') : chip('not reviewed')) + '</div>' +
@@ -199,7 +199,7 @@
       (p.required.length ? '<p class="group-label">Always</p>' + p.required.map(function (x) { return row(x.title, /^required:/.test(x.id) ? 'required' : x.reason); }).join('') : '') +
       (p.picked.length ? '<p class="group-label">Picked for this task</p>' + p.picked.slice(0, 4).map(function (x) { return row(x.title, x.reason); }).join('') : '') +
       (p.waiting.length ? '<p class="group-label">Not yet: waiting for you</p>' + p.waiting.map(function (w) { return '<p class="bullet hollow">' + esc(w) + '</p>'; }).join('') : '') +
-      '<p class="group-label">Reaches</p>' + (reaches.length ? reaches.map(function (r) { return '<div class="row-note">' + badge(r.agent) + '<span class="t">' + esc(r.agent.name) + '</span><span style="color:var(--faint)">' + esc(r.how) + '</span></div>'; }).join('') : '<p style="color:var(--muted)">No agent has hippo\'s hook yet; hippo hooks install --all adds it.</p>') + '</div>';
+      '<p class="group-label">Reaches</p>' + (reaches.length ? reaches.map(function (r) { return '<div class="row-note">' + badge(r.agent) + '<span class="t">' + esc(r.agent.name) + '</span><span style="color:var(--faint)">' + esc(r.how) + '</span></div>'; }).join('') : '<p style="color:var(--muted)">No agent has cyber\'s hook yet; cyber hooks install --all adds it.</p>') + '</div>';
   }
   function drawWires() {
     var flow = app.querySelector('.flow'), svg = flow && flow.querySelector('svg.wires');
@@ -228,20 +228,20 @@
   }
 
   /* ---- Brain ---- */
-  var M = D.map, A = window.HippoArrange;
+  var M = D.map, A = window.CyberArrange;
   // Motion: blocks slide aside, a dropped block settles, a block put back
   // flies home; none under Reduce Motion.
   var still = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   var SLIDE = still ? 0 : 150, SETTLE = still ? 0 : 180, BACK = still ? 0 : 220;
   // The app's frame: its top bar, Brain's header, the Ask bar's clearance,
-  // the panel and the gaps, as the retired Hippo.app had them. The map view is
+  // the panel and the gaps, as the retired Cyber.app had them. The map view is
   // the app's at the same window size, so it gets the same columns.
   var TOP_H = 56, HEAD = 128, ASK_CLEAR = 102, PANEL_W = 360, EDGE = 18;
   // The map ends a gutter short of the panel, a docked column.
   function appView() {
     return [window.innerWidth - PANEL_W - 2 * EDGE, Math.max(200, window.innerHeight - TOP_H - HEAD - ASK_CLEAR)];
   }
-  // The layouts drawn: hippo's layout for the view (S.def, from
+  // The layouts drawn: cyber's layout for the view (S.def, from
   // demo/arrange.js), or the person's arrangement (kept in this page only).
   function LY() {
     var arr = S.arr || S.def;
@@ -302,7 +302,7 @@
     (lay.focus || []).forEach(function (x) { if (key(x[0]) === fk) own = x[1]; });
     return own;
   }
-  // As the app draws them (hippo_view::night::map::STYLE, from the data).
+  // As the app draws them (cyber_view::night::map::STYLE, from the data).
   var ST = M.style;
   // A polyline with its corners rounded on screen.
   function roundedPath(pts) {
@@ -320,7 +320,7 @@
     var z = v[v.length - 1];
     return d + 'L' + z[0] + ' ' + z[1];
   }
-  // Lines as Hippo.app draws them (docs/designs/brain-links.md › Lines):
+  // Lines as Cyber.app draws them (docs/designs/brain-links.md › Lines):
   // one trunk per card per gutter, heads where links arrive and, on a lit
   // line, a dot where they leave. The selected note's in a quiet neutral;
   // while another card is hovered its lines replace the selection's in
@@ -455,7 +455,7 @@
       blk[k].push(html);
     }
     // Every word on the map is one of the layout's labels, fitted to its
-    // box by hippo; a note card's title is its card's own label.
+    // box by cyber; a note card's title is its card's own label.
     var titles = {};
     (lay.labels || []).forEach(function (l) { if (L !== 'out' && l.kind === 'title' && l.item.note != null) titles[l.item.note] = l; });
     lay.frames.forEach(function (fr) {
@@ -567,7 +567,7 @@
     var wrap = app.querySelector('.mapwrap');
     if (!wrap) return;
     // The app's view at this window size: the same columns and the same
-    // zoom as Hippo.app.
+    // zoom as Cyber.app.
     var v = appView(), w = v[0], h = v[1];
     if (A) S.def = A.viewArrangement(M, w, h);
     S.lay = null;
@@ -601,7 +601,7 @@
     // The map's controls sit in the header band, never over the map.
     var zoom = '<div class="ctl"><button data-act="zout" aria-label="Zoom out" title="Zoom out">' + ic('minus', 15) + '</button><button data-act="fit" class="pct" title="Fit the map">100%</button><button data-act="zin" aria-label="Zoom in" title="Zoom in">' + ic('plus', 15) + '</button></div>';
     return '<div class="mhead"><div class="krow"><p class="kicker">' + esc(M.kicker) + '</p>' +
-      '<button data-act="reset" class="qbtn' + (S.arr ? '' : ' hidden') + '" title="Back to the layout hippo chooses">' + ic('undo', 14) + 'Reset layout</button>' + zoom +
+      '<button data-act="reset" class="qbtn' + (S.arr ? '' : ' hidden') + '" title="Back to the layout cyber chooses">' + ic('undo', 14) + 'Reset layout</button>' + zoom +
       '<button data-act="treemap" class="qbtn">' + ic('grid', 14) + 'Treemap</button></div>' +
       '<div class="hrow"><h1>' + esc(M.headline) + '</h1><span class="mslot" role="status">' + slotHtml() + '</span></div><p class="lead">' + esc(M.lead) + '</p></div>' +
       '<div class="mapwrap"><div class="world"></div></div>' +
@@ -924,18 +924,18 @@
     if (act === 'theme') {
       var t = dark() ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', t);
-      try { localStorage.setItem('hippo-demo-theme', t); } catch (err) { /* no storage */ }
+      try { localStorage.setItem('cyber-demo-theme', t); } catch (err) { /* no storage */ }
       render();
-    } else if (act === 'keep') { S.rules[id] = 'kept'; toast('Kept. In hippo: hippo lessons keep, a receipt, and hippo revert undoes it.'); }
+    } else if (act === 'keep') { S.rules[id] = 'kept'; toast('Kept. In cyber: cyber lessons keep, a receipt, and cyber revert undoes it.'); }
     else if (act === 'dismiss') { S.rules[id] = 'dismissed'; toast('Dismissed. It comes back only if it recurs in 3 more sessions.'); }
-    else if (act === 'edit') { toast('In hippo: hippo lessons keep --text edits the rule\'s words as Keep writes it.'); }
-    else if (act === 'undo') { S.undone[id] = true; toast('Undone. In hippo: hippo revert, from the change\'s snapshot.'); }
+    else if (act === 'edit') { toast('In cyber: cyber lessons keep --text edits the rule\'s words as Keep writes it.'); }
+    else if (act === 'undo') { S.undone[id] = true; toast('Undone. In cyber: cyber revert, from the change\'s snapshot.'); }
     else if (act === 'zin' || act === 'zout') {
       // About the selected card when it is in view; else the view's middle.
       var v = appView(), at = [v[0] / 2, v[1] / 2], si = selIndex();
       var sc = si >= 0 ? cardOf(LY()[level(S.zoom)], sameItem({ note: si }, level(S.zoom))) : null;
       if (sc) { var cx = (sc.rect.x + sc.rect.w / 2 - S.pan[0]) * S.zoom, cy = (sc.rect.y + Math.min(sc.rect.h, 112) / 2 - S.pan[1]) * S.zoom; if (cx > 0 && cy > 0 && cx < v[0] && cy < v[1]) at = [cx, cy]; }
-      zoomAt(HippoArrange.step(ST, S.zoom, act === 'zin' ? 1 : -1, S.fitZoom || 0.15), at[0], at[1]);
+      zoomAt(CyberArrange.step(ST, S.zoom, act === 'zin' ? 1 : -1, S.fitZoom || 0.15), at[0], at[1]);
       // The selected card's top stays clear of the strip of folder names.
       var L2 = level(S.zoom), sc2 = si >= 0 ? cardOf(LY()[L2], sameItem({ note: si }, L2)) : null;
       if (L2 !== 'out' && sc2) {

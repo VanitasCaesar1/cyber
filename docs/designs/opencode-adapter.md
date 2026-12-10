@@ -4,16 +4,16 @@ Status: accepted, built in 0.3.0. Attachments, sub-agent token use, how a run en
 
 ## The problem
 
-hippo reads what Claude Code, Codex and DeepSeek Harness (dsh) did. [OpenCode](https://github.com/anomalyco/opencode) (MIT) is another coding agent, with sub-agents, forks and a terminal and desktop UI. Until now `hippo detect` listed its folder as "detected, no adapter", and OpenCode sessions were missing from the overview, Fleet, Incidents, the x-ray, `recall`, `ask`, `brief`, lessons and dreaming.
+cyber reads what Claude Code, Codex and DeepSeek Harness (dsh) did. [OpenCode](https://github.com/anomalyco/opencode) (MIT) is another coding agent, with sub-agents, forks and a terminal and desktop UI. Until now `cyber detect` listed its folder as "detected, no adapter", and OpenCode sessions were missing from the overview, Fleet, Incidents, the x-ray, `recall`, `ask`, `brief`, lessons and dreaming.
 
-The other three tools write one file per session. OpenCode 2 keeps every session of every project in one SQLite database, which OpenCode itself may be writing to while hippo reads it, and which on a busy machine is many gigabytes. So this adapter has two jobs the others do not: read a database that belongs to a running program without disturbing it, and read only what changed since the last ingest without loading the database.
+The other three tools write one file per session. OpenCode 2 keeps every session of every project in one SQLite database, which OpenCode itself may be writing to while cyber reads it, and which on a busy machine is many gigabytes. So this adapter has two jobs the others do not: read a database that belongs to a running program without disturbing it, and read only what changed since the last ingest without loading the database.
 
 ## What changes for a user
 
-- `hippo` with no arguments and `hippo detect` count OpenCode sessions among what they found. OpenCode leaves the "detected, not read" list; Cursor and Gemini stay on it.
-- OpenCode's data folder joins the default `transcript_roots`: `$XDG_DATA_HOME/opencode` when `XDG_DATA_HOME` is set, else `~/.local/share/opencode` (OpenCode uses that path on macOS too). A configuration that already lists its roots does not change: `hippo start --add-root ~/.local/share/opencode` adds it. A database moved with `OPENCODE_DB` is added the same way, by its folder.
+- `cyber` with no arguments and `cyber detect` count OpenCode sessions among what they found. OpenCode leaves the "detected, not read" list; Cursor and Gemini stay on it.
+- OpenCode's data folder joins the default `transcript_roots`: `$XDG_DATA_HOME/opencode` when `XDG_DATA_HOME` is set, else `~/.local/share/opencode` (OpenCode uses that path on macOS too). A configuration that already lists its roots does not change: `cyber start --add-root ~/.local/share/opencode` adds it. A database moved with `OPENCODE_DB` is added the same way, by its folder.
 - OpenCode sessions appear everywhere the other tools' sessions do, with the tool name `opencode`. Sub-agents appear under the session that started them.
-- `hippo doctor` gets an `OpenCode database` row: whether the database is in a schema hippo reads, and what to do when it is not.
+- `cyber doctor` gets an `OpenCode database` row: whether the database is in a schema cyber reads, and what to do when it is not.
 - The session record format gains one value: `tool` may be `opencode`. Nothing else in a record changes.
 
 No hook and no setting is written for OpenCode. The [OpenCode plugin](opencode-plugin.md) gives OpenCode sessions the start block and two tools; it is separate and optional.
@@ -24,7 +24,7 @@ All of this was read from OpenCode's source at tag `v2.2.7` (commit `fedc6f2`, N
 
 **Where.** `<data>/opencode.db`, where `<data>` is `$XDG_DATA_HOME/opencode` or `~/.local/share/opencode`. A build on another release channel writes `opencode-<channel>.db` beside it. `OPENCODE_DB` replaces the file name, or the whole path. OpenCode opens the database in WAL mode, so a live database has `opencode.db-wal` and `opencode.db-shm` beside it. The same folder holds `opencode-next.db` (a preview database that OpenCode 2 imports once), logs, git snapshots of projects (`snapshot/`) and cloned repositories (`repos/`).
 
-**Tables hippo reads.**
+**Tables cyber reads.**
 
 | Table | What it holds |
 |---|---|
@@ -58,9 +58,9 @@ A `tool` item is `{id, name, state, time}`. `state.status` is `streaming` or `ru
 
 ## Reading without getting in the way
 
-hippo opens the database read-only (`SQLITE_OPEN_READ_ONLY`, a `file:` URI with `mode=ro`), with a busy timeout of two seconds, and never writes to it: no schema change, no `VACUUM`, no checkpoint, no `PRAGMA` that writes. It does not use `immutable=1`, which is only safe for a file nobody is writing.
+cyber opens the database read-only (`SQLITE_OPEN_READ_ONLY`, a `file:` URI with `mode=ro`), with a busy timeout of two seconds, and never writes to it: no schema change, no `VACUUM`, no checkpoint, no `PRAGMA` that writes. It does not use `immutable=1`, which is only safe for a file nobody is writing.
 
-A WAL database is read through its `-shm` file, as every reader of it is. When OpenCode is running, hippo's reader takes the same shared locks OpenCode's own readers take. While a read transaction is open, OpenCode can keep writing, but a checkpoint cannot move past the snapshot hippo is reading, so the `-wal` file can grow until hippo is done. hippo keeps each read short: one query lists the sessions, then each changed session is read by its own statement, so no transaction spans the ingest. When the `-shm` and `-wal` files are missing (OpenCode is not running and shut down cleanly), SQLite creates an empty `-wal` and a `-shm` beside the database as it opens it, as it does for any reader of a WAL database, read-only or not; the database file itself is not changed. OpenCode uses and resets both files when it next starts. In a folder hippo cannot write to, such a database cannot be opened, and the ingest records that as a parse failure.
+A WAL database is read through its `-shm` file, as every reader of it is. When OpenCode is running, cyber's reader takes the same shared locks OpenCode's own readers take. While a read transaction is open, OpenCode can keep writing, but a checkpoint cannot move past the snapshot cyber is reading, so the `-wal` file can grow until cyber is done. cyber keeps each read short: one query lists the sessions, then each changed session is read by its own statement, so no transaction spans the ingest. When the `-shm` and `-wal` files are missing (OpenCode is not running and shut down cleanly), SQLite creates an empty `-wal` and a `-shm` beside the database as it opens it, as it does for any reader of a WAL database, read-only or not; the database file itself is not changed. OpenCode uses and resets both files when it next starts. In a folder cyber cannot write to, such a database cannot be opened, and the ingest records that as a parse failure.
 
 If OpenCode holds a lock longer than the busy timeout, that ingest skips the database with a warning and the next ingest tries again.
 
@@ -72,7 +72,7 @@ A session whose stamp changed is read whole, by its own `SELECT … WHERE sessio
 
 The listing query reads the session table, the sequence table and the message index, not message content: on a 17.6 GB database with 3,066 sessions it takes under half a second. A first index reads every session once. On a synthetic 536 MB database of 2,000 sessions and 80,000 messages, on a laptop, the first index took 20 seconds with at most 35 MB of memory, an ingest with nothing changed 0.07 seconds, and one with ten changed sessions 0.26 seconds.
 
-## Mapping onto hippo
+## Mapping onto cyber
 
 **Which files.** The adapter claims `opencode.db` and `opencode-<channel>.db` (not `opencode-next.db`, whose sessions OpenCode imports into `opencode.db`). The ingest does not walk the folders below a folder named `opencode` that holds one of these: snapshots and cloned repositories are not transcripts, and the Claude Code adapter would otherwise claim any `*.jsonl` file in them.
 
@@ -87,7 +87,7 @@ The listing query reads the session table, the sequence table and the message in
 - `synthetic`, `system`, `skill`, `shell`, a `compaction` that is running or failed, a `succeeded` `idle` and the `…-switched` messages are not turns.
 - In a fork, the messages copied from the session it was forked from (those up to its boundary, by `seq`) are skipped. When that session is gone, the copied messages are known by being older than the fork.
 
-**Tool names.** hippo's readers (the x-ray's claims, incidents, the rollup's edits and agents, Fleet's activity line, dreaming's observed reads and edits) recognise a tool by its name and its arguments by Claude Code's names. OpenCode's core tools do the same things under other names, and name some arguments in camel case, so the adapter stores them as Claude Code would have written them:
+**Tool names.** cyber's readers (the x-ray's claims, incidents, the rollup's edits and agents, Fleet's activity line, dreaming's observed reads and edits) recognise a tool by its name and its arguments by Claude Code's names. OpenCode's core tools do the same things under other names, and name some arguments in camel case, so the adapter stores them as Claude Code would have written them:
 
 | OpenCode | stored as | arguments renamed |
 |---|---|---|
@@ -103,9 +103,9 @@ The listing query reads the session table, the sequence table and the message in
 | `skill` | `Skill` | `id` → `skill` |
 | `subagent` (`task` before 2.0) | `Agent` | `agent` → `subagent_type` |
 
-Every other tool, MCP tools included, keeps OpenCode's name and arguments. OpenCode's patch format is the one Codex's `apply_patch` uses, so hippo reads it the same way. The cost, as for dsh: `recall` shows `Bash` where OpenCode said `shell`.
+Every other tool, MCP tools included, keeps OpenCode's name and arguments. OpenCode's patch format is the one Codex's `apply_patch` uses, so cyber reads it the same way. The cost, as for dsh: `recall` shows `Bash` where OpenCode said `shell`.
 
-**Failed results.** hippo's readers of failures know a failed shell command by a result that starts `Exit code N`, and a refused call by `<tool_use_error>`. OpenCode records a non-zero exit as a completed call whose last text item is `Exit code: N` (with a signal name after it when there is one). The adapter writes such a result `Exit code N`, a newline, then the output without that line. A call with `status: error` is stored inside `<tool_use_error>` … `</tool_use_error>`. Nothing else in a result changes.
+**Failed results.** cyber's readers of failures know a failed shell command by a result that starts `Exit code N`, and a refused call by `<tool_use_error>`. OpenCode records a non-zero exit as a completed call whose last text item is `Exit code: N` (with a signal name after it when there is one). The adapter writes such a result `Exit code N`, a newline, then the output without that line. A call with `status: error` is stored inside `<tool_use_error>` … `</tool_use_error>`. Nothing else in a result changes.
 
 **Redaction.** Turn text goes through the same `redact()` as every other adapter before it reaches the index. A title read from the database is redacted before it is shown. The adapter ships with the redaction test every adapter has: a synthetic database plants each line of `fixtures/redaction/leaks.txt` in a user message, an assistant text, a tool input and a tool result, and the test checks none survives.
 
@@ -114,7 +114,7 @@ Every other tool, MCP tools included, keeps OpenCode's name and arguments. OpenC
 - Live: the newest message is at most a few minutes old, as for the other tools.
 - Running: a tool call that has not finished, or `time_busy` later than `time_idle`.
 - Waiting on the person: a `question` call (stored as `AskUserQuestion`) that has not finished. A permission prompt is not in the database, so a call waiting for permission shows as running.
-- Finished, interrupted or open: hippo's usual reading of the last turns, as for the other tools.
+- Finished, interrupted or open: cyber's usual reading of the last turns, as for the other tools.
 
 **Model.** The session tab shows the newest assistant message's `model.id`, and its `model.variant` as the effort.
 
@@ -131,7 +131,7 @@ Four things 0.3.0 left out, read from the same source (tag `v2.2.7`, `packages/s
 
 ### Sub-agent token use
 
-hippo has no token count per session for any agent. What Fleet shows is the tokens and tool calls of each sub-agent run, read from the `<usage>` block Claude Code appends to an `Agent` result (`subagent_tokens: N`, `tool_uses: M`). The OpenCode adapter appends the same block to a finished `subagent` call's result:
+cyber has no token count per session for any agent. What Fleet shows is the tokens and tool calls of each sub-agent run, read from the `<usage>` block Claude Code appends to an `Agent` result (`subagent_tokens: N`, `tool_uses: M`). The OpenCode adapter appends the same block to a finished `subagent` call's result:
 
 ```text
 <usage>total_tokens: <N>
@@ -140,13 +140,13 @@ tool_uses: <M></usage>
 
 N is the sum, over the sub-agent session's own assistant messages, of OpenCode's total (`input + output + reasoning + cache.read + cache.write`); M is the number of tool calls in them. The sub-agent session is the one the call's `state.metadata.sessionID` names. A sub-agent of the sub-agent counts in its own call, not here, as in Claude Code. The block is left out when that session is not in the database.
 
-Work time in the overview, Fleet and `hippo card` comes from each session's turns whatever the tool, so OpenCode sessions already count there; a test now says so.
+Work time in the overview, Fleet and `cyber card` comes from each session's turns whatever the tool, so OpenCode sessions already count there; a test now says so.
 
-**Cost is not recorded.** hippo has no cost field, and adding one only for OpenCode would show a figure for one agent and a blank for the others: Claude Code transcripts and Codex rollouts carry token counts but no price. **Per-message token counts are not stored either.** hippo's only per-message token store, `usage.sqlite`, exists to estimate a Claude subscription's five-hour window; an OpenCode session runs on whatever provider and key it is set up with, which has no such window, so its tokens would make an estimate that means nothing.
+**Cost is not recorded.** cyber has no cost field, and adding one only for OpenCode would show a figure for one agent and a blank for the others: Claude Code transcripts and Codex rollouts carry token counts but no price. **Per-message token counts are not stored either.** cyber's only per-message token store, `usage.sqlite`, exists to estimate a Claude subscription's five-hour window; an OpenCode session runs on whatever provider and key it is set up with, which has no such window, so its tokens would make an estimate that means nothing.
 
 ### How a run ended
 
-hippo reads how a session ended from its last turns, by the words Claude Code writes ([`rollup::classify`](../../crates/hippo-core/src/rollup.rs)): `API Error: …` (rate-limited when it names 429, 529, a rate limit or an overload; otherwise an error, shown with its first line), `Failed to authenticate: …` (sign-in failed), and `[Request interrupted by user]` (stopped by you). Fleet shows the ending, Incidents lists an error ending as a failed session, and the rollup counts an `API Error` along the way. The adapter writes OpenCode's endings in those words, after the message's other turns, stamped with the message's `time.completed`, else its `time.created`:
+cyber reads how a session ended from its last turns, by the words Claude Code writes ([`rollup::classify`](../../crates/cyber-core/src/rollup.rs)): `API Error: …` (rate-limited when it names 429, 529, a rate limit or an overload; otherwise an error, shown with its first line), `Failed to authenticate: …` (sign-in failed), and `[Request interrupted by user]` (stopped by you). Fleet shows the ending, Incidents lists an error ending as a failed session, and the rollup counts an `API Error` along the way. The adapter writes OpenCode's endings in those words, after the message's other turns, stamped with the message's `time.completed`, else its `time.created`:
 
 | OpenCode | turn |
 |---|---|
@@ -157,7 +157,7 @@ hippo reads how a session ended from its last turns, by the words Claude Code wr
 | `idle` `interrupted`, when no assistant message since the last `user` message was `aborted` | user `[Request interrupted by user]` |
 | `idle` `succeeded` | nothing |
 
-An `interrupted` run is shown as stopped by the person because that is what the database cannot rule out and what nearly always happened; a run that timed out for inactivity is shown the same way. `finish: length` (the reply hit its output limit) has no ending in hippo and is not shown; `finish: error` and `content-filter` come with an `error` and are shown by it.
+An `interrupted` run is shown as stopped by the person because that is what the database cannot rule out and what nearly always happened; a run that timed out for inactivity is shown the same way. `finish: length` (the reply hit its output limit) has no ending in cyber and is not shown; `finish: error` and `content-filter` come with an `error` and are shown by it.
 
 ### Attachments
 
@@ -179,7 +179,7 @@ A `completed` compaction becomes one user turn at its `time.created`:
 <summary>
 ```
 
-hippo's turn classifier gains the prefix `[Compaction summary`, read as the same kind as Claude Code's `This session is being continued from a previous conversation …`, so the session view shows it as "Earlier conversation summary" at the point the older messages were replaced, and requests, titles, lessons and dreaming leave it out as they leave Claude Code's out. A running or failed compaction is not a turn.
+cyber's turn classifier gains the prefix `[Compaction summary`, read as the same kind as Claude Code's `This session is being continued from a previous conversation …`, so the session view shows it as "Earlier conversation summary" at the point the older messages were replaced, and requests, titles, lessons and dreaming leave it out as they leave Claude Code's out. A running or failed compaction is not a turn.
 
 ### Reading every session again
 
@@ -187,20 +187,20 @@ The stamp an ingest compares becomes `opencode2:<seq>:<updated>:<count>`, so the
 
 ## Version compatibility
 
-OpenCode changes its schema through numbered migrations, several a month, and records each one it applied in the `migration` table. Most do not touch the tables hippo reads. So hippo uses the migration table to place the database, and checks the tables themselves before it reads:
+OpenCode changes its schema through numbered migrations, several a month, and records each one it applied in the `migration` table. Most do not touch the tables cyber reads. So cyber uses the migration table to place the database, and checks the tables themselves before it reads:
 
 - **Older than OpenCode 2.** No `session_v2` table, or a newest migration before `20260804233008_loose_psylocke` (the one that named it). Not read. Running a current OpenCode once upgrades the database.
-- **Known.** A newest migration hippo was checked against (up to `20261030054400_job`, OpenCode 2.2.7). Read.
-- **Newer.** A newest migration hippo does not know. Read when every table and column hippo reads is there with the type it expects. `hippo doctor` then says the database is newer than this hippo was checked against.
-- **Changed.** Any table or column hippo reads is missing. Not read, whatever its version.
+- **Known.** A newest migration cyber was checked against (up to `20261030054400_job`, OpenCode 2.2.7). Read.
+- **Newer.** A newest migration cyber does not know. Read when every table and column cyber reads is there with the type it expects. `cyber doctor` then says the database is newer than this cyber was checked against.
+- **Changed.** Any table or column cyber reads is missing. Not read, whatever its version.
 
-A database that is not read is recorded as a parse failure with a message naming its newest migration, and `hippo doctor`'s `OpenCode database` row repeats it with what to do. It is checked again at every ingest.
+A database that is not read is recorded as a parse failure with a message naming its newest migration, and `cyber doctor`'s `OpenCode database` row repeats it with what to do. It is checked again at every ingest.
 
-Within a database that is read, a message `type` hippo does not know is skipped, and a message whose `data` is not the shape expected is skipped with a warning that names the session and the message's `seq`, never its content.
+Within a database that is read, a message `type` cyber does not know is skipped, and a message whose `data` is not the shape expected is skipped with a warning that names the session and the message's `seq`, never its content.
 
 ## What is not supported
 
-- **OpenCode 1 storage.** The `session`, `message` and `part` tables and the JSON files under `storage/` are not read. OpenCode 2 copies the tables into the ones hippo reads; a session OpenCode 2 has not copied yet appears once it has. This loses a little detail OpenCode's own copy drops (tool titles, step markers).
+- **OpenCode 1 storage.** The `session`, `message` and `part` tables and the JSON files under `storage/` are not read. OpenCode 2 copies the tables into the ones cyber reads; a session OpenCode 2 has not copied yet appears once it has. This loses a little detail OpenCode's own copy drops (tool titles, step markers).
 - **`opencode-next.db`** and databases on another machine (OpenCode's remote workspaces).
 - **Attachment contents.** Only an attachment's name, type, size and path are indexed, never its bytes.
 - **Messages that are not the person's or the model's.** Text OpenCode adds (`synthetic`, `system`, `skill`) and commands the person ran with `!` are not turns.
@@ -208,13 +208,13 @@ Within a database that is read, a message `type` hippo does not know is skipped,
 - **Who stopped a run.** OpenCode does not record why a run was interrupted, so every interruption reads as stopped by the person. An output cut off at the model's limit (`finish: length`) is not shown.
 - **Cost, and tokens outside sub-agent runs.** See [Sub-agent token use](#sub-agent-token-use).
 - **Hooks.** OpenCode sessions are always derived records. The [plugin](opencode-plugin.md) gives them the start block but does not record them.
-- **Sessions deleted in OpenCode** stay in hippo's index, as a transcript file deleted from disk does.
+- **Sessions deleted in OpenCode** stay in cyber's index, as a transcript file deleted from disk does.
 
 ## Fixtures and tests
 
 Fixtures are made up and small. They are SQL, not database files: `fixtures/opencode/schema.sql` creates the tables as OpenCode 2.2.7 does, and each scenario is a `.sql` file of `INSERT`s that a test helper loads into a fresh database in a temporary folder. Each begins with a `-- synthetic` comment and inserts a `synthetic` row into OpenCode's `kv` table, the SQL counterpart of the `{"synthetic": true}` line the other fixtures start with. The scenarios: a normal session with every leak, a failed command and a refused edit, an attached image and file, a sub-agent call with its token use, a compaction, and runs that end aborted, with an API error, a sign-in failure and a failed idle; a sub-agent, and a sub-agent of that; a fork; a live session that stops mid-call and at a question; and a database whose newest migration is unknown and whose `session_message` lacks a column.
 
-Tests: adapter unit tests, the redaction test, an ingest round trip, an incremental re-ingest that reads only the session that changed, the doctor row, and the first-run check for `hippo` alone. The eval set does not change.
+Tests: adapter unit tests, the redaction test, an ingest round trip, an incremental re-ingest that reads only the session that changed, the doctor row, and the first-run check for `cyber` alone. The eval set does not change.
 
 ## Alternatives
 
@@ -223,5 +223,5 @@ Tests: adapter unit tests, the redaction test, an ingest round trip, an incremen
 - **Read OpenCode's event log.** OpenCode 2 records events in an `event` table only in its cloud server; a local install leaves it empty. Rejected.
 - **Ask a running OpenCode over its HTTP API.** Works only while OpenCode runs, and needs its server and port. Rejected; the database is there whether OpenCode runs or not.
 - **One index row for the whole database.** Fits the one-file-one-session model as it is, but every change to any session would read them all. Rejected for a path per session.
-- **Refuse any migration hippo does not know.** Strictest, but OpenCode adds migrations every few days, most of them to tables hippo never reads, so hippo would stop reading OpenCode after nearly every OpenCode update. Rejected for a check of the tables hippo reads, with the version shown in `hippo doctor`.
+- **Refuse any migration cyber does not know.** Strictest, but OpenCode adds migrations every few days, most of them to tables cyber never reads, so cyber would stop reading OpenCode after nearly every OpenCode update. Rejected for a check of the tables cyber reads, with the version shown in `cyber doctor`.
 - **Keep OpenCode's tool names.** As for dsh: more honest in `recall`, but every reader would need a second spelling and camel-case arguments. Rejected.

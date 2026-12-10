@@ -1,5 +1,5 @@
 {
-  "protocol": "HIPPO_V1",
+  "protocol": "CYBER_V1",
   "api": 1,
   "stream": "inbox:01J00000000000000000000051",
   "seq": 0,

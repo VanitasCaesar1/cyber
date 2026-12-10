@@ -4,17 +4,17 @@
  */
 
 export interface Config {
-  /** The hippo binary: a name looked up on PATH (then ~/.local/bin, ~/.cargo/bin), or a path. */
+  /** The cyber binary: a name looked up on PATH (then ~/.local/bin, ~/.cargo/bin), or a path. */
   command: string
-  /** How long one hippo command may run, in milliseconds. */
+  /** How long one cyber command may run, in milliseconds. */
   timeoutMs: number
-  /** Add the hippo_ask and hippo_day tools; their results reach the session's model. */
+  /** Add the cyber_ask and cyber_day tools; their results reach the session's model. */
   tools: boolean
-  /** Run `hippo guard check` before every tool call (warn-only in hippo 0.6; unverified against OpenCode). */
+  /** Run `cyber guard check` before every tool call (warn-only in cyber 0.6; unverified against OpenCode). */
   guard: boolean
 }
 
-export const defaults: Config = { command: 'hippo', timeoutMs: 10_000, tools: true, guard: false }
+export const defaults: Config = { command: 'cyber', timeoutMs: 10_000, tools: true, guard: false }
 
 /**
  * Fill defaults and check each option. A wrong or unknown option is
@@ -32,7 +32,7 @@ export function readConfig(input: unknown): { config: Config; issues: string[] }
     const issue = (message: string) => issues.push(`${key} ${message}`)
     if (key === 'command') {
       if (typeof raw === 'string' && raw.trim() !== '') config.command = raw
-      else issue('must be a non-empty string; using hippo')
+      else issue('must be a non-empty string; using cyber')
     } else if (key === 'timeoutMs') {
       if (typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0) config.timeoutMs = raw
       else issue(`must be a positive whole number; using ${defaults.timeoutMs}`)

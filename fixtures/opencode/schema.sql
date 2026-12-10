@@ -1,6 +1,6 @@
--- synthetic: OpenCode 2.2.7's tables that hippo reads, as its schema.gen.ts
+-- synthetic: OpenCode 2.2.7's tables that cyber reads, as its schema.gen.ts
 -- creates them (session_v2, session_message, session_part, event_sequence,
--- migration), plus kv and project, which they refer to. Invented for hippo's
+-- migration), plus kv and project, which they refer to. Invented for cyber's
 -- tests; no real database's rows.
 CREATE TABLE `migration` (id TEXT PRIMARY KEY, time_completed INTEGER NOT NULL);
 CREATE TABLE `kv` (

@@ -1,6 +1,6 @@
 $ cyber view morning
 Thursday 10 December · night pass at 09:14, 1 s
-Last night hippo read 56 sessions
+Last night cyber read 56 sessions
 It drafted 4 rules from what you told your agents and fixed 4 notes. The second model rejected 2 fixes.
 
 4 rules waiting · 4 notes fixed · 2 fixes rejected · 10 notes checked
@@ -28,21 +28,21 @@ Waiting for you
 
 Applied overnight
   Backups: “Nightly backups are kept for 14 days.” → Backups are now kept for 30 days after the retention change.
-      undo: hippo revert 01M9FKPXCAYNNSYK9XBT46HY9D
+      undo: cyber revert 01M9FKPXCAYNNSYK9XBT46HY9D
   Thumbnail pipeline: “Thumbnails are generated at 256 and 1024 pixels on” → The thumbnail pipeline now writes 320 and 1280 pixels on
-      undo: hippo revert 01M9FKPXGXXKZFDWNZ4Q7DVBK4
+      undo: cyber revert 01M9FKPXGXXKZFDWNZ4Q7DVBK4
   Upload API: “The upload limit is 50 MB per file.” → The upload API limit is 200 MB per file now.
-      undo: hippo revert 01M9FKPXNNPVAC08AXKB5P2MZH
+      undo: cyber revert 01M9FKPXNNPVAC08AXKB5P2MZH
   Database migrations: “Migrations run automatically on deploy.” → Schema changes no longer run on deploy, so run them by hand…
   Release process: “Releases are cut every second Tuesday.” → The release schedule is now every Thursday.
-      undo: hippo revert 01M9FKPY331EAY49HWWHY7660Z
+      undo: cyber revert 01M9FKPY331EAY49HWWHY7660Z
 
 Rejected by the second model
   Auth sessions: The turn is the assistant saying it changed a config value mid-session; nothing in the evidence shows the 24 hour lifetime was deployed, and the note describes production. Keep 7 days until a release confirms it.
   Search index: This is one afternoon's incident, not a lasting fact about the search index; it would be wrong tomorrow.
 
 $ cyber brief --task "Run a preview of the album page"
-# hippo brief · tern · 1.4 KB of 25.0 KB
+# cyber brief · tern · 1.4 KB of 25.0 KB
 task: Run a preview of the album page
 
 # START HERE
@@ -112,7 +112,7 @@ Wed 9 Dec 2026
     work · Tern: offline sync · step 25 at 16:19
 
 $ cyber guard check --agent claude-code  # curl … | sh
-{"hookSpecificOutput":{"additionalContext":"hippo guard: this runs a script downloaded from get.fastimg.example without reading it first. Tell the person.","hookEventName":"PreToolUse"},"systemMessage":"hippo guard: this runs a script downloaded from get.fastimg.example without reading it first. Tell the person."}
+{"hookSpecificOutput":{"additionalContext":"cyber guard: this runs a script downloaded from get.fastimg.example without reading it first. Tell the person.","hookEventName":"PreToolUse"},"systemMessage":"cyber guard: this runs a script downloaded from get.fastimg.example without reading it first. Tell the person."}
 
 $ cyber revert 01M9FKPXCAYNNSYK9XBT46HY9D
-restored notes/Backups.md from .hippo/snapshots/01M9FKPX9DBQH2TEG78NVA85ST/notes/Backups.md; revert receipt 01M9FKPZ7VZE3NFV986SQYSWAS
+restored notes/Backups.md from .cyber/snapshots/01M9FKPX9DBQH2TEG78NVA85ST/notes/Backups.md; revert receipt 01M9FKPZ7VZE3NFV986SQYSWAS

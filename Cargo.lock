@@ -186,6 +186,97 @@ dependencies = [
 ]
 
 [[package]]
+name = "cyber"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "cyber-core",
+ "cyber-theme",
+ "cyber-view",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+ "toml",
+ "tracing-subscriber",
+ "ulid",
+]
+
+[[package]]
+name = "cyber-bench"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "cyber-core",
+ "rusqlite",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "walkdir",
+]
+
+[[package]]
+name = "cyber-core"
+version = "1.0.0"
+dependencies = [
+ "aho-corasick",
+ "cyber-theme",
+ "getrandom",
+ "glob",
+ "libc",
+ "regex",
+ "rusqlite",
+ "ruzstd",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "time",
+ "toml",
+ "tracing",
+ "ulid",
+ "wait-timeout",
+ "walkdir",
+]
+
+[[package]]
+name = "cyber-registry"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "cyber-core",
+ "cyber-theme",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "time",
+]
+
+[[package]]
+name = "cyber-theme"
+version = "1.0.0"
+
+[[package]]
+name = "cyber-view"
+version = "1.0.0"
+dependencies = [
+ "cyber-core",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+ "ulid",
+]
+
+[[package]]
 name = "deranged"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -316,97 +407,6 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
-
-[[package]]
-name = "hippo"
-version = "1.0.0"
-dependencies = [
- "anyhow",
- "clap",
- "hippo-core",
- "hippo-theme",
- "hippo-view",
- "regex",
- "serde",
- "serde_json",
- "tempfile",
- "time",
- "toml",
- "tracing-subscriber",
- "ulid",
-]
-
-[[package]]
-name = "hippo-bench"
-version = "1.0.0"
-dependencies = [
- "anyhow",
- "clap",
- "hippo-core",
- "rusqlite",
- "serde_json",
- "sha2",
- "tempfile",
- "walkdir",
-]
-
-[[package]]
-name = "hippo-core"
-version = "1.0.0"
-dependencies = [
- "aho-corasick",
- "getrandom",
- "glob",
- "hippo-theme",
- "libc",
- "regex",
- "rusqlite",
- "ruzstd",
- "serde",
- "serde_json",
- "serde_yaml_ng",
- "sha2",
- "tempfile",
- "thiserror",
- "time",
- "toml",
- "tracing",
- "ulid",
- "wait-timeout",
- "walkdir",
-]
-
-[[package]]
-name = "hippo-registry"
-version = "1.0.0"
-dependencies = [
- "anyhow",
- "clap",
- "hippo-core",
- "hippo-theme",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "time",
-]
-
-[[package]]
-name = "hippo-theme"
-version = "1.0.0"
-
-[[package]]
-name = "hippo-view"
-version = "1.0.0"
-dependencies = [
- "hippo-core",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "time",
- "ulid",
-]
 
 [[package]]
 name = "hybrid-array"

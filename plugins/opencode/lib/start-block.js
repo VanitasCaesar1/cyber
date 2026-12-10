@@ -1,12 +1,12 @@
 /**
- * The start block: hippo's required context, added to the system prompt of
- * every model request of a top-level session. `hippo hook session-start`
+ * The start block: cyber's required context, added to the system prompt of
+ * every model request of a top-level session. `cyber hook session-start`
  * decides whether the session gets one. OpenCode builds the system prompt
  * again for each request and never stores it, so the block survives a
  * compaction without help and never enters the session's messages.
  *
  * A chip is added the same way. A message whose first line is
- * `chip: <name>` makes the plugin ask `hippo hook prompt --agent opencode`,
+ * `chip: <name>` makes the plugin ask `cyber hook prompt --agent opencode`,
  * which answers with the chip, or a line saying why not (docs/designs/chips.md,
  * "OpenCode"). A session continued in a new OpenCode process gets its chip
  * back with its start block, from the same start call.
@@ -14,18 +14,18 @@
 import { realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { sep } from 'node:path';
-import { HippoError, runHippo } from "./hippo.js";
+import { CyberError, runCyber } from "./cyber.js";
 /**
- * The block hippo gives a session in `cwd`, or `undefined` when there is
- * none. `hippo hook session-start --agent opencode` decides: it reads the
+ * The block cyber gives a session in `cwd`, or `undefined` when there is
+ * none. `cyber hook session-start --agent opencode` decides: it reads the
  * session's `session_id` and `cwd` (sent as they are, so a folder that is
  * gone still reaches it) on standard input, and prints the block or nothing.
- * A hippo too old to know `--agent opencode` is asked the old way, through
+ * A cyber too old to know `--agent opencode` is asked the old way, through
  * `config show` and `context`; `onOld` is told once per run of that.
  */
 export async function startBlock(cwd, sessionID, config, onOld) {
     try {
-        const block = await runHippo(['hook', 'session-start', '--agent', 'opencode'], {
+        const block = await runCyber(['hook', 'session-start', '--agent', 'opencode'], {
             command: config.command,
             cwd: homedir(),
             timeoutMs: config.timeoutMs,
@@ -34,23 +34,23 @@ export async function startBlock(cwd, sessionID, config, onOld) {
         return block.trim() === '' ? undefined : block;
     }
     catch (error) {
-        if (!(error instanceof HippoError) || !OLD_HIPPO.test(error.message.replace(ANSI, '')))
+        if (!(error instanceof CyberError) || !OLD_CYBER.test(error.message.replace(ANSI, '')))
             throw error;
         onOld?.();
         return oldStartBlock(cwd, config);
     }
 }
 /**
- * Clap's refusal of `--agent opencode` by a hippo that does not know it:
+ * Clap's refusal of `--agent opencode` by a cyber that does not know it:
  * `invalid value 'opencode'` from 0.4.0 on, where `--agent` is a value list,
  * and `unexpected argument '--agent'` before, where the hook had none.
  * Colour codes, which clap writes when colour is forced, are removed first.
  */
-const OLD_HIPPO = /invalid value 'opencode'|unexpected argument '--agent'/;
+const OLD_CYBER = /invalid value 'opencode'|unexpected argument '--agent'/;
 const ANSI = /\x1b\[[0-9;]*m/g;
-/** The block as an older hippo gives it: the workspace's required context for a folder inside it. */
+/** The block as an older cyber gives it: the workspace's required context for a folder inside it. */
 async function oldStartBlock(cwd, config) {
-    const run = (args, dir) => runHippo(args, { command: config.command, cwd: dir, timeoutMs: config.timeoutMs });
+    const run = (args, dir) => runCyber(args, { command: config.command, cwd: dir, timeoutMs: config.timeoutMs });
     const shown = JSON.parse(await run(['config', 'show', '--json'], homedir()));
     if (typeof shown.workspace !== 'string' || shown.workspace === '')
         return undefined;
@@ -71,15 +71,15 @@ function reminder(text, label = '') {
 }
 /** The system part's text that carries `block`. */
 export function startText(block) {
-    return reminder(block, "hippo's start block:\n\n");
+    return reminder(block, "cyber's start block:\n\n");
 }
-/** The system part's text that carries a chip, or a line about one; both say they are hippo's. */
+/** The system part's text that carries a chip, or a line about one; both say they are cyber's. */
 export function chipText(text) {
     return reminder(text);
 }
 /**
  * Whether a message names a chip: its first non-empty line (a line of only
- * spaces and tabs is empty) starts `chip:`, in either case. hippo decides
+ * spaces and tabs is empty) starts `chip:`, in either case. cyber decides
  * whether the name is one; this only keeps every other message from
  * starting a process.
  */
@@ -87,16 +87,16 @@ export function isChipMessage(text) {
     const first = text.split('\n').find(line => /[^ \t\r]/.test(line));
     return first !== undefined && /^[ \t]*chip:/i.test(first);
 }
-/** The most of a message sent to hippo: its first line is all it reads, and a chip line is short. */
+/** The most of a message sent to cyber: its first line is all it reads, and a chip line is short. */
 const MAX_PROMPT = 8192;
 /**
- * Ask hippo for the chip a message names. `undefined` for empty output (an
- * older hippo, chips off, a name that is no chip name, or a session that
+ * Ask cyber for the chip a message names. `undefined` for empty output (an
+ * older cyber, chips off, a name that is no chip name, or a session that
  * already has this chip); otherwise the chip's bytes and a line for a miss
  * or a refusal, either of which may be missing.
  */
 export async function chipAnswer(cwd, sessionID, message, config) {
-    const out = await runHippo(['hook', 'prompt', '--agent', 'opencode'], {
+    const out = await runCyber(['hook', 'prompt', '--agent', 'opencode'], {
         command: config.command,
         cwd: homedir(),
         timeoutMs: config.timeoutMs,
@@ -109,16 +109,16 @@ export async function chipAnswer(cwd, sessionID, message, config) {
         answer = JSON.parse(out);
     }
     catch {
-        throw new Error('hippo answered a chip line with something that is not JSON');
+        throw new Error('cyber answered a chip line with something that is not JSON');
     }
     if (answer === null || typeof answer !== 'object' || Array.isArray(answer))
-        throw new Error('hippo answered a chip line with an unexpected shape');
+        throw new Error('cyber answered a chip line with an unexpected shape');
     const { chip, notice } = answer;
     const text = (value, key) => {
         if (value === undefined || value === null)
             return undefined;
         if (typeof value !== 'string')
-            throw new Error(`hippo's answer to a chip line has a ${key} that is not text`);
+            throw new Error(`cyber's answer to a chip line has a ${key} that is not text`);
         return value.trim() === '' ? undefined : value;
     };
     const result = {};
@@ -134,7 +134,7 @@ export async function chipAnswer(cwd, sessionID, message, config) {
  * Join the `context` hook, and the `prompt` hook for chips. Each session is
  * decided once per plugin instance, at its first request (or its first chip
  * line, whichever comes first): its start text, or `null` for none.
- * Requests that arrive while hippo runs wait for the same answer.
+ * Requests that arrive while cyber runs wait for the same answer.
  *
  * A session's chip is kept, once a chip line has named one, and added after
  * the start block to every later request; a line about a miss or a refusal
@@ -152,7 +152,7 @@ export async function addStartBlock(ctx, config, warn) {
         if (warnedOld)
             return;
         warnedOld = true;
-        warn('hippo: this hippo is older than the plugin and does not know `hook session-start --agent opencode`; the plugin asks it the old way. Update hippo.');
+        warn('cyber: this cyber is older than the plugin and does not know `hook session-start --agent opencode`; the plugin asks it the old way. Update cyber.');
     };
     const decide = async (sessionID) => {
         const none = { text: null, top: false, cwd: ctx.location.directory };
@@ -177,10 +177,10 @@ export async function addStartBlock(ctx, config, warn) {
         }
     };
     const warnStart = (error) => {
-        const missing = error instanceof HippoError && error.reason === 'missing';
+        const missing = error instanceof CyberError && error.reason === 'missing';
         if (!missing || !warnedMissing) {
             const why = error instanceof Error ? error.message : String(error);
-            warn(`hippo: no start block for this session: ${why}`);
+            warn(`cyber: no start block for this session: ${why}`);
         }
         warnedMissing ||= missing;
     };
@@ -228,7 +228,7 @@ export async function addStartBlock(ctx, config, warn) {
             notices.delete(sessionID);
         }
         catch (error) {
-            warn(`hippo: no start block for this request: ${error instanceof Error ? error.message : String(error)}`);
+            warn(`cyber: no start block for this request: ${error instanceof Error ? error.message : String(error)}`);
         }
     });
     try {
@@ -244,12 +244,12 @@ export async function addStartBlock(ctx, config, warn) {
                 await turn;
             }
             catch (error) {
-                warn(`hippo: no chip for this message: ${error instanceof Error ? error.message : String(error)}`);
+                warn(`cyber: no chip for this message: ${error instanceof Error ? error.message : String(error)}`);
             }
         });
     }
     catch (error) {
         // An OpenCode without the `prompt` hook: the start block still works, and a chip comes by asking or by restore.
-        warn(`hippo: this OpenCode has no \`prompt\` hook, so a chip line in a message names no chip (${error instanceof Error ? error.message : String(error)})`);
+        warn(`cyber: this OpenCode has no \`prompt\` hook, so a chip line in a message names no chip (${error instanceof Error ? error.message : String(error)})`);
     }
 }

@@ -1,0 +1,5 @@
+interface:
+  display_name: "cyber"
+  short_description: "Set up cyber, ask past sessions, brief, Inbox"
+  brand_color: "#5FB346"
+  default_prompt: "Use $cyber to set up cyber for this project."

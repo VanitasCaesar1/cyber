@@ -2,8 +2,6 @@
 
 Cyber is a memory engine for AI coding agents. It is written in Rust, licensed under MIT, and runs on your machine. It reads the transcripts your agents leave behind, keeps your notes honest against them, and gives each new session a small block of context to start from.
 
-Cyber was called hippo. The `hippo` command and everything it wrote keep working: your notes, your agents' hooks, the workspace's `.hippo/` folder and `hippo.toml`, and the file formats are unchanged. `cyber` runs the same program, and this documentation shows it; `hippo` does the same.
-
 ## Who it is for
 
 You run one or more AI coding agents against one workspace, and you keep project knowledge in Markdown notes. You want agents to start with the right notes, to search what earlier sessions found, and to stop trusting notes that later sessions proved wrong.
@@ -12,7 +10,7 @@ Cyber does not replace your agent's own instruction files. It supplies context. 
 
 ## Status
 
-Cyber is early, and used and tested on macOS on Apple silicon. Each release is in the [changelog](https://github.com/VanitasCaesar1/hippo/blob/main/CHANGELOG.md). Install it with the install script, the Claude Code plugin or Cargo ([Install](install.md)).
+Cyber is early, and used and tested on macOS on Apple silicon. Each release is in the [changelog](https://github.com/VanitasCaesar1/cyber/blob/main/CHANGELOG.md). Install it with the install script, the Claude Code plugin or Cargo ([Install](install.md)).
 
 What is built today:
 
@@ -22,7 +20,7 @@ What is built today:
 - the overview, `fleet`, `incidents` and `xray`, which read your agents' day from the index;
 - `cyber eval`, which measures context, recall and dreaming on a synthetic question set;
 - packs: the pack format, note filters, Cyber's own reviewer for passes outside the core pack, `cyber add` with a review, `cyber packs check`, `test`, `list`, `diff`, `update` and `remove`, and 23 first-party pass packs ([Packs](packs.md));
-- the registry: entries, a fresh-context review of each listed pack, and the `hippo-registry` tool that checks them and builds an index and a static site on your machine. All 26 first-party packs are listed ([The registry](registry.md));
+- the registry: entries, a fresh-context review of each listed pack, and the `cyber-registry` tool that checks them and builds an index and a static site on your machine. All 26 first-party packs are listed ([The registry](registry.md));
 - three theme packs and the web theme contract they follow ([Themes](themes.md));
 
 What is not built: reading a registry index by URL, and adapters for tools other than Claude Code, Codex, dsh, OpenCode, Muse Code, Command Code, Cursor and Gemini CLI (any MCP client can still use Cyber through `cyber mcp`). Every pack so far is by the project's author; packs by others are welcome. This documentation describes only what the code does today. [Limits and known gaps](limits.md) lists what to watch for.

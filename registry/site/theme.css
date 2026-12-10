@@ -1,9 +1,9 @@
-/* hippo web theme contract 1: the site theme. The registry's pages and the
+/* cyber web theme contract 1: the site theme. The registry's pages and the
    documentation use it in place of the built-in auto theme, so they share
-   the landing page's colours (docs/site/landing.css): the Hippo palette
+   the landing page's colours (docs/site/landing.css): the Cyber palette
    (docs/designs/palette.md). Type stays the system faces: a theme holds
    values only, so it can't load the landing page's fonts. It is a
-   theme like any shared one: values only, and hippo-registry build refuses
+   theme like any shared one: values only, and cyber-registry build refuses
    it unless it passes the shared theme rules and their contrast floors. */
 :root {
   --hp-page-bg: #f4e6d9;

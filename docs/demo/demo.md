@@ -1,41 +1,41 @@
 # Demo script
 
-A two-minute terminal demo of hippo, run from a checkout on synthetic data. It needs no account, no network and no real model: dreaming and the pack review use the stub model in `fixtures/stub-model/`, so every run prints the same thing. Nothing here is published by the script itself.
+A two-minute terminal demo of cyber, run from a checkout on synthetic data. It needs no account, no network and no real model: dreaming and the pack review use the stub model in `fixtures/stub-model/`, so every run prints the same thing. Nothing here is published by the script itself.
 
 ## What it shows, in order
 
 The demo uses the synthetic eval set, `fixtures/eval/`: 16 notes about "Tern", an imaginary photo library, eight Claude Code sessions and one Codex session, and the stub's `eval` scenario, which corrects one planted error.
 
-1. **Set up** (`hippo init`): a workspace holding the 16 notes. `demo.sh` then writes the configuration: the transcripts under `/tmp/hippo-demo`, the stub as `model_command`, and the stub as reviewer through `reviewer_command_override` (`env HIPPO_STUB_REVIEW=1 HIPPO_STUB_VERDICT=confirm`), as `crates/hippo/tests/dream_stub_model.rs` does.
-2. **Ingest** (`hippo ingest`): the nine transcripts are indexed.
-3. **Recall** (`hippo recall "keyed on the hash of package-lock.json"`): the one turn, from the Codex session, that says so.
-4. **Context** (`hippo context --task "how long do we keep the nightly backups and how do i restore one"`): the entry note, then the notes the task names, with the linter counts.
-5. **A pack** (`hippo packs check`, `hippo add`, `hippo packs list`): `glossary-terms`, copied from `packs/`, is validated, reviewed in a fresh context (the stub confirms) and copied into the workspace with its origin recorded. `list` shows it as `clean`.
-6. **Dreaming** (`hippo dream`): `notes/Backups.md` says backups are kept 14 days; a later session says 30. The demo prints the line, runs one real `hippo dream`, and prints the line again: the note now says 30 days. The run's summary line reports 1 applied change.
-7. **Revert** (`hippo revert <receipt>`): the confirm receipt's snapshot restores the note, and the line is back to 14 days.
-8. **Doctor** (`hippo doctor`): the setup checks in one table.
+1. **Set up** (`cyber init`): a workspace holding the 16 notes. `demo.sh` then writes the configuration: the transcripts under `/tmp/cyber-demo`, the stub as `model_command`, and the stub as reviewer through `reviewer_command_override` (`env CYBER_STUB_REVIEW=1 CYBER_STUB_VERDICT=confirm`), as `crates/cyber/tests/dream_stub_model.rs` does.
+2. **Ingest** (`cyber ingest`): the nine transcripts are indexed.
+3. **Recall** (`cyber recall "keyed on the hash of package-lock.json"`): the one turn, from the Codex session, that says so.
+4. **Context** (`cyber context --task "how long do we keep the nightly backups and how do i restore one"`): the entry note, then the notes the task names, with the linter counts.
+5. **A pack** (`cyber packs check`, `cyber add`, `cyber packs list`): `glossary-terms`, copied from `packs/`, is validated, reviewed in a fresh context (the stub confirms) and copied into the workspace with its origin recorded. `list` shows it as `clean`.
+6. **Dreaming** (`cyber dream`): `notes/Backups.md` says backups are kept 14 days; a later session says 30. The demo prints the line, runs one real `cyber dream`, and prints the line again: the note now says 30 days. The run's summary line reports 1 applied change.
+7. **Revert** (`cyber revert <receipt>`): the confirm receipt's snapshot restores the note, and the line is back to 14 days.
+8. **Doctor** (`cyber doctor`): the setup checks in one table.
 
 Each step prints one short `# comment` line first, so a viewer can follow without narration.
 
 Two things on screen need a word:
 
-- The dream summary says `1 validation failures`. The stub answers the `verify` pass with the same correction it gave `consolidate`; `consolidate` ran first and applied it, so the same text no longer occurs in the note and `verify`'s copy fails validation. The report under `.hippo/reports/` lists both.
+- The dream summary says `1 validation failures`. The stub answers the `verify` pass with the same correction it gave `consolidate`; `consolidate` ran first and applied it, so the same text no longer occurs in the note and `verify`'s copy fails validation. The report under `.cyber/reports/` lists both.
 - Doctor shows one `problem` row, `launchd`, and exits 1, because the demo installs no schedule. `demo.sh` accepts that row and fails on any other problem.
 
 ## Running it
 
 ```sh
-cargo build -p hippo
-HIPPO_BIN=target/debug/hippo docs/demo/demo.sh
+cargo build -p cyber
+CYBER_BIN=target/debug/cyber docs/demo/demo.sh
 ```
 
-- `HIPPO_BIN` is the hippo binary; it defaults to `hippo` on PATH.
+- `CYBER_BIN` is the cyber binary; it defaults to `cyber` on PATH.
 - `DEMO_PAUSE` is the unit of the waits, in whole seconds, default 1: three units after each comment and seven after each output, about two minutes in all. `DEMO_PAUSE=0` removes the waits (a run takes a few seconds).
-- It works in `/tmp/hippo-demo`, removed at the start and at the end, with `HIPPO_HOME` and `HOME` set there, so it never reads or writes the person's own hippo setup or transcripts. It copies from the repository the notes, transcripts and session records of `fixtures/eval/`, `fixtures/stub-model/model.sh` and `packs/glossary-terms`, so no path of the machine it runs on shows in the output.
+- It works in `/tmp/cyber-demo`, removed at the start and at the end, with `CYBER_HOME` and `HOME` set there, so it never reads or writes the person's own cyber setup or transcripts. It copies from the repository the notes, transcripts and session records of `fixtures/eval/`, `fixtures/stub-model/model.sh` and `packs/glossary-terms`, so no path of the machine it runs on shows in the output.
 - The copied transcripts and session records are dated 1 to 7 November 2026. Dreaming reads the window since the last run, so `demo.sh` rewrites those dates to yesterday (UTC) and sets the window's start to midnight before it.
 - It exits non-zero if any step fails.
 
-On macOS, `/tmp` resolves to `/private/tmp`, so `hippo add` and `hippo packs list` show the pack's source as `/private/tmp/hippo-demo/glossary-terms`.
+On macOS, `/tmp` resolves to `/private/tmp`, so `cyber add` and `cyber packs list` show the pack's source as `/private/tmp/cyber-demo/glossary-terms`.
 
 ## Recording
 
@@ -43,8 +43,8 @@ On macOS, `/tmp` resolves to `/private/tmp`, so `hippo add` and `hippo packs lis
 
   ```sh
   cd docs/demo
-  HIPPO_BIN=<a copy of the binary> asciinema rec --headless --window-size 100x30 --overwrite \
-    --title "hippo demo" --command "sh ./demo.sh" demo.cast
+  CYBER_BIN=<a copy of the binary> asciinema rec --headless --window-size 100x30 --overwrite \
+    --title "cyber demo" --command "sh ./demo.sh" demo.cast
   ```
 
   The binary copy sat in a plain directory, so that its path is not in the recording.

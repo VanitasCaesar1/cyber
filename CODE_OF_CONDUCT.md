@@ -61,7 +61,7 @@ representative at an online or offline event.
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the community leaders responsible for enforcement through GitHub's
 private reporting form for this repository,
-<https://github.com/VanitasCaesar1/hippo/security/advisories/new> (say in the
+<https://github.com/VanitasCaesar1/cyber/security/advisories/new> (say in the
 title that it is a conduct report), or, if it does not need to be private, by
 opening an issue.
 All complaints will be reviewed and investigated promptly and fairly.

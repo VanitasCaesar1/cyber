@@ -29,12 +29,12 @@ jobs:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       - name: Build
         env:
-          HIPPO_DIST_DIR: ${{ runner.temp }}/dist
+          CYBER_DIST_DIR: ${{ runner.temp }}/dist
         run: scripts/release.sh "${GITHUB_REF_NAME#v}" aarch64-apple-darwin x86_64-apple-darwin
       - uses: actions/upload-artifact@v4
         with:
           name: dist-macos
-          path: ${{ runner.temp }}/dist/hippo-*
+          path: ${{ runner.temp }}/dist/cyber-*
 
   # Cyber.app, Apple silicon, in a zip. With a Developer ID certificate in the
   # repository's secrets it is signed with it; without one (today) it is signed
@@ -76,7 +76,7 @@ jobs:
             exit 0
           fi
           set -eu
-          keychain=$RUNNER_TEMP/hippo-signing.keychain-db
+          keychain=$RUNNER_TEMP/cyber-signing.keychain-db
           keychain_password=$(openssl rand -hex 24)
           printf %s "$CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
           security create-keychain -p "$keychain_password" "$keychain"
@@ -88,10 +88,10 @@ jobs:
           existing=$(security list-keychains -d user | tr -d '"')
           # shellcheck disable=SC2086
           security list-keychains -d user -s "$keychain" $existing
-          echo "HIPPO_SIGN_IDENTITY=$SIGN_IDENTITY" >> "$GITHUB_ENV"
+          echo "CYBER_SIGN_IDENTITY=$SIGN_IDENTITY" >> "$GITHUB_ENV"
       - name: Build
         env:
-          HIPPO_DIST_DIR: ${{ runner.temp }}/dist
+          CYBER_DIST_DIR: ${{ runner.temp }}/dist
         run: app/scripts/bundle.sh "${{ steps.version.outputs.version }}" aarch64-apple-darwin
       - name: Check the zip
         env:
@@ -111,10 +111,10 @@ jobs:
           [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$plist")" = Cyber ] ||
             { echo "Info.plist does not name the app Cyber" >&2; exit 1; }
           # The identifier and the executable keep their names from before the rename: saved settings carry over.
-          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = dev.hippo.app ] ||
-            { echo "CFBundleIdentifier is not dev.hippo.app" >&2; exit 1; }
-          [ -x "$out/Cyber.app/Contents/MacOS/hippo-app" ] ||
-            { echo "the executable is not hippo-app" >&2; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = dev.cyber.app ] ||
+            { echo "CFBundleIdentifier is not dev.cyber.app" >&2; exit 1; }
+          [ -x "$out/Cyber.app/Contents/MacOS/cyber-app" ] ||
+            { echo "the executable is not cyber-app" >&2; exit 1; }
           # The icon (docs/designs/cyber-mark.md): named in Info.plist, present, and a real icns.
           [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$plist")" = Cyber ] ||
             { echo "Info.plist does not name the icon Cyber" >&2; exit 1; }
@@ -137,7 +137,7 @@ jobs:
           codesign -dv "$out/Cyber.app" 2>&1 | grep -E 'Identifier|Signature|Authority|TeamIdentifier' || true
       - name: Remove the signing keychain
         if: always()
-        run: security delete-keychain "$RUNNER_TEMP/hippo-signing.keychain-db" 2>/dev/null || true
+        run: security delete-keychain "$RUNNER_TEMP/cyber-signing.keychain-db" 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         with:
           name: dist-app
@@ -158,12 +158,12 @@ jobs:
       - run: cargo install --locked cargo-zigbuild --version 0.24.1
       - name: Build
         env:
-          HIPPO_DIST_DIR: ${{ runner.temp }}/dist
+          CYBER_DIST_DIR: ${{ runner.temp }}/dist
         run: scripts/release.sh "${GITHUB_REF_NAME#v}" x86_64-unknown-linux-musl aarch64-unknown-linux-musl
       - uses: actions/upload-artifact@v4
         with:
           name: dist-linux
-          path: ${{ runner.temp }}/dist/hippo-*
+          path: ${{ runner.temp }}/dist/cyber-*
 
   publish:
     if: github.event_name == 'push'
@@ -178,26 +178,9 @@ jobs:
           pattern: dist-*
           merge-multiple: true
           path: ${{ runner.temp }}/dist
-      - name: Check the cyber link survived packing
-        env:
-          DIST: ${{ runner.temp }}/dist
-        run: |
-          # Each archive unpacks to a hippo that is a plain file and a cyber
-          # that links to it (docs/designs/rename.md, The link).
-          set -eu
-          count=0
-          for archive in "$DIST"/hippo-*.tar.gz; do
-            out=$(mktemp -d)
-            tar -xzf "$archive" -C "$out"
-            folder=$out/$(basename "$archive" .tar.gz)
-            [ -f "$folder/hippo" ] && [ ! -L "$folder/hippo" ] || { echo "$archive: hippo is not a plain file" >&2; exit 1; }
-            [ -L "$folder/cyber" ] && [ "$(readlink "$folder/cyber")" = hippo ] || { echo "$archive: cyber is not a link to hippo" >&2; exit 1; }
-            count=$((count + 1))
-          done
-          [ "$count" -eq 4 ] || { echo "expected four archives, found $count" >&2; exit 1; }
       - name: Fill the formula
         env:
-          HIPPO_DIST_DIR: ${{ runner.temp }}/dist
+          CYBER_DIST_DIR: ${{ runner.temp }}/dist
         run: scripts/release.sh "${GITHUB_REF_NAME#v}" --no-build
       - name: Attach to the release
         env:
@@ -214,5 +197,5 @@ jobs:
             gh release upload "$GITHUB_REF_NAME" "$DIST"/* --clobber
           else
             gh release create "$GITHUB_REF_NAME" "$DIST"/* --verify-tag \
-              --title "hippo ${GITHUB_REF_NAME#v}" --notes "$notes"
+              --title "cyber ${GITHUB_REF_NAME#v}" --notes "$notes"
           fi

@@ -52,7 +52,7 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: cargo deny check
 
-  # The DeepSeek Harness plugin (plugins/dsh): its tests, with a fake hippo,
+  # The DeepSeek Harness plugin (plugins/dsh): its tests, with a fake cyber,
   # and a check that the committed lib/ is what its source builds.
   dsh-plugin:
     strategy:
@@ -74,7 +74,7 @@ jobs:
       - run: npm test
       - run: npm run check-lib
 
-  # The OpenCode plugin (plugins/opencode): its tests, with a fake hippo,
+  # The OpenCode plugin (plugins/opencode): its tests, with a fake cyber,
   # and a check that the committed lib/ is what its source builds.
   opencode-plugin:
     strategy:
@@ -96,7 +96,7 @@ jobs:
       - run: npm test
       - run: npm run check-lib
 
-  # Every agent hippo knows is drawn with its own mark on the site and in
+  # Every agent cyber knows is drawn with its own mark on the site and in
   # the live demo (the files, and what the demo actually draws).
   site-marks:
     runs-on: ubuntu-latest
@@ -129,8 +129,8 @@ jobs:
         with:
           node-version: 24
       - run: node scripts/agent-e2e/stub-test.mjs
-      - run: cargo build -p hippo --locked
-      - run: sh scripts/agent-e2e/run.sh target/debug/hippo
+      - run: cargo build -p cyber --locked
+      - run: sh scripts/agent-e2e/run.sh target/debug/cyber
       # The guard's precision on a labelled synthetic history; fails on
       # any false alarm or miss.
-      - run: node scripts/guard-precision/run.mjs target/debug/hippo 2000
+      - run: node scripts/guard-precision/run.mjs target/debug/cyber 2000

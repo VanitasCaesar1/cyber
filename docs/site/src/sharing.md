@@ -2,7 +2,7 @@
 
 Several people can share one notes folder through git, and each person's agents then start from the same notes. Sharing is through git only: nothing syncs live, and there are no accounts. This page says what is shared, what stays with each person, and what does not work yet.
 
-**In one line:** commit the notes and the workspace's shared files; `cyber init` already ignores everything that is per person, so without a shared Inbox `git add -A` stages nothing personal. With `[team] inbox = "shared"`, `.hippo/inbox/` holds text drawn from people's corrections: read `git status` before you commit. Each person's dreaming learns from their own sessions.
+**In one line:** commit the notes and the workspace's shared files; `cyber init` already ignores everything that is per person, so without a shared Inbox `git add -A` stages nothing personal. With `[team] inbox = "shared"`, `.cyber/inbox/` holds text drawn from people's corrections: read `git status` before you commit. Each person's dreaming learns from their own sessions.
 
 ## What is shared and what is per person
 
@@ -11,18 +11,18 @@ Nothing in your home is shared: the configuration, the index and the rollup are 
 | Path | In a team | Why |
 |---|---|---|
 | Notes under `notes_dir` | **Shared** | The brain itself. |
-| `.hippo/hippo.toml`, `.hippo/.gitignore`, `.hippo/packs/` | **Shared** | Settings and passes everyone runs with. |
-| `.hippo/proposals/`, `.hippo/receipts/` | **Shared** | A teammate can see why a note changed and who reviewed it. Names never collide. |
-| `.hippo/reviews/` | **Shared** | A person's "looks right" mark on a change, one file per receipt. |
-| `.hippo/inbox/` | **Shared**, with `[team] inbox = "shared"` | Lesson identities and decisions: each person's wording of a lesson, their counts and their keep or dismiss, one file per person. No quotes and no session ids. See [The shared Inbox](#the-shared-inbox). |
-| `.hippo/sessions/` | Per person, ignored | What your agents did: task text and handoffs. |
-| `.hippo/dream-state.json` | Per person, ignored | Your dreaming window. Shared, one person's run would move everyone's. |
-| `.hippo/reports/` | Per person, ignored | One file per day per machine; two machines write the same name. |
-| `.hippo/snapshots/` | Per person, ignored | The before-text `cyber revert` restores on the machine that dreamed the change. Git's history holds the same text for everyone else. |
+| `.cyber/cyber.toml`, `.cyber/.gitignore`, `.cyber/packs/` | **Shared** | Settings and passes everyone runs with. |
+| `.cyber/proposals/`, `.cyber/receipts/` | **Shared** | A teammate can see why a note changed and who reviewed it. Names never collide. |
+| `.cyber/reviews/` | **Shared** | A person's "looks right" mark on a change, one file per receipt. |
+| `.cyber/inbox/` | **Shared**, with `[team] inbox = "shared"` | Lesson identities and decisions: each person's wording of a lesson, their counts and their keep or dismiss, one file per person. No quotes and no session ids. See [The shared Inbox](#the-shared-inbox). |
+| `.cyber/sessions/` | Per person, ignored | What your agents did: task text and handoffs. |
+| `.cyber/dream-state.json` | Per person, ignored | Your dreaming window. Shared, one person's run would move everyone's. |
+| `.cyber/reports/` | Per person, ignored | One file per day per machine; two machines write the same name. |
+| `.cyber/snapshots/` | Per person, ignored | The before-text `cyber revert` restores on the machine that dreamed the change. Git's history holds the same text for everyone else. |
 | The session log (`log_path`, by default `<notes_dir>/Session log.md`) | Per person, ignored | Generated from your own records, so it always differs. |
 | `.claude/settings.local.json` | Per person | Where an older Cyber put its Claude Code hooks. They now live in each person's own agent settings (`~/.claude/settings.json` and the others in [`cyber hooks`](commands.md#cyber-hooks)), outside the repository, and `cyber hooks install` removes an exact copy from this file. Cyber writes nothing to the shared `.claude/settings.json`; `cyber doctor` warns if git tracks the local file. |
 
-**Versions.** `hippo.toml` can set `min_hippo_version`: a teammate's older Cyber then refuses to dream, scan lessons, review, revert or add packs in the workspace (hooks and `context` keep working), and so does a Cyber that finds a setting it does not know. Everyone should be on 0.5.0 or later before anyone turns on a team, guard or secrets setting: a Cyber older than 0.5.0 has neither check and ignores what it does not know. Proposals, receipts and review marks name the Cyber that wrote them (`hippo_version`).
+**Versions.** `cyber.toml` can set `min_cyber_version`: a teammate's older Cyber then refuses to dream, scan lessons, review, revert or add packs in the workspace (hooks and `context` keep working), and so does a Cyber that finds a setting it does not know. Everyone should be on 0.5.0 or later before anyone turns on a team, guard or secrets setting: a Cyber older than 0.5.0 has neither check and ignores what it does not know. Proposals, receipts and review marks name the Cyber that wrote them (`cyber_version`).
 
 ## The shared Inbox
 
@@ -31,7 +31,7 @@ Without it, each person's lessons wait in their own Inbox (`lessons/` in your ho
 It takes two settings, one for the workspace and one per person:
 
 ```toml
-# .hippo/hippo.toml (shared)
+# .cyber/cyber.toml (shared)
 [team]
 inbox = "shared"
 ```
@@ -41,23 +41,23 @@ The workspace flag is a loosening: it waits until each person runs `cyber accept
 - **What is shared.** A correction lesson whose every evidence session ran in the workspace or one of its worktrees, once the reviewer confirmed it: its title, rule, target note, match terms and the reviewer's verdict (`lesson-<you>.json`), and your counts (`seen-<you>.json`: sessions, first and last seen, agents). No quotes, no session ids. A lesson with any evidence from another repository, and every failure lesson, stays local.
 - **No duplicate drafts.** Before drafting, a scan compares each correction with the shared lessons' terms in code. A match the team kept or dismissed is not drafted (a dismissed one reopens after three more sessions, counted across everyone); a match without a decision only adds your counts. That saves the model call and gives one entry "seen by alice 3, bob 1".
 - **Decisions.** `cyber lessons keep L-…` writes the rule into its note as any keep (a receipt; `cyber revert` undoes it on your machine) and `decision-<you>-<ulid>.json`. `cyber lessons dismiss L-… --reason wrong|not-for-us` records a dismissal and never edits a note; `--reason duplicate --of L-…` links two entries made by people who scanned before pulling, and a decision on either then counts for both. A lesson is kept if anyone kept it; a keep and a dismissal by different people are listed together ("crossed") so the two can talk.
-- **Markers.** A kept bullet ends with `<!-- hippo:lesson L-… -->`, which Obsidian and GitHub hide. Keep refuses when the note already has the lesson's marker; two keeps made before either pulled both land, and `doctor`'s `team` row names the duplicate line to delete. `cyber lessons markers` adds markers to bullets kept before 0.6.0 (it prints them, writes with `--yes`, and `cyber revert` removes them).
+- **Markers.** A kept bullet ends with `<!-- cyber:lesson L-… -->`, which Obsidian and GitHub hide. Keep refuses when the note already has the lesson's marker; two keeps made before either pulled both land, and `doctor`'s `team` row names the duplicate line to delete. `cyber lessons markers` adds markers to bullets kept before 0.6.0 (it prints them, writes with `--yes`, and `cyber revert` removes them).
 - **What you see.** `cyber lessons` lists the shared Inbox above your own lessons. Names and verdicts written by others are shown as written, with the git commit author of each file beside them: a handle is a label, not an identity.
 
-`cyber doctor`'s `team` row reports crossed decisions, duplicate markers, members whose latest file was written by a Cyber below `min_hippo_version`, and a `.hippo/inbox/` that git ignores.
+`cyber doctor`'s `team` row reports crossed decisions, duplicate markers, members whose latest file was written by a Cyber below `min_cyber_version`, and a `.cyber/inbox/` that git ignores.
 
 ## What `init` writes
 
 `cyber init` makes sure of three files, adding only the lines that are missing. It never removes or reorders a line, so your own `.gitignore` and `.gitattributes` are kept:
 
-- `.hippo/.gitignore`: `snapshots/`, `sessions/`, `reports/`, `dream-state.json`;
+- `.cyber/.gitignore`: `snapshots/`, `sessions/`, `reports/`, `dream-state.json`;
 - the workspace's `.gitignore`: `/<log_path>`, for example `/notes/Session log.md`;
 - the workspace's `.gitattributes`: `/<notes_dir>/**/*.md merge=union`, so two dreams that append to the end of the same note merge without a conflict. A union merge keeps both appends, each once, in the order the pull meets them; read the note after a merge.
 
 In a workspace set up before these rules, run `cyber init` with no flags in it: it adds the missing lines and changes nothing else. `cyber doctor` has a `git` row that warns when one of these files is not ignored, or when git already tracks one, and names the commands that fix it:
 
 ```sh
-git rm -r --cached -- .hippo/sessions
+git rm -r --cached -- .cyber/sessions
 git commit -m "Stop tracking per-person Cyber files"
 ```
 
@@ -70,7 +70,7 @@ git commit -m "Stop tracking per-person Cyber files"
 Once, after cloning:
 
 ```sh
-cyber init        # no flags: reads the workspace's .hippo/, writes your own config
+cyber init        # no flags: reads the workspace's .cyber/, writes your own config
 cyber ingest
 ```
 
@@ -80,7 +80,7 @@ Then, as usual: install the hooks once (`cyber hooks install` writes into your o
 
 ```sh
 git pull --rebase
-git status          # with a shared Inbox, read what .hippo/inbox/ adds
+git status          # with a shared Inbox, read what .cyber/inbox/ adds
 git add -A
 git commit -m "notes"
 git push
@@ -88,12 +88,12 @@ git push
 
 ## What was tried
 
-Two people, each with their own home folder and their own Cyber home, cloned one workspace from a shared git remote. Each had a session in the workspace and one in another project, ran a session start and end with a handoff linking the same note, wrote the session log, dreamed (a stand-in model, so both appended to the same note), committed with `git add -A`, pushed, and pulled the other's commits with `git pull --rebase`. No per-person file was ever staged, the pull had no conflict, the note held both appends once each, neither person's dreaming window moved, the other project's sessions left no record, and `cyber doctor` stayed quiet. This runs as a test (`crates/hippo/tests/team.rs`) with every `cargo test`.
+Two people, each with their own home folder and their own Cyber home, cloned one workspace from a shared git remote. Each had a session in the workspace and one in another project, ran a session start and end with a handoff linking the same note, wrote the session log, dreamed (a stand-in model, so both appended to the same note), committed with `git add -A`, pushed, and pulled the other's commits with `git pull --rebase`. No per-person file was ever staged, the pull had no conflict, the note held both appends once each, neither person's dreaming window moved, the other project's sessions left no record, and `cyber doctor` stayed quiet. This runs as a test (`crates/cyber/tests/team.rs`) with every `cargo test`.
 
 ## What does not work yet
 
-- **Dreaming learns only from your own sessions.** Handoffs live in `.hippo/sessions/`, which stays on your machine, so your dream never sees a teammate's handoffs, and theirs never sees yours. Each person who wants their sessions folded into the notes runs dreaming themselves.
+- **Dreaming learns only from your own sessions.** Handoffs live in `.cyber/sessions/`, which stays on your machine, so your dream never sees a teammate's handoffs, and theirs never sees yours. Each person who wants their sessions folded into the notes runs dreaming themselves.
 - **`cyber revert` works only on the machine that dreamed the change.** The snapshot it needs is there. On another machine, git is the undo: `git log -p -- <note>` shows the commit, and `git revert` or an edit undoes it. `revert` says so when it refuses.
 - **A teammate's evidence is not in your index.** `cyber show proposal` on their proposal prints `(not in the index)` for each evidence turn, and `cyber xray` or `resume` on their session says there is no such session.
 - **Nothing coordinates two people's notes.** There is no owner on a session record, no live sync and no lock across machines. The shared Inbox shares lessons and decisions only; two dreams can still propose changes to the same paragraph, and git reports the conflict.
-- **Quotes, the team dreamer and templates** are later steps ([team-brain.md](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/team-brain.md#rollout)).
+- **Quotes, the team dreamer and templates** are later steps ([team-brain.md](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/team-brain.md#rollout)).

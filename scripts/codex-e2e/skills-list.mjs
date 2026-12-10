@@ -29,7 +29,7 @@ const call = (method, params) => {
 }
 const timer = setTimeout(() => { console.error('skills-list: no answer in 30 s'); server.kill(); process.exit(1) }, 30_000)
 try {
-  await call('initialize', { clientInfo: { name: 'hippo-plugin-check', title: 'hippo plugin check', version: '0' } })
+  await call('initialize', { clientInfo: { name: 'cyber-plugin-check', title: 'cyber plugin check', version: '0' } })
   server.stdin.write(JSON.stringify({ method: 'initialized' }) + '\n')
   const listed = await call('skills/list', { cwds: [cwd], forceReload: true })
   for (const entry of listed.data ?? []) {

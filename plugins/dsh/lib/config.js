@@ -3,18 +3,18 @@
  * Schema (`~standard.validate`) as a plugin's `Config`, so this one is
  * written by hand instead of pulling in a schema library.
  */
-export const defaults = { command: 'hippo', timeoutMs: 10_000, tools: true, guard: false };
+export const defaults = { command: 'cyber', timeoutMs: 10_000, tools: true, guard: false };
 /** Fill defaults and check each field; an unknown field is an error. */
 export function validate(input) {
     if (input !== undefined && input !== null && (typeof input !== 'object' || Array.isArray(input))) {
-        return { issues: [{ message: 'dsh-plugin-hippo: config must be an object' }] };
+        return { issues: [{ message: 'dsh-plugin-cyber: config must be an object' }] };
     }
     const issues = [];
     const value = { ...defaults };
     for (const [key, raw] of Object.entries(input ?? {})) {
         if (raw === undefined)
             continue;
-        const issue = (message) => issues.push({ message: `dsh-plugin-hippo: ${key} ${message}`, path: [key] });
+        const issue = (message) => issues.push({ message: `dsh-plugin-cyber: ${key} ${message}`, path: [key] });
         if (key === 'command') {
             if (typeof raw === 'string' && raw.trim() !== '')
                 value.command = raw;
@@ -49,7 +49,7 @@ export function validate(input) {
 export const Config = {
     '~standard': {
         version: 1,
-        vendor: 'dsh-plugin-hippo',
+        vendor: 'dsh-plugin-cyber',
         validate,
     },
 };

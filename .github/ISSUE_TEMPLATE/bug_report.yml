@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in hippo does not work as the docs say.
+description: Something in cyber does not work as the docs say.
 labels: [bug, "triage: pending"]
 body:
   - type: markdown
@@ -26,17 +26,17 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. hippo ingest
-        2. hippo dream --dry-run
+        1. cyber ingest
+        2. cyber dream --dry-run
         3. ...
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: hippo version
-      description: The output of `hippo --version`.
-      placeholder: hippo 1.0.0
+      label: cyber version
+      description: The output of `cyber --version`.
+      placeholder: cyber 1.0.0
     validations:
       required: true
   - type: dropdown
@@ -72,7 +72,7 @@ body:
   - type: textarea
     id: doctor
     attributes:
-      label: Output of hippo doctor
+      label: Output of cyber doctor
       description: It prints paths on your machine. Edit out anything you do not want public.
       render: text
   - type: textarea

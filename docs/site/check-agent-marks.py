@@ -1,13 +1,13 @@
-"""Fails when an agent hippo knows would render without its own mark.
+"""Fails when an agent cyber knows would render without its own mark.
 
     python3 -I docs/site/check-agent-marks.py <repository root>
 
-The agents hippo knows are `KNOWN` in crates/hippo-view/src/night/mod.rs
+The agents cyber knows are `KNOWN` in crates/cyber-view/src/night/mod.rs
 (code, tool, name, mark file). For each one this checks:
 
 - brand/agents/<file>.svg exists;
 - the live demo (docs/site/demo/demo.js) draws its code with exactly that
-  mark from one table assigned once, and knows no code hippo does not;
+  mark from one table assigned once, and knows no code cyber does not;
 - every agent mark on the landing page (`<i class="ag" title="<name>">`)
   of a known agent is exactly that mark, and every known agent is there;
 - the demo's data (docs/site/demo/data.js) names only known agents or
@@ -35,11 +35,11 @@ def inner(svg):
     return re.sub(r"\s+", " ", m.group(1)).strip() if m else None
 
 
-src = (root / "crates/hippo-view/src/night/mod.rs").read_text()
+src = (root / "crates/cyber-view/src/night/mod.rs").read_text()
 block = re.search(r"pub const KNOWN[^=]*=\s*\[(.*?)\];", src, re.S)
 known = re.findall(r'\("([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"\)', block.group(1)) if block else []
 if len(known) < 6:
-    fail(f"could not read KNOWN from hippo-view (found {len(known)} agents)")
+    fail(f"could not read KNOWN from cyber-view (found {len(known)} agents)")
 by_code = {code: (name, stem) for code, _tool, name, stem in known}
 by_name = {name: stem for _code, _tool, name, stem in known}
 
@@ -73,7 +73,7 @@ for code, (name, stem) in by_code.items():
         fail(f"demo.js: {name} ({code}) is not drawn with brand/agents/{stem}.svg")
 for code in demo_marks:
     if code not in by_code:
-        fail(f"demo.js: a mark for {code}, an agent hippo does not know")
+        fail(f"demo.js: a mark for {code}, an agent cyber does not know")
 if re.search(r"\.short\b", demo):
     fail("demo.js: reads an agent's letter form (.short)")
 
@@ -87,7 +87,7 @@ for title, svg in re.findall(r'<i class="ag" title="([^"]+)">(<svg.*?</svg>)</i>
             fail(f"landing.html: {title} is not drawn with brand/agents/{by_name[title]}.svg")
 if landing.count('class="ag"') and not seen:
     fail("landing.html: agent marks found but none could be read")
-# The landing page names every agent hippo knows, each with its mark.
+# The landing page names every agent cyber knows, each with its mark.
 on_landing = set(re.findall(r'<i class="ag" title="([^"]+)">', landing))
 for name in by_name:
     if name not in on_landing:

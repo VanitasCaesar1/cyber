@@ -1,4 +1,4 @@
-protocol = "HIPPO_V1"
+protocol = "CYBER_V1"
 prompt = "prompts/api-drift.md"
 reads = ["sessions", "notes", "turns"]
 reviewer = "personas/api-drift-reviewer.md"

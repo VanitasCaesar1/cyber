@@ -61,7 +61,7 @@ const done = new Promise(resolve => {
 
 const timer = setTimeout(() => { console.error('codex-app-server: no turn/completed in 150 s'); server.kill(); process.exit(1) }, 150_000)
 try {
-  await call('initialize', { clientInfo: { name: 'hippo-agent-e2e', title: 'hippo agent e2e', version: '0' } })
+  await call('initialize', { clientInfo: { name: 'cyber-agent-e2e', title: 'cyber agent e2e', version: '0' } })
   send({ method: 'initialized' })
   const started = await call('thread/start', { cwd, approvalPolicy: 'never', config: { bypass_hook_trust: true } })
   await call('turn/start', { threadId: started.thread.id, input: [{ type: 'text', text: prompt, text_elements: [] }] })

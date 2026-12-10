@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "local/export.json",
-  "title": "export.json at the top of hippo org export's output",
+  "title": "export.json at the top of cyber org export's output",
   "type": "object",
   "properties": {
     "protocol": {

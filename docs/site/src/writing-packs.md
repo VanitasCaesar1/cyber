@@ -57,15 +57,15 @@ Entries whose name starts with `.` (such as `.git`) and an `origin.json` at the 
 
 | Key | Rule |
 |---|---|
-| `protocol` | `HIPPO_V1`. |
-| `name` | Lowercase letters, digits and single dashes, starting with a letter; 2 to 40 bytes. The names `core`, `hippo`, `builtin`, `local`, `registry`, `official`, `test` and `tests` are reserved. |
+| `protocol` | `CYBER_V1`. |
+| `name` | Lowercase letters, digits and single dashes, starting with a letter; 2 to 40 bytes. The names `core`, `cyber`, `builtin`, `local`, `registry`, `official`, `test` and `tests` are reserved. |
 | `version` | `MAJOR.MINOR.PATCH`, each a number of at most four digits with no leading zero. |
 | `description` | One line, 1 to 160 characters, no space at either end. |
 | `authors` | One to five names, each one line of 1 to 80 characters. |
 | `license` | An SPDX-style identifier: 1 to 64 of letters, digits, `.`, `+` and `-`. |
 
 ```toml
-protocol = "HIPPO_V1"
+protocol = "CYBER_V1"
 name = "decision-log"
 version = "1.0.0"
 description = "Appends the decisions sessions made, with the reason and the rejected options, to a decision log note."
@@ -79,7 +79,7 @@ The keys are those of the [core pack's passes](concepts.md#the-core-pack), plus 
 
 | Key | Required | Rule |
 |---|---|---|
-| `protocol` | yes | `HIPPO_V1`. |
+| `protocol` | yes | `CYBER_V1`. |
 | `prompt` | yes | A file under `prompts/` in this pack. Its `{{...}}` placeholders must be `sessions`, `notes`, `turns` or `human_confirmed`, and each must be in `reads`. |
 | `reads` | yes | Any of `sessions`, `notes`, `turns`, `human_confirmed`. |
 | `reviewer` | yes | A file under `personas/` in this pack. |
@@ -91,7 +91,7 @@ The keys are those of the [core pack's passes](concepts.md#the-core-pack), plus 
 A pass's name is its file name. `verify` and `consolidate` are reserved for core.
 
 ```toml
-protocol = "HIPPO_V1"
+protocol = "CYBER_V1"
 prompt = "prompts/decision-log.md"
 reads = ["sessions", "notes", "turns"]
 reviewer = "personas/decision-log-reviewer.md"
@@ -169,7 +169,7 @@ Every `timestamp` must be RFC 3339, at least one record must have one, and all o
 ### case.toml
 
 ```toml
-protocol = "HIPPO_V1"
+protocol = "CYBER_V1"
 pass = "decision-log"
 about = "A decision with its reason and rejected options is appended, and a note the filter leaves out is not read"
 

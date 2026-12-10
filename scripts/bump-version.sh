@@ -1,11 +1,11 @@
 #!/bin/sh
-# Moves every place hippo's version lives from one release to the next.
+# Moves every place cyber's version lives from one release to the next.
 #
 #   scripts/bump-version.sh <old> <new>        e.g. 1.4.2 1.5.0
 #
 # It edits only the files listed below (an allow-list), so CHANGELOG.md and
 # the design docs that cite old versions on purpose are never touched. Then it
-# regenerates Cargo.lock for hippo's own crates, which needs cargo and no
+# regenerates Cargo.lock for cyber's own crates, which needs cargo and no
 # network. The plugin
 # package-lock.json files are edited with sed, because npm can re-resolve
 # dependencies and add changes nobody asked for.

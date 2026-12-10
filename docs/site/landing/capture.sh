@@ -5,7 +5,7 @@
 # shows this output shortened; render.py --check fails on any console line
 # that is not in it. Nothing here comes from a real home.
 #
-#   CAPTURE_DIR=<folder outside any checkout> HIPPO_BIN=<path to hippo> \
+#   CAPTURE_DIR=<folder outside any checkout> CYBER_BIN=<path to cyber> \
 #     docs/site/landing/capture.sh
 #
 # Every run uses a new temporary home inside CAPTURE_DIR and deletes it at
@@ -16,9 +16,9 @@ TZ=UTC
 export TZ
 
 root=$(cd "$(dirname "$0")/../../.." && pwd)
-bin=${HIPPO_BIN:-$root/target/debug/hippo}
+bin=${CYBER_BIN:-$root/target/debug/cyber}
 [ -x "$bin" ] || {
-  echo "capture: no hippo binary at $bin (set HIPPO_BIN)" >&2
+  echo "capture: no cyber binary at $bin (set CYBER_BIN)" >&2
   exit 2
 }
 bin=$(cd "$(dirname "$bin")" && pwd)/$(basename "$bin")
@@ -39,13 +39,13 @@ mkdir -p "$tmp/user" "$tmp/bin"
 ln -s "$bin" "$tmp/bin/cyber"
 
 HOME=$tmp/user CODEX_HOME=$tmp/user/.codex CLAUDE_CONFIG_DIR=$tmp/user/.claude \
-  HIPPO_DEMO_WS=tern HIPPO_BIN=$bin PATH=/usr/bin:/bin \
+  CYBER_DEMO_WS=tern CYBER_BIN=$bin PATH=/usr/bin:/bin \
   sh "$root/scripts/demo-home.sh" "$tmp/demo" >/dev/null
 
 run() {
   (cd "$tmp/demo/tern" &&
     HOME=$tmp/user CODEX_HOME=$tmp/user/.codex CLAUDE_CONFIG_DIR=$tmp/user/.claude \
-      HIPPO_HOME=$tmp/demo/home HIPPO_T3_STATE=$tmp/demo/t3/statev2.sqlite \
+      CYBER_HOME=$tmp/demo/home CYBER_T3_STATE=$tmp/demo/t3/statev2.sqlite \
       PATH=$tmp/bin:/usr/bin:/bin cyber "$@")
 }
 
