@@ -9,9 +9,7 @@ use rune::{El, Tx, col, el, row, text};
 
 use crate::State;
 use crate::home::copy_button;
-use crate::loadout::{
-    CLAUDE_CODE_LIMIT, ChipRow, Health, LoadoutData, State as ChipState, grouped,
-};
+use crate::loadout::{ChipRow, Health, LoadoutData, State as ChipState, grouped};
 use crate::tokens::{Tokens, space};
 use crate::ui::{glass, ty};
 
@@ -145,9 +143,9 @@ fn socket(t: &Tokens, c: &ChipRow, selected: bool) -> El {
 
 /// The state in words, with its dot: ok for a chip that fits, bad for one no agent is given.
 fn state_line(t: &Tokens, c: &ChipRow) -> El {
-    let dot = match (&c.state, c.cap_health(), c.claude_health()) {
-        (ChipState::Fits, Health::Near, _) | (ChipState::Fits, _, Some(Health::Near)) => t.warn,
-        (ChipState::Fits, _, _) => t.ok,
+    let dot = match (&c.state, c.cap_health()) {
+        (ChipState::Fits, Health::Near) => t.warn,
+        (ChipState::Fits, _) => t.ok,
         _ => t.bad,
     };
     row()
@@ -177,7 +175,7 @@ fn detail(t: &Tokens, s: &State, c: &ChipRow) -> El {
             };
         },
     );
-    let mut limits = col().key("loadout/limits").w_full().gap(10.0).child(limit(
+    let limits = col().key("loadout/limits").w_full().gap(10.0).child(limit(
         t,
         "loadout/limit/cap",
         "Cap",
@@ -186,17 +184,6 @@ fn detail(t: &Tokens, s: &State, c: &ChipRow) -> El {
         "B",
         c.cap_health(),
     ));
-    if let (Some(chars), Some(health)) = (c.delivered_chars, c.claude_health()) {
-        limits = limits.child(limit(
-            t,
-            "loadout/limit/claude-code",
-            "Claude Code, hook output",
-            chars as u64,
-            CLAUDE_CODE_LIMIT as u64,
-            "characters",
-            health,
-        ));
-    }
     let mut tile = glass::tile(t)
         .key(format!("tile/loadout/{}", c.name))
         .w(340.0)

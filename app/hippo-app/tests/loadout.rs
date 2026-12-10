@@ -11,14 +11,12 @@ use serde_json::Value;
 use std::path::PathBuf;
 
 fn chip(name: &str, letter: char, heading: &str, bytes: u64, state: ChipState) -> ChipRow {
-    let delivered = (state == ChipState::Fits).then_some(bytes as usize + 18);
     ChipRow {
         name: name.into(),
         letter,
         heading: Some(heading.into()),
         bytes,
         state,
-        delivered_chars: delivered,
         path: PathBuf::from(format!("/nonexistent-hippo-home/chips/{name}.md")),
         can_open: true,
     }
@@ -130,16 +128,20 @@ fn the_first_chip_is_on_show_and_a_press_chooses_another() {
 }
 
 #[test]
-fn the_detail_shows_the_cap_and_claude_codes_limit_as_fractions() {
+fn the_detail_shows_the_cap_as_its_one_limit() {
     let mut rt = runtime(Some(filled()), true);
     rt.click("loadout/socket/craft");
     rt.frame(1.0 / 60.0);
     let tree = rt.accessibility_json();
     assert!(has_name(&tree, "Cap: 3 412 / 9 000 B"));
-    assert!(has_name(
-        &tree,
-        "Claude Code, hook output: 3 430 / 10 000 characters"
-    ));
+    assert!(
+        !nodes(&tree).iter().any(|n| {
+            n["name"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("Claude Code"))
+        }),
+        "desktop.md: the cap is the one limit the Loadout shows"
+    );
     rt.click("loadout/socket/ops");
     rt.frame(1.0 / 60.0);
     let tree = rt.accessibility_json();
@@ -147,21 +149,12 @@ fn the_detail_shows_the_cap_and_claude_codes_limit_as_fractions() {
         has_name(&tree, "Cap: 8 990 / 9 000 B, near"),
         "above 90% of a limit it says so in words"
     );
-    assert!(has_name(
-        &tree,
-        "Claude Code, hook output: 9 008 / 10 000 characters, near"
-    ));
 }
 
 #[test]
-fn a_chip_no_agent_is_given_has_no_claude_code_row_and_says_what_to_fix() {
+fn a_chip_over_the_cap_says_what_to_fix() {
     let tree = runtime(Some(filled()), true).accessibility_json();
     assert!(has_name(&tree, "Cap: 9 001 / 9 000 B, over"));
-    assert!(!nodes(&tree).iter().any(|n| {
-        n["name"]
-            .as_str()
-            .is_some_and(|s| s.starts_with("Claude Code, hook"))
-    }));
     assert!(named(&tree, "status", "Over the cap").is_some());
 }
 

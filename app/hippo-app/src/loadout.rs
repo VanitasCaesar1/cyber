@@ -1,23 +1,16 @@
 //! What the Loadout shows, read through `hippo_core::chips` (`docs/designs/chips.md`): the
-//! chips folder's entries, each with its first heading, its size against the 9 000-byte cap,
-//! its state in words, and how much of Claude Code's 10 000-character hook limit its delivery
-//! takes.
+//! chips folder's entries, each with its first heading, its size against the 9 000-byte cap
+//! (the one limit desktop.md shows), and its state in words.
 //!
 //! Read-only: the app lists, shows and opens a chip, and writes none. Editing and saving a
-//! chip, glyphs, the other agents' limits, the skills a chip names and the Scorecard are not
-//! here.
+//! chip, glyphs, the skills a chip names and the Scorecard are not here.
 
 use std::path::{Path, PathBuf};
 
-use hippo_core::chips::{self, Chip, Listed, Problem, Unreadable};
+use hippo_core::chips::{self, Listed, Problem, Unreadable};
 use hippo_core::hooks;
 
 use crate::data::Fix;
-
-/// The most characters Claude Code takes from one string of a hook's output
-/// (chips.md, "Claude Code's output limit"). A longer string is saved to a file and the agent
-/// gets a preview, so a chip is delivered whole only below it.
-pub const CLAUDE_CODE_LIMIT: usize = 10_000;
 
 /// The most bytes a chip may hold (`hippo_core::chips::CAP`), as the number the board prints.
 pub const CAP_BYTES: u64 = chips::CAP;
@@ -70,15 +63,13 @@ pub enum Health {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChipRow {
     pub name: String,
-    /// The name's first letter in upper case, or the first one no earlier chip uses.
+    /// The name's first letter in upper case, from the name alone (desktop.md, "Telling chips
+    /// apart"), so it never changes when another chip is added or removed.
     pub letter: char,
     /// The chip's first `# ` heading.
     pub heading: Option<String>,
     pub bytes: u64,
     pub state: State,
-    /// The characters of what Claude Code is given (header, blank line, text); none when the
-    /// chip is not delivered.
-    pub delivered_chars: Option<usize>,
     pub path: PathBuf,
     /// The file is a regular file, so "Open in editor" may be offered. A link is not: the
     /// system opens what a link points to, which could be an app or a script, and hippo
@@ -95,12 +86,6 @@ impl ChipRow {
     /// The cap's health for this chip.
     pub fn cap_health(&self) -> Health {
         health(self.bytes, chips::CAP)
-    }
-
-    /// Claude Code's limit's health, when the chip is delivered.
-    pub fn claude_health(&self) -> Option<Health> {
-        self.delivered_chars
-            .map(|c| health(c as u64, CLAUDE_CODE_LIMIT as u64))
     }
 }
 
@@ -155,11 +140,7 @@ pub fn load(home: &Path) -> LoadoutData {
             }),
         };
     };
-    let chips = rows(&listed, &folder, |name| {
-        chips::read(home, name)
-            .ok()
-            .map(|c: Chip| c.delivered().chars().count())
-    });
+    let chips = rows(&listed, &folder);
     LoadoutData {
         folder,
         on: true,
@@ -168,19 +149,12 @@ pub fn load(home: &Path) -> LoadoutData {
     }
 }
 
-/// The rows for a listing. `delivered` says how many characters a chip is delivered as, for the
-/// chips that can be.
-pub fn rows(
-    listed: &[Listed],
-    folder: &Path,
-    delivered: impl Fn(&str) -> Option<usize>,
-) -> Vec<ChipRow> {
-    let mut used: Vec<char> = Vec::new();
+/// The rows for a listing.
+pub fn rows(listed: &[Listed], folder: &Path) -> Vec<ChipRow> {
     listed
         .iter()
         .map(|l| {
-            let letter = letter_for(&l.name, &used);
-            used.push(letter);
+            let letter = letter_for(&l.name);
             let state = match l.problem {
                 None => State::Fits,
                 Some(Problem::OverCap) => State::OverCap,
@@ -198,7 +172,6 @@ pub fn rows(
             };
             let path = folder.join(format!("{}.md", l.name));
             ChipRow {
-                delivered_chars: (state == State::Fits).then(|| delivered(&l.name)).flatten(),
                 can_open: is_regular_file(&path),
                 name: l.name.clone(),
                 letter,
@@ -211,23 +184,12 @@ pub fn rows(
         .collect()
 }
 
-/// The name's first letter in upper case; when an earlier chip has it, the first letter of the
-/// name no earlier chip has. A name with no such letter takes its first one anyway, and a name
-/// that does not start with a letter or digit takes `?`.
-pub fn letter_for(name: &str, used: &[char]) -> char {
-    let up = |c: char| c.to_ascii_uppercase();
-    let mut letters = name.chars().filter(|c| c.is_ascii_alphanumeric()).map(up);
-    let first = letters.next();
-    match first {
-        None => '?',
-        Some(f) if !used.contains(&f) => f,
-        Some(f) => name
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric())
-            .map(up)
-            .find(|c| !used.contains(c))
-            .unwrap_or(f),
-    }
+/// The name's first letter or digit in upper case, or `?` when it has none. It comes from the
+/// name alone, so two chips can share a letter; the name tells them apart (desktop.md).
+pub fn letter_for(name: &str) -> char {
+    name.chars()
+        .find(|c| c.is_ascii_alphanumeric())
+        .map_or('?', |c| c.to_ascii_uppercase())
 }
 
 #[cfg(test)]
@@ -259,18 +221,18 @@ mod tests {
     }
 
     #[test]
-    fn a_letter_is_the_names_first_unless_an_earlier_chip_has_it() {
+    fn a_letter_comes_from_the_name_alone() {
         let l = [
             listed("craft", 10, None),
             listed("cheat", 10, None),
             listed("architect", 10, None),
             listed("cc", 10, None),
         ];
-        let r = rows(&l, Path::new("/h/chips"), |_| None);
+        let r = rows(&l, Path::new("/h/chips"));
         let letters: String = r.iter().map(|c| c.letter).collect();
-        // craft takes C; cheat's first letter C is taken, so H; architect takes A; cc has only C
-        // and C is taken, so it keeps C.
-        assert_eq!(letters, "CHAC");
+        // Each takes its own first letter, whatever the others are: craft and cheat share C.
+        assert_eq!(letters, "CCAC");
+        assert_eq!(rows(&l[1..2], Path::new("/h/chips"))[0].letter, 'C');
     }
 
     #[test]
@@ -283,7 +245,7 @@ mod tests {
             listed("e_f", 4, Some(Problem::BadName)),
             listed("g", 400, None),
         ];
-        let r = rows(&l, Path::new("/h/chips"), |_| Some(430));
+        let r = rows(&l, Path::new("/h/chips"));
         let words: Vec<String> = r.iter().map(|c| c.state.words()).collect();
         assert_eq!(
             words,
@@ -296,8 +258,6 @@ mod tests {
                 "Fits"
             ]
         );
-        assert!(r[..5].iter().all(|c| c.delivered_chars.is_none()));
-        assert_eq!(r[5].delivered_chars, Some(430));
         assert_eq!(r[5].path, Path::new("/h/chips/g.md"));
     }
 

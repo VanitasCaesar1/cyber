@@ -127,7 +127,7 @@ fn loading_each_screen_leaves_the_home_as_it_was() {
     assert!(hippo_app::settings::dir_size(&home).is_some());
     assert!(hippo_app::settings::free_bytes(&home).is_some());
 
-    // The Loadout's chips, with the size of each and what Claude Code would be given.
+    // The Loadout's chips, with the size of each.
     let chips = hippo_app::loadout::load(&home);
     assert!(chips.on && chips.chips.len() == 1, "the chip was read");
 
