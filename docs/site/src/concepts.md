@@ -176,7 +176,7 @@ A chip reaches a session in one of three ways:
 - **Named** (coming in 1.0). The first line of the session's first prompt is `chip: craft`, and hippo's prompt hook delivers it.
 - **Restored** (coming in 1.0). After the agent compacts or resumes the session, hippo adds back the chip it had.
 
-The chips folder is the switch: while it doesn't exist, nothing about chips runs and `hippo_chip` isn't offered. hippo reads chips and never writes them. A chip is followed like your instruction file and is not redacted, so keep the folder yours: don't make it a shared or cloned folder, since anyone who can write to it writes instructions to every agent. `hippo chip list` prints your chips with their headings, to write the menu from. The design is in [`docs/designs/chips.md`](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/chips.md).
+The chips folder is the switch: while it doesn't exist, nothing about chips runs and `hippo_chip` isn't offered. hippo writes a chip only when you ask: `hippo chip write <name> --from <file>` and `hippo chip undo <name>` show the change, ask, and refuse an agent ([commands](commands.md#writing-and-undoing-a-chip)), and the desktop app's editor goes through the same checks. An agent's own file tools can still write the folder, as they can write your `CLAUDE.md`. A chip is followed like your instruction file and is not redacted, so keep the folder yours: don't make it a shared or cloned folder, since anyone who can write to it writes instructions to every agent. `hippo chip list` prints your chips with their headings, to write the menu from. The design is in [`docs/designs/chips.md`](https://github.com/VanitasCaesar1/hippo/blob/main/docs/designs/chips.md).
 
 ## The core pack
 

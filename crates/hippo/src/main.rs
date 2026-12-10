@@ -122,7 +122,7 @@ enum Command {
     Context(cmd::context::Args),
     /// The start block for a new agent on a task: required and relevant notes, past sessions, kept rules
     Brief(cmd::brief::Args),
-    /// Your instructions for a kind of work, from $HIPPO_HOME/chips/: list them, or show one
+    /// Your instructions for a kind of work, from $HIPPO_HOME/chips/: list them, show one, or write or undo one (write and undo are for you, at a terminal)
     #[command(subcommand)]
     Chip(cmd::chip::Command),
     /// Start or end a declared session record
