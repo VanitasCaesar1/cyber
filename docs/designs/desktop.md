@@ -219,7 +219,7 @@ A bento grid: one lead tile, three small tiles under it, one tall tile on the ri
  ┌ HIPPO IS WORKING ─────────────────────────────────┐ ┌ LEARNING FROM ────────┐
  │ 99% OF SESSIONS GOT THEIR MEMORY    ┌ acme/api ─┐┌─│ │ 4 AGENTS · 2 REPOS    │
  │   ·  · ◉ ·  ·  ✚ TODAY               │ 23 rules  ││ │ │                       │
- │ · ·· ·· ·· · ○ ·                     │ 214 sess. ││ │ │   (the hippo mark)    │
+ │ · ·· ·· ·· · ○ ·                     │ 214 sess. ││ │ │   (the Cyber mark)    │
  │ ··············                       │ Cl Cx Cu  ││ │ │                       │
  │ 100 sessions in 14 days, one dot     │ [OPEN]    ││ │ │ AUTO KEEP (⏻) ON|OFF  │
  │ each. 1 started without memory…      └───────────┘└─│ │                       │
@@ -517,7 +517,7 @@ The number needed is scorecard.md's estimate from the window's own pooled data, 
 
 ### Menu-bar item
 
-In 1.x ([What 1.0 ships](#what-10-ships)). On by default. The icon is the hippo mark with a dot: lime when something needs the person, otherwise the status colour (green, amber, red). The panel is frosted glass.
+In 1.x ([What 1.0 ships](#what-10-ships)). On by default. The icon is the mark's 16-pixel cut ([cyber-mark.md](cyber-mark.md#the-16-pixel-cut)) with a dot: lime when something needs the person, otherwise the status colour (green, amber, red). The panel is frosted glass.
 
 ```text
  ● hippo is working                  ( ● 2 need you )

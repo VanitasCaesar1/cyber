@@ -2,7 +2,7 @@
 //!
 //! hippo's web pages (the registry's static site and the documentation) share
 //! one stylesheet. This crate holds that stylesheet, the built-in themes, the
-//! hippo mark, the lists of custom properties, class names and page names that
+//! mark, the lists of custom properties, class names and page names that
 //! themes may rely on, and the checks that decide whether a piece of custom CSS
 //! is acceptable. It has no dependencies.
 //!
@@ -34,14 +34,16 @@ pub const AUTO_CSS: &str = concat!(
     "}\n"
 );
 
-/// The hippo mark as an SVG drawn in `currentColor`. Pages inline it with the
+/// The Cyber mark as an SVG drawn in `currentColor` (docs/designs/cyber-mark.md),
+/// from `brand/hippo-mark.svg`. Pages inline it with the
 /// class `hp-mark`.
 pub const MARK_SVG: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../brand/hippo-mark.svg"
 ));
 
-/// The page icon: the mark on ink blue, from `brand/hippo-icon.svg`.
+/// The page icon: the mark's 16-pixel cut on graphite, from
+/// `brand/hippo-icon.svg`.
 pub const ICON_SVG: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../brand/hippo-icon.svg"
@@ -56,7 +58,7 @@ pub fn mark_svg(class: &str) -> String {
         .replace('"', "&quot;")
         .replace('<', "&lt;");
     MARK_SVG.replacen(
-        " role=\"img\" aria-label=\"Hippo\"",
+        " role=\"img\" aria-label=\"Cyber\"",
         &format!(" class=\"{class}\" aria-hidden=\"true\""),
         1,
     )
@@ -1419,13 +1421,21 @@ mod tests {
         assert!(!svg.contains("aria-label"));
         assert!(svg.contains("currentColor"));
         assert!(mark_svg("a\" onload=\"x").contains("class=\"a&quot; onload=&quot;x\""));
-        assert!(MARK_SVG.contains("role=\"img\""));
+        assert!(MARK_SVG.contains(" role=\"img\" aria-label=\"Cyber\""));
     }
 
     #[test]
-    fn the_icon_is_the_app_icon() {
+    fn the_icon_is_the_page_icon() {
         assert!(ICON_SVG.starts_with("<svg"));
-        assert!(ICON_SVG.contains("#1E2A4A"));
+        assert!(ICON_SVG.contains("viewBox=\"0 0 16 16\""));
+        assert!(ICON_SVG.contains("fill=\"#141414\""));
+        assert!(ICON_SVG.contains("aria-label=\"Cyber\""));
+        assert!(ICON_SVG.contains("fill=\"#F4F4F4\""));
+        assert!(!ICON_SVG.contains("#1E2A4A"), "the old ink-blue icon");
+        assert!(
+            !ICON_SVG.contains("M2167") && !MARK_SVG.contains("M2167"),
+            "the hippo drawing"
+        );
     }
 
     #[test]

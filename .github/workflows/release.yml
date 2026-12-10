@@ -115,6 +115,16 @@ jobs:
             { echo "CFBundleIdentifier is not dev.hippo.app" >&2; exit 1; }
           [ -x "$out/Cyber.app/Contents/MacOS/hippo-app" ] ||
             { echo "the executable is not hippo-app" >&2; exit 1; }
+          # The icon (docs/designs/cyber-mark.md): named in Info.plist, present, and a real icns.
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$plist")" = Cyber ] ||
+            { echo "Info.plist does not name the icon Cyber" >&2; exit 1; }
+          icns="$out/Cyber.app/Contents/Resources/Cyber.icns"
+          [ "$(head -c 4 "$icns")" = icns ] || { echo "Contents/Resources/Cyber.icns is missing or not an icns" >&2; exit 1; }
+          iconutil -c iconset "$icns" -o "$out/check.iconset"
+          for f in icon_16x16 icon_32x32 icon_128x128 icon_256x256 icon_512x512 icon_512x512@2x; do
+            [ -s "$out/check.iconset/$f.png" ] || { echo "Cyber.icns has no $f" >&2; exit 1; }
+          done
+          rm -rf "$out/check.iconset"
           codesign --verify --strict "$out/Cyber.app"
           # The name must say what the signature is: -unsigned if and only if ad hoc.
           if codesign -dv "$out/Cyber.app" 2>&1 | grep -q 'Signature=adhoc'; then
