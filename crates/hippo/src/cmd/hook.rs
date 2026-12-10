@@ -34,7 +34,8 @@
 //! `workspace_roots` the workspace serves. `--agent opencode` and `dsh` are
 //! their plugins' start: the raw block, read-only, with no session record
 //! and no start claim, since the plugin is the only copy and asks once per
-//! start itself.
+//! start itself. OpenCode's plugin also asks at a prompt whose first line is
+//! a chip line, and gets the chip step alone ([`Run::opencode_prompt`]).
 //!
 //! A prompt passes over a sub-agent, resolves, and in a served workspace
 //! claims the prompt (a keyed hash of its text), then, as before, records
@@ -49,6 +50,14 @@
 //! leaves the chip; and a start with source `compact` or `resume` gets
 //! back the chip the session had. Without the folder, a prompt costs one
 //! `stat` and every output and log line is what it was.
+//!
+//! OpenCode (same design): `prompt --agent opencode` runs only the chip
+//! step, for a first line `chip: <name>`, with no default, no holdout and no
+//! prompt claim (the plugin is the only copy). It prints one JSON line,
+//! `{"chip": …, "notice": …}`, and writes a log line; any other prompt, or
+//! chips off, prints nothing and writes none. `session-start --agent
+//! opencode` appends the chip the session's state names, so a session
+//! continued in a new OpenCode process keeps it.
 //!
 //! The default chip (same design): while `chip_defaults` has an entry or
 //! `CYBER_CHIP` is set, the first prompt of a session with a real id (no
@@ -107,7 +116,8 @@ pub enum Command {
     /// UserPromptSubmit: on the first prompt, record it as the task and print
     /// the relevant notes and the linter counts
     Prompt {
-        /// The agent running the hook: claude-code, codex or gemini
+        /// The agent running the hook: claude-code, codex, gemini or
+        /// opencode (a chip line only)
         #[arg(long, value_enum, default_value_t)]
         agent: AgentArg,
     },
@@ -254,6 +264,9 @@ struct Draft {
     chip_out: Option<Printed>,
     /// The session's chip, saved once the run's output is printed.
     chip_state: Option<chips::State>,
+    /// Whether the run writes no log line: an OpenCode prompt with nothing
+    /// for the chip step, which costs the plugin nothing it can see.
+    unlogged: bool,
     run: HookRun,
 }
 
@@ -262,13 +275,17 @@ pub fn run(command: Command) -> ExitCode {
     if std::env::var_os(hippo_core::model::RUNNER_ENV).is_some_and(|v| !v.is_empty()) {
         return ExitCode::SUCCESS;
     }
-    // Only the start of OpenCode, dsh and Cursor goes through the hook.
-    if !command.is_start()
-        && matches!(
-            command.agent(),
-            AgentArg::Opencode | AgentArg::Dsh | AgentArg::Cursor
-        )
-    {
+    // Only the start of dsh and Cursor goes through the hook, and for
+    // OpenCode its start and a prompt (the chip step).
+    let only_start = match command.agent() {
+        AgentArg::Dsh | AgentArg::Cursor => true,
+        AgentArg::Opencode => !matches!(
+            command,
+            Command::SessionStart { .. } | Command::Prompt { .. }
+        ),
+        _ => false,
+    };
+    if only_start && !command.is_start() {
         return ExitCode::SUCCESS;
     }
     panic::set_hook(Box::new(|_| {}));
@@ -280,6 +297,7 @@ pub fn run(command: Command) -> ExitCode {
         claimed: false,
         chip_out: None,
         chip_state: None,
+        unlogged: false,
         run: HookRun::new(
             time::OffsetDateTime::now_utc(),
             RowAgent::from(command.agent()).as_str(),
@@ -330,6 +348,9 @@ fn finish(
     draft.run.outcome = outcome;
     draft.run.why = why;
     draft.run.ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
+    if draft.unlogged {
+        return;
+    }
     if let Some(home) = &draft.home {
         hook_log::append(home, &draft.run, draft.create_logs);
         if draft.sweep {
@@ -416,7 +437,10 @@ fn serve(command: &Command, d: &mut Draft) -> Result<Ending, HookError> {
         AgentArg::Codex => run.codex(command, Hooked::Codex, d),
         AgentArg::Gemini => run.codex(command, Hooked::Gemini, d),
         AgentArg::Cursor => run.cursor(d),
-        AgentArg::Opencode => run.plugin_start(RowAgent::OpenCode, d),
+        AgentArg::Opencode => match command {
+            Command::Prompt { .. } => run.opencode_prompt(d),
+            _ => run.plugin_start(RowAgent::OpenCode, d),
+        },
         AgentArg::Dsh => run.plugin_start(RowAgent::Dsh, d),
     }
 }
@@ -748,6 +772,9 @@ impl Hooked {
 #[derive(Clone, Copy)]
 enum Printer {
     Raw,
+    /// A plugin's raw block, which stays raw when a chip is added: the
+    /// plugin wraps it itself, and OpenCode limits no string's size.
+    Plain,
     Codex(&'static str),
     /// Claude Code's JSON for an event, used when a chip or a restore adds
     /// text: `additionalContext` for the model, and a miss line also as
@@ -769,7 +796,7 @@ impl Printer {
     fn limit(self) -> Option<usize> {
         match self {
             Printer::Raw | Printer::ClaudeJson(_) => Some(CLAUDE_CONTEXT_LIMIT),
-            Printer::Codex(_) => None,
+            Printer::Codex(_) | Printer::Plain => None,
         }
     }
 
@@ -777,7 +804,7 @@ impl Printer {
     /// the agent can show it.
     fn render(self, text: &str, notice: Option<&str>) -> String {
         match self {
-            Printer::Raw => text.to_owned(),
+            Printer::Raw | Printer::Plain => text.to_owned(),
             Printer::Codex(event) => codex_context(event, text),
             Printer::ClaudeJson(event) => claude_context(event, text, notice),
         }
@@ -902,8 +929,12 @@ impl Run<'_> {
                 if let Some(end) = start_claim(self.cfg, d)? {
                     return Ok(end);
                 }
-                let (printer, chip) =
-                    self.restore(d, Printer::Raw, &["compact", "resume"], "SessionStart");
+                let (printer, chip) = self.restore(
+                    d,
+                    Printer::Raw,
+                    Some(&["compact", "resume"]),
+                    "SessionStart",
+                );
                 let place = locate(self.cfg, self.dirs, folder, None)?;
                 d.run.scope = Some(LoggedScope { kind: place.kind() });
                 if !place.served() {
@@ -1071,7 +1102,7 @@ impl Run<'_> {
                 }
                 let printer = Printer::Codex("SessionStart");
                 // A resumed top-level session gets back its chip.
-                let (printer, chip) = self.restore(d, printer, &["resume"], "SessionStart");
+                let (printer, chip) = self.restore(d, printer, Some(&["resume"]), "SessionStart");
                 let place = locate(self.cfg, self.dirs, folder, None)?;
                 d.run.scope = Some(LoggedScope { kind: place.kind() });
                 if place.served() {
@@ -1112,7 +1143,7 @@ impl Run<'_> {
             return Ok(Ending::Empty);
         }
         let prompt = text(self.input, "prompt").unwrap_or_default();
-        let chip = match self.chip_step(prompt, &folder, agent, d)? {
+        let chip = match self.chip_step(prompt, &folder, agent, false, d)? {
             ChipStep::Stop(end) => return Ok(end),
             ChipStep::None => None,
             ChipStep::Chip(chip) => Some(chip),
@@ -1239,12 +1270,15 @@ impl Run<'_> {
     /// chip state and goes on only if there is none: a first prompt, which
     /// settles the state whatever it brings. Otherwise the prompt is
     /// claimed, then a chip, a refusal or a miss line is composed. The
-    /// session's state is saved only once the run prints.
+    /// session's state is saved only once the run prints. For `plugin`
+    /// (OpenCode's) there is no default, so no settling, and no claim: the
+    /// plugin is the only copy, and a retry must still get its chip.
     fn chip_step(
         &self,
         prompt: &str,
         folder: &Path,
         agent: Option<Hooked>,
+        plugin: bool,
         d: &mut Draft,
     ) -> Result<ChipStep, HookError> {
         let home = &self.cfg.home;
@@ -1252,13 +1286,22 @@ impl Run<'_> {
             return Ok(ChipStep::None);
         }
         let asked = chips::named_in(prompt);
-        let defaults = self.defaults();
+        let defaults = if plugin {
+            Defaults {
+                entries: Vec::new(),
+                env: None,
+            }
+        } else {
+            self.defaults()
+        };
         let settling = defaults.set() && d.run.id_source != IdSource::Generated;
         if asked.is_none() && (!settling || chips::State::load(home, &d.run.session).is_some()) {
             return Ok(ChipStep::None);
         }
-        if let Some(end) = self.prompt_claim(prompt, d)? {
-            return Ok(ChipStep::Stop(end));
+        if !plugin {
+            if let Some(end) = self.prompt_claim(prompt, d)? {
+                return Ok(ChipStep::Stop(end));
+            }
         }
         let before = chips::State::load(home, &d.run.session);
         let out = match (asked, before) {
@@ -1445,18 +1488,20 @@ impl Run<'_> {
     /// A default applies only at a session's real start (`startup` or
     /// `clear`), so a start with any other source (`resume`, `compact`, a
     /// fork, one this hippo doesn't know) that finds no state settles it as
-    /// `resumed` while a default is set. The path's printer for the run,
-    /// and the chip to add after its block.
+    /// `resumed` while a default is set. `sources` is none for a plugin's
+    /// start, which has no `source`: any start restores, since a plugin asks
+    /// once per process and a new process means the session continues. The
+    /// path's printer for the run, and the chip to add after its block.
     fn restore(
         &self,
         d: &mut Draft,
         printer: Printer,
-        sources: &[&str],
+        sources: Option<&[&str]>,
         event: &'static str,
     ) -> (Printer, Option<ChipOut>) {
         let home = &self.cfg.home;
         let source = d.run.source.as_deref();
-        let wanted = source.is_some_and(|source| sources.contains(&source));
+        let wanted = sources.is_none_or(|sources| source.is_some_and(|s| sources.contains(&s)));
         let continued = source.is_some_and(|source| !matches!(source, "startup" | "clear"));
         if !(wanted || continued) || is_subagent(self.input) || !chips::on(home) {
             return (printer, None);
@@ -1574,6 +1619,13 @@ impl Run<'_> {
         if self.excluded(agent, None) {
             return Ok(Ending::Skipped(Why::Excluded));
         }
+        // OpenCode's session gets back the chip its state names, after the
+        // block; dsh has no chips.
+        let (printer, chip) = if agent == RowAgent::OpenCode {
+            self.restore(d, Printer::Plain, None, "SessionStart")
+        } else {
+            (Printer::Raw, None)
+        };
         let folder = session_folder(self.input)?;
         // No start claim: these agents have only hippo's plugin, which asks
         // once per session start, and a retry within the claim's window (a
@@ -1589,7 +1641,43 @@ impl Run<'_> {
             d.run.rules = ids(&rules);
             text
         };
-        Ok(deliver(d, &text, raw))
+        Ok(start_output(printer, d, &text, chip.as_ref()))
+    }
+
+    /// OpenCode's prompt: the chip step alone, for a first line `chip:
+    /// <name>`. Nothing is printed or logged for any other prompt, with
+    /// chips off, or in a sub-agent (the plugin skips those itself); no
+    /// default, no holdout and no claim, since the plugin is the only copy.
+    /// It prints `{"chip": <the chip's bytes or null>, "notice": <a miss or
+    /// refusal line or null>}`. A session that already has the chip named
+    /// gets nothing, and its state is as it was.
+    fn opencode_prompt(&self, d: &mut Draft) -> Result<Ending, HookError> {
+        let prompt = text(self.input, "prompt").unwrap_or_default();
+        if is_subagent(self.input)
+            || chips::named_in(prompt).is_none()
+            || !chips::on(&self.cfg.home)
+        {
+            d.unlogged = true;
+            return Ok(Ending::Empty);
+        }
+        if self.excluded(RowAgent::OpenCode, None) {
+            return Ok(Ending::Skipped(Why::Excluded));
+        }
+        let folder = session_folder(self.input)?;
+        let chip = match self.chip_step(prompt, &folder, None, true, d)? {
+            ChipStep::Chip(chip) => chip,
+            ChipStep::None => return Ok(Ending::Empty),
+            ChipStep::Stop(end) => return Ok(end),
+        };
+        let out = format!(
+            "{}\n",
+            serde_json::json!({
+                "chip": chip.notice.is_none().then_some(&chip.text),
+                "notice": chip.notice,
+            })
+        );
+        d.run.bytes = chip.text.len();
+        Ok(Ending::Printed(out))
     }
 }
 
@@ -1748,6 +1836,7 @@ mod tests {
             claimed: false,
             chip_out: None,
             chip_state: None,
+            unlogged: false,
             run: HookRun::new(
                 time::OffsetDateTime::now_utc(),
                 "codex",
