@@ -19,7 +19,7 @@ const HIPPO = "M2167 3229"; // the start of the hippo's path
 const copies = {
   "brand/hippo-mark.svg": 1,
   "brand/share-card.html": 1,
-  "docs/site/landing.html": 4,
+  "docs/site/landing.html": 2,
   "docs/site/theme/index.hbs": 1,
   "docs/site/demo/demo.js": 1,
 };

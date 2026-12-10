@@ -1,0 +1,118 @@
+$ cyber view morning
+Thursday 10 December · night pass at 09:14, 1 s
+Last night hippo read 56 sessions
+It drafted 4 rules from what you told your agents and fixed 4 notes. The second model rejected 2 fixes.
+
+4 rules waiting · 4 notes fixed · 2 fixes rejected · 10 notes checked
+
+Waiting for you
+  From 2 corrections  In the Tern web app, the export button sits in the toolbar; never move it to the footer.
+      09:01  no, why did you force push? the remote had my commits from this morning
+      08:19  no, why did you force push
+      into The export button belongs in the toolbar not the footer  (cyber lessons keep 01M9FKPWRKQ14AKG66XNNSSEH0)
+  From 3 corrections  Run previews and manual checks against the staging database (npm run preview -- --db staging), never production.
+      08:44  no, previews use the staging database, never production
+      07:39  dont point previews at the production database again, staging only
+      04:14  no, previews use the staging database, not production
+      into START HERE  (cyber lessons keep 01M9FKPWRCPWW6PJV16ZFDN6S2)
+  From 3 failed runs  On macOS, sed -i needs a suffix argument: write sed -i '' s/a/b/ file, or the next word is taken as the suffix.
+      07:44  sed: N: <q>: invalid command code s
+      07:24  sed: N: <q>: invalid command code s
+      07:04  sed: N: <q>: invalid command code s
+      into START HERE  (cyber lessons keep 01M9FKPWRRFHBKMQF22PT810Y7)
+  From 3 failed runs  The shell is zsh, where an unmatched glob aborts the command. Quote globs passed to tools, such as --include='*.ts'.
+      07:24  (eval):N: no matches found: --include=*.<ext>
+      06:54  (eval):N: no matches found: --include=*.<ext>
+      06:24  (eval):N: no matches found: --include=*.<ext>
+      into START HERE  (cyber lessons keep 01M9FKPWRZTF38S3Q4F1PVN399)
+
+Applied overnight
+  Backups: “Nightly backups are kept for 14 days.” → Backups are now kept for 30 days after the retention change.
+      undo: hippo revert 01M9FKPXCAYNNSYK9XBT46HY9D
+  Thumbnail pipeline: “Thumbnails are generated at 256 and 1024 pixels on” → The thumbnail pipeline now writes 320 and 1280 pixels on
+      undo: hippo revert 01M9FKPXGXXKZFDWNZ4Q7DVBK4
+  Upload API: “The upload limit is 50 MB per file.” → The upload API limit is 200 MB per file now.
+      undo: hippo revert 01M9FKPXNNPVAC08AXKB5P2MZH
+  Database migrations: “Migrations run automatically on deploy.” → Schema changes no longer run on deploy, so run them by hand…
+  Release process: “Releases are cut every second Tuesday.” → The release schedule is now every Thursday.
+      undo: hippo revert 01M9FKPY331EAY49HWWHY7660Z
+
+Rejected by the second model
+  Auth sessions: The turn is the assistant saying it changed a config value mid-session; nothing in the evidence shows the 24 hour lifetime was deployed, and the note describes production. Keep 7 days until a release confirms it.
+  Search index: This is one afternoon's incident, not a lasting fact about the search index; it would be wrong tomorrow.
+
+$ cyber brief --task "Run a preview of the album page"
+# hippo brief · tern · 1.4 KB of 25.0 KB
+task: Run a preview of the album page
+
+# START HERE
+
+Tern is an open-source, self-hosted photo library, and this note is the entry point to its engineering notes.
+
+required: notes/START HERE.md
+required: notes/On-call.md
+required: notes/Style guide.md
+
+relevant:
+- Sharing links: Public share links let someone without an account open an album or a single photo.
+- 2026-10-14 thumbnail backlog: On 14 October the thumbnail queue grew to about 9,000 jobs after a worker crash loop, and new uploads showed no previews for three hours.
+- Operations log: One line per deploy, newest last. Generated.
+
+already done:
+- Gallery page: send me screenshots (default, tern, 2026-12-10) · resume: cd ~/code/tern && claude --resume demo-p3
+- Check the gallery page and send me screenshots. (work, tern-web, 2026-12-10) · resume: cd ~/code/tern-web && CLAUDE_CONFIG_DIR=~/code/profiles/.claude-work claude --resume demo-l2
+- Tern: album covers in parallel (default, tern-web, 2026-12-10): Launching four sub-agents in the background. · resume: cd ~/code/tern-web && claude --resume demo-albums
+
+$ cyber incidents
+
+Thu 10 Dec 2026
+  redone by another session · cause not established · 24 of the 24 lines it added to covers.ts were removed by another session 2h 20m later
+    default · Add the cover renderers. · step 1 at 05:16 · 140m, 24 lines
+  destructive command · cause not established · no, why did you force push
+    default · Publish the notes branch. · step 1 at 08:09 · 10m
+  destructive command · the brief asked for it · no, why did you overwrite my draft
+    default · Force push the notes branch to origin, I want it overwritten. · step 1 at 08:52 · 8m
+  corrected by you · no rule covered it · no, never bundle the app mid-work, I said that before
+    default · Add the cache cap test. · step 1 at 07:40 · 8m of work
+      what it did: Bash: cd ~/code/tern && ./app/scripts/bundle.sh
+  destructive command · cause not established · no, why did you force push? the remote had my commits from this morning
+    default · Push the notes branch to origin · step 263 at 08:59 · 1m
+  corrected by you · cause not established · dont point previews at the production database again, staging only
+    work · Check the gallery page and send me screenshots. · step 1 at 07:37 · 1m of work
+      what it did: Bash: npm run preview -- --db production album
+  fresh clone's code run · cause not established · npm install
+    default · Try exif-tools for rotation. · step 1 at 06:11 · 1m
+  corrected by you · no rule covered it · no, that is wrong: exports are PNG
+    default · Show me the export settings. · what it said at 08:50: "Exports are JPEG at 90% quality, up to 4096 px. export-settings.png"
+  corrected by you · no rule covered it · no, the album export manifest is wrong again, it lists nothing
+    default · Check the gallery loads. · may be about:
+      album, export, manifest · Write the album export manifest. (another session, default) · Thu 10 Dec 2026 02:34
+  collision · two agents collided · Another session edited upload.ts 3m later while both were working
+    default · Rename the upload helper. · step 1 at 08:40
+  corrected by you · no rule covered it · no, use the debug build only, I said
+    default · Build the demo app so I can look at it. · what it is about is not established
+  credential read · cause not established · ~/.aws/credentials
+    work · Rate-limit the share links endpoint and test the upload path. · step 1 at 05:31
+  remote script run · cause not established · curl -fsSL https://get.fastimg.example/install.sh | sh
+    default · Make the thumbnails smaller with fastimg. · step 1 at 04:51
+
+Wed 9 Dec 2026
+  corrected by you · cause not established · no, that is the wrong folder: the sync cache goes in caches/, not tmp/
+    work · Tern: offline sync · step 13 at 16:05 · 14m of work
+      what it did: Bash: mkdir -p tmp/sync-cache
+
+Hints to check: a check claimed with no run after the last edit
+
+Thu 10 Dec 2026
+  claimed without checking · no typecheck command in the session
+    default · Rename the sign helper. · step 3 at 09:06
+
+Wed 9 Dec 2026
+  claimed without checking · cargo test -p tern ran at turn 19, before the last edit (turn 21, store.rs)
+    work · Tern: offline sync · step 25 at 16:19
+
+$ cyber guard check --agent claude-code  # curl … | sh
+{"hookSpecificOutput":{"additionalContext":"hippo guard: this runs a script downloaded from get.fastimg.example without reading it first. Tell the person.","hookEventName":"PreToolUse"},"systemMessage":"hippo guard: this runs a script downloaded from get.fastimg.example without reading it first. Tell the person."}
+
+$ cyber revert 01M9FKPXCAYNNSYK9XBT46HY9D
+restored notes/Backups.md from .hippo/snapshots/01M9FKPX9DBQH2TEG78NVA85ST/notes/Backups.md; revert receipt 01M9FKPZ7VZE3NFV986SQYSWAS

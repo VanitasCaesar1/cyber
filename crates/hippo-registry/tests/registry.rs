@@ -548,9 +548,9 @@ fn the_landing_page_is_the_index_and_links_inside_the_site() {
     let (repo, out) = site_repo();
     let landing = fs::read_to_string(out.join("index.html")).unwrap();
     // The landing file is a whole page, so it is copied as it is.
-    assert!(landing.contains("<title>hippo: one brain, many agents</title>"));
+    assert!(landing.contains("<title>Cyber: say it twice, never again</title>"));
     assert!(landing.contains(
-        "<h1><span class=\"h1a\">One brain,</span> <span class=\"h1b\">many agents</span></h1>"
+        "<h1 id=\"hero-h\"><span class=\"l1\">Say it twice.</span> <span class=\"l2\">Never again.</span></h1>"
     ));
     // The card is the page's share image.
     assert!(landing.contains("assets/card-site.png\""));
@@ -579,17 +579,14 @@ fn no_page_runs_script_or_reaches_another_host() {
     assert_eq!(all.len(), 5);
     for (path, html) in &all {
         let mut lower = html.to_ascii_lowercase();
-        // The landing page runs two scripts of its own, glass.js and
-        // landing.js, from the site itself; its CSP allows that and nothing else.
+        // The landing page runs one script of its own, landing.js, deferred,
+        // from the site itself; its CSP allows that and nothing else.
         if path.ends_with("index.html") {
-            for own in [
-                "<script src=\"glass.js\" defer></script>",
-                "<script src=\"landing.js\" defer></script>",
-            ] {
-                assert_eq!(lower.matches(own).count(), 1, "{path}: {own}");
-                lower = lower.replace(own, "");
-            }
+            let own = "<script src=\"landing.js\" defer></script>";
+            assert_eq!(lower.matches(own).count(), 1, "{path}: {own}");
+            lower = lower.replace(own, "");
             assert!(lower.contains("script-src 'self'"), "{path}");
+            assert!(lower.contains("style-src 'self';"), "{path}");
         }
         assert!(!lower.contains("<script"), "{path}");
         assert!(!lower.contains("javascript:"), "{path}");
