@@ -308,6 +308,16 @@ pub struct TurnMark {
     pub call: bool,
 }
 
+/// A chip an agent loaded by asking for it ([`Index::chip_asks`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChipAsk {
+    /// The session's id, as the hook log writes it.
+    pub session: String,
+    pub at: OffsetDateTime,
+    /// The chip's name, lower-cased.
+    pub name: String,
+}
+
 /// A transcript whose latest parse failed, as [`Index::record_failure`]
 /// recorded it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1238,6 +1248,48 @@ impl Index {
         let max = i64::try_from(max_chars).unwrap_or(i64::MAX);
         let rows = stmt.query_map(params![format_ts(since)?, max], session_turn_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The chips agents loaded by asking in `[since, until]`: a `hippo_chip`
+    /// call (as an agent names a tool: `hippo_chip`, or `mcp__hippo__hippo_chip`
+    /// in Claude Code) or a `hippo chip show <name>` shell command, whose
+    /// result starts `hippo chip: ` (a miss starts `hippo: ` and is not an
+    /// ask). By session, then time (`docs/designs/chips.md`, "Asking for a
+    /// chip").
+    ///
+    /// One query finds the sessions with a tool turn that has the word
+    /// `chip` in the window (with the full-text prefilter when the tokenizer
+    /// is hippo's, else a scan); each is then read once, so a call is paired
+    /// with its result as the x-ray pairs them.
+    pub fn chip_asks(&self, since: OffsetDateTime, until: OffsetDateTime) -> Result<Vec<ChipAsk>> {
+        use time::format_description::well_known::Rfc3339;
+        let sql = if self.turns_tokenizer_is_ours()? {
+            "SELECT DISTINCT session_id FROM turns WHERE turns MATCH 'text: chip' AND role = 'tool' AND ts >= ?1 AND ts <= ?2 ORDER BY session_id"
+        } else {
+            "SELECT DISTINCT session_id FROM turns WHERE role = 'tool' AND ts >= ?1 AND ts <= ?2 AND text LIKE '%chip%' ORDER BY session_id"
+        };
+        let mut stmt = self.conn.prepare_cached(sql)?;
+        let sessions: Vec<String> = stmt
+            .query_map(params![format_ts(since)?, format_ts(until)?], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut out = Vec::new();
+        for session in sessions {
+            let turns = self.turns_for_session(&session)?;
+            for (i, name) in crate::xray::shell::chip_asks(&turns) {
+                let Ok(at) = OffsetDateTime::parse(&turns[i].ts, &Rfc3339) else {
+                    continue;
+                };
+                if at >= since && at <= until {
+                    out.push(ChipAsk {
+                        session: session.clone(),
+                        at,
+                        name,
+                    });
+                }
+            }
+        }
+        out.sort_by(|a, b| (&a.session, a.at).cmp(&(&b.session, b.at)));
+        Ok(out)
     }
 
     /// Whether `turns` was created with the tokenizer in [`DDL`], the one

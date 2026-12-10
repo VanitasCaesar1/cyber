@@ -4,8 +4,9 @@
 //! What the prompt hook, `hippo chip` and the `hippo_chip` MCP tool share:
 //! the name rule, the first-line rule, reading a chip with its misses and
 //! their lines, listing the folder, and the chip a session had
-//! (`hook-state/chips/<id>.json`). Nothing here writes a chip; the folder
-//! existing is what turns chips on ([`on`]).
+//! (`hook-state/chips/<id>.json`). The folder existing is what turns chips
+//! on ([`on`]). Nothing here writes a chip but [`write`] and [`undo`],
+//! which take the person's confirmation (`edit.rs`).
 
 use std::fs;
 use std::io::{self, Read};
@@ -19,6 +20,18 @@ use crate::error::{Error, Result};
 use crate::hook_log::IdSource;
 use crate::scorecard::Arm;
 use crate::util::write_atomic_relaxed;
+
+mod count;
+mod diff;
+mod edit;
+
+pub use count::{session_chip, stats, How, SessionChip, Stats};
+pub use diff::{unified as unified_diff, Diff};
+pub use edit::{
+    check_name, check_on, check_text, digest, read_for_edit, read_source, undo, undo_dir,
+    undo_record, write, Editable, Expected, Undo, UndoStatus, UndoView, Undone, WriteError,
+    Written, EDIT_MAX,
+};
 
 /// The most bytes a chip may hold.
 pub const CAP: u64 = 9_000;
@@ -249,7 +262,7 @@ pub fn refusal_line(had: &str, asked: &str) -> String {
 
 /// `n` in groups of three digits, as the miss lines write byte counts:
 /// `11 204`.
-fn grouped(n: u64) -> String {
+pub fn grouped(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
@@ -607,6 +620,7 @@ pub fn default_for(
 /// folders and dotfiles (an atomic write's `.<name>.tmp`). Errors are
 /// ignored: this runs inside a hook.
 pub fn sweep(home: &Path, now: SystemTime) {
+    edit::sweep_writes(home, now);
     let Ok(entries) = fs::read_dir(state_dir(home)) else {
         return;
     };

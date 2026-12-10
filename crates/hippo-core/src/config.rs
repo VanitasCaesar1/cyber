@@ -25,9 +25,9 @@ const WORKSPACE_TEMPLATE: &str = include_str!("../templates/hippo.toml");
 ///
 /// If `HIPPO_HOME` is unset and there is no home directory.
 pub fn home() -> PathBuf {
-    match std::env::var_os("HIPPO_HOME") {
-        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
-        _ => require_user_home().join(".hippo"),
+    match crate::names::home_override() {
+        Some(dir) => PathBuf::from(dir),
+        None => require_user_home().join(".hippo"),
     }
 }
 

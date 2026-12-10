@@ -29,7 +29,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`view`](#hippo-view) | The night's Morning, Brain and Guard, as text or JSON |
 | [`resume`](#hippo-resume) | Print the command that resumes a session, with a short handoff |
 | [`brief`](#hippo-brief) | The start block for a new agent on a task |
-| [`chip`](#hippo-chip) | List your chips, or show one |
+| [`chip`](#hippo-chip) | List your chips, show one, or write or undo one |
 
 **Notes and dreaming**
 
@@ -38,7 +38,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`context`](#hippo-context) | Print the context block |
 | [`dream`](#hippo-dream) | Run the dreaming passes once |
 | [`lessons`](#hippo-lessons) | Corrections and repeated failures proposed as rules |
-| [`stats`](#hippo-stats) | How often you repeat a rule you already gave |
+| [`stats`](#hippo-stats) | How often you repeat a rule you already gave; which chips sessions had |
 | [`review`](#hippo-review) | Mark applied dreaming changes as read and right |
 | [`revert`](#hippo-revert) | Undo an applied change |
 | [`eval`](#hippo-eval) | Measure on an eval set |
@@ -161,6 +161,8 @@ hippo xray unrequire <note> [--yes]
 
 Shows what context a session was given and used, what it searched for, and the evidence for its claims. `<session>` is a full id or a unique prefix, as `hippo fleet` prints it.
 
+The line after the session's title says which [chip](#hippo-chip) it had and how it came, for example `chip: craft (named)`: `named` (the first line of a prompt named it), `default`, `asked` (the agent called `hippo_chip` or ran `hippo chip show`) or `restored`; a chip that was only held out by the Scorecard's holdout says `held-out`. A session with none says `chip: not recorded`. It is the first chip the session received, read from the hook log, the index (asks, so it lags a session by up to one ingest) and the session's chip state. `--json` has a `chip` object, `{"name", "via"}`, only when there is one.
+
 | Flag | Meaning |
 |---|---|
 | `--fleet` | The fleet's use of its context over the last days, with tips to tune it. |
@@ -195,13 +197,23 @@ The start block for a new agent on a task: required and relevant notes, past ses
 ```text
 hippo chip list [--json]
 hippo chip show <name>
+hippo chip write <name> --from <file>
+hippo chip undo <name>
 ```
 
-Your [chips](concepts.md#chips): instructions for one kind of work, one Markdown file each in `$HIPPO_HOME/chips/`. Neither command needs hippo to be set up, and neither writes anything.
+Your [chips](concepts.md#chips): instructions for one kind of work, one Markdown file each in `$HIPPO_HOME/chips/`. `list` and `show` need hippo to be set up no more than a folder, and write nothing; `write` and `undo` are for you, at a terminal ([below](#writing-and-undoing-a-chip)).
 
 `chip list` prints one line per chip, sorted by name: the name, a tab, and its first `# ` heading (nothing after the name when it has none). A file that can't be loaded is listed with why instead: `over cap (<n> bytes)`, `unreadable (<why>)` or `bad name`. Only files ending in `.md` count; dotfiles and folders are passed over. With no chips folder it prints `hippo: chips are off; create <path> to turn them on.` `--json` prints an array of `{"name", "heading", "bytes", "problem"}`, where `problem` is `over-cap`, `unreadable`, `bad-name` or null; with no folder it prints `[]`.
 
 `chip show <name>` prints the chip under a one-line header, `hippo chip: <name>`, then a blank line, then the file as written. When the chip can't be loaded it prints one line saying why and how to fix it. It exits 0 either way: the line is the answer, so an agent's shell tool reads it instead of reporting a failure. The `hippo_chip` [MCP tool](mcp.md) returns the same text.
+
+### Writing and undoing a chip
+
+`chip write <name> --from <file>` makes the chip, or replaces it, with the text of `<file>`; `chip undo <name>` puts back what the last `chip write` replaced. Both are for you: they refuse when an agent's marker is set (`CLAUDECODE`, Codex's, OpenCode's and the others) or when stdin or stdout is not a terminal, before they read or show anything. That is why the text comes from a file and not from stdin: stdin is the terminal the question is asked on.
+
+`write` reads the file once and the current chip once, prints a unified diff of the chip on disk against the new text with every control and direction character escaped (`\u{1b}`, never sent to your terminal raw), a summary line (`craft: 6 412 -> 7 020 bytes of 9 000, 14 lines changed.`, or `new chip craft: 7 020 bytes of 9 000.`), and asks `Write chip craft? [y/N]`. Only `y` goes on, and it writes the bytes it showed. It refuses, and writes nothing, when: the chips folder doesn't exist (it never creates one: that stays your decision), the name isn't a chip name, the file isn't a regular file (a symbolic link or a FIFO is refused, not followed) or is over 9 000 bytes, the text isn't UTF-8, is empty or holds a control or direction character (tabs, line feeds and CRLF are fine), the text is what the chip already holds, another `hippo chip` is writing the same chip (it tries for 5 seconds), or the chip changed since it was read. A chip another editor left over the cap, up to 64 KiB, can be replaced this way; that save can't be undone, and the question says so first.
+
+`undo` shows a diff of the chip on disk against the saved copy and asks `Put back chip craft as it was before hippo chip write on 10 Dec 2026 at 14:02 UTC? [y/N]`, or, when that write created the chip, `Delete chip craft, which hippo chip write created on 10 Dec 2026 at 14:02 UTC? [y/N]`. One level per chip, kept in `$HIPPO_HOME/chips-undo/` for 90 days. It refuses when the chip was edited after the write (it never throws away a later edit), when the saved copy isn't one `chip write` made, or when it changed since you were asked. Both commands exit 1 on a refusal or a `n`. Each write and undo adds one line, with sizes and hashes and no text, to `$HIPPO_HOME/logs/person-<yyyy-mm>.jsonl`.
 
 ## hippo init
 
@@ -755,11 +767,28 @@ Corrections and repeated failures, proposed as rules. With no subcommand it list
 
 ```text
 hippo stats repeats [--weeks <n>] [--json]
+hippo stats chips [--days <n>] [--json]
 ```
 
 How often you repeat a rule you already gave your agents, by ISO week (UTC): the sessions you typed in (top-level, started by you, with at least one turn you typed), your corrections, the repeats, and both per 100 sessions. A repeat is a session in which you corrected something you had already corrected in an earlier session (or that a memory you turned on already said), counted once per rule and session. Then each repeat of the last 30 days by cause: not learned (no rule drafted, or it was declined or dismissed), pending (a rule waited for you), learned but not delivered (the rule was kept and the session was not given it), delivered and ignored.
 
 Every week is computed from today's groups, so past weeks change when grouping gets better. Weeks before the groups reach back are left out until you run [`hippo lessons backfill`](#hippo-lessons). `--weeks` is 1 to 104 (default 12); `--json` prints the same counts and no quotes. It is a number to check hippo by on your own history, not a claim.
+
+### hippo stats chips
+
+Counts the [chips](#hippo-chip) sessions had over the last `--days` (1 to 91, default 7), read-only. A session's chip is the first one it received, by any of the ways, so each session counts once. The text prints one number per line, chips sorted by sessions; `--json` prints these fields:
+
+| Field | Meaning |
+|---|---|
+| `since`, `until` | The window, RFC 3339 UTC. |
+| `sessions` | Sessions per chip, `{"<chip>": n}`; `sessions_total` is their sum. |
+| `asked` | Chips loaded by asking (`hippo_chip` or `hippo chip show`), one per call that returned a chip; a miss isn't a load. |
+| `stacked` | Sessions that asked for one chip and were named a different one. |
+| `re_asked` | Sessions that asked for the chip they already had after a compaction or resume. |
+| `refused_sessions` | Sessions with at least one refusal (a prompt named a second chip). |
+| `refused`, `over_cap`, `unreadable`, `no_such_chip` | Misses, counted per hook-log line. |
+
+Hook-log lines give the named, default and restored chips and the misses; asks come from the session index, so run `hippo ingest` first and expect counts to lag a session by up to one ingest. The hook log is kept for 105 weeks, the chip state for 90 days.
 
 ## hippo review
 

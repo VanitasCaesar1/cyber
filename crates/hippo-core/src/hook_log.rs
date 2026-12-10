@@ -627,7 +627,7 @@ pub fn claim(home: &Path, session: &str, of: ClaimOf, now: SystemTime) -> io::Re
 }
 
 /// How long ago `t` was, if it was.
-fn age(now: SystemTime, t: SystemTime) -> Option<Duration> {
+pub(crate) fn age(now: SystemTime, t: SystemTime) -> Option<Duration> {
     now.duration_since(t).ok()
 }
 
@@ -636,7 +636,7 @@ fn modified(path: &Path) -> Option<SystemTime> {
 }
 
 /// The first moment after `(year, month)`, in UTC.
-fn month_end(year: i32, month: u8) -> Option<SystemTime> {
+pub(crate) fn month_end(year: i32, month: u8) -> Option<SystemTime> {
     let (y, m) = if month == 12 {
         (year + 1, 1)
     } else {
@@ -655,6 +655,7 @@ fn month_end(year: i32, month: u8) -> Option<SystemTime> {
 pub fn sweep(home: &Path, now: SystemTime) {
     crate::context::topic::sweep(home, now);
     crate::chips::sweep(home, now);
+    crate::person_log::sweep(home, now);
     sweep_claims(&claims_dir(home), now);
     crate::guard::prune_counts(home);
     for ((y, m), path) in months(home) {

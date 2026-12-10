@@ -116,7 +116,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
     };
     let index = Index::open(&config.home, false)?;
     let id = super::resolve_session(&index, &id)?;
-    let x = xray::of(ws.as_ref(), &index, &id)?;
+    let x = xray::of(&config.home, ws.as_ref(), &index, &id)?;
     if args.json {
         println!("{}", serde_json::to_string_pretty(&x)?);
         return Ok(ExitCode::SUCCESS);
@@ -128,6 +128,10 @@ pub fn run(args: Args) -> Result<ExitCode> {
         .and_then(|f| f.title.or(f.asked))
         .unwrap_or_else(|| id.clone());
     println!("{}  ({id})", cut(&title, 80));
+    match &x.chip {
+        Some(c) => println!("chip: {} ({})", c.name, c.via.as_str()),
+        None => println!("chip: not recorded"),
+    }
     match x.block {
         Source::NotRecorded => {
             println!("\nINJECTED AT START  not recorded: this session's context block was not kept")
