@@ -18,17 +18,17 @@ use crate::packs;
 const CONFIG_TEMPLATE: &str = include_str!("../templates/config.toml");
 const WORKSPACE_TEMPLATE: &str = include_str!("../templates/hippo.toml");
 
-/// hippo's machine directory: `$HIPPO_HOME` if set and not empty, else
-/// `~/.hippo`.
+/// hippo's machine directory, by the home rule ([`crate::names::home`]):
+/// `$CYBER_HOME`, else `$HIPPO_HOME`, else `~/.hippo` if it is set up, else
+/// `~/.cyber`.
 ///
 /// # Panics
 ///
-/// If `HIPPO_HOME` is unset and there is no home directory.
+/// If neither variable is set and there is no home directory.
 pub fn home() -> PathBuf {
-    match crate::names::home_override() {
-        Some(dir) => PathBuf::from(dir),
-        None => require_user_home().join(".hippo"),
-    }
+    crate::names::home_choice_from_env(user_home().as_deref())
+        .expect("cannot find the home directory; set HOME")
+        .path
 }
 
 /// `$HIPPO_HOME/config.toml`. Missing keys take the Records defaults.
@@ -1710,12 +1710,17 @@ mod tests {
             "workspace = \"~/notes\"\ntranscript_roots = [\"~/.codex/sessions\", \"/var/t\"]\n";
         fs::write(dir.path().join("config.toml"), text).unwrap();
         let previous = std::env::var_os("HIPPO_HOME");
+        let cyber = std::env::var_os("CYBER_HOME");
+        std::env::remove_var("CYBER_HOME");
         std::env::set_var("HIPPO_HOME", dir.path());
         let found = home();
         let loaded = Config::load();
         match previous {
             Some(value) => std::env::set_var("HIPPO_HOME", value),
             None => std::env::remove_var("HIPPO_HOME"),
+        }
+        if let Some(value) = cyber {
+            std::env::set_var("CYBER_HOME", value);
         }
 
         assert_eq!(found, dir.path());

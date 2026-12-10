@@ -45,7 +45,9 @@ mod all;
 mod copies;
 mod gaps;
 pub use all::*;
-pub use copies::{project_copies, remove_copies, remove_project_copies, CopyReport, SCAN_LIMIT};
+pub use copies::{
+    pin_overridden, project_copies, remove_copies, remove_project_copies, CopyReport, SCAN_LIMIT,
+};
 pub use gaps::*;
 
 /// Each hook event and the `hippo hook` subcommand it runs.

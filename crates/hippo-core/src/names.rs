@@ -6,12 +6,14 @@
 //! "is this hippo?" asks this module, and none compares with a quoted name:
 //! `tests/names_in_one_place.rs` fails on any that does.
 //!
-//! What this module does not decide: the home folder's rule (the design's
-//! R2), and what hippo writes. Agent-facing text and the commands written
-//! into settings say `hippo` through 1.x.
+//! It also owns the home rule ([`home`]): which folder is hippo's home, the
+//! same answer in every place that asks. What this module does not decide
+//! is what hippo writes: agent-facing text and the commands written into
+//! settings say `hippo` through 1.x.
 
 use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 /// The names of the program, the first the one hippo writes.
 pub const PROGRAMS: [&str; 2] = ["hippo", "cyber"];
@@ -39,6 +41,16 @@ pub fn is_program_path(path: &str) -> bool {
         .file_name()
         .and_then(OsStr::to_str)
         .is_some_and(is_program)
+}
+
+/// Whether the file name of `path` is the second name, `cyber`: what 1.0
+/// never writes into an agent's settings, and `doctor` lists
+/// (`rename.md`, Rollback, step 1).
+pub fn is_second_program_path(path: &str) -> bool {
+    Path::new(path)
+        .file_name()
+        .and_then(OsStr::to_str)
+        .is_some_and(|base| base == PROGRAMS[1])
 }
 
 /// Whether `text` names hippo anywhere, in a word or inside one
@@ -102,11 +114,172 @@ pub fn is_home_dir(dir: &str) -> bool {
     HOME_DIRS.contains(&dir)
 }
 
-/// The value of the variable that names the home, when it is set and not
-/// empty. The one place a home variable is read; the design's R2 replaces
-/// the body with the rule over [`HOME_VARS`].
+/// The value of the variable that names the home, when one is set and not
+/// empty: `CYBER_HOME`, else `HIPPO_HOME` (steps 1 and 2 of [`home`]). The
+/// one place a home variable is read.
 pub fn home_override() -> Option<OsString> {
-    std::env::var_os("HIPPO_HOME").filter(|dir| !dir.is_empty())
+    let (cyber, hippo) = home_vars();
+    cyber.or(hippo)
+}
+
+/// The two home variables as set, `CYBER_HOME` then `HIPPO_HOME`, each
+/// `None` when unset or empty.
+pub fn home_vars() -> (Option<OsString>, Option<OsString>) {
+    let read = |name: &str| std::env::var_os(name).filter(|dir| !dir.is_empty());
+    (read(HOME_VARS[0]), read(HOME_VARS[1]))
+}
+
+/// What chose the home (design, The home).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HomeRule {
+    /// `CYBER_HOME` is set.
+    CyberHome,
+    /// `HIPPO_HOME` is set, and `CYBER_HOME` is not.
+    HippoHome,
+    /// Neither is set, and `~/.hippo` is set up: an upgrader keeps it.
+    SetUpHippo,
+    /// Neither is set and `~/.hippo` is not set up: a new install.
+    NewInstall,
+}
+
+/// The chosen home and the rule that chose it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HomeChoice {
+    pub path: PathBuf,
+    pub rule: HomeRule,
+}
+
+/// Whether `dir` is a *set up* home (design, Terms): it holds `config.toml`,
+/// or the person's own guard rules, `guard/machine.toml`. `index.sqlite`, a
+/// guard check's `guard/compiled.json` and `accepted/`, chips and an empty
+/// folder do not count, so nothing but a person's own setup moves a home.
+/// At most two `stat` calls.
+pub fn is_set_up(dir: &Path) -> bool {
+    dir.join("config.toml").is_file() || dir.join("guard").join("machine.toml").is_file()
+}
+
+/// The home rule, with its reason. `cyber_home` and `hippo_home` are the
+/// variables' values (an empty one counts as unset), `user_home` the
+/// person's home folder.
+///
+/// 1.  `CYBER_HOME`.
+/// 2.  Otherwise `HIPPO_HOME`.
+/// 3.  Otherwise `~/.hippo`, if it is [set up](is_set_up).
+/// 4.  Otherwise `~/.cyber`.
+///
+/// `None` only when neither variable is set and there is no `user_home`.
+pub fn home_choice(
+    cyber_home: Option<&OsStr>,
+    hippo_home: Option<&OsStr>,
+    user_home: Option<&Path>,
+) -> Option<HomeChoice> {
+    let set = |v: Option<&OsStr>| v.filter(|dir| !dir.is_empty()).map(PathBuf::from);
+    if let Some(path) = set(cyber_home) {
+        return Some(HomeChoice {
+            path,
+            rule: HomeRule::CyberHome,
+        });
+    }
+    if let Some(path) = set(hippo_home) {
+        return Some(HomeChoice {
+            path,
+            rule: HomeRule::HippoHome,
+        });
+    }
+    let user_home = user_home?;
+    let old = user_home.join(HOME_DIRS[0]);
+    Some(if is_set_up(&old) {
+        HomeChoice {
+            path: old,
+            rule: HomeRule::SetUpHippo,
+        }
+    } else {
+        HomeChoice {
+            path: user_home.join(HOME_DIRS[1]),
+            rule: HomeRule::NewInstall,
+        }
+    })
+}
+
+/// [`home_choice`]'s folder.
+pub fn home(
+    cyber_home: Option<&OsStr>,
+    hippo_home: Option<&OsStr>,
+    user_home: Option<&Path>,
+) -> Option<PathBuf> {
+    home_choice(cyber_home, hippo_home, user_home).map(|c| c.path)
+}
+
+/// The home this process finds: the rule over the real variables.
+pub fn home_choice_from_env(user_home: Option<&Path>) -> Option<HomeChoice> {
+    let (cyber, hippo) = home_vars();
+    home_choice(cyber.as_deref(), hippo.as_deref(), user_home)
+}
+
+/// What the home rule leaves for a person to look at (design, The home, "the
+/// cases that remain"). `doctor` prints each; hooks print none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HomeWarning {
+    /// `~/.hippo` and `~/.cyber` are each set up, and are not one folder.
+    BothSetUp { hippo: PathBuf, cyber: PathBuf },
+    /// One of the two folders is not the home and is not empty: what it
+    /// holds (chips, notes) is not read.
+    UnusedNotEmpty { folder: PathBuf },
+    /// Both variables are set, to different folders. `CYBER_HOME` wins.
+    VarsDiffer { cyber: PathBuf, hippo: PathBuf },
+}
+
+/// The warnings for `used`, the home the rule chose. Reads the two folders
+/// under `user_home`, and nothing else.
+pub fn home_warnings(
+    cyber_home: Option<&OsStr>,
+    hippo_home: Option<&OsStr>,
+    user_home: Option<&Path>,
+    used: &Path,
+) -> Vec<HomeWarning> {
+    let mut out = Vec::new();
+    let set = |v: Option<&OsStr>| v.filter(|dir| !dir.is_empty()).map(PathBuf::from);
+    if let (Some(cyber), Some(hippo)) = (set(cyber_home), set(hippo_home)) {
+        if !same_folder(&cyber, &hippo) {
+            out.push(HomeWarning::VarsDiffer { cyber, hippo });
+        }
+    }
+    let Some(user_home) = user_home else {
+        return out;
+    };
+    let hippo = user_home.join(HOME_DIRS[0]);
+    let cyber = user_home.join(HOME_DIRS[1]);
+    if same_folder(&hippo, &cyber) {
+        return out;
+    }
+    let both = is_set_up(&hippo) && is_set_up(&cyber);
+    if both {
+        out.push(HomeWarning::BothSetUp {
+            hippo: hippo.clone(),
+            cyber: cyber.clone(),
+        });
+    }
+    for folder in [hippo, cyber] {
+        if !both && !same_folder(&folder, used) && has_entries(&folder) {
+            out.push(HomeWarning::UnusedNotEmpty { folder });
+        }
+    }
+    out
+}
+
+/// The same folder: by canonical path when both resolve, else as given. A
+/// link to a folder and the folder are one (`~/.hippo` linked to
+/// `~/.cyber`, the new-install rollback's state).
+fn same_folder(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => a == b,
+    }
+}
+
+/// Whether `dir` is a folder with anything in it.
+fn has_entries(dir: &Path) -> bool {
+    fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_some())
 }
 
 /// The name this process was run under, for messages that say how to run

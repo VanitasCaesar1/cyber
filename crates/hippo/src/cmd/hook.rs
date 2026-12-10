@@ -408,12 +408,9 @@ fn serve(command: &Command, d: &mut Draft) -> Result<Ending, HookError> {
     }
 }
 
-/// `$HIPPO_HOME` when set and not empty, else `~/.hippo`.
+/// The home by the rule (`names::home`), for the hook's own `$HOME`.
 fn hippo_home(dirs: &AgentDirs) -> Option<PathBuf> {
-    match hippo_core::names::home_override() {
-        Some(dir) => Some(PathBuf::from(dir)),
-        None => dirs.user_home.as_ref().map(|h| h.join(".hippo")),
-    }
+    hippo_core::names::home_choice_from_env(dirs.user_home.as_deref()).map(|c| c.path)
 }
 
 /// stdin, read to its end, as JSON: up to [`INPUT_LIMIT`] bytes.

@@ -22,6 +22,7 @@ use std::process::{Command as Process, ExitCode, ExitStatus, Stdio};
 
 use anyhow::{anyhow, bail, Context as _, Result};
 use hippo_core::config::Config;
+use hippo_core::names;
 use hippo_core::resume::quote;
 
 /// The ingest job's label.
@@ -91,7 +92,7 @@ fn install(only: Option<JobName>) -> Result<ExitCode> {
         fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     }
     let uid = uid()?;
-    let [ingest, dream] = jobs(&config, &exe, &environment()?)?;
+    let [ingest, dream] = jobs(&config, &exe, &environment(&config.home)?)?;
     // Without a notes folder there is nothing to dream over: the ingest job
     // alone keeps the history read.
     let chosen = match (only, config.workspace.is_some()) {
@@ -156,7 +157,7 @@ fn elsewhere(command: Command) -> Result<ExitCode> {
         Command::Install { job } => {
             let config = Config::load()?;
             let exe = std::env::current_exe().context("cannot find the running hippo binary")?;
-            let jobs = jobs(&config, &exe, &environment()?)?;
+            let jobs = jobs(&config, &exe, &environment(&config.home)?)?;
             let chosen: Vec<&Job> = jobs
                 .iter()
                 .filter(|j| match job {
@@ -416,24 +417,36 @@ impl Job {
     }
 }
 
-/// The installing shell's `PATH` and `HOME`, and `HIPPO_HOME` and
-/// `CLAUDE_CONFIG_DIR` when they are set and not empty. launchd starts a job
-/// with almost no environment; without `CLAUDE_CONFIG_DIR` the dreaming
-/// job's `claude` would use the default profile, which may not be signed in.
-fn environment() -> Result<Vec<(String, String)>> {
-    environment_from(|name| std::env::var(name).ok())
+/// The installing shell's `PATH` and `HOME`, `CLAUDE_CONFIG_DIR` when it is
+/// set and not empty, and, when either home variable is set and not empty,
+/// both `CYBER_HOME` and `HIPPO_HOME`, each the `home` the rule chose, so a
+/// job finds the same home after a rollback to 0.9.0, which reads only
+/// `HIPPO_HOME` (`docs/designs/rename.md`, The home). Neither is written for
+/// a home the rule found without a variable. launchd starts a job with
+/// almost no environment; without `CLAUDE_CONFIG_DIR` the dreaming job's
+/// `claude` would use the default profile, which may not be signed in.
+fn environment(home: &Path) -> Result<Vec<(String, String)>> {
+    environment_from(|name| std::env::var(name).ok(), home)
 }
 
-fn environment_from(var: impl Fn(&str) -> Option<String>) -> Result<Vec<(String, String)>> {
+fn environment_from(
+    var: impl Fn(&str) -> Option<String>,
+    home: &Path,
+) -> Result<Vec<(String, String)>> {
+    let set = |name: &str| var(name).filter(|value| !value.is_empty());
     let mut environment = Vec::new();
     for name in ["PATH", "HOME"] {
         let value = var(name).with_context(|| format!("{name} is not set"))?;
         environment.push((name.to_owned(), value));
     }
-    for name in ["HIPPO_HOME", "CLAUDE_CONFIG_DIR"] {
-        if let Some(value) = var(name).filter(|value| !value.is_empty()) {
-            environment.push((name.to_owned(), value));
+    if names::HOME_VARS.iter().any(|name| set(name).is_some()) {
+        let home = utf8(home)?;
+        for name in names::HOME_VARS {
+            environment.push((name.to_owned(), home.to_owned()));
         }
+    }
+    if let Some(value) = set("CLAUDE_CONFIG_DIR") {
+        environment.push(("CLAUDE_CONFIG_DIR".to_owned(), value));
     }
     Ok(environment)
 }
@@ -526,13 +539,52 @@ mod tests {
             "HIPPO_HOME" => Some(String::new()),
             _ => None,
         };
-        let names: Vec<_> = environment_from(set)
+        let home = Path::new("/Users/me/.cyber");
+        let names: Vec<_> = environment_from(set, home)
             .unwrap()
             .into_iter()
             .map(|(name, _)| name)
             .collect();
         assert_eq!(names, ["PATH", "HOME", "CLAUDE_CONFIG_DIR"]);
-        assert!(environment_from(|_| None).is_err());
+        assert!(environment_from(|_| None, home).is_err());
+    }
+
+    /// The names and values `environment_from` records, with `vars` set.
+    fn recorded(vars: &[(&str, &str)], home: &str) -> Vec<(String, String)> {
+        let set = |name: &str| match name {
+            "PATH" => Some("/bin".to_owned()),
+            "HOME" => Some("/Users/me".to_owned()),
+            other => vars
+                .iter()
+                .find(|(n, _)| *n == other)
+                .map(|(_, v)| (*v).to_owned()),
+        };
+        environment_from(set, Path::new(home)).unwrap()
+    }
+
+    #[test]
+    fn either_home_variable_records_both_each_set_to_the_chosen_home() {
+        let both = |home: &str| {
+            vec![
+                ("PATH".to_owned(), "/bin".to_owned()),
+                ("HOME".to_owned(), "/Users/me".to_owned()),
+                ("CYBER_HOME".to_owned(), home.to_owned()),
+                ("HIPPO_HOME".to_owned(), home.to_owned()),
+            ]
+        };
+        let home = "/Users/me/hippo-home";
+        assert_eq!(recorded(&[("HIPPO_HOME", home)], home), both(home));
+        assert_eq!(recorded(&[("CYBER_HOME", home)], home), both(home));
+        // Different values: both jobs' variables are the home the rule chose,
+        // which is CYBER_HOME's.
+        assert_eq!(
+            recorded(&[("CYBER_HOME", home), ("HIPPO_HOME", "/elsewhere")], home),
+            both(home)
+        );
+        // No variable: a home found by the rule is not written, so an
+        // upgrader's job stays as it was.
+        assert_eq!(recorded(&[], "/Users/me/.hippo").len(), 2);
+        assert_eq!(recorded(&[("CYBER_HOME", "")], "/Users/me/.hippo").len(), 2);
     }
 
     #[test]
@@ -540,13 +592,10 @@ mod tests {
         // A desktop app finds hippo by `ProgramArguments[0]` and
         // `EnvironmentVariables.HIPPO_HOME` of this file, so both are an
         // interface.
-        let set = |name: &str| match name {
-            "PATH" => Some("/bin".to_owned()),
-            "HOME" => Some("/Users/me".to_owned()),
-            "HIPPO_HOME" => Some("/Users/me/hippo-home".to_owned()),
-            _ => None,
-        };
-        let environment = environment_from(set).unwrap();
+        let environment = recorded(
+            &[("HIPPO_HOME", "/Users/me/hippo-home")],
+            "/Users/me/hippo-home",
+        );
         let [ingest, _] = jobs(
             &config(),
             Path::new("/Users/me/.cargo/bin/hippo"),
@@ -566,6 +615,7 @@ mod tests {
                 "\t<key>EnvironmentVariables</key>\n\t<dict>\n\
                  \t\t<key>PATH</key>\n\t\t<string>/bin</string>\n\
                  \t\t<key>HOME</key>\n\t\t<string>/Users/me</string>\n\
+                 \t\t<key>CYBER_HOME</key>\n\t\t<string>/Users/me/hippo-home</string>\n\
                  \t\t<key>HIPPO_HOME</key>\n\t\t<string>/Users/me/hippo-home</string>\n"
             ),
             "{plist}"
