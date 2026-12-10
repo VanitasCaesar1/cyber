@@ -54,7 +54,7 @@ Off until you install it. Warn-only: it flags, it does not stop a tool call, exc
 ### The other plugins
 
 - **Codex plugin** (`plugins/codex`): one skill, no hooks and no MCP server. The skill runs hippo's own commands and asks before installing or scheduling anything.
-- **OpenCode and DeepSeek Harness plugins**: no hook file; each runs `hippo hook session-start --agent opencode` (or `dsh`) at a session start and prints what it returns. That run is read-only except for its line in the hook log; an older hippo gets `hippo context` instead. They run `hippo ask --sources-only` and `hippo show day` as tools, with `execFile`, never a shell.
+- **OpenCode and DeepSeek Harness plugins**: no hook file; each runs `hippo hook session-start --agent opencode` (or `dsh`) at a session start and prints what it returns. That run is read-only except for its line in the hook log; an older hippo gets `hippo context` instead. They run `hippo ask --sources-only` and `hippo show day` as tools, with `execFile`, never a shell. While you have a chips folder, OpenCode's plugin also runs `hippo hook prompt --agent opencode` for a message whose first line is `chip:` (and for no other), which writes that session's chip state (`hook-state/chips/`) and one line in the hook log, and gives the model a `hippo_chip` tool that runs `hippo chip show <name>`; the plugin itself reads only whether the chips folder exists.
 
 ## The MCP server (`hippo mcp`)
 

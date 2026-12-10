@@ -7,13 +7,18 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Context, SessionContext, SessionInfo, ToolInfo } from '../src/opencode.ts'
+import type { Context, SessionContext, SessionInfo, SessionPrompt, ToolInfo } from '../src/opencode.ts'
 
 export const binDir = join(dirname(fileURLToPath(import.meta.url)), 'bin')
 
 export interface FakeContext extends Context {
   sessions: Map<string, SessionInfo>
   contextHook?: (event: SessionContext) => void | Promise<void>
+  promptHook?: (event: SessionPrompt) => void | Promise<void>
+  /** Hooks registered, by name. */
+  hooks: string[]
+  /** An OpenCode that refuses to register the `prompt` hook. */
+  noPromptHook: boolean
   tools_: ToolInfo[]
   transforms: number
   gets: number
@@ -26,13 +31,18 @@ export function fakeContext(options: Record<string, unknown> = {}, directory = '
     location: { directory },
     options,
     sessions: new Map(),
+    hooks: [],
+    noPromptHook: false,
     tools_: [],
     transforms: 0,
     gets: 0,
     session: {
       async hook(name, callback) {
-        if (name !== 'context') throw new Error(`unexpected hook ${name}`)
-        ctx.contextHook = callback
+        if (name === 'prompt' && ctx.noPromptHook) throw new Error('unknown session hook: prompt')
+        if (name !== 'context' && name !== 'prompt') throw new Error(`unexpected hook ${name}`)
+        ctx.hooks.push(name)
+        if (name === 'context') ctx.contextHook = callback as FakeContext['contextHook']
+        else ctx.promptHook = callback as FakeContext['promptHook']
         return { dispose() {} }
       },
       async get({ sessionID }) {
@@ -69,6 +79,15 @@ export async function request(ctx: FakeContext, sessionID: string): Promise<stri
   const event: SessionContext = { sessionID, agent: 'build', system: [{ type: 'text', text: 'You are OpenCode.' }] }
   await ctx.contextHook(event)
   return event.system.map(part => part.text)
+}
+
+let messages = 0
+
+/** A user message of `sessionID`, through the plugin's `prompt` hook, as OpenCode prepares it. */
+export async function message(ctx: FakeContext, sessionID: string, text: string): Promise<void> {
+  if (ctx.promptHook === undefined) throw new Error('the plugin added no prompt hook')
+  messages += 1
+  await ctx.promptHook({ sessionID, messageID: `msg_${messages}`, prompt: { text }, delivery: 'steer' })
 }
 
 /** Point the fake hippo at a fresh log and the given answers; returns a reader for its calls. */

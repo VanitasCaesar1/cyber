@@ -172,6 +172,22 @@ impl World {
         out
     }
 
+    /// OpenCode's plugin calling a hook, `cwd` in the workspace.
+    fn opencode(&self, hook: &str, session: &str, extra: Value) -> String {
+        let mut input = json!({"session_id": session});
+        input["cwd"] = self.ws.display().to_string().into();
+        for (k, v) in extra.as_object().unwrap() {
+            input[k] = v.clone();
+        }
+        let (ok, out) = self.run(&["hook", hook, "--agent", "opencode"], &input.to_string());
+        assert!(ok, "{out}");
+        out
+    }
+
+    fn opencode_prompt(&self, session: &str, prompt: &str) -> String {
+        self.opencode("prompt", session, json!({ "prompt": prompt }))
+    }
+
     fn lines(&self) -> Vec<Value> {
         let Ok(entries) = fs::read_dir(self.home.join("logs")) else {
             return Vec::new();
@@ -1911,4 +1927,309 @@ fn with_the_holdout_off_a_default_pick_is_what_the_default_chip_gave_and_no_arm(
     assert_eq!(w.state(&id), None);
     assert!(!w.home.join("hook-state/chips").exists());
     assert!(w.lines().iter().all(|l| l.get("arm").is_none()));
+}
+
+// ---------------------------------------------------------------------------
+// OpenCode: the plugin's prompt call and its start
+
+/// What `prompt --agent opencode` printed: the chip's bytes and the line.
+fn plugin_answer(out: &str) -> (Option<String>, Option<String>) {
+    let v: Value = serde_json::from_str(out).unwrap_or_else(|e| panic!("{e}: {out:?}"));
+    assert_eq!(
+        v.as_object().unwrap().len(),
+        2,
+        "exactly chip and notice: {out}"
+    );
+    assert!(
+        out.ends_with('\n') && out.matches('\n').count() == 1,
+        "{out:?}"
+    );
+    (
+        v["chip"].as_str().map(str::to_owned),
+        v["notice"].as_str().map(str::to_owned),
+    )
+}
+
+#[test]
+fn an_opencode_prompt_with_a_chip_line_prints_one_json_line_logs_and_remembers() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    let out = w.opencode_prompt("o1", "  CHIP: Craft \nmake the screen");
+    assert_eq!(
+        plugin_answer(&out),
+        (Some(delivered("craft", CRAFT)), None),
+        "{out}"
+    );
+    let line = w.last();
+    assert_eq!(
+        (
+            &line["agent"],
+            &line["event"],
+            &line["outcome"],
+            &line["session"],
+            &line["chip"],
+            &line["chip_via"]
+        ),
+        (
+            &json!("opencode"),
+            &json!("prompt"),
+            &json!("delivered"),
+            &json!("opencode-o1"),
+            &json!("craft"),
+            &json!("named")
+        )
+    );
+    assert_eq!(line["bytes"], delivered("craft", CRAFT).len());
+    assert_eq!(line["arm"], Value::Null);
+    let state = w.state("opencode-o1").unwrap();
+    assert_eq!(state["chip"], "craft");
+    assert!(
+        state.get("via").is_none() || state["via"].is_null(),
+        "{state}"
+    );
+    // Only the chip step ran: no claim, no session record, no notes.
+    assert_eq!(w.claims(), Vec::<String>::new());
+    assert!(!w.ws.join(".hippo/sessions").exists());
+    assert_eq!(line["notes"], json!([]));
+    assert_eq!(line["rules"], json!([]));
+}
+
+#[test]
+fn an_opencode_prompt_with_no_chip_line_or_chips_off_prints_and_logs_nothing() {
+    let w = World::new();
+    fs::write(
+        w.ws.join("notes/Retry policy.md"),
+        "# Retry policy\n\nRetries back off.\n",
+    )
+    .unwrap();
+    // Chips off: even a chip line is nothing.
+    assert_eq!(w.opencode_prompt("n1", "chip: craft"), "");
+    assert_eq!(w.opencode_prompt("n1", "the retry policy, please"), "");
+    assert_eq!(w.lines().len(), 0, "no log line with chips off");
+    let before = w.lines().len();
+    w.chip("craft", CRAFT);
+    // Chips on: a message with no chip line, a chip line past the first
+    // non-empty line, and a name that is no name.
+    for prompt in [
+        "the retry policy, please",
+        "fix it\nchip: craft",
+        "chips: craft",
+        "chip: not a name",
+        "chip:",
+        "",
+    ] {
+        assert_eq!(w.opencode_prompt("n2", prompt), "", "{prompt:?}");
+    }
+    // A sub-agent is passed over.
+    assert_eq!(
+        w.opencode(
+            "prompt",
+            "n3",
+            json!({"agent_id": "sub", "prompt": "chip: craft"})
+        ),
+        ""
+    );
+    assert_eq!(w.lines().len(), before, "no log line");
+    assert_eq!(w.state("opencode-n2"), None);
+    assert_eq!(w.state("opencode-n3"), None);
+    assert_eq!(w.claims(), Vec::<String>::new());
+    assert!(!w.ws.join(".hippo/sessions").exists());
+}
+
+#[test]
+fn an_opencode_prompt_takes_no_default_no_holdout_and_no_claim() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.chip("ops", "# Ops\n\nCheck the runbook.\n");
+    w.defaults(r#"["profile:opencode=ops", "project:~/=ops"]"#);
+    w.config("scorecard_holdout = true");
+    w.set_env("CYBER_CHIP", "ops");
+    // No chip line: nothing, no state, whatever is set.
+    assert_eq!(w.opencode_prompt("d1", "make the screen"), "");
+    assert_eq!(w.state("opencode-d1"), None);
+    // A chip line is given as named, never held out and never drawn into an
+    // arm, and the same message twice is not claimed away.
+    for session in ["d2", "d3", "d4", "d5"] {
+        let out = w.opencode_prompt(session, "chip: craft");
+        assert_eq!(plugin_answer(&out).0, Some(delivered("craft", CRAFT)));
+        let l = w.last();
+        assert_eq!(
+            (&l["chip_via"], &l["arm"]),
+            (&json!("named"), &Value::Null),
+            "{session}"
+        );
+        let state = w.state(&format!("opencode-{session}")).unwrap();
+        assert!(
+            state.get("held_out").is_none_or(Value::is_null)
+                && state.get("arm").is_none_or(Value::is_null)
+                && state.get("via").is_none_or(Value::is_null),
+            "{state}"
+        );
+    }
+    let again = w.opencode_prompt("d6", "chip: craft");
+    let retry = w.opencode_prompt("d6", "chip: craft");
+    assert!(again.contains("hippo chip: craft"));
+    // The chip is already the session's: nothing more to say.
+    assert_eq!(retry, "");
+    assert_eq!(w.claims(), Vec::<String>::new());
+}
+
+#[test]
+fn an_opencode_miss_or_refusal_is_a_line_for_the_plugin_and_leaves_the_state_alone() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.chip("big", "x".repeat(9_001));
+    let (chip, notice) = plugin_answer(&w.opencode_prompt("m1", "chip: nope"));
+    assert_eq!(chip, None);
+    let notice = notice.unwrap();
+    assert!(
+        notice.starts_with("hippo: no chip named nope. Chips: "),
+        "{notice}"
+    );
+    let l = w.last();
+    assert_eq!(
+        (&l["chip"], &l["chip_via"], &l["outcome"]),
+        (&Value::Null, &json!("no-such-chip"), &json!("delivered"))
+    );
+    assert_eq!(w.state("opencode-m1"), None, "a miss leaves no state");
+    let (chip, notice) = plugin_answer(&w.opencode_prompt("m2", "chip: big"));
+    assert_eq!(chip, None);
+    assert!(notice.unwrap().contains("9 001 bytes"));
+    assert_eq!(w.last()["chip"], "big");
+    // A second, different chip is refused, and the first stays.
+    w.opencode_prompt("m3", "chip: craft");
+    let out = w.opencode_prompt("m3", "chip: big");
+    let (chip, notice) = plugin_answer(&out);
+    assert_eq!(chip, None);
+    assert!(
+        notice
+            .as_deref()
+            .unwrap()
+            .contains("already has chip craft"),
+        "{out}"
+    );
+    let l = w.last();
+    assert_eq!(
+        (&l["chip"], &l["chip_via"]),
+        (&json!("craft"), &json!("refused"))
+    );
+    assert_eq!(w.state("opencode-m3").unwrap()["chip"], "craft");
+}
+
+#[test]
+fn an_opencode_prompt_stands_aside_for_an_excluded_opencode_and_a_broken_input() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.config(&format!(
+        "exclude_roots = [\"{}\"]",
+        w.user.join(".local/share/opencode").display()
+    ));
+    assert_eq!(w.opencode_prompt("x1", "chip: craft"), "");
+    assert_eq!(w.state("opencode-x1"), None);
+    let l = w.last();
+    assert_eq!(
+        (&l["agent"], &l["outcome"], &l["why"]),
+        (&json!("opencode"), &json!("skipped"), &json!("excluded"))
+    );
+    // Not JSON: nothing printed, a line says why.
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    let (ok, out) = w.run(&["hook", "prompt", "--agent", "opencode"], "chip: craft");
+    assert!(ok);
+    assert_eq!(out, "");
+}
+
+#[test]
+fn an_opencode_start_restores_the_chip_its_state_names_after_the_block() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    // A new session: no state, the block as the plugin has always had it.
+    let plain = w.opencode("session-start", "p1", json!({}));
+    assert!(
+        plain.starts_with("# Start here") && !plain.contains("hippo chip"),
+        "{plain}"
+    );
+    w.opencode_prompt("p1", "chip: craft");
+    // A new OpenCode process for the same session: no source, and the chip
+    // follows the block, raw, after a blank line.
+    let out = w.opencode("session-start", "p1", json!({}));
+    assert!(out.starts_with("# Start here"), "{out}");
+    assert!(out.ends_with(&delivered("craft", CRAFT)), "{out}");
+    assert!(out.contains("\n\nhippo chip: craft"), "blank line before");
+    assert!(!out.contains("hookSpecificOutput"), "raw, not JSON: {out}");
+    let l = w.last();
+    assert_eq!(
+        (
+            &l["agent"],
+            &l["event"],
+            &l["chip"],
+            &l["chip_via"],
+            &l["session"]
+        ),
+        (
+            &json!("opencode"),
+            &json!("start"),
+            &json!("craft"),
+            &json!("restored"),
+            &json!("opencode-p1")
+        )
+    );
+    assert_eq!(w.state("opencode-p1").unwrap()["chip"], "craft");
+    // The restore takes no claim: asked again at once, it gives it again.
+    assert_eq!(w.opencode("session-start", "p1", json!({})), out);
+    // Another session has none.
+    assert!(!w
+        .opencode("session-start", "p2", json!({}))
+        .contains("hippo chip"));
+}
+
+#[test]
+fn an_opencode_restore_names_a_chip_that_went_missing_and_works_outside_a_workspace() {
+    let w = World::new();
+    w.chip("craft", CRAFT);
+    w.opencode_prompt("q1", "chip: craft");
+    fs::remove_file(w.home.join("chips/craft.md")).unwrap();
+    let out = w.opencode("session-start", "q1", json!({}));
+    assert!(out.starts_with("# Start here"), "{out}");
+    assert!(out.contains("hippo: no chip named craft."), "{out}");
+    let l = w.last();
+    assert_eq!(
+        (&l["chip"], &l["chip_via"]),
+        (&Value::Null, &json!("no-such-chip")),
+        "the log names a chip only when it exists"
+    );
+    assert_eq!(w.state("opencode-q1").unwrap()["chip"], "craft", "kept");
+    // A folder no workspace serves: the machine rules, or nothing, and the chip alone.
+    w.chip("craft", CRAFT);
+    let mut input = json!({"session_id": "q1"});
+    input["cwd"] = w.user.display().to_string().into();
+    let (ok, out) = w.run(
+        &["hook", "session-start", "--agent", "opencode"],
+        &input.to_string(),
+    );
+    assert!(ok);
+    assert!(out.ends_with(&delivered("craft", CRAFT)), "{out}");
+    // Hooks that are not the plugin's start or its chip call do nothing.
+    assert_eq!(w.opencode("session-end", "q1", json!({})), "");
+}
+
+#[test]
+fn without_the_chips_folder_opencode_and_dsh_starts_are_what_they_were() {
+    let off = World::new();
+    let start = off.opencode("session-start", "z1", json!({}));
+    assert!(start.starts_with("# Start here"), "{start}");
+    assert_eq!(off.opencode("session-start", "z1", json!({})), start);
+    // An empty chips folder and no chip line: the same bytes.
+    let on = World::new();
+    on.chips_folder();
+    assert_eq!(on.opencode("session-start", "z1", json!({})), start);
+    // A state from another agent's session does not restore into a start of dsh.
+    on.chip("craft", CRAFT);
+    on.opencode_prompt("z2", "chip: craft");
+    let (ok, dsh) = on.run(
+        &["hook", "session-start", "--agent", "dsh"],
+        &json!({"session_id": "z2", "cwd": on.ws.display().to_string()}).to_string(),
+    );
+    assert!(ok);
+    assert!(!dsh.contains("hippo chip"), "{dsh}");
 }
