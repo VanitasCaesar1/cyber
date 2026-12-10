@@ -19,6 +19,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - **`repository` in `cyber coverage --json`.** Each `by_repository` row now says whether it is a git repository (a remote's or a repository path's scope) or a plain folder.
 - **`cyber lessons restore <id>`.** Puts a dismissed lesson back to waiting. It never edits a note.
 - **`cyber chip on`.** Creates the chips folder (mode 0700, nothing in it) after you confirm at a terminal. An agent can't run it, and it refuses when the folder already exists.
+- **Turn on chips from the desktop app.** With chips off, the Loadout's Turn on chips asks in a sheet only you can confirm, then creates the chips folder as `cyber chip on` does. The save and undo sheets show the change as a diff, and a save or undo that can't be undone says so.
 
 ### Changed
 

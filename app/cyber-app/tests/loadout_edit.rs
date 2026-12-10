@@ -163,7 +163,7 @@ fn the_chip_on_show_opens_in_an_editor_that_holds_its_text() {
     assert_eq!(ed.edit.text, CRAFT);
     assert!(!ed.dirty());
     assert!(has_name(&rt, "Cap: 30 / 9 000 B"));
-    assert!(is_disabled(&rt, "Save"));
+    assert!(is_disabled(&rt, "Save chip"));
     assert!(has_name(&rt, "craft: 30 / 9 000 B, Fits"));
     click(&mut rt, "loadout/socket/ops");
     assert!(
@@ -196,7 +196,7 @@ fn typing_changes_the_texts_own_size_but_the_socket_judges_the_file() {
     );
     assert!(has_name(&rt, "craft: 30 / 9 000 B, Unsaved"));
     assert!(
-        !is_disabled(&rt, "Save"),
+        !is_disabled(&rt, "Save chip"),
         "a changed, fitting text can be saved"
     );
     assert_eq!(on_disk(&home, "craft"), CRAFT, "typing writes nothing");
@@ -241,18 +241,14 @@ fn save_opens_a_sheet_that_shows_the_change_and_only_its_confirm_button_writes()
         CRAFT,
         "opening the sheet writes nothing"
     );
-    let lead = name_starting(&rt, "Write chip craft:").unwrap_or_default();
-    assert!(
-        has_name(&rt, "Write chip") && has_name(&rt, "Cancel"),
-        "{lead}"
-    );
-    let summary = match &rt.state.confirm.as_ref().unwrap().sheet {
-        loadout_edit::Sheet::Save(p) => p.summary.clone(),
+    assert!(has_name(&rt, "Save chip") && has_name(&rt, "Cancel"));
+    let sentence = match &rt.state.confirm.as_ref().unwrap().sheet {
+        loadout_edit::Sheet::Save(p) => p.sentence.clone(),
         _ => panic!("a save sheet"),
     };
     assert_eq!(
-        summary,
-        "Write chip craft: 30 → 54 bytes of 9 000, 1 line changed"
+        sentence,
+        "craft goes from 30 to 54 bytes of 9 000, 1 line changed."
     );
     assert!(is_focused(&rt, "Cancel"), "the sheet focuses Cancel");
     press(&mut rt, Key::Enter);
@@ -268,13 +264,10 @@ fn save_opens_a_sheet_that_shows_the_change_and_only_its_confirm_button_writes()
         on_disk(&home, "craft"),
         format!("{CRAFT}Sheets leave in 150 ms.\n")
     );
-    assert!(has_name(
-        &rt,
-        "Saved craft. Same as `cyber chip write craft --from <file>`."
-    ));
+    assert!(has_name(&rt, "Saved craft"));
     assert!(has_name(&rt, "Undo"), "the toast offers Undo");
     assert!(!rt.state.editor("craft").unwrap().dirty());
-    assert!(has_name(&rt, "Undo last save"));
+    assert!(!is_disabled(&rt, "Undo save"));
     assert!(
         chips::undo_record(&home, "craft")
             .unwrap()
@@ -314,13 +307,11 @@ fn the_sheet_shows_hidden_characters_escaped_never_raw() {
     let plan = plan_save(rt.state.editor("craft").unwrap()).unwrap();
     assert!(plan.diff.contains("\\u{1b}"), "{}", plan.diff);
     assert!(!plan.diff.contains('\u{1b}'));
-    assert!(
-        plan.notes
-            .iter()
-            .any(|n| n.starts_with("This save can't be undone:")),
-        "{:?}",
-        plan.notes
+    assert_eq!(
+        plan.cannot_undo,
+        Some("the chip on disk has a control or direction character")
     );
+    assert!(plan.sentence.contains("this save can't be undone, because"));
 }
 
 #[test]
@@ -354,7 +345,7 @@ fn a_new_chip_is_named_checked_as_typed_and_written_only_on_save() {
         loadout_edit::Sheet::Save(p) => p.clone(),
         _ => panic!(),
     };
-    assert_eq!(plan.summary, "New chip ci: 21 bytes of 9 000");
+    assert_eq!(plan.sentence, "ci is a new chip of 21 bytes of 9 000.");
     assert!(
         plan.notes.iter().any(|n| n.contains("chip menu")),
         "the sheet says the agent can't ask for it yet: {:?}",
@@ -377,23 +368,23 @@ fn undoing_a_new_chip_deletes_it() {
     click(&mut rt, "chip-sheet/confirm");
     assert!(home.join("chips/ci.md").exists());
     click(&mut rt, "loadout/editor/undo");
-    let (deletes, question) = match &rt.state.confirm.as_ref().unwrap().sheet {
-        loadout_edit::Sheet::Undo(p) => (p.deletes, p.question.clone()),
+    let (deletes, sentence) = match &rt.state.confirm.as_ref().unwrap().sheet {
+        loadout_edit::Sheet::Undo(p) => (p.deletes, p.sentence.clone()),
         _ => panic!("an undo sheet"),
     };
     assert!(deletes);
     assert!(
-        question.starts_with("Delete chip ci, which you created on "),
-        "{question}"
+        sentence.starts_with("Your save on ") && sentence.contains("deletes the chip"),
+        "{sentence}"
     );
-    assert!(has_name(&rt, "Delete chip"), "the button says what it does");
+    assert!(has_name(&rt, "Undo save"));
     click(&mut rt, "chip-sheet/confirm");
     assert!(
         !home.join("chips/ci.md").exists(),
         "the undo deleted the chip"
     );
     assert!(chips::undo_record(&home, "ci").unwrap().is_none());
-    assert!(has_name(&rt, "Undone. Same as `cyber chip undo ci`."));
+    assert!(has_name(&rt, "Undid the save of ci"));
     let log = log_lines(&home);
     assert_eq!(log.iter().filter(|l| l["action"] == "chip-undo").count(), 1);
     assert!(log.iter().all(|l| l["via"] == "app"));
@@ -404,18 +395,18 @@ fn undo_puts_the_chip_back_and_is_offered_only_while_the_record_can_be_undone() 
     let (_t, home) = home_with(&[("craft", CRAFT)]);
     let mut rt = runtime(state(&home, Person::present()));
     assert!(
-        !has_name(&rt, "Undo last save"),
+        is_disabled(&rt, "Undo save"),
         "no save yet, nothing to undo"
     );
     type_at_end(&mut rt, "craft", "more\n");
     click(&mut rt, "loadout/editor/save");
     click(&mut rt, "chip-sheet/confirm");
-    assert!(has_name(&rt, "Undo last save"));
+    assert!(!is_disabled(&rt, "Undo save"));
     fs::write(home.join("chips/craft.md"), "# Craft\nedited elsewhere\n").unwrap();
     rt.state.reload_loadout();
     frame(&mut rt);
     assert!(
-        !has_name(&rt, "Undo last save"),
+        is_disabled(&rt, "Undo save"),
         "undoable is false after a later edit"
     );
     let (_t2, home2) = home_with(&[("craft", CRAFT)]);
@@ -425,15 +416,14 @@ fn undo_puts_the_chip_back_and_is_offered_only_while_the_record_can_be_undone() 
     click(&mut rt2, "chip-sheet/confirm");
     click(&mut rt2, "loadout/editor/undo");
     let plan = plan_undo(&home2, "craft").unwrap();
-    assert_eq!(plan.confirm, "Put back chip");
     assert!(
-        plan.question
-            .starts_with("Put back craft as it was before your save on ")
+        plan.sentence
+            .starts_with("craft goes back to what it was before your save on ")
     );
     assert!(plan.diff.contains("-more"), "{}", plan.diff);
     click(&mut rt2, "chip-sheet/confirm");
     assert_eq!(on_disk(&home2, "craft"), CRAFT);
-    assert!(!has_name(&rt2, "Undo last save"), "one level, no redo");
+    assert!(is_disabled(&rt2, "Undo save"), "one level, no redo");
 }
 
 #[test]
@@ -478,7 +468,7 @@ fn a_chip_over_the_cap_opens_for_editing_with_save_off_and_a_save_that_fits_cann
     assert!(has_name(&rt, "Cap: 9 120 / 9 000 B, over"));
     assert!(has_name(&rt, "architect: 9 120 / 9 000 B, Over the cap"));
     type_at_end(&mut rt, "architect", "y\n");
-    assert!(is_disabled(&rt, "Save"));
+    assert!(is_disabled(&rt, "Save chip"));
     let why = rt
         .state
         .editor("architect")
@@ -493,24 +483,21 @@ fn a_chip_over_the_cap_opens_for_editing_with_save_off_and_a_save_that_fits_cann
     );
     rt.state.editor_mut("architect").unwrap().edit.text = "x\n".repeat(4_365);
     frame(&mut rt);
-    assert!(!is_disabled(&rt, "Save"));
+    assert!(!is_disabled(&rt, "Save chip"));
     click(&mut rt, "loadout/editor/save");
     let plan = match &rt.state.confirm.as_ref().unwrap().sheet {
         loadout_edit::Sheet::Save(p) => p.clone(),
         _ => panic!(),
     };
     assert_eq!(
-        plan.summary,
-        "Write chip architect: 9 120 → 8 730 bytes of 9 000, 195 lines changed"
+        plan.sentence,
+        "architect goes from 9 120 to 8 730 bytes of 9 000, 195 lines changed, and this save can't be undone, because the chip on disk is over the cap."
     );
-    assert!(
-        plan.notes
-            .contains(&"This save can't be undone: the chip on disk is over the cap.".to_owned())
-    );
+    assert_eq!(plan.cannot_undo, Some("the chip on disk is over the cap"));
     click(&mut rt, "chip-sheet/confirm");
     assert_eq!(on_disk(&home, "architect").len(), 8_730);
     assert!(!has_name(&rt, "Undo"), "no Undo in the toast");
-    assert!(!has_name(&rt, "Undo last save"));
+    assert!(is_disabled(&rt, "Undo save"));
     assert!(chips::undo_record(&home, "architect").unwrap().is_none());
     assert!(has_name(&rt, "architect: 8 730 / 9 000 B, Fits"));
     assert!(has_name(
@@ -546,7 +533,7 @@ fn a_file_changed_under_unsaved_text_is_flagged_and_never_merged() {
     assert!(ed.edit.text.ends_with("mine\n"), "the person's text stays");
     assert!(has_name(&rt, "craft: 21 / 9 000 B, Changed on disk"));
     assert!(
-        is_disabled(&rt, "Save"),
+        is_disabled(&rt, "Save chip"),
         "Save is refused until the person reloads"
     );
     assert!(has_name(&rt, "Reload") && has_name(&rt, "Copy my text"));
@@ -608,7 +595,7 @@ fn under_an_agent_marker_or_headless_no_person_only_action_is_enabled() {
         let (_t, home) = home_with(&[("craft", CRAFT)]);
         let mut rt = runtime(state(&home, person));
         type_at_end(&mut rt, "craft", "more\n");
-        assert!(is_disabled(&rt, "Save"), "{person:?}");
+        assert!(is_disabled(&rt, "Save chip"), "{person:?}");
         let why = rt.state.editor("craft").unwrap();
         assert!(why.dirty());
         command(&mut rt, 's');
@@ -652,7 +639,7 @@ fn an_undo_is_refused_the_same_way() {
     );
     let mut agent_rt = runtime(state(&home, agent));
     frame(&mut agent_rt);
-    assert!(!has_name(&agent_rt, "Undo last save"));
+    assert!(is_disabled(&agent_rt, "Undo save"));
 }
 
 #[test]

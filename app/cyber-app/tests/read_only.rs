@@ -185,3 +185,31 @@ fn only_actions_writes_a_rule_or_installs_a_hook() {
         "a rule is kept or dismissed, and a hook installed, in actions.rs alone"
     );
 }
+
+#[test]
+fn turning_chips_on_is_the_one_write_that_makes_a_folder_and_it_makes_only_that_folder() {
+    let (tmp, home) = scratch();
+    std::fs::remove_dir_all(home.join("chips")).unwrap();
+    let before = snapshot(tmp.path());
+    assert!(!cyber_app::loadout::load(&home).on);
+    assert_eq!(snapshot(tmp.path()), before, "reading made nothing");
+
+    let made = cyber_app::loadout_edit::confirm_turn_on(
+        &home,
+        &cyber_app::loadout_edit::Person::present(),
+    )
+    .unwrap();
+    assert_eq!(made, home.join("chips"));
+
+    let after = snapshot(tmp.path());
+    let added: Vec<_> = after.iter().filter(|e| !before.contains(e)).collect();
+    assert_eq!(added.len(), 1, "{added:?}");
+    assert_eq!(added[0].0, home.join("chips"));
+    assert!(
+        before
+            .iter()
+            .all(|(p, ..)| after.iter().any(|(q, ..)| q == p)),
+        "nothing was removed"
+    );
+    assert!(cyber_app::loadout::load(&home).on);
+}

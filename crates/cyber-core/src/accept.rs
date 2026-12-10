@@ -557,6 +557,7 @@ mod tests {
             [
                 "app/cyber-app/src/loadout_edit.rs",
                 "app/cyber-app/src/loadout_edit.rs",
+                "app/cyber-app/src/loadout_edit.rs",
                 "app/cyber-app/src/skill_edit.rs",
                 "app/cyber-app/src/skill_edit.rs"
             ],
