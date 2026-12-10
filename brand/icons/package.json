@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "description": "Renders Cyber's icons (render.mjs). Development only; nothing at build or run time needs it.",
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

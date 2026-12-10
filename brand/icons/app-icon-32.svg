@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" shape-rendering="crispEdges" role="img" aria-label="Cyber">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#202020"/><stop offset="1" stop-color="#060606"/></linearGradient></defs>
+<rect width="64" height="64" rx="14" fill="url(#g)" shape-rendering="geometricPrecision"/>
+<path d="M24 14H54V22H26V42H54V50H24L18 44V20Z M26 6h4v8h-4Z M26 50h4v8h-4Z M34 6h4v8h-4Z M34 50h4v8h-4Z M42 6h4v8h-4Z M42 50h4v8h-4Z M10 22h8v4h-8Z M10 30h8v4h-8Z M10 38h8v4h-8Z" fill="#F4F4F4"/><path d="M34 26H44V38H32V28Z" fill="#79DC62"/>
+</svg>

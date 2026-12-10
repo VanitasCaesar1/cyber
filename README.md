@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/hippo-mark-dark.svg">
-  <img src="brand/hippo-mark-light.svg" width="120" alt="Cyber">
+  <img src="brand/hippo-mark-light.svg" width="96" alt="Cyber">
 </picture>
 
 # Cyber

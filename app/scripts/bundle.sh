@@ -6,8 +6,9 @@
 # target is aarch64-apple-darwin (the default) or x86_64-apple-darwin. It
 # writes Cyber-<version>-<target>-unsigned.zip, and a .sha256 beside it, into
 # $HIPPO_DIST_DIR, else <repository>/../hippo-dist/<version>. The bundle holds
-# the one binary and an Info.plist: no icon, and no copy of the CLI in 1.0
-# (docs/designs/desktop.md, "The engine the app uses").
+# the one binary, an Info.plist and the icon (app/hippo-app/assets/Cyber.icns,
+# made by brand/icons/render.mjs; docs/designs/cyber-mark.md), and no copy of
+# the CLI in 1.0 (docs/designs/desktop.md, "The engine the app uses").
 #
 # Signing, from the environment:
 #   - nothing set: signed ad hoc (`codesign --sign -`), which Apple silicon
@@ -68,8 +69,9 @@ bin=$target_dir/$target/release/hippo-app
 stage=$(mktemp -d "${TMPDIR:-/tmp}/hippo-app.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 bundle=$stage/Cyber.app
-mkdir -p "$bundle/Contents/MacOS"
+mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 cp "$bin" "$bundle/Contents/MacOS/hippo-app"
+cp "$app_dir/hippo-app/assets/Cyber.icns" "$bundle/Contents/Resources/Cyber.icns"
 cat >"$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -79,6 +81,7 @@ cat >"$bundle/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>Cyber</string>
   <key>CFBundleIdentifier</key><string>dev.hippo.app</string>
   <key>CFBundleExecutable</key><string>hippo-app</string>
+  <key>CFBundleIconFile</key><string>Cyber</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>

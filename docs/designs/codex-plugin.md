@@ -42,7 +42,8 @@ Read from Codex's source at commit `076ac78` (20 November 2026) and checked agai
 .agents/plugins/marketplace.json     the Codex marketplace: one plugin, source ./plugins/codex
 plugins/codex/
   .codex-plugin/plugin.json          the manifest
-  assets/icon.png                    256 px, from brand/hippo-icon.svg
+  assets/icon.png                    256 px, the logo, from brand/cyber-app-icon.svg (cyber-mark.md)
+  assets/composer-icon.png           64 px, the composer icon, flat, from brand/icons/app-icon-32.svg
   skills/hippo/SKILL.md              the $hippo skill
   skills/hippo/agents/openai.yaml    its display name and default prompt
 ```

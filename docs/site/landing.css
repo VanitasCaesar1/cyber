@@ -286,7 +286,7 @@ main > section { position: relative; }
 .seal::before { content: ""; position: absolute; inset: 21%; border-radius: 50%; background: var(--you); box-shadow: 0 0 0 5px color-mix(in srgb, var(--you) 24%, transparent), var(--shadow-lift); }
 .seal::after { content: ""; position: absolute; inset: 4%; z-index: -1; border-radius: 50%; background: color-mix(in srgb, var(--canvas) 55%, transparent); border: 1px solid var(--line2);
   -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); }
-.seal-mark { position: relative; width: 36%; height: auto; color: var(--you-ink); }
+.seal-mark { position: relative; width: 30%; height: auto; color: var(--you-ink); }
 @media (prefers-reduced-transparency: reduce) { .seal::after { background: var(--canvas); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 @media (max-width: 1023px) { .hero { height: auto; min-height: 0; max-height: none; } }
 
@@ -614,7 +614,7 @@ a.when:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%
 .compare thead th:last-child { border-radius: var(--r-m) var(--r-m) 0 0; padding-top: 18px; color: var(--you-text); font-size: clamp(20px, 1.8vw, 26px); font-weight: 740;
   box-shadow: inset 1px 0 0 var(--us-edge), inset -1px 0 0 var(--us-edge), inset 0 1px 0 var(--us-edge); }
 .compare tbody tr:last-child td:last-child { border-radius: 0 0 var(--r-m) var(--r-m); box-shadow: inset 1px 0 0 var(--us-edge), inset -1px 0 0 var(--us-edge), inset 0 -1px 0 var(--us-edge); }
-.th-mark { display: block; width: 30px; height: auto; margin-bottom: 8px; color: var(--you-text); }
+.th-mark { display: block; width: 24px; height: auto; margin-bottom: 8px; color: var(--you-text); }
 .compare tr.key th { color: var(--you-text); }
 .compare tr.key td { color: var(--text); }
 .compare tr.key td:last-child { font-weight: 600; }
@@ -720,7 +720,7 @@ a.when:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%
 .fp-glint { fill: var(--sand); }
 .foot .wrap { display: grid; gap: 24px; }
 .foot .brand { justify-self: start; }
-.foot .mark { width: 72px; height: auto; }
+.foot .mark { width: 56px; height: auto; }
 .tag { font: 600 clamp(32px, 4vw, 58px)/1.02 var(--display); letter-spacing: -.04em; }
 .foot nav { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; font: 400 var(--f17)/1.4 var(--sans); }
 .foot nav a { color: var(--muted); text-decoration: none; }
@@ -731,7 +731,7 @@ a.when:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%
 @media (min-width: 900px) {
   .foot { padding: 72px 0 28px; }
   .foot .wrap { grid-template-columns: auto 1fr; align-items: center; column-gap: 24px; row-gap: 28px; }
-  .foot .mark { width: 84px; }
+  .foot .mark { width: 64px; }
   .foot nav { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 32px; padding-top: 24px; border-top: 1px solid var(--line); }
   .legal { grid-column: 1 / -1; }
 }

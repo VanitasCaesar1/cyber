@@ -25,9 +25,9 @@
       "Has any agent already solved the flaky upload test?",
       "What's waiting in my hippo Inbox?"
     ],
-    "composerIcon": "./assets/icon.png",
+    "composerIcon": "./assets/composer-icon.png",
     "logo": "./assets/icon.png",
-    "brandColor": "#1E2A4A",
+    "brandColor": "#5FB346",
     "screenshots": []
   }
 }
