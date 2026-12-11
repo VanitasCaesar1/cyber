@@ -552,7 +552,9 @@ pub fn propose(
         kept: None,
         ask: Some(question.to_owned()),
         shared: None,
+        route: None,
         links: Default::default(),
+        other: Default::default(),
     };
     lesson.save(&cfg.home)?;
     Ok(lesson)
@@ -706,7 +708,9 @@ pub fn propose_miss(cfg: &Config, ws: &Workspace, session: &str, ordinal: u32) -
         kept: None,
         ask: Some(miss.query.clone()),
         shared: None,
+        route: None,
         links: Default::default(),
+        other: Default::default(),
     };
     lesson.save(&cfg.home)?;
     Ok(lesson)
@@ -798,7 +802,9 @@ pub fn propose_reported(cfg: &Config, ws: &Workspace, reported: &Reported) -> Re
         kept: None,
         ask: None,
         shared: None,
+        route: None,
         links: Default::default(),
+        other: Default::default(),
     };
     lesson.save(&cfg.home)?;
     Ok(lesson)

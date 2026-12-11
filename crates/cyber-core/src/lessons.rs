@@ -77,6 +77,7 @@ pub enum Status {
     Declined,
     /// The reviewer rejected the draft.
     Rejected,
+    Retired,
     /// A status from a newer cyber, as written.
     Unknown(String),
 }
@@ -99,6 +100,7 @@ impl Status {
             Status::Dismissed => "dismissed",
             Status::Declined => "declined",
             Status::Rejected => "rejected",
+            Status::Retired => "retired",
             Status::Unknown(raw) => raw,
         }
     }
@@ -119,7 +121,45 @@ impl<'de> Deserialize<'de> for Status {
             "dismissed" => Status::Dismissed,
             "declined" => Status::Declined,
             "rejected" => Status::Rejected,
+            "retired" => Status::Retired,
             _ => Status::Unknown(raw),
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Route {
+    Guard,
+    Check,
+    Prose,
+    Unknown(String),
+}
+
+impl Route {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Route::Guard => "guard",
+            Route::Check => "check",
+            Route::Prose => "prose",
+            Route::Unknown(raw) => raw,
+        }
+    }
+}
+
+impl Serialize for Route {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for Route {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let raw = String::deserialize(d)?;
+        Ok(match raw.as_str() {
+            "guard" => Route::Guard,
+            "check" => Route::Check,
+            "prose" => Route::Prose,
+            _ => Route::Unknown(raw),
         })
     }
 }
@@ -307,8 +347,12 @@ pub struct Lesson {
     /// Its directory in the shared Inbox (`L-<id>`), once shared.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<Route>,
     #[serde(flatten)]
     pub links: Links,
+    #[serde(flatten)]
+    pub other: BTreeMap<String, serde_json::Value>,
 }
 
 impl Lesson {
@@ -329,7 +373,11 @@ impl Lesson {
     pub fn load(path: &Path) -> Result<Lesson> {
         #[cfg(test)]
         rules_cache::READS.with(|r| r.set((r.get().0 + 1, r.get().1)));
-        records::decode(&fs::read(path).map_err(|e| Error::io_at(path, e))?)
+        let mut lesson: Lesson =
+            records::decode(&fs::read(path).map_err(|e| Error::io_at(path, e))?)?;
+        lesson.other.remove("protocol");
+        lesson.other.remove("cyber_version");
+        Ok(lesson)
     }
 }
 
@@ -1402,7 +1450,7 @@ pub fn wants_draft(g: &groups::Group, l: Option<&Lesson>, now: OffsetDateTime) -
     };
     match &l.status {
         // A status from a newer cyber is not this one's to reopen.
-        Status::Pending | Status::Kept | Status::Unknown(_) => false,
+        Status::Pending | Status::Kept | Status::Retired | Status::Unknown(_) => false,
         Status::Declined | Status::Rejected => {
             l.links.drafts.unwrap_or(1) < MAX_DRAFTS && since(l.updated) >= 1
         }
@@ -1791,6 +1839,7 @@ fn memory_record(
         kept: None,
         ask: None,
         shared: None,
+        route: None,
         links: Links {
             group: Some(gid),
             scope: Some(Scope::Machine),
@@ -1798,6 +1847,7 @@ fn memory_record(
             drafts: Some(1),
             ..Links::default()
         },
+        other: BTreeMap::new(),
     }
 }
 
@@ -2067,7 +2117,9 @@ fn record_for_shared(cfg: &Config, ws: &Workspace, dir: &str) -> Result<Lesson> 
         kept: None,
         ask: None,
         shared: Some(dir.to_owned()),
+        route: None,
         links: Links::default(),
+        other: BTreeMap::new(),
     })
 }
 
@@ -2297,7 +2349,9 @@ fn new_record(cluster: &detect::Cluster, now: OffsetDateTime) -> Lesson {
         kept: None,
         ask: None,
         shared: None,
+        route: None,
         links: Links::default(),
+        other: BTreeMap::new(),
     }
 }
 

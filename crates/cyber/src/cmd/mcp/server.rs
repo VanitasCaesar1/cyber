@@ -448,6 +448,10 @@ fn run_tool(name: &str, args: &Map<String, Value>) -> Result<String> {
                     "recorded as lesson {} with a status from a newer cyber; no note changed.",
                     lesson.id
                 ),
+                Status::Retired => format!(
+                    "recorded as lesson {}, retired; no note changed.",
+                    lesson.id
+                ),
                 Status::Kept | Status::Dismissed | Status::Declined | Status::Rejected => format!(
                     "the lesson reviewer rejected it (recorded as lesson {}): {reason}",
                     lesson.id
