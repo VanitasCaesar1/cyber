@@ -2673,3 +2673,24 @@ fn the_free_text_filter_keeps_one_plain_line_and_cuts_to_a_first_sentence() {
     assert_eq!(filter(&edge).as_deref(), Some(edge.as_str()));
     assert_eq!(filter(&"a".repeat(201)), None);
 }
+
+#[test]
+fn held_is_the_kept_lessons_whose_applied_rule_is_in_the_holding_set() {
+    let rule = |applied: Option<&str>| Rule {
+        id: Ulid::generate(),
+        text: "A rule.".into(),
+        machine: true,
+        sessions: 2,
+        terms: Vec::new(),
+        route: Some(Route::Guard),
+        applied_rule: applied.map(str::to_owned),
+    };
+    let held = rule(Some("k1"));
+    let other_key = rule(Some("k2"));
+    let unapplied = rule(None);
+    let rules = [held.clone(), other_key, unapplied];
+    let holding: std::collections::BTreeSet<String> = ["k1".to_owned()].into();
+    let got = route::held(&rules, &holding);
+    assert_eq!(got, [held.id].into());
+    assert!(route::held(&rules, &Default::default()).is_empty());
+}

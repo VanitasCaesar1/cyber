@@ -15,6 +15,7 @@ use super::{
 use crate::config::{Config, Workspace};
 use crate::error::{Error, Result};
 use crate::guard::{self, Action, Rule};
+use crate::hooks::{self, GuardAgent};
 use crate::index::Index;
 use crate::session_meta::{self, TurnKind};
 
@@ -40,6 +41,35 @@ static HOSTISH: LazyLock<Regex> = LazyLock::new(|| {
     )
     .expect("the host pattern is valid")
 });
+
+pub fn held(rules: &[super::Rule], holding: &BTreeSet<String>) -> BTreeSet<Ulid> {
+    rules
+        .iter()
+        .filter(|r| r.applied_rule.as_ref().is_some_and(|k| holding.contains(k)))
+        .map(|r| r.id)
+        .collect()
+}
+
+pub fn held_by_guard(
+    home: &Path,
+    installed: Option<(&Path, GuardAgent)>,
+    folder: Option<&Path>,
+    rules: &[super::Rule],
+) -> BTreeSet<Ulid> {
+    if !rules.iter().any(|r| r.applied_rule.is_some()) {
+        return BTreeSet::new();
+    }
+    let Some((settings, agent)) = installed else {
+        return BTreeSet::new();
+    };
+    if !matches!(hooks::guard_installed(settings, agent), Ok(Some(_))) {
+        return BTreeSet::new();
+    }
+    let Some(compiled) = guard::read_trusted(home) else {
+        return BTreeSet::new();
+    };
+    held(rules, &guard::holding(&compiled, folder))
+}
 
 pub fn parse_guard(value: &Value) -> std::result::Result<GuardProposal, String> {
     let object = value

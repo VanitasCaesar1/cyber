@@ -1162,6 +1162,17 @@ pub fn read_compiled(home: &Path) -> Option<Compiled> {
     serde_json::from_slice(&text).ok()
 }
 
+pub fn read_trusted(home: &Path) -> Option<Compiled> {
+    read_compiled(home).filter(|c| {
+        c.is_fresh()
+            || accept::load(home, &c.key)
+                .ok()
+                .flatten()
+                .and_then(|a| a.guard_rules)
+                .is_some_and(|hash| hash == c.in_force.hash())
+    })
+}
+
 /// Compiles the rule set for the configuration and its workspace, applies
 /// rule 3 against the set in force, records the result as accepted, and
 /// writes `compiled.json`.

@@ -72,6 +72,7 @@
 //! chip; the holdout arm gets a one-line note in its place, and the state
 //! keeps the withheld chip as `held_out`. A named chip is never held out.
 
+use std::collections::BTreeSet;
 use std::io::{self, Read, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -86,7 +87,7 @@ use cyber_core::error::Error as CoreError;
 use cyber_core::hook_log::{
     self, ChipVia, Claim, ClaimOf, Event, HookRun, IdSource, LoggedScope, Outcome, ScopeKind, Why,
 };
-use cyber_core::hooks::{self, AgentDirs, RowAgent};
+use cyber_core::hooks::{self, AgentDirs, GuardAgent, RowAgent};
 use cyber_core::records::Tool;
 use cyber_core::scope::{self, Resolved, Where};
 use cyber_core::scorecard::{self, Arm};
@@ -903,6 +904,29 @@ impl Run<'_> {
         hooks::is_excluded(self.cfg, self.dirs, agent, dir)
     }
 
+    fn guarded(&self, agent: RowAgent, folder: Option<&Path>) -> Guarded {
+        let installed = match agent {
+            RowAgent::ClaudeCode => claude_profile(self.input, self.dirs)
+                .map(|p| (hooks::claude_settings_path(&p), GuardAgent::ClaudeCode)),
+            RowAgent::Codex => self
+                .dirs
+                .codex_home
+                .as_deref()
+                .map(|h| (hooks::codex_hooks_path(h), GuardAgent::Codex)),
+            RowAgent::Gemini => {
+                hooks::gemini_settings_path(self.dirs).map(|p| (p, GuardAgent::Gemini))
+            }
+            RowAgent::Cursor => {
+                hooks::cursor_hooks_path(self.dirs).map(|p| (p, GuardAgent::Cursor))
+            }
+            RowAgent::OpenCode | RowAgent::Dsh => None,
+        };
+        Guarded {
+            installed,
+            folder: folder.map(Path::to_path_buf),
+        }
+    }
+
     /// The Claude Code path: the full hook, the plugin and rules-only.
     fn claude_code(&self, command: &Command, d: &mut Draft) -> Result<Ending, HookError> {
         if guard::payload_agent("claude-code", self.input) == "cursor" {
@@ -918,13 +942,14 @@ impl Run<'_> {
             return Ok(Ending::Skipped(Why::Excluded));
         }
         let folder = session_folder(self.input)?;
+        let guard = self.guarded(RowAgent::ClaudeCode, Some(&folder));
         match command {
             Command::SessionStart { plugin: true, .. } => {
-                self.plugin(profile.as_deref(), folder, d)
+                self.plugin(profile.as_deref(), folder, &guard, d)
             }
             Command::SessionStart {
                 rules_only: true, ..
-            } => self.rules_only(profile.as_deref(), folder, d),
+            } => self.rules_only(profile.as_deref(), folder, &guard, d),
             Command::SessionStart { .. } => {
                 if let Some(end) = start_claim(self.cfg, d)? {
                     return Ok(end);
@@ -938,11 +963,10 @@ impl Run<'_> {
                 let place = locate(self.cfg, self.dirs, folder, None)?;
                 d.run.scope = Some(LoggedScope { kind: place.kind() });
                 if !place.served() {
-                    let (text, rules) = machine_rules(self.cfg);
-                    d.run.rules = ids(&rules);
+                    let text = machine_rules(self.cfg, &guard, d);
                     return Ok(start_output(printer, d, &text, chip.as_ref()));
                 }
-                self.start_record(Tool::ClaudeCode, true, printer, chip.as_ref(), d)
+                self.start_record(Tool::ClaudeCode, true, printer, chip.as_ref(), &guard, d)
             }
             Command::Prompt { .. } => self.prompt(None, folder, Printer::Raw, d),
             Command::SessionEnd { .. } => self.end(None, folder, d),
@@ -964,6 +988,7 @@ impl Run<'_> {
         ask: bool,
         printer: Printer,
         chip: Option<&ChipOut>,
+        guard: &Guarded,
         d: &mut Draft,
     ) -> Result<Ending, HookError> {
         let ws = load_workspace(self.cfg)?;
@@ -995,7 +1020,7 @@ impl Run<'_> {
         };
         let room = ChipOut::room(chip, printer, ws.budget_bytes);
         let view = lessons::rules_view(&self.cfg.home, true);
-        let rules = add_rules(self.cfg, &view, &ws, &mut compiled, room);
+        let (rules, held) = add_rules(self.cfg, &view, &ws, &mut compiled, room, guard);
         if ask {
             add_ask(self.cfg, &view, &mut compiled, room);
         }
@@ -1010,6 +1035,7 @@ impl Run<'_> {
             let _ = state.save(&self.cfg.home, &d.run.session);
         }
         d.run.rules = ids(&rules);
+        d.run.held = ids(&held);
         Ok(start_output(printer, d, &text, chip))
     }
 
@@ -1021,6 +1047,7 @@ impl Run<'_> {
         &self,
         profile: Option<&Path>,
         folder: PathBuf,
+        guard: &Guarded,
         d: &mut Draft,
     ) -> Result<Ending, HookError> {
         let walk = Walk {
@@ -1041,12 +1068,11 @@ impl Run<'_> {
             return Ok(end);
         }
         if !place.served() {
-            let (text, rules) = machine_rules(self.cfg);
-            d.run.rules = ids(&rules);
+            let text = machine_rules(self.cfg, guard, d);
             return Ok(deliver(d, &text, raw));
         }
         let ws = load_workspace(self.cfg)?;
-        let text = required_block(self.cfg, &ws, d)?;
+        let text = required_block(self.cfg, &ws, guard, d)?;
         Ok(deliver(d, &text, raw))
     }
 
@@ -1057,6 +1083,7 @@ impl Run<'_> {
         &self,
         profile: Option<&Path>,
         folder: PathBuf,
+        guard: &Guarded,
         d: &mut Draft,
     ) -> Result<Ending, HookError> {
         let walk = Walk {
@@ -1071,16 +1098,23 @@ impl Run<'_> {
         if let Some(end) = start_claim(self.cfg, d)? {
             return Ok(end);
         }
-        let (text, rules) = if place.served() {
+        let text = if place.served() {
             let ws = load_workspace(self.cfg)?;
             let rules = lessons::rules_view(&self.cfg.home, true).rules(Some(&ws));
-            let refs: Vec<&lessons::Rule> = rules.iter().collect();
-            let (t, ids) = context::rules_text(&refs, self.cfg.remember.rules_budget());
-            (if t.is_empty() { t } else { t + "\n" }, ids)
+            let held = guard.held(&self.cfg.home, &rules);
+            let refs: Vec<&lessons::Rule> =
+                rules.iter().filter(|r| !held.contains(&r.id)).collect();
+            let (t, given) = context::rules_text(&refs, self.cfg.remember.rules_budget());
+            d.run.rules = ids(&given);
+            d.run.held = ids(&held.into_iter().collect::<Vec<_>>());
+            if t.is_empty() {
+                t
+            } else {
+                t + "\n"
+            }
         } else {
-            machine_rules(self.cfg)
+            machine_rules(self.cfg, guard, d)
         };
-        d.run.rules = ids(&rules);
         Ok(deliver(d, &text, raw))
     }
 
@@ -1094,6 +1128,7 @@ impl Run<'_> {
             return Ok(Ending::Skipped(Why::Excluded));
         }
         let folder = session_folder(self.input)?;
+        let guard = self.guarded(agent.row(), Some(&folder));
         let top = !is_subagent(self.input);
         match command {
             Command::SessionStart { .. } => {
@@ -1106,15 +1141,14 @@ impl Run<'_> {
                 let place = locate(self.cfg, self.dirs, folder, None)?;
                 d.run.scope = Some(LoggedScope { kind: place.kind() });
                 if place.served() {
-                    return self.start_record(agent.tool(), top, printer, chip.as_ref(), d);
+                    return self.start_record(agent.tool(), top, printer, chip.as_ref(), &guard, d);
                 }
                 // Outside a served workspace: the machine rules, to a
                 // top-level session.
                 if !top {
                     return Ok(Ending::Empty);
                 }
-                let (text, rules) = machine_rules(self.cfg);
-                d.run.rules = ids(&rules);
+                let text = machine_rules(self.cfg, &guard, d);
                 Ok(start_output(printer, d, &text, chip.as_ref()))
             }
             Command::Prompt { .. } => {
@@ -1183,6 +1217,10 @@ impl Run<'_> {
         chip: Option<&ChipOut>,
         d: &mut Draft,
     ) -> Result<Notes, HookError> {
+        let guard = self.guarded(
+            agent.map_or(RowAgent::ClaudeCode, Hooked::row),
+            Some(&folder),
+        );
         let place = locate(self.cfg, self.dirs, folder, None)?;
         d.run.scope = Some(LoggedScope { kind: place.kind() });
         if !place.served() {
@@ -1204,7 +1242,8 @@ impl Run<'_> {
         // which is swept after 14 days.
         if session.task_seen {
             let budget = ChipOut::room(chip, printer, ws.budget_bytes);
-            let Some(t) = topic::next(self.cfg, &ws, &id, prompt, budget)? else {
+            let Some(t) = topic::next(self.cfg, &ws, &id, prompt, budget, &guard.as_guard())?
+            else {
                 return Ok(Notes::None);
             };
             if chip.is_some() && t.rules.is_empty() && t.notes.is_empty() {
@@ -1212,6 +1251,7 @@ impl Run<'_> {
             }
             d.run.event = Event::Topic;
             d.run.rules = ids(&t.rules);
+            d.run.held = ids(&t.held);
             d.run.notes = t.notes;
             return Ok(Notes::Text(t.text));
         }
@@ -1596,15 +1636,14 @@ impl Run<'_> {
             .filter_map(Value::as_str)
             .map(PathBuf::from)
             .collect();
+        let guard = self.guarded(RowAgent::Cursor, roots.first().map(PathBuf::as_path));
         let place = locate_roots(self.cfg, self.dirs, roots)?;
         d.run.scope = Some(LoggedScope { kind: place.kind() });
         let text = if place.served() {
             let ws = load_workspace(self.cfg)?;
-            required_block(self.cfg, &ws, d)?
+            required_block(self.cfg, &ws, &guard, d)?
         } else {
-            let (text, rules) = machine_rules(self.cfg);
-            d.run.rules = ids(&rules);
-            text
+            machine_rules(self.cfg, &guard, d)
         };
         Ok(deliver(d, &text, |t| {
             format!("{}\n", serde_json::json!({ "additional_context": t }))
@@ -1627,6 +1666,7 @@ impl Run<'_> {
             (Printer::Raw, None)
         };
         let folder = session_folder(self.input)?;
+        let guard = self.guarded(agent, Some(&folder));
         // No start claim: these agents have only cyber's plugin, which asks
         // once per session start, and a retry within the claim's window (a
         // cancelled call, a quick restart) must still get its block
@@ -1635,11 +1675,9 @@ impl Run<'_> {
         d.run.scope = Some(LoggedScope { kind: place.kind() });
         let text = if place.served() {
             let ws = load_workspace(self.cfg)?;
-            required_block(self.cfg, &ws, d)?
+            required_block(self.cfg, &ws, &guard, d)?
         } else {
-            let (text, rules) = machine_rules(self.cfg);
-            d.run.rules = ids(&rules);
-            text
+            machine_rules(self.cfg, &guard, d)
         };
         Ok(start_output(printer, d, &text, chip.as_ref()))
     }
@@ -1736,7 +1774,12 @@ fn start_output(printer: Printer, d: &mut Draft, block: &str, chip: Option<&Chip
 
 /// The workspace's required parts with its rules, read-only: what the
 /// plugins and Cursor give a served session.
-fn required_block(cfg: &Config, ws: &Workspace, d: &mut Draft) -> Result<String, HookError> {
+fn required_block(
+    cfg: &Config,
+    ws: &Workspace,
+    guard: &Guarded,
+    d: &mut Draft,
+) -> Result<String, HookError> {
     let mut compiled = context::compile(
         ws,
         None,
@@ -1747,8 +1790,9 @@ fn required_block(cfg: &Config, ws: &Workspace, d: &mut Draft) -> Result<String,
         PartSelection::Required,
     )?;
     let view = lessons::rules_view(&cfg.home, true);
-    let rules = add_rules(cfg, &view, ws, &mut compiled, ws.budget_bytes);
+    let (rules, held) = add_rules(cfg, &view, ws, &mut compiled, ws.budget_bytes, guard);
     d.run.rules = ids(&rules);
+    d.run.held = ids(&held);
     Ok(compiled.text())
 }
 
@@ -1777,16 +1821,21 @@ fn ids(rules: &[ulid::Ulid]) -> Vec<String> {
     rules.iter().map(ToString::to_string).collect()
 }
 
-/// Adds the kept rules to a workspace start block; their ids.
+/// Adds the kept rules the guard does not hold to a workspace start block;
+/// the ids it carries and the ids it left out.
 fn add_rules(
     cfg: &Config,
     view: &lessons::RulesView,
     ws: &Workspace,
     compiled: &mut Compiled,
     budget: usize,
-) -> Vec<ulid::Ulid> {
-    let rules = view.rules(Some(ws));
-    compiled.add_rules(&rules, true, cfg.remember.rules_budget(), budget)
+    guard: &Guarded,
+) -> (Vec<ulid::Ulid>, Vec<ulid::Ulid>) {
+    let mut rules = view.rules(Some(ws));
+    let held = guard.held(&cfg.home, &rules);
+    rules.retain(|r| !held.contains(&r.id));
+    let given = compiled.add_rules(&rules, true, cfg.remember.rules_budget(), budget);
+    (given, held.into_iter().collect())
 }
 
 /// Adds the ask about pending rules to a top-level session's start block,
@@ -1800,16 +1849,41 @@ fn add_ask(cfg: &Config, view: &lessons::RulesView, compiled: &mut Compiled, bud
     }
 }
 
-/// The machine rules alone, as a block, and their ids; empty when there
-/// are none.
-fn machine_rules(cfg: &Config) -> (String, Vec<ulid::Ulid>) {
-    let rules = lessons::rules_view(&cfg.home, true).rules(None);
-    let refs: Vec<&lessons::Rule> = rules.iter().filter(|r| r.machine).collect();
-    let (text, ids) = context::rules_text(&refs, cfg.remember.rules_budget());
+/// The machine rules the guard does not hold, as a block, empty when there
+/// are none; the run logs the ids it carries and the ids it left out.
+fn machine_rules(cfg: &Config, guard: &Guarded, d: &mut Draft) -> String {
+    let rules: Vec<lessons::Rule> = lessons::rules_view(&cfg.home, true)
+        .rules(None)
+        .into_iter()
+        .filter(|r| r.machine)
+        .collect();
+    let held = guard.held(&cfg.home, &rules);
+    let refs: Vec<&lessons::Rule> = rules.iter().filter(|r| !held.contains(&r.id)).collect();
+    let (text, given) = context::rules_text(&refs, cfg.remember.rules_budget());
+    d.run.rules = ids(&given);
+    d.run.held = ids(&held.into_iter().collect::<Vec<_>>());
     if text.is_empty() {
-        return (text, ids);
+        return text;
     }
-    (text + "\n", ids)
+    text + "\n"
+}
+
+struct Guarded {
+    installed: Option<(PathBuf, GuardAgent)>,
+    folder: Option<PathBuf>,
+}
+
+impl Guarded {
+    fn as_guard(&self) -> topic::Guard<'_> {
+        topic::Guard {
+            installed: self.installed.as_ref().map(|(p, a)| (p.as_path(), *a)),
+            folder: self.folder.as_deref(),
+        }
+    }
+
+    fn held(&self, home: &Path, rules: &[lessons::Rule]) -> BTreeSet<ulid::Ulid> {
+        self.as_guard().held(home, rules)
+    }
 }
 
 /// After the first prompt's notes: they join the topic state, with the
