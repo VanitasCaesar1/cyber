@@ -161,9 +161,6 @@ pub mod space {
     pub const ICON_BUTTON: f32 = 32.0;
 
     pub const CORNER: f32 = 0.0;
-    pub const BRACKET_LEN: f32 = 10.0;
-    pub const BRACKET_WEIGHT: f32 = 1.5;
-    pub const BRACKET_OFFSET: f32 = 4.0;
     pub const FOCUS_WEIGHT: f32 = 1.5;
     pub const FOCUS_OFFSET: f32 = 2.0;
     pub const RING_ROOM: f32 = FOCUS_WEIGHT + FOCUS_OFFSET;

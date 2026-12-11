@@ -54,10 +54,7 @@ impl Label {
     }
 
     pub fn shown(&self) -> String {
-        self.0
-            .iter()
-            .map(|(s, up)| if *up { s.to_uppercase() } else { s.clone() })
-            .collect()
+        self.0.iter().map(|(s, _)| s.as_str()).collect()
     }
 
     pub fn name(&self) -> String {
@@ -102,7 +99,7 @@ pub fn titled_panel(t: &Tokens, key: &str, title: &str, body: El) -> El {
                 .h(space::TITLE_ROW)
                 .px(space::L)
                 .center_y()
-                .child(panel_title(t, title, None, false)),
+                .child(panel_title(t, title, None)),
         )
         .child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden())
         .child(body.padding(space::L))
@@ -118,21 +115,19 @@ pub fn inset(t: &Tokens) -> El {
 
 pub fn floating_card(t: &Tokens) -> El {
     let (y, blur, color) = t.shadow;
-    brackets_around(t, panel(t), Bracket::Outside).shadow(y, blur, color)
+    panel(t).shadow(y, blur, color)
 }
 
-pub fn panel_title(t: &Tokens, first: &str, second: Option<&str>, lead: bool) -> El {
-    let first_colour = if lead { t.text } else { t.muted };
+pub fn panel_title(t: &Tokens, first: &str, second: Option<&str>) -> El {
+    let first_colour = t.text;
     let mut name = first.to_string();
-    let mut lines = col().gap(space::TIGHT).child(
-        text(first.to_uppercase())
-            .font(ty::TITLE)
-            .color(first_colour),
-    );
+    let mut lines = col()
+        .gap(space::TIGHT)
+        .child(text(first.to_owned()).font(ty::HEADING).color(first_colour));
     if let Some(second) = second {
         name.push_str(": ");
         name.push_str(second);
-        lines = lines.child(text(second.to_uppercase()).font(ty::TITLE).color(t.muted));
+        lines = lines.child(text(second.to_owned()).font(ty::BODY).color(t.muted));
     }
     lines.role("heading").level(2).label(sentence_case(&name))
 }
@@ -143,44 +138,6 @@ fn sentence_case(s: &str) -> String {
         Some(c) => c.to_uppercase().chain(chars).collect(),
         None => String::new(),
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Bracket {
-    Outside,
-}
-
-pub fn bracket_rects(w: f32, h: f32, edge: f32) -> [[f32; 4]; 8] {
-    let (len, k) = (space::BRACKET_LEN, space::BRACKET_WEIGHT);
-    let (l, t, r, b) = (edge, edge, w - edge, h - edge);
-    [
-        [l, t, len, k],
-        [l, t, k, len],
-        [r - len, t, len, k],
-        [r - k, t, k, len],
-        [l, b - k, len, k],
-        [l, b - len, k, len],
-        [r - len, b - k, len, k],
-        [r - k, b - len, k, len],
-    ]
-}
-
-pub fn brackets(t: &Tokens, placement: Bracket) -> El {
-    let ink = t.text;
-    let Bracket::Outside = placement;
-    let reach = space::BRACKET_OFFSET + space::BRACKET_WEIGHT;
-    canvas_with(move |[w, h], _| {
-        bracket_rects(w, h, 0.0)
-            .into_iter()
-            .fold(Shape::new(), |s, r| s.rect(r, ink))
-    })
-    .key("brackets")
-    .pin(Some(-reach), Some(-reach), Some(-reach), Some(-reach))
-    .a11y_hidden()
-}
-
-pub fn brackets_around(t: &Tokens, e: El, placement: Bracket) -> El {
-    e.child(brackets(t, placement))
 }
 
 pub fn pill(t: &Tokens, label: impl Into<Label>, dot: Option<Color>) -> El {
@@ -446,7 +403,7 @@ pub fn tab_list<S: 'static>(
         let sel = i == chosen;
         let pick = on_pick.clone();
         let ink = if sel { t.text } else { t.muted };
-        let label = text(it.label.to_uppercase())
+        let label = text(it.label.clone())
             .font(ty::TITLE)
             .color(ink)
             .a11y_hidden();
@@ -552,7 +509,7 @@ pub fn square_switch(t: &Tokens, key: &str, label: &str, on: bool, enabled: bool
                 .a11y_hidden(),
         )
         .child(
-            text(if on { "ON" } else { "OFF" })
+            text(if on { "On" } else { "Off" })
                 .font(ty::TITLE)
                 .color(word_ink)
                 .a11y_hidden(),
@@ -703,7 +660,7 @@ impl<'a> Modal<'a> {
                         .center_y()
                         .child(
                             text(title.shown())
-                                .font(ty::TITLE)
+                                .font(ty::HEADING)
                                 .color(t.text)
                                 .truncate()
                                 .role("heading")
@@ -829,35 +786,18 @@ mod tests {
     }
 
     #[test]
-    fn a_label_uppercases_its_words_and_keeps_the_persons_names() {
+    fn a_label_shows_its_words_as_written_with_the_persons_names() {
         let l = Label::words("Install hook in ").then_verbatim("work2");
-        assert_eq!(l.shown(), "INSTALL HOOK IN work2");
+        assert_eq!(l.shown(), "Install hook in work2");
         assert_eq!(l.name(), "Install hook in work2");
         let l = Label::words("Missed 1 · ").then_verbatim("acme/web");
-        assert_eq!(l.shown(), "MISSED 1 · acme/web");
-        assert_eq!(Label::from("Copy command").shown(), "COPY COMMAND");
+        assert_eq!(l.shown(), "Missed 1 · acme/web");
+        assert_eq!(Label::from("Copy command").shown(), "Copy command");
     }
 
     #[test]
     fn the_track_is_32_ticks_two_wide_with_one_and_a_half_gaps() {
         assert_eq!(Ticks::width(), 110.5);
         assert_eq!(CURSOR_H, 17.5);
-    }
-
-    #[test]
-    fn brackets_are_two_ten_point_strokes_a_corner_one_and_a_half_thick() {
-        let rects = bracket_rects(200.0, 100.0, 0.0);
-        assert_eq!(rects.len(), 8);
-        for [x, y, w, h] in rects {
-            assert!(x >= 0.0 && y >= 0.0 && x + w <= 200.0 && y + h <= 100.0);
-            let mut side = [w, h];
-            side.sort_by(f32::total_cmp);
-            assert_eq!(side, [1.5, 10.0], "a stroke is 10 long and 1.5 thick");
-        }
-        assert_eq!(rects[0][..2], [0.0, 0.0]);
-        assert_eq!(rects[2][0] + rects[2][2], 200.0);
-        assert_eq!(rects[4][1] + rects[4][3], 100.0);
-        assert_eq!(rects[6][0] + rects[6][2], 200.0);
-        assert_eq!(rects[6][1] + rects[6][3], 100.0);
     }
 }

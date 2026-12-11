@@ -143,12 +143,12 @@ impl SettingsRow {
         }
     }
 
-    fn build(mut self, t: &Tokens, column: f32) -> El {
+    fn build(mut self, t: &Tokens, column: f32, last: bool) -> El {
         let h = self.height();
         let pad = if self.below.is_some() { space::S } else { 0.0 };
         let mut words = col().gap(space::XS).grow(1.0).min_w(0.0).child(
             text(self.label.clone())
-                .font(ty::ROW)
+                .font(ty::BODY)
                 .color(t.text)
                 .truncate(),
         );
@@ -186,7 +186,7 @@ impl SettingsRow {
             .py(pad)
             .gap(space::L)
             .center_y()
-            .border_sides([0.0, 0.0, 1.0, 0.0], t.edge)
+            .border_sides([0.0, 0.0, if last { 0.0 } else { 1.0 }, 0.0], t.edge)
             .child(words);
         if let Some(tip) = self.tip {
             r = r.help(tip);
@@ -232,19 +232,26 @@ pub fn group(
         .role("group")
         .label(title.to_owned())
         .w_full()
+        .gap(space::S)
         .child(
-            row().w_full().h(space::ROW_COMPACT).center_y().child(
-                text(title.to_uppercase())
-                    .font(ty::TITLE)
-                    .color(t.muted)
-                    .role("heading")
-                    .level(3)
-                    .label(title.to_owned()),
-            ),
-        )
-        .child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden());
-    for r in rows {
-        out = out.child(r.build(t, column));
+            text(title.to_owned())
+                .font(ty::HEADING)
+                .color(t.text)
+                .role("heading")
+                .level(3)
+                .label(title.to_owned()),
+        );
+    if !rows.is_empty() {
+        let last = rows.len() - 1;
+        let mut boxed = col()
+            .w_full()
+            .px(space::M)
+            .fill(if t.dark { t.frame } else { t.well })
+            .border(space::HAIRLINE, t.edge);
+        for (i, r) in rows.into_iter().enumerate() {
+            boxed = boxed.child(r.build(t, column, i == last));
+        }
+        out = out.child(boxed);
     }
     if let Some(f) = footer {
         out = out.child(
@@ -252,8 +259,7 @@ pub fn group(
                 .font(ty::BODY)
                 .color(t.muted)
                 .wrap()
-                .w_full()
-                .pt(space::S),
+                .w_full(),
         );
     }
     out
@@ -401,7 +407,7 @@ pub fn segmented<S: 'static>(
             .press_fill(t.edge)
             .press_border(t.text)
             .child(
-                text(name.to_uppercase())
+                text((*name).to_owned())
                     .font(ty::TITLE)
                     .color(if *selected { t.text } else { t.muted })
                     .a11y_hidden(),
@@ -454,7 +460,7 @@ pub fn table(
                 CellKind::Plain
             };
             h = h.child(
-                cell_box(i, kind).child(text(name.to_uppercase()).font(ty::TITLE).color(t.muted)),
+                cell_box(i, kind).child(text((*name).to_owned()).font(ty::CAPTION).color(t.muted)),
             );
         }
         if any_press {

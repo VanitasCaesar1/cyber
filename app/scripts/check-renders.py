@@ -26,7 +26,7 @@ def png_size(data):
 
 def distinct_colours(data):
     """The number of distinct values among a sample of the PNG's decoded bytes (the console look is
-    greys, so the sample is large enough to reach the brackets and the text)."""
+    greys, so the sample is large enough to reach the edges and the text)."""
     pos, idat = 8, b""
     while pos < len(data):
         n, kind = struct.unpack(">I4s", data[pos : pos + 8])

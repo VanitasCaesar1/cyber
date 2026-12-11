@@ -219,7 +219,7 @@ fn section_row(t: &Tokens, section: Section, chosen: bool) -> El {
         .press_fill(t.edge)
         .child(icons::icon(section_icon(section), ink, ICON).a11y_hidden())
         .child(
-            text(name.to_uppercase())
+            text(name.to_owned())
                 .font(ty::TITLE)
                 .color(ink)
                 .a11y_hidden(),
@@ -237,7 +237,7 @@ fn section_row(t: &Tokens, section: Section, chosen: bool) -> El {
             s.search.open = false;
         });
     if chosen {
-        r = r.fill(t.raised).child(console::leading_bar(t));
+        r = r.fill(t.edge);
     }
     console::quick(console::focusable(r, t))
 }
@@ -257,7 +257,7 @@ fn needs_row(t: &Tokens, needs: usize) -> El {
         .center_y()
         .hover_fill(t.raised)
         .press_fill(t.edge)
-        .child(text("NEEDS YOU").font(ty::PILL).color(t.text).a11y_hidden())
+        .child(text("Needs you").font(ty::PILL).color(t.text).a11y_hidden())
         .child(el().grow(1.0))
         .child(console::count_pill(t, needs).a11y_hidden())
         .on_press(|s: &mut State, tx: &mut Tx| s.open_home(Tab::NeedsYou, tx));
@@ -276,9 +276,9 @@ fn heading(t: &Tokens, words: &str, count: Option<usize>) -> El {
         .level(2)
         .label(words.to_owned())
         .child(
-            text(words.to_uppercase())
-                .font(ty::PILL)
-                .color(t.faint)
+            text(words.to_owned())
+                .font(ty::SECTION)
+                .color(t.muted)
                 .a11y_hidden(),
         )
         .child(el().grow(1.0));
@@ -512,7 +512,7 @@ fn repo_row(t: &Tokens, b: &Block, chosen: bool, hovered: bool) -> El {
         })
         .on_press(move |s: &mut State| s.open_block(index));
     if chosen {
-        r = r.fill(t.raised).child(console::leading_bar(t));
+        r = r.fill(t.edge);
     } else if hovered {
         r = r.fill(t.raised);
     }
@@ -539,9 +539,9 @@ fn foot(t: &Tokens, s: &State) -> El {
                 .center_y()
                 .label(format!("Next nightly run at {}", d.dream_at))
                 .child(
-                    text("NIGHTLY RUN")
-                        .font(ty::PILL)
-                        .color(t.faint)
+                    text("Nightly run")
+                        .font(ty::SECTION)
+                        .color(t.muted)
                         .a11y_hidden(),
                 )
                 .child(el().grow(1.0))

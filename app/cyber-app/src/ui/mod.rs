@@ -25,14 +25,11 @@ pub mod ty {
         features: "'tnum' 1",
         ..TextStyle::new(22.0, 500.0).mono()
     };
-    pub const TITLE: TextStyle = TextStyle {
-        tracking: 0.66,
-        ..TextStyle::new(11.0, 500.0).mono()
-    };
-    pub const PILL: TextStyle = TextStyle {
-        tracking: 0.6,
-        ..TextStyle::new(10.0, 500.0).mono()
-    };
+    pub const TITLE: TextStyle = TextStyle::new(13.0, 500.0);
+    pub const HEADING: TextStyle = TextStyle::new(13.0, 600.0);
+    pub const SECTION: TextStyle = TextStyle::new(11.0, 600.0);
+    pub const CAPTION: TextStyle = TextStyle::new(11.0, 500.0);
+    pub const PILL: TextStyle = TextStyle::new(11.0, 500.0);
     pub const BODY_NUMBER: TextStyle = TextStyle {
         features: "'tnum' 1",
         ..TextStyle::new(13.0, 400.0)
@@ -43,7 +40,7 @@ pub mod ty {
     };
     pub const READING: TextStyle = TextStyle {
         features: "'tnum' 1",
-        ..TextStyle::new(11.0, 500.0).mono()
+        ..TextStyle::new(12.0, 500.0)
     };
     pub const MONO: TextStyle = TextStyle::new(12.0, 400.0).mono();
 }

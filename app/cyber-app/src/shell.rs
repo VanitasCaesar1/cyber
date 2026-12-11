@@ -236,8 +236,8 @@ fn toolbar(t: &Tokens, s: &State, inset: f32, next: Option<crate::ui::error::Act
                 .level(2)
                 .label(title)
                 .child(
-                    text(title.to_uppercase())
-                        .font(ty::TITLE)
+                    text(title.to_owned())
+                        .font(ty::HEADING)
                         .color(t.text)
                         .a11y_hidden(),
                 ),

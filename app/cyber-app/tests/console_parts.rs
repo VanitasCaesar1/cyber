@@ -156,7 +156,6 @@ fn a_sheet_is_a_card_over_a_scrim_that_closes_on_escape_and_gives_focus_back() {
         assert!(rt.state.search.open);
         assert!(rt.find("search-dialog").is_some(), "the card");
         assert!(rt.find("search-scrim").is_some(), "the scrim");
-        assert!(rt.find("search-dialog/brackets").is_some(), "its brackets");
         rt.key(KeyEvent {
             key: Key::Escape,
             mods: Mods::default(),
@@ -186,7 +185,7 @@ fn the_scrim_is_the_canvas_at_78_percent_with_no_blur() {
 #[test]
 fn a_title_row_keeps_the_persons_names_in_their_case() {
     let l = console::Label::words("Save chip ").then_verbatim("craft");
-    assert_eq!(l.shown(), "SAVE CHIP craft");
+    assert_eq!(l.shown(), "Save chip craft");
     assert_eq!(l.name(), "Save chip craft");
 }
 

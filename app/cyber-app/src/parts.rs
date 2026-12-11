@@ -25,9 +25,9 @@ pub fn raise_toasts(s: &mut State) {
 }
 
 fn heading(t: &Tokens, words: &str) -> El {
-    text(words.to_uppercase())
-        .font(ty::TITLE)
-        .color(t.muted)
+    text(words.to_owned())
+        .font(ty::HEADING)
+        .color(t.text)
         .a11y_hidden()
 }
 

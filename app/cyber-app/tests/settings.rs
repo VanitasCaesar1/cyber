@@ -332,7 +332,7 @@ fn agents_are_one_table_and_setup_is_offered_while_a_hook_is_missing() {
     fs::create_dir_all(w.user.join(".codex")).unwrap();
     let rt = present(&w, Pane::Agents);
     let tree = rt.accessibility_json();
-    for column in ["AGENT", "PROFILES", "HOOK", "LAST SESSION"] {
+    for column in ["Agent", "Profiles", "Hook", "Last session"] {
         assert!(has_name(&tree, column), "no column {column}");
     }
     assert!(has_name(&tree, "2 agents"));
@@ -391,7 +391,7 @@ fn a_home_with_no_agents_keeps_the_frame_and_says_what_will_fill_it() {
         &tree,
         "Agents appear here. Cyber adds its hook to each agent it finds."
     ));
-    assert!(!has_name(&tree, "AGENT"), "no table over nothing");
+    assert!(!has_name(&tree, "Agent"), "no table over nothing");
 }
 
 #[test]

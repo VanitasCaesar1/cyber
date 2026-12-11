@@ -130,7 +130,7 @@ impl<'a> Button<'a> {
 
     pub fn face(&self) -> Face {
         let shown = if self.running {
-            "RUNNING".to_owned()
+            "Running".to_owned()
         } else {
             let mut s = self.label.shown();
             if self.out {
@@ -464,7 +464,7 @@ pub fn switch(t: &Tokens, key: &str, label: &str, sw: &Switch, enabled: bool, st
                 .gap(space::XS)
                 .center_y()
                 .child(spinner(t.muted, Size::Regular, still))
-                .child(text("RUNNING").font(ty::TITLE).color(t.muted))
+                .child(text("Running").font(ty::TITLE).color(t.muted))
                 .a11y_hidden(),
         );
     }
@@ -481,10 +481,10 @@ mod tests {
     }
 
     #[test]
-    fn a_ready_button_says_its_label_in_capitals_and_is_pressable() {
+    fn a_ready_button_says_its_label_as_written_and_is_pressable() {
         let t = tokens();
         let f = Button::new(&t, "k", "Run checks", Tier::Secondary).face();
-        assert_eq!(f.shown, "RUN CHECKS");
+        assert_eq!(f.shown, "Run checks");
         assert_eq!(f.name, "Run checks");
         assert!(f.pressable);
     }
@@ -495,7 +495,7 @@ mod tests {
         let f = Button::new(&t, "k", "Run now", Tier::Secondary)
             .running(true)
             .face();
-        assert_eq!(f.shown, "RUNNING");
+        assert_eq!(f.shown, "Running");
         assert_eq!(f.name, "Run now, running");
         assert!(!f.pressable);
     }
@@ -506,7 +506,7 @@ mod tests {
         let f = Button::new(&t, "k", "Run now", Tier::Secondary)
             .because("The limit resets at 05:00.")
             .face();
-        assert_eq!((f.shown.as_str(), f.pressable), ("RUN NOW", false));
+        assert_eq!((f.shown.as_str(), f.pressable), ("Run now", false));
         assert!(
             !Button::new(&t, "k", "Keep", Tier::Quiet)
                 .enabled(false)
@@ -521,7 +521,7 @@ mod tests {
         let f = Button::new(&t, "k", "Open install steps", Tier::Secondary)
             .out()
             .face();
-        assert_eq!(f.shown, "OPEN INSTALL STEPS ↗");
+        assert_eq!(f.shown, "Open install steps ↗");
         assert_eq!(f.name, "Open install steps");
     }
 
@@ -531,7 +531,7 @@ mod tests {
         let l = Label::words("Install hook in ").then_verbatim("work2");
         assert_eq!(
             Button::new(&t, "k", l, Tier::Secondary).face().shown,
-            "INSTALL HOOK IN work2"
+            "Install hook in work2"
         );
     }
 

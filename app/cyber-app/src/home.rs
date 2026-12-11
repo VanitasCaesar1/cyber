@@ -1103,13 +1103,13 @@ fn zoom_buttons(t: &Tokens) -> El {
             "Zoom out ⌘−, or ⌘ and scroll",
             |s| s.zoom_map(-1),
         ))
-        .child(button("map/fit", "FIT", "Fit the map", "Fit ⌘0", |s| {
+        .child(button("map/fit", "Fit", "Fit the map", "Fit ⌘0", |s| {
             s.fit_map()
         }))
 }
 
 fn label(t: &Tokens, words: &str) -> El {
-    text(words.to_uppercase()).font(ty::TITLE).color(t.muted)
+    text(words.to_owned()).font(ty::CAPTION).color(t.muted)
 }
 
 fn rule_line(t: &Tokens, words: &str) -> El {
@@ -1165,8 +1165,8 @@ fn repository_panel(t: &Tokens, s: &State, b: &Block, d: &Overview) -> (El, El) 
             .gap(space::XS)
             .child(text(n.to_string()).font(STAT).color(t.text).a11y_hidden())
             .child(
-                text(unit.to_uppercase())
-                    .font(ty::TITLE)
+                text(unit.to_owned())
+                    .font(ty::CAPTION)
                     .color(t.muted)
                     .a11y_hidden(),
             )
@@ -1585,7 +1585,6 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: b
             t,
             "Learning from",
             Some(&format!("{agents} · {repos}")),
-            false,
         ));
     }
 

@@ -70,7 +70,7 @@ fn field(t: &Tokens, s: &State) -> El {
         .center_y()
         .child(console::search_glyph(t))
         .child(input.grow(1.0).min_w(0.0))
-        .child(console::pill(t, "ESC", None).a11y_hidden())
+        .child(console::pill(t, "esc", None).a11y_hidden())
 }
 
 fn body(t: &Tokens, s: &State, now: Instant) -> El {
@@ -198,7 +198,7 @@ fn group_view(
     let mut head = row()
         .gap(space::S)
         .center_y()
-        .child(text(label.to_uppercase()).font(ty::TITLE).color(t.muted))
+        .child(text(label.to_owned()).font(ty::HEADING).color(t.text))
         .child(
             text(group.total.to_string())
                 .font(ty::READING)
@@ -278,7 +278,7 @@ fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
         )
         .child(marked(t, item).key(format!("search/row/{index}/detail")));
     if selected {
-        r = r.fill(t.raised).child(console::leading_bar(t));
+        r = r.fill(t.edge);
     }
     console::quick(r)
 }

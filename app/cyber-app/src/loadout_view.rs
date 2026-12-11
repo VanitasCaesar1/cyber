@@ -115,7 +115,6 @@ fn board(t: &Tokens, s: &State, rows: &[ChipRow], selected: usize) -> El {
             t,
             &format!("{n} chip{}", if n == 1 { "" } else { "s" }),
             None,
-            false,
         ))
         .child(
             col()
@@ -159,7 +158,7 @@ fn new_socket(t: &Tokens, naming: bool) -> El {
             .on_press(|s: &mut State| s.start_new_chip())
             .child(text("+").font(ty::ITEM).color(t.muted).a11y_hidden())
             .child(
-                text("NEW CHIP")
+                text("New chip")
                     .font(ty::TITLE)
                     .color(t.muted)
                     .a11y_hidden(),
@@ -294,9 +293,9 @@ fn title_row(t: &Tokens, c: &ChipRow, mark: Option<Tone>, status: Option<&ChipSt
         .child(el().grow(1.0));
     if let Some(state) = status {
         head = head.child(
-            text(state.words().to_uppercase())
+            text(state.words().to_owned())
                 .key("loadout/editor/status")
-                .font(ty::TITLE)
+                .font(ty::CAPTION)
                 .color(t.muted),
         );
     }
@@ -601,7 +600,7 @@ fn new_chip_form(t: &Tokens, new: &NewChip, rows: &[ChipRow]) -> El {
         .w(DETAIL_W)
         .h_full()
         .gap(space::M)
-        .child(console::panel_title(t, "New chip", None, false))
+        .child(console::panel_title(t, "New chip", None))
         .child(text(rule).font(ty::BODY).color(t.muted).wrap().w_full())
         .child(
             col()
@@ -710,7 +709,7 @@ fn empty(t: &Tokens, s: &State, data: &LoadoutData) -> El {
         .w_full()
         .h_full()
         .gap(space::M)
-        .child(console::panel_title(t, "0 chips", None, false))
+        .child(console::panel_title(t, "0 chips", None))
         .child(block)
 }
 

@@ -112,15 +112,23 @@ pub fn screen(t: &Tokens, s: &State) -> El {
         .gap(space::L)
         .child(list(t, s.pane))
         .child(
-            console::panel(t)
+            col()
                 .key(format!("tile/settings/{}", s.pane.slug()))
                 .grow(1.0)
                 .min_w(0.0)
                 .min_h(0.0)
-                .px(0.0)
                 .gap(space::L)
                 .role("group")
                 .label(s.pane.label())
+                .child(
+                    text(s.pane.label())
+                        .key("settings/title")
+                        .font(ty::ITEM)
+                        .color(t.text)
+                        .px(space::L)
+                        .role("heading")
+                        .level(2),
+                )
                 .child(
                     col()
                         .key("settings/content")
@@ -167,7 +175,7 @@ fn list(t: &Tokens, chosen: Pane) -> El {
             .hover_fill(t.raised)
             .press_fill(t.edge)
             .child(
-                text(p.label().to_uppercase())
+                text(p.label())
                     .font(ty::TITLE)
                     .color(if selected { t.text } else { t.muted })
                     .truncate()
@@ -176,11 +184,11 @@ fn list(t: &Tokens, chosen: Pane) -> El {
             .help(p.label())
             .on_press(move |s: &mut State| s.pane = target);
         if selected {
-            r = r.fill(t.raised).child(console::leading_bar(t));
+            r = r.fill(t.edge);
         }
         console::quick(console::focusable(r, t))
     });
-    console::panel(t)
+    col()
         .key("settings/list")
         .role("list")
         .label("Settings sections")
