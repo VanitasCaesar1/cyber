@@ -1150,6 +1150,21 @@ pub fn dismiss(cfg: &Config, id: Ulid, now: OffsetDateTime) -> Result<Lesson> {
     Ok(lesson)
 }
 
+pub fn restore(cfg: &Config, id: Ulid, now: OffsetDateTime) -> Result<Lesson> {
+    let mut lesson = get(&cfg.home, id)?;
+    if lesson.status != Status::Dismissed {
+        return Err(Error::InvalidProposal(format!(
+            "lesson {id} is not dismissed"
+        )));
+    }
+    lesson.status = Status::Pending;
+    lesson.closed_sessions = None;
+    lesson.kept = None;
+    lesson.updated = now;
+    lesson.save(&cfg.home)?;
+    Ok(lesson)
+}
+
 pub fn bullet_marked(title: &str, rule: &str, date: time::Date, dir: &str) -> String {
     let line = bullet(title, rule, date);
     format!("{} {}\n", line.trim_end(), team::marker(dir))

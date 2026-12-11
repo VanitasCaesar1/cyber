@@ -17,6 +17,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - **Repeats by route.** `cyber stats repeats` gives each repeat a route (`guard` when the session's start line lists the rule as held, `prose` when it was given as a line, `unrouted` when it has no route yet), a table of repeats per 100 sessions by route and week, and a new cause, held by guard. `cyber stats repeats --rules` lists each guard rule you added with its fires, asks and refusals since, from the guard's log ([design](docs/designs/routes.md#the-metric)).
 - **`cyber stats repeats --sample`.** `--sample <n> --out <path> [--seed <n>]` draws a seeded sample of the counted repeats for you to label by hand, and writes it with its key (`<name>.key.json`) as two new 0600 files, only where you point `--out`: never inside a git work tree or your workspace. The sample holds your redacted quotes and no ids, causes or drafted rules; the key is not opened until the labels are done ([method](docs/eval/repeats-2026-12-10.md)).
 - **`repository` in `cyber coverage --json`.** Each `by_repository` row now says whether it is a git repository (a remote's or a repository path's scope) or a plain folder.
+- **`cyber lessons restore <id>`.** Puts a dismissed lesson back to waiting. It never edits a note.
 
 ### Changed
 

@@ -485,6 +485,12 @@ fn scan_keep_revert_and_dismiss() {
     let again = scan(&s.cfg, &s.ws, 7, false).unwrap();
     assert_eq!(again.state.model_calls, 0);
     assert!(pending(&s.cfg.home).unwrap().is_empty());
+
+    let back = restore(&s.cfg, failure.id, now).unwrap();
+    assert_eq!(back.status, Status::Pending);
+    assert_eq!(back.closed_sessions, None);
+    assert_eq!(pending(&s.cfg.home).unwrap().len(), 1);
+    assert!(restore(&s.cfg, failure.id, now).is_err(), "restored twice");
 }
 
 #[test]

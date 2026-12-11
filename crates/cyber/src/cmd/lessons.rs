@@ -109,6 +109,8 @@ pub enum Command {
         #[arg(long)]
         of: Option<String>,
     },
+    #[command(about = "Put a dismissed lesson back to waiting, as Undo in the app does")]
+    Restore { id: String },
     #[command(
         about = "Share your lessons with the team's Inbox: shows each file first and asks (you, at a terminal)"
     )]
@@ -296,6 +298,14 @@ pub fn run(args: Args) -> Result<ExitCode> {
                 lessons::DISMISSED_SESSIONS,
                 lessons::DISMISSED_DAYS
             );
+            Ok(ExitCode::SUCCESS)
+        }
+        Some(Command::Restore { id }) => {
+            let (cfg, _) = load_for_write()?;
+            agent_may_decide(&cfg, &id)?;
+            let id = parse_id(&id)?;
+            lessons::restore(&cfg, id, OffsetDateTime::now_utc())?;
+            println!("{id}: waiting again");
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Propose {
