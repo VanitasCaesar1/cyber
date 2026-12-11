@@ -1,14 +1,3 @@
-//! Text that fits its box: a width estimate for the app's sans-serif and
-//! the size and line breaks that fit a string into a width.
-//!
-//! The estimate is on the wide side of the system UI font (SF Pro, Inter
-//! and Helvetica all come in under it for ordinary words), so a label the
-//! layout says fits does fit when it is shaped. The app still checks the
-//! shaped width and draws a size smaller rather than cutting a label, if a
-//! font ever runs wider.
-
-/// The width of `s` in ems: per-character advances on the wide side of a
-/// UI sans-serif; bold adds 7 %.
 pub fn ems(s: &str, bold: bool) -> f32 {
     let w: f32 = s.chars().map(advance).sum();
     if bold {
@@ -18,7 +7,6 @@ pub fn ems(s: &str, bold: bool) -> f32 {
     }
 }
 
-/// The width of `s` at `size`, in the same units as `size`.
 pub fn width(s: &str, size: f32, bold: bool) -> f32 {
     ems(s, bold) * size
 }
@@ -32,7 +20,6 @@ fn advance(c: char) -> f32 {
         'M' | 'W' => 1.0,
         '—' | '…' | '×' => 1.0,
         '0'..='9' => 0.64,
-        // Capitals, a little wider than the system font's.
         'I' => 0.32,
         'J' | 'L' => 0.54,
         'E' | 'F' => 0.56,
@@ -42,25 +29,18 @@ fn advance(c: char) -> f32 {
         'G' | 'O' | 'Q' => 0.75,
         'a'..='z' => 0.56,
         c if c.is_ascii() => 0.64,
-        // Wide scripts and symbols: a full em.
         _ => 1.0,
     }
 }
 
-/// A string set at one size on one or more lines.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fitted {
     pub lines: Vec<String>,
     pub size: f32,
 }
 
-/// One line when that costs at most this share of the largest size.
 pub const ONE_LINE: f32 = 0.7;
 
-/// The largest size from `max` down to `min` (in steps of 1) at which `s`
-/// breaks at spaces into at most `lines` lines no wider than `w`, except
-/// that one line down to [`ONE_LINE`] × `max` comes first. When even `min`
-/// does not fit, the words that fit at `min` and an ellipsis.
 pub fn fit(s: &str, w: f32, max: f32, min: f32, lines: usize, bold: bool) -> Fitted {
     let s = s.trim();
     let lines = lines.max(1);
@@ -87,8 +67,6 @@ pub fn fit(s: &str, w: f32, max: f32, min: f32, lines: usize, bold: bool) -> Fit
     }
 }
 
-/// Breaks `s` at spaces into at most `n` lines no wider than `w` at
-/// `size`; `None` when it does not fit.
 pub fn wrap(s: &str, w: f32, size: f32, n: usize, bold: bool) -> Option<Vec<String>> {
     let mut out: Vec<String> = Vec::new();
     let mut cur = String::new();
@@ -119,14 +97,10 @@ pub fn wrap(s: &str, w: f32, size: f32, n: usize, bold: bool) -> Option<Vec<Stri
     (out.len() <= n).then_some(out)
 }
 
-/// `s` in at most `n` lines of `w` at `size`, the last ended with `…` on a
-/// whole word (at a character only when its first word is wider than the
-/// line).
 fn shorten(s: &str, w: f32, size: f32, n: usize, bold: bool) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut rest: &str = s;
     while out.len() + 1 < n {
-        // The longest run of whole words that fits.
         let mut end = 0;
         for (i, _) in rest.match_indices(' ').chain([(rest.len(), "")]) {
             if width(&rest[..i], size, bold) <= w {
@@ -150,7 +124,6 @@ fn shorten(s: &str, w: f32, size: f32, n: usize, bold: bool) -> Vec<String> {
         }
         cut = next;
     }
-    // Back to the last whole word: `Rotate the signing…`, not `… k…`.
     if cut.len() < rest.len() && !rest[cut.len()..].starts_with(' ') {
         if let Some(i) = cut.trim_end().rfind(' ') {
             cut.truncate(i);

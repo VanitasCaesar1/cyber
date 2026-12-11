@@ -1,14 +1,3 @@
-//! The night map's view models (`docs/designs/app-night-map.md`): what
-//! Morning, Brain, Agents and Guard draw, and what `cyber view <model>
-//! --json` prints. Each model is a plain value that serialises to JSON, so
-//! the app, the CLI and the site's web replica read the same numbers.
-//!
-//! [`morning`] is the last nightly pass and what waits on the person,
-//! [`strip`] the day, night and morning band, [`map`] the notes with their
-//! links and laid-out rectangles for each zoom level, [`note`] one note's
-//! panel, [`guard`] the guard's incidents in plain words, and [`counts`]
-//! the top bar's badges. Nothing here writes.
-
 pub mod counts;
 pub mod fit;
 pub mod guard;
@@ -22,20 +11,12 @@ pub mod strip;
 use serde::Serialize;
 use time::{OffsetDateTime, UtcOffset};
 
-/// An agent, as a badge draws it: its code (`cc`) and its name
-/// (`Claude Code`). A known agent is drawn with its own mark; the code
-/// `other` (an agent cyber does not know) with a terminal icon. There is
-/// no letter form: nothing draws an agent as two letters.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Agent {
     pub code: String,
     pub name: String,
 }
 
-/// The agents cyber knows: code, the tool name cyber records, the name
-/// shown, and the file of its mark in `brand/agents/` (without `.svg`).
-/// Every surface (Cyber.app, the live demo, the landing page) draws each
-/// of these with that mark; tests in the app and the site build check it.
 pub const KNOWN: [(&str, &str, &str, &str); 8] = [
     ("cc", "claude-code", "Claude Code", "claude-code"),
     ("cx", "codex", "Codex", "codex"),
@@ -47,17 +28,14 @@ pub const KNOWN: [(&str, &str, &str, &str); 8] = [
     ("co", "command-code", "Command Code", "command-code"),
 ];
 
-/// The code of an agent cyber does not know.
 pub const OTHER: &str = "other";
 
 impl Agent {
-    /// cyber knows this agent and has its mark.
     pub fn known(&self) -> bool {
         KNOWN.iter().any(|(code, ..)| *code == self.code)
     }
 }
 
-/// The agent behind a session's tool name (`claude-code`, `codex`, …).
 pub fn agent(tool: &str) -> Agent {
     let tool = match tool {
         "claude" => "claude-code",
@@ -76,13 +54,11 @@ pub fn agent(tool: &str) -> Agent {
     }
 }
 
-/// `08:41`.
 pub fn hm(t: OffsetDateTime, offset: UtcOffset) -> String {
     let t = t.to_offset(offset);
     format!("{:02}:{:02}", t.hour(), t.minute())
 }
 
-/// `Thu 10:07` for a time before today, `10:07` for today.
 pub fn day_hm(t: OffsetDateTime, now: OffsetDateTime, offset: UtcOffset) -> String {
     let (lt, ln) = (t.to_offset(offset), now.to_offset(offset));
     if lt.date() == ln.date() {
@@ -92,7 +68,6 @@ pub fn day_hm(t: OffsetDateTime, now: OffsetDateTime, offset: UtcOffset) -> Stri
     }
 }
 
-/// `Thu`.
 pub fn weekday(d: time::Date) -> &'static str {
     use time::Weekday::*;
     match d.weekday() {
@@ -106,7 +81,6 @@ pub fn weekday(d: time::Date) -> &'static str {
     }
 }
 
-/// `Friday 20 November`.
 pub fn long_date(d: time::Date) -> String {
     use time::Weekday::*;
     let day = match d.weekday() {
@@ -121,7 +95,6 @@ pub fn long_date(d: time::Date) -> String {
     format!("{day} {} {}", d.day(), d.month())
 }
 
-/// `4 min 12 s`, `38 s`, `1 h 5 min`.
 pub fn took(secs: i64) -> String {
     let secs = secs.max(0);
     if secs < 60 {
@@ -133,14 +106,10 @@ pub fn took(secs: i64) -> String {
     }
 }
 
-/// `n thing` or `n things`.
 pub fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// A one-sentence summary of a note: its frontmatter `summary:` when it
-/// has one, else the first sentence of its first paragraph as plain text,
-/// at most `max` characters.
 pub fn summary_of(note: &cyber_core::notes::Note, max: usize) -> String {
     let raw = String::from_utf8_lossy(&note.raw_frontmatter);
     if let Some(s) = raw.lines().find_map(|l| l.strip_prefix("summary:")) {
@@ -194,8 +163,6 @@ mod tests {
         assert_eq!(agent("claude").name, "Claude Code");
         assert_eq!(agent("codex").code, "cx");
         assert_eq!(agent("gemini").name, "Gemini CLI");
-        // An unknown agent never borrows a known one's mark by its letters
-        // (`copilot` once became `co`, Command Code's code).
         for tool in ["zed", "copilot", "cuda-agent", "dsx"] {
             let a = agent(tool);
             assert_eq!(a.code, OTHER, "{tool}");
@@ -246,31 +213,24 @@ mod tests {
     }
 }
 
-/// Everything the night map's views read, loaded once.
 #[derive(Debug, Clone)]
 pub struct Night {
     pub morning: morning::Morning,
     pub strip: strip::Strip,
     pub map: map::NotesMap,
-    /// The guard's incidents of the last 7 days, before "Not a problem".
     pub incidents: Vec<cyber_core::incidents::Incident>,
-    /// Top-level sessions in those 7 days.
     pub week_sessions: usize,
     pub titles: std::collections::HashMap<String, String>,
     pub asker: Option<counts::Asker>,
-    /// Every configured runner, for Ask's runner menu.
     pub runners: Vec<counts::Asker>,
     pub reaches: Vec<reach::Reach>,
 }
 
 impl Night {
-    /// Fills in Morning's repeats figure from the report [`repeats`] made,
-    /// or takes it away with `None`.
     pub fn set_repeats(&mut self, report: Option<&cyber_core::lessons::repeats::Report>) {
         self.morning.repeats = report.map(morning::Repeats::of);
     }
 
-    /// Guard, leaving out what `dismissed` names.
     pub fn guard(
         &self,
         dismissed: &dyn Fn(&str) -> bool,
@@ -289,11 +249,6 @@ impl Night {
     }
 }
 
-/// The repeats report Morning's first figure comes from: `cyber stats
-/// repeats`' six weeks. It scans every person-typed turn in the index, which
-/// takes over a minute on a large one, so [`load`] does not call it: a
-/// reader asks for it separately and fills the figure in with
-/// [`Night::set_repeats`]. `None` when it could not be computed.
 pub fn repeats(
     cfg: &cyber_core::config::Config,
     ws: &cyber_core::config::Workspace,
@@ -302,9 +257,6 @@ pub fn repeats(
     cyber_core::lessons::repeats::from_home(cfg, Some(ws), 6, now).ok()
 }
 
-/// Reads what [`Night`] holds, without Morning's repeats figure
-/// (`morning.repeats` is `None`: see [`repeats`]). `delivery` is the hooks
-/// the reaches come from, loaded by the caller. Blocks; writes nothing.
 pub fn load(
     cfg: &cyber_core::config::Config,
     ws: &cyber_core::config::Workspace,
@@ -315,8 +267,6 @@ pub fn load(
     load_with(cfg, ws, now, offset, delivery, None)
 }
 
-/// [`load`], and with `Some(compute)` the repeats figure from what it
-/// returns. `compute` runs once, and only when it is given.
 pub fn load_with(
     cfg: &cyber_core::config::Config,
     ws: &cyber_core::config::Workspace,

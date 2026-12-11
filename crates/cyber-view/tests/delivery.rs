@@ -1,9 +1,4 @@
-#![allow(clippy::disallowed_methods)] // tests build temporary homes
-
-//! `delivery::load` and the reaches read from it, on a fake machine: a
-//! user's home with agents' folders, a cyber home, a workspace and a
-//! binary, all under one temporary folder and passed in through
-//! `AgentDirs`. Nothing reads the process's environment.
+#![allow(clippy::disallowed_methods)]
 
 use std::fs;
 use std::os::unix::fs::symlink;
@@ -23,7 +18,6 @@ use time::{Duration, OffsetDateTime};
 
 const NOW: OffsetDateTime = datetime!(2026-12-08 12:00 UTC);
 
-/// `hours` before [`NOW`].
 fn ago(hours: i64) -> OffsetDateTime {
     NOW - Duration::hours(hours)
 }
@@ -38,8 +32,6 @@ struct Machine {
     cfg: Config,
 }
 
-/// Not under the system's temporary folder: on macOS that is where
-/// automated sessions run, and the project-copy scan skips them.
 fn machine() -> Machine {
     let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let base = fs::canonicalize(tmp.path()).unwrap();
@@ -58,8 +50,6 @@ fn machine() -> Machine {
     };
     let mut cfg = Config::defaults_in(&home);
     cfg.workspace = Some(ws.clone());
-    // The roots as `config.toml` writes them, `~` and all, which the
-    // gap rule expands against the fake home.
     cfg.transcript_roots = config::default_transcript_roots();
     Machine {
         _tmp: tmp,
@@ -79,7 +69,6 @@ impl Machine {
         dir
     }
 
-    /// A profile with cyber's full hook.
     fn hooked(&self, name: &str) -> PathBuf {
         let dir = self.profile(name);
         hooks::install_file(
@@ -99,8 +88,6 @@ impl Machine {
         delivery::load(&self.home, &self.dirs, &self.cfg, bin, NOW)
     }
 
-    /// A session of `tool` at `path` whose first turn is at `ts`, in the
-    /// index and (after `refresh`) the rollup.
     fn session(&self, tool: Tool, id: &str, path: &Path, ts: OffsetDateTime) {
         let mut index = Index::open(&self.home, true).unwrap();
         let turn = |ordinal: u32, role: Role, ts: OffsetDateTime| Turn {
@@ -127,19 +114,16 @@ impl Machine {
             .unwrap();
     }
 
-    /// A Claude Code session in the profile `dir`.
     fn claude(&self, id: &str, dir: &Path, ts: OffsetDateTime) {
         let path = dir.join(format!("projects/p/{id}.jsonl"));
         self.session(Tool::ClaudeCode, id, &path, ts);
     }
 
-    /// Brings the rollup up to the index.
     fn refresh(&self) {
         let index = Index::open(&self.home, true).unwrap();
         cyber_core::rollup::refresh(&self.home, None, &index).unwrap();
     }
 
-    /// A start line for `session` a minute after `ts`, with `outcome`.
     fn line(&self, agent: &str, session: &str, ts: OffsetDateTime, outcome: Outcome) {
         let mut run = HookRun::new(ts + Duration::minutes(1), agent, session, Event::Start);
         run.outcome = outcome;
@@ -148,7 +132,6 @@ impl Machine {
         hook_log::append(&self.home, &run, true);
     }
 
-    /// A line that opens the window `hours` before `NOW`.
     fn open_window(&self, hours: i64) {
         self.line(
             "claude-code",
@@ -172,8 +155,6 @@ fn state_of(d: &Delivery, profile: &str) -> RowState {
 fn rows_come_from_the_agents_folders() {
     let m = machine();
     m.hooked(".claude");
-    // A profile with no hook, a rules-only one, and a folder that only
-    // looks like one.
     m.profile(".claude-new");
     let work = m.profile(".claude-work");
     hooks::install_file(
@@ -198,7 +179,6 @@ fn rows_come_from_the_agents_folders() {
     assert_eq!(default.dir, Some(m.user.join(".claude")));
     assert_eq!(default.reader_dir, Some(m.user.join(".claude/projects")));
 
-    // The rows are `status_all`'s, in its order.
     let direct = hooks::status_all(&m.home, &m.dirs, &m.cfg);
     assert_eq!(d.rows.len(), direct.len());
     for (row, want) in d.rows.iter().zip(&direct) {
@@ -206,7 +186,6 @@ fn rows_come_from_the_agents_folders() {
         assert_eq!(row.file, want.file);
     }
 
-    // Every folder is read by the default roots, and none opens a gap.
     assert!(d.gaps().is_empty(), "{:#?}", d.gaps());
 }
 
@@ -214,7 +193,6 @@ fn rows_come_from_the_agents_folders() {
 fn a_broken_hook_and_an_unread_folder_open_gaps_and_an_off_row_none() {
     let mut m = machine();
     let dir = m.hooked(".claude");
-    // The hook's cyber goes away.
     fs::remove_file(&m.bin).unwrap();
     let d = m.load();
     assert_eq!(state_of(&d, "default"), RowState::Broken);
@@ -236,7 +214,6 @@ fn a_broken_hook_and_an_unread_folder_open_gaps_and_an_off_row_none() {
     );
     fs::write(&m.bin, "").unwrap();
 
-    // Hooked, but its sessions aren't read.
     m.cfg.transcript_roots = vec!["~/.codex/sessions".into()];
     let d = m.load();
     let gaps = d.gaps();
@@ -251,7 +228,6 @@ fn a_broken_hook_and_an_unread_folder_open_gaps_and_an_off_row_none() {
     );
     assert_eq!(gaps[0].command, None);
 
-    // A profile the person said no to is no gap, though its hook stays.
     let record = serde_json::json!({
         "v": 1,
         "rows": [{
@@ -272,7 +248,6 @@ fn a_broken_hook_and_an_unread_folder_open_gaps_and_an_off_row_none() {
     assert!(d.gaps().is_empty(), "{:#?}", d.gaps());
 }
 
-/// The cyber hook in a project's settings file, naming `bin`.
 fn copy(folder: &Path, name: &str, bin: &Path) -> PathBuf {
     let file = folder.join(".claude").join(name);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -280,8 +255,6 @@ fn copy(folder: &Path, name: &str, bin: &Path) -> PathBuf {
     file
 }
 
-/// Gives every hook in `file` a timeout, which cyber's own entry doesn't
-/// have: a hand edit.
 fn hand_edit(file: &Path) {
     let mut tree: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
@@ -307,9 +280,7 @@ fn the_workspaces_copies_are_listed_with_why() {
     fs::create_dir_all(other.parent().unwrap()).unwrap();
     fs::write(&other, "").unwrap();
 
-    // Exact, and removable.
     let exact = copy(&m.ws, "settings.local.json", &m.bin);
-    // The workspace's shared file is not the one an install removes from.
     let shared = copy(&m.ws, "settings.json", &m.bin);
     let d = m.load();
     assert!(!kept(&d, &exact).is_empty());
@@ -320,7 +291,6 @@ fn the_workspaces_copies_are_listed_with_why() {
         .iter()
         .all(|c| !c.removable && c.why == Some(KeptWhy::Elsewhere)));
 
-    // The same file hand-edited is kept, as edited.
     hand_edit(&exact);
     let d = m.load();
     assert!(!kept(&d, &exact).is_empty());
@@ -328,7 +298,6 @@ fn the_workspaces_copies_are_listed_with_why() {
         .iter()
         .all(|c| !c.removable && c.why == Some(KeptWhy::Edited)));
 
-    // An exact copy naming another cyber is still removable, and says so.
     fs::remove_file(&exact).unwrap();
     copy(&m.ws, "settings.local.json", &other);
     let d = m.load();
@@ -338,8 +307,6 @@ fn the_workspaces_copies_are_listed_with_why() {
         .all(|c| c.removable && c.why == Some(KeptWhy::OtherBinary)));
 }
 
-/// A copy in a repository nested under the workspace, found through the
-/// folder a session ran in.
 #[test]
 fn a_nested_repositorys_copy_is_listed_elsewhere() {
     let m = machine();
@@ -394,7 +361,6 @@ fn the_binary_given_is_the_one_a_copy_is_compared_with() {
     let whys =
         |d: &Delivery| -> Vec<Option<KeptWhy>> { kept(d, &file).iter().map(|c| c.why).collect() };
 
-    // An edited copy naming `cli_bin` is edited; so is one naming a link to it.
     edit(&m.bin);
     let d = m.load();
     assert!(!whys(&d).is_empty());
@@ -403,11 +369,9 @@ fn the_binary_given_is_the_one_a_copy_is_compared_with() {
     let d = m.load();
     assert!(!whys(&d).is_empty());
     assert!(whys(&d).iter().all(|w| *w == Some(KeptWhy::Edited)));
-    // Another cyber is another binary.
     edit(&elsewhere);
     let d = m.load();
     assert!(whys(&d).iter().all(|w| *w == Some(KeptWhy::OtherBinary)));
-    // And with the other as `cli_bin`, the first is.
     let d = m.load_with(&elsewhere);
     assert!(!whys(&d).is_empty());
     assert!(whys(&d).iter().all(|w| *w == Some(KeptWhy::Edited)));
@@ -457,13 +421,9 @@ fn reaches_name_how_each_agent_is_reached() {
     );
     assert_eq!(got[0].profiles, ["work"]);
     assert!(got[1].profiles.is_empty());
-    // A machine with nothing installed reaches nothing.
     assert!(reach::reaches(&Delivery::default()).is_empty());
 }
 
-// ---------------------------------------------------------------- coverage
-
-/// The report as the doctor reads it, for the home `m` is.
 fn measured(m: &Machine) -> coverage::Coverage {
     let index = Index::open(&m.home, false).ok();
     match coverage::measure(&m.cfg, index.as_ref(), &m.dirs, Duration::days(14), NOW) {
@@ -523,7 +483,6 @@ fn the_rows_are_the_reports_rows_one_to_one_with_their_counts() {
             m.line("claude-code", &id, ts, Outcome::Delivered);
         }
     }
-    // A transcript outside every `projects` folder: the unknown profile.
     m.session(
         Tool::ClaudeCode,
         "odd",
@@ -563,8 +522,6 @@ fn the_rows_are_the_reports_rows_one_to_one_with_their_counts() {
     assert_eq!((unknown.eligible, unknown.missed), (Some(1), Some(1)));
     assert_eq!((&unknown.dir, &unknown.reader_dir), (&None, &None));
 
-    // The rate counts under 20 sessions as measuring; the misses and days
-    // are the report's.
     let got = d.measured.as_ref().unwrap();
     assert_eq!(got.rate, Rate::Measuring(4));
     assert_eq!(got.misses, cov.misses);
@@ -610,7 +567,6 @@ fn a_gap_closes_once_the_hook_is_installed_while_the_rate_is_unchanged() {
         m.line("claude-code", &id, ts, Outcome::Delivered);
     }
     m.refresh();
-    // The record says the hook was turned on; its file holds none.
     let record = serde_json::json!({
         "v": 1,
         "rows": [{
@@ -673,7 +629,6 @@ fn a_rollup_of_another_format_gives_the_fallback_gaps() {
     fs::remove_file(&m.bin).unwrap();
     m.open_window(48);
     m.refresh();
-    // A newer or older cyber's rollup.
     let conn = rusqlite::Connection::open(m.home.join("rollup.sqlite")).unwrap();
     conn.pragma_update(None, "user_version", 9999).unwrap();
     drop(conn);
@@ -727,7 +682,6 @@ fn with_a_readable_report_reaches_still_lists_cursor_and_counts_the_others() {
         })
     );
     assert_eq!(cc.last_covered, Some(ago(8) + Duration::minutes(1)));
-    // Cursor has no rate: its sessions are outside the target.
     assert_eq!((got[1].rate, got[1].last_covered), (None, None));
 
     let json = serde_json::to_value(&got).unwrap();
@@ -737,7 +691,6 @@ fn with_a_readable_report_reaches_still_lists_cursor_and_counts_the_others() {
     );
     assert_eq!(json[0]["last_covered"], "2026-12-08T04:01:00Z");
     assert!(json[1]["rate"].is_null() && json[1]["last_covered"].is_null());
-    // Without the report both are null.
     let plain = machine();
     plain.hooked(".claude");
     let json = serde_json::to_value(reach::reaches(&plain.load())).unwrap();
@@ -774,7 +727,6 @@ fn of_session_gives_a_misss_reason_and_fix_and_a_covered_sessions_lines() {
     assert!(text.starts_with("check that claude-code loads"), "{text}");
     assert_eq!(command, None);
 
-    // Before the window, and not in the rollup: nothing.
     assert_eq!(of("old"), None);
     assert_eq!(of("nobody"), None);
 }

@@ -1,44 +1,26 @@
-//! What a change changed, word by word: the words it removed and the words
-//! it put in their place, with a little shared text on each side. Home's
-//! Review rows show this instead of the start of the old and new text,
-//! which often read the same.
-
-/// Products of word counts above this are not aligned word by word: the
-/// whole differing middle shows as one replacement.
 const MAX_CELLS: usize = 250_000;
-/// Shared runs this short between two changes join them into one, so that
-/// `no cyber init here` → `cyber init done` reads as one replacement, not
-/// three scraps.
 const JOIN_WORDS: usize = 2;
 
-/// A stretch of the text: shared by both sides, or a change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Run {
     Same(Vec<String>),
     Change { old: Vec<String>, new: Vec<String> },
 }
 
-/// The word-level difference between two texts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WordDiff {
     runs: Vec<Run>,
 }
 
-/// A piece of an excerpt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Piece {
-    /// Text both sides share.
     Same(String),
-    /// Words the change removed.
     Old(String),
-    /// Words the change put in.
     New(String),
-    /// Text left out: an ellipsis.
     Cut,
 }
 
 impl WordDiff {
-    /// Compares `old` and `new` word by word (split at whitespace).
     pub fn new(old: &str, new: &str) -> WordDiff {
         let a: Vec<&str> = old.split_whitespace().collect();
         let b: Vec<&str> = new.split_whitespace().collect();
@@ -50,7 +32,7 @@ impl WordDiff {
             .take_while(|(x, y)| x == y)
             .count();
         let (ma, mb) = (&a[pre..a.len() - suf], &b[pre..b.len() - suf]);
-        let mut ops: Vec<(u8, &str)> = Vec::new(); // 0 same, 1 old, 2 new
+        let mut ops: Vec<(u8, &str)> = Vec::new();
         ops.extend(a[..pre].iter().map(|w| (0, *w)));
         if ma.len().saturating_mul(mb.len()) <= MAX_CELLS {
             ops.extend(align(ma, mb));
@@ -60,7 +42,6 @@ impl WordDiff {
         }
         ops.extend(a[a.len() - suf..].iter().map(|w| (0, *w)));
 
-        // Group into runs: shared words, and changes (removed then added).
         let mut runs: Vec<Run> = Vec::new();
         for (kind, w) in ops {
             let w = w.to_string();
@@ -79,7 +60,6 @@ impl WordDiff {
                 }),
             }
         }
-        // A short shared run between two changes joins them.
         let mut joined: Vec<Run> = Vec::new();
         let mut i = 0;
         while i < runs.len() {
@@ -105,14 +85,10 @@ impl WordDiff {
         WordDiff { runs: joined }
     }
 
-    /// Whether any word changed.
     pub fn changed(&self) -> bool {
         self.runs.iter().any(|r| matches!(r, Run::Change { .. }))
     }
 
-    /// The changes with `context` shared words on each side, at most
-    /// `changes` of them, each side cut to `words` words. Text left out is a
-    /// [`Piece::Cut`]. Empty when no word changed.
     pub fn excerpt(&self, context: usize, changes: usize, words: usize) -> Vec<Piece> {
         let mut out = Vec::new();
         let Some(first) = self
@@ -144,7 +120,6 @@ impl WordDiff {
                 Run::Same(ws) => {
                     let more = i + 1 < self.runs.len();
                     if shown < changes && more && ws.len() > 2 * context + 1 {
-                        // Between two changes that both show.
                         push_same(&mut out, &ws[..context]);
                         out.push(Piece::Cut);
                         push_same(&mut out, &ws[ws.len() - context..]);
@@ -164,14 +139,12 @@ impl WordDiff {
     }
 }
 
-/// Words that both sides share, unless there are none.
 fn push_same(out: &mut Vec<Piece>, ws: &[String]) {
     if !ws.is_empty() {
         out.push(Piece::Same(ws.join(" ")));
     }
 }
 
-/// The first `n` words (at least one), with an ellipsis when cut.
 fn cut_words(ws: &[String], n: usize) -> String {
     let n = n.max(1);
     if ws.len() <= n {
@@ -180,11 +153,8 @@ fn cut_words(ws: &[String], n: usize) -> String {
     format!("{}…", ws[..n].join(" "))
 }
 
-/// A longest common subsequence alignment of two word lists, as same (0),
-/// removed (1) and added (2) words; a change's removed words come first.
 fn align<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<(u8, &'a str)> {
     let (n, m) = (a.len(), b.len());
-    // lcs[i][j]: the common length of a[i..] and b[j..].
     let mut lcs = vec![0u32; (n + 1) * (m + 1)];
     let at = |i: usize, j: usize| i * (m + 1) + j;
     for i in (0..n).rev() {
@@ -222,29 +192,18 @@ mod tests {
     use super::*;
     use std::ops::Range;
 
-    // `layout` and `Mark` render an excerpt for the assertions below, as the
-    // retired app's diff view drew it.
-
-    /// How a span of [`layout`]'s text is drawn.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Mark {
-        /// Removed: struck through.
         Old,
-        /// Put in.
         New,
     }
 
-    /// An excerpt as one line of text, and the spans to strike (removed words)
-    /// or mark (words put in). A removal followed by its replacement reads
-    /// `old → new`.
     fn layout(pieces: &[Piece]) -> (String, Vec<(Range<usize>, Mark)>) {
         let mut text = String::new();
         let mut marks = Vec::new();
         let mut prev: Option<&Piece> = None;
         for (i, p) in pieces.iter().enumerate() {
             let last = i + 1 == pieces.len();
-            // An ellipsis sits against the text at either end and stands
-            // apart in the middle; a side already cut short needs no second.
             let sep = match (prev, p) {
                 (None, _) => "",
                 (Some(_), Piece::Cut) if text.ends_with('…') => continue,
@@ -275,7 +234,6 @@ mod tests {
 
     fn shown(old: &str, new: &str, context: usize, changes: usize, words: usize) -> String {
         let (text, marks) = layout(&WordDiff::new(old, new).excerpt(context, changes, words));
-        // Mark the spans inline: [-removed-] and {+added+}.
         let mut out = String::new();
         let mut at = 0;
         for (r, m) in marks {
@@ -342,7 +300,6 @@ mod tests {
             shown(old, new, 1, 3, 9),
             "[-a-] → {+A+} b … k [-l-] → {+L+}"
         );
-        // Only the first change when asked for one.
         assert_eq!(shown(old, new, 1, 1, 9), "[-a-] → {+A+} b…");
     }
 

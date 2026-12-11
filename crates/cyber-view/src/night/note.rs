@@ -1,6 +1,3 @@
-//! Brain's panel: one note's summary, rules, pending rules with their
-//! evidence, readers by agent, links and receipts.
-
 use std::path::{Path, PathBuf};
 
 use cyber_core::config::Workspace;
@@ -17,19 +14,15 @@ use super::map::{MapNote, NotesMap};
 use super::morning::{RuleCard, Said};
 use super::{agent, Agent};
 
-/// The panel.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NotePanel {
     pub path: PathBuf,
-    /// Empty for the notes directory's top level.
     pub folder: String,
     pub title: String,
-    /// Up to three sentences.
     pub summary: String,
     pub chip: Option<(String, &'static str)>,
     pub reads_week: u32,
     pub rules_kept: usize,
-    /// Changes with a receipt (dreaming and kept rules).
     pub changes: usize,
     pub rules: Vec<KeptRule>,
     pub pending: Vec<RuleCard>,
@@ -39,35 +32,28 @@ pub struct NotePanel {
     pub receipts: Vec<ReceiptRow>,
 }
 
-/// A kept rule in the note.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct KeptRule {
     pub rule: String,
-    /// `kept 9 Nov`.
     pub kept: String,
 }
 
-/// One change to the note, with its undo.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReceiptRow {
     pub receipt: Ulid,
     pub proposal: Ulid,
-    /// `Port changed from 3000 to 4310`-like: the was/now pair as one line.
     pub what: String,
-    /// `Sat 14 Nov, reviewer confirmed`.
     pub when: String,
     pub undo: Option<Vec<String>>,
     pub reverted: bool,
 }
 
-/// `9 Nov`.
 fn day_month(t: OffsetDateTime, offset: UtcOffset) -> String {
     let d = t.to_offset(offset).date();
     let m = d.month().to_string();
     format!("{} {}", d.day(), &m[..3.min(m.len())])
 }
 
-/// What [`build`] reads.
 pub struct Inputs<'a> {
     pub ws: &'a Workspace,
     pub map: &'a NotesMap,
@@ -78,7 +64,6 @@ pub struct Inputs<'a> {
     pub offset: UtcOffset,
 }
 
-/// The panel for the note at `path` (relative to the workspace).
 pub fn build(inp: &Inputs<'_>, path: &Path) -> Option<NotePanel> {
     let path = notes::normalise(path);
     let i = inp.map.find(&path)?;
@@ -209,7 +194,6 @@ pub fn build(inp: &Inputs<'_>, path: &Path) -> Option<NotePanel> {
     })
 }
 
-/// Up to three sentences of the first paragraph, or the `summary:` field.
 fn long_summary(note: &notes::Note) -> String {
     let one = super::summary_of(note, 400);
     let body = crate::edition::plain(&String::from_utf8_lossy(&note.body));

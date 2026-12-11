@@ -1,5 +1,3 @@
-//! Tests of Fleet. Every transcript here is synthetic.
-
 use super::*;
 use cyber_core::adapters::Role;
 use cyber_core::index::{SessionSource, Turn};
@@ -32,7 +30,6 @@ struct Env {
 
 impl Env {
     fn new() -> Env {
-        // Midday local time, so "today" holds the last hours.
         let now = OffsetDateTime::now_utc()
             .to_offset(ACST)
             .replace_time(time::macros::time!(12:00))
@@ -71,7 +68,6 @@ impl Env {
 fn a_turn_in_the_last_two_minutes_is_live_and_a_title_record_is_not_a_turn() {
     let e = Env::new();
     let dir = e.projects(".claude");
-    // Live: an assistant turn a minute ago.
     e.write(
         &dir.join("live1.jsonl"),
         &[
@@ -79,8 +75,6 @@ fn a_turn_in_the_last_two_minutes_is_live_and_a_title_record_is_not_a_turn() {
             record("assistant", e.now - Duration::minutes(1), json!({})),
         ],
     );
-    // Quiet: its last turn was 10 minutes ago, though a client wrote a
-    // title record since.
     e.write(
         &dir.join("quiet1.jsonl"),
         &[
@@ -90,7 +84,6 @@ fn a_turn_in_the_last_two_minutes_is_live_and_a_title_record_is_not_a_turn() {
                 .to_owned(),
         ],
     );
-    // A sub-agent working keeps its parent live.
     let work = e.projects(".claude-work");
     e.write(
         &work.join("parent1.jsonl"),
@@ -247,8 +240,6 @@ fn room_lines_say_estimate_or_none() {
         room_line(&h, UtcOffset::UTC),
         "62% left · resets 1 Jan 01:00 · from 3 limit hits · est."
     );
-    // With the meter: both windows, the 5-hour one from the estimate when
-    // the meter is stale.
     let soon = OffsetDateTime::now_utc().unix_timestamp() + 60;
     h.five = Some(usage::Left {
         frac: 0.92,
@@ -319,7 +310,6 @@ fn a_question_is_waiting_and_a_live_row_says_what_it_is_doing() {
                 "content": [{"type": "text", "text": text}]}}),
         )
     };
-    // Asked 12 minutes ago and nothing since: waiting.
     e.write(
         &dir.join("ask1.jsonl"),
         &[
@@ -330,7 +320,6 @@ fn a_question_is_waiting_and_a_live_row_says_what_it_is_doing() {
             ),
         ],
     );
-    // Asked a minute ago: waiting beats live.
     e.write(
         &dir.join("ask2.jsonl"),
         &[ask(
@@ -338,7 +327,6 @@ fn a_question_is_waiting_and_a_live_row_says_what_it_is_doing() {
             "Which option do you want?",
         )],
     );
-    // Asked, but a sub-agent wrote after the question: not waiting.
     e.write(
         &dir.join("ask3.jsonl"),
         &[ask(e.now - Duration::minutes(5), "Proceed?")],
@@ -347,7 +335,6 @@ fn a_question_is_waiting_and_a_live_row_says_what_it_is_doing() {
         &dir.join("ask3").join("subagents").join("agent-a.jsonl"),
         &[record("assistant", e.now - Duration::minutes(3), json!({}))],
     );
-    // Live, running a test for 4 minutes.
     e.write(
         &dir.join("busy1.jsonl"),
         &[
@@ -360,7 +347,6 @@ fn a_question_is_waiting_and_a_live_row_says_what_it_is_doing() {
             record("user", e.now - Duration::seconds(30), json!({"type": "user"})),
         ],
     );
-    // Live, delegating to two working sub-agents.
     e.write(
         &dir.join("lead1.jsonl"),
         &[record(
@@ -404,13 +390,11 @@ fn a_question_is_waiting_and_a_live_row_says_what_it_is_doing() {
     assert!(row("ask2").state.is_waiting());
     assert!(!row("ask3").state.is_waiting(), "{:?}", row("ask3").state);
     assert_eq!(row("busy1").state, State::Live);
-    // No result for 4 minutes: still running.
     assert_eq!(row("busy1").activity.as_deref(), Some("cargo test · 4m"));
     assert_eq!(
         row("lead1").activity.as_deref(),
         Some("2 sub-agents working · 1m")
     );
-    // Waiting rows sort first in Fleet.
     assert!(fleet.rows[0].state.is_waiting() && fleet.rows[1].state.is_waiting());
 }
 
@@ -444,14 +428,12 @@ fn activity_counts_minutes_for_a_long_running_call() {
         line(&t, at + Duration::minutes(64)),
         Some(("cargo test · 1h 4m".to_owned(), false))
     );
-    // Returned, and nothing written for 2 minutes: `last:`, muted.
     let mut done = t.clone();
     done.activity.as_mut().unwrap().running = false;
     assert_eq!(
         line(&done, at + Duration::minutes(6)),
         Some(("last: cargo test · 6m".to_owned(), true))
     );
-    // Returned a moment ago: still the current line.
     assert_eq!(
         line(&done, at + Duration::seconds(50)),
         Some(("cargo test · now".to_owned(), false))
@@ -504,7 +486,6 @@ fn use_next_prefers_a_current_meter_over_an_inferred_full_one() {
         five: Some(left(five, false)),
         seven: Some(seven),
     };
-    // `guess` reads 100 % on a 7-day reset that passed 3 days ago.
     let guess = room("guess", 1.0, left(1.0, true), now - 3 * 86_400);
     let fresh = room("fresh", 0.9, left(0.55, false), now - 300);
     let low = room("low", 0.9, left(0.2, false), now - 300);
@@ -513,7 +494,6 @@ fn use_next_prefers_a_current_meter_over_an_inferred_full_one() {
     assert!(current(&fresh, now) && !current(&guess, now));
     let rooms = vec![guess.clone(), fresh, low.clone()];
     assert_eq!(use_next(&rooms, &[], now).unwrap().profile, "fresh");
-    // Nothing current with 40 % left: the most left wins.
     let rooms = vec![guess, low];
     assert_eq!(use_next(&rooms, &[], now).unwrap().profile, "guess");
 }
@@ -537,7 +517,6 @@ fn the_tail_counts_an_edit_from_its_structured_patch() {
     );
     assert!(!a.running);
 
-    // Running, no result yet: counted from its input.
     let t = tail::of_lines(&lines[..1]);
     let a = t.activity.unwrap();
     assert!(a.running);
@@ -549,7 +528,6 @@ fn the_tail_counts_an_edit_from_its_structured_patch() {
         })
     );
 
-    // A shell call with a description is a step line.
     let bash = [
         r#"{"type":"assistant","timestamp":"2026-11-10T05:00:00Z","message":{"content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"cargo test -p kit","description":"Run the kit tests"}}]}}"#,
     ];
@@ -599,7 +577,6 @@ fn a_sub_agent_its_client_says_finished_ends_at_its_newest_turn() {
         tools: None,
         exit: None,
     };
-    // No .meta.json, or one that does not say finished: still open.
     let mut t = open.clone();
     t.settle(&sub);
     assert_eq!(t.ended, None);
@@ -617,8 +594,6 @@ fn a_sub_agent_its_client_says_finished_ends_at_its_newest_turn() {
     assert_eq!(t.status.as_deref(), Some("completed"));
 }
 
-/// A dsh log at `<root>/--w-app--/<id>/session.v4.jsonl`: a header, then
-/// `events` as `(type, minutes ago, data)`.
 fn dsh_log(
     root: &Path,
     id: &str,
@@ -662,7 +637,6 @@ fn dsh_sessions_are_live_running_waiting_or_quiet_from_their_logs() {
         json!([{"type": "tool-call", "id": id, "name": "bash",
                 "arguments": "{\"command\": \"cargo test --workspace\", \"description\": \"\"}"}])
     };
-    // Running a test for 4 minutes, its last event 30 seconds ago.
     dsh_log(
         &root,
         "busy",
@@ -683,7 +657,6 @@ fn dsh_sessions_are_live_running_waiting_or_quiet_from_their_logs() {
             ),
         ],
     );
-    // Waiting at an approval for 6 minutes.
     dsh_log(
         &root,
         "asks",
@@ -705,7 +678,6 @@ fn dsh_sessions_are_live_running_waiting_or_quiet_from_their_logs() {
             ),
         ],
     );
-    // Answered approvals and a finished reply 20 minutes ago: quiet.
     dsh_log(
         &root,
         "done",
@@ -730,7 +702,6 @@ fn dsh_sessions_are_live_running_waiting_or_quiet_from_their_logs() {
             ),
         ],
     );
-    // A sub-agent working keeps its quiet parent live, and is no row.
     dsh_log(
         &root,
         "lead",
@@ -788,9 +759,6 @@ fn dsh_sessions_are_live_running_waiting_or_quiet_from_their_logs() {
     assert_eq!(fleet.rows.len(), 4);
 }
 
-/// An OpenCode session in the database at `db`, in `/w/app`: its
-/// messages as `(type, minutes ago, data)`, each updated when it was
-/// created unless its data has `time.completed`.
 fn opencode_session(
     db: &Path,
     id: &str,
@@ -854,7 +822,6 @@ fn opencode_sessions_are_live_running_waiting_or_quiet_from_the_database() {
             "state": {"status": "running", "input": {"command": "cargo test --workspace"}, "metadata": {}},
             "time": {"created": ms(4.0)}}]})
     };
-    // Running a test for 4 minutes, streamed 30 seconds ago.
     let mut busy = shell("c1");
     busy["time"]["completed"] = json!(null);
     opencode_session(
@@ -871,7 +838,6 @@ fn opencode_sessions_are_live_running_waiting_or_quiet_from_the_database() {
             [ms(0.5)],
         )
         .unwrap();
-    // Waiting on a question for 6 minutes.
     opencode_session(
         &db,
         "asks",
@@ -890,7 +856,6 @@ fn opencode_sessions_are_live_running_waiting_or_quiet_from_the_database() {
             ),
         ],
     );
-    // A finished reply 20 minutes ago: quiet.
     opencode_session(
         &db,
         "done",
@@ -906,7 +871,6 @@ fn opencode_sessions_are_live_running_waiting_or_quiet_from_the_database() {
             ),
         ],
     );
-    // A sub-agent working keeps its quiet parent live, and is no row.
     opencode_session(&db, "lead", None, e.now, &[("user", 15, user("Delegate."))]);
     opencode_session(
         &db,
@@ -994,7 +958,6 @@ fn a_long_plan_keeps_twelve_steps_and_counts_the_rest() {
 
 #[test]
 fn a_plan_step_is_redacted() {
-    // Built at run time so the source holds no secret-shaped literal.
     let key = format!("ghp_{}", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8");
     let plan = plan_steps(&format!("1. Export GITHUB_TOKEN={key} and push\n"));
     assert!(!plan.steps[0].contains(&key), "{:?}", plan.steps);

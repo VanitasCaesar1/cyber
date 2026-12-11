@@ -1,5 +1,3 @@
-//! Test workspaces, built with cyber-core's public functions and `std::fs`.
-// Tests build temporary workspaces, so they write; the code that ships does not.
 #![allow(clippy::disallowed_methods, dead_code)]
 
 use std::fs;
@@ -8,14 +6,12 @@ use std::path::{Path, PathBuf};
 use cyber_core::config::{self, InitOptions};
 use tempfile::TempDir;
 
-/// A cyber home and a workspace, both in a temporary directory.
 pub struct Env {
     pub dir: TempDir,
     pub home: PathBuf,
     pub workspace: PathBuf,
 }
 
-/// `config::init_in` for a fresh home and workspace (notes in `brain/`).
 pub fn env() -> Env {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
@@ -40,11 +36,6 @@ pub fn env() -> Env {
     }
 }
 
-/// Every file's path, size and modification time, and every directory's
-/// path, under `root`, sorted: a snapshot to compare before and after a read.
-/// A directory's own modification time is left out: SQLite makes and removes
-/// its `-wal` and `-shm` files in the home when a reader opens the index,
-/// which touches the directory but no file that stays.
 pub fn snapshot(root: &Path) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
@@ -74,12 +65,10 @@ use cyber_core::redact::redact;
 use time::OffsetDateTime;
 use ulid::Ulid;
 
-/// The loaded workspace of `env`.
 pub fn workspace(env: &Env) -> Workspace {
     Workspace::load(&cyber_core::config::Config::load_in(&env.home).unwrap()).unwrap()
 }
 
-/// Writes a note at `path` (relative to the workspace) and returns it.
 pub fn note(env: &Env, path: &str, text: &str) -> PathBuf {
     let file = env.workspace.join(path);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -87,7 +76,6 @@ pub fn note(env: &Env, path: &str, text: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
-/// Saves a session record at `.cyber/sessions/<id>.json`.
 pub fn session(ws: &Workspace, id: &str, task: &str, started: OffsetDateTime) -> Session {
     let record = Session {
         id: id.to_owned(),
@@ -111,7 +99,6 @@ pub fn session(ws: &Workspace, id: &str, task: &str, started: OffsetDateTime) ->
     record
 }
 
-/// Saves a proposal at `.cyber/proposals/<id>.json`.
 pub fn proposal(
     ws: &Workspace,
     id: Ulid,
@@ -144,8 +131,6 @@ pub fn proposal(
     record
 }
 
-/// Saves a receipt at `.cyber/receipts/<id>.json`. `applied` gives the
-/// before and after hashes and the snapshot of an applied confirm receipt.
 pub fn receipt(
     ws: &Workspace,
     id: Ulid,
@@ -184,7 +169,6 @@ pub fn receipt(
     record
 }
 
-/// Writes `.cyber/reports/<date>-dream.md` naming `proposals`.
 pub fn report(ws: &Workspace, date: &str, proposals: &[Ulid]) {
     let dir = ws.cyber_dir().join("reports");
     fs::create_dir_all(&dir).unwrap();
@@ -196,12 +180,10 @@ pub fn report(ws: &Workspace, date: &str, proposals: &[Ulid]) {
     fs::write(dir.join(format!("{date}-dream.md")), text).unwrap();
 }
 
-/// A ULID made at `unix_ms`, with `n` as its random part.
 pub fn ulid_at(unix_ms: u64, n: u128) -> Ulid {
     Ulid::from_parts(unix_ms, n)
 }
 
-/// An index in `home` holding `turns` (role, text) for session `id`.
 pub fn index_with(home: &Path, id: &str, turns: &[(Role, &str)]) -> Index {
     let mut index = Index::open(home, true).unwrap();
     let ts = OffsetDateTime::from_unix_timestamp(1_794_000_000).unwrap();

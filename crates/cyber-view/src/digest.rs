@@ -1,24 +1,11 @@
-//! What one dreaming run did, read from its report: the chunks of its window
-//! and the notes it checked. Morning draws these instead of the report's raw
-//! text.
-//!
-//! The bullets are the ones `cyber_core::dream` writes (in the dreaming
-//! report). A per-note bullet in `## Inputs` begins with the chunk's window,
-//! `<from> to <to> `, then the pass, then a note path that may hold spaces,
-//! then `: ` and the rest.
-
 use crate::text::visible;
 
-/// One run's report, by meaning.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Digest {
-    /// The window's chunks, `<from> to <to>: done|failed`.
     pub window: Vec<String>,
-    /// The notes a per-note pass read.
     pub checked: Vec<String>,
 }
 
-/// Reads a report's `## Window` and `## Inputs` bullets.
 pub fn parse(text: &str) -> Digest {
     let mut d = Digest::default();
     let mut section = "";
@@ -37,7 +24,6 @@ pub fn parse(text: &str) -> Digest {
                 d.window.push(bullet);
             }
             "Inputs" => {
-                // The ingest's summary is the first bullet, unless a chunk's.
                 if std::mem::take(&mut first_input) && !starts_with_window(&bullet) {
                     continue;
                 }
@@ -49,7 +35,6 @@ pub fn parse(text: &str) -> Digest {
     d
 }
 
-/// Whether a bullet starts with a chunk's window, `<rfc3339> to `.
 fn starts_with_window(bullet: &str) -> bool {
     let mut words = bullet.split(' ');
     matches!(
@@ -58,11 +43,8 @@ fn starts_with_window(bullet: &str) -> bool {
     )
 }
 
-/// The note of `[<from> to <to> ]<pass> <note>: <rest>`, split at the last
-/// `: ` because the note may hold one.
 fn note_of(bullet: &str) -> Option<String> {
     let body = if starts_with_window(bullet) {
-        // Drop `<from> to <to> `.
         bullet.splitn(4, ' ').nth(3)?
     } else {
         bullet
@@ -88,7 +70,6 @@ mod tests {
              \n## Omissions\n\n- {W} verify notes/B.md: omitted: turns (622)\n"
         ));
         assert_eq!(d.window, [format!("{W}: done")]);
-        // A note path may hold spaces and `: `; a pass with no note adds none.
         assert_eq!(d.checked, ["notes/A long: name.md", "notes/B.md"]);
     }
 

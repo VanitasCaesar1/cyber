@@ -1,12 +1,3 @@
-//! The strip above Morning's columns: yesterday as bars of activity with
-//! the person's corrections marked, the night with the pass in it, and this
-//! morning up to now.
-//!
-//! The bars are the rollup's activity buckets ([`BUCKET_SECONDS`], turns
-//! plus three per edit, every session summed), so the strip costs one
-//! query. The night runs from local midnight to the first activity after
-//! the pass ended (to 06:00 when there was none, or no pass).
-
 use cyber_core::incidents::Kind;
 use cyber_core::rollup::{Rollup, BUCKET_SECONDS};
 use serde::Serialize;
@@ -14,52 +5,39 @@ use time::{Duration, OffsetDateTime, Time, UtcOffset};
 
 use super::{count, hm, long_date};
 
-/// The strip.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Strip {
-    /// Yesterday's local midnight: the strip's left edge.
     #[serde(with = "time::serde::rfc3339")]
     pub start: OffsetDateTime,
-    /// The right edge.
     #[serde(with = "time::serde::rfc3339")]
     pub now: OffsetDateTime,
     pub bucket_seconds: i64,
-    /// Activity per bucket from `start`: turns plus three per edit.
     pub beats: Vec<u32>,
-    /// The bucket of each correction the person gave in the strip's span.
     pub corrections: Vec<usize>,
-    /// The night: from today's midnight to its end.
     #[serde(with = "time::serde::rfc3339")]
     pub night_start: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
     pub night_end: OffsetDateTime,
-    /// The pass inside the night, when there was one.
     #[serde(with = "time::serde::rfc3339::option")]
     pub pass_start: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub pass_end: Option<OffsetDateTime>,
-    /// `Thursday, 36 sessions, 4 corrections`.
     pub day: String,
-    /// `pass at 03:30`, or `no pass`.
     pub night: String,
-    /// `08:41`.
     pub morning: String,
 }
 
 impl Strip {
-    /// Where `t` falls, 0 to 1, from the left edge.
     pub fn x(&self, t: OffsetDateTime) -> f32 {
         let span = (self.now - self.start).whole_seconds().max(1) as f32;
         ((t - self.start).whole_seconds() as f32 / span).clamp(0., 1.)
     }
 
-    /// The bucket count that spans the strip.
     pub fn buckets(&self) -> usize {
         ((self.now - self.start).whole_seconds() / self.bucket_seconds).max(1) as usize + 1
     }
 }
 
-/// Builds the strip for `now`, with the pass's start and end when known.
 pub fn build(
     rollup: Option<&Rollup>,
     pass: Option<(Option<OffsetDateTime>, Option<OffsetDateTime>)>,

@@ -1,11 +1,3 @@
-//! Where cyber's hooks are and what they leave open
-//! (`docs/designs/coverage.md`, item 24): one load of the engine's own
-//! `hooks::status_all`, `hooks::project_copies` and `coverage::measure`,
-//! which `brief` reads its reach from and the CLI's `hooks status --all
-//! --json` and `doctor --coverage --json` print the same rows of. Read
-//! only: it opens the rollup and the index without writing and never
-//! touches an agent's file.
-
 use std::path::{Path, PathBuf};
 
 use cyber_core::config::Config;
@@ -17,58 +9,30 @@ use cyber_core::rollup::{Found, Rollup};
 use serde::Serialize;
 use time::{Duration, OffsetDateTime};
 
-/// How many days back the report looks: what `cyber doctor --coverage`
-/// reads unless `--days` says otherwise.
 pub const WINDOW_DAYS: i64 = 14;
 
-/// What `load` reads: the rows, the project copies, the gaps that need no
-/// session and, when there is a rollup to measure from, the coverage report.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Delivery {
-    /// With the report read, exactly its rows in its order (the folders
-    /// sessions name, the unknown-profile row and the OpenCode and dsh rows
-    /// among them); otherwise `hooks::status_all`'s rows. Cursor's are in
-    /// either.
     pub rows: Vec<Row>,
-    /// The project copies with their `why`, and the removable ones
-    /// (`removable: true`, `why` `None`, or `other-binary` when one names
-    /// another binary).
     pub copies: Vec<KeptCopy>,
-    /// `hooks::fallback_gaps` on `status_all`'s rows.
     pub fallback: Vec<Gap>,
-    /// The report over the last [`WINDOW_DAYS`] days; none when it can't be
-    /// read: no rollup or index yet, or a rollup of another format.
     pub measured: Option<Measured>,
 }
 
-/// What the coverage report gives a screen.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Measured {
     pub rate: Rate,
-    /// The report's open gaps, one per row at most.
     pub gaps: Vec<Gap>,
-    /// The latest misses the report lists, newest first.
     pub misses: Vec<coverage::Miss>,
-    /// Every local day of the window, a day with no session as zeros.
     pub days: Vec<coverage::Day>,
 }
 
-/// The share of sessions that got their memory, as a screen draws it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Rate {
-    /// The window has not opened (no hook run or install is recorded):
-    /// drawn as nothing.
     NotOpen,
-    /// The report couldn't be read: no rollup yet, or one of another
-    /// format.
     NotMeasured,
-    /// Under [`coverage::MEASURED_FROM`] eligible sessions, so far this
-    /// many: the share doesn't count yet.
     Measuring(usize),
-    Share {
-        covered: usize,
-        eligible: usize,
-    },
+    Share { covered: usize, eligible: usize },
 }
 
 impl Rate {
@@ -83,8 +47,6 @@ impl Rate {
         }
     }
 
-    /// The share as shown: a whole percent, floored, as the doctor shows
-    /// it; only for [`Rate::Share`].
     pub fn percent(&self) -> Option<usize> {
         match *self {
             Rate::Share { covered, eligible } => coverage::Rate::of(eligible, covered).percent(),
@@ -93,44 +55,27 @@ impl Rate {
     }
 }
 
-/// One profile's or agent's row.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Row {
     pub agent: RowAgent,
-    /// A Claude Code profile's name; none for the other agents.
     pub profile: Option<String>,
-    /// The canonical folder of the row's file (`StatusRow::dir`), which the
-    /// row's key is built from.
     pub dir: Option<PathBuf>,
     pub file: Option<PathBuf>,
-    /// None for a row sessions name that no hook state can be read for: the
-    /// unknown profile and a Codex row with no folder.
     pub state: Option<RowState>,
     pub notes: Vec<RowNote>,
-    /// The transcript folder whose read switch the row carries:
-    /// `<profile folder>/projects` for Claude Code, `<dir>/sessions` for
-    /// Codex, and the adapter's default root for the others.
     pub reader_dir: Option<PathBuf>,
-    /// The sessions of the row in the window that count; none until the
-    /// report is read, and for Cursor, which is outside the target.
     pub eligible: Option<usize>,
-    /// `eligible` less the covered ones.
     pub missed: Option<usize>,
-    /// The last time a hook run covered one of the row's sessions.
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_covered: Option<OffsetDateTime>,
 }
 
-/// One open hook gap.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Gap {
-    /// The row's key: `<agent>`, `claude-code:<canonical profile folder>`
-    /// or `codex:<canonical Codex home>`.
     pub row: String,
     pub sentence: String,
     pub menu: String,
     pub fix: String,
-    /// The cyber arguments that fix it, without the leading `cyber`.
     pub command: Option<Vec<String>>,
 }
 
@@ -159,9 +104,6 @@ impl From<&coverage::Open> for Gap {
 }
 
 impl Delivery {
-    /// The hook gaps: the report's when it was read, else `fallback`
-    /// (no rollup, or one of another format), which is the report's
-    /// session-independent part. It keeps no logic of its own.
     pub fn gaps(&self) -> Vec<Gap> {
         match &self.measured {
             Some(m) => m.gaps.clone(),
@@ -169,15 +111,11 @@ impl Delivery {
         }
     }
 
-    /// The rate: [`Rate::NotMeasured`] when the report wasn't read.
     pub fn rate(&self) -> Rate {
         self.measured.as_ref().map_or(Rate::NotMeasured, |m| m.rate)
     }
 }
 
-/// Reads the rows and the gaps for the agents' folders in `dirs`, without
-/// the project copies: for a caller that reads no copy, such as `brief`'s
-/// reach. Writes nothing.
 pub fn load_rows(home: &Path, dirs: &AgentDirs, cfg: &Config, now: OffsetDateTime) -> Delivery {
     let status = hooks::status_all(home, dirs, cfg);
     let installed = hooks::read_installed(home);
@@ -193,13 +131,6 @@ pub fn load_rows(home: &Path, dirs: &AgentDirs, cfg: &Config, now: OffsetDateTim
     )
 }
 
-/// Reads the rows, the project copies and the gaps for the agents' folders
-/// in `dirs`, and the coverage report over the last [`WINDOW_DAYS`] days
-/// before `now`. `cli_bin` is the cyber the caller runs, the binary each
-/// project copy is compared with (`hooks::chosen_binary`'s path in the
-/// CLI): `cyber-view` never asks which binary is running. Blocks while it
-/// lists the folders sessions ran in and scans them, up to the copies
-/// scan's limit; writes nothing.
 pub fn load(
     home: &Path,
     dirs: &AgentDirs,
@@ -231,8 +162,6 @@ pub fn load(
     )
 }
 
-/// The delivery of `status`'s rows: the report's rows when it can be read
-/// (`coverage::measure_with`, the doctor's own path), else `status`'s.
 fn of_status(
     status: Vec<hooks::StatusRow>,
     installed: &hooks::HookRecord,
@@ -269,10 +198,8 @@ fn of_status(
 }
 
 impl Row {
-    /// A `status_all` row, with no counts: the report wasn't read.
     fn of_status(r: &hooks::StatusRow, dirs: &AgentDirs) -> Row {
         Row {
-            // As found, so it matches the folder the agent's reader names.
             reader_dir: hooks::transcript_folder(r.agent, hooks::found_dir(r), dirs),
             agent: r.agent,
             profile: r.profile.clone(),
@@ -286,7 +213,6 @@ impl Row {
         }
     }
 
-    /// A report row, one to one.
     fn of_report(r: &coverage::Row, dirs: &AgentDirs) -> Row {
         Row {
             reader_dir: hooks::transcript_folder(r.agent, r.found_dir(), dirs),
@@ -306,7 +232,6 @@ impl Row {
     }
 }
 
-/// One start line of a session's hook log.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StartLine {
     #[serde(with = "time::serde::rfc3339")]
@@ -314,9 +239,7 @@ pub struct StartLine {
     pub source: Option<String>,
     pub outcome: hook_log::Outcome,
     pub why: Option<hook_log::Why>,
-    /// How many rules it gave.
     pub rules: usize,
-    /// How many notes it gave.
     pub notes: usize,
     pub ms: u64,
 }
@@ -335,27 +258,13 @@ impl From<&HookRun> for StartLine {
     }
 }
 
-/// What one session's start came to, for the screen that shows it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SessionDelivery {
-    /// Its `start` and `rules-only` lines, oldest first.
     pub lines: Vec<StartLine>,
-    /// Why it missed; none for a session that was covered, or that no
-    /// verdict applies to (every line excluded, an agent outside the
-    /// target).
     pub reason: Option<coverage::Reason>,
-    /// What to do about the miss, and the cyber arguments that do it
-    /// (without the leading `cyber`; none when the fix is a thing to
-    /// check). None when `reason` is, and for a miss no row holds (an
-    /// automated session's).
     pub fix: Option<(String, Option<Vec<String>>)>,
 }
 
-/// One session's lines and verdict, decided by the engine's own
-/// `coverage::classify` over the last [`WINDOW_DAYS`] days. `None` for a
-/// session the rollup doesn't hold, one that began before the window or
-/// before it opened, and a sub-agent's, which no hook starts. Reads
-/// everything and writes nothing; for the one session a screen shows.
 pub fn of_session(
     home: &Path,
     dirs: &AgentDirs,

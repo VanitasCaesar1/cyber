@@ -1,4 +1,4 @@
-#![allow(clippy::disallowed_methods)] // tests build temporary workspaces
+#![allow(clippy::disallowed_methods)]
 
 mod common;
 
@@ -57,7 +57,6 @@ fn a_report_an_ingest_and_an_index() {
     assert_eq!(got.index_format, Some(2));
     assert!(got.errors.is_empty(), "{:?}", got.errors);
 
-    // Three intervals of ten minutes later it is stale.
     let late = status::load(&cfg, &ws, datetime!(2026-11-08 12:30 UTC));
     assert!(late.ingest_stale);
 }
@@ -92,7 +91,6 @@ fn an_index_of_another_format_is_an_error_not_a_missing_index() {
     assert!(got.errors[0].starts_with("index: "), "{:?}", got.errors);
 }
 
-/// A file that is not a SQLite database.
 fn bad_index(home: &std::path::Path) {
     fs::write(
         home.join("index.sqlite"),

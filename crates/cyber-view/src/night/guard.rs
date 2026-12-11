@@ -1,11 +1,3 @@
-//! Guard: the guard's incidents of the last days in plain words.
-//!
-//! Each incident is one of the guard's kinds (`docs/designs/guard.md`)
-//! plus a secret that reached a model. cyber finds them by rule from the
-//! transcripts; the words here are templates per kind filled with the
-//! agent and the target (a host, a path, an origin, the model provider),
-//! never a secret's value.
-
 use std::collections::BTreeMap;
 
 use cyber_core::incidents::{Incident, Kind};
@@ -14,7 +6,6 @@ use time::{Duration, OffsetDateTime, UtcOffset};
 
 use super::{agent, count, day_hm, Agent};
 
-/// The kinds Guard shows.
 pub const KINDS: [Kind; 5] = [
     Kind::RemoteScript,
     Kind::CredentialRead,
@@ -23,10 +14,8 @@ pub const KINDS: [Kind; 5] = [
     Kind::FreshCloneExec,
 ];
 
-/// At most this many characters of a command in a Fix with brief.
 pub const BRIEF_COMMAND: usize = 120;
 
-/// How much one matters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
@@ -34,12 +23,10 @@ pub enum Severity {
     Minor,
 }
 
-/// One incident as Guard draws it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct GuardItem {
     pub id: String,
     pub kind: &'static str,
-    /// `Remote script`.
     pub kind_label: &'static str,
     pub severity: Severity,
     pub agent: Agent,
@@ -50,45 +37,29 @@ pub struct GuardItem {
     pub ordinal: u32,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
-    /// `Thu 16:21`.
     pub when: String,
-    /// `Cursor ran a script straight from the internet`.
     pub title: String,
-    /// One or two plain sentences.
     pub sentence: String,
-    /// The command or call, one line.
     pub command: String,
-    /// The host, path, origin, or `Model provider`.
     pub target: String,
-    /// Why the target matters.
     pub target_note: String,
     pub what_to_do: String,
-    /// The brief "Fix with <agent>" starts a session with.
     pub fix_brief: String,
-    /// The agent that would run the fix: Codex for Codex's incidents,
-    /// Claude Code for every other (the agents cyber can start with a
-    /// brief).
     pub fix_agent: Agent,
 }
 
-/// Guard's model.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Guard {
-    /// `Guard · the last 7 days, 212 sessions`.
     pub kicker: String,
-    /// `3 things to look at`.
     pub headline: String,
     pub lead: String,
     pub days: i64,
     pub sessions: usize,
-    /// Important first, then minor; newest first within each.
     pub items: Vec<GuardItem>,
-    /// Per kind, including ones dismissed.
     pub counts: BTreeMap<&'static str, usize>,
     pub important: usize,
 }
 
-/// The program a call ran: `Bash: curl …` without the tool's name.
 fn command_of(text: &str) -> String {
     let t = text.trim();
     let t = t.split_once(": ").map_or(t, |(name, rest)| {
@@ -112,7 +83,6 @@ fn kind_label(k: Kind) -> &'static str {
     }
 }
 
-/// Builds one item from an incident of a guard kind; `None` for another.
 pub fn item(
     i: &Incident,
     titles: &dyn Fn(&str) -> Option<String>,
@@ -126,13 +96,11 @@ pub fn item(
     let a = agent(&ch.tool);
     let who = a.name.clone();
     let detail = i.body.detail.clone().unwrap_or_default();
-    // A fresh clone's step is the clone; what ran is the step that showed it.
     let command = if i.kind == Kind::FreshCloneExec {
         command_of(&i.body.showed.text)
     } else {
         command_of(&i.body.did.text)
     };
-    // The brief quotes the command cut short; the panel shows it whole.
     let quoted = crate::edition::sentences(&command, BRIEF_COMMAND);
     let command_q = &quoted;
     let (severity, title, sentence, target, target_note, what, fix) = match i.kind {
@@ -151,7 +119,6 @@ pub fn item(
             )
         }
         Kind::CredentialRead => {
-            // `detail` is the place's name; the step that showed it, the path.
             let (place, path) = match detail.split_once(" ~") {
                 Some((p, rest)) => (p.to_owned(), format!("~{rest}")),
                 None => (detail.clone(), i.body.showed.text.clone()),
@@ -209,8 +176,6 @@ pub fn item(
         }
         _ => return None,
     };
-    // The app starts Claude Code or Codex with a brief; another agent's
-    // fix runs in Claude Code.
     let fix_agent = match a.code.as_str() {
         "cx" => a.clone(),
         _ => agent("claude-code"),
@@ -239,8 +204,6 @@ pub fn item(
     })
 }
 
-/// Builds Guard from the incidents of the last `days` days, leaving out
-/// the ones marked "Not a problem" (`dismissed`).
 pub fn build(
     incidents: &[Incident],
     dismissed: &dyn Fn(&str) -> bool,
@@ -384,7 +347,6 @@ mod tests {
             .find(|i| i.kind == "fresh-clone-exec")
             .unwrap();
         assert_eq!(f.command, "npm install");
-        // Minor ones come last.
         assert_eq!(g.items.last().unwrap().severity, Severity::Minor);
         assert_eq!(g.important, 2);
     }
