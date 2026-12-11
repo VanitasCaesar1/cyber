@@ -23,18 +23,11 @@ fn home_data(settings: SettingsData) -> HomeData {
         panic!("a home that is not there measures nothing");
     };
     let mut d = HomeData::of(
-        Inputs {
-            now: datetime!(2026-12-09 12:00 UTC),
-            cov: &coverage,
-            absent: None,
-            set_up: true,
-            dream_failed: None,
-            auto_keep: false,
-            dream_at: "03:30".into(),
-            budget: 25600,
-            runs: &[],
-            lessons: &[],
-        }
+        Inputs::new(
+            datetime!(2026-12-09 12:00 UTC),
+            &coverage,
+            cyber_app::data::no_scopes(),
+        )
         .build(),
     );
     d.settings = Ok(settings);
@@ -194,11 +187,11 @@ fn a_missing_hook_offers_the_command_that_installs_it_and_copies_it() {
     let mut rt = runtime(Some(filled()), Pane::Agents, false);
     let tree = rt.accessibility_json();
     assert!(
-        named(&tree, "button", "Copy command: Install hook for Codex").is_some(),
+        named(&tree, "button", "Copy: Install hook for Codex").is_some(),
         "the Codex row has the button"
     );
     assert!(
-        !has_name(&tree, "Copy command: Install hook for Claude Code, work"),
+        !has_name(&tree, "Copy: Install hook for Claude Code, work"),
         "an installed hook has none"
     );
     rt.click("settings/agent/1/copy");
@@ -222,7 +215,7 @@ fn memory_sources_say_their_state_and_copy_the_command_that_turns_them_on() {
     let rt = runtime(Some(filled()), Pane::Sources, true);
     let tree = rt.accessibility_json();
     assert!(has_name(&tree, "Codex: AGENTS.md: Not asked"));
-    assert!(named(&tree, "button", "Copy command: Turn on Codex: AGENTS.md").is_some());
+    assert!(named(&tree, "button", "Copy: Turn on Codex: AGENTS.md").is_some());
 }
 
 #[test]
@@ -279,7 +272,7 @@ fn advanced_reads_the_home_and_copies_diagnostics() {
     assert!(has_name(&tree, "Free space: 52 GB"));
     assert!(has_name(&tree, "config.toml: ~/.cyber/config.toml"));
     assert!(named(&rt.accessibility_json(), "button", "Open in editor").is_some());
-    assert!(named(&tree, "button", "Copy command: Copy diagnostics").is_some());
+    assert!(named(&tree, "button", "Copy: Copy diagnostics").is_some());
 }
 
 #[test]
@@ -291,7 +284,7 @@ fn a_home_with_no_agents_or_sources_keeps_the_frame_and_says_what_will_fill_it()
         named(&tree, "heading", "Agents").is_some(),
         "the frame stays"
     );
-    assert!(named(&tree, "button", "Copy command: Set Cyber up").is_some());
+    assert!(named(&tree, "button", "Copy: Set Cyber up").is_some());
     rt.click("settings/section/sources");
     rt.frame(1.0 / 60.0);
     assert!(rt.find("settings/sources/empty").is_some());

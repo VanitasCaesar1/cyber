@@ -164,6 +164,16 @@ for theme in dark light; do
   if [ -n "$many" ]; then
     render home "$theme" "home-many-$theme" "$many/home" "$many/profiles" --at 1
   fi
+  # Home's empty state, the repository panel, the Checks and Rules sheets and one scene per
+  # health code. Each draws a made-up overview, so they read nothing from the home; the two
+  # window sizes are the full layout and the collapsed one.
+  for scene in home-empty home-repository home-checks home-rules home-hooks-missing \
+    home-nightly-missed home-nightly-failed home-usage-limit home-hook-failing home-nightly-late; do
+    render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty" --at 1
+  done
+  for scene in home-empty home-repository; do
+    render "$scene" "$theme" "$scene-small-$theme" "$empty/home" "$empty" --size 880x600 --at 1
+  done
   render search-empty "$theme" "search-empty-$theme" "$empty/home" "$empty"
   # The Loadout over the chips made above, and with no chips folder at all.
   render loadout "$theme" "loadout-$theme" "$empty/chips-home" "$empty"
@@ -183,10 +193,11 @@ for theme in dark light; do
   render settings-instincts "$theme" "settings-instincts-empty-$theme" "$empty/home" "$empty"
 done
 # 46 renders over scratch homes, or 48 with the demo home; Home's four tabs and its least size add
-# 5; the error scenes and the parts sheet add 4; each extra demo home adds 1. All of them in two
+# 5; the error scenes and the parts sheet add 4; Home's empty state, panel, two sheets and six
+# health codes add 10, and the two small ones 2; each extra demo home adds 1. All of them in two
 # appearances.
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18))
+count=$((count + 18 + 24))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"

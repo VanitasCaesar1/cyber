@@ -75,6 +75,11 @@ impl Toast {
         self
     }
 
+    pub fn titled(mut self, title: impl Into<String>) -> Toast {
+        self.0.title = title.into();
+        self
+    }
+
     fn secs(&self) -> Option<f64> {
         match self.0.kind {
             Kind::Info => Some(PLAIN_SECS),
@@ -147,11 +152,16 @@ pub type Open = Arc<dyn Fn(&mut State) + Send + Sync>;
 pub enum Undo {
     Revert(Revert),
     Sheet(Open),
+    Now(Open),
 }
 
 impl Undo {
     pub fn sheet(open: impl Fn(&mut State) + Send + Sync + 'static) -> Undo {
         Undo::Sheet(Arc::new(open))
+    }
+
+    pub fn now(act: impl Fn(&mut State) + Send + Sync + 'static) -> Undo {
+        Undo::Now(Arc::new(act))
     }
 }
 
@@ -185,7 +195,7 @@ impl State {
     pub fn run_undo(&mut self, id: u64, undo: &Undo) {
         self.toasts.dismiss(id, self.clock);
         let entry = match undo {
-            Undo::Sheet(open) => {
+            Undo::Sheet(open) | Undo::Now(open) => {
                 open(self);
                 return;
             }

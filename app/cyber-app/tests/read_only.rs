@@ -156,3 +156,32 @@ fn only_the_runner_spawns_a_process() {
         "the runner is the one process-spawning path"
     );
 }
+
+#[test]
+fn only_actions_writes_a_rule_or_installs_a_hook() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let writes = [
+        "lessons::keep_rule",
+        "lessons::dismiss",
+        "lessons::undo",
+        "lessons::restore",
+        "hooks::install_file",
+        "hooks::install(",
+        "hooks::install_all",
+    ];
+    let mut writers = Vec::new();
+    for f in files {
+        let text = std::fs::read_to_string(&f).unwrap();
+        let code = text.split("#[cfg(test)]").next().unwrap_or("");
+        if writes.iter().any(|w| code.contains(w)) {
+            writers.push(f.strip_prefix(&src).unwrap().to_path_buf());
+        }
+    }
+    assert_eq!(
+        writers,
+        [PathBuf::from("actions.rs")],
+        "a rule is kept or dismissed, and a hook installed, in actions.rs alone"
+    );
+}

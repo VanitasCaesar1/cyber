@@ -1,3 +1,4 @@
+pub mod actions;
 pub mod data;
 pub mod home;
 pub mod instincts;
@@ -8,6 +9,7 @@ pub mod loadout_sheet;
 pub mod loadout_view;
 pub mod parts;
 pub mod run;
+pub mod scenes;
 pub mod search;
 pub mod settings;
 pub mod settings_view;
@@ -91,6 +93,7 @@ pub struct State {
     pub ticks: u32,
     pub home_view: home::HomeView,
     pub parts: bool,
+    pub acts: actions::Actions,
 }
 
 impl Default for State {
@@ -126,6 +129,7 @@ impl Default for State {
             ticks: 0,
             home_view: home::HomeView::default(),
             parts: false,
+            acts: actions::Actions::default(),
         }
     }
 }
@@ -198,7 +202,14 @@ impl State {
                     self.toast(ui::toast::Toast::failure(error, None));
                 }
             }
-            ActionKind::ShowChecks | ActionKind::SetUpHooks | ActionKind::CheckHooks => {}
+            ActionKind::ShowChecks => self.open_checks("home/status/checks", false),
+            ActionKind::CheckHooks => self.open_checks("home/status/hooks", true),
+            ActionKind::SetUpHooks => {
+                self.set_up_hooks();
+            }
+            ActionKind::SetUpCyber => {
+                self.open_init_in_terminal();
+            }
         }
     }
 
@@ -373,6 +384,7 @@ impl State {
         self.size_loader.set_waker(waker.clone());
         self.check_loader.set_waker(waker.clone());
         self.runner.set_waker(waker.clone());
+        self.set_up_actions(&waker);
         self.reload();
         let _ = std::thread::Builder::new()
             .name("cyber-tick".to_owned())
@@ -410,6 +422,7 @@ impl State {
         self.clock = now;
         changed |= self.toasts.tick(now);
         changed |= self.land_runs();
+        changed |= self.land_actions();
         changed |= self.measure_size();
         changed |= self.check_claude();
         if matches!(self.data, Loadable::Loading { .. }) && !self.skeleton {
@@ -570,6 +583,16 @@ pub fn spec() -> AppSpec<State> {
             ("home-week", |s| home_tab_scene(s, home::Tab::ThisWeek)),
             ("home-start", |s| home_tab_scene(s, home::Tab::StartBlock)),
             ("home-hooks", |s| home_tab_scene(s, home::Tab::Hooks)),
+            ("home-empty", scenes::empty),
+            ("home-repository", scenes::repository_panel),
+            ("home-checks", scenes::checks),
+            ("home-rules", scenes::rules),
+            ("home-hooks-missing", |s| scenes::code(s, "hooks-missing")),
+            ("home-nightly-missed", |s| scenes::code(s, "nightly-missed")),
+            ("home-nightly-failed", |s| scenes::code(s, "nightly-failed")),
+            ("home-usage-limit", |s| scenes::code(s, "usage-limit")),
+            ("home-hook-failing", |s| scenes::code(s, "hook-failing")),
+            ("home-nightly-late", |s| scenes::code(s, "nightly-late")),
             ("parts", |s| {
                 s.parts = true;
                 parts::raise_toasts(s);

@@ -52,13 +52,14 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     };
     let mut layer = Vec::new();
     crate::sheet::build(&t, s, &mut layer);
+    crate::actions::build(&t, s, &mut layer);
     crate::loadout_sheet::build(&t, s, &mut layer);
     layer.extend(crate::ui::toast::layer(
         &t,
         s,
         crate::ui::toast::bottom_inset(s.section == Section::Home),
     ));
-    let needs = s.overview().map_or(0, |d| d.needs.len());
+    let needs = s.overview().map_or(0, |d| d.needs().len());
     let window = col()
         .key("window")
         .w_full()
@@ -72,6 +73,11 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
             Read {
                 at: s.read_at,
                 reading: s.loader.is_pending(),
+            },
+            if s.section == Section::Home && !s.parts {
+                s.next_step_in_top_bar()
+            } else {
+                None
             },
         ))
         .child(
@@ -166,7 +172,14 @@ impl Read {
     }
 }
 
-fn top_bar(t: &Tokens, section: Section, inset: f32, hooks: Option<Hooks>, read: Read) -> El {
+fn top_bar(
+    t: &Tokens,
+    section: Section,
+    inset: f32,
+    hooks: Option<Hooks>,
+    read: Read,
+    next: Option<crate::ui::error::Action>,
+) -> El {
     let items: Vec<Item> = Section::ALL
         .iter()
         .map(|s| {
@@ -213,6 +226,15 @@ fn top_bar(t: &Tokens, section: Section, inset: f32, hooks: Option<Hooks>, read:
                 .center()
                 .child(tabs),
         );
+    if let Some(action) = next {
+        bar = bar
+            .child(crate::ui::error::primary_action_button(
+                t,
+                "top-bar/next",
+                &action,
+            ))
+            .child(el().w(space::S));
+    }
     if let Some(h) = hooks {
         let reading = Reading::of(&h);
         let reading = console::pill_with(t, reading.words.as_str(), Some(reading.dot(t)))

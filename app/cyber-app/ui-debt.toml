@@ -4,48 +4,6 @@
 # `UI_DEBT_RESET=1` writes what the run found, for a change to the rule set only.
 # The goal is an empty file before 1.0 is published.
 
-["scene/home"]
-scene-copy = 1
-
-["scene/home-hooks"]
-scene-copy = 1
-
-["scene/home-needs"]
-scene-copy = 1
-
-["scene/home-small"]
-scene-copy = 1
-
-["scene/home-start"]
-scene-copy = 1
-
-["scene/home-week"]
-scene-copy = 1
-
-["scene/loadout"]
-scene-copy = 1
-
-["scene/loadout-edit"]
-scene-copy = 1
-
-["scene/loadout-overcap"]
-scene-copy = 1
-
-["scene/loadout-sheet-fit"]
-scene-copy = 1
-
-["scene/loadout-sheet-save"]
-scene-copy = 1
-
-["scene/loadout-sheet-undo"]
-scene-copy = 1
-
-["scene/loadout-sheet-undo-new"]
-scene-copy = 1
-
-["scene/loadout-toast"]
-scene-copy = 1
-
 ["scene/search"]
 scene-copy = 1
 
@@ -53,32 +11,17 @@ scene-copy = 1
 scene-copy = 1
 scene-state-key = 1
 
-["scene/settings"]
-scene-copy = 1
-
-["scene/settings-advanced"]
-scene-copy = 1
-
-["scene/settings-agents"]
-scene-copy = 1
-
 ["scene/settings-instincts"]
-scene-copy = 2
+scene-copy = 1
 scene-primary = 1
 
 ["scene/settings-instincts-sheet"]
-scene-copy = 2
+scene-copy = 1
 scene-primary = 1
 
 ["scene/settings-instincts-undo"]
-scene-copy = 2
+scene-copy = 1
 scene-primary = 1
-
-["src/home.rs"]
-banned-copy = 1
-colour-literal = 4
-spacing-literal = 32
-state-token = 6
 
 ["src/instincts_view.rs"]
 banned-copy = 4
@@ -87,7 +30,7 @@ spacing-literal = 35
 state-token = 8
 
 ["src/lib.rs"]
-scene-coverage = 7
+scene-coverage = 6
 
 ["src/loadout.rs"]
 banned-copy = 1

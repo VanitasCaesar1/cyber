@@ -54,7 +54,7 @@ def main():
     for png in pngs:
         data = png.read_bytes()
         size = png_size(data)
-        want = SMALL if png.name.startswith("home-small") else PARTS if png.name.startswith("parts") else WINDOW
+        want = SMALL if png.name.startswith("home-small") or "-small-" in png.name else PARTS if png.name.startswith("parts") else WINDOW
         if size != (want[0] * scale, want[1] * scale):
             problems.append(f"{png.name}: size {size}")
         if distinct_colours(data) < 8:
@@ -66,6 +66,10 @@ def main():
         # An open sheet is modal: the tree holds the sheet alone, behind it nothing is reachable.
         if png.name.startswith("search"):
             needs = ('"Search"',)
+        elif png.name.startswith("home-checks"):
+            needs = ('"Run checks"',)
+        elif png.name.startswith("home-rules"):
+            needs = ('"Done"',)
         elif png.name.startswith(("loadout-sheet", "settings-instincts-sheet", "settings-instincts-undo")):
             # The chip sheets are modal too; Cancel is their first button.
             needs = ('"Cancel"',)
