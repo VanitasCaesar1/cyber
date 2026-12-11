@@ -282,18 +282,18 @@ fn every_control_has_a_name_in_both_appearances() {
 #[test]
 fn the_chosen_socket_has_the_bar_on_its_leading_edge_and_the_others_have_none() {
     let mut rt = runtime(Some(filled()), true);
-    assert!(rt.find("loadout/socket/architect/selected-bar").is_some());
+    assert!(rt.find("loadout/socket/architect/selected").is_some());
     for other in ["craft", "notes", "ops"] {
         assert!(
-            rt.find(&format!("loadout/socket/{other}/selected-bar"))
+            rt.find(&format!("loadout/socket/{other}/selected"))
                 .is_none(),
             "{other}"
         );
     }
     rt.click("loadout/socket/craft");
     rt.frame(1.0 / 60.0);
-    assert!(rt.find("loadout/socket/craft/selected-bar").is_some());
-    assert!(rt.find("loadout/socket/architect/selected-bar").is_none());
+    assert!(rt.find("loadout/socket/craft/selected").is_some());
+    assert!(rt.find("loadout/socket/architect/selected").is_none());
 }
 
 #[test]
@@ -301,7 +301,7 @@ fn naming_a_new_chip_clears_the_sockets_bar() {
     let mut rt = runtime(Some(filled()), true);
     rt.click("loadout/new");
     rt.frame(1.0 / 60.0);
-    assert!(rt.find("loadout/socket/architect/selected-bar").is_none());
+    assert!(rt.find("loadout/socket/architect/selected").is_none());
 }
 
 #[test]

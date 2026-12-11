@@ -420,6 +420,22 @@ pub fn segment_pill(t: &Tokens, group: &str, index: usize) -> El {
             .a11y_hidden(),
     )
 }
+pub fn selection_plate(t: &Tokens, group: &str, corner: f32) -> El {
+    lift(
+        t,
+        el().key("selected")
+            .matched(format!("{group}/selection"))
+            .matched_in_place()
+            .matched_motion(rune::Spring::new(0.28, 0.0))
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(corner)
+            .continuous_corners()
+            .fill(t.button)
+            .border(space::HAIRLINE, t.ring)
+            .a11y_hidden(),
+    )
+}
+
 pub const SEGMENT_CORNER: f32 = space::CORNER - SEGMENT_PAD;
 
 fn underline(t: &Tokens) -> El {

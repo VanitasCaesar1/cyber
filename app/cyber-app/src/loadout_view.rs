@@ -234,57 +234,58 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
     let name = c.name.clone();
     let state = socket_state(&c.state, editor);
     let fraction = fraction_text(c.bytes, crate::loadout::CAP_BYTES, "B");
-    let mut e = console::quick(
-        col()
-            .key(format!("loadout/socket/{}", c.name))
-            .role("button")
-            .label(format!("{}: {fraction}, {}", c.name, state.words()))
-            .a11y_selected(selected)
-            .focusable(true)
-            .hit()
-            .w(SOCKET_W)
-            .h(SOCKET_H)
-            .padding(space::L)
-            .gap(space::S)
-            .radius(space::CORNER_PANEL)
-            .continuous_corners()
-            .fill(if t.dark { t.well } else { t.canvas })
-            .hover_fill(t.raised)
-            .press_fill(t.edge)
-            .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
-            .on_press(move |s: &mut State| s.select_chip(&name))
-            .on_secondary_press(socket_menu_press(c))
-            .child(
-                row()
-                    .w_full()
-                    .gap(space::M)
-                    .center_y()
-                    .child(chip_token(t, &c.name, c.letter, mark_of(&state)))
-                    .child(
-                        text(c.name.clone())
-                            .font(ty::HEADING)
-                            .color(t.text)
-                            .truncate(),
-                    ),
-            )
-            .child({
-                let words = words_of(c, &state);
-                text(words.clone())
-                    .key(format!("loadout/socket/{}/words", c.name))
-                    .font(ty::BODY)
-                    .color(t.muted)
-                    .truncate()
-                    .help_when_truncated(words)
-                    .w_full()
-                    .a11y_hidden()
-            })
-            .child(el().grow(1.0))
-            .child(size_meter(t, c)),
-    );
-    if selected {
-        e = e.fill(t.raised).child(console::leading_bar(t));
-    }
-    e
+    let e = col()
+        .key(format!("loadout/socket/{}", c.name))
+        .role("button")
+        .label(format!("{}: {fraction}, {}", c.name, state.words()))
+        .a11y_selected(selected)
+        .focusable(true)
+        .hit()
+        .w(SOCKET_W)
+        .h(SOCKET_H)
+        .padding(space::L)
+        .gap(space::S)
+        .radius(space::CORNER_PANEL)
+        .continuous_corners()
+        .fill(if t.dark { t.well } else { t.canvas })
+        .hover_fill(t.raised)
+        .press_fill(t.edge)
+        .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
+        .on_press(move |s: &mut State| s.select_chip(&name))
+        .on_secondary_press(socket_menu_press(c));
+    let e = if selected {
+        e.child(console::selection_plate(t, "loadout", space::CORNER_PANEL))
+    } else {
+        e
+    };
+    console::quick(
+        e.child(
+            row()
+                .w_full()
+                .gap(space::M)
+                .center_y()
+                .child(chip_token(t, &c.name, c.letter, mark_of(&state)))
+                .child(
+                    text(c.name.clone())
+                        .font(ty::HEADING)
+                        .color(t.text)
+                        .truncate(),
+                ),
+        )
+        .child({
+            let words = words_of(c, &state);
+            text(words.clone())
+                .key(format!("loadout/socket/{}/words", c.name))
+                .font(ty::BODY)
+                .color(t.muted)
+                .truncate()
+                .help_when_truncated(words)
+                .w_full()
+                .a11y_hidden()
+        })
+        .child(el().grow(1.0))
+        .child(size_meter(t, c)),
+    )
 }
 
 fn size_meter(t: &Tokens, c: &ChipRow) -> El {
