@@ -13,11 +13,11 @@ use crate::ui::error::field_error;
 use crate::ui::state::{self, BlockSize, EmptyKind, Preview};
 use crate::ui::{console, ty};
 
-const SOCKET_W: f32 = 210.0;
+const SOCKET_W: f32 = 228.0;
 const DETAIL_W: f32 = 460.0;
 const SOCKET_H: f32 = 112.0;
-const SOCKET_CHIP: f32 = 40.0;
-const TITLE_CHIP: f32 = 36.0;
+const SOCKET_CHIP: f32 = 64.0;
+const TITLE_CHIP: f32 = 56.0;
 const PREVIEW_CHIP: f32 = 88.0;
 const ACTIONS_H: f32 = space::L + space::CONTROL_COMPACT + space::M + space::CONTROL;
 
@@ -256,8 +256,8 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
         .hit()
         .w(SOCKET_W)
         .h(SOCKET_H)
-        .padding(space::L)
-        .gap(space::XS)
+        .padding(space::M)
+        .gap(space::S)
         .radius(space::CORNER_PANEL)
         .continuous_corners()
         .fill(if t.dark { t.well } else { t.canvas })
@@ -276,8 +276,8 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
             row()
                 .w_full()
                 .gap(space::M)
-                .center_y()
-                .child(chip::die(
+                .items_start()
+                .child(chip::seated(
                     t,
                     &c.name,
                     c.letter,
@@ -285,23 +285,32 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
                     SOCKET_CHIP,
                 ))
                 .child(
-                    text(c.name.clone())
-                        .font(ty::HEADING)
-                        .color(t.text)
-                        .truncate(),
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .pt(space::S)
+                        .gap(space::XS)
+                        .child(
+                            text(c.name.clone())
+                                .font(ty::HEADING)
+                                .color(t.text)
+                                .truncate()
+                                .w_full(),
+                        )
+                        .child({
+                            let words = words_of(c, &state);
+                            text(words.clone())
+                                .key(format!("loadout/socket/{}/words", c.name))
+                                .font(ty::BODY)
+                                .color(t.muted)
+                                .wrap()
+                                .max_lines(2)
+                                .help_when_truncated(words)
+                                .w_full()
+                                .a11y_hidden()
+                        }),
                 ),
         )
-        .child({
-            let words = words_of(c, &state);
-            text(words.clone())
-                .key(format!("loadout/socket/{}/words", c.name))
-                .font(ty::BODY)
-                .color(t.muted)
-                .truncate()
-                .help_when_truncated(words)
-                .w_full()
-                .a11y_hidden()
-        })
         .child(el().grow(1.0))
         .child(size_meter(t, c)),
     )
@@ -353,7 +362,7 @@ fn title_row(t: &Tokens, c: &ChipRow, mark: Option<Tone>, status: Option<&ChipSt
         .w_full()
         .gap(space::M)
         .center_y()
-        .child(chip::die(t, &c.name, c.letter, mark, TITLE_CHIP))
+        .child(chip::seated(t, &c.name, c.letter, mark, TITLE_CHIP))
         .child(
             text(c.name.clone())
                 .font(ty::ITEM)
@@ -721,9 +730,9 @@ fn new_chip_preview(t: &Tokens, typed: &str, ready: bool) -> El {
     let letter = crate::loadout::letter_for(shown);
     let ink = if typed.is_empty() { t.faint } else { t.text };
     let pic = if ready || typed.is_empty() {
-        chip::die(t, "loadout/new/preview", letter, None, PREVIEW_CHIP)
+        chip::seated(t, "loadout/new/preview", letter, None, PREVIEW_CHIP)
     } else {
-        chip::die(
+        chip::seated(
             t,
             "loadout/new/preview",
             letter,

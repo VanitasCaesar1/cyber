@@ -5,6 +5,8 @@ use super::state;
 use crate::tokens::{Tokens, package};
 
 pub const PINS: usize = 3;
+pub const ENGRAVED_FROM: f32 = 56.0;
+pub const FOOTPRINT: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Body {
@@ -56,6 +58,7 @@ pub fn die(t: &Tokens, key: &str, letter: char, ring: Option<Tone>, size: f32) -
     let [x, y, w, h] = b.body;
     let [dx, dy, dw, dh] = b.die;
     let [cx, cy, r] = b.dot;
+    let engraved = size >= ENGRAVED_FROM;
     let mut package_body = el()
         .absolute(x, y)
         .size(w, h)
@@ -69,7 +72,7 @@ pub fn die(t: &Tokens, key: &str, letter: char, ring: Option<Tone>, size: f32) -
         Some(tone) => package_body.border(1.5, state::tone_color(t, tone)),
         None => package_body.border(1.0, p.rim),
     };
-    row()
+    let mut out = row()
         .key(format!("mark/{key}"))
         .size(size, size)
         .center()
@@ -95,7 +98,52 @@ pub fn die(t: &Tokens, key: &str, letter: char, ring: Option<Tone>, size: f32) -
             text(letter.to_string())
                 .font(letter_style(size))
                 .color(p.ink),
-        )
+        );
+    if engraved {
+        out = out.pb(dh * 0.16);
+        for (i, share) in [0.5_f32, 0.32].into_iter().enumerate() {
+            let line = (dw * share).round();
+            out = out.child(
+                el().absolute(dx + (dw - line) / 2.0, dy + dh * (0.74 + 0.1 * i as f32))
+                    .size(line, 1.5)
+                    .radius(0.75)
+                    .fill(engrave)
+                    .a11y_hidden(),
+            );
+        }
+    }
+    out
+}
+
+pub fn seated(t: &Tokens, key: &str, letter: char, ring: Option<Tone>, size: f32) -> El {
+    let b = body(size);
+    let (well, pad) = (t.edge, t.edge_strong);
+    let footprint = canvas_with(move |_, _| draw_footprint(&b, well, pad))
+        .absolute(0.0, 0.0)
+        .size(size, size)
+        .a11y_hidden();
+    row()
+        .key(format!("seat/{key}"))
+        .size(size, size)
+        .a11y_hidden()
+        .child(footprint)
+        .child(die(t, key, letter, ring, size))
+}
+
+fn draw_footprint(b: &Body, well: Color, pad: Color) -> Shape {
+    let [x, y, w, h] = b.body;
+    let f = FOOTPRINT;
+    let mut s =
+        Shape::new().rounded_rect([x - f, y - f, w + 2.0 * f, h + 2.0 * f], b.radius + f, well);
+    for p in b.pins {
+        let outer = if p[0] == 0.0 { p[0] } else { p[0] + p[2] * 0.4 };
+        s = s.rounded_rect(
+            [outer - 1.0, p[1] - 1.0, p[2] * 0.6 + 1.0, p[3] + 2.0],
+            1.0,
+            pad,
+        );
+    }
+    s
 }
 
 fn draw_pins(b: &Body, pin: Color, shade: Color) -> Shape {
@@ -174,6 +222,18 @@ mod tests {
         assert!(dx > x && dx + dw < x + w && dy > y && dy + dh < y + h);
         let [cx, cy, r] = b.dot;
         assert!(cx - r > x && cx + r < dx && cy - r > y && cy + r < dy);
+    }
+
+    #[test]
+    fn the_footprint_and_marks_stay_inside_the_chip_s_box() {
+        for size in [ENGRAVED_FROM, 64.0, 88.0] {
+            let b = body(size);
+            let [x, y, w, h] = b.body;
+            assert!(x - FOOTPRINT >= 0.0 && x + w + FOOTPRINT <= size);
+            assert!(y - FOOTPRINT >= 0.0 && y + h + FOOTPRINT <= size);
+            let [_, dy, _, dh] = b.die;
+            assert!(dy + dh * 0.84 + 1.5 < dy + dh);
+        }
     }
 
     #[test]
