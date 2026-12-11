@@ -34,11 +34,15 @@ Cyber is a command-line engine (`cyber`, built on the `cyber-core` library) that
 
 *   **Session:** one run of a coding agent (Claude Code, Codex and others) in a folder. An agent's **hook** tells Cyber when a session starts, and hands it what Cyber has learned.
 *   **Got its memory / a miss:** a session that received Cyber's context through the hook, or one that should have and didn't. **Coverage** is the share that got it.
-*   **Scope:** where a session ran. Cyber resolves it from the disk when it reads the session: `repository-remote` (a git repository with a remote), `repository-path` (a git repository without one) or `folder` (no repository).
-*   **The nightly run** (`cyber dream`): reads the day's sessions and proposes **rules**. A rule **waits** until the person keeps it (it is written into a **note**, a Markdown file) or dismisses it. The code calls rules "lessons"; they are the same thing. A rule's **evidence** names the sessions it came from.
+*   **Scope:** where a session ran. Cyber resolves it from the disk when it reads the session: `repository-remote` (a git repository with a remote), `repository-path` (a git repository without one) or `folder` (no repository). The index keeps it with the session's folder (`root`) as the **stored scope**; sessions read before scopes were stored have none.
+*   **The nightly run** (`cyber dream`): reads the day's sessions with the model command the person set, and proposes **rules**. A rule **waits** until the person keeps it (it is written into a **note**, a Markdown file) or dismisses it. The code calls rules "lessons"; they are the same thing. A rule's **evidence** names the sessions it came from.
 *   **Chip:** a named block of instructions that a new session can start with. The **Loadout** is the screen where chips are made. A **default chip** is the one a folder's new sessions get, from the `chip_defaults` config ([chips.md](chips.md)).
 *   **Skill:** an agent's own skill file. **Instincts** is the Settings pane that lists what every session gets: instructions, chips and skills.
-*   **The home:** Cyber's data folder (`$CYBER_HOME`), holding the config, the index and the notes.
+*   **The home:** Cyber's data folder (`$CYBER_HOME`), holding the config, the index and the notes. A home with no config reads as a new one, and the app shows first use.
+*   **The index:** the home's database of sessions and notes. Search reads it, and it holds where each session ran (its stored scope).
+*   **Profile:** one configuration folder of an agent, such as one Claude Code profile. An agent can have several, so "4 agents" can sit beside "8 profiles".
+*   **The checks:** `cyber doctor`'s list of health checks. The app runs them in its process, and "Check hooks" runs the coverage subset.
+*   **The coverage panel** (also the coverage field or card): Home's card at the top right, with the share of sessions that got their memory, a bar per day over the last 14 days, and a caption.
 *   **The engine:** the `cyber-core` library when the app calls it in its own process; the `cyber` binary when the app runs it as a child process.
 *   **The person gate (`Person`):** the app's record, made once at start, of whether a person is at it. It is false when an agent started the app (an agent's marker is in its environment) or when it runs without a window. Every write and every run requires it, so an agent that drives the app can read but never change anything ([desktop.md](desktop.md), "Person-only actions").
 *   **The founder:** the project's owner, whose reviews of the app on 10 December 2026 started this design. **The audit:** a review of every screen against published guidelines that day ([The Problem](#the-problem)). **A sheet:** a modal card over the dimmed window (`Modal`).
@@ -48,7 +52,7 @@ Cyber is a command-line engine (`cyber`, built on the `cyber-core` library) that
 ### Home today
 
 The map of repositories fills the window's body. Over it float:
-*   **the left column** (top left): the **detail card** of the selected repository, shown only while a block is selected, over the **status card**, which says whether Cyber is learning and delivering;
+*   **the left column** (top left): the **detail card** of the selected repository (the repository panel of [The map](#13-the-map-triage-by-place) replaces it), shown only while a block is selected, over the **status card**, which says whether Cyber is learning and delivering;
 *   **the coverage panel** (top right): the share of sessions that got their memory, as a bar;
 *   **the zoom buttons**;
 *   **the tab strip** (bottom): NEEDS YOU, THIS WEEK, START BLOCK and HOOKS. NEEDS YOU holds the **need cards**, one per thing that wants the person.
@@ -98,7 +102,7 @@ The founder's review kept the visual direction and asked for one set of rules, f
 | 4 | Three agent counts disagree: agents in the top bar, profiles in Settings, agents learning in coverage | [Copy](#12-copy): a count names its unit |
 | 11 | A usage limit reads "Cyber hit a problem", with the raw message and doctor as the fix | [The error system](#7-the-error-system), CUJ 1 |
 | 12 | Every fix button says COPY COMMAND | [Buttons and controls](#5-buttons-and-controls) |
-| 13 | Need cards show only a title, not what or where | [Screen by screen](#15-screen-by-screen): Home |
+| 13 | Need cards show only a title, not what or where | [The map](#13-the-map-triage-by-place): Needs you here says what and where, and the need cards carry real verbs |
 | 14 | AUTO-KEEP looks like a switch but copies a command | [What changes](#what-changes-and-what-stays): hidden until automatic keeping ships; every switch that stays switches ([Buttons and controls](#5-buttons-and-controls)) |
 | 20 | Panels cover the map's plates | [The map](#13-the-map-triage-by-place): plates avoid the panels |
 | 30 | Search rows repeat one title, with raw snippets | [Screen by screen](#15-screen-by-screen): Search |
@@ -135,7 +139,7 @@ The founder's review kept the visual direction and asked for one set of rules, f
     *   banned copy;
     *   "Copy command" as a label;
     *   state colour on text;
-    *   colour literals outside `tokens.rs`;
+    *   colour literals outside `tokens.rs`, `ui/icons.rs` and `ui/map.rs`;
     *   empty and error scenes that don't draw a `StateBlock`;
     *   spacing number literals written in a call.
 *   **The map earns its place.** See [Decisions](#decisions).
@@ -274,7 +278,7 @@ The type scale is [app-console.md's](app-console.md#type): sentence-case Geist o
 
 *   Every number that changes in place uses tabular digits.
 *   Names from the person's files keep their case everywhere.
-*   A state block's headline is `ITEM` in the full size and `TITLE` in the compact size ([States](#6-states)).
+*   A state block's headline is `ITEM` (20, 600) in the full size and `TITLE` (13, 500) in the compact size ([States](#6-states)).
 
 ### 3. Space
 
@@ -298,7 +302,7 @@ One scale, held as `tokens::space`:
     *   compact 24 tall, horizontal padding 8;
     *   icon buttons 32 square.
 *   **The trailing column.** In a group of rows, every trailing control is right-aligned in one column, and controls of one kind share one width, the widest label's.
-*   The check fails on a number literal written in a spacing call, such as `.gap(8.0)`. It does not see a named constant, so a few off-scale steps live in `tokens::space` (`TIGHT` 2, `SNUG` 6, `COZY` 10) and some files keep their own (`CARD_GAP`, `ROW_H`). The exceptions are drawings, such as the map's cells and the mark, which keep their own geometry.
+*   The check fails on a number literal written in a spacing call, such as `.gap(8.0)`. It does not see a named constant, so a few off-scale steps live in `tokens::space` (`TIGHT` 2, `SNUG` 6, `COZY` 10) and some files keep their own (`CARD_GAP`, `ROW_H`). The exceptions are `tokens.rs` and the drawings in `ui/map.rs` and `ui/coverage.rs`, which keep their own geometry.
 
 ### 4. Shape and corners
 
@@ -309,20 +313,20 @@ One scale, held as `tokens::space`:
 
 ### 5. Buttons and controls
 
-`ui::button::Button::new(t, key, label, Tier)` (the tokens, the element's stable key for tests and focus, the words and the tier) draws every button. `Tier` has three values: `Secondary`, `Quiet` and `Destructive`. Primary is a flag on the button, not a tier. It is set only through a function private to `ui`, which `ui::button::screen_primary` calls for a screen and `Modal::primary` for a sheet, so a screen can't make a second primary by accident ([The check](#14-the-check)). How a button is drawn is [app-console.md's](app-console.md#components). The tiers:
+`ui::button::Button::new(t, key, label, Tier)` (the tokens, the element's stable key for tests and focus, the words and the tier) draws every button. `Tier` has three values: `Secondary`, `Quiet` and `Destructive`. Primary is a flag on the button, not a tier. It is set only through a function private to `ui`, which `ui::button::screen_primary` (a function returning that button) calls for a screen and `Modal::primary` for a sheet. The `scene-primary` rule of [The check](#14-the-check) is what stops a second one. How a button is drawn is [app-console.md's](app-console.md#components). The tiers:
 
 | Tier | Look | Rule |
 |---|---|---|
 | Primary (the flag) | Bright fill, bright ink | At most one per view (the screen, or a sheet while it is open). It is the Return default in a sheet, except the person sheet, which has none. |
-| `Secondary` | A filled Mac button | Other actions in a card or sheet, and a person sheet's Cancel |
+| `Secondary` | A filled Mac button | Other actions in a card or sheet (Keep, in the panel's rows and the Rules waiting sheet), and a person sheet's Cancel |
 | `Quiet` | No frame; muted words, underlined with a raised fill on hover | Row actions, Copy, Details, Cancel in a row, "N more" links |
 | `Destructive` | Drawn like Secondary, with no mark | An action that can't be undone. It is never Primary, and it always confirms once in place |
 
 The rules for every tier:
 *   **The label** is a verb and an object, at most three words, in sentence case: Run checks, Turn on chips, Keep, Write rule. "Copy command", "OK", "Yes" and "Not now" are banned. A shortcut goes in the tooltip, never the label.
 *   **The states:**
-    *   **hover:** raised fill (muted, on Primary);
-    *   **press:** a step darker fill;
+    *   **hover:** `bright_hover` on Primary, `button_hover` on Secondary and Destructive, `raised` on Quiet;
+    *   **press:** `press_fill`, the step past hover (a step lighter in the dark theme);
     *   **disabled:** faint words on a half-strength fill, no hover, and a tooltip that says why;
     *   **running:** the label is replaced by "Running" and rune-kit's `Loader`, and the button is disabled;
     *   **done:** the label returns. The result shows where the action said it would.
@@ -335,19 +339,19 @@ The rules for every tier:
     *   On failure the knob goes back and the row shows one sentence, with Try again.
     *   The only sheet a switch opens is the person sheet, for a change that is person-only. The knob stays where it was until the person confirms.
 *   **Every action does the thing on the person's press,** behind the person gate ([Terms](#terms)):
-    *   **Short writes run in the app's process,** through the cyber-core functions the CLI calls. That is desktop.md's rule, and it is unchanged: `chips::write`, `chips::undo`, `skills::set` and `skills::undo`, `lessons::keep_rule`, `lessons::dismiss`, `lessons::undo` and `lessons::restore`, `hooks::install` (Set up hooks, as desktop.md's table has it), and config writes through `settings::plan` and `settings::apply`. Each config write plans from the file's bytes, and applying refuses when the file changed since, so a CLI write in between is never lost; the app then plans again.
+    *   **Short writes run in the app's process,** through the cyber-core functions the CLI calls. That is desktop.md's rule, and it is unchanged: `chips::write`, `chips::undo`, `skills::set` and `skills::undo`, `lessons::keep_rule`, `lessons::dismiss`, `lessons::undo` and `lessons::restore`, `hooks::install_file` (Set up hooks: it calls it for each agent's settings file, after `hooks::status_all`, where desktop.md's table has `hooks::install`), and config writes through `settings::plan` and `settings::apply`. Each config write plans from the file's bytes, and applying refuses when the file changed since, so a CLI write in between is never lost. A refused write shows its error sentence, and the app does not plan again by itself.
     *   **The checks run in the app's process too,** off the UI thread: `doctor::run_for(cfg, ws, cyber)` returns typed rows, so nothing parses doctor's text. It is `doctor::run` with the `cyber` binary the runner found passed in, because in the app's process the current executable is the app, and the scheduled job's binary check would otherwise report a false mismatch.
     *   **The nightly run is a child process** of the `cyber` binary, through one runner. The runner finds `cyber` from the home's `bin-path`, then `~/.local/bin`, then Homebrew's `bin`, then `~/.cargo/bin`, never from `PATH`. The nightly run holds no lock of its own today, so the app refuses only a second start of its own run ("Already running"); a scheduled run starting at the same moment is not detected, and a lock for the nightly run is a Future Improvement. It is never killed for time. Quitting the app leaves it running, and the app reads its report when it next opens.
     *   **The schedule** is reinstalled by the runner after a write to the nightly run's time lands: `cyber schedule install`, with fixed arguments, so the launchd job moves with the setting.
     *   **A command that needs a terminal** (`cyber init`) is opened in Terminal by the runner, through `osascript`. macOS asks the person once to let Cyber control Terminal. On success a toast says "Opened cyber init in Terminal". If they refuse, a failure toast (`CommandFailed`, "That didn't finish") has no retry button, and its Details hold `osascript`'s error. The person presses the step again.
-    *   **What a run leaves:** the runner keeps a run's exit code and the last 4 KB of its standard error, which become the failure's Details. Standard output is discarded. When a run ends, the app reads the home again, so the status card speaks from the run's report, not from the process.
-    *   **The runner is the app's only place that starts a process.** `app/clippy.toml` bans `std::process::Command::new` everywhere else in the app, as it already bans file writes. The engine functions the app calls start their own few programs (`git`, `launchctl`, `plutil`, `claude --version` and the login shell), as listed in [Risks and Mitigations](#risks-and-mitigations).
-    *   **Copy is a Quiet action inside Details,** never the only action.
+    *   **What a run leaves:** the runner keeps a run's exit code and the last 4 KB of its standard error, which become the failure's Details. Standard output is discarded. The runner writes standard error to a temporary file in the system's temp folder (`cyber-app-<pid>-<args>.stderr`), the one file the app writes outside the home, which `app/clippy.toml` allows by an attribute. When a run ends, the app reads the home again, so the status card speaks from the run's report, not from the process.
+    *   **The runner is the app's only place that starts a process.** `app/clippy.toml` bans `std::process::Command::new` everywhere else in the app, as it already bans file writes, and `tests/read_only.rs` (`only_the_runner_spawns_a_process`) checks it. The engine functions the app calls start their own few programs (`git`, `launchctl`, `plutil`, `claude --version` and the login shell), as listed in [Risks and Mitigations](#risks-and-mitigations).
+    *   **Copy is a Quiet action inside Details,** never the only action. The exception is a search row, where Copy is the only action today.
 #### Person-only writes
 
 desktop.md's "Person-only actions" stands as written. This document changes only how its sheet looks.
 *   **Which writes, in 1.0:** turning chips on; saving a chip and undoing a save; a skill's switch and its undo. Turning automatic keeping on and setting a default chip are person-only too, and take this sheet when they reach the app.
-*   **What they take:** the person sheet. Its confirm button names the action (Turn on chips, Save chip, Turn off, Undo save) and is not the Return default. Only its handler builds `PersonConfirmed::sheet(action, agent, headless)`, after the click, bound to what the sheet showed. `Modal::person_only(cancel, confirm)` puts Cancel, then the confirm, on the trailing edge. Cancel is Secondary and takes Return and Esc, and a person sheet has no Primary. A confirm that can't be undone (a save over the cap) is Destructive, and the sentence says so.
+*   **What they take:** the person sheet. Its confirm button names the action (Turn on chips, Save chip, Undo save, Delete chip, Turn off or Turn on for a skill, Put back skill) and is not the Return default. Only its handler builds `PersonConfirmed::sheet(action, agent, headless)`, after the click, bound to what the sheet showed. `Modal::person_only(cancel, confirm)` puts Cancel, then the confirm, on the trailing edge. Cancel is Secondary and takes Return and Esc, and a person sheet has no Primary. A confirm that can't be undone (a save over the cap, and Delete chip, which undoes a save that created the chip) is Destructive, and the sentence says so.
 *   **What the sheet shows:** a title naming the action and its target, one sentence on what changes, the change itself where there is one (a chip's diff with added and removed lines marked, from the old text to the new), and Cancel. Paths, setting keys and commands are behind Details.
 *   **After it:** a toast says what changed, with Undo when an undo exists. Undo opens the undo's own person sheet, because an undo is a write too; the toast that says it was undone comes only after that sheet's confirm lands.
 *   **Turning chips on** (`chips::turn_on`) creates `$CYBER_HOME/chips/`. Its sheet reads "Turn on chips" and "New sessions can start with a chip you make here, and agents can ask for one by name." It has no undo in the app; turning chips off is removing or renaming the folder, as chips.md's rollback says.
@@ -364,21 +368,21 @@ Loadable<T> = Loading { since } | Ready(T) | Empty(EmptyKind) | Failed(AppError)
 
 One generic `ui::state::view` decides which state shows for every screen. A screen supplies its skeleton, its empty block and its ready view, and never decides which of them to draw.
 
-**Where the states live.** `State.data: Option<HomeData>` (`lib.rs`) becomes `State.data: Loadable<HomeData>`, and one read still fills every screen. `HomeData` holds three parts, each a `Result<T, AppError>`: `overview` (the coverage and the lessons), `settings` and `loadout`. One unreadable part fails only its own screen or panel as `Error(Section)`, so a failure of the coverage or the lessons fails the overview as a whole. An unreadable home, config or index fails the whole read as `Blocking`. A read again while data is shown makes it `Stale` until the read lands. Search keeps its own `Loadable<Results>`, since it reads per query.
+**Where the states live.** `State.data` (`lib.rs`) is a `Loadable<HomeData>`, and one read fills every screen. `HomeData` holds three parts, each a `Result<T, AppError>`: `overview` (the coverage and the lessons), `settings` and `loadout`. A part could fail on its own as `Error(Section)`, but the read builds all three `Ok`, so no panel fails alone today. A read that can't start fails the whole `Loadable` as `Blocking`: a home written by a newer Cyber, an unreadable config or an unreadable index. A home with no config or no index is not an error; the app reads it as a new home. A read again while data is shown makes it `Stale` until the read lands. Search keeps its own `Loadable<Results>`, since it reads per query.
 
-*   **Loading.** After 200 ms, show a skeleton with the loaded view's geometry: the same frames, and no movement when the data lands. Before 200 ms, show nothing new.
+*   **Loading.** Show a skeleton with the loaded view's geometry: the same frames, and no movement when the data lands. `Loadable::skeleton_at` waits 200 ms before it shows one, so a fast read shows nothing new; `view` and search use it. The sidebar, the Loadout and Settings read a flag that the first tick sets while Home loads, and show theirs at once.
 *   **Ready.** The view.
 *   **Empty.** One `StateBlock`.
 *   **Failed.** One `StateBlock` of the error kind.
 *   **Stale.** The last good data, with a `Notice` at the top of the view, of the error's level.
-*   **`Notice`** (`ui::state::notice(t, tone, sentence, action)`) is one line across the top of the view it is about, under its title: a status icon of the tone, one sentence, and at most one Quiet action (Try again, Details). It has hairlines above and below and no fill. It stays until its cause clears, and it can't be dismissed, because the view is still not current.
+*   **`Notice`** (`ui::state::notice(t, key, tone, sentence, action)`) is one line across the top of the view it is about, under its title: a status icon of the tone, one sentence, and at most one Quiet action (Try again, Details). It has hairlines above and below and no fill. It stays until its cause clears, and it can't be dismissed, because the view is still not current.
 *   **Running** is a property of a control, not of a view.
 *   **Freshness.**
     *   The third row of the sidebar's foot shows when the data was last read: a refresh icon, the time and "Read again". The whole row is the button.
     *   Pressing it reads again. That is the ⌘R affordance.
-    *   While a read runs the row says so.
+    *   While a read runs the row says so. The app also reads again every 20 seconds (`RELOAD_SECS`), unless paused.
 
-`ui::state::block(kind, picture, headline, sentence, action, size)` is the one component for empty, error and not-allowed states. This document calls it `StateBlock`.
+`ui::state::block(t, key, kind, picture, headline, sentence, action, size)` is the one component for empty, error and not-allowed states. This document calls it `StateBlock`. `error_block` builds the error kinds on it, and `part` and `stage` pick which state a `Loadable` shows.
 
 *   **Kinds**, after the founder's empty-states standard (a written rule shared across the founder's apps, not in this repository):
     *   `FirstUse`: nothing has happened yet ("Your repositories appear here");
@@ -402,14 +406,14 @@ One generic `ui::state::view` decides which state shows for every screen. A scre
     *   There is at most one action, and it does the job right there.
 *   **Sizes:**
     *   `Full`: centred in the space it owns;
-    *   `Compact`: centred, a 13-point headline with an optional sentence and action, or a picture beside the words, and no icon, for a section inside a page.
+    *   `Compact`: centred, a 13-point headline with an optional sentence and action, or a picture beside the words, for a section inside a page. A compact error block leads with its status icon; the others have no icon.
 *   **One empty state per space.** When a whole screen is empty, its panels show their frames and a compact line, and only the main space shows a full block.
 
 ### 7. The error system
 
 Every error the app shows is an `AppError`: a code and the raw detail, shown only behind Details. One presentation table maps each code to its level, tone, headline, sentence and action, and is tested case by case.
 
-**Classified once, in the engine.** A nightly-run failure is classified by a cyber-core function beside the dream report, `dream::report::classify(error, at, offset)`: a usage limit (with its reset time when the message gives one) or another failure. `cyber doctor` and the app both call it, so they say the same thing. Lateness is a different question, answered from the time of the last run and whether a schedule is installed, not from an error. It stays doctor's existing rule (`LATE_HOURS` 26, `FAILED_HOURS` 50), made public as `doctor::lateness(last_success, now, scheduled)`, which answers on time, late (a night missed by a little, warn), missed (a whole night missed, bad) or overdue (no schedule and over 36 hours, warn), and the app calls that, not a new threshold.
+**Classified once, in the engine.** A nightly-run failure is classified by a cyber-core function beside the dream report, `dream::report::classify(error, at, offset)` (the message, when the run happened, and the machine's zone at that time): a usage limit (with its reset time when the message gives one) or another failure. `cyber doctor` and the app (through `ui::error::classify_dream`) both call it, so they say the same thing. Lateness is a different question, answered from the time of the last run and whether a schedule is installed, not from an error. It stays doctor's existing rule (`LATE_HOURS` 26, `FAILED_HOURS` 50), made public as `doctor::lateness(last_success, now, scheduled)`, which answers on time, late (a night missed by a little, warn), missed (a whole night missed, bad) or overdue (no schedule and over 36 hours, warn), and the app calls that, not a new threshold.
 
 **When several apply.** The read collects every code that holds, and the presentation takes the list in this order:
 1.  **Blocking,** which replaces the body: `AppTooOld`, then `ConfigUnreadable`, then `IndexUnreadable`.
@@ -427,15 +431,15 @@ The status card shows the first Health code, and its sentence names the second w
 |---|---|---|---|
 | Field | A value the person typed is refused | Under the field | `ui::error::field_error`: one sentence in the text colour, led by a warn status icon |
 | Action | The person's own press failed | Where the press was: the control goes back to its state before the press, and one sentence with Try again sits beside it. A toast only when that place is gone, such as a closed sheet or a background run | The control's `ui::error::field_error` line, or `Toast::failure`: sentence, Try again, Details |
-| Section | A panel or screen can't read its data | In that panel's place | `StateBlock` of `Error(Section)`; with data still on screen, `Stale` and a `Notice` |
+| Section | A panel or screen can't read its data. Search raises it; Home's panels don't today | In that panel's place | `StateBlock` of `Error(Section)`; with data still on screen, `Stale` and a `Notice` |
 | Health | Cyber itself is not learning or not delivering | Home's status card; the sidebar's foot for hooks | The status card: dot, headline, sentence, one action, Details, Show checks |
-| Blocking | The app can't work at all: the home is missing, the config or the index is unreadable | The whole body | `StateBlock` of `Error(Blocking)`, Full |
+| Blocking | The app can't work at all: the home is from a newer Cyber, or the config or the index is unreadable | The whole body | `StateBlock` of `Error(Blocking)`, Full |
 
 **Anatomy:**
 *   **The headline** says what happened, in the person's terms: "Last night's run stopped at Claude's usage limit", not "dream failed: error: usage limit".
 *   **The sentence** says what it means and what happens next: "The limit has reset. Cyber runs it again at 02:00 tonight."
 *   **The action** fixes it, retries it, or runs the next step. Show checks and Details are Quiet.
-*   **One Primary on Home.** The worst state owns it: a Blocking error, then the status card's Health action, then the toolbar's next step. No other action on the screen is Primary. In CUJ 4 the empty state's action is the next step, so the toolbar hides its own next-step button while the empty state shows.
+*   **One Primary on Home.** The status card's Health action owns it when there is one, then the toolbar's next step. A Blocking error's action is Secondary (`failure_action`). No other action on the screen is Primary. In CUJ 4 the empty state's action is the next step, so the toolbar hides its own next-step button while the empty state shows.
 *   **Details** opens the raw `detail` in `MONO`, with a Quiet Copy.
 *   **The tone:** bad when something is lost or broken; warn when it is deferred or recoverable without the person.
 
@@ -450,10 +454,10 @@ The status card shows the first Health code, and its sentence names the second w
 | `ConfigUnreadable` | `config.toml` doesn't parse | Blocking | bad | Open config (in the editor) |
 | `IndexUnreadable` | The index can't be opened | Blocking | bad | Show checks (the checks say which file and why) |
 | `AppTooOld { by }` | The home's `format.json` was written by a newer Cyber than the engine inside the app (today's check in `data.rs`). Nothing is read, so nothing is shown wrong | Blocking | bad | Update the app ↗ (opens the install page) |
-| `CoverageUnreadable` | The coverage report can't be built | Section | bad | Try again, in the map's place |
+| `CoverageUnreadable` | The coverage report can't be built. Declared and presented, but no read raises it today | Section | bad | Try again, in the map's place |
 | `HooksMissing { agents }` | No agent has the hook | Health | bad | Set up hooks |
 | `HookFailing { count, hook }` | At least one `Error` outcome in the hook log's last 24 hours, counted per hook event (today's rule in `data.rs`) | Health | warn | Check hooks (runs the coverage checks and shows which hook fails and why) |
-| `CliNotFound` | The runner can't find `cyber` | Action | bad | Install cyber (opens the install page) |
+| `CliNotFound` | The runner can't find `cyber` | Action | bad | Install Cyber (opens the install page) |
 | `CommandFailed { args, code }` | A run exits non-zero; Details holds the exit code and the end of its standard error | Action | bad | Try again |
 | `WriteFailed` | A chip, config or setting write fails | Action | bad | Try again |
 | `SearchFailed` | Search can't read the index | Section | bad | Try again |
@@ -464,16 +468,16 @@ Red text goes away. Every place that colours text bad today (the audit found six
 
 ### 8. Toasts
 
-`ui::toast` is the look only. The queue is `ToastStack`, from Rune's headless parts, which already shows at most three, keeps failures until dismissed (`ToastTimer::Forever`), pauses on hover and announces through a live region. The Loadout's hand-rolled toasts move onto it.
+`ui::toast` is the look only. The queue is `ToastStack`, from Rune's headless parts, which already shows at most three, keeps failures until dismissed (`ToastTimer::Forever`), pauses on hover and announces through a live region. The Loadout's toasts use it.
 
 *   **What earns a toast:**
     *   a background action finishing;
     *   a reversible action (with Undo for 8 seconds; otherwise 4);
     *   an action's failure whose place is gone, such as a closed sheet or a background run (it stays until dismissed).
 *   **What never does:** validation, and errors for a section, which stay in place.
-*   **Placement.** Bottom centre of the body, above Home's tab strip, never over the controls it refers to.
+*   **Placement.** Bottom centre of the body. On Home it sits 66 points up (the page margin, the strip's 30-point `HOME_STRIP` and 16), and elsewhere 20. The strip is 168 points tall, so a toast on Home covers its top.
 *   **Undo is per item,** as desktop.md has it. The toast offers the newest. Once the toast goes, only the Loadout's Undo save stays; a kept rule's row in Learned here has none. There is no ⌘Z for items: ⌘Z goes to a focused text field only, and items undo through the toast.
-*   **Undo applies only if the item is still as the action left it.** Otherwise it refuses, with one sentence: "Changed since; nothing undone".
+*   **Undo applies only if the item is still as the action left it.** A `Revert` holds the value before and after, and applies only while the item still reads as after. Otherwise it refuses, with one sentence: "Changed since; nothing undone".
 *   **What each undo calls:**
 
     | Action | Undo calls | The item ends |
@@ -484,22 +488,22 @@ Red text goes away. Every place that colours text bad today (the audit found six
     | Save a chip | `chips::undo` (one level, person sheet) | The text before the save |
     | A skill's switch | `skills::undo` (one level, person sheet) | The value before |
 *   **When half an undo lands.** Keep's undo is two writes. If `lessons::undo` lands and `lessons::restore` fails, the rule is out of its note but dismissed. The failure toast says so ("Taken out of the Auth note, but still dismissed") with Try again, which calls `lessons::restore` alone.
-*   **Undo of a person-only write** is `Undo::Sheet(action)` in `ui::toast`: pressing it opens the undo's person sheet, and the toast that says it was undone comes from that sheet's confirm.
+*   **`Undo` has three forms** in `ui::toast`. `Revert` undoes a value changed in place. `Sheet` undoes a person-only write: pressing it opens the undo's person sheet, and the toast that says it was undone comes from that sheet's confirm. `Now` acts at once, as Keep and Dismiss do.
 *   **Shape.** A floating card: a hairline, a shadow and 10-point corners.
 
 ### 9. Rows and tables
 
-*   **`SettingsRow { label, secondary, control }`.**
+*   **`SettingsRow { key, label, secondary, one_line, tip, below, trailing }`**, in `ui::rows`, with `group` for the box.
     *   The label is `BODY` in the text colour, the secondary line is `BODY` muted, and the control sits in the trailing column.
     *   Rows sit in a group: a filled box with a hairline border, 10-point corners and hairline separators between rows, under a title. A group's footer sentence is optional.
     *   A row that only shows a value puts it in the trailing column in `BODY` muted.
-*   **`TableRow { cells, on_press, actions }`.**
+*   **`TableRow { key, cells, on_press, actions, trailing, external, selected }`**, drawn by `rows::table`.
     *   Columns have headers when there are three or more.
-    *   Numbers and sizes are right-aligned, tabular and human: "23 KB", "1.4 MB", from `ui::rows::bytes_text`, which gives one decimal below 10 of a unit (today it rounds 1,400,000 bytes to "1 MB").
+    *   Numbers and sizes are right-aligned, tabular and human: "23 KB", "1.4 MB", from `ui::rows::bytes_text`, which gives one decimal below 10 of a unit.
     *   A row that opens something is pressable as a whole, with a chevron. Its row actions are Quiet and show on hover and focus.
     *   Selection is the leading bar.
-*   **Paths** are `MONO` muted, truncated in the middle, with the whole path in the tooltip.
-*   **Lists longer than 20 rows** get a filter field above them.
+*   **Paths** are `MONO` muted, truncated in the middle (`middle_truncate`), with the whole path in the tooltip.
+*   **Lists longer than 20 rows** (`FILTER_AFTER`) get a filter field above them.
 
 ### 10. Icons
 
@@ -518,7 +522,7 @@ These keys add to app-console.md's, which stay: ⌘=, the arrow keys on the map,
 | ⌘K | Search |
 | ⌘1, ⌘3, ⌘4 | Home, Loadout, Settings. ⌘2 stays Memory's and does nothing while Memory is hidden, so no key moves when it ships |
 | ⌘R | Read again |
-| ⌘, | Settings |
+| ⌘, | Settings (⌘4 does the same) |
 | Esc | Close the open sheet, popover or search; focus returns to what opened it |
 | Return | The Primary button in an open sheet, except the person sheet's confirm |
 | ⌘+ ⌘− ⌘0, and ⌘ with scroll, or pinch | Zoom the map, about the pointer for scroll and pinch |
@@ -541,9 +545,9 @@ The focus ring stays as app-console.md defines it. A sheet has at most one Prima
 ### 13. The map: triage by place
 
 **What a block is.** A block is a git repository your agents worked in during the last 14 days.
-*   **Real repositories only.** Coverage scopes of kind `repository-remote` or `repository-path`; a `folder` scope is not drawn. These kinds exist today: Cyber decides them when it reads a session, by walking up from its folder for a `.git` entry (a folder or, in a worktree, a file), with no `git` call. A worktree resolves to its main repository. The coverage report didn't say the kind; its `by_repository` rows gain a `repository` field ([the engine pull requests](#the-engine-pull-requests)).
+*   **Real repositories only.** Coverage scopes of kind `repository-remote` or `repository-path`; a `folder` scope is not drawn. These kinds exist today: Cyber decides them when it reads a session, by walking up from its folder for a `.git` entry (a folder or, in a worktree, a file), with no `git` call. A worktree resolves to its main repository. The coverage report's `by_repository` rows carry a `repository` field ([the engine pull requests](#the-engine-pull-requests)).
 *   **The name.** The coverage report names a remote by its full URL. The app shortens it (`repository_label` in `data.rs`): it drops the scheme, the host and a trailing `.git`, and keeps the last two path segments (`acme/api`); the full remote is in the tooltip. For a path, the name is the folder's name, with the parent folder added when two repositories share a name. This replaces `Block.label`'s rule today (the name, plus its key on a clash).
-*   **Its folder.** A repository's folder is the `root` of the stored scope of its most recent session. A remote with several checkouts or worktrees uses that newest one. With no stored scope, Open in finder is not shown.
+*   **Its folder.** A repository's folder is the `root` of the stored scope of its most recent session (by when its scope was resolved, then by session). A remote with several checkouts or worktrees uses that newest one. With no stored scope, Open in Finder is not shown.
 *   **Folders outside any repository** are counted in the coverage panel ("4 sessions in other folders").
 
 **What a block carries.** The 14-day coverage report decides which blocks exist, and gives each its sessions and misses. Rules are joined by session through `Index::scopes()`, which covers every session whose place is stored, not only the window's. Nothing is matched by folder name.
@@ -571,10 +575,10 @@ So in 1.0 the map is for misses and for what was learned in a place, and rules a
 *   The decorative streets are removed. The ground keeps its grid.
 
 **The repository panel.** The status card stays first in the left column. Selecting a block opens this panel under it, and the leader line points to it. With no block selected, the left column shows the status card alone:
-1.  **The header:** the name, the full remote or path (`MONO` muted), and Open in finder (Quiet).
+1.  **The header:** the name, the full remote or path (`MONO` muted), and Open in Finder (Quiet).
 2.  **Numbers:** sessions, got their memory, rules kept, as `STAT` with `CAPTION` units.
 3.  **Needs you here.**
-    *   Each missed session as a row: when it ran (`Miss.started`), the agent, the reason in plain words, and the action its reason has. The reason's words come from `Miss.reason`, with `Miss.why` behind Details:
+    *   Each missed session as a row: when it ran (`Miss.started`), the agent, the reason in plain words, and the action its reason has. The reason's words come from `Miss.reason`, with `Miss.why` as the row's tooltip:
 
         | `Reason` | Words | Action |
         |---|---|---|
@@ -583,15 +587,15 @@ So in 1.0 the map is for misses and for what was learned in a place, and rules a
         | `PluginNotUpdated` | The agent's plugin doesn't call the hook yet | Check hooks |
         | `HookError` | The hook failed | Check hooks |
         | `EngineTooOld` | The hook's Cyber was too old | Check hooks |
-        | `NotConfigured` | Cyber had no config yet | Set up cyber (opens `cyber init` in Terminal) |
+        | `NotConfigured` | Cyber had no config yet | Set up Cyber (opens `cyber init` in Terminal) |
         | `RulesOnly` | Only rules arrived, without the workspace's memory | Set up hooks |
         | `ClaimedNotDelivered` | The hook started but delivered nothing | Check hooks |
         | `NoHookRun` | The hook was installed but never ran | Check hooks |
 
         The words live in the app (`data.rs`), with a test that every `Reason` has a row, so a new reason fails the test.
-    *   Each rule waiting from here as a row: the title, the rule, Keep and Dismiss, as in [CUJ 2](#cuj-2-a-repository-misses-its-memory). Keep calls `lessons::keep_rule` with `into_note: false`, as `cyber lessons keep` does without its flag: a rule goes where it belongs.
+    *   Each rule waiting from here as a row: the title, the rule, Keep and Dismiss, as in [CUJ 2](#cuj-2-a-repository-misses-its-memory). Keep calls `lessons::keep_rule` with `into_note: false`, as `cyber lessons keep` does without its flag: a rule with a target note goes into that note, and a machine-wide rule is kept without one. Undoing a keep (`lessons::undo`) takes the line out of the note and leaves the rule dismissed, which is why the undo also calls `lessons::restore`.
     *   Empty: a compact `Cleared` line, "No rules wait here".
-4.  **Learned here.** The rules kept from this repository's sessions, newest first, each with the note it went into. Pressing a row opens the note. Empty: a compact `Waiting` line, "No rules learned here yet".
+4.  **Learned here.** Each list shows three rows, then "and N more missed", "waiting" or "kept". The rules kept from this repository's sessions, newest first, each with the note it went into. Pressing a row opens the note. Empty: a compact `Waiting` line, "No rules learned here yet".
 5.  **Default chip.** The chip new sessions here start with, or "None". It is read-only in 1.0; its tooltip says it is set with `cyber config add chip_defaults`.
 
 **Keyboard and screen readers.**
@@ -609,22 +613,22 @@ So in 1.0 the map is for misses and for what was learned in a place, and rules a
 Two layers. The types make the wrong code hard to write, and a test catches what the types can't.
 
 **In the types.**
-*   **State colour.** Screens don't use `ok`, `warn` and `bad` as colours. They pass a `Tone` (`crate::data::Tone`) to `ui::state` (`dot`, `ring`, the status icons `mark`, `mark_sized` and `mark_on_line`). The toast's icon and `tokens::led` draw it too. All of them go through `tone_color`, which any module in the crate can reach, so the `state-token` rule below is what keeps screens off the tokens. Text has no `Tone` parameter.
-*   **The primary action.** A sheet takes one `primary` action (`Modal::primary`), not a footer of buttons with a flag, and Return presses it. The flag that makes a button primary is set by a function private to `ui`. A screen sets its primary through one `ui::button::screen_primary` slot.
+*   **State colour.** Screens don't use `ok`, `warn` and `bad` as colours. They pass a `Tone` (`crate::data::Tone`) to `ui::state` (`dot`, `ring`, the status icons `mark`, `mark_sized` and `mark_on_line`). The toast's icon and `tokens::led` draw it too. All of them go through `tone_color`, which any module in the crate can reach (`settings_view.rs`, `ui/chip.rs`, `ui/coverage.rs` and `ui/map.rs` do). The three colours are private fields of `ui::state::Marks`, so only `tone_color` reads them, and the `state-token` rule below keeps screens from reading `t.ok`. Text has no `Tone` parameter.
+*   **The primary action.** A sheet takes one `primary` action (`Modal::primary`), not a footer of buttons with a flag, and Return presses it. The flag that makes a button primary is set by a function private to `ui`. A screen sets its primary through one `ui::button::screen_primary` slot. `Modal::footer` holds what sits beside it: a Close button on the Checks sheet, a Return hint on search.
 
-**In a test.** `app/cyber-app/tests/ui_rules.rs` checks two things.
+**In a test.** `app/cyber-app/tests/ui_rules.rs` has eight rules, in two parts.
 
 It reads `src/**/*.rs` as text and fails on:
 
 | Rule | Detects |
 |---|---|
 | `banned-copy` | String literals that, ignoring case, are "Nothing yet", "Nothing here", "Nothing found", "No data", "No results found", "Empty" or "Cyber hit a problem", or start "Copy command", "Oops" or "Looks like" ("Nothing waits here" is allowed) |
-| `colour-literal` | `hex(`, `Color::`, or `.alpha(` on a token, outside `tokens.rs`, `ui/icons.rs` and `ui/map.rs` |
-| `spacing-literal` | `.gap(`, `.padding(`, `.px(`, `.py(`, `.h(`, `.w(`, `.height(` or `.width(` with a number literal written in the call, outside `tokens.rs` and `ui/` drawings. A named constant passes |
-| `state-token` | `t.ok`, `t.warn` or `t.bad` outside `ui/state.rs` |
+| `colour-literal` | `hex(`, `Color::`, or any `.alpha(`, outside `tokens.rs`, `ui/icons.rs` and `ui/map.rs` |
+| `spacing-literal` | `.gap(`, `.padding(`, `.px(`, `.py(`, `.h(`, `.w(`, `.height(` or `.width(` with a number literal written in the call (`0.0` passes), outside `tokens.rs`, `ui/map.rs` and `ui/coverage.rs`. A named constant passes |
+| `state-token` | Any `<word>.ok`, `.warn` or `.bad` outside `ui/state.rs` |
 | `scene-coverage` | A screen with no `<screen>-loading`, `-empty` or `-error` scene, counted per screen (read from the scene list in `lib.rs`) |
 
-It also renders every scene headless and walks each element tree. It fails on a banned string in any text or accessible name, which catches labels built at run time; on more than one Primary in one scene; and on a scene whose name says empty or error (`home-empty`, `search-error`) with no element keyed `state/`, which is the key `StateBlock` always gives its root. The `parts` scene, which shows every part in every state, is exempt from the one-Primary rule by name. It draws each scene at 1100×720, and the `parts` scene at 1440×1000. The screens are `home`, `search`, `loadout` and `settings`; their missing scenes started as `scene-coverage` debt, and each screen's pull request added its own.
+The text rules skip `//` lines and everything from `#[cfg(test)]` on. The second part renders every scene headless, in the dark theme, and walks each element tree. `scene-copy` fails on a banned string in any text or accessible name, which catches labels built at run time; `scene-primary` on more than one Primary in one scene (with a sheet open, only the sheet's are counted); and `scene-state-key` on a scene whose name says empty or error (`home-empty`, `search-error`) with no element keyed `state/`, which is the key `StateBlock` always gives its root. The `parts` scene, which shows every part in every state, is exempt from the one-Primary rule by name. It draws each scene at 1100×720, and the `parts` scene at 1440×1000. The screens are `home`, `search`, `loadout` and `settings`; their missing scenes started as `scene-coverage` debt, and each screen's pull request added its own.
 
 The first run's counts went into `ui-debt.toml` as the starting debt, and the screen pull requests lowered it. The file is empty from the Settings pull request on.
 
@@ -640,20 +644,21 @@ CONTRIBUTING's "The app's interface" links here and names the test.
 What changes on each screen besides Home, so each screen's pull request has a definition of done.
 
 *   **The window: a sidebar and a toolbar.** This replaces app-console.md's rail and its section tabs in the top bar.
-    *   Today: a 48-point rail with two icons, Search (which ⌘K already opens) and a bell (which only switches Home's tab). Neither is something the window lacks without it. The top bar carries the section tabs, the hooks reading and READ, so the state of the machine sits in a row of pills far from the work.
+    *   Today: a 48-point rail with two icons, Search (which ⌘K already opens) and a bell (which only switches Home's tab). Neither is something the window lacks without it. The top bar carries the section tabs, the hooks reading and the read time, so the state of the machine sits in a row of pills far from the work.
     *   Then: the macOS split view people know from Finder, Notes and Xcode. A sidebar 232 points wide runs the window's full height, with the traffic lights at its top. ⌃⌘S and a toolbar button hide and show it, as in every Mac app with a sidebar; the app remembers the choice in its preferences domain. Hidden, the toolbar starts after the traffic lights. A window under 900 points wide puts the sidebar away whatever the choice, as Mail and Notes do; the toolbar button shows it again without changing the saved choice. When the window, less the sidebar, is under 900 points wide, Settings lays out compact: a narrower section list and tighter table columns.
     *   **Search** is a field-shaped button at the sidebar's top, "Search" with ⌘K at its right. It opens the same sheet.
     *   **Sections** are rows with an icon, the name and the shortcut: Home ⌘1, Loadout ⌘3, Settings ⌘,. They are one tab list, moved with ↑ and ↓. The Home row carries a count of what needs the person, a capsule in place of its shortcut. It is not drawn when nothing needs the person.
     *   **Repositories** is the map as a list: every repository the map draws, busiest first. Each row leads with a small block whose height follows its share of the busiest repository's sessions, then its name and its session count. A miss shows "N missed" in words beside a bad ring. Pressing a row opens Home with that block selected, its leader line and its panel; the selected block's row is a fill. Hovering a row lights its block. Folders outside any repository are one line at the end, "N sessions in other folders". With no repository the section keeps its title and says "Repositories appear as your agents work in them".
-    *   **The status** is the sidebar's foot: the nightly run (next or last, from the status rules), the hooks reading (pressing it opens Home on Hooks) and the time of the last read with "Read again" (⌘R), the whole row being the button. They leave the top bar.
+    *   **The status** is the sidebar's foot: the nightly run (always the configured time, "Next nightly run at 02:00"), the hooks reading (pressing it opens Home on Hooks) and the time of the last read with "Read again" (⌘R), the whole row being the button. They leave the top bar.
     *   **The toolbar** over the section holds the sidebar button, the section's name as its heading, and on Home the next step's Primary.
 *   **Search.**
     *   Today: a bordered field in a bracketed card; session results that repeat one title ("Claude Code, 10 Dec" three times); snippets of raw transcript with literal `\n` escapes and no marked match; "Nothing found"; a search error in red text.
     *   Then: the field is the sheet's header, hung from the top.
     *   **A session row** is titled by its repository (the stored scope's name, shortened as on the map) and its first prompt, from `Index::openings(1, 80)`. With no stored scope, the agent and the day stand in for the repository.
     *   **A snippet** is cleaned to one line: escaped `\n` and real line breaks become spaces, runs of spaces collapse, code fences and Markdown marks go, and it is cut to about 120 characters around the match. The match is marked by weight and ink, not colour: `ROW` in the text colour, inside `BODY` muted.
-    *   **More results** are a Quiet "N More".
-    *   **No results** is a `NoResults` block: "No match for these words", and the sentence "Try fewer words, or one word you remember from the rule, note or session." It has no action; there is no wider search to offer.
+    *   **More results** are a Quiet "N more".
+    *   **No results** is a `NoResults` block: "No match for “query”" with the query shown (shortened when long), or "No match for these words" when the query is empty, and the sentence "Try fewer words, or one word you remember from the rule, note or session." It has no action; there is no wider search to offer.
+    *   A result's row has Copy as its only action today; opening what it found is not built.
     *   Search also finds the app's places and commands, under Go to ([desktop.md](desktop.md#search)).
     *   **A failure** is `SearchFailed`, an `Error(Section)` in the results' place.
 *   **Loadout.**
@@ -668,12 +673,12 @@ What changes on each screen besides Home, so each screen's pull request has a de
         | Unreadable or a bad name | bad ring | The reason, as `cyber chip list` words it |
     *   Every disabled button's tooltip says why in one sentence: Save chip "Nothing changed", Undo save "Edited since the last save; undo would lose that edit". Undo save shows only while a save can be undone. A save takes the person sheet, restyled: the diff marks added and removed lines, from the old text to the new, and Cancel replaces Not now. A save over the cap can't be undone, so its confirm is Destructive and the sheet says so in its sentence, not in muted small print. After a save, the toast offers Undo, which opens the undo's sheet.
 *   **Settings.** Every pane is built from `SettingsRow` groups.
-    *   **General:** appearance (System, Light, Dark) is stored in the app's preferences domain through `NSUserDefaults` (`prefs.rs`, with `objc2-foundation`, already in the lock file) and applied at once. Open at login is a switch over `SMAppService.mainApp` register and unregister (`login.rs`, with the `objc2-service-management` crate, a new dependency from the same `objc2` project), whose state is read from the service, not stored. Run Welcome again stays a 1.x item and is removed.
+    *   **General:** appearance (System, Light, Dark) is stored in the app's preferences domain through `NSUserDefaults` (`prefs.rs`, with `objc2-foundation`, already in the lock file) and applied at once. Open at login is a switch over `SMAppService.mainApp` register and unregister (`login.rs`, with the `objc2-service-management` crate, a new dependency from the same `objc2` project), whose state is read from the service, not stored. A login item that needs approval counts as on, and its row says to approve it in System Settings, under Login Items. Run Welcome again stays a 1.x item and is removed.
     *   **Agents:** one table of agents, with the columns Agent, Profiles, Hook and Last session. A mark only on an agent whose hook is missing or failing.
     *   **Learning:** the model command is a text field in a `SettingsRow`, written through `settings::plan` and `apply` on Return or when the field loses focus; a refused value is a field error. Auto-keep is hidden until automatic keeping ships.
-    *   **Schedule:** the nightly run's time becomes a time field (HH:MM, 24-hour). A write sets `dream_at` through `settings::plan` and `apply`, and then the runner runs `cyber schedule install`, so the job moves. A value that isn't a time is a field error: "Use a 24-hour time, like 02:00." If the reinstall fails, the row says the time is saved but the job still runs at the old time, with Try again.
+    *   **Schedule:** the nightly run's time is a time field (HH:MM, 24-hour). A write sets `dream_at` through `settings::plan` and `apply`, and then the runner runs `cyber schedule install`, so the job moves. A value that isn't a time is a field error: "Use a 24-hour time, like 02:00." If the reinstall fails, the row says the time is saved but the job still runs at the old time, with Try again.
     *   **Advanced:** two boxed groups of `SettingsRow`s, "Cyber's home" and "Troubleshooting", with Run checks.
-    *   **Instincts:** today one pane holds six things over about three screens. It becomes five groups: "Instructions every session gets" (a table with the columns File, Agent and Size, each row opening its file), "Chips" (each row opening the Loadout), "Defaults to fix" (drawn only when a default chip is broken), "Scorecard" (the holdout row) and "Skills" (filtered, grouped by agent). A skill switch keeps the person sheet, restyled: "Turn off design for Claude Code", one sentence, the settings file behind Details, and Cancel and Turn off. The knob moves after Turn off.
+    *   **Instincts:** one pane held six things over about three screens. It has five groups: "Instructions every session gets" (a table with the columns File, Agent and Size, each row opening its file), "Chips" (each row opening the Loadout), "Defaults to fix" (drawn only when a default chip is broken), "Scorecard" (the holdout row) and "Skills" (filtered, grouped by agent). A skill switch keeps the person sheet, restyled: "Turn off design for Claude Code", one sentence, the settings file behind Details, and Cancel and Turn off. The knob moves after Turn off.
     *   **Memory sources:** hidden until Memory is built.
 
 ## Work that already exists
@@ -775,7 +780,7 @@ Each entry ends with one verdict: **Rejected**, **Partly taken** or **Taken**.
 *   **Safety.**
     *   Every write and run is person-gated (`Person`).
     *   Scenes and tests never run a command or write.
-    *   The read-only guard (`tests/read_only.rs`) names each new path: turning chips on, the lesson writes, the preferences, the login item, and the runner.
+    *   The read-only guard (`tests/read_only.rs`) has a test for each new path: `only_the_runner_spawns_a_process`, `only_actions_writes_a_rule_or_installs_a_hook`, `only_prefs_rs_writes_the_preferences` and `only_login_rs_registers_the_login_item`.
 
 ## Future Improvements
 
@@ -803,7 +808,7 @@ Twenty-one pull requests open: six engine pull requests, this design, and fourte
 *   **`doctor: run the checks for a given cyber binary`.** `doctor::run_for(cfg, ws, cyber: &Path)` is `doctor::run` with the `cyber` binary given, for a caller whose own executable is not `cyber`. `run` calls it with `current_exe()`.
 *   **`lessons: restore a dismissed lesson to waiting`.** `lessons::restore(cfg, id, now)` puts a rule back to waiting: one that was dismissed, or one whose keep was undone with `lessons::undo`. `cyber lessons restore <id>` (`crates/cyber/src/cmd/lessons.rs`) is its CLI caller, as desktop.md's rule needs. `docs/site/src/commands.md` documents it.
 *   **`settings: refuse a write when the file changed after it was planned`.** `settings::apply` refuses when the file changed since it was planned, and writes nothing.
-*   **`chips: cyber chip on creates the chips folder after the person's yes`.** `chips::turn_on(home, &PersonConfirmed)` creates `$CYBER_HOME/chips/` (mode 0700) and nothing else; a new `Action::ChipsOn` binds the proof. It refuses when the folder exists, and a test shows a write still never creates it. `cyber chip on` (`crates/cyber/src/cmd/chip.rs`) refuses an agent's marker, says what turning chips on does, asks `[y/N]`, and only after the `y` builds the proof. `docs/site/src/commands.md` documents it.
+*   **`chips: cyber chip on creates the chips folder after the person's yes`.** `chips::turn_on(home, PersonConfirmed)` creates `$CYBER_HOME/chips/` (mode 0700) and nothing else; a new `Action::ChipsOn` binds the proof. It refuses when the folder exists, and a test shows a write still never creates it. `cyber chip on` (`crates/cyber/src/cmd/chip.rs`) refuses an agent's marker, says what turning chips on does, asks `[y/N]`, and only after the `y` builds the proof. `docs/site/src/commands.md` documents it.
 
 ### This design (`docs/app-system`)
 
@@ -820,13 +825,15 @@ Stacked in this order:
 5.  **The Loadout and Turn on chips.** The first-use states and Turn on chips through the person sheet and `chips::turn_on`; one mark per chip; the over-cap confirm as Destructive; diffs that mark added and removed lines; a reason on every disabled button; the `loadout-*` scenes.
 6.  **Settings and the login item off the main thread.** Every pane on `SettingsRow` groups; `prefs.rs` (appearance through `NSUserDefaults`) and `login.rs` (Open at login through `SMAppService.mainApp`, off the main thread); the time field and `schedule install` through the runner; the state tokens private to `ui`; `space::GAP` and `MARGIN` retired; `ui-debt.toml` empty; the `settings-*` scenes.
 7.  **Readings and copy that say what is true.** A copy pass over every screen; the coverage card as one sentence over a bar per day that opens the day field; the hooks count names the profiles still missing a hook; a home whose sessions all ran outside git says so; search's no-match words name rules, notes and sessions.
-8.  **Rune's frame model.** `poll` asks for one keyed wake per timer and commits only when the screen changed; the map draws from a live camera and commits once when it comes to rest; the GPU is prewarmed at launch.
-9.  **The sidebar.** The sidebar in [Screen by screen](#15-screen-by-screen), in place of the rail and the top bar's tabs; ⌃⌘S hides it, remembered in `NSUserDefaults`; the default window grows to 1280 × 760.
-10. **A finish pass.** The map's blocks built once per home and shared; one hover, press and focus recipe on every pressable thing; compact Settings beside the sidebar; chip files read off the main thread; a change the app makes always lets the next read land.
-11. **The Mac look.** [app-console.md](app-console.md) records it.
-12. **Search goes to pages and commands.** [desktop.md](desktop.md#search) records it.
-13. **Icons, status marks, tooltips and empty-state pictures.** [app-console.md](app-console.md#components) records them.
-14. **Chips drawn as chips.** [app-console.md](app-console.md) records them, and the Loadout paragraph has the drawing.
+8.  **Rune's frame model.** Rune is the toolkit that draws the app. The app's periodic update (`poll`) asks for one wake per timer, keyed so a repeat replaces it, and commits (redraws) only when the screen changed, so an idle app does no drawing work. The map draws from a live camera, the zoom and pan it shows while moving, and commits once when it comes to rest. The GPU is prewarmed at launch.
+9.  **The sidebar.** The sidebar in [Screen by screen](#15-screen-by-screen), in place of the rail and the top bar's tabs. Before it, the hooks reading and the read time sit in the top bar; from here they are the sidebar's foot. ⌃⌘S hides it, remembered in `NSUserDefaults`; the default window grows to 1280 × 760.
+10. **A finish pass.** The map's blocks built once per home and shared; one hover, press and focus recipe on every pressable thing; compact Settings beside the sidebar; chip files read off the main thread; a change the app makes always lets the next read land, so the screen shows the change.
+11. **The Mac look.** Sentence-case Geist on one scale, continuous corners, filled Mac buttons, the sliding segmented control and the springing switch, as [app-console.md](app-console.md#the-look) records them.
+12. **Search goes to pages and commands.** Search also finds the app's places and commands under Go to ([desktop.md](desktop.md#search)).
+13. **Icons, status marks, tooltips and empty-state pictures.** Hugeicons, shaped status icons, tooltips with keycaps, and pictures in the empty states ([app-console.md](app-console.md#components)).
+14. **Chips drawn as chips.** Chips drawn as IC packages that keep their glyph (the Loadout paragraph of [app-console.md](app-console.md#the-look)).
+
+Each app pull request is done when its screens match the sections it cites and its tests pass at its tip.
 
 ### Then: the release
 

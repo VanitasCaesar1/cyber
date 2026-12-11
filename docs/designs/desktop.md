@@ -730,6 +730,8 @@ One tone for the whole app: **crisp**, because cyber is a work tool. Sheets spri
     | Undo a chip's last save, a delete for a new chip (person-only) | `chips::undo` | `cyber chip undo <name>` |
     | Turn a Claude Code personal skill on or off, and undo it (person-only) | `skills::set`, `skills::undo` | `cyber skills set <name> on|off --agent claude-code --profile <p>`, `cyber skills undo` ([skill-toggles.md](skill-toggles.md)) |
 
+    > Amended by [app-system.md](app-system.md#what-changes-and-what-stays): Set up hooks calls `hooks::install_file` for each agent's settings file, after `hooks::status_all`, not `hooks::install`.
+
     The commands this table names that the CLI lacks today (`cyber memory keep|dismiss|retire`, `cyber lessons auto off`, `cyber backup confirm-stored`) are added by the child design that owns their area, in 1.x. `cyber chip write` and `cyber chip undo` are chips.md's PR 8 ([Writing a chip](chips.md#writing-a-chip)); `cyber skills`, `set` and `undo` are skill-toggles.md's PR 1. The app doesn't change the holdout; `scorecard_holdout` is [scorecard.md](scorecard.md)'s, set in a terminal.
 *   **App preferences** (appearance, and in 1.x the menu-bar switch) live in one file, the app's macOS preferences domain. It is the only thing the app writes outside `cyber-core`; a skill's switch writes an agent's settings through `cyber-core`, never from the app's own code, enforced as `app/clippy.toml` enforces today's rule.
 *   **A test** compares the app's calls into `cyber-core` with this table and with the CLI's own calls: every function the app calls to write must have a CLI caller.
