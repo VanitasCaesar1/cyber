@@ -179,7 +179,7 @@ An older Cyber reading a `compiled.json` with the new fields drops them on read,
 *   **`eval`:** its arguments, joined, are read as a script, as `bash -c` is.
 *   **`xargs`:** treated as a wrapper; the program after its flags is the one that runs.
 *   **A heredoc fed to a shell** (`bash <<'EOF'`, `sh -s <<EOF`, `zsh <<EOF`): the body is read as a script. A heredoc fed to anything else (`python3 - <<EOF`, `cat > file <<EOF`) is data.
-*   **`bash -c` only where it runs:** the script of `bash -c` is read in place only when `bash` is the command's program, so `echo bash -c 'eas build'` is a mention.
+*   **`bash -c` only where it runs:** the script of `bash -c` is read in place when `bash` is the command's program (with combined flags such as `-lc`), and after any other program except `echo` and `printf`, so `echo bash -c 'eas build'` is a mention while `find . -exec bash -c '…'` and a wrapper script's `zsh -c '…'` still run.
 *   **`command -v` and `command -V`** look a program up; they run nothing.
 *   **`sudo -u <user>`** (and `-g`, `-h`): the value is skipped, so the program is the one after it.
 
@@ -383,7 +383,7 @@ Each bullet names its [rollout](#rollout) step in brackets. A step's bullets bui
 
 *   **Type / Scope:** Rust library: the shell parser.
 *   **Proposed Changes:** [3]
-    *   `simple_commands_at` reads `bash`/`sh`/`zsh -c` only when that word is the command's program (after `program()`'s wrappers), not at any word position.
+    *   `simple_commands_at` reads `bash`/`sh`/`zsh -c` in place when that word is the command's program (after `program()`'s wrappers), and at any later word position unless the program is `echo` or `printf`.
     *   `eval`'s joined arguments are read as a script, at the same depth limit (3).
     *   A heredoc fed to `bash`, `sh` or `zsh` is read as a script: `heredoc_targets` already pairs each body with the command that opened it.
     *   `Simple::program` treats `xargs` as a wrapper, skipping its flags and the values of `-n`, `-I`, `-L`, `-P`, `-s`, `-E`, `-d`; skips the value of `sudo`'s `-u`, `-g`, `-h`; returns no program for `command -v` and `command -V`.
