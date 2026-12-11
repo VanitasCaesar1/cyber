@@ -708,13 +708,25 @@ fn lessons_check(cfg: &Config) -> Check {
             ),
             None => {
                 let waiting = crate::lessons::pending(&cfg.home).map_or(0, |p| p.len());
+                let from_memory = crate::lessons::memory_pending(&cfg.home).map_or(0, |p| p.len());
+                let mut text = format!(
+                    "{} sessions read, {} waiting in the Inbox",
+                    s.sessions, waiting
+                );
+                if from_memory > 0 {
+                    text.push_str(&format!(
+                        "; {}",
+                        crate::lessons::retire_sources_hint(from_memory)
+                    ));
+                }
                 row(
                     "lessons",
-                    Status::Ok,
-                    format!(
-                        "{} sessions read, {} waiting in the Inbox",
-                        s.sessions, waiting
-                    ),
+                    if from_memory > 0 {
+                        Status::Warn
+                    } else {
+                        Status::Ok
+                    },
+                    text,
                 )
             }
         },

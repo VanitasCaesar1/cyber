@@ -1,6 +1,6 @@
 # Actually remember: rules that are learned once and delivered everywhere
 
-Status: design for v0.8.0, 20 November 2026. Each step of the [rollout](#rollout) is its own pull request. Shared rules (version floor, local accept, release plan) are in [common.md](common.md); the shared Inbox is in [team-brain.md](team-brain.md).
+Status: design for v0.8.0, 20 November 2026. Each step of the [rollout](#rollout) is its own pull request. Shared rules (version floor, local accept, release plan) are in [common.md](common.md); the shared Inbox is in [team-brain.md](team-brain.md). Since 1.2, memory lines no longer make lessons on their own: [routes.md](routes.md#agent-written-lines-are-support-not-evidence).
 
 ## The problem
 

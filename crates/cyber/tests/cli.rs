@@ -1713,6 +1713,80 @@ fn the_start_block_asks_once_and_an_agent_records_only_that_answer() {
     assert_eq!(record["status"], "dismissed");
 }
 
+#[test]
+fn memory_lines_show_as_support_and_pending_memory_lessons_retire() {
+    let cyber = Cyber::init();
+    let (rule, memory) = ("01JF0000000000000000000011", "01JF0000000000000000000012");
+    let group = "01JF0000000000000000000013";
+    pending_rule(&cyber, rule, "Use pnpm, never npm.", 2);
+    let path = cyber.home.path().join(format!("lessons/{rule}.json"));
+    let mut record: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    record["group"] = Value::from(group);
+    fs::write(&path, record.to_string()).unwrap();
+    pending_rule(&cyber, memory, "Always run the formatter.", 0);
+    let path = cyber.home.path().join(format!("lessons/{memory}.json"));
+    let mut record: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    record["source"] = Value::from("claude-code");
+    record["scope"] = Value::from("machine");
+    fs::write(&path, record.to_string()).unwrap();
+    let store = serde_json::json!({
+        "protocol": "CYBER_V1",
+        "groups": [{
+            "id": group,
+            "lesson": rule,
+            "created": "2026-11-01T00:00:00Z",
+            "members": [{
+                "at": "2026-11-01T00:00:00Z",
+                "quote": "Use pnpm here.",
+                "source": "memory",
+                "memory": {"source": "claude-code", "file": "CLAUDE.md", "line": 3},
+                "matched": "new",
+            }],
+        }],
+    });
+    fs::write(cyber.home.path().join("groups.json"), store.to_string()).unwrap();
+
+    let listed = stdout(&cyber.run(&["lessons"], None));
+    assert!(
+        listed.contains("1 pending lesson came from agents' memory files"),
+        "{listed}"
+    );
+    assert!(
+        listed.contains("also in agents' memory: claude-code"),
+        "{listed}"
+    );
+
+    let out = cyber.run(&["lessons", "retire-sources"], None);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(stdout(&out).contains(memory), "{}", stdout(&out));
+    let status = |id: &str| {
+        let record: Value = serde_json::from_str(
+            &fs::read_to_string(cyber.home.path().join(format!("lessons/{id}.json"))).unwrap(),
+        )
+        .unwrap();
+        record["status"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(status(memory), "pending");
+
+    let out = cyber.run_env(
+        &["lessons", "retire-sources", "--yes"],
+        None,
+        &[("CLAUDECODE", "1")],
+    );
+    assert!(!out.status.success());
+    assert_eq!(status(memory), "pending");
+
+    let out = cyber.run(&["lessons", "retire-sources", "--yes"], None);
+    assert!(!out.status.success());
+    assert!(
+        stderr(&out).contains("needs a terminal"),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(status(memory), "pending");
+    assert_eq!(status(rule), "pending");
+}
+
 // ---------------------------------------------------------------------------
 // The hook's checks, claims and scopes (docs/designs/coverage.md, PR 5)
 

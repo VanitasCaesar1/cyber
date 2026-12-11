@@ -20,10 +20,10 @@ const DREAMING_LINE: &str = "dreaming: skipped: needs --with-model";
 /// The remember suite, offline with its oracle: 0.7.2 reproduced, then
 /// this release.
 const REMEMBER_LINES: [&str; 4] = [
-    "| capture | 2/4 (50 %) | 4/4 (100 %) |",
-    "| delivery | 1/6 (17 %) | 6/6 (100 %) |",
+    "| capture | 2/4 (50 %) | 3/4 (75 %) |",
+    "| delivery | 1/6 (17 %) | 4/6 (67 %) |",
     "| stale rules given | 1 | 0 |",
-    "Model calls of this release's backfill on the set: 6.",
+    "Model calls of this release's backfill on the set: 5.",
 ];
 
 #[test]
