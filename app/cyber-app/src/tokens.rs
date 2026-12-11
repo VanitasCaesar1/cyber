@@ -185,6 +185,8 @@ pub mod space {
     pub const DISCLOSURE: f32 = 10.0;
     pub const ZOOM_GLYPH: f32 = 16.0;
     pub const LIST_ICON: f32 = 16.0;
+    pub const MARK: f32 = 14.0;
+    pub const MARK_LINE: f32 = 18.0;
     pub const TIP_W: f32 = 280.0;
     pub const KEYCAP: f32 = 16.0;
     pub const SPINNER: f32 = 14.0;

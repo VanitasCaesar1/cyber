@@ -416,7 +416,7 @@ pub fn meter_row(t: &Tokens, key: &str, name: &str, number: &str, m: Meter) -> E
                 .a11y_hidden(),
         );
     if m.over {
-        r = r.child(super::state::dot(t, crate::data::Tone::Warn));
+        r = r.child(super::state::mark(t, crate::data::Tone::Warn));
     }
     r
 }

@@ -311,7 +311,7 @@ fn repositories(t: &Tokens, s: &State) -> El {
                     .pt(space::XS)
                     .gap(space::S)
                     .center_y()
-                    .child(crate::ui::state::dot(t, Tone::Bad))
+                    .child(crate::ui::state::mark(t, Tone::Bad))
                     .child(
                         text(words)
                             .font(ty::BODY)

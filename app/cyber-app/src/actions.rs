@@ -12,7 +12,7 @@ use crate::tokens::{Tokens, space};
 use crate::ui::button::{Button, Tier, screen_primary};
 use crate::ui::console::{self, ModalHeight};
 use crate::ui::error::{AppError, ErrorCode};
-use crate::ui::state::dot;
+use crate::ui::state::mark_on_line;
 use crate::ui::toast::{Toast, UNDO_REFUSED, Undo};
 use crate::ui::ty;
 
@@ -569,12 +569,26 @@ fn checks_body(t: &Tokens, state: &Load, hooks_first: bool) -> El {
         (false, 1) => "1 other check is ok.".to_owned(),
         (false, n) => format!("{n} other checks are ok."),
     };
+    if !shown.is_empty() {
+        out = out.child(divider(t));
+    }
     out.child(
-        text(line)
+        row()
             .key("checks/ok")
-            .font(ty::BODY)
-            .color(t.muted)
-            .w_full(),
+            .role("group")
+            .label(line.clone())
+            .w_full()
+            .gap(space::M)
+            .py(space::S)
+            .child(mark_on_line(t, Tone::Ok))
+            .child(
+                text(line)
+                    .font(ty::BODY)
+                    .color(t.muted)
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .a11y_hidden(),
+            ),
     )
 }
 
@@ -594,7 +608,7 @@ fn check_row(t: &Tokens, c: &CheckRow) -> El {
         .w_full()
         .gap(space::M)
         .py(space::S)
-        .child(el().h(space::M).child(dot(t, c.tone.unwrap_or(Tone::Ok))))
+        .child(mark_on_line(t, c.tone.unwrap_or(Tone::Ok)))
         .child(
             col()
                 .grow(1.0)

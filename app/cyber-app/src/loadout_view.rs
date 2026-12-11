@@ -740,7 +740,7 @@ fn limit(
             row()
                 .gap(space::SNUG)
                 .center_y()
-                .child(state::dot(t, tone))
+                .child(state::mark(t, tone))
                 .child(text(shown).font(ty::BODY).color(t.text).a11y_hidden()),
         );
     }

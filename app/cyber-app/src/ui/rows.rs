@@ -545,7 +545,7 @@ pub fn table(
                             .gap(space::S)
                             .center_y()
                             .min_w(0.0)
-                            .child(state::dot(t, tone))
+                            .child(state::mark(t, tone))
                             .child(words),
                         None => words,
                     }

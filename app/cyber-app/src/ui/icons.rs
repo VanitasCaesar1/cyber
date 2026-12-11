@@ -29,6 +29,7 @@ pub enum Icon {
     Advanced,
     Done,
     Warning,
+    Failed,
     Memory,
     Notes,
     Sessions,
@@ -36,7 +37,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Icon; 25] = [
+    pub const ALL: [Icon; 26] = [
         Icon::Search,
         Icon::Bell,
         Icon::Plus,
@@ -58,6 +59,7 @@ impl Icon {
         Icon::Advanced,
         Icon::Done,
         Icon::Warning,
+        Icon::Failed,
         Icon::Memory,
         Icon::Notes,
         Icon::Sessions,
@@ -87,6 +89,7 @@ impl Icon {
             Icon::Advanced => "Advanced",
             Icon::Done => "Done",
             Icon::Warning => "Warning",
+            Icon::Failed => "Failed",
             Icon::Memory => "Memory",
             Icon::Notes => "Notes",
             Icon::Sessions => "Sessions",
@@ -117,6 +120,7 @@ impl Icon {
             Icon::Advanced => &ADVANCED,
             Icon::Done => &DONE,
             Icon::Warning => &WARNING,
+            Icon::Failed => &FAILED,
             Icon::Memory => &MEMORY,
             Icon::Notes => &NOTES,
             Icon::Sessions => &SESSIONS,
@@ -156,6 +160,7 @@ hugeicons! {
     ADVANCED = "wrench-01";
     DONE = "checkmark-circle-02";
     WARNING = "alert-02";
+    FAILED = "alert-circle";
     MEMORY = "ai-brain-01";
     NOTES = "note-01";
     SESSIONS = "bubble-chat";
@@ -191,11 +196,11 @@ mod tests {
 
     #[test]
     fn every_icon_has_a_distinct_name() {
-        assert_eq!(Icon::ALL.len(), 25);
+        assert_eq!(Icon::ALL.len(), 26);
         let mut names: Vec<&str> = Icon::ALL.iter().map(|i| i.name()).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 25);
+        assert_eq!(names.len(), Icon::ALL.len());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use cyber_core::doctor::{FAILED_HOURS, LATE_HOURS, UNSCHEDULED_HOURS};
 use cyber_core::dream::report::{self, FailureKind};
-use rune::{El, IntoPressHandler, col, el, row, text};
+use rune::{El, IntoPressHandler, col, row, text};
 use time::{Duration, OffsetDateTime};
 
 use super::button::{Button, Tier};
@@ -446,8 +446,6 @@ pub fn failure_action<'a>(
     }
 }
 
-const LINE_H: f32 = 18.0;
-
 pub fn field_error(t: &Tokens, key: &str, sentence: &str) -> El {
     row()
         .key(key.to_owned())
@@ -455,11 +453,7 @@ pub fn field_error(t: &Tokens, key: &str, sentence: &str) -> El {
         .label(sentence.to_owned())
         .w_full()
         .gap(space::S)
-        .child(
-            el().h(LINE_H)
-                .center_y()
-                .child(super::state::dot(t, Tone::Warn)),
-        )
+        .child(super::state::mark_on_line(t, Tone::Warn))
         .child(
             text(sentence.to_owned())
                 .font(ty::BODY)

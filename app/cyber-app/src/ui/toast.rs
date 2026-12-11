@@ -261,7 +261,7 @@ fn toast_transition(reduced: bool) -> Transition {
 fn kind_icon(t: &Tokens, kind: Kind) -> El {
     let (glyph, ink) = match kind {
         Kind::Info | Kind::Undo => (Icon::Done, tone_color(t, Tone::Ok)),
-        Kind::Failure => (Icon::Warning, tone_color(t, Tone::Bad)),
+        Kind::Failure => (Icon::Failed, tone_color(t, Tone::Bad)),
     };
     super::icons::icon(glyph, ink, space::LIST_ICON)
         .key("kind")

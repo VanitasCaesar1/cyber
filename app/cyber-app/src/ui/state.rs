@@ -567,6 +567,19 @@ pub fn dot(t: &Tokens, tone: Tone) -> El {
         .a11y_hidden()
 }
 
+pub fn mark(t: &Tokens, tone: Tone) -> El {
+    let glyph = match tone {
+        Tone::Ok => super::icons::Icon::Done,
+        Tone::Warn => super::icons::Icon::Warning,
+        Tone::Bad => super::icons::Icon::Failed,
+    };
+    super::icons::icon(glyph, tone_color(t, tone), space::MARK)
+}
+
+pub fn mark_on_line(t: &Tokens, tone: Tone) -> El {
+    el().h(space::MARK_LINE).center_y().child(mark(t, tone))
+}
+
 pub fn dot_of(t: &Tokens, tone: Option<Tone>) -> El {
     match tone {
         Some(tone) => dot(t, tone),
