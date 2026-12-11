@@ -20,3 +20,10 @@ The parent is [cyber 1.0](cyber-1.0.md). [The 1.0 plan](../plan-1.0.md) gives th
 *   [The Cyber mark](cyber-mark.md): the chip mark, the app icon, the page icon and where each is drawn.
 *   [The landing page](landing.md): the site's front page, renamed to Cyber and drawn in the app's console look.
 
+## Designs for 1.2
+
+[The 1.2 plan](../plan-1.2.md), the Poteto plan, gives the order. Its designs:
+
+*   [Guard rules that hold a correction](guard-rules.md): rules that match the command that runs, "without", one repository, and `ask` and `block` measured before they act.
+*   [Routes](routes.md): each drafted rule goes to a guard rule, a repository check or a line, and is replayed before it is shown.
+
