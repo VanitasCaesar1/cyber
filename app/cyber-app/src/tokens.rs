@@ -111,6 +111,23 @@ impl Tokens {
 }
 
 pub mod space {
+    pub const XS: f32 = 4.0;
+    pub const S: f32 = 8.0;
+    pub const M: f32 = 12.0;
+    pub const L: f32 = 16.0;
+    pub const XL: f32 = 24.0;
+    pub const PAGE: f32 = 20.0;
+
+    pub const ROW_COMPACT: f32 = 32.0;
+    pub const ROW_REGULAR: f32 = 44.0;
+    pub const ROW_TALL: f32 = 60.0;
+
+    pub const CONTROL: f32 = 32.0;
+    pub const CONTROL_PX: f32 = 12.0;
+    pub const CONTROL_COMPACT: f32 = 24.0;
+    pub const CONTROL_COMPACT_PX: f32 = 8.0;
+    pub const ICON_BUTTON: f32 = 32.0;
+
     pub const MARGIN: f32 = 20.0;
     pub const GAP: f32 = 14.0;
     pub const CORNER: f32 = 0.0;

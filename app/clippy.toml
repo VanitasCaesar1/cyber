@@ -24,4 +24,5 @@ disallowed-methods = [
     { path = "std::fs::File::options", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
     { path = "std::fs::OpenOptions::new", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
     { path = "std::os::unix::fs::symlink", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
+    { path = "std::process::Command::new", reason = "run.rs is the only place the app starts a process" },
 ]

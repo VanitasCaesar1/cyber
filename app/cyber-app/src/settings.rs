@@ -206,20 +206,7 @@ pub fn free_bytes(dir: &Path) -> Option<u64> {
     Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
 }
 
-pub fn bytes_text(bytes: u64) -> String {
-    const UNITS: [(&str, f64); 3] = [("GB", 1e9), ("MB", 1e6), ("KB", 1e3)];
-    for (unit, size) in UNITS {
-        if bytes as f64 >= size {
-            let n = bytes as f64 / size;
-            return if unit == "GB" {
-                format!("{n:.1} GB")
-            } else {
-                format!("{n:.0} {unit}")
-            };
-        }
-    }
-    format!("{bytes} B")
-}
+pub use crate::ui::rows::bytes_text;
 
 #[cfg(test)]
 mod tests {

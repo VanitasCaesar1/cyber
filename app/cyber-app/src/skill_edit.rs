@@ -103,12 +103,16 @@ pub fn set_label(plan: &SetPlan) -> Label {
         .then(")")
 }
 
-pub fn set_lead(plan: &SetPlan, shown_file: &str) -> String {
+pub fn set_lead(plan: &SetPlan) -> String {
+    format!("{}.", set_title(plan))
+}
+
+pub fn set_detail(plan: &SetPlan, shown_file: &str) -> String {
     let after = match plan.after {
         Some(v) => format!("sets skillOverrides.{} to \"{}\"", plan.name, word(v)),
         None => format!("removes skillOverrides.{}", plan.name),
     };
-    format!("{} {after} in {shown_file}.", set_title(plan))
+    format!("It {after} in {shown_file}.")
 }
 
 pub fn undo_title(plan: &UndoPlan) -> String {
@@ -214,6 +218,7 @@ impl State {
                     sheet: Sheet::SkillSet(plan),
                     problem: None,
                     refused: false,
+                    details: false,
                 });
             }
             Err(e) => self.skill_problem = Some(say(&e)),
@@ -232,6 +237,7 @@ impl State {
                     sheet: Sheet::SkillUndo(plan),
                     problem: None,
                     refused: false,
+                    details: false,
                 });
             }
             Err(e) => self.skill_problem = Some(say(&e)),
@@ -312,12 +318,20 @@ impl State {
     }
 
     fn push_skill_toast(&mut self, title: String, detail: String, undo_profile: Option<String>) {
-        self.push_toast(title, Some(detail), None);
-        if let Some(t) = self.toasts.last_mut() {
-            t.undo_skill = undo_profile;
-            if t.undo_skill.is_some() {
-                t.secs = crate::loadout_edit::TOAST_UNDO_SECS;
+        match undo_profile {
+            Some(profile) => {
+                let entry = crate::ui::toast::Undo {
+                    label: "the skill switch".to_owned(),
+                    before: String::new(),
+                    after: String::new(),
+                    read: std::sync::Arc::new(|_: &State| String::new()),
+                    apply: std::sync::Arc::new(move |s: &mut State, _: &str| {
+                        s.open_skill_undo_sheet(&profile);
+                    }),
+                };
+                self.toast(crate::ui::toast::Toast::undo(title, entry).detail(detail));
             }
+            None => self.toast(crate::ui::toast::Toast::info(title).detail(detail)),
         }
     }
 }

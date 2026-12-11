@@ -1,10 +1,12 @@
 use rune::{Color, Curve, Easing, El, LineCap, ScrollSpec, Shape, canvas_with, col, el, row, text};
 use rune_kit::Kit;
 
+use super::button::{Button, Tier, icon_button};
+pub use super::icons::{bell_glyph, search_glyph};
 use super::ty;
 use crate::tokens::{Tokens, motion, space};
 
-fn quick(e: El) -> El {
+pub(super) fn quick(e: El) -> El {
     let c = || Curve::tween(motion::PRESS, Easing::EASE_OUT);
     e.hover_motion(c(), c()).press_motion(c(), c())
 }
@@ -127,7 +129,6 @@ fn sentence_case(s: &str) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bracket {
     Outside,
-    Inside,
 }
 
 pub fn bracket_rects(w: f32, h: f32, edge: f32) -> [[f32; 4]; 8] {
@@ -147,12 +148,10 @@ pub fn bracket_rects(w: f32, h: f32, edge: f32) -> [[f32; 4]; 8] {
 
 pub fn brackets(t: &Tokens, placement: Bracket) -> El {
     let ink = t.text;
-    let (reach, edge) = match placement {
-        Bracket::Outside => (space::BRACKET_OFFSET + space::BRACKET_WEIGHT, 0.0),
-        Bracket::Inside => (0.0, space::BRACKET_OFFSET),
-    };
+    let Bracket::Outside = placement;
+    let reach = space::BRACKET_OFFSET + space::BRACKET_WEIGHT;
     canvas_with(move |[w, h], _| {
-        bracket_rects(w, h, edge)
+        bracket_rects(w, h, 0.0)
             .into_iter()
             .fold(Shape::new(), |s, r| s.rect(r, ink))
     })
@@ -203,7 +202,7 @@ pub fn count_pill(t: &Tokens, n: usize) -> El {
 }
 
 pub fn button(t: &Tokens, key: &str, label: impl Into<Label>, primary: bool) -> El {
-    button_in(t, key, label.into(), primary, true, false)
+    Button::new(t, key, label, tier_of(primary)).build()
 }
 
 pub fn button_enabled(
@@ -213,128 +212,45 @@ pub fn button_enabled(
     primary: bool,
     enabled: bool,
 ) -> El {
-    button_in(t, key, label.into(), primary, enabled, false)
+    Button::new(t, key, label, tier_of(primary))
+        .enabled(enabled)
+        .build()
 }
 
 pub fn button_out(t: &Tokens, key: &str, label: impl Into<Label>, primary: bool) -> El {
-    button_in(t, key, label.into(), primary, true, true)
+    Button::new(t, key, label, tier_of(primary)).out().build()
 }
 
-fn button_in(t: &Tokens, key: &str, label: Label, primary: bool, enabled: bool, out: bool) -> El {
-    let ink = match (enabled, primary) {
-        (false, _) => t.faint,
-        (true, true) => t.bright_ink,
-        (true, false) => t.text,
-    };
-    let mut shown = label.shown();
-    if out {
-        shown.push_str(" ↗");
-    }
-    let b = row()
-        .key(key.to_owned())
-        .role("button")
-        .label(label.name())
-        .hit()
-        .h(32.0)
-        .px(14.0)
-        .center()
-        .child(text(shown).font(ty::TITLE).color(ink).a11y_hidden());
-    if !enabled {
-        return focusable(b.disabled(true).border(1.0, t.edge), t);
-    }
-    let b = focusable(b, t);
-    let b = if primary {
-        b.fill(t.bright)
-            .border(1.0, t.bright)
-            .hover_fill(t.muted)
-            .press_fill(t.muted)
-            .hover_border(t.muted)
-            .press_border(t.bright)
+fn tier_of(primary: bool) -> Tier {
+    if primary {
+        Tier::Primary
     } else {
-        b.border(1.0, t.edge_strong)
-            .hover_fill(t.raised)
-            .press_fill(t.raised)
-            .press_border(t.text)
-    };
-    quick(b)
+        Tier::Secondary
+    }
 }
 
-pub fn rail_button(
-    t: &Tokens,
-    key: &str,
-    name: &str,
-    tip: &str,
-    glyph: El,
-    count: usize,
-    busy: bool,
-) -> El {
-    let mut b = row()
-        .key(key.to_owned())
-        .role("button")
-        .label(name.to_owned())
-        .help(tip.to_owned())
-        .hit()
-        .size(36.0, 36.0)
-        .center()
-        .border(1.0, t.edge_strong)
-        .hover_fill(t.raised)
-        .press_fill(t.raised)
-        .press_border(t.text)
-        .child(glyph.a11y_hidden());
-    if busy {
-        b = b.fill(t.raised).border(1.0, t.text);
-    }
+pub fn rail_button(t: &Tokens, key: &str, name: &str, tip: &str, glyph: El, count: usize) -> El {
+    let mut b = icon_button(t, key, name, tip, glyph);
     if count > 0 {
-        b = b.child(count_pill(t, count).absolute(22.0, -6.0));
+        let n = if count > 99 {
+            "99+".to_owned()
+        } else {
+            count.to_string()
+        };
+        b = b.child(
+            row()
+                .key("count")
+                .min_w(14.0)
+                .h(14.0)
+                .px(3.0)
+                .center()
+                .fill(t.bright)
+                .child(text(n).font(ty::PILL).color(t.bright_ink).a11y_hidden())
+                .label(format!("{count} waiting"))
+                .pin(None, Some(3.0), Some(3.0), None),
+        );
     }
-    quick(focusable(b, t))
-}
-
-pub fn search_glyph(t: &Tokens) -> El {
-    let ink = t.text;
-    canvas_with(move |[w, h], _| {
-        let s = w.min(h) / 24.0;
-        let (cx, cy, r) = (10.5 * s, 10.5 * s, 6.5 * s);
-        let ring: Vec<[f32; 2]> = (0..48)
-            .map(|i| {
-                let a = i as f32 / 48.0 * std::f32::consts::TAU;
-                [cx + r * a.cos(), cy + r * a.sin()]
-            })
-            .collect();
-        Shape::new()
-            .stroke_with(ring, true, 1.5, LineCap::Butt, ink)
-            .line(
-                [15.5 * s, 15.5 * s],
-                [20.0 * s, 20.0 * s],
-                1.5,
-                LineCap::Butt,
-                ink,
-            )
-    })
-    .size(18.0, 18.0)
-}
-
-pub fn bell_glyph(t: &Tokens) -> El {
-    let ink = t.text;
-    canvas_with(move |_, _| {
-        Shape::new()
-            .stroke_svg("M6 17V11a6 6 0 0 1 12 0v6", 1.5, LineCap::Butt, ink)
-            .stroke_svg("M4 17h16", 1.5, LineCap::Butt, ink)
-            .stroke_svg("M10 20.5a2 2 0 0 0 4 0", 1.5, LineCap::Butt, ink)
-            .view_box(24.0, 24.0)
-    })
-    .size(18.0, 18.0)
-}
-
-pub fn refresh_glyph(t: &Tokens) -> El {
-    let ink = t.text;
-    canvas_with(move |_, _| {
-        Shape::new()
-            .stroke_svg("M20 12a8 8 0 1 1-2.5-5.8", 1.5, LineCap::Butt, ink)
-            .stroke_svg("M20 4v5h-5", 1.5, LineCap::Butt, ink)
-            .view_box(24.0, 24.0)
-    })
-    .size(18.0, 18.0)
+    b
 }
 
 pub fn cyber_mark(t: &Tokens, size: f32) -> El {
@@ -656,11 +572,17 @@ pub struct Modal<'a> {
     width: f32,
     height: ModalHeight,
     body: El,
+    header: Option<El>,
     footer: Option<El>,
     focus_return: Option<String>,
+    at_top: bool,
+    no_body: bool,
+    person_only: bool,
 }
 
-pub const SCRIM_ALPHA: f32 = 0.60;
+pub const SCRIM_ALPHA: f32 = 0.78;
+
+pub const TOP_SHEET_Y: f32 = 96.0;
 
 impl<'a> Modal<'a> {
     pub fn new(key: &'a str, name: impl Into<String>, body: El) -> Modal<'a> {
@@ -671,9 +593,28 @@ impl<'a> Modal<'a> {
             width: 640.0,
             height: ModalHeight::Fit,
             body,
+            header: None,
             footer: None,
             focus_return: None,
+            at_top: false,
+            no_body: false,
+            person_only: false,
         }
+    }
+
+    pub fn header(mut self, header: El) -> Modal<'a> {
+        self.header = Some(header);
+        self
+    }
+
+    pub fn without_body(mut self) -> Modal<'a> {
+        self.no_body = true;
+        self
+    }
+
+    pub fn at_top(mut self) -> Modal<'a> {
+        self.at_top = true;
+        self
     }
 
     pub fn title(mut self, title: impl Into<Label>) -> Modal<'a> {
@@ -689,6 +630,20 @@ impl<'a> Modal<'a> {
     pub fn height(mut self, height: ModalHeight) -> Modal<'a> {
         self.height = height;
         self
+    }
+
+    pub fn person_only(mut self, cancel: El, confirm: Option<El>) -> Modal<'a> {
+        let mut footer = row().gap(space::S).child(cancel);
+        if let Some(confirm) = confirm {
+            footer = footer.child(confirm);
+        }
+        self.person_only = true;
+        self.footer = Some(footer);
+        self
+    }
+
+    pub fn is_person_only(&self) -> bool {
+        self.person_only
     }
 
     pub fn footer(mut self, footer: El) -> Modal<'a> {
@@ -721,7 +676,7 @@ impl<'a> Modal<'a> {
                         .center_y()
                         .child(
                             text(title.shown())
-                                .font(ty::TITLE)
+                                .font(ty::LABEL)
                                 .color(t.text)
                                 .truncate()
                                 .role("heading")
@@ -731,6 +686,12 @@ impl<'a> Modal<'a> {
                 )
                 .child(el().w_full().h(1.0).fill(t.edge).a11y_hidden());
         }
+        if let Some(header) = self.header {
+            card = card.child(header);
+            if !self.no_body {
+                card = card.child(el().w_full().h(1.0).fill(t.edge).a11y_hidden());
+            }
+        }
         let body = col()
             .key(format!("{}-body", self.key))
             .w_full()
@@ -738,10 +699,12 @@ impl<'a> Modal<'a> {
             .min_h(0.0)
             .scroll(ScrollSpec::default())
             .child(col().w_full().padding(16.0).child(self.body));
-        card = match self.height {
-            ModalHeight::Fit => card.child(body),
-            ModalHeight::Fixed(h) => card.h(h).child(body.grow(1.0)),
-        };
+        if !self.no_body {
+            card = match self.height {
+                ModalHeight::Fit => card.child(body),
+                ModalHeight::Fixed(h) => card.h(h).child(body.grow(1.0)),
+            };
+        }
         if let Some(footer) = self.footer {
             card = card
                 .child(el().w_full().h(1.0).fill(t.edge).a11y_hidden())
@@ -768,7 +731,11 @@ impl<'a> Modal<'a> {
             .open(true)
             .label(self.name.clone())
             .scrim(el().fill(t.canvas.alpha(SCRIM_ALPHA)))
-            .layer_box(col().padding(24.0).center())
+            .layer_box(if self.at_top {
+                col().padding(24.0).pt(TOP_SHEET_Y).items_center()
+            } else {
+                col().padding(24.0).center()
+            })
             .on_close(on_close);
         if let Some(trigger) = self.focus_return.clone() {
             dialog = dialog.focus_return(trigger);
@@ -860,13 +827,5 @@ mod tests {
         assert_eq!(rects[4][1] + rects[4][3], 100.0);
         assert_eq!(rects[6][0] + rects[6][2], 200.0);
         assert_eq!(rects[6][1] + rects[6][3], 100.0);
-    }
-
-    #[test]
-    fn inside_brackets_sit_four_points_in_from_every_edge() {
-        let rects = bracket_rects(200.0, 100.0, space::BRACKET_OFFSET);
-        assert_eq!(rects[0][..2], [4.0, 4.0]);
-        assert_eq!(rects[7][0] + rects[7][2], 196.0);
-        assert_eq!(rects[7][1] + rects[7][3], 96.0);
     }
 }

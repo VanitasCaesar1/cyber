@@ -1,0 +1,618 @@
+use std::time::Instant;
+
+use rune::{Color, El, LineCap, Shape, canvas_with, col, el, row, text};
+
+use super::error::{self, AppError, Level, Presentation, Tone};
+use super::icons::{self, Icon};
+use super::ty;
+use crate::tokens::{Tokens, motion, space};
+
+#[derive(Clone, Debug)]
+pub enum Loadable<T> {
+    Loading { since: Instant },
+    Ready(T),
+    Empty(EmptyKind),
+    Failed(AppError),
+    Stale(T, AppError),
+}
+
+impl<T> Loadable<T> {
+    pub fn loading() -> Loadable<T> {
+        Loadable::Loading {
+            since: Instant::now(),
+        }
+    }
+
+    pub fn data(&self) -> Option<&T> {
+        match self {
+            Loadable::Ready(d) | Loadable::Stale(d, _) => Some(d),
+            _ => None,
+        }
+    }
+
+    pub fn error(&self) -> Option<&AppError> {
+        match self {
+            Loadable::Failed(e) | Loadable::Stale(_, e) => Some(e),
+            _ => None,
+        }
+    }
+
+    pub fn skeleton_at(&self, now: Instant) -> bool {
+        match self {
+            Loadable::Loading { since } => {
+                now.saturating_duration_since(*since).as_secs_f32() >= motion::SKELETON_AFTER
+            }
+            _ => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmptyKind {
+    FirstUse,
+    Cleared,
+    NoResults,
+    Waiting,
+    NotAllowed,
+    NotHereYet,
+    Error(Level),
+}
+
+impl EmptyKind {
+    pub fn glyph(self) -> Option<Icon> {
+        match self {
+            EmptyKind::FirstUse => Some(Icon::Plus),
+            EmptyKind::Cleared => Some(Icon::Minus),
+            EmptyKind::NoResults => Some(Icon::Search),
+            EmptyKind::Waiting => Some(Icon::Bell),
+            EmptyKind::NotAllowed => Some(Icon::Close),
+            EmptyKind::NotHereYet => Some(Icon::Open),
+            EmptyKind::Error(_) => None,
+        }
+    }
+
+    pub fn is_error(self) -> bool {
+        matches!(self, EmptyKind::Error(_))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Preview {
+    Blocks,
+    Chips,
+    Rows(usize),
+    Results,
+    Sheet,
+}
+
+pub const TILT_DEGREES: f32 = 4.0;
+pub const PREVIEW_INK: f32 = 0.4;
+
+impl Preview {
+    pub fn row_count(self) -> usize {
+        match self {
+            Preview::Rows(n) => n.clamp(1, 5),
+            _ => 0,
+        }
+    }
+
+    pub fn size(self) -> (f32, f32) {
+        match self {
+            Preview::Blocks => (224.0, 84.0),
+            Preview::Chips => (200.0, 64.0),
+            Preview::Rows(_) => (210.0, self.row_count() as f32 * 36.0),
+            Preview::Results => (210.0, 3.0 * 40.0),
+            Preview::Sheet => (210.0, 128.0),
+        }
+    }
+}
+
+pub fn preview(t: &Tokens, which: Preview) -> El {
+    let (w, h) = which.size();
+    let body = match which {
+        Preview::Blocks => blocks(t),
+        Preview::Chips => chips(t),
+        Preview::Rows(_) => rows(t, which.row_count()),
+        Preview::Results => results(t),
+        Preview::Sheet => sheet(t),
+    };
+    body.size(w, h)
+        .opacity(PREVIEW_INK)
+        .rotate(TILT_DEGREES.to_radians())
+        .mask_fade_y(0.0, 0.5)
+        .a11y_hidden()
+}
+
+fn bar(c: Color, w: f32) -> El {
+    el().w(w).h(6.0).fill(c)
+}
+
+fn blocks(t: &Tokens) -> El {
+    let (faces, edge) = (t.block, t.edge_strong);
+    canvas_with(move |_, _| {
+        let mut s = Shape::new();
+        for (i, h) in [30.0_f32, 46.0, 22.0].into_iter().enumerate() {
+            let (x, base) = (i as f32 * 80.0, 52.0);
+            let top = base - h;
+            let (l, m, r) = (x, x + 32.0, x + 64.0);
+            let up = [[m, top], [r, top + 16.0], [m, top + 32.0], [l, top + 16.0]];
+            let left = [
+                [l, top + 16.0],
+                [m, top + 32.0],
+                [m, top + 32.0 + h],
+                [l, top + 16.0 + h],
+            ];
+            let right = [
+                [m, top + 32.0],
+                [r, top + 16.0],
+                [r, top + 16.0 + h],
+                [m, top + 32.0 + h],
+            ];
+            s = s
+                .fill(up, faces[0])
+                .fill(left, faces[1])
+                .fill(right, faces[2]);
+            s = s.stroke(up.to_vec(), 1.0, edge);
+        }
+        s
+    })
+}
+
+fn chips(t: &Tokens) -> El {
+    let (edge, die) = (t.edge_strong, t.muted);
+    canvas_with(move |_, _| {
+        let mut s = Shape::new();
+        for i in 0..3 {
+            let x = i as f32 * 72.0 + 4.0;
+            let socket = vec![[x, 6.0], [x + 52.0, 6.0], [x + 52.0, 58.0], [x, 58.0]];
+            s = s
+                .stroke_with(socket, true, 1.0, LineCap::Butt, edge)
+                .rect([x + 16.0, 22.0, 20.0, 20.0], die)
+                .rect([x + 24.0, 0.0, 4.0, 6.0], edge)
+                .rect([x + 24.0, 58.0, 4.0, 6.0], edge);
+        }
+        s
+    })
+}
+
+fn rows(t: &Tokens, n: usize) -> El {
+    let mut out = col().w_full();
+    for _ in 0..n {
+        out = out.child(
+            row()
+                .w_full()
+                .h(36.0)
+                .center_y()
+                .border_sides([0.0, 0.0, 1.0, 0.0], t.edge_strong)
+                .child(
+                    col()
+                        .gap(space::XS)
+                        .grow(1.0)
+                        .child(bar(t.muted, 90.0))
+                        .child(bar(t.edge_strong, 60.0)),
+                )
+                .child(el().size(36.0, 16.0).border(1.0, t.edge_strong)),
+        );
+    }
+    out
+}
+
+fn results(t: &Tokens) -> El {
+    let mut out = col().w_full();
+    for i in 0..3 {
+        let mut r = row()
+            .w_full()
+            .h(40.0)
+            .px(space::M)
+            .gap(space::M)
+            .center_y()
+            .child(el().size(14.0, 14.0).border(1.0, t.edge_strong))
+            .child(
+                col()
+                    .gap(space::XS)
+                    .child(bar(t.muted, 110.0 - i as f32 * 20.0))
+                    .child(bar(t.edge_strong, 130.0)),
+            );
+        if i == 0 {
+            r = r.fill(t.raised);
+        }
+        out = out.child(r);
+    }
+    out
+}
+
+fn sheet(t: &Tokens) -> El {
+    col()
+        .fill(t.frame)
+        .border(1.0, t.edge_strong)
+        .child(
+            row()
+                .w_full()
+                .h(28.0)
+                .px(space::M)
+                .center_y()
+                .child(bar(t.muted, 80.0)),
+        )
+        .child(el().w_full().h(1.0).fill(t.edge_strong))
+        .child(
+            col()
+                .padding(space::M)
+                .gap(space::S)
+                .child(bar(t.edge_strong, 160.0))
+                .child(bar(t.edge_strong, 130.0))
+                .child(bar(t.edge_strong, 150.0)),
+        )
+        .child(el().grow(1.0))
+        .child(
+            row()
+                .w_full()
+                .px(space::M)
+                .pb(space::M)
+                .gap(space::S)
+                .child(el().grow(1.0))
+                .child(el().size(52.0, 20.0).border(1.0, t.edge_strong))
+                .child(el().size(52.0, 20.0).fill(t.muted)),
+        )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockSize {
+    Full,
+    Compact,
+}
+
+pub fn headline_words(headline: &str) -> usize {
+    headline.split_whitespace().count()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn block(
+    t: &Tokens,
+    key: &str,
+    kind: EmptyKind,
+    picture: Option<Preview>,
+    headline: &str,
+    sentence: Option<&str>,
+    action: Option<El>,
+    size: BlockSize,
+) -> El {
+    block_marked(
+        t, key, kind, picture, headline, sentence, action, size, None,
+    )
+}
+
+pub fn error_block(
+    t: &Tokens,
+    key: &str,
+    p: &Presentation,
+    action: Option<El>,
+    size: BlockSize,
+) -> El {
+    block_marked(
+        t,
+        key,
+        EmptyKind::Error(p.level),
+        None,
+        &p.headline,
+        Some(&p.sentence),
+        action,
+        size,
+        Some(p.tone),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn block_marked(
+    t: &Tokens,
+    key: &str,
+    kind: EmptyKind,
+    picture: Option<Preview>,
+    headline: &str,
+    sentence: Option<&str>,
+    action: Option<El>,
+    size: BlockSize,
+    mark: Option<Tone>,
+) -> El {
+    let role = if kind.is_error() { "alert" } else { "group" };
+    let mut head = row().gap(space::S).center_y();
+    if let Some(tone) = mark {
+        head = head.child(dot(t, tone));
+    }
+    match size {
+        BlockSize::Compact => {
+            let words = match sentence {
+                Some(s) => format!("{headline}. {s}"),
+                None => headline.to_owned(),
+            };
+            let mut line = row()
+                .key(key.to_owned())
+                .role(role)
+                .label(words)
+                .w_full()
+                .gap(space::M)
+                .center_y()
+                .py(space::S);
+            if let Some(g) = kind.glyph() {
+                line = line.child(icons::icon(g, t.muted, 24.0));
+            }
+            line = line.child(
+                head.child(
+                    text(headline.to_owned())
+                        .font(ty::BODY)
+                        .color(t.muted)
+                        .a11y_hidden(),
+                ),
+            );
+            line = line.child(el().grow(1.0));
+            if let Some(a) = action {
+                line = line.child(a);
+            }
+            line
+        }
+        BlockSize::Full => {
+            let mut out = col()
+                .key(key.to_owned())
+                .role(role)
+                .label(match sentence {
+                    Some(s) => format!("{headline}. {s}"),
+                    None => headline.to_owned(),
+                })
+                .w_full()
+                .h_full()
+                .center()
+                .gap(space::L);
+            out = out.child(match picture {
+                Some(p) => {
+                    let (_, h) = p.size();
+                    col().h(h + space::XL).center().child(preview(t, p))
+                }
+                None => match kind.glyph() {
+                    Some(g) => icons::icon(g, t.muted, 32.0),
+                    None => el().h(0.0),
+                },
+            });
+            let mut words = col().items_center().px(space::L).gap(space::S).child(
+                head.child(
+                    text(headline.to_owned())
+                        .font(ty::LEAD)
+                        .color(t.text)
+                        .a11y_hidden(),
+                ),
+            );
+            if let Some(s) = sentence {
+                words = words.child(
+                    text(s.to_owned())
+                        .font(ty::BODY)
+                        .color(t.muted)
+                        .wrap()
+                        .max_w(360.0)
+                        .a11y_hidden(),
+                );
+            }
+            out = out.child(words);
+            if let Some(a) = action {
+                out = out.child(a);
+            }
+            out
+        }
+    }
+}
+
+pub fn notice(t: &Tokens, key: &str, tone: Tone, sentence: &str, action: Option<El>) -> El {
+    let mut r = row()
+        .key(key.to_owned())
+        .role(if tone == Tone::Bad { "alert" } else { "status" })
+        .label(sentence.to_owned())
+        .w_full()
+        .gap(space::M)
+        .px(space::L)
+        .py(space::S)
+        .center_y()
+        .fill(t.frame)
+        .border(1.0, t.edge)
+        .child(dot(t, tone))
+        .child(
+            text(sentence.to_owned())
+                .font(ty::BODY)
+                .color(t.text)
+                .wrap()
+                .grow(1.0)
+                .min_w(0.0)
+                .a11y_hidden(),
+        );
+    if let Some(a) = action {
+        r = r.child(a);
+    }
+    r
+}
+
+pub fn tone_color(t: &Tokens, tone: Tone) -> Color {
+    match tone {
+        Tone::Ok => t.ok,
+        Tone::Warn => t.warn,
+        Tone::Bad => t.bad,
+    }
+}
+
+pub fn dot(t: &Tokens, tone: Tone) -> El {
+    el().size(6.0, 6.0)
+        .radius(3.0)
+        .fill(tone_color(t, tone))
+        .a11y_hidden()
+}
+
+pub fn ring(t: &Tokens, tone: Tone, e: El) -> El {
+    e.border(space::FOCUS_WEIGHT, tone_color(t, tone))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    Blank,
+    Skeleton,
+    Ready,
+    Empty(EmptyKind),
+    Failed,
+    Stale,
+}
+
+pub fn stage<T>(l: &Loadable<T>, now: Instant) -> Stage {
+    match l {
+        Loadable::Loading { .. } if l.skeleton_at(now) => Stage::Skeleton,
+        Loadable::Loading { .. } => Stage::Blank,
+        Loadable::Ready(_) => Stage::Ready,
+        Loadable::Empty(k) => Stage::Empty(*k),
+        Loadable::Failed(_) => Stage::Failed,
+        Loadable::Stale(..) => Stage::Stale,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn view<T>(
+    t: &Tokens,
+    key: &str,
+    l: &Loadable<T>,
+    now: Instant,
+    skeleton: impl Fn() -> El,
+    empty: impl Fn(EmptyKind) -> El,
+    act: impl Fn(&Presentation) -> Option<El>,
+    ready: impl Fn(&T) -> El,
+) -> El {
+    match (stage(l, now), l) {
+        (Stage::Blank, _) => el().key(key.to_owned()).grow(1.0),
+        (Stage::Skeleton, _) => skeleton().key(key.to_owned()),
+        (Stage::Empty(k), _) => empty(k).key(key.to_owned()),
+        (_, Loadable::Failed(e)) => {
+            let p = error::presentation(e);
+            let action = act(&p);
+            error_block(t, key, &p, action, BlockSize::Full)
+        }
+        (_, Loadable::Stale(d, e)) => {
+            let p = error::presentation(e);
+            let action = act(&p);
+            col()
+                .key(key.to_owned())
+                .w_full()
+                .gap(space::L)
+                .child(notice(
+                    t,
+                    &format!("{key}/notice"),
+                    p.tone,
+                    &p.sentence,
+                    action,
+                ))
+                .child(ready(d))
+        }
+        (_, Loadable::Ready(d)) => ready(d).key(key.to_owned()),
+        _ => el().key(key.to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::error::ErrorCode;
+    use std::time::Duration;
+
+    #[test]
+    fn a_skeleton_shows_only_after_200_ms_of_loading() {
+        let l: Loadable<u8> = Loadable::loading();
+        let Loadable::Loading { since } = l else {
+            unreachable!()
+        };
+        assert!(!l.skeleton_at(since));
+        assert!(!l.skeleton_at(since + Duration::from_millis(199)));
+        assert!(l.skeleton_at(since + Duration::from_millis(200)));
+        assert!(!Loadable::Ready(1).skeleton_at(since + Duration::from_secs(9)));
+        assert!(!Loadable::<u8>::Empty(EmptyKind::Cleared).skeleton_at(since));
+    }
+
+    #[test]
+    fn stale_data_is_drawn_and_its_error_is_said() {
+        let e = AppError::new(ErrorCode::SearchFailed, "x");
+        let l = Loadable::Stale(7, e.clone());
+        assert_eq!(l.data(), Some(&7));
+        assert_eq!(l.error(), Some(&e));
+        let l: Loadable<u8> = Loadable::Failed(e.clone());
+        assert_eq!((l.data(), l.error()), (None, Some(&e)));
+        let l: Loadable<u8> = Loadable::Empty(EmptyKind::FirstUse);
+        assert_eq!((l.data(), l.error()), (None, None));
+        assert_eq!(Loadable::Ready(1).error(), None);
+    }
+
+    #[test]
+    fn every_kind_has_a_glyph_and_only_errors_are_errors() {
+        let kinds = [
+            EmptyKind::FirstUse,
+            EmptyKind::Cleared,
+            EmptyKind::NoResults,
+            EmptyKind::Waiting,
+            EmptyKind::NotAllowed,
+            EmptyKind::NotHereYet,
+            EmptyKind::Error(Level::Section),
+        ];
+        let errors = kinds.iter().filter(|k| k.is_error()).count();
+        assert_eq!(errors, 1);
+        assert_eq!(EmptyKind::Error(Level::Blocking).glyph(), None);
+        assert_eq!(EmptyKind::NoResults.glyph(), Some(Icon::Search));
+        for k in kinds.iter().filter(|k| !k.is_error()) {
+            assert!(k.glyph().is_some());
+        }
+    }
+
+    #[test]
+    fn each_loadable_draws_its_own_stage() {
+        let now = Instant::now();
+        let e = AppError::new(ErrorCode::SearchFailed, "x");
+        assert_eq!(
+            stage(&Loadable::<u8>::Loading { since: now }, now),
+            Stage::Blank
+        );
+        assert_eq!(
+            stage(
+                &Loadable::<u8>::Loading { since: now },
+                now + Duration::from_millis(250)
+            ),
+            Stage::Skeleton
+        );
+        assert_eq!(stage(&Loadable::Ready(1), now), Stage::Ready);
+        assert_eq!(
+            stage(&Loadable::<u8>::Empty(EmptyKind::Cleared), now),
+            Stage::Empty(EmptyKind::Cleared)
+        );
+        assert_eq!(
+            stage(&Loadable::<u8>::Failed(e.clone()), now),
+            Stage::Failed
+        );
+        assert_eq!(stage(&Loadable::Stale(1, e), now), Stage::Stale);
+    }
+
+    #[test]
+    fn state_colours_are_the_tokens_by_tone() {
+        for t in [Tokens::dark(), Tokens::light()] {
+            assert_eq!(tone_color(&t, Tone::Ok), t.ok);
+            assert_eq!(tone_color(&t, Tone::Warn), t.warn);
+            assert_eq!(tone_color(&t, Tone::Bad), t.bad);
+        }
+    }
+
+    #[test]
+    fn a_rows_preview_draws_one_to_five_rows() {
+        assert_eq!(Preview::Rows(0).row_count(), 1);
+        assert_eq!(Preview::Rows(3).row_count(), 3);
+        assert_eq!(Preview::Rows(40).row_count(), 5);
+        assert_eq!(Preview::Rows(3).size(), (210.0, 108.0));
+        assert_eq!(Preview::Blocks.row_count(), 0);
+    }
+
+    #[test]
+    fn a_preview_is_tilted_four_degrees_at_forty_percent() {
+        assert_eq!(TILT_DEGREES, 4.0);
+        assert_eq!(PREVIEW_INK, 0.4);
+    }
+
+    #[test]
+    fn headline_length_is_counted_in_words() {
+        assert_eq!(headline_words("Your repositories appear here"), 4);
+        assert_eq!(headline_words("Nothing waits here"), 3);
+    }
+}

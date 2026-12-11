@@ -1,10 +1,16 @@
+pub mod button;
 pub mod chip_mark;
 pub mod console;
 pub mod coverage;
 pub mod dotmatrix;
+pub mod error;
+pub mod icons;
 pub mod map;
 pub mod power;
+pub mod rows;
 pub mod skill_switch;
+pub mod state;
+pub mod toast;
 
 use rune::TextStyle;
 
@@ -14,7 +20,13 @@ pub mod ty {
     pub const ITEM: TextStyle = TextStyle::new(20.0, 600.0);
     pub const LEAD: TextStyle = TextStyle::new(15.0, 500.0);
     pub const BODY: TextStyle = TextStyle::new(13.0, 400.0);
-    pub const LABEL: TextStyle = TextStyle::new(11.5, 600.0);
+    pub const ROW: TextStyle = TextStyle::new(13.0, 500.0);
+    pub const FIELD: TextStyle = TextStyle::new(18.0, 400.0);
+    pub const STAT: TextStyle = TextStyle {
+        features: "'tnum' 1",
+        ..TextStyle::new(22.0, 500.0).mono()
+    };
+    pub const LABEL: TextStyle = TextStyle::new(11.0, 600.0);
     pub const TITLE: TextStyle = TextStyle {
         tracking: 0.66,
         ..TextStyle::new(11.0, 500.0).mono()

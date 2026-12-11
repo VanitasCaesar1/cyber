@@ -427,12 +427,24 @@ fn pressing_the_switch_opens_a_sheet_and_only_its_confirm_button_writes() {
         SETTINGS,
         "opening the sheet writes nothing"
     );
-    let lead = name_starting(&rt, "Turn off design for Claude Code (default) sets").unwrap();
     assert!(
-        lead.contains("sets skillOverrides.design to \"off\""),
-        "{lead}"
+        name_starting(&rt, "Turn off design for Claude Code (default).").is_some(),
+        "the sheet is one plain sentence"
     );
-    assert!(lead.contains(".claude/settings.json"), "{lead}");
+    assert!(
+        name_starting(&rt, "It sets skillOverrides").is_none(),
+        "the key and the file stay behind Details"
+    );
+    click(&mut rt, "chip-sheet/details");
+    let more = name_starting(&rt, "skillOverrides.design").unwrap_or_default();
+    assert!(more.contains("\"off\""), "{more}");
+    assert!(
+        name_starting(&rt, "It sets skillOverrides.design to \"off\" in")
+            .is_some_and(|l| l.contains(".claude/settings.json")),
+        "Details names the one key and the file"
+    );
+    click(&mut rt, "chip-sheet/cancel");
+    click(&mut rt, DESIGN_SWITCH);
     let shown = format!("{:?}", rt.accessibility_json());
     assert!(
         !shown.contains("secret-not-shown"),
@@ -445,13 +457,13 @@ fn pressing_the_switch_opens_a_sheet_and_only_its_confirm_button_writes() {
         ),
         "the sheet says only what is documented about sessions"
     );
-    assert!(has_name(&rt, "Turn skill off") && has_name(&rt, "Not now"));
+    assert!(has_name(&rt, "Turn skill off") && has_name(&rt, "Cancel"));
     rt.key(KeyEvent {
         key: Key::Enter,
         mods: Mods::default(),
     });
     frame(&mut rt);
-    assert!(rt.state.confirm.is_none(), "Return pressed Not now");
+    assert!(rt.state.confirm.is_none(), "Return pressed Cancel");
     assert_eq!(read(&w.settings()), SETTINGS);
     click(&mut rt, DESIGN_SWITCH);
     click(&mut rt, "chip-sheet/confirm");
