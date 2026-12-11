@@ -8,7 +8,7 @@
 //   brand/cyber-mark-light.svg   the mark in #0B0B0B, for light backgrounds
 //   brand/cyber-icon.svg         the page icon: the 16-pixel cut on graphite
 //   brand/cyber-mark-16.svg      the 16-pixel cut, currentColor
-//   brand/cyber-app-icon.svg     the macOS app icon, 1024 px, in 3D
+//   brand/cyber-app-icon.svg     the macOS app icon, 1024 px
 //   brand/icons/app-icon-16.svg  the app icon's flat 16 px drawing
 //   brand/icons/app-icon-32.svg  the app icon's flat 32 px drawing
 // The file names keep "cyber" where code includes them by path (rename.md,
@@ -98,112 +98,46 @@ function squircle(cx, cy, a, e = 5, steps = 240) {
 }
 const SQ = squircle(512, 512, 412);
 
-const DIE_GREEN = { t: "#79DC62", l: "#3F8F31", r: "#25581D" };
-
-function ground(uid, glow) {
-  return `<defs>
-<linearGradient id="bg${uid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#202020"/><stop offset=".55" stop-color="#0E0E0E"/><stop offset="1" stop-color="#060606"/></linearGradient>
-<radialGradient id="glow${uid}" cx="50%" cy="58%" r="45%"><stop offset="0" stop-color="#5FB346" stop-opacity="${glow}"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
-<clipPath id="clip${uid}"><path d="${SQ}"/></clipPath>
-<filter id="blur${uid}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="14"/></filter>
-<linearGradient id="top${uid}" gradientUnits="userSpaceOnUse" x1="0" y1="300" x2="0" y2="760"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#D4D4D4"/></linearGradient>
-</defs>
-<path d="${SQ}" transform="translate(0 14)" fill="#000" opacity=".55" filter="url(#blur${uid})"/>
-<path d="${SQ}" fill="url(#bg${uid})"/>`;
-}
-const rim = `<path d="${SQ}" fill="none" stroke="#FFFFFF" stroke-opacity=".12" stroke-width="3" transform="translate(512 512) scale(.996) translate(-512 -512)"/>`;
-
-// The chip in 3D: each part is a prism, tilted a little toward the viewer.
-const PARTS = (() => {
-  const p = [];
-  const body = [
-    [[24, 14], [54, 14], [54, 22], [18, 22], [18, 20]],
-    [[18, 22], [26, 22], [26, 42], [18, 42]],
-    [[18, 42], [54, 42], [54, 50], [24, 50], [18, 44]],
-  ];
-  for (const pts of body) p.push({ pts, top: 0, bottom: -7, kind: "body" });
-  p.push({ pts: [[34, 26], [44, 26], [44, 38], [32, 38], [32, 28]], top: 3.5, bottom: -7, kind: "die" });
-  for (const c of PIN_X) {
-    p.push({ pts: [[c - 2, 6], [c + 2, 6], [c + 2, 14], [c - 2, 14]], top: -3, bottom: -7, kind: "pin" });
-    p.push({ pts: [[c - 2, 50], [c + 2, 50], [c + 2, 58], [c - 2, 58]], top: -3, bottom: -7, kind: "pin" });
-  }
-  for (const c of PIN_Y) {
-    p.push({ pts: [[10, c - 2], [18, c - 2], [18, c + 2], [10, c + 2]], top: -3, bottom: -7, kind: "pin" });
-  }
-  return p;
-})();
-
-function inside([px, py], poly) {
-  let c = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i];
-    const [xj, yj] = poly[j];
-    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) c = !c;
-  }
-  return c;
-}
-
-function appIcon3d(uid) {
-  const s = 10.2;
-  const cx = 512 - 33 * s; // the mark's centre, nudged right for the tilt
-  const cy = 512 - 32 * s * 0.74 - 14;
-  const P = (x, y, z) => [cx + x * s - z * s * 0.3, cy + y * s * 0.74 - z * s * 0.66];
-  const pts = (a) => a.map(([x, y]) => `${n(x)},${n(y)}`).join(" ");
-  const colour = {
-    body: { t: `url(#top${uid})`, l: "#8F8F8F", r: "#3C3C3C" },
-    pin: { t: "#CFCFCF", l: "#7A7A7A", r: "#333333" },
-    die: DIE_GREEN,
-  };
-  const sides = [];
-  for (const part of PARTS) {
-    const a = part.pts;
-    for (let i = 0; i < a.length; i++) {
-      const A = a[i];
-      const B = a[(i + 1) % a.length];
-      let nx = B[1] - A[1];
-      let ny = -(B[0] - A[0]);
-      const len = Math.hypot(nx, ny);
-      nx /= len;
-      ny /= len;
-      const mid = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
-      if (inside([mid[0] + nx * 0.05, mid[1] + ny * 0.05], a)) {
-        nx = -nx;
-        ny = -ny;
-      }
-      if (!(ny > 0.5 || nx > 0.5)) continue; // only faces turned toward the viewer
-      const face = ny > 0.5 ? "l" : "r";
-      sides.push({
-        depth: mid[1] * 2 - mid[0] * 0.3 + (part.kind === "die" ? 1 : 0),
-        poly: [P(A[0], A[1], part.top), P(B[0], B[1], part.top), P(B[0], B[1], part.bottom), P(A[0], A[1], part.bottom)],
-        fill: colour[part.kind][face],
-      });
-    }
-  }
-  sides.sort((a, b) => a.depth - b.depth);
-  const tops = [...PARTS].sort((a, b) => a.top - b.top);
-  const shadow = PARTS.map((p) => `<polygon points="${pts(p.pts.map(([x, y]) => P(x + 1.5, y + 1.5, -7)))}"/>`).join("");
-  let grid = "";
-  for (let k = -40; k <= 110; k += 6) {
-    const [a, b, c, d] = [P(k, -40, -7), P(k, 110, -7), P(-40, k, -7), P(110, k, -7)];
-    grid += `<line x1="${n(a[0])}" y1="${n(a[1])}" x2="${n(b[0])}" y2="${n(b[1])}"/><line x1="${n(c[0])}" y1="${n(c[1])}" x2="${n(d[0])}" y2="${n(d[1])}"/>`;
-  }
+const DIE_GREEN = "#79DC62";
+function appIcon(uid) {
+  const s = 10.4;
+  const depth = 2.2;
+  const ox = n(512 - 32 * s);
+  const oy = n(512 - (32 + depth / 2) * s);
+  const steps = [1, 2, 3, 4, 5, 6].map((k) => n((depth * k) / 6));
+  const slab = (d, fill) => steps.map((dy) => `<path d="${d}" transform="translate(0 ${dy})" fill="${fill}"/>`).join("");
+  const lit = (d, fill, id, rim) =>
+    `<clipPath id="${id}${uid}"><path d="${d}"/></clipPath><path d="${d}" fill="${fill}"/><path d="${d}" fill="none" stroke="#FFFFFF" stroke-opacity="${rim}" stroke-width=".7" clip-path="url(#${id}${uid})"/>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Cyber">
-${ground(uid, 0.22)}
+<defs>
+<linearGradient id="bg${uid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#262626"/><stop offset=".5" stop-color="#111111"/><stop offset="1" stop-color="#070707"/></linearGradient>
+<radialGradient id="sheen${uid}" cx="50%" cy="0%" r="75%"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".09"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>
+<radialGradient id="ambient${uid}" cx="50%" cy="54%" r="42%"><stop offset="0" stop-color="#5FB346" stop-opacity=".16"/><stop offset="1" stop-color="#5FB346" stop-opacity="0"/></radialGradient>
+<clipPath id="clip${uid}"><path d="${SQ}"/></clipPath>
+<filter id="drop${uid}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="14"/></filter>
+<filter id="soft${uid}" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.6"/></filter>
+<filter id="halo${uid}" x="-150%" y="-150%" width="400%" height="400%"><feGaussianBlur stdDeviation="5"/></filter>
+<linearGradient id="face${uid}" gradientUnits="userSpaceOnUse" x1="0" y1="14" x2="0" y2="50"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#D2D2D2"/></linearGradient>
+<linearGradient id="pin${uid}" gradientUnits="userSpaceOnUse" x1="0" y1="6" x2="0" y2="58"><stop offset="0" stop-color="#C9C9C9"/><stop offset="1" stop-color="#A3A3A3"/></linearGradient>
+<linearGradient id="side${uid}" gradientUnits="userSpaceOnUse" x1="0" y1="6" x2="0" y2="61"><stop offset="0" stop-color="#7C7C7C"/><stop offset="1" stop-color="#424242"/></linearGradient>
+<linearGradient id="die${uid}" gradientUnits="userSpaceOnUse" x1="0" y1="26" x2="0" y2="38"><stop offset="0" stop-color="#9AEE80"/><stop offset="1" stop-color="#5FBF48"/></linearGradient>
+</defs>
+<path d="${SQ}" transform="translate(0 14)" fill="#000" opacity=".55" filter="url(#drop${uid})"/>
+<path d="${SQ}" fill="url(#bg${uid})"/>
 <g clip-path="url(#clip${uid})">
-<rect width="1024" height="1024" fill="url(#glow${uid})"/>
-<g stroke="#FFFFFF" stroke-opacity=".055" stroke-width="2">${grid}</g>
-<g fill="#000" opacity=".75" filter="url(#blur${uid})">${shadow}</g>
-${sides.map((f) => `<polygon points="${pts(f.poly)}" fill="${f.fill}"/>`).join("\n")}
-${tops
-  .map(
-    (p) =>
-      `<polygon points="${pts(p.pts.map(([x, y]) => P(x, y, p.top)))}" fill="${colour[p.kind].t}"${
-        p.kind === "pin" ? "" : ' stroke="#FFFFFF" stroke-opacity=".5" stroke-width="1.5"'
-      }/>`,
-  )
-  .join("\n")}
+<rect width="1024" height="1024" fill="url(#sheen${uid})"/>
+<rect width="1024" height="1024" fill="url(#ambient${uid})"/>
+<g transform="translate(${ox} ${oy}) scale(${s})">
+<path d="${MARK_D}" transform="translate(0 ${n(depth + 1.6)})" fill="#000" opacity=".8" filter="url(#soft${uid})"/>
+<path d="${DIE}" fill="#5FB346" opacity=".7" filter="url(#halo${uid})"/>
+${slab(`${BODY} ${PINS}`, `url(#side${uid})`)}
+${slab(DIE, "#2E6B25")}
+${lit(PINS, `url(#pin${uid})`, "pins", 0.22)}
+${lit(BODY, `url(#face${uid})`, "body", 0.55)}
+${lit(DIE, `url(#die${uid})`, "dief", 0.55)}
 </g>
-${rim}
+</g>
+<path d="${SQ}" fill="none" stroke="#FFFFFF" stroke-opacity=".12" stroke-width="3" transform="translate(512 512) scale(.996) translate(-512 -512)"/>
 </svg>`;
 }
 
@@ -216,8 +150,8 @@ function appIconFlat(px) {
   const r = vb * (3.5 / 16);
   const art =
     px <= 16
-      ? `<path d="${CUT}" fill="#F4F4F4"/><path d="M8 6h4v4h-4Z" fill="${DIE_GREEN.t}"/>`
-      : `<path d="${BODY} ${PINS}" fill="#F4F4F4"/><path d="${DIE}" fill="${DIE_GREEN.t}"/>`;
+      ? `<path d="${CUT}" fill="#F4F4F4"/><path d="M8 6h4v4h-4Z" fill="${DIE_GREEN}"/>`
+      : `<path d="${BODY} ${PINS}" fill="#F4F4F4"/><path d="${DIE}" fill="${DIE_GREEN}"/>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${vb} ${vb}" shape-rendering="crispEdges" role="img" aria-label="Cyber">
 <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#202020"/><stop offset="1" stop-color="#060606"/></linearGradient></defs>
 <rect width="${vb}" height="${vb}" rx="${r}" fill="url(#g)" shape-rendering="geometricPrecision"/>
@@ -233,7 +167,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   write("cyber-mark-light.svg", mark("#0B0B0B"));
   write("cyber-icon.svg", pageIcon);
   write("cyber-mark-16.svg", cut16("currentColor"));
-  write("cyber-app-icon.svg", appIcon3d("a"));
+  write("cyber-app-icon.svg", appIcon("a"));
   write("icons/app-icon-16.svg", appIconFlat(16));
   write("icons/app-icon-32.svg", appIconFlat(32));
 }
