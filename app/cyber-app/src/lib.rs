@@ -446,7 +446,7 @@ impl State {
     }
 
     pub fn ask_now(&mut self, query: &str) {
-        self.search.query.text = query.to_owned();
+        self.search.query = TextEdit::new(query);
         self.search.results = search::landed(search::search(&self.home, query));
         self.search.selected = 0;
         self.search.expanded = [false; 3];
@@ -884,7 +884,7 @@ pub fn spec() -> AppSpec<State> {
                 s.section = Section::Home;
                 s.load_now();
                 s.search.open = true;
-                s.search.query.text = "hook".to_owned();
+                s.search.query = TextEdit::new("hook");
                 s.search.results = Loadable::Loading {
                     since: Instant::now() - Duration::from_secs(1),
                 };
@@ -893,7 +893,7 @@ pub fn spec() -> AppSpec<State> {
                 s.section = Section::Home;
                 s.load_now();
                 s.search.open = true;
-                s.search.query.text = "hook".to_owned();
+                s.search.query = TextEdit::new("hook");
                 s.search.results = Loadable::Failed(ui::error::AppError::new(
                     ui::error::ErrorCode::SearchFailed,
                     "Sessions can't be searched: the index is locked",
@@ -973,7 +973,7 @@ pub fn spec() -> AppSpec<State> {
                 loadout_scene(s, "craft");
                 s.start_new_chip();
                 if let Some(n) = s.new_chip.as_mut() {
-                    n.name.text = "ci".to_owned();
+                    n.name = TextEdit::new("ci");
                 }
             }),
             ("settings", |s| {
