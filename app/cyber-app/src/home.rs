@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use rune::{
     Curve, Drag, Easing, El, Key, KeyEvent, MagnifyEvent, Phase, PointerEvent, ScrollSpec, Shape,
-    TextStyle, Tween, Tx, WheelEvent, canvas_with, canvas_with_live, col, el, row, text,
+    Tween, Tx, WheelEvent, canvas_with, canvas_with_live, col, el, row, text,
 };
 use rune_kit::Skeleton;
 
@@ -14,11 +14,11 @@ use crate::data::{Headline, MissRow, Need, NeedAction, Overview, Repository, Rul
 use crate::settings::AgentRow;
 use crate::tokens::{Tokens, motion, space};
 use crate::ui::button::{Button, Tier};
-use crate::ui::console::{self, Item, TabStyle, Ticks};
+use crate::ui::console::{self, Item, Meter, TabStyle};
 use crate::ui::coverage;
 use crate::ui::error::{Action, ActionKind};
 use crate::ui::map::{self, Block, Camera, Look, Rect};
-use crate::ui::{dotmatrix, icons, ty};
+use crate::ui::{icons, ty};
 
 pub const COPIED_FOR: f64 = 2.0;
 
@@ -891,6 +891,7 @@ const PLATE_PAD: f32 = 14.0;
 const PLATE_MAX: f32 = 240.0;
 const PLATE_OFFSET: f32 = 12.0;
 const PLATE_PX: f32 = 6.0;
+const PLATE_RADIUS: f32 = 4.0;
 
 fn hover_line(b: &Block) -> String {
     format!("{} sessions · {} got their memory", b.sessions, b.covered)
@@ -959,6 +960,8 @@ fn plate(t: &Tokens, b: &Block, at: [f32; 2], selected: bool, ring: bool, hovere
         .min_h(PLATE_H)
         .px(PLATE_PX)
         .center_y()
+        .radius(PLATE_RADIUS)
+        .continuous_corners()
         .fill(t.frame)
         .border(
             if ring { space::FOCUS_WEIGHT } else { 1.0 },
@@ -1069,6 +1072,8 @@ fn zoom_buttons(t: &Tokens) -> El {
                 .help(tip.to_owned())
                 .hit()
                 .size(map::ZOOM_BUTTON, map::ZOOM_BUTTON)
+                .radius(space::CORNER)
+                .continuous_corners()
                 .center()
                 .fill(t.frame)
                 .border(1.0, t.edge_strong)
@@ -1169,7 +1174,12 @@ fn repository_panel(t: &Tokens, s: &State, b: &Block, d: &Overview) -> (El, El) 
             .role("group")
             .label(format!("{name}: {n}"))
             .gap(space::XS)
-            .child(text(n.to_string()).font(STAT).color(t.text).a11y_hidden())
+            .child(
+                text(n.to_string())
+                    .font(ty::STAT)
+                    .color(t.text)
+                    .a11y_hidden(),
+            )
             .child(
                 text(unit.to_owned())
                     .font(ty::CAPTION)
@@ -1432,6 +1442,8 @@ fn learned_row(t: &Tokens, d: &Overview, r: &RuleRow) -> El {
             row.role("button")
                 .help("Open the note")
                 .hit()
+                .radius(space::CORNER)
+                .continuous_corners()
                 .hover_fill(t.raised)
                 .press_fill(t.edge)
                 .on_press(move |_: &mut State, tx: &mut Tx| {
@@ -1524,14 +1536,12 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, has_map:
             .label(format!("{p}% of sessions got their memory"))
             .gap(if compact { space::S } else { space::M })
             .center_y()
-            .child(if compact {
+            .child(
                 text(format!("{p}%"))
-                    .font(STAT)
+                    .font(if compact { ty::STAT } else { ty::HERO })
                     .color(t.bright)
-                    .a11y_hidden()
-            } else {
-                dotmatrix::dotmatrix(t, &format!("{p}%"), DOT, DOT_GAP, t.bright)
-            })
+                    .a11y_hidden(),
+            )
             .child(
                 text(words.to_owned())
                     .font(ty::BODY)
@@ -1651,7 +1661,7 @@ fn coverage_meter(t: &Tokens, d: &Overview, open: bool) -> El {
         .w_full()
         .gap(space::S)
         .center_y()
-        .children(number.map(|n| text(n).font(STAT).color(t.bright).a11y_hidden()))
+        .children(number.map(|n| text(n).font(ty::STAT).color(t.bright).a11y_hidden()))
         .child(
             text(words)
                 .font(ty::BODY)
@@ -1705,14 +1715,7 @@ const WINDOW: i64 = crate::data::WINDOW_DAYS;
 const METER_H: f32 = 18.0;
 const METER_CARD_H: f32 = 64.0;
 
-const DOT: f32 = 4.0;
-const DOT_GAP: f32 = 2.0;
 const FIELD_H: f32 = 96.0;
-
-const STAT: TextStyle = TextStyle {
-    features: "'tnum' 1",
-    ..TextStyle::new(22.0, 500.0).mono()
-};
 
 const CARD_H: f32 = 104.0;
 const CARD_GAP: f32 = 10.0;
@@ -1893,7 +1896,12 @@ fn week_cards(t: &Tokens, d: &Overview) -> Vec<El> {
             .label(format!("{name}: {n}"))
             .child(label(t, name).a11y_hidden())
             .child(el().grow(1.0))
-            .child(text(n.to_string()).font(STAT).color(t.text).a11y_hidden())
+            .child(
+                text(n.to_string())
+                    .font(ty::STAT)
+                    .color(t.text)
+                    .a11y_hidden(),
+            )
     };
     vec![
         count("week/kept-by-cyber", "Kept by Cyber", w.kept_by_cyber),
@@ -1905,7 +1913,7 @@ fn week_cards(t: &Tokens, d: &Overview) -> Vec<El> {
             .label("Repeats avoided: not measured yet")
             .child(label(t, "Repeats avoided").a11y_hidden())
             .child(el().grow(1.0))
-            .child(console::tick_meter(t, Ticks::of(0.0, 1.0)))
+            .child(console::meter(t, Meter::of(0.0, 1.0)))
             .child(
                 text("Not measured yet")
                     .font(ty::BODY)
@@ -1939,15 +1947,15 @@ fn start_block_cards(t: &Tokens, d: &Overview) -> Vec<El> {
             .role("group")
             .label(kb(b.bytes))
             .child(label(t, "Largest start block").a11y_hidden())
-            .child(text(kb(b.bytes)).font(STAT).color(t.text).a11y_hidden())
+            .child(text(kb(b.bytes)).font(ty::STAT).color(t.text).a11y_hidden())
             .child(el().grow(1.0))
             .child(
                 row()
                     .gap(CARD_GAP)
                     .center_y()
-                    .child(console::tick_meter(
+                    .child(console::meter(
                         t,
-                        Ticks::of(b.bytes as f64, b.budget as f64),
+                        Meter::of(b.bytes as f64, b.budget as f64),
                     ))
                     .child(
                         text(format!("of {}", kb(b.budget)))

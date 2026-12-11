@@ -502,6 +502,8 @@ pub fn details<A, B>(
                 .w_full()
                 .gap(space::S)
                 .padding(space::M)
+                .radius(space::CORNER)
+                .continuous_corners()
                 .fill(t.well)
                 .border(1.0, t.edge)
                 .child(

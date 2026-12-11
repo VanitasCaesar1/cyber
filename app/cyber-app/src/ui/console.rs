@@ -35,6 +35,14 @@ pub fn focusable(e: El, t: &Tokens) -> El {
         .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
 }
 
+pub fn rounded(e: El) -> El {
+    e.radius(space::CORNER).continuous_corners()
+}
+
+pub fn rounded_panel(e: El) -> El {
+    e.radius(space::CORNER_PANEL).continuous_corners()
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Label(Vec<(String, bool)>);
 
@@ -81,15 +89,17 @@ impl From<&String> for Label {
 }
 
 pub fn panel(t: &Tokens) -> El {
-    col()
-        .padding(space::L)
-        .gap(space::COZY)
-        .fill(t.frame)
-        .border(1.0, t.edge)
+    rounded_panel(
+        col()
+            .padding(space::L)
+            .gap(space::COZY)
+            .fill(t.frame)
+            .border(1.0, t.edge),
+    )
 }
 
 pub fn titled_panel(t: &Tokens, key: &str, title: &str, body: El) -> El {
-    col()
+    rounded_panel(col())
         .key(key.to_owned())
         .fill(t.frame)
         .border(1.0, t.edge)
@@ -106,7 +116,7 @@ pub fn titled_panel(t: &Tokens, key: &str, title: &str, body: El) -> El {
 }
 
 pub fn inset(t: &Tokens) -> El {
-    col()
+    rounded(col())
         .padding(space::M)
         .gap(space::SNUG)
         .fill(if t.dark { t.well } else { t.canvas })
@@ -167,6 +177,7 @@ pub fn count_pill(t: &Tokens, n: usize) -> El {
         .key("count")
         .min_w(space::COUNT_H)
         .h(space::COUNT_H)
+        .radius(space::COUNT_H / 2.0)
         .px(space::XS)
         .center()
         .fill(t.bright)
@@ -206,6 +217,7 @@ pub fn rail_button(t: &Tokens, key: &str, name: &str, tip: &str, glyph: El, coun
                 .key("count")
                 .min_w(space::COUNT_SMALL_H)
                 .h(space::COUNT_SMALL_H)
+                .radius(space::COUNT_SMALL_H / 2.0)
                 .px(space::KNOB_PX)
                 .center()
                 .fill(t.bright)
@@ -243,95 +255,104 @@ pub fn cyber_mark(t: &Tokens, size: f32) -> El {
     .a11y_hidden()
 }
 
-pub const TICKS: usize = 32;
-pub const TICK_W: f32 = 2.0;
-pub const TICK_GAP: f32 = 1.5;
-pub const TICK_H: f32 = 14.0;
-pub const CURSOR_H: f32 = TICK_H * 1.25;
+pub const METER_W: f32 = 110.0;
+pub const METER_H: f32 = 4.0;
+pub const MARK_H: f32 = 10.0;
+const MARK_W: f32 = 1.5;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Ticks {
-    pub lit: usize,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Meter {
+    pub share: f32,
     pub over: bool,
-    pub cursor: Option<usize>,
+    pub mark: Option<f32>,
 }
 
-impl Ticks {
-    pub fn of(value: f64, whole: f64) -> Ticks {
-        let none = Ticks {
-            lit: 0,
-            over: false,
-            cursor: None,
-        };
+impl Meter {
+    pub fn of(value: f64, whole: f64) -> Meter {
         if value.is_nan() || value <= 0.0 {
-            return none;
+            return Meter {
+                share: 0.0,
+                over: false,
+                mark: None,
+            };
         }
-        let n = TICKS as f64;
         if whole.is_nan() || whole <= 0.0 || value > whole {
             let at = if whole.is_nan() || whole <= 0.0 {
-                1
+                0.0
             } else {
-                (n * whole / value).round() as usize
+                (whole / value) as f32
             };
-            return Ticks {
-                lit: TICKS,
+            return Meter {
+                share: 1.0,
                 over: true,
-                cursor: Some(at.clamp(1, TICKS)),
+                mark: Some(at),
             };
         }
-        let lit = (n * value / whole).round() as usize;
-        Ticks {
-            lit: if value == whole {
-                TICKS
-            } else {
-                lit.clamp(1, TICKS - 1)
-            },
+        let share = if value == whole {
+            1.0
+        } else {
+            ((value / whole) as f32).clamp(Meter::least(), Meter::most())
+        };
+        Meter {
+            share,
             over: false,
-            cursor: None,
+            mark: None,
         }
     }
 
-    pub fn width() -> f32 {
-        TICKS as f32 * TICK_W + (TICKS - 1) as f32 * TICK_GAP
+    pub fn least() -> f32 {
+        METER_H / METER_W
+    }
+
+    pub fn most() -> f32 {
+        1.0 - METER_H / 2.0 / METER_W
     }
 }
 
-pub fn tick_meter(t: &Tokens, ticks: Ticks) -> El {
-    let (lit, unlit, ink) = (t.tick_lit, t.tick_unlit, t.text);
-    canvas_with(move |[_, h], _| {
-        let mut s = Shape::new();
-        for i in 0..TICKS {
-            let x = i as f32 * (TICK_W + TICK_GAP);
-            s = s.rect(
-                [x, (h - TICK_H) / 2.0, TICK_W, TICK_H],
-                if i < ticks.lit { lit } else { unlit },
-            );
-        }
-        if let Some(c) = ticks.cursor {
-            let x = (c - 1) as f32 * (TICK_W + TICK_GAP);
-            s = s.rect([x, (h - CURSOR_H) / 2.0, TICK_W, CURSOR_H], ink);
-        }
-        s
-    })
-    .size(Ticks::width(), CURSOR_H)
-    .a11y_hidden()
+pub fn meter(t: &Tokens, m: Meter) -> El {
+    let round = METER_H / 2.0;
+    let mut track = row()
+        .w(METER_W)
+        .h(METER_H)
+        .radius(round)
+        .fill(t.meter_track);
+    if m.share > 0.0 {
+        track = track.child(
+            el().w(m.share * METER_W)
+                .h_full()
+                .radius(round)
+                .fill(t.meter_fill),
+        );
+    }
+    let mut out = row().size(METER_W, MARK_H).center_y().child(track);
+    if let Some(at) = m.mark {
+        let x = (at * METER_W - MARK_W / 2.0).clamp(0.0, METER_W - MARK_W);
+        out = out.child(
+            el().key("meter/mark")
+                .pin(Some(x), Some(0.0), None, Some(0.0))
+                .w(MARK_W)
+                .radius(MARK_W / 2.0)
+                .fill(t.text),
+        );
+    }
+    out.a11y_hidden()
 }
 
-pub fn meter_row(t: &Tokens, key: &str, name: &str, number: &str, ticks: Ticks) -> El {
+pub fn meter_row(t: &Tokens, key: &str, name: &str, number: &str, m: Meter) -> El {
     let mut r = row()
         .key(key.to_owned())
         .role("group")
         .label(name.to_owned())
         .gap(space::COZY)
         .center_y()
-        .child(tick_meter(t, ticks))
+        .child(meter(t, m))
         .child(
             text(number.to_owned())
                 .font(ty::READING)
                 .color(t.text)
                 .a11y_hidden(),
         );
-    if ticks.over {
+    if m.over {
         r = r.child(super::state::dot(t, crate::data::Tone::Warn));
     }
     r
@@ -359,6 +380,9 @@ impl Item {
         self
     }
 }
+
+pub const SEGMENT_PAD: f32 = 2.0;
+pub const SEGMENT_CORNER: f32 = space::CORNER - SEGMENT_PAD;
 
 fn underline(t: &Tokens) -> El {
     el().key("underline")
@@ -389,7 +413,10 @@ pub fn tab_list<S: 'static>(
         .label(name.to_owned())
         .focus_group();
     if matches!(style, TabStyle::Segmented { .. }) {
-        list = list.border(space::HAIRLINE, t.edge_strong);
+        list = rounded(list)
+            .border(space::HAIRLINE, t.edge_strong)
+            .padding(SEGMENT_PAD)
+            .gap(SEGMENT_PAD);
     }
     for (i, it) in items.iter().enumerate() {
         let sel = i == chosen;
@@ -412,12 +439,12 @@ pub fn tab_list<S: 'static>(
         tab = match style {
             TabStyle::Bar { height } => tab.h(height).hover_fill(t.raised).press_border(t.text),
             TabStyle::Segmented { height } => {
-                let divider = if i == 0 { 0.0 } else { space::HAIRLINE };
                 let tab = tab
-                    .h(height)
+                    .h(height - 2.0 * SEGMENT_PAD)
                     .px(space::M)
-                    .press_fill(t.edge)
-                    .border_sides([0.0, 0.0, 0.0, divider], t.edge);
+                    .radius(SEGMENT_CORNER)
+                    .continuous_corners()
+                    .press_fill(t.edge);
                 if sel {
                     tab.fill(t.edge)
                 } else {
@@ -435,66 +462,66 @@ pub fn tab_list<S: 'static>(
 
 pub fn leading_bar(t: &Tokens) -> El {
     el().key("selected-bar")
-        .pin(Some(0.0), Some(0.0), None, Some(0.0))
+        .pin(Some(0.0), Some(space::CORNER), None, Some(space::CORNER))
         .w(space::FOCUS_WEIGHT)
+        .radius(space::FOCUS_WEIGHT / 2.0)
         .fill(t.text)
         .a11y_hidden()
 }
 
-pub const SWITCH_TRACK: (f32, f32) = (36.0, 20.0);
-pub const SWITCH_KNOB: f32 = 12.0;
+pub const SWITCH_TRACK: (f32, f32) = (34.0, 20.0);
+pub const SWITCH_KNOB: f32 = 16.0;
+const SWITCH_PAD: f32 = 2.0;
 
-pub fn square_switch(t: &Tokens, key: &str, label: &str, on: bool, enabled: bool) -> El {
+pub fn toggle(t: &Tokens, key: &str, label: &str, on: bool, enabled: bool) -> El {
     let (w, h) = SWITCH_TRACK;
     let (fill, knob, edge) = match (enabled, on) {
         (false, _) => (crate::tokens::CLEAR, t.faint, t.edge),
         (true, true) => (t.bright, t.bright_ink, t.bright),
-        (true, false) => (t.well, t.muted, t.edge_strong),
+        (true, false) => (t.edge, if t.dark { t.text } else { t.well }, t.edge_strong),
     };
-    let mut inner = row().w_full().h_full().center_y().px(space::KNOB_PX);
+    let knob_edge = if !t.dark && !on && enabled {
+        t.edge_strong
+    } else {
+        knob
+    };
+    let mut inner = row().w_full().h_full().center_y().px(SWITCH_PAD);
     if on {
         inner = inner.child(el().grow(1.0));
     }
     inner = inner.child(
         el().key(format!("{key}/knob"))
             .size(SWITCH_KNOB, SWITCH_KNOB)
-            .fill(knob),
+            .radius(SWITCH_KNOB / 2.0)
+            .fill(knob)
+            .border(space::HAIRLINE, knob_edge),
     );
     if !on {
         inner = inner.child(el().grow(1.0));
     }
-    let word_ink = match (enabled, on) {
-        (false, _) => t.faint,
-        (true, true) => t.text,
-        (true, false) => t.muted,
-    };
     let r = row()
         .key(key.to_owned())
         .role("switch")
         .label(label.to_owned())
         .checked(on)
         .hit()
-        .h(space::SWITCH_ROW)
+        .h(h)
+        .radius(h / 2.0)
         .gap(space::S)
         .center_y()
         .child(
             el().key(format!("{key}/track"))
                 .size(w, h)
+                .radius(h / 2.0)
                 .fill(fill)
                 .border(1.0, edge)
                 .child(inner)
-                .a11y_hidden(),
-        )
-        .child(
-            text(if on { "On" } else { "Off" })
-                .font(ty::TITLE)
-                .color(word_ink)
                 .a11y_hidden(),
         );
     if !enabled {
         return focusable(r.disabled(true), t);
     }
-    quick(focusable(r, t).hover_fill(t.raised).press_border(t.text))
+    quick(focusable(r, t).press_border(t.text))
 }
 
 pub fn skeleton_bar(t: &Tokens, kit: &Kit, w: f32, h: f32) -> El {
@@ -729,51 +756,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_meters_lit_count_is_the_share_rounded() {
-        assert_eq!(Ticks::of(0.0, 10.0).lit, 0);
-        assert_eq!(Ticks::of(5.0, 10.0).lit, 16);
-        assert_eq!(Ticks::of(23.0, 24.0).lit, 31);
-        assert_eq!(Ticks::of(1.0, 64.0).lit, 1);
-        assert_eq!(Ticks::of(3.0, 64.0).lit, 2);
-        assert_eq!(Ticks::of(5.0, 64.0).lit, 3);
+    fn a_meters_fill_is_its_share() {
+        assert_eq!(Meter::of(0.0, 10.0).share, 0.0);
+        assert_eq!(Meter::of(5.0, 10.0).share, 0.5);
+        assert_eq!(Meter::of(10.0, 10.0).share, 1.0);
     }
 
     #[test]
-    fn any_value_above_zero_lights_at_least_one_tick() {
+    fn any_value_above_zero_shows_at_least_a_round_dot() {
         for v in [0.000_1, 0.1, 1.0] {
-            assert_eq!(Ticks::of(v, 10_000.0).lit, 1, "{v}");
+            assert_eq!(Meter::of(v, 10_000.0).share, Meter::least(), "{v}");
         }
-        assert_eq!(Ticks::of(0.0, 10.0).lit, 0);
-        assert_eq!(Ticks::of(-3.0, 10.0).lit, 0);
-        assert_eq!(Ticks::of(f64::NAN, 10.0).lit, 0);
+        assert_eq!(Meter::of(-3.0, 10.0).share, 0.0);
+        assert_eq!(Meter::of(f64::NAN, 10.0).share, 0.0);
     }
 
     #[test]
-    fn a_value_below_its_whole_lights_at_most_31_and_at_the_whole_all_32() {
-        let t = Ticks::of(8999.0, 9000.0);
-        assert_eq!((t.lit, t.over, t.cursor), (31, false, None));
-        let t = Ticks::of(9000.0, 9000.0);
-        assert_eq!((t.lit, t.over, t.cursor), (32, false, None));
-        assert_eq!(Ticks::of(1.0, 1.000_000_1).lit, 31);
+    fn a_value_below_its_whole_stops_short_of_the_end() {
+        let m = Meter::of(8999.0, 9000.0);
+        assert_eq!((m.share, m.over, m.mark), (Meter::most(), false, None));
+        assert!(Meter::most() < 1.0);
     }
 
     #[test]
-    fn past_the_whole_the_scale_becomes_the_value_and_the_cursor_is_where_the_whole_falls() {
-        let t = Ticks::of(9120.0, 9000.0);
-        assert_eq!((t.lit, t.over, t.cursor), (32, true, Some(32)));
-        let t = Ticks::of(12_000.0, 9000.0);
-        assert_eq!((t.lit, t.over, t.cursor), (32, true, Some(24)));
-        let t = Ticks::of(18_000.0, 9000.0);
-        assert_eq!(t.cursor, Some(16));
-        let t = Ticks::of(1.0e9, 9000.0);
-        assert_eq!((t.lit, t.over, t.cursor), (32, true, Some(1)));
-    }
-
-    #[test]
-    fn a_meter_against_nothing_is_past_it_when_it_has_a_value() {
-        let t = Ticks::of(1.0, 0.0);
-        assert_eq!((t.lit, t.over, t.cursor), (32, true, Some(1)));
-        assert_eq!(Ticks::of(0.0, 0.0).lit, 0);
+    fn past_the_whole_the_bar_is_full_and_the_mark_is_where_the_whole_falls() {
+        let m = Meter::of(12_000.0, 9000.0);
+        assert_eq!((m.share, m.over, m.mark), (1.0, true, Some(0.75)));
+        assert_eq!(Meter::of(18_000.0, 9000.0).mark, Some(0.5));
+        let m = Meter::of(1.0, 0.0);
+        assert_eq!((m.share, m.over, m.mark), (1.0, true, Some(0.0)));
+        assert_eq!(Meter::of(0.0, 0.0).share, 0.0);
     }
 
     #[test]
@@ -784,11 +796,5 @@ mod tests {
         let l = Label::words("Missed 1 · ").then_verbatim("acme/web");
         assert_eq!(l.shown(), "Missed 1 · acme/web");
         assert_eq!(Label::from("Copy command").shown(), "Copy command");
-    }
-
-    #[test]
-    fn the_track_is_32_ticks_two_wide_with_one_and_a_half_gaps() {
-        assert_eq!(Ticks::width(), 110.5);
-        assert_eq!(CURSOR_H, 17.5);
     }
 }

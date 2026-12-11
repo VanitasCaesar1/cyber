@@ -305,7 +305,7 @@ fn naming_a_new_chip_clears_the_sockets_bar() {
 }
 
 #[test]
-fn each_socket_draws_its_size_against_the_cap_as_a_tick_meter_with_its_number() {
+fn each_socket_draws_its_size_against_the_cap_as_a_meter_with_its_number() {
     let tree = runtime(Some(filled()), true).accessibility_json();
     for (name, group) in [
         ("craft", "Size, 3 412 / 9 000 B"),
@@ -318,17 +318,21 @@ fn each_socket_draws_its_size_against_the_cap_as_a_tick_meter_with_its_number() 
 }
 
 #[test]
-fn a_chips_ticks_come_from_the_cap_with_the_past_the_cap_rule() {
+fn a_chips_meter_comes_from_the_cap_with_the_past_the_cap_rule() {
     use cyber_app::loadout::CAP_BYTES;
-    use cyber_app::ui::console::Ticks;
+    use cyber_app::ui::console::Meter;
     let cap = CAP_BYTES as f64;
-    assert_eq!(Ticks::of(3_412.0, cap).lit, 12);
-    assert_eq!(Ticks::of(8_990.0, cap).lit, 31);
-    assert_eq!(Ticks::of(0.0, cap).lit, 0);
-    let over = Ticks::of(9_001.0, cap);
-    assert_eq!((over.lit, over.over, over.cursor), (32, true, Some(32)));
-    let far = Ticks::of(12_000.0, cap);
-    assert_eq!((far.lit, far.over, far.cursor), (32, true, Some(24)));
+    let part = Meter::of(3_412.0, cap);
+    assert!((part.share - 3_412.0 / 9_000.0).abs() < 1e-6);
+    assert!(Meter::of(8_990.0, cap).share <= Meter::most());
+    assert!(Meter::of(8_990.0, cap).share < 1.0);
+    assert_eq!(Meter::of(1.0, cap).share, Meter::least());
+    assert_eq!(Meter::of(9_000.0, cap).share, 1.0);
+    assert_eq!(Meter::of(0.0, cap).share, 0.0);
+    let over = Meter::of(9_001.0, cap);
+    assert_eq!((over.share, over.over), (1.0, true));
+    let far = Meter::of(12_000.0, cap);
+    assert_eq!((far.share, far.over, far.mark), (1.0, true, Some(0.75)));
 }
 
 fn frame(rt: &mut Runtime<State>) {

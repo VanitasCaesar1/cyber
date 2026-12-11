@@ -37,6 +37,8 @@ fn boxed(t: &Tokens, block: El) -> El {
     col()
         .w_full()
         .py(space::L)
+        .radius(space::CORNER_PANEL)
+        .continuous_corners()
         .fill(crate::ui::rows::box_fill(t))
         .border(space::HAIRLINE, t.edge)
         .child(block)

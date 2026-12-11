@@ -3,6 +3,7 @@ use std::sync::Arc;
 use rune::{El, Tx, col, el, row, text};
 
 use super::button::Size;
+use super::console::{SEGMENT_CORNER, SEGMENT_PAD};
 use super::icons::{Icon, icon};
 use super::state;
 use super::ty;
@@ -14,6 +15,8 @@ pub fn chip_token(t: &Tokens, name: &str, letter: char, ring: Option<Tone>) -> E
     let square = row()
         .key(format!("mark/{name}"))
         .size(space::CONTROL_COMPACT, space::CONTROL_COMPACT)
+        .radius(space::CORNER)
+        .continuous_corners()
         .center()
         .a11y_hidden()
         .child(text(letter.to_string()).font(ty::ROW).color(t.text));
@@ -250,6 +253,8 @@ pub fn group(
         let mut boxed = col()
             .w_full()
             .px(space::M)
+            .radius(space::CORNER_PANEL)
+            .continuous_corners()
             .fill(box_fill(t))
             .border(space::HAIRLINE, t.edge);
         for (i, r) in rows.into_iter().enumerate() {
@@ -387,9 +392,10 @@ impl TableRow {
 pub fn segmented_width(labels: &[&str]) -> f32 {
     labels
         .iter()
-        .map(|l| l.chars().count() as f32 * 7.3 + 2.0 * space::M + space::HAIRLINE)
+        .map(|l| l.chars().count() as f32 * 7.3 + 2.0 * space::M + SEGMENT_PAD)
         .sum::<f32>()
-        + space::HAIRLINE
+        + SEGMENT_PAD
+        + 2.0 * space::HAIRLINE
 }
 
 pub fn segmented<S: 'static>(
@@ -404,11 +410,14 @@ pub fn segmented<S: 'static>(
         .role("radio-group")
         .label(label.to_owned())
         .focus_group()
+        .radius(space::CORNER)
+        .continuous_corners()
         .border(space::HAIRLINE, t.edge_strong)
+        .padding(SEGMENT_PAD)
+        .gap(SEGMENT_PAD)
         .center_y();
     for (i, (name, selected)) in options.iter().enumerate() {
         let pick = pick.clone();
-        let divider = if i == 0 { 0.0 } else { space::HAIRLINE };
         let mut one = row()
             .key(format!("{key}/{}", name.to_lowercase()))
             .role("radio-button")
@@ -416,10 +425,11 @@ pub fn segmented<S: 'static>(
             .a11y_selected(*selected)
             .focusable(true)
             .hit()
-            .h(space::CONTROL_COMPACT)
+            .h(space::CONTROL_COMPACT - 2.0 * SEGMENT_PAD)
             .px(space::M)
+            .radius(SEGMENT_CORNER)
+            .continuous_corners()
             .center()
-            .border_sides([0.0, 0.0, 0.0, divider], t.edge)
             .press_fill(t.edge)
             .child(
                 text((*name).to_owned())
@@ -463,6 +473,9 @@ pub fn table(
     let mut out = col()
         .key(key.to_owned())
         .w_full()
+        .radius(space::CORNER_PANEL)
+        .continuous_corners()
+        .clip_rounded(space::CORNER_PANEL)
         .fill(box_fill(t))
         .border(space::HAIRLINE, t.edge);
     let any_press = rows.iter().any(|r| r.on_press.is_some());
@@ -587,10 +600,13 @@ pub fn table(
             line = line.child(super::console::leading_bar(t));
         }
         if let Some(f) = r.on_press {
-            line = super::console::quick(super::console::focusable(
-                line.hit().hover_fill(t.raised).press_fill(t.edge),
-                t,
-            ))
+            line = super::console::quick(
+                line.hit()
+                    .hover_fill(t.raised)
+                    .press_fill(t.edge)
+                    .focusable(true)
+                    .focus_ring(space::FOCUS_WEIGHT, -2.0 * space::FOCUS_WEIGHT, t.text),
+            )
             .role("button")
             .label(words)
             .on_press(move |s: &mut State| f(s));

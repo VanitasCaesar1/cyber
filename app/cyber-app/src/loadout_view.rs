@@ -145,6 +145,8 @@ fn new_socket(t: &Tokens, naming: bool) -> El {
             .h(SOCKET_H)
             .center()
             .gap(space::S)
+            .radius(space::CORNER_PANEL)
+            .continuous_corners()
             .border(1.0, t.edge_strong)
             .border_dash(5.0, 4.0)
             .hover_fill(t.raised)
@@ -202,6 +204,8 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
             .h(SOCKET_H)
             .padding(space::L)
             .gap(space::S)
+            .radius(space::CORNER_PANEL)
+            .continuous_corners()
             .fill(if t.dark { t.well } else { t.canvas })
             .hover_fill(t.raised)
             .press_fill(t.edge)
@@ -241,7 +245,7 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
 }
 
 fn size_meter(t: &Tokens, c: &ChipRow) -> El {
-    let ticks = console::Ticks::of(c.bytes as f64, crate::loadout::CAP_BYTES as f64);
+    let m = console::Meter::of(c.bytes as f64, crate::loadout::CAP_BYTES as f64);
     row()
         .key(format!("loadout/socket/{}/meter", c.name))
         .role("group")
@@ -251,7 +255,7 @@ fn size_meter(t: &Tokens, c: &ChipRow) -> El {
         ))
         .gap(space::M)
         .center_y()
-        .child(console::tick_meter(t, ticks))
+        .child(console::meter(t, m))
         .child(
             text(format!("{} B", grouped(c.bytes)))
                 .font(ty::READING)
@@ -420,6 +424,8 @@ fn editor(t: &Tokens, s: &State, c: &ChipRow, ed: &Editor) -> El {
                 .w_full()
                 .gap(space::S)
                 .padding(space::M)
+                .radius(space::CORNER)
+                .continuous_corners()
                 .border(1.0, t.edge_strong)
                 .child(
                     text(format!(
@@ -466,6 +472,8 @@ fn editor(t: &Tokens, s: &State, c: &ChipRow, ed: &Editor) -> El {
             .grow(1.0)
             .min_h(120.0)
             .padding(space::M)
+            .radius(space::CORNER)
+            .continuous_corners()
             .border(1.0, t.edge)
             .fill(t.well)
             .focus_within_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
@@ -615,6 +623,8 @@ fn new_chip_form(t: &Tokens, new: &NewChip, rows: &[ChipRow]) -> El {
             col()
                 .w_full()
                 .padding(space::M)
+                .radius(space::CORNER)
+                .continuous_corners()
                 .border(1.0, t.edge)
                 .fill(t.well)
                 .focus_within_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
@@ -670,14 +680,14 @@ fn limit(
     } else {
         format!("{name}: {fraction}, {word}")
     };
-    let ticks = console::Ticks::of(used as f64, limit as f64);
+    let m = console::Meter::of(used as f64, limit as f64);
     let mut value = row()
         .key(key.to_owned())
         .role("group")
         .label(label)
         .gap(space::M)
         .center_y()
-        .child(console::tick_meter(t, ticks).a11y_hidden())
+        .child(console::meter(t, m).a11y_hidden())
         .child(text(fraction).font(ty::NUMBER).color(t.text).a11y_hidden());
     if let Some(tone) = tone {
         value = value.child(

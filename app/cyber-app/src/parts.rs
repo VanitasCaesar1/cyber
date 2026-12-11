@@ -137,6 +137,8 @@ fn state_cell(t: &Tokens, e: El) -> El {
     col()
         .w(space::PARTS_CELL.0)
         .h(space::PARTS_CELL.1)
+        .radius(space::CORNER_PANEL)
+        .continuous_corners()
         .fill(t.frame)
         .border(1.0, t.edge)
         .child(e)

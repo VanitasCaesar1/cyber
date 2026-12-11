@@ -127,7 +127,7 @@ pub fn preview(t: &Tokens, which: Preview) -> El {
 }
 
 fn bar(c: Color, w: f32) -> El {
-    el().w(w).h(space::BAR_H).fill(c)
+    el().w(w).h(space::BAR_H).radius(space::BAR_H / 2.0).fill(c)
 }
 
 fn blocks(t: &Tokens) -> El {
@@ -168,12 +168,14 @@ fn chips(t: &Tokens) -> El {
             .h_full()
             .padding(space::S)
             .gap(space::SNUG)
+            .radius(space::CORNER)
+            .continuous_corners()
             .fill(t.raised)
             .child(
                 row()
                     .gap(space::SNUG)
                     .center_y()
-                    .child(el().size(10.0, 10.0).border(1.0, t.edge_strong))
+                    .child(el().size(10.0, 10.0).radius(3.0).border(1.0, t.edge_strong))
                     .child(bar(t.muted, name)),
             )
             .child(el().grow(1.0))
@@ -206,7 +208,7 @@ fn rows(t: &Tokens, n: usize) -> El {
                         .child(bar(t.muted, 90.0))
                         .child(bar(t.edge_strong, 60.0)),
                 )
-                .child(el().size(36.0, 16.0).border(1.0, t.edge_strong)),
+                .child(el().size(28.0, 16.0).radius(8.0).border(1.0, t.edge_strong)),
         );
     }
     out
@@ -228,7 +230,7 @@ fn results(t: &Tokens) -> El {
                     .child(bar(t.edge_strong, 130.0)),
             );
         if i == 0 {
-            r = r.fill(t.raised);
+            r = r.radius(space::CORNER).continuous_corners().fill(t.raised);
         }
         out = out.child(r);
     }
@@ -237,6 +239,8 @@ fn results(t: &Tokens) -> El {
 
 fn sheet(t: &Tokens) -> El {
     col()
+        .radius(space::CORNER_PANEL)
+        .continuous_corners()
         .fill(t.frame)
         .border(1.0, t.edge_strong)
         .child(
@@ -264,8 +268,12 @@ fn sheet(t: &Tokens) -> El {
                 .pb(space::M)
                 .gap(space::S)
                 .child(el().grow(1.0))
-                .child(el().size(52.0, 20.0).border(1.0, t.edge_strong))
-                .child(el().size(52.0, 20.0).fill(t.muted)),
+                .child(
+                    el().size(52.0, 20.0)
+                        .radius(space::CORNER)
+                        .border(1.0, t.edge_strong),
+                )
+                .child(el().size(52.0, 20.0).radius(space::CORNER).fill(t.muted)),
         )
 }
 

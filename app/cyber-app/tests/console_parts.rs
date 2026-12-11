@@ -13,7 +13,7 @@ struct Toggle {
 
 fn toggle_view(s: &Toggle, cx: &mut Cx<Toggle>) -> El {
     let t = Tokens::for_appearance(cx.system_dark());
-    let mut sw = console::square_switch(&t, "sw", "Design for Claude Code", s.on, s.enabled);
+    let mut sw = console::toggle(&t, "sw", "Design for Claude Code", s.on, s.enabled);
     if s.enabled {
         sw = sw.on_press(|s: &mut Toggle| {
             s.pressed += 1;
@@ -65,7 +65,7 @@ fn has_state(n: &Value, state: &str) -> bool {
 }
 
 #[test]
-fn the_square_switch_toggles_when_pressed_and_says_so_in_its_state() {
+fn the_toggle_toggles_when_pressed_and_says_so_in_its_state() {
     for dark in [true, false] {
         let mut rt = toggle(false, true, dark);
         let tree = rt.accessibility_json();
@@ -86,7 +86,7 @@ fn the_square_switch_toggles_when_pressed_and_says_so_in_its_state() {
 }
 
 #[test]
-fn the_square_switch_presses_with_the_keyboard_and_takes_focus() {
+fn the_toggle_presses_with_the_keyboard_and_takes_focus() {
     let mut rt = toggle(false, true, true);
     rt.key(KeyEvent {
         key: Key::Tab,
@@ -116,12 +116,14 @@ fn a_switch_that_cannot_be_pressed_reads_disabled_and_does_nothing() {
 }
 
 #[test]
-fn the_square_switch_has_square_corners_and_no_round_knob() {
-    assert_eq!(console::SWITCH_TRACK, (36.0, 20.0));
+fn the_toggle_is_a_round_track_with_a_round_knob_and_no_word() {
+    assert_eq!(console::SWITCH_TRACK, (34.0, 20.0));
     assert!(console::SWITCH_KNOB < console::SWITCH_TRACK.1);
     let rt = toggle(true, true, true);
     assert!(rt.find("sw/track").is_some());
     assert!(rt.find("sw/knob").is_some());
+    let tree = rt.accessibility_json();
+    assert!(!tree.to_string().contains("\"On\""));
 }
 
 fn app(dark: bool) -> Runtime<State> {

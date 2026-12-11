@@ -264,6 +264,6 @@ fn each_kit_control_builds_in_both_appearances_under_the_console_kit() {
         assert!(has(&nodes(&tree), &["dialog"], "Confirm"), "dialog");
         let kit = cyber_app::tokens::Tokens::for_appearance(dark).kit();
         let r = kit.radius;
-        assert_eq!([r.xs, r.sm, r.md, r.lg, r.xl], [0.0; 5]);
+        assert_eq!([r.xs, r.sm, r.md, r.lg, r.xl], [6.0, 6.0, 6.0, 10.0, 10.0]);
     }
 }

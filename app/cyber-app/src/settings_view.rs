@@ -170,6 +170,8 @@ fn list(t: &Tokens, chosen: Pane) -> El {
             .h(space::TITLE_ROW)
             .px(space::M)
             .center_y()
+            .radius(space::CORNER)
+            .continuous_corners()
             .hover_fill(t.raised)
             .press_fill(t.edge)
             .child(
@@ -205,6 +207,8 @@ fn skeleton(t: &Tokens, show: bool) -> El {
         let mut boxed = col()
             .w_full()
             .px(space::M)
+            .radius(space::CORNER_PANEL)
+            .continuous_corners()
             .fill(crate::ui::rows::box_fill(t))
             .border(space::HAIRLINE, t.edge);
         for i in 0..3 {
@@ -387,6 +391,8 @@ pub(crate) fn input_box(t: &Tokens, width: f32, input: El) -> El {
         .h(space::CONTROL)
         .px(space::M)
         .center_y()
+        .radius(space::CORNER)
+        .continuous_corners()
         .fill(t.well)
         .border(space::HAIRLINE, t.edge_strong)
         .focus_within_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)

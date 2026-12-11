@@ -223,6 +223,8 @@ impl<'a> Button<'a> {
             .hit()
             .h(size.height())
             .px(size.padding())
+            .radius(space::CORNER)
+            .continuous_corners()
             .center();
         if self.flush && tier == Tier::Quiet {
             b = b.ml(-size.padding());
@@ -380,6 +382,8 @@ pub fn icon_button(t: &Tokens, key: &str, name: &str, tip: &str, glyph: El) -> E
         .help(tip.to_owned())
         .hit()
         .size(space::ICON_BUTTON, space::ICON_BUTTON)
+        .radius(space::CORNER)
+        .continuous_corners()
         .center()
         .hover_fill(t.raised)
         .press_fill(t.edge)
@@ -467,7 +471,7 @@ impl Switch {
 }
 
 pub fn switch(t: &Tokens, key: &str, label: &str, sw: &Switch, enabled: bool, still: bool) -> El {
-    let mut s = console::square_switch(t, key, label, sw.shown(), enabled);
+    let mut s = console::toggle(t, key, label, sw.shown(), enabled);
     if sw.running() {
         s = s.child(
             row()

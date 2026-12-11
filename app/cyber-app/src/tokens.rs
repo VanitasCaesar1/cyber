@@ -16,8 +16,8 @@ pub struct Tokens {
     pub text: Color,
     pub muted: Color,
     pub faint: Color,
-    pub tick_lit: Color,
-    pub tick_unlit: Color,
+    pub meter_fill: Color,
+    pub meter_track: Color,
     pub skeleton: Color,
     pub block: [Color; 3],
     pub bright: Color,
@@ -49,8 +49,8 @@ impl Tokens {
             text: c("#F4F4F4"),
             muted: c("#A0A0A0"),
             faint: c("#8A8A8A"),
-            tick_lit: c("#CFCFCF"),
-            tick_unlit: c("#333333"),
+            meter_fill: c("#CFCFCF"),
+            meter_track: c("#333333"),
             skeleton: c("#383838"),
             block: [c("#333333"), c("#222222"), c("#151515")],
             bright: c("#F4F4F4"),
@@ -72,8 +72,8 @@ impl Tokens {
             text: c("#0B0B0B"),
             muted: c("#4A4A4A"),
             faint: c("#5A5A5A"),
-            tick_lit: c("#2A2A2A"),
-            tick_unlit: c("#C9C9C9"),
+            meter_fill: c("#2A2A2A"),
+            meter_track: c("#C9C9C9"),
             skeleton: c("#BEBEBE"),
             block: [c("#FFFFFF"), c("#D4D4D4"), c("#C4C4C4")],
             bright: c("#0B0B0B"),
@@ -105,8 +105,8 @@ impl Tokens {
             xs: space::CORNER,
             sm: space::CORNER,
             md: space::CORNER,
-            lg: space::CORNER,
-            xl: space::CORNER,
+            lg: space::CORNER_PANEL,
+            xl: space::CORNER_PANEL,
         };
         kit
     }
@@ -160,7 +160,8 @@ pub mod space {
     pub const CONTROL_COMPACT_PX: f32 = 8.0;
     pub const ICON_BUTTON: f32 = 32.0;
 
-    pub const CORNER: f32 = 0.0;
+    pub const CORNER: f32 = 6.0;
+    pub const CORNER_PANEL: f32 = 10.0;
     pub const FOCUS_WEIGHT: f32 = 1.5;
     pub const FOCUS_OFFSET: f32 = 2.0;
     pub const RING_ROOM: f32 = FOCUS_WEIGHT + FOCUS_OFFSET;
@@ -234,7 +235,7 @@ mod tests {
                 ("edge strong", t.edge_strong),
                 ("muted", t.muted),
                 ("faint", t.faint),
-                ("tick unlit", t.tick_unlit),
+                ("meter track", t.meter_track),
                 ("skeleton", t.skeleton),
                 ("block left", t.block[1]),
                 ("block right", t.block[2]),
@@ -342,15 +343,15 @@ mod tests {
     }
 
     #[test]
-    fn bright_carries_its_ink_and_the_tick_meter_reads_on_its_panel() {
+    fn bright_carries_its_ink_and_the_meter_reads_on_its_panel() {
         for t in both() {
             let r = contrast(t.bright_ink, t.bright);
             assert!(r >= 4.5, "bright ink on bright in {} is {r:.2}:1", name(&t));
             for (surface, bg) in [("frame", t.frame), ("well", t.well)] {
-                let r = contrast(t.tick_lit, bg);
+                let r = contrast(t.meter_fill, bg);
                 assert!(
                     r >= 3.0,
-                    "tick lit on {surface} in {} is {r:.2}:1",
+                    "meter fill on {surface} in {} is {r:.2}:1",
                     name(&t)
                 );
             }

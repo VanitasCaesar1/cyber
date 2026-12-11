@@ -1,7 +1,6 @@
 pub mod button;
 pub mod console;
 pub mod coverage;
-pub mod dotmatrix;
 pub mod error;
 pub mod icons;
 pub mod map;
@@ -20,9 +19,13 @@ pub mod ty {
     pub const BODY: TextStyle = TextStyle::new(13.0, 400.0);
     pub const ROW: TextStyle = TextStyle::new(13.0, 500.0);
     pub const FIELD: TextStyle = TextStyle::new(18.0, 400.0);
+    pub const HERO: TextStyle = TextStyle {
+        features: "'tnum' 1",
+        ..TextStyle::new(28.0, 600.0)
+    };
     pub const STAT: TextStyle = TextStyle {
         features: "'tnum' 1",
-        ..TextStyle::new(22.0, 500.0).mono()
+        ..TextStyle::new(22.0, 600.0)
     };
     pub const TITLE: TextStyle = TextStyle::new(13.0, 500.0);
     pub const HEADING: TextStyle = TextStyle::new(13.0, 600.0);

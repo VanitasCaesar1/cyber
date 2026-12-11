@@ -275,6 +275,8 @@ fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
         .px(space::M)
         .justify_center()
         .gap(space::XS)
+        .radius(space::CORNER)
+        .continuous_corners()
         .hover_fill(t.raised)
         .press_fill(t.edge)
         .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)

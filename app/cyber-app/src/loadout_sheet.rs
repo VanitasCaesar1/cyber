@@ -226,6 +226,8 @@ fn key_block(t: &Tokens, lines: &str) -> El {
         .w_full()
         .gap(space::XS)
         .padding(space::M)
+        .radius(space::CORNER)
+        .continuous_corners()
         .border(1.0, t.edge)
         .fill(t.well);
     for (i, line) in lines.lines().enumerate() {
@@ -253,6 +255,8 @@ fn diff_block(t: &Tokens, diff: &str, plus: Mark) -> El {
         .w_full()
         .gap(0.0)
         .padding(space::M)
+        .radius(space::CORNER)
+        .continuous_corners()
         .border(1.0, t.edge)
         .fill(t.well);
     let marked = marked(diff, plus);

@@ -311,6 +311,8 @@ fn toast_view(t: &Tokens, e: &ToastEntry<View>, reduced: bool) -> El {
         .w(WIDTH)
         .padding(space::M)
         .gap(space::S)
+        .radius(space::CORNER_PANEL)
+        .continuous_corners()
         .fill(t.frame)
         .border(1.0, t.edge)
         .shadow(t.shadow.0, t.shadow.1, t.shadow.2)
