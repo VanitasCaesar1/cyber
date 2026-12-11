@@ -1875,7 +1875,7 @@ fn strip_block(
         t,
         key,
         kind,
-        None,
+        Some(crate::ui::state::Preview::Cards),
         headline,
         sentence,
         None,

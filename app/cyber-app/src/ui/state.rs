@@ -82,6 +82,7 @@ impl EmptyKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preview {
     Blocks,
+    Cards,
     Chips,
     Rows(usize),
     Results,
@@ -102,6 +103,7 @@ impl Preview {
     pub fn size(self) -> (f32, f32) {
         match self {
             Preview::Blocks => (224.0, 84.0),
+            Preview::Cards => (200.0, 64.0),
             Preview::Chips => (200.0, 64.0),
             Preview::Rows(_) => (210.0, self.row_count() as f32 * 36.0),
             Preview::Results => (210.0, 3.0 * 40.0),
@@ -114,6 +116,7 @@ pub fn preview(t: &Tokens, which: Preview) -> El {
     let (w, h) = which.size();
     let body = match which {
         Preview::Blocks => blocks(t),
+        Preview::Cards => cards(t),
         Preview::Chips => chips(t),
         Preview::Rows(_) => rows(t, which.row_count()),
         Preview::Results => results(t),
@@ -191,6 +194,28 @@ fn chips(t: &Tokens) -> El {
 }
 
 const CHIP_W: f32 = 61.0;
+
+fn cards(t: &Tokens) -> El {
+    let card = |label: f32, number: f32| {
+        col()
+            .w(CHIP_W)
+            .h_full()
+            .padding(space::S)
+            .radius(space::CORNER)
+            .continuous_corners()
+            .fill(t.raised)
+            .child(bar(t.muted, label))
+            .child(el().grow(1.0))
+            .child(el().w(number).h(space::M).radius(space::XS).fill(t.text))
+    };
+    row()
+        .w_full()
+        .h_full()
+        .gap(space::S)
+        .child(card(36.0, 14.0))
+        .child(card(28.0, 22.0))
+        .child(card(40.0, 10.0))
+}
 
 fn rows(t: &Tokens, n: usize) -> El {
     let mut out = col().w_full();
@@ -345,32 +370,40 @@ fn block_marked(
     }
     match size {
         BlockSize::Compact => {
-            let mut out = col()
-                .key(key.clone())
-                .role(role)
-                .label(match sentence {
-                    Some(s) => format!("{headline}. {s}"),
-                    None => headline.to_owned(),
-                })
-                .w_full()
-                .h_full()
-                .center()
-                .gap(space::XS)
-                .py(space::S)
-                .child(
-                    head.child(
-                        text(headline.to_owned())
-                            .font(ty::TITLE)
-                            .color(t.text)
-                            .a11y_hidden(),
-                    ),
-                );
+            let name = match sentence {
+                Some(s) => format!("{headline}. {s}"),
+                None => headline.to_owned(),
+            };
+            let mut out = match picture {
+                Some(_) => col().items_start().gap(space::XS).max_w(SENTENCE_W),
+                None => col()
+                    .key(key.clone())
+                    .role(role)
+                    .label(name.clone())
+                    .w_full()
+                    .h_full()
+                    .center()
+                    .gap(space::XS)
+                    .py(space::S),
+            }
+            .child(
+                head.child(
+                    text(headline.to_owned())
+                        .font(ty::TITLE)
+                        .color(t.text)
+                        .a11y_hidden(),
+                ),
+            );
             if let Some(s) = sentence {
                 out = out.child(
                     text(s.to_owned())
                         .font(ty::BODY)
                         .color(t.muted)
-                        .align(rune::Align::Center)
+                        .align(if picture.is_some() {
+                            rune::Align::Start
+                        } else {
+                            rune::Align::Center
+                        })
                         .wrap()
                         .max_w(SENTENCE_W)
                         .a11y_hidden(),
@@ -379,7 +412,19 @@ fn block_marked(
             if let Some(a) = action {
                 out = out.child(el().h(space::XS)).child(a);
             }
-            out
+            match picture {
+                Some(p) => row()
+                    .key(key.clone())
+                    .role(role)
+                    .label(name)
+                    .w_full()
+                    .h_full()
+                    .center()
+                    .gap(space::XL)
+                    .child(preview(t, p))
+                    .child(out),
+                None => out,
+            }
         }
         BlockSize::Full => {
             let mut out = col()
