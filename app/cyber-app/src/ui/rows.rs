@@ -4,9 +4,24 @@ use rune::{El, col, el, row, text};
 
 use super::button::Size;
 use super::icons::{Icon, icon};
+use super::state;
 use super::ty;
 use crate::State;
+use crate::data::Tone;
 use crate::tokens::{Tokens, space};
+
+pub fn chip_token(t: &Tokens, name: &str, letter: char, ring: Option<Tone>) -> El {
+    let square = row()
+        .key(format!("mark/{name}"))
+        .size(space::CONTROL_COMPACT, space::CONTROL_COMPACT)
+        .center()
+        .a11y_hidden()
+        .child(text(letter.to_string()).font(ty::ROW).color(t.text));
+    match ring {
+        Some(tone) => state::ring(t, tone, square),
+        None => square.border(1.0, t.edge_strong),
+    }
+}
 
 pub fn bytes_text(bytes: u64) -> String {
     const UNITS: [(&str, f64); 3] = [("GB", 1e9), ("MB", 1e6), ("KB", 1e3)];

@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use cyber_core::chips::{self, Listed, Problem, Unreadable};
+use cyber_core::config::Config;
 use cyber_core::hooks;
 
 use crate::data::Fix;
@@ -26,11 +27,22 @@ impl State {
         match self {
             State::Fits => "Fits".to_owned(),
             State::OverCap => "Over the cap".to_owned(),
-            State::Empty => "Empty".to_owned(),
+            State::Empty => "Unreadable: empty".to_owned(),
             State::Unreadable(why) => format!("Unreadable: {why}"),
             State::BadName => "Bad name".to_owned(),
             State::ChangedOnDisk => "Changed on disk".to_owned(),
             State::Unsaved => "Unsaved".to_owned(),
+        }
+    }
+
+    pub fn line(&self) -> Option<String> {
+        match self {
+            State::Fits | State::Unsaved => None,
+            State::OverCap => Some(format!(
+                "Over the {}-byte cap; sessions get none of it",
+                grouped(CAP_BYTES)
+            )),
+            other => Some(other.words()),
         }
     }
 
@@ -54,6 +66,7 @@ pub struct ChipRow {
     pub bytes: u64,
     pub state: State,
     pub path: PathBuf,
+    pub defaults: Vec<String>,
     pub can_open: bool,
 }
 
@@ -85,17 +98,7 @@ pub fn health(used: u64, limit: u64) -> Health {
     }
 }
 
-pub fn grouped(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(' ');
-        }
-        out.push(c);
-    }
-    out
-}
+pub use cyber_core::chips::grouped;
 
 pub fn socket_state(disk: &State, editor: Option<&Editor>) -> State {
     let dirty = editor.is_some_and(Editor::dirty);
@@ -120,6 +123,7 @@ pub fn board(data: &LoadoutData, editors: &[Editor]) -> Vec<ChipRow> {
             bytes: 0,
             state: State::Unsaved,
             path: data.folder.join(format!("{}.md", e.name)),
+            defaults: Vec::new(),
             can_open: false,
             name: e.name.clone(),
         });
@@ -142,13 +146,57 @@ pub fn load(home: &Path) -> LoadoutData {
             }),
         };
     };
-    let chips = rows(&listed, &folder);
+    let defaults = Config::load_quiet_in(home)
+        .map(|c| c.remember.chip_defaults)
+        .unwrap_or_default();
+    let mut chips = rows(&listed, &folder);
+    for row in &mut chips {
+        row.defaults = default_scopes(&defaults, &row.name);
+    }
     LoadoutData {
         folder,
         on: true,
         chips,
         create: None,
     }
+}
+
+pub fn default_scopes(entries: &[String], chip: &str) -> Vec<String> {
+    entries
+        .iter()
+        .filter(|e| chips::entry_problem(e).is_none())
+        .filter_map(|entry| {
+            let (scope, named) = entry.rsplit_once('=')?;
+            if chips::name(named.trim()).as_deref() != Some(chip) {
+                return None;
+            }
+            let scope = scope.trim();
+            Some(match scope.strip_prefix("profile:") {
+                Some(profile) => format!("profile {profile}"),
+                None => short_folder(scope.strip_prefix("project:").unwrap_or(scope)),
+            })
+        })
+        .collect()
+}
+
+fn short_folder(folder: &str) -> String {
+    let parts: Vec<&str> = folder
+        .split('/')
+        .filter(|p| !p.is_empty() && *p != "~")
+        .collect();
+    parts[parts.len().saturating_sub(2)..].join("/")
+}
+
+pub fn default_words(scopes: &[String]) -> Option<String> {
+    let shown: Vec<&str> = scopes.iter().take(2).map(String::as_str).collect();
+    if shown.is_empty() {
+        return None;
+    }
+    let mut out = format!("Default for {}", shown.join(", "));
+    if scopes.len() > 2 {
+        out.push_str(&format!(" and {} more", scopes.len() - 2));
+    }
+    Some(out)
 }
 
 pub fn rows(listed: &[Listed], folder: &Path) -> Vec<ChipRow> {
@@ -180,6 +228,7 @@ pub fn rows(listed: &[Listed], folder: &Path) -> Vec<ChipRow> {
                 bytes: l.bytes,
                 state,
                 path,
+                defaults: Vec::new(),
             }
         })
         .collect()
@@ -249,7 +298,7 @@ mod tests {
             words,
             [
                 "Over the cap",
-                "Empty",
+                "Unreadable: empty",
                 "Unreadable: not UTF-8 text",
                 "Unreadable: not a regular file",
                 "Bad name",

@@ -1,5 +1,4 @@
 pub mod button;
-pub mod chip_mark;
 pub mod console;
 pub mod coverage;
 pub mod dotmatrix;

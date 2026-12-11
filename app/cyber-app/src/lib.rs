@@ -77,6 +77,7 @@ pub struct State {
     pub editors: Vec<loadout_edit::Editor>,
     pub new_chip: Option<loadout_edit::NewChip>,
     pub confirm: Option<loadout_edit::Confirm>,
+    pub chips_loader: Latest<Result<PathBuf, loadout_edit::Failure>>,
     pub toasts: ui::toast::Toasts,
     pub clock: f64,
     pub runner: run::Runner,
@@ -113,6 +114,7 @@ impl Default for State {
             editors: Vec::new(),
             new_chip: None,
             confirm: None,
+            chips_loader: Latest::default(),
             toasts: ui::toast::Toasts::default(),
             clock: 0.0,
             runner: run::Runner::default(),
@@ -414,6 +416,7 @@ impl State {
         self.search.loader.set_waker(waker.clone());
         self.size_loader.set_waker(waker.clone());
         self.check_loader.set_waker(waker.clone());
+        self.chips_loader.set_waker(waker.clone());
         self.runner.set_waker(waker.clone());
         self.set_up_actions(&waker);
         self.reload();
@@ -458,6 +461,7 @@ impl State {
         changed |= self.toasts.tick(now);
         changed |= self.land_runs();
         changed |= self.land_actions();
+        changed |= self.land_turn_on();
         changed |= self.measure_size();
         changed |= self.check_claude();
         if matches!(self.data, Loadable::Loading { .. }) && !self.skeleton {
@@ -677,6 +681,19 @@ pub fn spec() -> AppSpec<State> {
                 };
             }),
             ("home-error", |s| failed_scene(s, Section::Home)),
+            ("loadout-loading", |s| {
+                s.section = Section::Loadout;
+                s.paused = true;
+                s.skeleton = true;
+                s.data = Loadable::Loading {
+                    since: Instant::now() - Duration::from_secs(1),
+                };
+            }),
+            ("loadout-empty", |s| {
+                s.person = loadout_edit::Person::present();
+                s.section = Section::Loadout;
+                s.load_now();
+            }),
             ("loadout-error", |s| failed_scene(s, Section::Loadout)),
             ("settings-error", |s| failed_scene(s, Section::Settings)),
             ("memory", |s| {
@@ -714,11 +731,13 @@ pub fn spec() -> AppSpec<State> {
             }),
             ("loadout-toast", |s| {
                 loadout_scene(s, "craft");
-                s.push_toast(
-                    "Saved craft".to_owned(),
-                    Some("Same as `cyber chip write craft --from <file>`.".to_owned()),
-                    Some("craft".to_owned()),
-                );
+                s.push_toast("Saved craft".to_owned(), None, Some("craft".to_owned()));
+            }),
+            ("loadout-sheet-on", |s| {
+                s.person = loadout_edit::Person::present();
+                s.section = Section::Loadout;
+                s.load_now();
+                s.open_turn_on_sheet();
             }),
             ("loadout-new", |s| {
                 loadout_scene(s, "craft");

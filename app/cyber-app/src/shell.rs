@@ -57,7 +57,12 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     layer.extend(crate::ui::toast::layer(
         &t,
         s,
-        crate::ui::toast::bottom_inset(s.section == Section::Home),
+        crate::ui::toast::bottom_inset(s.section == Section::Home)
+            + if s.section == Section::Loadout {
+                crate::loadout_view::toast_lift(s)
+            } else {
+                0.0
+            },
     ));
     let needs = s.overview().map_or(0, |d| d.needs().len());
     let window = col()

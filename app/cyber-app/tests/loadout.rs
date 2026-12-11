@@ -1,5 +1,8 @@
+#![allow(clippy::disallowed_methods)]
+
 use cyber_app::data::HomeData;
 use cyber_app::loadout::{ChipRow, LoadoutData, State as ChipState};
+use cyber_app::loadout_edit::Person;
 use cyber_app::shell::Section;
 use cyber_app::{State, view};
 use cyber_core::hooks::AgentDirs;
@@ -15,6 +18,7 @@ fn chip(name: &str, letter: char, heading: &str, bytes: u64, state: ChipState) -
         bytes,
         state,
         path: PathBuf::from(format!("/nonexistent-cyber-home/chips/{name}.md")),
+        defaults: Vec::new(),
         can_open: true,
     }
 }
@@ -68,6 +72,7 @@ fn runtime(loadout: Option<LoadoutData>, dark: bool) -> Runtime<State> {
         skeleton: paused,
         home: "/nonexistent-cyber-home".into(),
         dirs: AgentDirs::default(),
+        person: Person::present(),
         ..State::default()
     };
     let mut rt = Runtime::new(
@@ -124,7 +129,7 @@ fn each_chip_is_a_socket_that_reads_its_size_and_state_in_words() {
     assert!(named(&tree, "heading", "4 chips").is_some());
     assert!(named(&tree, "button", "craft: 3 412 / 9 000 B, Fits").is_some());
     assert!(named(&tree, "button", "architect: 9 001 / 9 000 B, Over the cap").is_some());
-    assert!(named(&tree, "button", "notes: 0 / 9 000 B, Empty").is_some());
+    assert!(named(&tree, "button", "notes: 0 / 9 000 B, Unreadable: empty").is_some());
 }
 
 #[test]
@@ -192,31 +197,33 @@ fn the_arrows_move_between_chips_and_stop_at_the_ends() {
 }
 
 #[test]
-fn no_chips_folder_keeps_the_frame_and_offers_the_command_that_makes_it() {
-    let mut data = LoadoutData::default();
-    data.folder = PathBuf::from("/nonexistent-cyber-home/chips");
-    data.create = Some(cyber_app::data::Fix {
-        label: "Create the chips folder".into(),
-        command: "mkdir /nonexistent-cyber-home/chips".into(),
-    });
+fn no_chips_folder_is_a_first_use_block_that_offers_to_turn_chips_on() {
+    let data = LoadoutData {
+        folder: PathBuf::from("/nonexistent-cyber-home/chips"),
+        ..LoadoutData::default()
+    };
     let mut rt = runtime(Some(data), false);
-    assert!(rt.find("loadout/empty").is_some());
+    assert!(rt.find("state/loadout/empty").is_some());
     let tree = rt.accessibility_json();
     assert!(
         named(&tree, "heading", "0 chips").is_some(),
         "the frame stays"
     );
-    assert!(named(&tree, "heading", "Split your instructions by work").is_some());
+    assert!(has_name(
+        &tree,
+        "Make your first chip. A chip holds the instructions for one kind of work; each session gets one."
+    ));
     assert!(
         !has_name(&tree, "craft"),
-        "the sample sockets are a picture, not chips"
+        "the preview is a picture, not chips"
     );
-    assert!(named(&tree, "button", "Copy: Create the chips folder").is_some());
-    rt.click("loadout/empty/copy");
+    assert!(named(&tree, "button", "Turn on chips").is_some());
+    assert!(named(&tree, "button", "New chip").is_none());
+    rt.click("loadout/empty/action");
     rt.frame(1.0 / 60.0);
-    assert_eq!(
-        rt.state.copied.as_ref().map(|c| c.0.as_str()),
-        Some("loadout/empty/copy")
+    assert!(
+        rt.state.confirm.is_some(),
+        "the button opens the person sheet"
     );
 }
 
@@ -229,19 +236,26 @@ fn an_empty_folder_offers_a_new_chip_and_nothing_is_created() {
     };
     let rt = runtime(Some(data), true);
     let tree = rt.accessibility_json();
+    assert!(rt.find("state/loadout/empty").is_some());
     assert!(
         named(&tree, "button", "New chip").is_some(),
         "desktop.md: with the folder and no chip, the action is New chip"
     );
-    assert!(named(&tree, "heading", "Split your instructions by work").is_some());
-    assert!(!has_name(&tree, "Copy: Create the chips folder"));
+    assert!(named(&tree, "button", "Turn on chips").is_none());
+    assert!(has_name(
+        &tree,
+        "Make your first chip. A chip holds the instructions for one kind of work; each session gets one."
+    ));
 }
 
 #[test]
 fn before_the_first_read_the_board_is_a_frame_with_no_numbers() {
     let rt = runtime(None, true);
     assert!(rt.find("loadout/loading").is_some());
-    assert!(rt.find("loadout/empty").is_none(), "loading is not empty");
+    assert!(
+        rt.find("state/loadout/empty").is_none(),
+        "loading is not empty"
+    );
 }
 
 #[test]
@@ -309,4 +323,544 @@ fn a_chips_ticks_come_from_the_cap_with_the_past_the_cap_rule() {
     assert_eq!((over.lit, over.over, over.cursor), (32, true, Some(32)));
     let far = Ticks::of(12_000.0, cap);
     assert_eq!((far.lit, far.over, far.cursor), (32, true, Some(24)));
+}
+
+fn frame(rt: &mut Runtime<State>) {
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+}
+
+fn click(rt: &mut Runtime<State>, key: &str) {
+    rt.click(key);
+    frame(rt);
+}
+
+fn on_home(home: &std::path::Path, person: Person) -> State {
+    let dirs = AgentDirs::default();
+    let data =
+        cyber_app::data::load(home, &dirs, time::macros::datetime!(2026-12-10 12:00 UTC)).unwrap();
+    let mut s = State {
+        section: Section::Loadout,
+        data: cyber_app::ui::state::Loadable::Ready(data),
+        home: home.to_path_buf(),
+        dirs,
+        person,
+        ..State::default()
+    };
+    s.sync_editors();
+    s
+}
+
+fn live(s: State) -> Runtime<State> {
+    let mut rt = Runtime::new(
+        s,
+        view,
+        (1100.0, 720.0),
+        Env {
+            system_dark: true,
+            scale: 2.0,
+        },
+    );
+    rt.on_key = cyber_app::spec().on_key;
+    rt.frame(0.0);
+    rt
+}
+
+fn description(tree: &Value, name: &str) -> Option<String> {
+    nodes(tree)
+        .into_iter()
+        .find(|n| n["role"] == "button" && n["name"] == name)
+        .and_then(|n| n["description"].as_str().map(str::to_owned))
+}
+
+fn is_disabled(tree: &Value, name: &str) -> bool {
+    nodes(tree).iter().any(|n| {
+        n["role"] == "button"
+            && n["name"] == name
+            && n["states"]
+                .as_array()
+                .is_some_and(|s| s.iter().any(|v| v == "disabled"))
+    })
+}
+
+fn is_focused(tree: &Value, name: &str) -> bool {
+    nodes(tree).iter().any(|n| {
+        n["name"] == name
+            && n["states"]
+                .as_array()
+                .is_some_and(|s| s.iter().any(|v| v == "focused"))
+    })
+}
+
+fn tree_of(rt: &Runtime<State>) -> Value {
+    rt.accessibility_json()
+}
+
+fn listing(dir: &std::path::Path) -> Vec<(PathBuf, bool, u64)> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let meta = std::fs::symlink_metadata(e.path()).unwrap();
+            out.push((
+                e.path(),
+                meta.is_dir(),
+                if meta.is_dir() { 0 } else { meta.len() },
+            ));
+            if meta.is_dir() {
+                stack.push(e.path());
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+fn wait_for_turn_on(rt: &mut Runtime<State>) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !rt.state.land_turn_on() {
+        assert!(std::time::Instant::now() < until, "turning on never landed");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    frame(rt);
+}
+
+fn home_without_chips() -> (tempfile::TempDir, PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("config.toml"), "transcript_roots = []\n").unwrap();
+    (tmp, home)
+}
+
+#[test]
+fn only_the_confirm_handlers_build_person_confirmed() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut builders = Vec::new();
+    for entry in std::fs::read_dir(&src).unwrap() {
+        let path = entry.unwrap().path();
+        if !path.extension().is_some_and(|e| e == "rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let code = text.split("#[cfg(test)]").next().unwrap_or("");
+        let lines: Vec<&str> = code.lines().collect();
+        for (i, line) in lines.iter().enumerate() {
+            if !line.contains(concat!("PersonConfirmed::", "sheet("))
+                || line.trim_start().starts_with("//")
+            {
+                continue;
+            }
+            let handler = lines[..i]
+                .iter()
+                .rev()
+                .find_map(|l| {
+                    l.trim_start()
+                        .strip_prefix("pub fn ")
+                        .or_else(|| l.trim_start().strip_prefix("fn "))
+                })
+                .map(|l| l.split('(').next().unwrap().to_owned())
+                .unwrap_or_default();
+            builders.push((
+                path.file_name().unwrap().to_string_lossy().into_owned(),
+                handler,
+            ));
+        }
+    }
+    builders.sort();
+    assert_eq!(
+        builders,
+        [
+            ("loadout_edit.rs".to_owned(), "confirm_save".to_owned()),
+            ("loadout_edit.rs".to_owned(), "confirm_turn_on".to_owned()),
+            ("loadout_edit.rs".to_owned(), "confirm_undo".to_owned()),
+            ("skill_edit.rs".to_owned(), "confirm_set".to_owned()),
+            ("skill_edit.rs".to_owned(), "confirm_undo".to_owned()),
+        ]
+    );
+    let edit = std::fs::read_to_string(src.join("loadout_edit.rs")).unwrap();
+    let code = edit.split("#[cfg(test)]").next().unwrap_or("");
+    assert_eq!(code.matches("chips::turn_on(").count(), 1);
+    assert_eq!(code.matches("confirm_turn_on(&home, &person)").count(), 1);
+    for other in ["loadout_view.rs", "loadout_sheet.rs"] {
+        let text = std::fs::read_to_string(src.join(other)).unwrap();
+        assert!(!text.contains("PersonConfirmed"), "{other}");
+        assert!(!text.contains("chips::turn_on("), "{other}");
+    }
+}
+
+#[test]
+fn turn_on_chips_opens_a_sheet_that_writes_nothing_and_only_its_confirm_makes_the_folder() {
+    let (tmp, home) = home_without_chips();
+    let mut rt = live(on_home(&home, Person::present()));
+    let before = listing(tmp.path());
+    click(&mut rt, "loadout/empty/action");
+    assert!(rt.state.confirm.is_some());
+    let tree = tree_of(&rt);
+    assert!(named(&tree, "dialog", "Turn on chips").is_some() || has_name(&tree, "Turn on chips"));
+    assert!(has_name(
+        &tree,
+        "New sessions can start with a chip you make here, and agents can ask for one by name."
+    ));
+    assert!(named(&tree, "button", "Cancel").is_some());
+    assert!(named(&tree, "button", "Turn on chips").is_some());
+    assert_eq!(
+        listing(tmp.path()),
+        before,
+        "opening the sheet writes nothing"
+    );
+
+    click(&mut rt, "chip-sheet/confirm");
+    wait_for_turn_on(&mut rt);
+    let after = listing(tmp.path());
+    let added: Vec<_> = after.iter().filter(|e| !before.contains(e)).collect();
+    assert_eq!(
+        added,
+        [&(home.join("chips"), true, 0)],
+        "the folder, and nothing else"
+    );
+    assert!(
+        before.iter().all(|e| after.contains(e)),
+        "nothing was changed or removed"
+    );
+    assert!(rt.state.confirm.is_none(), "the sheet closes");
+    assert!(has_name(&tree_of(&rt), "Chips are on"));
+    assert!(
+        named(&tree_of(&rt), "button", "New chip").is_some(),
+        "chips are on and none is made"
+    );
+}
+
+#[test]
+fn return_does_not_turn_chips_on() {
+    let (tmp, home) = home_without_chips();
+    let mut rt = live(on_home(&home, Person::present()));
+    click(&mut rt, "loadout/empty/action");
+    let tree = tree_of(&rt);
+    assert!(is_focused(&tree, "Cancel"), "the sheet focuses Cancel");
+    let before = listing(tmp.path());
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    frame(&mut rt);
+    assert!(rt.state.confirm.is_none(), "Return pressed Cancel");
+    assert!(!rt.state.chips_loader.is_pending());
+    assert_eq!(listing(tmp.path()), before);
+    assert!(!home.join("chips").exists());
+}
+
+#[test]
+fn turning_chips_on_needs_a_person() {
+    for person in [
+        Person {
+            agent: Some(("CLAUDECODE", "Claude Code")),
+            headless: false,
+        },
+        Person {
+            agent: None,
+            headless: true,
+        },
+    ] {
+        let (_tmp, home) = home_without_chips();
+        let mut rt = live(on_home(&home, person));
+        let tree = tree_of(&rt);
+        assert!(is_disabled(&tree, "Turn on chips"), "{person:?}");
+        let why = description(&tree, "Turn on chips").unwrap();
+        assert_eq!(Some(why), person.why_not_to("Turning on chips"));
+        click(&mut rt, "loadout/empty/action");
+        assert!(rt.state.confirm.is_none(), "no sheet opens: {person:?}");
+        rt.state.confirm = Some(cyber_app::loadout_edit::Confirm {
+            sheet: cyber_app::loadout_edit::Sheet::TurnOn(cyber_app::loadout_edit::plan_turn_on(
+                &home,
+            )),
+            problem: None,
+            refused: false,
+            details: false,
+        });
+        rt.state.confirm_turn_on();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(
+            !home.join("chips").exists(),
+            "no proof, no folder: {person:?}"
+        );
+    }
+}
+
+#[test]
+fn a_save_over_a_chip_over_the_cap_has_a_destructive_confirm_apart_on_the_left() {
+    let long: String = "x\n".repeat(4_560);
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(home.join("chips")).unwrap();
+    std::fs::write(home.join("chips/architect.md"), &long).unwrap();
+    std::fs::write(home.join("chips/craft.md"), "# Craft\n").unwrap();
+    let mut rt = live(on_home(&home, Person::present()));
+
+    rt.state.editor_mut("architect").unwrap().edit.text = "x\n".repeat(4_365);
+    rt.state.chip = Some("architect".to_owned());
+    frame(&mut rt);
+    click(&mut rt, "loadout/editor/save");
+    let tree = tree_of(&rt);
+    assert!(has_name(
+        &tree,
+        "architect goes from 9 120 to 8 730 bytes of 9 000, 195 lines changed, and this save can't be undone, because the chip on disk is over the cap."
+    ));
+    let (confirm, cancel) = (
+        rt.find("chip-sheet/confirm").unwrap(),
+        rt.find("chip-sheet/cancel").unwrap(),
+    );
+    assert!(confirm.0 < cancel.0, "Destructive sits apart on the left");
+    assert!(is_focused(&tree, "Cancel"));
+    click(&mut rt, "chip-sheet/cancel");
+
+    rt.state.chip = Some("craft".to_owned());
+    rt.state.ensure_editor();
+    rt.state
+        .editor_mut("craft")
+        .unwrap()
+        .edit
+        .text
+        .push_str("more\n");
+    frame(&mut rt);
+    click(&mut rt, "loadout/editor/save");
+    let (confirm, cancel) = (
+        rt.find("chip-sheet/confirm").unwrap(),
+        rt.find("chip-sheet/cancel").unwrap(),
+    );
+    assert!(
+        cancel.0 < confirm.0,
+        "an undoable save keeps the usual order"
+    );
+}
+
+#[test]
+fn the_over_cap_save_plan_is_the_one_that_cannot_be_undone() {
+    let long: String = "x\n".repeat(4_560);
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(home.join("chips")).unwrap();
+    std::fs::write(home.join("chips/architect.md"), &long).unwrap();
+    std::fs::write(home.join("chips/craft.md"), "# Craft\n").unwrap();
+    let mut s = on_home(&home, Person::present());
+    s.editor_mut("architect").unwrap().edit.text = "x\n".repeat(4_365);
+    let over = cyber_app::loadout_edit::plan_save(s.editor("architect").unwrap()).unwrap();
+    assert!(over.cannot_undo.is_some());
+    s.chip = Some("craft".to_owned());
+    s.ensure_editor();
+    s.editor_mut("craft").unwrap().edit.text.push_str("more\n");
+    let fine = cyber_app::loadout_edit::plan_save(s.editor("craft").unwrap()).unwrap();
+    assert_eq!(fine.cannot_undo, None);
+}
+
+#[test]
+fn a_diff_marks_added_and_removed_lines_and_the_undo_diff_marks_restored_text_as_restored() {
+    use cyber_app::loadout_sheet::{Mark, marked};
+    let diff = "--- craft (on disk)\n+++ craft (your text)\n@@ -1,2 +1,2 @@\n # Craft\n-old line\n+new line\n";
+    let lines = marked(diff, Mark::Added);
+    assert_eq!(
+        lines,
+        [
+            (Mark::Hunk, "Line 1".to_owned()),
+            (Mark::Context, "# Craft".to_owned()),
+            (Mark::Removed, "old line".to_owned()),
+            (Mark::Added, "new line".to_owned()),
+        ]
+    );
+    let undone = marked(diff, Mark::Restored);
+    assert!(!undone.iter().any(|(m, _)| *m == Mark::Added));
+    assert_eq!(
+        undone.last(),
+        Some(&(Mark::Restored, "new line".to_owned()))
+    );
+    let tricky = marked("+++ not a header\n-x\n", Mark::Added);
+    assert_eq!(tricky[0], (Mark::Added, "++ not a header".to_owned()));
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(home.join("chips")).unwrap();
+    std::fs::write(home.join("chips/craft.md"), "# Craft\nold line\n").unwrap();
+    let mut rt = live(on_home(&home, Person::present()));
+    rt.state.editor_mut("craft").unwrap().edit.text = "# Craft\nnew line\n".to_owned();
+    frame(&mut rt);
+    click(&mut rt, "loadout/editor/save");
+    let tree = tree_of(&rt);
+    assert!(has_name(&tree, "Added: new line"));
+    assert!(has_name(&tree, "Removed: old line"));
+    click(&mut rt, "chip-sheet/confirm");
+    click(&mut rt, "loadout/editor/undo");
+    let tree = tree_of(&rt);
+    assert!(
+        has_name(&tree, "Restored: old line"),
+        "the text that comes back"
+    );
+    assert!(has_name(&tree, "Removed: new line"), "the text that goes");
+    assert!(
+        !nodes(&tree)
+            .iter()
+            .any(|n| n["name"].as_str().is_some_and(|s| s.starts_with("Added: "))),
+        "no restored line is marked as added"
+    );
+}
+
+#[test]
+fn every_disabled_button_says_why_in_one_sentence() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(home.join("chips")).unwrap();
+    std::fs::write(home.join("chips/craft.md"), "# Craft\n").unwrap();
+    let mut rt = live(on_home(&home, Person::present()));
+    let tree = tree_of(&rt);
+    assert_eq!(
+        description(&tree, "Save chip").as_deref(),
+        Some("Nothing changed")
+    );
+    assert_eq!(
+        description(&tree, "Undo save").as_deref(),
+        Some("No save to undo")
+    );
+
+    rt.state
+        .editor_mut("craft")
+        .unwrap()
+        .edit
+        .text
+        .push_str("more\n");
+    frame(&mut rt);
+    click(&mut rt, "loadout/editor/save");
+    click(&mut rt, "chip-sheet/confirm");
+    rt.state
+        .editor_mut("craft")
+        .unwrap()
+        .edit
+        .text
+        .push_str("again\n");
+    frame(&mut rt);
+    let tree = tree_of(&rt);
+    assert_eq!(
+        description(&tree, "Undo save").as_deref(),
+        Some("Edited since the last save; undo would lose that edit")
+    );
+
+    rt.state.editor_mut("craft").unwrap().edit.text = "x".repeat(9_001);
+    frame(&mut rt);
+    let tree = tree_of(&rt);
+    assert_eq!(
+        description(&tree, "Save chip").as_deref(),
+        Some("Over the cap by 1 B. Cut some text to save.")
+    );
+
+    rt.state.editor_mut("craft").unwrap().edit.text = " \n".to_owned();
+    frame(&mut rt);
+    assert_eq!(
+        description(&tree_of(&rt), "Save chip").as_deref(),
+        Some("A chip can't be empty.")
+    );
+
+    click(&mut rt, "loadout/new");
+    rt.state.new_chip.as_mut().unwrap().name.text = "Bad_Name".to_owned();
+    frame(&mut rt);
+    let why = description(&tree_of(&rt), "Start chip").unwrap();
+    assert!(why.starts_with("Lower case letters"), "{why}");
+
+    for button in nodes(&tree_of(&rt)).into_iter().filter(|n| {
+        n["role"] == "button"
+            && n["states"]
+                .as_array()
+                .is_some_and(|s| s.iter().any(|v| v == "disabled"))
+    }) {
+        let said = button["description"].as_str().unwrap_or_default();
+        assert!(!said.is_empty(), "a disabled button says why: {button}");
+        assert!(said.matches(". ").count() == 0, "one sentence: {said}");
+    }
+}
+
+#[test]
+fn one_mark_per_chip_by_its_state_and_a_default_says_where() {
+    use cyber_app::loadout::{default_scopes, default_words};
+    let entries = [
+        "profile:work=craft".to_owned(),
+        "project:~/code/acme/api=craft".to_owned(),
+        "project:/Users/x/a/b/c=ops".to_owned(),
+        "bogus".to_owned(),
+    ];
+    assert_eq!(
+        default_scopes(&entries, "craft"),
+        ["profile work", "acme/api"]
+    );
+    assert_eq!(default_scopes(&entries, "ops"), ["b/c"]);
+    assert_eq!(
+        default_words(&["acme/api".to_owned()]).as_deref(),
+        Some("Default for acme/api")
+    );
+    assert_eq!(default_words(&[]), None);
+
+    use cyber_app::data::Tone;
+    use cyber_app::loadout_view::{mark_of, words_of};
+    let mut craft = chip("craft", 'C', "Craft", 3_412, ChipState::Fits);
+    assert_eq!(mark_of(&craft.state), None);
+    assert_eq!(words_of(&craft, &craft.state), "Craft");
+    craft.defaults = vec!["acme/api".to_owned()];
+    assert_eq!(mark_of(&craft.state), None);
+    assert_eq!(words_of(&craft, &craft.state), "Default for acme/api");
+    let over = chip("architect", 'A', "Architect", 9_001, ChipState::OverCap);
+    assert_eq!(mark_of(&over.state), Some(Tone::Bad));
+    assert_eq!(
+        words_of(&over, &over.state),
+        "Over the 9 000-byte cap; sessions get none of it"
+    );
+    let bad = chip("ci_2", 'C', "CI", 10, ChipState::BadName);
+    assert_eq!(mark_of(&bad.state), Some(Tone::Bad));
+    assert_eq!(words_of(&bad, &bad.state), "Bad name");
+    let unreadable = chip("x", 'X', "", 4, ChipState::Unreadable("not UTF-8 text"));
+    assert_eq!(mark_of(&unreadable.state), Some(Tone::Bad));
+    assert_eq!(
+        words_of(&unreadable, &unreadable.state),
+        "Unreadable: not UTF-8 text"
+    );
+    assert_eq!(mark_of(&ChipState::ChangedOnDisk), Some(Tone::Warn));
+    assert_eq!(mark_of(&ChipState::Unsaved), None);
+}
+
+fn bounds_of(tree: &Value, key: &str) -> [f64; 4] {
+    let n = nodes(tree)
+        .into_iter()
+        .find(|n| n["key"] == key)
+        .unwrap_or_else(|| panic!("no element keyed {key}"));
+    let b = n["bounds"].as_array().unwrap();
+    [0, 1, 2, 3].map(|i| b[i].as_f64().unwrap())
+}
+
+fn overlap(a: [f64; 4], b: [f64; 4]) -> bool {
+    a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+}
+
+#[test]
+fn the_toast_sits_above_save_chip_and_undo_save() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(home.join("chips")).unwrap();
+    std::fs::write(home.join("chips/craft.md"), "# Craft\nUI work.\n").unwrap();
+    let build = cyber_app::spec()
+        .scenes
+        .iter()
+        .find(|(name, _)| *name == "loadout-toast")
+        .map(|(_, build)| *build)
+        .unwrap();
+    let mut state = State {
+        home: home.clone(),
+        dirs: AgentDirs::default(),
+        ..State::default()
+    };
+    build(&mut state);
+    let mut rt = live(state);
+    rt.settle_all();
+    frame(&mut rt);
+    let tree = tree_of(&rt);
+    let toast = bounds_of(&tree, "toast/1/live");
+    for key in ["loadout/editor/save", "loadout/editor/undo"] {
+        let button = bounds_of(&tree, key);
+        assert!(!overlap(toast, button), "{key}: {button:?} under {toast:?}");
+        assert!(toast[1] + toast[3] <= button[1], "{key} is below the toast");
+    }
 }

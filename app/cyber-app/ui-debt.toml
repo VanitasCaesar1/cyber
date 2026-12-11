@@ -24,19 +24,7 @@ spacing-literal = 35
 state-token = 8
 
 ["src/lib.rs"]
-scene-coverage = 4
-
-["src/loadout.rs"]
-banned-copy = 1
-
-["src/loadout_sheet.rs"]
-spacing-literal = 7
-state-token = 1
-
-["src/loadout_view.rs"]
-colour-literal = 2
-spacing-literal = 32
-state-token = 11
+scene-coverage = 2
 
 ["src/parts.rs"]
 spacing-literal = 4

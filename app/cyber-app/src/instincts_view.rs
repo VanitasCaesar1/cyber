@@ -12,7 +12,7 @@ use crate::settings::SettingsData;
 use crate::settings_view::{copied, empty};
 use crate::shell::Section;
 use crate::tokens::Tokens;
-use crate::ui::{chip_mark, console, skill_switch, ty};
+use crate::ui::{console, rows, skill_switch, ty};
 
 pub const CHIPS_DOC_URL: &str =
     "https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/chips.md";
@@ -348,7 +348,7 @@ fn chip_line(t: &Tokens, c: &ChipRow) -> El {
         format!("instincts/chip/{}", c.name),
         format!("{}: {fraction}, {words}", c.name),
     )
-    .child(chip_mark::mark(t, &c.name, c.letter))
+    .child(rows::chip_token(t, &c.name, c.letter, None))
     .child(
         text(c.name.clone())
             .font(ty::LEAD)
@@ -494,7 +494,7 @@ fn default_line(t: &Tokens, s: &State, index: usize, r: &DefaultRow) -> El {
     let mut who = row().gap(8.0).center_y();
     if let (Some(chip), Some(letter)) = (&r.chip, r.letter) {
         who = who
-            .child(chip_mark::mark(t, chip, letter))
+            .child(rows::chip_token(t, chip, letter, None))
             .child(text(chip.clone()).font(ty::LEAD).color(t.text));
     }
     let mut left = col()

@@ -59,6 +59,8 @@ awk 'BEGIN { print "# Migrations"; for (i = 1; i <= 165; i++) printf "Step %d: r
 : >"$chips/notes.md"
 printf '# Scratch\n' >"$chips/old_notes.md"
 
+mkdir -p "$empty/chips-on-home/chips"
+
 # An undo record for two chips, as cyber chip write leaves them: craft was replaced, ops was made.
 python3 -I - "$chips" "$empty/chips-home/chips-undo" <<'PY'
 import json, pathlib, sys
@@ -177,9 +179,13 @@ for theme in dark light; do
   for scene in search-empty search-loading search-error; do
     render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty"
   done
-  # The Loadout over the chips made above, and with no chips folder at all.
+  # The Loadout over the chips made above; its first-use block with no chips folder and with an
+  # empty one; its skeleton; and the sheet that turns chips on.
   render loadout "$theme" "loadout-$theme" "$empty/chips-home" "$empty"
-  render loadout "$theme" "loadout-empty-$theme" "$empty/home" "$empty"
+  render loadout-empty "$theme" "loadout-empty-off-$theme" "$empty/home" "$empty"
+  render loadout-empty "$theme" "loadout-empty-on-$theme" "$empty/chips-on-home" "$empty"
+  render loadout-loading "$theme" "loadout-loading-$theme" "$empty/home" "$empty"
+  render loadout-sheet-on "$theme" "loadout-sheet-on-$theme" "$empty/home" "$empty"
   # The editor, its refusal over the cap, the sheets, the toast and the new-chip name. Each
   # reads the chips made above; none writes.
   for scene in loadout-edit loadout-overcap loadout-sheet-save loadout-sheet-fit \
@@ -196,10 +202,11 @@ for theme in dark light; do
 done
 # 46 renders over scratch homes, or 48 with the demo home; Home's four tabs and its least size add
 # 5; the error scenes and the parts sheet add 4; Home's empty state, panel, two sheets and six
-# health codes add 10, and the two small ones 2; each extra demo home adds 1. All of them in two
-# appearances.
+# health codes add 10, and the two small ones 2; Search's three states add 2; the Loadout's
+# first-use blocks, skeleton and turn-on sheet add 3; each extra demo home adds 1. All of them
+# in two appearances.
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18 + 24 + 4))
+count=$((count + 18 + 24 + 4 + 6))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"

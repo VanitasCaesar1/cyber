@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use cyber_core::accept::{Action, PersonConfirmed, agent_marker};
 use cyber_core::chips::{self, CAP, Editable, Expected, UndoStatus, UndoView, WriteError, Written};
@@ -226,7 +226,7 @@ impl Verdict {
     pub fn why(&self) -> Option<String> {
         match self {
             Verdict::Ready => None,
-            Verdict::Unchanged => Some("No changes to save.".to_owned()),
+            Verdict::Unchanged => Some("Nothing changed".to_owned()),
             Verdict::Empty => Some("A chip can't be empty.".to_owned()),
             Verdict::Over(bytes) => Some(format!(
                 "Over the cap by {} B. Cut some text to save.",
@@ -252,8 +252,9 @@ pub struct SavePlan {
     pub expected: Expected,
     pub new_chip: bool,
     pub diff: String,
-    pub summary: String,
+    pub sentence: String,
     pub notes: Vec<String>,
+    pub cannot_undo: Option<&'static str>,
 }
 
 fn lines(n: usize) -> String {
@@ -282,16 +283,24 @@ pub fn plan_save(editor: &Editor) -> Result<SavePlan, String> {
         &text,
     );
     let size = bytes.len() as u64;
-    let summary = match disk {
-        Some(c) => format!(
-            "Write chip {name}: {} → {} bytes of {}, {}",
-            grouped(c.bytes.len() as u64),
-            grouped(size),
-            grouped(CAP),
-            lines(diff.changed())
-        ),
+    let cannot_undo = disk.and_then(|c| c.why_not_undoable(&name));
+    let sentence = match disk {
+        Some(c) => {
+            let mut said = format!(
+                "{name} goes from {} to {} bytes of {}, {}",
+                grouped(c.bytes.len() as u64),
+                grouped(size),
+                grouped(CAP),
+                lines(diff.changed())
+            );
+            if let Some(why) = cannot_undo {
+                said.push_str(&format!(", and this save can't be undone, because {why}"));
+            }
+            said.push('.');
+            said
+        }
         None => format!(
-            "New chip {name}: {} bytes of {}",
+            "{name} is a new chip of {} bytes of {}.",
             grouped(size),
             grouped(CAP)
         ),
@@ -299,12 +308,9 @@ pub fn plan_save(editor: &Editor) -> Result<SavePlan, String> {
     let mut notes = Vec::new();
     if disk.is_none() {
         notes.push(
-            "A new chip is not in the base's chip menu. The agent can't ask for it until you add it there."
+            "Agents can't ask for it by name until you add it to the chip menu in your instructions."
                 .to_owned(),
         );
-    }
-    if let Some(why) = disk.and_then(|c| c.why_not_undoable(&name)) {
-        notes.push(format!("This save can't be undone: {why}."));
     }
     Ok(SavePlan {
         expected: editor.expected(),
@@ -312,8 +318,9 @@ pub fn plan_save(editor: &Editor) -> Result<SavePlan, String> {
         diff: escape_block(&diff.text),
         name,
         bytes,
-        summary,
+        sentence,
         notes,
+        cannot_undo,
     })
 }
 
@@ -323,8 +330,7 @@ pub struct UndoPlan {
     pub record_sha256: String,
     pub deletes: bool,
     pub diff: String,
-    pub question: String,
-    pub confirm: &'static str,
+    pub sentence: String,
 }
 
 pub fn when(at: &OffsetDateTime) -> String {
@@ -357,15 +363,15 @@ pub fn plan_undo(home: &Path, name: &str) -> Result<UndoPlan, String> {
         view.record.before.as_deref().unwrap_or(""),
     );
     let at = when(&view.record.at);
-    let (question, confirm, deletes) = match &view.record.before {
+    let (sentence, deletes) = match &view.record.before {
         Some(_) => (
-            format!("Put back {name} as it was before your save on {at}?"),
-            "Put back chip",
+            format!("{name} goes back to what it was before your save on {at}."),
             false,
         ),
         None => (
-            format!("Delete chip {name}, which you created on {at}?"),
-            "Delete chip",
+            format!(
+                "Your save on {at} made {name}, so undoing it deletes the chip, and that can't be undone."
+            ),
             true,
         ),
     };
@@ -374,8 +380,7 @@ pub fn plan_undo(home: &Path, name: &str) -> Result<UndoPlan, String> {
         diff: escape_block(&diff.text),
         name: name.to_owned(),
         deletes,
-        question,
-        confirm,
+        sentence,
     })
 }
 
@@ -418,6 +423,23 @@ pub fn confirm_undo(
     chips::undo(home, &plan.name, proof).map_err(Failure::Write)
 }
 
+pub fn confirm_turn_on(home: &Path, person: &Person) -> Result<PathBuf, Failure> {
+    let proof = PersonConfirmed::sheet(Action::ChipsOn, person.agent, person.headless)
+        .map_err(Failure::Refused)?;
+    chips::turn_on(home, proof).map_err(Failure::Write)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TurnOnPlan {
+    pub folder: PathBuf,
+}
+
+pub fn plan_turn_on(home: &Path) -> TurnOnPlan {
+    TurnOnPlan {
+        folder: chips::dir(home),
+    }
+}
+
 #[derive(Default)]
 pub struct NewChip {
     pub name: TextEdit,
@@ -440,6 +462,7 @@ pub fn name_problem(typed: &str, taken: &[String]) -> Option<String> {
 }
 
 pub enum Sheet {
+    TurnOn(TurnOnPlan),
     Save(SavePlan),
     Undo(UndoPlan),
     SkillSet(cyber_core::skills::SetPlan),
@@ -529,6 +552,58 @@ impl State {
         self.sync_editors();
     }
 
+    pub fn open_turn_on_sheet(&mut self) {
+        if self.confirm.is_some() || self.person.why_not_to("Turning on chips").is_some() {
+            return;
+        }
+        self.confirm = Some(Confirm {
+            sheet: Sheet::TurnOn(plan_turn_on(&self.home)),
+            problem: None,
+            refused: false,
+            details: false,
+        });
+    }
+
+    pub fn confirm_turn_on(&mut self) {
+        let Some(Confirm {
+            sheet: Sheet::TurnOn(_),
+            ..
+        }) = &self.confirm
+        else {
+            return;
+        };
+        if self.chips_loader.is_pending() {
+            return;
+        }
+        let (home, person) = (self.home.clone(), self.person);
+        self.chips_loader.request((home, person), |(home, person)| {
+            confirm_turn_on(&home, &person)
+        });
+    }
+
+    pub fn land_turn_on(&mut self) -> bool {
+        let Some(done) = self.chips_loader.take() else {
+            return false;
+        };
+        match done {
+            Ok(_) | Err(Failure::Write(WriteError::AlreadyOn(_))) => {
+                if matches!(
+                    self.confirm,
+                    Some(Confirm {
+                        sheet: Sheet::TurnOn(_),
+                        ..
+                    })
+                ) {
+                    self.confirm = None;
+                }
+                self.reload_loadout();
+                self.toast(Toast::info("Chips are on"));
+            }
+            Err(f) => self.fail(f),
+        }
+        true
+    }
+
     pub fn open_save_sheet(&mut self) {
         if self.confirm.is_some() || self.person.why_not().is_some() {
             return;
@@ -602,15 +677,16 @@ impl State {
                     e.reopen_from_write(&plan);
                 }
                 self.reload_loadout();
-                let mut detail = format!("Same as `cyber chip write {} --from <file>`.", plan.name);
-                if let UndoStatus::Unavailable(why) = &done.undo {
-                    detail = format!("It can't be undone: {why}.");
-                } else if let UndoStatus::Failed(why) = &done.undo {
-                    detail = format!("Written, but it can't be undone: {why}.");
-                }
+                let detail = match &done.undo {
+                    UndoStatus::Unavailable(why) => Some(format!("It can't be undone: {why}.")),
+                    UndoStatus::Failed(why) => {
+                        Some(format!("Written, but it can't be undone: {why}."))
+                    }
+                    _ => None,
+                };
                 self.push_toast(
                     format!("Saved {}", plan.name),
-                    Some(detail),
+                    detail,
                     undoable.then(|| plan.name.clone()),
                 );
             }
@@ -652,11 +728,7 @@ impl State {
                     e.reopen(file);
                     e.refresh_undo(&home);
                 }
-                self.push_toast(
-                    "Undone".to_owned(),
-                    Some(format!("Same as `cyber chip undo {}`.", plan.name)),
-                    None,
-                );
+                self.push_toast(format!("Undid the save of {}", plan.name), None, None);
             }
             Err(f) => {
                 let refused = matches!(f, Failure::Write(_));

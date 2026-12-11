@@ -73,8 +73,14 @@ def main():
         elif png.name.startswith(("loadout-sheet", "settings-instincts-sheet", "settings-instincts-undo")):
             # The chip sheets are modal too; Cancel is their first button.
             needs = ('"Cancel"',)
+            if png.name.startswith("loadout-sheet-on"):
+                needs += ('"Turn on chips"',)
         else:
             needs = ('"Sections"', '"Search"', '"Needs you"')
+            if png.name.startswith("loadout-empty-off"):
+                needs += ('"Make your first chip.', '"Turn on chips"')
+            elif png.name.startswith("loadout-empty-on"):
+                needs += ('"Make your first chip.', '"New chip"')
         for need in needs:
             if need not in names:
                 problems.append(f"{png.name}: no {need} in the accessibility tree")
