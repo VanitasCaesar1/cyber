@@ -130,8 +130,10 @@ pub mod space {
     pub const PARTS_CELL: (f32, f32) = (250.0, 280.0);
     pub const PARTS_COLUMN: f32 = 500.0;
     pub const SETTINGS_LIST: f32 = 252.0;
+    pub const SETTINGS_LIST_COMPACT: f32 = 200.0;
     pub const TIME_FIELD: f32 = 96.0;
     pub const MODEL_FIELD: f32 = 320.0;
+    pub const MODEL_FIELD_COMPACT: f32 = 220.0;
     pub const SWITCH_COLUMN: f32 = 152.0;
     pub const SKILL_SWITCH: f32 = 80.0;
     pub const CHEVRON: f32 = 14.0;
@@ -170,6 +172,7 @@ pub mod motion {
     pub const SHEET_IN: f32 = 0.220;
     pub const SHEET_OUT: f32 = 0.150;
     pub const PRESS: f32 = 0.080;
+    pub const SWITCH: f32 = 0.120;
     pub const SKELETON_AFTER: f32 = 0.200;
 }
 

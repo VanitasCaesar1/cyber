@@ -169,7 +169,7 @@ impl SettingsRow {
                 row()
                     .w(column.max(0.0))
                     .justify_end()
-                    .child(text(v).font(ty::BODY).color(t.muted)),
+                    .child(text(v).font(ty::BODY_NUMBER).color(t.muted).nowrap()),
             ),
             Trailing::Path(p) => Some(
                 row()
@@ -395,7 +395,9 @@ pub fn segmented<S: 'static>(
                 space::HAIRLINE,
                 if *selected { t.text } else { t.edge_strong },
             )
-            .hover_fill(t.raised)
+            .hover_fill(if *selected { t.edge } else { t.raised })
+            .press_fill(t.edge)
+            .press_border(t.text)
             .child(
                 text(name.to_uppercase())
                     .font(ty::TITLE)
@@ -406,7 +408,7 @@ pub fn segmented<S: 'static>(
         if *selected {
             one = one.fill(t.raised);
         }
-        out = out.child(super::console::focusable(one, t));
+        out = out.child(super::console::quick(super::console::focusable(one, t)));
     }
     out
 }
@@ -477,12 +479,17 @@ pub fn table(
             .hover_group();
         for (i, c) in r.cells.iter().enumerate() {
             let content = match c.kind {
-                CellKind::Name => text(c.text.clone()).font(ty::ROW).color(t.text).truncate(),
+                CellKind::Name => text(c.text.clone())
+                    .font(ty::ROW)
+                    .color(t.text)
+                    .truncate()
+                    .help(c.text.clone()),
                 CellKind::Plain => {
                     let words = text(c.text.clone())
                         .font(ty::BODY)
                         .color(t.muted)
-                        .truncate();
+                        .truncate()
+                        .help(c.text.clone());
                     match c.mark {
                         Some(tone) => row()
                             .gap(space::S)
@@ -498,7 +505,13 @@ pub fn table(
                     .center_y()
                     .min_w(0.0)
                     .child(chip_token(t, &c.text, c.letter.unwrap_or('?'), c.mark))
-                    .child(text(c.text.clone()).font(ty::ROW).color(t.text).truncate()),
+                    .child(
+                        text(c.text.clone())
+                            .font(ty::ROW)
+                            .color(t.text)
+                            .truncate()
+                            .help(c.text.clone()),
+                    ),
                 CellKind::Number => text(c.text.clone()).font(ty::NUMBER).color(t.muted),
                 CellKind::Path => text(middle_truncate(&c.text, PATH_CHARS))
                     .font(ty::MONO)
@@ -523,10 +536,13 @@ pub fn table(
             line = line.child(super::console::leading_bar(t));
         }
         if let Some(f) = r.on_press {
-            line = super::console::focusable(line.hit(), t)
-                .role("button")
-                .label(words)
-                .on_press(move |s: &mut State| f(s));
+            line = super::console::quick(super::console::focusable(
+                line.hit().hover_fill(t.raised).press_fill(t.edge),
+                t,
+            ))
+            .role("button")
+            .label(words)
+            .on_press(move |s: &mut State| f(s));
         }
         out = out.child(line);
     }

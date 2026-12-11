@@ -11,22 +11,37 @@ use crate::ui::map::Block;
 use crate::ui::ty;
 
 pub const WIDTH: f32 = 232.0;
+pub const FITS_FROM: f32 = 900.0;
 const ROW_H: f32 = 30.0;
 const REPO_H: f32 = 28.0;
 const BAR_W: f32 = 22.0;
 const BAR_H: f32 = 4.0;
 const BAR_MIN_MISS: f32 = 3.0;
 const SEARCH_H: f32 = 28.0;
+const ICON: f32 = 16.0;
 const HEADING_H: f32 = 24.0;
 const SKELETON_ROWS: [f32; 4] = [132.0, 104.0, 148.0, 88.0];
 
 impl State {
+    pub fn sidebar_shown(&self) -> bool {
+        if self.narrow.get() {
+            self.sidebar_peek
+        } else {
+            self.sidebar
+        }
+    }
+
     pub fn sidebar_width(&self) -> f32 {
-        if self.sidebar { WIDTH } else { 0.0 }
+        if self.sidebar_shown() { WIDTH } else { 0.0 }
     }
 
     pub fn toggle_sidebar(&mut self) {
+        if self.narrow.get() {
+            self.sidebar_peek = !self.sidebar_peek;
+            return;
+        }
         self.sidebar = !self.sidebar;
+        self.sidebar_peek = false;
         self.prefs.set_sidebar_hidden(!self.sidebar);
     }
 
@@ -76,7 +91,8 @@ pub fn bar_split(sessions: usize, covered: usize) -> (f32, f32) {
     (BAR_W - red, red)
 }
 
-pub fn busiest_first(mut blocks: Vec<Block>) -> Vec<Block> {
+pub fn busiest_first(blocks: &[Block]) -> Vec<&Block> {
+    let mut blocks: Vec<&Block> = blocks.iter().collect();
     blocks.sort_by(|a, b| {
         b.sessions
             .cmp(&a.sessions)
@@ -164,7 +180,7 @@ fn shortcut(section: Section) -> &'static str {
 }
 
 fn sections(t: &Tokens, s: &State) -> El {
-    let needs = s.overview().map_or(0, |d| d.needs().len());
+    let needs = s.overview().map_or(0, |d| d.needs_count());
     let mut list = col()
         .key("sidebar/sections")
         .role("tablist")
@@ -200,7 +216,7 @@ fn section_row(t: &Tokens, section: Section, chosen: bool) -> El {
         .center_y()
         .hover_fill(t.raised)
         .press_fill(t.edge)
-        .child(icons::icon(section_icon(section), ink, 16.0).a11y_hidden())
+        .child(icons::icon(section_icon(section), ink, ICON).a11y_hidden())
         .child(
             text(name.to_uppercase())
                 .font(ty::TITLE)
@@ -234,7 +250,7 @@ fn needs_row(t: &Tokens, needs: usize) -> El {
         .hit()
         .w_full()
         .h(ROW_H - 4.0)
-        .pl(space::S + 16.0 + space::COZY)
+        .pl(space::S + ICON + space::COZY)
         .pr(space::S)
         .gap(space::S)
         .center_y()
@@ -299,7 +315,8 @@ fn repositories(t: &Tokens, s: &State) -> El {
         }
         return section.child(heading(t, "Repositories", None)).child(rows);
     };
-    let blocks = busiest_first(s.map_blocks());
+    let all = s.map_blocks();
+    let blocks = busiest_first(&all);
     let selected = if s.section == Section::Home {
         s.home_view.selected.clone()
     } else {
@@ -310,7 +327,7 @@ fn repositories(t: &Tokens, s: &State) -> El {
         let words = match d.other_folders {
             0 => "Repositories appear as your agents work in them".to_owned(),
             n => format!(
-                "Repositories appear as your agents work in them. {n} session{} ran in other folders.",
+                "Repositories appear as your agents work in them. {n} session{} in other folders so far.",
                 if n == 1 { "" } else { "s" }
             ),
         };
@@ -319,7 +336,7 @@ fn repositories(t: &Tokens, s: &State) -> El {
                 .w_full()
                 .px(space::M + space::XS)
                 .pt(space::XS)
-                .child(text(words).font(ty::BODY).color(t.muted).wrap()),
+                .child(text(words).font(ty::BODY).color(t.muted).wrap().w_full()),
         );
     }
     let mut list = col()
@@ -330,7 +347,7 @@ fn repositories(t: &Tokens, s: &State) -> El {
         .w_full()
         .px(space::S)
         .pb(space::S);
-    for b in &blocks {
+    for b in blocks.iter().copied() {
         let chosen = selected.as_ref() == Some(&b.id);
         let hovered = s.section == Section::Home && s.home_view.hover == Some(b.index);
         list = list.child(repo_row(t, b, chosen, hovered));
@@ -409,7 +426,7 @@ fn repo_row(t: &Tokens, b: &Block, chosen: bool, hovered: bool) -> El {
     };
     let mut r = row()
         .key(format!("sidebar/repo/{index}"))
-        .role("listitem")
+        .role("button")
         .label(name)
         .help(b.label.clone())
         .a11y_selected(chosen)
@@ -469,7 +486,12 @@ fn foot(t: &Tokens, s: &State) -> El {
                 .gap(space::S)
                 .center_y()
                 .label(format!("Next nightly run at {}", d.dream_at))
-                .child(text("NIGHTLY").font(ty::PILL).color(t.faint).a11y_hidden())
+                .child(
+                    text("NIGHTLY RUN")
+                        .font(ty::PILL)
+                        .color(t.faint)
+                        .a11y_hidden(),
+                )
                 .child(el().grow(1.0))
                 .child(
                     text(d.dream_at.clone())

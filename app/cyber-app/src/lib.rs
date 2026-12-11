@@ -24,6 +24,7 @@ pub mod tokens;
 pub mod ui;
 pub mod words;
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -125,6 +126,8 @@ pub struct State {
     pub schedule: settings_edit::Schedule,
     pub skill_filter: rune::TextEdit,
     pub sidebar: bool,
+    pub sidebar_peek: bool,
+    pub narrow: Cell<bool>,
 }
 
 impl Default for State {
@@ -173,6 +176,8 @@ impl Default for State {
             schedule: settings_edit::Schedule::default(),
             skill_filter: rune::TextEdit::default(),
             sidebar: true,
+            sidebar_peek: false,
+            narrow: Cell::new(false),
         }
     }
 }

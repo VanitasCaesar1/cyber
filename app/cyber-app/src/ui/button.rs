@@ -172,6 +172,7 @@ impl<'a> Button<'a> {
         let word = text(face.shown.clone())
             .font(ty::TITLE)
             .color(ink)
+            .nowrap()
             .a11y_hidden();
         let quiet_live = tier == Tier::Quiet && face.pressable;
         let word = if quiet_live {
@@ -226,9 +227,13 @@ impl<'a> Button<'a> {
             Tier::Secondary | Tier::Destructive => b
                 .border(1.0, t.edge_strong)
                 .hover_fill(t.raised)
-                .press_fill(t.raised)
+                .press_fill(t.edge)
                 .press_border(t.text),
-            Tier::Quiet => b.border(1.0, crate::tokens::CLEAR).press_border(t.text),
+            Tier::Quiet => b
+                .border(1.0, crate::tokens::CLEAR)
+                .hover_fill(t.raised)
+                .press_fill(t.edge)
+                .press_border(t.text),
         };
         quick(b)
     }

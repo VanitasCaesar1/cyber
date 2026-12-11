@@ -11,6 +11,25 @@ pub fn quick(e: El) -> El {
     e.hover_motion(c(), c()).press_motion(c(), c())
 }
 
+pub fn appear(e: El, from: rune::Edge, reduced: bool) -> El {
+    let shift = 8.0;
+    let way = match from {
+        rune::Edge::Top => (0.0, -shift),
+        rune::Edge::Bottom => (0.0, shift),
+        rune::Edge::Leading => (-shift, 0.0),
+        rune::Edge::Trailing => (shift, 0.0),
+    };
+    let t = if reduced {
+        rune::Transition::opacity()
+    } else {
+        rune::Transition::offset(way.0, way.1).combined(rune::Transition::opacity())
+    };
+    e.transition(t).transition_motion(
+        Curve::tween(motion::SHEET_IN, Easing::EASE_OUT),
+        Curve::tween(motion::SHEET_OUT, Easing::EASE_OUT),
+    )
+}
+
 pub fn focusable(e: El, t: &Tokens) -> El {
     e.focusable(true)
         .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)

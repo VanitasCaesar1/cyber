@@ -1,4 +1,6 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 use std::time::Duration;
 
 use rune::{
@@ -129,6 +131,7 @@ pub struct HomeView {
     pub details_open: bool,
     pub leader: Option<Tween<[f32; 2]>>,
     pub reduce_motion: Cell<bool>,
+    pub blocks: RefCell<Option<(u64, Rc<[Block]>)>>,
 }
 
 impl Default for HomeView {
@@ -152,8 +155,24 @@ impl Default for HomeView {
             details_open: false,
             leader: None,
             reduce_motion: Cell::new(false),
+            blocks: RefCell::new(None),
         }
     }
+}
+
+fn blocks_print(placement: &map::Placement, repos: &[Repository]) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for slot in placement.slots() {
+        slot.hash(&mut h);
+    }
+    for r in repos {
+        r.name.hash(&mut h);
+        r.key.hash(&mut h);
+        r.label.hash(&mut h);
+        r.sessions.hash(&mut h);
+        r.covered.hash(&mut h);
+    }
+    h.finish()
 }
 
 impl HomeView {
@@ -163,12 +182,20 @@ impl HomeView {
 }
 
 impl State {
-    pub fn map_blocks(&self) -> Vec<Block> {
+    pub fn map_blocks(&self) -> Rc<[Block]> {
         let Some(d) = self.overview() else {
-            return Vec::new();
+            return Rc::from(Vec::new());
         };
+        let print = blocks_print(&self.home_view.placement, &d.repositories);
+        if let Some((p, b)) = self.home_view.blocks.borrow().as_ref()
+            && *p == print
+        {
+            return b.clone();
+        }
         let placement = self.home_view.placement.reconciled(&d.repositories);
-        map::blocks(&placement, &d.repositories)
+        let blocks: Rc<[Block]> = Rc::from(map::blocks(&placement, &d.repositories));
+        *self.home_view.blocks.borrow_mut() = Some((print, blocks.clone()));
+        blocks
     }
 
     pub fn selected_index(&self, blocks: &[Block]) -> Option<usize> {
@@ -223,7 +250,7 @@ impl State {
     }
 
     fn fit_camera(&self, blocks: &[Block]) -> Camera {
-        map::fit(blocks, self.clear_area())
+        map::fit_section(blocks, self.home_view.section)
     }
 
     fn show_live(&mut self, cam: Camera) {
@@ -624,7 +651,7 @@ fn stage(
         focused: v.focused,
     };
     let tt = *t;
-    let bs = blocks.to_vec();
+    let bs = s.map_blocks();
     let live = v.live.clone();
     if v.moving.is_none() {
         live.put(cam);
@@ -995,8 +1022,12 @@ const LEADER_FULL_Y: f32 = 28.0;
 
 fn zoom_buttons(t: &Tokens) -> El {
     let button = |key: &str, glyph: &str, name: &str, tip: &str, on: fn(&mut State)| {
-        let face = if glyph.len() > 1 { ty::PILL } else { ty::LEAD };
-        console::focusable(
+        let face = if glyph.chars().count() > 1 {
+            ty::PILL
+        } else {
+            ty::LEAD
+        };
+        console::quick(console::focusable(
             row()
                 .key(key.to_owned())
                 .role("button")
@@ -1008,7 +1039,7 @@ fn zoom_buttons(t: &Tokens) -> El {
                 .fill(t.frame)
                 .border(1.0, t.edge_strong)
                 .hover_fill(t.raised)
-                .press_fill(t.raised)
+                .press_fill(t.edge)
                 .press_border(t.text)
                 .child(
                     text(glyph.to_owned())
@@ -1018,7 +1049,7 @@ fn zoom_buttons(t: &Tokens) -> El {
                 )
                 .on_press(on),
             t,
-        )
+        ))
     };
     col()
         .key("map/zoom")
@@ -1353,21 +1384,28 @@ fn learned_row(t: &Tokens, d: &Overview, r: &RuleRow) -> El {
     if let Some(n) = &note {
         body = body.child(rule_line(t, &format!("in {n}")));
     }
-    let mut row = row()
+    let row = row()
         .key(format!("learned/{}", r.id))
-        .role("button")
         .label(match &note {
             Some(n) => format!("{}, in {n}", r.title),
             None => r.title.clone(),
         })
         .w_full()
         .child(body);
-    if let Some(path) = path {
-        row = row.hit().on_press(move |_: &mut State, tx: &mut Tx| {
-            let _ = tx.open_path(path.clone());
-        });
+    match path {
+        Some(path) => console::quick(console::focusable(
+            row.role("button")
+                .help("Open the note")
+                .hit()
+                .hover_fill(t.raised)
+                .press_fill(t.edge)
+                .on_press(move |_: &mut State, tx: &mut Tx| {
+                    let _ = tx.open_path(path.clone());
+                }),
+            t,
+        )),
+        None => row,
     }
-    row
 }
 
 fn status_card(t: &Tokens, s: &State, d: &Overview) -> El {
@@ -1526,7 +1564,7 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: b
         .key("map/key")
         .font(ty::BODY)
         .color(t.muted)
-        .max_w(map::KEY_LINE_W)
+        .w_full()
         .wrap();
     let stack = col()
         .key("home/coverage-stack")
@@ -1534,23 +1572,22 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: b
         .items_end()
         .gap(space::S);
     if !collapsed {
-        return stack
-            .child(
-                shadowed(t)
-                    .key("home/coverage")
-                    .w(map::COVERAGE_W)
-                    .gap(space::M)
-                    .child(lead(false, "of sessions got their memory"))
-                    .child(field(FIELD_H))
-                    .child(details),
-            )
-            .children(keyed.then_some(key_line));
+        return stack.child(
+            shadowed(t)
+                .key("home/coverage")
+                .w(map::COVERAGE_W)
+                .gap(space::M)
+                .child(lead(false, "of sessions got their memory"))
+                .child(field(FIELD_H))
+                .child(details)
+                .children(keyed.then_some(key_line)),
+        );
     }
     let open = s.home_view.coverage_open;
     let bar = coverage_meter(t, d, open);
     let mut stack = stack.child(bar);
     if open {
-        stack = stack.child(
+        stack = stack.child(console::appear(
             shadowed(t)
                 .key("home/coverage/field")
                 .w(map::COVERAGE_W)
@@ -1558,7 +1595,9 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: b
                 .child(field(FIELD_H))
                 .child(details)
                 .children(keyed.then_some(key_line)),
-        );
+            rune::Edge::Top,
+            s.home_view.reduce_motion.get(),
+        ));
     }
     stack
 }
@@ -1656,7 +1695,7 @@ const BAR_THIN: f32 = 6.0;
 
 fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
     let chosen = s.home_tab();
-    let n = d.needs().len();
+    let n = d.needs_count();
     let items: Vec<Item> = Tab::ALL
         .iter()
         .map(|tab| match tab {

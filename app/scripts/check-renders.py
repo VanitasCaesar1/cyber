@@ -76,7 +76,10 @@ def main():
             if png.name.startswith("loadout-sheet-on"):
                 needs += ('"Turn on chips"',)
         else:
-            needs = ('"Sections"', '"Search"', '"Repositories"')
+            if "-small-" in png.name:
+                needs = ('"Show sidebar"', '"Search"')
+            else:
+                needs = ('"Sections"', '"Search"', '"Repositories"')
             if png.name.startswith("loadout-empty-off"):
                 needs += ('"Make your first chip.', '"Turn on chips"')
             elif png.name.startswith("loadout-empty-on"):

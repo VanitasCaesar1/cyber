@@ -154,10 +154,14 @@ impl Block {
 pub fn blocks(placement: &Placement, repos: &[Repository]) -> Vec<Block> {
     let busiest = repos.iter().map(|r| r.sessions).max().unwrap_or(0);
     let cell_of = cells(placement.slots().len());
-    let mut out = Vec::new();
+    let by_id: std::collections::HashMap<(&str, Option<&str>), &Repository> = repos
+        .iter()
+        .map(|r| ((r.name.as_str(), r.key.as_deref()), r))
+        .collect();
+    let mut out = Vec::with_capacity(repos.len());
     for (slot, id) in placement.slots().iter().enumerate() {
         let Some(id) = id else { continue };
-        let Some(r) = repos.iter().find(|r| Id::of(r) == *id) else {
+        let Some(r) = by_id.get(&(id.name.as_str(), id.key.as_deref())) else {
             continue;
         };
         out.push(Block {
@@ -462,6 +466,80 @@ pub fn fit(blocks: &[Block], clear: Rect) -> Camera {
         zoom,
     }
 }
+
+pub fn corner(section: [f32; 2]) -> [f32; 4] {
+    let coverage_h = if collapsed(section) {
+        COVERAGE_BAR_H
+    } else {
+        COVERAGE_FULL_H
+    };
+    [
+        section[0] - space::PAGE - COVERAGE_W,
+        0.0,
+        section[0],
+        space::PAGE + coverage_h,
+    ]
+}
+
+fn drawn(blocks: &[Block], cam: Camera) -> Option<[f32; 4]> {
+    let b = bounds(blocks)?;
+    Some([
+        cam.pan[0] + b[0] * cam.zoom,
+        cam.pan[1] + b[1] * cam.zoom,
+        cam.pan[0] + b[2] * cam.zoom + LABEL_REACH,
+        cam.pan[1] + b[3] * cam.zoom,
+    ])
+}
+
+fn overlaps(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+}
+
+pub fn fit_section(blocks: &[Block], section: [f32; 2]) -> Camera {
+    let clear = clear_area(section);
+    let whole = fit(blocks, clear);
+    let corner = corner(section);
+    if !drawn(blocks, whole).is_some_and(|d| overlaps(d, corner)) {
+        return whole;
+    }
+    let Some(d) = drawn(blocks, whole) else {
+        return whole;
+    };
+    let left = corner[0] - GAP_STRIP - d[2];
+    let down = corner[3] + GAP_STRIP - d[1];
+    let can_left = d[0] + left >= clear.x;
+    let can_down = d[3] + down <= clear.y + clear.h;
+    let shifted = |dx: f32, dy: f32| Camera {
+        pan: [whole.pan[0] + dx, whole.pan[1] + dy],
+        zoom: whole.zoom,
+    };
+    match (can_left, can_down) {
+        (true, true) if -left <= down => return shifted(left, 0.0),
+        (true, true) | (false, true) => return shifted(0.0, down),
+        (true, false) => return shifted(left, 0.0),
+        (false, false) => {}
+    }
+    let beside = Rect {
+        w: (corner[0] - GAP_LEFT - clear.x).max(0.0),
+        ..clear
+    };
+    let top = corner[3] + GAP_STRIP;
+    let below = Rect {
+        y: top,
+        h: (clear.y + clear.h - top).max(0.0),
+        ..clear
+    };
+    let a = fit(blocks, beside);
+    let b = fit(blocks, below);
+    let best = if b.zoom > a.zoom { b } else { a };
+    if best.zoom >= whole.zoom * SHRINK_FLOOR {
+        best
+    } else {
+        whole
+    }
+}
+
+const SHRINK_FLOOR: f32 = 0.75;
 
 pub fn zoom_about(cam: Camera, factor: f32, at: [f32; 2]) -> Camera {
     let next = (cam.zoom * factor).clamp(ZOOM_MIN, ZOOM_MAX);

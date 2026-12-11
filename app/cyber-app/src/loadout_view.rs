@@ -125,29 +125,31 @@ fn board(t: &Tokens, s: &State, rows: &[ChipRow], selected: usize) -> El {
 }
 
 fn new_socket(t: &Tokens, naming: bool) -> El {
-    let mut e = row()
-        .key("loadout/new")
-        .role("button")
-        .label("New chip")
-        .focusable(true)
-        .hit()
-        .w(SOCKET_W)
-        .h(SOCKET_H)
-        .center()
-        .gap(space::S)
-        .border(1.0, t.edge_strong)
-        .border_dash(5.0, 4.0)
-        .hover_fill(t.raised)
-        .press_scale(0.99)
-        .focus_ring(2.0, 0.0, t.bright)
-        .on_press(|s: &mut State| s.start_new_chip())
-        .child(text("+").font(ty::ITEM).color(t.muted).a11y_hidden())
-        .child(
-            text("NEW CHIP")
-                .font(ty::TITLE)
-                .color(t.muted)
-                .a11y_hidden(),
-        );
+    let mut e = console::quick(
+        row()
+            .key("loadout/new")
+            .role("button")
+            .label("New chip")
+            .focusable(true)
+            .hit()
+            .w(SOCKET_W)
+            .h(SOCKET_H)
+            .center()
+            .gap(space::S)
+            .border(1.0, t.edge_strong)
+            .border_dash(5.0, 4.0)
+            .hover_fill(t.raised)
+            .press_fill(t.edge)
+            .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
+            .on_press(|s: &mut State| s.start_new_chip())
+            .child(text("+").font(ty::ITEM).color(t.muted).a11y_hidden())
+            .child(
+                text("NEW CHIP")
+                    .font(ty::TITLE)
+                    .color(t.muted)
+                    .a11y_hidden(),
+            ),
+    );
     if naming {
         e = e.fill(t.raised);
     }
@@ -175,39 +177,41 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
     let name = c.name.clone();
     let state = socket_state(&c.state, editor);
     let fraction = fraction_text(c.bytes, crate::loadout::CAP_BYTES, "B");
-    let mut e = col()
-        .key(format!("loadout/socket/{}", c.name))
-        .role("button")
-        .label(format!("{}: {fraction}, {}", c.name, state.words()))
-        .a11y_selected(selected)
-        .focusable(true)
-        .hit()
-        .w(SOCKET_W)
-        .padding(space::L)
-        .gap(space::S)
-        .border(1.0, t.edge)
-        .hover_fill(t.raised)
-        .press_scale(0.99)
-        .focus_ring(2.0, 0.0, t.bright)
-        .on_press(move |s: &mut State| s.select_chip(&name))
-        .child(
-            row()
-                .w_full()
-                .gap(space::M)
-                .center_y()
-                .child(chip_token(t, &c.name, c.letter, mark_of(&state)))
-                .child(text(c.name.clone()).font(ty::LEAD).color(t.text).truncate()),
-        )
-        .child(
-            text(words_of(c, &state))
-                .key(format!("loadout/socket/{}/words", c.name))
-                .font(ty::BODY)
-                .color(t.muted)
-                .wrap()
-                .w_full()
-                .a11y_hidden(),
-        )
-        .child(size_meter(t, c));
+    let mut e = console::quick(
+        col()
+            .key(format!("loadout/socket/{}", c.name))
+            .role("button")
+            .label(format!("{}: {fraction}, {}", c.name, state.words()))
+            .a11y_selected(selected)
+            .focusable(true)
+            .hit()
+            .w(SOCKET_W)
+            .padding(space::L)
+            .gap(space::S)
+            .border(1.0, t.edge)
+            .hover_fill(t.raised)
+            .press_fill(t.edge)
+            .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
+            .on_press(move |s: &mut State| s.select_chip(&name))
+            .child(
+                row()
+                    .w_full()
+                    .gap(space::M)
+                    .center_y()
+                    .child(chip_token(t, &c.name, c.letter, mark_of(&state)))
+                    .child(text(c.name.clone()).font(ty::LEAD).color(t.text).truncate()),
+            )
+            .child(
+                text(words_of(c, &state))
+                    .key(format!("loadout/socket/{}/words", c.name))
+                    .font(ty::BODY)
+                    .color(t.muted)
+                    .wrap()
+                    .w_full()
+                    .a11y_hidden(),
+            )
+            .child(size_meter(t, c)),
+    );
     if selected {
         e = e
             .fill(t.raised)

@@ -263,8 +263,8 @@ fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
         .justify_center()
         .gap(space::XS)
         .hover_fill(t.raised)
-        .press_scale(0.99)
-        .focus_ring(2.0, 0.0, t.bright)
+        .press_fill(t.edge)
+        .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
         .on_press(move |s: &mut State, tx: &mut rune::Tx| s.activate(tx, &key, &action))
         .child(
             text(item.title.clone())
@@ -276,5 +276,5 @@ fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
     if selected {
         r = r.fill(t.raised).child(console::leading_bar(t));
     }
-    r
+    console::quick(r)
 }

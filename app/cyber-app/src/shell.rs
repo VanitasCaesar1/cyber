@@ -40,6 +40,11 @@ impl Section {
 pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     let t = Tokens::for_appearance(s.appearance.dark(cx.system_dark()));
     let insets = cx.chrome_insets();
+    let window_w = cx.window_size().0;
+    s.narrow.set(window_w < crate::sidebar::FITS_FROM);
+    crate::settings_view::set_compact(
+        window_w - s.sidebar_width() < crate::settings_view::COMPACT_BELOW,
+    );
     s.home_view.reduce_motion.set(cx.is_reduced_motion());
     crate::ui::button::set_reduced_motion(cx.is_reduced_motion());
     cx.tab_into_view();
@@ -65,8 +70,12 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
             },
     ));
     let mut window = row().key("window").w_full().h_full().fill(t.canvas);
-    if s.sidebar {
-        window = window.child(crate::sidebar::build(&t, s, insets.leading));
+    if s.sidebar_shown() {
+        window = window.child(console::appear(
+            crate::sidebar::build(&t, s, insets.leading),
+            rune::Edge::Leading,
+            cx.is_reduced_motion(),
+        ));
     }
     let window = window.child(
         col()
@@ -179,7 +188,7 @@ impl Read {
 
 fn toolbar(t: &Tokens, s: &State, inset: f32, next: Option<crate::ui::error::Action>) -> El {
     let title = if s.parts { "Parts" } else { s.section.label() };
-    let (toggle_name, toggle_tip) = if s.sidebar {
+    let (toggle_name, toggle_tip) = if s.sidebar_shown() {
         ("Hide sidebar", "Hide sidebar ⌃⌘S")
     } else {
         ("Show sidebar", "Show sidebar ⌃⌘S")
@@ -193,7 +202,7 @@ fn toolbar(t: &Tokens, s: &State, inset: f32, next: Option<crate::ui::error::Act
         .fill(t.frame)
         .border_sides([0.0, 0.0, 1.0, 0.0], t.edge)
         .window_drag()
-        .child(el().w(if s.sidebar {
+        .child(el().w(if s.sidebar_shown() {
             space::S
         } else {
             inset.max(TRAFFIC_LIGHTS)
@@ -206,13 +215,13 @@ fn toolbar(t: &Tokens, s: &State, inset: f32, next: Option<crate::ui::error::Act
                 toggle_tip,
                 crate::ui::icons::icon(
                     crate::ui::icons::Icon::Sidebar,
-                    if s.sidebar { t.text } else { t.muted },
+                    if s.sidebar_shown() { t.text } else { t.muted },
                     18.0,
                 ),
             )
             .on_press(|s: &mut State| s.toggle_sidebar()),
         );
-    if !s.sidebar {
+    if !s.sidebar_shown() {
         bar = bar.child(
             icon_button(t, "search", "Search", "Search ⌘K", console::search_glyph(t))
                 .on_press(|s: &mut State| s.toggle_search()),

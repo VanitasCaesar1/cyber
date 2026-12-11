@@ -118,7 +118,7 @@ fn instructions(t: &Tokens, d: &SettingsData) -> El {
             t,
             "instincts/base/table",
             &["File", "Agent", "Size"],
-            &[0.0, 190.0, 90.0],
+            crate::settings_view::widths(&[0.0, 190.0, 90.0], &[0.0, 140.0, 70.0]),
             &[2],
             rows,
         ))
@@ -181,7 +181,7 @@ fn chips(t: &Tokens, d: &SettingsData, loadout: Option<&Result<LoadoutData, AppE
                 t,
                 "instincts/chips/table",
                 &["Chip", "Size", "About"],
-                &[190.0, 90.0, 0.0],
+                crate::settings_view::widths(&[190.0, 90.0, 0.0], &[140.0, 70.0, 0.0]),
                 &[1],
                 rows,
             )),
@@ -265,7 +265,7 @@ pub fn without_command(sentence: &str) -> String {
 fn filter_field(t: &Tokens, s: &State) -> El {
     input_box(
         t,
-        space::MODEL_FIELD,
+        crate::settings_view::model_w(),
         text_input(&s.skill_filter, ty::BODY)
             .key("instincts/skills/filter/input")
             .label("Filter skills")
