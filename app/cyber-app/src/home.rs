@@ -529,8 +529,7 @@ const CHIP_TIP: &str =
     "Set with cyber config add chip_defaults. CYBER_CHIP in a session overrides it.";
 
 fn shadowed(t: &Tokens) -> El {
-    let (y, blur, colour) = t.shadow;
-    console::panel(t).shadow(y, blur, colour)
+    console::floating_card(t)
 }
 
 fn when(at: time::OffsetDateTime) -> String {
@@ -1065,7 +1064,7 @@ fn zoom_buttons(t: &Tokens) -> El {
     let button = |key: &str, glyph: &str, name: &str, tip: &str, keys: &str, on: fn(&mut State)| {
         let face = ty::TITLE;
         console::quick(console::focusable(
-            row()
+            console::lift(t, row())
                 .key(key.to_owned())
                 .role("button")
                 .label(name.to_owned())
@@ -1076,11 +1075,10 @@ fn zoom_buttons(t: &Tokens) -> El {
                 .radius(space::CORNER)
                 .continuous_corners()
                 .center()
-                .fill(t.frame)
-                .border(1.0, t.edge_strong)
-                .hover_fill(t.raised)
-                .press_fill(t.edge)
-                .press_border(t.text)
+                .fill(t.button)
+                .border(space::HAIRLINE, t.ring)
+                .hover_fill(t.button_hover)
+                .press_fill(t.button_press)
                 .child(
                     text(glyph.to_owned())
                         .font(face)

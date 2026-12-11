@@ -247,32 +247,28 @@ impl<'a> Button<'a> {
         }
 
         if !face.pressable {
-            let edge = match tier {
-                Tier::Quiet => crate::tokens::CLEAR,
-                _ => t.edge,
+            let b = match tier {
+                Tier::Quiet => b,
+                _ => b.fill(t.button_off).border(space::HAIRLINE, t.ring),
             };
-            let b = b.disabled(true).border(1.0, edge);
-            return focusable(b, t);
+            return focusable(b.disabled(true), t);
         }
         let b = focusable(b, t);
         let b = match tier {
-            _ if primary => b
-                .fill(t.bright)
-                .border(1.0, t.bright)
-                .hover_fill(t.muted)
-                .press_fill(t.muted)
-                .hover_border(t.muted)
-                .press_border(t.bright),
-            Tier::Secondary | Tier::Destructive => b
-                .border(1.0, t.edge_strong)
-                .hover_fill(t.raised)
-                .press_fill(t.edge)
-                .press_border(t.text),
-            Tier::Quiet => b
-                .border(1.0, crate::tokens::CLEAR)
-                .hover_fill(t.raised)
-                .press_fill(t.edge)
-                .press_border(t.text),
+            _ if primary => super::console::lift(
+                t,
+                b.fill(t.bright)
+                    .hover_fill(t.bright_hover)
+                    .press_fill(t.bright_press),
+            ),
+            Tier::Secondary | Tier::Destructive => super::console::lift(
+                t,
+                b.fill(t.button)
+                    .border(space::HAIRLINE, t.ring)
+                    .hover_fill(t.button_hover)
+                    .press_fill(t.button_press),
+            ),
+            Tier::Quiet => b.hover_fill(t.raised).press_fill(t.edge),
         };
         quick(b)
     }

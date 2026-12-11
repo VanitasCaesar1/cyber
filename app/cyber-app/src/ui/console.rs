@@ -7,8 +7,29 @@ use super::ty;
 use crate::tokens::{Tokens, motion, space};
 
 pub fn quick(e: El) -> El {
-    let c = || Curve::tween(motion::PRESS, Easing::EASE_OUT);
-    e.hover_motion(c(), c()).press_motion(c(), c())
+    let out = || Curve::tween(motion::PRESS, Easing::EASE_OUT);
+    e.hover_motion(rune::Anim::INSTANT, out())
+        .press_motion(rune::Anim::INSTANT, out())
+}
+
+pub fn lift(t: &Tokens, e: El) -> El {
+    e.shadow(0.5, 1.5, t.contact).box_shadow(rune::Shadow {
+        y: 0.5,
+        color: t.glint,
+        inset: true,
+        ..rune::Shadow::default()
+    })
+}
+
+pub fn elevate(t: &Tokens, e: El, far: f32) -> El {
+    e.shadow(far, far * 2.0, t.drop_far)
+        .shadow(far / 2.0, far, t.drop_near)
+        .box_shadow(rune::Shadow {
+            y: 0.5,
+            color: t.glint,
+            inset: true,
+            ..rune::Shadow::default()
+        })
 }
 
 pub fn appear(e: El, from: rune::Edge, reduced: bool) -> El {
@@ -123,9 +144,11 @@ pub fn inset(t: &Tokens) -> El {
 }
 
 pub fn floating_card(t: &Tokens) -> El {
-    let (y, blur, color) = t.shadow;
-    panel(t).shadow(y, blur, color)
+    elevate(t, panel(t), FLOATING)
 }
+
+pub const FLOATING: f32 = 8.0;
+pub const OVERLAY: f32 = 16.0;
 
 pub fn panel_title(t: &Tokens, first: &str, second: Option<&str>) -> El {
     let first_colour = t.text;
@@ -382,6 +405,21 @@ impl Item {
 }
 
 pub const SEGMENT_PAD: f32 = 2.0;
+
+pub fn segment_pill(t: &Tokens, group: &str, index: usize) -> El {
+    lift(
+        t,
+        el().key(format!("{group}/pill/{index}"))
+            .matched(format!("{group}/pill"))
+            .matched_in_place()
+            .matched_motion(rune::Spring::new(0.28, 0.0))
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(SEGMENT_CORNER)
+            .continuous_corners()
+            .fill(t.thumb)
+            .a11y_hidden(),
+    )
+}
 pub const SEGMENT_CORNER: f32 = space::CORNER - SEGMENT_PAD;
 
 fn underline(t: &Tokens) -> El {
@@ -414,7 +452,7 @@ pub fn tab_list<S: 'static>(
         .focus_group();
     if matches!(style, TabStyle::Segmented { .. }) {
         list = rounded(list)
-            .border(space::HAIRLINE, t.edge_strong)
+            .fill(t.track)
             .padding(SEGMENT_PAD)
             .gap(SEGMENT_PAD);
     }
@@ -426,6 +464,7 @@ pub fn tab_list<S: 'static>(
             .font(ty::TITLE)
             .color(ink)
             .a11y_hidden();
+        let segmented = matches!(style, TabStyle::Segmented { .. });
         let mut tab = row()
             .key(it.key.clone())
             .role("tab")
@@ -434,6 +473,7 @@ pub fn tab_list<S: 'static>(
             .hit()
             .px(space::TAB_PX)
             .center()
+            .children((segmented && sel).then(|| segment_pill(t, key, i)))
             .child(label)
             .on_press(move |s: &mut S| pick(s, i));
         tab = match style {
@@ -445,11 +485,7 @@ pub fn tab_list<S: 'static>(
                     .radius(SEGMENT_CORNER)
                     .continuous_corners()
                     .press_fill(t.edge);
-                if sel {
-                    tab.fill(t.edge)
-                } else {
-                    tab.hover_fill(t.raised)
-                }
+                if sel { tab } else { tab.hover_fill(t.raised) }
             }
         };
         if sel && matches!(style, TabStyle::Bar { .. }) {
@@ -480,24 +516,22 @@ pub fn toggle(t: &Tokens, key: &str, label: &str, on: bool, enabled: bool) -> El
         (true, true) => (t.bright, t.bright_ink, t.bright),
         (true, false) => (t.edge, if t.dark { t.text } else { t.well }, t.edge_strong),
     };
-    let knob_edge = if !t.dark && !on && enabled {
-        t.edge_strong
+    let x = if on {
+        w - SWITCH_KNOB - SWITCH_PAD
     } else {
-        knob
+        SWITCH_PAD
     };
-    let mut inner = row().w_full().h_full().center_y().px(SWITCH_PAD);
-    if on {
-        inner = inner.child(el().grow(1.0));
-    }
-    inner = inner.child(
-        el().key(format!("{key}/knob"))
-            .size(SWITCH_KNOB, SWITCH_KNOB)
-            .radius(SWITCH_KNOB / 2.0)
-            .fill(knob)
-            .border(space::HAIRLINE, knob_edge),
-    );
-    if !on {
-        inner = inner.child(el().grow(1.0));
+    let mut dot = el()
+        .key(format!("{key}/knob"))
+        .size(SWITCH_KNOB, SWITCH_KNOB)
+        .absolute(x, SWITCH_PAD)
+        .radius(SWITCH_KNOB / 2.0)
+        .fill(knob)
+        .lead(rune::Spring::new(0.2, 0.0), rune::Spring::new(0.3, 0.0));
+    if enabled {
+        dot = dot
+            .shadow(1.0, 2.5, t.knob_drop)
+            .shadow(0.0, 0.5, t.knob_ring);
     }
     let r = row()
         .key(key.to_owned())
@@ -515,13 +549,14 @@ pub fn toggle(t: &Tokens, key: &str, label: &str, on: bool, enabled: bool) -> El
                 .radius(h / 2.0)
                 .fill(fill)
                 .border(1.0, edge)
-                .child(inner)
+                .motion(rune::tok::motion::SNAP)
+                .child(dot)
                 .a11y_hidden(),
         );
     if !enabled {
         return focusable(r.disabled(true), t);
     }
-    quick(focusable(r, t).press_border(t.text))
+    quick(focusable(r, t).press_brightness(0.92))
 }
 
 pub fn skeleton_bar(t: &Tokens, kit: &Kit, w: f32, h: f32) -> El {
@@ -641,7 +676,7 @@ impl<'a> Modal<'a> {
     }
 
     pub fn card(self, t: &Tokens) -> El {
-        let mut card = floating_card(t)
+        let mut card = elevate(t, panel(t), OVERLAY)
             .key(format!("{}-card", self.key))
             .w_full()
             .max_w(self.width)

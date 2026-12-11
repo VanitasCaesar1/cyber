@@ -306,7 +306,7 @@ fn toast_view(t: &Tokens, e: &ToastEntry<View>, reduced: bool) -> El {
             .build()
             .on_press(move |s: &mut State| s.toasts.dismiss(id, s.clock)),
     );
-    let mut card = col()
+    let mut card = super::console::elevate(t, col(), super::console::FLOATING)
         .key(format!("toast/{id}"))
         .w(WIDTH)
         .padding(space::M)
@@ -315,7 +315,6 @@ fn toast_view(t: &Tokens, e: &ToastEntry<View>, reduced: bool) -> El {
         .continuous_corners()
         .fill(t.frame)
         .border(1.0, t.edge)
-        .shadow(t.shadow.0, t.shadow.1, t.shadow.2)
         .transition(toast_transition(reduced))
         .transition_motion(
             Curve::tween(motion::SHEET_IN, Easing::EASE_OUT),

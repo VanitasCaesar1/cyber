@@ -395,7 +395,6 @@ pub fn segmented_width(labels: &[&str]) -> f32 {
         .map(|l| l.chars().count() as f32 * 7.3 + 2.0 * space::M + SEGMENT_PAD)
         .sum::<f32>()
         + SEGMENT_PAD
-        + 2.0 * space::HAIRLINE
 }
 
 pub fn segmented<S: 'static>(
@@ -412,7 +411,7 @@ pub fn segmented<S: 'static>(
         .focus_group()
         .radius(space::CORNER)
         .continuous_corners()
-        .border(space::HAIRLINE, t.edge_strong)
+        .fill(t.track)
         .padding(SEGMENT_PAD)
         .gap(SEGMENT_PAD)
         .center_y();
@@ -431,6 +430,7 @@ pub fn segmented<S: 'static>(
             .continuous_corners()
             .center()
             .press_fill(t.edge)
+            .children(selected.then(|| super::console::segment_pill(t, key, i)))
             .child(
                 text((*name).to_owned())
                     .font(ty::TITLE)
@@ -438,11 +438,9 @@ pub fn segmented<S: 'static>(
                     .a11y_hidden(),
             )
             .on_press(move |s: &mut S, tx: &mut Tx| pick(s, tx, i));
-        one = if *selected {
-            one.fill(t.edge)
-        } else {
-            one.hover_fill(t.raised)
-        };
+        if !*selected {
+            one = one.hover_fill(t.raised);
+        }
         out = out.child(super::console::quick(super::console::focusable(one, t)));
     }
     out
