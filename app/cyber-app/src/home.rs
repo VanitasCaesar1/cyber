@@ -129,6 +129,7 @@ pub struct HomeView {
     pub section: [f32; 2],
     pub origin_y: f32,
     pub detail_y: Option<f32>,
+    pub coverage_bottom: Option<f32>,
     pub coverage_open: bool,
     pub details_open: bool,
     pub leader: Option<Tween<[f32; 2]>>,
@@ -155,6 +156,7 @@ impl Default for HomeView {
             ],
             origin_y: 0.0,
             detail_y: None,
+            coverage_bottom: None,
             coverage_open: false,
             details_open: false,
             leader: None,
@@ -516,6 +518,18 @@ fn keep_detail(s: &mut State, r: [f32; 4], tx: &mut Tx) {
     }
 }
 
+fn keep_coverage(s: &mut State, r: [f32; 4], tx: &mut Tx) {
+    let bottom = r[1] + r[3] - s.home_view.origin_y;
+    if s.home_view
+        .coverage_bottom
+        .is_some_and(|b| (b - bottom).abs() <= 0.5)
+    {
+        tx.live_only();
+    } else {
+        s.home_view.coverage_bottom = Some(bottom);
+    }
+}
+
 fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
@@ -762,6 +776,7 @@ fn stage(
         v.hover,
         v.focused,
         v.section.map(f32::to_bits),
+        v.coverage_bottom.map(f32::to_bits),
         t.dark,
     );
     let layer = rune::memo("map/label-layer", version, || {
@@ -782,6 +797,9 @@ fn label_layer(
     selected: Option<usize>,
 ) -> El {
     let mut placed: Vec<[f32; 4]> = map::taken(v.section, map::collapsed(v.section));
+    if let (Some(bottom), Some(corner)) = (v.coverage_bottom, placed.get_mut(1)) {
+        corner[3] = bottom;
+    }
     let markers: Vec<(usize, [f32; 2])> = blocks
         .iter()
         .map(|b| (b.index, map::faces(b, &cam).marker))
@@ -836,10 +854,23 @@ fn label_layer(
             m[0] + w / 2.0,
             m[1] + PLATE_OFFSET + ph,
         ];
-        let chosen = [right, left, above, below]
-            .into_iter()
-            .find(|r| !clashes(*r))
-            .or(must.then_some(right));
+        let below_right = [right[0], below[1], right[2], below[3]];
+        let below_left = [left[0], below[1], left[2], below[3]];
+        let above_right = [right[0], above[1], right[2], above[3]];
+        let above_left = [left[0], above[1], left[2], above[3]];
+        let chosen = [
+            right,
+            left,
+            above,
+            below,
+            below_right,
+            below_left,
+            above_right,
+            above_left,
+        ]
+        .into_iter()
+        .find(|r| !clashes(*r))
+        .or(must.then_some(right));
         if let Some(r) = chosen {
             placed.push(r);
             plates.insert(b.index, [r[0], r[1]]);
@@ -1220,7 +1251,9 @@ fn repository_panel(t: &Tokens, s: &State, b: &Block, d: &Overview) -> (El, El) 
                 .child(crate::ui::state::ring(
                     t,
                     Tone::Bad,
-                    el().size(RING_SIZE, RING_SIZE).a11y_hidden(),
+                    el().size(RING_SIZE, RING_SIZE)
+                        .radius(RING_SIZE / 2.0)
+                        .a11y_hidden(),
                 ))
                 .child(
                     text(format!("{} missed their memory", b.missed()))
@@ -1620,6 +1653,7 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, has_map:
 
     let stack = col()
         .key("home/coverage-stack")
+        .on_layout_tx(keep_coverage)
         .pin(None, Some(space::PAGE), Some(space::PAGE), None)
         .items_end()
         .gap(space::S);
