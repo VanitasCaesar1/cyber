@@ -1,14 +1,3 @@
-//! Home: a map of the person's repositories with panels over it
-//! (`docs/designs/app-console.md`, "Home").
-//!
-//! The map fills the section. Over it float the detail card of the selected repository and the
-//! status card (top left), the coverage panel (top right) and the zoom buttons; along the bottom
-//! is the tab strip: NEEDS YOU, THIS WEEK, START BLOCK and HOOKS. Below 1 040 × 700 the left
-//! column becomes one card and the coverage panel folds to its lead line.
-//!
-//! The app only reads in this stage, so every button that would change something copies the
-//! command that does it.
-
 use std::cell::Cell;
 use std::time::Duration;
 
@@ -27,11 +16,8 @@ use crate::ui::coverage;
 use crate::ui::map::{self, Block, Camera, Look, Rect};
 use crate::ui::{dotmatrix, power, ty};
 
-/// How long a copy button says "Copied".
 pub const COPIED_FOR: f64 = 2.0;
 
-/// The command that turns auto keep to the other side, which the switch copies. `cyber config
-/// set` only prints the change without `--yes`, so the command carries it.
 pub fn auto_keep_command(on: bool) -> String {
     format!(
         "cyber config set auto_keep {} --yes",
@@ -39,7 +25,6 @@ pub fn auto_keep_command(on: bool) -> String {
     )
 }
 
-/// A press that copies `command` and remembers it was this button, so it can say "Copied".
 pub fn copier(key: &str, command: String) -> impl Fn(&mut State, &mut Tx) + 'static {
     let key = key.to_owned();
     move |s: &mut State, tx: &mut Tx| {
@@ -48,9 +33,6 @@ pub fn copier(key: &str, command: String) -> impl Fn(&mut State, &mut Tx) + 'sta
     }
 }
 
-// ------------------------------------------------------------------- state
-
-/// The tab strip's tabs, in order. SCORECARD arrives with scorecard.md's own pull request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     NeedsYou,
@@ -76,43 +58,28 @@ impl Tab {
     }
 }
 
-/// A camera move under way: from one camera to another over [`map::GLIDE_SECS`]. It starts at
-/// the next poll's clock.
 #[derive(Clone, Copy, Debug)]
 pub struct Glide {
     pub from: Camera,
     pub to: Camera,
     pub start: Option<f64>,
-    /// Fit lands: when it ends the camera follows Fit again.
     pub fitted_after: bool,
 }
 
-/// What Home keeps in the window: the chosen tab, the map's placement, selection and camera. None
-/// of it is saved; a new window starts again.
 pub struct HomeView {
-    /// The chosen tab, or none: NEEDS YOU if anything needs the person, THIS WEEK otherwise.
-    /// Opening Home from another section clears it.
     pub tab: Option<Tab>,
-    /// Where each repository stands, kept for the window's life.
     pub placement: map::Placement,
     pub selected: Option<map::Id>,
-    /// The camera follows Fit until the person moves it.
     pub fitted: bool,
     pub camera: Camera,
-    /// The camera when a drag began.
     pub grab: Camera,
     pub glide: Option<Glide>,
-    /// The clock `poll` last saw.
     pub now: f64,
     pub hover: Option<usize>,
     pub focused: bool,
-    /// The section's size as laid out, in points.
     pub section: [f32; 2],
-    /// In the collapsed layout, the coverage field is open as a floating card.
     pub coverage_open: bool,
-    /// The selected block's leader line, drawing in.
     pub leader: Option<Tween<[f32; 2]>>,
-    /// Reduce Motion, as the last frame saw it: motion is instant.
     pub reduce_motion: Cell<bool>,
 }
 
@@ -129,7 +96,6 @@ impl Default for HomeView {
             now: 0.0,
             hover: None,
             focused: false,
-            // The default window's section: 1 100 × 720 less the rail and the top bar.
             section: [1100.0 - space::RAIL, 720.0 - crate::shell::TOP_BAR],
             coverage_open: false,
             leader: None,
@@ -139,14 +105,12 @@ impl Default for HomeView {
 }
 
 impl HomeView {
-    /// Whether a glide is running.
     pub fn gliding(&self) -> bool {
         self.glide.is_some()
     }
 }
 
 impl State {
-    /// The blocks of the loaded home in placement order: what the map draws, one per repository.
     pub fn map_blocks(&self) -> Vec<Block> {
         let Some(d) = &self.data else {
             return Vec::new();
@@ -155,7 +119,6 @@ impl State {
         map::blocks(&placement, &d.repositories)
     }
 
-    /// The selected block's place in `blocks`: the one the selection names, else the first.
     pub fn selected_index(&self, blocks: &[Block]) -> Option<usize> {
         self.home_view
             .selected
@@ -164,7 +127,6 @@ impl State {
             .or((!blocks.is_empty()).then_some(0))
     }
 
-    /// Whether the empty state shows: no repository, and the status says Working or Empty.
     pub fn map_is_empty(&self) -> bool {
         self.data.as_ref().is_some_and(|d| {
             d.repositories.is_empty()
@@ -172,13 +134,10 @@ impl State {
         })
     }
 
-    /// The clear area at the section's size.
     pub fn clear_area(&self) -> Rect {
         map::clear_area(self.home_view.section)
     }
 
-    /// The camera now: a glide in progress, else Fit while it is followed, else where the person
-    /// left it.
     pub fn camera(&self, blocks: &[Block]) -> Camera {
         let v = &self.home_view;
         if let Some(g) = &v.glide {
@@ -191,7 +150,6 @@ impl State {
         v.camera
     }
 
-    /// Where Fit puts the camera: the blocks, or the empty state's ghosts.
     fn fit_camera(&self, blocks: &[Block]) -> Camera {
         let clear = self.clear_area();
         if blocks.is_empty() && self.map_is_empty() {
@@ -201,8 +159,6 @@ impl State {
         }
     }
 
-    /// Moves the camera to `to`: gliding when motion is on, at once with Reduce Motion.
-    /// `fitted_after` says the camera follows Fit once it lands.
     fn move_camera(&mut self, to: Camera, fitted_after: bool) {
         let blocks = self.map_blocks();
         let from = self.camera(&blocks);
@@ -223,7 +179,6 @@ impl State {
         }
     }
 
-    /// The person took hold of the map: it stops following Fit and any glide stops where it is.
     fn take_camera(&mut self) -> Camera {
         let blocks = self.map_blocks();
         let now = self.camera(&blocks);
@@ -234,22 +189,18 @@ impl State {
         now
     }
 
-    /// Fit: the whole map in the clear area.
     pub fn fit_map(&mut self) {
         let blocks = self.map_blocks();
         let to = self.fit_camera(&blocks);
         self.move_camera(to, true);
     }
 
-    /// Zoom in (`+1`) or out (`-1`) one step about the clear area's middle.
     pub fn zoom_map(&mut self, dir: i32) {
         let cam = self.take_camera();
         let to = map::zoom_step(cam, dir, self.clear_area());
         self.move_camera(to, false);
     }
 
-    /// Selects the repository at `index` in placement order, draws its leader line and pans the
-    /// map until its marker is inside the clear area.
     pub fn select_block(&mut self, index: usize) {
         let blocks = self.map_blocks();
         let Some(b) = blocks.get(index) else {
@@ -265,7 +216,6 @@ impl State {
         }
     }
 
-    /// Makes `id` the selection, with a fresh leader line when it is a new one.
     fn set_selected(&mut self, id: &map::Id) {
         if self.home_view.selected.as_ref() == Some(id) {
             return;
@@ -283,8 +233,6 @@ impl State {
         ));
     }
 
-    /// A read landed or the scene loaded: the placement takes in the repositories (a reload
-    /// keeps every place) and the selection is kept by name and key, or falls to the first.
     pub fn sync_map(&mut self) {
         let Some(d) = &self.data else { return };
         let repos: Vec<Repository> = d.repositories.clone();
@@ -309,8 +257,6 @@ impl State {
         }
     }
 
-    /// Advances a glide to the poll's clock. Whether anything changed; `wake` is whether it
-    /// should be called again at the next frame.
     pub fn advance_map(&mut self, now: f64) -> (bool, bool) {
         let v = &mut self.home_view;
         v.now = now;
@@ -327,8 +273,6 @@ impl State {
         (true, true)
     }
 
-    /// Opens Home on `tab`, with focus on the first card's button (when it has one). The rail's
-    /// bell and the top bar's hooks reading.
     pub fn open_home(&mut self, tab: Tab, tx: &mut Tx) {
         self.go(crate::shell::Section::Home);
         self.search.open = false;
@@ -338,7 +282,6 @@ impl State {
         }
     }
 
-    /// The key of the first button in `tab`'s cards.
     fn first_button(&self, tab: Tab) -> Option<String> {
         let d = self.data.as_ref()?;
         match tab {
@@ -357,8 +300,6 @@ impl State {
         }
     }
 
-    /// The tab on show: the one chosen, else NEEDS YOU if anything needs the person, else THIS
-    /// WEEK.
     pub fn home_tab(&self) -> Tab {
         self.home_view.tab.unwrap_or_else(|| {
             if self.data.as_ref().is_some_and(|d| d.needs_you()) {
@@ -369,8 +310,6 @@ impl State {
         })
     }
 
-    /// A key Home takes: ⌘+, ⌘=, ⌘−, ⌘0 zoom and fit the map, Escape closes the folded coverage
-    /// field. Whether it was used.
     pub fn home_key(&mut self, ev: &KeyEvent) -> bool {
         if ev.is_command('+') || ev.is_command('=') {
             self.zoom_map(1);
@@ -392,9 +331,6 @@ impl State {
     }
 }
 
-// -------------------------------------------------------------------- view
-
-/// Home's content: the map and its panels, or their shapes while the home loads.
 pub fn screen(t: &Tokens, s: &State) -> El {
     match &s.data {
         Some(d) => loaded(t, s, d),
@@ -408,7 +344,6 @@ fn copied(s: &State, key: &str) -> bool {
         .is_some_and(|(k, at)| k == key && at.elapsed().as_secs_f64() < COPIED_FOR)
 }
 
-/// A copy button: "Copy command" (or "Copied"), named for what it copies.
 pub(crate) fn copy_button(t: &Tokens, s: &State, key: &str, fix: &Fix, primary: bool) -> El {
     let label = if copied(s, key) {
         "Copied"
@@ -447,7 +382,6 @@ fn loaded(t: &Tokens, s: &State, d: &HomeData) -> El {
         })
         .child(stage(t, s, &blocks, cam, selected, empty));
 
-    // The left column: the detail card over the status card, or one card in the collapsed layout.
     let left_w = map::left_width(section);
     let detail = selected.map(|i| detail_card(t, &blocks[i], d));
     let status = status_card(t, s, d);
@@ -481,7 +415,6 @@ fn loaded(t: &Tokens, s: &State, d: &HomeData) -> El {
     };
     root = root.child(left);
 
-    // The leader line from the selected marker to the detail card.
     if let (Some(i), Some(tween)) = (selected, v.leader.as_ref()) {
         root = root.child(leader(t, &blocks[i], cam, tween, i, section, collapsed));
     }
@@ -493,10 +426,6 @@ fn loaded(t: &Tokens, s: &State, d: &HomeData) -> El {
     root
 }
 
-// --------------------------------------------------------------------- map
-
-/// The map's stage: the ground and the blocks in one canvas, the vignette over them, then the
-/// label plates and the options a screen reader walks. The stage is the list box.
 fn stage(
     t: &Tokens,
     s: &State,
@@ -532,8 +461,6 @@ fn stage(
     .w_full()
     .h_full()
     .on_drag(|s: &mut State, d: &mut Drag, _tx: &mut Tx| match d.phase {
-        // `dx` and `dy` are the travel since the press, so the map sits where it was at the
-        // press, moved by the whole travel.
         Phase::Down => {
             s.home_view.grab = s.take_camera();
         }
@@ -567,7 +494,6 @@ fn stage(
         }
     })
     .on_wheel(|s: &mut State, e: WheelEvent, _tx: &mut Tx| {
-        // A two-finger scroll moves the map the way the fingers moved.
         let cam = s.take_camera();
         s.home_view.camera = cam.panned([e.dx, e.dy]);
         true
@@ -587,23 +513,18 @@ fn stage(
         .h_full()
         .fill(t.canvas)
         .focusable(true)
-        // The map draws its own focus ring, around the selected marker and its plate.
         .focus_ring(0.0, 0.0, Color::TRANSPARENT)
         .on_focus_change(|s: &mut State, on: bool, _tx: &mut Tx| s.home_view.focused = on)
         .on_key(map_key)
         .child(canvas)
         .child(vignette(t, v.section));
 
-    // Plates are placed in turn, the chosen and hovered blocks first, and a plate that would sit
-    // on one already placed, or on another block's marker, is left off; its option is still
-    // there for a screen reader, and its label shows on hover and when selected.
     let mut placed: Vec<[f32; 4]> = Vec::new();
     let markers: Vec<(usize, [f32; 2])> = blocks
         .iter()
         .map(|b| (b.index, map::faces(b, &cam).marker))
         .collect();
     let mut order: Vec<&Block> = blocks.iter().collect();
-    // After the chosen and hovered blocks, a block with a miss is labelled before a covered one.
     order.sort_by_key(|b| {
         (
             selected != Some(b.index),
@@ -622,9 +543,6 @@ fn stage(
         let m = map::faces(b, &cam).marker;
         let w = (b.label.chars().count() as f32 * 7.0 + 14.0).min(220.0);
         let must = selected == Some(b.index) || v.hover == Some(b.index);
-        // A plate keeps a gap from every plate already placed, and off every other block's
-        // marker and its ring, so no label touches another or hides a miss. It sits right of
-        // its marker, or left when the right is taken.
         let g = PLATE_GAP;
         let clashes = |r: [f32; 4]| {
             placed
@@ -658,7 +576,6 @@ fn stage(
         let f = map::faces(b, &cam);
         let on = selected == Some(b.index);
         let index = b.index;
-        // The option a screen reader reads, at the marker.
         stage = stage.child(
             el().key(format!("map/option/{index}"))
                 .role("option")
@@ -678,9 +595,7 @@ fn stage(
     stage
 }
 
-/// The space kept between two label plates.
 const PLATE_GAP: f32 = 4.0;
-/// How far a plate keeps from another block's marker centre: the marker, its ring and a gap.
 const MARKER_CLEAR: f32 = 10.0;
 
 fn map_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
@@ -706,8 +621,6 @@ fn map_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
     }
 }
 
-/// A label plate beside a marker: the frame colour with a hairline edge, the text colour on it.
-/// A label plate with its top-left corner at `at`.
 fn plate(t: &Tokens, b: &Block, at: [f32; 2], selected: bool, ring: bool) -> El {
     let index = b.index;
     row()
@@ -740,8 +653,6 @@ fn plate(t: &Tokens, b: &Block, at: [f32; 2], selected: bool, ring: bool) -> El 
         .a11y_hidden()
 }
 
-/// The vignette: the canvas darkens toward the window's edges, to black at 40% in dark and to
-/// the frame colour in light. The one gradient.
 fn vignette(t: &Tokens, section: [f32; 2]) -> El {
     let edge = if t.dark {
         Color::BLACK.alpha(0.4)
@@ -764,9 +675,6 @@ fn vignette(t: &Tokens, section: [f32; 2]) -> El {
         .a11y_hidden()
 }
 
-/// The empty state: the faint grid and three ghost blocks are the picture; the headline and one
-/// sentence sit under them, in the clear area's middle. No action: the fix, if there is one, is the
-/// status card's.
 fn empty_state(t: &Tokens, s: &State) -> El {
     let clear = s.clear_area();
     let c = clear.centre();
@@ -790,8 +698,6 @@ fn empty_state(t: &Tokens, s: &State) -> El {
         )
 }
 
-/// The leader line: 1 point in bright from the selected marker to the detail card, drawing in
-/// over [`map::LEADER_SECS`] when a repository is newly selected.
 fn leader(
     t: &Tokens,
     b: &Block,
@@ -802,8 +708,6 @@ fn leader(
     collapsed: bool,
 ) -> El {
     let from = map::faces(b, &cam).marker;
-    // The card's right edge: the middle of its wireframe in the full layout, and a point in the
-    // one card in the collapsed layout.
     let to_x = space::MARGIN + map::left_width(section) + 6.0;
     let to_y = space::MARGIN + if collapsed { 40.0 } else { 16.0 + WIRE_H / 2.0 };
     let elbow = [to_x + 32.0, to_y];
@@ -876,21 +780,14 @@ fn zoom_buttons(t: &Tokens) -> El {
         }))
 }
 
-// ------------------------------------------------------------------- cards
-
-/// The wireframe's height in the detail card.
 const WIRE_H: f32 = 112.0;
 
-/// What the detail card says of the selected repository.
 struct Detail {
-    /// The wireframe block in its well: the full layout's, left out of the collapsed card.
     wire: El,
-    /// The card's rows, for the collapsed layout's one card.
     body: El,
 }
 
 impl Detail {
-    /// The same as a floating card of its own, the full layout's.
     fn card(self, t: &Tokens) -> El {
         console::floating_card(t)
             .key("home/detail")
@@ -996,7 +893,6 @@ fn detail_card(t: &Tokens, b: &Block, d: &HomeData) -> Detail {
     Detail { wire, body }
 }
 
-/// A small ring in a state's colour: a miss, as the map draws it around a marker.
 fn ring(colour: Color) -> El {
     canvas_with(move |[w, h], _| {
         let (c, half) = ([w / 2.0, h / 2.0], w.min(h) / 2.0 - 1.0);
@@ -1017,7 +913,6 @@ fn ring(colour: Color) -> El {
     .a11y_hidden()
 }
 
-/// A dot-matrix number's dot and gap for `digits` digits, so it and its meter fit the card.
 fn dot_scale(digits: usize) -> (f32, f32) {
     match digits {
         0..=3 => (4.0, 2.0),
@@ -1026,12 +921,10 @@ fn dot_scale(digits: usize) -> (f32, f32) {
     }
 }
 
-/// An uppercase mono row label, muted.
 fn label(t: &Tokens, words: &str) -> El {
     text(words.to_uppercase()).font(ty::TITLE).color(t.muted)
 }
 
-/// The status card's rows: its first line with a dot in its tone, its sentence, its fix.
 struct Status {
     rows: El,
 }
@@ -1068,7 +961,6 @@ fn status_card(t: &Tokens, s: &State, d: &HomeData) -> Status {
     if let Some(fix) = &status.fix {
         rows = rows
             .child(
-                // The whole command, wrapped: the person reads what the button copies.
                 text(fix.command.clone())
                     .font(ty::MONO)
                     .color(t.muted)
@@ -1080,11 +972,7 @@ fn status_card(t: &Tokens, s: &State, d: &HomeData) -> Status {
     Status { rows }
 }
 
-// ---------------------------------------------------------------- coverage
-
 fn coverage_panel(t: &Tokens, s: &State, d: &HomeData, collapsed: bool) -> El {
-    // The words beside the numeral: the whole sentence in the open card; in the 36-point bar,
-    // where the sentence would wrap to two lines, the short form on one.
     let lead = |dot: f32, gap: f32, words: &str| match d.percent {
         Some(p) => row()
             .key("home/lead")
@@ -1108,8 +996,6 @@ fn coverage_panel(t: &Tokens, s: &State, d: &HomeData, collapsed: bool) -> El {
                     .min_w(0.0)
                     .wrap(),
             ),
-        // Nothing measured yet: the status card already says why, so the panel says what will
-        // fill it, in the words the field's caption used.
         None => row().key("home/lead").gap(12.0).center_y().child(
             text("Sessions show here as they start")
                 .font(ty::LEAD)
@@ -1165,7 +1051,6 @@ fn coverage_panel(t: &Tokens, s: &State, d: &HomeData, collapsed: bool) -> El {
             .child(field(96.0))
             .child(details));
     }
-    // Collapsed: the lead line alone, 36 tall, with SHOW; the field opens as a card over the map.
     let open = s.home_view.coverage_open;
     let show = console::button(
         t,
@@ -1191,8 +1076,6 @@ fn coverage_panel(t: &Tokens, s: &State, d: &HomeData, collapsed: bool) -> El {
                 .w_full()
                 .gap(10.0)
                 .center_y()
-                // 2.75-point dots a 0.75 gap apart: 24 points tall, the bar less its padding, so
-                // the numeral reads at a glance and its unlit dots don't crowd the lit ones.
                 .child(
                     lead(2.75, 0.75, "SESSIONS WITH MEMORY")
                         .grow(1.0)
@@ -1218,9 +1101,6 @@ fn at_width(card: El) -> El {
     card.w(map::COVERAGE_W)
 }
 
-// --------------------------------------------------------------- tab strip
-
-/// The stat's numeral on THIS WEEK's cards: Geist Mono 22 with tabular digits.
 const STAT: TextStyle = TextStyle {
     features: "'tnum' 1",
     ..TextStyle::new(22.0, 500.0).mono()
@@ -1305,7 +1185,6 @@ fn tab_strip(t: &Tokens, s: &State, d: &HomeData) -> El {
         )
 }
 
-/// One card of the strip: a well with its words, `width` wide.
 fn card(t: &Tokens, key: impl Into<String>, width: f32) -> El {
     console::inset(t)
         .key(key.into())
@@ -1317,7 +1196,6 @@ fn card(t: &Tokens, key: impl Into<String>, width: f32) -> El {
 
 fn needs_cards(t: &Tokens, s: &State, d: &HomeData) -> Vec<El> {
     if d.needs.is_empty() {
-        // The strip keeps its frame and shows a faint card of what would sit there.
         let bar = |w: f32| el().w(w).h(6.0).fill(t.tick_unlit);
         return vec![
             card(t, "needs-you/empty", 280.0)
@@ -1433,7 +1311,6 @@ fn start_block_cards(t: &Tokens, d: &HomeData) -> Vec<El> {
     ]
 }
 
-/// "1.9 KB": bytes in kibibytes with one decimal.
 pub fn kb(bytes: usize) -> String {
     format!("{:.1} KB", bytes as f64 / 1024.0)
 }
@@ -1491,11 +1368,6 @@ fn hook_card(t: &Tokens, s: &State, i: usize, a: &AgentRow) -> El {
         .child(text(last).font(ty::BODY).color(t.muted).truncate())
 }
 
-// ----------------------------------------------------------------- loading
-
-/// Home's shape while the home is read: the bare ground and, where the cards will float, frames
-/// the same size, with bars in them once [`crate::tokens::motion::SKELETON_AFTER`] has passed, so
-/// a quick read never flashes one.
 fn skeleton(t: &Tokens, s: &State) -> El {
     let show = s.skeleton;
     let section = s.home_view.section;

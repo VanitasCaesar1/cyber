@@ -1,8 +1,3 @@
-//! Settings: a tile with the section list on the left, the chosen section filling the tile on
-//! the right (desktop.md, Settings). The app only reads in this stage, so a control that would
-//! write a key or run a command shows the setting as it is and a button that copies the
-//! command; "Open in editor" only reads.
-
 use rune::{El, ScrollSpec, Tx, col, el, row, text};
 
 use crate::State;
@@ -12,7 +7,6 @@ use crate::settings::{AgentRow, SettingsData, SourceRow, bytes_text};
 use crate::tokens::{Tokens, space};
 use crate::ui::{console, power, ty};
 
-/// The sections, in the design's order. Backup is not here: cyber has no backup yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pane {
     #[default]
@@ -60,14 +54,12 @@ impl Pane {
         }
     }
 
-    /// The pane `delta` places on, stopping at either end.
     pub fn step(self, delta: isize) -> Pane {
         let i = Pane::ALL.iter().position(|p| *p == self).unwrap_or(0) as isize;
         Pane::ALL[(i + delta).clamp(0, Pane::ALL.len() as isize - 1) as usize]
     }
 }
 
-/// Settings' content: the loaded panes, or their shape while the first read is on its way.
 pub fn screen(t: &Tokens, s: &State) -> El {
     let content = match &s.data {
         Some(d) => pane(t, s, &d.settings),
@@ -100,8 +92,6 @@ pub fn screen(t: &Tokens, s: &State) -> El {
         )
 }
 
-/// The section list: one button per section in uppercase mono, the chosen one raised with the
-/// bar on its leading edge. The accessible name is the section's words as written.
 fn list(t: &Tokens, chosen: Pane) -> El {
     let rows = Pane::ALL.iter().map(|p| {
         let selected = *p == chosen;
@@ -145,7 +135,6 @@ fn list(t: &Tokens, chosen: Pane) -> El {
         .children(rows)
 }
 
-/// Bars show only after the delay, so a quick read never flashes them.
 fn skeleton(t: &Tokens, show: bool) -> El {
     let kit = t.kit();
     let bar = |w: f32| console::skeleton_bar(t, &kit, w, 14.0);
@@ -167,8 +156,6 @@ fn pane(t: &Tokens, s: &State, d: &SettingsData) -> El {
         Pane::Advanced => advanced(t, s, d),
     }
 }
-
-// ------------------------------------------------------------------- panes
 
 fn general(t: &Tokens, s: &State) -> El {
     let setup = Fix {
@@ -453,15 +440,12 @@ fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
         ))
 }
 
-// ----------------------------------------------------------------- pieces
-
 pub(crate) fn copied(s: &State, key: &str) -> bool {
     s.copied
         .as_ref()
         .is_some_and(|(k, at)| k == key && at.elapsed().as_secs_f64() < crate::home::COPIED_FOR)
 }
 
-/// A setting: its name, its value under it, and an action on the right.
 pub(crate) fn line(
     t: &Tokens,
     key: &str,
@@ -494,8 +478,6 @@ pub(crate) fn line(
     r
 }
 
-/// A pane with nothing in it keeps its frame: a faint preview of a row, a plain headline, one
-/// sentence, and the one action that does the job.
 pub(crate) fn empty(
     t: &Tokens,
     s: &State,

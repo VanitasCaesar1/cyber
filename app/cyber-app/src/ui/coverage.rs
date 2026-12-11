@@ -1,24 +1,12 @@
-//! The coverage field: `cyber doctor --coverage`'s report for 14 days, one column per
-//! day and one dot per eligible session, at most 15 a column.
-//!
-//! A red ring is a miss; a ringed bright node above a column is a day cyber kept a rule; the
-//! cross marks today. A busier day shows its count above the column.
-//!
-//! Fallback if Rune could not draw it (desktop.md): one bar per day, misses in red.
-
 use rune::{LineCap, Shape, canvas_with};
 
 use crate::tokens::Tokens;
 
-/// The most dots a column shows; a busier day shows its count above instead.
 pub const MAX_DOTS: usize = 15;
 
-/// One day of the field.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Day {
-    /// Eligible sessions that day: `true` for one that got its memory, `false` for a miss.
     pub sessions: Vec<bool>,
-    /// A rule was kept that day.
     pub kept_rule: bool,
 }
 
@@ -28,7 +16,6 @@ impl Day {
     }
 }
 
-/// Where each element of a column sits, so the drawing and the tests agree.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
     pub width: f32,
@@ -37,26 +24,20 @@ pub struct Metrics {
 }
 
 impl Metrics {
-    /// Space between column centres.
     pub fn pitch_x(&self) -> f32 {
         self.width / self.columns as f32
     }
-    /// Space between dot centres in a column. Two slots above the stack are kept for the kept-rule
-    /// node and the count, and one below for the cross.
     pub fn pitch_y(&self) -> f32 {
         self.height / (MAX_DOTS as f32 + 3.0)
     }
-    /// The dot diameter.
     pub fn dot(&self) -> f32 {
         (self.pitch_x().min(self.pitch_y()) * 0.62).clamp(3.0, 9.0)
     }
-    /// The centre of the `row`th dot (from the bottom, 0-based) in column `col`.
     pub fn dot_centre(&self, col: usize, row: usize) -> [f32; 2] {
         let x = self.pitch_x() * (col as f32 + 0.5);
         let y = self.height - self.pitch_y() * (row as f32 + 1.5);
         [x, y]
     }
-    /// The centre of column `col`'s kept-rule node, above its tallest possible stack.
     pub fn node_centre(&self, col: usize) -> [f32; 2] {
         [self.pitch_x() * (col as f32 + 0.5), self.pitch_y() * 0.5]
     }
@@ -71,9 +52,6 @@ fn ring(centre: [f32; 2], r: f32) -> Vec<[f32; 2]> {
         .collect()
 }
 
-/// The field, as wide as its parent gives it and `height` points tall. `today` is the column the
-/// cross marks. The accessible name is `name`, the report's one sentence, since the drawing has
-/// no values of its own.
 pub fn field(t: &Tokens, days: &[Day], today: Option<usize>, height: f32, name: &str) -> rune::El {
     let counts: Vec<Option<usize>> = days
         .iter()
@@ -87,8 +65,6 @@ pub fn field(t: &Tokens, days: &[Day], today: Option<usize>, height: f32, name: 
         .label(name.to_string())
         .child(drawing.h(height));
     if counts.iter().any(Option::is_some) {
-        // A busier day shows its count in the slot below its kept-rule node. The drawing has no
-        // text, so the counts are a row of equal cells over it, one per column.
         let pitch_y = height / (MAX_DOTS as f32 + 3.0);
         let mut cells = rune::row()
             .key("field/counts")
@@ -103,7 +79,6 @@ pub fn field(t: &Tokens, days: &[Day], today: Option<usize>, height: f32, name: 
                 .pt((pitch_y * 1.5 - 7.0).max(0.0));
             if let Some(n) = n {
                 cell = cell.child(
-                    // Pill size, so two busy neighbours' counts fit their columns.
                     rune::text(n.to_string())
                         .font(crate::ui::ty::PILL)
                         .color(t.muted)
@@ -130,7 +105,6 @@ fn drawing(t: &Tokens, days: &[Day], today: Option<usize>) -> rune::El {
         let d = m.dot();
         let mut shape = Shape::with_capacity(columns * (MAX_DOTS + 2));
         for (col, day) in days.iter().enumerate() {
-            // The grid behind: every slot a faint dot, so an empty day reads as empty.
             for row in 0..MAX_DOTS {
                 let c = m.dot_centre(col, row);
                 shape = shape.rounded_rect(
@@ -149,13 +123,11 @@ fn drawing(t: &Tokens, days: &[Day], today: Option<usize>) -> rune::El {
                         t.tick_lit,
                     );
                 } else {
-                    // A miss: a red ring.
                     shape =
                         shape.stroke_with(ring(c, d / 2.0 + 0.5), true, 1.6, LineCap::Round, t.bad);
                 }
             }
             if day.kept_rule {
-                // A ringed bright node above the column.
                 let c = m.node_centre(col);
                 shape = shape
                     .stroke_with(
@@ -172,7 +144,6 @@ fn drawing(t: &Tokens, days: &[Day], today: Option<usize>) -> rune::El {
                     );
             }
             if today == Some(col) {
-                // The cross marks today, under the stack.
                 let c = [m.pitch_x() * (col as f32 + 0.5), height - m.pitch_y() * 0.4];
                 let k = d * 0.45;
                 shape = shape
@@ -219,7 +190,6 @@ mod tests {
             bottom[1] + m.dot() / 2.0 <= m.height,
             "the bottom dot is inside"
         );
-        // Columns are evenly spaced.
         let gap = m.dot_centre(4, 0)[0] - m.dot_centre(3, 0)[0];
         assert!((gap - m.pitch_x()).abs() < 1e-4);
     }

@@ -1,16 +1,3 @@
-//! What the Instincts, chips and skills page shows, read through `cyber-core`
-//! (`docs/designs/desktop.md`, Settings › "Instincts, chips and skills").
-//!
-//! Everything here is read from disk: the base file each agent treats as its own (CLAUDE.md in a
-//! Claude Code profile, AGENTS.md in Codex's home), the holdout switch and the first day an arm
-//! was logged, the `chip_defaults` entries, and the skills each agent has installed
-//! (`skills::installed`). Nothing is written and no program is run: the version check of
-//! `claude` is `skill_edit.rs`'s, run when the page is open.
-//!
-//! Left out because nothing backs it yet: the holdout's counts and its "Enough sessions" or "no
-//! verdict yet" line (they come from `cyber stats scorecard`, scorecard.md's PR 4, which has not
-//! merged), and the skills a chip expects (1.x).
-
 use std::path::{Path, PathBuf};
 
 use cyber_core::chips::{self, Miss};
@@ -24,106 +11,71 @@ use time::macros::format_description;
 use crate::data::Fix;
 use crate::loadout::letter_for;
 
-/// How far back the first logged arm is looked for.
 pub const ARM_LOOK_BACK_DAYS: i64 = 60;
 
-/// The words that explain a launcher's default (desktop.md, "Default chips").
 pub const LAUNCHER_LINE: &str =
     "A launcher can set one default for what it starts with CYBER_CHIP=<name>.";
 
-/// What the Loadout row says while the holdout is on and a default changes.
 pub const HOLDOUT_WARNING: &str =
     "The holdout is on: changing a default alters the Scorecard's window.";
 
-/// The base file one agent or profile treats as its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BaseRow {
-    /// "Claude Code (default)", "Codex".
     pub name: String,
     pub path: PathBuf,
-    /// The path with `~` for the user's folder.
     pub shown: String,
-    /// The file's size in bytes; none when there is no such file.
     pub size: Option<u64>,
-    /// The file the system would open: a regular Markdown file, after following a link.
     pub open: Option<PathBuf>,
 }
 
-/// The Scorecard's holdout, as `config.toml` has it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HoldoutRow {
     pub on: bool,
-    /// "10 Dec": the first day an arm was logged, when one was; the hover text says it.
     pub since: Option<String>,
 }
 
-/// One `chip_defaults` entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DefaultRow {
-    /// As written in `config.toml`.
     pub entry: String,
-    /// "Profile default", "~/code/site".
     pub scope: String,
-    /// The chip it names, when the entry parses.
     pub chip: Option<String>,
     pub letter: Option<char>,
-    /// Why the entry has no chip to show: it doesn't parse, or the chip can't be delivered.
     pub problem: Option<String>,
-    /// The command that removes it.
     pub remove: Fix,
 }
 
-/// What a skill's control is, from its switch and the version check.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Control {
-    /// A switch: on or off, offered while the check of `claude` passes.
     Switch { on: bool },
-    /// Read-only, in words, for the reason given: "Name only", "You only", "Unknown value", a
-    /// name that differs from its folder's, a profile whose settings can't be used.
     Words { words: String, why: String },
-    /// A plugin's skill: Claude Code's command that turns the whole plugin off.
     Plugin { command: String },
-    /// Read-only, for the reason given (Codex's switch comes later).
     ReadOnly { why: String },
 }
 
-/// One skill, as one row of the page: a name and a source, with the agent and profile that see it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SkillRow {
-    /// A key that is the same for the same row whatever the order of the folders.
     pub key: String,
     pub name: String,
     pub description: Option<String>,
-    /// "Your skills folder", "Plugin review-kit@market", "~/.agents/skills".
     pub from: String,
-    /// The folder a link points to, when the skill's folder is one.
     pub comes_from: Option<String>,
-    /// "Claude Code (default)", "Codex and OpenCode".
     pub seen_by: String,
-    /// The Claude Code profile a switch would write; none for a skill without one.
     pub profile: Option<String>,
     pub control: Control,
 }
 
-/// Everything the page draws that is not the chips (the Loadout's data holds them).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InstinctsData {
     pub bases: Vec<BaseRow>,
     pub holdout: HoldoutRow,
     pub defaults: Vec<DefaultRow>,
     pub skills: Vec<SkillRow>,
-    /// A profile's `settings.json` that can't be used, as "Claude Code (work): <path> has a
-    /// duplicate key": its skills are read-only and the sentence says why.
     pub unusable: Vec<String>,
-    /// The profiles whose skills the page found, by name: the ones the switch can write.
     pub profiles: Vec<String>,
-    /// Each profile's undo record, when one exists that an undo would accept.
     pub undo: Vec<Record>,
 }
 
 impl InstinctsData {
-    /// The skills and the bases read again, keeping the holdout and the defaults: after a
-    /// switch lands, so the page shows what the file holds.
     pub fn refresh_skills(&mut self, home: &Path, dirs: &AgentDirs) {
         let fresh = read_skills(home, dirs);
         self.bases.retain(|b| !b.name.starts_with("Claude Code"));
@@ -136,7 +88,6 @@ impl InstinctsData {
         self.undo = fresh.undo;
     }
 
-    /// The undo record for the skill `name` in `profile`, when the row can offer Undo for it.
     pub fn undo_for(&self, profile: &str, name: &str, on: bool) -> bool {
         self.undo
             .iter()
@@ -144,8 +95,6 @@ impl InstinctsData {
     }
 }
 
-/// The skills-related parts of the page: the Claude Code bases, the skills, the unusable
-/// settings files and the undo records.
 struct Skills {
     bases: Vec<BaseRow>,
     skills: Vec<SkillRow>,
@@ -203,7 +152,6 @@ fn read_skills(home: &Path, dirs: &AgentDirs) -> Skills {
     }
 }
 
-/// Reads the page's parts. `now` is the day the holdout's arms are looked back from.
 pub fn load(home: &Path, cfg: &Config, dirs: &AgentDirs, now: OffsetDateTime) -> InstinctsData {
     let read = read_skills(home, dirs);
     let mut bases = read.bases;
@@ -243,8 +191,6 @@ fn base(name: String, path: PathBuf, user_home: Option<&Path>) -> BaseRow {
     }
 }
 
-/// The file the system would open for `path`: after following a link, a regular file whose name
-/// ends in `.md`. A link to anything else (an app, a script) is never opened.
 pub fn openable(path: &Path) -> Option<PathBuf> {
     let target = std::fs::canonicalize(path).ok()?;
     let md = target
@@ -253,7 +199,6 @@ pub fn openable(path: &Path) -> Option<PathBuf> {
     (md && std::fs::metadata(&target).is_ok_and(|m| m.is_file())).then_some(target)
 }
 
-/// The first day, in the local time zone, a session's arm was logged in the look-back window.
 fn first_arm_day(home: &Path, now: OffsetDateTime) -> Option<String> {
     let since = now - time::Duration::days(ARM_LOOK_BACK_DAYS);
     let first = hook_log::read(home, since, &[Event::Prompt, Event::Start])
@@ -269,7 +214,6 @@ fn first_arm_day(home: &Path, now: OffsetDateTime) -> Option<String> {
     )
 }
 
-/// The `chip_defaults` entries as rows, in the order `config.toml` lists them.
 pub fn defaults(home: &Path, entries: &[String]) -> Vec<DefaultRow> {
     entries
         .iter()
@@ -322,8 +266,6 @@ fn capitalise(s: &str) -> String {
         .unwrap_or_default()
 }
 
-/// `cyber config remove chip_defaults <entry> --yes`: the person-only key, so it runs in a
-/// terminal.
 pub fn remove_default_command(entry: &str) -> String {
     format!(
         "cyber config remove chip_defaults {} --yes",
@@ -331,11 +273,9 @@ pub fn remove_default_command(entry: &str) -> String {
     )
 }
 
-/// `cyber config add chip_defaults <entry> --yes`, with the placeholder the page shows.
 pub const ADD_DEFAULT_COMMAND: &str =
     "cyber config add chip_defaults profile:<profile>=<chip> --yes";
 
-/// `cyber config set scorecard_holdout on|off --yes`, to the side the holdout is not on.
 pub fn holdout_command(on: bool) -> String {
     format!(
         "cyber config set scorecard_holdout {} --yes",
@@ -343,11 +283,6 @@ pub fn holdout_command(on: bool) -> String {
     )
 }
 
-// ------------------------------------------------------------------- skills
-
-/// The rows of every installed skill, one per name and source: a Claude Code personal skill per
-/// profile (its folder is the source), a plugin's skill once with every profile that enables it,
-/// and Codex's user skills once, seen by Codex and by OpenCode.
 pub fn skill_rows(installed: &skills::Installed, user_home: Option<&Path>) -> Vec<SkillRow> {
     let mut rows: Vec<SkillRow> = Vec::new();
     for profile in &installed.claude_code {
@@ -364,7 +299,6 @@ pub fn skill_rows(installed: &skills::Installed, user_home: Option<&Path>) -> Ve
                 )),
                 Source::Plugin { plugin } => {
                     let key = format!("plugin/{plugin}/{}", s.folder);
-                    // A plugin's skill is one row, seen by every profile that enables it.
                     if let Some(existing) = rows.iter_mut().find(|r| r.key == key) {
                         existing.seen_by = format!("{}, {}", existing.seen_by, who);
                     } else {
@@ -395,7 +329,6 @@ pub fn skill_rows(installed: &skills::Installed, user_home: Option<&Path>) -> Ve
             user_home,
         ));
     }
-    // A profile's own skills first, then plugins', then Codex's, each by name.
     let rank = |r: &SkillRow| {
         if r.key.starts_with("claude/") {
             0
@@ -412,7 +345,6 @@ pub fn skill_rows(installed: &skills::Installed, user_home: Option<&Path>) -> Ve
             b.name.to_lowercase(),
         ))
     });
-    // OpenCode reads `~/.claude/skills` too, and the switch doesn't reach it.
     for r in &mut rows {
         if r.profile.as_deref() == Some("default") {
             r.seen_by = format!("{} and OpenCode", r.seen_by);

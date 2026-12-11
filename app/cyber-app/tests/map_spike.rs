@@ -1,7 +1,3 @@
-//! The map spike's checks (`examples/map_spike.rs`; docs/designs/app-console.md, "The map"):
-//! what Rune does with a canvas under the console look, headless. The spike's file is included
-//! as a module so the checks run the code the example draws.
-
 #[allow(dead_code)]
 #[path = "../examples/map_spike.rs"]
 mod spike;
@@ -37,7 +33,6 @@ fn nodes(tree: &Value) -> Vec<&Value> {
     out
 }
 
-/// A point of the canvas, in window points, at map unit `p` under the current camera.
 fn on_canvas(rt: &Runtime<Spike>, p: [f32; 2]) -> (f32, f32) {
     let (cx, cy) = rt.find("map/canvas").expect("the canvas is laid out");
     let [w, h] = canvas_size(rt);
@@ -63,7 +58,6 @@ fn a_pointer_over_a_polygon_picks_that_place_and_only_that_one() {
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.hover, Some(i), "the pointer over {}", PLACES[i].0);
     }
-    // The gap between two places, and past the last one, hit nothing.
     let (x, y) = on_canvas(&rt, [330.0, 150.0]);
     rt.pointer_move(x, y);
     rt.frame(1.0 / 60.0);
@@ -129,7 +123,6 @@ fn a_two_finger_scroll_pans_the_map_and_is_not_left_to_a_scroll_view() {
 fn a_pinch_zooms_about_the_fingers_and_stays_in_range() {
     let mut rt = runtime(true, 0, |_| {});
     let (x, y) = rt.find("map/canvas").unwrap();
-    // The map unit under the fingers before the pinch.
     let size = canvas_size(&rt);
     let local = [
         x - (rt.find("map/canvas").unwrap().0 - size[0] / 2.0),
@@ -158,7 +151,6 @@ fn a_pinch_zooms_about_the_fingers_and_stays_in_range() {
         (after[0] - before[0]).abs() < 1.0 && (after[1] - before[1]).abs() < 1.0,
         "{before:?} -> {after:?}"
     );
-    // Past the ends it stops.
     for _ in 0..30 {
         rt.magnify_event(MagnifyEvent::new(0.5).at(x, y).phase(GesturePhase::Moved));
         rt.frame(1.0 / 60.0);
@@ -186,7 +178,6 @@ fn the_places_are_options_of_a_listbox_the_canvas_does_not_carry() {
         .filter_map(|n| n["name"].as_str())
         .collect();
     assert_eq!(options, PLACES.map(|(n, _)| n));
-    // The picked one says so; the uppercase drawn labels over the canvas are out of the tree.
     let picked = nodes(list)
         .into_iter()
         .find(|n| n["name"] == "Library")
@@ -211,7 +202,6 @@ fn the_leader_line_draws_in_steps_frame_by_frame() {
         s.started = Some(0.0);
     });
     let t = cyber_app::tokens::Tokens::for_appearance(true);
-    // Each frame's progress, and the line that progress draws.
     let mut lengths = Vec::new();
     for frame in 0..=8 {
         rt.state.now = frame as f64 * spike::DRAW_SECS / 8.0;
@@ -226,8 +216,6 @@ fn the_leader_line_draws_in_steps_frame_by_frame() {
         lengths.windows(2).all(|w| w[0].0 < w[1].0),
         "progress rises every frame"
     );
-    // The first and the last frames differ, and the end is the whole line: a line drawn at 1.0
-    // is the line itself.
     let whole = spike::leader_shape(&t, &rt.state, [640.0, 420.0], 1.0);
     assert_eq!(
         format!("{whole:?}"),
@@ -271,11 +259,9 @@ fn each_kit_control_builds_in_both_appearances_under_the_console_kit() {
         assert!(has(&all, &["switch"], "Hold out"), "switch");
         assert!(has(&all, &["combo-box"], "Agent"), "combobox");
         assert!(rt.find("kit/skeleton").is_some(), "skeleton");
-        // The dialog is modal: while it is open the page behind it is out of the tree.
         let rt = runtime(dark, 1, |s| s.dialog = true);
         let tree = rt.accessibility_json();
         assert!(has(&nodes(&tree), &["dialog"], "Confirm"), "dialog");
-        // The kit's radii are zero in both appearances.
         let kit = cyber_app::tokens::Tokens::for_appearance(dark).kit();
         let r = kit.radius;
         assert_eq!([r.xs, r.sm, r.md, r.lg, r.xl], [0.0; 5]);

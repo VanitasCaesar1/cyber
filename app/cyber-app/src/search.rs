@@ -1,12 +1,3 @@
-//! What the search sheet finds: kept rules, notes and sessions for a query, read through
-//! `cyber-core`, grouped and cut to five a group (desktop.md, Search).
-//!
-//! Sessions are `cyber recall`'s own turns (`Index::recall`), one row per session. The engine
-//! has no search for rules or notes, so those two match a case-insensitive substring of the
-//! rule's title and text, and of a note's title, path and text. Nothing is written: the design
-//! has an empty search appended to `logs/searches.jsonl`, which no engine code writes yet and
-//! which the app, a reader in this stage, does not.
-
 use std::path::{Path, PathBuf};
 
 use cyber_core::config::{Config, Workspace};
@@ -19,21 +10,15 @@ use time::format_description::well_known::Rfc3339;
 
 use crate::data::agent_name;
 
-/// The most rows a group shows.
 pub const PER_GROUP: usize = 5;
-/// The turns asked of the index, so that grouping by session still fills a group.
 const TURNS: usize = 60;
 
-/// What ↵ does on a row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// Copy this text (the first stages do not open Memory or a session sheet).
     Copy(String),
-    /// Open the file in the person's editor.
     Open(PathBuf),
 }
 
-/// One result row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
     pub key: String,
@@ -42,21 +27,18 @@ pub struct Item {
     pub action: Action,
 }
 
-/// One group: how many matched, and the first [`PER_GROUP`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Group {
     pub total: usize,
     pub items: Vec<Item>,
 }
 
-/// The three groups of one query.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Results {
     pub query: String,
     pub memory: Group,
     pub notes: Group,
     pub sessions: Group,
-    /// A part could not be read: why, in one sentence.
     pub problem: Option<String>,
 }
 
@@ -65,7 +47,6 @@ impl Results {
         self.memory.total + self.notes.total + self.sessions.total == 0
     }
 
-    /// Every shown row in the order they are drawn, for the arrow keys.
     pub fn rows(&self) -> Vec<&Item> {
         self.memory
             .items
@@ -76,7 +57,6 @@ impl Results {
     }
 }
 
-/// Searches `home` for `query`. An empty query finds nothing.
 pub fn search(home: &Path, query: &str) -> Results {
     let query = query.trim();
     let mut out = Results {
@@ -114,7 +94,6 @@ pub fn search(home: &Path, query: &str) -> Results {
         Some(Err(e)) => problems.push(format!("Notes can't be searched: {e}")),
         Some(Ok(None)) | None => {}
     }
-    // Read-only: a search must not create the index, nor change a row of it.
     match Index::open_read_only(home) {
         Ok(index) => match index.recall(query, TURNS, false) {
             Ok(hits) => out.sessions = group(session_rows(&hits)),
@@ -140,7 +119,6 @@ fn contains(hay: &str, needle_lower: &str) -> bool {
     hay.to_lowercase().contains(needle_lower)
 }
 
-/// Kept rules whose title or text holds the query: `(id, title, rule)` in, rows out.
 pub fn memory_matches(
     rules: impl Iterator<Item = (String, String, String)>,
     query: &str,
@@ -157,8 +135,6 @@ pub fn memory_matches(
         .collect()
 }
 
-/// Notes whose title, path or text holds the query: `(full path, path in the notes folder,
-/// title, text)` in, rows out.
 pub fn note_matches(
     notes: impl Iterator<Item = (PathBuf, PathBuf, String, String)>,
     query: &str,
@@ -180,7 +156,6 @@ pub fn note_matches(
         .collect()
 }
 
-/// One row per session, in the order the index ranked its best turn.
 pub fn session_rows(hits: &[Hit]) -> Vec<Item> {
     let mut seen: Vec<&str> = Vec::new();
     let mut out = Vec::new();
@@ -199,7 +174,6 @@ pub fn session_rows(hits: &[Hit]) -> Vec<Item> {
     out
 }
 
-/// "9 Dec": an RFC 3339 time as the local day, or the text itself when it does not parse.
 pub fn day_label(ts: &str) -> String {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -213,7 +187,6 @@ pub fn day_label(ts: &str) -> String {
     }
 }
 
-/// A snippet on one line: whitespace runs become one space.
 pub fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
