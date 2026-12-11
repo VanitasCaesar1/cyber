@@ -1,7 +1,3 @@
-//! What a session says, independent of the file format: prompts, replies,
-//! corrections and tool calls with their results, some of which fail. Each
-//! format's writer turns [`Step`]s into its own records.
-
 use std::io;
 
 use serde_json::{json, Value};
@@ -9,7 +5,6 @@ use serde_json::{json, Value};
 use super::rng::Rng;
 use super::text::{hex, Text, Vocab};
 
-/// The tools a session calls, named as Claude Code names them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Bash,
@@ -23,7 +18,6 @@ pub enum Kind {
 #[derive(Debug)]
 pub struct Call {
     pub kind: Kind,
-    /// The input, with Claude Code's argument names.
     pub input: Value,
     pub output: String,
     pub failed: bool,
@@ -45,7 +39,6 @@ pub enum Step {
         id: String,
         call: Call,
     },
-    /// A background task's end, which only Claude Code's format has.
     Notice {
         t: u64,
         text: String,
@@ -54,22 +47,15 @@ pub enum Step {
 
 pub struct Params<'a> {
     pub project: &'a str,
-    /// Turns to emit, at least; a call is two turns.
     pub turns: u64,
-    /// Sub-agent calls to make, one per sub-agent file of this session.
     pub tasks: u32,
-    /// Whether to end with a background-task notice.
     pub notice: bool,
-    /// Multiplies tool output lengths.
     pub bulk: u64,
 }
 
-/// Roughly one leak line in this many user prompts and tool results.
 const LEAK_USER: u64 = 30;
 const LEAK_TOOL: u64 = 80;
 
-/// Emits a session's steps, the first at `start` (ms since the epoch), and
-/// returns the turns it emitted.
 pub fn script(
     rng: &mut Rng,
     vocab: &Vocab,
@@ -153,8 +139,6 @@ pub fn script(
         t = done;
         calls_in_prompt += 1;
     }
-    // Any sub-agent calls still owed come last, so every sub-agent file
-    // has its call.
     while tasks_left > 0 {
         tasks_left -= 1;
         t += 1_000 + rng.below(7_000);

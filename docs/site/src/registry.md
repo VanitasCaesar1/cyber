@@ -49,7 +49,7 @@ This runs the same checks, then writes into `registry/out/`:
 - `packs.html`, `themes.html` and one `packs/<name>.html` page for each pack, and, with `--landing <file>`, that HTML fragment in the same page frame as `index.html` (the site's landing page);
 - `cyber.css` (the contract's base stylesheet, then the site theme `registry/site/theme.css`, which must pass the [shared theme rules](https://github.com/VanitasCaesar1/cyber/blob/main/docs/themes.md#shared-theme-rules)), `registry.css` and `icon.svg`.
 
-The pages use Hacker News's dense layout. They hold no JavaScript and load nothing from another host. Every file of a pack is shown as text. Add `--offline` to skip the GitHub owner check and the entries outside this repository.
+The pages use Hacker News's dense layout. They hold no JavaScript and load nothing from another host. Every file of a pack is shown as text, every string from a pack, an entry or a review is HTML-escaped, and every link is relative or a GitHub link built from the entry's checked fields with each path segment percent-encoded. Add `--offline` to skip the GitHub owner check and the entries outside this repository.
 
 To build the whole site (the landing page, the registry pages and these docs) run `docs/site/build.sh`. It writes it under `docs/site/out/`, with relative links so it works at <https://vanitascaesar1.github.io/cyber/> and from a folder on disk. It fails if:
 
@@ -81,7 +81,7 @@ Step 2 uses git over https, so the repository must be reachable. Without `--regi
 
 The steps are in [`registry/README.md`](https://github.com/VanitasCaesar1/cyber/blob/main/registry/README.md). In short: put the pack in a public GitHub repository with a `LICENSE` and, for a pass pack, fixture tests. Then open a pull request that adds one file, `registry/packs/<name>.toml`. A pull request that changes anything else fails.
 
-A maintainer runs the review from a checkout of `main` and commits the review file. A review file a submitter adds is deleted, because a review is a claim that `check` can verify only in form.
+A maintainer runs the review from a checkout of `main` and commits the review file. `cyber-registry review` runs the reviewer command with the maintainer's whole environment and no sandbox, as `reviewer_command_override` does, so it runs only a command the maintainer trusts. A review file a submitter adds is deleted, because a review is a claim that `check` can verify only in form.
 
 To update a pack, change the entry's `commit`. If the content changed, it needs a new review. An entry that starts failing is unlisted, and every registry pull request fails until the entry is re-pinned or deleted.
 

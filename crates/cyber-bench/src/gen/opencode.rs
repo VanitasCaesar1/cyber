@@ -1,7 +1,3 @@
-//! One OpenCode database, built on the schema of `fixtures/opencode`:
-//! sessions of user and assistant messages, the assistant's holding text
-//! and tool items.
-
 use std::path::Path;
 
 use rusqlite::{params, Connection};
@@ -15,7 +11,6 @@ pub struct Db {
     conn: Connection,
 }
 
-/// One session's messages, being assembled.
 struct Session<'a> {
     conn: &'a Connection,
     id: String,
@@ -78,8 +73,6 @@ impl Db {
         Ok(())
     }
 
-    /// Writes one session from `run`, which emits its steps; returns the
-    /// turns the steps held, as `run` returns them.
     pub fn session(
         &self,
         id: &str,

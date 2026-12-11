@@ -1,6 +1,3 @@
-//! `cyber-registry build`: the index of the entries that pass the checks,
-//! and the static site built from the same entries.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -17,13 +14,13 @@ use cyber_core::packs::escape;
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// The directory to write
+    #[arg(help = "The directory to write")]
     #[arg(long)]
     pub out: PathBuf,
-    /// Skip the owner check and the entries outside this repository
+    #[arg(help = "Skip the owner check and the entries outside this repository")]
     #[arg(long)]
     pub offline: bool,
-    /// An HTML fragment to wrap in the page frame as the site's index.html
+    #[arg(help = "An HTML fragment to wrap in the page frame as the site's index.html")]
     #[arg(long)]
     pub landing: Option<PathBuf>,
 }
@@ -84,9 +81,6 @@ fn index_pack(assessment: &Assessment, listed: &Listed) -> IndexPack {
     }
 }
 
-/// The index of the listed packs: sorted by name, and `generated` is the
-/// newest review's `at` (the Unix epoch when nothing is listed), so the
-/// output depends only on the inputs.
 fn build_index(assessment: &Assessment) -> Index {
     let mut packs: Vec<IndexPack> = assessment
         .listed()
@@ -110,7 +104,6 @@ fn build_index(assessment: &Assessment) -> Index {
     }
 }
 
-/// An index with `protocol` first, as records are written.
 #[derive(Serialize)]
 struct Tagged<'a> {
     protocol: &'static str,
@@ -127,9 +120,6 @@ fn index_bytes(index: &Index) -> anyhow::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Writes the pages, `cyber.css` (the contract's base stylesheet, then the
-/// site theme), `registry.css` and the page icon. Pages of packs that are
-/// no longer listed are removed from `packs/`.
 fn write_site(
     out: &Path,
     pages: &[(String, String)],
@@ -185,8 +175,6 @@ pub fn run(root: &Path, args: &Args) -> anyhow::Result<ExitCode> {
     let css_path = root.join("registry/site/registry.css");
     let registry_css =
         fs::read_to_string(&css_path).with_context(|| format!("reading {}", css_path.display()))?;
-    // The site theme is held to the rules of a shared theme: values only, and
-    // the contrast floors in both schemes.
     let theme_path = root.join("registry/site/theme.css");
     let theme_css = fs::read_to_string(&theme_path)
         .with_context(|| format!("reading {}", theme_path.display()))?;
