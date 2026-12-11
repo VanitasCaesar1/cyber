@@ -87,6 +87,8 @@ Tags and releases are made by the owner. To prepare one, branch `release/<versio
 
 Cyber's desktop app ([1.0](docs/designs/desktop.md)) should behave the way macOS already taught people, and say only what a person needs to act. A change to what its window shows follows these rules.
 
+The system the screens are built from (colour roles, space, buttons, states, errors, toasts, rows, icons and copy) is [app-system.md](docs/designs/app-system.md). The app crate's `tests/ui_rules.rs` checks what a machine can, with known violations in its `ui-debt.toml`, which may only shrink. The look itself, type included, is [app-console.md](docs/designs/app-console.md).
+
 Copy (the subtractive rules of [unslop-ui](https://github.com/felipebasurto/unslop-ui), MIT, cut to what the app has):
 
 - No small label over a heading. A small uppercase heading that is itself the section's heading, and table headers, are fine.
@@ -94,7 +96,7 @@ Copy (the subtractive rules of [unslop-ui](https://github.com/felipebasurto/unsl
 - No caption that narrates what a standard control does. A hint for something people can't guess goes where they look for it, such as a tooltip.
 - A chain of facts joined by `·` keeps the facts a person acts on.
 - No badge, dot or "live" word that isn't drawn from real state.
-- Sentence case, plain words, no em dashes, no exclamation marks. One exception, from [the design](docs/designs/app-console.md#type): labels are short uppercase Geist Mono, at most two lines, and their accessible names are the same words in sentence case. Labels are the top bar's name and hooks reading, the section tabs and bottom tabs, panel titles, sheet and dialog titles, the Settings section list, pills, the words on buttons and switches, the status card's first line, the coverage panel's lead line, the detail card's row labels, table headers and the unit after a number. Anything taken from the person's files or names (a repository, profile, chip, skill, file name, command, path or id) keeps its case, even inside an uppercase label.
+- Sentence case, plain words, no em dashes, no exclamation marks, on the type scale in [the design](docs/designs/app-console.md#type). Geist Mono is for what is literally typed: paths, commands, ids and a chip's text. Anything taken from the person's files or names (a repository, profile, chip, skill, file name, command, path or id) keeps its case.
 
 Behaviour:
 
@@ -102,7 +104,7 @@ Behaviour:
 - A local, reversible action (Settle, Snooze, the theme) shows at once; if saving fails, it goes back and one plain sentence says so.
 - Numbers that change in place or sit in a column (headroom, usage, counts, times) use tabular digits.
 - Escape closes an overlay or popover, a click outside closes a popover, and focus returns to what opened it.
-- For a person's own reversible actions, prefer Undo (and ⌘Z) to a confirmation. Keep the confirmation where the action runs a command that writes notes: Revert asks first.
+- For a person's own reversible actions, prefer Undo to a confirmation. In the app, Undo is per item, in the toast; ⌘Z belongs to a focused text field. Keep the confirmation where the action runs a command that writes notes: Revert asks first.
 - With Reduce Motion on, an animation becomes a cross-fade or nothing.
 
 ## Conduct

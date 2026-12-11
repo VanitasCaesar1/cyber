@@ -3,6 +3,7 @@
 *   **Author:** Chakravarthi Chintapatla
 *   **Status:** Draft, revised after review; amended 2026-12-10 for 1.0 and chips, and the amendment revised the same day after its own review (the revision waits for review)
 *   **Date:** 2026-12-06, amended 2026-12-10
+*   **Amended by:** [app-system.md](app-system.md), in the sections its [What changes and what stays](app-system.md#what-changes-and-what-stays) lists; each carries a note.
 *   **Parent:** [cyber-1.0.md](cyber-1.0.md), [The desktop app](cyber-1.0.md#the-desktop-app-desktopmd) and Goal 13; for the Loadout and the Scorecard, [chips.md](chips.md) and [scorecard.md](scorecard.md)
 *   **Merge order:** after [#227](https://github.com/VanitasCaesar1/cyber/pull/227) (scorecard.md, which adds the default chip and the `default` and `held-out` words this document uses) and [#236](https://github.com/VanitasCaesar1/cyber/pull/236) (skill-toggles.md). chips.md's write path ([#234](https://github.com/VanitasCaesar1/cyber/pull/234)) is merged. Until the other two merge, links to their sections don't resolve.
 
@@ -57,6 +58,8 @@ Joining a team comes in 1.x, with the hub. 1.0 has no screen for it.
 --------------------------------------------------------------------------------
 
 ## What 1.0 ships
+
+> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): AUTO-KEEP is hidden until automatic keeping ships, and the 1.0 tag waits for that document's app pull requests and an empty debt file, not two days.
 
 1.0 ships only the parts whose engine work is in 1.0, built and checked by the tag: coverage and delivery, rules as the lessons store keeps them today, chips with the Loadout, and the Scorecard's counts. A part that depends on work moved to 1.x (the first run, the lesson gates' digest, one memory, backup, memory beyond corrections, automatic keeping) moves with it. Each row below that names a 1.x item overrides the sections after it. The last column says what a 1.0 part shows if the pull request it reads hasn't merged by the tag: less, never a guess.
 
@@ -332,6 +335,8 @@ Three tiles: filters, the list, the selected item.
 
 ### Loadout
 
+> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): with chips off, first use is a `FirstUse` block, "Chips are off", with Turn on chips, not faint sockets.
+
 Where the person sees their chips and edits them under the cap. Two tiles: the socket board on the left, the selected chip's editor on the right. "Loadout" and "socket" are the app's own words (Principle 4); the board's title shows `cyber chip list` on hover, and the editor's title `cyber chip show <name>`.
 
 ```text
@@ -422,7 +427,7 @@ The digest, day by day, from the same model `cyber digest --since <date> --until
 
 ### Search
 
-`⌘K` or the top bar's search button opens a search sheet over memory items, notes and sessions, the same as `cyber recall`. Results are grouped (Memory, Notes, Sessions), at most 5 a group, with **Show all** opening Memory with the query. `↵` on an item opens it in Memory; on a note, opens it in the person's editor; on a session, opens its excerpt sheet. It has no commands in 1.0.
+`⌘K` or the top bar's search button opens a search sheet over memory items, notes and sessions, the same as `cyber recall`. Results are grouped (Memory, Notes, Sessions), at most 5 a group, with **Show all** opening Memory with the query. `↵` on an item opens it in Memory; on a note, opens it in the person's editor; on a session, opens its excerpt sheet. Above them, a Go to group lists the app's own places and commands that match: a page, a settings pane, New chip, Read again and Toggle sidebar, each with its shortcut; `↵` on one goes there or does it and closes the sheet. One word matches the start of a word in the name; two or more also match where it lives ("settings sch" finds Schedule). The sheet's foot names what `↵` does on the chosen row.
 
 **Each session shows its chip.** A session result carries, after its agent and date, the chip it had (glyph, letter and name) and how it came, in `cyber xray`'s own words: `named`, `default`, `asked` or `restored` ([chips.md](chips.md#what-is-logged-and-what-is-never-logged)). A held-out session shows `held-out` and the name of the chip withheld, without its mark. A session with no chip shows nothing. The excerpt sheet's header repeats it. The chip comes from the hook log through `xray`'s model, which chips.md's PR 6 adds; until it lands, results show no chip.
 
@@ -547,6 +552,8 @@ Static mockups of the screens above, drawn in HTML with the tokens below and syn
 
 ## States
 
+> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): each view's states are `Loadable`'s five, and search's empty result is a `NoResults` block.
+
 | State | What the person sees |
 |---|---|
 | **Loading** | After 200 ms, skeletons shaped like the content; never a spinner in the middle of a screen |
@@ -566,6 +573,8 @@ Static mockups of the screens above, drawn in HTML with the tokens below and syn
 --------------------------------------------------------------------------------
 
 ## Person-only actions
+
+> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): turning chips on (`cyber chip on`) is added; the sheet takes that document's look.
 
 The parent names the commands only the person may run, and requires the person's confirmation for each. The app is the person, but anything that can drive the app (an agent with Accessibility permission, a headless render, a URL) must not be.
 
@@ -688,6 +697,8 @@ One tone for the whole app: **crisp**, because cyber is a work tool. Sheets spri
 
 ## What the app reads and writes
 
+> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): the checks run in the app's process through `doctor::run_for`; one runner starts `cyber dream`, `cyber schedule install` and Terminal; app preferences use `NSUserDefaults`, and Open at login uses `SMAppService`.
+
 *   **Reads,** through the same `cyber-core` functions the CLI's `--json` output comes from:
 
     | Screen | Model |
@@ -719,15 +730,21 @@ One tone for the whole app: **crisp**, because cyber is a work tool. Sheets spri
     | Undo a chip's last save, a delete for a new chip (person-only) | `chips::undo` | `cyber chip undo <name>` |
     | Turn a Claude Code personal skill on or off, and undo it (person-only) | `skills::set`, `skills::undo` | `cyber skills set <name> on|off --agent claude-code --profile <p>`, `cyber skills undo` ([skill-toggles.md](skill-toggles.md)) |
 
+    > Amended by [app-system.md](app-system.md#what-changes-and-what-stays): Set up hooks calls `hooks::install_file` for each agent's settings file, after `hooks::status_all`, not `hooks::install`.
+
     The commands this table names that the CLI lacks today (`cyber memory keep|dismiss|retire`, `cyber lessons auto off`, `cyber backup confirm-stored`) are added by the child design that owns their area, in 1.x. `cyber chip write` and `cyber chip undo` are chips.md's PR 8 ([Writing a chip](chips.md#writing-a-chip)); `cyber skills`, `set` and `undo` are skill-toggles.md's PR 1. The app doesn't change the holdout; `scorecard_holdout` is [scorecard.md](scorecard.md)'s, set in a terminal.
 *   **App preferences** (appearance, and in 1.x the menu-bar switch) live in one file, the app's macOS preferences domain. It is the only thing the app writes outside `cyber-core`; a skill's switch writes an agent's settings through `cyber-core`, never from the app's own code, enforced as `app/clippy.toml` enforces today's rule.
 *   **A test** compares the app's calls into `cyber-core` with this table and with the CLI's own calls: every function the app calls to write must have a CLI caller.
 
 ### Long jobs
 
+> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): one runner starts the long jobs; in 1.0 that is the nightly run.
+
 Ingest, a nightly run, backup, check, rekey and forget run as the CLI in a child process, with JSON progress on stdout, which the app draws. The child takes the same locks the scheduled job takes, so a job already running is shown, not started twice. Quitting the app doesn't stop a running job: the child finishes, and the app reads its result from `logs/<job>.jsonl` when it next opens.
 
 ### The engine the app uses
+
+> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): the lookup tries the home's `bin-path` first and `~/.cargo/bin` last.
 
 *   **One engine, at one stable path.** In 1.0 the app runs the `cyber` that `install.sh` or Homebrew put on the machine, found at the two paths below, and says so on Home when there is none. From 1.x, the bundle carries `cyber` and `cyber-sync`. At Welcome's Install step the app looks at `~/.local/bin/cyber` and the Homebrew path:
     *   none there: it copies both binaries to `~/.local/bin`, records the path in `bin-path`, and shows the `PATH` line when `~/.local/bin` is not on `PATH`;
