@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { HeroCtx, Safe, useSmoothScroll } from './lib';
 import { Header } from './sections/Header';
+import { Cursor } from './sections/Cursor';
 import { Hero } from './sections/Hero';
-import { Story } from './sections/Story';
 import { Agents, Safety } from './sections/Features';
 import { Compare } from './sections/Compare';
 import { Install } from './sections/Install';
@@ -10,8 +10,6 @@ import { Band, Faq, Footer } from './sections/End';
 
 export function App() {
   const [paused, setPaused] = useState(false);
-  // `ready` goes on <html> once every part has set itself up after
-  // hydration: only under it is anything hidden or unlit until shown.
   useEffect(() => { document.documentElement.classList.add('ready'); }, []);
   useSmoothScroll();
   return (
@@ -20,7 +18,6 @@ export function App() {
       <Safe sel="header.top"><Header /></Safe>
       <main>
         <Safe sel="section.hero"><Hero /></Safe>
-        <Safe sel="#story"><Story /></Safe>
         <Safe sel="#agents"><Agents /></Safe>
         <Safe sel="#safety"><Safety /></Safe>
         <Safe sel="#compare"><Compare /></Safe>
@@ -29,6 +26,7 @@ export function App() {
         <Safe sel=".band"><Band /></Safe>
       </main>
       <Safe sel="footer.foot"><Footer /></Safe>
+      <Cursor />
     </HeroCtx.Provider>
   );
 }
