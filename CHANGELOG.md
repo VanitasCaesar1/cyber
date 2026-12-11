@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Added
 
 - **Guard `command` rules.** A rule can name the program a shell call runs (`command = ["eas", "eas-cli"]`), with optional `args` (a regular expression over its arguments) and `unless` (when it matches, the rule does not fire). It reads the commands the call runs, through `npx`, `bash -c`, `eval`, `xargs`, `sudo -u`, `timeout` and a heredoc fed to a shell, so `grep 'eas build'`, `echo eas build`, `command -v eas` and a heredoc fed to `python3` don't fire it. Editing a rule's `command`, `args` or `unless` is a removal plus an addition, so the old rule stays until `cyber accept`. A Cyber from before this release skips such a rule and keeps the rest of the note; `cyber doctor` names the `min_cyber_version` to set ([design](docs/designs/guard-rules.md#matching-a-command)).
+- **`cyber stats repeats --sample`.** `--sample <n> --out <path> [--seed <n>]` draws a seeded sample of the counted repeats for you to label by hand, and writes it with its key (`<name>.key.json`) as two new 0600 files, only where you point `--out`: never inside a git work tree or your workspace. The sample holds your redacted quotes and no ids, causes or drafted rules; the key is not opened until the labels are done ([method](docs/eval/repeats-2026-12-10.md)).
 
 ### Changed
 
