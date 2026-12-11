@@ -20,7 +20,7 @@ const copies = {
   "brand/cyber-mark.svg": 1,
   "brand/share-card.html": 1,
   "docs/site/landing.html": 2,
-  "docs/site/theme/index.hbs": 1,
+  "docs/site/theme/index.hbs": 2,
   "docs/site/demo/demo.js": 1,
 };
 const errors = [];
