@@ -141,17 +141,6 @@ pub fn screen(t: &Tokens, s: &State) -> El {
                         .child(
                             el().key(format!("settings/pane/{}", s.pane.slug()))
                                 .w_full()
-                                .transition(rune::Transition::asymmetric(
-                                    rune::Transition::opacity(),
-                                    rune::Transition::none(),
-                                ))
-                                .transition_motion(
-                                    rune::Curve::tween(
-                                        crate::tokens::motion::SWITCH,
-                                        rune::Easing::EASE_OUT,
-                                    ),
-                                    rune::Curve::tween(0.0, rune::Easing::EASE_OUT),
-                                )
                                 .child(content),
                         ),
                 ),

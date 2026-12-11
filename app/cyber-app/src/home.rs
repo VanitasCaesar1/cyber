@@ -1615,7 +1615,7 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: b
     let bar = coverage_meter(t, d, open);
     let mut stack = stack.child(bar);
     if open {
-        stack = stack.child(console::appear(
+        stack = stack.child(
             shadowed(t)
                 .key("home/coverage/field")
                 .w(map::COVERAGE_W)
@@ -1623,9 +1623,7 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: b
                 .child(field(FIELD_H))
                 .child(details)
                 .children(keyed.then_some(key_line)),
-            rune::Edge::Top,
-            s.home_view.reduce_motion.get(),
-        ));
+        );
     }
     stack
 }
@@ -1721,9 +1719,7 @@ const CARD_TIGHT: f32 = 6.0;
 const NEED_W: f32 = 280.0;
 const COUNT_W: f32 = 120.0;
 const REPEATS_W: f32 = 190.0;
-const STRIP_PX: f32 = 14.0;
-const STRIP_PY: f32 = 7.0;
-const TAB_H: f32 = 30.0;
+const TAB_H: f32 = 24.0;
 const BAR_W: f32 = 150.0;
 const BAR_W_SHORT: f32 = 96.0;
 const BAR_THIN: f32 = 6.0;
@@ -1757,10 +1753,7 @@ fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
         "Home",
         &items,
         chosen.index(),
-        TabStyle::Cut {
-            height: TAB_H,
-            behind: t.canvas,
-        },
+        TabStyle::Segmented { height: TAB_H },
         |s: &mut State, i: usize| s.home_view.tab = Some(Tab::ALL[i]),
     );
     let cards = match chosen {
@@ -1795,15 +1788,13 @@ fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
             Some(space::PAGE),
         )
         .h(map::STRIP)
-        .child(row().pl(STRIP_PX).child(tabs))
         .child(
-            col()
+            shadowed(t)
                 .w_full()
-                .grow(1.0)
-                .py(STRIP_PY)
-                .px(STRIP_PX)
-                .fill(t.frame)
-                .border(1.0, t.edge)
+                .h_full()
+                .padding(space::M)
+                .gap(space::S)
+                .child(row().child(tabs))
                 .child(strip),
         )
 }

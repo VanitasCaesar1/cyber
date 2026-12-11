@@ -54,7 +54,9 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
         Section::Loadout => crate::loadout_view::screen(&t, s),
         Section::Settings => crate::settings_view::screen(&t, s),
         other => placeholder(&t, other),
-    };
+    }
+    .instant_entrances()
+    .transition(rune::Transition::none());
     let mut layer = Vec::new();
     crate::sheet::build(&t, s, &mut layer);
     crate::actions::build(&t, s, &mut layer);

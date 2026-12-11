@@ -1,4 +1,4 @@
-use rune::{Color, Curve, Easing, El, LineCap, ScrollSpec, Shape, canvas_with, col, el, row, text};
+use rune::{Color, Curve, Easing, El, ScrollSpec, Shape, canvas_with, col, el, row, text};
 use rune_kit::Kit;
 
 use super::button::{Button, Tier, icon_button};
@@ -377,7 +377,7 @@ fn underline(t: &Tokens) -> El {
 #[derive(Clone, Copy, Debug)]
 pub enum TabStyle {
     Bar { height: f32 },
-    Cut { height: f32, behind: Color },
+    Segmented { height: f32 },
 }
 
 pub fn tab_list<S: 'static>(
@@ -393,12 +393,10 @@ pub fn tab_list<S: 'static>(
         .key(key.to_owned())
         .role("tablist")
         .label(name.to_owned())
-        .focus_group()
-        .gap(if matches!(style, TabStyle::Cut { .. }) {
-            4.0
-        } else {
-            0.0
-        });
+        .focus_group();
+    if matches!(style, TabStyle::Segmented { .. }) {
+        list = list.border(space::HAIRLINE, t.edge_strong);
+    }
     for (i, it) in items.iter().enumerate() {
         let sel = i == chosen;
         let pick = on_pick.clone();
@@ -419,36 +417,21 @@ pub fn tab_list<S: 'static>(
             .on_press(move |s: &mut S| pick(s, i));
         tab = match style {
             TabStyle::Bar { height } => tab.h(height).hover_fill(t.raised).press_border(t.text),
-            TabStyle::Cut { height, behind } => {
-                let cut = canvas_with(move |[w, _], _| {
-                    let c = space::TAB_CUT;
-                    Shape::new().fill([[w - c, 0.0], [w, 0.0], [w, c]], behind)
-                })
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .a11y_hidden();
-                let edge = t.edge_strong;
-                let outline = canvas_with(move |[w, h], _| {
-                    let c = space::TAB_CUT;
-                    let (l, r, top, bot) = (0.5, w - 0.5, 0.5, h - 0.5);
-                    let butt = LineCap::Butt;
-                    Shape::new()
-                        .line([0.0, top], [w - c, top], 1.0, butt, edge)
-                        .line([w - c, top], [r, c], 1.0, butt, edge)
-                        .line([r, c], [r, h], 1.0, butt, edge)
-                        .line([w, bot], [0.0, bot], 1.0, butt, edge)
-                        .line([l, h], [l, 0.0], 1.0, butt, edge)
-                })
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .a11y_hidden();
-                tab.h(height)
-                    .fill(if sel { t.frame } else { crate::tokens::CLEAR })
-                    .hover_fill(t.raised)
+            TabStyle::Segmented { height } => {
+                let divider = if i == 0 { 0.0 } else { space::HAIRLINE };
+                let tab = tab
+                    .h(height)
+                    .px(space::M)
                     .press_fill(t.edge)
-                    .child(cut)
-                    .child(outline)
+                    .border_sides([0.0, 0.0, 0.0, divider], t.edge_strong);
+                if sel {
+                    tab.fill(t.edge)
+                } else {
+                    tab.hover_fill(t.raised)
+                }
             }
         };
-        if sel {
+        if sel && matches!(style, TabStyle::Bar { .. }) {
             tab = tab.child(underline(t));
         }
         list = list.child(quick(focusable(tab, t)));

@@ -323,3 +323,28 @@ fn when_the_index_cannot_be_read_the_sidebar_says_so_instead_of_loading_for_ever
     let tree = rt.accessibility_json();
     assert!(named(&tree, "heading", "Repositories").is_some());
 }
+
+#[test]
+fn a_section_shows_whole_on_the_frame_after_the_click_without_fading_in() {
+    let mut rt = runtime(true);
+    rt.click("sidebar/section/settings");
+    rt.frame(1.0 / 60.0);
+    let page = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("settings"))
+        .expect("the Settings page");
+    assert_eq!(page.opacity, 1.0);
+    assert!(
+        !rt.elements().iter().any(|e| e.exiting),
+        "Home is gone at once, not fading out over Settings"
+    );
+    rt.click("settings/section/advanced");
+    rt.frame(1.0 / 60.0);
+    let pane = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("settings/pane/advanced"))
+        .expect("the Advanced pane");
+    assert_eq!(pane.opacity, 1.0);
+}
