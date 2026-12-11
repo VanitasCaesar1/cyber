@@ -272,9 +272,21 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
         }
     }
 
+    let programs: Vec<(String, String)> = match &script {
+        Some(script) if compiled.in_force.rules.iter().any(|r| r.command.is_some()) => {
+            shell::simple_commands(script)
+                .iter()
+                .filter_map(shell::Simple::program)
+                .map(|(program, args)| (program, args.join(" ")))
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+
     // `match` rules over a shell call, `path` rules over a file call.
     for rule in compiled.in_force.rules.iter().filter(active) {
         let matched = match (&rule.pattern, &rule.path) {
+            _ if rule.command.is_some() => command_fires(rule, &programs),
             (Some(p), _) => script
                 .as_deref()
                 .is_some_and(|s| regex::Regex::new(p).is_ok_and(|re| re.is_match(s))),
@@ -308,6 +320,26 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
         }
     }
     hits
+}
+
+fn command_fires(rule: &Rule, programs: &[(String, String)]) -> bool {
+    let Some(names) = &rule.command else {
+        return false;
+    };
+    let pattern = |p: &Option<String>| p.as_deref().map(regex::Regex::new);
+    let (args, unless) = (pattern(&rule.args), pattern(&rule.unless));
+    if matches!(args, Some(Err(_))) || matches!(unless, Some(Err(_))) {
+        return false;
+    }
+    programs.iter().any(|(program, joined)| {
+        names.iter().any(|n| n == program)
+            && args
+                .as_ref()
+                .is_none_or(|re| re.as_ref().is_ok_and(|re| re.is_match(joined)))
+            && !unless
+                .as_ref()
+                .is_some_and(|re| re.as_ref().is_ok_and(|re| re.is_match(joined)))
+    })
 }
 
 fn one_line(text: &str) -> String {

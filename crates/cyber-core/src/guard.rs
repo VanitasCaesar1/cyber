@@ -276,8 +276,27 @@ struct RuleSpec {
     #[serde(rename = "match")]
     pattern: Option<String>,
     path: Option<String>,
+    command: Option<OneOrMany>,
+    args: Option<String>,
+    unless: Option<String>,
     action: Action,
     reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum OneOrMany {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl OneOrMany {
+    fn names(self) -> Vec<String> {
+        match self {
+            OneOrMany::One(name) => vec![name],
+            OneOrMany::Many(names) => names,
+        }
+    }
 }
 
 /// The fenced `cyber-guard` blocks of a note, in order.
@@ -323,7 +342,9 @@ pub fn fenced_blocks(note: &str) -> Vec<String> {
 
 const BLOCK_KEYS: &[&str] = &["allow", "rule"];
 const ALLOW_KEYS: &[&str] = &["hosts", "clone_origins", "keychain", "paths"];
-const RULE_KEYS: &[&str] = &["kind", "name", "match", "path", "action", "reason"];
+const RULE_KEYS: &[&str] = &[
+    "kind", "name", "match", "path", "command", "args", "unless", "action", "reason",
+];
 
 pub const KEY_SINCE: &[(&str, &str)] = &[
     ("command", "1.2.0"),
@@ -448,15 +469,41 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
                 continue;
             }
         }
+        let command = r.command.map(OneOrMany::names);
+        if let Some(names) = &command {
+            let bad = names
+                .iter()
+                .find(|n| n.is_empty() || n.contains('/') || n.chars().any(char::is_whitespace));
+            if names.is_empty() || bad.is_some() {
+                problems.push(format!(
+                    "{from}: command {names:?} needs one or more program names, without a folder"
+                ));
+                continue;
+            }
+        }
+        let bad_pattern = [("args", &r.args), ("unless", &r.unless)]
+            .into_iter()
+            .find_map(|(key, p)| {
+                let p = p.as_ref()?;
+                let e = regex::Regex::new(p).err()?;
+                Some(format!(
+                    "{from}: {key} {p:?} is not a regular expression: {}",
+                    flatten(&e.to_string())
+                ))
+            });
+        if let Some(problem) = bad_pattern {
+            problems.push(problem);
+            continue;
+        }
         set.rules.push(Rule {
             layer: layer.to_owned(),
             kind: r.kind,
             name: r.name,
             pattern: r.pattern,
             path: r.path,
-            command: None,
-            args: None,
-            unless: None,
+            command,
+            args: r.args,
+            unless: r.unless,
             repo: None,
             reason: r.reason,
             action: r.action,
@@ -520,18 +567,29 @@ fn read_rule(
         ));
         return None;
     }
-    let matchers = ["kind", "match", "path"]
+    let matchers = ["kind", "match", "path", "command"]
         .iter()
         .filter(|k| table.contains_key(**k))
         .count();
     if matchers != 1 {
         let what = if matchers == 0 {
-            "has no matcher (kind, match or path)"
+            "has no matcher (kind, match, path or command)"
         } else {
-            "has more than one matcher (kind, match or path)"
+            "has more than one matcher (kind, match, path or command)"
         };
         problems.push(format!("{from}: {label} {what}; skipped"));
         return None;
+    }
+    if !table.contains_key("command") {
+        if let Some(key) = ["args", "unless"]
+            .into_iter()
+            .find(|k| table.contains_key(*k))
+        {
+            problems.push(format!(
+                "{from}: {label} uses {key}, which needs command; skipped"
+            ));
+            return None;
+        }
     }
     match entry.clone().try_into() {
         Ok(spec) => Some(spec),
