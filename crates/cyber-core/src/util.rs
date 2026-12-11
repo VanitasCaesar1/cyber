@@ -103,13 +103,18 @@ thread_local! {
     /// which files take which path.
     pub(crate) static WRITES: std::cell::Cell<(usize, usize)> =
         const { std::cell::Cell::new((0, 0)) };
+    /// Folder syncs made on this thread, so a test can pin which writes
+    /// make their rename durable.
+    pub(crate) static FOLDER_SYNCS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Replaces `path` with `bytes` atomically. A hidden temporary file beside
 /// it, `.<name>.tmp` (for a record, `.<id>.json.tmp`), is created 0600,
 /// written and synced, takes the old file's permissions when there was
-/// one (so a write never widens them), and is renamed over `path`. A
-/// reader sees the old bytes or the new ones, never a mix.
+/// one (so a write never widens them), and is renamed over `path`; then
+/// the folder is synced, so the rename survives a power loss too (best
+/// effort: the rename has happened by then). A reader sees the old bytes
+/// or the new ones, never a mix.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     write_atomic_with(path, bytes, Durability::Full)
 }
@@ -127,8 +132,8 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 /// - session records while the session runs (`Session::save`). A session's
 ///   end, which carries its handoff, uses `Session::save_durable`.
 ///
-/// The rename was never durable either, since the directory is not synced
-/// after it. Notes, receipts, snapshots, proposals, packs, guard files,
+/// Nor is the rename: the folder is not synced after it, as it is for
+/// [`write_atomic`]. Notes, receipts, snapshots, proposals, packs, guard files,
 /// config, dreaming and ingest state keep [`write_atomic`].
 pub(crate) fn write_atomic_relaxed(path: &Path, bytes: &[u8]) -> Result<()> {
     write_atomic_with(path, bytes, Durability::Relaxed)
@@ -187,7 +192,25 @@ fn write_atomic_with(path: &Path, bytes: &[u8], durability: Durability) -> Resul
         let _ = fs::remove_file(&temp);
         return Err(Error::io_at(path, err));
     }
+    if durability == Durability::Full {
+        sync_folder(path);
+    }
     Ok(())
+}
+
+/// Syncs the folder that holds `path`, so a rename into it survives a
+/// power loss. Best effort: the rename has happened by then, so a failure
+/// here does not make the write fail.
+fn sync_folder(path: &Path) {
+    #[cfg(test)]
+    FOLDER_SYNCS.with(|n| n.set(n.get() + 1));
+    let folder = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    if let Ok(folder) = File::open(folder) {
+        let _ = folder.sync_all();
+    }
 }
 
 /// Creates `path` holding `bytes` and never replaces an existing file: the
@@ -272,11 +295,7 @@ pub(crate) fn write_atomic_unique_with(
         let _ = fs::remove_file(&temp);
         return Err(Error::io_at(path, err));
     }
-    if let Some(folder) = path.parent() {
-        if let Ok(folder) = File::open(folder) {
-            let _ = folder.sync_all();
-        }
-    }
+    sync_folder(path);
     Ok(())
 }
 
@@ -450,6 +469,21 @@ mod tests {
         assert_eq!(fs::read(&fresh).unwrap(), b"{}");
         write_atomic(&path, b"full\n").unwrap();
         assert_eq!(WRITES.with(|w| w.get()), (1, 2));
+    }
+
+    #[test]
+    fn durable_writes_sync_their_folder_and_relaxed_ones_do_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note.md");
+        let syncs = || FOLDER_SYNCS.with(|n| n.get());
+        FOLDER_SYNCS.with(|n| n.set(0));
+        write_atomic_relaxed(&path, b"relaxed\n").unwrap();
+        assert_eq!(syncs(), 0);
+        write_atomic(&path, b"full\n").unwrap();
+        assert_eq!(syncs(), 1);
+        write_atomic_unique(&path, b"unique\n").unwrap();
+        assert_eq!(syncs(), 2);
+        assert_eq!(fs::read(&path).unwrap(), b"unique\n");
     }
 
     #[cfg(unix)]

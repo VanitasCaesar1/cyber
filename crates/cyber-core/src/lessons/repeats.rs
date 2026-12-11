@@ -12,6 +12,12 @@
 //!
 //! Every week is computed from the current group store, so a better
 //! grouping changes past weeks too.
+//!
+//! [`sample`] draws the audit's sample of repeats for a person to label
+//! (`docs/eval/repeats-2026-12-10.md`). Unlike the report, whose output
+//! carries counts only, a sample holds the person's own redacted quotes, so
+//! it is written only where the person points `--out`, never into the home
+//! or the workspace.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,6 +27,8 @@ use ulid::Ulid;
 
 use super::groups::{Group, Source, Store};
 use super::{Lesson, Status};
+
+pub mod sample;
 
 /// Why a repeat happened, from its group's rule when it happened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -207,6 +215,28 @@ fn group_repeats(g: &Group, lessons: &[Lesson], d: &Delivered) -> Vec<Repeat> {
     out
 }
 
+/// The Mondays of the weeks a report of `weeks` weeks up to `now` shows,
+/// oldest first, and the time the store's groups are complete from. A week
+/// only part covered by the store is left out.
+fn window(store: &Store, weeks: usize, now: OffsetDateTime) -> (Vec<Date>, Option<OffsetDateTime>) {
+    let this = monday(now.date());
+    let covered_from = if store.backfilled.is_some() {
+        None
+    } else {
+        store.covered_from
+    };
+    let first_week = covered_from.map(|c| monday(c.date()));
+    let starts = (0..weeks.max(1))
+        .rev()
+        .map(|k| this - Duration::weeks(k as i64))
+        .filter(|start| {
+            !first_week
+                .is_some_and(|f| *start <= f && covered_from.is_some_and(|c| c.date() > *start))
+        })
+        .collect();
+    (starts, covered_from)
+}
+
 /// The report for the `weeks` ISO weeks up to the one holding `now`.
 pub fn report(
     store: &Store,
@@ -217,21 +247,9 @@ pub fn report(
     now: OffsetDateTime,
 ) -> Report {
     let all = repeats(store, lessons, d);
-    let this = monday(now.date());
-    let covered_from = if store.backfilled.is_some() {
-        None
-    } else {
-        store.covered_from
-    };
-    let first_week = covered_from.map(|c| monday(c.date()));
+    let (starts, covered_from) = window(store, weeks, now);
     let mut out = Vec::new();
-    for k in (0..weeks.max(1)).rev() {
-        let start = this - Duration::weeks(k as i64);
-        // A week only part covered by the store is left out.
-        if first_week.is_some_and(|f| start <= f && covered_from.is_some_and(|c| c.date() > start))
-        {
-            continue;
-        }
+    for start in starts {
         let end = start + Duration::weeks(1);
         let in_week = |t: OffsetDateTime| t.date() >= start && t.date() < end;
         let sessions = people.values().filter(|t| in_week(**t)).count();
@@ -291,15 +309,16 @@ fn delivered(home: &std::path::Path, since: OffsetDateTime) -> BTreeMap<String, 
     log
 }
 
-/// The report from what is on disk: the store, the lessons, the index's
-/// person-typed sessions, the delivery log and, with a workspace, the
-/// session records.
-pub fn from_home(
+/// Reads what the report and the sample both need from disk and hands it
+/// to `f`: the store, the lessons, the index's person-typed sessions, the
+/// delivery log and, with a workspace, the session records.
+fn with_home<T>(
     cfg: &crate::config::Config,
     ws: Option<&crate::config::Workspace>,
     weeks: usize,
     now: OffsetDateTime,
-) -> crate::error::Result<Report> {
+    f: impl FnOnce(&Store, &[Lesson], &BTreeMap<String, OffsetDateTime>, &Delivered) -> T,
+) -> crate::error::Result<T> {
     let index = crate::index::Index::open(&cfg.home, false)?;
     let rollup =
         crate::rollup::Rollup::open(&cfg.home)?.ok_or(crate::error::Error::MissingIndex)?;
@@ -321,7 +340,34 @@ pub fn from_home(
         log: &log,
         text: &text,
     };
-    Ok(report(&store, &lessons, &people, &d, weeks, now))
+    Ok(f(&store, &lessons, &people, &d))
+}
+
+/// The report from what is on disk.
+pub fn from_home(
+    cfg: &crate::config::Config,
+    ws: Option<&crate::config::Workspace>,
+    weeks: usize,
+    now: OffsetDateTime,
+) -> crate::error::Result<Report> {
+    with_home(cfg, ws, weeks, now, |store, lessons, people, d| {
+        report(store, lessons, people, d, weeks, now)
+    })
+}
+
+/// The audit sample from what is on disk: the same inputs as
+/// [`from_home`].
+pub fn sample_from_home(
+    cfg: &crate::config::Config,
+    ws: Option<&crate::config::Workspace>,
+    weeks: usize,
+    now: OffsetDateTime,
+    seed: u64,
+    n: usize,
+) -> crate::error::Result<sample::Drawn> {
+    with_home(cfg, ws, weeks, now, |store, lessons, _, d| {
+        sample::draw(store, lessons, d, weeks, now, seed, n)
+    })
 }
 
 #[cfg(test)]
