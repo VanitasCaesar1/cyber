@@ -8,7 +8,8 @@ src = "src"
 build-dir = "book"
 
 # The theme is cyber's web theme contract (docs/themes.md): no
-# JavaScript, no fonts, no search, no print page, no request to another host.
+# JavaScript, no search, no print page, no request to another host. The
+# only fonts are the site's own two faces, from fonts/fonts.css.
 [output.html]
 additional-css = ["theme/docs.css"]
 no-section-label = true

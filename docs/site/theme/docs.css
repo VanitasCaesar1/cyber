@@ -2,11 +2,11 @@
    theme contract's custom properties, so a web theme restyles the docs as it
    restyles the registry. */
 .hp-page-docs .hp-main {
-  padding: 8px 1em 16px;
+  padding: 40px 0 16px;
 }
 @media (max-width: 749px) {
   .hp-page-docs .hp-main {
-    padding: 8px 16px 16px;
+    padding: 24px 0 16px;
   }
 }
 .docs-toc {
@@ -50,9 +50,9 @@
     display: block;
     grid-area: side;
     position: sticky;
-    top: 0;
+    top: 88px;
     align-self: start;
-    max-height: 100vh;
+    max-height: calc(100vh - 104px);
     overflow-y: auto;
     font-size: var(--hp-size-meta);
     line-height: var(--hp-line);
@@ -211,4 +211,14 @@
   .hp-page-docs .hp-md .table-wrapper :is(th, td):nth-child(n+3):last-child {
     min-width: 16em;
   }
+}
+.docs-side a,
+.docs-toc a {
+  color: var(--hp-muted);
+  text-decoration: none;
+  transition: color 80ms ease-out;
+}
+.docs-side a:hover,
+.docs-toc a:hover {
+  color: var(--hp-text);
 }

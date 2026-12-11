@@ -106,10 +106,13 @@ Each class sits on the element named and holds what is described; markup outside
 | `hp-skip` | `a` | the skip link to `main` |
 | `hp-content` | `div` | the centred block holding the top bar, `main` and the footer |
 | `hp-topbar` | `header` | the top bar |
-| `hp-home`, `hp-mark`, `hp-name` | `a`, `svg`, `span` | the link home, holding the mark (inline SVG drawn in `currentColor`, so it takes the top bar's text colour) and the name "cyber" |
+| `hp-home`, `hp-mark`, `hp-name` | `a`, `svg`, `span` | the link home, holding the mark (inline SVG drawn in `currentColor`, so it takes the top bar's text colour) and the name "Cyber" |
 | `hp-nav`, `hp-nav-current`, `hp-sep` | `nav`, `a`, `span` | the navigation, the current page's link, and the ` \| ` separators, which are text |
+| `hp-acts`, `hp-star`, `hp-get`, `hp-gh` | `div`, `a`, `a`, `svg` | the right end of the site's top bar on the registry and documentation pages: the link to star the project on GitHub, the link to install Cyber, and the GitHub mark (inline SVG in `currentColor`) |
 | `hp-account`, `hp-karma` | `div`, `span` | the right end of the top bar: the member's name and karma and the sign-out button, or the sign-in link |
 | `hp-main`, `hp-footer` | `main`, `footer` | the page's content and footer |
+| `hp-foot-top`, `hp-foot-brand`, `hp-foot-home`, `hp-foot-mark`, `hp-foot-line`, `hp-foot-note` | `div`, `div`, `a`, `svg`, `p`, `p` | the site footer's upper part: the brand block, its link home with the mark, the tagline and a note |
+| `hp-foot-cols`, `hp-foot-col`, `hp-foot-head`, `hp-away`, `hp-foot-bot` | `div`, `nav`, `p`, `span`, `div` | the footer's link columns, one column, its heading, the ↗ after a link that leaves the site, and the footer's last line |
 | `hp-items` | `ol` | a list of posts |
 | `hp-item`, `hp-item-pack`, `hp-item-discussion`, `hp-item-theme` | `li` | one row, with the class of its kind |
 | `hp-rank` | `span` | the row's number |

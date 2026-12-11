@@ -359,6 +359,16 @@ The founder's review of the fifth pass, and what changed. Sections above that th
 *   **The numbers under the hero** sit in one closed box with even padding, so no line runs past its edges.
 *   **The footer's** "How it works" link becomes "Safety", and "Cyber.app" goes to `#install-app`.
 
+### One frame for every page
+
+Added after the sixth pass, at the founder's request ("these need an update too", about the documentation, the packs and themes pages, a submit page, a way to star the project, and the footer). The documentation and the registry's pages (Packs, Themes, each pack) take the landing page's frame, so the site reads as one:
+
+*   **The same top bar:** the mark and "Cyber"; Docs, Packs, Themes and Submit in the middle, the current one marked with the 1.5 px line; a **Star** link to the repository and **Get Cyber ↓**, which goes to the landing page's Install. No script: under 900 px the links take a second row that scrolls sideways.
+*   **The same footer:** the tagline "Correct an agent once. Every agent remembers.", the note that Cyber's own code has no HTTP client, three columns (Product, Docs, Project) and a **Star on GitHub** link. The landing page's footer takes the same columns and tagline; Compare leaves it, since it is one scroll away, and Themes, Submit a pack and Changelog join it.
+*   **The same colours and type.** The site theme (`registry/site/theme.css`, a theme like any shared one) takes the landing page's grey values, dark unless the system asks for light, and Geist. The faces come from `fonts/fonts.css`, which the documentation and, when the site is built with the landing page, the registry's pages link; their pages' CSP gains `font-src 'self'`. `registry.css` still loads nothing and reads only the contract's properties.
+*   **Star, not a count.** The star link goes to the repository, where GitHub asks the reader to sign in and star. The page shows no star count: reading it would make every visitor's browser ask GitHub, a host the site never contacts.
+*   **The contract grows, version 1 kept:** the new classes (`hp-acts`, `hp-star`, `hp-get`, `hp-gh` and the `hp-foot-*` set) are added to [the contract](../themes.md#class-names) with plain rules in the base stylesheet, so a web theme restyles them as it restyles the rest.
+
 ### JavaScript, no JavaScript, Reduce Motion
 
 *   **The HTML and CSS default is the final state.** (With the second pass, the console's three panels show one under the other.) Every station is lit, every part is visible, the plugin blocks show as three labelled blocks, and the tab list and copy buttons are `hidden`.

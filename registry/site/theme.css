@@ -1,58 +1,58 @@
 /* cyber web theme contract 1: the site theme. The registry's pages and the
    documentation use it in place of the built-in auto theme, so they share
-   the landing page's colours (docs/site/landing.css): the Cyber palette
-   (docs/designs/palette.md). Type stays the system faces: a theme holds
-   values only, so it can't load the landing page's fonts. It is a
-   theme like any shared one: values only, and cyber-registry build refuses
-   it unless it passes the shared theme rules and their contrast floors. */
+   the landing page's colours and type (docs/site/landing/web/src/styles.css,
+   app-console.md's tokens): dark by default, light when the system asks.
+   A theme holds values only; registry.css loads the fonts it names. It is a
+   theme like any shared one, and cyber-registry build refuses it unless it
+   passes the shared theme rules and their contrast floors. */
 :root {
-  --hp-page-bg: #f4e6d9;
-  --hp-content-bg: #f4e6d9;
-  --hp-text: #2a1b1c;
-  --hp-muted: #5c4647;
-  --hp-link: #7a3f3a;
-  --hp-link-visited: #5c4647;
-  --hp-bar-bg: #f4e6d9;
-  --hp-bar-text: #2a1b1c;
-  --hp-bar-focus: #523837;
-  --hp-vote: #6b5556;
-  --hp-focus: #523837;
-  --hp-rule: #dcc8ba;
-  --hp-code-bg: #fbf5ef;
-  --hp-input-bg: #ffffff;
-  --hp-input-text: #2a1b1c;
-  --hp-input-border: #8f7a76;
-  --hp-error: #a3321f;
-  --hp-font: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --hp-font-mono: ui-monospace, Menlo, Consolas, monospace;
+  --hp-page-bg: #080808;
+  --hp-content-bg: #080808;
+  --hp-text: #f4f4f4;
+  --hp-muted: #a0a0a0;
+  --hp-link: #f4f4f4;
+  --hp-link-visited: #a0a0a0;
+  --hp-bar-bg: #080808;
+  --hp-bar-text: #f4f4f4;
+  --hp-bar-focus: #f4f4f4;
+  --hp-vote: #8a8a8a;
+  --hp-focus: #cfcfcf;
+  --hp-rule: #2f2f2f;
+  --hp-code-bg: #111111;
+  --hp-input-bg: #111111;
+  --hp-input-text: #f4f4f4;
+  --hp-input-border: #6a6a6a;
+  --hp-error: #e0524f;
+  --hp-font: "Geist", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --hp-font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --hp-size-title: 1rem;
   --hp-size-text: 0.9375rem;
   --hp-size-meta: 0.8125rem;
-  --hp-line: 1.5;
-  --hp-content-width: 1184px;
+  --hp-line: 1.55;
+  --hp-content-width: 1248px;
   --hp-indent: 24px;
-  --hp-mark-size: 24px;
-  --hp-color-scheme: light;
+  --hp-mark-size: 22px;
+  --hp-color-scheme: dark;
 }
-@media (prefers-color-scheme: dark) {
+@media (prefers-color-scheme: light) {
   :root {
-    --hp-page-bg: #161011;
-    --hp-content-bg: #161011;
-    --hp-text: #f4e6d9;
-    --hp-muted: #bfaaa6;
-    --hp-link: #e3c6c4;
-    --hp-link-visited: #bfaaa6;
-    --hp-bar-bg: #161011;
-    --hp-bar-text: #f4e6d9;
-    --hp-bar-focus: #b99796;
-    --hp-vote: #9c8783;
-    --hp-focus: #cdb7bd;
-    --hp-rule: #2e2324;
-    --hp-code-bg: #1e1617;
-    --hp-input-bg: #261c1d;
-    --hp-input-text: #f4e6d9;
-    --hp-input-border: #9c8783;
-    --hp-error: #e8735e;
-    --hp-color-scheme: dark;
+    --hp-page-bg: #f4f4f4;
+    --hp-content-bg: #f4f4f4;
+    --hp-text: #0b0b0b;
+    --hp-muted: #4a4a4a;
+    --hp-link: #0b0b0b;
+    --hp-link-visited: #4a4a4a;
+    --hp-bar-bg: #f4f4f4;
+    --hp-bar-text: #0b0b0b;
+    --hp-bar-focus: #0b0b0b;
+    --hp-vote: #5a5a5a;
+    --hp-focus: #2a2a2a;
+    --hp-rule: #cfcfcf;
+    --hp-code-bg: #ffffff;
+    --hp-input-bg: #ffffff;
+    --hp-input-text: #0b0b0b;
+    --hp-input-border: #757575;
+    --hp-error: #c42b2a;
+    --hp-color-scheme: light;
   }
 }
