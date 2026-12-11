@@ -92,6 +92,56 @@ pub fn field(t: &Tokens, days: &[Day], today: Option<usize>, height: f32, name: 
     root
 }
 
+pub fn strip(t: &Tokens, days: &[Day], today: Option<usize>, height: f32) -> rune::El {
+    let days = days.to_vec();
+    let t = *t;
+    let columns = days.len().max(1);
+    let busiest = days
+        .iter()
+        .map(|d| d.sessions.len())
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    canvas_with(move |[width, height], _| {
+        let pitch = width / columns as f32;
+        let w = (pitch * STRIP_BAR).max(2.0);
+        let unit = height / busiest as f32;
+        let bad = crate::ui::state::tone_color(&t, crate::data::Tone::Bad);
+        let mut shape = Shape::with_capacity(columns * 2);
+        for (col, day) in days.iter().enumerate() {
+            let x = pitch * col as f32 + (pitch - w) / 2.0;
+            let got = day.sessions.len() - day.misses();
+            if day.sessions.is_empty() {
+                shape = shape.rect([x, height - STRIP_EMPTY, w, STRIP_EMPTY], t.tick_unlit);
+                continue;
+            }
+            let lit = if today == Some(col) {
+                t.bright
+            } else {
+                t.tick_lit
+            };
+            let got_h = got as f32 * unit;
+            let miss_h = day.misses() as f32 * unit;
+            if got > 0 {
+                shape = shape.rect([x, height - got_h, w, got_h], lit);
+            }
+            if day.misses() > 0 {
+                shape = shape.rect(
+                    [x, height - got_h - miss_h, w, miss_h.max(STRIP_EMPTY)],
+                    bad,
+                );
+            }
+        }
+        shape
+    })
+    .w_full()
+    .h(height)
+    .a11y_hidden()
+}
+
+const STRIP_BAR: f32 = 0.5;
+const STRIP_EMPTY: f32 = 2.0;
+
 fn drawing(t: &Tokens, days: &[Day], today: Option<usize>) -> rune::El {
     let days = days.to_vec();
     let t = *t;

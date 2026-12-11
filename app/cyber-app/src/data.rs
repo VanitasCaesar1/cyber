@@ -918,7 +918,7 @@ impl Inputs<'_> {
             return self.empty();
         }
         let second = match (cov.share().percent(), cov.measured()) {
-            (Some(p), true) => format!("{p}% of sessions got their memory"),
+            (Some(_), true) => format!("Next nightly run at {}", self.dream_at),
             (Some(_), false) => format!(
                 "Measuring: {} of {} sessions so far",
                 cov.eligible, NOT_WORKING_FROM
@@ -1217,12 +1217,15 @@ mod tests {
     }
 
     #[test]
-    fn a_working_home_says_so_with_the_floored_share() {
+    fn a_working_home_says_so_and_when_it_runs_next() {
         let cov = measured(214, 211);
         let d = inputs(&cov, datetime!(2026-12-09 12:00 UTC)).build();
         assert_eq!(d.status.headline, Headline::Working);
         assert_eq!(d.status.first, "Cyber is working");
-        assert_eq!(d.status.second, "98% of sessions got their memory");
+        assert_eq!(
+            d.status.second,
+            format!("Next nightly run at {DEFAULT_DREAM_AT}")
+        );
     }
 
     #[test]
