@@ -568,6 +568,22 @@ pub fn skeleton_bar(t: &Tokens, kit: &Kit, w: f32, h: f32) -> El {
         .build(kit)
 }
 
+pub fn rolling(
+    kit: &Kit,
+    key: String,
+    value: String,
+    font: rune::TextStyle,
+    color: Color,
+    reduced: bool,
+) -> El {
+    rune_kit::RollingText::new(key, value)
+        .font(font)
+        .color(color)
+        .reduced_motion(reduced)
+        .build(kit)
+        .a11y_hidden()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ModalHeight {
     Fit,
@@ -716,6 +732,7 @@ impl<'a> Modal<'a> {
             .shrink()
             .min_h(0.0)
             .scroll(ScrollSpec::default())
+            .scroll_edge_fade(space::SCROLL_FADE)
             .child(
                 col()
                     .w_full()

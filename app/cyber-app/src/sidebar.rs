@@ -428,6 +428,7 @@ fn repo_list(
             .grow(1.0)
             .min_h(0.0)
             .scroll(ScrollSpec::default())
+            .scroll_edge_fade(space::SCROLL_FADE)
             .child(list),
     )
 }

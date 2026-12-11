@@ -579,7 +579,7 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
                     .shrink()
                     .min_h(0.0)
                     .scroll(ScrollSpec::default())
-                    .scroll_edge_fade(SCROLL_FADE)
+                    .scroll_edge_fade(space::SCROLL_FADE)
                     .child(rest),
             )
     };
@@ -1169,18 +1169,22 @@ fn repository_panel(t: &Tokens, s: &State, b: &Block, d: &Overview) -> (El, El) 
         }
     }
 
+    let kit = t.kit();
+    let reduced = s.home_view.reduce_motion.get();
     let stat = |key: &str, n: usize, unit: &str, name: &str| {
         col()
             .key(key.to_owned())
             .role("group")
             .label(format!("{name}: {n}"))
             .gap(space::XS)
-            .child(
-                text(n.to_string())
-                    .font(ty::STAT)
-                    .color(t.text)
-                    .a11y_hidden(),
-            )
+            .child(console::rolling(
+                &kit,
+                format!("{key}/n"),
+                n.to_string(),
+                ty::STAT,
+                t.text,
+                reduced,
+            ))
             .child(
                 text(unit.to_owned())
                     .font(ty::CAPTION)
@@ -1407,7 +1411,6 @@ fn here_rule(t: &Tokens, r: &RuleRow) -> El {
         )
 }
 
-const SCROLL_FADE: f32 = 24.0;
 const TITLE_CHARS: usize = 80;
 const RULE_CHARS: usize = 90;
 
@@ -1527,6 +1530,7 @@ fn status_card(t: &Tokens, s: &State, d: &Overview) -> El {
 }
 
 fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, has_map: bool) -> El {
+    let kit = t.kit();
     if !has_map && d.percent.is_none() {
         return el().key("home/coverage-stack");
     }
@@ -1537,12 +1541,14 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, has_map:
             .label(format!("{p}% of sessions got their memory"))
             .gap(if compact { space::S } else { space::M })
             .center_y()
-            .child(
-                text(format!("{p}%"))
-                    .font(if compact { ty::STAT } else { ty::HERO })
-                    .color(t.bright)
-                    .a11y_hidden(),
-            )
+            .child(console::rolling(
+                &kit,
+                format!("home/lead/{}", if compact { "compact" } else { "full" }),
+                format!("{p}%"),
+                if compact { ty::STAT } else { ty::HERO },
+                t.bright,
+                s.home_view.reduce_motion.get(),
+            ))
             .child(
                 text(words.to_owned())
                     .font(ty::BODY)

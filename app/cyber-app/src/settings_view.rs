@@ -125,6 +125,7 @@ pub fn screen(t: &Tokens, s: &State) -> El {
                         .px(space::L)
                         .gap(space::COZY)
                         .scroll(ScrollSpec::default())
+                        .scroll_edge_fade(space::SCROLL_FADE)
                         .child(
                             el().key(format!("settings/pane/{}", s.pane.slug()))
                                 .w_full()

@@ -118,6 +118,7 @@ fn board(t: &Tokens, s: &State, rows: &[ChipRow], selected: usize) -> El {
                 .grow(1.0)
                 .min_h(0.0)
                 .scroll(rune::ScrollSpec::default())
+                .scroll_edge_fade(space::SCROLL_FADE)
                 .child(
                     row()
                         .key("loadout/sockets")

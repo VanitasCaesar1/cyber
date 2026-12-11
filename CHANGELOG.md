@@ -41,6 +41,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - **The desktop app says what is true.** A Claude Code profile still missing its hook is named on Home and in the hooks reading, a home whose sessions all ran outside git says so on the map, and the coverage card opens to a bar per day with misses in red.
 - **The desktop app rests when idle.** It no longer wakes four times a second, and panning, zooming and moving the pointer over the map no longer rebuild the window.
 - **A finish pass over the desktop app.** Everything you can click has the same hover, press and focus look, Settings goes compact in a narrow window, a chip's file is read off the main thread, and the app's own changes always show on the next read.
+- **The desktop app looks like a Mac app.** Sentence-case type on one scale, continuous rounded corners, filled buttons, a sliding segmented control and a springing switch, a menu bar that lists every shortcut, right-click menus on repositories and chips, and Home's numbers roll when they change. Pages switch at once.
 
 ## [1.0.0] - 2026-12-11
 
