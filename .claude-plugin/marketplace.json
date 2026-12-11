@@ -4,7 +4,7 @@
     "name": "VanitasCaesar1",
     "url": "https://github.com/VanitasCaesar1"
   },
-  "description": "Cyber for Claude Code: one brain for all your coding agents.",
+  "description": "Cyber for Claude Code: one brain, many agents.",
   "plugins": [
     {
       "name": "cyber",

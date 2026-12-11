@@ -1,7 +1,7 @@
 # The Homebrew formula for cyber. scripts/release.sh fills the version,
 # URLs and checksums and writes cyber.rb into the dist folder, for a tap.
 class Cyber < Formula
-  desc "One brain for all your coding agents"
+  desc "One brain, many agents"
   homepage "https://github.com/VanitasCaesar1/cyber"
   version "@VERSION@"
   license "MIT"

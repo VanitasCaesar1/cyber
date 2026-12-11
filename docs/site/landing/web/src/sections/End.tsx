@@ -138,7 +138,7 @@ export function Footer() {
         <div className="foot-top">
           <div className="foot-brand">
             <a className="brand" href="index.html" aria-label="Cyber, home"><Mark /><span aria-hidden="true">CYBER</span></a>
-            <p className="foot-line">Say it twice. Never again.</p>
+            <p className="foot-line">One brain, many agents.</p>
             <p className="lab"><span className="keep">v{V}</span>, MIT licence</p>
             <ul className="foot-ags" aria-label="Agents Cyber reads">
               {MARKS.map(([id, n]) => <li key={id}><Ag id={id} title={n} /><span className="vh">{n}</span></li>)}

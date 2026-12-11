@@ -522,9 +522,9 @@ fn a_pass_list_has_no_backticks() {
 fn the_landing_page_is_the_index_and_links_inside_the_site() {
     let (repo, out) = site_repo();
     let landing = fs::read_to_string(out.join("index.html")).unwrap();
-    assert!(landing.contains("<title>Cyber: say it twice, never again</title>"));
+    assert!(landing.contains("<title>Cyber: one brain, many agents</title>"));
     assert!(landing.contains(
-        "<h1 id=\"hero-h\"><span class=\"l1\">Say it twice.</span> <span class=\"l2\">Never again.</span></h1>"
+        "<h1 id=\"hero-h\"><span class=\"l1\">One brain,</span> <span class=\"l2\">many agents.</span></h1>"
     ));
     assert!(landing.contains("assets/card-site.png\""));
     assert!(landing.contains("href=\"landing.css\""));

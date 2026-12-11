@@ -9,7 +9,7 @@ use tracing_subscriber::EnvFilter;
 #[command(
     name = "cyber",
     version,
-    about = "One brain for all your coding agents. cyber reads everything they did, keeps your notes true, and briefs every new session."
+    about = "One brain, many agents. cyber reads everything they did, keeps your notes true, and briefs every new session."
 )]
 struct Cli {
     #[command(subcommand)]
