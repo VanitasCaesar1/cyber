@@ -1616,6 +1616,7 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, has_map:
                 height,
                 &d.field_name,
             ))
+            .child(field_caption(t, d))
     };
     let mut details = col().w_full().gap(space::S);
     if !d.not_measured.is_empty() {
@@ -1683,6 +1684,34 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, has_map:
     }
     stack
 }
+
+fn field_caption(t: &Tokens, d: &Overview) -> El {
+    let caption = |words: String| text(words).font(ty::CAPTION).color(t.muted);
+    let mut r = row()
+        .key("home/field/caption")
+        .w_full()
+        .gap(space::M)
+        .center_y()
+        .a11y_hidden()
+        .child(caption(format!("Last {WINDOW} days")));
+    if d.days.iter().any(|day| day.misses() > 0) {
+        r = r.child(
+            row()
+                .key("key")
+                .gap(space::XS)
+                .center_y()
+                .child(crate::ui::state::ring(
+                    t,
+                    Tone::Bad,
+                    el().size(KEY_RING, KEY_RING).radius(KEY_RING / 2.0),
+                ))
+                .child(caption("Missed their memory".to_owned())),
+        );
+    }
+    r.child(el().grow(1.0)).child(caption("Today".to_owned()))
+}
+
+const KEY_RING: f32 = 8.0;
 
 fn coverage_meter(t: &Tokens, d: &Overview, open: bool) -> El {
     let (number, words, name) = match d.percent {
