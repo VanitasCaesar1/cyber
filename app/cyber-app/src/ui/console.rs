@@ -292,30 +292,33 @@ pub fn rail_button(t: &Tokens, key: &str, name: &str, tip: &str, glyph: El, coun
     b
 }
 
-pub fn cyber_mark(t: &Tokens, size: f32) -> El {
-    const PIXELS: [[f32; 4]; 12] = [
-        [5.0, 3.0, 9.0, 1.0],
-        [4.0, 4.0, 10.0, 1.0],
-        [4.0, 5.0, 2.0, 6.0],
-        [4.0, 11.0, 10.0, 1.0],
-        [5.0, 12.0, 9.0, 1.0],
-        [8.0, 6.0, 4.0, 4.0],
-        [6.0, 1.0, 1.0, 2.0],
-        [11.0, 1.0, 1.0, 2.0],
-        [6.0, 13.0, 1.0, 2.0],
-        [11.0, 13.0, 1.0, 2.0],
-        [2.0, 5.0, 2.0, 1.0],
-        [2.0, 10.0, 2.0, 1.0],
-    ];
-    let ink = t.text;
-    canvas_with(move |[w, h], _| {
-        let k = w.min(h) / 16.0;
-        PIXELS.iter().fold(Shape::new(), |s, [x, y, rw, rh]| {
-            s.rect([x * k, y * k, rw * k, rh * k], ink)
-        })
+pub const APP_MARK: &str = "M24 14H54V22H26V42H54V50H24L18 44V20Z M26 6h4v8h-4Z M26 50h4v8h-4Z M34 6h4v8h-4Z M34 50h4v8h-4Z M42 6h4v8h-4Z M42 50h4v8h-4Z M10 22h8v4h-8Z M10 30h8v4h-8Z M10 38h8v4h-8Z";
+pub const APP_DIE: &str = "M34 26H44V38H32V28Z";
+
+pub fn app_icon(t: &Tokens, size: f32) -> El {
+    let c = crate::tokens::app_icon();
+    let (mark, die) = (c.mark, c.die);
+    let art = canvas_with(move |_, _| {
+        Shape::new()
+            .fill_svg(APP_MARK, mark)
+            .fill_svg(APP_DIE, die)
+            .view_box(64.0, 64.0)
     })
     .size(size, size)
-    .a11y_hidden()
+    .a11y_hidden();
+    let tile = el()
+        .size(size, size)
+        .radius(size * 14.0 / 64.0)
+        .continuous_corners()
+        .fill(c.bottom)
+        .linear_gradient(std::f32::consts::PI, [(0.0, c.top), (1.0, c.bottom)])
+        .a11y_hidden()
+        .child(art);
+    if t.dark {
+        tile.border(space::HAIRLINE, t.edge)
+    } else {
+        tile
+    }
 }
 
 pub const METER_W: f32 = 110.0;

@@ -45,6 +45,22 @@ fn c(s: &str) -> Color {
     hex(s).unwrap_or(Color::WHITE)
 }
 
+pub struct AppIcon {
+    pub top: Color,
+    pub bottom: Color,
+    pub mark: Color,
+    pub die: Color,
+}
+
+pub fn app_icon() -> AppIcon {
+    AppIcon {
+        top: c("#202020"),
+        bottom: c("#060606"),
+        mark: c("#F4F4F4"),
+        die: c("#79DC62"),
+    }
+}
+
 pub const CLEAR: Color = Color::TRANSPARENT;
 
 pub fn faded(c: Color, alpha: f32) -> Color {

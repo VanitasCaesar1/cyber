@@ -1,6 +1,6 @@
 use rune::{
-    El, HelpKey, Key, KeyEvent, PointerPress, PopupItem, PopupMenu, ScrollSpec, Tx, col, el, row,
-    text,
+    El, HelpKey, Key, KeyEvent, PointerPress, PopupItem, PopupMenu, ScrollSpec, Shape, Tx,
+    canvas_with, col, el, row, text,
 };
 
 use crate::State;
@@ -103,6 +103,8 @@ pub fn build(t: &Tokens, s: &State, inset: f32) -> El {
         .child(foot(t, s))
 }
 
+const APP_ICON: f32 = 20.0;
+
 fn masthead(t: &Tokens, inset: f32) -> El {
     row()
         .key("sidebar/top")
@@ -116,7 +118,7 @@ fn masthead(t: &Tokens, inset: f32) -> El {
                 .key("name")
                 .gap(space::S)
                 .center_y()
-                .child(console::cyber_mark(t, 16.0))
+                .child(console::app_icon(t, APP_ICON))
                 .child(text("Cyber").font(ty::HEADING).color(t.text).a11y_hidden())
                 .role("heading")
                 .level(1)
@@ -383,6 +385,7 @@ fn repo_list(
                 .child(text(words).font(ty::BODY).color(t.muted).wrap().w_full()),
         );
     }
+    let busiest = blocks.iter().map(|b| b.sessions).max().unwrap_or(1).max(1);
     let mut list = col()
         .key("sidebar/repos/list")
         .role("list")
@@ -398,7 +401,7 @@ fn repo_list(
             .iter()
             .find(|(id, _)| *id == b.id)
             .map(|(_, f)| f.clone());
-        list = list.child(repo_row(t, b, chosen, hovered, folder));
+        list = list.child(repo_row(t, b, busiest, chosen, hovered, folder));
     }
     if other > 0 {
         list = list.child(
@@ -442,9 +445,75 @@ fn repo_menu(folder: bool) -> PopupMenu {
         )
 }
 
+pub fn block_height(sessions: usize, busiest: usize) -> f32 {
+    let share = sessions as f32 / busiest.max(1) as f32;
+    (BLOCK_LOW + (BLOCK_HIGH - BLOCK_LOW) * share.clamp(0.0, 1.0)).round()
+}
+
+const BLOCK_LOW: f32 = 2.0;
+const BLOCK_HIGH: f32 = 8.0;
+const BLOCK_GLYPH: f32 = 16.0;
+
+fn mini_block(t: &Tokens, height: f32, lit: bool) -> El {
+    let faces = t.block;
+    let edge = if lit { t.text } else { t.edge_strong };
+    canvas_with(move |[w, hh], _| {
+        let half = (w - 2.0) / 2.0;
+        let m = w / 2.0;
+        let rise = half / 2.0;
+        let base = hh - 1.0;
+        let top = base - height - 2.0 * rise;
+        let (l, r) = (m - half, m + half);
+        let up = [
+            [m, top],
+            [r, top + rise],
+            [m, top + 2.0 * rise],
+            [l, top + rise],
+        ];
+        let left = [
+            [l, top + rise],
+            [m, top + 2.0 * rise],
+            [m, base],
+            [l, base - rise],
+        ];
+        let right = [
+            [m, top + 2.0 * rise],
+            [r, top + rise],
+            [r, base - rise],
+            [m, base],
+        ];
+        Shape::new()
+            .fill(left, faces[1])
+            .fill(right, faces[2])
+            .fill(up, faces[0])
+            .stroke(
+                vec![
+                    [m, top],
+                    [r, top + rise],
+                    [r, base - rise],
+                    [m, base],
+                    [l, base - rise],
+                    [l, top + rise],
+                    [m, top],
+                ],
+                0.75,
+                edge,
+            )
+            .stroke(
+                vec![[l, top + rise], [m, top + 2.0 * rise], [r, top + rise]],
+                0.75,
+                edge,
+            )
+            .stroke(vec![[m, top + 2.0 * rise], [m, base]], 0.75, edge)
+    })
+    .size(BLOCK_GLYPH, BLOCK_GLYPH)
+    .a11y_hidden()
+}
+
 fn repo_row(
     t: &Tokens,
     b: &Block,
+    busiest: usize,
     chosen: bool,
     hovered: bool,
     folder: Option<std::path::PathBuf>,
@@ -467,9 +536,21 @@ fn repo_row(
         )
     };
     let mark = if missed > 0 {
-        crate::ui::state::ring(t, Tone::Bad, el().size(8.0, 8.0).radius(4.0))
+        row()
+            .gap(space::XS)
+            .center_y()
+            .child(crate::ui::state::ring(
+                t,
+                Tone::Bad,
+                el().size(7.0, 7.0).radius(3.5),
+            ))
+            .child(
+                text(format!("{missed} missed"))
+                    .font(ty::CAPTION)
+                    .color(t.text),
+            )
     } else {
-        el().size(8.0, 8.0)
+        el()
     };
     let mut r = row()
         .key(format!("sidebar/repo/{index}"))
@@ -494,6 +575,11 @@ fn repo_row(
         .hover_fill(t.raised)
         .press_fill(t.edge)
         .children(chosen.then(|| console::selection_fill(t, "sidebar/repos")))
+        .child(mini_block(
+            t,
+            block_height(b.sessions, busiest),
+            chosen || hovered,
+        ))
         .child(
             text(b.label.clone())
                 .key("name")
@@ -538,6 +624,29 @@ fn repo_row(
     console::quick(console::focusable(r, t))
 }
 
+const FOOT_ROW: f32 = 28.0;
+
+fn foot_row(t: &Tokens, key: &str, lead: El, words: El) -> El {
+    row()
+        .key(key.to_owned())
+        .w_full()
+        .h(FOOT_ROW)
+        .px(space::S)
+        .gap(space::S)
+        .center_y()
+        .radius(space::CORNER)
+        .continuous_corners()
+        .child(
+            row()
+                .size(space::LIST_ICON, space::LIST_ICON)
+                .center()
+                .a11y_hidden()
+                .child(lead),
+        )
+        .child(words.grow(1.0).min_w(0.0))
+        .press_fill(t.edge)
+}
+
 fn foot(t: &Tokens, s: &State) -> El {
     let read = Read {
         at: s.read_at,
@@ -546,85 +655,98 @@ fn foot(t: &Tokens, s: &State) -> El {
     let mut foot = col()
         .key("sidebar/foot")
         .w_full()
-        .px(space::L)
-        .py(space::M)
-        .gap(space::S)
+        .px(space::L - space::S)
+        .py(space::S)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.edge);
     if let Some(d) = s.overview() {
         foot = foot.child(
-            row()
-                .key("sidebar/nightly")
-                .w_full()
-                .gap(space::S)
-                .center_y()
-                .label(format!("Next nightly run at {}", d.dream_at))
-                .child(
-                    text("Nightly run")
-                        .font(ty::BODY)
-                        .color(t.muted)
-                        .a11y_hidden(),
-                )
-                .child(el().grow(1.0))
-                .child(
-                    text(d.dream_at.clone())
-                        .font(ty::NUMBER)
-                        .color(t.muted)
-                        .a11y_hidden(),
-                ),
-        );
-        let reading = Reading::of(&d.hooks);
-        let pill = console::pill_with(t, reading.words.as_str(), Some(reading.dot(t)))
-            .key("sidebar/hooks")
-            .w_full()
-            .px(space::S)
-            .mx(-space::S)
-            .role("button")
-            .label(reading.full.clone())
-            .help(reading.full)
-            .hit()
-            .radius(space::CORNER)
-            .continuous_corners()
-            .hover_fill(t.raised)
-            .press_border(t.text)
-            .on_press(|s: &mut State, tx: &mut Tx| s.open_home(Tab::Hooks, tx));
-        foot = foot.child(console::quick(console::focusable(pill, t)));
-    }
-    let when = read.words().unwrap_or_else(|| "Not read yet".to_owned());
-    foot.child(
-        row()
-            .key("sidebar/read-row")
-            .w_full()
-            .gap(space::S)
-            .center_y()
-            .child(
-                text(when)
-                    .font(ty::READING)
-                    .color(t.faint)
-                    .nowrap()
+            foot_row(
+                t,
+                "sidebar/nightly",
+                icons::icon(Icon::Schedule, t.muted, space::LIST_ICON),
+                text("Nightly run")
+                    .font(ty::BODY)
+                    .color(t.muted)
                     .a11y_hidden(),
             )
-            .child(el().grow(1.0))
+            .label(format!("Next nightly run at {}", d.dream_at))
             .child(
-                crate::ui::button::Button::new(
-                    t,
-                    "sidebar/read",
-                    "Read again",
-                    crate::ui::button::Tier::Quiet,
-                )
-                .compact()
-                .enabled(!read.reading)
-                .build()
-                .label(match read.words() {
-                    Some(w) if !read.reading => format!("{w}. Read again"),
-                    Some(_) => "Reading the home".to_owned(),
-                    None => "Read again".to_owned(),
-                })
-                .help("Read again")
-                .help_keys([HelpKey::cmd(), HelpKey::text("R")])
-                .on_press(|s: &mut State| {
-                    s.asked_read = true;
-                    s.reload();
-                }),
+                text(d.dream_at.clone())
+                    .font(ty::NUMBER)
+                    .color(t.text)
+                    .a11y_hidden(),
             ),
+        );
+        let reading = Reading::of(&d.hooks);
+        let pill = foot_row(
+            t,
+            "sidebar/hooks",
+            reading.dot(t),
+            text(reading.words.clone())
+                .font(ty::BODY)
+                .color(t.text)
+                .truncate()
+                .a11y_hidden(),
+        )
+        .role("button")
+        .label(reading.full.clone())
+        .help(reading.full)
+        .hit()
+        .hover_fill(t.raised)
+        .on_press(|s: &mut State, tx: &mut Tx| s.open_home(Tab::Hooks, tx));
+        foot = foot.child(console::quick(console::focusable(pill, t)));
+    }
+    let when = match (read.reading, read.words()) {
+        (true, _) => "Reading\u{2026}".to_owned(),
+        (false, Some(w)) => w,
+        (false, None) => "Not read yet".to_owned(),
+    };
+    let mut again = foot_row(
+        t,
+        "sidebar/read",
+        icons::icon(
+            Icon::Refresh,
+            if read.reading { t.faint } else { t.muted },
+            space::LIST_ICON,
+        ),
+        text(when)
+            .font(ty::BODY)
+            .color(t.muted)
+            .nowrap()
+            .a11y_hidden(),
     )
+    .role("button")
+    .label(match read.words() {
+        Some(w) if !read.reading => format!("{w}. Read again"),
+        Some(_) => "Reading the home".to_owned(),
+        None => "Read again".to_owned(),
+    })
+    .help("Read again")
+    .help_keys([HelpKey::cmd(), HelpKey::text("R")])
+    .child(
+        text("Read again")
+            .font(ty::BODY)
+            .color(if read.reading { t.faint } else { t.text })
+            .a11y_hidden(),
+    );
+    if !read.reading {
+        again = again.hit().hover_fill(t.raised).on_press(|s: &mut State| {
+            s.asked_read = true;
+            s.reload();
+        });
+    }
+    foot.child(console::quick(console::focusable(again, t)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_repository_block_grows_with_its_share_of_sessions() {
+        assert_eq!(block_height(23, 23), BLOCK_HIGH);
+        assert_eq!(block_height(0, 23), BLOCK_LOW);
+        assert_eq!(block_height(5, 0), BLOCK_HIGH);
+        assert!(block_height(6, 23) < block_height(14, 23));
+    }
 }
