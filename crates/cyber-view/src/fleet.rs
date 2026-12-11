@@ -1,10 +1,3 @@
-//! Fleet: today's sessions by state, headroom per profile, and how to
-//! resume a stopped one.
-//!
-//! Read-only. A session's state comes from its transcript's last turn
-//! (live: a turn in the last [`LIVE_FOR`]) and the rollup's ending; a
-//! session the rollup has not read yet is listed from its transcript head.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -24,52 +17,37 @@ use crate::home;
 
 pub mod tail;
 
-/// A session with a turn this recent is live.
 pub const LIVE_FOR: Duration = Duration::minutes(2);
 
-/// How far from its end a transcript is read for its last turn.
 const TAIL_BYTES: u64 = 256 * 1024;
 
-/// A session's state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum State {
-    /// A turn in the last [`LIVE_FOR`].
     Live,
-    /// Its last reply is the usage-limit message.
     Stopped {
-        /// `resets 6:10pm`, as the message says.
         reset: Option<String>,
         #[serde(with = "time::serde::rfc3339")]
         at: OffsetDateTime,
-        /// A later session carried its work on (the Home's rule).
         carried_on: bool,
     },
-    /// Stopped by the person, an API error, a rate limit, a sign-in
-    /// failure, or quiet mid-step for half an hour.
     Interrupted {
         detail: Option<String>,
         #[serde(with = "time::serde::rfc3339")]
         at: OffsetDateTime,
     },
-    /// Its last word is a reply.
     Finished {
         #[serde(with = "time::serde::rfc3339")]
         at: OffsetDateTime,
     },
-    /// Not live, and the rollup has not read its newest turns (or it is
-    /// mid-step and under half an hour quiet).
     Quiet {
         #[serde(with = "time::serde::rfc3339::option")]
         since: Option<OffsetDateTime>,
     },
-    /// It stopped to ask the person: its last turn is a question
-    /// or an unanswered `AskUserQuestion` or `ExitPlanMode` call.
     Waiting {
         #[serde(with = "time::serde::rfc3339")]
         at: OffsetDateTime,
         asked: Option<String>,
-        /// A plan to approve rather than a question.
         plan: bool,
     },
 }
@@ -84,103 +62,60 @@ impl State {
     }
 }
 
-/// One session of the day.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Row {
     pub id: String,
     pub title: String,
-    /// `claude-code`, `codex`, `dsh` or `opencode`.
     pub tool: String,
     pub profile: Option<String>,
     pub project: Option<String>,
-    /// `T3 Code` or `terminal`, when the transcript says.
     pub client: Option<&'static str>,
     pub cwd: Option<PathBuf>,
     pub transcript: PathBuf,
     #[serde(with = "time::serde::rfc3339::option")]
     pub started: Option<OffsetDateTime>,
-    /// Its newest turn, its sub-agents' included.
     #[serde(with = "time::serde::rfc3339::option")]
     pub last: Option<OffsetDateTime>,
-    /// `None` until the rollup has read it.
     pub turns: Option<u64>,
     pub agents: Option<u64>,
     pub edits: u64,
     #[serde(flatten)]
     pub state: State,
-    /// Pull requests it opened or merged: `(url, "opened" | "merged")`.
     pub pulls: Vec<(String, &'static str)>,
-    /// Its claims and their evidence, as the rollup checked them
-    ///empty until the rollup has read it.
     pub claims: Claims,
-    /// For a live session, or a quiet one mid-call, what it is doing:
-    /// its newest tool call and the call's age (`Run the fleet tests ·
-    /// 4m`, `editing memory.rs · now`, `3 sub-agents working · 2m`), or
-    /// `last: cargo test · 6m` once the call returned and nothing followed
-    /// for 2 minutes.
     pub activity: Option<String>,
-    /// The activity is a `last:` line (drawn muted).
     pub activity_last: bool,
-    /// The newest call as a tool line, for a live session or a
-    /// quiet one mid-call.
     #[serde(skip)]
     pub call: Option<tail::Activity>,
-    /// The current turn: the newest request and the calls since,
-    /// for a live session or a quiet one mid-call.
     #[serde(skip)]
     pub turn: Option<tail::Turn>,
-    /// Its edit calls' lines per file, for the x-ray.
     #[serde(skip)]
     pub changed: Vec<rollup::Changed>,
-    /// The branch it worked on.
     pub branch: Option<String>,
-    /// Lines its edit calls changed; `None` until the
-    /// rollup has read it or when it edited nothing.
     pub lines: Option<LineTotals>,
-    /// Its sub-agents and background commands.
     pub tasks: Vec<SubTask>,
-    /// Pull requests it opened that another session merged.
     pub merged_elsewhere: Vec<String>,
-    /// What the sessions below it did: its sub-agents', workflow
-    /// agents' and delegated sessions', nested ones included.
     pub sub: SubWork,
-    /// Its sub-agents writing now, newest first, each with its current
-    /// step.
     pub live_subs: Vec<LiveSub>,
-    /// The session whose T3 Code delegated task this one is.
     pub delegated_by: Option<String>,
-    /// The first request and the last reply, for a handoff.
     #[serde(skip)]
     pub asked: Option<String>,
     #[serde(skip)]
     pub outcome: Option<String>,
-    /// The kept rules its recorded start block carried ([`serve_rules`]);
-    /// empty when the block was not recorded.
     pub rules: Vec<ServedRule>,
-    /// A plan waiting for approval, as its steps.
     #[serde(skip)]
     pub plan: Option<Plan>,
 }
 
-/// The most steps a [`Plan`] lists.
 pub const PLAN_STEPS: usize = 12;
 
-/// A plan waiting for approval: its numbered or bulleted lines, or its
-/// text when it has none.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Plan {
-    /// Its steps, in order, at most [`PLAN_STEPS`].
     pub steps: Vec<String>,
-    /// Steps past those.
     pub more: usize,
-    /// The plan's text, when it has no steps.
     pub text: Option<String>,
 }
 
-/// A plan's text as its steps: its top-level numbered lines (`1.`, `2)`)
-/// when it has any, else its least indented bulleted lines (`-`, `*`,
-/// `+`), else the text itself. Markdown emphasis and checkboxes are
-/// dropped and each step is redacted.
 pub fn plan_steps(text: &str) -> Plan {
     fn numbered(l: &str) -> Option<&str> {
         let digits = l.find(|c: char| !c.is_ascii_digit())?;
@@ -246,18 +181,12 @@ pub fn plan_steps(text: &str) -> Plan {
     }
 }
 
-/// A kept rule a session started with: a kept lesson whose note was in
-/// the session's recorded start block, kept before the session began.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ServedRule {
-    /// The lesson's title.
     pub title: String,
-    /// Its note, relative to the workspace.
     pub note: String,
 }
 
-/// Fills each row's [`Row::rules`] from its recorded start block in
-/// `rollup` and the kept lessons among `lessons`.
 pub fn serve_rules(rows: &mut [Row], rollup: &Rollup, lessons: &[cyber_core::lessons::Lesson]) {
     if !lessons
         .iter()
@@ -278,9 +207,6 @@ pub fn serve_rules(rows: &mut [Row], rollup: &Rollup, lessons: &[cyber_core::les
     }
 }
 
-/// The kept lessons among `lessons` whose note is in `notes` (a start
-/// block's, relative to the workspace) and that were kept at or before
-/// `began`.
 pub fn rules_served(
     notes: &HashSet<String>,
     began: Option<OffsetDateTime>,
@@ -301,26 +227,16 @@ pub fn rules_served(
         .collect()
 }
 
-/// What the sessions below a session did.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct SubWork {
-    /// How many sessions are below it.
     pub sessions: usize,
-    /// Of them, how many changed a file.
     pub editing: usize,
-    /// Their edit calls' lines, files counted once; `None` when none
-    /// edited.
     pub lines: Option<LineTotals>,
-    /// Tokens their results' usage blocks count, summed; `None` when none
-    /// says.
     pub tokens: Option<u64>,
-    /// Each file they changed, with the session that changed it.
     #[serde(skip)]
     pub changed: Vec<(String, rollup::Changed)>,
 }
 
-/// [`SubTask::settle`] for each task whose own session the rollup holds;
-/// a delegated task whose session has ended ends with it.
 pub fn settle_all(tasks: &mut [SubTask], rollup: &Rollup) {
     let now = OffsetDateTime::now_utc();
     for t in tasks.iter_mut().filter(|t| t.ended.is_none()) {
@@ -350,7 +266,6 @@ pub fn settle_all(tasks: &mut [SubTask], rollup: &Rollup) {
 }
 
 impl SubWork {
-    /// The sessions below `id` in `rollup`, and what they changed.
     pub fn of(rollup: &Rollup, id: &str, own_tasks: &[SubTask]) -> SubWork {
         let below = rollup.descendants_of(id).unwrap_or_default();
         let mut out = SubWork {
@@ -378,8 +293,6 @@ impl SubWork {
     }
 }
 
-/// Lines summed over `changes` and `more`, each path counted once among
-/// the files.
 pub fn lines_once<'a>(
     changes: impl IntoIterator<Item = &'a rollup::Changed>,
     more: &'a [rollup::Changed],
@@ -398,24 +311,19 @@ pub fn lines_once<'a>(
     any.then_some(t)
 }
 
-/// A sub-agent writing now, with its current step.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LiveSub {
-    /// Its description, when its client wrote one.
     pub title: Option<String>,
-    /// Its newest call as a line: `Run the tests`, `editing memory.rs`.
     pub step: String,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
 }
 
-/// A session's diff totals, summed from its edit calls (not a `git diff`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct LineTotals {
     pub added: u64,
     pub removed: u64,
     pub files: u64,
-    /// Edit calls whose lines are not known (a file replaced by `Write`).
     pub uncounted: u64,
 }
 
@@ -437,22 +345,17 @@ impl LineTotals {
     }
 }
 
-/// A sub-agent or background command a session started.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SubTask {
-    /// `agent`, `bash` or `delegate`.
     pub kind: &'static str,
     pub title: String,
     #[serde(with = "time::serde::rfc3339::option")]
     pub started: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub ended: Option<OffsetDateTime>,
-    /// `completed`, `failed`, `killed` or `stopped`; `None` while it runs.
     pub status: Option<String>,
-    /// The session of its own transcript, when the rollup knows it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub child: Option<String>,
-    /// What it was given and what it gave back.
     #[serde(skip)]
     pub input: Option<String>,
     #[serde(skip)]
@@ -483,10 +386,6 @@ impl SubTask {
         }
     }
 
-    /// A sub-agent the rollup saw start but not end, whose own transcript
-    /// is at `child`: Claude Code's `.meta.json` beside it says when it
-    /// finished, for a client that tells the parent in a record the index
-    /// does not hold. It ends at its transcript's newest turn.
     pub fn settle(&mut self, child: &Path) {
         if self.ended.is_some() || self.kind != "agent" {
             return;
@@ -498,13 +397,11 @@ impl SubTask {
     }
 }
 
-/// A session's claims, counted, with the first unverified one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Claims {
     pub verified: u32,
     pub unverified: u32,
     pub unclear: u32,
-    /// The first unverified claim's words and why.
     pub first_unverified: Option<(String, String)>,
 }
 
@@ -527,8 +424,6 @@ impl Claims {
         out
     }
 
-    /// `1 claim unverified: "deployed" · no deploy command in the
-    /// transcript…`, or `3 claims verified`, or nothing.
     pub fn line(&self) -> Option<String> {
         if let Some((claim, why)) = &self.first_unverified {
             let n = self.unverified;
@@ -559,36 +454,26 @@ fn short(text: &str, max: usize) -> String {
 }
 
 impl Row {
-    /// Finished or stopped with an unverified claim: Fleet's `check` state.
     pub fn needs_check(&self) -> bool {
         self.claims.unverified > 0 && !self.state.is_live()
     }
 }
 
-/// Whether a request is only a slash command (`/login`, `/compact`).
 pub fn is_slash_command(asked: &str) -> bool {
     asked.starts_with('/') && !asked.trim().contains(char::is_whitespace)
 }
 
-/// Whether a session's only input was local slash commands (`/login`),
-/// with no tool call and no reply: not agent work.
 pub fn command_only(f: &SessionFacts) -> bool {
     f.tool_calls == 0 && f.outcome.is_none() && f.asked.as_deref().is_some_and(is_slash_command)
 }
 
-/// Today's fleet.
 #[derive(Debug, Clone, Serialize)]
 pub struct Fleet {
     pub rows: Vec<Row>,
     #[serde(skip)]
     pub headroom: Vec<Headroom>,
-    /// The Claude profile with the most headroom, leaving out those in
-    /// `signed_out`.
     pub use_next: Option<String>,
-    /// Profiles whose newest session in the last 3 days ended because its
-    /// sign-in failed.
     pub signed_out: Vec<String>,
-    /// Whether the usage cache was there; without it no limit is learned.
     pub usage_cached: bool,
 }
 
@@ -601,23 +486,19 @@ impl Fleet {
         self.rows.iter().find(|r| r.id == id)
     }
 
-    /// A profile's headroom.
     pub fn room(&self, profile: &str) -> Option<&Headroom> {
         self.headroom.iter().find(|h| h.profile == profile)
     }
 }
 
-/// What [`build`] reads.
 pub struct Inputs<'a> {
     pub now: OffsetDateTime,
     pub offset: UtcOffset,
-    /// The configuration's transcript roots, globs matched.
     pub roots: &'a [PathBuf],
     pub rollup: Option<&'a Rollup>,
     pub usage: &'a Snapshot,
 }
 
-/// A transcript's place: the top-level session it belongs to.
 fn session_of(path: &Path) -> Option<(String, &'static str, bool)> {
     if opencode::split(path).is_some() {
         let (id, parent) = opencode::ids(path)?;
@@ -649,11 +530,6 @@ fn session_of(path: &Path) -> Option<(String, &'static str, bool)> {
     None
 }
 
-/// The time of the newest turn in a transcript's last [`TAIL_BYTES`]: a
-/// Claude Code `user` or `assistant` record, or a Codex `response_item`;
-/// for a dsh log, its newest message, call or result; for an OpenCode
-/// session, its newest message.
-/// Title and summary records a client writes later do not count.
 pub fn last_turn_at(path: &Path) -> Option<OffsetDateTime> {
     if dsh::is_log(path) {
         return dsh::last_turn_at(path);
@@ -699,19 +575,15 @@ pub fn last_turn_at(path: &Path) -> Option<OffsetDateTime> {
 
 struct Found {
     tool: &'static str,
-    /// The session's own transcript, when found.
     path: Option<PathBuf>,
-    /// Its own and its sub-agents' files modified today.
     files: Vec<PathBuf>,
 }
 
-/// Today's fleet at `inp.now`.
 pub fn build(inp: &Inputs<'_>) -> Fleet {
     let today = inp.now.to_offset(inp.offset).date();
     let (start, end) = rollup::day_range(today, inp.offset);
     let end = end.max(inp.now + Duration::minutes(1));
 
-    // Transcripts written today, by top-level session.
     let mut found: BTreeMap<String, Found> = BTreeMap::new();
     let today_files = usage::transcripts(inp.roots, start.unix_timestamp())
         .into_iter()
@@ -733,8 +605,6 @@ pub fn build(inp: &Inputs<'_>) -> Fleet {
         f.files.push(path);
     }
 
-    // The rollup's sessions of the day, and the last week's for the
-    // carried-on rule.
     let rolled: Vec<rollup::InRange> = inp
         .rollup
         .and_then(|r| r.sessions_in(start, end).ok())
@@ -802,9 +672,6 @@ pub fn build(inp: &Inputs<'_>) -> Fleet {
         if f.is_none() && (origin.automated || origin.parent.is_some()) {
             continue;
         }
-        // The newest turn, from the files themselves: the session's own
-        // transcript's tail (its question and newest tool call),
-        // and its sub-agents' newest turns.
         let own = tail::read(&path);
         let mut last_file: Option<OffsetDateTime> = own.last;
         let mut newest_sub: Option<OffsetDateTime> = None;
@@ -843,8 +710,6 @@ pub fn build(inp: &Inputs<'_>) -> Fleet {
             (None, _) => true,
             _ => false,
         };
-        // Waiting: the question is the newest turn of the session and of
-        // its sub-agents, and the session is not stopped at a limit.
         let limited = f.is_some_and(|f| f.ending(inp.now) == Ending::UsageLimit) && !stale;
         let waiting = own
             .waiting
@@ -927,8 +792,6 @@ pub fn build(inp: &Inputs<'_>) -> Fleet {
         let sub = rolled_here
             .map(|r| SubWork::of(r, &id, &tasks))
             .unwrap_or_default();
-        // A quiet session mid-call (a long build writes no turn)
-        // says what it runs too.
         let mid_call = matches!(state, State::Quiet { .. })
             && own.activity.as_ref().is_some_and(|a| a.running);
         let (activity, activity_last) = if state.is_live() || mid_call {
@@ -987,7 +850,6 @@ pub fn build(inp: &Inputs<'_>) -> Fleet {
             id,
         });
     }
-    // A delegated session writing now is its parent's sub-agent too.
     let live_children: Vec<(String, LiveSub)> = rows
         .iter()
         .filter(|r| r.state.is_live())
@@ -1041,11 +903,6 @@ pub fn build(inp: &Inputs<'_>) -> Fleet {
     }
 }
 
-/// A session's live line from its transcript's tail:
-/// `3 sub-agents working` while it delegates and sub-agents write, else its
-/// newest tool call; then the call's age (`· now`, `· 4m`). When the call
-/// has returned and nothing was written for [`LIVE_FOR`], the line is
-/// `last: <label> · <age>` and the flag is set (a reader mutes it).
 pub fn activity_line(
     own: &tail::Tail,
     subs_live: usize,
@@ -1077,8 +934,6 @@ pub fn activity_line(
     Some((format!("{} · {}", a.label, age(a.at)), false))
 }
 
-/// A duration in cyber's one form: `45s` under a minute, then
-/// `33m`, `1h 4m`, `2d 3h`.
 pub fn span(secs: i64) -> String {
     let secs = secs.max(0);
     let m = secs / 60;
@@ -1099,38 +954,26 @@ pub fn span(secs: i64) -> String {
     }
 }
 
-/// A meter fetched longer ago than this reads `meter n days old`.
 pub const METER_OLD: Duration = Duration::hours(24);
 
-/// Whether a window's figure is inferred: the meter named a reset
-/// that has passed and was not fetched since, so `100%` is a guess.
 pub fn inferred(l: &usage::Left) -> bool {
     l.reset_passed.is_some()
 }
 
-/// The meter's age in seconds when it is older than [`METER_OLD`].
 pub fn meter_old(h: &Headroom, now: i64) -> Option<i64> {
     let m = h.meter?;
     let age = now - m.fetched_at;
     (age > METER_OLD.whole_seconds()).then_some(age)
 }
 
-/// Whether every figure on a profile's card is current: metered, no
-/// inferred window, the meter at most [`METER_OLD`].
 pub fn current(h: &Headroom, now: i64) -> bool {
     h.metered()
         && meter_old(h, now).is_none()
         && [h.five, h.seven].iter().flatten().all(|l| !inferred(l))
 }
 
-/// The share of the tighter window a profile must have left for a current
-/// meter to win Use next over any inferred figure.
 pub const CONFIDENT: f64 = 0.40;
 
-/// Use next: among Claude profiles usable now and not signed out,
-/// one with current figures and at least [`CONFIDENT`] left beats any
-/// other; then the most left, ties to the most recently used. With none
-/// current and confident, cyber-core's `use_next_except` rule.
 pub fn use_next<'a>(rooms: &'a [Headroom], skip: &[String], now: i64) -> Option<&'a Headroom> {
     rooms
         .iter()
@@ -1145,9 +988,6 @@ pub fn use_next<'a>(rooms: &'a [Headroom], skip: &[String], now: i64) -> Option<
         .or_else(|| usage::use_next_except(rooms, skip))
 }
 
-/// The profiles whose newest session in the 3 days before `now` ended
-/// because its sign-in failed (the rollup's interrupted ending with detail
-/// [`rollup::SIGNED_OUT`]), sorted.
 pub fn signed_out(rollup: &Rollup, now: OffsetDateTime) -> Vec<String> {
     let Ok(recent) = rollup.sessions_in(now - Duration::days(3), now + Duration::minutes(1)) else {
         return Vec::new();
@@ -1173,25 +1013,19 @@ pub fn signed_out(rollup: &Rollup, now: OffsetDateTime) -> Vec<String> {
         .collect()
 }
 
-/// What a Resume button copies.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Resume {
-    /// The profile it resumes on.
     pub on: Option<String>,
     pub command: String,
     pub handoff: String,
 }
 
 impl Resume {
-    /// The command, then the handoff: what goes on the clipboard.
     pub fn clipboard(&self) -> String {
         format!("{}\n\n{}", self.command, self.handoff)
     }
 }
 
-/// How to resume `row`: on its own profile, or on `other` (a Claude
-/// profile's headroom, which names its config dir). `index` gives the open
-/// items; without it the handoff has none.
 pub fn resume(row: &Row, index: Option<&Index>, other: Option<&Headroom>) -> Option<Resume> {
     let target = Target {
         id: &row.id,
@@ -1221,10 +1055,6 @@ pub fn resume(row: &Row, index: Option<&Index>, other: Option<&Headroom>) -> Opt
     })
 }
 
-/// A headroom card's facts as text, for the CLI. With the
-/// client's meter: both windows, `5h 92% left, resets 14:00
-/// · 7d 23% left, resets Wed 01:30`, `est.` where the 5-hour figure is the
-/// transcript estimate.
 pub fn room_line(h: &Headroom, offset: UtcOffset) -> String {
     let now = OffsetDateTime::now_utc();
     let hm = |t: i64| when(t, now, offset);
@@ -1298,16 +1128,11 @@ pub fn room_line(h: &Headroom, offset: UtcOffset) -> String {
     facts.join(" · ")
 }
 
-/// A fraction as a whole percent.
 pub fn pct(frac: f64) -> i64 {
     (frac * 100.0).round() as i64
 }
 
-/// `14:00` today (local), `Wed 01:30` within a week, else `10 Nov 01:30`
-/// (cyber's one date form).
 pub fn when(t: i64, now: OffsetDateTime, offset: UtcOffset) -> String {
-    // To the nearest minute: the meter's resets fall a moment before the
-    // hour (`08:29:59.7`), which reads as 14:00, not 13:59.
     let t = (t + 30).div_euclid(60) * 60;
     let Ok(at) = OffsetDateTime::from_unix_timestamp(t) else {
         return String::new();
@@ -1326,7 +1151,6 @@ pub fn when(t: i64, now: OffsetDateTime, offset: UtcOffset) -> String {
     }
 }
 
-/// `4m`, `3h`, `2d`: an age to the largest unit (cyber's duration form).
 pub fn age(secs: i64) -> String {
     let m = secs.max(0) / 60;
     if m < 60 {
@@ -1338,7 +1162,6 @@ pub fn age(secs: i64) -> String {
     }
 }
 
-/// `1.2M`, `340k`, `900`.
 pub fn compact(n: f64) -> String {
     if n >= 1e6 {
         format!("{:.1}M", n / 1e6)

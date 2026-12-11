@@ -1,35 +1,3 @@
-//! Brain's map: every note with its folder, summary, reads this week,
-//! flags and links, and the rectangles each zoom level draws.
-//!
-//! The layout is computed here, in map units (points at 100 %), so the app
-//! draws it by multiplying every rectangle, line and text size by the zoom
-//! factor (GPUI cannot scale a subtree), and the CLI and the web replica
-//! print and draw the same numbers. Three levels:
-//!
-//! - [`Level::Mid`], the base: pinned notes (the entry note and required
-//!   notes) in the first column, then folders packed into columns of
-//!   fixed width, each a frame of note cards of fixed height.
-//! - [`Level::Out`]: an overview. Each pinned note and each folder is one
-//!   card a column wide: its name set large enough to read when zoomed
-//!   out (wrapped, then shrunk to fit, never cut), a legend of what its
-//!   notes carry, and its most-read notes as labelled rows with a small
-//!   mark each. The cards stack in columns with nothing spanning two.
-//! - [`Level::In`]: the same columns and order as Mid, with taller cards
-//!   that carry each note's rules and evidence.
-//!
-//! Every word a level draws on the map is a [`Label`] here, already fitted
-//! to its box ([`super::fit`]), so the app and the web replica only draw.
-//!
-//! Links are polylines that turn only in the gaps between columns, so none
-//! runs through a card (docs/designs/brain-links.md): out of one card's
-//! edge, a turn in the gap beside the other card, into its edge; two cards
-//! in one column are joined by a bracket at their right. A line whose
-//! straight run would cross a card steps, in the gap before that card's
-//! column, to a free height there, and on. A level never shows more than
-//! [`LINE_BUDGET`] lines at once: one with more draws only the lines of the
-//! card in focus (hovered, else selected), which leave the card as one
-//! trunk each way and branch off beside each column they reach.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -43,95 +11,54 @@ use time::{Duration, OffsetDateTime, UtcOffset};
 use super::{agent, count, Agent};
 use crate::brain::Brain;
 
-/// Below this zoom the map shows folders as single cards.
 pub const OUT_BELOW: f32 = 0.7;
-/// Above this zoom note cards show their rules and evidence.
 pub const IN_ABOVE: f32 = 1.6;
-/// The zoom range.
 pub const MIN_ZOOM: f32 = 0.15;
 pub const MAX_ZOOM: f32 = 3.0;
 
-/// A card's width.
 pub const CARD_W: f32 = 340.;
-/// A note card's height at Mid: a title, a summary line, a chip line.
 pub const CARD_H: f32 = 112.;
-/// Between cards in a frame.
 pub const GAP: f32 = 12.;
-/// A frame's padding and its heading's height.
 pub const FRAME_PAD: f32 = 14.;
 pub const FRAME_HEAD: f32 = 40.;
-/// Between frames in a column: a channel for lines, as wide as the gap
-/// between columns is for their turns, so a line in it keeps clear of
-/// both frames.
 pub const FRAME_GAP: f32 = 48.;
-/// Between columns: room for the lines' turns.
 pub const COL_GAP: f32 = 128.;
-/// A column's width.
 pub const COL_W: f32 = CARD_W + 2. * FRAME_PAD;
-/// One line of an In card's extra text.
 pub const IN_LINE: f32 = 19.;
-/// At most this many extra lines on an In card.
 pub const IN_LINES: usize = 6;
-/// Days a note can go unchanged before it counts as stale, when nothing
-/// overdue says so first.
 pub const STALE_DAYS: i64 = 60;
 
-/// An Out card's padding.
 pub const OUT_PAD: f32 = 24.;
-/// An Out card's name: its largest and smallest size, on at most 2 lines.
 pub const OUT_TITLE: f32 = 40.;
-/// The legend's size.
 pub const OUT_META: f32 = 26.;
-/// A note row in a folder card: its text size and its height.
 pub const OUT_ROW: f32 = 28.;
 pub const OUT_ROW_H: f32 = 48.;
-/// At most this many note rows in a folder card; more show as `+ n more`.
 pub const OUT_ROWS: usize = 6;
-/// A mark's diameter.
 pub const OUT_DOT: f32 = 12.;
-/// An Out card's icon, as a share of its name's size.
 pub const OUT_ICON: f32 = 0.7;
-/// Below this zoom an Out card's note rows and counts would be under 11 px
-/// on screen, and are not drawn.
 pub const OUT_ROWS_BELOW: f32 = 11. / OUT_ROW;
 pub const OUT_META_BELOW: f32 = 11. / OUT_META;
 pub const OUT_FEW: usize = 8;
-/// Between Out cards in a column.
 pub const OUT_GAP: f32 = 72.;
-/// A line of text is this many times its size high.
 pub const LEADING: f32 = 1.25;
-/// Points around a map fitted to its view.
 pub const FIT_PAD: f32 = 36.;
-/// The largest zoom a map fitted at Out takes: just below Mid.
 pub const OUT_FIT: f32 = 0.69;
-/// At most this many lines show at once, at any zoom: a level with more
-/// pairs of linked cards draws only the lines of the card in focus.
 pub const LINE_BUDGET: usize = 12;
 
-/// How the map's lines, badges and zoom are drawn, in screen pixels and
-/// zoom factors. Cyber.app paints from these and the web demo reads them
-/// from the map's JSON, so both draw the same map.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Style {
-    /// Every line, at every zoom, px.
     pub line: f32,
-    /// A line's rounded corners, px.
     pub corner: f32,
-    /// An arrowhead's length, px.
     pub arrow: f32,
-    /// A count badge's radius, px, and the room it keeps from any card.
     pub badge: f32,
     pub badge_room: f32,
-    /// Port rings show from this zoom.
     pub port_from: f32,
-    /// Below these zooms an Out card drops its note rows, then its counts.
     pub rows_below: f32,
     pub meta_below: f32,
     pub out_below: f32,
     pub in_above: f32,
     pub out_fit: f32,
     pub fit_pad: f32,
-    /// The zooms + and − step through; the fitted zoom sits between two.
     pub steps: [f32; 13],
 }
 
@@ -154,9 +81,6 @@ pub const STYLE: Style = Style {
 };
 
 impl Style {
-    /// The zoom one step in (`dir` > 0) or out from `z`, between `least`
-    /// (the fitted zoom) and [`MAX_ZOOM`]. A zoom between two steps goes
-    /// to the next one, so every press changes it.
     pub fn step(&self, z: f32, dir: i32, least: f32) -> f32 {
         let next = if dir > 0 {
             self.steps
@@ -175,16 +99,10 @@ impl Style {
         next.clamp(least.min(MAX_ZOOM), MAX_ZOOM)
     }
 
-    /// How far a badge's edge keeps from its card, px: an arrowhead's
-    /// length and [`Style::badge_room`], so a head arriving at the card
-    /// along the root never sits under the badge.
     pub fn badge_clear(&self) -> f32 {
         self.arrow + self.badge_room
     }
 
-    /// Where a badge is drawn at zoom `z`: on its trunk's root, its edge
-    /// [`Style::badge_clear`] px from the card and 2 px clear of the
-    /// junction where the trunk turns; none when the root is too short.
     pub fn badge_at(&self, b: &Badge, z: f32) -> Option<(f32, f32)> {
         let need = (self.badge_half(b.lines) + self.badge_clear()) / z.max(0.01);
         let len = (b.x1 - b.x0).abs();
@@ -204,14 +122,12 @@ impl Style {
         (!touches).then_some(c)
     }
 
-    /// Half a badge's width, px: a circle for one figure, a pill for more.
     pub fn badge_half(&self, n: usize) -> f32 {
         let digits = n.max(1).to_string().len() as f32;
         self.badge.max(digits * 3.3 + 4.)
     }
 }
 
-/// The zoom level a factor shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Level {
@@ -232,26 +148,17 @@ impl Level {
     }
 }
 
-/// What a note carries, as its chip says.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Flags {
-    /// The last pass applied a change to it (not reverted).
     pub fixed: bool,
-    /// Pending rules that go into it.
     pub waiting: usize,
-    /// The last pass's reviewer rejected a change to it.
     pub rejected: bool,
-    /// Days since it changed, when it is stale.
     pub stale_days: Option<i64>,
-    /// A required note: it is in every session's start block.
     pub required: bool,
-    /// The entry note.
     pub entry: bool,
 }
 
 impl Flags {
-    /// The chip a card shows first: `fixed last night`, `rule waiting`,
-    /// `fix rejected`, `stale, 41 days`, `every session`; `None` for none.
     pub fn chip(&self) -> Option<(String, &'static str)> {
         if self.rejected {
             Some(("fix rejected".into(), "bad"))
@@ -276,29 +183,21 @@ impl Flags {
     }
 }
 
-/// One note on the map.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MapNote {
-    /// Relative to the workspace.
     pub path: PathBuf,
     pub title: String,
-    /// The top folder below the notes directory; empty for its top level.
     pub folder: String,
     pub summary: String,
-    /// Sessions that read, discussed or edited it in 7 days.
     pub reads_week: u32,
     pub reads_by_agent: Vec<(Agent, u32)>,
     pub flags: Flags,
-    /// Kept rules that went into it, newest first (In cards).
     pub rules: Vec<String>,
-    /// Pending rules for it.
     pub pending: Vec<String>,
-    /// The pending rules' evidence: the person's words (In cards).
     pub evidence: Vec<String>,
 }
 
 impl MapNote {
-    /// `read 14× this week`, `not read this week`.
     pub fn reads_label(&self) -> String {
         if self.reads_week == 0 {
             "not read this week".into()
@@ -307,7 +206,6 @@ impl MapNote {
         }
     }
 
-    /// The lines an In card adds.
     pub fn in_lines(&self) -> Vec<(String, &'static str)> {
         let mut out: Vec<(String, &'static str)> = Vec::new();
         for r in &self.pending {
@@ -324,10 +222,8 @@ impl MapNote {
     }
 }
 
-/// A folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Folder {
-    /// Empty for the notes directory's top level.
     pub name: String,
     pub notes: Vec<usize>,
     pub fixed: usize,
@@ -336,7 +232,6 @@ pub struct Folder {
     pub stale: usize,
 }
 
-/// A rectangle in map units.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 pub struct Rect {
     pub x: f32,
@@ -363,7 +258,6 @@ impl Rect {
     }
 }
 
-/// What a card stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Item {
@@ -371,72 +265,44 @@ pub enum Item {
     Folder(usize),
 }
 
-/// A card and where it is.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Card {
     pub item: Item,
     pub rect: Rect,
 }
 
-/// A line between two cards.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Line {
     pub from: Item,
     pub to: Item,
-    /// The polyline's points, in map units.
     pub points: Vec<(f32, f32)>,
     pub bounds: Rect,
-    /// Links it stands for (a folder line can stand for several).
     pub links: usize,
-    /// Lines with one trunk leave their card together and split in the gap
-    /// beside their targets' column: they share their points up to there.
-    /// A line on its own has a trunk of its own.
     pub trunk: usize,
-    /// Which way its links run: `from` links to `to` (an arrowhead at
-    /// `to`), `to` links to `from` (one at `from`), or both.
     pub out: bool,
     pub back: bool,
 }
 
-/// A trunk that carries more than one line: a round badge on its root
-/// gives the number of lines drawn along it, one per card it reaches at
-/// this zoom ([`badge_count`]), so the number is what the eye can count.
-/// Cyber.app and the demo draw it only where [`Style::badge_at`] places it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Badge {
-    /// The trunk's root: from the card's edge `x0` to its first turn `x1`,
-    /// level at `y`. Every line of the trunk runs along it.
     pub x0: f32,
     pub x1: f32,
     pub y: f32,
-    /// The lines along the trunk, one per card it reaches.
     pub lines: usize,
-    /// The links those lines stand for (what the status line adds).
     pub links: usize,
     pub trunk: usize,
-    /// The cards the trunk leads to.
     pub to: Vec<Item>,
-    /// The card's other lines near the root, as segments: a badge that
-    /// would touch one is not drawn.
     pub near: Vec<[f32; 4]>,
 }
 
-/// A mark at a drawn line's end: an arrowhead where its links arrive (at
-/// the card the focus links to, or at the focus where a card links to it),
-/// or, on a lit line, a dot where they leave. `lit` when the line is lit.
-/// Pixels or map points, as the points it was made from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct End {
     pub tip: (f32, f32),
-    /// The point before the tip, for the head's direction.
     pub from: (f32, f32),
     pub lit: bool,
     pub head: bool,
 }
 
-/// The number a badge shows: the lines of `drawn` along its trunk, one per
-/// card they reach. Lines out of view are not drawn, so they are not
-/// counted; a badge showing fewer than 2 is not drawn.
 pub fn badge_count(b: &Badge, drawn: &[&Line]) -> usize {
     let mut to: Vec<Item> = drawn
         .iter()
@@ -448,10 +314,6 @@ pub fn badge_count(b: &Badge, drawn: &[&Line]) -> usize {
     to.len()
 }
 
-/// The marks of `lines`, once per point: a head where links arrive (at
-/// the line's card for links out, at the focus for links in, both for
-/// both); on a lit line (`all_lit`, or one of `hot`) a dot where links
-/// leave and none arrive. A head wins over a dot at one point.
 pub fn ends(lines: &[&Line], hot: &[Hot], all_lit: bool) -> Vec<End> {
     let mut out: Vec<End> = Vec::new();
     let key = |p: (f32, f32)| ((p.0 * 2.).round() as i64, (p.1 * 2.).round() as i64);
@@ -461,8 +323,6 @@ pub fn ends(lines: &[&Line], hot: &[Hot], all_lit: bool) -> Vec<End> {
             continue;
         }
         let lit = all_lit || hot.contains(&l.hot());
-        // A head's lit comes from the lines arriving there; a dot never
-        // lights a head.
         let mut put = |e: End| match out.iter_mut().find(|o| key(o.tip) == key(e.tip)) {
             Some(o) if e.head && !o.head => *o = e,
             Some(o) if e.head == o.head => o.lit |= e.lit,
@@ -507,8 +367,6 @@ pub fn ends(lines: &[&Line], hot: &[Hot], all_lit: bool) -> Vec<End> {
     out
 }
 
-/// A drawn line as the pointer names it: its ends and whether it carries
-/// links out (an out-line and an in-line can join the same two cards).
 pub type Hot = (Item, Item, bool);
 
 impl Line {
@@ -517,7 +375,6 @@ impl Line {
     }
 }
 
-/// Whether a line has any part inside `view`.
 pub fn shows(l: &Line, view: &Rect) -> bool {
     l.points.windows(2).any(|w| seg_in(w[0], w[1], view))
 }
@@ -528,8 +385,6 @@ fn seg_in(a: (f32, f32), b: (f32, f32), v: &Rect) -> bool {
     x1 >= v.x && x0 <= v.right() && y1 >= v.y && y0 <= v.bottom()
 }
 
-/// Where a line that shows in `view` last leaves it on the way to its
-/// card, when its card's end is outside the view.
 pub fn exit(l: &Line, view: &Rect) -> Option<(f32, f32)> {
     let inside = |p: (f32, f32)| {
         p.0 >= view.x && p.0 <= view.right() && p.1 >= view.y && p.1 <= view.bottom()
@@ -567,15 +422,10 @@ pub fn exit(l: &Line, view: &Rect) -> Option<(f32, f32)> {
     at
 }
 
-/// The last `len` map points of a line before it leaves `view`, in `n`
-/// pieces from the inside out, each with how much of the ground covers it
-/// (rising to 1 at the border): a renderer draws them over the line so it
-/// fades out at the canvas edge.
 pub fn fade(l: &Line, view: &Rect, len: f32, n: usize) -> Vec<(Vec<(f32, f32)>, f32)> {
     let Some(end) = exit(l, view) else {
         return Vec::new();
     };
-    // The polyline up to the exit point.
     let mut pts: Vec<(f32, f32)> = Vec::new();
     for w in l.points.windows(2) {
         let (a, b) = (w[0], w[1]);
@@ -593,7 +443,6 @@ pub fn fade(l: &Line, view: &Rect, len: f32, n: usize) -> Vec<(Vec<(f32, f32)>, 
             break;
         }
     }
-    // Walk back `len` from the end, then cut into `n` pieces.
     let dist = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() + (a.1 - b.1).abs();
     let total: f32 = pts.windows(2).map(|w| dist(w[0], w[1])).sum();
     let start = (total - len).max(0.);
@@ -636,8 +485,6 @@ pub fn fade(l: &Line, view: &Rect, len: f32, n: usize) -> Vec<(Vec<(f32, f32)>, 
         .collect()
 }
 
-/// The part of a line past the point where it leaves `view`: covered by
-/// the ground, so nothing of it shows past the fade.
 pub fn past(l: &Line, view: &Rect) -> Vec<(f32, f32)> {
     let Some(end) = exit(l, view) else {
         return Vec::new();
@@ -667,21 +514,14 @@ pub fn past(l: &Line, view: &Rect) -> Vec<(f32, f32)> {
     out
 }
 
-/// What a label is, which sets its weight and colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LabelKind {
-    /// A card's name: an Out card's, or a note card's title (bold).
     Title,
-    /// An Out card's legend: counts and what a pinned note carries.
     Meta,
-    /// A note's title in a folder card at Out.
     Row,
-    /// `+ 8 more notes`.
     More,
-    /// A folder frame's name at Mid and In (bold).
     Frame,
-    /// A folder frame's count.
     Count,
 }
 
@@ -691,12 +531,8 @@ impl LabelKind {
     }
 }
 
-/// Text a level draws: its lines from `rect`'s top left, `size` high
-/// (in map units), each line [`LEADING`] × `size` below the last. Every
-/// line fits `rect.w` by [`super::fit::width`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Label {
-    /// The card or frame it belongs to.
     pub item: Item,
     pub kind: LabelKind,
     pub rect: Rect,
@@ -704,75 +540,53 @@ pub struct Label {
     pub size: f32,
 }
 
-/// A small round mark: a note's state on an Out card, or a legend's key.
-/// `tone` is `ok` (fixed), `bad` (rejected), `you` (a rule waiting),
-/// `faint` (stale), `night` (in every session) or `plain`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Mark {
     pub item: Item,
-    /// The centre and the diameter.
     pub x: f32,
     pub y: f32,
     pub d: f32,
     pub tone: &'static str,
-    /// A note row's mark in a folder card (dropped first when zoomed far
-    /// out), not the legend's or the card's icon.
     pub row: bool,
 }
 
-/// One level's drawing.
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
 pub struct Layout {
     pub width: f32,
     pub height: f32,
-    /// Folder frames (Mid and In); empty at Out, where the folder is a card.
     pub frames: Vec<(usize, Rect)>,
     pub cards: Vec<Card>,
-    /// Each linked card's lines, bundled, drawn while it is hovered or
-    /// selected; no line is drawn at rest.
     pub focus: Vec<(Item, Vec<Line>)>,
-    /// The count badges drawn with each linked card's lines.
     pub badges: Vec<(Item, Vec<Badge>)>,
-    /// Every word drawn on the map at this level, on top of the cards.
     pub labels: Vec<Label>,
     pub marks: Vec<Mark>,
 }
 
 impl Layout {
-    /// The card under a point, topmost first.
     pub fn card_at(&self, x: f32, y: f32) -> Option<&Card> {
         self.cards.iter().rev().find(|c| c.rect.contains(x, y))
     }
 
-    /// The card that stands for `item`.
     pub fn card(&self, item: Item) -> Option<&Card> {
         self.cards.iter().find(|c| c.item == item)
     }
 
-    /// The cards that meet `view`.
     pub fn cards_in<'a>(&'a self, view: &'a Rect) -> impl Iterator<Item = &'a Card> + 'a {
         self.cards.iter().filter(move |c| c.rect.meets(view))
     }
 
-    /// The lines drawn while `focus` is hovered or selected: its own,
-    /// bundled; none without a focus.
     pub fn shown(&self, focus: Option<Item>) -> &[Line] {
         focus
             .and_then(|f| self.focus.iter().find(|(i, _)| *i == f))
             .map_or(&[], |(_, ls)| ls.as_slice())
     }
 
-    /// The badges drawn with `focus`'s lines.
     pub fn badges(&self, focus: Option<Item>) -> &[Badge] {
         focus
             .and_then(|f| self.badges.iter().find(|(i, _)| *i == f))
             .map_or(&[], |(_, bs)| bs.as_slice())
     }
 
-    /// The lines of `focus` under a map point at zoom `z`: a badge (within
-    /// its radius) stands for its trunk, a run within `tol` map points for
-    /// every line drawn along it. What a status line counts, so a badge and
-    /// the run under it give one number.
     pub fn lines_at(&self, focus: Option<Item>, x: f32, y: f32, tol: f32, z: f32) -> Vec<&Line> {
         let (lines, badges) = (self.shown(focus), self.badges(focus));
         let r = STYLE.badge / z.max(0.01);
@@ -786,8 +600,6 @@ impl Layout {
                 .filter(|l| l.trunk == b.trunk && b.to.contains(&l.to))
                 .collect();
         }
-        // The lines nearest the point: lines that run together are as near
-        // as each other, so a shared run gives every line along it.
         let dist = |l: &Line| {
             l.points
                 .windows(2)
@@ -810,7 +622,6 @@ impl Layout {
             .collect()
     }
 
-    /// The links lines stand for, once per card they reach.
     pub fn links_of(lines: &[&Line]) -> usize {
         let mut seen = BTreeSet::new();
         lines
@@ -820,66 +631,47 @@ impl Layout {
             .sum()
     }
 
-    /// How many lines the eye sees with `focus`: a trunk and its branches
-    /// count once.
     pub fn visible(&self, focus: Option<Item>) -> usize {
         let trunks: BTreeSet<usize> = self.shown(focus).iter().map(|l| l.trunk).collect();
         trunks.len()
     }
 
-    /// The zoom at which the whole layout just fits a `w` × `h` view
-    /// with `pad` points around it, unclamped.
     pub fn fit_zoom(&self, w: f32, h: f32, pad: f32) -> f32 {
         let zx = (w - 2. * pad).max(1.) / self.width.max(1.);
         let zy = (h - 2. * pad).max(1.) / self.height.max(1.);
         zx.min(zy)
     }
 
-    /// The zoom and the map point at the view's top left that fit the whole
-    /// layout in a `w` × `h` view with `pad` points around it, at most
-    /// `most`.
     pub fn fit(&self, w: f32, h: f32, pad: f32) -> (f32, (f32, f32)) {
         self.fit_at_most(w, h, pad, 1.0)
     }
 
     fn fit_at_most(&self, w: f32, h: f32, pad: f32, most: f32) -> (f32, (f32, f32)) {
         let z = self.fit_zoom(w, h, pad).min(most).max(MIN_ZOOM);
-        // Centred both ways; a map larger than the view at the smallest
-        // zoom starts `pad` from its left and top.
         let ox = -((w / z - self.width) / 2.).max(pad / z);
         let oy = -((h / z - self.height) / 2.).max(pad / z);
         (z, (ox, oy))
     }
 }
 
-/// The map.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NotesMap {
-    /// `Brain · 13 notes in ~/code/tern/notes`.
     pub kicker: String,
-    /// `What your agents know about Tern`.
     pub headline: String,
-    /// `2 notes were fixed last night, 3 have a rule waiting, 2 have gone
-    /// stale. Lines are links between notes.`
     pub lead: String,
     pub notes: Vec<MapNote>,
     pub folders: Vec<Folder>,
-    /// Links between notes, `(from, to)`, each once.
     pub edges: Vec<(usize, usize)>,
     pub out: Layout,
     pub mid: Layout,
     #[serde(rename = "in")]
     pub inner: Layout,
-    /// The arrangement the layouts are made from, and the one cyber
-    /// chooses.
     pub arrangement: Arrangement,
     pub default_arrangement: Arrangement,
-    /// How it is drawn ([`STYLE`]).
     pub style: Style,
 }
 
 impl NotesMap {
-    /// The same map laid out from `arr` (settled first).
     pub fn arranged(&self, arr: &Arrangement) -> NotesMap {
         let arrangement = settle(&self.notes, &self.folders, arr);
         let (out, mid, inner) = lay_out_in(&self.notes, &self.folders, &self.edges, &arrangement);
@@ -892,14 +684,10 @@ impl NotesMap {
         }
     }
 
-    /// Whether the layout is a person's, not the default.
     pub fn is_arranged(&self) -> bool {
         self.arrangement != self.default_arrangement
     }
 
-    /// The map for a `w` × `h` view: cyber's layout made with the number
-    /// of columns that shows the whole map largest there
-    /// ([`view_arrangement`]). A person's arrangement is kept as it is.
     pub fn fitted(&self, w: f32, h: f32) -> NotesMap {
         if self.is_arranged() {
             return self.clone();
@@ -916,9 +704,6 @@ impl NotesMap {
         }
     }
 
-    /// The zoom and the map point at the view's top left that show the
-    /// whole map in a `w` × `h` view: at Mid when it fits there at
-    /// [`OUT_BELOW`] or more (at most 100 %), else at Out, centred.
     pub fn fit(&self, w: f32, h: f32) -> (f32, (f32, f32)) {
         if self.mid.fit_zoom(w, h, FIT_PAD) >= OUT_BELOW {
             self.mid.fit(w, h, FIT_PAD)
@@ -927,7 +712,6 @@ impl NotesMap {
         }
     }
 
-    /// The block a card stands for: a folder for a note in one.
     pub fn block_of(&self, item: Item) -> Block {
         match item {
             Item::Folder(f) => Block::Folder(f),
@@ -940,19 +724,14 @@ impl NotesMap {
         }
     }
 
-    /// A block's key in an [`Arrangement`].
     pub fn key(&self, b: Block) -> String {
         block_key(&self.notes, &self.folders, b)
     }
 
-    /// A block's outline at `level`: a folder's frame (Mid, In) or card
-    /// (Out), a pinned note's card.
     pub fn block_rect(&self, level: Level, b: Block) -> Option<Rect> {
         self.block_rect_in(self.layout(level), b)
     }
 
-    /// A block's outline in `lay`, one of this map's levels or a
-    /// [`NotesMap::preview`] of one.
     pub fn block_rect_in(&self, lay: &Layout, b: Block) -> Option<Rect> {
         match b {
             Block::Note(i) => lay.card(Item::Note(i)).map(|c| c.rect),
@@ -965,17 +744,12 @@ impl NotesMap {
         }
     }
 
-    /// `level` laid out from `arr` (settled first): what a drag shows
-    /// while the pointer moves, made only when the place it would land
-    /// changes.
     pub fn preview(&self, arr: &Arrangement, level: Level) -> Layout {
         let arr = settle(&self.notes, &self.folders, arr);
         let plan = plan(&self.notes, &self.folders);
         pack(level, &self.notes, &self.folders, &self.edges, &arr, plan)
     }
 
-    /// The block whose handle is under a map point at `level`: at Out any
-    /// card; at Mid and In a folder's name band or a pinned note's card.
     pub fn handle_at(&self, level: Level, x: f32, y: f32) -> Option<Block> {
         let lay = self.layout(level);
         if level == Level::Out {
@@ -993,14 +767,10 @@ impl NotesMap {
             .map(|(f, _)| Block::Folder(*f))
     }
 
-    /// The block a key names.
     pub fn block(&self, key: &str) -> Option<Block> {
         block_named(&self.notes, &self.folders, key)
     }
 
-    /// Where a block dropped at map point `(x, y)` of `level` lands: its
-    /// column and place among that column's other blocks, and where the
-    /// drop line goes. A point right of the last column is a new column.
     pub fn drop_at(&self, level: Level, b: Block, x: f32, y: f32) -> Drop {
         let key = self.key(b);
         let n = self.arrangement.columns.len();
@@ -1040,12 +810,10 @@ impl NotesMap {
         }
     }
 
-    /// The note at `path`.
     pub fn find(&self, path: &Path) -> Option<usize> {
         self.notes.iter().position(|n| n.path == path)
     }
 
-    /// The notes `i` links to or is linked from.
     pub fn neighbours(&self, i: usize) -> BTreeSet<usize> {
         self.edges
             .iter()
@@ -1061,8 +829,6 @@ impl NotesMap {
             .collect()
     }
 
-    /// The item at the same place in `to` as `item` is in `from`: a note's
-    /// folder when `to` draws its folder as one card.
     pub fn same_item(&self, item: Item, to: Level) -> Item {
         match (item, to) {
             (Item::Note(i), Level::Out) if !self.pinned(i) => self
@@ -1074,15 +840,11 @@ impl NotesMap {
         }
     }
 
-    /// The entry note and required notes are pinned to the first column.
     pub fn pinned(&self, i: usize) -> bool {
         let f = &self.notes[i].flags;
         f.entry || f.required
     }
 
-    /// The map point in level `to` that shows what map point `(x, y)` shows
-    /// in level `from`: the same relative spot of the same card. `None`
-    /// when no card is there.
     pub fn anchor(&self, from: Level, to: Level, x: f32, y: f32) -> Option<(f32, f32)> {
         let a = self.layout(from).card_at(x, y)?;
         let item = self.same_item(a.item, to);
@@ -1092,21 +854,17 @@ impl NotesMap {
     }
 }
 
-/// What [`build`] reads.
 pub struct Inputs<'a> {
     pub ws: &'a Workspace,
     pub brain: &'a Brain,
     pub rollup: Option<&'a Rollup>,
     pub lessons: &'a [Lesson],
-    /// Notes the last pass changed (not reverted) and the ones its reviewer
-    /// rejected a change to, relative to the workspace.
     pub fixed: &'a BTreeSet<PathBuf>,
     pub rejected: &'a BTreeSet<PathBuf>,
     pub now: OffsetDateTime,
     pub offset: UtcOffset,
 }
 
-/// The folder below the notes directory, empty for its top level.
 fn folder_of(path: &Path, notes_dir: &Path) -> String {
     let below = path.strip_prefix(notes_dir).unwrap_or(path);
     if below.components().count() <= 1 {
@@ -1120,7 +878,6 @@ fn folder_of(path: &Path, notes_dir: &Path) -> String {
     }
 }
 
-/// Builds the map.
 pub fn build(inp: &Inputs<'_>) -> NotesMap {
     let ws = inp.ws;
     let notes_dir = notes::normalise(&ws.notes_dir);
@@ -1132,7 +889,6 @@ pub fn build(inp: &Inputs<'_>) -> NotesMap {
         .collect();
     let entry = notes::normalise(&ws.entry_note);
 
-    // Reads this week, by session, with each session's agent.
     let mut reads: HashMap<PathBuf, BTreeSet<String>> = HashMap::new();
     let mut tool_of: HashMap<String, String> = HashMap::new();
     if let Some(r) = inp.rollup {
@@ -1182,8 +938,6 @@ pub fn build(inp: &Inputs<'_>) -> NotesMap {
             .ok()
             .map(OffsetDateTime::from);
         let age = modified.map(|m| (today - m.to_offset(inp.offset).date()).whole_days());
-        // Past its review date: days since that date; else unchanged for
-        // [`STALE_DAYS`]: days since it changed.
         let stale_days = match overdue.get(row.path.as_path()) {
             Some(d) => Some((today - *d).whole_days().max(1)),
             None => age.filter(|a| *a >= STALE_DAYS),
@@ -1232,7 +986,6 @@ pub fn build(inp: &Inputs<'_>) -> NotesMap {
         });
     }
 
-    // Links.
     let mut edges: BTreeSet<(usize, usize)> = BTreeSet::new();
     for (below, note) in &inp.brain.notes.notes {
         let Some(&a) = index.get(below) else { continue };
@@ -1343,7 +1096,6 @@ fn capital_first(s: &str) -> String {
     }
 }
 
-/// `~/code/tern/notes` when under the home directory.
 fn home_relative(p: &Path) -> String {
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
         if let Ok(rest) = p.strip_prefix(&home) {
@@ -1353,7 +1105,6 @@ fn home_relative(p: &Path) -> String {
     p.display().to_string()
 }
 
-/// The folders with their notes, pinned notes left out.
 fn folders(notes: &[MapNote]) -> Vec<Folder> {
     let mut by: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for (i, n) in notes.iter().enumerate() {
@@ -1389,7 +1140,6 @@ fn folders(notes: &[MapNote]) -> Vec<Folder> {
     out
 }
 
-/// Names in the order a person counts: `Folder 2` before `Folder 10`.
 fn natural(a: &str, b: &str) -> std::cmp::Ordering {
     let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
     loop {
@@ -1429,23 +1179,17 @@ fn natural(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
-/// An In card's words, wrapped to its width: the summary, each rule and
-/// each piece of evidence on up to three lines.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InText {
     pub summary: Vec<String>,
     pub rows: Vec<(Vec<String>, &'static str)>,
 }
 
-/// Where an In card's summary starts, from its top; its line height; the
-/// space between rows.
 pub const IN_SUMMARY: f32 = 50.;
 pub const IN_ROW_GAP: f32 = 4.;
-/// An In card's summary and row sizes.
 pub const IN_SUMMARY_SIZE: f32 = 14.;
 pub const IN_ROW_SIZE: f32 = 13.;
 
-/// An In card's words, wrapped.
 pub fn in_text(n: &MapNote) -> InText {
     let w = CARD_W - 32.;
     let summary = super::fit::fit(&n.summary, w, IN_SUMMARY_SIZE, IN_SUMMARY_SIZE, 3, false).lines;
@@ -1462,13 +1206,10 @@ pub fn in_text(n: &MapNote) -> InText {
     InText { summary, rows }
 }
 
-/// Where an In card's chips sit, from its top.
 pub fn in_chips_y(t: &InText) -> f32 {
     IN_SUMMARY + t.summary.len().max(1) as f32 * IN_LINE + 5.
 }
 
-/// An In card's height: its summary, its chips, its rules and evidence,
-/// and as much room below as above.
 pub fn in_height(n: &MapNote) -> f32 {
     let t = in_text(n);
     let mut h = in_chips_y(&t) + 22.;
@@ -1483,17 +1224,11 @@ pub fn in_height(n: &MapNote) -> f32 {
     (h + 16.).max(CARD_H)
 }
 
-/// A person's order of the map: its columns left to right, each its
-/// blocks top to bottom, by key (`note:<path>` for a note read in every
-/// session, `folder:<name>` for a folder; see [`block_key`]). Every level
-/// is laid out from one, so a block keeps its column at every zoom.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Arrangement {
     pub columns: Vec<Vec<String>>,
 }
 
-/// What can be arranged: a note read in every session, or a folder (with
-/// its notes, which stay in it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Block {
@@ -1501,9 +1236,6 @@ pub enum Block {
     Folder(usize),
 }
 
-/// Where a dragged block lands: its column and its place among that
-/// column's other blocks; the drop line's y and its column's left edge (it
-/// is a column wide); and whether the column is a new one at the right.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Drop {
     pub col: usize,
@@ -1513,7 +1245,6 @@ pub struct Drop {
     pub new_column: bool,
 }
 
-/// A one-key move of a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Nudge {
     Left,
@@ -1522,7 +1253,6 @@ pub enum Nudge {
     Down,
 }
 
-/// A block's key in an [`Arrangement`].
 pub fn block_key(notes: &[MapNote], folders: &[Folder], b: Block) -> String {
     match b {
         Block::Note(i) => format!("note:{}", notes[i].path.display()),
@@ -1531,7 +1261,6 @@ pub fn block_key(notes: &[MapNote], folders: &[Folder], b: Block) -> String {
 }
 
 impl Arrangement {
-    /// Where `key` is: its column and its place in it.
     pub fn find(&self, key: &str) -> Option<(usize, usize)> {
         self.columns
             .iter()
@@ -1539,14 +1268,10 @@ impl Arrangement {
             .find_map(|(c, col)| col.iter().position(|k| k == key).map(|r| (c, r)))
     }
 
-    /// Every key, column by column.
     pub fn keys(&self) -> impl Iterator<Item = &String> {
         self.columns.iter().flatten()
     }
 
-    /// `key` moved to column `col` at place `at` (counted among the
-    /// column's other blocks). A column past the last makes a new one at
-    /// the right; a column left empty goes.
     pub fn move_to(&self, key: &str, col: usize, at: usize) -> Arrangement {
         let mut columns = self.columns.clone();
         if self.find(key).is_none() {
@@ -1565,8 +1290,6 @@ impl Arrangement {
         Arrangement { columns }
     }
 
-    /// `key` moved one column left or right (keeping its place where the
-    /// column has room), or one place up or down.
     pub fn nudge(&self, key: &str, n: Nudge) -> Arrangement {
         let Some((c, r)) = self.find(key) else {
             return self.clone();
@@ -1583,7 +1306,6 @@ impl Arrangement {
     }
 }
 
-/// The notes read in every session, the entry note first.
 fn pinned_of(notes: &[MapNote]) -> Vec<usize> {
     let mut p: Vec<usize> = (0..notes.len())
         .filter(|i| notes[*i].flags.entry || notes[*i].flags.required)
@@ -1592,8 +1314,6 @@ fn pinned_of(notes: &[MapNote]) -> Vec<usize> {
     p
 }
 
-/// How many columns cyber chooses, and how many notes a folder's frame
-/// holds per column at Mid and In.
 #[derive(Debug, Clone, Copy)]
 struct Plan {
     cols: usize,
@@ -1603,28 +1323,19 @@ struct Plan {
 fn plan(notes: &[MapNote], folders: &[Folder]) -> Plan {
     let n_notes = folders.iter().map(|f| f.notes.len()).sum::<usize>().max(1);
     let pinned = pinned_of(notes).len();
-    // Columns for a map about 1.6 times as wide as it is high.
     let cols = ((0.49 * (n_notes + pinned) as f32).sqrt().round() as usize).clamp(2, 24);
     let per_col = n_notes.div_ceil(cols.saturating_sub(1).max(1)).max(4);
     Plan { cols, per_col }
 }
 
-/// The columns a folder's frame spans at Mid and In.
 fn span_of(f: &Folder, plan: Plan) -> usize {
     f.notes.len().div_ceil(plan.per_col).clamp(1, plan.cols)
 }
 
-/// The layout cyber chooses when it knows no view: see
-/// [`default_arrangement_in`], with the columns of a map about 1.6 times as
-/// wide as it is high at Mid.
 pub fn default_arrangement(notes: &[MapNote], folders: &[Folder]) -> Arrangement {
     default_arrangement_in(notes, folders, plan(notes, folders).cols)
 }
 
-/// The layout cyber chooses in `cols` columns: the notes in every session
-/// in the first column, then each folder, largest first, into the run of
-/// columns whose tallest is lowest at Mid. A folder spans as many columns
-/// at Mid as [`plan`] gives it, whatever `cols` is.
 pub fn default_arrangement_in(notes: &[MapNote], folders: &[Folder], cols: usize) -> Arrangement {
     let plan = Plan {
         cols: cols.max(1),
@@ -1640,8 +1351,6 @@ pub fn default_arrangement_in(notes: &[MapNote], folders: &[Folder], cols: usize
     if !pinned.is_empty() {
         heights[0] = pinned.len() as f32 * (CARD_H + GAP) - GAP + FRAME_GAP;
     }
-    // The notes read in every session keep the first column to themselves
-    // when there is another, so folder cards line up across columns.
     let first = usize::from(!pinned.is_empty() && plan.cols >= 2);
     for (fi, f) in folders.iter().enumerate() {
         let span = span_of(f, base);
@@ -1665,11 +1374,6 @@ pub fn default_arrangement_in(notes: &[MapNote], folders: &[Folder], cols: usize
     Arrangement { columns }
 }
 
-/// The arrangement that shows the whole map largest in a `w` × `h` view:
-/// cyber's layout ([`default_arrangement_in`]) in each number of columns
-/// from one to one per block, laid out; the one whose Mid fits at
-/// [`OUT_BELOW`] or more at the largest zoom, else the one whose Out fits
-/// at the largest zoom (the fewest columns on a tie).
 pub fn view_arrangement(notes: &[MapNote], folders: &[Folder], w: f32, h: f32) -> Arrangement {
     let plan = plan(notes, folders);
     let all = blocks(notes, folders);
@@ -1703,9 +1407,6 @@ pub fn view_arrangement(notes: &[MapNote], folders: &[Folder], w: f32, h: f32) -
     best.map_or_else(|| default_arrangement(notes, folders), |b| b.2)
 }
 
-/// `arr` holding every block once: keys that name no block dropped (a
-/// folder renamed or gone), a block it lacks at the foot of its default
-/// column, empty columns dropped.
 pub fn settle(notes: &[MapNote], folders: &[Folder], arr: &Arrangement) -> Arrangement {
     let known: BTreeSet<String> = blocks(notes, folders)
         .into_iter()
@@ -1738,7 +1439,6 @@ pub fn settle(notes: &[MapNote], folders: &[Folder], arr: &Arrangement) -> Arran
     Arrangement { columns }
 }
 
-/// Every block: the notes in every session, then the folders.
 fn blocks(notes: &[MapNote], folders: &[Folder]) -> Vec<Block> {
     pinned_of(notes)
         .into_iter()
@@ -1747,7 +1447,6 @@ fn blocks(notes: &[MapNote], folders: &[Folder]) -> Vec<Block> {
         .collect()
 }
 
-/// Lays out all three levels the way cyber chooses.
 pub fn lay_out(
     notes: &[MapNote],
     folders: &[Folder],
@@ -1756,7 +1455,6 @@ pub fn lay_out(
     lay_out_in(notes, folders, edges, &default_arrangement(notes, folders))
 }
 
-/// Lays out all three levels from an arrangement (settled first).
 pub fn lay_out_in(
     notes: &[MapNote],
     folders: &[Folder],
@@ -1773,7 +1471,6 @@ fn col_x(c: usize) -> f32 {
     c as f32 * (COL_W + COL_GAP)
 }
 
-/// A label for `item` fitted into `w` from `(x, y)`.
 #[allow(clippy::too_many_arguments)]
 fn label(
     item: Item,
@@ -1796,7 +1493,6 @@ fn label(
     }
 }
 
-/// A note's mark: its chip's tone, stale as `faint`.
 pub fn tone_of(flags: &Flags) -> &'static str {
     match flags.chip().map(|c| c.1) {
         Some("plain") => "faint",
@@ -1805,8 +1501,6 @@ pub fn tone_of(flags: &Flags) -> &'static str {
     }
 }
 
-/// One block drawn at one level from its column's left edge and its top:
-/// how many columns it spans, how high it is, and what it draws.
 #[derive(Default, Clone)]
 struct Drawn {
     span: usize,
@@ -1835,7 +1529,6 @@ impl Drawn {
     }
 }
 
-/// A note card's title, beside its icon (Mid and In).
 fn title_of(c: &Card, notes: &[MapNote]) -> Option<Label> {
     let Item::Note(i) = c.item else {
         return None;
@@ -1854,7 +1547,6 @@ fn title_of(c: &Card, notes: &[MapNote]) -> Option<Label> {
     ))
 }
 
-/// Draws block `b` at `level` from (0, 0).
 fn draw(level: Level, b: Block, notes: &[MapNote], folders: &[Folder], plan: Plan) -> Drawn {
     let height = |i: usize| {
         if level == Level::In {
@@ -1901,7 +1593,6 @@ fn draw(level: Level, b: Block, notes: &[MapNote], folders: &[Folder], plan: Pla
         }
         (Level::Out, Block::Folder(fi)) => {
             let f = &folders[fi];
-            // A big map's overview is drawn smaller: fewer rows.
             let many = folders.len() + pinned_of(notes).len() > OUT_FEW;
             let mut legend: Vec<(String, Option<&'static str>)> =
                 vec![(count(f.notes.len(), "note", "notes"), None)];
@@ -1911,8 +1602,6 @@ fn draw(level: Level, b: Block, notes: &[MapNote], folders: &[Folder], plan: Pla
                 (f.rejected, ("rejected", "rejected"), "bad"),
                 (f.stale, ("stale", "stale"), "faint"),
             ] {
-                // On a big map's overview each count keeps its place on
-                // every card; a zero is left out, its place kept empty.
                 if n > 0 {
                     legend.push((
                         format!("{n} {}", if n == 1 { words.0 } else { words.1 }),
@@ -1982,7 +1671,6 @@ fn draw(level: Level, b: Block, notes: &[MapNote], folders: &[Folder], plan: Pla
             }
             let frame = Rect::new(0., 0., w, sub_bottom + FRAME_PAD);
             d.frames.push((fi, frame));
-            // Every frame's head the same: its name, then its count.
             let item = Item::Folder(fi);
             let count = count(f.notes.len(), "note", "notes");
             let cw = super::fit::width(&count, 13., false);
@@ -2021,7 +1709,6 @@ fn draw(level: Level, b: Block, notes: &[MapNote], folders: &[Folder], plan: Pla
     d
 }
 
-/// The block a key names.
 fn block_named(notes: &[MapNote], folders: &[Folder], key: &str) -> Option<Block> {
     if let Some(name) = key.strip_prefix("folder:") {
         folders
@@ -2037,7 +1724,6 @@ fn block_named(notes: &[MapNote], folders: &[Folder], key: &str) -> Option<Block
     }
 }
 
-/// Lays out one level from a settled arrangement, with its lines.
 fn pack(
     level: Level,
     notes: &[MapNote],
@@ -2056,10 +1742,6 @@ fn pack(
     lay
 }
 
-/// Places one level's blocks from a settled arrangement. Among the
-/// columns' next blocks it takes the one that would sit highest (the
-/// leftmost on a tie) and puts it below everything already in each column
-/// it spans.
 #[allow(clippy::type_complexity)]
 fn place(
     level: Level,
@@ -2090,7 +1772,6 @@ fn place(
         })
         .max()
         .unwrap_or(1);
-    // Each column's foot and whether its last block is a note.
     let mut foot: Vec<Option<(f32, bool)>> = vec![None; width.max(1)];
     let gap = |prev: bool, this: bool| match level {
         Level::Out => OUT_GAP,
@@ -2106,8 +1787,6 @@ fn place(
                 continue;
             };
             let span = if level == Level::Out { 1 } else { d.span };
-            // At Mid and In a note read in every session that starts a
-            // column sits as low as the first cards in a folder's frame.
             let first = if d.pinned && level != Level::Out {
                 FRAME_HEAD
             } else {
@@ -2137,11 +1816,6 @@ fn place(
     (frames, cards, labels, marks)
 }
 
-/// Each linked card's lines at one level, drawn while it is in focus: one
-/// line per card it links to (at Out a note in a folder is its folder's
-/// card), counting the links it stands for, bundled into one trunk each
-/// way (right, with its own column; left), which drops a branch in the gap
-/// beside each column it reaches.
 fn links(
     level: Level,
     folders: &[Folder],
@@ -2161,8 +1835,6 @@ fn links(
             .map_or(Item::Note(i), |&f| Item::Folder(f)),
         _ => Item::Note(i),
     };
-    // Each pair of linked cards: the links from the pair's first card to
-    // its second, and the other way.
     let mut pairs: BTreeMap<(Item, Item), (usize, usize)> = BTreeMap::new();
     for &(a, b) in edges {
         let (ia, ib) = (lift(a), lift(b));
@@ -2181,7 +1853,6 @@ fn links(
             e.1 += 1;
         }
     }
-    // A frame's name band is in the way of a line as a card is.
     let heads: Vec<Rect> = frames
         .iter()
         .map(|(_, r)| Rect::new(r.x, r.y, r.w, FRAME_HEAD))
@@ -2191,9 +1862,6 @@ fn links(
     let mut badges = Vec::new();
     for f in items {
         let ca = col_of(rect_of[&f].x);
-        // One trunk each way: to the right (which also serves cards in its
-        // own column) and to the left. A line carries its pair's links both
-        // ways; its heads say which way they run.
         let mut sides: [Vec<Target>; 2] = Default::default();
         for (&(a, b), &(fwd, bwd)) in &pairs {
             let (o, n_out, n_in) = if a == f {
@@ -2223,13 +1891,11 @@ fn links(
     Focus { focus, badges }
 }
 
-/// Each linked card's lines and badges.
 struct Focus {
     focus: Vec<(Item, Vec<Line>)>,
     badges: Vec<(Item, Vec<Badge>)>,
 }
 
-/// The layout's size around what it holds.
 fn finish(
     frames: Vec<(usize, Rect)>,
     cards: Vec<Card>,
@@ -2259,7 +1925,6 @@ fn finish(
     }
 }
 
-/// One Out card's words and marks, from its top left; returns its height.
 #[allow(clippy::too_many_arguments)]
 fn out_card(
     item: Item,
@@ -2277,8 +1942,6 @@ fn out_card(
     let iw = COL_W - 2. * OUT_PAD;
     let x0 = x + OUT_PAD;
     let mut cy = y + OUT_PAD;
-    // The name beside its icon (a folder, the entry note's flag, a note),
-    // at one size on every card: two lines, then cut.
     let room = OUT_TITLE * OUT_ICON + 12.;
     let mut t = label(
         item,
@@ -2303,9 +1966,6 @@ fn out_card(
     });
     cy = t.rect.bottom() + 12.;
     labels.push(t);
-    // The legend in a grid of `cols` columns: a mark and its words per
-    // cell, at one size, cut where a cell is too narrow.
-    // A folder's note count heads it on a row of its own.
     let line_h = OUT_META * LEADING;
     let cols = cols.max(1);
     let gap = 10.;
@@ -2399,42 +2059,23 @@ fn out_card(
     cy + OUT_PAD - y
 }
 
-/// The gap left of column `g`: where its lanes may go, frame to frame
-/// with a margin.
 fn gap_span(g: usize) -> (f32, f32) {
     let right = col_x(g) - 6.;
     (right - (COL_GAP - 12.), right)
 }
 
-/// The column a card's left edge `x` is in.
 fn col_of(x: f32) -> usize {
     (x / (COL_W + COL_GAP)).floor().max(0.) as usize
 }
 
-/// Lines a router is asked for: from card `a` to each of `to` (with the
-/// links each stands for), sharing one trunk. Every target is on one side
-/// of `a`: in its column or right of it, or left of it.
 struct Want {
     a: Item,
     to: Vec<Target>,
     trunk: usize,
 }
 
-/// A line's other card, the links it stands for, and their direction from
-/// the focus: out (the focus links to it), back (it links to the focus).
 type Target = (Item, usize, bool, bool);
 
-/// Routes trunks so none runs through a card or a frame's name band, nor
-/// closer to one than a clearance (20 points at Out, 12 at Mid and In).
-///
-/// A trunk leaves its card at one port, level, toward its targets. Before
-/// each column it crosses it keeps its height while that is clear of the
-/// column's cards, name bands and other trunks; else, in the gap before
-/// that column, it turns to the middle of the free channel nearest the way
-/// to the targets past it. In the gap beside each column with targets it
-/// drops a branch to them, on the same vertical as any turn it makes there,
-/// so each gap holds one vertical per trunk. Lines that leave one edge of a
-/// card are spread along it, ordered by where their other ends sit.
 fn route(
     wants: &[Want],
     rect_of: &HashMap<Item, Rect>,
@@ -2442,8 +2083,6 @@ fn route(
     out: bool,
 ) -> (Vec<Line>, Vec<Badge>) {
     let clear = if out { 20f32 } else { 12f32 };
-    // A card's lines meet it level with its title, at one height on every
-    // card of a level.
     let centre = |r: &Rect| {
         if out {
             r.y + 50f32.min(r.h / 2.)
@@ -2451,9 +2090,6 @@ fn route(
             r.y + r.h.min(CARD_H) / 2.
         }
     };
-    // Where an edge's lines meet it: a left edge a little above the
-    // middle, a right edge a little below, so lines into two cards across
-    // a gutter never meet head to head.
     let port = |r: &Rect, right: bool| {
         let d = if out { 12. } else { 10. };
         centre(r) + if right { d } else { -d }
@@ -2467,8 +2103,6 @@ fn route(
         trunk: usize,
         ya: f32,
         yb: Vec<f32>,
-        /// Each gap the trunk reaches: the gap, the trunk's height there,
-        /// the targets it branches to, and the height it turns to.
         stops: Vec<(usize, f32, Vec<usize>, f32)>,
         lanes: Vec<f32>,
     }
@@ -2499,12 +2133,7 @@ fn route(
             lanes: Vec::new(),
         });
     }
-    // Which edge a target is entered by: its right edge when it is in the
-    // trunk's own column or left of it.
     let enters_right = |p: &Path, j: usize| !p.right || col_of(p.to[j].1.x) == col_of(p.ra.x);
-    // Ports: each (card, edge) spreads its lines, ordered by the other end.
-    // (card, right edge) -> (the other end's y, path, the target's place or
-    // usize::MAX for the path's own card).
     type Ends = HashMap<(Item, bool), Vec<(f32, usize, usize)>>;
     let mut ends: Ends = HashMap::new();
     for (k, p) in paths.iter().enumerate() {
@@ -2518,7 +2147,6 @@ fn route(
                 .push((centre(&p.ra), k, j));
         }
     }
-    // An end that is alone on its edge, for snapping.
     let alone: HashMap<(Item, bool), bool> = ends.iter().map(|(k, v)| (*k, v.len() == 1)).collect();
     for ((item, edge), mut list) in ends {
         let Some(r) = rect_of.get(&item) else {
@@ -2532,10 +2160,7 @@ fn route(
         } else {
             spread.min((hi - lo) / (n - 1) as f32)
         };
-        // A card's own trunk leaves it at its middle;
-        // lines into a card meet it at its edge's anchor.
         let own = list.iter().any(|e| e.2 == usize::MAX);
-        // A card's own trunks (links out, links in) leave well apart.
         let step = if own && n > 1 {
             (r.h * 0.3).max(step).min((hi - lo) / (n - 1) as f32)
         } else {
@@ -2553,9 +2178,6 @@ fn route(
             }
         }
     }
-    // A line alone at both its ends between neighbouring columns (or in one
-    // column) runs straight when its ends are within 16 points: no
-    // dog-leg.
     for p in &mut paths {
         if p.to.len() != 1 {
             continue;
@@ -2576,8 +2198,6 @@ fn route(
             }
         }
     }
-    // What is in the way across each column: its cards and name bands, and
-    // the trunks already crossing it.
     let mut blocked: BTreeMap<usize, Vec<(f32, f32)>> = BTreeMap::new();
     for r in rect_of.values().chain(heads) {
         for c in col_of(r.x)..=col_of(r.right() - 1.) {
@@ -2586,8 +2206,6 @@ fn route(
     }
     let ok =
         |no: &[(f32, f32)], y: f32| !no.iter().any(|&(lo, hi)| lo - clear < y && y < hi + clear);
-    // The middle of the free channel nearest the way from `y` to `want`
-    // (one at least twice the clearance high), or below everything.
     let pick = |no: &mut Vec<(f32, f32)>, y: f32, want: f32| {
         no.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut free: Vec<(f32, f32)> = Vec::new();
@@ -2615,8 +2233,6 @@ fn route(
     for p in &mut paths {
         let ca = col_of(p.ra.x);
         let tcol: Vec<usize> = p.to.iter().map(|t| col_of(t.1.x)).collect();
-        // Each gap reached: the gap, the columns entered there, the column
-        // crossed after it.
         let mut gaps: Vec<(usize, Vec<usize>, Option<usize>)> = Vec::new();
         if p.right {
             let far = tcol.iter().copied().max().unwrap_or(ca).max(ca + 1);
@@ -2658,8 +2274,6 @@ fn route(
         }
         p.lanes = vec![0.; p.stops.len()];
     }
-    // A target within 16 points of the trunk's height where it branches,
-    // alone on its edge, is met level: no stair-step.
     for p in &mut paths {
         for s in 0..p.stops.len() {
             let y = p.stops[s].1;
@@ -2668,18 +2282,12 @@ fn route(
                 let er = !p.right || col_of(r.x) == col_of(p.ra.x);
                 let d = (p.yb[j] - y).abs();
                 let fits = y > r.y + 10. && y < r.bottom() - 10.;
-                // Within 16 points and alone on its edge, or within 3 (a
-                // jog no one would read): met level.
                 if fits && (d < 3. || (d < 16. && alone.get(&(t, er)).copied().unwrap_or(false))) {
                     p.yb[j] = y;
                 }
             }
         }
     }
-    // Lanes: one vertical per trunk in each gap it uses, 70 % of the way
-    // across it from the card's side, so the root holds its badge clear of
-    // the junction (a card's trunks to the right and left never share a
-    // gap).
     for p in &mut paths {
         let away = if p.right { 1. } else { -1. };
         for (s, (g, ..)) in p.stops.iter().enumerate() {
@@ -2692,9 +2300,6 @@ fn route(
     for p in &paths {
         let a0 = if p.right { p.ra.right() } else { p.ra.x };
         let mut trunk = vec![(a0, p.ya)];
-        // One badge per trunk of two lines or more, on its root: the
-        // stretch from the card to the trunk's first turn, which all its
-        // lines share.
         let links: usize = p.to.iter().map(|t| t.2).sum();
         if p.to.len() >= 2 && !p.lanes.is_empty() {
             let x1 = p.lanes[0];
@@ -2743,8 +2348,6 @@ fn route(
             }
         }
     }
-    // Each badge learns the segments of the card's other trunks near its
-    // root.
     for b in &mut badges {
         let (bx0, bx1) = (b.x0.min(b.x1), b.x0.max(b.x1));
         let mut near: Vec<[f32; 4]> = Vec::new();
@@ -2768,10 +2371,6 @@ fn route(
     (lines, badges)
 }
 
-/// The selection's lines drawn while another card is hovered: none to or
-/// from the hovered card, none in a gutter the hovered card's lines run in,
-/// and none along a hovered line (within 3 map points). So lime is never
-/// drawn beside grey.
 pub fn beside<'a>(sel: &[&'a Line], hovered: &[&Line], card: Item) -> Vec<&'a Line> {
     let gutters: BTreeSet<usize> = hovered.iter().flat_map(|h| gutters_of(h)).collect();
     sel.iter()
@@ -2790,7 +2389,6 @@ pub fn beside<'a>(sel: &[&'a Line], hovered: &[&Line], card: Item) -> Vec<&'a Li
         .collect()
 }
 
-/// The gaps between columns a line runs in: down, or across.
 pub fn gutters_of(l: &Line) -> BTreeSet<usize> {
     let mut g = BTreeSet::new();
     for w in l.points.windows(2) {
@@ -2811,8 +2409,6 @@ pub fn gutters_of(l: &Line) -> BTreeSet<usize> {
     g
 }
 
-/// Whether two segments run along each other, within `gap` map points
-/// sideways, for more than a point.
 pub fn along(a: ((f32, f32), (f32, f32)), b: ((f32, f32), (f32, f32)), gap: f32) -> bool {
     let level = |s: ((f32, f32), (f32, f32))| (s.0 .1 - s.1 .1).abs() < 0.01;
     let plumb = |s: ((f32, f32), (f32, f32))| (s.0 .0 - s.1 .0).abs() < 0.01;
@@ -2830,8 +2426,6 @@ pub fn along(a: ((f32, f32), (f32, f32)), b: ((f32, f32), (f32, f32)), gap: f32)
     false
 }
 
-/// A polyline without repeated points or points in the middle of a
-/// straight run: every point it keeps is a corner or an end.
 fn straight(points: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
     let mut v: Vec<(f32, f32)> = Vec::with_capacity(points.len());
     for q in points {
@@ -2853,8 +2447,6 @@ fn straight(points: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
     v
 }
 
-/// A synthetic map of `n` notes in `folders` folders with `links` links,
-/// for tests and the app's frame-time check. No file is read.
 pub fn synthetic(n: usize, n_folders: usize, links: usize) -> NotesMap {
     let mut notes = Vec::new();
     for i in 0..n {
@@ -2930,7 +2522,6 @@ mod tests {
         assert_eq!(again.mid, m.mid);
         assert_eq!(again.out, m.out);
         assert!(!again.is_arranged());
-        // Every block once.
         let keys: Vec<&String> = m.default_arrangement.keys().collect();
         let set: BTreeSet<&String> = keys.iter().copied().collect();
         assert_eq!(keys.len(), set.len());
@@ -2944,7 +2535,6 @@ mod tests {
         arr.columns[0].insert(0, "folder:Gone".into());
         arr.columns.push(vec!["folder:Runbooks".into()]);
         arr.columns.push(Vec::new());
-        // A block missing altogether comes back in its default column.
         let missing = m.key(Block::Folder(0));
         for c in &mut arr.columns {
             c.retain(|k| *k != missing);
@@ -2964,23 +2554,18 @@ mod tests {
         let a = m.default_arrangement.clone();
         let key = m.key(Block::Folder(1));
         let (c, _) = a.find(&key).unwrap();
-        // Into a new column at the right.
         let b = a.move_to(&key, a.columns.len(), 0);
         assert_eq!(b.find(&key), Some((b.columns.len() - 1, 0)));
         assert_eq!(b.keys().count(), a.keys().count());
-        // Left, then back right.
         let l = b.nudge(&key, Nudge::Left);
         assert_eq!(l.find(&key).unwrap().0, b.columns.len() - 2);
-        // Up and down within a column.
         let top = a.columns[0][0].clone();
         let down = a.nudge(&top, Nudge::Down);
         assert_eq!(down.find(&top), Some((0, 1)));
         assert_eq!(down.nudge(&top, Nudge::Up), a);
-        // At the edges a nudge does nothing.
         assert_eq!(a.nudge(&top, Nudge::Up), a);
         assert_eq!(a.nudge(&top, Nudge::Left), a);
         let _ = c;
-        // The arranged map is a person's.
         assert!(m.arranged(&b).is_arranged());
     }
 
@@ -3010,7 +2595,6 @@ mod tests {
         let m = demo_shaped();
         let f = m.folders.iter().position(|f| f.name == "Runbooks").unwrap();
         let fr = m.block_rect(Level::Mid, Block::Folder(f)).unwrap();
-        // The name band lifts the folder; a note in it does not.
         assert_eq!(
             m.handle_at(Level::Mid, fr.x + 30., fr.y + 10.),
             Some(Block::Folder(f))
@@ -3030,19 +2614,16 @@ mod tests {
             m.handle_at(Level::Mid, note.rect.x + 5., note.rect.y + 5.),
             None
         );
-        // At Out the whole card lifts it.
         let oc = m.out.card(Item::Folder(f)).unwrap().rect;
         assert_eq!(
             m.handle_at(Level::Out, oc.x + 5., oc.bottom() - 5.),
             Some(Block::Folder(f))
         );
-        // Dropped right of every column: a new column.
         let d = m.drop_at(Level::Out, Block::Folder(f), m.out.width + 200., 10.);
         assert_eq!(
             (d.col, d.at, d.new_column),
             (m.arrangement.columns.len(), 0, true)
         );
-        // Dropped above the first block of column 0: its top.
         let d = m.drop_at(Level::Out, Block::Folder(f), 10., -50.);
         assert_eq!((d.col, d.at, d.new_column), (0, 0, false));
     }
@@ -3069,26 +2650,22 @@ mod tests {
         assert_eq!(m.out.cards.len(), 1 + m.folders.len());
     }
 
-    /// Every line a level can draw: each card's own.
     fn all_lines(l: &Layout) -> Vec<&Line> {
         l.focus.iter().flat_map(|(_, ls)| ls.iter()).collect()
     }
 
-    /// Each set of lines drawn at once: a card's own.
     fn line_sets(l: &Layout) -> Vec<Vec<&Line>> {
         l.focus.iter().map(|(_, ls)| ls.iter().collect()).collect()
     }
 
     #[test]
     fn no_two_trunks_share_a_lane_or_a_port() {
-        // One hub note linked from many, as START HERE is, and a big map.
         let mut hub = synthetic(60, 5, 0);
         hub.edges = (1..40).map(|i| (0, i)).collect();
         let hub = relaid(hub);
         for m in [hub, synthetic(300, 12, 1000), demo_shaped()] {
             for lay in [&m.out, &m.mid, &m.inner] {
                 for set in line_sets(lay) {
-                    // Vertical runs: (trunk, x, y0, y1), each once per trunk.
                     let mut runs: Vec<(usize, f32, f32, f32)> = Vec::new();
                     for l in &set {
                         for w in l.points.windows(2).filter(|w| w[0].0 == w[1].0) {
@@ -3111,7 +2688,6 @@ mod tests {
                             );
                         }
                     }
-                    // Ports: two trunks never leave a card at one point.
                     let mut ports: Vec<(usize, Item, (f32, f32))> = Vec::new();
                     for l in &set {
                         let p = (l.trunk, l.from, l.points[0]);
@@ -3148,7 +2724,6 @@ mod tests {
             .find(|(i, _)| *i == Item::Note(0))
             .expect("the hub's lines");
         assert_eq!(lines.len(), 39, "every link of the hub, one branch each");
-        // One trunk each way: right (with its own column), left.
         let hub = col_of(m.mid.card(Item::Note(0)).unwrap().rect.x);
         let sides: BTreeSet<bool> = lines
             .iter()
@@ -3156,8 +2731,6 @@ mod tests {
             .collect();
         let trunks: BTreeSet<usize> = lines.iter().map(|l| l.trunk).collect();
         assert_eq!(trunks.len(), sides.len());
-        // The lines of a trunk leave from one point, and the ones going to
-        // one column share every point up to their branch's foot.
         for t in trunks {
             let mine: Vec<&Line> = lines.iter().filter(|l| l.trunk == t).collect();
             assert!(mine.iter().all(|l| l.points[0] == mine[0].points[0]));
@@ -3168,8 +2741,6 @@ mod tests {
                         m.mid.card(b.to).unwrap().rect,
                     );
                     if col_of(ra.x) == col_of(rb.x) {
-                        // Up to the foot: a straight run may have taken
-                        // the foot's corner away.
                         let n = a.points.len().min(b.points.len());
                         let same = a
                             .points
@@ -3182,7 +2753,6 @@ mod tests {
                 }
             }
         }
-        // Another card shows only its own line.
         let (_, one) = m
             .mid
             .focus
@@ -3196,14 +2766,12 @@ mod tests {
     fn at_most_the_budget_of_lines_shows_at_once_at_every_zoom() {
         for m in maps() {
             for (lv, l) in [("out", &m.out), ("mid", &m.mid), ("in", &m.inner)] {
-                // Nothing at rest; a card's own at most one trunk each way.
                 assert_eq!(l.visible(None), 0, "{lv}");
                 for c in &l.cards {
                     let n = l.visible(Some(c.item));
                     assert!(n <= 4, "{lv}: {:?} shows {n}", c.item);
                 }
             }
-            // Zoomed out, a line stands for every link between two blocks.
             assert!(all_lines(&m.out).iter().all(|l| l.links >= 1));
         }
     }
@@ -3218,7 +2786,6 @@ mod tests {
                         let (a, b) = (w[0], w[1]);
                         assert!(a.0 == b.0 || a.1 == b.1, "{a:?} {b:?}");
                         if a.0 == b.0 && a.1 != b.1 {
-                            // A vertical run is in a gap, never in a column.
                             let inside = a.0 - col_of(a.0) as f32 * (COL_W + COL_GAP);
                             assert!(inside > COL_W, "a run at {} is in a column", a.0);
                         }
@@ -3226,8 +2793,6 @@ mod tests {
                 }
             }
         }
-        // Every link is a line of both its cards; at Out one line joins
-        // two blocks.
         let m = synthetic(12, 3, 8);
         assert_eq!(all_lines(&m.mid).len(), 16);
         assert!(all_lines(&m.out).iter().map(|l| l.links).sum::<usize>() <= 16);
@@ -3235,20 +2800,16 @@ mod tests {
 
     #[test]
     fn the_overview_fills_the_view() {
-        // 0.8.2 showed a 300-note map as a strip across the top.
         for (w, h) in [(1220., 690.), (860., 600.), (1600., 900.)] {
             let m = synthetic(300, 12, 1000).fitted(w, h);
             let (z, _) = m.fit(w, h);
             assert!(z < OUT_BELOW, "a big map opens at Out");
             let (fw, fh) = (m.out.width * z / w, m.out.height * z / h);
-            // Fills the view, unless it already shows at the largest zoom
-            // Out has.
             let capped = z >= OUT_FIT - 1e-3;
             assert!(
                 (fw > 0.6 && fh > 0.6) || (capped && fw.max(fh) > 0.5),
                 "{w}×{h}: fills {fw:.2} × {fh:.2} at {z}"
             );
-            // A block keeps its column at every zoom.
             assert_eq!(m.arrangement, m.default_arrangement);
             assert!(!m.is_arranged());
         }
@@ -3266,10 +2827,8 @@ mod tests {
             let f = m.fitted(w, h);
             let (z, (ox, oy)) = f.fit(w, h);
             let lay = f.layout(Level::of(z));
-            // The whole map is in the view.
             assert!(-ox * z >= FIT_PAD - 0.5 && -oy * z >= FIT_PAD - 0.5);
             assert!(lay.width * z <= w + 0.5 && lay.height * z <= h + 0.5);
-            // Out titles at 48 points read at 20 or more.
             assert!(z >= 0.42, "{} notes open at {z}", m.notes.len());
         }
     }
@@ -3287,7 +2846,6 @@ mod tests {
         let m = synthetic(300, 12, 1000);
         for l in all_lines(&m.mid).into_iter().filter(|l| l.points.len() > 2) {
             let x = l.points[1].0;
-            // Never inside a column of cards.
             let c = (x / (COL_W + COL_GAP)).floor();
             let inside = x - c * (COL_W + COL_GAP);
             assert!(inside > COL_W, "lane at {x} is inside column {c}");
@@ -3320,7 +2878,6 @@ mod tests {
         let m = synthetic(300, 12, 1000);
         let names: Vec<&str> = m.folders.iter().map(|f| f.name.as_str()).collect();
         let at = |n: &str| names.iter().position(|x| *x == n).unwrap();
-        // Equal sizes keep counting order.
         if m.folders[at("Folder 2")].notes.len() == m.folders[at("Folder 10")].notes.len() {
             assert!(at("Folder 2") < at("Folder 10"));
         }
@@ -3353,7 +2910,6 @@ mod tests {
             {
                 let w = &l.lines[0];
                 assert!(!w.starts_with("0 "), "folder {f}: {w}");
-                // Each kind of count in one place on every card.
                 let kind = w.split(' ').nth(1).unwrap_or("").to_owned();
                 let at = (l.rect.x - card.x, l.rect.y - card.y);
                 let first = m.folders.iter().enumerate().find_map(|(g, _)| {
@@ -3373,14 +2929,12 @@ mod tests {
         }
     }
 
-    /// How far a point is from a rectangle; 0 inside it.
     fn dist(x: f32, y: f32, r: &Rect) -> f32 {
         let dx = (r.x - x).max(0.).max(x - r.right());
         let dy = (r.y - y).max(0.).max(y - r.bottom());
         dx.hypot(dy)
     }
 
-    /// Each card's lines and badges at a level.
     fn both(l: &Layout) -> Vec<(Item, bool, &[Line], &[Badge])> {
         l.focus
             .iter()
@@ -3388,7 +2942,6 @@ mod tests {
             .collect()
     }
 
-    /// The zooms a level is drawn at, from the table.
     fn zooms(lv: Level) -> Vec<f32> {
         STYLE
             .steps
@@ -3423,8 +2976,6 @@ mod tests {
                         assert_eq!(Layout::links_of(&mine), b.links, "{lv:?} {f:?} {h}");
                         assert_eq!(badge_count(b, &mine), b.lines, "{lv:?} {f:?} {h}");
                         assert!(b.lines >= 2);
-                        // Every line of the trunk runs along the whole root;
-                        // no line of the other trunk does.
                         for x in ls {
                             let (p, q) = (x.points[0], x.points[1]);
                             let along = p == (b.x0, b.y)
@@ -3432,7 +2983,6 @@ mod tests {
                                 && (q.0 - p.0).abs() >= (b.x1 - b.x0).abs() - 0.01;
                             assert_eq!(along, x.trunk == b.trunk, "{lv:?} {f:?} {h}: {x:?} {b:?}");
                         }
-                        // Where drawn, clear of every card and name band.
                         for z in zooms(lv) {
                             let Some(c) = STYLE.badge_at(b, z) else {
                                 continue;
@@ -3450,7 +3000,6 @@ mod tests {
                 }
             }
         }
-        // Badges show on the 300-note overview at its fitted zoom.
         let (w, h) = (1220., 690.);
         let m = synthetic(300, 12, 1000).fitted(w, h);
         let (z, _) = m.fit(w, h);
@@ -3478,9 +3027,7 @@ mod tests {
                             let Some(c) = STYLE.badge_at(b, z) else {
                                 continue;
                             };
-                            // On the badge.
                             let on = l.lines_at(Some(f), c.0, c.1, 6. / z, z);
-                            // On the line beside it, outside the badge.
                             let beside: Vec<&Line> = ls
                                 .iter()
                                 .filter(|x| {
@@ -3500,7 +3047,6 @@ mod tests {
                             );
                         }
                     }
-                    // Along a line's last stub, the status names its card.
                     for x in ls.iter().take(4) {
                         let n = x.points.len();
                         let (a, c) = (x.points[n - 2], x.points[n - 1]);
@@ -3535,7 +3081,6 @@ mod tests {
                             );
                         }
                     }
-                    // At most one head per card side.
                     let edge = |p: (f32, f32)| {
                         l.cards
                             .iter()
@@ -3554,7 +3099,6 @@ mod tests {
                             "{lv} {f:?}: two heads on {k:?}"
                         );
                     }
-                    // The pointer on one line lights only its heads.
                     for x in all.iter().take(3) {
                         let n = x.points.len();
                         let (a, c) = (x.points[n - 2], x.points[n - 1]);
@@ -3568,8 +3112,6 @@ mod tests {
                             .filter(|e| e.lit && e.head)
                             .map(|e| key(e.tip))
                             .collect();
-                        // A lit line's source end has a dot unless links
-                        // arrive there too.
                         for u in &under {
                             let n = u.points.len();
                             let src = if u.out && !u.back {
@@ -3608,7 +3150,6 @@ mod tests {
     fn every_trunk_shows_its_badge_at_the_fit_clear_of_the_junction() {
         for (m, (w, h)) in [
             (synthetic(300, 12, 1000).fitted(1220., 690.), (1220., 690.)),
-            // Cyber.app's map view in a 1280 × 820 window.
             (synthetic(300, 12, 1000).fitted(884., 534.), (884., 534.)),
             (demo_shaped().fitted(860., 600.), (860., 600.)),
             (demo_shaped().fitted(884., 534.), (884., 534.)),
@@ -3632,13 +3173,11 @@ mod tests {
                     let c = STYLE
                         .badge_at(b, z)
                         .unwrap_or_else(|| panic!("{f:?} trunk {t}: no badge at the fit {z}"));
-                    // Clear of the junction where the trunk turns.
                     let far = (c.0 - b.x0).abs() + STYLE.badge_half(b.lines) / z;
                     assert!(
                         far + 2. / z <= (b.x1 - b.x0).abs() + 0.01,
                         "{f:?}: badge on the junction"
                     );
-                    // In the view, 8 px inside it.
                     let m8 = 8. / z;
                     assert!(
                         c.0 > view.x + m8 && c.0 < view.right() - m8,
@@ -3656,7 +3195,6 @@ mod tests {
                 for (f, ls) in &l.focus {
                     let trunks: BTreeSet<usize> = ls.iter().map(|x| x.trunk).collect();
                     assert!(trunks.len() <= 2, "{lv} {f:?}");
-                    // In each gutter, one vertical.
                     let mut lanes: BTreeMap<usize, BTreeSet<i64>> = BTreeMap::new();
                     for x in ls {
                         for w in x
@@ -3683,8 +3221,6 @@ mod tests {
         }
     }
 
-    /// The views a person sees of `l` at zoom `z` in a 860 × 600 canvas:
-    /// centred on each of a few cards.
     fn views(l: &Layout, z: f32) -> Vec<Rect> {
         let (w, h) = (860. / z, 600. / z);
         let step = (l.cards.len() / 6).max(1);
@@ -3722,7 +3258,6 @@ mod tests {
                             if !out {
                                 continue;
                             }
-                            // The tail ends on the border, fully covered there.
                             let (last, k) = tail.last().unwrap();
                             let p = *last.last().unwrap();
                             let on = (p.0 - v.x).abs() < 0.01
@@ -3730,7 +3265,6 @@ mod tests {
                                 || (p.1 - v.y).abs() < 0.01
                                 || (p.1 - v.bottom()).abs() < 0.01;
                             assert!(on && *k == 1., "{f:?} at {z}: {p:?} {v:?}");
-                            // And no longer than asked.
                             let len: f32 = tail
                                 .iter()
                                 .flat_map(|(ps, _)| {
@@ -3837,8 +3371,6 @@ mod tests {
                 let per_side = |l: &Layout| {
                     let it = Item::Note(i);
                     let own = l.card(it).map(|c| c.rect);
-                    // The links each side's lines carry (what the status
-                    // says); the badges count lines, which change with zoom.
                     let mut v: BTreeMap<bool, Vec<&Line>> = BTreeMap::new();
                     for x in l.shown(Some(it)) {
                         v.entry(x.points[1].0 > x.points[0].0).or_default().push(x);
@@ -3899,24 +3431,18 @@ mod tests {
         assert!(st.steps.windows(2).all(|w| w[0] < w[1]));
         assert_eq!(st.steps[0], MIN_ZOOM);
         assert_eq!(*st.steps.last().unwrap(), MAX_ZOOM);
-        // Mid and In each have a step that reads.
         assert!(st.steps.iter().any(|&s| Level::of(s) == Level::Mid));
         assert!(st.steps.iter().any(|&s| Level::of(s) == Level::In));
-        // From a fitted zoom between two steps, + and − go to the next
-        // step and never below the fit.
         let fit = 0.44;
         assert_eq!(st.step(fit, 1, fit), 0.5);
         assert_eq!(st.step(fit, -1, fit), fit);
         assert_eq!(st.step(1., 1, fit), 1.25);
         assert_eq!(st.step(1., -1, fit), 0.85);
         assert_eq!(st.step(3., 1, fit), 3.);
-        // The JSON carries the table, so the demo steps through the same.
         let json = serde_json::to_value(STYLE).unwrap();
         assert_eq!(json["steps"].as_array().unwrap().len(), st.steps.len());
     }
 
-    /// A head's footprint at zoom `z`, in map points: from its tip back an
-    /// arrowhead's length, half that wide each side (as Cyber.app paints it).
     fn head_rect(e: &End, z: f32) -> Rect {
         let a = STYLE.arrow / z;
         let (dx, dy) = (e.tip.0 - e.from.0, e.tip.1 - e.from.1);
@@ -3935,8 +3461,6 @@ mod tests {
         Rect::new(x0, y0, x1 - x0, y1 - y0)
     }
 
-    /// The badges drawn with `drawn` at zoom `z`, as rectangles, with the
-    /// number each shows.
     fn badge_rects(bs: &[Badge], drawn: &[&Line], z: f32) -> Vec<(Rect, usize, (f32, f32))> {
         bs.iter()
             .filter_map(|b| {
@@ -3957,9 +3481,6 @@ mod tests {
 
     #[test]
     fn no_arrowhead_sits_under_a_badge() {
-        // At every zoom, on maps of 3 to 300 notes in random arrangements:
-        // the heads of a card's lines, and of the selection's lines drawn
-        // beside them while the card is hovered, never touch its badges.
         for m in maps() {
             for (lv, l) in [
                 (Level::Out, &m.out),
@@ -3998,9 +3519,6 @@ mod tests {
 
     #[test]
     fn a_badge_shows_the_lines_drawn_with_it() {
-        // The hovered card's badge says how many lines leave along its
-        // root, and pointing at it lights exactly that many: the number is
-        // what the eye counts, in any view.
         for m in maps() {
             for (lv, l) in [
                 (Level::Out, &m.out),
@@ -4012,7 +3530,6 @@ mod tests {
                         for (f, ls) in &l.focus {
                             let drawn: Vec<&Line> = ls.iter().filter(|x| shows(x, &v)).collect();
                             for (_, n, c) in badge_rects(l.badges(Some(*f)), &drawn, z) {
-                                // Drawn along the badge's root, one per card.
                                 let along: BTreeSet<Item> = drawn
                                     .iter()
                                     .filter(|x| {
@@ -4031,7 +3548,6 @@ mod tests {
                                     "{lv:?} {f:?} at {z}: badge {n}, lines {}",
                                     along.len()
                                 );
-                                // Lit by pointing at the badge, and drawn.
                                 let lit: BTreeSet<Item> = l
                                     .lines_at(Some(*f), c.0, c.1, 6. / z, z)
                                     .into_iter()
@@ -4054,8 +3570,6 @@ mod tests {
 
     #[test]
     fn heads_never_meet_across_a_gutter() {
-        // Lines into the cards either side of a gutter meet them at
-        // different heights, so no two arrowheads sit back to back.
         let m = synthetic(300, 12, 1000).fitted(1220., 690.);
         for l in [&m.out, &m.mid] {
             for (f, ls) in &l.focus {
@@ -4068,7 +3582,6 @@ mod tests {
                     .collect();
                 for a in &ends {
                     for b in &ends {
-                        // Facing: heads pointing at each other in one gap.
                         let facing = (a.0 - b.0).abs() <= COL_GAP + 0.5
                             && (a.0 - b.0).abs() > 0.5
                             && (a.1 - b.1).abs() < 0.5
@@ -4082,9 +3595,6 @@ mod tests {
         }
     }
 
-    /// Maps to check every level of: small and large, short and long
-    /// folder names, the demo home's shape (three pinned notes, one big
-    /// folder of top-level notes, three small ones).
     fn maps() -> Vec<NotesMap> {
         let mut long = synthetic(40, 5, 60);
         for (k, f) in long.folders.iter_mut().enumerate() {
@@ -4108,7 +3618,6 @@ mod tests {
             demo_shaped(),
             long,
         ];
-        // Each again in two random arrangements and fitted to two views.
         let mut out = Vec::new();
         for (k, m) in base.into_iter().enumerate() {
             for seed in [1u64, 2] {
@@ -4121,7 +3630,6 @@ mod tests {
         out
     }
 
-    /// The map's blocks shuffled across up to one column more than it had.
     fn random_arrangement(m: &NotesMap, seed: u64) -> Arrangement {
         let mut s = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
         let mut next = move || {
@@ -4141,7 +3649,6 @@ mod tests {
         Arrangement { columns }
     }
 
-    /// `m` laid out again in the default arrangement of its notes.
     fn relaid(mut m: NotesMap) -> NotesMap {
         m.default_arrangement = default_arrangement(&m.notes, &m.folders);
         m.arrangement = m.default_arrangement.clone();
@@ -4152,8 +3659,6 @@ mod tests {
         m
     }
 
-    /// Three pinned notes, 14 top-level notes, Runbooks 3, Decisions 1,
-    /// Incidents 1, linked as the demo home is: the pinned ones to many.
     fn demo_shaped() -> NotesMap {
         let mut m = synthetic(22, 4, 0);
         for (i, n) in m.notes.iter_mut().enumerate() {
@@ -4194,7 +3699,6 @@ mod tests {
         }
     }
 
-    /// The card or frame a label or mark belongs to.
     fn owner(l: &Layout, item: Item) -> Rect {
         l.card(item)
             .map(|c| c.rect)
@@ -4224,7 +3728,6 @@ mod tests {
                     let own = owner(l, lab.item);
                     assert!(inside(&lab.rect, &own), "{lv}: {lab:?} leaves {own:?}");
                 }
-                // Within one card, labels do not overlap one another.
                 for (i, a) in l.labels.iter().enumerate() {
                     for b in &l.labels[i + 1..] {
                         if a.item == b.item {
@@ -4255,7 +3758,6 @@ mod tests {
                 };
                 assert_eq!(lab.size, want, "{lab:?}");
                 assert!(lab.lines.len() <= 2);
-                // Counts are never cut.
                 if lab.kind == LabelKind::Meta {
                     assert!(!lab.lines[0].ends_with('…'), "{lab:?}");
                 }
@@ -4272,8 +3774,6 @@ mod tests {
         }
     }
 
-    /// Fitted, the overview's smallest words (counts and note rows) are 11
-    /// px or more on screen whenever they are drawn.
     #[test]
     fn the_overview_never_sets_words_under_eleven_pixels() {
         for n in [20usize, 60, 150, 300] {
@@ -4313,7 +3813,6 @@ mod tests {
             .find(|l| l.item == item && l.kind == LabelKind::More)
             .expect("+ n more");
         assert_eq!(more.lines, ["+ 9 more notes"]);
-        // A mark per row and per legend entry with a tone, all small.
         assert!(m
             .out
             .marks
@@ -4323,7 +3822,6 @@ mod tests {
         assert!(m.out.marks.iter().filter(|k| k.item == item).count() >= rows);
     }
 
-    /// Whether the segment from `a` to `b` (level or plumb) enters `r`.
     fn enters(a: (f32, f32), b: (f32, f32), r: &Rect) -> bool {
         let (x0, x1) = (a.0.min(b.0), a.0.max(b.0));
         let (y0, y1) = (a.1.min(b.1), a.1.max(b.1));
@@ -4340,7 +3838,6 @@ mod tests {
                 for line in all_lines(l) {
                     for w in line.points.windows(2) {
                         assert!(w[0].0 == w[1].0 || w[0].1 == w[1].1, "{lv}: {w:?}");
-                        // Nor through a folder's name or count.
                         for lab in l
                             .labels
                             .iter()
@@ -4374,7 +3871,6 @@ mod tests {
         let ci = m.inner.card(Item::Note(5)).unwrap().rect;
         assert!((ix - (ci.x + ci.w * 0.25)).abs() < 0.01);
         assert!((iy - (ci.y + ci.h * 0.5)).abs() < 0.01);
-        // Into Out, a note's spot lands in its folder.
         let (ox, oy) = m.anchor(Level::Mid, Level::Out, x, y).unwrap();
         let f = m.folders.iter().position(|f| f.notes.contains(&5)).unwrap();
         assert!(m.out.card(Item::Folder(f)).unwrap().rect.contains(ox, oy));
@@ -4388,9 +3884,6 @@ mod tests {
         assert!(shown > 0 && shown < 60, "{shown}");
     }
 
-    /// A trunk keeps clear of every card and name band it passes, and of
-    /// every other line it shares a gap with: 20 points at Out, 12 at Mid
-    /// and In. Only a branch's last stretch, into its card, comes closer.
     #[test]
     fn lines_keep_clear_of_cards_and_of_each_other() {
         for m in maps() {
@@ -4408,8 +3901,6 @@ mod tests {
                 for set in line_sets(l) {
                     for line in &set {
                         let n = line.points.len();
-                        // Level runs but the first (out of its card) and
-                        // the last (into its target).
                         for w in line.points[1..n - 1]
                             .windows(2)
                             .filter(|w| w[0].1 == w[1].1)
@@ -4425,7 +3916,6 @@ mod tests {
                             }
                         }
                     }
-                    // One port per edge of the focus card.
                     let mut ports: BTreeSet<(i64, i64)> = BTreeSet::new();
                     for line in &set {
                         ports.insert((line.points[0].0 as i64, line.points[0].1 as i64));
@@ -4442,7 +3932,6 @@ mod tests {
             let f = m.fitted(1220., 690.);
             let first = &f.arrangement.columns[0];
             assert!(first.iter().all(|k| k.starts_with("note:")), "{first:?}");
-            // Folder cards at Out line up: one height on the 300-note map.
             if m.notes.len() == 300 {
                 let hs: BTreeSet<i64> = f
                     .out
@@ -4468,7 +3957,6 @@ mod tests {
         assert!(t.summary.len() >= 2 && t.summary.len() <= 3, "{t:?}");
         assert!(!t.summary.last().unwrap().ends_with('…'));
         assert!(t.rows[0].0.len() >= 2 && !t.rows[0].0.last().unwrap().ends_with('…'));
-        // The last row ends 16 points above the card's foot.
         let h = in_height(&m.notes[3]);
         let rows: f32 = t.rows.iter().map(|r| r.0.len() as f32 * IN_LINE).sum();
         let bottom = in_chips_y(&t) + 22. + 14. + rows;

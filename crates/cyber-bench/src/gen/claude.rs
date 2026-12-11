@@ -1,7 +1,3 @@
-//! Claude Code transcripts: one JSON record per line, user and assistant
-//! records with `tool_use` and `tool_result` blocks, a `queued_command`
-//! attachment where a background task ended.
-
 use std::io::{self, Write};
 
 use serde_json::{json, Value};

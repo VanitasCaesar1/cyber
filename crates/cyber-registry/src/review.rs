@@ -1,6 +1,3 @@
-//! `cyber-registry review`: one fresh-context pack review of an entry's
-//! pin, saved as `registry/reviews/<id>.json`.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -17,13 +14,13 @@ use cyber_core::packs::escape;
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// The entry's name in registry/packs/
+    #[arg(help = "The entry's name in registry/packs/")]
     #[arg(required_unless_present = "entry", conflicts_with = "entry")]
     pub name: Option<String>,
-    /// An entry file, in place of a name
+    #[arg(help = "An entry file, in place of a name")]
     #[arg(long)]
     pub entry: Option<PathBuf>,
-    /// The reviewer's command as a JSON array of strings
+    #[arg(help = "The reviewer's command as a JSON array of strings")]
     #[arg(long)]
     pub model_command: Option<String>,
 }
@@ -78,8 +75,6 @@ pub fn run(root: &Path, args: &Args) -> anyhow::Result<ExitCode> {
         update: None,
     };
     let home = tempfile::tempdir().context("creating a temporary cyber home")?;
-    // The review runs `command` as the reviewer, with the whole environment
-    // and no sandbox, as an older reviewer_command_override does.
     let mut cfg = cyber_core::config::Config::defaults_in(home.path());
     cfg.reviewer_command_override = Some(command.clone());
     let record = review(&cfg, &request)?;

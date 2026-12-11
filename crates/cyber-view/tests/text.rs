@@ -17,7 +17,6 @@ fn a_carriage_return_is_escaped() {
 
 #[test]
 fn every_denied_range_is_escaped_at_both_ends() {
-    // The denied ranges: the first and last code point of each range.
     let ranges: &[(u32, u32)] = &[
         (0x0000, 0x0008),
         (0x000B, 0x000C),
@@ -58,8 +57,6 @@ fn every_denied_range_is_escaped_at_both_ends() {
 
 #[test]
 fn named_cases() {
-    // Bidirectional override, zero-width space, a tag character, a variation
-    // selector and a private-use character.
     assert_eq!(visible("\u{202E}x"), "\\u{202E}x");
     assert_eq!(visible("a\u{200B}b"), "a\\u{200B}b");
     assert_eq!(visible("\u{E0041}"), "\\u{E0041}");

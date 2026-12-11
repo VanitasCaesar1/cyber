@@ -1,4 +1,4 @@
-#![allow(clippy::disallowed_methods)] // tests build temporary workspaces
+#![allow(clippy::disallowed_methods)]
 
 mod common;
 
@@ -7,7 +7,6 @@ use cyber_core::records::Verdict;
 use cyber_view::dreaming;
 use time::macros::date;
 
-// 2026-11-08 12:00 UTC, in milliseconds; a day is 86,400,000.
 const NOON: u64 = 1_794_139_200_000;
 const DAY: u64 = 86_400_000;
 
@@ -18,8 +17,8 @@ fn runs_from_two_reports_with_a_missing_id() {
     let ws = common::workspace(&env);
     let a = common::ulid_at(NOON, 1);
     let b = common::ulid_at(NOON + 1000, 2);
-    let c = common::ulid_at(NOON - DAY, 3); // 7 Nov, named by the older report
-    let ghost = common::ulid_at(NOON - DAY + 1000, 4); // named, no file
+    let c = common::ulid_at(NOON - DAY, 3);
+    let ghost = common::ulid_at(NOON - DAY + 1000, 4);
     for id in [a, b, c] {
         common::proposal(&ws, id, "brain/a.md", "old", "new", &[]);
     }
@@ -45,7 +44,6 @@ fn runs_from_two_reports_with_a_missing_id() {
     let ids = |changes: &[dream::Change]| changes.iter().map(|c| c.proposal_id).collect::<Vec<_>>();
     assert_eq!(ids(&newest.changes), [a, b]);
     assert_eq!(newest.changes[0].receipts.len(), 1);
-    // An id with no proposal file is left out.
     assert_eq!(ids(&got.runs[1].changes), [c]);
 }
 
