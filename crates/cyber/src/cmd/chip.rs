@@ -13,6 +13,10 @@ use serde_json::{json, Value};
 #[derive(clap::Subcommand)]
 pub enum Command {
     #[command(
+        about = "Turn chips on by creating the chips folder. For you, at a terminal: it says what changes and asks"
+    )]
+    On,
+    #[command(
         about = "One line per chip: its name and first `# ` heading, or what is wrong with it"
     )]
     List {
@@ -61,6 +65,10 @@ pub fn run(command: Command) -> Result<ExitCode> {
         Command::Undo { name } => {
             drop(out);
             return Ok(refuse_or(undo(&home, &name)));
+        }
+        Command::On => {
+            drop(out);
+            return Ok(refuse_or(turn_on(&home)));
         }
     }
     out.flush()?;
@@ -258,6 +266,27 @@ fn undo(home: &Path, name: &str) -> std::result::Result<(), String> {
     if let Some(why) = done.log_error {
         eprintln!("cyber: undone, but the write log could not be updated: {why}");
     }
+    Ok(())
+}
+
+fn turn_on(home: &Path) -> std::result::Result<(), String> {
+    if let Some(why) = cyber_core::accept::person_refusal("cyber chip on") {
+        return Err(why);
+    }
+    if chips::on(home) {
+        return Err(WriteError::AlreadyOn(chips::dir(home)).to_string());
+    }
+    println!(
+        "Turning chips on creates {}.\nNew sessions can start with a chip, and agents get a cyber_chip tool to ask for one by name.",
+        chips::dir(home).display()
+    );
+    print!("Turn chips on? [y/N] ");
+    if !said_yes() {
+        return Err("chips left off".to_owned());
+    }
+    let proof = PersonConfirmed::terminal_yes(Action::ChipsOn)?;
+    let path = chips::turn_on(home, proof).map_err(|e| e.to_string())?;
+    println!("chips are on: {}", path.display());
     Ok(())
 }
 

@@ -18,7 +18,7 @@ mod edit;
 pub use count::{session_chip, stats, How, SessionChip, Stats};
 pub use diff::{unified as unified_diff, Diff};
 pub use edit::{
-    check_name, check_on, check_text, digest, read_for_edit, read_source, undo, undo_dir,
+    check_name, check_on, check_text, digest, read_for_edit, read_source, turn_on, undo, undo_dir,
     undo_record, write, Editable, Expected, Undo, UndoStatus, UndoView, Undone, WriteError,
     Written, EDIT_MAX,
 };

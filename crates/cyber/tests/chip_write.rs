@@ -165,3 +165,30 @@ fn the_help_says_write_and_undo_are_for_the_person_and_ask() {
         );
     }
 }
+
+#[test]
+fn chip_on_is_refused_under_each_agent_marker_and_without_a_terminal_and_makes_no_folder() {
+    let w = World::new();
+    fs::remove_dir_all(w.home.join("chips")).unwrap();
+    for marker in MARKERS {
+        let o = w.run(&["chip", "on"], Some(marker));
+        assert_eq!(o.status.code(), Some(1), "{marker}");
+        let e = err(&o);
+        assert!(
+            e.contains("cyber chip on is for the person, not an agent")
+                && e.contains(&format!("{marker} is set")),
+            "{marker}: {e}"
+        );
+        assert_eq!(out(&o), "", "{marker}");
+        assert!(!w.home.join("chips").exists(), "{marker}");
+    }
+    let o = w.run(&["chip", "on"], None);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        err(&o).contains("asks a question and needs a terminal on stdin and stdout"),
+        "{}",
+        err(&o)
+    );
+    assert_eq!(out(&o), "");
+    assert!(!w.home.join("chips").exists());
+}

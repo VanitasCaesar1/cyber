@@ -405,6 +405,7 @@ pub fn person_refusal(command: &str) -> Option<String> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
+    ChipsOn,
     ChipWrite {
         name: String,
         after_sha256: String,
@@ -431,6 +432,7 @@ pub enum Action {
 impl Action {
     fn command(&self) -> &'static str {
         match self {
+            Action::ChipsOn => "cyber chip on",
             Action::ChipWrite { .. } => "cyber chip write",
             Action::ChipUndo { .. } => "cyber chip undo",
             Action::SkillSet { .. } => "cyber skills set",
@@ -536,6 +538,7 @@ mod tests {
             [
                 "crates/cyber/src/cmd/chip.rs",
                 "crates/cyber/src/cmd/chip.rs",
+                "crates/cyber/src/cmd/chip.rs",
                 "crates/cyber/src/cmd/skills.rs",
                 "crates/cyber/src/cmd/skills.rs"
             ],
@@ -595,6 +598,8 @@ mod tests {
         };
         let why = PersonConfirmed::terminal_yes(undo).unwrap_err();
         assert!(why.starts_with("cyber chip undo "), "{why}");
+        let why = PersonConfirmed::terminal_yes(Action::ChipsOn).unwrap_err();
+        assert!(why.starts_with("cyber chip on "), "{why}");
         let set = Action::SkillSet {
             agent: crate::hooks::RowAgent::ClaudeCode,
             profile: "default".into(),
