@@ -1797,7 +1797,8 @@ const CARD_TIGHT: f32 = 6.0;
 const NEED_W: f32 = 280.0;
 const COUNT_W: f32 = 120.0;
 const REPEATS_W: f32 = 190.0;
-const TAB_H: f32 = 24.0;
+const TAB_H: f32 = space::CONTROL;
+const TAB_INSET: f32 = space::CORNER_PANEL - space::CORNER;
 const BAR_W: f32 = 150.0;
 
 fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
@@ -1829,7 +1830,7 @@ fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
         "Home",
         &items,
         chosen.index(),
-        TabStyle::Segmented { height: TAB_H },
+        TabStyle::Header { height: TAB_H },
         |s: &mut State, i: usize| s.home_view.tab = Some(Tab::ALL[i]),
     );
     let cards = match chosen {
@@ -1868,10 +1869,18 @@ fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
             shadowed(t)
                 .w_full()
                 .h_full()
-                .padding(space::L)
-                .gap(space::S)
-                .child(row().child(tabs))
-                .child(strip),
+                .padding(TAB_INSET)
+                .gap(space::M)
+                .child(tabs)
+                .child(
+                    col()
+                        .w_full()
+                        .grow(1.0)
+                        .min_h(0.0)
+                        .px(space::L - TAB_INSET)
+                        .pb(space::L - TAB_INSET)
+                        .child(strip),
+                ),
         )
 }
 
@@ -2112,8 +2121,6 @@ const SKELETON_BAR: f32 = 14.0;
 const SKELETON_BAR_WIDE: f32 = 28.0;
 const SKELETON_NAME_W: f32 = 120.0;
 const SKELETON_HEAD_W: f32 = 140.0;
-const SKELETON_TAB_W: f32 = 300.0;
-const SKELETON_TAB_H: f32 = 24.0;
 const SKELETON_CARD_H: f32 = 80.0;
 const SKELETON_WIRE: f32 = 112.0;
 const SKELETON_LINE: f32 = 12.0;
@@ -2194,10 +2201,7 @@ fn skeleton(t: &Tokens, s: &State) -> El {
                 Some(space::PAGE),
             )
             .h(map::STRIP),
-        vec![
-            bar(Some(SKELETON_TAB_W), SKELETON_TAB_H),
-            bar(None, SKELETON_CARD_H),
-        ],
+        vec![bar(None, TAB_H), bar(None, SKELETON_CARD_H)],
     );
     el().key("home/loading")
         .w_full()

@@ -502,6 +502,7 @@ fn underline(t: &Tokens) -> El {
 pub enum TabStyle {
     Bar { height: f32 },
     Segmented { height: f32 },
+    Header { height: f32 },
 }
 
 pub fn tab_list<S: 'static>(
@@ -518,11 +519,15 @@ pub fn tab_list<S: 'static>(
         .role("tablist")
         .label(name.to_owned())
         .focus_group();
-    if matches!(style, TabStyle::Segmented { .. }) {
+    let segmented = matches!(style, TabStyle::Segmented { .. } | TabStyle::Header { .. });
+    if segmented {
         list = rounded(list)
             .fill(t.track)
             .padding(SEGMENT_PAD)
             .gap(SEGMENT_PAD);
+    }
+    if matches!(style, TabStyle::Header { .. }) {
+        list = list.w_full();
     }
     for (i, it) in items.iter().enumerate() {
         let sel = i == chosen;
@@ -532,7 +537,6 @@ pub fn tab_list<S: 'static>(
             .font(ty::TITLE)
             .color(ink)
             .a11y_hidden();
-        let segmented = matches!(style, TabStyle::Segmented { .. });
         let mut tab = row()
             .key(it.key.clone())
             .role("tab")
@@ -546,13 +550,16 @@ pub fn tab_list<S: 'static>(
             .on_press(move |s: &mut S| pick(s, i));
         tab = match style {
             TabStyle::Bar { height } => tab.h(height).hover_fill(t.raised).press_border(t.text),
-            TabStyle::Segmented { height } => {
-                let tab = tab
+            TabStyle::Segmented { height } | TabStyle::Header { height } => {
+                let mut tab = tab
                     .h(height - 2.0 * SEGMENT_PAD)
                     .px(space::M)
                     .radius(SEGMENT_CORNER)
                     .continuous_corners()
                     .press_fill(t.edge);
+                if matches!(style, TabStyle::Header { .. }) {
+                    tab = tab.grow(1.0).min_w(0.0);
+                }
                 if sel { tab } else { tab.hover_fill(t.raised) }
             }
         };
