@@ -1,5 +1,3 @@
-//! `cyber-bench`: see the crate's README.
-
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -19,18 +17,18 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Writes a synthetic transcript history into an empty directory.
+    #[command(about = "Writes a synthetic transcript history into an empty directory")]
     Gen {
-        /// S (CI), M (local) or L (a bench home shaped like a long history).
+        #[arg(help = "S (CI), M (local) or L (a bench home shaped like a long history)")]
         #[arg(long, value_parser = parse_scale)]
         scale: Scale,
-        /// The same scale and seed always give the same bytes.
+        #[arg(help = "The same scale and seed always give the same bytes")]
         #[arg(long, default_value_t = 7)]
         seed: u64,
-        /// An empty or missing directory.
+        #[arg(help = "An empty or missing directory")]
         dir: PathBuf,
     },
-    /// Prints the SHA-256 of a generated tree: its paths and bytes.
+    #[command(about = "Prints the SHA-256 of a generated tree: its paths and bytes")]
     Digest { dir: PathBuf },
 }
 

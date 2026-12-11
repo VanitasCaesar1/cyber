@@ -1,8 +1,3 @@
-//! Words and the text built from them: Zipfian prose and code vocabularies,
-//! and the unique tokens (hex, uuid, paths) that make a full-text
-//! dictionary grow the way tool output makes it grow. The vocabularies
-//! depend on the generator version only, never on the seed.
-
 use super::rng::{mix, Rng};
 
 const COMMON: &[&str] = &[
@@ -39,7 +34,6 @@ const EXTS: &[&str] = &[
     "rs", "ts", "py", "go", "tsx", "md", "toml", "json", "sql", "swift",
 ];
 
-/// A word list sampled by rank with weight 1/rank, in integers.
 struct Zipf {
     words: Vec<String>,
     cum: Vec<u64>,
@@ -111,7 +105,6 @@ impl Default for Vocab {
     }
 }
 
-/// `digits` lowercase hex digits.
 pub fn hex(rng: &mut Rng, digits: usize) -> String {
     const D: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(digits);
@@ -126,7 +119,6 @@ pub fn hex(rng: &mut Rng, digits: usize) -> String {
     out
 }
 
-/// A version 4 shaped UUID.
 pub fn uuid(rng: &mut Rng) -> String {
     let h = hex(rng, 32);
     format!(
@@ -139,7 +131,6 @@ pub fn uuid(rng: &mut Rng) -> String {
     )
 }
 
-/// A random-text builder over a vocabulary and a stream.
 pub struct Text<'a> {
     pub rng: &'a mut Rng,
     pub vocab: &'a Vocab,
@@ -162,8 +153,6 @@ impl Text<'_> {
         uuid(self.rng)
     }
 
-    /// A source path under `/work/synthetic/<project>`, with a name drawn
-    /// from a wide space so most paths are new to the index.
     pub fn path(&mut self, project: &str) -> String {
         let dir = self.ident().to_owned();
         let name = self.ident().to_owned();
@@ -173,7 +162,6 @@ impl Text<'_> {
         format!("/work/synthetic/{project}/{area}/{dir}/{name}_{n}.{ext}")
     }
 
-    /// One sentence of prose.
     pub fn sentence(&mut self, out: &mut String) {
         let n = 5 + self.rng.below(12);
         for i in 0..n {
@@ -200,7 +188,6 @@ impl Text<'_> {
         out.push_str(". ");
     }
 
-    /// Prose of about `len` bytes.
     pub fn prose(&mut self, len: usize) -> String {
         let mut out = String::with_capacity(len + 64);
         while out.len() < len {
@@ -213,7 +200,6 @@ impl Text<'_> {
         out
     }
 
-    /// One line of code.
     pub fn code_line(&mut self, out: &mut String) {
         let indent = "    ".repeat(self.rng.below(4) as usize);
         out.push_str(&indent);
@@ -241,8 +227,6 @@ impl Text<'_> {
         out.push('\n');
     }
 
-    /// Code of about `len` bytes, optionally with line numbers as a file
-    /// viewer prints them.
     pub fn code(&mut self, len: usize, numbered: bool) -> String {
         let mut out = String::with_capacity(len + 80);
         let mut line = 1 + self.rng.below(200);
@@ -256,7 +240,6 @@ impl Text<'_> {
         out
     }
 
-    /// `path:line:code` lines, as a search prints them.
     pub fn grep_lines(&mut self, len: usize, project: &str) -> String {
         let mut out = String::with_capacity(len + 80);
         while out.len() < len {
@@ -268,7 +251,6 @@ impl Text<'_> {
         out
     }
 
-    /// Timestamped log lines carrying request ids.
     pub fn log_lines(&mut self, len: usize) -> String {
         let mut out = String::with_capacity(len + 80);
         let mut sec = self.rng.below(86_000);
@@ -290,7 +272,6 @@ impl Text<'_> {
         out
     }
 
-    /// A test run's output; `failing` adds a failure with an exit code.
     pub fn test_output(&mut self, len: usize, failing: bool) -> String {
         let mut out = String::with_capacity(len + 200);
         while out.len() < len {
@@ -308,7 +289,6 @@ impl Text<'_> {
         out
     }
 
-    /// A unified diff of about `len` bytes.
     pub fn diff(&mut self, len: usize, project: &str) -> String {
         let p = self.path(project);
         let mut out = format!(
@@ -323,7 +303,6 @@ impl Text<'_> {
         out
     }
 
-    /// A user's correction of the agent.
     pub fn correction(&mut self, project: &str) -> String {
         let a = self.ident().to_owned();
         let b = self.ident().to_owned();
