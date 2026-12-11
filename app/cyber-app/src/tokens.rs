@@ -224,6 +224,8 @@ pub mod motion {
     pub const SHEET_OUT: f32 = 0.150;
     pub const PRESS: f32 = 0.080;
     pub const SKELETON_AFTER: f32 = 0.200;
+    pub const SLIDE: f32 = 0.28;
+    pub const SLIDE_QUICK: f32 = 0.12;
     pub const TIP_DELAY: f64 = 0.6;
     pub const TIP_SKIP: f64 = 0.3;
     pub const TIP_IN: f64 = 0.12;

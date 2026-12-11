@@ -6,6 +6,7 @@ use crate::State;
 use crate::search::{Group, Item, Results};
 use crate::tokens::{Tokens, space};
 use crate::ui::button::{Button, Tier};
+use crate::ui::icons::{self, Icon};
 use crate::ui::state::{self, BlockSize, EmptyKind, Loadable, Preview};
 use crate::ui::{console, ty};
 
@@ -211,10 +212,10 @@ fn ready(t: &Tokens, s: &State, r: &Results) -> El {
                 .child(list),
         );
     }
-    for (n, (label, group)) in [
-        ("Memory", &r.memory),
-        ("Notes", &r.notes),
-        ("Sessions", &r.sessions),
+    for (n, (label, group, glyph)) in [
+        ("Memory", &r.memory, Icon::Memory),
+        ("Notes", &r.notes, Icon::Notes),
+        ("Sessions", &r.sessions, Icon::Sessions),
     ]
     .into_iter()
     .enumerate()
@@ -222,7 +223,7 @@ fn ready(t: &Tokens, s: &State, r: &Results) -> El {
         if group.total == 0 {
             continue;
         }
-        out = out.child(group_view(t, s, n, label, group, &mut index));
+        out = out.child(group_view(t, s, n, label, group, glyph, &mut index));
     }
     if let Some(copied) = copied_line(t, s) {
         out = out.child(copied);
@@ -257,6 +258,7 @@ fn group_view(
     n: usize,
     label: &str,
     group: &Group,
+    glyph: Icon,
     index: &mut usize,
 ) -> El {
     let expanded = s.search.expanded[n];
@@ -292,7 +294,7 @@ fn group_view(
         .role("list")
         .label(label.to_owned());
     for item in group.shown(expanded) {
-        list = list.child(row_view(t, s, item, *index));
+        list = list.child(row_view(t, s, item, *index, glyph));
         *index += 1;
     }
     col().gap(space::S).child(head).child(list)
@@ -316,11 +318,11 @@ fn marked(t: &Tokens, item: &Item) -> El {
         .w_full()
 }
 
-fn result_row(t: &Tokens, s: &State, item: &Item, index: usize, base: El) -> El {
+fn result_row(t: &Tokens, s: &State, item: &Item, index: usize, glyph: Icon, base: El) -> El {
     let selected = s.search.selected == index;
     let action = item.action.clone();
     let key = item.key.clone();
-    let r = base
+    let r = row()
         .key(format!("search/row/{index}"))
         .role("button")
         .label(format!("{}: {}", item.title, item.detail))
@@ -329,19 +331,31 @@ fn result_row(t: &Tokens, s: &State, item: &Item, index: usize, base: El) -> El 
         .hit()
         .w_full()
         .px(space::M)
+        .gap(space::M)
+        .center_y()
         .radius(space::CORNER)
         .continuous_corners()
         .hover_fill(t.raised)
         .press_fill(t.edge)
         .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
+        .children(selected.then(|| console::selection_fill_quick(t, "search")))
+        .child(
+            icons::icon(
+                glyph,
+                if selected { t.text } else { t.muted },
+                space::LIST_ICON,
+            )
+            .key("icon"),
+        )
+        .child(base.key("content").grow(1.0).min_w(0.0))
         .on_press(move |s: &mut State, tx: &mut rune::Tx| s.activate(tx, &key, &action));
-    console::quick(if selected { r.fill(t.edge) } else { r })
+    console::quick(r)
 }
 
 fn place_row(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
-    let keys = match item.action {
-        crate::search::Action::Go(place) => place.keys(),
-        _ => None,
+    let (keys, glyph) = match item.action {
+        crate::search::Action::Go(place) => (place.keys(), place.icon()),
+        _ => (None, Icon::Search),
     };
     let mut line = row()
         .h(space::ROW_COMPACT)
@@ -364,10 +378,10 @@ fn place_row(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
     if let Some(keys) = keys {
         line = line.child(text(keys).font(ty::PILL).color(t.faint).a11y_hidden());
     }
-    result_row(t, s, item, index, line)
+    result_row(t, s, item, index, glyph, line)
 }
 
-fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
+fn row_view(t: &Tokens, s: &State, item: &Item, index: usize, glyph: Icon) -> El {
     let r = col()
         .h(space::ROW_TALL)
         .justify_center()
@@ -379,5 +393,5 @@ fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
                 .truncate(),
         )
         .child(marked(t, item).key(format!("search/row/{index}/detail")));
-    result_row(t, s, item, index, r)
+    result_row(t, s, item, index, glyph, r)
 }

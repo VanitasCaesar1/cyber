@@ -14,6 +14,7 @@ use time::format_description::well_known::Rfc3339;
 use crate::data::agent_name;
 use crate::settings_view::Pane;
 use crate::ui::error::{AppError, ErrorCode};
+use crate::ui::icons::Icon;
 use crate::ui::state::{EmptyKind, Loadable};
 
 pub const PER_GROUP: usize = 5;
@@ -67,6 +68,18 @@ impl Place {
             Place::Pane(_) => "Settings",
             Place::NewChip => "Loadout",
             Place::ReadAgain | Place::ToggleSidebar => "View",
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Place::Home => Icon::Home,
+            Place::Loadout => Icon::Loadout,
+            Place::Settings => Icon::Settings,
+            Place::Pane(p) => p.icon(),
+            Place::NewChip => Icon::Plus,
+            Place::ReadAgain => Icon::Refresh,
+            Place::ToggleSidebar => Icon::Sidebar,
         }
     }
 
