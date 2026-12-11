@@ -28,7 +28,7 @@ use time::OffsetDateTime;
 use ulid::Ulid;
 
 use crate::config::{Config, Workspace};
-use crate::dream::apply::{self, Applied};
+use crate::dream::apply;
 use crate::dream::reviewer::Review;
 use crate::dream::{sections, validate};
 use crate::error::{Error, Result};
@@ -213,6 +213,18 @@ pub struct Proposal {
     pub check: Option<CheckProposal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replay: Option<Replay>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Applied {
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    pub by: Keeper,
+    pub receipt: Ulid,
+    #[serde(rename = "where")]
+    pub where_: String,
+    pub rule: String,
+    pub name: String,
 }
 
 /// How many more sessions reopen a closed lesson.
@@ -403,6 +415,8 @@ pub struct Lesson {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposal: Option<Proposal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied: Option<Applied>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retired_reason: Option<String>,
@@ -433,6 +447,7 @@ impl Lesson {
         let mut value: serde_json::Value =
             records::decode(&fs::read(path).map_err(|e| Error::io_at(path, e))?)?;
         let raw = value.as_object_mut().and_then(|o| o.remove("proposal"));
+        let raw_applied = value.as_object_mut().and_then(|o| o.remove("applied"));
         let mut lesson: Lesson = serde_json::from_value(value)?;
         lesson.other.remove("protocol");
         lesson.other.remove("cyber_version");
@@ -443,6 +458,16 @@ impl Lesson {
                 }
                 _ => {
                     lesson.other.insert("proposal".to_owned(), raw);
+                }
+            }
+        }
+        if let Some(raw) = raw_applied {
+            match serde_json::from_value::<Applied>(raw.clone()) {
+                Ok(a) if serde_json::to_value(&a).ok().as_ref() == Some(&raw) => {
+                    lesson.applied = Some(a);
+                }
+                _ => {
+                    lesson.other.insert("applied".to_owned(), raw);
                 }
             }
         }
@@ -701,8 +726,8 @@ fn keep_lesson_by(
         runner: None,
     };
     let receipt = match apply::confirm(ws, &proposal, &review)? {
-        Applied::Written(r) => r,
-        Applied::NoteChanged(_) => {
+        apply::Applied::Written(r) => r,
+        apply::Applied::NoteChanged(_) => {
             return Err(Error::InvalidProposal(format!(
                 "{} changed while the lesson was kept; try again",
                 target.note.display()
@@ -934,11 +959,47 @@ pub fn undo(cfg: &Config, ws: Option<&Workspace>, id: Ulid, now: OffsetDateTime)
         log_kept(&cfg.home, kept.receipt, &lesson, "undo", now)?;
         format!("{id}: taken back; no session gets it now")
     };
+    let line = match lesson.applied.take() {
+        Some(applied) => {
+            let removal = take_back_guard_rule(cfg, ws, &lesson, &applied, now)?;
+            format!("{line}; {removal}")
+        }
+        None => line,
+    };
     lesson.status = Status::Dismissed;
     lesson.closed_sessions = Some(lesson.seen.sessions);
     lesson.updated = now;
     lesson.save(&cfg.home)?;
     Ok(line)
+}
+
+fn take_back_guard_rule(
+    cfg: &Config,
+    ws: Option<&Workspace>,
+    lesson: &Lesson,
+    applied: &Applied,
+    now: OffsetDateTime,
+) -> Result<String> {
+    let suffix = format!("[{}]", team::dir_name(lesson.id));
+    let removed = crate::guard::remove_machine_rule(&cfg.home, &suffix)?;
+    log_kept(&cfg.home, applied.receipt, lesson, "guard-remove", now)?;
+    if !removed {
+        return Ok(
+            "its guard rule was no longer in machine.toml, so there was nothing to remove"
+                .to_owned(),
+        );
+    }
+    let waits = crate::guard::current(cfg, ws).ok().map(|compiled| {
+        compiled
+            .waiting
+            .iter()
+            .any(|w| w.starts_with("rule removed:") && w.contains(&suffix))
+    });
+    Ok(match waits {
+        Some(true) => "its guard rule is out of machine.toml, but removing a rule waits for cyber accept: it stays in force until you run it".to_owned(),
+        Some(false) => "its guard rule is out of machine.toml and no longer in force".to_owned(),
+        None => "its guard rule is out of machine.toml; cyber guard status shows whether it is still in force or waits for cyber accept".to_owned(),
+    })
 }
 
 /// Rules offered per ask, at most.
@@ -1184,8 +1245,8 @@ fn remove_line(
         runner: None,
     };
     match apply::confirm(ws, &proposal, &review)? {
-        Applied::Written(r) => Ok(r.id),
-        Applied::NoteChanged(_) => Err(Error::InvalidProposal(format!(
+        apply::Applied::Written(r) => Ok(r.id),
+        apply::Applied::NoteChanged(_) => Err(Error::InvalidProposal(format!(
             "{} changed meanwhile",
             note.display()
         ))),
@@ -2279,6 +2340,7 @@ fn record_for_shared(cfg: &Config, ws: &Workspace, dir: &str) -> Result<Lesson> 
         shared: Some(dir.to_owned()),
         route: None,
         proposal: None,
+        applied: None,
         why: None,
         retired_reason: None,
         links: Links::default(),
@@ -2461,8 +2523,8 @@ pub fn write_markers(
             runner: None,
         };
         match apply::confirm(ws, &proposal, &review)? {
-            Applied::Written(r) => receipts.push(r.id),
-            Applied::NoteChanged(_) => {
+            apply::Applied::Written(r) => receipts.push(r.id),
+            apply::Applied::NoteChanged(_) => {
                 return Err(Error::InvalidProposal(format!(
                     "{} changed meanwhile; run cyber lessons markers again",
                     plan.note.display()
@@ -2514,6 +2576,7 @@ fn new_record(cluster: &detect::Cluster, now: OffsetDateTime) -> Lesson {
         shared: None,
         route: None,
         proposal: None,
+        applied: None,
         why: None,
         retired_reason: None,
         links: Links::default(),

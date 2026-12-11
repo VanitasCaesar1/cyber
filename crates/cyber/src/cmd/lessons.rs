@@ -80,7 +80,7 @@ pub enum Command {
         #[arg(long)]
         note: bool,
     },
-    /// Take back a kept rule: a rule in a note is reverted out of it, a machine rule stops being given
+    /// Take back a kept rule: a rule in a note is reverted out of it, a machine rule stops being given; a guard rule added from it leaves machine.toml (once accepted, removing it waits for cyber accept)
     Undo { id: String },
     /// The agent memories cyber can read rules from, and whether each is on
     Sources {
@@ -240,6 +240,15 @@ pub fn run(args: Args) -> Result<ExitCode> {
         Some(Command::Sources { on, off, json }) => sources(on, off, json),
         Some(Command::Undo { id }) => {
             let cfg = cyber_core::config::Config::load()?;
+            let applied = lessons::get(&cfg.home, parse_id(&id)?)
+                .is_ok_and(|l| l.applied.is_some() || l.other.contains_key("applied"));
+            if applied {
+                if let Some(why) = cyber_core::accept::person_refusal(
+                    "cyber lessons undo of a lesson whose guard rule was added",
+                ) {
+                    anyhow::bail!(why);
+                }
+            }
             let ws = match cfg.workspace {
                 Some(_) => Some(load_for_write()?.1),
                 None => None,

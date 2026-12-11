@@ -5,11 +5,15 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 use time::OffsetDateTime;
+use ulid::Ulid;
 
 use super::checks::{self, ParamType};
 use super::groups::{Group, Source};
-use super::{CheckProposal, GuardProposal, Proposal, Replay, Route};
-use crate::error::Result;
+use super::{
+    team, Applied, CheckProposal, GuardProposal, Keeper, Lesson, Proposal, Replay, Route, Status,
+};
+use crate::config::{Config, Workspace};
+use crate::error::{Error, Result};
 use crate::guard::{self, Action, Rule};
 use crate::index::Index;
 use crate::session_meta::{self, TurnKind};
@@ -17,6 +21,7 @@ use crate::session_meta::{self, TurnKind};
 pub const NOISE_BAR: f64 = 0.01;
 pub const MIN_CAUGHT: u32 = 2;
 pub const VALUE_CHARS: usize = 200;
+pub const TEXT_CHARS: usize = 200;
 
 const GUARD_KEYS: [&str; 6] = ["command", "args", "match", "unless", "path", "action"];
 const SHELL_META: [char; 7] = ['`', '$', '|', ';', '&', '>', '<'];
@@ -116,7 +121,7 @@ pub fn parse_check(value: &Value) -> std::result::Result<CheckProposal, String> 
     })
 }
 
-pub fn validate_guard(p: &GuardProposal) -> std::result::Result<Rule, String> {
+pub fn guard_table(p: &GuardProposal) -> toml::Table {
     let mut table = toml::Table::new();
     let strings = |items: &[String]| {
         toml::Value::Array(items.iter().cloned().map(toml::Value::String).collect())
@@ -141,7 +146,11 @@ pub fn validate_guard(p: &GuardProposal) -> std::result::Result<Rule, String> {
         "action".to_owned(),
         toml::Value::String(p.action.to_string()),
     );
-    guard::machine_rule_from(table)
+    table
+}
+
+pub fn validate_guard(p: &GuardProposal) -> std::result::Result<Rule, String> {
+    guard::machine_rule_from(guard_table(p))
 }
 
 fn check_value(name: &str, value: &str) -> std::result::Result<(), String> {
@@ -296,6 +305,34 @@ pub fn replay(home: &Path, index: &Index, group: &Group, rule: &Rule) -> Result<
     })
 }
 
+fn plain_line(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let plain = !text.is_empty()
+        && text.chars().count() <= TEXT_CHARS
+        && !text.chars().any(char::is_control)
+        && !text.contains(['`', '*', '[', ']', '<', '>', '|'])
+        && !text.starts_with(['#', '-', '+'])
+        && !text.to_ascii_lowercase().starts_with(crate::names::PROGRAM);
+    plain.then_some(text)
+}
+
+fn first_sentence(text: &str) -> &str {
+    let text = text.trim();
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        if matches!(c, '.' | '!' | '?') && chars.peek().is_none_or(|(_, n)| n.is_whitespace()) {
+            return &text[..at + c.len_utf8()];
+        }
+    }
+    text
+}
+
+pub fn text_filter(text: &str) -> Option<String> {
+    plain_line(text)
+        .or_else(|| plain_line(first_sentence(text)))
+        .map(str::to_owned)
+}
+
 pub fn percent(share: f64) -> String {
     let p = share * 100.0;
     let text = if p >= 10.0 {
@@ -444,4 +481,182 @@ fn resolve_check(proposal: Option<&Value>) -> Routed {
         }),
         why: None,
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct AddPlan {
+    pub lesson: Lesson,
+    pub rule: Rule,
+    pub table: toml::Table,
+    pub name: String,
+    pub reason: String,
+    pub replay: Replay,
+}
+
+impl AddPlan {
+    pub fn text(&self) -> Result<String> {
+        guard::rule_table_text(&self.table)
+    }
+
+    pub fn team_text(&self) -> Result<String> {
+        let mut table = self.table.clone();
+        table.remove("repo");
+        guard::rule_table_text(&table)
+    }
+
+    pub fn measured(&self) -> bool {
+        self.replay.other_calls >= guard::MIN_CALLS
+    }
+}
+
+fn refuse<T>(text: impl Into<String>) -> Result<T> {
+    Err(Error::InvalidProposal(text.into()))
+}
+
+fn group_for(home: &Path, lesson: &Lesson) -> Result<super::groups::Group> {
+    let store = super::groups::Store::load(home)?;
+    if let Some(group) = lesson.links.group.and_then(|g| store.get(g)) {
+        return Ok(group.clone());
+    }
+    if lesson.kind != super::Kind::Correction {
+        return refuse(format!(
+            "lesson {} has no group of corrections to replay a rule on",
+            lesson.id
+        ));
+    }
+    Ok(super::groups::Group {
+        id: Ulid::generate(),
+        reverses: None,
+        lesson: Some(lesson.id),
+        members: lesson
+            .evidence
+            .iter()
+            .map(|e| {
+                super::groups::Member::from_evidence(e, &lesson.terms, super::groups::Matched::New)
+            })
+            .collect(),
+        created: OffsetDateTime::now_utc(),
+    })
+}
+
+pub fn plan_add(home: &Path, id: Ulid, action: Option<Action>) -> Result<AddPlan> {
+    let lesson = super::get(home, id)?;
+    if lesson.applied.is_some() || lesson.other.contains_key("applied") {
+        return refuse(format!("lesson {id} already has its guard rule added"));
+    }
+    if !matches!(lesson.status, Status::Pending | Status::Kept) {
+        return refuse(format!(
+            "lesson {id} is {}; only a pending or kept lesson can be added",
+            lesson.status.as_str()
+        ));
+    }
+    if lesson.route != Some(Route::Guard) {
+        return refuse(format!("lesson {id} does not have a guard route"));
+    }
+    if lesson.other.contains_key("proposal") {
+        return refuse(format!(
+            "lesson {id}'s proposal is one this cyber cannot read"
+        ));
+    }
+    let Some(stored) = lesson.proposal.as_ref().and_then(|p| p.guard.as_ref()) else {
+        return refuse(format!("lesson {id} has no guard proposal"));
+    };
+    let mut value = serde_json::to_value(stored)?;
+    if let Some(object) = value.as_object_mut() {
+        object.remove("repo");
+    }
+    let mut guard_proposal = match parse_guard(&value) {
+        Ok(p) => p,
+        Err(why) => return refuse(format!("lesson {id}'s guard proposal is not usable: {why}")),
+    };
+    if let Some(action) = action {
+        guard_proposal.action = action;
+    }
+    let group = group_for(home, &lesson)?;
+    let index = Index::open(home, false)?;
+    guard_proposal.repo = evidence_repo(&index, &group).map(|key| vec![key]);
+    let checked = match validate_guard(&guard_proposal) {
+        Ok(rule) => rule,
+        Err(why) => return refuse(format!("lesson {id}'s guard proposal is not usable: {why}")),
+    };
+    let replay = replay(home, &index, &group, &checked)?;
+    if let Err(why) = judge(&replay) {
+        return refuse(format!(
+            "{why} ({}); nothing was written",
+            replay_line(&replay)
+        ));
+    }
+    let Some(title) = text_filter(&lesson.title) else {
+        return refuse(format!(
+            "lesson {id}'s title cannot be a rule name: it needs one plain line of at most {TEXT_CHARS} characters"
+        ));
+    };
+    let Some(reason) = text_filter(&lesson.rule) else {
+        return refuse(format!(
+            "lesson {id}'s rule cannot be a rule reason: it needs one plain line of at most {TEXT_CHARS} characters"
+        ));
+    };
+    let name = format!("{title} [{}]", team::dir_name(id));
+    let mut table = guard_table(&guard_proposal);
+    table.insert("name".to_owned(), toml::Value::String(name.clone()));
+    table.insert("reason".to_owned(), toml::Value::String(reason.clone()));
+    let rule = match guard::machine_rule_from(table.clone()) {
+        Ok(rule) => rule,
+        Err(why) => return refuse(format!("lesson {id}'s guard rule is not usable: {why}")),
+    };
+    Ok(AddPlan {
+        lesson,
+        rule,
+        table,
+        name,
+        reason,
+        replay,
+    })
+}
+
+pub fn apply_add(
+    cfg: &Config,
+    ws: Option<&Workspace>,
+    plan: AddPlan,
+    now: OffsetDateTime,
+) -> Result<Lesson> {
+    let AddPlan {
+        mut lesson,
+        rule,
+        table,
+        name,
+        replay,
+        ..
+    } = plan;
+    let id = lesson.id;
+    if lesson.status == Status::Pending {
+        lesson = super::keep_rule_by(cfg, ws, id, None, None, false, now, Keeper::Person)?.lesson;
+    }
+    guard::append_machine_rule(&cfg.home, &table)?;
+    let key = guard::measure_key(&rule);
+    let mut measured = guard::Measured::load(&cfg.home);
+    measured.rules.insert(
+        key.clone(),
+        guard::Measure {
+            days: replay.days,
+            calls: replay.other_calls,
+            fires: replay.other_fires,
+            share: replay.noise,
+            at: replay.at,
+        },
+    );
+    measured.save(&cfg.home)?;
+    let receipt = Ulid::generate();
+    lesson.applied = Some(Applied {
+        at: now,
+        by: Keeper::Person,
+        receipt,
+        where_: "machine".to_owned(),
+        rule: key,
+        name,
+    });
+    lesson.updated = now;
+    lesson.save(&cfg.home)?;
+    super::log_kept(&cfg.home, receipt, &lesson, "guard-add", now)?;
+    Ok(lesson)
 }
