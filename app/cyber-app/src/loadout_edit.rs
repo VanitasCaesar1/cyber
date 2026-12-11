@@ -678,8 +678,9 @@ impl State {
 
     pub fn reload_loadout_now(&mut self) {
         self.writes += 1;
-        if let Some(d) = self.data.data_mut() {
-            d.loadout = Ok(loadout::load(&self.home));
+        let fresh = loadout::load(&self.home);
+        if let Some(d) = self.home_data_mut() {
+            d.loadout = Ok(fresh);
         }
         self.sync_editors();
     }
@@ -688,7 +689,7 @@ impl State {
         let Some(read) = self.loadout_loader.take() else {
             return false;
         };
-        let Some(d) = self.data.data_mut() else {
+        let Some(d) = self.home_data_mut() else {
             return false;
         };
         d.loadout = Ok(read.data);

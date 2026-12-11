@@ -231,7 +231,7 @@ impl State {
     pub fn reload_skills_now(&mut self) {
         let dirs = self.dirs.clone();
         let home = self.home.clone();
-        if let Some(Ok(settings)) = self.data.data_mut().map(|d| &mut d.settings) {
+        if let Some(Ok(settings)) = self.home_data_mut().map(|d| &mut d.settings) {
             settings.instincts.refresh_skills(&home, &dirs);
         }
     }
@@ -240,7 +240,7 @@ impl State {
         let Some(fresh) = self.skills_loader.take() else {
             return false;
         };
-        let Some(Ok(settings)) = self.data.data_mut().map(|d| &mut d.settings) else {
+        let Some(Ok(settings)) = self.home_data_mut().map(|d| &mut d.settings) else {
             return false;
         };
         settings.instincts.apply_skills(fresh);

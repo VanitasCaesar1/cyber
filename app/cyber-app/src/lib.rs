@@ -292,6 +292,11 @@ impl State {
         self.data.data()
     }
 
+    pub fn home_data_mut(&mut self) -> Option<&mut HomeData> {
+        *self.last_read.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        self.data.data_mut()
+    }
+
     pub fn overview(&self) -> Option<&Overview> {
         self.home_data().and_then(HomeData::overview)
     }
@@ -972,7 +977,7 @@ pub fn spec() -> AppSpec<State> {
             }),
             ("settings-empty", |s| {
                 settings_scene(s, settings_view::Pane::Agents);
-                if let Some(Ok(d)) = s.data.data_mut().map(|d| &mut d.settings) {
+                if let Some(Ok(d)) = s.home_data_mut().map(|d| &mut d.settings) {
                     d.agents.clear();
                 }
             }),
@@ -1077,6 +1082,30 @@ mod tests {
             o.dream_at = "slow".to_owned();
         }
         Ok(d)
+    }
+
+    #[test]
+    fn a_read_the_same_as_the_last_still_lands_after_the_app_changed_its_copy() {
+        let disk = data::load(
+            std::path::Path::new("/nonexistent-cyber-home"),
+            &AgentDirs::default(),
+            OffsetDateTime::now_utc(),
+        )
+        .unwrap();
+        let mut s = State {
+            home: "/nonexistent-cyber-home".into(),
+            dirs: AgentDirs::default(),
+            ..State::default()
+        };
+        s.data = Loadable::Ready(disk.clone());
+        *s.last_read.lock().unwrap() = Some(disk.clone());
+        if let Some(o) = s.home_data_mut().and_then(|d| d.overview_mut()) {
+            o.dream_at = "changed here".to_owned();
+        }
+        let landed = Landed::of(Ok(disk.clone()), &s.editor_wants(), &s.last_read);
+        assert!(!landed.same);
+        s.take_read(landed);
+        assert_eq!(s.home_data(), Some(&disk));
     }
 
     #[test]

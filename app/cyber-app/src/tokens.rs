@@ -166,6 +166,7 @@ pub mod space {
     pub const BRACKET_OFFSET: f32 = 4.0;
     pub const FOCUS_WEIGHT: f32 = 1.5;
     pub const FOCUS_OFFSET: f32 = 2.0;
+    pub const RING_ROOM: f32 = FOCUS_WEIGHT + FOCUS_OFFSET;
     pub const TAB_CUT: f32 = 10.0;
     pub const WINDOW: (f32, f32) = (1280.0, 760.0);
     pub const WINDOW_MIN: (f32, f32) = (880.0, 600.0);

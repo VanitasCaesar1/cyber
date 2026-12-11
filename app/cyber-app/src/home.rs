@@ -561,7 +561,8 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
             .child(
                 col()
                     .key("home/detail/scroll")
-                    .w_full()
+                    .mx(-space::RING_ROOM)
+                    .px(space::RING_ROOM)
                     .shrink()
                     .min_h(0.0)
                     .scroll(ScrollSpec::default())

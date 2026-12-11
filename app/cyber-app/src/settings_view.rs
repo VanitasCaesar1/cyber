@@ -117,6 +117,7 @@ pub fn screen(t: &Tokens, s: &State) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .min_h(0.0)
+                .px(0.0)
                 .gap(space::L)
                 .role("group")
                 .label(s.pane.label())
@@ -126,6 +127,7 @@ pub fn screen(t: &Tokens, s: &State) -> El {
                         .w_full()
                         .grow(1.0)
                         .min_h(0.0)
+                        .px(space::L)
                         .gap(space::COZY)
                         .scroll(ScrollSpec::default())
                         .child(
