@@ -213,3 +213,44 @@ fn turning_chips_on_is_the_one_write_that_makes_a_folder_and_it_makes_only_that_
     );
     assert!(cyber_app::loadout::load(&home).on);
 }
+
+fn sources_containing(needles: &[&str]) -> Vec<PathBuf> {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let mut found = Vec::new();
+    for f in files {
+        let text = std::fs::read_to_string(&f).unwrap();
+        let code = text.split("#[cfg(test)]").next().unwrap_or("");
+        if needles.iter().any(|n| code.contains(n)) {
+            found.push(f.strip_prefix(&src).unwrap().to_path_buf());
+        }
+    }
+    found
+}
+
+#[test]
+fn only_prefs_rs_writes_the_preferences() {
+    assert_eq!(
+        sources_containing(&["NSUserDefaults"]),
+        [PathBuf::from("prefs.rs")],
+        "the appearance is stored through NSUserDefaults in prefs.rs alone"
+    );
+}
+
+#[test]
+fn only_login_rs_registers_the_login_item() {
+    assert_eq!(
+        sources_containing(&["SMAppService"]),
+        [PathBuf::from("login.rs")],
+        "Open at login is read from and written to the service in login.rs alone"
+    );
+}
+
+#[test]
+fn the_app_stores_no_preference_in_a_file() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let prefs = std::fs::read_to_string(src.join("prefs.rs")).unwrap();
+    let code = prefs.split("#[cfg(test)]").next().unwrap_or("");
+    assert!(!code.contains("std::fs"), "prefs.rs writes no file");
+}

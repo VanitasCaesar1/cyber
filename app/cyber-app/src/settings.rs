@@ -11,12 +11,95 @@ use crate::data::{Fix, Tone, agent_name};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentRow {
+    pub agent: String,
+    pub profile: Option<String>,
     pub name: String,
     pub folder: Option<String>,
     pub state: String,
     pub tone: Tone,
-    pub last: Option<String>,
+    pub last_at: Option<OffsetDateTime>,
     pub fix: Option<Fix>,
+}
+
+impl AgentRow {
+    pub fn last_words(&self) -> Option<String> {
+        self.last_at.map(short_date)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentSummary {
+    pub name: String,
+    pub profiles: usize,
+    pub hook: String,
+    pub tone: Tone,
+    pub last_at: Option<OffsetDateTime>,
+    pub fixable: bool,
+}
+
+impl AgentSummary {
+    pub fn mark(&self) -> Option<Tone> {
+        (self.tone != Tone::Ok).then_some(self.tone)
+    }
+
+    pub fn profiles_words(&self) -> String {
+        format!(
+            "{} profile{}",
+            self.profiles,
+            if self.profiles == 1 { "" } else { "s" }
+        )
+    }
+
+    pub fn last_words(&self) -> String {
+        self.last_at
+            .map_or_else(|| "None yet".to_owned(), short_date)
+    }
+}
+
+fn severity(tone: Tone) -> u8 {
+    match tone {
+        Tone::Ok => 0,
+        Tone::Warn => 1,
+        Tone::Bad => 2,
+    }
+}
+
+pub fn summarize(rows: &[AgentRow]) -> Vec<AgentSummary> {
+    let mut out: Vec<(&str, Vec<&AgentRow>)> = Vec::new();
+    for r in rows {
+        match out.iter_mut().find(|(name, _)| *name == r.agent) {
+            Some((_, list)) => list.push(r),
+            None => out.push((&r.agent, vec![r])),
+        }
+    }
+    out.into_iter()
+        .map(|(name, list)| {
+            let worst = list
+                .iter()
+                .copied()
+                .reduce(|a, b| {
+                    if severity(b.tone) > severity(a.tone) {
+                        b
+                    } else {
+                        a
+                    }
+                })
+                .unwrap_or(list[0]);
+            let same = list.iter().all(|r| r.state == worst.state);
+            let hook = match (&worst.profile, same) {
+                (Some(p), false) => format!("{} in {p}", worst.state),
+                _ => worst.state.clone(),
+            };
+            AgentSummary {
+                name: name.to_owned(),
+                profiles: list.len(),
+                hook,
+                tone: worst.tone,
+                last_at: list.iter().filter_map(|r| r.last_at).max(),
+                fixable: list.iter().any(|r| r.fix.is_some()),
+            }
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,20 +162,23 @@ pub fn agent_row(
         RowState::Excluded => ("Left out", Tone::Ok, None),
         RowState::NotAProfile => return None,
     };
+    let agent_words = agent_name(agent.as_str());
     let name = match profile {
-        Some(p) => format!("{}, {p}", agent_name(agent.as_str())),
-        None => agent_name(agent.as_str()),
+        Some(p) => format!("{agent_words}, {p}"),
+        None => agent_words.clone(),
     };
     let fix = repair.filter(|_| installable).map(|verb| Fix {
         label: format!("{verb} hook for {name}"),
         command: format!("cyber hooks install --agent {}", agent.as_str()),
     });
     Some(AgentRow {
+        agent: agent_words,
+        profile: profile.map(str::to_owned),
         name,
         folder,
         state: text.to_owned(),
         tone,
-        last: last_covered.map(|t| format!("Last delivered {}", short_date(t))),
+        last_at: last_covered,
         fix,
     })
 }
@@ -206,8 +292,6 @@ pub fn free_bytes(dir: &Path) -> Option<u64> {
     Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
 }
 
-pub use crate::ui::rows::bytes_text;
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,14 +310,6 @@ mod tests {
             panic!("nothing to measure from");
         };
         coverage
-    }
-
-    #[test]
-    fn sizes_read_in_decimal_units() {
-        assert_eq!(bytes_text(12), "12 B");
-        assert_eq!(bytes_text(12_345), "12 KB");
-        assert_eq!(bytes_text(340_000_000), "340 MB");
-        assert_eq!(bytes_text(1_234_000_000), "1.2 GB");
     }
 
     #[test]
@@ -281,7 +357,7 @@ mod tests {
         .unwrap();
         assert_eq!((ok.state.as_str(), ok.tone), ("Hook installed", Tone::Ok));
         assert!(ok.fix.is_none());
-        assert!(ok.last.unwrap().starts_with("Last delivered "));
+        assert_eq!(ok.last_words().as_deref(), Some("9 Dec"));
     }
 
     #[test]

@@ -164,14 +164,12 @@ fn body(t: &Tokens, c: &Confirm) -> El {
             out = details(t, out, c.details, &more, "", "");
         }
         Sheet::SkillSet(p) => {
-            let sessions = skill_edit::sessions_line(&p.target.profile);
-            out = out.child(note_line(t, sessions.clone()));
             let more = format!(
                 "{}\n{}",
                 skill_edit::set_detail(p, &p.file.display().to_string()),
                 skill_edit::set_command(&p.name, p.value, &p.target.profile)
             );
-            out = details(t, out, c.details, &more, diff, &sessions);
+            out = details(t, out, c.details, &more, diff, "");
         }
         Sheet::SkillUndo(p) => {
             let more = skill_edit::undo_command(&p.target.profile);
@@ -330,8 +328,8 @@ fn footer<'a>(t: &Tokens, s: &State, c: &Confirm, modal: console::Modal<'a>) -> 
         ),
         Sheet::SkillSet(p) => (
             match p.value {
-                cyber_core::skills::SkillValue::Off => "Turn skill off",
-                cyber_core::skills::SkillValue::On => "Turn skill on",
+                cyber_core::skills::SkillValue::Off => "Turn off",
+                cyber_core::skills::SkillValue::On => "Turn on",
             },
             Tier::Secondary,
         ),

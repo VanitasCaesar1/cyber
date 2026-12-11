@@ -87,24 +87,37 @@ pub fn word(value: SkillValue) -> &'static str {
 }
 
 pub fn set_title(plan: &SetPlan) -> String {
-    format!(
-        "Turn {} {} for Claude Code ({})",
-        word(plan.value),
-        plan.name,
-        plan.target.profile
-    )
+    let mut title = format!("Turn {} {} for Claude Code", word(plan.value), plan.name);
+    if plan.target.profile != "default" {
+        title.push_str(&format!(" ({})", plan.target.profile));
+    }
+    title
 }
 
 pub fn set_label(plan: &SetPlan) -> Label {
-    Label::words(format!("Turn {} ", word(plan.value)))
+    let label = Label::words(format!("Turn {} ", word(plan.value)))
         .then_verbatim(plan.name.clone())
-        .then(" for Claude Code (")
-        .then_verbatim(plan.target.profile.clone())
-        .then(")")
+        .then(" for Claude Code");
+    if plan.target.profile == "default" {
+        label
+    } else {
+        label
+            .then(" (")
+            .then_verbatim(plan.target.profile.clone())
+            .then(")")
+    }
 }
 
 pub fn set_lead(plan: &SetPlan) -> String {
-    format!("{}.", set_title(plan))
+    let who = if plan.target.profile == "default" {
+        "New Claude Code sessions".to_owned()
+    } else {
+        format!("New Claude Code sessions in {}", plan.target.profile)
+    };
+    match plan.value {
+        SkillValue::Off => format!("{who} won't load it."),
+        SkillValue::On => format!("{who} will load it."),
+    }
 }
 
 pub fn set_detail(plan: &SetPlan, shown_file: &str) -> String {

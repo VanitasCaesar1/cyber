@@ -1,18 +1,23 @@
-use rune::{El, ScrollSpec, Tx, col, el, row, text};
+use rune::{El, ScrollSpec, Tx, col, el, row, text, text_input};
 
 use crate::State;
-use crate::data::{Fix, Tone};
-use crate::home::{copier, copy_button};
-use crate::settings::{AgentRow, SettingsData, SourceRow, bytes_text};
+use crate::settings::{AgentSummary, SettingsData, summarize};
+use crate::settings_edit::{Field, SAVED_NOT_MOVED};
 use crate::tokens::{Tokens, space};
-use crate::ui::{console, power, ty};
+use crate::ui::button::{Button, Size, Tier, spinner, switch};
+use crate::ui::error::{Action, ActionKind, action_button, field_error};
+use crate::ui::rows::{
+    Cell, SettingsRow, TableRow, button_width, bytes_text, group, path_text, segmented,
+    segmented_width, table, value_width,
+};
+use crate::ui::state::{self, BlockSize, EmptyKind, Preview};
+use crate::ui::{console, ty};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pane {
     #[default]
     General,
     Agents,
-    Sources,
     Learning,
     Schedule,
     Instincts,
@@ -20,10 +25,9 @@ pub enum Pane {
 }
 
 impl Pane {
-    pub const ALL: [Pane; 7] = [
+    pub const ALL: [Pane; 6] = [
         Pane::General,
         Pane::Agents,
-        Pane::Sources,
         Pane::Learning,
         Pane::Schedule,
         Pane::Instincts,
@@ -34,7 +38,6 @@ impl Pane {
         match self {
             Pane::General => "General",
             Pane::Agents => "Agents",
-            Pane::Sources => "Memory sources",
             Pane::Learning => "Learning",
             Pane::Schedule => "Schedule",
             Pane::Instincts => "Instincts, chips and skills",
@@ -46,7 +49,6 @@ impl Pane {
         match self {
             Pane::General => "general",
             Pane::Agents => "agents",
-            Pane::Sources => "sources",
             Pane::Learning => "learning",
             Pane::Schedule => "schedule",
             Pane::Instincts => "instincts",
@@ -61,7 +63,7 @@ impl Pane {
 }
 
 pub fn screen(t: &Tokens, s: &State) -> El {
-    let content = crate::ui::state::view(
+    let content = state::view(
         t,
         "settings/content",
         &s.data,
@@ -70,7 +72,7 @@ pub fn screen(t: &Tokens, s: &State) -> El {
         |_| el(),
         crate::ui::error::failure_action(t, "settings/failure"),
         |d| {
-            crate::ui::state::part(
+            state::part(
                 t,
                 "settings/data",
                 &d.settings,
@@ -83,7 +85,7 @@ pub fn screen(t: &Tokens, s: &State) -> El {
         .key("settings")
         .w_full()
         .h_full()
-        .gap(space::GAP)
+        .gap(space::L)
         .child(list(t, s.pane))
         .child(
             console::panel(t)
@@ -91,7 +93,7 @@ pub fn screen(t: &Tokens, s: &State) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .min_h(0.0)
-                .gap(14.0)
+                .gap(space::L)
                 .child(console::panel_title(t, s.pane.label(), None, false))
                 .child(
                     col()
@@ -99,7 +101,7 @@ pub fn screen(t: &Tokens, s: &State) -> El {
                         .w_full()
                         .grow(1.0)
                         .min_h(0.0)
-                        .gap(10.0)
+                        .gap(space::COZY)
                         .scroll(ScrollSpec::default())
                         .child(content),
                 ),
@@ -115,26 +117,24 @@ fn list(t: &Tokens, chosen: Pane) -> El {
             .role("button")
             .label(p.label())
             .a11y_selected(selected)
-            .focusable(true)
             .hit()
             .w_full()
-            .h(36.0)
-            .px(12.0)
+            .h(space::TITLE_ROW)
+            .px(space::M)
             .center_y()
-            .hover_fill(t.raised.alpha(0.5))
-            .press_scale(0.99)
-            .focus_ring(2.0, 0.0, t.bright)
-            .on_press(move |s: &mut State| s.pane = target)
+            .hover_fill(t.raised)
             .child(
                 text(p.label().to_uppercase())
                     .font(ty::TITLE)
                     .color(if selected { t.text } else { t.muted })
                     .a11y_hidden(),
-            );
+            )
+            .on_press(move |s: &mut State| s.pane = target);
+        r = console::focusable(r, t);
         if selected {
             r = r
                 .fill(t.raised)
-                .border(1.0, t.edge_strong)
+                .border(space::HAIRLINE, t.edge_strong)
                 .child(console::leading_bar(t));
         }
         r
@@ -143,18 +143,39 @@ fn list(t: &Tokens, chosen: Pane) -> El {
         .key("settings/list")
         .role("list")
         .label("Settings sections")
-        .w(252.0)
+        .w(space::SETTINGS_LIST)
         .h_full()
-        .gap(4.0)
+        .gap(space::XS)
         .children(rows)
 }
 
 fn skeleton(t: &Tokens, show: bool) -> El {
     let kit = t.kit();
-    let bar = |w: f32| console::skeleton_bar(t, &kit, w, 14.0);
-    let mut c = col().key("settings/skeleton").gap(18.0);
+    let bar = |w: f32| console::skeleton_bar(t, &kit, w, space::BAR_H);
+    let mut c = col().key("settings/skeleton").w_full();
     if show {
-        c = c.child(bar(180.0)).child(bar(260.0)).child(bar(220.0));
+        c = c
+            .child(
+                row()
+                    .w_full()
+                    .h(space::ROW_COMPACT)
+                    .center_y()
+                    .child(bar(space::SKELETON_TITLE)),
+            )
+            .child(el().w_full().h(space::HAIRLINE).fill(t.edge));
+        for _ in 0..3 {
+            c = c.child(
+                row()
+                    .w_full()
+                    .h(space::ROW_REGULAR)
+                    .gap(space::L)
+                    .center_y()
+                    .border_sides([0.0, 0.0, 1.0, 0.0], t.edge)
+                    .child(bar(space::SKELETON_LABEL))
+                    .child(el().grow(1.0))
+                    .child(bar(space::SKELETON_VALUE)),
+            );
+        }
     }
     c
 }
@@ -162,231 +183,318 @@ fn skeleton(t: &Tokens, show: bool) -> El {
 fn pane(t: &Tokens, s: &State, d: &SettingsData) -> El {
     match s.pane {
         Pane::General => general(t, s),
-        Pane::Agents => agents(t, s, d),
-        Pane::Sources => sources(t, s, d),
-        Pane::Learning => learning(t, s, d),
+        Pane::Agents => agents(t, d),
+        Pane::Learning => learning(t, s),
         Pane::Schedule => schedule(t, s, d),
         Pane::Instincts => crate::instincts_view::pane(t, s, d),
         Pane::Advanced => advanced(t, s, d),
     }
 }
 
+fn page() -> El {
+    col().w_full().gap(space::XL)
+}
+
 fn general(t: &Tokens, s: &State) -> El {
-    let setup = Fix {
-        label: "Run Welcome again".to_owned(),
-        command: "cyber setup".to_owned(),
-    };
-    col()
-        .gap(10.0)
-        .child(line(
+    let labels = crate::prefs::Appearance::ALL.map(|a| a.label());
+    let options: Vec<(&str, bool)> = crate::prefs::Appearance::ALL
+        .iter()
+        .map(|a| (a.label(), *a == s.appearance))
+        .collect();
+    let appearance = segmented(
+        t,
+        "settings/appearance/choice",
+        "Appearance",
+        &options,
+        |s: &mut State, tx: &mut Tx, i: usize| {
+            s.set_appearance(crate::prefs::Appearance::ALL[i], tx)
+        },
+    );
+    let appearance = SettingsRow::new("settings/appearance", "Appearance")
+        .secondary("System follows your Mac.")
+        .control(appearance, segmented_width(&labels));
+    page()
+        .child(group(
             t,
-            "settings/appearance",
-            "Appearance",
-            Some("Follows the system"),
+            "settings/general/appearance",
+            "Display",
+            vec![appearance],
             None,
         ))
-        .child(line(
+        .child(group(
             t,
-            "settings/welcome",
-            "Run Welcome again",
-            Some("Walks through the first-run steps"),
-            Some(copy_button(t, s, "settings/welcome/copy", &setup, false)),
+            "settings/general/startup",
+            "Startup",
+            vec![login_row(t, s)],
+            None,
         ))
 }
 
-fn agents(t: &Tokens, s: &State, d: &SettingsData) -> El {
-    if d.agents.is_empty() {
-        return empty(
-            t,
-            s,
-            "settings/agents/empty",
-            "No agents found",
-            "Cyber adds its hook to each agent it finds.",
-            Some(Fix {
-                label: "Set Cyber up".to_owned(),
-                command: "cyber setup".to_owned(),
-            }),
+fn login_row(t: &Tokens, s: &State) -> SettingsRow {
+    let why = s.person.why_not_to("Changing Open at login");
+    let mut sw = switch(
+        t,
+        "settings/login/switch",
+        "Open at login",
+        &s.login.sw,
+        why.is_none(),
+        false,
+    );
+    if let Some(why) = &why {
+        sw = sw.help(why.clone());
+    } else if !s.login.sw.running() {
+        sw = sw.on_press(|s: &mut State| s.press_login());
+    }
+    let mut r = SettingsRow::new("settings/login", "Open at login")
+        .secondary(match s.login.status {
+            Some(crate::login::Status::NeedsApproval) => {
+                "Approve Cyber in System Settings, under Login Items."
+            }
+            _ => "Cyber opens when you log in to your Mac.",
+        })
+        .control(sw, space::SWITCH_COLUMN);
+    if let Some(sentence) = s.login.sw.error().map(|e| {
+        format!(
+            "Couldn't change Open at login: {}.",
+            crate::login::why_sentence(&e.detail)
+        )
+    }) {
+        r = r.below(
+            row()
+                .w_full()
+                .gap(space::M)
+                .center_y()
+                .child(
+                    field_error(t, "settings/login/error", &sentence)
+                        .grow(1.0)
+                        .min_w(0.0),
+                )
+                .child(
+                    Button::new(t, "settings/login/retry", "Try again", Tier::Quiet)
+                        .compact()
+                        .build()
+                        .on_press(|s: &mut State| s.press_login()),
+                ),
         );
     }
-    let rows = d
-        .agents
+    r
+}
+
+fn agents(t: &Tokens, d: &SettingsData) -> El {
+    let summary = summarize(&d.agents);
+    if summary.is_empty() {
+        let action = action_button(
+            t,
+            "settings/agents/setup",
+            &Action::of("Set up Cyber", ActionKind::SetUpCyber),
+            Tier::Secondary,
+        );
+        return state::block(
+            t,
+            "settings/agents",
+            EmptyKind::FirstUse,
+            Some(Preview::Rows(3)),
+            "Agents appear here",
+            Some("Cyber adds its hook to each agent it finds."),
+            action,
+            BlockSize::Full,
+        );
+    }
+    let rows = summary
         .iter()
         .enumerate()
-        .map(|(i, a)| agent_line(t, s, i, a));
-    col().gap(10.0).children(rows)
-}
-
-fn agent_line(t: &Tokens, s: &State, index: usize, a: &AgentRow) -> El {
-    let dot = match a.tone {
-        Tone::Ok => t.ok,
-        Tone::Warn => t.warn,
-        Tone::Bad => t.bad,
-    };
-    let place = a.folder.clone().unwrap_or_default();
-    let last = a
-        .last
-        .clone()
-        .unwrap_or_else(|| "Nothing delivered yet".to_owned());
-    let detail = if place.is_empty() {
-        format!("{} · {last}", a.state)
-    } else {
-        format!("{} · {place} · {last}", a.state)
-    };
-    let under = if place.is_empty() {
-        last
-    } else {
-        format!("{place} · {last}")
-    };
-    let key = format!("settings/agent/{index}");
-    let mut right = row()
-        .gap(10.0)
-        .center_y()
-        .child(console::pill(t, &a.state, Some(dot)));
-    if let Some(fix) = &a.fix {
-        right = right.child(copy_button(t, s, &format!("{key}/copy"), fix, false));
-    }
-    console::inset(t)
-        .key(key.clone())
-        .role("group")
-        .label(format!("{}: {detail}", a.name))
-        .w_full()
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .gap(12.0)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(2.0)
-                        .child(text(a.name.clone()).font(ty::LEAD).color(t.text).truncate())
-                        .child(text(under).font(ty::BODY).color(t.muted).truncate()),
+        .map(|(i, a)| agent_row(i, a))
+        .collect();
+    let mut out = page().child(
+        col()
+            .w_full()
+            .child(group(
+                t,
+                "settings/agents/count",
+                &agents_words(&summary, d.agents.len()),
+                Vec::new(),
+                None,
+            ))
+            .child(table(
+                t,
+                "settings/agents/table",
+                &["Agent", "Profiles", "Hook", "Last session"],
+                &[0.0, 110.0, 220.0, 130.0],
+                &[],
+                rows,
+            )),
+    );
+    if summary.iter().any(|a| a.fixable) {
+        out = out.child(
+            row().w_full().child(
+                action_button(
+                    t,
+                    "settings/agents/hooks",
+                    &Action::of("Set up hooks", ActionKind::SetUpHooks),
+                    Tier::Secondary,
                 )
-                .child(right),
-        )
-}
-
-fn sources(t: &Tokens, s: &State, d: &SettingsData) -> El {
-    if d.sources.is_empty() {
-        return empty(
-            t,
-            s,
-            "settings/sources/empty",
-            "No memory files found",
-            "Rules an agent keeps show here, to read or leave.",
-            None,
+                .unwrap_or_else(el),
+            ),
         );
     }
-    col()
-        .gap(10.0)
-        .children(d.sources.iter().map(|r| source_line(t, s, r)))
+    out
 }
 
-fn source_line(t: &Tokens, s: &State, r: &SourceRow) -> El {
-    let key = format!("settings/source/{}", r.id);
-    let dot = if r.on { t.ok } else { t.faint };
-    console::inset(t)
-        .key(key.clone())
-        .role("group")
-        .label(format!("{}: {}", r.name, r.state))
-        .w_full()
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .gap(12.0)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .child(text(r.name.clone()).font(ty::LEAD).color(t.text).truncate()),
-                )
-                .child(console::pill(t, &r.state, Some(dot)))
-                .child(copy_button(t, s, &format!("{key}/copy"), &r.fix, false)),
+fn agents_words(summary: &[AgentSummary], profiles: usize) -> String {
+    let n = summary.len();
+    let agents = format!("{n} agent{}", if n == 1 { "" } else { "s" });
+    if profiles == n {
+        agents
+    } else {
+        format!(
+            "{agents} in {profiles} profile{}",
+            if profiles == 1 { "" } else { "s" }
         )
+    }
 }
 
-fn learning(t: &Tokens, s: &State, d: &SettingsData) -> El {
-    let command = crate::home::auto_keep_command(d.auto_keep);
-    let switch =
-        power::auto_keep(t, d.auto_keep).on_press(copier("settings/auto-keep", command.clone()));
-    let hint = if copied(s, "settings/auto-keep") {
-        format!("Copied: {command}")
-    } else {
-        format!("To switch it, copy {command}")
-    };
-    let model = if d.model_command.is_empty() {
-        "Not set".to_owned()
-    } else {
-        d.model_command.clone()
-    };
-    col()
-        .gap(14.0)
-        .child(
-            row().w_full().center_y().gap(16.0).child(switch).child(
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .gap(2.0)
-                    .child(text("Automatic keeping").font(ty::LEAD).color(t.text))
-                    .child(
-                        text("Keep a rule that three sessions agree on, without asking")
-                            .font(ty::BODY)
-                            .color(t.muted),
-                    )
-                    .child(
-                        text(hint)
-                            .font(ty::MONO)
-                            .color(t.muted)
-                            .key("settings/auto-keep/hint"),
-                    ),
-            ),
-        )
-        .child(line(
-            t,
-            "settings/model",
-            "Model command",
-            Some(&model),
-            None,
-        ))
+fn agent_row(i: usize, a: &AgentSummary) -> TableRow {
+    TableRow::new(
+        format!("settings/agent/{i}"),
+        vec![
+            Cell::name(a.name.clone()),
+            Cell::plain(a.profiles_words()),
+            Cell::marked(a.hook.clone(), a.mark()),
+            Cell::plain(a.last_words()),
+        ],
+    )
+}
+
+pub(crate) fn input_box(t: &Tokens, width: f32, input: El) -> El {
+    row()
+        .w(width)
+        .h(space::CONTROL)
+        .px(space::M)
+        .center_y()
+        .fill(t.well)
+        .border(space::HAIRLINE, t.edge_strong)
+        .child(input.w_full())
+}
+
+fn model_input(t: &Tokens, f: &Field) -> El {
+    input_box(
+        t,
+        space::MODEL_FIELD,
+        text_input(&f.edit, ty::BODY)
+            .key("settings/model/input")
+            .label("Model command")
+            .color(t.text)
+            .placeholder("claude -p", t.faint)
+            .single_line()
+            .on_edit(|s: &mut State| &mut s.fields.model.edit)
+            .on_input_change(|s: &mut State, _| s.fields.model.error = None)
+            .on_submit(|s: &mut State, _: &mut Tx| {
+                s.commit_model();
+            })
+            .on_focus_change(|s: &mut State, focused: bool, _: &mut Tx| {
+                if !focused {
+                    s.commit_model();
+                }
+            }),
+    )
+}
+
+fn dream_input(t: &Tokens, f: &Field) -> El {
+    input_box(
+        t,
+        space::TIME_FIELD,
+        text_input(&f.edit, ty::NUMBER)
+            .key("settings/dream/input")
+            .label("Nightly run time")
+            .color(t.text)
+            .placeholder("02:00", t.faint)
+            .single_line()
+            .on_edit(|s: &mut State| &mut s.fields.dream.edit)
+            .on_input_change(|s: &mut State, _| s.fields.dream.error = None)
+            .on_submit(|s: &mut State, _: &mut Tx| {
+                s.commit_dream();
+            })
+            .on_focus_change(|s: &mut State, focused: bool, _: &mut Tx| {
+                if !focused {
+                    s.commit_dream();
+                }
+            }),
+    )
+}
+
+fn learning(t: &Tokens, s: &State) -> El {
+    let mut model = SettingsRow::new("settings/model", "Model command")
+        .secondary("The command the nightly run asks to read your sessions.")
+        .control(model_input(t, &s.fields.model), space::MODEL_FIELD);
+    if let Some(e) = &s.fields.model.error {
+        model = model.below(field_error(t, "settings/model/error", e));
+    }
+    page().child(group(
+        t,
+        "settings/learning/model",
+        "Model",
+        vec![model],
+        Some("Press Return to save."),
+    ))
 }
 
 fn schedule(t: &Tokens, s: &State, d: &SettingsData) -> El {
-    let run = Fix {
-        label: "Run dreaming now".to_owned(),
-        command: "cyber dream".to_owned(),
-    };
-    col()
-        .gap(10.0)
-        .child(line(
-            t,
-            "settings/nightly",
-            "Nightly time",
-            Some(&d.dream_at),
-            None,
-        ))
-        .child(line(
-            t,
-            "settings/ingest",
-            "Reads new sessions",
-            Some(&format!("Every {} minutes", d.ingest_minutes)),
-            None,
-        ))
-        .child(line(
-            t,
-            "settings/run-now",
-            "Run now",
-            Some("The nightly job, once, from a terminal"),
-            Some(copy_button(t, s, "settings/run-now/copy", &run, true)),
-        ))
-        .child(
-            text(
-                "To change the time: cyber config set dream_at HH:MM, then cyber schedule install",
-            )
-            .font(ty::MONO)
-            .color(t.muted),
-        )
+    let mut at = SettingsRow::new("settings/dream", "Runs at")
+        .secondary("The time each night, on a 24-hour clock.")
+        .control(dream_input(t, &s.fields.dream), space::TIME_FIELD);
+    if let Some(e) = &s.fields.dream.error {
+        at = at.below(field_error(t, "settings/dream/error", e));
+    } else if s.runner.is_running(crate::run::Job::ScheduleInstall) {
+        at = at.below(
+            row()
+                .key("settings/dream/updating")
+                .gap(space::S)
+                .center_y()
+                .child(spinner(t.muted, Size::Compact, false))
+                .child(
+                    text("Moving the nightly job to the new time.")
+                        .font(ty::BODY)
+                        .color(t.muted),
+                ),
+        );
+    } else if s.schedule.failed.is_some() {
+        at = at.below(
+            row()
+                .w_full()
+                .gap(space::M)
+                .center_y()
+                .child(
+                    field_error(t, "settings/dream/failed", SAVED_NOT_MOVED)
+                        .grow(1.0)
+                        .min_w(0.0),
+                )
+                .child(
+                    Button::new(t, "settings/dream/retry", "Try again", Tier::Quiet)
+                        .compact()
+                        .build()
+                        .on_press(|s: &mut State| s.install_schedule()),
+                ),
+        );
+    }
+    let running = s.runner.is_running(crate::run::Job::Dream);
+    let run = Button::new(t, "settings/run-now", "Run now", Tier::Secondary)
+        .running(running)
+        .build()
+        .on_press(|s: &mut State| {
+            s.start_dream();
+        });
+    let reads = SettingsRow::new("settings/ingest", "Reads new sessions")
+        .value(format!("Every {} minutes", d.ingest_minutes));
+    let now = SettingsRow::new("settings/run", "Run now")
+        .secondary("Runs the nightly run once, now.")
+        .control(run, button_width("Running", Size::Regular));
+    page().child(group(
+        t,
+        "settings/schedule/nightly",
+        "Nightly run",
+        vec![at, reads, now],
+        None,
+    ))
 }
 
 fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
@@ -396,130 +504,56 @@ fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
         Some((_, Some(n))) => bytes_text(n),
     };
     let free = d.free.map_or("Unknown".to_owned(), bytes_text);
-    let doctor = Fix {
-        label: "Copy diagnostics".to_owned(),
-        command: "cyber doctor --json".to_owned(),
-    };
-    let path = d.config_path.clone();
-    let open = console::button(t, "settings/open-config", "Open in editor").on_press(
-        move |s: &mut State, _: &mut Tx| {
-            if let Err(e) = rune::open_path(&path) {
-                s.problem = Some(format!("Can't open config.toml: {e}"));
-            }
-        },
-    );
-    let mut config = line(
-        t,
-        "settings/config",
-        "config.toml",
-        Some(&if d.config_exists {
-            format!("{}/config.toml", d.home)
-        } else {
-            "Not written yet".to_owned()
-        }),
-        d.config_exists.then_some(open),
-    );
-    if let Some(p) = &s.problem {
-        config = col().gap(6.0).child(config).child(
-            text(p.clone())
-                .font(ty::BODY)
-                .color(t.bad)
-                .key("settings/problem"),
-        );
-    }
-    col()
-        .gap(10.0)
-        .child(line(
+    let config_path = format!("{}/config.toml", d.home);
+    let config = if d.config_exists {
+        let open = action_button(
             t,
-            "settings/home",
+            "settings/open-config",
+            &Action::of("Open config", ActionKind::OpenConfig),
+            Tier::Quiet,
+        )
+        .unwrap_or_else(el);
+        let wide = value_width(&crate::ui::rows::middle_truncate(
+            &config_path,
+            crate::ui::rows::PATH_CHARS,
+        )) + space::S
+            + button_width("Open config", Size::Regular);
+        SettingsRow::new("settings/config", "Settings file").control(
+            row()
+                .gap(space::S)
+                .center_y()
+                .child(path_text(t, &config_path))
+                .child(open),
+            wide,
+        )
+    } else {
+        SettingsRow::new("settings/config", "Settings file").value("Not written yet")
+    };
+    let checks = Button::new(t, "settings/checks", "Run checks", Tier::Secondary)
+        .build()
+        .on_press(|s: &mut State| s.open_checks("settings/checks", false));
+    page()
+        .child(group(
+            t,
+            "settings/advanced/home",
             "Cyber's home",
-            Some(&d.home),
+            vec![
+                SettingsRow::new("settings/home", "Location").path(d.home.clone()),
+                SettingsRow::new("settings/size", "Size").value(size),
+                SettingsRow::new("settings/free", "Free space").value(free),
+                config,
+            ],
             None,
         ))
-        .child(line(t, "settings/size", "Size", Some(&size), None))
-        .child(line(t, "settings/free", "Free space", Some(&free), None))
-        .child(config)
-        .child(line(
+        .child(group(
             t,
-            "settings/diagnostics",
-            "Diagnostics",
-            Some("cyber doctor --json, with nothing secret in it"),
-            Some(copy_button(
-                t,
-                s,
-                "settings/diagnostics/copy",
-                &doctor,
-                false,
-            )),
+            "settings/advanced/checks",
+            "Checks",
+            vec![
+                SettingsRow::new("settings/diagnostics", "Run every check")
+                    .secondary("Shows what needs attention, and how to fix it.")
+                    .control(checks, button_width("Run checks", Size::Regular)),
+            ],
+            None,
         ))
-}
-
-pub(crate) fn copied(s: &State, key: &str) -> bool {
-    s.copied
-        .as_ref()
-        .is_some_and(|(k, at)| k == key && at.elapsed().as_secs_f64() < crate::home::COPIED_FOR)
-}
-
-pub(crate) fn line(
-    t: &Tokens,
-    key: &str,
-    title: &str,
-    detail: Option<&str>,
-    right: Option<El>,
-) -> El {
-    let mut left = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(2.0)
-        .child(text(title.to_owned()).font(ty::LEAD).color(t.text));
-    if let Some(d) = detail {
-        left = left.child(text(d.to_owned()).font(ty::BODY).color(t.muted));
-    }
-    let mut r = row()
-        .key(key.to_owned())
-        .role("group")
-        .label(match detail {
-            Some(d) => format!("{title}: {d}"),
-            None => title.to_owned(),
-        })
-        .w_full()
-        .center_y()
-        .gap(12.0)
-        .child(left);
-    if let Some(right) = right {
-        r = r.child(right);
-    }
-    r
-}
-
-pub(crate) fn empty(
-    t: &Tokens,
-    s: &State,
-    key: &str,
-    headline: &str,
-    sentence: &str,
-    fix: Option<Fix>,
-) -> El {
-    let bar = |w: f32| el().w(w).h(6.0).fill(t.skeleton);
-    let mut c = col()
-        .key(key.to_owned())
-        .w_full()
-        .py(24.0)
-        .center()
-        .gap(10.0)
-        .child(
-            el().w(220.0)
-                .h(52.0)
-                .border(1.0, t.edge)
-                .padding(12.0)
-                .gap(8.0)
-                .child(bar(120.0))
-                .child(bar(72.0)),
-        )
-        .child(text(headline.to_owned()).font(ty::LEAD).color(t.text))
-        .child(text(sentence.to_owned()).font(ty::BODY).color(t.muted));
-    if let Some(fix) = fix {
-        c = c.child(copy_button(t, s, &format!("{key}/copy"), &fix, true));
-    }
-    c
 }

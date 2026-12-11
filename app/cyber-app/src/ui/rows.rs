@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rune::{El, col, el, row, text};
+use rune::{El, Tx, col, el, row, text};
 
 use super::button::Size;
 use super::icons::{Icon, icon};
@@ -73,6 +73,7 @@ pub fn trailing_width(widths: &[f32]) -> f32 {
 pub enum Trailing {
     Nothing,
     Value(String),
+    Path(String),
     Control(El, f32),
 }
 
@@ -80,6 +81,9 @@ pub struct SettingsRow {
     pub key: String,
     pub label: String,
     pub secondary: Option<String>,
+    pub one_line: bool,
+    pub tip: Option<String>,
+    pub below: Option<El>,
     pub trailing: Trailing,
 }
 
@@ -89,8 +93,31 @@ impl SettingsRow {
             key: key.into(),
             label: label.into(),
             secondary: None,
+            one_line: false,
+            tip: None,
+            below: None,
             trailing: Trailing::Nothing,
         }
+    }
+
+    pub fn one_line(mut self) -> SettingsRow {
+        self.one_line = true;
+        self
+    }
+
+    pub fn tip(mut self, tip: impl Into<String>) -> SettingsRow {
+        self.tip = Some(tip.into());
+        self
+    }
+
+    pub fn below(mut self, below: El) -> SettingsRow {
+        self.below = Some(below);
+        self
+    }
+
+    pub fn path(mut self, v: impl Into<String>) -> SettingsRow {
+        self.trailing = Trailing::Path(v.into());
+        self
     }
 
     pub fn secondary(mut self, s: impl Into<String>) -> SettingsRow {
@@ -116,8 +143,9 @@ impl SettingsRow {
         }
     }
 
-    fn build(self, t: &Tokens, column: f32) -> El {
+    fn build(mut self, t: &Tokens, column: f32) -> El {
         let h = self.height();
+        let pad = if self.below.is_some() { space::S } else { 0.0 };
         let mut words = col().gap(space::XS).grow(1.0).min_w(0.0).child(
             text(self.label.clone())
                 .font(ty::ROW)
@@ -125,7 +153,15 @@ impl SettingsRow {
                 .truncate(),
         );
         if let Some(s) = &self.secondary {
-            words = words.child(text(s.clone()).font(ty::BODY).color(t.muted).wrap());
+            let line = text(s.clone()).font(ty::BODY).color(t.muted);
+            words = words.child(if self.one_line {
+                line.truncate().help_when_truncated(s.clone())
+            } else {
+                line.wrap()
+            });
+        }
+        if let Some(below) = self.below.take() {
+            words = words.child(below);
         }
         let trailing = match self.trailing {
             Trailing::Nothing => None,
@@ -135,21 +171,42 @@ impl SettingsRow {
                     .justify_end()
                     .child(text(v).font(ty::BODY).color(t.muted)),
             ),
+            Trailing::Path(p) => Some(
+                row()
+                    .w(column.max(0.0))
+                    .justify_end()
+                    .child(path_text(t, &p)),
+            ),
             Trailing::Control(c, _) => Some(row().w(column).justify_end().child(c)),
         };
         let mut r = row()
             .key(self.key)
             .w_full()
-            .h(h)
+            .min_h(h)
+            .py(pad)
             .gap(space::L)
             .center_y()
             .border_sides([0.0, 0.0, 1.0, 0.0], t.edge)
             .child(words);
+        if let Some(tip) = self.tip {
+            r = r.help(tip);
+        }
         if let Some(c) = trailing {
             r = r.child(c);
         }
         r
     }
+}
+
+pub fn value_width(shown: &str) -> f32 {
+    shown.chars().count() as f32 * 7.4
+}
+
+pub fn path_text(t: &Tokens, path: &str) -> El {
+    text(middle_truncate(path, PATH_CHARS))
+        .font(ty::MONO)
+        .color(t.muted)
+        .help(path.to_owned())
 }
 
 pub fn group(
@@ -164,7 +221,9 @@ pub fn group(
             .iter()
             .map(|r| match &r.trailing {
                 Trailing::Control(_, w) => *w,
-                _ => 0.0,
+                Trailing::Value(v) => value_width(v),
+                Trailing::Path(p) => value_width(&middle_truncate(p, PATH_CHARS)),
+                Trailing::Nothing => 0.0,
             })
             .collect::<Vec<_>>(),
     );
@@ -181,7 +240,7 @@ pub fn group(
                     .a11y_hidden(),
             ),
         )
-        .child(el().w_full().h(1.0).fill(t.edge).a11y_hidden());
+        .child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden());
     for r in rows {
         out = out.child(r.build(t, column));
     }
@@ -204,6 +263,7 @@ pub enum CellKind {
     Plain,
     Number,
     Path,
+    Chip,
 }
 
 impl CellKind {
@@ -216,35 +276,46 @@ impl CellKind {
 pub struct Cell {
     pub kind: CellKind,
     pub text: String,
+    pub mark: Option<Tone>,
+    pub letter: Option<char>,
 }
 
 impl Cell {
-    pub fn name(s: impl Into<String>) -> Cell {
+    fn of(kind: CellKind, text: String) -> Cell {
         Cell {
-            kind: CellKind::Name,
-            text: s.into(),
+            kind,
+            text,
+            mark: None,
+            letter: None,
         }
     }
+    pub fn name(s: impl Into<String>) -> Cell {
+        Cell::of(CellKind::Name, s.into())
+    }
     pub fn plain(s: impl Into<String>) -> Cell {
+        Cell::of(CellKind::Plain, s.into())
+    }
+    pub fn marked(s: impl Into<String>, mark: Option<Tone>) -> Cell {
         Cell {
-            kind: CellKind::Plain,
-            text: s.into(),
+            mark,
+            ..Cell::plain(s)
+        }
+    }
+    pub fn chip(name: impl Into<String>, letter: char, ring: Option<Tone>) -> Cell {
+        Cell {
+            mark: ring,
+            letter: Some(letter),
+            ..Cell::of(CellKind::Chip, name.into())
         }
     }
     pub fn number(s: impl Into<String>) -> Cell {
-        Cell {
-            kind: CellKind::Number,
-            text: s.into(),
-        }
+        Cell::of(CellKind::Number, s.into())
     }
     pub fn size(bytes: u64) -> Cell {
         Cell::number(bytes_text(bytes))
     }
     pub fn path(s: impl Into<String>) -> Cell {
-        Cell {
-            kind: CellKind::Path,
-            text: s.into(),
-        }
+        Cell::of(CellKind::Path, s.into())
     }
 }
 
@@ -287,6 +358,59 @@ impl TableRow {
     }
 }
 
+pub fn segmented_width(labels: &[&str]) -> f32 {
+    labels
+        .iter()
+        .map(|l| button_width(l, Size::Compact))
+        .sum::<f32>()
+        + space::XS * labels.len().saturating_sub(1) as f32
+}
+
+pub fn segmented<S: 'static>(
+    t: &Tokens,
+    key: &str,
+    label: &str,
+    options: &[(&str, bool)],
+    pick: impl Fn(&mut S, &mut Tx, usize) + Clone + 'static,
+) -> El {
+    let mut out = row()
+        .key(key.to_owned())
+        .role("radio-group")
+        .label(label.to_owned())
+        .gap(space::XS)
+        .center_y();
+    for (i, (name, selected)) in options.iter().enumerate() {
+        let pick = pick.clone();
+        let mut one = row()
+            .key(format!("{key}/{}", name.to_lowercase()))
+            .role("radio-button")
+            .label((*name).to_owned())
+            .a11y_selected(*selected)
+            .focusable(true)
+            .hit()
+            .h(space::CONTROL_COMPACT)
+            .px(space::CONTROL_COMPACT_PX)
+            .center()
+            .border(
+                space::HAIRLINE,
+                if *selected { t.text } else { t.edge_strong },
+            )
+            .hover_fill(t.raised)
+            .child(
+                text(name.to_uppercase())
+                    .font(ty::TITLE)
+                    .color(if *selected { t.text } else { t.muted })
+                    .a11y_hidden(),
+            )
+            .on_press(move |s: &mut S, tx: &mut Tx| pick(s, tx, i));
+        if *selected {
+            one = one.fill(t.raised);
+        }
+        out = out.child(super::console::focusable(one, t));
+    }
+    out
+}
+
 pub fn has_header(columns: usize) -> bool {
     columns >= 3
 }
@@ -310,6 +434,7 @@ pub fn table(
         }
     };
     let mut out = col().key(key.to_owned()).w_full();
+    let any_press = rows.iter().any(|r| r.on_press.is_some());
     if has_header(headers.len()) {
         let mut h = row()
             .w_full()
@@ -328,10 +453,19 @@ pub fn table(
                 cell_box(i, kind).child(text(name.to_uppercase()).font(ty::TITLE).color(t.muted)),
             );
         }
+        if any_press {
+            h = h.child(el().w(space::CHEVRON).a11y_hidden());
+        }
         out = out.child(h);
     }
     for r in rows {
         let pressable = r.on_press.is_some();
+        let words = r
+            .cells
+            .iter()
+            .map(|c| c.text.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
         let mut line = row()
             .key(r.key.clone())
             .w_full()
@@ -344,10 +478,27 @@ pub fn table(
         for (i, c) in r.cells.iter().enumerate() {
             let content = match c.kind {
                 CellKind::Name => text(c.text.clone()).font(ty::ROW).color(t.text).truncate(),
-                CellKind::Plain => text(c.text.clone())
-                    .font(ty::BODY)
-                    .color(t.muted)
-                    .truncate(),
+                CellKind::Plain => {
+                    let words = text(c.text.clone())
+                        .font(ty::BODY)
+                        .color(t.muted)
+                        .truncate();
+                    match c.mark {
+                        Some(tone) => row()
+                            .gap(space::S)
+                            .center_y()
+                            .min_w(0.0)
+                            .child(state::dot(t, tone))
+                            .child(words),
+                        None => words,
+                    }
+                }
+                CellKind::Chip => row()
+                    .gap(space::M)
+                    .center_y()
+                    .min_w(0.0)
+                    .child(chip_token(t, &c.text, c.letter.unwrap_or('?'), c.mark))
+                    .child(text(c.text.clone()).font(ty::ROW).color(t.text).truncate()),
                 CellKind::Number => text(c.text.clone()).font(ty::NUMBER).color(t.muted),
                 CellKind::Path => text(middle_truncate(&c.text, PATH_CHARS))
                     .font(ty::MONO)
@@ -364,13 +515,18 @@ pub fn table(
             line = line.child(acts.group_opacity(0.0, 1.0));
         }
         if pressable {
-            line = line.child(icon(Icon::Chevron, t.muted, 14.0));
+            line = line.child(icon(Icon::Chevron, t.muted, space::CHEVRON));
+        } else if any_press {
+            line = line.child(el().w(space::CHEVRON).a11y_hidden());
         }
         if r.selected {
             line = line.child(super::console::leading_bar(t));
         }
         if let Some(f) = r.on_press {
-            line = super::console::focusable(line.hit(), t).on_press(move |s: &mut State| f(s));
+            line = super::console::focusable(line.hit(), t)
+                .role("button")
+                .label(words)
+                .on_press(move |s: &mut State| f(s));
         }
         out = out.child(line);
     }

@@ -1,108 +1,85 @@
-use cyber_app::data::{Fix, HomeData, Inputs, Tone};
-use cyber_app::settings::{AgentRow, SettingsData, SourceRow};
+#![allow(clippy::disallowed_methods)]
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use cyber_app::loadout_edit::Person;
+use cyber_app::login::{self, LoginItem, Status};
+use cyber_app::prefs::{self, Appearance, Preferences};
+use cyber_app::settings_edit::{CLOCK_SENTENCE, Mac, SAVED_NOT_MOVED};
 use cyber_app::settings_view::Pane;
 use cyber_app::shell::Section;
 use cyber_app::{State, view};
-use cyber_core::config::Config;
-use cyber_core::coverage::{self, Measure};
 use cyber_core::hooks::AgentDirs;
 use rune::{Env, Runtime};
 use serde_json::Value;
-use std::path::{Path, PathBuf};
-use time::Duration;
-use time::macros::datetime;
 
-fn home_data(settings: SettingsData) -> HomeData {
-    let Measure::NotMeasured { coverage, .. } = coverage::measure(
-        &Config::defaults_in(Path::new("/nonexistent-cyber-home")),
-        None,
-        &AgentDirs::default(),
-        Duration::days(14),
-        datetime!(2026-12-09 12:00 UTC),
-    ) else {
-        panic!("a home that is not there measures nothing");
-    };
-    let mut d = HomeData::of(
-        Inputs::new(
-            datetime!(2026-12-09 12:00 UTC),
-            &coverage,
-            cyber_app::data::no_scopes(),
-        )
-        .build(),
-    );
-    d.settings = Ok(settings);
-    d
+struct World {
+    _tmp: tempfile::TempDir,
+    user: PathBuf,
+    home: PathBuf,
 }
 
-fn filled() -> SettingsData {
-    SettingsData {
-        agents: vec![
-            AgentRow {
-                name: "Claude Code, work".into(),
-                folder: Some("~/.claude-work".into()),
-                state: "Hook installed".into(),
-                tone: Tone::Ok,
-                last: Some("Last delivered 9 Dec".into()),
-                fix: None,
-            },
-            AgentRow {
-                name: "Codex".into(),
-                folder: None,
-                state: "No hook".into(),
-                tone: Tone::Warn,
-                last: None,
-                fix: Some(Fix {
-                    label: "Install hook for Codex".into(),
-                    command: "cyber hooks install --agent codex".into(),
-                }),
-            },
-        ],
-        sources: vec![SourceRow {
-            id: "codex:AGENTS.md".into(),
-            name: "Codex: AGENTS.md".into(),
-            on: false,
-            state: "Not asked".into(),
-            fix: Fix {
-                label: "Turn on Codex: AGENTS.md".into(),
-                command: "cyber lessons sources --on codex:AGENTS.md".into(),
-            },
-        }],
-        auto_keep: false,
-        model_command: "claude -p".into(),
-        dream_at: "03:30".into(),
-        ingest_minutes: 15,
-        home: "~/.cyber".into(),
-        config_path: PathBuf::from("/nonexistent-cyber-home/config.toml"),
-        config_exists: true,
-        free: Some(52_000_000_000),
-        instincts: Default::default(),
+impl World {
+    fn config(&self) -> String {
+        fs::read_to_string(self.home.join("config.toml")).unwrap()
+    }
+
+    fn cyber(&self, body: &str) {
+        let bin = self.user.join(".local/bin/cyber");
+        fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        fs::write(&bin, body).unwrap();
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn installs(&self) -> String {
+        fs::read_to_string(self.user.join("installs")).unwrap_or_default()
     }
 }
 
-fn runtime(settings: Option<SettingsData>, pane: Pane, dark: bool) -> Runtime<State> {
-    runtime_sized(settings, pane, dark, Some(Some(12_345_678)))
+fn world() -> World {
+    let tmp = tempfile::tempdir().unwrap();
+    let user = tmp.path().join("user");
+    let home = tmp.path().join("home");
+    fs::create_dir_all(&user).unwrap();
+    fs::create_dir_all(home.join("chips")).unwrap();
+    fs::write(
+        home.join("config.toml"),
+        "model_command = [\"claude\", \"-p\"]\ndream_at = \"03:30\"\n",
+    )
+    .unwrap();
+    World {
+        _tmp: tmp,
+        user,
+        home,
+    }
 }
 
-fn runtime_sized(
-    settings: Option<SettingsData>,
-    pane: Pane,
-    dark: bool,
-    size: Option<Option<u64>>,
-) -> Runtime<State> {
-    let (data, paused) = waiting(settings, home_data);
-    let state = State {
+fn state(w: &World, pane: Pane, person: Person) -> State {
+    let mut s = State {
         section: Section::Settings,
         pane,
-        data,
-        paused,
-        skeleton: paused,
-        size: size.map(|n| (std::time::Instant::now(), n)),
-        home: "/nonexistent-cyber-home".into(),
-        dirs: AgentDirs::default(),
+        home: w.home.clone(),
+        dirs: AgentDirs {
+            user_home: Some(w.user.clone()),
+            claude_config_dir: None,
+            codex_home: Some(w.user.join(".codex")),
+        },
+        person,
         ..State::default()
     };
+    s.use_mac(Mac::fake());
+    s.load_now();
+    s.sync_fields();
+    s
+}
+
+fn runtime(s: State, dark: bool) -> Runtime<State> {
     let mut rt = Runtime::new(
-        state,
+        s,
         view,
         (1100.0, 720.0),
         Env {
@@ -114,19 +91,32 @@ fn runtime_sized(
     rt
 }
 
-fn waiting<T>(
-    d: Option<T>,
-    f: impl Fn(T) -> HomeData,
-) -> (cyber_app::ui::state::Loadable<HomeData>, bool) {
-    match d {
-        Some(d) => (cyber_app::ui::state::Loadable::Ready(f(d)), false),
-        None => (
-            cyber_app::ui::state::Loadable::Loading {
-                since: std::time::Instant::now() - std::time::Duration::from_secs(1),
-            },
-            true,
-        ),
+fn frame(rt: &mut Runtime<State>) {
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+}
+
+fn click(rt: &mut Runtime<State>, key: &str) {
+    rt.click(key);
+    frame(rt);
+}
+
+fn wait_for(rt: &mut Runtime<State>, what: &str, mut landed: impl FnMut(&mut State) -> bool) {
+    let until = Instant::now() + Duration::from_secs(10);
+    while !landed(&mut rt.state) {
+        assert!(Instant::now() < until, "{what} never landed");
+        std::thread::sleep(Duration::from_millis(10));
     }
+    frame(rt);
+}
+
+fn type_into(rt: &mut Runtime<State>, field: &str, text: &str) {
+    let edit = match field {
+        "model" => &mut rt.state.fields.model.edit,
+        _ => &mut rt.state.fields.dream.edit,
+    };
+    *edit = rune::TextEdit::new(text.to_owned());
+    frame(rt);
 }
 
 fn nodes(tree: &Value) -> Vec<&Value> {
@@ -149,165 +139,52 @@ fn has_name(tree: &Value, name: &str) -> bool {
     nodes(tree).iter().any(|n| n["name"] == name)
 }
 
+fn checked(tree: &Value, role: &str, name: &str) -> bool {
+    named(tree, role, name).is_some_and(|n| {
+        n["states"]
+            .as_array()
+            .is_some_and(|s| s.iter().any(|v| v == "checked" || v == "selected"))
+    })
+}
+
+fn present(w: &World, pane: Pane) -> Runtime<State> {
+    runtime(state(w, pane, Person::present()), true)
+}
+
 #[test]
 fn the_list_names_every_section_and_marks_the_one_on_show() {
-    let tree = runtime(Some(filled()), Pane::General, true).accessibility_json();
+    let w = world();
+    let tree = present(&w, Pane::General).accessibility_json();
     for p in Pane::ALL {
         let n =
             named(&tree, "button", p.label()).unwrap_or_else(|| panic!("no {} button", p.label()));
         let selected = n["states"]
             .as_array()
             .is_some_and(|s| s.iter().any(|v| v == "selected"));
-        assert_eq!(selected, p == Pane::General, "{}: {n}", p.label());
+        assert_eq!(selected, p == Pane::General, "{}", p.label());
     }
-    assert!(named(&tree, "heading", "General").is_some());
-    assert!(
-        !nodes(&tree).iter().any(|n| n["name"] == "Backup"),
-        "cyber has no backup, so Settings has no Backup section"
-    );
+    assert!(!has_name(&tree, "Memory sources"), "sources are hidden");
+    assert!(!has_name(&tree, "Backup"));
 }
 
 #[test]
 fn pressing_a_section_shows_it() {
-    let mut rt = runtime(Some(filled()), Pane::General, true);
-    rt.click("settings/section/agents");
-    rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.pane, Pane::Agents);
-    let tree = rt.accessibility_json();
-    assert!(named(&tree, "heading", "Agents").is_some());
-    assert!(has_name(
-        &tree,
-        "Claude Code, work: Hook installed · ~/.claude-work · Last delivered 9 Dec"
-    ));
-    assert!(has_name(&tree, "Codex: No hook · Nothing delivered yet"));
-}
-
-#[test]
-fn a_missing_hook_offers_the_command_that_installs_it_and_copies_it() {
-    let mut rt = runtime(Some(filled()), Pane::Agents, false);
-    let tree = rt.accessibility_json();
-    assert!(
-        named(&tree, "button", "Copy: Install hook for Codex").is_some(),
-        "the Codex row has the button"
-    );
-    assert!(
-        !has_name(&tree, "Copy: Install hook for Claude Code, work"),
-        "an installed hook has none"
-    );
-    rt.click("settings/agent/1/copy");
-    rt.frame(1.0 / 60.0);
-    assert_eq!(
-        rt.state.copied.as_ref().map(|c| c.0.as_str()),
-        Some("settings/agent/1/copy")
-    );
-    assert!(
-        named(
-            &rt.accessibility_json(),
-            "button",
-            "Copied: Install hook for Codex"
-        )
-        .is_some()
-    );
-}
-
-#[test]
-fn memory_sources_say_their_state_and_copy_the_command_that_turns_them_on() {
-    let rt = runtime(Some(filled()), Pane::Sources, true);
-    let tree = rt.accessibility_json();
-    assert!(has_name(&tree, "Codex: AGENTS.md: Not asked"));
-    assert!(named(&tree, "button", "Copy: Turn on Codex: AGENTS.md").is_some());
-}
-
-#[test]
-fn a_source_button_copies_the_lessons_sources_command() {
-    let mut rt = runtime(Some(filled()), Pane::Sources, true);
-    let clipboard = rune::clipboard::memory();
-    rt.use_clipboard(&clipboard);
-    rt.click("settings/source/codex:AGENTS.md/copy");
-    rt.frame(1.0 / 60.0);
-    assert_eq!(
-        clipboard.text().as_deref().map(String::as_str),
-        Some("cyber lessons sources --on codex:AGENTS.md")
-    );
-}
-
-#[test]
-fn learning_shows_auto_keep_as_it_is_and_the_model_command() {
-    let mut rt = runtime(Some(filled()), Pane::Learning, true);
-    let tree = rt.accessibility_json();
-    let sw = named(&tree, "switch", "Automatic keeping").expect("a named switch");
-    assert!(
-        !sw["states"]
-            .as_array()
-            .is_some_and(|s| s.iter().any(|v| v == "checked")),
-        "it reads off: {sw}"
-    );
-    assert!(has_name(&tree, "Model command: claude -p"));
-    rt.click("auto-keep");
-    rt.frame(1.0 / 60.0);
-    assert_eq!(
-        rt.state.copied.as_ref().map(|c| c.0.as_str()),
-        Some("settings/auto-keep"),
-        "the switch copies the command, it does not write"
-    );
-}
-
-#[test]
-fn schedule_reads_the_time_and_run_now_copies_the_dream_command() {
-    let mut rt = runtime(Some(filled()), Pane::Schedule, false);
-    let tree = rt.accessibility_json();
-    assert!(has_name(&tree, "Nightly time: 03:30"));
-    assert!(has_name(&tree, "Reads new sessions: Every 15 minutes"));
-    rt.click("settings/run-now/copy");
-    rt.frame(1.0 / 60.0);
-    assert!(rt.state.copied.is_some());
-}
-
-#[test]
-fn advanced_reads_the_home_and_copies_diagnostics() {
-    let rt = runtime(Some(filled()), Pane::Advanced, true);
-    let tree = rt.accessibility_json();
-    assert!(has_name(&tree, "Cyber's home: ~/.cyber"));
-    assert!(has_name(&tree, "Size: 12 MB"));
-    assert!(has_name(&tree, "Free space: 52 GB"));
-    assert!(has_name(&tree, "config.toml: ~/.cyber/config.toml"));
-    assert!(named(&rt.accessibility_json(), "button", "Open in editor").is_some());
-    assert!(named(&tree, "button", "Copy: Copy diagnostics").is_some());
-}
-
-#[test]
-fn a_home_with_no_agents_or_sources_keeps_the_frame_and_says_what_will_fill_it() {
-    let mut rt = runtime(Some(SettingsData::default()), Pane::Agents, true);
-    assert!(rt.find("settings/agents/empty").is_some());
-    let tree = rt.accessibility_json();
-    assert!(
-        named(&tree, "heading", "Agents").is_some(),
-        "the frame stays"
-    );
-    assert!(named(&tree, "button", "Copy: Set Cyber up").is_some());
-    rt.click("settings/section/sources");
-    rt.frame(1.0 / 60.0);
-    assert!(rt.find("settings/sources/empty").is_some());
-}
-
-#[test]
-fn before_the_first_read_the_panes_show_no_numbers() {
-    let rt = runtime(None, Pane::Agents, true);
-    assert!(rt.find("settings/skeleton").is_some());
-    assert!(
-        rt.find("settings/agents/empty").is_none(),
-        "loading is not empty"
-    );
+    let w = world();
+    let mut rt = present(&w, Pane::General);
+    click(&mut rt, "settings/section/learning");
+    assert_eq!(rt.state.pane, Pane::Learning);
+    assert!(named(&rt.accessibility_json(), "heading", "Learning").is_some());
 }
 
 #[test]
 fn every_control_in_every_pane_has_a_name() {
+    let w = world();
     for pane in Pane::ALL {
         for dark in [true, false] {
-            let tree = runtime(Some(filled()), pane, dark).accessibility_json();
+            let tree = runtime(state(&w, pane, Person::present()), dark).accessibility_json();
             for n in nodes(&tree) {
                 let role = n["role"].as_str().unwrap_or("");
-                if ["button", "switch", "radio-button", "link"].contains(&role) {
+                if ["button", "switch", "link", "text-input"].contains(&role) {
                     assert!(
                         !n["name"].as_str().unwrap_or("").is_empty(),
                         "a {role} has no name in {pane:?}: {n}"
@@ -319,52 +196,357 @@ fn every_control_in_every_pane_has_a_name() {
 }
 
 #[test]
-fn a_size_not_yet_measured_says_so_and_a_huge_home_says_more_than_the_walk_looks_at() {
-    let rt = runtime_sized(Some(filled()), Pane::Advanced, true, None);
-    assert!(has_name(
-        &rt.accessibility_json(),
-        "Size: Measuring\u{2026}"
-    ));
-    let rt = runtime_sized(Some(filled()), Pane::Advanced, true, Some(None));
-    assert!(has_name(
-        &rt.accessibility_json(),
-        "Size: More than 200,000 files"
-    ));
-}
-
-#[test]
-fn the_chosen_section_has_the_bar_on_its_leading_edge_and_the_others_have_none() {
-    let mut rt = runtime(Some(filled()), Pane::General, true);
-    assert!(rt.find("settings/section/general/selected-bar").is_some());
-    for p in Pane::ALL.into_iter().filter(|p| *p != Pane::General) {
-        let key = format!("settings/section/{}/selected-bar", p.label().to_lowercase());
-        assert!(rt.find(&key).is_none(), "{key}");
-    }
-    rt.click("settings/section/agents");
-    rt.frame(1.0 / 60.0);
-    assert!(rt.find("settings/section/agents/selected-bar").is_some());
-    assert!(rt.find("settings/section/general/selected-bar").is_none());
-}
-
-#[test]
-fn the_section_list_reads_in_capitals_and_is_named_in_sentence_case() {
-    let tree = runtime(Some(filled()), Pane::General, true).accessibility_json();
-    assert!(named(&tree, "button", "Instincts, chips and skills").is_some());
-    assert!(!has_name(&tree, "INSTINCTS, CHIPS AND SKILLS"));
-}
-
-#[test]
-fn an_agent_row_keeps_its_state_words_and_shows_its_tone_as_a_dot() {
-    let rt = runtime(Some(filled()), Pane::Agents, true);
+fn appearance_is_three_choices_applied_at_once_and_kept() {
+    let w = world();
+    let memory = Arc::new(prefs::Memory::default());
+    let mut s = state(&w, Pane::General, Person::present());
+    s.use_mac(Mac {
+        prefs: memory.clone(),
+        login: Arc::new(login::Memory::new(Status::Off)),
+    });
+    let mut rt = runtime(s, false);
     let tree = rt.accessibility_json();
+    for a in Appearance::ALL {
+        assert!(named(&tree, "button", a.label()).is_some(), "{}", a.label());
+    }
+    assert!(checked(&tree, "button", "System"));
+    click(&mut rt, "settings/appearance/choice/dark");
+    assert_eq!(rt.state.appearance, Appearance::Dark);
+    assert_eq!(memory.appearance(), Appearance::Dark, "kept");
+    assert!(checked(&rt.accessibility_json(), "button", "Dark"));
+    click(&mut rt, "settings/appearance/choice/system");
+    assert_eq!(memory.appearance(), Appearance::System);
+}
+
+#[test]
+fn appearance_words_parse_and_choose_the_dark_theme() {
+    assert!(Appearance::Dark.dark(false));
+    assert!(!Appearance::Light.dark(true));
+    assert!(Appearance::System.dark(true) && !Appearance::System.dark(false));
+    for a in Appearance::ALL {
+        assert_eq!(Appearance::parse(a.word()), a);
+    }
+    assert_eq!(Appearance::parse("neon"), Appearance::System);
+}
+
+fn with_login(w: &World, item: Arc<login::Memory>) -> Runtime<State> {
+    let mut s = state(w, Pane::General, Person::present());
+    s.use_mac(Mac {
+        prefs: Arc::new(prefs::Memory::default()),
+        login: item,
+    });
+    runtime(s, true)
+}
+
+const LOGIN: &str = "Open at login";
+
+#[test]
+fn open_at_login_reads_the_service_and_the_knob_moves_at_once_and_runs_until_the_write_lands() {
+    let w = world();
+    let item = Arc::new(login::Memory::new(Status::Off).slow(Duration::from_millis(150)));
+    let mut rt = with_login(&w, item.clone());
+    assert!(!checked(&rt.accessibility_json(), "switch", LOGIN));
+    click(&mut rt, "settings/login/switch");
+    assert!(
+        checked(&rt.accessibility_json(), "switch", LOGIN),
+        "at once"
+    );
+    assert!(rt.state.login.sw.running(), "shows running until it lands");
+    wait_for(&mut rt, "the login write", |s| s.land_login());
+    assert!(!rt.state.login.sw.running());
+    assert!(checked(&rt.accessibility_json(), "switch", LOGIN));
+    assert_eq!(item.status(), Status::On);
+}
+
+#[test]
+fn a_refused_login_write_puts_the_knob_back_says_why_and_try_again_works() {
+    let w = world();
+    let item = Arc::new(login::Memory::new(Status::Off).refusing("Not allowed"));
+    let mut rt = with_login(&w, item.clone());
+    click(&mut rt, "settings/login/switch");
+    wait_for(&mut rt, "the failed write", |s| s.land_login());
+    let tree = rt.accessibility_json();
+    assert!(!checked(&tree, "switch", LOGIN), "the knob went back");
+    let said = named(
+        &tree,
+        "alert",
+        "Couldn't change Open at login: Not allowed.",
+    );
+    assert!(
+        said.is_some(),
+        "one sentence: {:?}",
+        rt.find("settings/login/error")
+    );
+    assert!(named(&tree, "button", "Try again").is_some());
+    item.allow();
+    click(&mut rt, "settings/login/retry");
+    wait_for(&mut rt, "the retry", |s| s.land_login());
+    let tree = rt.accessibility_json();
+    assert!(checked(&tree, "switch", LOGIN));
     assert!(
         named(
             &tree,
-            "group",
-            "Claude Code, work: Hook installed · ~/.claude-work · Last delivered 9 Dec"
+            "alert",
+            "Couldn't change Open at login: Not allowed."
         )
-        .is_some()
+        .is_none()
     );
-    assert!(has_name(&tree, "Hook installed"));
+}
+
+#[test]
+fn login_needing_approval_says_where_to_give_it() {
+    let w = world();
+    let rt = with_login(&w, Arc::new(login::Memory::new(Status::NeedsApproval)));
+    assert!(has_name(
+        &rt.accessibility_json(),
+        "Approve Cyber in System Settings, under Login Items."
+    ));
+}
+
+#[test]
+fn under_an_agent_the_login_switch_is_off_limits_and_writes_nothing() {
+    let w = world();
+    let item = Arc::new(login::Memory::new(Status::Off));
+    let mut s = state(
+        &w,
+        Pane::General,
+        Person {
+            agent: Some(("CLAUDECODE", "Claude Code")),
+            headless: false,
+        },
+    );
+    s.use_mac(Mac {
+        prefs: Arc::new(prefs::Memory::default()),
+        login: item.clone(),
+    });
+    let mut rt = runtime(s, true);
+    click(&mut rt, "settings/login/switch");
+    assert!(!rt.state.login.sw.running());
+    assert_eq!(item.status(), Status::Off);
+}
+
+#[test]
+fn agents_are_one_table_and_setup_is_offered_while_a_hook_is_missing() {
+    let w = world();
+    fs::create_dir_all(w.user.join(".claude")).unwrap();
+    fs::create_dir_all(w.user.join(".codex")).unwrap();
+    let rt = present(&w, Pane::Agents);
+    let tree = rt.accessibility_json();
+    for column in ["AGENT", "PROFILES", "HOOK", "LAST SESSION"] {
+        assert!(has_name(&tree, column), "no column {column}");
+    }
+    assert!(has_name(&tree, "2 agents"));
+    assert!(has_name(&tree, "Claude Code") && has_name(&tree, "Codex"));
     assert!(has_name(&tree, "No hook"));
+    assert!(rt.find("settings/agents/table").is_some());
+    assert!(named(&tree, "button", "Set up hooks").is_some());
+}
+
+#[test]
+fn only_a_missing_or_failing_hook_gets_a_mark_and_a_fine_one_gets_none() {
+    use cyber_app::data::Tone;
+    use cyber_app::settings::{AgentRow, summarize};
+    let row = |agent: &str, profile: Option<&str>, tone| AgentRow {
+        agent: agent.into(),
+        profile: profile.map(Into::into),
+        name: agent.into(),
+        folder: None,
+        state: String::new(),
+        tone,
+        last_at: None,
+        fix: None,
+    };
+    let rows = [
+        row("Claude Code", None, Tone::Ok),
+        row("Codex", None, Tone::Warn),
+        row("OpenCode", None, Tone::Bad),
+        row("Gemini", Some("work"), Tone::Ok),
+        row("Gemini", Some("home"), Tone::Warn),
+    ];
+    let summary = summarize(&rows);
+    let marks: Vec<_> = summary
+        .iter()
+        .map(|a| (a.name.as_str(), a.mark()))
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            ("Claude Code", None),
+            ("Codex", Some(Tone::Warn)),
+            ("OpenCode", Some(Tone::Bad)),
+            ("Gemini", Some(Tone::Warn)),
+        ]
+    );
+    assert_eq!(summary[3].profiles_words(), "2 profiles");
+    assert_eq!(summary[0].last_words(), "None yet");
+}
+
+#[test]
+fn a_home_with_no_agents_keeps_the_frame_and_says_what_will_fill_it() {
+    let w = world();
+    let rt = present(&w, Pane::Agents);
+    let tree = rt.accessibility_json();
+    assert!(
+        named(&tree, "heading", "Agents").is_some(),
+        "the frame stays"
+    );
+    assert!(has_name(
+        &tree,
+        "Agents appear here. Cyber adds its hook to each agent it finds."
+    ));
+    assert!(!has_name(&tree, "AGENT"), "no table over nothing");
+}
+
+#[test]
+fn the_model_field_saves_on_return_and_a_refused_value_is_a_field_error() {
+    let w = world();
+    let mut rt = present(&w, Pane::Learning);
+    assert!(rt.find("settings/model/input").is_some());
+    assert_eq!(rt.state.fields.model.edit.text, "claude -p");
+    assert!(
+        !has_name(&rt.accessibility_json(), "Automatic keeping"),
+        "auto-keep is hidden"
+    );
+    type_into(&mut rt, "model", "codex exec");
+    assert!(rt.state.commit_model());
+    assert!(w.config().contains("\"codex\""), "{}", w.config());
+    assert!(w.config().contains("\"exec\""), "{}", w.config());
+    assert!(rt.state.fields.model.error.is_none());
+    type_into(&mut rt, "model", "   ");
+    assert!(!rt.state.commit_model());
+    frame(&mut rt);
+    assert!(rt.find("settings/model/error").is_some());
+    assert!(
+        w.config().contains("\"codex\""),
+        "a refused value writes nothing"
+    );
+}
+
+#[test]
+fn leaving_the_model_field_unchanged_writes_nothing() {
+    let w = world();
+    let before = w.config();
+    let mut rt = present(&w, Pane::Learning);
+    assert!(!rt.state.commit_model());
+    assert_eq!(w.config(), before);
+}
+
+#[test]
+fn a_person_is_needed_to_change_the_model() {
+    let w = world();
+    let before = w.config();
+    let s = state(&w, Pane::Learning, Person::present());
+    let mut rt = runtime(
+        State {
+            person: Person {
+                agent: None,
+                headless: true,
+            },
+            ..s
+        },
+        true,
+    );
+    type_into(&mut rt, "model", "other -p");
+    assert!(!rt.state.commit_model());
+    assert_eq!(w.config(), before);
+    assert!(rt.state.fields.model.error.is_some());
+}
+
+#[test]
+fn only_a_24_hour_time_is_accepted() {
+    use cyber_app::settings_edit::clock_valid;
+    for ok in ["00:00", "02:00", "23:59"] {
+        assert!(clock_valid(ok), "{ok}");
+    }
+    for bad in [
+        "", "2:00", "24:00", "12:60", "12-00", "1200", "ab:cd", "02:0", "02:000", "+2:00",
+    ] {
+        assert!(!clock_valid(bad), "{bad}");
+    }
+}
+
+#[test]
+fn a_bad_time_is_a_field_error_and_writes_nothing() {
+    let w = world();
+    let before = w.config();
+    w.cyber("#!/bin/sh\necho x >> \"$(dirname \"$0\")/../../installs\"\n");
+    let mut rt = present(&w, Pane::Schedule);
+    type_into(&mut rt, "dream", "25:00");
+    assert!(!rt.state.commit_dream());
+    frame(&mut rt);
+    assert_eq!(rt.state.fields.dream.error.as_deref(), Some(CLOCK_SENTENCE));
+    assert!(has_name(&rt.accessibility_json(), CLOCK_SENTENCE));
+    assert_eq!(w.config(), before);
+    assert_eq!(w.installs(), "", "no reinstall for a refused time");
+}
+
+#[test]
+fn a_good_time_is_written_and_then_the_schedule_is_reinstalled() {
+    let w = world();
+    w.cyber("#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/../../installs\"\n");
+    let mut rt = present(&w, Pane::Schedule);
+    type_into(&mut rt, "dream", "02:00");
+    assert!(rt.state.commit_dream());
+    assert!(
+        w.config().contains("dream_at = \"02:00\""),
+        "{}",
+        w.config()
+    );
+    wait_for(&mut rt, "the reinstall", |s| s.land_runs());
+    assert_eq!(w.installs().trim(), "schedule install");
+    assert!(rt.state.schedule.failed.is_none());
+    assert!(!has_name(&rt.accessibility_json(), SAVED_NOT_MOVED));
+}
+
+#[test]
+fn a_failed_reinstall_says_the_time_is_saved_and_try_again_runs_it_again() {
+    let w = world();
+    w.cyber("#!/bin/sh\necho nope >&2\nexit 3\n");
+    let mut rt = present(&w, Pane::Schedule);
+    type_into(&mut rt, "dream", "02:00");
+    assert!(rt.state.commit_dream());
+    wait_for(&mut rt, "the failed reinstall", |s| s.land_runs());
+    assert!(w.config().contains("02:00"), "the time is saved");
+    let tree = rt.accessibility_json();
+    assert!(has_name(&tree, SAVED_NOT_MOVED));
+    assert!(named(&tree, "button", "Try again").is_some());
+    w.cyber("#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/../../installs\"\n");
+    click(&mut rt, "settings/dream/retry");
+    wait_for(&mut rt, "the retry", |s| s.land_runs());
+    assert_eq!(w.installs().trim(), "schedule install");
+    assert!(!has_name(&rt.accessibility_json(), SAVED_NOT_MOVED));
+}
+
+#[test]
+fn the_same_time_again_does_not_reinstall() {
+    let w = world();
+    w.cyber("#!/bin/sh\necho x >> \"$(dirname \"$0\")/../../installs\"\n");
+    let mut rt = present(&w, Pane::Schedule);
+    assert!(!rt.state.commit_dream());
+    assert_eq!(w.installs(), "");
+}
+
+#[test]
+fn advanced_is_a_grid_of_values_and_run_checks_opens_the_checks_sheet() {
+    let w = world();
+    let mut rt = present(&w, Pane::Advanced);
+    let tree = rt.accessibility_json();
+    for label in [
+        "Location",
+        "Size",
+        "Free space",
+        "Settings file",
+        "Run every check",
+    ] {
+        assert!(has_name(&tree, label), "no row {label}");
+    }
+    assert!(named(&tree, "button", "Run checks").is_some());
+    click(&mut rt, "settings/checks");
+    assert!(
+        matches!(
+            rt.state.acts.sheet,
+            Some(cyber_app::actions::Sheet::Checks { .. })
+        ),
+        "the Checks sheet is open"
+    );
 }

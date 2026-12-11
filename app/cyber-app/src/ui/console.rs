@@ -67,7 +67,7 @@ impl From<&String> for Label {
 pub fn panel(t: &Tokens) -> El {
     col()
         .padding(space::L)
-        .gap(10.0)
+        .gap(space::COZY)
         .fill(t.frame)
         .border(1.0, t.edge)
 }
@@ -80,19 +80,19 @@ pub fn titled_panel(t: &Tokens, key: &str, title: &str, body: El) -> El {
         .child(
             row()
                 .w_full()
-                .h(36.0)
+                .h(space::TITLE_ROW)
                 .px(space::L)
                 .center_y()
                 .child(panel_title(t, title, None, false)),
         )
-        .child(el().w_full().h(1.0).fill(t.edge).a11y_hidden())
+        .child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden())
         .child(body.padding(space::L))
 }
 
 pub fn inset(t: &Tokens) -> El {
     col()
         .padding(space::M)
-        .gap(6.0)
+        .gap(space::SNUG)
         .fill(t.well)
         .border(1.0, t.edge)
 }
@@ -105,7 +105,7 @@ pub fn floating_card(t: &Tokens) -> El {
 pub fn panel_title(t: &Tokens, first: &str, second: Option<&str>, lead: bool) -> El {
     let first_colour = if lead { t.text } else { t.muted };
     let mut name = first.to_string();
-    let mut lines = col().gap(2.0).child(
+    let mut lines = col().gap(space::TIGHT).child(
         text(first.to_uppercase())
             .font(ty::TITLE)
             .color(first_colour),
@@ -175,9 +175,9 @@ pub fn pill(t: &Tokens, label: impl Into<Label>, dot: Option<Color>) -> El {
 pub fn pill_with(t: &Tokens, label: impl Into<Label>, dot: Option<El>) -> El {
     let label = label.into();
     let mut r = row()
-        .h(20.0)
+        .h(space::PILL_H)
         .px(space::S)
-        .gap(6.0)
+        .gap(space::SNUG)
         .center_y()
         .border(1.0, t.edge_strong);
     if let Some(d) = dot {
@@ -195,8 +195,8 @@ pub fn pill_with(t: &Tokens, label: impl Into<Label>, dot: Option<El>) -> El {
 pub fn count_pill(t: &Tokens, n: usize) -> El {
     row()
         .key("count")
-        .min_w(16.0)
-        .h(16.0)
+        .min_w(space::COUNT_H)
+        .h(space::COUNT_H)
         .px(space::XS)
         .center()
         .fill(t.bright)
@@ -234,9 +234,9 @@ pub fn rail_button(t: &Tokens, key: &str, name: &str, tip: &str, glyph: El, coun
         b = b.child(
             row()
                 .key("count")
-                .min_w(14.0)
-                .h(14.0)
-                .px(3.0)
+                .min_w(space::COUNT_SMALL_H)
+                .h(space::COUNT_SMALL_H)
+                .px(space::KNOB_PX)
                 .center()
                 .fill(t.bright)
                 .child(text(n).font(ty::PILL).color(t.bright_ink).a11y_hidden())
@@ -352,7 +352,7 @@ pub fn meter_row(t: &Tokens, key: &str, name: &str, number: &str, ticks: Ticks) 
         .key(key.to_owned())
         .role("group")
         .label(name.to_owned())
-        .gap(10.0)
+        .gap(space::COZY)
         .center_y()
         .child(tick_meter(t, ticks))
         .child(
@@ -437,7 +437,7 @@ pub fn tab_list<S: 'static>(
             .label(it.name.clone())
             .a11y_selected(sel)
             .hit()
-            .px(14.0)
+            .px(space::TAB_PX)
             .center()
             .child(label)
             .on_press(move |s: &mut S| pick(s, i));
@@ -498,7 +498,7 @@ pub fn square_switch(t: &Tokens, key: &str, label: &str, on: bool, enabled: bool
         (true, true) => (t.bright, t.bright_ink, t.bright),
         (true, false) => (t.well, t.muted, t.edge_strong),
     };
-    let mut inner = row().w_full().h_full().center_y().px(3.0);
+    let mut inner = row().w_full().h_full().center_y().px(space::KNOB_PX);
     if on {
         inner = inner.child(el().grow(1.0));
     }
@@ -521,7 +521,7 @@ pub fn square_switch(t: &Tokens, key: &str, label: &str, on: bool, enabled: bool
         .label(label.to_owned())
         .checked(on)
         .hit()
-        .h(28.0)
+        .h(space::SWITCH_ROW)
         .gap(space::S)
         .center_y()
         .child(
@@ -679,7 +679,7 @@ impl<'a> Modal<'a> {
                     row()
                         .key(format!("{}-title", self.key))
                         .w_full()
-                        .h(40.0)
+                        .h(space::SHEET_TITLE_ROW)
                         .px(space::L)
                         .center_y()
                         .child(
@@ -692,12 +692,12 @@ impl<'a> Modal<'a> {
                                 .label(title.name()),
                         ),
                 )
-                .child(el().w_full().h(1.0).fill(t.edge).a11y_hidden());
+                .child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden());
         }
         if let Some(header) = self.header {
             card = card.child(header);
             if !self.no_body {
-                card = card.child(el().w_full().h(1.0).fill(t.edge).a11y_hidden());
+                card = card.child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden());
             }
         }
         let body = col()
@@ -720,12 +720,12 @@ impl<'a> Modal<'a> {
         };
         if let Some(footer) = footer {
             card = card
-                .child(el().w_full().h(1.0).fill(t.edge).a11y_hidden())
+                .child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden())
                 .child(
                     row()
                         .key(format!("{}-footer", self.key))
                         .w_full()
-                        .padding(14.0)
+                        .padding(space::FOOTER_PAD)
                         .center_y()
                         .child(el().grow(1.0))
                         .child(footer),
