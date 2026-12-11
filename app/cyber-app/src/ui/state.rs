@@ -512,9 +512,8 @@ pub fn notice(t: &Tokens, key: &str, tone: Tone, sentence: &str, action: Option<
         .gap(space::M)
         .px(space::L)
         .py(space::S)
-        .center_y()
         .border_sides([1.0, 0.0, 1.0, 0.0], t.edge)
-        .child(dot(t, tone))
+        .child(mark_on_line(t, tone))
         .child(
             text(sentence.to_owned())
                 .font(ty::BODY)
@@ -525,7 +524,7 @@ pub fn notice(t: &Tokens, key: &str, tone: Tone, sentence: &str, action: Option<
                 .a11y_hidden(),
         );
     if let Some(a) = action {
-        r = r.child(a);
+        r = r.center_y().child(a);
     }
     r
 }
