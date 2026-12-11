@@ -1,6 +1,7 @@
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
+use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -62,6 +63,7 @@ pub enum WriteError {
     RecordChanged { name: String },
     ChangedAfterWrite { name: String },
     WrongProof,
+    AlreadyOn(PathBuf),
     Io(String),
 }
 
@@ -137,6 +139,9 @@ impl fmt::Display for WriteError {
                 f,
                 "cyber: the confirmation was not for this chip and these bytes; nothing written."
             ),
+            WriteError::AlreadyOn(path) => {
+                write!(f, "cyber: chips are already on: {} exists.", path.display())
+            }
             WriteError::Io(why) => write!(f, "cyber: {why}"),
         }
     }
@@ -163,6 +168,22 @@ pub fn check_on(home: &Path) -> std::result::Result<(), WriteError> {
         Ok(())
     } else {
         Err(WriteError::Off(dir(home)))
+    }
+}
+
+pub fn turn_on(
+    home: &Path,
+    confirmed: PersonConfirmed,
+) -> std::result::Result<PathBuf, WriteError> {
+    if !matches!(confirmed.action(), Action::ChipsOn) {
+        return Err(WriteError::WrongProof);
+    }
+    let path = dir(home);
+    let created = fs::DirBuilder::new().mode(0o700).create(&path);
+    match created {
+        Ok(()) => Ok(path),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(WriteError::AlreadyOn(path)),
+        Err(e) => Err(io_err(&path, e)),
     }
 }
 

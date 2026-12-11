@@ -18,6 +18,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - **`cyber stats repeats --sample`.** `--sample <n> --out <path> [--seed <n>]` draws a seeded sample of the counted repeats for you to label by hand, and writes it with its key (`<name>.key.json`) as two new 0600 files, only where you point `--out`: never inside a git work tree or your workspace. The sample holds your redacted quotes and no ids, causes or drafted rules; the key is not opened until the labels are done ([method](docs/eval/repeats-2026-12-10.md)).
 - **`repository` in `cyber coverage --json`.** Each `by_repository` row now says whether it is a git repository (a remote's or a repository path's scope) or a plain folder.
 - **`cyber lessons restore <id>`.** Puts a dismissed lesson back to waiting. It never edits a note.
+- **`cyber chip on`.** Creates the chips folder (mode 0700, nothing in it) after you confirm at a terminal. An agent can't run it, and it refuses when the folder already exists.
 
 ### Changed
 

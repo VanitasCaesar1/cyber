@@ -429,7 +429,7 @@ The Scorecard ([scorecard.md](scorecard.md)) measures chips with a holdout: whil
 
 ### Rollout and rollback
 
-*   **Turning chips on:** create `$CYBER_HOME/chips/` with at least one chip.
+*   **Turning chips on:** create `$CYBER_HOME/chips/` with at least one chip. `cyber chip on`, and the app's TURN ON CHIPS behind its person sheet, create the folder as the person's own act (`chips::turn_on`, bound to `Action::ChipsOn`, mode 0700, refused when it exists).
 *   **Turning them off:** remove or rename the folder. Every hook returns to today's behaviour on the next run.
 *   **An older cyber** ignores `hook-state/chips/` and the two log fields; readers ignore unknown fields.
 

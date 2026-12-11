@@ -29,7 +29,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`view`](#cyber-view) | The night's Morning, Brain and Guard, as text or JSON |
 | [`resume`](#cyber-resume) | Print the command that resumes a session, with a short handoff |
 | [`brief`](#cyber-brief) | The start block for a new agent on a task |
-| [`chip`](#cyber-chip) | List your chips, show one, or write or undo one |
+| [`chip`](#cyber-chip) | List your chips, show one, turn chips on, or write or undo one |
 | [`skills`](#cyber-skills) | List the skills your agents have installed, and turn a Claude Code skill on or off |
 
 **Notes and dreaming**
@@ -206,6 +206,7 @@ The start block for a new agent on a task: required and relevant notes, past ses
 ```text
 cyber chip list [--json]
 cyber chip show <name>
+cyber chip on
 cyber chip write <name> --from <file>
 cyber chip undo <name>
 ```
@@ -215,6 +216,10 @@ Your [chips](concepts.md#chips): instructions for one kind of work, one Markdown
 `chip list` prints one line per chip, sorted by name: the name, a tab, and its first `# ` heading (nothing after the name when it has none). A file that can't be loaded is listed with why instead: `over cap (<n> bytes)`, `unreadable (<why>)` or `bad name`. Only files ending in `.md` count; dotfiles and folders are passed over. With no chips folder it prints `cyber: chips are off; create <path> to turn them on.` `--json` prints an array of `{"name", "heading", "bytes", "problem"}`, where `problem` is `over-cap`, `unreadable`, `bad-name` or null; with no folder it prints `[]`.
 
 `chip show <name>` prints the chip under a one-line header, `cyber chip: <name>` (what agents see keeps the name `cyber`), then a blank line, then the file as written. When the chip can't be loaded it prints one line saying why and how to fix it. It exits 0 either way: the line is the answer, so an agent's shell tool reads it instead of reporting a failure. The `cyber_chip` [MCP tool](mcp.md) returns the same text.
+
+### Turning chips on
+
+`chip on` creates the chips folder, `chips/` in your home, with mode 0700 and nothing in it. Until it exists chips are off. It is for you, at a terminal: it refuses when an agent's marker is set or when stdin or stdout is not a terminal, says that new sessions can start with a chip and that agents get a `cyber_chip` tool to ask for one by name, and asks `Turn chips on? [y/N]`. Only `y` creates the folder, and it prints the path. It refuses when the folder already exists, and `chip write` never creates it. The desktop app's TURN ON CHIPS does the same behind its confirmation sheet.
 
 ### Writing and undoing a chip
 

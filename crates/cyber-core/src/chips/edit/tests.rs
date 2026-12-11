@@ -855,3 +855,54 @@ fn messages_escape_what_came_from_outside() {
     assert!(!e.to_string().contains('\u{1b}'));
     assert!(e.to_string().contains("\\u{1b}"));
 }
+
+fn proof_on() -> PersonConfirmed {
+    PersonConfirmed::for_test(Action::ChipsOn)
+}
+
+#[test]
+fn turning_chips_on_creates_only_the_folder_with_mode_0700() {
+    let bare = tempfile::tempdir().unwrap();
+    let made = turn_on(bare.path(), proof_on()).unwrap();
+    assert_eq!(made, dir(bare.path()));
+    let meta = fs::metadata(&made).unwrap();
+    assert!(meta.is_dir());
+    assert_eq!(meta.permissions().mode() & 0o777, 0o700);
+    assert_eq!(fs::read_dir(&made).unwrap().count(), 0);
+    let top: Vec<_> = fs::read_dir(bare.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(top, ["chips"]);
+}
+
+#[test]
+fn turning_chips_on_refuses_a_proof_made_for_another_action() {
+    let bare = tempfile::tempdir().unwrap();
+    let wrong = PersonConfirmed::for_test(Action::ChipUndo {
+        name: "craft".into(),
+        record_sha256: String::new(),
+    });
+    assert_eq!(
+        turn_on(bare.path(), wrong).unwrap_err(),
+        WriteError::WrongProof
+    );
+    assert!(!dir(bare.path()).exists());
+}
+
+#[test]
+fn turning_chips_on_refuses_when_the_folder_exists_and_touches_nothing() {
+    let h = home();
+    fs::write(chip_path(h.path(), "craft"), "# Craft\n").unwrap();
+    let err = turn_on(h.path(), proof_on()).unwrap_err();
+    assert_eq!(err, WriteError::AlreadyOn(dir(h.path())));
+    assert!(err.to_string().contains("already on"), "{err}");
+    assert_eq!(disk(h.path(), "craft"), b"# Craft\n");
+}
+
+#[test]
+fn a_write_never_turns_chips_on() {
+    let bare = tempfile::tempdir().unwrap();
+    assert!(put(bare.path(), "craft", b"# x\n", &Expected::Absent).is_err());
+    assert!(!dir(bare.path()).exists());
+}
