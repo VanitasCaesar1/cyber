@@ -195,11 +195,12 @@ name = "No EAS"
 command = ["eas", "eas-cli"]            # the program that runs, by name
 args = '^build'                         # optional: a regular expression over its arguments
 unless = '--local'                      # optional: when this matches the arguments, the rule does not fire
+repo = ["github.com/example-org/shop"]  # optional, machine.toml only: these repositories only
 action = "block"
 reason = "This repository builds locally, never through EAS."
 ```
 
-A rule has exactly one of `kind`, `match`, `path` or `command`, and `args` and `unless` go only with `command`. A `command` rule reads the commands a shell call runs, not its text: `npx eas build`, `bash -c 'eas build'`, `eval`, `xargs`, `sudo -u ci`, `timeout 600` and a heredoc fed to `bash` run `eas`; `grep 'eas build'`, `echo eas build`, `command -v eas`, a commit message and a heredoc fed to `python3` only mention it. `args` and `unless` read that command's arguments, joined by spaces with quotes removed, so `eas build; echo --local` still fires. A rule or table Cyber cannot use (a bad expression, an unknown kind, a key from a newer release) is left out on its own, and `cyber doctor`'s `guard` row names it.
+A rule has exactly one of `kind`, `match`, `path` or `command`, and `args` and `unless` go only with `command`. A `command` rule reads the commands a shell call runs, not its text: `npx eas build`, `bash -c 'eas build'`, `eval`, `xargs`, `sudo -u ci`, `timeout 600` and a heredoc fed to `bash` run `eas`; `grep 'eas build'`, `echo eas build`, `command -v eas`, a commit message and a heredoc fed to `python3` only mention it. `args` and `unless` read that command's arguments, joined by spaces with quotes removed, so `eas build; echo --local` still fires. `repo` limits a `match`, `path` or `command` rule to sessions in the listed repositories: a remote (`github.com/example-org/shop`, or any form `git remote` shows) matches a repository whose `origin` is that remote, and a folder (`/…` or `~/…`) matches the repository whose main folder it is. A worktree in another folder counts as its repository. Outside a repository, or with no folder, a `repo` rule does not fire. Only `machine.toml` takes `repo`: the team's note already applies to its own workspace, and a committed folder would name a place on one person's disk. A rule or table Cyber cannot use (a bad expression, an unknown kind, a key from a newer release) is left out on its own, and `cyber doctor`'s `guard` row names it.
 
 ## The `.cyber/` directory
 

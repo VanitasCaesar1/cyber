@@ -224,6 +224,36 @@ pub fn resolve_roots(workspace: Option<&Path>, roots: &[PathBuf], home: Option<&
     }
 }
 
+pub fn repo_matches(entry: &str, root: &Path, key: &RepoKey) -> bool {
+    if entry.starts_with('/') || entry.starts_with('~') {
+        let expanded = match entry.strip_prefix('~') {
+            Some(rest) => {
+                let home = std::env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .unwrap_or_default();
+                home.join(rest.trim_start_matches('/'))
+            }
+            None => PathBuf::from(entry),
+        };
+        let canonical = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        return canonical(&expanded) == canonical(root);
+    }
+    match (remote_entry(entry), key) {
+        (Some(want), RepoKey::Remote(have)) => &want == have,
+        _ => false,
+    }
+}
+
+fn remote_entry(entry: &str) -> Option<Repo> {
+    normalise(entry)
+        .or_else(|_| normalise(&format!("https://{entry}")))
+        .ok()
+}
+
+pub fn is_repo_entry(entry: &str) -> bool {
+    entry.starts_with('/') || entry.starts_with('~') || remote_entry(entry).is_some()
+}
+
 /// The repository holding `dir`: its main root and key.
 pub fn repository(dir: &Path, home: Option<&Path>) -> Option<(PathBuf, RepoKey)> {
     search(dir, home).1.map(|f| (f.main_root, f.key))

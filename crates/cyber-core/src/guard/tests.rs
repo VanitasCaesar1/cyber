@@ -87,7 +87,7 @@ fn rules_that_cannot_be_used_are_named() {
 
 #[test]
 fn a_rule_with_a_newer_key_is_skipped_and_the_block_keeps_the_rest() {
-    let block = "[allow]\nhosts = [\"a.example\"]\nlater = [\"x\"]\n\n[[rule]]\nkind = \"remote-script\"\naction = \"block\"\n\n[[rule]]\nname = \"No EAS\"\ncommand = \"eas\"\nrepo = [\"github.com/acme/shop\"]\naction = \"block\"\n\n[[rule]]\nmatch = 'kubectl .*prod'\naction = \"ask\"\n\n[[rule]]\naction = \"warn\"\n\n[later]\nx = 1\n";
+    let block = "[allow]\nhosts = [\"a.example\"]\nlater = [\"x\"]\n\n[[rule]]\nkind = \"remote-script\"\naction = \"block\"\n\n[[rule]]\nname = \"No EAS\"\ncommand = \"eas\"\nhosts = [\"x\"]\naction = \"block\"\n\n[[rule]]\nmatch = 'kubectl .*prod'\naction = \"ask\"\n\n[[rule]]\naction = \"warn\"\n\n[later]\nx = 1\n";
     let mut s = RuleSet::default();
     let mut problems = Vec::new();
     read_block(block, "workspace", "Guard.md", &mut s, &mut problems);
@@ -96,7 +96,7 @@ fn a_rule_with_a_newer_key_is_skipped_and_the_block_keeps_the_rest() {
         [
             "Guard.md: unknown table [later]; skipped",
             "Guard.md: [allow] uses later, which this Cyber does not know; skipped",
-            "Guard.md: rule \"No EAS\" uses repo, which this Cyber does not know; skipped",
+            "Guard.md: rule \"No EAS\" uses hosts, which this Cyber does not know; skipped",
             "Guard.md: rule #4 has no matcher (kind, match, path or command); skipped",
         ]
     );
@@ -1257,6 +1257,7 @@ fn a_command_rule_fires_on_runs_and_not_on_mentions() {
         "echo app | xargs -n 1 eas build",
         "sudo -u bob eas build",
         "timeout 5 eas build",
+        "bundle exec eas build",
         "bash <<'EOF'\neas build\nEOF",
         "eas build; echo --local",
     ] {
@@ -1303,4 +1304,104 @@ fn the_new_keys_are_checked_when_read() {
     assert_eq!(s.rules.len(), 1);
     assert_eq!(s.rules[0].command, Some(vec!["eas".to_owned()]));
     assert_eq!(s.rules[0].label(), "command eas (workspace)");
+}
+
+fn fake_repo(at: &Path, origin: Option<&str>) {
+    fs::create_dir_all(at.join(".git")).unwrap();
+    let mut config = "[core]\n\tbare = false\n".to_owned();
+    if let Some(url) = origin {
+        config.push_str(&format!("[remote \"origin\"]\n\turl = {url}\n"));
+    }
+    fs::write(at.join(".git/config"), config).unwrap();
+}
+
+fn fake_worktree(wt: &Path, main: &Path, name: &str) {
+    let git = main.join(".git/worktrees").join(name);
+    fs::create_dir_all(&git).unwrap();
+    fs::create_dir_all(wt).unwrap();
+    fs::write(wt.join(".git"), format!("gitdir: {}\n", git.display())).unwrap();
+    fs::write(
+        git.join("gitdir"),
+        format!("{}\n", wt.join(".git").display()),
+    )
+    .unwrap();
+    fs::write(
+        git.join("commondir"),
+        format!("{}\n", main.join(".git").display()),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_repo_rule_fires_only_in_its_repositories() {
+    let w = Ws::new();
+    let base = w.root.parent().unwrap().to_path_buf();
+    let shop = base.join("shop");
+    fake_repo(&shop, Some("git@github.com:Acme/Shop.git"));
+    fs::create_dir_all(shop.join("src")).unwrap();
+    let tree = base.join("elsewhere/shop-feature");
+    fake_worktree(&tree, &shop, "shop-feature");
+    let other = base.join("other");
+    fake_repo(&other, Some("https://github.com/acme/other.git"));
+    let plain = base.join("plain");
+    fs::create_dir_all(&plain).unwrap();
+    fs::create_dir_all(machine_path(&w.home).parent().unwrap()).unwrap();
+    fs::write(
+        machine_path(&w.home),
+        format!(
+            "[[rule]]\nname = \"by remote\"\ncommand = \"eas\"\nrepo = [\"github.com/acme/shop\"]\naction = \"warn\"\n\n[[rule]]\nname = \"by folder\"\nmatch = 'eas'\nrepo = [\"{}\"]\naction = \"warn\"\n",
+            shop.display()
+        ),
+    )
+    .unwrap();
+    let c = w.compiled();
+    assert!(c.problems.is_empty(), "{:?}", c.problems);
+    let names = |call: &Call| {
+        let mut n: Vec<String> = evaluate(&c, call).into_iter().map(|h| h.rule).collect();
+        n.sort();
+        n
+    };
+    let both = ["by folder (machine)", "by remote (machine)"];
+    assert_eq!(names(&w.call(&shop, "eas build")), both);
+    assert_eq!(names(&w.call(&shop.join("src"), "eas build")), both);
+    assert_eq!(names(&w.call(&tree, "eas build")), both);
+    assert!(names(&w.call(&other, "eas build")).is_empty());
+    assert!(names(&w.call(&plain, "eas build")).is_empty());
+    let mut nowhere = w.call(&shop, "eas build");
+    nowhere.cwd = None;
+    assert!(names(&nowhere).is_empty());
+    let mut cursor = nowhere.clone();
+    cursor.roots = vec![plain.clone(), tree.clone()];
+    assert_eq!(names(&cursor), both);
+    let mut replayed = w.call(&shop, "eas build");
+    replayed.repo = Some(None);
+    assert!(names(&replayed).is_empty());
+}
+
+#[test]
+fn repo_is_refused_outside_machine_rules() {
+    let mut s = RuleSet::default();
+    let mut problems = Vec::new();
+    let rule =
+        "[[rule]]\ncommand = \"eas\"\nrepo = [\"github.com/acme/shop\"]\naction = \"warn\"\n";
+    read_block(rule, "workspace", "Guard.md", &mut s, &mut problems);
+    read_block(rule, "pack:p", "p/Guard.md", &mut s, &mut problems);
+    read_block(
+        "[[rule]]\nkind = \"remote-script\"\nrepo = [\"github.com/acme/shop\"]\naction = \"warn\"\n",
+        "machine",
+        "machine.toml",
+        &mut s,
+        &mut problems,
+    );
+    read_block(
+        "[[rule]]\ncommand = \"eas\"\nrepo = [\"not a repo\"]\naction = \"warn\"\n",
+        "machine",
+        "machine.toml",
+        &mut s,
+        &mut problems,
+    );
+    assert_eq!(problems.len(), 4, "{problems:?}");
+    assert!(s.rules.is_empty());
+    read_block(rule, "machine", "machine.toml", &mut s, &mut problems);
+    assert_eq!(s.rules.len(), 1);
 }

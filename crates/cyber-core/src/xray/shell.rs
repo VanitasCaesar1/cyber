@@ -139,6 +139,9 @@ impl Simple {
                 "uv" | "poetry" | "pipenv" if w.get(1) == Some(&"run") => {
                     w.drain(..2);
                 }
+                "bundle" if w.get(1) == Some(&"exec") => {
+                    w.drain(..2);
+                }
                 "python" | "python3" if w.get(1) == Some(&"-m") && w.len() > 2 => {
                     w.drain(..2);
                 }
