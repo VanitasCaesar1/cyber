@@ -15,6 +15,7 @@ The parent is [cyber 1.0](cyber-1.0.md). [The 1.0 plan](../plan-1.0.md) gives th
 *   [The app's console look](app-console.md): greys, brackets and tick meters, and Home as a map of the person's repositories.
 *   [Chips](chips.md): one instruction file per kind of work, one per session.
 *   [The Scorecard](scorecard.md): whether chips cut corrections, with a holdout and a kill rule fixed before the start.
+*   [Rule checks](rule-replay.md): whether a kept rule stops its mistake: a per-rule count of repeats, then a replay on corrections the rule never saw, with nothing withheld from a live session.
 *   [Skill toggles](skill-toggles.md): the person's switch for an agent's personal skill.
 *   [The rename](rename.md): what each name becomes, in one step, with nothing reading the old one.
 *   [The Cyber mark](cyber-mark.md): the chip mark, the app icon, the page icon and where each is drawn.
