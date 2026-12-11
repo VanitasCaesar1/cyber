@@ -1,10 +1,3 @@
-//! Installing, listing, updating and removing packs: `cyber add` and
-//! `cyber packs list|diff|update|remove`.
-//!
-//! Every write goes through a hidden temporary directory under
-//! `.cyber/packs/` (which the loader skips) and `fs::rename`, with files at
-//! mode 0644 on Unix. Nothing is written before the pack review confirms.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
@@ -31,7 +24,6 @@ fn pack_err(message: impl Into<String>) -> Error {
     Error::Pack(message.into())
 }
 
-/// `text` as one escaped line.
 fn one_line(text: &str) -> String {
     escape(&text.split_whitespace().collect::<Vec<_>>().join(" "))
 }
@@ -60,14 +52,6 @@ fn verdict_word(verdict: Verdict) -> &'static str {
     }
 }
 
-// ---------------------------------------------------------------------
-// The dream job's binary
-// ---------------------------------------------------------------------
-
-/// On macOS, a warning when the dream job's program is not `exe`: an older
-/// cyber there would run packs without their note filters and pass
-/// reviewer. `None` elsewhere, for a missing or unparsable plist, and for
-/// the same binary.
 pub fn schedule_warning(launch_agents: &Path, exe: &Path) -> Option<String> {
     #[cfg(target_os = "macos")]
     {
@@ -110,14 +94,6 @@ pub fn schedule_warning(launch_agents: &Path, exe: &Path) -> Option<String> {
     }
 }
 
-// ---------------------------------------------------------------------
-// Interrupted updates
-// ---------------------------------------------------------------------
-
-/// Finishes an interrupted update: a `.cyber/packs/.old-<name>-<ulid>/`
-/// directory with no `.cyber/packs/<name>/` is renamed back to `<name>`,
-/// and any other `.add-`, `.update-` or `.old-` directory is removed.
-/// Returns the lines to print.
 pub fn recover(ws: &Workspace) -> Result<Vec<String>> {
     let packs = packs_dir(ws);
     let entries = match fs::read_dir(&packs) {
@@ -158,19 +134,11 @@ pub fn recover(ws: &Workspace) -> Result<Vec<String>> {
     Ok(lines)
 }
 
-// ---------------------------------------------------------------------
-// Reading a source
-// ---------------------------------------------------------------------
-
-/// A pack read from a source, with what the origin and the review record.
 #[derive(Debug, Clone)]
 pub struct Incoming {
     pub fetched: Fetched,
     pub source: OriginSource,
-    /// Printed on the summary's `source` line and the review's `source`:
-    /// the source in the form `cyber add` takes it.
     pub review_source: String,
-    /// The index entry of a registry install.
     pub registry_entry: Option<IndexPack>,
 }
 
@@ -187,10 +155,6 @@ fn git_text(url: &str, path: &str, git_ref: Option<&str>) -> String {
     text
 }
 
-/// Reads a registry pack: looks the name up in the index at `index_path`,
-/// checks the entry against the rules of a registry entry (the index is
-/// outside text), fetches `<repo>//<path>@<commit>`, refuses content whose
-/// `pack_hash` is not the entry's and a `pack.toml` that names another pack.
 fn fetch_registry(name: &str, index_path: &Path, git: &GitOptions) -> Result<Incoming> {
     let index = Index::load(index_path)?;
     let index_abs = fs::canonicalize(index_path).map_err(|e| Error::io_at(index_path, e))?;
@@ -247,9 +211,6 @@ fn fetch_registry(name: &str, index_path: &Path, git: &GitOptions) -> Result<Inc
     })
 }
 
-/// Reads the source. A path inside `<workspace>/.cyber/`, compared as
-/// canonical paths, is refused. A registry name needs `registry`, the
-/// index file.
 pub fn fetch(
     ws: &Workspace,
     source: &Source,
@@ -297,10 +258,6 @@ pub fn fetch(
     }
 }
 
-// ---------------------------------------------------------------------
-// Writing
-// ---------------------------------------------------------------------
-
 #[cfg(unix)]
 fn set_mode_0644(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
@@ -312,8 +269,6 @@ fn set_mode_0644(_path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Writes every file of `files` under `dir`, each at mode 0644. A file
-/// that exists is an error.
 fn write_files(dir: &Path, files: &PackFiles) -> Result<()> {
     use std::io::Write as _;
     for (path, bytes) in files.iter() {
@@ -334,8 +289,6 @@ fn write_files(dir: &Path, files: &PackFiles) -> Result<()> {
     Ok(())
 }
 
-/// Creates `dir` holding `files` and `origin.json`. On an error the
-/// directory is removed.
 fn write_pack_dir(dir: &Path, files: &PackFiles, origin: &Origin) -> Result<()> {
     if let Some(parent) = dir.parent() {
         fs::create_dir_all(parent).map_err(|e| Error::io_at(parent, e))?;
@@ -392,12 +345,6 @@ fn origin_of(
     }
 }
 
-// ---------------------------------------------------------------------
-// Pass names
-// ---------------------------------------------------------------------
-
-/// Pass name to the pack that holds it, for every visible pack directory
-/// but `skip`.
 fn pass_owners(packs: &Path, skip: Option<&str>) -> Result<BTreeMap<String, String>> {
     let mut owners = BTreeMap::new();
     for pack in visible_dirs(packs)? {
@@ -428,8 +375,6 @@ fn pass_owners(packs: &Path, skip: Option<&str>) -> Result<BTreeMap<String, Stri
     Ok(owners)
 }
 
-/// The names of the visible directories in `packs`, sorted; none when
-/// `packs` is missing.
 fn visible_dirs(packs: &Path) -> Result<Vec<String>> {
     let entries = match fs::read_dir(packs) {
         Ok(entries) => entries,
@@ -450,20 +395,13 @@ fn visible_dirs(packs: &Path) -> Result<Vec<String>> {
     Ok(names)
 }
 
-// ---------------------------------------------------------------------
-// cyber add
-// ---------------------------------------------------------------------
-
-/// What `cyber add` did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AddOutcome {
-    /// The pack directory written.
     Written(PathBuf),
     DryRun,
     Refused,
 }
 
-/// The lines to print, what happened, and the review when one ran.
 #[derive(Debug, Clone)]
 pub struct AddReport {
     pub lines: Vec<String>,
@@ -479,7 +417,6 @@ fn refused(lines: Vec<String>, review: Option<PackReview>) -> Result<AddReport> 
     })
 }
 
-/// The install summary: pack, source, passes, templates, size, warnings.
 fn summary(name: &str, validation: &Validation, incoming: &Incoming) -> Vec<String> {
     let files = &incoming.fetched.files;
     let mut lines = Vec::new();
@@ -532,11 +469,6 @@ fn run_review(cfg: &Config, request: &ReviewRequest) -> Result<PackReview> {
     review::review(cfg, request).map_err(|e| pack_err(format!("the review could not run: {e}")))
 }
 
-/// Install steps 4 to 9: validate, refuse an existing pack or pass name,
-/// print the summary, stop for a dry run, review, and write. A validation
-/// error, an existing pack or pass name, and a `reject` give
-/// [`AddOutcome::Refused`] with their lines and write nothing. A model error
-/// is an `Err`.
 pub fn add(cfg: &Config, ws: &Workspace, incoming: Incoming, dry_run: bool) -> Result<AddReport> {
     let files = &incoming.fetched.files;
     let mut lines: Vec<String> = incoming
@@ -645,22 +577,12 @@ pub fn add(cfg: &Config, ws: &Workspace, incoming: Incoming, dry_run: bool) -> R
     })
 }
 
-// ---------------------------------------------------------------------
-// cyber packs list
-// ---------------------------------------------------------------------
-
-/// Where an installed pack stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackState {
-    /// `core`, without an `origin.json`.
     Builtin,
-    /// Any other pack without an `origin.json`.
     Local,
-    /// Every file matches the origin's `files`.
     Clean,
-    /// This many files changed, added or removed since.
     Edited(usize),
-    /// A file or the origin cannot be read; the reason, on one line.
     Unreadable(String),
 }
 
@@ -676,14 +598,11 @@ impl fmt::Display for PackState {
     }
 }
 
-/// One installed pack.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedPack {
     pub name: String,
-    /// From `pack.toml` when it parses.
     pub version: Option<String>,
     pub state: PackState,
-    /// `git:<url>//<path>@<commit>`, `path:<path>` or `registry:<name>@<commit>`.
     pub source: Option<String>,
 }
 
@@ -709,7 +628,6 @@ fn source_text(origin: &Origin) -> String {
     }
 }
 
-/// One installed pack's state, version and source.
 fn read_listed(dir: &Path, name: &str) -> Result<(Option<String>, PackState, Option<String>)> {
     let (files, _) = files::read_dir(dir)?;
     let version = files
@@ -739,9 +657,6 @@ fn read_listed(dir: &Path, name: &str) -> Result<(Option<String>, PackState, Opt
     Ok((version, state, source))
 }
 
-/// Every visible directory under `.cyber/packs/`, in name order. A pack that
-/// cannot be read (a link, a file too big, a broken `origin.json`) is listed
-/// as `unreadable: <why>`; the others are listed as usual.
 pub fn list(ws: &Workspace) -> Result<Vec<ListedPack>> {
     let packs = packs_dir(ws);
     let mut listed = Vec::new();
@@ -761,22 +676,12 @@ pub fn list(ws: &Workspace) -> Result<Vec<ListedPack>> {
     Ok(listed)
 }
 
-// ---------------------------------------------------------------------
-// cyber packs diff and update
-// ---------------------------------------------------------------------
-
-/// What an update does to one path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
-    /// Upstream changed the file: write it.
     Take,
-    /// Upstream added a file.
     Add,
-    /// Upstream removed the file.
     Delete,
-    /// Only the workspace changed it: leave it.
     Keep,
-    /// Both changed it, differently.
     Conflict,
 }
 
@@ -792,67 +697,44 @@ impl fmt::Display for Action {
     }
 }
 
-/// One change to a pass, as a line, and whether it widens what the pass
-/// reads or works on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PassChange {
     pub line: String,
     pub widening: bool,
 }
 
-/// What `update` and `diff` take besides the name.
 #[derive(Debug, Clone, Default)]
 pub struct UpdateOptions {
-    /// Another ref of a git source.
     pub git_ref: Option<String>,
-    /// The index file of a registry source, in place of the recorded one.
     pub registry: Option<PathBuf>,
 }
 
-/// What `update` is allowed to do.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Flags {
     pub keep_local: bool,
     pub accept_reads: bool,
-    /// Accept a registry entry that now names another repository or owner.
     pub accept_origin: bool,
 }
 
-/// What an update would do, with every reason to refuse it.
 #[derive(Debug, Clone)]
 pub struct UpdatePlan {
     pub name: String,
     pub header: String,
     pub up_to_date: bool,
-    /// Each path that is not left alone, in path order.
     pub actions: Vec<(Action, String)>,
     pub pass_changes: Vec<PassChange>,
-    /// Paths changed both here and upstream, differently.
     pub conflicts: Vec<String>,
-    /// `pass name <n> is already used by pack <other>`, one per clash.
     pub name_clashes: Vec<String>,
-    /// What validation finds in the result.
     pub result_errors: Vec<String>,
-    /// The pack as it would be written.
     pub result: PackFiles,
     pub incoming: Incoming,
-    /// For a registry source whose entry now names another repository or
-    /// owner: `<repo> (repository id <r>, owner id <o>), not <old repo>
-    /// (<old r>, <old o>)`.
     pub origin_moved: Option<String>,
-    /// `git diff --no-index` of the installed pack against upstream.
     pub diff: String,
-    /// The hash of each installed file when the plan was made; the update
-    /// refuses to replace a pack that no longer matches.
     pub local_hashes: BTreeMap<String, String>,
-    /// Hidden entries in the installed pack (dotfiles, anything `read_dir`
-    /// skips but `origin.json`): an update would delete them.
     pub hidden: Vec<String>,
 }
 
 impl UpdatePlan {
-    /// The plan as lines: the header, one `<action> <path>` per action and
-    /// one line per pass change.
     pub fn lines(&self) -> Vec<String> {
         let mut lines = vec![escape(&self.header)];
         if let Some(moved) = &self.origin_moved {
@@ -906,8 +788,6 @@ fn optional_text(items: &Option<Vec<String>>) -> String {
         .map_or_else(|| "none".to_owned(), |list| list_text(list))
 }
 
-/// Whether the new list lets in a type or pattern the old one did not
-/// (an absent list lets in everything).
 fn filter_widens(old: &Option<Vec<String>>, new: &Option<Vec<String>>) -> bool {
     match (old, new) {
         (Some(_), None) => true,
@@ -1016,20 +896,10 @@ fn pass_changes(old: &BTreeMap<String, Pass>, new: &BTreeMap<String, Pass>) -> V
     changes
 }
 
-/// A skipped entry an update may replace or delete: the origin record, and
-/// Finder's `.DS_Store` files, which hold nothing of the pack's.
 fn update_may_delete(path: &str) -> bool {
     path == "origin.json" || path == ".DS_Store" || path.ends_with("/.DS_Store")
 }
 
-/// Update steps 1, 3, 4, 5 and 7: reads `origin.json` and the source,
-/// plans every path, compares the passes and validates the result. It
-/// records every reason to refuse and refuses nothing, so `cyber packs
-/// diff` can print a plan whatever it holds. Errors: a pack without
-/// `origin.json`, a source that is gone, an upstream pack that does not
-/// validate, an upstream `name` other than `name`, and a registry entry
-/// that is gone. A registry entry that names another repository or owner
-/// is recorded in `origin_moved`.
 pub fn plan_update(
     ws: &Workspace,
     name: &str,
@@ -1051,8 +921,6 @@ pub fn plan_update(
     let mut registry_old = None;
     let source = match &origin.source {
         OriginSource::Git { url, path, git_ref } => {
-            // The origin is a file on disk and `--ref` a word from the
-            // command line: neither skips the rules of a typed source.
             let git_ref = options.git_ref.clone().or_else(|| git_ref.clone());
             check_git_source(url, path, git_ref.as_deref(), git.allow_file).map_err(|why| {
                 pack_err(format!(
@@ -1143,7 +1011,6 @@ pub fn plan_update(
 
     let (local, local_skipped) = files::read_dir(&dir)?;
     let local_hashes = hashes(&local);
-    // Any hidden entry an update may not delete stops it.
     let hidden: Vec<String> = local_skipped
         .into_iter()
         .filter(|path| !update_may_delete(path))
@@ -1249,7 +1116,6 @@ pub fn plan_update(
     })
 }
 
-/// What `update` did.
 #[derive(Debug, Clone)]
 pub struct UpdateReport {
     pub lines: Vec<String>,
@@ -1263,11 +1129,6 @@ fn not_updated(lines: Vec<String>) -> Result<UpdateReport> {
     })
 }
 
-/// Update steps 8 and 9 after the refusals: refuses, in this order, with
-/// nothing written, a registry entry that moved without `accept_origin`, a result that does not validate, a pass name another
-/// pack uses, a widening without `accept_reads` and a conflict without
-/// `keep_local`; then reviews the update and writes the result. An
-/// up-to-date plan writes nothing and is not a refusal.
 pub fn apply_update(
     cfg: &Config,
     ws: &Workspace,
@@ -1285,8 +1146,6 @@ pub fn apply_update(
         return not_updated(vec![format!("{name} is up to date")]);
     }
     if !plan.hidden.is_empty() {
-        // Hidden files are not part of a pack cyber reads, so the new
-        // directory would not hold them; refuse rather than delete them.
         let shown: Vec<String> = plan.hidden.iter().map(|p| escape(p)).collect();
         return not_updated(vec![format!(
             "refused: {name} holds hidden files that an update would delete: {}; move or remove them, then run cyber packs update again",
@@ -1377,8 +1236,6 @@ pub fn apply_update(
     let new_dir = packs.join(format!(".update-{name}-{id}"));
     let old_dir = packs.join(format!(".old-{name}-{id}"));
     write_pack_dir(&new_dir, &plan.result, &origin)?;
-    // The review took time: an edit made meanwhile must not be replaced by a
-    // result planned from the old files.
     let unchanged = match files::read_dir(&dir) {
         Ok((now, skipped)) => {
             hashes(&now) == plan.local_hashes && skipped.iter().all(|p| update_may_delete(p))
@@ -1411,9 +1268,6 @@ pub fn apply_update(
     })
 }
 
-/// `git diff --no-index --no-prefix --no-color local upstream` of the two
-/// packs, copied into a temporary directory as `local/` and `upstream/`.
-/// Git's exit status 1 means the trees differ and is not an error.
 pub fn diff_text(local: &PackFiles, upstream: &PackFiles) -> Result<String> {
     let tmp = tempfile::tempdir().map_err(Error::Io)?;
     for (dir, files) in [("local", local), ("upstream", upstream)] {
@@ -1446,12 +1300,6 @@ pub fn diff_text(local: &PackFiles, upstream: &PackFiles) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-// ---------------------------------------------------------------------
-// cyber packs remove
-// ---------------------------------------------------------------------
-
-/// Deletes `.cyber/packs/<name>/` and returns its path. `core` is refused;
-/// so, without `force`, is a pack with no `origin.json`.
 pub fn remove(ws: &Workspace, name: &str, force: bool) -> Result<PathBuf> {
     if name == "core" {
         return Err(pack_err("core is cyber's own pack; it is not removed"));
@@ -1566,8 +1414,6 @@ mod tests {
         )
     }
 
-    /// A valid pack named `name` with one pass, `pass`, and the template
-    /// files `t0.md` to `t8.md`.
     fn write_pack(dir: &Path, name: &str, pass: &str, version: &str) {
         put(
             dir,
@@ -1660,7 +1506,6 @@ mod tests {
         assert!(matches!(origin.source, OriginSource::Path { .. }));
         assert_eq!(origin.files.len(), 14);
         assert!(!target.join(".DS_Store").exists());
-        // Nothing left behind, every file 0644.
         let hidden: Vec<_> = fs::read_dir(target.parent().unwrap())
             .unwrap()
             .flatten()
@@ -1677,7 +1522,6 @@ mod tests {
                 }
             }
         }
-        // A dry run of the same pack still refuses the existing name.
         let again = add(&s.cfg, &s.ws, incoming(&s, src.path()), true).unwrap();
         assert_eq!(again.outcome, AddOutcome::Refused);
         assert!(again
@@ -1733,7 +1577,6 @@ mod tests {
         let lines = report.lines.join("\n");
         assert!(!lines.contains("pass "), "{lines}");
         assert!(lines.contains("files 5, "), "{lines}");
-        // The first-run line is for pass packs only.
         assert!(!lines.contains("first run"), "{lines}");
         assert_eq!(report.lines.last().unwrap(), "wrote .cyber/packs/calm/");
         assert_eq!(
@@ -1742,7 +1585,6 @@ mod tests {
         );
         assert!(target.join("theme.json").is_file());
         assert!(target.join("origin.json").is_file());
-        // A theme pack adds no pass: the loader finds none.
         let loaded = super::super::load_passes(&s.ws.root).unwrap();
         assert!(loaded.iter().all(|(path, _)| !path.starts_with(&target)));
     }
@@ -1769,7 +1611,6 @@ mod tests {
             fs::read_to_string(pack_dir(&s, "calm").join("theme.css")).unwrap(),
             newer
         );
-        // An upstream theme that breaks a theme rule is refused before any plan.
         write_theme_pack(src.path(), "1.2.0", "a { color: red; }\n");
         let err = plan_update(&s.ws, "calm", &UpdateOptions::default(), &git())
             .unwrap_err()
@@ -1814,7 +1655,6 @@ mod tests {
         );
         assert!(!pack_dir(&s, "glossary").exists());
 
-        // A dry run: no model (a command that cannot run would be an Err).
         let mut cfg = s.cfg.clone();
         cfg.reviewer_command_override = Some(vec!["/nonexistent/model".into()]);
         write_pack(src.path(), "glossary", "glossary", "1.0.0");
@@ -1955,7 +1795,6 @@ mod tests {
         );
     }
 
-    /// Installs `glossary` from `src`, and returns the Setup.
     fn installed(src: &Path) -> Setup {
         let s = setup("confirm");
         write_pack(src, "glossary", "glossary", "1.0.0");
@@ -1974,16 +1813,14 @@ mod tests {
         let src = tempfile::tempdir().unwrap();
         let s = installed(src.path());
         let local = pack_dir(&s, "glossary");
-        // Local edits.
-        fs::write(local.join("templates/t3.md"), "mine 3\n").unwrap(); // kept
-        fs::write(local.join("templates/t4.md"), "same 4\n").unwrap(); // equal
-        fs::write(local.join("templates/t5.md"), "mine 5\n").unwrap(); // conflict
-        fs::remove_file(local.join("templates/t6.md")).unwrap(); // gone here, changed there
-        fs::write(local.join("templates/t7.md"), "mine 7\n").unwrap(); // changed both ways
-        fs::remove_file(local.join("templates/t8.md")).unwrap(); // gone here only: kept
-        fs::write(local.join("templates/both.md"), "mine\n").unwrap(); // added both, differently
-        fs::write(local.join("templates/same.md"), "same\n").unwrap(); // added both, equal
-                                                                       // Upstream edits.
+        fs::write(local.join("templates/t3.md"), "mine 3\n").unwrap();
+        fs::write(local.join("templates/t4.md"), "same 4\n").unwrap();
+        fs::write(local.join("templates/t5.md"), "mine 5\n").unwrap();
+        fs::remove_file(local.join("templates/t6.md")).unwrap();
+        fs::write(local.join("templates/t7.md"), "mine 7\n").unwrap();
+        fs::remove_file(local.join("templates/t8.md")).unwrap();
+        fs::write(local.join("templates/both.md"), "mine\n").unwrap();
+        fs::write(local.join("templates/same.md"), "same\n").unwrap();
         write_pack(src.path(), "glossary", "glossary", "1.1.0");
         fs::write(src.path().join("templates/t1.md"), "new 1\n").unwrap();
         fs::remove_file(src.path().join("templates/t2.md")).unwrap();
@@ -2030,7 +1867,6 @@ mod tests {
             "{}",
             plan.diff
         );
-        // The result: kept, taken, and conflicts as here.
         let text = |path: &str| {
             plan.result
                 .get(path)
@@ -2092,10 +1928,8 @@ mod tests {
         let listed = list(&s.ws).unwrap();
         assert_eq!(listed[0].state, PackState::Edited(1));
         assert_eq!(listed[0].version.as_deref(), Some("1.1.0"));
-        // No temporary directory is left.
         assert!(visible_dirs(local.parent().unwrap()).unwrap() == ["glossary"]);
         assert!(recover(&s.ws).unwrap().is_empty());
-        // The same source again is up to date.
         let again = plan(&s, "glossary");
         assert!(again.up_to_date);
         let report = apply_update(&s.cfg, &s.ws, again, Flags::default()).unwrap();
@@ -2129,7 +1963,6 @@ mod tests {
             report.lines,
             ["refused: widens what a pass reads or works on; rerun with --accept-reads to accept"]
         );
-        // Accepted, but the review rejects: still nothing written.
         let mut cfg = s.cfg.clone();
         cfg.reviewer_command_override = Some(
             [
@@ -2155,7 +1988,6 @@ mod tests {
         );
         let origin = Origin::load(&pack_dir(&s, "glossary")).unwrap().unwrap();
         assert_eq!(origin.version, "1.0.0");
-        // Confirmed and accepted: written.
         let report = apply_update(&s.cfg, &s.ws, plan(&s, "glossary"), flags).unwrap();
         assert!(report.updated, "{:?}", report.lines);
     }
@@ -2174,7 +2006,6 @@ mod tests {
         assert_eq!(err("core"), "no pack core in .cyber/packs/");
         put(&s.ws.cyber_dir(), "packs/core/pack.toml", "x");
         assert_eq!(err("core"), "core has no origin; it is your own source");
-        // A source that is gone.
         let moved = src.path().with_extension("moved");
         fs::rename(src.path(), &moved).unwrap();
         assert!(
@@ -2183,7 +2014,6 @@ mod tests {
             err("glossary")
         );
         fs::rename(&moved, src.path()).unwrap();
-        // Upstream that does not validate, and another name.
         put(src.path(), "templates/t0.md", "bad \u{202E}\n");
         assert!(err("glossary").starts_with("upstream pack does not validate:\n"));
         write_pack(src.path(), "other", "other", "1.0.0");
@@ -2191,14 +2021,12 @@ mod tests {
             err("glossary"),
             "upstream pack is named other, not glossary"
         );
-        // --ref on a path source.
         write_pack(src.path(), "glossary", "glossary", "1.0.0");
         let with_ref = UpdateOptions {
             git_ref: Some("v2".into()),
             registry: None,
         };
         assert!(plan_update(&s.ws, "glossary", &with_ref, &git()).is_err());
-        // A registry origin whose index is gone.
         let mut origin = Origin::load(&pack_dir(&s, "glossary")).unwrap().unwrap();
         origin.source = OriginSource::Registry {
             index: "/i.json".into(),
@@ -2230,7 +2058,6 @@ mod tests {
     #[test]
     fn every_widening_kind_and_no_narrowing_is_refused() {
         let one = |p: Pass| BTreeMap::from([("p".to_owned(), p)]);
-        // A new pass widens; a removed one does not.
         let none = BTreeMap::new();
         let added = pass_changes(&none, &one(pass("")));
         assert_eq!(
@@ -2242,7 +2069,6 @@ mod tests {
         assert_eq!(gone[0].line, "pass p: removed");
         assert!(!gone[0].widening);
 
-        // reads
         let mut wider = pass("");
         wider.reads.push(crate::records::Input::Turns);
         let c = pass_changes(&one(pass("")), &one(wider.clone()));
@@ -2252,8 +2078,6 @@ mod tests {
         assert_eq!(c[0].line, "pass p: reads notes, turns -> notes");
         assert!(!c[0].widening);
 
-        // note_types and note_paths: removing the list, or adding a type or
-        // pattern, widens; introducing a list or dropping an entry narrows.
         let types = "note_types = [\"decision\"]\n";
         let two_types = "note_types = [\"decision\", \"fact\"]\n";
         let paths = "note_paths = [\"a/**\"]\n";
@@ -2276,7 +2100,6 @@ mod tests {
             "pass p: note_types decision, fact -> decision"
         );
 
-        // per_note: true to false widens, false to true does not.
         let mut one_call = pass("");
         one_call.per_note = false;
         let c = pass_changes(&one(pass("")), &one(one_call.clone()));
@@ -2286,7 +2109,6 @@ mod tests {
         assert_eq!(c[0].line, "pass p: per_note false -> true");
         assert!(!c[0].widening);
 
-        // A different reviewer path widens, whatever the new path is.
         let mut other = pass("");
         other.reviewer = "personas/other.md".into();
         let c = pass_changes(&one(pass("")), &one(other));
@@ -2296,14 +2118,12 @@ mod tests {
         );
         assert!(c[0].widening);
 
-        // A budget change is printed and never refused.
         let mut budget = pass("");
         budget.input_budget_bytes = 1000;
         let c = pass_changes(&one(pass("")), &one(budget));
         assert_eq!(c[0].line, "pass p: input_budget_bytes 200000 -> 1000");
         assert!(!c[0].widening);
 
-        // An unchanged pass is no change; a reordered list is none either.
         assert!(change(two_types, "note_types = [\"fact\", \"decision\"]\n").is_empty());
     }
 
@@ -2321,7 +2141,6 @@ mod tests {
         .unwrap();
         fs::create_dir_all(packs.join(".update-glossary-x")).unwrap();
         fs::create_dir_all(packs.join(format!(".add-other-{id}"))).unwrap();
-        // An .old- directory beside a pack directory is only removed.
         fs::create_dir_all(packs.join("core")).unwrap();
         fs::create_dir_all(packs.join(format!(".old-core-{id}"))).unwrap();
         let lines = recover(&s.ws).unwrap();
@@ -2422,11 +2241,9 @@ mod tests {
             )
             .unwrap();
         };
-        // No plist, an unparsable one.
         assert_eq!(schedule_warning(agents.path(), &exe), None);
         fs::write(agents.path().join("dev.cyber.dream.plist"), "garbage").unwrap();
         assert_eq!(schedule_warning(agents.path(), &exe), None);
-        // Another binary.
         let other = bin.path().join("old-cyber");
         plist(&other);
         let text = schedule_warning(agents.path(), &exe).unwrap();
@@ -2438,14 +2255,12 @@ mod tests {
                 exe.display()
             )
         );
-        // The same binary, through a link.
         plist(&exe);
         assert_eq!(schedule_warning(agents.path(), &exe), None);
         let link = bin.path().join("link");
         std::os::unix::fs::symlink(&exe, &link).unwrap();
         plist(&link);
         assert_eq!(schedule_warning(agents.path(), &exe), None);
-        // But a link to some other binary is another binary.
         assert!(schedule_warning(agents.path(), &other).is_some());
     }
 
@@ -2457,7 +2272,6 @@ mod tests {
         );
         assert_eq!(one_line("a \n  b"), "a b");
     }
-    // -- registry installs and updates --------------------------------
 
     fn git_cmd(dir: &Path, args: &[&str]) -> String {
         let out = std::process::Command::new("git")
@@ -2484,7 +2298,6 @@ mod tests {
         }
     }
 
-    /// A repository holding the pack at its root, and its only commit.
     fn pack_repo(name: &str, version: &str) -> (tempfile::TempDir, String) {
         let repo = tempfile::tempdir().unwrap();
         git_cmd(repo.path(), &["init", "--quiet", "-b", "main"]);
@@ -2500,8 +2313,6 @@ mod tests {
         (repo, commit)
     }
 
-    /// Writes `<dir>/<file>`, an index that lists `name` as the repository
-    /// holds it, with the given repository id and hash.
     fn write_index(
         dir: &Path,
         file: &str,
@@ -2646,7 +2457,6 @@ mod tests {
                 || visible_dirs(&packs_dir(&s.ws)).unwrap().is_empty()
         );
 
-        // The CLI's options refuse file:// entries.
         let err = fetch(&s.ws, &registry_source("glossary"), Some(&index), &git()).unwrap_err();
         let text = err.to_string();
         assert!(
@@ -2714,11 +2524,9 @@ mod tests {
         .unwrap();
         add(&s.cfg, &s.ws, incoming, false).unwrap();
 
-        // Unchanged entry: up to date, and no origin has moved.
         let same = plan_update(&s.ws, "glossary", &UpdateOptions::default(), &file_git()).unwrap();
         assert!(same.up_to_date && same.origin_moved.is_none());
 
-        // The entry now names another repository id.
         let moved = write_index(
             idx.path(),
             "moved.json",
@@ -2779,7 +2587,6 @@ mod tests {
         assert_eq!(after.review.record.repo_id, Some(12));
         assert!(after.registry_review.is_some());
 
-        // A gone entry is refused, and --ref does not apply.
         let empty = idx.path().join("empty.json");
         let mut value: serde_json::Value =
             serde_json::from_slice(&fs::read(&moved).unwrap()).unwrap();
@@ -2798,9 +2605,6 @@ mod tests {
         assert!(plan_update(&s.ws, "glossary", &with_ref, &file_git()).is_err());
     }
 
-    // -- hostile input -------------------------------------------------
-
-    /// Rewrites the one pack of the index at `path` with `change`.
     fn edit_index(path: &Path, change: impl FnOnce(&mut serde_json::Value)) {
         let mut value: serde_json::Value =
             serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
@@ -2833,7 +2637,6 @@ mod tests {
             .unwrap_err()
             .to_string()
         };
-        // A refspec instead of a commit would reach `git fetch`.
         edit_index(&index, |p| {
             p["commit"] = "refs/heads/main:refs/heads/x".into()
         });
@@ -2851,7 +2654,6 @@ mod tests {
         edit_index(&index, |p| {
             p["repo"] = format!("file://{}", repo.path().display()).into()
         });
-        // The entry as it was is fine again.
         assert!(fetch(
             &s.ws,
             &registry_source("glossary"),
@@ -2868,7 +2670,6 @@ mod tests {
         let s = setup("confirm");
         let (repo, commit) = pack_repo("bar", "1.0.0");
         let idx = tempfile::tempdir().unwrap();
-        // The index lists `foo`, and the hash is right, but the pack is `bar`.
         let index = write_index(
             idx.path(),
             "index.json",
@@ -2903,7 +2704,6 @@ mod tests {
             11,
             None,
         );
-        // A near name with a terminal escape, in "did you mean".
         let mut value: serde_json::Value =
             serde_json::from_slice(&fs::read(&index).unwrap()).unwrap();
         let mut other = value["packs"][0].clone();
@@ -2924,7 +2724,6 @@ mod tests {
         );
         assert!(!err.contains('\u{1b}'), "{err:?}");
 
-        // A review id with a terminal escape, on the `registry review` line.
         edit_index(&index, |p| p["review"]["id"] = "01\u{1b}[2J\nfake".into());
         let incoming = fetch(
             &s.ws,
@@ -2944,7 +2743,6 @@ mod tests {
         );
     }
 
-    /// A reviewer that edits `target` while it runs, then confirms.
     fn editing_reviewer(dir: &Path, target: &Path) -> Vec<String> {
         let script = dir.join("review.sh");
         fs::write(
@@ -3019,8 +2817,6 @@ mod tests {
             fs::read_to_string(local.join("templates/t1.md")).unwrap(),
             "template 1\n"
         );
-        // Without hidden files the same update goes through; Finder's
-        // `.DS_Store` files do not count.
         fs::remove_dir_all(local.join(".notes")).unwrap();
         fs::remove_file(local.join(".envrc")).unwrap();
         put(&local, ".DS_Store", "x\n");
@@ -3061,7 +2857,6 @@ mod tests {
         assert!(refused(&none).contains("its recorded git source is refused"));
         set("file:///tmp/x", "", None);
         assert!(refused(&none).contains("its recorded git source is refused"));
-        // `--ref` is checked as well, before any fetch.
         set("https://example.invalid/a/b", "", None);
         let bad_ref = UpdateOptions {
             git_ref: Some("a..b".into()),
@@ -3113,7 +2908,6 @@ mod tests {
     #[test]
     fn the_diff_ignores_the_users_external_diff_and_textconv() {
         use std::os::unix::fs::PermissionsExt;
-        // HOME is set only in a process of its own.
         const TEST: &str =
             "packs::install::tests::the_diff_ignores_the_users_external_diff_and_textconv";
         if !crate::util::rerun::is_child(TEST) {

@@ -15,7 +15,6 @@ fn main_file() -> PathBuf {
     Path::new(PROJECT).join(MAIN).join(format!("{MAIN}.jsonl"))
 }
 
-/// `(role, tool name, text)` of each turn.
 fn shape(p: &Parsed) -> Vec<(Role, Option<&str>, &str)> {
     p.turns
         .iter()
@@ -28,7 +27,6 @@ fn the_fixture_parses_into_its_turns() {
     let p = Cursor.parse(Path::new(PROJECT), &main_file()).unwrap();
     assert_eq!(p.id, format!("cursor-{MAIN}"));
     assert_eq!(p.tool, Tool::Cursor);
-    // 9:00 AM at UTC-7.
     assert_eq!(p.started, datetime!(2026-11-01 16:00:00 UTC));
     let turns = shape(&p);
     assert_eq!(turns.len(), 8, "{turns:#?}");
@@ -58,11 +56,9 @@ fn the_fixture_parses_into_its_turns() {
         )
     );
     assert_eq!(turns[4].0, Role::Assistant);
-    // Only the prompt inside <user_query> of the second message.
     assert_eq!(turns[5], (Role::User, None, "Now add a test for the cap."));
     assert_eq!(turns[6].1, Some("Task"));
     assert_eq!(turns[7].2, "Added a test for the 30 second cap.");
-    // Each turn has the time of the prompt it follows.
     let times: Vec<_> = p.turns.iter().map(|t| t.ts).collect();
     assert!(times[..5]
         .iter()
@@ -96,7 +92,6 @@ fn a_sub_agent_and_the_flat_layout_are_sessions() {
             (Role::Assistant, None, "It sleeps in retry.ts, line 12."),
         ]
     );
-    // No prompt has a time: the file's modification time.
     let modified = OffsetDateTime::from(fs::metadata(&sub).unwrap().modified().unwrap());
     assert_eq!(p.started, modified);
 
@@ -124,7 +119,6 @@ fn files_are_claimed_by_their_place() {
     ] {
         assert_eq!(session_id(Path::new(path)).as_deref(), id, "{path}");
     }
-    // The Claude Code adapter leaves every file under agent-transcripts.
     let claude = super::super::claude_code::ClaudeCode;
     assert!(!claude.file_matches(&main_file()));
     assert!(claude.file_matches(Path::new("x/projects/p/s.jsonl")));
@@ -179,7 +173,6 @@ fn a_slug_is_read_back_against_the_file_system() {
     for d in ["work/my-app/web", "work/my/app", "work/other"] {
         fs::create_dir_all(base.join(d)).unwrap();
     }
-    // `my-app` is tried before `my`.
     assert_eq!(
         resolve_slug(base, "work-my-app-web"),
         Some(base.join("work/my-app/web"))
@@ -190,7 +183,6 @@ fn a_slug_is_read_back_against_the_file_system() {
     );
     assert_eq!(resolve_slug(base, "work-gone"), None);
     assert_eq!(resolve_slug(base, ""), None);
-    // From the root, as ingest reads it: the temporary directory itself.
     let real = fs::canonicalize(base.join("work/other")).unwrap();
     let name = slug(real.to_str().unwrap());
     assert_eq!(

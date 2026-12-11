@@ -1,29 +1,15 @@
-//! `names_in_one_place`: no detector compares with a quoted program name.
-//!
-//! The name lives in `cyber_core::names`. This test reads every `.rs` file
-//! under `crates/*/src` and `app/*/src`, skips test code and `names.rs`, and
-//! fails on any form that compares with the name, so one place decides what
-//! "cyber's" means. Printed messages
-//! (`format!("cyber: …")`) are not comparisons and are not flagged.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use regex::Regex;
 
-/// Source folders that hold shipped code, relative to the repository root.
-/// `app/` is its own Cargo workspace; its `src` folders are read when it is
-/// there.
 const ROOTS: [&str; 2] = ["crates", "app"];
 
-/// Files that *define* a name rather than detect one, with the reason. The
-/// MCP server names its own tools, and nothing in it reads a transcript.
 const DEFINES: [(&str, &str); 1] = [(
     "crates/cyber/src/cmd/mcp/server.rs",
     "defines the MCP tools it serves",
 )];
 
-/// `"cyber_<word>"` literals that are not tool names: a record's field.
 const NOT_TOOLS: [&str; 1] = ["cyber_version"];
 
 fn forms() -> Vec<(&'static str, Regex)> {
@@ -60,9 +46,6 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The lines of `text` outside test modules and comments, with their numbers.
-/// A test module is a `#[cfg(test)]` at the start of a line followed by
-/// `mod …` (out of line, or inline up to the `}` that starts a line).
 fn shipped_lines(text: &str) -> Vec<(usize, &str)> {
     let mut out = Vec::new();
     let mut lines = text.lines().enumerate().peekable();
@@ -99,7 +82,6 @@ fn is_test_file(path: &Path) -> bool {
         || path.components().any(|c| c.as_os_str() == "tests")
 }
 
-/// What the source check flags in `text`, as `line: form: text`.
 fn flagged(text: &str) -> Vec<String> {
     let forms = forms();
     let mut found = Vec::new();

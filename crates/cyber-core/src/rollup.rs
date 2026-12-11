@@ -1,45 +1,3 @@
-//! The daily rollup: a cache of what each indexed session did, kept in
-//! `<home>/rollup.sqlite` beside the index, so that a day's summary is a
-//! read of a few thousand rows rather than of every turn.
-//!
-//! Like the index, the file is an observation, not a record: it can be
-//! deleted at any time and [`refresh`] builds it again from the index (and
-//! each session's transcript head, for its title and parent). Nothing reads
-//! it as a contract; a rollup of another format is deleted and rebuilt.
-//!
-//! Per session it keeps:
-//!
-//! - the facts a reader ranks and counts by: turns, tool calls, edits
-//!   (`Edit`, `Write`, `MultiEdit`, `NotebookEdit` and Codex `apply_patch`
-//!   calls), files edited, sub-agents started (`Agent`, `Task`,
-//!   `spawn_agent` calls), the title, project, parent and whether a program
-//!   started it ([`crate::session_meta`]); the project is where it worked
-//!   ([`work`]): the repository of most of its edits and `git` and `gh`
-//!   commands, else its working directory's;
-//! - the first request and the last reply, each cut to [`EXCERPT_CHARS`],
-//!   line breaks kept;
-//! - how it ended ([`classify`]): completed, at the usage limit,
-//!   rate-limited, interrupted, or unfinished, which a reader resolves to
-//!   still open or interrupted by the time of its last turn ([`Ending`]);
-//! - its turns and edits per 15-minute bucket (`activity`), so that a day in
-//!   any time zone, and its hours, add up from buckets;
-//! - the pull requests it opened or merged, each with the time of the call
-//!   (`pulls`, [`work`]); pull requests it only names are not kept;
-//! - failures along the way (`events`): a delegated task that failed, an
-//!   API error;
-//! - the notes it read and edited, as [`crate::dream::observed`] finds them
-//!   in its turns (`notes`);
-//! - lines added and removed per file its edit calls named (`changes`), the
-//!   branch it worked on, and its sub-agents and background commands
-//!   (`tasks`), as [`changes`] reads them.
-//!
-//! All text in it comes from the index, which holds redacted text only
-//! (Invariant 2), or from [`crate::session_meta::origin`], which redacts.
-//!
-//! [`refresh`] runs at the end of every `cyber ingest`, under the ingest
-//! lock, and recomputes only the sessions whose transcript hash changed. A
-//! failed refresh is a warning: the index is what ingest is for.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io;
@@ -65,62 +23,20 @@ pub mod work;
 pub use changes::{Lines, Task, TaskKind};
 pub use work::{Changed, PullDone, Repos};
 
-/// The rollup's file name inside `$CYBER_HOME`.
 pub const FILE_NAME: &str = "rollup.sqlite";
 
-/// `PRAGMA user_version` of a rollup this code reads and writes.
-/// 2: the first request and last reply keep their line breaks.
-/// 3: the project is where the session worked; pulls are only those it
-/// opened or merged.
-/// 4: a sign-in failure as the last reply is an interruption, not a reply.
-/// 6: a session with no request is asked by the slash command it ran
-/// (`/login`); the home folder is never a project.
-/// 7: claims and context use per top-level session; a
-/// request is looked for in more user turns before a slash command.
-/// 8: the claims rules tuned on the app's real-data check (scripts run with
-/// the edit, CI sentences, the session id only outside paths).
-/// 9: lines changed per file, the branch and sub-tasks.
-/// 10: a sub-task's own session, what it was given and gave back, its
-/// usage and exit code; T3 Code's delegated tasks.
-/// 11: signals, edit lines and incidents.
-/// 12: a pull request's title, and a correction's subject.
-/// 13: claims checked by cause, and rules that name no one project's words.
-/// 14: the guard's signals: remote scripts, fresh clones run, credential
-/// reads, hooks or cyber's state written.
-/// 15: secrets that reached a model, from the index's redaction rows.
-///
-/// A rise makes every older cyber treat the file as missing, which fails
-/// its readers until its own ingest rebuilds it, and then the two rebuild
-/// it in turn. So it rises only when the tables change; a change to how
-/// rows are computed raises [`REVISION`] instead.
 const FORMAT: i64 = 15;
 
-/// How this code computes the rows, within [`FORMAT`]. The rollup records
-/// the revision that last recomputed it in its `revision` table, which
-/// older cybers neither read nor write; a refresh that finds an older one
-/// (or none) recomputes every session once. A session an older cyber
-/// recomputes afterwards keeps its rules until it changes again.
-///
-/// 1: Codex's `source`: a subagent thread has a parent, and `codex exec`
-/// and every Agent SDK run are automated.
 const REVISION: i64 = 1;
 
-/// The width of an activity bucket, in seconds. Every UTC offset in use is
-/// a whole number of quarter hours, so a local day is whole buckets.
 pub const BUCKET_SECONDS: i64 = 900;
 
-/// How many user turns are searched for the first request before a slash
-/// command stands for it.
 const ASKED_TURNS: usize = 60;
 
-/// The longest first request or last reply kept, in characters.
 pub const EXCERPT_CHARS: usize = 600;
 
-/// An unfinished session whose last turn is at most this old is still open;
-/// an older one was interrupted.
 pub const OPEN_FOR: Duration = Duration::minutes(30);
 
-/// Sessions written per transaction while refreshing.
 const BATCH: usize = 100;
 
 const DDL: &str = "\
@@ -142,23 +58,12 @@ PRAGMA user_version=15;";
 
 pub(crate) const SESSION_COLUMNS: &str = "id, tool, transcript_path, first_turn, last_turn, turns, tool_calls, edits, files, agents, title, project, parent, automated, asked, outcome, ending, ending_detail, ending_at, project_weight, branch";
 
-// ---------------------------------------------------------------------------
-// How a session ended
-
-/// How a session's transcript ends, as stored: [`Stored::Unfinished`] is
-/// resolved against the clock by [`Ending::of`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stored {
-    /// The last word is an ordinary reply.
     Completed,
-    /// The last reply is the client's usage-limit message.
     UsageLimit,
-    /// The last reply is an API error for a rate limit or overload.
     RateLimited,
-    /// The person stopped it, or the last reply is another API error.
     Interrupted,
-    /// The transcript ends mid-step: a request, a tool call or a result
-    /// with no reply after it.
     Unfinished,
 }
 
@@ -184,19 +89,16 @@ impl Stored {
     }
 }
 
-/// How a session ended, as a reader says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Ending {
     Completed,
     UsageLimit,
     RateLimited,
     Interrupted,
-    /// Unfinished, and its last turn is at most [`OPEN_FOR`] old.
     Open,
 }
 
 impl Ending {
-    /// `stored` at `now`, for a session whose last turn was at `last`.
     pub fn of(stored: Stored, last: Option<OffsetDateTime>, now: OffsetDateTime) -> Ending {
         match stored {
             Stored::Completed => Ending::Completed,
@@ -210,8 +112,6 @@ impl Ending {
         }
     }
 
-    /// A few words: `completed`, `usage limit`, `rate-limited`,
-    /// `interrupted`, `still open`.
     pub fn label(self) -> &'static str {
         match self {
             Ending::Completed => "completed",
@@ -223,14 +123,10 @@ impl Ending {
     }
 }
 
-/// What [`classify`] found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Classified {
     pub stored: Stored,
-    /// When the client gives one: the reset (`resets 6:10pm`), the API
-    /// error's first line, `stopped by you`.
     pub detail: Option<String>,
-    /// The time of the turn that decided it.
     pub at: Option<String>,
 }
 
@@ -252,39 +148,20 @@ static SIGN_IN: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid regex")
 });
 
-/// The detail of a session the client stopped because its sign-in failed.
 pub const SIGNED_OUT: &str = "sign-in failed";
 
 static DELEGATE_FAILED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?s)^Delegated task \S+ \((.+?)\) \[failed\]:\s*(.+)$").expect("valid regex")
 });
 
-/// A turn is talk (a person's or the assistant's words), not a tool's.
 fn is_talk(t: &StoredTurn) -> bool {
     (t.role == "assistant" || t.role == "user") && !t.text.trim().is_empty()
 }
 
-/// Whether an assistant reply is the client's usage-limit message (`You've
-/// hit your 5-hour limit · resets 6:10pm`), as [`classify`] reads it.
 pub fn is_usage_limit(text: &str) -> bool {
     USAGE_LIMIT.is_match(text.trim())
 }
 
-/// How a session's turns end. Reads the last turn and the last talk
-/// before it:
-///
-/// - the last reply is the usage-limit message (`You've hit your 5-hour
-///   limit · resets 6:10pm`): [`Stored::UsageLimit`], the reset as detail;
-/// - it is an `API Error:` for a rate limit, 429, 529 or an overload:
-///   [`Stored::RateLimited`]; another API error: [`Stored::Interrupted`],
-///   the error as detail;
-/// - it is the client's sign-in failure (`Failed to authenticate: …`):
-///   [`Stored::Interrupted`], [`SIGNED_OUT`];
-/// - the last word is `[Request interrupted by user…]`:
-///   [`Stored::Interrupted`], `stopped by you`;
-/// - the last turn is a reply: [`Stored::Completed`];
-/// - anything else (a request, a call or a result with no reply after
-///   it): [`Stored::Unfinished`].
 pub fn classify(turns: &[StoredTurn]) -> Classified {
     let Some(last) = turns.last() else {
         return Classified {
@@ -345,44 +222,31 @@ pub fn classify(turns: &[StoredTurn]) -> Classified {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Facts of one session
-
-/// A failure along the way, from a session's turns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
     pub session_id: String,
     pub ts: String,
-    /// `delegate_failed` or `api_error`.
     pub kind: String,
     pub detail: String,
 }
 
-/// A pull request a session opened or merged.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pull {
     pub session_id: String,
     pub url: String,
     pub done: PullDone,
-    /// When the call that did it ran.
     pub ts: String,
-    /// The title it was opened with, when the call named one.
     pub title: Option<String>,
 }
 
-/// A note a session read or edited.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteSeen {
     pub session_id: String,
-    /// Relative to the workspace.
     pub note: PathBuf,
-    /// The strongest: `read`, `discuss` or `edit`.
     pub kind: String,
-    /// The first turn that named it.
     pub ts: String,
 }
 
-/// One session's row in the rollup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionFacts {
     pub id: String,
@@ -396,11 +260,7 @@ pub struct SessionFacts {
     pub files: u64,
     pub agents: u64,
     pub title: Option<String>,
-    /// The repository it worked in ([`work`]), else its working
-    /// directory's.
     pub project: Option<String>,
-    /// How many of its edits and `git`/`gh` commands point at `project`:
-    /// 0 when the project is only its working directory's.
     pub project_weight: u64,
     pub parent: Option<String>,
     pub automated: bool,
@@ -409,26 +269,19 @@ pub struct SessionFacts {
     pub stored: Stored,
     pub ending_detail: Option<String>,
     pub ending_at: Option<OffsetDateTime>,
-    /// The branch it worked on.
     pub branch: Option<String>,
 }
 
 impl SessionFacts {
-    /// How it ended, at `now`.
     pub fn ending(&self, now: OffsetDateTime) -> Ending {
         Ending::of(self.stored, self.last_turn, now)
     }
 
-    /// The Claude profile the transcript is under: `default` for
-    /// `~/.claude`, `<name>` for `~/.claude-<name>`; `codex` for Codex,
-    /// `dsh` for dsh, `opencode` for OpenCode, `muse` for Muse Code, `command-code` for
-    /// Command Code, `cursor` for Cursor and `gemini` for Gemini CLI.
     pub fn profile(&self) -> Option<String> {
         profile_of(&self.tool, &self.transcript_path)
     }
 }
 
-/// The profile of a transcript at `path`, as [`SessionFacts::profile`].
 pub fn profile_of(tool: &str, path: &Path) -> Option<String> {
     if matches!(
         tool,
@@ -446,8 +299,6 @@ pub fn profile_of(tool: &str, path: &Path) -> Option<String> {
     })
 }
 
-/// A tool turn is a call (its text starts with its tool's name and a
-/// space), not a result.
 pub(crate) fn is_call(t: &StoredTurn) -> bool {
     t.role == "tool"
         && t.tool_name.as_deref().is_some_and(|name| {
@@ -468,7 +319,6 @@ pub(crate) fn is_agent_tool(name: &str) -> bool {
     matches!(name, "Agent" | "Task" | "spawn_agent")
 }
 
-/// The files an edit call's input names.
 pub(crate) fn edited_paths(name: &str, input: &str) -> Vec<String> {
     match name {
         "apply_patch" => input
@@ -493,8 +343,6 @@ pub(crate) fn edited_paths(name: &str, input: &str) -> Vec<String> {
     }
 }
 
-/// GitHub pull request URLs in `text`: `https://github.com/<o>/<r>/pull/<n>`,
-/// cut after the number, in order, repeats kept.
 pub fn pull_urls(text: &str) -> Vec<String> {
     const START: &str = "https://github.com/";
     let mut out = Vec::new();
@@ -518,9 +366,6 @@ pub fn pull_urls(text: &str) -> Vec<String> {
     out
 }
 
-/// `text` trimmed and cut at a character boundary to `max` characters (an
-/// ellipsis marks a cut), its line breaks kept, so a reader can still see
-/// its Markdown.
 fn excerpt(text: &str, max: usize) -> String {
     let t = text.trim();
     if t.chars().count() <= max {
@@ -531,12 +376,10 @@ fn excerpt(text: &str, max: usize) -> String {
     out
 }
 
-/// An RFC 3339 time as the rollup stores it.
 pub fn parse_ts(s: &str) -> Option<OffsetDateTime> {
     OffsetDateTime::parse(s, &Rfc3339).ok()
 }
 
-/// What [`facts`] computes for one session from its turns.
 #[derive(Debug, Clone, Default)]
 struct Computed {
     turns: u64,
@@ -606,7 +449,6 @@ fn compute(turns: &[StoredTurn]) -> Computed {
         .find_map(|t| session_meta::request_text(&t.text))
         .map(|r| excerpt(&r, EXCERPT_CHARS))
         .or_else(|| {
-            // No request: the slash command a person ran, such as `/login`.
             turns
                 .iter()
                 .filter(|t| t.role == "user")
@@ -627,20 +469,13 @@ static COMMAND_NAME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"<command-name>\s*(/[\w:-]+)\s*</command-name>").expect("valid regex")
 });
 
-/// The slash command a `<command-name>` turn records, such as `/login`.
 fn slash_command(text: &str) -> Option<String> {
     COMMAND_NAME.captures(text).map(|c| c[1].to_owned())
 }
 
-// ---------------------------------------------------------------------------
-// Writing
-
-/// What a [`refresh`] did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Refreshed {
-    /// Sessions computed again (new, or their transcript changed).
     pub updated: usize,
-    /// Sessions the index no longer holds, removed.
     pub removed: usize,
 }
 
@@ -650,8 +485,6 @@ fn create(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Opens `<home>/rollup.sqlite` for writing, creating it, or deleting and
-/// creating it again when it is of another format or not a rollup.
 fn open_for_writing(home: &Path) -> Result<Connection> {
     let path = home.join(FILE_NAME);
     let open = || -> Result<Option<Connection>> {
@@ -674,7 +507,6 @@ fn open_for_writing(home: &Path) -> Result<Connection> {
     };
     match open() {
         Ok(Some(conn)) => Ok(conn),
-        // Another format, or not a database: it is a cache, so start again.
         Ok(None) | Err(Error::Sqlite(_)) => {
             remove(home)?;
             open()?.ok_or_else(|| {
@@ -688,7 +520,6 @@ fn open_for_writing(home: &Path) -> Result<Connection> {
     }
 }
 
-/// Deletes `<home>/rollup.sqlite` and its WAL files, if present.
 pub fn remove(home: &Path) -> Result<()> {
     for suffix in ["", "-wal", "-shm"] {
         let path = home.join(format!("{FILE_NAME}{suffix}"));
@@ -701,7 +532,6 @@ pub fn remove(home: &Path) -> Result<()> {
     Ok(())
 }
 
-/// What [`refresh`] needs to find the notes a session named.
 struct NoteFinder<'a> {
     resolver: Resolver<'a>,
     ws: &'a Workspace,
@@ -713,8 +543,6 @@ impl NoteFinder<'_> {
         let dir = self.resolver.session_dir(tool, path);
         let mut seen: BTreeMap<PathBuf, (Kind, String)> = BTreeMap::new();
         for t in turns {
-            // As `Index::note_mentions` filters: talk and calls that hold a
-            // path to a note or a link; never a tool's result.
             if !(is_call(t) || t.role != "tool")
                 || !(t.text.contains(".md") || t.text.contains("[["))
             {
@@ -729,18 +557,10 @@ impl NoteFinder<'_> {
     }
 }
 
-/// Brings `<home>/rollup.sqlite` up to date with `index`: every session the
-/// index holds whose transcript hash is not the one the rollup has is
-/// computed again from its turns and transcript head, and sessions the
-/// index no longer holds are removed. With `ws`, the notes each session
-/// read and edited are found too. Writes only the rollup. Callers hold the
-/// ingest lock, as `cyber ingest` does.
 pub fn refresh(home: &Path, ws: Option<&Workspace>, index: &Index) -> Result<Refreshed> {
     refresh_with(home, ws, index, t3::state_path().as_deref())
 }
 
-/// [`refresh`], finding delegated tasks' sessions in the T3 Code state at
-/// `t3`; `None` finds none.
 pub fn refresh_with(
     home: &Path,
     ws: Option<&Workspace>,
@@ -754,18 +574,12 @@ pub fn refresh_with(
     if let Some(db) = t3 {
         linked = resolve_delegates(&mut conn, index, db)?;
     }
-    // Incidents read every session of their window, so they are built
-    // again whenever one changed.
     if out.updated > 0 || out.removed > 0 || linked > 0 || !crate::incidents::has_rows(&conn)? {
         crate::incidents::rebuild(&mut conn, index, ws, home, OffsetDateTime::now_utc())?;
     }
     Ok(out)
 }
 
-/// When the rollup was last recomputed by an older [`REVISION`], or by a
-/// cyber that kept none, marks every session changed, so this refresh
-/// computes each again, and records this revision. One transaction: a
-/// refresh cut short finds the sessions it did not reach still marked.
 fn recompute_if_older(conn: &mut Connection) -> Result<()> {
     conn.execute_batch("CREATE TABLE IF NOT EXISTS revision(value INTEGER NOT NULL);")?;
     let at: i64 = conn.query_row("SELECT coalesce(max(value), 0) FROM revision", [], |r| {
@@ -782,9 +596,6 @@ fn recompute_if_older(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
-/// Links each delegated task with no session yet to the session T3 Code's
-/// state says its child thread ran as, when the index holds it (a Codex
-/// session's id is `codex-<uuid>`). Tasks of the last 14 days only.
 fn resolve_delegates(conn: &mut Connection, index: &Index, db: &Path) -> Result<usize> {
     let since = (OffsetDateTime::now_utc() - Duration::days(14))
         .format(&Rfc3339)
@@ -825,7 +636,6 @@ fn resolve_delegates(conn: &mut Connection, index: &Index, db: &Path) -> Result<
     Ok(linked)
 }
 
-/// [`refresh`] into `conn`.
 fn refresh_into(conn: &mut Connection, ws: Option<&Workspace>, index: &Index) -> Result<Refreshed> {
     let current = index.session_hashes()?;
     let stored: HashMap<String, String> = {
@@ -896,7 +706,6 @@ fn delete_session(tx: &Transaction<'_>, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Which session [`write_session`] writes.
 struct Session<'a> {
     id: &'a str,
     hash: &'a str,
@@ -945,8 +754,6 @@ fn write_session(
             c.agents as i64,
             title,
             project,
-            // A sub-agent whose transcript head cannot be read still names
-            // its parent in its id, `<parent>-agent-<agent>`.
             origin
                 .parent
                 .clone()
@@ -985,10 +792,6 @@ fn write_session(
     };
     let tasks = changes::tasks(turns, &work.pairs, &describe);
     for (i, t) in tasks.iter().enumerate() {
-        // A Claude Code sub-agent's transcript is the session
-        // `<id>-agent-<agentId>`, when the index holds it; a delegated
-        // task's is found through T3 Code's state after the batch
-        // ([`resolve_delegates`]).
         let child = match (t.kind, t.id.as_deref()) {
             (TaskKind::Agent, Some(agent)) if tool == "claude-code" => {
                 let c = format!("{id}-agent-{agent}");
@@ -1049,7 +852,6 @@ fn write_session(
             stmt.execute(params![id, note.to_string_lossy(), kind.as_str(), ts])?;
         }
     }
-    // The x-ray's claims and context use, for a person's top-level session.
     let top_level = origin.parent.is_none() && !id.contains("-agent-") && !origin.automated;
     let redactions = index.redactions(id)?;
     crate::incidents::write_session(tx, id, turns, &redactions, top_level, repos)?;
@@ -1110,48 +912,32 @@ fn write_session(
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Reading
-
-/// One local day's totals, for a list of days.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DayTotals {
     pub date: Option<Date>,
-    /// Top-level sessions a person started with a turn that day.
     pub sessions: usize,
-    /// Sub-agent sessions with a turn that day.
     pub agents: usize,
     pub turns: u64,
     pub edits: u64,
-    /// Pull requests opened or merged that day.
     pub pulls: usize,
 }
 
-/// A session's facts with its turns and edits inside a range.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InRange {
     pub facts: SessionFacts,
     pub turns: u64,
     pub edits: u64,
-    /// Its first turn inside the range: the first turn itself when it is
-    /// inside, else the start of its first bucket there.
     pub first: Option<OffsetDateTime>,
-    /// Its last turn inside the range: the last turn itself when it is
-    /// inside, else the end of its last bucket there.
     pub last: Option<OffsetDateTime>,
 }
 
-/// What [`Rollup::summary`] gives.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Summary {
-    /// Top-level sessions a person started.
     pub sessions: usize,
-    /// Profiles, sorted ([`profile_of`]).
     pub profiles: Vec<String>,
     pub first: Option<OffsetDateTime>,
 }
 
-/// A read-only view of the rollup.
 pub struct Rollup {
     conn: Connection,
 }
@@ -1162,7 +948,6 @@ impl std::fmt::Debug for Rollup {
     }
 }
 
-/// The local day `date` at `offset`, as a UTC range.
 pub fn day_range(date: Date, offset: UtcOffset) -> (OffsetDateTime, OffsetDateTime) {
     let start = date.midnight().assume_offset(offset);
     (start, start + Duration::days(1))
@@ -1213,19 +998,13 @@ fn pull_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Pull> {
     })
 }
 
-/// What a read-only look at `<home>/rollup.sqlite` found.
 pub enum Found {
-    /// There is no rollup file.
     Missing,
-    /// It is of another format: the next `cyber ingest` writes a new one.
     OtherFormat,
     Ready(Rollup),
 }
 
 impl Rollup {
-    /// Opens `<home>/rollup.sqlite` to read, read-only, so that closing it
-    /// never checkpoints the WAL or touches the file, saying why there is no
-    /// rollup when there is none.
     pub fn find_read_only(home: &Path) -> Result<Found> {
         let path = home.join(FILE_NAME);
         if !path.exists() {
@@ -1243,9 +1022,6 @@ impl Rollup {
         })
     }
 
-    /// Opens `<home>/rollup.sqlite` to read. `None` when there is none or
-    /// it is of another format: a reader then has no rollup until the next
-    /// `cyber ingest` writes one. Changes nothing.
     pub fn open(home: &Path) -> Result<Option<Rollup>> {
         let path = home.join(FILE_NAME);
         if !path.exists() {
@@ -1259,17 +1035,10 @@ impl Rollup {
         Ok((version == FORMAT).then_some(Rollup { conn }))
     }
 
-    /// The incidents at or after `since`, newest first.
     pub fn incidents(&self, since: OffsetDateTime) -> Result<Vec<crate::incidents::Incident>> {
         crate::incidents::read(&self.conn, since)
     }
 
-    /// The corrections at or after `start` and before `end`, newest first,
-    /// whatever the span's age, writing nothing. The stored table holds the
-    /// [`crate::incidents::WINDOW_DAYS`] days before the last refresh, so a
-    /// span that starts inside that window before `now` is read from it; an
-    /// older span's corrections are found again from the signals the rollup
-    /// keeps for every session. `home` holds the lesson records.
     pub fn corrections_in(
         &self,
         index: &Index,
@@ -1287,7 +1056,6 @@ impl Rollup {
         Ok(list)
     }
 
-    /// One session's facts.
     pub fn session(&self, id: &str) -> Result<Option<SessionFacts>> {
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {SESSION_COLUMNS} FROM sessions WHERE id = ?1"
@@ -1295,8 +1063,6 @@ impl Rollup {
         Ok(stmt.query_row([id], row_facts).optional()?)
     }
 
-    /// Every session with a turn in `[start, end)`, with its turns and
-    /// edits inside the range, most turns first.
     pub fn sessions_in(&self, start: OffsetDateTime, end: OffsetDateTime) -> Result<Vec<InRange>> {
         let columns: Vec<String> = SESSION_COLUMNS
             .split(", ")
@@ -1323,9 +1089,6 @@ impl Rollup {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Turns and edits per bucket in `[start, end)`, every session summed:
-    /// `(bucket start, turns, edits)`, in time order, empty buckets left
-    /// out.
     pub fn activity(
         &self,
         start: OffsetDateTime,
@@ -1352,7 +1115,6 @@ impl Rollup {
         Ok(out)
     }
 
-    /// The pull requests opened or merged in `[start, end)`, oldest first.
     pub fn pulls_in(&self, start: OffsetDateTime, end: OffsetDateTime) -> Result<Vec<Pull>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT session_id, url, done, ts, title FROM pulls WHERE ts >= ?1 AND ts < ?2 ORDER BY ts",
@@ -1361,7 +1123,6 @@ impl Rollup {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The pull requests session `id` opened or merged, oldest first.
     pub fn pulls_of(&self, id: &str) -> Result<Vec<Pull>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT session_id, url, done, ts, title FROM pulls WHERE session_id = ?1 ORDER BY ts",
@@ -1370,8 +1131,6 @@ impl Rollup {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The files session `id` changed, in the order its edits first named
-    /// them.
     pub fn changes_of(&self, id: &str) -> Result<Vec<Changed>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT path, added, removed, calls, uncounted FROM changes WHERE session_id = ?1 ORDER BY ord",
@@ -1393,7 +1152,6 @@ impl Rollup {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The sub-tasks session `id` started, in call order.
     pub fn tasks_of(&self, id: &str) -> Result<Vec<Task>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT kind, title, started, ended, status, ref, thread, child, input, report, tokens, tools, exit FROM tasks WHERE session_id = ?1 ORDER BY ord",
@@ -1402,9 +1160,6 @@ impl Rollup {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The sessions session `id` started: its Claude Code
-    /// sub-agents (`parent`, workflow agents included) and the sessions its
-    /// delegated tasks ran as, oldest first, each once.
     pub fn children_of(&self, id: &str) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT id FROM (SELECT id, first_turn FROM sessions WHERE parent = ?1              UNION SELECT s.id, s.first_turn FROM tasks t JOIN sessions s ON s.id = t.child              WHERE t.session_id = ?1 AND t.kind = 'delegate') ORDER BY first_turn, id",
@@ -1413,8 +1168,6 @@ impl Rollup {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Every session below `id`: its children, theirs, and so on, each
-    /// once, never `id` itself.
     pub fn descendants_of(&self, id: &str) -> Result<Vec<String>> {
         let mut out: Vec<String> = Vec::new();
         let mut seen: HashSet<String> = HashSet::from([id.to_owned()]);
@@ -1430,8 +1183,6 @@ impl Rollup {
         Ok(out)
     }
 
-    /// The session whose delegated task ran as session `id`, with that
-    /// task.
     pub fn delegated_by(&self, id: &str) -> Result<Option<(String, Task)>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT session_id, kind, title, started, ended, status, ref, thread, child, input, report, tokens, tools, exit              FROM tasks WHERE child = ?1 AND kind = 'delegate' ORDER BY started DESC LIMIT 1",
@@ -1446,7 +1197,6 @@ impl Rollup {
         Ok(got)
     }
 
-    /// Every delegated session the rollup links: child → parent.
     pub fn delegations(&self) -> Result<HashMap<String, String>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT child, session_id FROM tasks WHERE kind = 'delegate' AND child IS NOT NULL",
@@ -1455,8 +1205,6 @@ impl Rollup {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Whether any session the rollup holds merged the pull request at
-    /// `url`.
     pub fn merged_by_any(&self, url: &str) -> Result<bool> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT EXISTS(SELECT 1 FROM pulls WHERE url = ?1 AND done = 'merged')",
@@ -1464,7 +1212,6 @@ impl Rollup {
         Ok(stmt.query_row([url], |r| r.get(0))?)
     }
 
-    /// Failures along the way in `[start, end)`, oldest first.
     pub fn events_in(&self, start: OffsetDateTime, end: OffsetDateTime) -> Result<Vec<Event>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT session_id, ts, kind, detail FROM events WHERE ts >= ?1 AND ts < ?2 ORDER BY ts",
@@ -1480,7 +1227,6 @@ impl Rollup {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The notes session `id` read or edited.
     pub fn notes_of(&self, id: &str) -> Result<Vec<NoteSeen>> {
         self.notes_where("session_id = ?1", id)
     }
@@ -1500,9 +1246,6 @@ impl Rollup {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Every note a session read, discussed or edited with its first
-    /// mention in `[start, end)`, newest first: the Home's "Your memory,
-    /// this week".
     pub fn notes_in(&self, start: OffsetDateTime, end: OffsetDateTime) -> Result<Vec<NoteSeen>> {
         let mut stmt = self
             .conn
@@ -1525,7 +1268,6 @@ impl Rollup {
         Ok(out)
     }
 
-    /// A session's claims, in turn order.
     pub fn claims_of(&self, id: &str) -> Result<Vec<crate::xray::Claim>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT kind, status, claim, evidence, ordinal, pr FROM claims WHERE session_id = ?1 ORDER BY ord",
@@ -1560,8 +1302,6 @@ impl Rollup {
         Ok(out)
     }
 
-    /// A session's context parts and their use, as the
-    /// last refresh classified them; empty when its block was not kept.
     pub fn context_of(&self, id: &str) -> Result<Vec<crate::xray::Part>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT kind, label, note, bytes, use FROM context WHERE session_id = ?1 ORDER BY ord",
@@ -1594,8 +1334,6 @@ impl Rollup {
         Ok(out)
     }
 
-    /// The person's top-level sessions whose last turn is in `[start,
-    /// end)`, by id.
     pub fn top_level_in(&self, start: OffsetDateTime, end: OffsetDateTime) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT id, last_turn FROM sessions WHERE parent IS NULL AND automated = 0 AND last_turn IS NOT NULL ORDER BY id",
@@ -1616,7 +1354,6 @@ impl Rollup {
         Ok(out)
     }
 
-    /// Every session's title, by id, where it has one.
     pub fn titles(&self) -> Result<HashMap<String, String>> {
         let mut stmt = self
             .conn
@@ -1625,8 +1362,6 @@ impl Rollup {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The whole rollup in a line: top-level sessions a person started,
-    /// the profiles they ran under, and the first turn.
     pub fn summary(&self) -> Result<Summary> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT tool, transcript_path, parent IS NULL AND NOT automated, first_turn FROM sessions",
@@ -1657,8 +1392,6 @@ impl Rollup {
         Ok(out)
     }
 
-    /// Every local day at `offset` with a turn, newest first, with its
-    /// totals. One pass over the activity rows.
     pub fn days(&self, offset: UtcOffset) -> Result<Vec<DayTotals>> {
         let kinds: HashMap<String, (bool, bool)> = {
             let mut stmt = self
@@ -1724,14 +1457,12 @@ impl Rollup {
     }
 }
 
-/// `t` in the index's fixed-width UTC form, which sorts as time.
 fn fixed(t: OffsetDateTime) -> String {
     t.to_offset(UtcOffset::UTC)
         .format(FIXED_TS)
         .unwrap_or_default()
 }
 
-/// A [`Task`] from a `tasks` row's columns from `kind` on.
 fn task_of_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
     task_of_row_at(r, 0)
 }

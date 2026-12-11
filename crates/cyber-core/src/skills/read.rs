@@ -1,12 +1,3 @@
-//! The read path: the skills each agent has installed, and the state of
-//! Claude Code's per-skill switch for each
-//! (`docs/designs/skill-toggles.md`, "What the switch shows, and which name
-//! it uses"; `docs/designs/desktop.md`, "Instincts, chips and skills").
-//!
-//! It reads each skill's folder name and, from `SKILL.md`'s frontmatter,
-//! `name` and `description`, and nothing else of the file. It writes
-//! nothing and runs nothing.
-
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::Read as _;
@@ -18,28 +9,18 @@ use serde_json::Value;
 use crate::guard::install::claude_accounts;
 use crate::hooks::{claude_settings_path, profile_name, AgentDirs, J};
 
-/// The most bytes of a `SKILL.md` read: its frontmatter is at the top.
 const SKILL_HEAD_MAX: u64 = 64 * 1024;
-/// The most bytes of `installed_plugins.json` read.
 const PLUGINS_MAX: u64 = 1024 * 1024;
-/// The most bytes of a profile's `settings.json` read.
 pub(crate) const SETTINGS_MAX: u64 = 4 * 1024 * 1024;
-/// The longest description kept.
 const DESCRIPTION_MAX: usize = 1024;
 
-/// The value of `skillOverrides.<name>` as Claude Code defines it, plus the
-/// two states cyber can't map: a value it doesn't know, and no value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Override {
-    /// The key is absent: Claude Code treats the skill as `"on"`.
     Absent,
     On,
     Off,
-    /// `"name-only"`: shown, never set by cyber.
     NameOnly,
-    /// `"user-invocable-only"`: shown, never set by cyber.
     UserInvocableOnly,
-    /// Anything else, as JSON text (cut at 40 characters).
     Unknown(String),
 }
 
@@ -60,8 +41,6 @@ impl Override {
         }
     }
 
-    /// How the page says it: `On`, `Off`, `Name only`, `You only` or
-    /// `Unknown value`.
     pub fn words(&self) -> &'static str {
         match self {
             Override::Absent | Override::On => "On",
@@ -82,95 +61,56 @@ fn shorten(text: &str) -> String {
     }
 }
 
-/// What the switch of one skill is, before the version check
-/// (`skills::check`) decides whether it may be offered at all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Switch {
-    /// Offered, and on: the key is absent or `"on"`.
     On,
-    /// Offered, and off: the key is `"off"`.
     Off,
-    /// Shown in words, switch disabled: `"name-only"`,
-    /// `"user-invocable-only"` or a value cyber doesn't know. "Change it in
-    /// Claude Code's `/skills` menu".
     Words(Override),
-    /// Read-only: the skill's frontmatter `name` differs from its folder's,
-    /// so the key Claude Code expects isn't the folder's name. "Change it in
-    /// Claude Code's `/skills` menu".
     NameDiffers { frontmatter: String },
-    /// Read-only: a plugin's skill. Claude Code has no per-skill switch;
-    /// `command` turns the whole plugin off.
     Plugin { command: String },
-    /// Read-only, for the reason given.
     Unavailable(String),
 }
 
-/// Where a skill comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
-    /// `<profile>/skills/<folder>/SKILL.md`: the person's own.
     Personal,
-    /// A plugin's skill, `<installPath>/skills/<folder>/SKILL.md`; `plugin`
-    /// is `<name>@<marketplace>`.
     Plugin { plugin: String },
-    /// Codex's user skills, `~/.agents/skills/<folder>/SKILL.md`.
     CodexUser,
 }
 
-/// One installed skill.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Skill {
-    /// The name the agent matches an override by: the frontmatter `name`
-    /// when it has one, else the folder's name.
     pub name: String,
-    /// The skill folder's name.
     pub folder: String,
     pub description: Option<String>,
     pub source: Source,
-    /// The `SKILL.md` as found, through a link when the folder is one.
     pub path: PathBuf,
-    /// Where a linked skill folder points, followed once.
     pub comes_from: Option<PathBuf>,
     pub switch: Switch,
 }
 
-/// What reading a profile's `settings.json` found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProfileSettings {
-    /// There is no `settings.json`: every override is absent.
     Absent,
-    /// A strict JSON object.
     Read,
-    /// It can't be used, and why, as a sentence that follows the file's
-    /// name: `has a duplicate key "env"`.
     Unusable(String),
 }
 
-/// One Claude Code profile's skills.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Profile {
-    /// The profile's name, as `cyber hooks status` names it.
     pub name: String,
     pub dir: PathBuf,
-    /// `<dir>/settings.json`, where `skillOverrides` lives.
     pub settings: PathBuf,
     pub state: ProfileSettings,
     pub skills: Vec<Skill>,
 }
 
-/// Every installed skill cyber reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Installed {
-    /// Claude Code's skills, per profile, in profile order.
     pub claude_code: Vec<Profile>,
-    /// Codex's user skills, read-only in 1.0.
     pub codex: Vec<Skill>,
 }
 
-/// The skills installed in every Claude Code profile `dirs` names, and
-/// Codex's user skills. A skill's switch is what its profile's
-/// `skillOverrides` and its frontmatter say; whether it may be offered also
-/// needs [`super::check`].
 pub fn installed(dirs: &AgentDirs) -> Installed {
     let claude_code = claude_accounts(dirs)
         .into_iter()
@@ -189,10 +129,6 @@ pub fn installed(dirs: &AgentDirs) -> Installed {
     Installed { claude_code, codex }
 }
 
-/// The profile whose name is `name` among the Claude Code profiles `dirs`
-/// names, with `~/.claude` as `default` even when `CLAUDE_CONFIG_DIR` is set
-/// to another folder. The folder comes from the enumeration, never from
-/// `name`.
 pub fn profile_dir(dirs: &AgentDirs, name: &str) -> Option<PathBuf> {
     let mut found = claude_accounts(dirs);
     if let Some(default) = dirs.user_home.as_ref().map(|h| h.join(".claude")) {
@@ -203,7 +139,6 @@ pub fn profile_dir(dirs: &AgentDirs, name: &str) -> Option<PathBuf> {
     found.into_iter().find(|d| profile_name(d) == name)
 }
 
-/// Reads one profile folder.
 pub(crate) fn profile(dir: &Path) -> Profile {
     let settings = claude_settings_path(dir);
     let (state, tree) = read_settings_file(&settings);
@@ -254,8 +189,6 @@ pub(crate) fn profile(dir: &Path) -> Profile {
     }
 }
 
-/// Reads `path` as a settings file: the state, and the tree when it is
-/// usable (an absent file is an empty object).
 fn read_settings_file(path: &Path) -> (ProfileSettings, Option<J>) {
     let landing = crate::hooks::write_target(path);
     match read_capped(&landing, SETTINGS_MAX) {
@@ -279,9 +212,6 @@ fn read_settings_file(path: &Path) -> (ProfileSettings, Option<J>) {
     }
 }
 
-/// The skills in `skills_dir`, one per folder that holds a `SKILL.md`. A
-/// linked folder is followed once. `switch` gives each skill's switch from
-/// its name and its frontmatter `name`.
 fn folder_skills(
     skills_dir: &Path,
     source: &Source,
@@ -299,7 +229,6 @@ fn folder_skills(
             continue;
         }
         let dir = entry.path();
-        // `metadata` follows a link: a linked folder counts once.
         if !fs::metadata(&dir).is_ok_and(|m| m.is_dir()) {
             continue;
         }
@@ -326,8 +255,6 @@ fn folder_skills(
     out
 }
 
-/// The skills of each plugin `<profile>/plugins/installed_plugins.json`
-/// lists and `enabledPlugins` turns on in this profile.
 fn plugin_skills(profile_dir: &Path, settings: &J) -> Vec<Skill> {
     let enabled: HashSet<&str> = match settings.get("enabledPlugins") {
         Some(J::Object(entries)) => entries
@@ -377,11 +304,6 @@ fn plugin_skills(profile_dir: &Path, settings: &J) -> Vec<Skill> {
     out
 }
 
-// ---------------------------------------------------------------------------
-// Frontmatter
-
-/// The `name` and `description` of the frontmatter of the `SKILL.md` at
-/// `path`; `None` when there is no readable regular file there.
 fn read_frontmatter(path: &Path) -> Option<(Option<String>, Option<String>)> {
     let Raw::Bytes(bytes) = read_head(path, SKILL_HEAD_MAX) else {
         return None;
@@ -389,10 +311,6 @@ fn read_frontmatter(path: &Path) -> Option<(Option<String>, Option<String>)> {
     Some(frontmatter_fields(&String::from_utf8_lossy(&bytes)))
 }
 
-/// `name` and `description` from the `---` block at the top of `text`. Only
-/// top-level `key: value` lines are read: a plain or quoted value on the
-/// line, or a `>` or `|` block under it. Nothing else of the file is read,
-/// and no YAML is parsed (an alias can't expand into anything).
 pub(crate) fn frontmatter_fields(text: &str) -> (Option<String>, Option<String>) {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.lines();
@@ -426,7 +344,6 @@ pub(crate) fn frontmatter_fields(text: &str) -> (Option<String>, Option<String>)
         }
         let value = value.trim();
         let text = if value.starts_with(['>', '|']) {
-            // A block scalar: the indented lines under the key.
             let mut parts = Vec::new();
             while i < block.len() && (block[i].is_empty() || block[i].starts_with([' ', '\t'])) {
                 let part = block[i].trim();
@@ -456,7 +373,6 @@ pub(crate) fn frontmatter_fields(text: &str) -> (Option<String>, Option<String>)
     (name, description)
 }
 
-/// A one-line YAML scalar: double-quoted, single-quoted or plain.
 fn scalar(value: &str) -> String {
     if let Some(inner) = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
         return inner.replace("\\\"", "\"").replace("\\\\", "\\");
@@ -470,10 +386,6 @@ fn scalar(value: &str) -> String {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Reading files
-
-/// What reading a file found.
 pub(crate) enum Raw {
     Absent,
     NotRegular,
@@ -482,8 +394,6 @@ pub(crate) enum Raw {
     Bytes(Vec<u8>),
 }
 
-/// Opens `path` for reading without following a link at its last component
-/// and without blocking on a FIFO.
 pub(crate) fn open_plain(path: &Path) -> std::io::Result<File> {
     let mut options = fs::OpenOptions::new();
     options.read(true);
@@ -495,8 +405,6 @@ pub(crate) fn open_plain(path: &Path) -> std::io::Result<File> {
     options.open(path)
 }
 
-/// `path`'s bytes: a regular file of at most `max` bytes. A link at the last
-/// component is [`Raw::NotRegular`]: callers resolve links first.
 pub(crate) fn read_capped(path: &Path, max: u64) -> Raw {
     match read_head(path, max) {
         Raw::Bytes(bytes) if bytes.len() as u64 > max => Raw::TooLarge,
@@ -504,8 +412,6 @@ pub(crate) fn read_capped(path: &Path, max: u64) -> Raw {
     }
 }
 
-/// The first `max` bytes of a regular file (one byte more is read, so a
-/// caller can tell a file that was cut: see [`read_capped`]).
 fn read_head(path: &Path, max: u64) -> Raw {
     let mut file = match open_plain(path) {
         Ok(f) => f,
@@ -527,11 +433,6 @@ fn read_head(path: &Path, max: u64) -> Raw {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Strict JSON
-
-/// Why a settings file isn't strict JSON: check 3 of a write. `Display` is
-/// the sentence that follows the file's name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Strict {
     NotUtf8,
@@ -561,10 +462,6 @@ impl std::fmt::Display for Strict {
     }
 }
 
-/// Reads settings text as strict JSON: UTF-8, an object (a blank file is an
-/// empty one, as `hooks` reads it), no comment, no trailing comma and no
-/// duplicate key at any depth, which writing the file back would silently
-/// drop to one.
 pub(crate) fn parse_settings(bytes: &[u8]) -> Result<J, Strict> {
     let text = std::str::from_utf8(bytes).map_err(|_| Strict::NotUtf8)?;
     if text.trim().is_empty() {
@@ -582,8 +479,6 @@ pub(crate) fn parse_settings(bytes: &[u8]) -> Result<J, Strict> {
     if !matches!(tree, J::Object(_)) {
         return Err(Strict::NotObject);
     }
-    // The tree keeps the last of a repeated key; this pass names the first
-    // repeat.
     let Dups(dup) = serde_json::from_str(text)
         .map_err(|e: serde_json::Error| Strict::Invalid(e.to_string()))?;
     match dup {
@@ -592,7 +487,6 @@ pub(crate) fn parse_settings(bytes: &[u8]) -> Result<J, Strict> {
     }
 }
 
-/// Whether `text` has `//` or `/*` outside a string.
 fn has_comment(text: &str) -> bool {
     let b = text.as_bytes();
     let mut i = 0;
@@ -609,7 +503,6 @@ fn has_comment(text: &str) -> bool {
     false
 }
 
-/// The first repeated object key at any depth, found while deserialising.
 struct Dups(Option<String>);
 
 impl<'de> Deserialize<'de> for Dups {
@@ -662,12 +555,6 @@ impl<'de> Deserialize<'de> for Dups {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Leftovers
-
-/// The temporary files an interrupted write of a profile's `settings.json`
-/// left: `.settings.json.<16 hex>.tmp` beside the file it lands in. For
-/// `cyber doctor` to name; a write removes its own.
 pub fn leftovers(dirs: &AgentDirs) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for dir in claude_accounts(dirs) {
@@ -681,7 +568,6 @@ pub fn leftovers(dirs: &AgentDirs) -> Vec<PathBuf> {
     out
 }
 
-/// `.settings.json.<16 hex>.tmp` files in `folder`.
 pub(crate) fn leftovers_beside(folder: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(folder) else {
         return Vec::new();

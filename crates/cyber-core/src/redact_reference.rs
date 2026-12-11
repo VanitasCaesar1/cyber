@@ -1,33 +1,3 @@
-//! A frozen copy of redaction, and the guard that holds the live code to it.
-//!
-//! Redaction's contract is byte-identical output: what reaches the index and
-//! which matches are counted must not move with an optimisation. The unit
-//! tests in `redact.rs` cover one line per expression; this module checks the
-//! same contract over a few hundred kilobytes (about five megabytes with
-//! `--ignored`) of synthetic text.
-//!
-//! * `reference_*` below is a verbatim copy of `redact_counted` and everything
-//!   it uses (the pattern table, the UUID expression, the example list and the
-//!   two helpers), taken from the 0.8.6 source. It shares nothing with
-//!   `redact.rs`, so a change to a marker, to a pattern or to the order of the
-//!   table changes only the live side, and the per-chunk comparison fails and
-//!   names the first byte that differs. Only the names are changed.
-//! * The corpus is generated here, from [`SplitMix64`] at a fixed seed.
-//!   [`CORPUS_VERSION`] names the generator: any change to it moves the
-//!   digests, so bump the version with it.
-//! * Each corpus size has a pinned SHA-256 of the concatenated reference
-//!   output and hits. It catches an edit to the reference itself, which the
-//!   comparison cannot. It also moves when a dependency bump (`regex`,
-//!   `regex-syntax`) changes a Unicode table or case folding, because both
-//!   sides share the crate and only the digest can see that; that is a change
-//!   to redaction output too, and gets the same treatment as a rule change.
-//!
-//! **An intended rule change** (a new kind, a different expression, another
-//! order) is a design change: it needs a design doc under `docs/designs/`, and
-//! the same pull request must edit `reference_*` to the new rules and replace
-//! both digests, with the doc linked in the description. A speed-up leaves
-//! this file alone; if it needs an edit here, it is not a speed-up.
-
 use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::sync::LazyLock;
@@ -36,10 +6,6 @@ use regex::{Captures, Regex};
 
 use crate::redact::{redact_counted, Hit};
 use crate::util::{hex, sha256};
-
-// ---------------------------------------------------------------------------
-// The frozen reference. Do not edit except as the module comment says.
-// ---------------------------------------------------------------------------
 
 const REFERENCE_PATTERNS: [(&str, &str); 15] = [
     (
@@ -115,9 +81,6 @@ fn reference_redact_counted(raw: &str) -> (String, Vec<Hit>) {
     reference_redact_gated(raw, |_| true)
 }
 
-/// The reference loop with a gate that may skip a pattern. The reference
-/// itself never skips (`|_| true`); the tests use a gate that looks at the
-/// raw text to show the corpus catches a prefilter that does.
 fn reference_redact_gated(raw: &str, gate: impl Fn(&Regex) -> bool) -> (String, Vec<Hit>) {
     let mut text = raw.to_owned();
     let mut hits: Vec<Hit> = Vec::new();
@@ -178,27 +141,16 @@ fn reference_secret_shaped(value: &str) -> bool {
     value.bytes().any(|b| b.is_ascii_alphabetic()) && value.bytes().any(|b| b.is_ascii_digit())
 }
 
-// ---------------------------------------------------------------------------
-// The corpus.
-// ---------------------------------------------------------------------------
-
-/// The generator's version. Changing anything in the corpus code below moves
-/// the digests: bump this with the digests.
 const CORPUS_VERSION: u32 = 1;
 
-/// The generator's seed, fixed.
 const CORPUS_SEED: u64 = 0x4849_5050_4f5f_5231;
 
-/// The always-on corpus: at least 300 KB (a tool-output chunk overshoots).
 const SMALL_BYTES: usize = 300_000;
 
-/// The large corpus, run with `--ignored`: about 5 MB.
 const LARGE_BYTES: usize = 5_000_000;
 
-/// SHA-256 of the reference's output and hits over the small corpus.
 const SMALL_DIGEST: &str = "c902a2f1eb1e257cbb502bbc193394b80817c287b3ecbc65db98a49528c9a4a8";
 
-/// SHA-256 of the reference's output and hits over the large corpus.
 const LARGE_DIGEST: &str = "c16fd14cf237bb2a483eb62c29fe9e0d0380c64f5fe980745c2ea135602ab338";
 
 const LEAKS: &str = include_str!("../../../fixtures/redaction/leaks.txt");
@@ -220,9 +172,6 @@ const WORDS: [&str; 40] = [
     "merge", "notes", "index", "schema", "query", "latency", "token", "secret", "password",
 ];
 
-/// Words that are not ASCII. `\u{17f}` (long s) and `\u{212a}` (Kelvin sign)
-/// fold to `s` and `k` under `(?i)`, so they reach the case-insensitive
-/// expressions.
 const UNICODE_WORDS: [&str; 16] = [
     "naïve",
     "café",
@@ -253,12 +202,10 @@ impl SplitMix64 {
         z ^ (z >> 31)
     }
 
-    /// A number below `n`, which is not zero.
     fn below(&mut self, n: usize) -> usize {
         usize::try_from(self.next_u64() % n as u64).expect("below n fits usize")
     }
 
-    /// A number in `lo..=hi`.
     fn range(&mut self, lo: usize, hi: usize) -> usize {
         lo + self.below(hi - lo + 1)
     }
@@ -272,7 +219,6 @@ impl SplitMix64 {
     }
 }
 
-/// `lo..=hi` characters drawn from `alphabet` (ASCII).
 fn from_alphabet(rng: &mut SplitMix64, alphabet: &str, lo: usize, hi: usize) -> String {
     let chars = alphabet.as_bytes();
     (0..rng.range(lo, hi))
@@ -280,12 +226,10 @@ fn from_alphabet(rng: &mut SplitMix64, alphabet: &str, lo: usize, hi: usize) -> 
         .collect()
 }
 
-/// Exactly `n` characters from `alphabet`.
 fn exactly(rng: &mut SplitMix64, alphabet: &str, n: usize) -> String {
     from_alphabet(rng, alphabet, n, n)
 }
 
-/// A number of `n` digits whose first digit is drawn from `first`.
 fn number(rng: &mut SplitMix64, first: &str, n: usize) -> String {
     let mut out = exactly(rng, first, 1);
     out.push_str(&exactly(rng, DIGITS, n - 1));
@@ -385,7 +329,6 @@ fn email(rng: &mut SplitMix64) -> String {
     }
 }
 
-/// One redactable or near-miss shape, as a span of text.
 fn shape(rng: &mut SplitMix64) -> String {
     match rng.below(40) {
         0 => {
@@ -393,7 +336,6 @@ fn shape(rng: &mut SplitMix64) -> String {
             let body = from_alphabet(rng, ALNUM, 40, 400);
             format!("-----BEGIN {kind}PRIVATE KEY-----\n{body}\n-----END {kind}PRIVATE KEY-----")
         }
-        // An unterminated key, which stays.
         1 => format!(
             "-----BEGIN PRIVATE KEY-----\n{}",
             from_alphabet(rng, ALNUM, 20, 80)
@@ -444,7 +386,6 @@ fn shape(rng: &mut SplitMix64) -> String {
         17 | 18 => email(rng),
         19 | 20 => aadhaar_digits(rng),
         21 | 22 => phone_digits(rng),
-        // A UUID beside digits that look like a phone or an Aadhaar number.
         23..=26 => {
             let id = uuid(rng);
             let digits = if rng.one_in(2) {
@@ -460,8 +401,6 @@ fn shape(rng: &mut SplitMix64) -> String {
                 _ => format!("{digits}/{id}/{digits}"),
             }
         }
-        // A UUID whose groups are digits only, which an Aadhaar match could
-        // otherwise cut out of.
         27 => format!(
             "{}-{}-{}-{}-{}",
             exactly(rng, DIGITS, 8),
@@ -470,10 +409,8 @@ fn shape(rng: &mut SplitMix64) -> String {
             exactly(rng, DIGITS, 4),
             exactly(rng, DIGITS, 12)
         ),
-        // Numbers that are near misses.
         28 => number(rng, "012345", 10),
         29 => format!("{} {}", number(rng, "1", 4), exactly(rng, DIGITS, 8)),
-        // Every shape in the fixtures, verbatim.
         30 => {
             let lines: Vec<&str> = LEAKS.lines().collect();
             let line = *rng.pick(&lines);
@@ -485,10 +422,6 @@ fn shape(rng: &mut SplitMix64) -> String {
             let lines: Vec<&str> = CODE.lines().collect();
             (*rng.pick(&lines)).to_owned()
         }
-        // Shapes glued to what follows with no separator. One pass's marker
-        // puts a word boundary where there was none, so a later pass matches
-        // text it could not match on the raw input. A prefilter that decides
-        // from the raw text would skip that pass.
         32 => format!(
             "AKIA{}{}",
             exactly(rng, UPPER_DIGIT, 16),
@@ -505,7 +438,6 @@ fn shape(rng: &mut SplitMix64) -> String {
             number(rng, "6789", 10)
         ),
         35 => format!("{}\"{}", kv_line(rng), email(rng)),
-        // The documentation tokens `is_example` lists, built from pieces.
         36 => ["ghp_", "16C7e42F292c6912E7710c838347Ae178B4a"].concat(),
         37 => format!(
             "{}.{}.{}",
@@ -513,7 +445,6 @@ fn shape(rng: &mut SplitMix64) -> String {
             exactly(rng, URL_SAFE, 10),
             exactly(rng, URL_SAFE, 10)
         ),
-        // Placeholders: eight x's or eight zeros, and no word `example`.
         38 => {
             if rng.one_in(2) {
                 format!("sk-{}", "x".repeat(24))
@@ -602,8 +533,6 @@ fn shapes_only(rng: &mut SplitMix64) -> String {
     out
 }
 
-/// A tool result: 20 to 200 KB of log lines, JSON, hex dumps and number
-/// tables with a shape now and then.
 fn tool_output(rng: &mut SplitMix64) -> String {
     let target = rng.range(20_000, 200_000);
     let mut out = String::with_capacity(target + 512);
@@ -655,9 +584,6 @@ fn tool_output(rng: &mut SplitMix64) -> String {
     out
 }
 
-/// The corpus as chunks, each one a turn's text, until `total` bytes.
-/// Chunk 0 is every shape in the fixtures, whole, so the first comparison is
-/// the fixtures themselves; the rest are drawn from the generator.
 fn corpus(total: usize) -> Vec<String> {
     let mut rng = SplitMix64(CORPUS_SEED);
     let mut chunks = vec![format!("{LEAKS}{CODE}")];
@@ -682,12 +608,6 @@ fn corpus(total: usize) -> Vec<String> {
     chunks
 }
 
-// ---------------------------------------------------------------------------
-// The comparison.
-// ---------------------------------------------------------------------------
-
-/// The byte offset of the first difference between `a` and `b`, moved back
-/// to a character boundary of both; `None` when they are equal.
 fn first_difference(a: &str, b: &str) -> Option<usize> {
     if a == b {
         return None;
@@ -699,14 +619,10 @@ fn first_difference(a: &str, b: &str) -> Option<usize> {
     Some(at)
 }
 
-/// `text` from `at`, a few characters, for a failure message.
 fn excerpt(text: &str, at: usize) -> String {
     text[at..].chars().take(60).collect()
 }
 
-/// Redacts every chunk both ways. `Err` names the first chunk, the first
-/// byte of its output, or the first hit, where the live code differs;
-/// `Ok` is the reference's digest and the hits it counted.
 fn compare(chunks: &[String]) -> Result<(String, Vec<Hit>), String> {
     let mut framed: Vec<u8> = Vec::new();
     let mut all_hits: Vec<Hit> = Vec::new();
@@ -749,8 +665,6 @@ fn compare(chunks: &[String]) -> Result<(String, Vec<Hit>), String> {
     Ok((hex(&sha256(&framed)), all_hits))
 }
 
-/// The corpus really exercised what it is meant to: every kind matched,
-/// examples and non-examples, and text that must stay was left alone.
 fn assert_covers(chunks: &[String], hits: &[Hit]) {
     for kind in [
         "pem", "aws", "github", "provider", "jwt", "auth", "kv", "email", "aadhaar", "phone",
@@ -765,8 +679,6 @@ fn assert_covers(chunks: &[String], hits: &[Hit]) {
         );
     }
     let text: String = chunks.concat();
-    // The Unicode folds, and each branch of `is_example` on its own: the
-    // placeholders, the test key and the documentation tokens.
     for needle in [
         "\u{212a}",
         "\u{17f}",
@@ -778,23 +690,18 @@ fn assert_covers(chunks: &[String], hits: &[Hit]) {
     ] {
         assert!(text.contains(needle), "the corpus lacks {needle:?}");
     }
-    // Built from pieces, so no scanner sees a token in the source.
     for needle in [
         ["ghp_", "16C7e42F292c6912E7710c838347Ae178B4a"].concat(),
         ["eyJzdWIiOiIxMjM0NTY3ODkw", "IiwibmFtZSI6IkpvaG4gRG9lIi"].concat(),
     ] {
         assert!(text.contains(&needle), "the corpus lacks {needle:?}");
     }
-    // The class of bug a prefilter brings: deciding which patterns to run
-    // from the raw text. The corpus must make that differ from the reference
-    // on at least one chunk, or it cannot catch it.
     assert!(
         chunks.iter().any(|c| {
             reference_redact_gated(c, |re| re.is_match(c)) != reference_redact_counted(c)
         }),
         "no chunk shows a replacement making a later pattern match"
     );
-    // A UUID stays whole beside redacted digits.
     assert!(
         chunks.iter().any(|c| {
             let (out, _) = reference_redact_counted(c);
@@ -837,8 +744,6 @@ mod tests {
 
     #[test]
     fn the_reference_and_live_agree_on_each_fixture_line() {
-        // Line by line, so a failure names the line; the corpus tests then
-        // check whole chunks.
         for line in LEAKS.lines().chain(CODE.lines()) {
             let (want, want_hits) = reference_redact_counted(line);
             let (got, got_hits) = redact_counted(line);
@@ -861,7 +766,6 @@ mod tests {
         assert_eq!(first_difference("abc", "abc"), None);
         assert_eq!(first_difference("abcd", "abXd"), Some(2));
         assert_eq!(first_difference("abc", "abcd"), Some(3));
-        // "é" and "è" share their first byte.
         assert_eq!(first_difference("aé", "aè"), Some(1));
         assert_eq!(first_difference("", "x"), Some(0));
     }
@@ -879,8 +783,6 @@ mod tests {
         run(SMALL_BYTES, SMALL_DIGEST);
     }
 
-    /// About 5 MB: `cargo test -p cyber-core redact_reference -- --ignored`,
-    /// best with `--release`.
     #[test]
     #[ignore = "five megabytes; run with --ignored, preferably --release"]
     fn redaction_equals_its_reference_over_the_large_corpus() {

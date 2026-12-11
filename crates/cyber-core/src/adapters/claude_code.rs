@@ -1,37 +1,3 @@
-//! Claude Code transcripts: every `*.jsonl` other than a Codex rollout or a
-//! dsh session log under a transcript root, nested sub-agent transcripts
-//! included, each its own session. A Workflow's
-//! `workflows/<run>/journal.jsonl` is not a transcript and is not read.
-//!
-//! Each line is a JSON record. Records of type `user` and `assistant` carry
-//! `sessionId`, `timestamp` and `message.content`; every other type is
-//! skipped, and so is a `user` or `assistant` record without a usable
-//! timestamp. Those are the kept records, and `message.content` becomes
-//! turns:
-//!
-//! - a string is one turn with the record's role;
-//! - a `text` block is one turn with the record's role;
-//! - a `tool_use` block is one `tool` turn named by its `name`, whose text
-//!   is `<name> <input as compact JSON>`;
-//! - a `tool_result` block is one `tool` turn named by the `tool_use` with
-//!   the same id earlier in the file (or unnamed), whose text is `content`
-//!   if that is a string, else its `text` blocks joined by newlines;
-//! - `thinking`, `redacted_thinking`, images and any other block are not
-//!   turns.
-//!
-//! One `attachment` record is kept too: a
-//! `queued_command` whose `prompt` is a string starting
-//! `<task-notification>` is a `user` turn with the prompt as its text, as
-//! older clients wrote a background task's end. Every other attachment is
-//! skipped.
-//!
-//! A file directly under `projects/<p>/` (or under the root itself) is a
-//! session named by its records' `sessionId`; a file deeper than that is a
-//! sub-agent transcript named `<sessionId>-<file stem>`. Should a file's
-//! records carry several `sessionId`s, as the replayed history of a resumed
-//! session may, the one equal to the file's stem names it, else the first
-//! one. A file with no `sessionId` in any kept record is an error.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -45,7 +11,6 @@ use super::{
 use crate::config::Config;
 use crate::error::Result;
 
-/// The Claude Code adapter.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ClaudeCode;
 
@@ -74,8 +39,6 @@ impl Adapter for ClaudeCode {
     }
 
     fn parse(&self, root: &Path, path: &Path) -> Result<Parsed> {
-        // `<p>/<file>.jsonl` has two components under the root; anything
-        // deeper is a sub-agent transcript.
         let relative = path
             .strip_prefix(root)
             .map_err(|_| invalid_data(path, "not under the transcript root"))?;
@@ -136,9 +99,6 @@ impl Adapter for ClaudeCode {
                 "no sessionId in any user or assistant record",
             ));
         };
-        // A file named for one of the sessionIds in its records is that
-        // session, however many others it carries (a resumed session may
-        // replay older records); otherwise the first sessionId names it.
         let id = if nested {
             format!("{session_id}-{stem}")
         } else if stem_is_a_session_id {
@@ -155,8 +115,6 @@ impl Adapter for ClaudeCode {
     }
 }
 
-/// The prompt of a `queued_command` attachment that is a background
-/// task's notification.
 fn notification(record: &Value) -> Option<&str> {
     let a = record.get("attachment")?;
     if a.get("type").and_then(Value::as_str) != Some("queued_command") {
@@ -167,9 +125,6 @@ fn notification(record: &Value) -> Option<&str> {
         .filter(|p| p.starts_with("<task-notification>"))
 }
 
-/// What a file's bytes need of the adapter beyond the first one:
-/// a file holding a `queued_command` attachment is read
-/// again once by an ingest that knows them.
 pub fn revision(bytes: &[u8]) -> Option<&'static str> {
     static NEEDLE: std::sync::LazyLock<aho_corasick::AhoCorasick> =
         std::sync::LazyLock::new(|| {
@@ -179,8 +134,6 @@ pub fn revision(bytes: &[u8]) -> Option<&'static str> {
     NEEDLE.is_match(bytes).then_some("queued-1")
 }
 
-/// Adds the turn for one `message.content` block, if it makes one.
-/// `tool_names` maps each `tool_use` id seen so far to its tool's name.
 fn add_block(
     turns: &mut Vec<RawTurn>,
     tool_names: &mut HashMap<String, String>,
@@ -201,7 +154,6 @@ fn add_block(
             if let Some(id) = block.get("id").and_then(Value::as_str) {
                 tool_names.insert(id.to_owned(), name.to_owned());
             }
-            // `Value` displays as compact JSON.
             let text = match block.get("input") {
                 Some(input) => format!("{name} {input}"),
                 None => name.to_owned(),
@@ -221,8 +173,6 @@ fn add_block(
     }
 }
 
-/// The text of a `tool_result`'s `content`: the string itself, or the `text`
-/// blocks of an array joined by newlines.
 fn result_text(content: Option<&Value>) -> String {
     match content {
         Some(Value::String(text)) => text.clone(),
@@ -249,19 +199,16 @@ mod tests {
 
     const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures");
 
-    /// Parses a fixture with `fixtures/` as the transcript root.
     fn fixture(name: &str) -> Parsed {
         let root = Path::new(FIXTURES);
         ClaudeCode.parse(root, &root.join(name)).unwrap()
     }
 
-    /// Line `n` (from 1) of `fixtures/redaction/leaks.txt`.
     fn leak(n: usize) -> String {
         let leaks = fs::read_to_string(format!("{FIXTURES}/redaction/leaks.txt")).unwrap();
         leaks.lines().nth(n - 1).unwrap().to_owned()
     }
 
-    /// Writes `lines` as a transcript at `<root>/<relative>`.
     fn write(root: &Path, relative: &str, lines: &[Value]) -> PathBuf {
         let path = root.join(relative);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -333,7 +280,6 @@ mod tests {
         assert_eq!(revision(b"{\"type\":\"user\"}"), None);
     }
 
-    /// The scan the vectorised search replaced, kept as the oracle.
     fn revision_by_windows(bytes: &[u8]) -> Option<&'static str> {
         const NEEDLE: &[u8] = b"\"queued_command\"";
         bytes
@@ -355,7 +301,6 @@ mod tests {
         let hits = [
             with_at(len, 0),
             with_at(len, len - NEEDLE.len()),
-            // Straddles the 64-byte boundary.
             with_at(len, 60),
             with_at(len, 56),
             with_at(len, 63),
@@ -369,20 +314,16 @@ mod tests {
         let misses = [
             Vec::new(),
             filler(len),
-            // A prefix of the needle at the very end.
             [filler(len), NEEDLE[..NEEDLE.len() - 1].to_vec()].concat(),
             [filler(len), NEEDLE[..8].to_vec()].concat(),
-            // One byte wrong at the start and at the end.
             [filler(70), b"\"queued_commanD\"".to_vec(), filler(70)].concat(),
             [filler(70), b"Xqueued_command\"".to_vec(), filler(70)].concat(),
-            // The needle without its quotes.
             b"queued_command".to_vec(),
         ];
         for m in &misses {
             assert_eq!(revision(m), None);
             assert_eq!(revision(m), revision_by_windows(m));
         }
-        // Every offset of a small buffer agrees with the old scan.
         for at in 0..=(80 - NEEDLE.len()) {
             let v = with_at(80, at);
             assert_eq!(revision(&v), revision_by_windows(&v));
@@ -419,7 +360,6 @@ mod tests {
                         let r = std::hint::black_box(revision(std::hint::black_box(&buf)));
                         (r, t.elapsed())
                     };
-                    // Alternate which scan runs first.
                     let ((a, old), (b, new)) = if round % 2 == 0 {
                         let o = time_old();
                         (o, time_new())
@@ -439,12 +379,8 @@ mod tests {
         let parsed = fixture("claude-code/synthetic.jsonl");
         assert_eq!(parsed.id, "stub-1");
         assert_eq!(parsed.tool, Tool::ClaudeCode);
-        // The summary and the system record before it are not kept records.
         assert_eq!(parsed.started, datetime!(2026-11-01 10:00:00 UTC));
 
-        // Role, tool name, timestamp, the start of the text, and the
-        // leaks.txt lines the text must hold. A turn that holds none is
-        // compared whole.
         let expected = [
             (
                 Role::User,
@@ -578,15 +514,12 @@ mod tests {
             "three tool_use turns, three tool_result turns"
         );
 
-        // A tool_result with array content joins its text blocks with a
-        // newline and drops the image between them.
         let joined = (6..=10).map(leak).collect::<Vec<_>>().join("\n");
         assert_eq!(
             parsed.turns[6].text,
             format!("src/sender.py:3:RETRY_DELAY = 0\n{joined}")
         );
 
-        // Nothing from a skipped record or block reaches a turn.
         let all = parsed
             .turns
             .iter()
@@ -668,13 +601,10 @@ mod tests {
         let id = |path| ClaudeCode.parse(root, path).unwrap().id;
         assert_eq!(id(&top), "abc");
         assert_eq!(id(&nested), "abc-agent-1");
-        // One level below `<p>/` is already deeper than `<p>/<file>.jsonl`.
         assert_eq!(id(&shallow), "abc-agent-3");
         assert_eq!(id(&deeper), "abc-agent-2");
-        // Not deeper than `<p>/<file>.jsonl`, so not nested.
         assert_eq!(id(&loose), "loose");
 
-        // The root only says how deep a file is; a file elsewhere is refused.
         let elsewhere = tempfile::tempdir().unwrap();
         let outside = write(elsewhere.path(), "proj/abc.jsonl", &hello("abc"));
         let err = ClaudeCode.parse(root, &outside).unwrap_err();
@@ -691,10 +621,8 @@ mod tests {
         ];
         let resumed = write(root, "proj/new.jsonl", &replayed);
         assert_eq!(ClaudeCode.parse(root, &resumed).unwrap().id, "new");
-        // No record names the file's stem: the first sessionId does.
         let other = write(root, "proj/other.jsonl", &replayed);
         assert_eq!(ClaudeCode.parse(root, &other).unwrap().id, "old");
-        // A nested file is `<sessionId>-<stem>` whatever its stem is.
         let nested = write(root, "proj/old/subagents/new.jsonl", &replayed);
         assert_eq!(ClaudeCode.parse(root, &nested).unwrap().id, "old-new");
     }
@@ -775,9 +703,6 @@ mod tests {
         let bad_ts = user("messy", "yesterday", json!("bad timestamp"));
         let number_ts = user("messy", "1762000000", json!("string number"));
         let mut bytes = Vec::new();
-        // CRLF line ends, blank lines, the marker line, a line of text, a
-        // line that is not UTF-8, a cut-off record, and a partly written
-        // last line with no newline.
         bytes.extend_from_slice(b"{\"synthetic\": true}\r\n\r\n   \n");
         bytes.extend_from_slice(format!("{first}\r\n").as_bytes());
         bytes.extend_from_slice(b"this is not json\n\xff\xfe{\"type\":\"user\"}\n");
@@ -812,7 +737,6 @@ mod tests {
             dir.path(),
             "proj/tools.jsonl",
             &[
-                // A result before its call is unnamed.
                 user(
                     "tools",
                     at,

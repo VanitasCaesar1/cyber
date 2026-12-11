@@ -1,19 +1,3 @@
-//! Dreaming step 7 and revert.
-//!
-//! A confirmed proposal is applied in three steps: the note is copied to
-//! `snapshots/<proposal id>/<note path>`, never over an existing snapshot;
-//! the change is written by [`notes::apply`], whose only caller this is and
-//! which takes the [`Confirmed`] that only a confirming receipt yields; then
-//! the receipt is written once, with `applied` and `snapshot`. A rejected
-//! proposal gets a receipt with both null, and so does a confirmed one
-//! whose note changed after the prompt, which is left as it is.
-//!
-//! [`revert`] restores a note from the snapshot of an applied change and
-//! writes a revert receipt. [`revert_state`] decides what may be reverted:
-//! a change that was already reverted, or that a newer change to the same
-//! note sits on, is refused even with force; a note that changed since is
-//! refused unless forced.
-
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -30,17 +14,12 @@ use crate::notes;
 use crate::records::{encode, load_error, Confirmed, Proposal, ProposalKind, Receipt, Verdict};
 use crate::util::{hex, sha256, write_atomic, write_new};
 
-/// What became of a confirmed proposal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Applied {
-    /// The change was written; the receipt has `applied` and `snapshot`.
     Written(Receipt),
-    /// The note changed after the prompt, so nothing was written; the
-    /// receipt records the confirm verdict with `applied` null.
     NoteChanged(Receipt),
 }
 
-/// Applies `proposal`, which `review` confirmed: snapshot, change, receipt.
 pub fn confirm(ws: &Workspace, proposal: &Proposal, review: &Review) -> Result<Applied> {
     let file = read(&validate::path(ws, proposal.id))?;
     let mut receipt = receipt_for(proposal, &file, review);
@@ -79,8 +58,6 @@ pub fn confirm(ws: &Workspace, proposal: &Proposal, review: &Review) -> Result<A
     }
 }
 
-/// Records that `review` rejected `proposal`: a receipt with `applied` and
-/// `snapshot` null.
 pub fn reject(ws: &Workspace, proposal: &Proposal, review: &Review) -> Result<Receipt> {
     let file = read(&validate::path(ws, proposal.id))?;
     let receipt = receipt_for(proposal, &file, review);
@@ -88,51 +65,20 @@ pub fn reject(ws: &Workspace, proposal: &Proposal, review: &Review) -> Result<Re
     Ok(receipt)
 }
 
-/// What may be done with an applied change, as [`revert_state`] decides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RevertState {
-    /// The note is as the change left it and the snapshot is intact.
     Revertible,
-    /// As [`Revertible`](RevertState::Revertible), but the note's hash is not
-    /// the receipt's `after_hash`: it changed after the dreaming change.
-    /// Reverting needs `force`.
     NoteChanged,
-    /// A later applied, unreverted change to the same note exists, the one
-    /// with this receipt. Reverts go newest first.
     NewerChange(Ulid),
-    /// A revert receipt, this one, already names the proposal.
     Reverted(Ulid),
     NoteMissing,
-    /// The snapshot is missing, or does not hash to the receipt's
-    /// `before_hash`.
     SnapshotMissing,
 }
 
-/// What may be done with the change of confirm receipt `receipt`. `cyber
-/// revert` decides with the same function. See [`revert_state_in`].
 pub fn revert_state(ws: &Workspace, receipt: Ulid) -> Result<RevertState> {
     revert_state_in(ws, &history(ws)?, receipt)
 }
 
-/// [`revert_state`] with a history that is already loaded. The checks run
-/// in this order, and the first that holds decides:
-///
-/// 1. The receipt is not a confirm receipt with `applied` and a snapshot
-///    under `.cyber/snapshots/`, its proposal does not load, or the
-///    proposal's note path is absolute, holds `..` or is not under the
-///    notes directory: an error.
-/// 2. A revert receipt names the proposal: `Reverted`, with the earliest.
-/// 3. The note does not exist: `NoteMissing`.
-/// 4. The note fails [`notes::validate_proposal_path`], for example because
-///    a symlink leads out of the notes directory: an error.
-/// 5. The snapshot does not exist, or does not hash to the receipt's
-///    `before_hash`: `SnapshotMissing`.
-/// 6. Another confirm receipt for the same note, applied and not reverted,
-///    has a later `applied` time, or the same time and a later id:
-///    `NewerChange`, with the newest such receipt.
-/// 7. The note's hash differs from the receipt's `after_hash`:
-///    `NoteChanged`.
-/// 8. Otherwise `Revertible`.
 pub fn revert_state_in(ws: &Workspace, history: &History, receipt_id: Ulid) -> Result<RevertState> {
     let (confirm, _, note) = confirm_and_note(ws, history, receipt_id)?;
     let reverts = |proposal: Ulid| {
@@ -185,10 +131,6 @@ pub fn revert_state_in(ws: &Workspace, history: &History, receipt_id: Ulid) -> R
     Ok(RevertState::Revertible)
 }
 
-/// The confirm receipt `receipt_id` with its proposal and the proposal's
-/// note path, or the error of check 1 of [`revert_state_in`]. A receipt the
-/// history does not hold is read from its file, so that the error of a
-/// missing one is the file's.
 fn confirm_and_note(
     ws: &Workspace,
     history: &History,
@@ -233,12 +175,6 @@ fn confirm_and_note(
     Ok((confirm, proposal, note))
 }
 
-/// Reverts the change of confirm receipt `receipt_id`: when
-/// [`revert_state`] says `Revertible`, or `NoteChanged` and `force` is set,
-/// the note is restored from the snapshot atomically and a revert receipt
-/// is written and returned. `NoteChanged` without `force` is
-/// [`Error::NoteChanged`]; every other state is refused, with or without
-/// `force`, naming the receipt or file that decides it.
 pub fn revert(ws: &Workspace, receipt_id: Ulid, force: bool) -> Result<Receipt> {
     revert_at(ws, receipt_id, force, OffsetDateTime::now_utc())
 }
@@ -300,7 +236,6 @@ fn revert_at(
         )));
     }
     if proposal.kind == ProposalKind::Create {
-        // The note did not exist before: undoing its creation removes it.
         fs::remove_file(&note).map_err(|e| Error::io_at(&note, e))?;
     } else {
         write_atomic(&note, &restored)?;
@@ -324,13 +259,10 @@ fn revert_at(
     Ok(receipt)
 }
 
-/// `<workspace>/.cyber/receipts/<id>.json`.
 pub fn receipt_path(ws: &Workspace, id: Ulid) -> PathBuf {
     ws.cyber_dir().join("receipts").join(format!("{id}.json"))
 }
 
-/// A receipt for `review` of `proposal`, whose file holds `file`, with
-/// nothing applied yet.
 fn receipt_for(proposal: &Proposal, file: &[u8], review: &Review) -> Receipt {
     Receipt {
         id: Ulid::generate(),
@@ -349,7 +281,6 @@ fn receipt_for(proposal: &Proposal, file: &[u8], review: &Review) -> Receipt {
     }
 }
 
-/// Writes `receipts/<id>.json` once: an existing file is never replaced.
 fn write_receipt(ws: &Workspace, receipt: &Receipt) -> Result<()> {
     let path = receipt_path(ws, receipt.id);
     if let Some(dir) = path.parent() {
@@ -358,7 +289,6 @@ fn write_receipt(ws: &Workspace, receipt: &Receipt) -> Result<()> {
     write_new(&path, &encode(receipt)?)
 }
 
-/// A relative path of plain components under `.cyber/snapshots/`.
 fn is_snapshot_path(path: &Path) -> bool {
     let mut components = path.components();
     path.components().all(|c| matches!(c, Component::Normal(_)))
@@ -381,7 +311,6 @@ mod tests {
     use crate::dream::tests::{Setup, NOTE, NOTE_PATH, TURN_1};
     use crate::records::{Evidence, ProposalKind};
 
-    /// A replace proposal on the setup's note, written to disk.
     fn proposal(s: &Setup) -> Proposal {
         let after = NOTE.replace("ran on 3 November", TURN_1);
         let proposal = Proposal {
@@ -556,8 +485,6 @@ mod tests {
         );
     }
 
-    /// A replace proposal on the setup's note from `from_text` (the note as
-    /// it is now) replacing `old` with `new`, written to disk.
     fn proposal_on(s: &Setup, from_text: &str, old: &str, new: &str) -> Proposal {
         let after = from_text.replacen(old, new, 1);
         let proposal = Proposal {
@@ -579,7 +506,6 @@ mod tests {
         proposal
     }
 
-    /// Applies a confirmed change and gives its receipt `id` and `applied`.
     fn applied_as(s: &Setup, proposal: &Proposal, id: Ulid, applied: &str) -> Receipt {
         let Applied::Written(mut receipt) =
             confirm(&s.ws, proposal, &review(Verdict::Confirm)).unwrap()
@@ -622,7 +548,6 @@ mod tests {
         let applied = applied_as(&s, &proposal(&s), id(1), "2026-11-08T01:00:00Z");
         let first = revert(&s.ws, applied.id, false).unwrap();
         assert_eq!(state(&s, &applied), RevertState::Reverted(first.id));
-        // A later revert receipt for the same proposal does not change it.
         let mut later = first.clone();
         later.id = Ulid::from_parts(first.id.timestamp_ms() + 10_000, 1);
         later.save(&receipt_path(&s.ws, later.id)).unwrap();
@@ -645,8 +570,6 @@ mod tests {
         assert_eq!(state(&s, &newer), RevertState::NewerChange(newest.id));
         assert_eq!(state(&s, &newest), RevertState::Revertible);
 
-        // A reverted change no longer sits on anything: the middle one is
-        // now under nothing newer.
         revert(&s.ws, newest.id, false).unwrap();
         assert_eq!(state(&s, &newer), RevertState::Revertible);
         assert_eq!(state(&s, &older), RevertState::NewerChange(newer.id));
@@ -669,7 +592,6 @@ mod tests {
     fn a_revert_receipt_is_not_a_newer_change() {
         let s = Setup::new();
         let older = applied_as(&s, &proposal(&s), id(1), "2026-11-08T01:00:00Z");
-        // A revert receipt of another change carries `applied` too, later.
         let after_first = note_text(&s);
         let second = proposal_on(&s, &after_first, "checked twice", "checked three times");
         let newer = applied_as(&s, &second, id(2), "2026-11-08T02:00:00Z");
@@ -817,7 +739,6 @@ mod tests {
         let snapshot = s.ws.root.join(applied.snapshot.as_ref().unwrap());
         fs::write(s.ws.root.join(NOTE_PATH), "edited by hand\n").unwrap();
         fs::remove_file(&snapshot).unwrap();
-        // Changed note and bad snapshot: the snapshot is reported.
         let err = revert(&s.ws, applied.id, true).unwrap_err().to_string();
         assert!(
             err.starts_with(&format!(
@@ -827,7 +748,6 @@ mod tests {
             )),
             "{err}"
         );
-        // On another machine the snapshot is not there: git is the undo.
         assert!(
             err.ends_with(&format!(
                 "undo it with git (git log -p -- {NOTE_PATH} shows the commit)"

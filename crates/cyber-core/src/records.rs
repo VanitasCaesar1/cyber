@@ -1,13 +1,3 @@
-//! `CYBER_V1` records: sessions, proposals, receipts, and the dreaming and
-//! ingest state as JSON files, and passes as TOML.
-//!
-//! Every record file carries `"protocol": "CYBER_V1"` (`protocol =
-//! "CYBER_V1"` in a pass). The structs do not hold it: `save` writes it as
-//! the first key and `load` refuses a file whose `protocol` is missing or
-//! different with [`Error::Protocol`]. `save` is atomic, through a hidden
-//! temporary file beside the record (`.<id>.json.tmp` for `<id>.json`)
-//! and a rename.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -22,32 +12,21 @@ use crate::notes::NOTE_TYPES;
 use crate::util::{hex, json_files, sha256, write_atomic, write_atomic_relaxed};
 use crate::PROTOCOL;
 
-/// The tool a session ran in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Tool {
-    /// `claude-code`
     ClaudeCode,
-    /// `codex`
     Codex,
-    /// `dsh`: DeepSeek Harness.
     Dsh,
-    /// `opencode`
     #[serde(rename = "opencode")]
     OpenCode,
-    /// `muse`: Muse Code.
     Muse,
-    /// `command-code`: Command Code.
     CommandCode,
-    /// `cursor`: Cursor's agent, in the editor or the `cursor-agent` CLI.
     Cursor,
-    /// `gemini`: Gemini CLI.
     Gemini,
 }
 
 impl Tool {
-    /// `claude-code`, `codex`, `dsh`, `opencode`, `muse`, `command-code`, `cursor` or `gemini`,
-    /// as records and the index write it.
     pub fn as_str(self) -> &'static str {
         match self {
             Tool::ClaudeCode => "claude-code",
@@ -62,56 +41,37 @@ impl Tool {
     }
 }
 
-/// `.cyber/sessions/<id>.json`: one record per session with one writer,
-/// `cyber session` and `cyber hook` for a declared record and ingest for a
-/// derived one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
-    /// The tool's session id, or a derived id; `[A-Za-z0-9_-]{1,128}`.
     pub id: String,
     pub tool: Tool,
-    /// May be empty.
     pub task: String,
     pub task_seen: bool,
     pub context_bytes_at_start: usize,
     #[serde(with = "time::serde::rfc3339")]
     pub started: OffsetDateTime,
-    /// `null` while the session is open.
     #[serde(default, with = "time::serde::rfc3339::option")]
     pub ended: Option<OffsetDateTime>,
-    /// Paths relative to the workspace.
     pub notes_touched: Vec<PathBuf>,
-    /// Markdown naming notes with `[[...]]` links, or `null`.
     pub handoff: Option<String>,
     pub handoff_derived: bool,
     pub no_change_reason: Option<String>,
     pub derived: bool,
-    /// The text `cyber hook session-start` printed; absent
-    /// in older records and in records the hooks did not start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_start: Option<String>,
-    /// The text `cyber hook prompt` printed on the first prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_prompt: Option<String>,
 }
 
-/// A proposal's `kind`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProposalKind {
-    /// `old` occurs exactly once in the note and is replaced by `new`.
     Replace,
-    /// `new` is appended after the note's final newline, adding one if a
-    /// non-empty note lacks it; `old` is empty.
     Append,
-    /// The note does not exist and `new` is its whole text; `old` is empty
-    /// and `before_hash` is the hash of no bytes. Only a kept lesson makes
-    /// one; dreaming's validation refuses it.
     Create,
 }
 
 impl ProposalKind {
-    /// The kind as records write it.
     pub fn as_str(self) -> &'static str {
         match self {
             ProposalKind::Replace => "replace",
@@ -121,26 +81,19 @@ impl ProposalKind {
     }
 }
 
-/// A transcript turn cited as evidence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Evidence {
     pub session: String,
     pub ordinal: u32,
 }
 
-/// `.cyber/proposals/<id>.json`: written before review, kept when rejected,
-/// never changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Proposal {
     pub id: Ulid,
-    /// The pass's file stem, such as `verify`.
     pub pass: String,
-    /// The note's path, relative to the workspace.
     pub note: PathBuf,
     pub kind: ProposalKind,
-    /// SHA-256 of the note bytes that went into the prompt.
     pub before_hash: String,
-    /// SHA-256 of the note with the change applied in memory.
     pub after_hash: String,
     pub old: String,
     pub new: String,
@@ -148,7 +101,6 @@ pub struct Proposal {
     pub reason: String,
 }
 
-/// A receipt's `verdict`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Verdict {
@@ -157,42 +109,28 @@ pub enum Verdict {
     Revert,
 }
 
-/// `.cyber/receipts/<id>.json`: a review, or a revert by the person who maintains the workspace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Receipt {
     pub id: Ulid,
-    /// The proposal reviewed; for a revert, the reverted confirm receipt's
-    /// proposal.
     pub proposal: Ulid,
-    /// SHA-256 of the proposal file.
     pub proposal_hash: String,
     pub before_hash: String,
     pub after_hash: String,
-    /// The reviewer persona's name, or `human`.
     pub reviewer: String,
-    /// The model argv with the system prompt elided, or `cyber revert <id>`.
     pub invocation: String,
     pub verdict: Verdict,
-    /// The reviewer's free text.
     pub notes: String,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
-    /// When the change was written; `null` when nothing was.
     #[serde(default, with = "time::serde::rfc3339::option")]
     pub applied: Option<OffsetDateTime>,
-    /// The snapshot's path relative to the workspace; `null` when nothing
-    /// was applied.
     pub snapshot: Option<PathBuf>,
-    /// The runner that reviewed: its name, preset, model and sandbox, never
-    /// its account folder. Absent before 0.5.0 and on a revert.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner: Option<crate::runners::RunnerRecord>,
 }
 
-/// `.cyber/dream-state.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DreamState {
-    /// Absent before the first successful run.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -201,24 +139,17 @@ pub struct DreamState {
     pub last_success: Option<OffsetDateTime>,
 }
 
-/// `$CYBER_HOME/ingest-state.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IngestState {
     #[serde(with = "time::serde::rfc3339")]
     pub last_ingest: OffsetDateTime,
     pub files_seen: u64,
     pub files_indexed: u64,
-    /// The canonical workspace whose derived records were last checked
-    /// against the rule for which sessions belong to it; absent in older files and in a
-    /// history-only home.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scoped_workspace: Option<String>,
 }
 
 impl IngestState {
-    /// Whether the last ingest is more than three ingest intervals old at
-    /// `now`, the rule of `cyber doctor`'s index check. The comparison is
-    /// strict: exactly three intervals is not stale.
     pub fn is_stale(&self, interval_minutes: u64, now: OffsetDateTime) -> bool {
         let limit_minutes = interval_minutes.saturating_mul(3);
         let limit = time::Duration::minutes(i64::try_from(limit_minutes).unwrap_or(i64::MAX / 60));
@@ -226,7 +157,6 @@ impl IngestState {
     }
 }
 
-/// What a pass may read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Input {
@@ -237,8 +167,6 @@ pub enum Input {
 }
 
 impl Input {
-    /// The name in `reads`, which is also the prompt's placeholder,
-    /// `{{<name>}}`.
     pub fn as_str(self) -> &'static str {
         match self {
             Input::Sessions => "sessions",
@@ -249,32 +177,22 @@ impl Input {
     }
 }
 
-/// `.cyber/packs/<pack>/passes/<name>.toml`: data, never executed. A
-/// `reads` entry outside [`Input`] fails to load.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Pass {
-    /// The prompt file, relative to the pack.
     pub prompt: PathBuf,
     pub reads: Vec<Input>,
-    /// The reviewer persona file, relative to the pack.
     pub reviewer: PathBuf,
     #[serde(default = "default_input_budget_bytes")]
     pub input_budget_bytes: usize,
     pub per_note: bool,
-    /// When present, the pass works only on notes of these types.
     #[serde(default)]
     pub note_types: Option<Vec<String>>,
-    /// When present, the pass works only on notes whose path below
-    /// `notes_dir` matches one of these glob patterns.
     #[serde(default)]
     pub note_paths: Option<Vec<String>>,
-    /// The most notes the pass works on in one chunk, best ranked first:
-    /// 1 to 100, 10 by default.
     #[serde(default = "default_max_notes")]
     pub max_notes: usize,
 }
 
-/// The keys a pass file may hold, `protocol` included.
 pub(crate) const PASS_KEYS: &[&str] = &[
     "protocol",
     "prompt",
@@ -291,7 +209,6 @@ fn default_input_budget_bytes() -> usize {
     200_000
 }
 
-/// `max_notes` when a pass does not set it.
 pub const DEFAULT_MAX_NOTES: usize = 10;
 
 fn default_max_notes() -> usize {
@@ -299,16 +216,11 @@ fn default_max_notes() -> usize {
 }
 
 impl Pass {
-    /// Reads a pass, refusing a missing or different `protocol` with
-    /// [`Error::Protocol`].
     pub fn load(path: &Path) -> Result<Pass> {
         let text = fs::read_to_string(path).map_err(|e| Error::io_at(path, e))?;
         Pass::from_toml(&text)
     }
 
-    /// Parses a pass from its text, refusing a missing or different
-    /// `protocol` with [`Error::Protocol`]. Keys that `Pass` does not
-    /// have are ignored.
     pub fn from_toml(text: &str) -> Result<Pass> {
         let table: toml::Table = toml::from_str(text)?;
         check_protocol(table.get("protocol").map(|found| match found {
@@ -318,11 +230,6 @@ impl Pass {
         Ok(toml::from_str(text)?)
     }
 
-    /// Checks `note_types` and `note_paths`: 1 to 5 known types, and 1 to
-    /// 20 patterns of at most 200 bytes that parse, do not start with `/`
-    /// and have no `..` component. No entry of either list may hold a control
-    /// character (a newline in a pattern would start a line in a review
-    /// message).
     pub fn check_filters(&self) -> std::result::Result<(), String> {
         if !(1..=100).contains(&self.max_notes) {
             return Err(format!("max_notes: {} is not 1 to 100", self.max_notes));
@@ -363,10 +270,6 @@ impl Pass {
         Ok(())
     }
 
-    /// Whether the pass works on a note at `path_below_notes_dir` whose
-    /// frontmatter `type` is `note_type`. With both filters a note must
-    /// match both; a note without a type does not match `note_types`.
-    /// Pattern matching ignores case, and `*` does not cross `/`.
     pub fn selects(&self, path_below_notes_dir: &Path, note_type: Option<&str>) -> bool {
         if let Some(types) = &self.note_types {
             if !note_type.is_some_and(|t| types.iter().any(|allowed| allowed == t)) {
@@ -395,8 +298,6 @@ impl Pass {
     }
 }
 
-/// A record behind its `protocol` key and the version of the cyber that
-/// wrote it, the order `save` writes them in.
 #[derive(Serialize)]
 struct Tagged<'a, T> {
     protocol: &'static str,
@@ -406,16 +307,10 @@ struct Tagged<'a, T> {
     record: &'a T,
 }
 
-/// The bytes `save` writes: pretty JSON with `protocol` first, and a final
-/// newline.
 pub(crate) fn encode<T: Serialize>(record: &T) -> Result<Vec<u8>> {
     encode_tagged(record, None)
 }
 
-/// [`encode`] for a record others read (a proposal, a receipt, a review,
-/// a lesson): `cyber_version` follows `protocol`, the writer's version, so
-/// a reader can tell a record written by a cyber below the workspace's
-/// `min_cyber_version`. Readers ignore it.
 pub(crate) fn encode_shared<T: Serialize>(record: &T) -> Result<Vec<u8>> {
     encode_tagged(record, Some(crate::config::CYBER_VERSION))
 }
@@ -431,7 +326,6 @@ fn encode_tagged<T: Serialize>(record: &T, cyber_version: Option<&'static str>) 
     Ok(bytes)
 }
 
-/// Parses a record, refusing a missing or different `protocol`.
 pub(crate) fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
     let value: serde_json::Value = serde_json::from_slice(bytes)?;
     check_protocol(value.get("protocol").map(|found| match found {
@@ -455,10 +349,6 @@ fn save_record<T: Serialize>(record: &T, path: &Path) -> Result<()> {
     write_atomic(path, &encode(record)?)
 }
 
-/// Session records use the relaxed write while the session runs: the next
-/// hook or ingest rewrites one a power loss took (see
-/// [`write_atomic_relaxed`]). A session's end, with its handoff, is saved
-/// with [`Session::save_durable`], because nothing writes it again.
 fn save_session_record(record: &Session, path: &Path) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| Error::io_at(parent, e))?;
@@ -480,14 +370,10 @@ fn load_record<T: DeserializeOwned>(path: &Path) -> Result<T> {
 macro_rules! json_records {
     ($save:ident: $($record:ident),*) => {$(
         impl $record {
-            /// Writes the record to `path` atomically, `protocol` first,
-            /// creating the parent directory.
             pub fn save(&self, path: &Path) -> Result<()> {
                 $save(self, path)
             }
 
-            /// Reads a record, refusing a missing or different `protocol`
-            /// with [`Error::Protocol`].
             pub fn load(path: &Path) -> Result<Self> {
                 load_record(path)
             }
@@ -498,9 +384,6 @@ macro_rules! json_records {
 json_records!(save_session_record: Session);
 
 impl Session {
-    /// Writes the record with the full flush, as [`save_record`] does. For
-    /// the write nothing redoes: a session's end, which carries the
-    /// handoff the agent wrote.
     pub fn save_durable(&self, path: &Path) -> Result<()> {
         save_record(self, path)
     }
@@ -508,8 +391,6 @@ impl Session {
 json_records!(save_record: DreamState, IngestState);
 json_records!(save_shared_record: Proposal, Receipt);
 
-/// One record file of a list: its path, and the record or the text of the
-/// error that kept it from loading.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listed<T> {
     pub path: PathBuf,
@@ -517,21 +398,15 @@ pub struct Listed<T> {
 }
 
 impl<T> Listed<T> {
-    /// The record, or its load error as an [`Error`] with the same text, for
-    /// callers that fail on the first record that does not load.
     pub(crate) fn require(self) -> Result<T> {
         self.record.map_err(load_error)
     }
 }
 
-/// An [`Error`] that carries the text of a load error.
 pub(crate) fn load_error(text: String) -> Error {
     Error::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, text))
 }
 
-/// Every `*.json` file in `dir`, in file-name order, loaded with `load`. A
-/// missing directory is an empty list; a file that does not load is an
-/// entry holding its error. Only a directory that cannot be read fails.
 fn list_records<T>(dir: &Path, load: fn(&Path) -> Result<T>) -> Result<Vec<Listed<T>>> {
     Ok(json_files(dir)?
         .into_iter()
@@ -542,26 +417,18 @@ fn list_records<T>(dir: &Path, load: fn(&Path) -> Result<T>) -> Result<Vec<Liste
         .collect())
 }
 
-/// The records in `.cyber/sessions/`.
 pub fn list_sessions(ws: &Workspace) -> Result<Vec<Listed<Session>>> {
     list_records(&ws.cyber_dir().join("sessions"), Session::load)
 }
 
-/// The records in `.cyber/proposals/`.
 pub fn list_proposals(ws: &Workspace) -> Result<Vec<Listed<Proposal>>> {
     list_records(&ws.cyber_dir().join("proposals"), Proposal::load)
 }
 
-/// The records in `.cyber/receipts/`.
 pub fn list_receipts(ws: &Workspace) -> Result<Vec<Listed<Receipt>>> {
     list_records(&ws.cyber_dir().join("receipts"), Receipt::load)
 }
 
-/// A proposal whose receipt passed the three Invariant 1 checks.
-///
-/// The fields are private and [`Confirmed::check`] is the only way to make
-/// one, so [`crate::notes::apply`], the only path by which dreaming writes
-/// a note, cannot run without a confirming receipt.
 #[derive(Debug, Clone)]
 pub struct Confirmed {
     note: PathBuf,
@@ -572,12 +439,6 @@ pub struct Confirmed {
 }
 
 impl Confirmed {
-    /// Invariant 1. `proposal_file` must hash to the receipt's
-    /// `proposal_hash`, be the file `proposal` was read from, and belong to
-    /// the proposal the receipt names (else `ProposalHashMismatch`); the
-    /// verdict must be `confirm` (else `VerdictNotConfirm`); and
-    /// `current_note` must hash to `before_hash` (else `NoteChanged`). An
-    /// `append` whose `old` is not empty is refused with `InvalidProposal`.
     pub fn check(
         proposal_file: &[u8],
         proposal: &Proposal,
@@ -615,7 +476,6 @@ impl Confirmed {
         })
     }
 
-    /// The note's path, relative to the workspace.
     pub(crate) fn note(&self) -> &Path {
         &self.note
     }
@@ -632,7 +492,6 @@ impl Confirmed {
         &self.new
     }
 
-    /// Lowercase hex SHA-256 of the note the proposal was made against.
     pub(crate) fn before_hash(&self) -> &str {
         &self.before_hash
     }
@@ -646,8 +505,6 @@ mod tests {
 
     const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/records");
 
-    /// The note both proposal fixtures were made against: every hash in the
-    /// proposal and receipt fixtures derives from these bytes.
     const WEBHOOKS: &str = "---\ntype: topic\nstatus: current\nupdated: 2026-11-03\n---\n\
         # Webhooks\n\nRetries back off exponentially, starting at 5 s.\n\n## Migrations\n\n\
         The retry-table migration ran on 3 November and needs no follow-up.\n";
@@ -660,13 +517,11 @@ mod tests {
         serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
     }
 
-    /// Loads a fixture, saves it, and compares the two files as JSON.
     fn round_trip<T: Serialize + DeserializeOwned>(name: &str, dir: &Path) {
         let record: T = load_record(&fixture(name)).unwrap();
         let copy = dir.join(name);
         save_record(&record, &copy).unwrap();
         assert_eq!(json(&copy), json(&fixture(name)), "{name}");
-        // A shared record also names the cyber that wrote it.
         save_shared_record(&record, &copy).unwrap();
         let mut shared = json(&copy);
         assert_eq!(
@@ -761,7 +616,6 @@ mod tests {
             .join(".ingest-state.json.tmp")
             .exists());
 
-        // last_success is left out until the first successful run.
         let dream = dir.path().join("dream-state.json");
         DreamState::default().save(&dream).unwrap();
         assert_eq!(json(&dream), serde_json::json!({"protocol": "CYBER_V1"}));
@@ -930,7 +784,6 @@ mod tests {
         let after = hex(&notes::apply(workspace.path(), &confirmed).unwrap());
         assert_eq!(after, proposal.after_hash);
         assert_eq!(after, receipt.after_hash);
-        // The revert receipt restores the note: its hashes run the other way.
         let revert = Receipt::load(&fixture("receipt-revert.json")).unwrap();
         assert_eq!(
             (revert.before_hash, revert.after_hash),
@@ -945,7 +798,6 @@ mod tests {
         let confirm = Receipt::load(&fixture("receipt-confirm.json")).unwrap();
         let note = WEBHOOKS.as_bytes();
 
-        // The file, the proposal and the receipt must be one proposal.
         let mut edited = file.clone();
         edited.extend_from_slice(b" ");
         let other_receipt = Receipt {
@@ -968,7 +820,6 @@ mod tests {
             );
         }
 
-        // The verdict must be confirm.
         let revert = Receipt::load(&fixture("receipt-revert.json")).unwrap();
         let reject = Receipt {
             verdict: Verdict::Reject,
@@ -982,7 +833,6 @@ mod tests {
             );
         }
 
-        // The note must still be the bytes the proposal was made against.
         match Confirmed::check(&file, &proposal, &confirm, b"edited since") {
             Err(Error::NoteChanged { expected, actual }) => {
                 assert_eq!(expected, proposal.before_hash);
@@ -1046,8 +896,6 @@ mod tests {
         assert!(list_receipts(&ws).unwrap().is_empty());
     }
 
-    /// Pins which writers take the relaxed path: hook state, the asked
-    /// file and session records. Everything else stays fully synced.
     #[test]
     fn only_hook_state_asked_file_and_sessions_write_relaxed() {
         use crate::util::WRITES;
@@ -1076,8 +924,6 @@ mod tests {
         assert_eq!(counts(), (2, 3), "a session's end stays fully synced");
     }
 
-    /// The relaxed write is called from exactly the places its doc
-    /// comment allows; a new caller has to be added here on purpose.
     #[test]
     fn the_relaxed_write_has_only_its_named_callers() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -1090,7 +936,6 @@ mod tests {
                     stack.push(path);
                 } else if path.extension().is_some_and(|e| e == "rs") {
                     let text = fs::read_to_string(&path).unwrap();
-                    // Built from pieces so this test does not count itself.
                     let call = concat!("write_atomic_", "relaxed(");
                     let def = concat!("fn write_atomic_", "relaxed(");
                     let calls = text.matches(call).count() - text.matches(def).count();
@@ -1104,7 +949,6 @@ mod tests {
         callers.sort();
         assert_eq!(
             callers,
-            // util.rs three times: its own tests of the relaxed write.
             [
                 "chips.rs",
                 "context/topic.rs",
@@ -1181,7 +1025,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ws = empty_workspace(dir.path());
         fs::create_dir_all(ws.cyber_dir()).unwrap();
-        // A file where the directory should be.
         fs::write(ws.cyber_dir().join("sessions"), "x").unwrap();
         assert!(list_sessions(&ws).is_err());
     }
@@ -1194,11 +1037,9 @@ mod tests {
             files_indexed: 0,
             scoped_workspace: None,
         };
-        // Three intervals of 10 minutes: 30 minutes, compared strictly.
         assert!(!state.is_stale(10, datetime!(2026-11-08 03:30:00 UTC)));
         assert!(state.is_stale(10, datetime!(2026-11-08 03:30:01 UTC)));
         assert!(!state.is_stale(10, datetime!(2026-11-08 02:00:00 UTC)));
-        // A huge interval does not overflow.
         assert!(!state.is_stale(u64::MAX, datetime!(2030-01-01 00:00:00 UTC)));
     }
 }

@@ -1,9 +1,3 @@
-//! The fixture-test case format of a pack: `tests/<case>/case.toml`
-//! and the runner behind
-//! `cyber packs test`: [`run_case`] runs one case in a temporary cyber home
-//! against a stub model, and [`check_expectations`] compares the run with
-//! the case's `[expect]`.
-
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -23,31 +17,23 @@ use crate::index::Index;
 use crate::records::{check_protocol, Tool, Verdict};
 use crate::sessions;
 
-/// A parsed `case.toml`; `protocol` is checked and not kept.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Case {
-    /// The pass under test.
     pub pass: String,
-    /// What the case shows.
     pub about: String,
-    /// `[[session]]`, one or more.
     pub session: Vec<CaseSession>,
-    /// `[model]`: what the stub model and reviewer reply.
     pub model: CaseModel,
     #[serde(default)]
     pub expect: CaseExpect,
 }
 
-/// A `[[session]]` of a case.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CaseSession {
-    /// The `sessionId` in the case's transcript.
     pub id: String,
     #[serde(default = "claude_code")]
     pub tool: Tool,
-    /// Paths under `notes/` the session touched.
     #[serde(default)]
     pub notes: Vec<String>,
     pub handoff: Option<String>,
@@ -57,13 +43,10 @@ fn claude_code() -> Tool {
     Tool::ClaudeCode
 }
 
-/// The `[model]` table of a case.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CaseModel {
-    /// The text the stub model returns to every pass call.
     pub reply: String,
-    /// What the stub reviewer replies.
     #[serde(default = "confirm")]
     pub verdict: Verdict,
 }
@@ -72,7 +55,6 @@ fn confirm() -> Verdict {
     Verdict::Confirm
 }
 
-/// The `[expect]` table of a case; an absent key is not checked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CaseExpect {
@@ -90,7 +72,6 @@ pub struct CaseExpect {
     pub note: Vec<CaseNote>,
 }
 
-/// A `[[expect.note]]`: what a note holds after the run.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CaseNote {
@@ -102,8 +83,6 @@ pub struct CaseNote {
 }
 
 impl Case {
-    /// Parses a `case.toml`: `protocol` as a record's, every table with
-    /// unknown keys refused, and a `verdict` of `confirm` or `reject`.
     pub fn parse(text: &str) -> std::result::Result<Case, String> {
         let mut table: toml::Table = toml::from_str(text).map_err(first_line)?;
         check_protocol(table.remove("protocol").map(|found| match found {
@@ -121,32 +100,20 @@ impl Case {
         Ok(case)
     }
 
-    /// Whether the registry accepts the case: it sets `calls`, and either
-    /// `applied` or at least one `[[expect.note]]`.
     pub fn listable(&self) -> bool {
         self.expect.calls.is_some()
             && (self.expect.applied.is_some() || !self.expect.note.is_empty())
     }
 }
 
-/// The longest span the transcripts of one case may cover, so that one
-/// dreaming window holds them all.
 const MAX_SPAN: Duration = Duration::hours(23);
 
-/// What running one case showed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CaseOutcome {
-    /// The case's directory name.
     pub name: String,
-    /// One line per failed expectation; empty when the case passed.
     pub failures: Vec<String>,
 }
 
-/// Runs case `case_name` of `pack` in a new temporary directory, removed
-/// afterwards, with `stub` as the model and the reviewer: the command and
-/// its leading arguments, to which `--reply`, `--log` and `--system-prompt`
-/// are added. A broken setup is an `Err`; a failed expectation is in the
-/// outcome.
 pub fn run_case(
     pack: &PackFiles,
     case_name: &str,
@@ -174,7 +141,6 @@ pub fn run_case(
     let case_transcripts = transcripts.join(case_name);
     fs::create_dir_all(&case_transcripts).map_err(|e| Error::io_at(&case_transcripts, e))?;
 
-    // The case's files: notes below `notes/`, transcripts by file name.
     let mut stamps = Vec::new();
     for (path, bytes) in pack.iter() {
         let Some(rest) = path.strip_prefix(&prefix) else {
@@ -237,7 +203,6 @@ pub fn run_case(
         Some(&models),
     )?;
 
-    // Only the pack under test is installed.
     let packs_dir = ws.cyber_dir().join("packs");
     let core = packs_dir.join("core");
     if core.exists() {
@@ -289,9 +254,6 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     fs::write(path, bytes).map_err(|e| Error::io_at(path, e))
 }
 
-/// Adds the top-level `timestamp` of every record in a transcript to
-/// `stamps`; the error names the file and line of a timestamp that is not
-/// RFC 3339.
 fn collect_timestamps(
     path: &str,
     bytes: &[u8],
@@ -316,9 +278,6 @@ fn collect_timestamps(
     Ok(())
 }
 
-/// Compares a run with `expect`. `pass_log` is the stub's JSON-lines log of
-/// the pass's model calls; `note` returns the final text of a note by its
-/// workspace-relative path. Returns one line per failed expectation.
 pub fn check_expectations(
     expect: &CaseExpect,
     summary: &RunSummary,
@@ -380,10 +339,6 @@ pub fn check_expectations(
     failures
 }
 
-/// The stub model behind `cyber packs stub-model`: appends one JSON line
-/// `{"system_prompt": …, "input": …}` to `log`, so no text of a prompt can
-/// be mistaken for a delimiter, and returns `{"result": <the reply file's
-/// text>}`, as `claude -p --output-format json` does.
 pub fn stub_model(reply: &Path, log: &Path, system_prompt: &str, stdin: &str) -> Result<String> {
     let text = fs::read_to_string(reply).map_err(|e| Error::io_at(reply, e))?;
     let mut line = serde_json::json!({"system_prompt": system_prompt, "input": stdin}).to_string();

@@ -1,35 +1,17 @@
-//! Redaction, the only way text enters the index (Invariant 2).
-//!
-//! Best-effort pattern matching over ten kinds, applied in this order:
-//! `pem`, `aws`, `github`, `provider`, `jwt`, `auth`, `kv`, `email`,
-//! `aadhaar`, `phone`. The entire match, including any key or header name,
-//! becomes `[redacted:<kind>]`. `kv` redacts secret-shaped values only:
-//! the value must hold both a letter and a digit. The key and the value may
-//! each be quoted, as a JSON key and value are (`"token": "value"`), and the
-//! quotes may be backslash-escaped, as inside a JSON string
-//! (`KEY=\"value\"`). `aadhaar` and `phone` over-match numeric ids; that cost
-//! is accepted, except inside a UUID, which they never touch, and `email`
-//! needs a domain ending in a label of letters, so a package specifier
-//! (`@scope/pkg@1.2.3`, `react@18.3.1`) stays as written.
-
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
-/// Text that has been through [`redact`]. Its field is private, so only
-/// `redact` makes one, and the index can require it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Redacted(String);
 
 impl Redacted {
-    /// The redacted text.
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 
-/// Every expression with its kind, in the order they apply.
 const PATTERNS: [(&str, &str); 15] = [
     (
         "pem",
@@ -57,14 +39,12 @@ const PATTERNS: [(&str, &str); 15] = [
     ("phone", r"(?:\+91[\s-]?)?\b[6-9]\d{9}\b"),
 ];
 
-/// One compiled expression: its kind, its replacement and the regex.
 struct Pattern {
     kind: &'static str,
     marker: String,
     regex: Regex,
 }
 
-/// A UUID, whose all-digit groups look like an Aadhaar number.
 static UUID: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
         .expect("the UUID pattern is valid")
@@ -81,13 +61,8 @@ static COMPILED: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
         .collect()
 });
 
-/// The most characters a reviewer's notes or a proposal's reason keep.
 pub const NOTE_CAP: usize = 2000;
 
-/// `text` redacted, then cut to [`NOTE_CAP`] characters with `…`: what a
-/// model wrote that goes into a shared record (a reviewer's notes, a
-/// proposal's reason), so a model that read a secret cannot carry it, or
-/// a long text, into git (`docs/designs/runners.md`, Isolation).
 pub fn cap_note(text: &str) -> String {
     let text = redact(text).as_str().to_owned();
     match text.char_indices().nth(NOTE_CAP) {
@@ -96,20 +71,12 @@ pub fn cap_note(text: &str) -> String {
     }
 }
 
-/// One match redaction replaced: its kind, and whether the text it
-/// replaced is a known example or test key, which never counts as a
-/// secret reaching a model. Never the value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Hit {
     pub kind: &'static str,
     pub example: bool,
 }
 
-/// How sure a match of `kind` is to be a live credential
-/// (`docs/designs/secrets.md`, Detection): `high` for private keys and
-/// keys with a vendor's prefix, `medium` for authorization headers and
-/// JWTs. `None` for kinds that protect the index but are not credentials
-/// (`kv`, `email`, `aadhaar`, `phone`).
 pub fn confidence(kind: &str) -> Option<&'static str> {
     match kind {
         "pem" | "aws" | "github" | "provider" => Some("high"),
@@ -118,41 +85,29 @@ pub fn confidence(kind: &str) -> Option<&'static str> {
     }
 }
 
-/// Values that look like secrets and are published as examples or are
-/// test-mode keys, each with its source. Pieces are joined at run time so
-/// no secret-shaped literal sits in the source.
 static EXAMPLES: LazyLock<Vec<String>> = LazyLock::new(|| {
     vec![
-        // AWS's documentation key: docs.aws.amazon.com, "Managing access keys".
         ["AKIA", "IOSFODNN7EXAMPLE"].concat(),
-        // GitHub's documentation token: docs.github.com, "Authenticating with a token".
         ["ghp_", "16C7e42F292c6912E7710c838347Ae178B4a"].concat(),
-        // jwt.io's example payload (`{"sub":"1234567890","name":"John Doe",…}`).
         ["eyJzdWIiOiIxMjM0NTY3ODkw", "IiwibmFtZSI6IkpvaG4gRG9lIi"].concat(),
     ]
 });
 
-/// Whether `matched`, a match of `kind`, is a published example, a
-/// placeholder or a test-mode key.
 fn is_example(kind: &str, matched: &str) -> bool {
     let lower = matched.to_ascii_lowercase();
     if lower.contains("example") || lower.contains("xxxxxxxx") || lower.contains("00000000") {
         return true;
     }
-    // Stripe's test-mode keys move no money: stripe.com/docs/keys.
     if kind == "provider" && matched.starts_with("sk_test_") {
         return true;
     }
     EXAMPLES.iter().any(|e| matched.contains(e.as_str()))
 }
 
-/// Redacts `raw`: every expression, in order, with `replace_all`.
 pub fn redact(raw: &str) -> Redacted {
     redact_counted(raw).0
 }
 
-/// [`redact`], and each match it replaced, in the order the expressions
-/// apply: what ingest records as redaction rows.
 pub fn redact_counted(raw: &str) -> (Redacted, Vec<Hit>) {
     let mut text = raw.to_owned();
     let mut hits: Vec<Hit> = Vec::new();
@@ -206,7 +161,6 @@ pub fn redact_counted(raw: &str) -> (Redacted, Vec<Hit>) {
     (Redacted(text), hits)
 }
 
-/// A `kv` value that holds both a letter and a digit.
 fn secret_shaped(value: &str) -> bool {
     value.bytes().any(|b| b.is_ascii_alphabetic()) && value.bytes().any(|b| b.is_ascii_digit())
 }
@@ -228,9 +182,6 @@ mod tests {
         let expected = corpus("expected.txt");
         let leak_lines: Vec<&str> = leaks.lines().collect();
         let expected_lines: Vec<&str> = expected.lines().collect();
-        // One line per expression, in table order, then two kv secrets in
-        // JSON: inside a string with its quotes escaped, and as a quoted key
-        // and value.
         assert_eq!(leak_lines.len(), PATTERNS.len() + 2);
         assert_eq!(expected_lines.len(), leak_lines.len());
         for (i, pattern) in COMPILED.iter().enumerate() {
@@ -278,7 +229,6 @@ mod tests {
         ] {
             assert_eq!(redact(text).as_str(), text);
         }
-        // The same digits outside a UUID, and a real address, still go.
         assert_eq!(
             redact("id 2345 6789 4012 here").as_str(),
             "id [redacted:aadhaar] here"
@@ -297,8 +247,6 @@ mod tests {
         assert_eq!(redact(digits).as_str(), digits);
         let both = "the api_key = abcdefghij0123456789 here";
         assert_eq!(redact(both).as_str(), "the [redacted:kv] here");
-        // A quote right before the key is part of the match, even when it
-        // opens the JSON string the key starts.
         let escaped = r#"{"cmd":"TOKEN=\"abcdefghij0123456789\" run"}"#;
         assert_eq!(redact(escaped).as_str(), r#"{"cmd":[redacted:kv] run"}"#);
         let keyed = r#"{"id": 7, "api_key": "abcdefghij0123456789"}"#;
@@ -311,7 +259,6 @@ mod tests {
 
     #[test]
     fn each_replaced_match_is_counted_and_examples_are_marked() {
-        // Built at run time, so no secret-shaped literal sits in the source.
         let live = ["AKIA", "Q7VZ3KLM2PXR8TNA"].concat();
         let doc = ["AKIA", "IOSFODNN7EXAMPLE"].concat();
         let test_key = ["sk_", "test_", "4eC39HqLyjWDarjtT1zdp7dc"].concat();

@@ -41,7 +41,6 @@ fn a_line_has_the_envelope_then_the_actions_own_fields() {
 #[test]
 fn the_month_is_the_month_in_utc() {
     let home = tempfile::tempdir().unwrap();
-    // 23:30 on 31 Dec in UTC-5 is already January in UTC.
     let at = datetime!(2026-12-31 23:30 -5);
     assert_eq!(
         month_path(home.path(), at).file_name().unwrap(),
@@ -92,7 +91,6 @@ fn a_reader_skips_a_greater_version_an_unknown_action_and_junk() {
     text.push_str(&format!("{known}\n"));
     fs::write(&path, text).unwrap();
     let lines = read(home.path());
-    // The known line, and its copy at the end; nothing else.
     assert_eq!(lines.len(), 2);
     assert!(lines.iter().all(|l| l.entry == chip_write()));
 }
@@ -139,22 +137,18 @@ fn sweep_keeps_105_weeks_by_the_end_of_the_month() {
     let recent = datetime!(2026-11-15 00:00 UTC);
     append(home.path(), old, Via::Cli, &chip_write()).unwrap();
     append(home.path(), recent, Via::Cli, &chip_write()).unwrap();
-    // The hook log shares the folder and is not this sweep's.
     let hooks = logs_dir(home.path()).join("hooks-2024-01.jsonl");
     fs::write(&hooks, "").unwrap();
     let secs = |at: OffsetDateTime| {
         SystemTime::UNIX_EPOCH + Duration::from_secs(at.unix_timestamp() as u64)
     };
     use std::time::Duration;
-    // January 2024 ended on 1 February 2024; 105 weeks (735 days) later is
-    // 6 February 2026.
     sweep(home.path(), secs(datetime!(2026-02-05 00:00 UTC)));
     assert!(month_path(home.path(), old).exists(), "inside 105 weeks");
     sweep(home.path(), secs(datetime!(2026-02-07 00:00 UTC)));
     assert!(!month_path(home.path(), old).exists());
     assert!(month_path(home.path(), recent).exists());
     assert!(hooks.exists());
-    // hook_log::sweep calls it.
     append(home.path(), old, Via::Cli, &chip_write()).unwrap();
     crate::hook_log::sweep(home.path(), secs(datetime!(2026-02-07 00:00 UTC)));
     assert!(!month_path(home.path(), old).exists());

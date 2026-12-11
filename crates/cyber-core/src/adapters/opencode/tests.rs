@@ -15,8 +15,6 @@ const S5: &str = "ses_5555synthetic0000000005";
 const S6: &str = "ses_6666synthetic0000000006";
 const S7: &str = "ses_7777synthetic0000000007";
 
-/// Loads `files` (under `fixtures/opencode`) into a new `opencode.db` in
-/// `dir`, a folder named `opencode` like OpenCode's own.
 pub(crate) fn build(dir: &Path, files: &[&str]) -> PathBuf {
     let data = dir.join("opencode");
     fs::create_dir_all(&data).unwrap();
@@ -29,7 +27,6 @@ pub(crate) fn build(dir: &Path, files: &[&str]) -> PathBuf {
     db
 }
 
-/// The fixture database with its seven sessions.
 pub(crate) fn sessions(dir: &Path) -> PathBuf {
     build(dir, &["schema.sql", "sessions.sql"])
 }
@@ -128,9 +125,7 @@ fn the_normal_session_parses_into_its_turns() {
             ),
         ]
     );
-    // System text and reasoning are never turns.
     assert!(!p.turns.iter().any(|t| t.text.contains("NOT A TURN")));
-    // Each turn has its own time: a result when it completed.
     let exit = p
         .turns
         .iter()
@@ -152,7 +147,6 @@ fn failed_results_are_written_as_cybers_readers_know_them() {
         "Exit code 137\nkilled"
     );
     assert_eq!(result_text("Bash", "Exit code: 2", false), "Exit code 2\n");
-    // Only a shell result's last line, and only that wording.
     assert_eq!(result_text("Read", "Exit code: 1", false), "Exit code: 1");
     assert_eq!(
         result_text("Bash", "Exit code: 1\nmore", false),
@@ -208,12 +202,10 @@ fn core_tools_take_claude_codes_names_and_argument_names() {
         ),
         json!({"questions": [{"question": "q", "multiSelect": true}]})
     );
-    // A name Claude Code's arguments already use is not overwritten.
     assert_eq!(
         input("edit", json!({"path": "/p", "file_path": "/f"})),
         json!({"path": "/p", "file_path": "/f"})
     );
-    // Other tools keep their arguments as written.
     assert_eq!(
         input("mcp_thing", json!({"filePath": "/a"})),
         json!({"filePath": "/a"})
@@ -232,7 +224,6 @@ fn a_sub_agent_is_named_under_the_top_of_its_chain() {
         Some((format!("{top}-agent-{S6}"), Some(top.clone())))
     );
     assert_eq!(ids(&session_path(&db, S1)), Some((top, None)));
-    // A sub-agent's first message is the task it was given.
     assert!(parse(&db, S2).turns[0]
         .text
         .starts_with("You are a subagent spawned"));
@@ -252,8 +243,6 @@ fn a_fork_reads_its_own_turns_only() {
             "Kept it in total.ts and removed it from cart.ts."
         ]
     );
-    // Without the session it was forked from, the copied messages are
-    // known by their age.
     let conn = Connection::open(&db).unwrap();
     conn.execute(
         "UPDATE session_message SET id = 'gone' WHERE id = 'msg_1111synthetic0000000001_003'",
@@ -288,7 +277,6 @@ fn a_live_session_ends_on_its_call_and_is_running() {
     );
     assert!(info(&session_path(&db, S5)).unwrap().running());
     assert!(!info(&session_path(&db, S1)).unwrap().running());
-    // Fleet's tail sees the question with no answer.
     let lines = as_claude_lines(&session_path(&db, S4), 50);
     assert_eq!(lines.len(), 2);
     assert!(
@@ -298,7 +286,6 @@ fn a_live_session_ends_on_its_call_and_is_running() {
     );
     assert!(!lines[1].contains("tool_result"));
     assert!(lines[1].contains(r#""stop_reason":null"#));
-    // A finished reply without a call ends its turn; results follow calls.
     let lines = as_claude_lines(&session_path(&db, S1), 50);
     assert!(lines
         .last()
@@ -332,7 +319,6 @@ fn part_rows_come_before_the_inline_content() {
             (Role::Assistant, None, "Those are all the routes."),
         ]
     );
-    // OpenCode's placeholder title is not a name.
     assert!(is_placeholder_title(
         info(&session_path(&db, S7))
             .unwrap()
@@ -363,8 +349,6 @@ fn sessions_are_listed_with_stamps_that_change_with_them() {
             .clone()
     };
     assert_eq!(stamp(&listed, S1), "opencode2:40:1793527200000:6");
-    // A new message, or a change OpenCode commits, changes the stamp; the
-    // other sessions keep theirs.
     let conn = Connection::open(&db).unwrap();
     conn.execute(
         "UPDATE event_sequence SET seq = 41 WHERE aggregate_id = ?1",
@@ -375,8 +359,6 @@ fn sessions_are_listed_with_stamps_that_change_with_them() {
     let again = OpenCode.sessions_in(&db).unwrap().unwrap();
     assert_ne!(stamp(&again, S1), stamp(&listed, S1));
     assert_eq!(stamp(&again, S2), stamp(&listed, S2));
-    // The newest of the session's times is when it changed: here, its
-    // newest message, after the run started.
     let s4 = listed
         .iter()
         .find(|l| l.path == session_path(&db, S4))
@@ -385,7 +367,6 @@ fn sessions_are_listed_with_stamps_that_change_with_them() {
         s4.modified,
         Some(time::macros::datetime!(2026-11-01 10:03:22 UTC))
     );
-    // Other files are not databases.
     assert!(OpenCode.sessions_in(Path::new("/x/a.jsonl")).is_none());
 }
 
@@ -398,7 +379,6 @@ fn a_database_of_another_schema_is_refused_with_its_version() {
     assert!(err.contains("session_message.seq"), "{err}");
     assert!(err.contains("a newer cyber is needed"), "{err}");
 
-    // OpenCode 1's tables only: older than cyber reads.
     let old = tempfile::tempdir().unwrap();
     let data = old.path().join("opencode");
     fs::create_dir_all(&data).unwrap();
@@ -444,8 +424,6 @@ fn the_database_is_read_while_opencode_writes_to_it_and_is_never_written() {
         .query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))
         .unwrap();
     assert_eq!(mode, "wal");
-    // OpenCode holds a write transaction open: cyber still reads the last
-    // committed state.
     writer.execute_batch("BEGIN IMMEDIATE").unwrap();
     writer
         .execute(
@@ -463,7 +441,6 @@ fn the_database_is_read_while_opencode_writes_to_it_and_is_never_written() {
         .any(|t| t.text.contains("UNCOMMITTED")));
     drop(writer);
 
-    // A connection cyber opens cannot write.
     let conn = open(&db).unwrap();
     let err = conn
         .execute("DELETE FROM session_message", [])
@@ -511,7 +488,6 @@ fn walks_do_not_go_below_opencodes_data_folder() {
     let repo = data.join("repos/some-repo");
     fs::create_dir_all(&repo).unwrap();
     fs::write(repo.join("events.jsonl"), "{}\n").unwrap();
-    // Another folder named opencode, without a database, is walked.
     let other = dir.path().join("work/opencode/notes");
     fs::create_dir_all(&other).unwrap();
     fs::write(other.join("a.jsonl"), "{}\n").unwrap();
@@ -573,7 +549,6 @@ fn a_missing_session_or_a_bad_message_is_handled() {
 
 const S8: &str = "ses_8888synthetic0000000008";
 
-/// The fixture database with the endings session added.
 fn with_endings(dir: &Path) -> PathBuf {
     build(dir, &["schema.sql", "sessions.sql", "endings.sql"])
 }
@@ -598,8 +573,6 @@ fn endings_attachments_and_a_compaction_become_turns() {
             .as_str()
         )
     );
-    // The read's result: its text, then one line per file, the data URL's
-    // size only.
     let result = p
         .turns
         .iter()
@@ -617,7 +590,6 @@ fn endings_attachments_and_a_compaction_become_turns() {
     assert_eq!(
         rest,
         [
-            // The 429 step; the failed idle after it adds nothing.
             (
                 Role::Assistant,
                 "API Error: 429 provider.free-limit: Free usage limit reached for synthetic-coder-1."
@@ -628,7 +600,6 @@ fn endings_attachments_and_a_compaction_become_turns() {
             ),
             (Role::User, "Carry on with the grid."),
             (Role::Assistant, "Restoring the grid"),
-            // Aborted; the interrupted idle adds nothing.
             (Role::User, "[Request interrupted by user]"),
             (Role::User, "Try again."),
             (
@@ -637,16 +608,13 @@ fn endings_attachments_and_a_compaction_become_turns() {
             ),
             (Role::User, "One last try."),
             (Role::Assistant, "The grid is back."),
-            // A failed run whose steps had no error.
             (
                 Role::Assistant,
                 "API Error: 503 provider.internal: Upstream connection reset."
             ),
         ]
     );
-    // An error turn is stamped when its step ended.
     assert_eq!(p.turns[4].ts, ms(1_793_528_002_100).unwrap());
-    // The compaction reads as an earlier conversation's summary.
     assert_eq!(
         crate::session_meta::classify("user", None, texts[5].1),
         crate::session_meta::TurnKind::Injection(crate::session_meta::Injection::Summary)
@@ -701,9 +669,7 @@ fn a_sub_agent_result_carries_its_token_use() {
     let dir = tempfile::tempdir().unwrap();
     let db = with_endings(dir.path());
     let conn = open(&db).unwrap();
-    // Three steps of 1 950 tokens each, one tool call.
     assert_eq!(sub_agent_usage(&conn, S8), Some((Some(5850), 1)));
-    // A session with no token counts: tool calls only.
     assert_eq!(sub_agent_usage(&conn, S2), Some((None, 2)));
     assert_eq!(sub_agent_usage(&conn, "ses_gone"), None);
     let p = parse(&db, S1);

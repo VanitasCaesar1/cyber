@@ -1,28 +1,12 @@
-//! Permissions under `$CYBER_HOME`: every directory 0700 and every file
-//! 0600, the index included (`docs/designs/common.md`, rule 4).
-//!
-//! Three parts keep that true. [`private_umask`] makes everything a cyber
-//! process creates private from the start; the CLI and the app call it
-//! first. [`tighten_home`] closes `$CYBER_HOME` itself when an older cyber
-//! left it open, so nothing in it is reachable by another account even
-//! before the files are fixed. [`loose`] lists what is still group- or
-//! world-accessible, for `doctor`, and [`fix`] tightens it for `cyber
-//! doctor --fix-permissions`. Off Unix all four do nothing.
-
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
 
-/// The mode cyber gives a directory it creates.
 pub const DIR_MODE: u32 = 0o700;
-/// The mode cyber gives a file it creates.
 pub const FILE_MODE: u32 = 0o600;
 
-/// Sets this process's umask to `077`, so files and directories it
-/// creates, and those its children create unless they set their own, are
-/// private to the person. Returns the umask it replaced.
 pub fn private_umask() -> u32 {
     #[cfg(unix)]
     {
@@ -35,8 +19,6 @@ pub fn private_umask() -> u32 {
     0
 }
 
-/// The permission bits of `path` (not following a link), or `None` when
-/// it cannot be read or off Unix.
 pub fn mode(path: &Path) -> Option<u32> {
     #[cfg(unix)]
     {
@@ -65,15 +47,11 @@ fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
     }
 }
 
-/// Creates `dir` and its missing parents, then makes `dir` itself 0700.
 pub fn create_private_dir(dir: &Path) -> Result<()> {
     fs::create_dir_all(dir).map_err(|e| Error::io_at(dir, e))?;
     set_mode(dir, DIR_MODE).map_err(|e| Error::io_at(dir, e))
 }
 
-/// When `home` exists and another account can enter or read it, makes it
-/// 0700 and returns the mode it had, so the caller can say so once. A
-/// missing home, or one that is already private, returns `None`.
 pub fn tighten_home(home: &Path) -> Option<u32> {
     let old = mode(home)?;
     let is_dir = fs::symlink_metadata(home).is_ok_and(|m| m.is_dir());
@@ -84,8 +62,6 @@ pub fn tighten_home(home: &Path) -> Option<u32> {
     Some(old)
 }
 
-/// One path under `$CYBER_HOME` that another account could read, enter or
-/// write, with its mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Loose {
     pub path: PathBuf,
@@ -93,9 +69,6 @@ pub struct Loose {
     pub is_dir: bool,
 }
 
-/// Every file and directory under `home`, `home` included, whose mode
-/// gives the group or others any access. Links are neither followed nor
-/// reported: their own mode means nothing.
 pub fn loose(home: &Path) -> Vec<Loose> {
     let mut out = Vec::new();
     if !home.exists() {
@@ -124,9 +97,6 @@ pub fn loose(home: &Path) -> Vec<Loose> {
     out
 }
 
-/// Takes the group's and others' bits off every path [`loose`] lists, and
-/// gives the owner at least read and write (and search, for a directory).
-/// Returns how many it changed; the first failure stops it.
 pub fn fix(home: &Path) -> Result<usize> {
     let found = loose(home);
     for item in &found {

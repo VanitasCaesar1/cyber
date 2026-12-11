@@ -1,13 +1,3 @@
-//! `cyber config`: plan and write one setting in `config.toml` or the
-//! workspace's `cyber.toml`, the one path
-//! by which a setting changes.
-//!
-//! A change rewrites the one `key = value` line in place, or inserts it as a
-//! top-level key after the leading comments when the file has none; every
-//! other line, comments included, is unchanged. The new text is parsed with
-//! the loader's rules before it is written, so a value the loader would
-//! reject is never written.
-
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -16,44 +6,27 @@ use crate::config::{Config, Workspace};
 use crate::error::{Error, Result};
 use crate::notes::normalise;
 
-/// Which file a key lives in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum File {
-    /// `$CYBER_HOME/config.toml`.
     Config,
-    /// `<workspace>/.cyber/cyber.toml`.
     Workspace,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Shape {
-    /// A whole number of at least 1.
     Count,
-    /// `HH:MM`.
     Clock,
-    /// `on`/`off`, `true`/`false`.
     Switch,
-    /// A one-line array of strings.
     List,
-    /// An argv: set whole, from a JSON array or words; a multi-line array in the file is replaced whole.
     Command,
-    /// One of a fixed set of words, written as a string.
     Choice(&'static [&'static str]),
-    /// A path relative to the workspace, without `..`.
     Path,
-    /// A version, `major.minor.patch`.
     Version,
-    /// A member handle: letters, digits, `-` and `_`, at most 32.
     Handle,
-    /// A one-line array of default chips: `profile:<profile>=<chip>` or
-    /// `project:<absolute folder>=<chip>`. Changed as a list, but an added
-    /// entry must parse.
     ChipDefault,
 }
 
-/// The keys `cyber config` changes, their file and shape. A key with a
-/// dot lives in a table: `guard.fail` is `fail` under `[guard]`.
 const KEYS: [(&str, File, Shape); 24] = [
     ("transcript_roots", File::Config, Shape::List),
     ("exclude_roots", File::Config, Shape::List),
@@ -93,10 +66,6 @@ const KEYS: [(&str, File, Shape); 24] = [
     ("scorecard_holdout", File::Config, Shape::Switch),
 ];
 
-/// Keys an agent may not change for the person, beyond [`SECURITY_KEYS`]:
-/// sharing, reading more of the person's files, keeping rules unasked,
-/// choosing which of the person's chips a session starts with, and the
-/// Scorecard's holdout, which withholds chips.
 pub const PERSON_KEYS: [&str; 5] = [
     "share_lessons",
     "memory_sources",
@@ -105,9 +74,6 @@ pub const PERSON_KEYS: [&str; 5] = [
     "scorecard_holdout",
 ];
 
-/// The keys in rule 3's table (`docs/designs/common.md`): writing one
-/// raises `min_cyber_version` to the first release that understands it,
-/// and a loosening waits for `cyber accept` on each machine.
 pub const SECURITY_KEYS: [&str; 5] = [
     "min_cyber_version",
     "guard_note",
@@ -116,12 +82,10 @@ pub const SECURITY_KEYS: [&str; 5] = [
     "team.inbox",
 ];
 
-/// The names of the keys `cyber config` changes.
 pub fn keys() -> impl Iterator<Item = &'static str> {
     KEYS.iter().map(|(k, _, _)| *k)
 }
 
-/// What to do to a key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Op {
     Set(String),
@@ -130,28 +94,20 @@ pub enum Op {
     Remove(String),
 }
 
-/// A planned change: the file, the line before and after, and the new text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Plan {
     pub file: File,
     pub path: PathBuf,
     pub key: String,
-    /// The key's line now; `None` when the file has none.
     pub before: Option<String>,
-    /// The key's line after; `None` when it is removed.
     pub after: Option<String>,
-    /// Whether the text changes at all.
     pub changed: bool,
-    /// Other lines the change brings with it, as (before, after): the
-    /// raised `min_cyber_version` and a new `workspace_id`.
     pub also: Vec<(Option<String>, Option<String>)>,
     #[serde(skip)]
     pub text: String,
 }
 
 impl Plan {
-    /// `- before` / `+ after` lines under the file's path, as the CLI
-    /// prints a plan.
     pub fn diff(&self) -> String {
         let mut out = format!("{}\n", self.path.display());
         if !self.changed {
@@ -190,8 +146,6 @@ fn shape(key: &str) -> Result<(File, Shape)> {
         })
 }
 
-/// The file `key` lives in, under `home` (and the workspace `home`'s
-/// config names).
 pub fn file_of(home: &Path, key: &str) -> Result<(File, PathBuf)> {
     let (file, _) = shape(key)?;
     let path = match file {
@@ -204,7 +158,6 @@ pub fn file_of(home: &Path, key: &str) -> Result<(File, PathBuf)> {
     Ok((file, path))
 }
 
-/// Plans `op` on `key` in the files under `home`.
 pub fn plan(home: &Path, key: &str, op: &Op) -> Result<Plan> {
     let (file, path) = file_of(home, key)?;
     let text = std::fs::read_to_string(&path).map_err(|e| Error::io_at(&path, e))?;
@@ -219,9 +172,6 @@ pub fn plan(home: &Path, key: &str, op: &Op) -> Result<Plan> {
     Ok(plan)
 }
 
-/// Adds to a plan that writes a security setting the lines rule 2 and
-/// rule 3 need: `min_cyber_version` raised to the first release that
-/// understands the setting, and a `workspace_id` when the file has none.
 fn raise_floor(plan: &mut Plan, ws_root: Option<&Path>) -> Result<()> {
     let floor = crate::accept::FIRST_VERSION;
     let current = find_line(&plan.text, "min_cyber_version", None).and_then(|(_, line)| {
@@ -253,8 +203,6 @@ fn raise_floor(plan: &mut Plan, ws_root: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-/// [`plan`] on a file's `text`; `ws_root` is the workspace for a
-/// `cyber.toml` key (required notes must exist there).
 pub fn plan_text(
     file: File,
     path: &Path,
@@ -369,8 +317,6 @@ pub fn plan_text(
                     rel.to_string_lossy().into_owned()
                 }
                 "chip_defaults" => {
-                    // An entry already in the list is removed as written,
-                    // so one that no longer parses can still go.
                     let raw = v.trim();
                     if matches!(op, Op::Remove(_)) && items.iter().any(|i| i == raw) {
                         raw.to_owned()
@@ -412,7 +358,6 @@ pub fn plan_text(
             ))
         }
     };
-    // A multi-line array (the template's model_command) is replaced whole.
     let last = found.as_ref().map(|(i, _)| array_end(text, *i));
     let new_text = match (&found, &after, last) {
         (Some((i, line)), Some(after), Some(last)) => {
@@ -440,7 +385,6 @@ pub fn plan_text(
     })
 }
 
-/// A member handle: letters, digits, `-` and `_`, 1 to 32 characters.
 pub fn valid_handle(text: &str) -> bool {
     (1..=32).contains(&text.len())
         && text
@@ -448,8 +392,6 @@ pub fn valid_handle(text: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// `text` with `line` added under `[table]`: after the table's last key,
-/// or as a new table at the end.
 fn insert_in_table(text: &str, table: &str, line: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let header = format!("[{table}]");
@@ -476,7 +418,6 @@ fn insert_in_table(text: &str, table: &str, line: &str) -> String {
     out.join("\n") + "\n"
 }
 
-/// Writes a plan, atomically.
 pub fn apply(plan: &Plan) -> Result<()> {
     if plan.changed {
         crate::util::write_atomic(&plan.path, plan.text.as_bytes())?;
@@ -484,16 +425,12 @@ pub fn apply(plan: &Plan) -> Result<()> {
     Ok(())
 }
 
-/// The first line that sets `key` (not a comment), at the top level or,
-/// with `table`, under `[table]`, and its index. A list that does not
-/// close on its line is refused later.
 fn find_line(text: &str, key: &str, table: Option<&str>) -> Option<(usize, String)> {
     let mut current: Option<String> = None;
     for (i, line) in text.lines().enumerate() {
         let t = line.trim_start();
         if t.starts_with('[') {
             current = Some(t.trim().trim_matches(['[', ']']).trim().to_owned());
-            // Keys below a table are not top-level.
             table?;
             continue;
         }
@@ -529,9 +466,6 @@ fn parse_list(key: &str, value: &str) -> Result<Vec<String>> {
         .collect())
 }
 
-/// The last line of the value that starts on line `at`: the line itself,
-/// or, for an array that does not close there, the first later line that
-/// ends with `]` once comments are set aside.
 fn array_end(text: &str, at: usize) -> usize {
     let lines: Vec<&str> = text.lines().collect();
     let value = lines[at].split_once('=').map_or("", |(_, v)| v.trim());
@@ -547,8 +481,6 @@ fn array_end(text: &str, at: usize) -> usize {
     at
 }
 
-/// A command given to `cyber config set model_command`: a JSON array of
-/// strings, or words separated by spaces. Never empty.
 fn parse_command(key: &str, value: &str) -> Result<Vec<String>> {
     let value = value.trim();
     let argv: Vec<String> = if value.starts_with('[') {
@@ -584,8 +516,6 @@ fn replace_lines(text: &str, from: usize, to: usize, with: Option<&str>) -> Stri
     s
 }
 
-/// `text` with `line` added as a top-level key: at the end, after a blank
-/// line, or before the first table when the file has one.
 fn insert_top_level(text: &str, line: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let at = lines
@@ -607,7 +537,6 @@ fn insert_top_level(text: &str, line: &str) -> String {
     out.join("\n") + "\n"
 }
 
-/// Parses `text` as the loader would.
 fn check(file: File, text: &str, ws_root: Option<&Path>) -> Result<()> {
     match file {
         File::Config => {
@@ -629,7 +558,6 @@ fn check(file: File, text: &str, ws_root: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-/// What `cyber config show` prints: the settings a desktop app's Settings reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Shown {
     pub config: PathBuf,
@@ -645,7 +573,6 @@ pub struct Shown {
     pub snapshot_keep_days: Option<u32>,
 }
 
-/// The settings under `home`.
 pub fn show(home: &Path) -> Result<Shown> {
     let cfg = Config::load_in(home)?;
     let ws = Workspace::load_optional(&cfg)?;
@@ -699,7 +626,6 @@ mod tests {
         assert!(plan.text.contains("ingest_interval_minutes = 10"));
         let cfg: Config = toml::from_str(&plan.text).unwrap();
         assert_eq!(cfg.model_command, ["ollama", "run", "llama3"]);
-        // Words work too, and unset returns to the default.
         let plan = p(&text, "model_command", Op::Set("mymodel --json".into())).unwrap();
         assert_eq!(
             plan.after.as_deref(),
@@ -791,14 +717,12 @@ mod tests {
             Op::Add("project:/Users/me/code/site=UI".into()),
         )
         .unwrap();
-        // The chip is written lower-case, the profile and folder as given.
         assert_eq!(
             more.after.as_deref(),
             Some("chip_defaults = [\"profile:default=craft\", \"project:/Users/me/code/site=ui\"]")
         );
         let cfg: Config = toml::from_str(&more.text).unwrap();
         assert_eq!(cfg.remember.chip_defaults.len(), 2);
-        // Adding it again changes nothing; a `~/` folder is allowed.
         assert!(
             !p(
                 &more.text,
@@ -824,7 +748,6 @@ mod tests {
             Some("chip_defaults = [\"project:/Users/me/code/site=ui\"]")
         );
         assert!(p(CFG, "chip_defaults", Op::Remove("profile:x=craft".into())).is_err());
-        // A list: set is refused as for any list.
         let err = p(CFG, "chip_defaults", Op::Set("profile:x=craft".into())).unwrap_err();
         assert!(err.to_string().contains("is a list"), "{err}");
         assert!(p(&added.text, "chip_defaults", Op::Unset).is_ok());
@@ -848,7 +771,6 @@ mod tests {
                 "{bad}"
             );
         }
-        // An entry the person wrote by hand that no longer parses goes.
         let hand = "chip_defaults = [\"project:relative=craft\"]\n";
         let removed = p(
             hand,
@@ -932,7 +854,6 @@ mod tests {
         assert!(added
             .text
             .contains("fail = \"closed\"\ntimeout_ms = 900\n\n[team]"));
-        // A top-level key is never read from inside a table.
         assert_eq!(find_line(&tables, "inbox", None), None);
         assert!(wp(ws, "team.inbox", Op::Set("everyone".into())).is_err());
         assert!(wp(ws, "guard.timeout_ms", Op::Set("90000".into())).is_err());

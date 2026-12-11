@@ -1,7 +1,3 @@
-//! The resolver's tests. Every folder here is synthetic and under a
-//! temporary folder; `home` is passed in and no test sets an environment
-//! variable.
-
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Component, Path, PathBuf};
@@ -10,7 +6,6 @@ use std::time::Duration;
 
 use super::*;
 
-/// A temporary folder, canonical (so `/var` is not `/private/var` on macOS).
 struct W {
     _tmp: tempfile::TempDir,
     base: PathBuf,
@@ -34,7 +29,6 @@ fn dir(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-/// A repository at `at`, with `origin` when given.
 fn repo(at: &Path, origin: Option<&str>) -> PathBuf {
     fs::create_dir_all(at.join(".git")).unwrap();
     let mut config = "[core]\n\tbare = false\n[remote \"upstream\"]\n\turl = https://example.org/up/stream.git\n".to_owned();
@@ -47,7 +41,6 @@ fn repo(at: &Path, origin: Option<&str>) -> PathBuf {
     at.to_path_buf()
 }
 
-/// `to` as a path relative to `from`.
 fn relative(from: &Path, to: &Path) -> PathBuf {
     let from: Vec<Component> = from.components().collect();
     let to: Vec<Component> = to.components().collect();
@@ -62,7 +55,6 @@ fn relative(from: &Path, to: &Path) -> PathBuf {
     out
 }
 
-/// A worktree at `wt` of the repository at `main`, as git writes it.
 fn worktree(wt: &Path, main: &Path, name: &str, relative_links: bool) -> PathBuf {
     let git = main.join(".git/worktrees").join(name);
     fs::create_dir_all(&git).unwrap();
@@ -90,7 +82,6 @@ fn fifo(at: &Path) {
     assert!(made.success());
 }
 
-/// Runs `f` on its own thread and fails, rather than hangs, when it blocks.
 fn without_blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -170,7 +161,6 @@ fn only_origin_names_the_repository() {
         Where::Repository(remote("github.com/me/fork")),
         "a fork is keyed by origin, not by upstream"
     );
-    // A config with only another remote has no origin.
     let only_upstream = w.base.join("code/other");
     fs::create_dir_all(only_upstream.join(".git")).unwrap();
     fs::write(
@@ -264,7 +254,6 @@ fn a_submodule_keeps_its_own_remote_and_root() {
     assert_eq!(r.main_root.as_deref(), Some(sub.as_path()));
     assert_eq!(r.checkout.as_deref(), Some(sub.as_path()));
 
-    // With no remote, its own folder is the main root, not `.git/modules`.
     let bare = parent.join(".git/modules/plain");
     fs::create_dir_all(&bare).unwrap();
     fs::write(bare.join("config"), "[core]\n\tbare = false\n").unwrap();
@@ -298,16 +287,13 @@ fn a_nested_repository_is_its_own() {
 #[test]
 fn home_is_not_a_repository() {
     let w = world();
-    // A dotfiles repository at $HOME.
     repo(&w.home, Some("git@github.com:me/dotfiles.git"));
     let project = dir(&w.home.join("notes/today"));
     assert_eq!(at(&w, &project).at, Where::Person);
     assert_eq!(at(&w, &w.home).at, Where::Person);
     assert_eq!(repository(&project, Some(&w.home)), None);
-    // A repository below it is found, and the walk stops at home.
     let below = repo(&w.home.join("code/x"), Some("git@github.com:me/x.git"));
     assert_eq!(at(&w, &below).main_root.as_deref(), Some(below.as_path()));
-    // With no `home` there is no such stop: the dotfiles repository is one.
     let r = resolve(None, &project, None);
     assert_eq!(r.at, Where::Repository(remote("github.com/me/dotfiles")));
 }
@@ -319,8 +305,6 @@ fn home_behind_a_symlink_is_still_home() {
     let project = dir(&w.home.join("notes"));
     let link = w.base.join("home-link");
     symlink(&w.home, &link).unwrap();
-    // `home` through the link, the folder through the real path, and the
-    // other way round: both are resolved before they are compared.
     assert_eq!(resolve(None, &project, Some(&link)).at, Where::Person);
     assert_eq!(
         resolve(None, &link.join("notes"), Some(&w.home)).at,
@@ -339,7 +323,6 @@ fn a_folder_outside_home_walks_up_to_the_root() {
     let deep = dir(&main.join("a/b/c"));
     let r = at(&w, &deep);
     assert_eq!(r.at, Where::Repository(remote("github.com/acme/app")));
-    // A folder in no repository, outside home, is `Person`.
     assert_eq!(at(&w, &dir(&w.base.join("srv/plain"))).at, Where::Person);
 }
 
@@ -374,7 +357,6 @@ fn a_deleted_folder_ends_the_repository_search() {
     );
     assert_eq!(r.folder.as_deref(), Some(gone.as_path()));
     assert_eq!(r.main_root, None);
-    // Under the workspace's folder it is `Workspace` and served.
     let ws = dir(&w.base.join("ws"));
     let r = resolve(Some(&ws), &ws.join("old/project"), Some(&w.home));
     assert_eq!(r.at, Where::Workspace);
@@ -385,10 +367,8 @@ fn a_deleted_folder_ends_the_repository_search() {
 #[test]
 fn a_git_file_naming_a_fifo_blocks_nothing() {
     let w = world();
-    // `.git` is itself a FIFO.
     let a = dir(&w.base.join("a"));
     fifo(&a.join(".git"));
-    // `gitdir:` names a FIFO.
     let b = dir(&w.base.join("b"));
     fifo(&b.join("pipe"));
     fs::write(
@@ -396,23 +376,19 @@ fn a_git_file_naming_a_fifo_blocks_nothing() {
         format!("gitdir: {}\n", b.join("pipe").display()),
     )
     .unwrap();
-    // `commondir` is a FIFO.
     let c = dir(&w.base.join("c"));
     let c_git = dir(&c.join("elsewhere/worktrees/c"));
     fifo(&c_git.join("commondir"));
     fs::write(c.join(".git"), format!("gitdir: {}\n", c_git.display())).unwrap();
-    // `config` is over 64 KiB.
     let d = dir(&w.base.join("d/.git"));
     fs::write(d.join("config"), "x".repeat(70 * 1024)).unwrap();
     let d = d.parent().unwrap().to_path_buf();
-    // The back-link is a FIFO.
     let e = dir(&w.base.join("e"));
     let e_main = repo(&w.base.join("e-main"), Some("git@github.com:acme/app.git"));
     let e_git = dir(&e_main.join(".git/worktrees/e"));
     fs::write(e_git.join("commondir"), "../..\n").unwrap();
     fifo(&e_git.join("gitdir"));
     fs::write(e.join(".git"), format!("gitdir: {}\n", e_git.display())).unwrap();
-    // A `.git` file over 64 KiB.
     let f = dir(&w.base.join("f"));
     fs::write(f.join(".git"), format!("gitdir: {}", "x".repeat(70 * 1024))).unwrap();
 
@@ -434,8 +410,6 @@ fn a_git_file_naming_a_worktree_that_does_not_link_back_is_refused() {
         &w.base.join("code/app"),
         Some("git@github.com:acme/app.git"),
     );
-    // A real worktree of `app`, and an unpacked archive whose `.git` names
-    // that worktree's git folder.
     let real = worktree(&w.base.join("code/app-wt"), &main, "real", false);
     let archive = dir(&w.base.join("downloads/archive"));
     fs::write(
@@ -458,8 +432,6 @@ fn a_forged_worktree_is_refused_even_inside_the_workspace_repository() {
     let main = repo(&ws.join("app"), Some("git@github.com:acme/app.git"));
     let legit = worktree(&w.base.join("wt/legit"), &main, "legit", false);
 
-    // A git folder of its own, in the same folder: `commondir` names the
-    // workspace's repository and the back-link names this `.git`.
     let forged = dir(&w.base.join("downloads/forged"));
     fs::write(forged.join(".git"), "gitdir: .gitx\n").unwrap();
     let gitx = dir(&forged.join(".gitx"));
@@ -477,9 +449,6 @@ fn a_forged_worktree_is_refused_even_inside_the_workspace_repository() {
     assert_eq!(r.at, Where::Person);
     assert_eq!(r.workspace, None, "not served");
 
-    // The same, with `.gitx` a symlink into the repository's `worktrees/`:
-    // at a real entry (whose back-link names another worktree), and at the
-    // folder itself (no `commondir` inside, so nothing is borrowed).
     for (name, target) in [
         ("entry", main.join(".git/worktrees/legit")),
         ("folder", main.join(".git/worktrees")),
@@ -492,14 +461,10 @@ fn a_forged_worktree_is_refused_even_inside_the_workspace_repository() {
         if name == "entry" {
             assert_eq!(r.at, Where::Person, "{name}");
         } else {
-            // `worktrees/` holds no `commondir`, so it reads as a git folder
-            // of the folder's own: a repository of its own, whose main root
-            // is the forged folder, never the workspace's repository.
             assert_eq!(r.main_root.as_deref(), Some(f.as_path()), "{name}");
             assert_eq!(r.at, Where::Repository(RepoKey::Path(f.clone())), "{name}");
         }
     }
-    // The real worktree beside it is served through its main root.
     let r = resolve(Some(&ws), &legit, Some(&w.home));
     assert_eq!(r.workspace.as_deref(), Some(ws.as_path()));
 }
@@ -537,7 +502,6 @@ fn the_workspace_serves_by_folder_or_by_main_root() {
     let ws = dir(&w.base.join("ws"));
     let key = remote("github.com/acme/app");
 
-    // A workspace that is not a repository: its folder, and one under it.
     let r = resolve(Some(&ws), &dir(&ws.join("notes")), Some(&w.home));
     assert_eq!(
         (r.at, r.workspace.as_deref()),
@@ -546,8 +510,6 @@ fn the_workspace_serves_by_folder_or_by_main_root() {
     let r = resolve(Some(&ws), &ws, Some(&w.home));
     assert_eq!(r.at, Where::Workspace);
 
-    // A repository inside it is served; its worktree outside the folder is
-    // served through the main checkout.
     let main = repo(&ws.join("app"), Some("git@github.com:acme/app.git"));
     let r = resolve(Some(&ws), &main, Some(&w.home));
     assert_eq!(
@@ -560,7 +522,6 @@ fn the_workspace_serves_by_folder_or_by_main_root() {
     assert_eq!(r.workspace.as_deref(), Some(ws.as_path()));
     assert_eq!(r.main_root.as_deref(), Some(main.as_path()));
 
-    // The same remote checked out outside the workspace is not served.
     let other = repo(
         &w.base.join("elsewhere/app"),
         Some("git@github.com:acme/app.git"),
@@ -569,16 +530,12 @@ fn the_workspace_serves_by_folder_or_by_main_root() {
     assert_eq!(r.at, Where::Repository(key));
     assert_eq!(r.workspace, None);
 
-    // A workspace that is a subfolder of a larger repository: the session
-    // is `Repository(mono)` and the workspace still serves it.
     let mono = repo(&w.base.join("mono"), Some("git@github.com:acme/mono.git"));
     let sub = dir(&mono.join("services/api"));
     let r = resolve(Some(&sub), &sub, Some(&w.home));
     assert_eq!(r.at, Where::Repository(remote("github.com/acme/mono")));
     assert_eq!(r.workspace.as_deref(), Some(sub.as_path()));
     assert_eq!(r.main_root.as_deref(), Some(mono.as_path()));
-    // Elsewhere in that repository, outside the workspace's folder: the
-    // main root is not under it either, so it is not served.
     let r = resolve(Some(&sub), &dir(&mono.join("services/web")), Some(&w.home));
     assert_eq!(r.workspace, None);
 }
@@ -626,7 +583,6 @@ fn stored_and_from_stored_give_back_what_resolve_gives() {
         sub
     };
     folders.push(sub);
-    // $HOME as a repository.
     repo(&w.home, Some("git@github.com:me/dotfiles.git"));
     folders.push(dir(&w.home.join("docs")));
 
@@ -639,7 +595,6 @@ fn stored_and_from_stored_give_back_what_resolve_gives() {
         for workspace in workspaces {
             let from_disk = resolve(workspace, folder, Some(&w.home));
             let mut from_row = from_stored(workspace, &row);
-            // Ingest doesn't store the checkout.
             assert_eq!(from_row.checkout, None);
             from_row.checkout = from_disk.checkout.clone();
             assert_eq!(
@@ -653,7 +608,6 @@ fn stored_and_from_stored_give_back_what_resolve_gives() {
         ["folder", "repository-path", "repository-remote"]
     );
 
-    // What a row holds.
     let row = stored(&main, Some(&w.home));
     assert_eq!(row.kind, "repository-remote");
     assert_eq!(row.key.as_deref(), Some("github.com/acme/app"));
@@ -669,8 +623,6 @@ fn stored_and_from_stored_give_back_what_resolve_gives() {
     assert_eq!((row.kind.as_str(), row.root), ("folder", None));
     assert_eq!(row.key.as_deref(), Some(ws.join("notes").to_str().unwrap()));
 
-    // A remote-keyed repository inside the workspace's folder is served, the
-    // same remote outside it is not, from the rows alone.
     let inside = from_stored(Some(&ws), &stored(&main, Some(&w.home)));
     let outside = from_stored(
         Some(&ws),
@@ -679,7 +631,6 @@ fn stored_and_from_stored_give_back_what_resolve_gives() {
     assert_eq!(inside.at, outside.at);
     assert_eq!(inside.workspace.as_deref(), Some(ws.as_path()));
     assert_eq!(outside.workspace, None);
-    // A changed workspace needs no new rows.
     let moved = from_stored(
         Some(&w.base.join("elsewhere")),
         &stored(&main, Some(&w.home)),
@@ -699,7 +650,6 @@ fn a_session_with_no_folder_is_person() {
     let r = from_stored(Some(Path::new("/ws")), &row);
     assert_eq!(r.at, Where::Person);
     assert_eq!((r.workspace, r.folder, r.main_root), (None, None, None));
-    // A kind a newer cyber wrote is read by its paths.
     let mut newer = row;
     newer.kind = "something-new".to_owned();
     newer.folder = Some(PathBuf::from("/ws/x"));
@@ -722,7 +672,6 @@ fn cursor_roots_pick_the_one_the_workspace_serves() {
         assert_eq!(r.at, Where::Workspace, "{order:?}");
         assert_eq!(r.workspace.as_deref(), Some(ws.as_path()));
     }
-    // With none served, the first repository; with none, `Person`.
     let plain = dir(&w.base.join("plain"));
     let r = resolve_roots(Some(&ws), &roots(&[&plain, &unbound]), Some(&w.home));
     assert_eq!(r.at, Where::Repository(remote("github.com/acme/lib")));

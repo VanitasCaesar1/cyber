@@ -1,5 +1,3 @@
-//! Dreaming step 1: the window, from `last_success` to now, in day chunks.
-
 use std::io;
 use std::path::PathBuf;
 
@@ -9,20 +7,16 @@ use crate::config::Workspace;
 use crate::error::{Error, Result};
 use crate::records::DreamState;
 
-/// One day of the window: turns at or after `start` and before `end`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Chunk {
     pub start: OffsetDateTime,
     pub end: OffsetDateTime,
 }
 
-/// `<workspace>/.cyber/dream-state.json`.
 pub fn state_path(ws: &Workspace) -> PathBuf {
     ws.cyber_dir().join("dream-state.json")
 }
 
-/// `last_success` from `dream-state.json`; `None` when the file or the key
-/// is absent. A file that cannot be read is an error.
 pub fn last_success(ws: &Workspace) -> Result<Option<OffsetDateTime>> {
     match DreamState::load(&state_path(ws)) {
         Ok(state) => Ok(state.last_success),
@@ -31,10 +25,6 @@ pub fn last_success(ws: &Workspace) -> Result<Option<OffsetDateTime>> {
     }
 }
 
-/// The window from `last_success` to `now` as day chunks in order, or the
-/// 24 hours before `now` when there has been no successful run. Each chunk
-/// is 24 hours long except the last, which ends at `now`. There are none
-/// when `last_success` is not before `now`.
 pub fn chunks(last_success: Option<OffsetDateTime>, now: OffsetDateTime) -> Vec<Chunk> {
     let mut start = last_success.unwrap_or(now - Duration::DAY);
     let mut chunks = Vec::new();
@@ -46,8 +36,6 @@ pub fn chunks(last_success: Option<OffsetDateTime>, now: OffsetDateTime) -> Vec<
     chunks
 }
 
-/// Records `end` as `last_success`, once every pass has finished the chunk
-/// that ends there. A dry run never calls it.
 pub fn advance(ws: &Workspace, end: OffsetDateTime) -> Result<()> {
     DreamState {
         last_success: Some(end),

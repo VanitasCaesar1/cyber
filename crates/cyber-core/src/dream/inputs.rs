@@ -1,30 +1,3 @@
-//! Dreaming step 2: what a pass reads, gathered for one day chunk.
-//!
-//! - `sessions`: the session records with a turn in the chunk, each with
-//!   the ordinal of its last turn; a line shows at most
-//!   [`SESSION_TASK_BYTES`] of the task and [`SESSION_HANDOFF_BYTES`] of the
-//!   handoff.
-//! - `notes`: the notes those sessions touched (`notes_touched`) or cited
-//!   (`[[...]]` in the handoff). A `per_note` pass runs once per note and
-//!   then reads only that note and the sessions that touched or cited it.
-//! - `turns`: for a `per_note` pass, the matches of a full-text query made
-//!   of the note's title, each heading and each `sources` path as quoted
-//!   phrases joined by `OR`, best first; otherwise every turn of the
-//!   sessions. Either way only as many as fit the pass's budget.
-//! - `human_confirmed`: the `old` text of each revert receipt's proposal
-//!   that its note still contains.
-//!
-//! Each input renders as one JSON object per line. A note's bytes are read
-//! when its pass gathers them, and are what `before_hash` hashes.
-//!
-//! Besides the notes session records declare, a chunk holds the notes its
-//! sessions' transcripts show them editing, discussing or reading
-//! ([`observed`](crate::dream::observed)). A pass that reads
-//! `turns` takes both; a pass that does not has no evidence for an observed
-//! note beyond the records, and takes the declared ones only. A note over
-//! budget is read as an excerpt of whole sections
-//! ([`sections`](crate::dream::sections)).
-
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
@@ -45,20 +18,15 @@ use crate::notes::{links, normalise, Link, Note, Notes};
 use crate::records::{list_receipts, Input, Proposal, Session, Verdict};
 use crate::sessions;
 
-/// A note as it goes into a prompt.
 #[derive(Debug, Clone)]
 pub struct NoteInput {
-    /// Relative to the workspace, as a proposal names it.
     pub path: PathBuf,
-    /// The note's bytes when it was read for the prompt.
     pub bytes: Vec<u8>,
     pub note: Note,
-    /// When the prompt shows only part of the note.
     pub excerpt: Option<Excerpt>,
 }
 
 impl NoteInput {
-    /// Reads the note at `path`, relative to the workspace.
     pub fn read(ws: &Workspace, path: &Path) -> Result<NoteInput> {
         let note = Note::read(&ws.root.join(path))?;
         let bytes = [&note.raw_frontmatter[..], &note.body[..]].concat();
@@ -70,12 +38,10 @@ impl NoteInput {
         })
     }
 
-    /// The note's text, invalid UTF-8 replaced.
     pub fn text(&self) -> String {
         String::from_utf8_lossy(&self.bytes).into_owned()
     }
 
-    /// The text the prompt shows: the excerpt, or the whole note.
     pub fn shown(&self) -> String {
         match &self.excerpt {
             Some(excerpt) => {
@@ -85,7 +51,6 @@ impl NoteInput {
         }
     }
 
-    /// This note shown only at `range` of its bytes.
     pub fn excerpted(&self, range: Range<usize>) -> NoteInput {
         NoteInput {
             excerpt: Some(Excerpt::of(&self.bytes, range)),
@@ -93,8 +58,6 @@ impl NoteInput {
         }
     }
 
-    /// The reviewer's view: the shown text, led by a line naming the lines
-    /// shown when it is an excerpt.
     pub fn for_reviewer(&self) -> String {
         match &self.excerpt {
             Some(excerpt) => format!(
@@ -107,32 +70,21 @@ impl NoteInput {
     }
 }
 
-/// A session record with the ordinal of its last indexed turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionInput {
     pub record: Session,
     pub last_ordinal: u32,
 }
 
-/// The sessions with a turn in one chunk and the notes they touched or
-/// cited.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChunkInputs {
-    /// By id.
     pub sessions: Vec<SessionInput>,
-    /// Each note, relative to the workspace, with the ids of the sessions
-    /// that touched or cited it.
     pub notes: BTreeMap<PathBuf, BTreeSet<String>>,
-    /// What ranks each of `notes`: a record's `notes_touched` counts as an
-    /// edit, a handoff's link as a discussion.
     pub seen: BTreeMap<PathBuf, Seen>,
-    /// The notes the sessions' transcripts name, declared or not.
     pub observed: BTreeMap<PathBuf, Seen>,
 }
 
 impl ChunkInputs {
-    /// These inputs with the observed notes among `notes`, their sessions
-    /// and their evidence added.
     pub fn with_observed(&self) -> ChunkInputs {
         let mut merged = self.clone();
         for (note, seen) in &self.observed {
@@ -147,10 +99,6 @@ impl ChunkInputs {
         merged
     }
 
-    /// The notes, best first ([`observed::rank`]), with the log notes
-    /// (`log_notes`, relative to the workspace) after
-    /// every other note: a write-once record of a session has nothing to
-    /// correct, so it takes a slot only when one is left over.
     pub fn ranked(&self, log_notes: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
         let seen: BTreeMap<PathBuf, Seen> = self
             .notes
@@ -168,8 +116,6 @@ impl ChunkInputs {
         rest.into_iter().chain(logs).collect()
     }
 
-    /// `declared <n> notes; observed <n> notes (<e> edited, <d> discussed,
-    /// <r> read) in <s> sessions`.
     pub fn summary(&self) -> String {
         let count = |kind: Kind| {
             self.observed
@@ -194,8 +140,6 @@ impl ChunkInputs {
     }
 }
 
-/// The sessions with a turn in `chunk` that have a record, and their notes.
-/// Only notes that exist under `notes_dir` count.
 pub fn for_chunk(
     ws: &Workspace,
     index: &Index,
@@ -241,7 +185,6 @@ pub fn for_chunk(
     Ok(inputs)
 }
 
-/// The notes session `id`'s indexed turns name ([`observed::observe`]).
 pub fn observed_in(
     index: &Index,
     resolver: &Resolver<'_>,
@@ -257,8 +200,6 @@ pub fn observed_in(
     Ok(found)
 }
 
-/// The notes each of the sessions `ids` edited, as their transcripts show.
-/// Empty for a session the index does not hold.
 pub fn edited_by(
     ws: &Workspace,
     index: &Index,
@@ -279,26 +220,18 @@ pub fn edited_by(
     Ok(out)
 }
 
-/// What a session's transcript shows of how it left its work.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Trace {
-    /// It ran a session-end command, through another tool or cyber
-    /// ([`observed::ends_session`]).
     pub ended: bool,
-    /// It edited a note.
     pub edited: bool,
 }
 
 impl Trace {
-    /// Whether it left anything at all.
     pub fn any(self) -> bool {
         self.ended || self.edited
     }
 }
 
-/// The trace of each of the sessions `ids`: a session-end
-/// command run in a shell call, or a note edit. Empty for a session the
-/// index does not hold.
 pub fn traces(ws: &Workspace, index: &Index, ids: &[&str]) -> Result<BTreeMap<String, Trace>> {
     let edited = edited_by(ws, index, ids)?;
     let mut out = BTreeMap::new();
@@ -313,20 +246,15 @@ pub fn traces(ws: &Workspace, index: &Index, ids: &[&str]) -> Result<BTreeMap<St
     Ok(out)
 }
 
-/// What one model call of a pass reads.
 #[derive(Debug, Clone, Default)]
 pub struct Gathered {
     pub sessions: Vec<SessionInput>,
     pub notes: Vec<NoteInput>,
-    /// Best-ranked first, so the budget drops from the end.
     pub turns: Vec<SessionTurn>,
-    /// `(note, text)` pairs.
     pub human_confirmed: Vec<(PathBuf, String)>,
 }
 
 impl Gathered {
-    /// The rendered text of each input in `reads` but `turns`, and the
-    /// rendered turns, one line each.
     pub fn rendered(&self, reads: &[Input]) -> (Vec<(Input, String)>, Vec<String>) {
         let mut blocks = Vec::new();
         for input in reads {
@@ -350,7 +278,6 @@ impl Gathered {
         (blocks, turns)
     }
 
-    /// `<n> sessions, <n> notes, <n> turns, <n> human-confirmed`.
     pub fn counts(&self) -> String {
         format!(
             "{} sessions, {} notes, {} turns, {} human-confirmed",
@@ -362,11 +289,6 @@ impl Gathered {
     }
 }
 
-/// The inputs of a `per_note` pass for `note`: that note, the sessions that
-/// touched or cited it, the turns its query finds and its human-confirmed
-/// text, as far as `reads` asks. `Ok(Err(why))` when the note is skipped:
-/// it vanished, or the pass reads turns and the note gives nothing to
-/// search for.
 pub fn for_note(
     ws: &Workspace,
     index: &Index,
@@ -382,8 +304,6 @@ pub fn for_note(
     for_read_note(index, chunk, note, reads, budget, reverted)
 }
 
-/// [`for_note`] for a note already read, which may be an excerpt: then the
-/// turns' query takes the headings of the excerpt only.
 pub fn for_read_note(
     index: &Index,
     chunk: &ChunkInputs,
@@ -419,9 +339,6 @@ pub fn for_read_note(
     Ok(Ok(gathered))
 }
 
-/// The inputs of a pass that is not `per_note`: every session and note of
-/// the chunk, every turn of those sessions that fits the budget, and the
-/// notes' human-confirmed text, as far as `reads` asks.
 pub fn for_all(
     ws: &Workspace,
     index: &Index,
@@ -464,16 +381,10 @@ pub fn for_all(
     Ok(gathered)
 }
 
-/// The full-text query for a note: its title, each heading and each
-/// `sources` path as a quoted phrase (inner `"` doubled), joined by ` OR `.
-/// Text without a letter or digit is left out, and so are repeats. Empty
-/// when nothing is left.
 pub fn note_query(note: &Note) -> String {
     query_of(note, note.headings())
 }
 
-/// [`note_query`] with the headings of `shown`, an excerpt of the note, in
-/// place of all the note's headings.
 pub fn excerpt_query(note: &Note, shown: &str) -> String {
     let headings = shown
         .lines()
@@ -502,7 +413,6 @@ fn query_of(note: &Note, headings: Vec<String>) -> String {
     phrases.join(" OR ")
 }
 
-/// The proposal of every revert receipt, in receipt order.
 pub fn reverted_proposals(ws: &Workspace) -> Result<Vec<Proposal>> {
     let cyber = ws.cyber_dir();
     let mut proposals = Vec::new();
@@ -518,8 +428,6 @@ pub fn reverted_proposals(ws: &Workspace) -> Result<Vec<Proposal>> {
     Ok(proposals)
 }
 
-/// For each of `notes`, the `old` text of the reverted proposals on it that
-/// the note still contains, without repeats.
 pub fn human_confirmed(reverted: &[Proposal], notes: &[NoteInput]) -> Vec<(PathBuf, String)> {
     let mut found: Vec<(PathBuf, String)> = Vec::new();
     for note in notes {
@@ -536,14 +444,10 @@ pub fn human_confirmed(reverted: &[Proposal], notes: &[NoteInput]) -> Vec<(PathB
     found
 }
 
-/// The most bytes of a session's `task` a `sessions` line shows: a record's task can hold a whole pasted brief.
 pub const SESSION_TASK_BYTES: usize = 600;
 
-/// The most bytes of a session's `handoff` a `sessions` line shows.
 pub const SESSION_HANDOFF_BYTES: usize = 2_000;
 
-/// `text` when it is at most `max` bytes, else its first `max` bytes cut
-/// back to a character boundary and followed by `…`.
 pub fn bounded(text: &str, max: usize) -> Cow<'_, str> {
     if text.len() <= max {
         return Cow::Borrowed(text);
@@ -555,7 +459,6 @@ pub fn bounded(text: &str, max: usize) -> Cow<'_, str> {
     Cow::Owned(format!("{}…", &text[..end]))
 }
 
-/// One `sessions` line, its `task` and `handoff` bounded.
 pub fn session_line(session: &SessionInput) -> String {
     let record = &session.record;
     json!({
@@ -579,8 +482,6 @@ pub fn session_line(session: &SessionInput) -> String {
     .to_string()
 }
 
-/// One `notes` line: the note's path and its whole text, or for an excerpt
-/// its path, the lines shown and their text.
 pub fn note_line(note: &NoteInput) -> String {
     match &note.excerpt {
         Some(excerpt) => json!({
@@ -593,7 +494,6 @@ pub fn note_line(note: &NoteInput) -> String {
     }
 }
 
-/// One `turns` line, and one evidence line for the reviewer.
 pub fn turn_line(turn: &SessionTurn) -> String {
     json!({
         "session": turn.session,
@@ -606,13 +506,10 @@ pub fn turn_line(turn: &SessionTurn) -> String {
     .to_string()
 }
 
-/// One `human_confirmed` line.
 pub fn confirmed_line(note: &Path, text: &str) -> String {
     json!({"note": note.to_string_lossy(), "text": text}).to_string()
 }
 
-/// A `keep` for [`Index::search_turns`] that accepts turns while their
-/// rendered lines fit in `budget` bytes.
 fn within(budget: usize) -> impl FnMut(&SessionTurn) -> bool {
     let mut used = 0usize;
     move |turn| {
@@ -621,9 +518,6 @@ fn within(budget: usize) -> impl FnMut(&SessionTurn) -> bool {
     }
 }
 
-/// The notes `record` touched (an edit) or cited (a discussion) that the
-/// scan found, relative to the workspace, each once with its strongest
-/// kind.
 fn session_notes(notes_dir: &Path, scanned: &Notes, record: &Session) -> BTreeMap<PathBuf, Kind> {
     let mut found = BTreeMap::new();
     if let Some(handoff) = &record.handoff {
@@ -643,7 +537,6 @@ fn session_notes(notes_dir: &Path, scanned: &Notes, record: &Session) -> BTreeMa
     found
 }
 
-/// The note at `path`, or `None` when it no longer exists.
 fn read_present(ws: &Workspace, path: &Path) -> Result<Option<NoteInput>> {
     match NoteInput::read(ws, path) {
         Ok(note) => Ok(Some(note)),
@@ -693,7 +586,6 @@ mod tests {
 
     #[test]
     fn a_session_line_cuts_task_and_handoff_on_a_character_boundary() {
-        // `a` and then three-byte characters: byte 600 falls inside one.
         let task = format!("a{}", "€".repeat(300));
         let handoff = "ü".repeat(1_500);
         let short = "Done; see [[Topic]].";
@@ -743,7 +635,6 @@ mod tests {
                 Some("2026-11-08T02:00:00Z")
             )
         );
-        // Text within the bound is shown as it is, with no mark.
         assert_eq!(line(short)["handoff"].as_str(), Some(short));
         assert_eq!(bounded("€€", 6), "€€");
         assert_eq!(bounded("€€", 5), "€…");
@@ -842,7 +733,6 @@ mod tests {
         let (blocks, turns) = gathered.rendered(&reads);
         assert_eq!(blocks.len(), 3);
         assert!(turns[0].contains("\"ordinal\":1"));
-        // A budget too small for the turn keeps none.
         let small = for_note(
             &s.ws,
             &index,

@@ -1,25 +1,3 @@
-//! The `remember` suite (`docs/designs/remember.md`, "Eval"): a synthetic
-//! history with rules said in other words weeks apart, a reversal, a rule
-//! only in an account memory, a long session that changes topic and a
-//! session outside the workspace, measured for this release and for 0.7.2's
-//! behaviour reproduced in the same harness.
-//!
-//! The model is an oracle that answers from the set's answer key: the match
-//! call groups quotes of one planted rule and names a planted reversal; the
-//! drafter writes a planted rule only for an item seen in two sessions or
-//! more (a conservative drafter, as cyber's own declines one-off
-//! corrections); reviewers confirm planted rules. So the suite measures
-//! cyber's pipeline (detection, grouping, delivery), not a model's
-//! judgement.
-//!
-//! - capture: planted rules (not later reversed) that became a pending or
-//!   kept lesson;
-//! - delivery: (session, rule it needs) pairs where the session was given
-//!   the rule, end to end, so a rule never captured is never delivered;
-//! - stale: pairs where a session was given a rule that a newer one
-//!   reversed;
-//! - calls: model calls this release's backfill made on the set.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -38,57 +16,42 @@ use crate::lessons::{self, detect, Status};
 use crate::records::Tool;
 use crate::util::copy_dir;
 
-/// One planted rule.
 #[derive(Debug, Clone, Deserialize)]
 pub struct PlantedRule {
     pub id: String,
-    /// The rule as the oracle drafts it.
     pub rule: String,
-    /// `machine` or `workspace`.
     pub scope: String,
-    /// Every correction and memory line that states it.
     pub quotes: Vec<String>,
-    /// The planted rule this one takes back.
     #[serde(default)]
     pub reverses: Option<String>,
 }
 
-/// One turn of a planted session.
 #[derive(Debug, Clone, Deserialize)]
 pub struct PlantedTurn {
-    /// `user`, `assistant` or `bash` (an agent's shell command).
     pub role: String,
     pub text: String,
 }
 
-/// One planted session.
 #[derive(Debug, Clone, Deserialize)]
 pub struct PlantedSession {
     pub id: String,
     pub days_ago: i64,
-    /// Started outside the workspace.
     #[serde(default)]
     pub outside: bool,
-    /// Every turn at one time: a replayed transcript.
     #[serde(default)]
     pub replayed: bool,
     pub turns: Vec<PlantedTurn>,
-    /// The planted rules this session should be given.
     #[serde(default)]
     pub needs: Vec<String>,
 }
 
-/// A planted agent memory file, under a synthetic user home.
 #[derive(Debug, Clone, Deserialize)]
 pub struct PlantedMemory {
-    /// Relative to the user home, as `.claude-work/CLAUDE.md`.
     pub path: String,
-    /// Its source id, turned on for the run.
     pub source: String,
     pub text: String,
 }
 
-/// `remember.toml`: the answer key and the history.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Key {
     pub rules: Vec<PlantedRule>,
@@ -112,7 +75,6 @@ impl Key {
             .to_lowercase()
     }
 
-    /// The planted rule a quote states.
     pub fn rule_of(&self, quote: &str) -> Option<&PlantedRule> {
         let q = Key::norm(quote);
         self.rules
@@ -120,7 +82,6 @@ impl Key {
             .find(|r| r.quotes.iter().any(|x| Key::norm(x) == q) || Key::norm(&r.rule) == q)
     }
 
-    /// Planted rules a later one reverses.
     fn reversed(&self) -> BTreeSet<&str> {
         self.rules
             .iter()
@@ -129,11 +90,6 @@ impl Key {
     }
 }
 
-// ---------------------------------------------------------------------------
-// The oracle
-
-/// The oracle's reply to one call, as `claude -p --output-format json`
-/// prints it: `{"result": …}`.
 pub fn oracle(key: &Key, system: &str, prompt: &str) -> String {
     let reply = if system.contains("correction matcher") {
         oracle_match(key, prompt)
@@ -147,7 +103,6 @@ pub fn oracle(key: &Key, system: &str, prompt: &str) -> String {
     json!({ "result": reply }).to_string()
 }
 
-/// The JSON lines between `<<<UNTRUSTED name>>>` and `<<<END name>>>`.
 fn block(prompt: &str, name: &str) -> Vec<Value> {
     let open = format!("<<<UNTRUSTED {name}>>>");
     let close = format!("<<<END {name}>>>");
@@ -224,10 +179,6 @@ fn oracle_draft(key: &Key, prompt: &str) -> String {
     Value::Array(out).to_string()
 }
 
-// ---------------------------------------------------------------------------
-// The run
-
-/// One mode's figures.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Figures {
     pub captured: usize,
@@ -237,19 +188,12 @@ pub struct Figures {
     pub stale: usize,
 }
 
-/// The suite's result.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct RememberResult {
-    /// 0.7.2's behaviour, reproduced.
     pub before: Figures,
-    /// This release.
     pub after: Figures,
-    /// This release with a Rules budget that holds one rule, so later
-    /// rules reach a session only on a new topic.
     pub tight: Figures,
-    /// Model calls this release's backfill made.
     pub calls: usize,
-    /// One line per (session, rule) pair and per rule, for the report.
     pub lines: Vec<String>,
 }
 
@@ -288,14 +232,12 @@ impl RememberResult {
     }
 }
 
-/// The tight Rules budget of [`RememberResult::tight`].
 pub const TIGHT_BUDGET: usize = 140;
 
 fn day(now: OffsetDateTime, days_ago: i64) -> OffsetDateTime {
     now - Duration::days(days_ago)
 }
 
-/// Writes the planted sessions into `index`.
 fn plant(index: &mut Index, key: &Key, now: OffsetDateTime) -> Result<()> {
     for s in &key.sessions {
         let start = day(now, s.days_ago);
@@ -340,13 +282,10 @@ fn plant(index: &mut Index, key: &Key, now: OffsetDateTime) -> Result<()> {
     Ok(())
 }
 
-/// The planted rule a lesson holds: its rule text, or a memory line.
 fn planted_of<'k>(key: &'k Key, l: &lessons::Lesson) -> Option<&'k PlantedRule> {
     key.rule_of(&l.rule)
 }
 
-/// Runs the suite: the key at `key_path`, the notes of `notes_dir`, and the
-/// oracle run as `oracle_argv` (its `{system_prompt}` element replaced).
 pub fn run(
     key_path: &Path,
     notes_dir: &Path,
@@ -361,7 +300,6 @@ pub fn run(
     let reversed = key.reversed();
     let mut out = RememberResult::default();
 
-    // This release.
     let home = tmp.path().join("home");
     let workspace = tmp.path().join("workspace");
     let user_home = tmp.path().join("user");
@@ -400,7 +338,6 @@ pub fn run(
         },
     )?;
     out.calls = scanned.state.model_calls;
-    // The person keeps every pending rule, oldest first.
     let mut pending = lessons::pending(&cfg.home)?;
     pending.sort_by_key(|l| l.created);
     for l in pending {
@@ -442,7 +379,6 @@ pub fn run(
             }
         ));
     }
-    // Delivery: what each session that needs a rule is given.
     let kept = lessons::kept_rules(&cfg.home, Some(&ws));
     for s in key.sessions.iter().filter(|s| !s.needs.is_empty()) {
         let given = given_now(&cfg, &ws, &kept, s)?;
@@ -463,7 +399,6 @@ pub fn run(
         ));
     }
 
-    // Again with one rule's room in the start block.
     let mut tight = cfg.clone();
     tight.remember.rules_budget_bytes = Some(TIGHT_BUDGET);
     for s in key.sessions.iter().filter(|s| !s.needs.is_empty()) {
@@ -489,15 +424,12 @@ pub fn run(
         ));
     }
 
-    // 0.7.2's behaviour, reproduced.
     let before = before(&key, &cfg, &index, notes_dir, entry_note, tmp.path(), now)?;
     out.before = before.0;
     out.lines.extend(before.1);
     Ok(out)
 }
 
-/// The rule ids session `s` is given now: its start block, and for a
-/// session with later prompts, what each new topic brings.
 fn given_now(
     cfg: &crate::config::Config,
     ws: &Workspace,
@@ -542,11 +474,6 @@ fn given_now(
     Ok(given)
 }
 
-/// 0.7.2 reproduced: nightly scans of 7-day windows clustering by key
-/// terms; a cluster drafted (by the same oracle) when it spans two
-/// sessions; no memories, no reversal; a kept rule a bullet in a note of its
-/// own, given only when that note ranks among the first prompt's relevant
-/// notes, and only inside the workspace.
 fn before(
     key: &Key,
     cfg: &crate::config::Config,
@@ -598,14 +525,12 @@ fn before(
             }
         ));
     }
-    // Each captured rule kept as a bullet in a note of its own.
     let home = tmp.join("before-home");
     let workspace = tmp.join("before-workspace");
     let transcripts = tmp.join("before-transcripts");
     fs::create_dir_all(&transcripts)?;
     copy_dir(notes_dir, &workspace.join("notes"))?;
     let (_, ws) = super::scratch(&home, &workspace, &transcripts, entry_note, None)?;
-    // By file name: the relevant part names notes by their full path.
     let mut note_of: BTreeMap<std::ffi::OsString, String> = BTreeMap::new();
     for r in key.rules.iter().filter(|r| captured.contains(&r.id)) {
         let title = detect::one_line(&r.rule, 60);

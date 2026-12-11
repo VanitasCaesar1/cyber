@@ -1,6 +1,3 @@
-//! The bodies `cyber-sync` exchanges with the hub
-//! (`contracts/org/schemas/wire/`). `org-hub.md` puts them on endpoints.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -12,35 +9,24 @@ use super::common::{
 use super::record::{Kind, Tagged};
 use super::{ensure, ContractError, Shape};
 
-/// `hello`: who the hub is and who the caller is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hello {
-    /// The API version the hub serves.
     pub api: Count,
-    /// The org's id, pinned at join.
     pub org_id: Ulid,
-    /// The caller.
     pub member_id: MemberId,
-    /// The Lullaby issuer the hub signs people in with, pinned at join.
     pub lullaby_issuer: HttpsUrl,
-    /// The hub's version, as records write it after `hub-`.
     pub hub_version: Version,
 }
 
 impl Shape for Hello {}
 
-/// `changes_request`: what a mirror asks for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChangesRequest {
-    /// The stream.
     pub stream: Stream,
-    /// The last `seq` the client has.
     pub after: Count,
-    /// Only each object's newest version, for a new mirror.
     pub snapshot: bool,
-    /// 1 to 1,000; the hub's default is 500.
     #[serde(
         default,
         deserialize_with = "present",
@@ -58,17 +44,12 @@ impl Shape for ChangesRequest {
     }
 }
 
-/// `changes`: one page of a stream.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Changes {
-    /// The stream.
     pub stream: Stream,
-    /// The stream's newest `seq`.
     pub head: Count,
-    /// Records in `seq` order.
     pub changes: Vec<Tagged>,
-    /// Present when there is more: the next request's `after`.
     #[serde(
         default,
         deserialize_with = "present",
@@ -97,51 +78,31 @@ impl Shape for Changes {
     }
 }
 
-/// `notice`: what the hub sends on the socket.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Notice {
-    /// A stream has a new `seq`.
-    Seq {
-        /// The stream.
-        stream: Stream,
-        /// Its new `seq`.
-        seq: Count,
-    },
-    /// The directory has a new version.
-    Directory {
-        /// The new version.
-        version: Count,
-    },
+    Seq { stream: Stream, seq: Count },
+    Directory { version: Count },
 }
 
 impl Shape for Notice {}
 
-/// `put`: starts a note or file write.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Put {
-    /// The client's id for the write.
     pub request_id: Ulid,
-    /// The brain.
     pub stream: Stream,
-    /// The path; one ending in `.md` is a note.
     pub path: OrgPath,
-    /// The version the writer saw; `null` for a new path.
     #[serde(deserialize_with = "nullable")]
     pub base_version: Option<Count>,
-    /// The content's SHA-256.
     pub sha256: Sha256,
-    /// Its size in bytes.
     pub size: Count,
-    /// A file's media type; absent for a note.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub content_type: Option<ContentType>,
-    /// Who drafted it.
     pub drafted_by: DraftedBy,
 }
 
@@ -155,27 +116,19 @@ impl Shape for Put {
     }
 }
 
-/// Where to upload a put's bytes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Upload {
-    /// The signed URL.
     pub url: HttpsUrl,
-    /// Always `PUT`.
     pub method: String,
-    /// Headers to send, such as the checksum the bucket enforces.
     pub headers: BTreeMap<String, String>,
-    /// When the URL stops working.
     pub expires_at: Time,
 }
 
-/// `put_ticket`: the hub's answer to a `put`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PutTicket {
-    /// The put's id.
     pub request_id: Ulid,
-    /// `null` when the bucket already holds this content in this brain.
     #[serde(deserialize_with = "nullable")]
     pub upload: Option<Upload>,
 }
@@ -189,29 +142,21 @@ impl Shape for PutTicket {
     }
 }
 
-/// `commit`: finishes a put, after any upload.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Commit {
-    /// The put's id.
     pub request_id: Ulid,
 }
 
 impl Shape for Commit {}
 
-/// `delete`: deletes a note or file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Delete {
-    /// The client's id for the write.
     pub request_id: Ulid,
-    /// The brain.
     pub stream: Stream,
-    /// The path.
     pub path: OrgPath,
-    /// The version the writer saw.
     pub base_version: Count,
-    /// Who drafted it.
     pub drafted_by: DraftedBy,
 }
 
@@ -221,15 +166,11 @@ impl Shape for Delete {
     }
 }
 
-/// `link_request`: asks for a download link.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LinkRequest {
-    /// The brain.
     pub stream: Stream,
-    /// The path.
     pub path: OrgPath,
-    /// A version; the newest when absent.
     #[serde(
         default,
         deserialize_with = "present",
@@ -240,70 +181,49 @@ pub struct LinkRequest {
 
 impl Shape for LinkRequest {}
 
-/// `link`: a download link.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Link {
-    /// The signed URL.
     pub url: HttpsUrl,
-    /// When it stops working.
     pub expires_at: Time,
 }
 
 impl Shape for Link {}
 
-/// `result`: the version a write made, as `{kind, record}`.
 pub type WriteResult = Tagged;
 
-/// An error's code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
-    /// `unauthorized`
     Unauthorized,
-    /// `forbidden`
     Forbidden,
-    /// `not_found`
     NotFound,
-    /// `conflict`: `base_version` is not the current version.
     Conflict,
-    /// `exists`: a new path that already exists.
     Exists,
-    /// `too_large`
     TooLarge,
-    /// `refused_secret`
     RefusedSecret,
-    /// `api_mismatch`
     ApiMismatch,
-    /// `read_only`
     ReadOnly,
-    /// `invalid`
     Invalid,
 }
 
-/// `error`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApiError {
-    /// What went wrong.
     pub code: ErrorCode,
-    /// For people, 1 to 500 characters.
     pub message: Text<1, 500>,
-    /// With `conflict`: the current record.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub current: Option<Tagged>,
-    /// With `api_mismatch`: the API the hub serves.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub api: Option<Count>,
-    /// With `refused_secret`: the redaction kinds found.
     #[serde(
         default,
         deserialize_with = "present",
@@ -337,23 +257,17 @@ impl Shape for ApiError {
     }
 }
 
-/// What a wide action is waiting for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PendingConfirmation {
-    /// The pending action.
     pub id: Ulid,
-    /// The hub page to confirm it on.
     pub page: Text<1, 40>,
-    /// When it lapses.
     pub expires_at: Time,
 }
 
-/// `pending`: the write waits for a confirmation on a hub page.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pending {
-    /// What it waits for.
     pub pending_confirmation: PendingConfirmation,
 }
 

@@ -1,34 +1,3 @@
-//! `cyber hooks install|uninstall|status`: cyber's three hooks in an
-//! agent's hooks file, for Claude Code a workspace's
-//! `.claude/settings.local.json` and for Codex the user's
-//! `$CODEX_HOME/hooks.json` (the same `hooks` shape).
-//!
-//! [`install_file`] adds, for `SessionStart`, `UserPromptSubmit` and
-//! `SessionEnd`, a command hook running `<cyber> hook session-start`,
-//! `<cyber> hook prompt` and `<cyber> hook session-end` (with `--agent
-//! codex` for Codex), unless the event already has a hook whose command
-//! runs that subcommand for that agent. `<cyber>` is the absolute path of
-//! the binary ([`binary_path`]), so a `cyber` placed earlier on `PATH`
-//! never sees a session (`docs/designs/common.md`, rule 4); an existing
-//! entry that runs another path, or a bare `cyber`, is rewritten to it.
-//! Everything else in the file is kept, in its order: the file is read
-//! into an order-keeping tree, the entries are appended, and the tree is
-//! written back with two-space indentation, atomically. A file that is not
-//! a JSON object is refused and left alone.
-//!
-//! Claude Code's hooks live in `.claude/settings.local.json`, which is the
-//! person's own. `.claude/settings.json` is the file teams commit; an
-//! absolute path there would break for teammates and name the owner's home
-//! folder, so cyber writes nothing there, and [`claude_code_shared`] finds
-//! the entries an older cyber put there, for `hooks install` to move.
-//! [`status_file`] reports which events have their hook. Codex's trust in
-//! a hook is Codex's own: nothing here reads or writes its `config.toml`.
-//!
-//! Cursor's `~/.cursor/hooks.json` has another shape, `{"version": 1,
-//! "hooks": {"<event>": [{"command": …}]}}`, with no group around each
-//! hook, and cyber adds only `sessionStart` there ([`CURSOR_HOOKS`]): Cursor
-//! has no prompt hook that can add context.
-
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
@@ -51,33 +20,25 @@ pub use copies::{
 };
 pub use gaps::*;
 
-/// Each hook event and the `cyber hook` subcommand it runs.
 pub const HOOKS: [(&str, &str); 3] = [
     ("SessionStart", "session-start"),
     ("UserPromptSubmit", "prompt"),
     ("SessionEnd", "session-end"),
 ];
 
-/// Gemini CLI's hook events and their subcommands: its prompt event is
-/// `BeforeAgent`.
 pub const GEMINI_HOOKS: [(&str, &str); 3] = [
     ("SessionStart", "session-start"),
     ("BeforeAgent", "prompt"),
     ("SessionEnd", "session-end"),
 ];
 
-/// Cursor's one hook event and its subcommand.
 pub const CURSOR_HOOKS: [(&str, &str); 1] = [("sessionStart", "session-start")];
 
-/// The Claude Code user hook (`cyber hooks install --user`): the kept rules
-/// in every session, inside the workspace or not.
 pub const CLAUDE_USER_HOOKS: [(&str, &str); 1] = [("SessionStart", "session-start --rules-only")];
 
-/// The agent whose hooks file is meant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Agent {
     ClaudeCode,
-    /// Claude Code's user `settings.json`: the rules-only start hook.
     ClaudeCodeUser,
     Codex,
     Cursor,
@@ -85,7 +46,6 @@ pub enum Agent {
 }
 
 impl Agent {
-    /// The events cyber hooks for this agent, with their subcommands.
     pub fn events(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Agent::Cursor => &CURSOR_HOOKS,
@@ -95,8 +55,6 @@ impl Agent {
         }
     }
 
-    /// How cyber's command for `sub` ends: `hook <sub>`, and for Codex
-    /// `hook <sub> --agent codex`.
     fn suffix(self, sub: &str) -> String {
         match self {
             Agent::ClaudeCode | Agent::ClaudeCodeUser => format!("hook {sub}"),
@@ -106,23 +64,16 @@ impl Agent {
         }
     }
 
-    /// The command cyber's hook for `sub` runs: `bin`, quoted for a shell
-    /// when it needs it, then [`Agent::suffix`].
     pub fn command(self, bin: &str, sub: &str) -> String {
         format!("{} {}", shell_quote(bin), self.suffix(sub))
     }
 
-    /// The group cyber adds for `sub`. Codex keeps the start block and the
-    /// relevant notes in context rather than in a file
-    /// (`additionalContextLimit: 0`; cyber holds them under the budget),
-    /// and gives `SessionEnd` the longest timeout it allows, 3 seconds.
     fn entry(self, bin: &str, sub: &str) -> J {
         let command = J::Scalar(Value::from(self.command(bin, sub)));
         if self == Agent::Cursor {
             return J::Object(vec![("command".into(), command)]);
         }
         if self == Agent::Gemini {
-            // Gemini CLI lists hooks by name in `/hooks`.
             let hook = vec![
                 (
                     "name".into(),
@@ -147,21 +98,14 @@ impl Agent {
     }
 }
 
-/// The folders the agents keep their settings in: the user's home,
-/// `$CLAUDE_CONFIG_DIR` and Codex's home. The CLI fills it once from its
-/// environment ([`AgentDirs::from_env`]); tests and the demo
-/// pass their own, so nothing below reads the process's environment.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct AgentDirs {
     pub user_home: Option<PathBuf>,
-    /// A non-empty `CLAUDE_CONFIG_DIR`.
     pub claude_config_dir: Option<PathBuf>,
-    /// A non-empty `CODEX_HOME`, else `<user_home>/.codex`.
     pub codex_home: Option<PathBuf>,
 }
 
 impl AgentDirs {
-    /// This process's folders.
     pub fn from_env() -> AgentDirs {
         let var = |k: &str| {
             std::env::var_os(k)
@@ -178,9 +122,6 @@ impl AgentDirs {
     }
 }
 
-/// An agent as the coverage rows and the hook log name it: one row per
-/// Claude Code profile, Codex home, and the other agents' one each.
-/// Serialised as the CLI's `--agent` values and the log's `agent` strings.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, Deserialize,
 )]
@@ -205,7 +146,6 @@ impl RowAgent {
         RowAgent::Dsh,
     ];
 
-    /// The name in the hook log and on the command line.
     pub fn as_str(self) -> &'static str {
         match self {
             RowAgent::ClaudeCode => "claude-code",
@@ -218,11 +158,6 @@ impl RowAgent {
     }
 }
 
-/// The folder `agent`'s sessions are written to: `<dir>/projects` for
-/// Claude Code (`dir` the profile folder), `<dir>/sessions` for Codex (`dir`
-/// its home), and the adapter's default root for the others, expanded
-/// against `dirs.user_home`. `None` when it can't be named (no `dir`, no
-/// home).
 pub fn transcript_folder(agent: RowAgent, dir: Option<&Path>, dirs: &AgentDirs) -> Option<PathBuf> {
     use crate::adapters::{cursor, dsh, gemini, opencode};
     let home = dirs.user_home.as_deref();
@@ -237,10 +172,6 @@ pub fn transcript_folder(agent: RowAgent, dir: Option<&Path>, dirs: &AgentDirs) 
     }
 }
 
-/// Whether `agent`'s transcript folder ([`transcript_folder`]) is in
-/// `exclude_roots`, so the hook stands aside and ingest reads nothing
-/// there. An entry at the folder or above it excludes it; one deeper, for
-/// one project, doesn't. A folder that can't be named is not excluded.
 pub fn is_excluded(
     cfg: &crate::config::Config,
     dirs: &AgentDirs,
@@ -254,21 +185,16 @@ pub fn is_excluded(
     crate::adapters::is_excluded(&folder, &excluded)
 }
 
-/// A Claude Code profile's user settings: `<profile>/settings.json`.
 pub fn claude_settings_path(profile_dir: &Path) -> PathBuf {
     profile_dir.join("settings.json")
 }
 
-/// The profile Claude Code uses when nothing names one:
-/// `$CLAUDE_CONFIG_DIR` when set, else `<user_home>/.claude`.
 pub fn default_claude_profile(dirs: &AgentDirs) -> Option<PathBuf> {
     dirs.claude_config_dir
         .clone()
         .or_else(|| dirs.user_home.as_ref().map(|h| h.join(".claude")))
 }
 
-/// The profile folder of a Claude Code transcript: the parent of the
-/// nearest `projects` component above the transcript's folder.
 pub fn claude_profile_dir(transcript: &Path) -> Option<PathBuf> {
     transcript
         .parent()?
@@ -278,20 +204,14 @@ pub fn claude_profile_dir(transcript: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-/// `<workspace>/.claude/settings.local.json`, the person's own Claude Code
-/// settings for the workspace, where cyber's hooks go.
 pub fn settings_path(workspace: &Path) -> PathBuf {
     workspace.join(".claude").join("settings.local.json")
 }
 
-/// `<workspace>/.claude/settings.json`, the settings a team commits, where
-/// cyber before 0.5.0 put its hooks.
 pub fn shared_settings_path(workspace: &Path) -> PathBuf {
     workspace.join(".claude").join("settings.json")
 }
 
-/// `word` as one shell word: as it is when it holds only characters a
-/// shell leaves alone, else in single quotes.
 pub fn shell_quote(word: &str) -> String {
     let plain = !word.is_empty()
         && word
@@ -304,11 +224,6 @@ pub fn shell_quote(word: &str) -> String {
     }
 }
 
-/// The path hooks and plugins should run: a stable link to this binary
-/// ([`linked_binary`]: on `PATH`, or in `~/.local/bin`, `~/.cargo/bin`,
-/// `/opt/homebrew/bin` or `/usr/local/bin`), which stays valid across
-/// upgrades where its target does not; this binary's own canonical path
-/// otherwise. Writers of `bin-path` use [`chosen_binary`].
 pub fn binary_path() -> io::Result<PathBuf> {
     if let Some(linked) = linked_binary()? {
         return Ok(linked);
@@ -317,16 +232,10 @@ pub fn binary_path() -> io::Result<PathBuf> {
     Ok(fs::canonicalize(&exe).unwrap_or(exe))
 }
 
-/// `$CYBER_HOME/bin-path`: the binary's absolute path, for the plugins
-/// (Claude Code, dsh, OpenCode), which ship in repositories and so cannot
-/// carry one. They run the path in it and fall back to `PATH` only when it
-/// is missing.
 pub fn bin_path_file(home: &Path) -> PathBuf {
     home.join("bin-path")
 }
 
-/// Writes `bin` to `$CYBER_HOME/bin-path` (0600), unless it already says
-/// that; returns whether it wrote.
 pub fn write_bin_path(home: &Path, bin: &Path) -> Result<bool> {
     let path = bin_path_file(home);
     let text = format!("{}\n", bin.display());
@@ -338,36 +247,28 @@ pub fn write_bin_path(home: &Path, bin: &Path) -> Result<bool> {
     Ok(true)
 }
 
-/// The path in `$CYBER_HOME/bin-path`, if the file holds one.
 pub fn read_bin_path(home: &Path) -> Option<PathBuf> {
     let text = fs::read_to_string(bin_path_file(home)).ok()?;
     let line = text.lines().next()?.trim();
     (!line.is_empty()).then(|| PathBuf::from(line))
 }
 
-/// `~/.cursor/hooks.json`, Cursor's user hooks file.
 pub fn cursor_hooks_path(dirs: &AgentDirs) -> Option<PathBuf> {
     dirs.user_home
         .as_ref()
         .map(|home| home.join(".cursor").join("hooks.json"))
 }
 
-/// `~/.gemini/settings.json`, Gemini CLI's user settings, which hold its
-/// hooks.
 pub fn gemini_settings_path(dirs: &AgentDirs) -> Option<PathBuf> {
     dirs.user_home
         .as_ref()
         .map(|home| home.join(".gemini").join("settings.json"))
 }
 
-/// `<codex home>/hooks.json`, the user layer's hooks file.
 pub fn codex_hooks_path(codex_home: &Path) -> PathBuf {
     codex_home.join("hooks.json")
 }
 
-/// Whether `<codex home>/config.toml` declares hooks in a `[hooks]` table
-/// (any key but `state`, where Codex keeps its trust). Codex then loads
-/// both files and warns. A missing or unreadable file declares none.
 pub fn codex_config_declares_hooks(codex_home: &Path) -> bool {
     let Ok(text) = fs::read_to_string(codex_home.join("config.toml")) else {
         return false;
@@ -378,7 +279,6 @@ pub fn codex_config_declares_hooks(codex_home: &Path) -> bool {
     matches!(value.get("hooks"), Some(toml::Value::Table(hooks)) if hooks.keys().any(|k| k != "state"))
 }
 
-/// A JSON value that keeps the order of an object's keys.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum J {
     Object(Vec<(String, J)>),
@@ -429,7 +329,6 @@ impl<'de> Deserialize<'de> for J {
                 let mut entries: Vec<(String, J)> = Vec::new();
                 while let Some((k, v)) = map.next_entry::<String, J>()? {
                     match entries.iter_mut().find(|(key, _)| *key == k) {
-                        // A repeated key: the last one wins, as serde_json does.
                         Some(slot) => slot.1 = v,
                         None => entries.push((k, v)),
                     }
@@ -485,8 +384,6 @@ impl J {
         }
     }
 
-    /// Sets the command of every cyber hook under this event's entries
-    /// that ends with `wanted` to `command`; returns whether any changed.
     fn repoint(&mut self, wanted: &str, command: &str) -> bool {
         let J::Array(entries) = self else {
             return false;
@@ -513,14 +410,10 @@ impl J {
         changed
     }
 
-    /// Whether any hook command under this event's entries is cyber's,
-    /// ending with `wanted` ([`Agent::suffix`]).
     fn runs(&self, wanted: &str) -> bool {
         let J::Array(entries) = self else {
             return false;
         };
-        // Claude Code and Codex group hooks under `hooks`; Cursor lists
-        // them directly.
         entries.iter().any(|entry| {
             is_ours(entry, wanted)
                 || matches!(entry.get("hooks"), Some(J::Array(hooks)) if hooks.iter().any(|h| is_ours(h, wanted)))
@@ -550,9 +443,6 @@ fn read(path: &Path) -> Result<Option<J>> {
     }
 }
 
-/// Which of the three events have their hook for a Claude Code session in
-/// `workspace`: in `.claude/settings.local.json`, or in the shared
-/// `.claude/settings.json` where an older cyber put it.
 pub fn status(workspace: &Path) -> Result<Vec<(&'static str, bool)>> {
     let local = status_file(&settings_path(workspace), Agent::ClaudeCode)?;
     let shared = status_file(&shared_settings_path(workspace), Agent::ClaudeCode)?;
@@ -563,8 +453,6 @@ pub fn status(workspace: &Path) -> Result<Vec<(&'static str, bool)>> {
         .collect())
 }
 
-/// The events whose cyber hook sits in `workspace`'s shared
-/// `.claude/settings.json`, where cyber before 0.5.0 put it.
 pub fn claude_code_shared(workspace: &Path) -> Result<Vec<&'static str>> {
     Ok(
         status_file(&shared_settings_path(workspace), Agent::ClaudeCode)?
@@ -575,8 +463,6 @@ pub fn claude_code_shared(workspace: &Path) -> Result<Vec<&'static str>> {
     )
 }
 
-/// Which of the three events have `agent`'s cyber hook in the hooks file
-/// at `path`.
 pub fn status_file(path: &Path, agent: Agent) -> Result<Vec<(&'static str, bool)>> {
     let tree = read(path)?;
     Ok(agent
@@ -593,8 +479,6 @@ pub fn status_file(path: &Path, agent: Agent) -> Result<Vec<(&'static str, bool)
         .collect())
 }
 
-/// The command of every cyber hook for `agent` in the hooks file at
-/// `path`, in file order; none when the file is missing or unreadable.
 pub fn cyber_commands(path: &Path, agent: Agent) -> Vec<String> {
     let Ok(Some(tree)) = read(path) else {
         return Vec::new();
@@ -622,8 +506,6 @@ pub fn cyber_commands(path: &Path, agent: Agent) -> Vec<String> {
     out
 }
 
-/// The program a hook command runs: its first shell word, unquoted. `None`
-/// for a command this simple reading cannot split.
 pub fn command_program(command: &str) -> Option<String> {
     let command = command.trim_start();
     if let Some(rest) = command.strip_prefix('\'') {
@@ -644,9 +526,6 @@ pub fn command_program(command: &str) -> Option<String> {
     command.split_whitespace().next().map(str::to_owned)
 }
 
-/// Whether the Claude Code settings text `text` has a `SessionStart` hook
-/// that runs `cyber hook session-start` (the plugin's `--plugin` form and
-/// `--rules-only` do not count). Text that isn't a JSON object has none.
 pub fn text_runs_session_start(text: &str) -> bool {
     matches!(serde_json::from_str::<J>(text), Ok(tree @ J::Object(_)) if tree
         .get("hooks")
@@ -654,9 +533,6 @@ pub fn text_runs_session_start(text: &str) -> bool {
         .is_some_and(|e| e.runs(&Agent::ClaudeCode.suffix("session-start"))))
 }
 
-/// Whether the Claude Code settings text `text` enables cyber's plugin:
-/// `enabledPlugins["cyber@cyber"]` is `true`. A false value, a missing
-/// key, another `cyber@<name>` key or text that doesn't parse is not.
 pub fn text_enables_plugin(text: &str) -> bool {
     serde_json::from_str::<Value>(text)
         .ok()
@@ -664,8 +540,6 @@ pub fn text_enables_plugin(text: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// What [`install_file`] changed: the events whose hook it added, and those
-/// whose existing cyber hook it pointed at the binary.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Installed {
     pub added: Vec<&'static str>,
@@ -673,30 +547,19 @@ pub struct Installed {
 }
 
 impl Installed {
-    /// Nothing was written.
     pub fn is_empty(&self) -> bool {
         self.added.is_empty() && self.updated.is_empty()
     }
 }
 
-/// Adds the missing hooks to `workspace`'s `.claude/settings.local.json`,
-/// running `bin`, as [`install_file`] does.
 pub fn install(workspace: &Path, bin: &str) -> Result<Installed> {
     install_file(&settings_path(workspace), Agent::ClaudeCode, bin)
 }
 
-/// Adds `agent`'s missing hooks to the hooks file at `path`, each running
-/// `bin`, creating the file and its folder when missing, and rewrites an
-/// existing cyber hook that runs anything else (a bare `cyber` found on
-/// `PATH`, an old path) to run `bin`. Nothing is written when every hook is
-/// there and runs `bin`. A file that is a symbolic link is written through
-/// to its target ([`write_target`]).
 pub fn install_file(path: &Path, agent: Agent, bin: &str) -> Result<Installed> {
     install_file_locked(path, agent, bin, &skills::lock_for_write)
 }
 
-/// [`install_file`] with the profile lock taken by `lock`: held from the
-/// read to the write, so a skill toggle in the same profile's file waits.
 pub(crate) fn install_file_locked(
     path: &Path,
     agent: Agent,
@@ -712,8 +575,6 @@ pub(crate) fn install_file_locked(
     })
 }
 
-/// Plans [`install_file`]: the file's text with `agent`'s hooks added or
-/// pointed at `bin`, and what changed. Writes nothing.
 pub fn plan_install(path: &Path, agent: Agent, bin: &str) -> Result<SettingsPlan> {
     plan_with(path, |tree| {
         let done = install_tree(tree, path, agent, bin)?;
@@ -721,17 +582,12 @@ pub fn plan_install(path: &Path, agent: Agent, bin: &str) -> Result<SettingsPlan
     })
 }
 
-/// Plans removing `agent`'s cyber hooks from the file at `path`, as
-/// [`uninstall_file`] does. Writes nothing.
 pub fn plan_uninstall(path: &Path, agent: Agent) -> Result<SettingsPlan> {
     plan_with(path, |tree| {
         Ok((Vec::new(), Vec::new(), uninstall_tree(tree, agent)))
     })
 }
 
-/// Plans removing the cyber hooks of every agent in `agents` from the
-/// file at `path` (Claude Code's full hook and its rules-only entry), as
-/// one plan. Writes nothing.
 pub fn plan_uninstall_all(path: &Path, agents: &[Agent]) -> Result<SettingsPlan> {
     plan_with(path, |tree| {
         let mut removed: Events = Vec::new();
@@ -746,8 +602,6 @@ pub fn plan_uninstall_all(path: &Path, agents: &[Agent]) -> Result<SettingsPlan>
     })
 }
 
-/// Plans a Claude Code profile's full hook: its rules-only entry, if any,
-/// removed, and the three hooks added or pointed at `bin`.
 pub fn plan_claude_full(path: &Path, bin: &str) -> Result<SettingsPlan> {
     plan_with(path, |tree| {
         let removed = uninstall_tree(tree, Agent::ClaudeCodeUser);
@@ -758,8 +612,6 @@ pub fn plan_claude_full(path: &Path, bin: &str) -> Result<SettingsPlan> {
 
 type Events = Vec<&'static str>;
 
-/// Reads the file at `path` (an empty object when missing), lets `change`
-/// edit the tree, and returns the plan: `none` when it changed nothing.
 fn plan_with(
     path: &Path,
     change: impl FnOnce(&mut J) -> Result<(Events, Events, Events)>,
@@ -788,7 +640,6 @@ fn plan_with(
     })
 }
 
-/// Adds `agent`'s missing hooks to `tree`, or points them at `bin`.
 fn install_tree(tree: &mut J, path: &Path, agent: Agent, bin: &str) -> Result<Installed> {
     let mut done = Installed::default();
     if agent == Agent::Cursor && tree.get("version").is_none() {
@@ -835,7 +686,6 @@ fn install_tree(tree: &mut J, path: &Path, agent: Agent, bin: &str) -> Result<In
     Ok(done)
 }
 
-/// Whether hook object `h` is cyber's, its command ending with `wanted`.
 fn is_ours(h: &J, wanted: &str) -> bool {
     match h.get("command") {
         Some(J::Scalar(Value::String(c))) => {
@@ -845,10 +695,6 @@ fn is_ours(h: &J, wanted: &str) -> bool {
     }
 }
 
-/// Removes cyber's three hooks from `workspace`'s Claude Code settings,
-/// `.claude/settings.local.json` and the shared `.claude/settings.json`
-/// both, as [`uninstall_file`] does. Returns the events removed from
-/// either.
 pub fn uninstall(workspace: &Path) -> Result<Vec<&'static str>> {
     let mut removed = uninstall_file(&settings_path(workspace), Agent::ClaudeCode)?;
     for event in uninstall_file(&shared_settings_path(workspace), Agent::ClaudeCode)? {
@@ -859,15 +705,10 @@ pub fn uninstall(workspace: &Path) -> Result<Vec<&'static str>> {
     Ok(removed)
 }
 
-/// Removes `agent`'s three cyber hooks from the hooks file at `path` and
-/// returns the events it removed one from; every other key and hook stays
-/// as it was, and nothing is written when none was there. An entry left
-/// with no hooks, and an event left with no entries, go too.
 pub fn uninstall_file(path: &Path, agent: Agent) -> Result<Vec<&'static str>> {
     uninstall_file_locked(path, agent, &skills::lock_for_write)
 }
 
-/// [`uninstall_file`] with the profile lock taken by `lock`.
 pub(crate) fn uninstall_file_locked(
     path: &Path,
     agent: Agent,
@@ -882,8 +723,6 @@ pub(crate) fn uninstall_file_locked(
     Ok(plan.removed)
 }
 
-/// Removes `agent`'s cyber hooks from `tree`; returns the events it
-/// removed one from.
 fn uninstall_tree(tree: &mut J, agent: Agent) -> Vec<&'static str> {
     let mut removed = Vec::new();
     let Some(J::Object(events)) = tree.get_mut("hooks") else {
@@ -915,21 +754,15 @@ fn uninstall_tree(tree: &mut J, agent: Agent) -> Vec<&'static str> {
     removed
 }
 
-/// An agent whose pre-tool hook can run the guard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GuardAgent {
-    /// `PreToolUse` in an account's `settings.json`.
     ClaudeCode,
-    /// `BeforeTool` in `~/.gemini/settings.json`.
     Gemini,
-    /// `PreToolUse` in `$CODEX_HOME/hooks.json`, beside the session hooks.
     Codex,
-    /// `preToolUse` in `~/.cursor/hooks.json`, a flat list of scripts.
     Cursor,
 }
 
 impl GuardAgent {
-    /// Every agent `cyber guard install` can write a hook for.
     pub const ALL: [GuardAgent; 4] = [
         GuardAgent::ClaudeCode,
         GuardAgent::Gemini,
@@ -937,7 +770,6 @@ impl GuardAgent {
         GuardAgent::Cursor,
     ];
 
-    /// The value of `--agent` for `cyber guard check`.
     pub fn name(self) -> &'static str {
         match self {
             GuardAgent::ClaudeCode => "claude-code",
@@ -955,17 +787,11 @@ impl GuardAgent {
         }
     }
 
-    /// The tools the hook runs for: shell, file and fetch tools, and MCP
-    /// tools in Claude Code.
     fn matcher(self) -> &'static str {
         match self {
             GuardAgent::ClaudeCode => "Bash|Read|Write|Edit|MultiEdit|WebFetch|mcp__.*",
             GuardAgent::Gemini => "run_shell_command|read_file|read_many_files|write_file|replace",
-            // Codex names every shell tool `Bash` in a hook's input, file
-            // edits `apply_patch` and MCP tools `mcp__<server>__<tool>`.
             GuardAgent::Codex => "^(Bash|apply_patch|mcp__.*)$",
-            // cursor-agent's tool names (Shell, Read, Write, Delete) and
-            // `MCP:<tool>`; the matcher is a regular expression.
             GuardAgent::Cursor => "^(Shell|Read|Write|Delete|MCP:.*)$",
         }
     }
@@ -974,15 +800,10 @@ impl GuardAgent {
         format!("guard check --agent {}", self.name())
     }
 
-    /// The command the hook runs.
     pub fn command(self, bin: &str) -> String {
         format!("{} {}", shell_quote(bin), self.suffix())
     }
 
-    /// cyber's entry: the matcher and one command hook. The hook's own
-    /// timeout is a second past the guard's, which answers by then itself
-    /// (`fail`); Claude Code's `onFailure: "block"` makes a missing or
-    /// crashed cyber refuse the call when `fail = "closed"`.
     fn entry(self, bin: &str, timeout_ms: u64, fail_closed: bool) -> J {
         let command = J::Scalar(Value::from(self.command(bin)));
         let mut hook = match self {
@@ -1005,8 +826,6 @@ impl GuardAgent {
             hook.push(("onFailure".into(), J::Scalar(Value::from("block"))));
         }
         if self == GuardAgent::Cursor {
-            // One flat script: Cursor has no groups. `failClosed` makes a
-            // missing or crashing cyber refuse the call.
             hook.push(("matcher".into(), J::Scalar(Value::from(self.matcher()))));
             if fail_closed {
                 hook.push(("failClosed".into(), J::Scalar(Value::from(true))));
@@ -1020,35 +839,19 @@ impl GuardAgent {
     }
 }
 
-/// A planned change to one settings file: cyber's session hooks
-/// ([`plan_install`], [`plan_uninstall`]) or the guard's entry
-/// ([`guard_plan`]). Planning writes nothing; [`SettingsPlan::apply`]
-/// writes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsPlan {
     pub path: PathBuf,
-    /// `add`, `update`, `remove` or `none`.
     pub change: &'static str,
-    /// The file's text after the change.
     pub text: String,
-    /// The events whose hook the plan adds, points at the binary, or
-    /// removes. The guard's plans leave them empty.
     pub added: Vec<&'static str>,
     pub updated: Vec<&'static str>,
     pub removed: Vec<&'static str>,
 }
 
-/// The guard's plan, a [`SettingsPlan`].
 pub type GuardPlan = SettingsPlan;
 
 impl SettingsPlan {
-    /// Writes the plan through a symbolic link to its target
-    /// ([`write_target`]), creating the folder when missing. A plan that
-    /// changes nothing writes nothing.
-    ///
-    /// When the file is a Claude Code profile's `settings.json`, the write
-    /// takes the profile's lock, the one `skills::set` holds, so a Repair
-    /// and a skill switch never interleave.
     pub fn apply(&self) -> Result<()> {
         if self.change == "none" {
             return Ok(());
@@ -1057,7 +860,6 @@ impl SettingsPlan {
         self.apply_unlocked()
     }
 
-    /// [`SettingsPlan::apply`] for a caller that already holds the lock.
     fn apply_unlocked(&self) -> Result<()> {
         if self.change == "none" {
             return Ok(());
@@ -1070,13 +872,8 @@ impl SettingsPlan {
     }
 }
 
-/// The file a write to `path` lands in: `path` itself, or, when it is a
-/// symbolic link (a dotfiles repository's settings), the file it points
-/// to, so the link survives the write. A link whose target is missing
-/// resolves to where it points.
 pub fn write_target(path: &Path) -> PathBuf {
     let mut at = path.to_path_buf();
-    // A chain of links, followed a bounded number of times.
     for _ in 0..40 {
         let is_link = fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink());
         if !is_link {
@@ -1093,8 +890,6 @@ pub fn write_target(path: &Path) -> PathBuf {
     at
 }
 
-/// Whether the settings file at `path` has cyber's guard entry, and its
-/// command when it has.
 pub fn guard_installed(path: &Path, agent: GuardAgent) -> Result<Option<String>> {
     let Some(tree) = read(path)? else {
         return Ok(None);
@@ -1104,7 +899,6 @@ pub fn guard_installed(path: &Path, agent: GuardAgent) -> Result<Option<String>>
         return Ok(None);
     };
     for entry in entries {
-        // Cursor lists scripts directly; the others group them.
         let flat = std::slice::from_ref(entry);
         let hooks = match entry.get("hooks") {
             Some(J::Array(hooks)) => hooks.as_slice(),
@@ -1121,8 +915,6 @@ pub fn guard_installed(path: &Path, agent: GuardAgent) -> Result<Option<String>>
     Ok(None)
 }
 
-/// Plans adding the guard's entry to the settings file at `path` (or
-/// bringing an existing one up to date), every other key kept in order.
 pub fn guard_plan(
     path: &Path,
     agent: GuardAgent,
@@ -1192,7 +984,6 @@ pub fn guard_plan(
     })
 }
 
-/// Plans removing the guard's entry from the settings file at `path`.
 pub fn guard_remove_plan(path: &Path, agent: GuardAgent) -> Result<GuardPlan> {
     let none = |text: String| GuardPlan {
         path: path.to_path_buf(),
@@ -1289,15 +1080,12 @@ mod tests {
             claude_profile_dir(Path::new("/u/me/.claude-work/projects/-w-app/s1.jsonl")),
             Some(PathBuf::from("/u/me/.claude-work"))
         );
-        // A sub-agent's transcript, one folder deeper.
         assert_eq!(
             claude_profile_dir(Path::new(
                 "/u/me/.claude/projects/-w-app/s1/subagents/agent-a.jsonl"
             )),
             Some(PathBuf::from("/u/me/.claude"))
         );
-        // A folder named `projects` below the session folder doesn't count,
-        // and a path with none names no profile.
         assert_eq!(
             claude_profile_dir(Path::new("/u/me/.claude/projects/-w-projects/s.jsonl")),
             Some(PathBuf::from("/u/me/.claude"))
@@ -1405,7 +1193,6 @@ mod tests {
             RowAgent::Cursor,
             None
         ));
-        // No profile folder, or no home for a default root: not excluded.
         assert!(!is_excluded(
             &cfg(&["/"]),
             &dirs,
@@ -1423,7 +1210,6 @@ mod tests {
     #[test]
     fn install_adds_three_hooks_once_and_keeps_everything_else_in_order() {
         let ws = tempfile::tempdir().unwrap();
-        // No file: written fresh.
         assert_eq!(status(ws.path()).unwrap().iter().filter(|s| s.1).count(), 0);
         assert_eq!(
             install(ws.path(), "/usr/local/bin/cyber")
@@ -1437,7 +1223,6 @@ mod tests {
             .unwrap()
             .is_empty());
 
-        // An existing file keeps its keys, its order and its own hooks.
         let path = settings_path(ws.path());
         let before = r#"{
   "permissions": {"allow": ["Bash(ls)"], "deny": []},
@@ -1474,7 +1259,6 @@ mod tests {
         assert_eq!(value["hooks"]["SessionEnd"].as_array().unwrap().len(), 1);
         assert_eq!(value["permissions"]["allow"][0], "Bash(ls)");
 
-        // Uninstall takes only cyber's hooks out.
         let removed = uninstall(ws.path()).unwrap();
         assert_eq!(removed, ["SessionStart", "UserPromptSubmit", "SessionEnd"]);
         let value: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -1488,7 +1272,6 @@ mod tests {
         assert!(status(ws.path()).unwrap().iter().all(|s| !s.1));
         assert!(uninstall(ws.path()).unwrap().is_empty());
 
-        // Not an object: refused, untouched.
         fs::write(&path, "[1]").unwrap();
         assert!(install(ws.path(), "/usr/local/bin/cyber").is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "[1]");
@@ -1498,7 +1281,6 @@ mod tests {
     fn codex_hooks_are_their_own_and_leave_claude_code_hooks_alone() {
         let dir = tempfile::tempdir().unwrap();
         let path = codex_hooks_path(dir.path());
-        // A file with the person's hooks and a Claude Code-style cyber hook.
         let before = r#"{
   "description": "mine",
   "hooks": {
@@ -1537,7 +1319,6 @@ mod tests {
         let end = &value["hooks"]["SessionEnd"];
         assert_eq!(end.as_array().unwrap().len(), 2);
         assert_eq!(end[1]["hooks"][0]["timeout"], 3);
-        // The Claude Code status does not count Codex's hooks.
         assert_eq!(
             status_file(&path, Agent::ClaudeCode).unwrap(),
             [
@@ -1547,7 +1328,6 @@ mod tests {
             ]
         );
 
-        // Uninstall takes out Codex's three only.
         assert_eq!(uninstall_file(&path, Agent::Codex).unwrap().len(), 3);
         let value: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(value["hooks"]["SessionStart"].as_array().unwrap().len(), 1);
@@ -1558,7 +1338,6 @@ mod tests {
         assert!(value["hooks"].get("UserPromptSubmit").is_none());
         assert!(uninstall_file(&path, Agent::Codex).unwrap().is_empty());
 
-        // A wrong-typed event is refused and left alone.
         let bad = r#"{"hooks": {"SessionStart": {}}}"#;
         fs::write(&path, bad).unwrap();
         assert!(install_file(&path, Agent::Codex, "cyber").is_err());
@@ -1609,7 +1388,6 @@ mod tests {
             status_file(&path, Agent::Cursor).unwrap(),
             [("sessionStart", true)]
         );
-        // Neither Claude Code's nor Codex's hooks count it.
         assert!(status_file(&path, Agent::Codex)
             .unwrap()
             .iter()
@@ -1653,7 +1431,6 @@ mod tests {
             .unwrap()
             .iter()
             .all(|(_, has)| *has));
-        // Claude Code's status reads other event names.
         assert!(!status_file(&path, Agent::ClaudeCode).unwrap()[1].1);
         assert_eq!(uninstall_file(&path, Agent::Gemini).unwrap().len(), 3);
         let value: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -1686,7 +1463,6 @@ mod tests {
             Some("/opt/my tools/cyber")
         );
         assert!(install_file(&path, Agent::Codex, bin).unwrap().is_empty());
-        // Another binary later: every entry follows it, none is added.
         let done = install_file(&path, Agent::Codex, "/usr/bin/cyber").unwrap();
         assert!(done.added.is_empty());
         assert_eq!(done.updated.len(), 3);
@@ -1702,7 +1478,6 @@ mod tests {
             r#"{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "cyber hook session-start"}, {"type": "command", "command": "team-tool start"}]}]}}"#,
         )
         .unwrap();
-        // The old entry counts as installed, and is found for moving.
         assert!(status(ws.path()).unwrap()[0].1);
         assert_eq!(claude_code_shared(ws.path()).unwrap(), ["SessionStart"]);
         install(ws.path(), "/usr/bin/cyber").unwrap();
@@ -1711,7 +1486,6 @@ mod tests {
             cyber_commands(&settings_path(ws.path()), Agent::ClaudeCode).len(),
             3
         );
-        // Moving takes only cyber's entry out of the shared file.
         uninstall_file(&shared, Agent::ClaudeCode).unwrap();
         let value: Value = serde_json::from_str(&fs::read_to_string(&shared).unwrap()).unwrap();
         assert_eq!(
@@ -1760,10 +1534,8 @@ mod tests {
             "/opt/cyber guard check --agent codex"
         );
         assert_eq!(entry["hooks"][0]["timeout"], 3);
-        // Codex has no onFailure, so even a closed fail mode adds none.
         let closed = guard_plan(&path, GuardAgent::Codex, "/opt/cyber", 2000, true).unwrap();
         assert!(!closed.text.contains("onFailure"));
-        // The session hooks stay; Claude Code's guard status does not see it.
         assert_eq!(v["hooks"]["SessionStart"].as_array().unwrap().len(), 1);
         assert_eq!(
             guard_installed(&path, GuardAgent::Codex)
@@ -1805,7 +1577,6 @@ mod tests {
             .unwrap()
             .iter()
             .all(|s| !s.1));
-        // Someone else's hook is not ours.
         let other = dir.path().join("other.json");
         fs::write(
             &other,

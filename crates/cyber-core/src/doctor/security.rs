@@ -1,10 +1,3 @@
-//! The rows of `cyber doctor` that check the hardening of
-//! `docs/designs/common.md`, rule 4: permissions under `$CYBER_HOME`, hooks
-//! that run cyber by its absolute path from per-person files,
-//! `$CYBER_HOME/bin-path` for the plugins, and the binary the hooks name
-//! against the checksum `install.sh` recorded. Also the workspace's
-//! version floor and unknown keys (rule 2).
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -18,29 +11,22 @@ use crate::names;
 use crate::perms;
 use crate::util::{hex, sha256};
 
-/// `$CYBER_HOME/install.json`, written by `install.sh` after it checked the
-/// release asset against the published checksum.
 #[derive(Debug, Clone, Deserialize)]
 pub struct InstallRecord {
     pub version: String,
-    /// Where the binary was written.
     pub binary: PathBuf,
-    /// SHA-256 of the binary, lowercase hex.
     pub sha256: String,
 }
 
-/// `$CYBER_HOME/install.json`.
 pub fn install_record_path(home: &Path) -> PathBuf {
     home.join("install.json")
 }
 
-/// The record `install.sh` left, if any.
 pub fn install_record(home: &Path) -> Option<InstallRecord> {
     let text = fs::read_to_string(install_record_path(home)).ok()?;
     serde_json::from_str(&text).ok()
 }
 
-/// One hook command that runs cyber, and where it is.
 #[derive(Debug, Clone)]
 pub struct HookCommand {
     pub file: PathBuf,
@@ -48,7 +34,6 @@ pub struct HookCommand {
     pub command: String,
 }
 
-/// The cyber hooks in `files`, in order.
 pub fn hook_commands(files: &[(PathBuf, Agent)]) -> Vec<HookCommand> {
     files
         .iter()
@@ -64,10 +49,6 @@ pub fn hook_commands(files: &[(PathBuf, Agent)]) -> Vec<HookCommand> {
         .collect()
 }
 
-/// The MCP client files cyber's MCP server may be configured in, under
-/// `home`, as `cyber mcp install --client <client> --write` writes them
-/// (`docs/mcp.md`). Claude Code keeps its servers in its own state and is
-/// not read.
 pub fn mcp_files(home: &Path) -> Vec<PathBuf> {
     let desktop = if cfg!(target_os = "macos") {
         "Library/Application Support/Claude/claude_desktop_config.json"
@@ -88,8 +69,6 @@ pub fn mcp_files(home: &Path) -> Vec<PathBuf> {
     ]
 }
 
-/// The `command` of the `cyber` server in each MCP client file
-/// of `files` that has one, with its file.
 pub fn mcp_commands(files: &[PathBuf]) -> Vec<(PathBuf, String)> {
     files
         .iter()
@@ -105,9 +84,6 @@ pub fn mcp_commands(files: &[PathBuf]) -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// The agent's `--agent` word for `cyber hooks install`, which on its own
-/// means `--all`. Installing Claude Code's full hook replaces its rules-only
-/// entry, so both Claude Code arms name the same agent.
 fn agent_flag(agent: Agent) -> &'static str {
     match agent {
         Agent::ClaudeCode | Agent::ClaudeCodeUser => " --agent claude-code",
@@ -117,7 +93,6 @@ fn agent_flag(agent: Agent) -> &'static str {
     }
 }
 
-/// `permissions`: anything under `$CYBER_HOME` another account could read.
 pub fn permissions_check(home: &Path) -> Check {
     let found = perms::loose(home);
     if found.is_empty() {
@@ -158,8 +133,6 @@ pub fn permissions_check(home: &Path) -> Check {
     )
 }
 
-/// `workspace settings`: a `min_cyber_version` above this cyber, or keys
-/// it does not know, which make writing and model-calling commands refuse.
 pub fn workspace_settings_check(ws: &Workspace) -> Check {
     match ws.write_refusal() {
         Some(why) => row(
@@ -184,9 +157,6 @@ pub fn workspace_settings_check(ws: &Workspace) -> Check {
     }
 }
 
-/// `accept`: the loosenings that wait for `cyber accept` on this machine
-/// (`docs/designs/common.md`, rule 3). A warning, never a problem: the
-/// values in force are the stricter ones.
 pub fn accept_check(pending: &crate::accept::Pending) -> Check {
     if pending.is_empty() {
         return row("accept", Status::Ok, "no loosening waiting");
@@ -212,9 +182,6 @@ pub fn accept_check(pending: &crate::accept::Pending) -> Check {
     )
 }
 
-/// `guard`: where the guard is installed (each Claude Code account, Gemini
-/// CLI), the binary each hook runs, the rules in force, what could not be
-/// read, and the last day's failures.
 pub fn guard_check(
     cfg: &crate::config::Config,
     ws: Option<&Workspace>,
@@ -334,8 +301,6 @@ pub fn note_floor_problem(ws: &Workspace) -> Option<String> {
     ))
 }
 
-/// Whether git tracks `path` in the work tree at `root`. `false` when git
-/// cannot say.
 fn git_tracks(root: &Path, path: &Path) -> bool {
     Command::new("git")
         .arg("-C")
@@ -349,9 +314,6 @@ fn git_tracks(root: &Path, path: &Path) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-/// `hooks`: every cyber hook runs cyber by an absolute path that exists,
-/// none sits in a workspace's shared `.claude/settings.json`, and git does
-/// not track `.claude/settings.local.json`.
 pub fn hooks_check(
     ws: Option<&Workspace>,
     user_files: &[(PathBuf, Agent)],
@@ -439,7 +401,6 @@ pub fn hooks_check(
     })
 }
 
-/// `bin-path`: the file the plugins read to run cyber by its path.
 pub fn bin_path_check(home: &Path) -> Check {
     let file = hooks::bin_path_file(home);
     match hooks::read_bin_path(home) {
@@ -468,8 +429,6 @@ fn file_sha256(path: &Path) -> Option<String> {
     fs::read(path).ok().map(|bytes| hex(&sha256(&bytes)))
 }
 
-/// `install`: the binary `install.sh` wrote still has the checksum it
-/// recorded, and the binaries the hooks and `bin-path` name are that one.
 pub fn install_check(
     home: &Path,
     user_files: &[(PathBuf, Agent)],
@@ -630,7 +589,6 @@ mod tests {
         );
     }
 
-    /// Every `cyber hooks install` in `text`, with what follows it.
     fn install_commands(text: &str) -> Vec<&str> {
         text.match_indices("cyber hooks install")
             .map(|(at, _)| &text[at + "cyber hooks install".len()..])
@@ -639,8 +597,6 @@ mod tests {
 
     #[test]
     fn no_fix_is_a_bare_hooks_install() {
-        // A new `Agent` variant stops this match from compiling, so it gets
-        // a case here.
         let every = |agent: Agent| match agent {
             Agent::ClaudeCode
             | Agent::ClaudeCodeUser
@@ -660,7 +616,6 @@ mod tests {
         let bin = dir.path().join("cyber-bin");
         fs::write(&bin, "x").unwrap();
         for agent in agents {
-            // A binary named cyber that is gone, and one found through PATH.
             for program in [dir.path().join("gone/cyber"), PathBuf::from("cyber")] {
                 let file = dir.path().join(format!("{agent:?}.json"));
                 hooks::install_file(&file, agent, program.to_str().unwrap()).unwrap();
@@ -677,7 +632,6 @@ mod tests {
                 }
             }
         }
-        // The same files through the install check's own text.
         let home = dir.path().join("h");
         fs::create_dir_all(&home).unwrap();
         let sum = hex(&sha256(b"x"));
@@ -728,7 +682,6 @@ mod tests {
         hooks::write_bin_path(&home, &bin).unwrap();
         assert_eq!(install_check(&home, &[], &[], None).status, Status::Ok);
 
-        // A hook running another binary is a warning.
         let other = dir.path().join("other-cyber");
         fs::write(&other, "other bytes").unwrap();
         let gemini = dir.path().join("gemini.json");
@@ -736,7 +689,6 @@ mod tests {
         let check = install_check(&home, &[(gemini, Agent::Gemini)], &[], None);
         assert_eq!(check.status, Status::Warn, "{}", check.detail);
 
-        // The binary itself replaced is a problem.
         fs::write(&bin, "tampered").unwrap();
         let check = install_check(&home, &[], &[], None);
         assert_eq!(check.status, Status::Problem);

@@ -1,16 +1,8 @@
-//! A T3 Code delegated task's own session. The parent's
-//! `delegate_task` result names the child thread (`childThreadId`); T3
-//! Code's state names the session that thread ran as
-//! (`nativeThreadRef.nativeId`). Read-only, ids only: no message, title or
-//! setting of T3 Code's is read.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags};
 
-/// T3 Code's state database: `CYBER_T3_STATE` when set (the demo home and
-/// checks), else `~/.t3/userdata/statev2.sqlite`.
 pub fn state_path() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("CYBER_T3_STATE") {
         return Some(PathBuf::from(p));
@@ -18,10 +10,6 @@ pub fn state_path() -> Option<PathBuf> {
     Some(crate::config::user_home()?.join(".t3/userdata/statev2.sqlite"))
 }
 
-/// For each of `threads`, the native session ids T3 Code ran it as, newest
-/// first. A missing or unreadable database, or another schema, gives none.
-/// Opened `mode=ro` (never `immutable`: T3 Code keeps a write-ahead log
-/// while it runs).
 pub fn natives(db: &Path, threads: &[String]) -> HashMap<String, Vec<String>> {
     let mut out: HashMap<String, Vec<String>> = HashMap::new();
     if threads.is_empty() || !db.is_file() {
@@ -61,7 +49,6 @@ pub fn natives(db: &Path, threads: &[String]) -> HashMap<String, Vec<String>> {
     out
 }
 
-/// A session id as T3 Code and cyber write them: letters, digits, `-`, `_`.
 fn valid(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 80
@@ -100,7 +87,6 @@ mod tests {
         );
         assert_eq!(got.len(), 1);
         assert_eq!(got["thread:child-1"], ["s-new", "s-old"]);
-        // No database, or another schema: nothing.
         assert!(natives(
             &dir.path().join("missing.sqlite"),
             &["thread:child-1".to_owned()]

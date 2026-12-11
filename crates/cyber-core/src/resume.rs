@@ -1,19 +1,9 @@
-//! How to pick a session up again: the command that resumes it, on its own
-//! profile or another, and a short handoff.
-//!
-//! Nothing here writes. `claude --resume <id>` finds a session only under
-//! `<config dir>/projects/<folder>/<id>.jsonl`, so resuming on another
-//! profile needs the transcript there: the command copies it when the
-//! person runs it (`cp -n`, which never overwrites), and cyber itself never
-//! writes into an agent's folders.
-
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
 use crate::index::StoredTurn;
 
-/// `s` quoted for a POSIX shell.
 pub fn quote(s: &str) -> String {
     if !s.is_empty()
         && s.chars()
@@ -28,19 +18,14 @@ fn q(p: &Path) -> String {
     quote(&p.to_string_lossy())
 }
 
-/// What a resume command needs to know of a session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target<'a> {
-    /// cyber's session id: Claude Code's session id, or `codex-<uuid>`.
     pub id: &'a str,
-    /// `claude-code` or `codex`.
     pub tool: &'a str,
     pub transcript: &'a Path,
-    /// Where it ran; the command starts there.
     pub cwd: Option<&'a Path>,
 }
 
-/// Whether `dir` is Claude Code's default config dir, `~/.claude`.
 fn is_default_dir(dir: &Path) -> bool {
     dir.file_name().and_then(|n| n.to_str()) == Some(".claude")
 }
@@ -53,9 +38,6 @@ fn env_for(dir: &Path) -> String {
     }
 }
 
-/// The command that resumes `t` on its own profile:
-/// `cd '<cwd>' && CLAUDE_CONFIG_DIR=<dir> claude --resume <id>`, or
-/// `codex resume <uuid>`. `None` for a sub-agent or an unknown tool.
 pub fn command(t: &Target<'_>) -> Option<String> {
     let cd = t
         .cwd
@@ -81,11 +63,6 @@ pub fn command(t: &Target<'_>) -> Option<String> {
     }
 }
 
-/// The command that resumes Claude Code session `t` on the profile whose
-/// config dir is `other`: it copies the transcript into `other`'s
-/// projects folder first (`cp -n`: never over an existing file; the
-/// original stays), then resumes. `None` for Codex, a sub-agent, or a
-/// transcript not under a `projects/<folder>/`.
 pub fn command_on(t: &Target<'_>, other: &Path) -> Option<String> {
     if t.tool != "claude-code" || t.id.contains("-agent-") {
         return None;
@@ -113,8 +90,6 @@ pub fn command_on(t: &Target<'_>, other: &Path) -> Option<String> {
     ))
 }
 
-/// The open items of a session: the unfinished entries of its last
-/// `TodoWrite` (Claude Code) or `update_plan` (Codex) list.
 pub fn open_items(turns: &[StoredTurn]) -> Vec<String> {
     for t in turns.iter().rev() {
         let Some(name) = t.tool_name.as_deref() else {
@@ -157,8 +132,6 @@ fn cut(s: &str, max: usize) -> String {
     out
 }
 
-/// A short handoff for whoever picks the session up: its title, the first
-/// request, the last reply and the open items, each cut short.
 pub fn handoff(title: &str, asked: Option<&str>, last: Option<&str>, open: &[String]) -> String {
     let mut out = format!("Picking up: {title}\n");
     if let Some(a) = asked.filter(|a| !a.trim().is_empty()) {
@@ -222,7 +195,6 @@ mod tests {
             cmd,
             "mkdir -p /u/.claude-work/projects/-work-app && cp -n /u/.claude/projects/-work-app/s1.jsonl /u/.claude-work/projects/-work-app/ && cd '/work/my app' && CLAUDE_CONFIG_DIR=/u/.claude-work claude --resume s1"
         );
-        // To the default profile: no CLAUDE_CONFIG_DIR.
         let p = Path::new("/u/.claude-work/projects/-w/s1.jsonl");
         let cmd = command_on(&target("s1", "claude-code", p), Path::new("/u/.claude")).unwrap();
         assert!(cmd.ends_with("&& claude --resume s1"), "{cmd}");

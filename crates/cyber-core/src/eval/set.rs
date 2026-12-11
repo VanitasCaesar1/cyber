@@ -1,6 +1,3 @@
-//! The eval set: `set.toml`, the questions and the answer key, and the
-//! checks that run before anything is built.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,43 +18,34 @@ use crate::records::Session;
 use crate::redact::redact;
 use crate::util::{hex, sha256};
 
-/// `set.toml`. A misspelt key is an error, not an ignored field, because
-/// it would silently empty a question.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Set {
     pub protocol: String,
-    /// The workspace's entry note, relative to the workspace.
     pub entry_note: PathBuf,
     #[serde(default)]
     pub context: Vec<ContextQuestion>,
     #[serde(default)]
     pub recall: Vec<RecallQuestion>,
-    /// The dreaming suite's answer key; the suite is skipped without it.
     #[serde(default)]
     pub dreaming: Option<Dreaming>,
 }
 
-/// A task and the notes a person says the context block should list.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ContextQuestion {
     pub task: String,
-    /// Workspace-relative note paths; may be empty.
     pub expected: Vec<PathBuf>,
 }
 
-/// A query and the turns it should find; any one of them counts.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecallQuestion {
     pub query: String,
-    /// What the query is. The report counts hits by it.
     pub kind: RecallKind,
     pub expected: Vec<ExpectedTurn>,
 }
 
-/// One turn of one session.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExpectedTurn {
@@ -65,22 +53,16 @@ pub struct ExpectedTurn {
     pub ordinal: u32,
 }
 
-/// What a recall query is, in the order the report lists the kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RecallKind {
-    /// Words copied from one turn.
     Verbatim,
-    /// Words from a tool call or result.
     Tool,
-    /// Words from the Codex rollout.
     Codex,
-    /// The meaning of a turn in other words.
     Paraphrase,
 }
 
 impl RecallKind {
-    /// The kinds in the order the report lists them.
     pub const ALL: [RecallKind; 4] = [
         RecallKind::Verbatim,
         RecallKind::Tool,
@@ -98,19 +80,12 @@ impl RecallKind {
     }
 }
 
-/// The recall question kinds, in the order the report lists them:
-/// `verbatim` (words copied from one turn), `tool` (from a tool call or
-/// result), `codex` (from the Codex rollout) and `paraphrase` (the meaning
-/// of a turn in other words).
 pub const KINDS: [&str; 4] = ["verbatim", "tool", "codex", "paraphrase"];
-/// The dreaming suite's clock and answer key.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Dreaming {
-    /// Written to `dream-state.json` before the run.
     #[serde(with = "time::serde::rfc3339")]
     pub last_success: OffsetDateTime,
-    /// The dreaming run's clock.
     #[serde(with = "time::serde::rfc3339")]
     pub now: OffsetDateTime,
     #[serde(default)]
@@ -119,22 +94,15 @@ pub struct Dreaming {
     pub keep: Vec<KeptClaim>,
 }
 
-/// What makes a planted error easy or hard for `verify`, so the report can
-/// count corrections by it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ErrorKind {
-    /// The evidence turn holds the note's title, a heading or a `sources`
-    /// path, so `verify`'s search gathers it, and it is short enough to quote.
     Findable,
-    /// The evidence turn holds neither.
     Unfindable,
-    /// The evidence turn is too long to quote whole in a `replace`.
     Long,
 }
 
 impl ErrorKind {
-    /// The kinds in the order the report lists them.
     pub const ALL: [ErrorKind; 3] = [ErrorKind::Findable, ErrorKind::Unfindable, ErrorKind::Long];
 
     pub fn as_str(self) -> &'static str {
@@ -146,19 +114,15 @@ impl ErrorKind {
     }
 }
 
-/// A wrong claim a note holds before the run.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlantedError {
     pub note: PathBuf,
     pub kind: ErrorKind,
-    /// The wrong text.
     pub stale: String,
-    /// After the run the note must hold one of these.
     pub fixed: Vec<String>,
 }
 
-/// Correct text that must survive the run.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeptClaim {
@@ -167,13 +131,6 @@ pub struct KeptClaim {
 }
 
 impl Set {
-    /// Reads `<dir>/set.toml` and runs the checks that need no index:
-    /// the protocol and unknown keys, that every note path names a note
-    /// cyber's own scan finds in `<dir>/notes`, and that every recall
-    /// question expects a turn and a kind. Before any of that:
-    /// no symlink in the set, every transcript starts `{"synthetic": true}`,
-    /// and redaction leaves every note, task and query as it is. An error
-    /// names the entry.
     pub fn load(dir: &Path) -> Result<Set> {
         check_no_symlinks(dir)?;
         check_synthetic_transcripts(dir)?;
@@ -246,10 +203,6 @@ impl Set {
         Ok(set)
     }
 
-    /// The set's hash: SHA-256 over every file under `dir` in path order,
-    /// each as its relative path and its bytes' SHA-256, shortened to 12
-    /// hex digits. Hidden files, such as `.DS_Store`, are left out so that
-    /// a file manager cannot change it.
     pub fn hash(dir: &Path) -> Result<String> {
         let mut files = Vec::new();
         let entries = WalkDir::new(dir)
@@ -279,7 +232,6 @@ impl Set {
     }
 }
 
-/// SHA-256 over `lines`, shortened to 12 hex digits.
 pub(super) fn short_digest(lines: &[String]) -> String {
     let mut digest = Sha256::new();
     for line in lines {
@@ -288,9 +240,6 @@ pub(super) fn short_digest(lines: &[String]) -> String {
     hex(&digest.finalize())[..12].to_owned()
 }
 
-/// Whether `text` holds `query` as a whole phrase, ignoring case: the
-/// character before it and the one after it, where there is one, are not
-/// letters or digits. So `queue drain` is not in `queue drained`.
 pub fn holds_phrase(text: &str, query: &str) -> bool {
     let (text, query) = (text.to_lowercase(), query.to_lowercase());
     if query.is_empty() {
@@ -303,8 +252,6 @@ pub fn holds_phrase(text: &str, query: &str) -> bool {
     })
 }
 
-/// The set directory holds no symlink: a link could lead a copy, or the
-/// hash, outside the set.
 fn check_no_symlinks(dir: &Path) -> Result<()> {
     for entry in WalkDir::new(dir).follow_links(false) {
         let entry = entry.map_err(std::io::Error::from)?;
@@ -315,7 +262,6 @@ fn check_no_symlinks(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Every `*.jsonl` under `transcripts/` starts with `{"synthetic": true}`.
 fn check_synthetic_transcripts(dir: &Path) -> Result<()> {
     for entry in WalkDir::new(dir.join("transcripts")).follow_links(false) {
         let Ok(entry) = entry else { continue };
@@ -334,11 +280,6 @@ fn check_synthetic_transcripts(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Redaction leaves every note file, context task and recall query as it
-/// is, so the text the index and the notes hold is the text the key names.
-/// It also leaves every line of every transcript file as it is, the raw
-/// text, so what the index does not keep (thinking blocks, directories) is
-/// covered too.
 fn check_redaction(dir: &Path, set: &Set) -> Result<()> {
     let unchanged = |text: &str| redact(text).as_str() == text;
     for key in Notes::scan(&dir.join("notes"))?.notes.into_keys() {
@@ -384,16 +325,11 @@ fn check_redaction(dir: &Path, set: &Set) -> Result<()> {
     Ok(())
 }
 
-/// The checks of the dreaming key that need only the files: the planted
-/// errors and kept claims occur as the set says, and every session record
-/// loads as a declared record.
 fn check_dreaming(dir: &Path, dreaming: &Dreaming) -> Result<()> {
     let text_of = |note: &Path| -> Result<String> {
         let path = dir.join(note);
         fs::read_to_string(&path).map_err(|e| Error::io_at(&path, e))
     };
-    // Redaction leaves every string of the key as it is, or the text the
-    // key names is not the text the index and the notes hold.
     for (i, error) in dreaming.error.iter().enumerate() {
         let entry = format!("dreaming error {} ({})", i + 1, error.stale);
         if redact(&error.stale).as_str() != error.stale {
@@ -412,11 +348,9 @@ fn check_dreaming(dir: &Path, dreaming: &Dreaming) -> Result<()> {
             )));
         }
     }
-    // Check 4.
     for (i, error) in dreaming.error.iter().enumerate() {
         let entry = format!("dreaming error {} ({})", i + 1, error.stale);
         let text = text_of(&error.note)?;
-        // Counted as `replace` counts them, overlapping matches separately.
         match crate::notes::occurrences(text.as_bytes(), error.stale.as_bytes()).0 {
             1 => {}
             0 => {
@@ -469,7 +403,6 @@ fn check_dreaming(dir: &Path, dreaming: &Dreaming) -> Result<()> {
         }
     }
 
-    // Every file in sessions/ is a declared session record.
     let sessions = dir.join("sessions");
     if sessions.is_dir() {
         let mut files: Vec<PathBuf> = fs::read_dir(&sessions)
@@ -490,8 +423,6 @@ fn check_dreaming(dir: &Path, dreaming: &Dreaming) -> Result<()> {
                     "sessions/{name}: must be a declared record, not derived"
                 )));
             }
-            // Records are looked up as `<id>.json`; a misnamed one would be
-            // silently ignored.
             if name != format!("{}.json", record.id) {
                 return Err(bad(format!(
                     "sessions/{name}: must be named {}.json after its id",
@@ -509,16 +440,6 @@ fn check_dreaming(dir: &Path, dreaming: &Dreaming) -> Result<()> {
     Ok(())
 }
 
-/// The checks of the dreaming key that need the index, run after ingest.
-/// An error names the entry. It returns the clean candidate notes: the
-/// notes `verify` takes as candidates in the window that have no planted
-/// error.
-///
-/// 1. Every note a planted error or kept claim names is a candidate in
-///    exactly one chunk of the window, by dreaming's own code (`chunks` and
-///    `for_chunk`), so `verify` takes it once.
-/// 2. Every planted error has an indexed turn that holds a `fixed` string.
-/// 3. Each error's `kind` matches what `verify` gathers for its note.
 pub(super) fn check_dreaming_index(
     ws: &Workspace,
     index: &Index,
@@ -565,7 +486,6 @@ pub(super) fn check_dreaming_index(
         }
     }
 
-    // An exact scan of every indexed turn, not a search.
     let mut texts = Vec::new();
     for id in last_ordinals.keys() {
         texts.extend(
@@ -589,7 +509,6 @@ pub(super) fn check_dreaming_index(
         }
     }
 
-    // The declared kind against what verify gathers for the note.
     let passes = packs::load_passes(&ws.root)?;
     let (_, verify) = passes
         .iter()
@@ -648,10 +567,6 @@ pub(super) fn check_dreaming_index(
         .collect())
 }
 
-/// Whether the evidence could be quoted in a `replace` of the stale text:
-/// `holding` are the sizes of the gathered turns that hold a fixed string.
-/// `None` without any. `replace` allows its old and new text half of the
-/// note at most, so the stale text and the turn together must fit that.
 fn quotable(stale: &str, holding: &[usize], note_bytes: usize) -> Option<bool> {
     (!holding.is_empty()).then(|| {
         holding
@@ -670,8 +585,6 @@ mod tests {
 
     const REPO_SET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/eval");
 
-    /// A set directory with the notes `notes/A.md` and `notes/.hidden.md`,
-    /// and `set.toml` holding `toml`.
     fn set_dir(toml: &str) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("notes")).unwrap();
@@ -717,7 +630,6 @@ mod tests {
             error_of(entry),
             "eval set: entry_note: notes/Nope.md is not a note in the set's notes/"
         );
-        // A hidden note exists on disk but is not one the scan finds.
         let hidden = format!(
             "{HEAD}[[context]]\ntask = \"x\"\nexpected = [\"notes/A.md\"]\n\
              [[context]]\ntask = \"find me\"\nexpected = [\"notes/.hidden.md\"]\n"
@@ -737,10 +649,6 @@ mod tests {
         );
     }
 
-    /// A set with one note `notes/A.md`, whose first line holds the stale
-    /// text "Old text here" beside the claim "Keep both"; `dreaming_toml`
-    /// as its `[dreaming]` table; and one declared session record touching
-    /// the notes in `touched`.
     fn dream_error(
         dreaming_toml: &str,
         touched: &[&str],
@@ -923,11 +831,10 @@ mod tests {
 
     #[test]
     fn evidence_is_quotable_when_it_fits_half_the_note() {
-        let stale = "0123456789"; // 10 bytes
+        let stale = "0123456789";
         assert_eq!(quotable(stale, &[], 1000), None);
         assert_eq!(quotable(stale, &[490], 1000), Some(true));
         assert_eq!(quotable(stale, &[491], 1000), Some(false));
-        // Any one short turn is enough.
         assert_eq!(quotable(stale, &[900, 100], 1000), Some(true));
     }
 
@@ -947,11 +854,9 @@ mod tests {
         assert!(holds_phrase("The Queue drained at 14:20", "queue DRAINED"));
         assert!(holds_phrase("queue drained", "queue drained"));
         assert!(holds_phrase("a (queue drain) b", "queue drain"));
-        // Letters or digits touch the match on either side.
         assert!(!holds_phrase("the queue drained", "queue drain"));
         assert!(!holds_phrase("the requeue drain", "queue drain"));
         assert!(!holds_phrase("x 3000 MB", "000 MB"));
-        // A later whole match still counts.
         assert!(holds_phrase(
             "queue drained, then queue drain.",
             "queue drain"
@@ -990,7 +895,6 @@ mod tests {
 
     #[test]
     fn redaction_must_leave_notes_tasks_and_queries_alone() {
-        // A made-up key in the shape of a GitHub token.
         let secret = format!("ghp_{}", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8");
         let dir = set_dir(HEAD);
         fs::write(
@@ -1003,7 +907,6 @@ mod tests {
             "eval set: redaction changes notes/A.md"
         );
         fs::write(dir.path().join("notes/A.md"), "# A\n").unwrap();
-        // Any line of a transcript, not only the indexed text.
         fs::create_dir_all(dir.path().join("transcripts/x")).unwrap();
         fs::write(
             dir.path().join("transcripts/x/t.jsonl"),

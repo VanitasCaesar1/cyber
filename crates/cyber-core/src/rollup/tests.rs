@@ -1,5 +1,3 @@
-//! Tests of the rollup. Every transcript here is synthetic.
-
 use super::*;
 use crate::adapters::Role;
 use crate::index::{SessionSource, Turn};
@@ -121,7 +119,6 @@ fn an_interruption_a_reply_and_a_mid_step_end() {
     ]);
     assert_eq!(done.stored, Stored::Completed);
 
-    // A reply, then more calls: the transcript ends mid-step.
     let mid = classify(&[
         stored("user", T, None, "go"),
         stored("assistant", T, None, "Running the tests now."),
@@ -204,7 +201,6 @@ fn facts_count_calls_edits_agents_and_failures() {
         .as_deref()
         .unwrap()
         .starts_with("Opened https://github.com/acme/widgets/pull/13"));
-    // One bucket: every turn is at the same time.
     assert_eq!(c.activity.len(), 1);
     assert_eq!(c.activity.values().next(), Some(&(9, 3)));
 }
@@ -233,7 +229,6 @@ fn the_outcome_skips_the_limit_message() {
 }
 
 fn two_sessions(index: &mut Index) {
-    // A parent across local midnight at +09:30 (14:20Z is 23:50 local).
     put(
         index,
         "parent-1",
@@ -307,11 +302,9 @@ fn refresh_builds_days_hours_and_sessions() {
     let acst = UtcOffset::from_hms(9, 30, 0).unwrap();
     let days = rollup.days(acst).unwrap();
     let dates: Vec<String> = days.iter().map(|d| d.date.unwrap().to_string()).collect();
-    // 14:20Z and 14:21Z are 8 Nov local; 14:35Z on are 9 Nov local.
     assert_eq!(dates, ["2026-11-09", "2026-11-08"]);
     assert_eq!(days[0].sessions, 1);
     assert_eq!(days[0].turns, 3);
-    // The reply names a pull request; no call opened or merged it.
     assert_eq!(days[0].pulls, 0);
     assert_eq!(days[1].sessions, 2);
     assert_eq!(days[1].turns, 4);
@@ -324,7 +317,6 @@ fn refresh_builds_days_hours_and_sessions() {
         .map(|s| (s.facts.id.as_str(), s.turns))
         .collect();
     assert_eq!(ids, [("other-2", 2), ("parent-1", 2)]);
-    // parent-1 starts on the 8th (local) and goes on into the 9th.
     let parent = in_day.iter().find(|s| s.facts.id == "parent-1").unwrap();
     assert_eq!(parent.first, Some(at("2026-11-08T14:20:00Z")));
     assert_eq!(parent.last, Some(at("2026-11-08T14:30:00Z")));
@@ -393,7 +385,6 @@ fn refresh_recomputes_only_changed_sessions_and_drops_removed_ones() {
     assert_eq!(rollup.session("other-2").unwrap().unwrap().turns, 1);
     drop(rollup);
 
-    // A new index without parent-1 (as `cyber ingest --full` would leave).
     let fresh = tempfile::tempdir().unwrap();
     let mut other = Index::open(fresh.path(), true).unwrap();
     put(
@@ -435,19 +426,13 @@ fn a_rollup_of_another_format_is_rebuilt_and_a_reader_ignores_it() {
     assert_eq!(refresh(home.path(), None, &index).unwrap().updated, 2);
     assert!(Rollup::open(home.path()).unwrap().is_some());
 
-    // Not a database at all.
     remove(home.path()).unwrap();
     fs::write(home.path().join(FILE_NAME), "not sqlite").unwrap();
     assert_eq!(refresh(home.path(), None, &index).unwrap().updated, 2);
 }
 
-/// The rollup file's bytes and modification time, and whether its WAL files
-/// exist.
 type RollupState = (Vec<u8>, std::time::SystemTime, bool, bool);
 
-/// The main file is the same. A read-only connection to a WAL database may
-/// leave empty `-wal` and `-shm` files, which it can't clean up, so those
-/// are not compared.
 fn assert_unchanged(before: &RollupState, after: &RollupState) {
     assert!(before.0 == after.0, "the rollup's bytes changed");
     assert_eq!(before.1, after.1, "the rollup's modification time changed");
@@ -480,12 +465,10 @@ fn a_read_only_open_says_why_there_is_no_rollup_and_changes_nothing() {
             panic!("no rollup to read");
         };
         assert_eq!(rollup.session("other-2").unwrap().unwrap().turns, 2);
-        // It can't write, whoever else has the file open.
         assert!(rollup.conn.execute_batch("CREATE TABLE t(x)").is_err());
     }
     assert_unchanged(&before, &rollup_state(home.path()));
 
-    // Another format is named as such, and still changes nothing.
     {
         let conn = Connection::open(home.path().join(FILE_NAME)).unwrap();
         conn.execute_batch("PRAGMA user_version=8;").unwrap();
@@ -641,8 +624,6 @@ fn changes_branch_and_tasks_are_kept_per_session() {
     let home = tempfile::tempdir().unwrap();
     let dir = home.path().join(".claude/projects/q");
     fs::create_dir_all(&dir).unwrap();
-    // The transcript head names a branch; the session's commands name a
-    // newer one.
     let head = dir.join("c1.jsonl");
     fs::write(
         &head,
@@ -780,8 +761,6 @@ fn a_sub_task_knows_its_own_session_and_a_delegate_is_linked_through_t3_code() {
     let dir = home.path().join(".claude/projects/q");
     fs::create_dir_all(dir.join("p1/subagents")).unwrap();
     let mut index = Index::open(home.path(), true).unwrap();
-    // An hour ago: T3 Code's state links delegated tasks of the last 14
-    // days only, so a fixed date would stop linking once it ages out.
     let start = (OffsetDateTime::now_utc() - Duration::hours(1))
         .replace_nanosecond(0)
         .unwrap();
@@ -830,7 +809,6 @@ fn a_sub_task_knows_its_own_session_and_a_delegate_is_linked_through_t3_code() {
             ),
         ],
     );
-    // The sub-agent's own transcript, and the delegated child's.
     put(
         &mut index,
         "p1-agent-a1",
@@ -861,8 +839,6 @@ fn a_sub_task_knows_its_own_session_and_a_delegate_is_linked_through_t3_code() {
         "h4",
         &[turn(0, Role::User, ts, None, "nested")],
     );
-    // Before T3 Code's state says where the thread ran, the delegate has
-    // no session; a missing state file links nothing.
     refresh_with(home.path(), None, &index, None).unwrap();
     let r = Rollup::open(home.path()).unwrap().unwrap();
     let tasks = r.tasks_of("p1").unwrap();
@@ -911,8 +887,6 @@ fn the_ddl_writes_the_format_this_code_reads() {
     assert!(DDL.contains(&format!("PRAGMA user_version={FORMAT};")));
 }
 
-/// A Codex rollout whose `session_meta` line carries `source` as Codex
-/// writes it, or none.
 fn codex_rollout(dir: &Path, name: &str, source: Option<&str>) -> PathBuf {
     let path = dir.join(format!("sessions/rollout-{name}.jsonl"));
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -935,7 +909,6 @@ fn codex_source_gives_the_rollup_its_parent_and_automated() {
     let spawned = format!(
         "{{\"subagent\":{{\"thread_spawn\":{{\"parent_thread_id\":\"{parent}\",\"depth\":1}}}}}}"
     );
-    // (name, source, parent, automated)
     let cases = [
         ("cli", Some("\"cli\""), None, false),
         ("editor", Some("\"vscode\""), None, false),
@@ -954,7 +927,6 @@ fn codex_source_gives_the_rollup_its_parent_and_automated() {
         ),
         ("old", None, None, false),
     ];
-    // The same correction in each: only a person's top-level session reads it.
     let turns = [
         turn(
             0,
@@ -1049,17 +1021,14 @@ fn an_older_revision_is_recomputed_once_and_a_newer_one_is_left_alone() {
         .unwrap();
     assert_eq!(version, FORMAT, "a revision is not a new format");
 
-    // As cyber 0.8.6 left it: its rules, and no revision table.
     conn.execute_batch("UPDATE sessions SET parent = NULL; DROP TABLE revision;")
         .unwrap();
     let done = refresh(home.path(), None, &index).unwrap();
     assert_eq!(done.updated, 1);
     assert_eq!(parent().as_deref(), Some("codex-subagent"));
     assert_eq!(revision(), REVISION);
-    // Once: the next refresh has nothing to do.
     assert_eq!(refresh(home.path(), None, &index).unwrap().updated, 0);
 
-    // A newer cyber's revision is not undone.
     conn.execute_batch(
         "UPDATE sessions SET parent = 'by-a-newer-rule'; UPDATE revision SET value = 99;",
     )

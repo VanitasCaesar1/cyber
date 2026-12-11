@@ -1,54 +1,37 @@
-//! Files on the member's machine (`contracts/org/schemas/local/`): the
-//! directory, a stream's mirror manifest and an export's `export.json`.
-
 use serde::{Deserialize, Serialize};
 
 use super::common::{present, Count, MemberId, Protocol, Repo, Slug, Stream, Text, Time, Ulid};
 use super::record::{AnyRecord, Kind};
 use super::{ensure, ContractError, Shape};
 
-/// A member's org role, as Lullaby holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
-    /// `owner`
     Owner,
-    /// `admin`
     Admin,
-    /// `member`
     Member,
 }
 
-/// A member in the directory.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DirectoryMember {
-    /// Their id.
     pub member_id: MemberId,
-    /// 1 to 64 characters, unique in the org.
     pub display_name: Text<1, 64>,
-    /// Their email address, at most 254 characters.
     pub email: Text<3, 254>,
-    /// Their org role.
     pub role: Role,
 }
 
-/// A team in the directory.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DirectoryTeam {
-    /// Its slug.
     pub slug: Slug,
-    /// Up to 500 characters.
     pub description: Text<0, 500>,
-    /// Its members, when the hub shows them to this reader.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub members: Option<Vec<MemberId>>,
-    /// Its leaders, when the hub shows them to this reader.
     #[serde(
         default,
         deserialize_with = "present",
@@ -57,31 +40,21 @@ pub struct DirectoryTeam {
     pub leaders: Option<Vec<MemberId>>,
 }
 
-/// A repository and its owning team.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DirectoryRepo {
-    /// The normalised address.
     pub repo: Repo,
-    /// The owning team.
     pub team: Slug,
 }
 
-/// `$CYBER_HOME/mirror/<org_id>/directory.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Directory {
-    /// `CYBER_V1`
     pub protocol: Protocol,
-    /// The API version.
     pub api: Count,
-    /// The directory's version.
     pub version: Count,
-    /// Every member.
     pub members: Vec<DirectoryMember>,
-    /// Every team.
     pub teams: Vec<DirectoryTeam>,
-    /// Every owned repository.
     pub repos: Vec<DirectoryRepo>,
 }
 
@@ -94,12 +67,9 @@ impl Shape for Directory {
     }
 }
 
-/// One object in a stream's manifest: its newest version.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ManifestEntry {
-    /// The record.
     pub record: AnyRecord,
-    /// True for a file whose bytes are not in `objects/`.
     pub remote: bool,
 }
 
@@ -134,22 +104,14 @@ impl<'de> Deserialize<'de> for ManifestEntry {
     }
 }
 
-/// `$CYBER_HOME/mirror/<org_id>/<folder>/manifest.json`: what one stream's
-/// mirror holds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
-    /// `CYBER_V1`
     pub protocol: Protocol,
-    /// The API version.
     pub api: Count,
-    /// The stream.
     pub stream: Stream,
-    /// The last `seq` applied.
     pub seq: Count,
-    /// When it was last brought up to date.
     pub synced_at: Time,
-    /// One entry per object, ordered by id.
     pub entries: Vec<ManifestEntry>,
 }
 
@@ -181,21 +143,14 @@ impl Shape for Manifest {
     }
 }
 
-/// `export.json` at the top of `cyber org export`'s output.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Export {
-    /// `CYBER_V1`
     pub protocol: Protocol,
-    /// The API version.
     pub api: Count,
-    /// The org.
     pub org_id: Ulid,
-    /// The stream exported.
     pub stream: Stream,
-    /// The stream's newest `seq` at export.
     pub head: Count,
-    /// When.
     pub exported_at: Time,
 }
 

@@ -1,11 +1,3 @@
-//! The context x-ray (`cyber xray`): what context cyber's hooks gave a
-//! session, whether the session used it, what it searched the notes for,
-//! and whether its claims have evidence.
-//!
-//! Everything here reads transcripts after the fact. "Read" and "cited"
-//! are a proxy: what the model attended to inside its context cannot be
-//! known from a transcript.
-
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
@@ -33,28 +25,17 @@ pub(crate) mod shell;
 pub use claims::{Claim, ClaimKind, Status};
 pub use searches::Search;
 
-/// How far into a transcript its hook output is looked for.
 const HEAD_BYTES: u64 = 1024 * 1024;
 
-/// A quote is at least this many characters in a row (whitespace runs compare as one
-/// space).
 pub const QUOTE_CHARS: usize = 32;
 
-/// Shorter injected text is matched whole, and text under this not at all.
 const MIN_WHOLE: usize = 12;
 
-// ---------------------------------------------------------------------------
-// The block
-
-/// Where a session's context block was read from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Source {
-    /// The declared session record's `context_start`/`context_prompt`.
     Record,
-    /// The client's own copy of the hook output in the transcript.
     Transcript,
-    /// Neither: the block was not kept.
     NotRecorded,
 }
 
@@ -76,7 +57,6 @@ impl Source {
     }
 }
 
-/// The text cyber's hooks printed for a session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Block {
     pub source: Source,
@@ -84,9 +64,6 @@ pub struct Block {
     pub prompt: Option<String>,
 }
 
-/// The block of a session: its record's fields, else (Claude Code) the
-/// transcript's `hook_success` attachments for `cyber hook`, else not
-/// recorded. Never recompiled.
 pub fn block(record: Option<&Session>, tool: &str, transcript: &Path) -> Block {
     if let Some(r) = record.filter(|r| !r.derived) {
         if r.context_start.is_some() || r.context_prompt.is_some() {
@@ -114,9 +91,6 @@ pub fn block(record: Option<&Session>, tool: &str, transcript: &Path) -> Block {
     }
 }
 
-/// The `cyber hook session-start` and `cyber hook prompt` output a Claude
-/// Code transcript's head records, read until the first assistant record
-/// after the prompt hook (or [`HEAD_BYTES`]).
 pub fn transcript_block(path: &Path) -> (Option<String>, Option<String>) {
     let Ok(file) = File::open(path) else {
         return (None, None);
@@ -172,7 +146,6 @@ pub fn transcript_block(path: &Path) -> (Option<String>, Option<String>) {
     (start, prompt)
 }
 
-/// Whether a hook command runs `cyber hook <sub>` (or `cyber hook <sub>`).
 fn is_cyber_hook(command: &str, sub: &str) -> bool {
     let words: Vec<&str> = command.split_whitespace().collect();
     words
@@ -180,10 +153,6 @@ fn is_cyber_hook(command: &str, sub: &str) -> bool {
         .any(|w| names::is_program_path(w[0]) && w[1] == "hook" && w[2] == sub)
 }
 
-// ---------------------------------------------------------------------------
-// Parts
-
-/// A part's kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PartKind {
@@ -210,7 +179,6 @@ impl PartKind {
     }
 }
 
-/// What a session did with a part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Use {
@@ -237,29 +205,19 @@ impl Use {
     }
 }
 
-/// One part of a context block.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Part {
     pub kind: PartKind,
-    /// The note's title, else `entry section`, `session line`,
-    /// `linter counts`, `warning` or `other`.
     pub label: String,
-    /// The note it names, relative to the workspace.
     pub note: Option<PathBuf>,
-    /// The injected text.
     #[serde(skip)]
     pub text: String,
-    /// The bytes the part took in the block.
     pub bytes: usize,
-    /// The note's own size, when it exists now.
     pub note_bytes: Option<u64>,
     #[serde(rename = "use")]
     pub used: Use,
-    /// The first turn that read it.
     pub read_at: Option<u32>,
-    /// The first assistant turn that cited it.
     pub cited_at: Option<u32>,
-    /// How many assistant turns cited it.
     pub cited: u32,
 }
 
@@ -288,9 +246,6 @@ impl Part {
     }
 }
 
-/// Splits a block into its parts. `notes` resolves the
-/// relevant notes' titles; the entry note's `required:` line joins the
-/// entry section.
 pub fn parts(block: &Block, ws: &Workspace, notes: &Notes) -> Vec<Part> {
     let mut by_title: BTreeMap<String, PathBuf> = BTreeMap::new();
     for (path, note) in &notes.notes {
@@ -425,8 +380,6 @@ pub fn parts(block: &Block, ws: &Workspace, notes: &Notes) -> Vec<Part> {
     out
 }
 
-/// A relevant line's title and note: the longest `<title>: ` prefix that is
-/// a note's title, else the text before the first `: `.
 fn relevant_title(item: &str, by_title: &BTreeMap<String, PathBuf>) -> (String, Option<PathBuf>) {
     let mut cuts: Vec<usize> = item.match_indices(": ").map(|(i, _)| i).collect();
     cuts.reverse();
@@ -440,14 +393,10 @@ fn relevant_title(item: &str, by_title: &BTreeMap<String, PathBuf>) -> (String, 
     (title, note)
 }
 
-/// Text as quotes compare it: `\n`, `\r`, `\t` as
-/// whitespace, `\"` as `"`, whitespace runs as one space.
 pub(crate) fn squash(text: &str) -> String {
     crate::dream::validate::squash(text).into_iter().collect()
 }
 
-/// Classifies each part's use over the session's own turns.
-/// `dir` is the session's directory, as [`Resolver::session_dir`] gives it.
 pub fn classify(
     parts: &mut [Part],
     turns: &[StoredTurn],
@@ -455,13 +404,9 @@ pub fn classify(
     dir: Option<&Path>,
     session_id: &str,
 ) {
-    // Probes: every 32-character window of each part's text, or the whole
-    // text when shorter.
     let mut probes: Vec<String> = Vec::new();
     let mut owner: Vec<usize> = Vec::new();
     for (i, p) in parts.iter().enumerate() {
-        // The session line is matched by its id alone (`names_id`): the
-        // client puts the id in its own paths.
         if p.label == "session line" {
             continue;
         }
@@ -548,9 +493,6 @@ pub fn classify(
     }
 }
 
-/// Whether `text` holds the session id as a value, not inside a path (the
-/// client puts the id in its own paths: transcripts, tool results,
-/// scratch folders).
 fn names_id(text: &str, id: &str) -> bool {
     text.match_indices(id).any(|(i, _)| {
         let before = text[..i].chars().next_back();
@@ -559,7 +501,6 @@ fn names_id(text: &str, id: &str) -> bool {
     })
 }
 
-/// Bytes by use.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct Totals {
     pub read: usize,
@@ -583,10 +524,6 @@ impl Totals {
     }
 }
 
-// ---------------------------------------------------------------------------
-// One session
-
-/// A session's x-ray.
 #[derive(Debug, Clone, Serialize)]
 pub struct Xray {
     pub session: String,
@@ -596,28 +533,20 @@ pub struct Xray {
     pub totals: Totals,
     pub searches: Vec<Search>,
     pub claims: Vec<Claim>,
-    /// The session's chip and how it came; left out of the JSON when
-    /// there is none. [`analyse`] reads transcripts only and leaves it
-    /// empty; [`of`] fills it from the hook log, the index and the chip
-    /// state.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chip: Option<crate::chips::SessionChip>,
 }
 
-/// What [`analyse`] reads for one session.
 pub struct Inputs<'a> {
     pub id: &'a str,
     pub tool: &'a str,
     pub transcript: &'a Path,
     pub turns: &'a [StoredTurn],
-    /// Its sub-agents' turns, each with the sub-agent's id.
     pub subs: &'a [(String, Vec<StoredTurn>)],
     pub record: Option<&'a Session>,
-    /// The workspace and its notes, when there is one.
     pub notes: Option<(&'a Workspace, &'a Notes, &'a Resolver<'a>)>,
 }
 
-/// The x-ray of one session from what it was given.
 pub fn analyse(inp: &Inputs<'_>) -> Xray {
     let dir = inp
         .notes
@@ -655,9 +584,6 @@ pub fn analyse(inp: &Inputs<'_>) -> Xray {
     }
 }
 
-/// The x-ray of session `id` from the index (and the workspace's notes,
-/// with `ws`), with the session's chip from `home`'s hook log and chip
-/// state.
 pub fn of(home: &Path, ws: Option<&Workspace>, index: &Index, id: &str) -> Result<Xray> {
     let (tool, transcript) = index
         .source(id)?
@@ -700,10 +626,6 @@ pub fn of(home: &Path, ws: Option<&Workspace>, index: &Index, id: &str) -> Resul
     Ok(x)
 }
 
-// ---------------------------------------------------------------------------
-// The fleet
-
-/// One note's use across the fleet's sessions.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct NoteUse {
     pub note: PathBuf,
@@ -713,11 +635,9 @@ pub struct NoteUse {
     pub read: u32,
     pub cited: u32,
     pub ignored: u32,
-    /// The bytes its part takes in a block (the most seen).
     pub bytes: usize,
 }
 
-/// A tune tip.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Tip {
     pub note: PathBuf,
@@ -725,27 +645,21 @@ pub struct Tip {
     pub kind: PartKind,
     pub ignored: u32,
     pub sessions: u32,
-    /// The bytes it would free from every start block.
     pub frees: usize,
-    /// `unrequire` when `cyber xray unrequire` would act on it; `None`
-    /// for information only.
     pub action: Option<String>,
     pub text: String,
 }
 
-/// The claims line.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct ClaimStats {
     pub claims: u32,
     pub verified: u32,
     pub unverified: u32,
     pub unclear: u32,
-    /// The kind most often unverified, and how often.
     pub usual: Option<(String, u32)>,
 }
 
 impl ClaimStats {
-    /// `61 claims, 7 unverified · "deployed" is the usual one (5)`.
     pub fn line(&self) -> String {
         let mut s = format!(
             "{} claim{}, {} unverified",
@@ -765,24 +679,18 @@ impl ClaimStats {
     }
 }
 
-/// The fleet's use of its context over a window.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Fleet {
     pub days: u32,
-    /// Top-level sessions in the window.
     pub sessions: u32,
-    /// Of them, with a recorded block.
     pub recorded: u32,
-    /// Every recorded block's bytes, summed.
     pub block_bytes: usize,
-    /// Of those, the bytes of parts nobody opened or cited.
     pub ignored_bytes: usize,
     pub notes: Vec<NoteUse>,
     pub tips: Vec<Tip>,
     pub claims: ClaimStats,
 }
 
-/// The fleet stats over the `days` before `now`, from the rollup.
 pub fn fleet(
     ws: Option<&Workspace>,
     rollup: &Rollup,
@@ -806,9 +714,6 @@ pub fn fleet(
         let t = Totals::of(&parts);
         out.block_bytes += t.total;
         out.ignored_bytes += t.ignored;
-        // A note is counted once per session, however many of its blocks
-        // (the start block, then prompt blocks) carried it: its strongest
-        // use and kind.
         let mut here: BTreeMap<PathBuf, (&Part, Use, PartKind, usize)> = BTreeMap::new();
         for p in &parts {
             let Some(note) = p.note.clone() else { continue };
@@ -836,7 +741,6 @@ pub fn fleet(
                 label: p.label.clone(),
                 ..NoteUse::default()
             });
-            // Required wins over relevant when a note was both.
             u.kind = Some(u.kind.map_or(kind, |k| k.min(kind)));
             u.sessions += 1;
             match used {
@@ -911,7 +815,6 @@ pub fn fleet(
             _ => {}
         }
     }
-    // Actions first, then the note ignored in the largest share of sessions.
     out.tips.sort_by(|a, b| {
         b.action
             .is_some()
@@ -927,20 +830,16 @@ pub fn fleet(
 }
 
 impl Fleet {
-    /// The average recorded block's bytes; `None` without one.
     pub fn avg_block(&self) -> Option<usize> {
         (self.recorded > 0).then(|| self.block_bytes / self.recorded as usize)
     }
 
-    /// The share of the recorded blocks' bytes nobody opened or cited, in
-    /// percent; `None` without one.
     pub fn ignored_percent(&self) -> Option<u32> {
         (self.block_bytes > 0)
             .then(|| (self.ignored_bytes as f64 * 100.0 / self.block_bytes as f64).round() as u32)
     }
 }
 
-/// `38 B`, `1.3 KB`.
 pub fn human_bytes(n: usize) -> String {
     if n < 1000 {
         format!("{n} B")
@@ -949,8 +848,6 @@ pub fn human_bytes(n: usize) -> String {
     }
 }
 
-/// The tune tip's words: the signal first; the
-/// bytes only when they are at least 1 KB.
 pub fn tune_text(label: &str, ignored: u32, sessions: u32, bytes: usize) -> String {
     let freed = if bytes >= 1024 {
         format!(", {} of every block", human_bytes(bytes))
@@ -962,11 +859,6 @@ pub fn tune_text(label: &str, ignored: u32, sessions: u32, bytes: usize) -> Stri
     )
 }
 
-// ---------------------------------------------------------------------------
-// `cyber xray unrequire`
-
-/// The `required_notes` change that drops `note`: the line before and
-/// after, and the whole new file text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unrequire {
     pub before: String,
@@ -974,8 +866,6 @@ pub struct Unrequire {
     pub text: String,
 }
 
-/// Plans dropping `note` from `required_notes` in `cyber_toml` (its text):
-/// the one `required_notes = [...]` line is rewritten, nothing else.
 pub fn unrequire(cyber_toml: &str, note: &Path) -> std::result::Result<Unrequire, String> {
     let note = normalise(note);
     let mut found = None;
@@ -1033,8 +923,6 @@ pub fn unrequire(cyber_toml: &str, note: &Path) -> std::result::Result<Unrequire
     })
 }
 
-/// `cyber xray unrequire <note> --yes`: writes the change [`unrequire`]
-/// plans to `.cyber/cyber.toml`, atomically.
 pub fn unrequire_write(ws: &Workspace, note: &Path) -> Result<Unrequire> {
     let path = ws.cyber_dir().join("cyber.toml");
     let text = std::fs::read_to_string(&path)?;

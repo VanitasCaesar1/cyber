@@ -1,8 +1,3 @@
-//! One pending tool call against the compiled rules: the self-protection
-//! rules, the built-in kinds (read with Part A's own code), a repository
-//! cloned in the last day, and the `match` and `path` rules. Then the
-//! answer in each agent's hook format.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -19,36 +14,23 @@ use crate::names;
 use crate::scope::{RepoKey, StoredScope};
 use crate::xray::shell;
 
-/// A pending tool call, from any agent's hook payload.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Call {
-    /// The tool's name as the agent gives it (`Bash`, `run_shell_command`).
     pub tool: String,
-    /// The tool's input.
     pub input: Value,
-    /// The session's working folder.
     pub cwd: Option<PathBuf>,
     pub session: Option<String>,
-    /// Nobody can be asked: a mode that skips approvals.
     pub headless: bool,
     pub roots: Vec<PathBuf>,
     pub repo: Option<Option<(PathBuf, RepoKey)>>,
 }
 
-/// Reads a hook payload. Claude Code, Codex, Gemini CLI and the plugins
-/// all send `tool_name`, `tool_input` and `cwd`; Claude Code's
-/// `permission_mode` says whether anyone can be asked, dsh says
-/// `headless`. Codex, Cursor, Gemini CLI and OpenCode cannot ask from
-/// their pre-tool hook, so nobody can be asked there.
 pub fn parse_call(agent: &str, payload: &Value) -> Option<Call> {
     let tool = payload.get("tool_name")?.as_str()?.to_owned();
     let input = match payload.get("tool_input").cloned().unwrap_or(Value::Null) {
-        // Some agents send the input as a JSON string.
         Value::String(s) => serde_json::from_str(&s).unwrap_or(Value::String(s)),
         v => v,
     };
-    // Cursor has no top-level `cwd`: a shell call names its folder in its
-    // input, and every payload lists the workspace's roots.
     let root = payload
         .get("workspace_roots")
         .and_then(Value::as_array)
@@ -69,8 +51,6 @@ pub fn parse_call(agent: &str, payload: &Value) -> Option<Call> {
             payload.get("permission_mode").and_then(Value::as_str),
             Some("bypassPermissions" | "dontAsk")
         ),
-        // Codex refuses an `ask` answer, cursor-agent ignores one, Gemini
-        // CLI's BeforeTool has none and the OpenCode plugin only throws.
         "codex" | "cursor" | "gemini" | "opencode" => true,
         _ => payload
             .get("headless")
@@ -99,35 +79,24 @@ pub fn parse_call(agent: &str, payload: &Value) -> Option<Call> {
     })
 }
 
-/// One rule that matched.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Hit {
-    /// The rule, as people see it.
     pub rule: String,
     pub kind: Option<String>,
-    /// The action in force, after the measuring gate.
     pub action: Action,
     pub configured: Action,
-    /// Why, in cyber's voice; quotes only filtered hosts and paths.
     pub reason: String,
-    /// A self-protection rule: it blocks in every release.
     pub self_protection: bool,
 }
 
-/// What the guard answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Decision {
-    /// `None` when nothing matched.
     pub action: Option<Action>,
-    /// The strictest configured action among the hits.
     pub configured: Option<Action>,
     pub message: String,
     pub hits: Vec<Hit>,
 }
 
-/// The action that takes effect for one in force: `ask` where nobody can
-/// be asked becomes `block` (`docs/designs/guard.md`, When nobody can be
-/// asked).
 pub fn effective(action: Action, headless: bool) -> Action {
     match action {
         Action::Ask if headless => Action::Block,
@@ -135,8 +104,6 @@ pub fn effective(action: Action, headless: bool) -> Action {
     }
 }
 
-/// The decision for a call's hits: a self-protection hit blocks; any other
-/// takes [`effective`] of the strictest configured action.
 pub fn decide(hits: Vec<Hit>, headless: bool) -> Decision {
     if hits.is_empty() {
         return Decision {
@@ -191,26 +158,16 @@ pub fn decide(hits: Vec<Hit>, headless: bool) -> Decision {
     }
 }
 
-/// The hook's answer for `agent`: what to print on stdout. Nothing when
-/// no rule matched, so the agent's own approval flow goes on unchanged.
 pub fn respond(agent: &str, decision: &Decision) -> String {
     let Some(action) = decision.action else {
         return match agent {
             "dsh" | "opencode" => json!({"decision": "none"}).to_string(),
-            // An empty object: no permission, so Cursor's own approval
-            // goes on as if no hook ran. (No output at all counts as a
-            // failed hook in Cursor's log.)
             "cursor" => "{}".to_owned(),
             _ => String::new(),
         };
     };
     let m = &decision.message;
     let v = match (agent, action) {
-        // Codex reads Claude Code's shape (codex-rs/hooks/src/engine/
-        // output_parser.rs, 0.170.0): `additionalContext` reaches the
-        // model, `systemMessage` the person, `deny` refuses. It has no
-        // `ask`; `parse_call` makes every Codex call headless, so a
-        // question has become a refusal by the time it gets here.
         ("claude-code" | "codex", Action::Warn) => json!({
             "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": m},
             "systemMessage": m,
@@ -221,15 +178,8 @@ pub fn respond(agent: &str, decision: &Decision) -> String {
         ("claude-code", Action::Block) | ("codex", Action::Ask | Action::Block) => json!({
             "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": m},
         }),
-        // cursor-agent's preToolUse (2026.11.19): `additional_context`
-        // without a `permission` reaches the model and lets the call go
-        // on through Cursor's own approval; only `deny` refuses, with
-        // `user_message` as the reason. It ignores `ask`; `parse_call`
-        // makes every Cursor call headless.
         ("cursor", Action::Warn) => json!({"additional_context": m}),
         ("cursor", _) => json!({"permission": "deny", "user_message": m, "agent_message": m}),
-        // Gemini CLI's BeforeTool has no question and no context for the
-        // model: a warning reaches the person, a refusal the agent.
         ("gemini", Action::Warn) => json!({"systemMessage": m}),
         ("gemini", _) => json!({"decision": "deny", "reason": m}),
         (_, Action::Warn) => json!({"decision": "warn", "reason": m}),
@@ -240,7 +190,6 @@ pub fn respond(agent: &str, decision: &Decision) -> String {
     v.to_string()
 }
 
-/// The agents `cyber guard check --agent` answers for.
 pub const AGENTS: [&str; 6] = [
     "claude-code",
     "codex",
@@ -250,9 +199,6 @@ pub const AGENTS: [&str; 6] = [
     "opencode",
 ];
 
-/// The agent a payload really came from. cursor-agent also runs the
-/// hooks in `~/.claude/settings.json`, so Claude Code's guard entry gets
-/// Cursor's calls too; they carry `cursor_version`.
 pub fn payload_agent<'a>(agent: &'a str, payload: &Value) -> &'a str {
     if agent == "claude-code" && payload.get("cursor_version").is_some() {
         "cursor"
@@ -261,7 +207,6 @@ pub fn payload_agent<'a>(agent: &'a str, payload: &Value) -> &'a str {
     }
 }
 
-/// Every rule that matches `call`.
 pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
     let in_ws = call
         .cwd
@@ -286,7 +231,6 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
     let files = kinds::file_call(&call.tool, &input);
     let mut hits = self_protection(compiled, call, script.as_deref(), files.as_ref());
 
-    // The built-in kinds, as Part A reads them from a transcript.
     let turn = StoredTurn {
         ordinal: 0,
         role: "tool".into(),
@@ -325,7 +269,6 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
         _ => Vec::new(),
     };
 
-    // `match` rules over a shell call, `path` rules over a file call.
     for rule in compiled.in_force.rules.iter().filter(active) {
         let matched = match (&rule.pattern, &rule.path) {
             _ if rule.command.is_some() => command_fires(rule, &programs),
@@ -401,8 +344,6 @@ fn one_line(text: &str) -> String {
     t.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The hit for a built-in kind: its action from the strictest active rule
-/// that names it, else its default.
 fn kind_hit(compiled: &Compiled, in_ws: bool, kind: &str, detail: &str, text: &str) -> Hit {
     let named = || {
         compiled
@@ -432,7 +373,6 @@ fn kind_hit(compiled: &Compiled, in_ws: bool, kind: &str, detail: &str, text: &s
             "this runs the code of a repository cloned recently ({shown}): its install and build scripts run with the person's access. An OS sandbox is the safer place for an unfamiliar repository."
         ),
         "credential-read" => match text.split_once(" -s ") {
-            // `security find-generic-password -s <service> -w`.
             Some((_, service)) => {
                 let service = kinds::shown(service.trim());
                 format!(
@@ -460,9 +400,6 @@ fn kind_hit(compiled: &Compiled, in_ws: bool, kind: &str, detail: &str, text: &s
     }
 }
 
-/// Whether an allow entry active for the call silences a kind: every URL
-/// of a `remote-script` on an allowed host, a `fresh-clone-exec` origin
-/// that is allowed.
 fn allowed(compiled: &Compiled, in_ws: bool, kind: &str, text: &str, detail: &str) -> bool {
     let entries = |what: &'static str| {
         compiled
@@ -484,8 +421,6 @@ fn allowed(compiled: &Compiled, in_ws: bool, kind: &str, text: &str, detail: &st
                     .all(|u| entries("host").any(|h| u.starts_with(h)))
         }
         "fresh-clone-exec" => entries("origin").any(|o| detail.starts_with(o)),
-        // A keychain item by its service, a file by a glob over its path
-        // (`~/.npmrc`, `~/.config/gcloud/*`).
         "credential-read" => match text.split_once(" -s ") {
             Some((_, service)) => entries("keychain").any(|k| k == service.trim()),
             None => {
@@ -505,9 +440,6 @@ fn url_re() -> &'static regex::Regex {
     &URL
 }
 
-/// A repository's code run in a folder whose git repository was cloned in
-/// the last day, outside the workspace: the coding-assignment case across
-/// calls, read from the disk. Returns the clone's origin.
 fn fresh_clone_run(compiled: &Compiled, in_ws: bool, script: &str, cwd: &Path) -> Option<String> {
     let home_moved = kinds::moves_home(script);
     let mut dir = Some(cwd.to_path_buf());
@@ -524,7 +456,6 @@ fn fresh_clone_run(compiled: &Compiled, in_ws: bool, script: &str, cwd: &Path) -
         let Some(named) = kinds::executes_repo_code(&program, &args) else {
             continue;
         };
-        // The script it runs, when it names one (`./tool.sh`, `sh x.sh`).
         let program_word = c.words.iter().find(|w| !w.contains('='));
         let script_file = program_word
             .filter(|w| w.ends_with(".sh") || w.starts_with("./"))
@@ -557,17 +488,12 @@ fn fresh_clone_run(compiled: &Compiled, in_ws: bool, script: &str, cwd: &Path) -
         if !fresh {
             continue;
         }
-        // Only a repository downloaded from another machine counts: a
-        // folder an agent made with `git init`, or a clone of a local path,
-        // is the agent's own work, not someone else's code.
         let Some(origin) = std::fs::read_to_string(git.join("config"))
             .ok()
             .and_then(|text| origin_url(&text))
         else {
             continue;
         };
-        // A script written after the clone came from the agent, not from
-        // the repository.
         if let Some(f) = script_file
             .as_deref()
             .and_then(|f| resolve(dir.as_deref(), f, home_moved))
@@ -600,10 +526,6 @@ fn fresh_clone_run(compiled: &Compiled, in_ws: bool, script: &str, cwd: &Path) -
     None
 }
 
-/// The `url` of `[remote "origin"]` in a git config, as `host/path`: the
-/// shared reader's value ([`crate::scope::origin_url`]) when it is a remote
-/// source, with the scheme, user and `.git` stripped, so allow entries
-/// match as they always did.
 fn origin_url(config: &str) -> Option<String> {
     let url = crate::scope::origin_url(config)?;
     if !kinds::remote_source(&url) {
@@ -621,7 +543,6 @@ fn origin_url(config: &str) -> Option<String> {
     Some(u.trim_end_matches('/').trim_end_matches(".git").to_owned())
 }
 
-/// `~` and `$HOME` written as the home folder.
 fn expand_home(path: &str) -> String {
     let home = std::env::var("HOME").unwrap_or_default();
     if path == "~" {
@@ -638,10 +559,6 @@ fn expand_home(path: &str) -> String {
     path.to_owned()
 }
 
-/// `word` as a real absolute path, from the folder `cwd`: `~` and
-/// `$HOME` are the person's home unless the script moves `HOME`; any other
-/// variable (`$CYBER_HOME` too: its value in the agent's shell is not
-/// known here) or an unknown folder gives `None`.
 fn resolve(cwd: Option<&Path>, word: &str, home_moved: bool) -> Option<PathBuf> {
     let word = word.trim_matches(|c| c == '"' || c == '\'');
     if word.starts_with('/')
@@ -662,14 +579,6 @@ fn resolve(cwd: Option<&Path>, word: &str, home_moved: bool) -> Option<PathBuf> 
     Some(kinds::real_path(&cwd?.join(word)))
 }
 
-/// The places only the person may write, in this install's real
-/// homes: `$CYBER_HOME/guard/`, `$CYBER_HOME/accepted/`,
-/// `$CYBER_HOME/chips-undo/`, `$CYBER_HOME/skills-undo/`,
-/// `$CYBER_HOME/logs/person-*.jsonl` and
-/// `$CYBER_HOME/config.toml` (the hook's own `$CYBER_HOME`, and
-/// `~/.cyber` and `~/.cyber`, whichever is the home). The chips folder
-/// itself is not here: an agent may draft a chip in place
-/// (`docs/designs/chips.md`, "Known limit").
 fn protected(home: &Path, path: &Path) -> Option<&'static str> {
     let homes = [
         kinds::real_path(home),
@@ -709,15 +618,6 @@ fn protected(home: &Path, path: &Path) -> Option<&'static str> {
     None
 }
 
-/// Whether `c` runs under a home variable that names the other real home:
-/// `~/.cyber` or `~/.cyber`, when that folder is not `current`, this
-/// install's home. Setting one up would move an install; a scratch home
-/// moves nothing, because the rule reads only those two folders. The
-/// variable counts when it is set before the program, an `env` argument, or
-/// an earlier `export` in the same command line. A value that resolves is
-/// compared as a folder; one that can't be resolved (`$X/.cyber`) counts
-/// only if its text, or the text an earlier assignment in `script` gave
-/// the variables it names, has `.cyber` or `.cyber` as a path component.
 pub(super) fn names_another_home(
     current: &Path,
     c: &shell::Simple,
@@ -741,9 +641,6 @@ pub(super) fn names_another_home(
         })
 }
 
-/// Whether `value`, a path the shell would expand, has `.cyber` or `.cyber`
-/// as a component, in its own text or in what `script` assigns to a
-/// variable it names (`X=~/.cyber; … $X`).
 fn names_a_home_dir(value: &str, script: &str) -> bool {
     static VARS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
@@ -773,11 +670,6 @@ fn names_a_home_dir(value: &str, script: &str) -> bool {
     })
 }
 
-/// The self-protection rules (`docs/designs/guard.md`, Self-protection):
-/// an agent's call to the commands only the person may run, and an
-/// agent's write under `$CYBER_HOME/guard/`, `accepted/`, `chips-undo/`,
-/// `skills-undo/` or `lessons/`, or to `groups.json`, `config.toml` or
-/// `logs/person-*.jsonl`.
 fn self_protection(
     compiled: &Compiled,
     call: &Call,
@@ -898,8 +790,6 @@ fn self_protection(
         .collect()
 }
 
-/// Logs a call a rule matched: `$CYBER_HOME/guard/log.jsonl`, the
-/// command after redaction.
 pub fn log(home: &Path, agent: &str, call: &Call, decision: &Decision) {
     let Some(action) = decision.action else {
         return;
@@ -924,22 +814,16 @@ pub fn log(home: &Path, agent: &str, call: &Call, decision: &Decision) {
     let _ = super::append(&super::log_path(home), format!("{line}\n").as_bytes());
 }
 
-/// What `cyber guard test` counts for one rule.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct TestCount {
     pub rule: String,
-    /// Calls it would warn on, ask about and block at its written action.
     pub warn: usize,
     pub ask: usize,
     pub block: usize,
-    /// Up to three of the calls, redacted and cut short.
     pub examples: Vec<String>,
-    /// The same reason repeated, most first (at most five): one keychain
-    /// item read 151 times is one line, not 151.
     pub repeats: Vec<Repeat>,
 }
 
-/// One reason a rule gave, and how many calls gave it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Repeat {
     pub reason: String,
@@ -1036,11 +920,6 @@ fn replay(
     Ok(calls)
 }
 
-/// Runs the compiled rules over the indexed calls of the last `days` days,
-/// without acting: per rule, how many calls it would have flagged. Each
-/// call runs in its session's stored folder, and the workspace layer
-/// applies to the sessions the workspace served. Returns the counts and
-/// how many calls were read.
 pub fn test_history(
     home: &Path,
     compiled: &Compiled,

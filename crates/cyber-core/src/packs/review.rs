@@ -1,6 +1,3 @@
-//! The pack review: one fresh-context model call that reads a pack and
-//! returns `confirm` or `reject`.
-
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
@@ -20,33 +17,25 @@ use crate::records::{decode, Verdict};
 use crate::runners::Role;
 use crate::util::{hex, sha256, write_new};
 
-/// The system prompt of every pack review: cyber's own, built in.
 pub const PACK_REVIEWER: &str = include_str!("../../personas/pack-reviewer.md");
 
-/// Bytes of files under `tests/` that the message holds in full.
 const TESTS_BUDGET: usize = 64 * 1024;
 
-/// Bytes of an update's diff that the message holds.
 const DIFF_BUDGET: usize = 65_536;
 
-/// The reviewer's name in a record.
 const REVIEWER: &str = "pack-reviewer";
 
-/// The last line of the message, which the persona's `## Reply` repeats.
 const REPLY_LINE: &str = r#"Reply with only {"verdict": "confirm"|"reject", "notes": "<one paragraph>", "findings": ["<one line per problem>"]}."#;
 
-/// The hex SHA-256 of [`PACK_REVIEWER`]. The registry pins it.
 pub fn persona_hash() -> String {
     hex(&sha256(PACK_REVIEWER.as_bytes()))
 }
 
-/// A pack review record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackReview {
     pub id: String,
     pub pack: String,
     pub version: String,
-    /// The source as the user gave it.
     pub source: String,
     pub commit: Option<String>,
     pub repo_id: Option<u64>,
@@ -63,8 +52,6 @@ pub struct PackReview {
 }
 
 impl PackReview {
-    /// Writes the record to `path`, `protocol` first, and never replaces a
-    /// file that exists.
     pub fn save_new(&self, path: &Path) -> Result<()> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|e| Error::io_at(parent, e))?;
@@ -72,30 +59,23 @@ impl PackReview {
         write_new(path, &crate::records::encode_shared(self)?)
     }
 
-    /// Reads a record, refusing a missing or different `protocol`.
     pub fn load(path: &Path) -> Result<PackReview> {
         decode(&fs::read(path).map_err(|e| Error::io_at(path, e))?)
     }
 }
 
-/// What one review reads.
 pub struct ReviewRequest<'a> {
     pub files: &'a PackFiles,
     pub validation: &'a Validation,
-    /// The source as the user gave it.
     pub source: &'a str,
     pub commit: Option<&'a str>,
     pub repo_id: Option<u64>,
     pub update: Option<&'a UpdateContext>,
 }
 
-/// What an update adds to the message.
 pub struct UpdateContext {
-    /// The update plan's lines.
     pub plan: Vec<String>,
-    /// The pass changes' lines.
     pub pass_changes: Vec<String>,
-    /// The unified diff.
     pub diff: String,
 }
 
@@ -112,7 +92,6 @@ struct OmittedLine<'a> {
     omitted: bool,
 }
 
-/// `text` cut to at most `max` bytes at a character boundary.
 fn cut(text: &str, max: usize) -> &str {
     let mut end = max.min(text.len());
     while !text.is_char_boundary(end) {
@@ -121,10 +100,6 @@ fn cut(text: &str, max: usize) -> &str {
     &text[..end]
 }
 
-/// The message on the reviewer's stdin. Every value written outside the
-/// UNTRUSTED blocks is escaped, so no value (a source from a registry or a
-/// directory name, a note pattern, a warning) can start a line of its own
-/// and pass for cyber's text; inside the blocks files are JSON strings.
 pub fn message(request: &ReviewRequest) -> String {
     let (name, version) = request
         .validation
@@ -225,9 +200,6 @@ fn to_json<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).expect("a string-only struct serialises")
 }
 
-/// Runs the review on the runner of the `review` role
-/// (`docs/designs/runners.md`). The model runs in its own
-/// `<cyber_home>/model-runs/<ulid>/`, removed afterwards, on error too.
 pub fn review(cfg: &Config, request: &ReviewRequest) -> Result<PackReview> {
     let Some(manifest) = &request.validation.manifest else {
         return Err(Error::Pack("the pack has no valid pack.toml".to_owned()));
@@ -395,7 +367,6 @@ mod tests {
             "{\"path\":\"tests/b/transcripts/two.jsonl\",\"bytes\":40000,\"omitted\":true}\n"
         ));
         assert!(text.contains("{\"path\":\"tests/c/case.toml\",\"bytes\":4,\"omitted\":true}\n"));
-        // Files outside tests/ stay in full and come first.
         assert!(text.find("pack.toml").unwrap() < text.find("tests/a").unwrap());
     }
 
@@ -424,8 +395,6 @@ mod tests {
             "{}",
             &block[block.len() - 60..]
         );
-        // The cut falls on a character boundary: 21 bytes of headers, then
-        // whole two-byte characters.
         let body = block
             .strip_prefix("<<<UNTRUSTED diff>>>\n")
             .unwrap()
@@ -459,7 +428,6 @@ mod tests {
         assert_eq!(hash, hex(&sha256(PACK_REVIEWER.as_bytes())));
     }
 
-    /// An argv that prints `{"result": <reply>}`, as `model.rs` reads it.
     fn stub(reply: &str) -> Vec<String> {
         let json = serde_json::to_string(&serde_json::json!({ "result": reply })).unwrap();
         let body = format!(
@@ -480,7 +448,6 @@ mod tests {
         (home, result)
     }
 
-    /// A configuration in `home` whose reviewer is `command`.
     fn stub_config(home: &Path, command: &[String]) -> Config {
         let mut cfg: Config = toml::from_str("").unwrap();
         cfg.home = home.to_path_buf();

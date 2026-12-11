@@ -1,7 +1,3 @@
-//! Finding lesson candidates in the index, without a model: a person's corrections right after an agent action, and
-//! failures that repeat across sessions. Candidates cluster by key terms
-//! (corrections) or by a normalised error signature (failures).
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::LazyLock;
 
@@ -17,53 +13,36 @@ use crate::session_meta::{self, TurnKind};
 
 use super::{Evidence, Kind};
 
-/// The longest person's turn that can be a correction, in characters.
 pub const MAX_PERSON_CHARS: usize = 400;
-/// The longest quote or agent action kept, in characters.
 pub const QUOTE_CHARS: usize = 160;
-/// How many evidence items a cluster keeps.
 pub const KEEP_EVIDENCE: usize = 6;
-/// How many earlier turns are read to find the agent action.
 const LOOK_BACK: u32 = 12;
-/// A failure qualifies at this many sessions in one local day…
 pub const FAILURE_DAY: usize = 3;
-/// …or this many in the window.
 pub const FAILURE_WINDOW: usize = 4;
 
-/// One correction: its evidence and its key terms.
 pub type Item = (Evidence, Vec<String>);
 
-/// A cluster of evidence: one candidate lesson.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cluster {
     pub kind: Kind,
-    /// Its 4 most frequent terms, sorted and joined by spaces (a
-    /// correction), or its signature (a failure).
     pub key: String,
-    /// Every key term of its evidence (corrections only).
     pub terms: BTreeSet<String>,
-    /// Newest first, at most [`KEEP_EVIDENCE`].
     pub evidence: Vec<Evidence>,
     pub sessions: BTreeSet<String>,
     pub profiles: BTreeSet<String>,
     pub first: OffsetDateTime,
     pub last: OffsetDateTime,
-    /// The most sessions on one local day.
     pub most_in_a_day: usize,
-    /// The rule this cluster's group reverses, when it does.
     pub reverses: Option<String>,
 }
 
-/// What a detection read and found.
 #[derive(Debug, Clone, Default)]
 pub struct Found {
-    /// Top-level sessions a person started, with a turn in the window.
     pub sessions: usize,
     pub corrections: Vec<Cluster>,
     pub failures: Vec<Cluster>,
 }
 
-/// The sessions the pass reads: top-level, started by a person.
 fn people_sessions(
     rollup: &Rollup,
     since: OffsetDateTime,
@@ -78,8 +57,6 @@ fn people_sessions(
         .collect())
 }
 
-/// Finds corrections and repeated failures since `since`; `offset` is the
-/// local offset that days are counted in.
 pub fn find(
     index: &Index,
     rollup: &Rollup,
@@ -94,13 +71,10 @@ pub fn find(
     })
 }
 
-/// How many person-started top-level sessions the rollup has since
-/// `since`. The same number [`corrections`] returns, without scanning turns.
 pub fn session_count(rollup: &Rollup, since: OffsetDateTime) -> Result<usize> {
     Ok(people_sessions(rollup, since)?.len())
 }
 
-/// The repeated failures since `since`, clustered by day in `offset`.
 pub fn failures(
     index: &Index,
     rollup: &Rollup,
@@ -130,9 +104,6 @@ pub fn failures(
     Ok(cluster_failures(failures, offset))
 }
 
-/// The person's corrections since `since`, one per turn, each with its key
-/// terms, and how many person-started top-level sessions have a turn in
-/// that time. Replayed and copied turns are left out.
 pub fn corrections(
     index: &Index,
     rollup: &Rollup,
@@ -149,7 +120,6 @@ pub fn corrections(
         if replayed.contains(&(turn.session.as_str(), turn.ts.as_str())) {
             continue;
         }
-        // Cheap tests first: most user turns are not corrections.
         if !person_text(&turn.text).is_some_and(|t| is_correction(&t)) {
             continue;
         }
@@ -169,10 +139,6 @@ pub fn corrections(
     Ok((people.len(), corrections))
 }
 
-/// The person-typed sessions since `since`: top-level sessions a person
-/// started with at least one turn the person typed (not injected, relayed
-/// or replayed), each with the time of its first such turn. The
-/// denominator of `cyber stats repeats`.
 pub fn person_sessions(
     index: &Index,
     rollup: &Rollup,
@@ -200,18 +166,10 @@ pub fn person_sessions(
     Ok(out)
 }
 
-/// How many of a session's user turns sharing one timestamp mark a
-/// replayed transcript.
 pub const REPLAY_TURNS: usize = 3;
 
-/// The (session, timestamp) pairs at which [`REPLAY_TURNS`] or more user
-/// turns of one session share one timestamp: a transcript replayed into the
-/// session (a fork, an import, a resumed copy), whose turns the person did
-/// not type there.
 pub fn replayed_turns(turns: &[SessionTurn]) -> BTreeSet<(&str, &str)> {
     let mut counts: BTreeMap<(&str, &str), usize> = BTreeMap::new();
-    // A turn whose time did not parse is never a replay: an adapter
-    // without per-turn times would otherwise lose every correction.
     for t in turns
         .iter()
         .filter(|t| !t.ts.is_empty() && !t.ts.starts_with("1970-"))
@@ -227,9 +185,6 @@ pub fn replayed_turns(turns: &[SessionTurn]) -> BTreeSet<(&str, &str)> {
         .collect()
 }
 
-/// Whether `b` is a copy of correction `a`: the same quote, in another
-/// session, within a minute of it. A transcript copied into a new session
-/// keeps its turns' times.
 pub fn same_correction_copied(a: &Evidence, b: &Evidence) -> bool {
     a.session != b.session
         && root_of(&a.session) != root_of(&b.session)
@@ -237,26 +192,16 @@ pub fn same_correction_copied(a: &Evidence, b: &Evidence) -> bool {
         && (a.at - b.at).abs() <= time::Duration::minutes(1)
 }
 
-/// A correction the person gave: what the lessons pass and incidents
-/// both read from one turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Correction {
-    /// The person's words, one line, at most [`QUOTE_CHARS`].
     pub quote: String,
-    /// Its key terms.
     pub terms: Vec<String>,
-    /// The agent action it answers, as [`agent_action`] says it.
     pub action: String,
-    /// The turn of that action, when it is a turn (not a T3 Code quote).
     pub action_ordinal: Option<u32>,
 }
 
-/// How many earlier turns [`correction_at`] needs, nearest first.
 pub const CORRECTION_LOOK_BACK: u32 = LOOK_BACK;
 
-/// The correction in `turn`, a person's turn, given the turns before it
-/// (nearest first, at most [`CORRECTION_LOOK_BACK`]): `None` when it is not
-/// one.
 pub fn correction_at(turn: &SessionTurn, before: &[SessionTurn]) -> Option<Correction> {
     let text = person_text(&turn.text)?;
     if !is_correction(&text) {
@@ -305,10 +250,6 @@ fn evidence(
     }
 }
 
-// ---------------------------------------------------------------------------
-// A person's turn
-
-/// Prefixes of text an agent or client relays in the person's place.
 const RELAYED: &[&str] = &[
     "Delegated task node:",
     "Stop hook feedback",
@@ -318,26 +259,18 @@ const RELAYED: &[&str] = &[
 ];
 
 static ROLE_LABEL: LazyLock<Regex> = LazyLock::new(|| {
-    // An agent passing words on: a role label and a colon at the start
-    // ("Advisor: …", "Owner correction: …"). Roles, not names.
     Regex::new(
         r"^\W{0,3}(?:(?i:advisor|orchestrator|reviewer|builder|planner|supervisor|coordinator|lead|manager|parent[ -]agent|sub-?agent|agent|assistant)|[A-Z][\w'-]*(?: [A-Z][\w'-]*)? (?i:correction|feedback|review|note|says))\W{0,2}:",
     )
     .expect("valid regex")
 });
 
-/// Whether a person's turn is text an agent or client relays in the
-/// person's place (a delegated task's report, a hook's feedback, a role's
-/// words passed on by an orchestrating agent).
 pub fn relayed(text: &str) -> bool {
     let text = text.trim_start();
     RELAYED.iter().any(|p| text.starts_with(p)) || ROLE_LABEL.is_match(text)
 }
 
 static THIRD_PERSON: LazyLock<Regex> = LazyLock::new(|| {
-    // A person named in the third person: an agent's words about them.
-    // Generic roles, and any `the <noun>` that reports what someone said,
-    // not one project's titles.
     Regex::new(r"(?i)\bthe (user|human|person|parent)\b|\bthe [a-z]+ (said|says|asked|asks|wants|told|decided|prefers|approved|confirmed)\b").expect("valid regex")
 });
 
@@ -345,7 +278,6 @@ static CITATION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\[Assistant quote\]\(t3-citation://[^)?]*\?([^)\s]*)\)").expect("valid regex")
 });
 
-/// `%XX` and `+` decoded.
 fn url_decode(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -367,8 +299,6 @@ fn url_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// A T3 Code quote of the agent's words (`[Assistant quote](t3-citation://…?text=…&comment=…)`):
-/// the person's comment on it, in place of the link, and the quoted text.
 pub fn t3_quote(raw: &str) -> Option<(String, String)> {
     let c = CITATION.captures(raw)?;
     let mut quoted = String::new();
@@ -388,9 +318,6 @@ pub fn t3_quote(raw: &str) -> Option<(String, String)> {
     Some((person, quoted))
 }
 
-/// The person's own words in a `user` turn's text, or `None` when the
-/// turn is injected, relayed or too long to be a correction. A T3 Code
-/// quote of the agent's words counts as the person's comment on it.
 pub fn person_text(raw: &str) -> Option<String> {
     if session_meta::classify("user", None, raw) != TurnKind::Request {
         return None;
@@ -417,8 +344,6 @@ pub fn person_text(raw: &str) -> Option<String> {
     if text.is_empty() || text.chars().count() > MAX_PERSON_CHARS {
         return None;
     }
-    // Markdown code and bold marks: agents write them, a person's quick
-    // correction rarely does.
     let marked = text.contains("**") || text.contains('`');
     if relayed(&text) || THIRD_PERSON.is_match(&text) || marked {
         return None;
@@ -449,7 +374,6 @@ static ANYWHERE: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid regex")
 });
 
-/// Whether `text`, a person's turn, carries a corrective marker.
 pub fn is_correction(text: &str) -> bool {
     LEADING.is_match(text) || ANYWHERE.is_match(text) || shouting(text)
 }
@@ -463,16 +387,10 @@ static RULE_LIKE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^\W*(no|never|don'?t|dont|do not|stop|use)\b").expect("valid regex")
 });
 
-/// A short turn shaped like a rule ("dont use emojis", "no fast mode"):
-/// at most 6 words, starting with a negation or `use`. One key term is
-/// enough for it.
 fn short_rule(text: &str) -> bool {
     text.split_whitespace().count() <= 6 && RULE_LIKE.is_match(text)
 }
 
-/// Shouting that objects: at least 3 words and 10 letters, 70 % of the
-/// letters capitals, and a question mark or a negation. Capitals alone are
-/// often emphasis of a request, not a correction.
 fn shouting(text: &str) -> bool {
     let letters: Vec<char> = text.chars().filter(|c| c.is_alphabetic()).collect();
     let upper = letters.iter().filter(|c| c.is_uppercase()).count();
@@ -673,9 +591,6 @@ const STOP: &[&str] = &[
     "show",
 ];
 
-/// The key terms of `text`: words of 3 or more letters that are not stop
-/// or frustration words, lower-cased, each cut to its first 6 letters,
-/// in order of first appearance, without repeats.
 pub fn key_terms(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for word in text.split(|c: char| !(c.is_alphanumeric() || c == '\'')) {
@@ -694,17 +609,10 @@ pub fn key_terms(text: &str) -> Vec<String> {
     out
 }
 
-// ---------------------------------------------------------------------------
-// The agent action before it
-
 fn kind_of(t: &SessionTurn) -> TurnKind {
     session_meta::classify(&t.role, t.tool_name.as_deref(), &t.text)
 }
 
-/// The agent action a person's turn answers, from the turns before it
-/// (nearest first): `None` when the nearest non-injected turn is the
-/// person's own; else the nearest tool call of the agent's last stretch,
-/// else its last sentence.
 pub fn agent_action(before: &[SessionTurn]) -> Option<String> {
     let stretch = stretch(before);
     if stretch.is_empty() {
@@ -720,8 +628,6 @@ pub fn agent_action(before: &[SessionTurn]) -> Option<String> {
         .or_else(|| Some("agent ran a tool".to_owned()))
 }
 
-/// The turn [`agent_action`] names: the nearest tool call of the agent's
-/// last stretch, else its last words.
 pub fn agent_action_turn(before: &[SessionTurn]) -> Option<&SessionTurn> {
     let stretch = stretch(before);
     stretch
@@ -735,7 +641,6 @@ pub fn agent_action_turn(before: &[SessionTurn]) -> Option<&SessionTurn> {
         .copied()
 }
 
-/// The agent's turns since the person's last request, nearest first.
 fn stretch(before: &[SessionTurn]) -> Vec<&SessionTurn> {
     let mut stretch = Vec::new();
     for t in before {
@@ -748,8 +653,6 @@ fn stretch(before: &[SessionTurn]) -> Vec<&SessionTurn> {
     stretch
 }
 
-/// `<Tool>: <command | file_path | path | pattern | description | input>`,
-/// one line, at most [`QUOTE_CHARS`] characters.
 pub fn call_line(t: &SessionTurn) -> String {
     let name = t.tool_name.clone().unwrap_or_else(|| "tool".to_owned());
     let input = t.text.strip_prefix(&name).unwrap_or(&t.text).trim();
@@ -789,7 +692,6 @@ fn last_sentence(text: &str) -> String {
     one_line(trimmed[start..].trim(), QUOTE_CHARS)
 }
 
-/// `text` on one line, cut at `max` characters with an ellipsis.
 pub fn one_line(text: &str, max: usize) -> String {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= max {
@@ -798,9 +700,6 @@ pub fn one_line(text: &str, max: usize) -> String {
     let cut: String = flat.chars().take(max.saturating_sub(1)).collect();
     format!("{}…", cut.trim_end())
 }
-
-// ---------------------------------------------------------------------------
-// Failures
 
 static ERROR_WORD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(error|not found|no such file|no matches found|denied|failed|fatal|panicked|traceback|cannot|could not|unable to|refused|timed out|invalid|unknown|unexpected)")
@@ -822,8 +721,6 @@ static QUOTED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"'[^']*'|"[^"]*"|`[^`]*`|‘[^’]*’|“[^”]*”"#).expect("valid regex")
 });
 
-/// A failed tool result's signature, or `None` when it is
-/// not a failure: exit code 0, or no error line to name.
 pub fn signature(result: &str) -> Option<String> {
     let first = result.lines().next().unwrap_or_default();
     if let Some(c) = EXIT.captures(first) {
@@ -869,22 +766,14 @@ fn normalise(line: &str) -> String {
     one_line(&s, QUOTE_CHARS)
 }
 
-// ---------------------------------------------------------------------------
-// Clustering
-
-/// Whether two term sets say the same thing: at least 2 shared terms and a
-/// Jaccard index of at least 0.34.
 pub fn same_terms(a: &BTreeSet<String>, b: &BTreeSet<String>) -> bool {
     let shared = a.intersection(b).count();
     let union = a.union(b).count();
     shared >= 2 && union > 0 && shared * 100 >= union * 34
 }
 
-/// A cluster being built: its terms and its members with their terms.
 type Group = (BTreeSet<String>, Vec<(Evidence, Vec<String>)>);
 
-/// Corrections clustered as the lessons pass did before groups (0.7):
-/// by shared key terms. The eval's reproduction of that release uses it.
 pub fn cluster_by_terms(items: Vec<Item>, offset: UtcOffset) -> Vec<Cluster> {
     cluster_corrections(items, offset)
 }
@@ -927,10 +816,6 @@ fn cluster_corrections(mut items: Vec<(Evidence, Vec<String>)>, offset: UtcOffse
         .collect()
 }
 
-/// Whether two failure signatures are the same error: their key terms
-/// overlap by a Jaccard index of at least 0.6 (two terms at least), or 0.4
-/// when they start with the same four words; or, both longer than five
-/// words, they start with the same five.
 pub(crate) fn same_error(a: &str, b: &str) -> bool {
     let head = |s: &str, n: usize| s.split_whitespace().take(n).collect::<Vec<_>>().join(" ");
     let long = |s: &str, n: usize| s.split_whitespace().count() >= n;
@@ -948,7 +833,6 @@ pub(crate) fn same_error(a: &str, b: &str) -> bool {
 }
 
 fn cluster_failures(items: Vec<(Evidence, String)>, offset: UtcOffset) -> Vec<Cluster> {
-    // The most frequent signature of a group names it.
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for (_, sig) in &items {
         *counts.entry(sig.clone()).or_default() += 1;
@@ -977,7 +861,6 @@ fn cluster_failures(items: Vec<(Evidence, String)>, offset: UtcOffset) -> Vec<Cl
     by_sig
         .into_iter()
         .filter_map(|(sig, evs)| {
-            // One evidence item per top-level session: its newest hit.
             let mut newest: BTreeMap<String, Evidence> = BTreeMap::new();
             for ev in evs {
                 let root = root_of(&ev.session).to_owned();

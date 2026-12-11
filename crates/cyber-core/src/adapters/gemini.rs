@@ -1,28 +1,3 @@
-//! Gemini CLI sessions: `~/.gemini/tmp/<project>/chats/session-*.json` or
-//! `session-*.jsonl` ([`DEFAULT_ROOT`]), as Gemini CLI records every
-//! session for `--resume` (see `docs/designs/gemini-adapter.md`).
-//!
-//! Older releases write one JSON document per session, `{"sessionId",
-//! "projectHash", "startTime", "lastUpdated", "messages": [...]}`; newer
-//! ones append JSON Lines: a metadata record with `sessionId`, then one
-//! record per message, with `{"$set": {...}}` records that update the
-//! metadata (a `messages` array there replaces the messages read so far)
-//! and other `$`-records that cyber skips. A message record whose `id` was
-//! seen before replaces that message. A sub-agent's session is
-//! `chats/<parent session id>/<id>.jsonl`.
-//!
-//! A message is `{"id", "timestamp", "type", "content", "toolCalls"}`.
-//! `type` `user` makes a user turn of `content`, `gemini` an assistant turn
-//! and, for each tool call, a tool turn `<name> <args>` and a tool turn of
-//! its result, named by the call. Thoughts and `info`, `error` and
-//! `warning` messages are never indexed. `content` is a string or a list of
-//! parts, whose `text`s are joined.
-//!
-//! The session is `gemini-<sessionId>`, a sub-agent's
-//! `gemini-<parent>-agent-<sessionId>`. Its directory is in the project
-//! folder's `.project_root` file, which newer releases write; an older,
-//! hashed project folder has none.
-
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -35,10 +10,8 @@ use super::{
 use crate::config::Config;
 use crate::error::{Error, Result};
 
-/// Where Gemini CLI keeps its projects' sessions.
 pub const DEFAULT_ROOT: &str = "~/.gemini/tmp";
 
-/// The Gemini CLI adapter.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Gemini;
 
@@ -95,7 +68,6 @@ impl Adapter for Gemini {
     }
 }
 
-/// A session file, read: its id, start and messages in order.
 #[derive(Debug, Default)]
 pub struct Session {
     pub id: Option<String>,
@@ -104,7 +76,6 @@ pub struct Session {
 }
 
 impl Session {
-    /// Takes the metadata fields of `record`.
     fn meta(&mut self, record: &Value) {
         if let Some(id) = record.get("sessionId").and_then(Value::as_str) {
             if !id.is_empty() {
@@ -116,7 +87,6 @@ impl Session {
         }
     }
 
-    /// Adds `message`, or replaces the message with its `id`.
     fn upsert(&mut self, message: Value) {
         let id = message.get("id").and_then(Value::as_str).map(str::to_owned);
         if let Some(id) = id {
@@ -133,7 +103,6 @@ impl Session {
     }
 }
 
-/// Whether `record` is a message: it has a `type` Gemini CLI gives one.
 fn is_message(record: &Value) -> bool {
     matches!(
         record.get("type").and_then(Value::as_str),
@@ -141,11 +110,9 @@ fn is_message(record: &Value) -> bool {
     )
 }
 
-/// Reads the session file at `path`, whole JSON or JSON Lines.
 pub fn read(path: &Path) -> Result<Session> {
     let bytes = std::fs::read(path).map_err(|e| Error::io_at(path, e))?;
     let mut session = Session::default();
-    // One JSON document, as older releases write.
     if let Ok(Value::Object(doc)) = serde_json::from_slice::<Value>(&bytes) {
         let doc = Value::Object(doc);
         if doc.get("messages").is_some() || doc.get("sessionId").is_some() {
@@ -187,7 +154,6 @@ pub fn read(path: &Path) -> Result<Session> {
     Ok(session)
 }
 
-/// The turns of one message, stamped `ts`.
 fn add_message(turns: &mut Vec<RawTurn>, ts: OffsetDateTime, message: &Value) {
     let role = match message.get("type").and_then(Value::as_str) {
         Some("user") => Role::User,
@@ -224,8 +190,6 @@ fn add_message(turns: &mut Vec<RawTurn>, ts: OffsetDateTime, message: &Value) {
     }
 }
 
-/// A message's `content`: a string, or a list of parts whose `text`s are
-/// joined with line feeds.
 fn content_text(content: Option<&Value>) -> String {
     match content {
         Some(Value::String(s)) => s.clone(),
@@ -246,9 +210,6 @@ fn content_text(content: Option<&Value>) -> String {
     }
 }
 
-/// A tool call's result: the `functionResponse.response` of its `result`
-/// parts (`output` when it is a string, else the response as JSON), or
-/// `resultDisplay` when it is text. `None` for a call with neither.
 fn result_text(call: &Value) -> Option<String> {
     let mut out = Vec::new();
     for part in call
@@ -274,9 +235,6 @@ fn result_text(call: &Value) -> Option<String> {
     (!text.trim().is_empty()).then_some(text)
 }
 
-/// Whether `path` is a Gemini CLI session: `session-*.json` or
-/// `session-*.jsonl` in a `chats` folder, or a sub-agent's `*.jsonl` in a
-/// folder inside it, under a `.gemini` folder.
 pub fn is_session(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
@@ -292,7 +250,6 @@ pub fn is_session(path: &Path) -> bool {
     parent_session(path).is_some() && name.ends_with(".jsonl")
 }
 
-/// The parent session of a sub-agent's file, `chats/<parent>/<id>.jsonl`.
 fn parent_session(path: &Path) -> Option<&str> {
     let parent = path.parent()?;
     if parent.parent()?.file_name()? != "chats" {
@@ -301,22 +258,16 @@ fn parent_session(path: &Path) -> Option<&str> {
     parent.file_name()?.to_str()
 }
 
-/// Whether `path` lies under a `.gemini` folder: none of its files is a
-/// Claude Code transcript.
 pub fn is_under_gemini(path: &Path) -> bool {
     path.components().any(|c| c.as_os_str() == ".gemini")
 }
 
-/// The project folder of the session at `path`: the folder that holds its
-/// `chats`.
 fn project_dir(path: &Path) -> Option<&Path> {
     path.ancestors()
         .find(|a| a.file_name().is_some_and(|n| n == "chats"))?
         .parent()
 }
 
-/// The directory the session at `path` ran in: the project folder's
-/// `.project_root` file, which names it.
 pub fn project_root(path: &Path) -> Option<PathBuf> {
     let text = std::fs::read_to_string(project_dir(path)?.join(".project_root")).ok()?;
     let root = text.trim();

@@ -1,42 +1,20 @@
-//! Changes to `[runners]`, `[roles]` and `[fallback]` in `config.toml`:
-//! `cyber runners add|remove|migrate` and `cyber config set|unset
-//! role.<role>` and `fallback.<role>`.
-//!
-//! As with every `cyber config` change, a change is planned first (the
-//! lines it removes and adds), written only when asked, and checked before
-//! it is written: the new text must load as a configuration and its
-//! runners must resolve ([`super::plan`]), so a change never leaves both
-//! the older keys and `[runners]`, a role naming a missing runner, or a
-//! runner a role still uses removed. Every other line, comments included,
-//! is kept.
-
 use std::path::{Path, PathBuf};
 
 use super::{plan, valid_name, Role, EFFORTS};
 use crate::config::{default_model_command, Config};
 use crate::error::{Error, Result};
 
-/// A change to the runner tables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
-    /// `cyber runners add <name> …`: a new `[runners.<name>]`.
     Add(NewRunner),
-    /// `cyber runners remove <name>`.
     Remove(String),
-    /// `cyber config set role.<role> <runner>`.
     SetRole(String, String),
-    /// `cyber config unset role.<role>`.
     UnsetRole(String),
-    /// `cyber config set fallback.<role> 'a,b'`.
     SetFallback(String, Vec<String>),
-    /// `cyber config unset fallback.<role>`.
     UnsetFallback(String),
-    /// `cyber runners migrate`: `model_command` and
-    /// `reviewer_command_override` into `[runners]`.
     Migrate,
 }
 
-/// What `cyber runners add` was given.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NewRunner {
     pub name: String,
@@ -50,15 +28,11 @@ pub struct NewRunner {
     pub allow_tools: bool,
 }
 
-/// A planned change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit {
     pub path: PathBuf,
-    /// Lines taken out, in file order.
     pub removed: Vec<String>,
-    /// Lines put in, in file order.
     pub added: Vec<String>,
-    /// Notes to print with the change.
     pub notes: Vec<String>,
     pub text: String,
 }
@@ -68,7 +42,6 @@ impl Edit {
         !self.removed.is_empty() || !self.added.is_empty()
     }
 
-    /// The change as `cyber config` prints it.
     pub fn diff(&self) -> String {
         let mut out = format!("{}\n", self.path.display());
         if !self.changed() {
@@ -86,7 +59,6 @@ impl Edit {
         out
     }
 
-    /// Writes the change, atomically.
     pub fn apply(&self) -> Result<()> {
         if self.changed() {
             crate::util::write_atomic(&self.path, self.text.as_bytes())?;
@@ -99,14 +71,12 @@ fn bad(message: impl Into<String>) -> Error {
     Error::Setting(message.into())
 }
 
-/// Plans `change` on `<home>/config.toml`.
 pub fn plan_change(home: &Path, change: &Change) -> Result<Edit> {
     let path = home.join("config.toml");
     let text = std::fs::read_to_string(&path).map_err(|e| Error::io_at(&path, e))?;
     plan_text(home, &path, &text, change)
 }
 
-/// [`plan_change`] on a file's `text`.
 pub fn plan_text(home: &Path, path: &Path, text: &str, change: &Change) -> Result<Edit> {
     let before = load(home, text)?;
     let mut notes = Vec::new();
@@ -136,7 +106,6 @@ pub fn plan_text(home: &Path, path: &Path, text: &str, change: &Change) -> Resul
                 }
             }
             new_text = append_table(&new_text, &format!("runners.{name}"), &runner_lines(new));
-            // A second runner needs a default role: the one there was.
             let migrated = load(home, &new_text)?;
             if !migrated.roles.contains_key("default") {
                 let existing: Vec<&String> =
@@ -227,7 +196,6 @@ fn check_role(role: &str) -> Result<()> {
     }
 }
 
-/// `text` loaded as a configuration in `home`.
 fn load(home: &Path, text: &str) -> Result<Config> {
     let mut cfg: Config =
         toml::from_str(text).map_err(|e| bad(format!("config.toml would not load: {e}")))?;
@@ -265,10 +233,6 @@ fn runner_lines(new: &NewRunner) -> Vec<String> {
     out
 }
 
-/// `model_command` and `reviewer_command_override` taken out of `text` and
-/// written as `[runners.custom]` and `[runners.custom-review]`, with
-/// `[roles]`. A `model_command` equal to the default becomes nothing: the
-/// default needs no runner.
 fn migrate(cfg: &Config, text: &str, notes: &mut Vec<String>) -> Result<String> {
     if !super::has_legacy_keys(cfg) {
         return Ok(text.to_owned());
@@ -312,7 +276,6 @@ fn command_lines(argv: &[String]) -> Vec<String> {
     ]
 }
 
-/// Whether line `line` opens a table, and its name.
 fn header(line: &str) -> Option<String> {
     let t = line.trim();
     let name = t.strip_prefix('[')?.strip_suffix(']')?;
@@ -322,8 +285,6 @@ fn header(line: &str) -> Option<String> {
     Some(name.trim().replace(['"', '\''], ""))
 }
 
-/// The lines of table `name`: its header's index and the index after its
-/// last line (blank lines at its end left out).
 fn find_table(lines: &[&str], name: &str) -> Option<(usize, usize)> {
     let start = lines
         .iter()
@@ -344,7 +305,6 @@ fn join(lines: &[String]) -> String {
     s
 }
 
-/// `text` with a table `[name]` holding `body` at its end.
 fn append_table(text: &str, name: &str, body: &[String]) -> String {
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     while lines.last().is_some_and(|l| l.trim().is_empty()) {
@@ -358,7 +318,6 @@ fn append_table(text: &str, name: &str, body: &[String]) -> String {
     join(&lines)
 }
 
-/// `text` without the table `[name]` and its lines.
 fn remove_table(text: &str, name: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let Some((start, end)) = find_table(&lines, name) else {
@@ -380,7 +339,6 @@ fn remove_table(text: &str, name: &str) -> String {
     join(&out)
 }
 
-/// The index of the line in `lines[from..to]` that sets `key`.
 fn key_line(lines: &[&str], from: usize, to: usize, key: &str) -> Option<usize> {
     (from..to).find(|&i| {
         let t = lines[i].trim_start();
@@ -390,8 +348,6 @@ fn key_line(lines: &[&str], from: usize, to: usize, key: &str) -> Option<usize> 
     })
 }
 
-/// `text` with `key = value` in table `[table]`, replacing the key's line
-/// or adding it at the table's end; the table is added when missing.
 fn set_in_table(text: &str, table: &str, key: &str, value: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let line = format!("{key} = {value}");
@@ -406,7 +362,6 @@ fn set_in_table(text: &str, table: &str, key: &str, value: &str) -> String {
     join(&out)
 }
 
-/// `text` without `key` in table `[table]`; an emptied table goes too.
 fn remove_in_table(text: &str, table: &str, key: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let Some((start, end)) = find_table(&lines, table) else {
@@ -428,7 +383,6 @@ fn remove_in_table(text: &str, table: &str, key: &str) -> String {
     }
 }
 
-/// `text` without the top-level `key`, a multi-line array included.
 fn remove_top_level(text: &str, key: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let top = lines
@@ -463,12 +417,9 @@ fn remove_top_level(text: &str, key: &str) -> String {
     join(&out)
 }
 
-/// The lines only `before` has and the lines only `after` has, in order:
-/// enough to show a change to a few tables.
 fn line_diff(before: &str, after: &str) -> (Vec<String>, Vec<String>) {
     let a: Vec<&str> = before.lines().collect();
     let b: Vec<&str> = after.lines().collect();
-    // Longest common subsequence, small files.
     let mut lcs = vec![vec![0usize; b.len() + 1]; a.len() + 1];
     for i in (0..a.len()).rev() {
         for j in (0..b.len()).rev() {
@@ -540,7 +491,6 @@ mod tests {
             "{}",
             e.text
         );
-        // A second runner keeps the first as the default.
         let second = edit(
             &e.text,
             Change::Add(NewRunner {
@@ -554,7 +504,6 @@ mod tests {
         let p = plan(&load(Path::new(HOME), &second.text).unwrap()).unwrap();
         assert_eq!(p.runner_name(Role::Ask), "work");
         assert!(e.diff().contains("never its account folder"));
-        // The same name again is refused.
         let again = edit(
             &e.text,
             Change::Add(NewRunner {
@@ -601,7 +550,6 @@ mod tests {
             after.runner(Role::Propose).unwrap().argv()
         );
         assert!(after.configured);
-        // Nothing to migrate: no change.
         assert!(!edit(&e.text, Change::Migrate).unwrap().changed());
     }
 
@@ -629,7 +577,6 @@ mod tests {
         );
         let e = edit(&e.text, Change::UnsetFallback("default".into())).unwrap();
         assert!(!e.text.contains("[fallback]"), "{}", e.text);
-        // A role naming a missing runner, or an unknown role, is refused.
         assert!(edit(text, Change::SetRole("ask".into(), "zz".into())).is_err());
         assert!(edit(text, Change::SetRole("reviewer".into(), "a".into())).is_err());
     }

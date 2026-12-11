@@ -1,13 +1,3 @@
-//! The open gaps of the coverage report (`docs/designs/coverage.md`, Open
-//! gaps): what still asks for the person, one gap per row, the first that
-//! applies.
-//!
-//! The two gaps that need no session ("hook missing" for a broken row or a
-//! missing one the record holds `on`, and "hooked, not read") are decided by
-//! [`hooks::fallback_gaps`], so the doctor and the views show the same ones
-//! with or without a readable report. This module adds the gaps that need
-//! sessions and words each one.
-
 use std::collections::HashMap;
 
 use time::OffsetDateTime;
@@ -16,22 +6,17 @@ use super::{Context, Miss, Open, OpenKind, Reason, Row};
 use crate::config::Config;
 use crate::hooks::{self, AgentDirs, GapKind, HookGap, RowAgent, RowState, StatusRow};
 
-/// One eligible session of a row, for the gaps: when it started, and its
-/// miss when it was one.
 pub(super) struct Entry {
     pub started: OffsetDateTime,
     pub miss: Option<Miss>,
 }
 
-/// `hooks install --agent <agent>`.
 fn install_command(agent: RowAgent) -> Vec<String> {
     ["hooks", "install", "--agent", agent.as_str()]
         .map(String::from)
         .to_vec()
 }
 
-/// A miss that says something is wrong with delivery, not that the person
-/// turned it off or that no hook was there to run.
 fn counts_toward_a_gap(entry: &Entry) -> Option<&Miss> {
     entry
         .miss
@@ -39,8 +24,6 @@ fn counts_toward_a_gap(entry: &Entry) -> Option<&Miss> {
         .filter(|m| !matches!(m.reason, Reason::HooksOff | Reason::NoHookInstalled))
 }
 
-/// The gaps still open, one per row, in row order. `entries` holds each
-/// row's eligible sessions, newest first, by row key.
 pub(super) fn open_gaps(
     ctx: &Context,
     entries: &HashMap<String, Vec<Entry>>,
@@ -98,10 +81,6 @@ fn open(
     }
 }
 
-/// "Hook missing": a broken row, a missing row the record holds `on`
-/// (whatever its sessions), a never-hooked missing row with eligible
-/// sessions, or a rules-only row with a `rules only` miss. Only Claude Code, Codex and
-/// Gemini CLI rows have one.
 fn hook_gap(
     ctx: &Context,
     row: &Row,
@@ -119,9 +98,6 @@ fn hook_gap(
     let kind = match state {
         RowState::Broken => GapKind::Broken,
         RowState::Missing if row.on_at.is_some() || !list.is_empty() => GapKind::HookMissing,
-        // Only a miss that is `rules only` says the full hook was due: a
-        // miss from before the install, or a failure outside a served
-        // scope, is another gap's.
         RowState::RulesOnly
             if list.iter().any(|e| {
                 e.miss
@@ -146,8 +122,6 @@ fn hook_gap(
     let (sentence, menu, mut fix) = hooks::gap_texts(kind, label, row.agent, &folder, n);
     let mut command = Some(install_command(row.agent));
     if !row.installable {
-        // No flag reaches a folder only sessions name: the fix runs in a
-        // shell that sets `CLAUDE_CONFIG_DIR`.
         fix = hooks::gap_texts(GapKind::FolderOnly, label, row.agent, &folder, n).2;
         command = None;
     }
@@ -156,7 +130,6 @@ fn hook_gap(
     Some(gap)
 }
 
-/// "Hooked, not read": the fallback's gap for a hooked row, as it is.
 fn not_read(row: &Row, found: Option<&HookGap>) -> Option<Open> {
     let g = found?;
     let mut gap = open(
@@ -169,9 +142,6 @@ fn not_read(row: &Row, found: Option<&HookGap>) -> Option<Open> {
     Some(gap)
 }
 
-/// "Sessions missed since the install": the row's two newest eligible
-/// sessions are both misses with a reason that isn't `hooks off` or `no hook
-/// installed`, and either the row has no `on` time or both began after it.
 fn missed_since_install(
     ctx: &Context,
     row: &Row,
@@ -197,10 +167,6 @@ fn missed_since_install(
     ))
 }
 
-/// "Sessions keep missing": among the row's last 10 eligible sessions (after
-/// its `on` time, when it has one), at least 3 are misses that aren't `hooks
-/// off` or `no hook installed`. It carries the most frequent of their
-/// reasons, the most recent on a tie.
 fn keep_missing(ctx: &Context, row: &Row, label: &str, list: &[Entry], n: usize) -> Option<Open> {
     let last: Vec<&Miss> = list
         .iter()
@@ -211,7 +177,6 @@ fn keep_missing(ctx: &Context, row: &Row, label: &str, list: &[Entry], n: usize)
     if last.len() < 3 {
         return None;
     }
-    // Newest first, so the first of a tie is the most recent.
     let mut order: Vec<Reason> = Vec::new();
     for m in &last {
         if !order.contains(&m.reason) {

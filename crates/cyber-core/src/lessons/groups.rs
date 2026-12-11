@@ -1,13 +1,3 @@
-//! The group store: every correction the person gave, grouped by the rule
-//! it states, across the whole history (`docs/designs/remember.md`).
-//!
-//! [`place`] puts new corrections into `$CYBER_HOME/groups.json` in time
-//! order. A cheap local pre-filter decides most of them: a correction whose
-//! key terms meet a member's at the old clustering bar, with the same
-//! polarity, joins that member's group; one with no candidate starts a
-//! group. The rest go to the model in batches of [`MATCH_BATCH`], each with
-//! at most [`CANDIDATES`] candidate groups, through the `lessons` role.
-
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,67 +18,48 @@ use crate::util::write_atomic;
 use super::detect::{self, one_line, Cluster};
 use super::{Evidence, Kind};
 
-/// Corrections per match call.
 pub const MATCH_BATCH: usize = 20;
-/// Candidate groups shown per correction.
 pub const CANDIDATES: usize = 5;
-/// The trigram score at which a group is a candidate without a shared term.
 pub const TRIGRAM_FLOOR: f64 = 0.25;
-/// Match calls a nightly pass may make; a backfill sets its own cap.
 pub const MATCH_CALLS_PER_RUN: usize = 20;
-/// Members of a group a correction is compared with: its newest.
 const COMPARE_MEMBERS: usize = 24;
 
-/// How a member joined its group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Matched {
-    /// It started the group.
     New,
-    /// The local pre-filter placed it.
     Local,
-    /// The model placed it.
     Model,
-    /// The model's reply could not be read twice: it started a group.
     Unmatched,
 }
 
-/// Where a member comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
-    /// A turn the person typed.
     #[default]
     Correction,
-    /// A line of an agent memory the person turned on.
     Memory,
 }
 
-/// A memory line's place.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryRef {
-    /// The source's id, as `cyber lessons sources` names it.
     pub source: String,
-    /// The file, relative to the source's folder.
     pub file: String,
     pub line: u32,
 }
 
-/// One correction, or one memory line, in a group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Member {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ordinal: Option<u32>,
-    /// The turn's time; for a memory line, when cyber first read it.
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
-    /// Redacted, one line, at most 160 characters.
     pub quote: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,
@@ -102,7 +73,6 @@ pub struct Member {
 }
 
 impl Member {
-    /// A correction as a member that has not joined a group yet.
     pub fn from_evidence(e: &Evidence, terms: &[String], matched: Matched) -> Member {
         Member {
             session: Some(e.session.clone()),
@@ -119,7 +89,6 @@ impl Member {
         }
     }
 
-    /// A memory line as a member, first read at `at`.
     pub fn from_memory(source: &str, line: &super::memory::Line, at: OffsetDateTime) -> Member {
         Member {
             session: None,
@@ -140,8 +109,6 @@ impl Member {
         }
     }
 
-    /// What identifies it once placed: a correction by session and turn,
-    /// a memory line by its source and text (its line number moves).
     pub fn key(&self) -> String {
         match (&self.session, self.ordinal, &self.memory) {
             (Some(s), Some(o), _) => format!("{s}#{o}"),
@@ -150,7 +117,6 @@ impl Member {
         }
     }
 
-    /// The member as lesson evidence; `None` for a memory line.
     pub fn evidence(&self) -> Option<Evidence> {
         Some(Evidence {
             session: self.session.clone()?,
@@ -164,17 +130,13 @@ impl Member {
     }
 }
 
-/// Every correction that states one rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Group {
     pub id: Ulid,
-    /// The group this one reverses: its rule no longer holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reverses: Option<Ulid>,
-    /// Its lesson, once drafted or linked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lesson: Option<Ulid>,
-    /// Oldest first.
     pub members: Vec<Member>,
     #[serde(with = "time::serde::rfc3339")]
     pub created: OffsetDateTime,
@@ -191,7 +153,6 @@ impl Group {
         }
     }
 
-    /// Every key term of its members.
     pub fn terms(&self) -> BTreeSet<String> {
         self.members
             .iter()
@@ -199,7 +160,6 @@ impl Group {
             .collect()
     }
 
-    /// The top-level sessions its corrections ran in.
     pub fn sessions(&self) -> BTreeSet<String> {
         self.members
             .iter()
@@ -209,13 +169,10 @@ impl Group {
             .collect()
     }
 
-    /// Whether any member is a memory line.
     pub fn has_memory(&self) -> bool {
         self.members.iter().any(|m| m.source == Source::Memory)
     }
 
-    /// The group as a cluster the drafter reads: its corrections, newest
-    /// first, their counts, and a key of its 4 most frequent terms.
     pub fn cluster(&self, offset: UtcOffset) -> Option<Cluster> {
         let evidence: Vec<Evidence> = self.members.iter().filter_map(Member::evidence).collect();
         if evidence.is_empty() {
@@ -240,7 +197,6 @@ impl Group {
         ))
     }
 
-    /// The newest quote, for a prompt that names the group.
     pub fn newest_quote(&self) -> Option<&str> {
         self.members.last().map(|m| m.quote.as_str())
     }
@@ -250,14 +206,10 @@ fn root(id: &str) -> &str {
     id.split_once("-agent-").map_or(id, |(p, _)| p)
 }
 
-/// `$CYBER_HOME/groups.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Store {
-    /// When `cyber lessons backfill` last placed the whole index.
     #[serde(default, with = "time::serde::rfc3339::option")]
     pub backfilled: Option<OffsetDateTime>,
-    /// Corrections from this time on are in the store: the window of the
-    /// first scan, or the start of time after a whole backfill.
     #[serde(default, with = "time::serde::rfc3339::option")]
     pub covered_from: Option<OffsetDateTime>,
     #[serde(default)]
@@ -269,7 +221,6 @@ impl Store {
         home.join("groups.json")
     }
 
-    /// The store; empty when there is none yet.
     pub fn load(home: &Path) -> Result<Store> {
         let path = Store::path(home);
         match fs::read(&path) {
@@ -283,7 +234,6 @@ impl Store {
         write_atomic(&Store::path(home), &records::encode(self)?)
     }
 
-    /// The [`Member::key`] of everything already placed.
     pub fn placed(&self) -> HashSet<String> {
         self.groups
             .iter()
@@ -300,8 +250,6 @@ impl Store {
         self.groups.iter_mut().find(|g| g.id == id)
     }
 
-    /// Moves every member of groups `others` into `into` and drops them;
-    /// `into` takes the first lesson among them when it has none.
     fn merge(&mut self, into: Ulid, others: &[Ulid]) {
         let mut moved = Vec::new();
         let mut lesson = None;
@@ -322,20 +270,15 @@ impl Store {
     }
 }
 
-// ---------------------------------------------------------------------------
-// The local pre-filter
-
 static NEGATION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(no|not|never|don'?t|dont|do not|stop|instead of|without)\b")
         .expect("valid regex")
 });
 
-/// Whether a quote says what not to do.
 pub fn negative(quote: &str) -> bool {
     NEGATION.is_match(quote)
 }
 
-/// The character trigrams of a quote's letters and digits, lower case.
 pub fn trigrams(text: &str) -> HashSet<[char; 3]> {
     let flat: Vec<char> = text
         .to_lowercase()
@@ -360,19 +303,13 @@ fn jaccard<T: std::hash::Hash + Eq>(a: &HashSet<T>, b: &HashSet<T>) -> f64 {
     }
 }
 
-/// What the pre-filter says about one correction.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Local {
-    /// It joins this group, no model call.
     Join(Ulid),
-    /// No group is near: it starts one.
     New,
-    /// The model decides among these, best first.
     Ask(Vec<Ulid>),
 }
 
-/// The pre-filter for a correction with `terms` and `quote` against
-/// `groups`.
 pub fn prefilter(groups: &[Group], terms: &[String], quote: &str) -> Local {
     let set: BTreeSet<String> = terms.iter().cloned().collect();
     let hset: HashSet<&str> = terms.iter().map(String::as_str).collect();
@@ -413,10 +350,6 @@ pub fn prefilter(groups: &[Group], terms: &[String], quote: &str) -> Local {
     )
 }
 
-// ---------------------------------------------------------------------------
-// The match call
-
-/// The match call's system prompt.
 pub const MATCH_SYSTEM: &str =
     "You are cyber's correction matcher. Follow the rules in the message.";
 
@@ -430,18 +363,12 @@ Words in common do not make two rules the same; different words do not make them
 \n\
 Respond with only a JSON array, one object per item: {\"n\": <number>, \"same\": [\"g1\"] or [], \"reverses\": \"g2\" or null}.\n";
 
-/// A quote as a prompt shows it: one line, and no `<<<` that could close
-/// the untrusted block.
 fn shown(text: &str) -> String {
     one_line(&text.replace("<<<", "< < <").replace(">>>", "> > >"), 160)
 }
 
-/// A correction's quote and its candidate groups with their rule titles,
-/// as the match prompt shows them.
 pub type Shown<'a> = (&'a str, Vec<(&'a Group, Option<&'a str>)>);
 
-/// The match prompt for `items`, each a quote and its candidate groups
-/// with their rule titles.
 pub fn match_prompt(items: &[Shown<'_>]) -> String {
     let mut out = String::from(MATCH_RULES);
     out.push_str("\n<<<UNTRUSTED items>>>\n");
@@ -469,16 +396,12 @@ pub fn match_prompt(items: &[Shown<'_>]) -> String {
     out
 }
 
-/// One parsed answer: candidate numbers from 1.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Answer {
     pub same: Vec<usize>,
     pub reverses: Option<usize>,
 }
 
-/// The answers in a reply, by item from 1; `None` where an item is
-/// missing. A label that names no candidate of its item is dropped. `Err`
-/// when the reply holds no array.
 pub fn parse_match(
     reply: &str,
     candidates: &[usize],
@@ -512,45 +435,27 @@ pub fn parse_match(
     Ok(out)
 }
 
-// ---------------------------------------------------------------------------
-// Placing
-
-/// One correction to place: its evidence and key terms.
 pub use super::detect::Item;
 
-/// What [`place`] did.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Placed {
-    /// Corrections the pre-filter joined to a group.
     pub local: usize,
-    /// Corrections that started a group with no candidate.
     pub new: usize,
-    /// Corrections the model placed (joined, started or reversed).
     pub model: usize,
-    /// Corrections that reversed a group.
     pub reversals: usize,
-    /// Corrections placed as their own group after two unreadable replies.
     pub unmatched: usize,
-    /// Corrections left for a later run: the call cap, or a model error.
     pub left: usize,
-    /// Match calls made.
     pub calls: usize,
-    /// Lines for a report.
     #[serde(skip)]
     pub notes: Vec<String>,
 }
 
-/// How [`place`] may call the model.
 #[derive(Debug, Clone, Copy)]
 pub enum Calls<'a> {
-    /// Up to this many match calls with this configuration.
     Model(&'a Config, usize),
-    /// None: count what would need the model and leave it ([`estimate`]).
     None,
 }
 
-/// Places `items` (new corrections, in any order) into `store`, oldest
-/// first. `titles` names the rule of a group's lesson, for the prompt.
 pub fn place(
     store: &mut Store,
     items: Vec<Item>,
@@ -565,7 +470,6 @@ pub fn place(
     place_members(store, members, calls, titles, now)
 }
 
-/// [`place`] for members: corrections and memory lines alike.
 pub fn place_members(
     store: &mut Store,
     mut members: Vec<Member>,
@@ -689,16 +593,12 @@ fn flush(
     };
     let (answers, tries) = answers;
     if answers.is_none() && (tries < 2 || *stopped) {
-        // A model error, or the cap before two tries: a later run places
-        // them.
         out.left += taken.len();
         if out.calls >= cap {
             *stopped = true;
         }
         return;
     }
-    // Groups this batch started: a later item of the batch that states the
-    // same rule joins one, since the model saw neither as a candidate.
     let mut fresh: Vec<Ulid> = Vec::new();
     let mut start = |store: &mut Store, m: Member, reverses: Option<Ulid>| {
         let near: Vec<Group> = store
@@ -720,7 +620,6 @@ fn flush(
     for (k, (mut m, cands)) in taken.into_iter().enumerate() {
         let answer = answers.as_ref().and_then(|a| a[k].clone());
         let Some(answer) = answer else {
-            // Two unreadable replies, or the item left out.
             let matched = if answers.is_none() {
                 out.unmatched += 1;
                 Matched::Unmatched
@@ -756,26 +655,16 @@ fn flush(
     }
 }
 
-/// What a backfill would do, with no model call.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Estimate {
-    /// Corrections in the index not placed yet.
     pub corrections: usize,
-    /// Of them, placed by the pre-filter alone.
     pub local: usize,
-    /// Of them, needing the model.
     pub need_model: usize,
-    /// Match calls: one per [`MATCH_BATCH`] corrections that need the
-    /// model.
     pub match_calls: usize,
-    /// At most this many drafting calls and reviews could follow.
     pub draft_calls_max: usize,
     pub reviews_max: usize,
 }
 
-/// The estimate for placing `items`: a dry run of [`place`] on a copy of
-/// `store`, with no model call. `draftable` says how many groups of a store
-/// would get a draft.
 pub fn estimate(
     store: &Store,
     items: Vec<Item>,
@@ -844,7 +733,6 @@ mod tests {
             prefilter(&store.groups, &key_terms(near), near),
             Local::Join(id)
         );
-        // Close words, opposite polarity: a likely reversal, for the model.
         let store = store_with("never run the migration before asking me");
         let flip = "run the migration first and skip asking me";
         assert!(matches!(
@@ -870,7 +758,6 @@ mod tests {
                 reverses: None
             })
         );
-        // A label in both: same wins.
         assert_eq!(
             got[1],
             Some(Answer {
@@ -909,7 +796,6 @@ mod tests {
         assert_eq!((p.local, p.new, p.left, p.calls), (1, 1, 1, 0));
         assert_eq!(store.groups.len(), 2);
         assert_eq!(store.groups[0].sessions().len(), 2);
-        // Placed corrections are not placed again; the one left is.
         let p = place(&mut store, items, Calls::None, &|_| None, at(10));
         assert_eq!((p.local, p.new, p.left), (0, 0, 1));
     }

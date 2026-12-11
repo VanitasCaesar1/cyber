@@ -1,74 +1,50 @@
-//! The kept rules and the ask's candidates, served from one derived file
-//! (`docs/designs/rules-cache.md`): `$CYBER_HOME/cache/rules.json`. It is
-//! not a record, holds nothing `lessons/` does not, and may be deleted at
-//! any time; a hook with no usable cache reads the lessons, as before.
-
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt as _;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::*;
 
-/// The file's layout; a change to it makes every old cache a miss.
 const FORMAT: u32 = 2;
 
-/// The folder's mtime must be older than this before the stamp was taken to
-/// be trusted, because a file system with coarse timestamps (FAT rounds to
-/// 2 s) can hide a save in the same tick.
 const RACY: Duration = Duration::from_secs(3);
 
 #[cfg(test)]
 thread_local! {
-    /// Lesson records decoded and target notes read on this thread, so a
-    /// test can pin what a cache hit skips.
     pub(super) static READS: std::cell::Cell<(usize, usize)> =
         const { std::cell::Cell::new((0, 0)) };
 }
 
-/// Where a workspace rule's bullet should be.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct InNote {
     note: PathBuf,
     marker: String,
-    /// The rule on one line, as the bullet reads without a marker.
     line: String,
 }
 
-/// A kept rule, before the clock and the workspace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct CachedRule {
     rule: Rule,
-    /// `None` for a machine rule.
     in_note: Option<InNote>,
 }
 
-/// A pending rule the ask may offer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Candidate {
     id: Ulid,
-    /// One line, at most 400 characters.
     rule: String,
     sessions: usize,
-    /// It replaces a rule that was shared: never offered.
     replaces_shared: bool,
-    /// Titles of the lessons it replaces, any status.
     replaces: Vec<String>,
     #[serde(default)]
     guard: bool,
 }
 
-/// The part of [`kept_rules`] and [`ask`] that depends only on
-/// `lessons/`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RulesView {
-    /// In force, best first.
     kept: Vec<CachedRule>,
-    /// Newest first.
     pending: Vec<Candidate>,
 }
 
 impl RulesView {
-    /// The view of `all`, as [`list`] returns them.
     pub(super) fn build(all: &[Lesson]) -> RulesView {
         let mut kept: Vec<(CachedRule, OffsetDateTime)> = Vec::new();
         for l in all {
@@ -78,8 +54,6 @@ impl RulesView {
             {
                 continue;
             }
-            // A scope from a newer cyber is not delivered: this one can't
-            // tell where the rule applies.
             if matches!(l.links.scope, Some(Scope::Unknown(_))) {
                 continue;
             }
@@ -142,8 +116,6 @@ impl RulesView {
         }
     }
 
-    /// As [`kept_rules`]: a workspace rule needs `ws` and its bullet still
-    /// in its note, and each distinct note is read once.
     pub fn rules(&self, ws: Option<&Workspace>) -> Vec<Rule> {
         let mut notes: HashMap<&Path, String> = HashMap::new();
         self.kept
@@ -166,7 +138,6 @@ impl RulesView {
             .collect()
     }
 
-    /// As [`ask`].
     pub fn ask(&self, home: &Path, now: OffsetDateTime) -> Option<(String, Vec<Ulid>)> {
         let asked = load_asked(home);
         let mut offer: Vec<&Candidate> = self
@@ -181,7 +152,6 @@ impl RulesView {
         if offer.is_empty() {
             return None;
         }
-        // Newest first already, so a stable sort keeps that among equals.
         offer.sort_by_key(|c| std::cmp::Reverse(c.sessions));
         offer.truncate(ASK_MAX);
         let n = offer.len();
@@ -219,11 +189,9 @@ impl RulesView {
     }
 }
 
-/// What the cache was built from; it serves only while this still holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Stamp {
     format: u32,
-    /// This cyber's version and executable, so another build rebuilds.
     build: String,
     dev: u64,
     ino: u64,
@@ -235,19 +203,15 @@ struct Stamp {
 #[derive(Serialize, Deserialize)]
 struct File {
     stamp: Stamp,
-    /// The wall-clock time just before the stamp was taken: seconds and
-    /// nanoseconds since the epoch.
     taken: (u64, u32),
     #[serde(flatten)]
     view: RulesView,
 }
 
-/// `$CYBER_HOME/cache/rules.json`.
 pub(super) fn cache_path(home: &Path) -> PathBuf {
     home.join("cache").join("rules.json")
 }
 
-/// This binary: its version, size and modification time.
 fn build_id() -> String {
     let exe = std::env::current_exe()
         .and_then(fs::metadata)
@@ -256,7 +220,6 @@ fn build_id() -> String {
     format!("{} {exe:?}", env!("CARGO_PKG_VERSION"))
 }
 
-/// The stamp of `lessons/` now; `None` when there is no such folder.
 fn stamp(home: &Path, build: &str) -> Option<Stamp> {
     let meta = fs::metadata(dir(home)).ok()?;
     Some(Stamp {
@@ -270,13 +233,9 @@ fn stamp(home: &Path, build: &str) -> Option<Stamp> {
     })
 }
 
-/// The cached view, when it was built from what `lessons/` is now.
 fn read(home: &Path, stamp: &Stamp) -> Option<RulesView> {
     let path = cache_path(home);
     let file: File = serde_json::from_slice(&fs::read(&path).ok()?).ok()?;
-    // The racy rule: the folder must have been quiet for a while before the
-    // stamp was taken, so a save after it always changes the stamp or falls
-    // inside the window.
     let lessons = Duration::new(u64::try_from(stamp.mtime.0).ok()?, stamp.mtime.1 as u32);
     let taken = Duration::new(file.taken.0, file.taken.1);
     (file.stamp == *stamp && lessons + RACY < taken).then_some(file.view)
@@ -308,9 +267,6 @@ fn view_with(home: &Path, build: &str, write_on_miss: bool) -> RulesView {
     file.view
 }
 
-/// What a hook gets its rules and ask from: the cache when it is current,
-/// else the lessons read once. On a miss only the start hook writes the
-/// cache (`write_on_miss`), so a prompt never pays for a rebuild.
 pub fn rules_view(home: &Path, write_on_miss: bool) -> RulesView {
     view_with(home, &build_id(), write_on_miss)
 }

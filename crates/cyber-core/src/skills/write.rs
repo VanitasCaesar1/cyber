@@ -1,18 +1,3 @@
-//! Turning a Claude Code personal skill on or off, and undoing it, for the
-//! person only (`docs/designs/skill-toggles.md`, "The write").
-//!
-//! [`set`] and [`undo`] are the only code that writes `skillOverrides.<name>`
-//! in a profile's `settings.json`. Each takes an [`accept::PersonConfirmed`]
-//! by value, bound to its action and to what the person was shown, and runs
-//! the design's checks in order: 1 to 5 from the bytes the caller read before
-//! the question, 6 to 8 while the profile's lock is held. Each refusal is a
-//! [`SkillError`] whose `Display` is the line the person reads, and writes
-//! nothing.
-//!
-//! cyber never writes `"name-only"` or `"user-invocable-only"`: a set
-//! writes `"off"`, or removes the key, and an undo puts back a value a set
-//! replaced, which is `"on"`, `"off"` or no key.
-
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -38,17 +23,11 @@ use crate::util::{write_atomic, write_atomic_unique};
 
 pub use crate::chips::Expected;
 
-/// How long a write waits for the profile's lock, and how often it tries.
 const LOCK_WAIT: Duration = Duration::from_secs(5);
 const LOCK_POLL: Duration = Duration::from_millis(50);
-/// An undo record is deleted by the sweep after this many days.
 const RECORD_KEEP_DAYS: u64 = 90;
-/// An undo record is a few short fields.
 const RECORD_MAX: u64 = 64 * 1024;
 
-/// Everything outside the person's files a toggle needs: cyber's home, the
-/// agents' folders and where to look for `claude`. The CLI builds it once
-/// ([`Ctx::from_env`]); tests give their own.
 #[derive(Debug, Clone)]
 pub struct Ctx {
     pub home: PathBuf,
@@ -57,8 +36,6 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    /// This process's: `$CYBER_HOME`, the agents' folders from the
-    /// environment and the machine's lookup for `claude`.
     pub fn from_env() -> Ctx {
         Ctx {
             home: crate::config::home(),
@@ -68,18 +45,13 @@ impl Ctx {
     }
 }
 
-/// An agent and one of its profiles: what a toggle is for. In 1.0 only
-/// Claude Code's profiles can be written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
     pub agent: RowAgent,
-    /// The profile's name, as `cyber hooks status` names it: `default` for
-    /// `~/.claude`.
     pub profile: String,
 }
 
 impl Target {
-    /// Claude Code's profile `name`.
     pub fn claude_code(name: &str) -> Target {
         Target {
             agent: RowAgent::ClaudeCode,
@@ -92,94 +64,72 @@ impl Target {
     }
 }
 
-/// Why a read for a toggle, a write or an undo refused. `Display` is the
-/// line the person reads; each names what to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SkillError {
-    /// An agent whose switch cyber doesn't write.
     Unsupported(RowAgent),
-    /// No Claude Code profile has that name.
     NoProfile(String),
-    /// Check 2: no `claude`, an old one, or one that wouldn't say.
     Version {
         why: String,
     },
-    /// Check 2: the name isn't a personal skill in this profile's folder.
     NotFound {
         target: String,
         name: String,
     },
-    /// Check 2: a plugin's skill.
     PluginSkill {
         name: String,
         plugin: String,
     },
-    /// Check 2: the skill's frontmatter name isn't its folder's.
     NameDiffers {
         name: String,
         other: String,
     },
-    /// Check 1: the file isn't a regular file (a FIFO, a folder).
     NotRegular {
         file: String,
     },
-    /// Check 1: a link whose target, or its folder, doesn't exist.
     BrokenLink {
         file: String,
     },
-    /// The settings file is over 4 MiB.
     TooLarge {
         file: String,
     },
-    /// Check 3: the file isn't strict JSON; `why` follows its name.
     NotStrict {
         file: String,
         why: String,
     },
-    /// Check 3: `skillOverrides` is there and isn't an object.
     BadOverrides {
         file: String,
     },
-    /// The key holds a value cyber never changes.
     Fixed {
         name: String,
         value: String,
         target: String,
     },
-    /// The key is already in the state asked for: nothing to write.
     Already {
         name: String,
         value: SkillValue,
         target: String,
     },
-    /// Check 5: the new text changes more than the one key. A bug.
     MoreThanOneKey {
         file: String,
     },
-    /// Check 6.
     Busy {
         target: String,
     },
-    /// Check 7: the file changed since it was read.
     Changed {
         file: String,
     },
     NothingToUndo {
         target: String,
     },
-    /// The undo record isn't one `cyber skills set` made.
     BadRecord {
         target: String,
     },
-    /// The record isn't the one whose values the person was asked about.
     RecordChanged {
         target: String,
     },
-    /// The key changed after the set an undo would reverse.
     ChangedAfterSet {
         name: String,
     },
-    /// The proof was made for another action, target or value.
     WrongProof,
     Io(String),
 }
@@ -300,8 +250,6 @@ impl fmt::Display for SkillError {
 
 impl std::error::Error for SkillError {}
 
-/// Text from outside, shown in a message with its hidden characters
-/// escaped, cut at 40 characters.
 fn quoted(text: &str) -> String {
     let shown: String = text.chars().take(40).collect();
     let more = if shown.len() < text.len() { "…" } else { "" };
@@ -321,16 +269,10 @@ impl SkillValue {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Paths and the lock
-
-/// `$CYBER_HOME/skills-undo/`: each profile's undo record and lock.
 pub fn undo_dir(home: &Path) -> PathBuf {
     home.join("skills-undo")
 }
 
-/// A profile's name as one file-name part: `[A-Za-z0-9_-]` as they are, every
-/// other byte as `%XX`, so two profiles never share a file.
 fn file_part(profile: &str) -> String {
     let mut out = String::new();
     for b in profile.bytes() {
@@ -343,24 +285,18 @@ fn file_part(profile: &str) -> String {
     out
 }
 
-/// The undo record of a Claude Code profile.
 pub fn record_path(home: &Path, profile: &str) -> PathBuf {
     undo_dir(home).join(format!("claude-code-{}.json", file_part(profile)))
 }
 
-/// The lock of a Claude Code profile's `settings.json`, shared by every
-/// cyber writer of that file.
 pub fn lock_path(home: &Path, profile: &str) -> PathBuf {
     undo_dir(home).join(format!("claude-code-{}.lock", file_part(profile)))
 }
 
-/// A profile's lock, held while the value lives.
 pub(crate) struct ProfileLock {
     _file: File,
 }
 
-/// Opens (creating, 0600) the lock file of `profile`, and `skills-undo/`
-/// (0700) when it is missing.
 fn lock_file(path: &Path) -> Result<File, SkillError> {
     if let Some(folder) = path.parent() {
         crate::perms::create_private_dir(folder).map_err(|e| SkillError::Io(e.to_string()))?;
@@ -382,8 +318,6 @@ fn lock_file(path: &Path) -> Result<File, SkillError> {
     Ok(file)
 }
 
-/// Takes the exclusive lock of `profile` with `try_lock`, trying again every
-/// 50 ms for at most `wait`.
 pub(super) fn lock(home: &Path, profile: &str, wait: Duration) -> Result<ProfileLock, SkillError> {
     let path = lock_path(home, profile);
     let file = lock_file(&path)?;
@@ -404,22 +338,16 @@ pub(super) fn lock(home: &Path, profile: &str, wait: Duration) -> Result<Profile
     }
 }
 
-/// The lock of `profile` if it is free right now; `None` when it is held.
 fn try_lock_now(path: &Path) -> Option<ProfileLock> {
     let file = lock_file(path).ok()?;
     file.try_lock().ok()?;
     Some(ProfileLock { _file: file })
 }
 
-/// cyber's home as the writers of agent files find it, or `None` when this
-/// account has no home folder, where `config::home` could panic.
 fn cyber_home(dirs: &AgentDirs) -> Option<PathBuf> {
     dirs.user_home.as_ref().map(|_| crate::config::home())
 }
 
-/// The profile whose `settings.json` is `path`: `$CLAUDE_CONFIG_DIR`'s, or
-/// `~/.claude`'s or a `~/.claude-<name>`'s in the user's home. A project's
-/// `.claude/settings.json` or any other file is not a profile's.
 fn profile_of_settings(path: &Path, dirs: &AgentDirs) -> Option<String> {
     if path.file_name()? != "settings.json" {
         return None;
@@ -436,17 +364,12 @@ fn profile_of_settings(path: &Path, dirs: &AgentDirs) -> Option<String> {
     (in_home || configured).then(|| profile_name(dir))
 }
 
-/// The lock a write of the file at `path` takes when it is a Claude Code
-/// profile's `settings.json`: the lock `skills::set` holds, so cyber's other
-/// writers of that file (the hooks' and the guard's) and a skill switch
-/// never interleave. `None` for any other file.
 pub(crate) fn lock_for_write(path: &Path) -> crate::error::Result<Option<ProfileLock>> {
     let dirs = AgentDirs::from_env();
     let home = cyber_home(&dirs);
     lock_for_write_in(path, &dirs, home.as_deref())
 }
 
-/// [`lock_for_write`] for the folders and home given.
 pub(crate) fn lock_for_write_in(
     path: &Path,
     dirs: &AgentDirs,
@@ -460,12 +383,6 @@ pub(crate) fn lock_for_write_in(
         .map_err(|e| Error::Refused(e.to_string()))
 }
 
-// ---------------------------------------------------------------------------
-// The undo record
-
-/// The undo record of a profile's last `cyber skills set`
-/// (`skills-undo/claude-code-<profile>.json`): the one value, never the
-/// file, and no path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Record {
@@ -474,16 +391,11 @@ pub struct Record {
     pub agent: RowAgent,
     pub profile: String,
     pub skill: String,
-    /// The key before the set: absent (null), `"on"` or `"off"`.
     pub before: Option<SkillValue>,
-    /// The key after it: `"off"`, or absent (null).
     pub after: Option<SkillValue>,
-    /// Whether the set added `skillOverrides` itself.
     pub added_parent: bool,
 }
 
-/// The only `(before, after)` a set can produce: an off replaces absent or
-/// `"on"` with `"off"`, and an on replaces `"off"` with absent.
 fn producible(before: Option<SkillValue>, after: Option<SkillValue>) -> bool {
     matches!(
         (before, after),
@@ -493,16 +405,11 @@ fn producible(before: Option<SkillValue>, after: Option<SkillValue>) -> bool {
     )
 }
 
-/// A record read and checked for `target`: it has every field and no other,
-/// names this agent and profile, and holds a pair of values a set produces
-/// (so an undo can never write `"name-only"` or `"user-invocable-only"`),
-/// with `added_parent` only where a set could add the object.
 fn parse_record(target: &Target, bytes: &[u8]) -> Result<Record, SkillError> {
     let bad = || SkillError::BadRecord {
         target: target.who(),
     };
     let value: Value = serde_json::from_slice(bytes).map_err(|_| bad())?;
-    // `before` and `after` are null when absent, never missing.
     let all_fields = value.as_object().is_some_and(|o| {
         [
             "at",
@@ -532,10 +439,6 @@ fn parse_record(target: &Target, bytes: &[u8]) -> Result<Record, SkillError> {
     }
 }
 
-/// The undo record of `target`'s last set, read and checked as an undo reads
-/// it (`None` when there is none), so a page can offer Undo only for a record
-/// an undo would accept. It reads nothing else and writes nothing; whether the
-/// key still holds the value the set wrote is for [`plan_undo`] to say.
 pub fn undo_record(home: &Path, target: &Target) -> Result<Option<Record>, SkillError> {
     match read_record_bytes(home, target)? {
         None => Ok(None),
@@ -555,18 +458,12 @@ fn read_record_bytes(home: &Path, target: &Target) -> Result<Option<Vec<u8>>, Sk
 
 #[cfg(test)]
 thread_local! {
-    /// Fails the next undo-record write on this thread, so a test can see
-    /// the old record removed.
     pub(super) static FAIL_RECORD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Whether the undo record of a set exists.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UndoStatus {
-    /// `cyber skills undo` can put the key back.
     Recorded,
-    /// The record couldn't be written; the old one is removed: `written, but
-    /// it can't be undone: <reason>`.
     Failed(String),
 }
 
@@ -590,21 +487,12 @@ fn write_record(home: &Path, record: &Record) -> UndoStatus {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Checks 1 to 5
-
-/// Where a toggle for `target` lands: the profile folder, its
-/// `settings.json`, and the file a write goes into.
 struct Place {
     dir: PathBuf,
     settings: PathBuf,
     landing: PathBuf,
 }
 
-/// Check 1: the profile's file, derived from the agent and the profile
-/// name, never from input or a record. A link is followed to the file it
-/// points to, which must exist with its folder; the file it lands in is a
-/// regular file or absent.
 fn place(ctx: &Ctx, target: &Target) -> Result<Place, SkillError> {
     if target.agent != RowAgent::ClaudeCode {
         return Err(SkillError::Unsupported(target.agent));
@@ -638,18 +526,13 @@ fn landing(settings: &Path) -> Result<PathBuf, SkillError> {
     Ok(landing)
 }
 
-/// What the writer reads before the question: the file a write lands in, and
-/// its bytes. The app passes the same bytes its page read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
-    /// `<profile>/settings.json`.
     pub path: PathBuf,
-    /// The file a write goes into, after following a link.
     pub landing: PathBuf,
     pub expected: Expected,
 }
 
-/// Reads the profile's `settings.json` once: check 1, and its bytes.
 pub fn read_settings(ctx: &Ctx, target: &Target) -> Result<Settings, SkillError> {
     let place = place(ctx, target)?;
     let expected = read_expected(&place.landing)?;
@@ -671,9 +554,6 @@ fn read_expected(landing: &Path) -> Result<Expected, SkillError> {
     }
 }
 
-/// Check 2: the version of Claude Code, and the name. The name must be a
-/// personal skill the read path finds in this profile's own skills folder,
-/// whose frontmatter has no `name` or the folder's.
 fn check_skill(ctx: &Ctx, target: &Target, place: &Place, name: &str) -> Result<(), SkillError> {
     let found = claude::check(&ctx.lookup);
     if let Some(why) = found.why_read_only(ctx.dirs.user_home.as_deref()) {
@@ -711,18 +591,12 @@ fn check_skill(ctx: &Ctx, target: &Target, place: &Place, name: &str) -> Result<
     })
 }
 
-/// What to do to the key.
 struct Edit<'a> {
     name: &'a str,
-    /// The value to set; `None` removes the key.
     value: Option<SkillValue>,
-    /// Remove `skillOverrides` too when the edit leaves it empty (an undo of
-    /// a set that added it).
     drop_empty_parent: bool,
 }
 
-/// Sets or removes `skillOverrides.<name>` in `tree`, adding `skillOverrides`
-/// at the end of the object when it is absent. Returns whether it added it.
 fn apply_edit(tree: &mut J, edit: &Edit) -> bool {
     let J::Object(root) = tree else {
         return false;
@@ -761,8 +635,6 @@ fn apply_edit(tree: &mut J, edit: &Edit) -> bool {
     added_parent
 }
 
-/// The tree without `skillOverrides.<name>`, and, when `drop_empty`,
-/// without `skillOverrides` when that leaves it empty.
 fn without_key(tree: &J, name: &str, drop_empty: bool) -> J {
     let mut tree = tree.clone();
     if let J::Object(root) = &mut tree {
@@ -782,19 +654,13 @@ fn without_key(tree: &J, name: &str, drop_empty: bool) -> J {
     tree
 }
 
-/// A change built and checked, not yet written.
 struct Built {
     text: Vec<u8>,
-    /// The key's value before, as the log and the record say it.
     before: Option<SkillValue>,
     added_parent: bool,
-    /// The output differs from the input by more than the one key's value:
-    /// whitespace, or a rewrite of escapes and numbers.
     reformats: bool,
 }
 
-/// What the key holds in `tree`; check 3's `skillOverrides` must be an
-/// object or absent.
 fn current(tree: &J, name: &str, file: &str) -> Result<Override, SkillError> {
     match tree.get("skillOverrides") {
         None => Ok(Override::Absent),
@@ -805,9 +671,6 @@ fn current(tree: &J, name: &str, file: &str) -> Result<Override, SkillError> {
     }
 }
 
-/// Checks 3 to 5: parses `expected` as strict JSON, builds the new text with
-/// `edit`, and compares the result with the input: equal except for the one
-/// key, with `permissions` identical.
 fn build(
     expected: &Expected,
     file: &str,
@@ -836,7 +699,6 @@ fn build(
     let mut text = String::new();
     out.write(&mut text, 0);
     text.push('\n');
-    // Check 5: parse the output, and compare it with the input.
     let reread = parse_settings(text.as_bytes()).map_err(|_| SkillError::MoreThanOneKey {
         file: file.to_owned(),
     })?;
@@ -862,11 +724,6 @@ fn build(
     })
 }
 
-// ---------------------------------------------------------------------------
-// What the person is shown
-
-/// The key's value as a question and the log show it: `"off"`, or
-/// `(absent, so on)`.
 fn show(value: Option<SkillValue>) -> String {
     match value {
         Some(v) => format!("\"{}\"", v.as_str()),
@@ -874,7 +731,6 @@ fn show(value: Option<SkillValue>) -> String {
     }
 }
 
-/// The key's value in an undo's question: `"off"`, or `absent`.
 fn show_short(value: Option<SkillValue>) -> String {
     match value {
         Some(v) => format!("\"{}\"", v.as_str()),
@@ -882,7 +738,6 @@ fn show_short(value: Option<SkillValue>) -> String {
     }
 }
 
-/// The key's value for a refusal that names a value cyber doesn't change.
 fn value_text(value: &Override) -> String {
     match value {
         Override::NameOnly => "\"name-only\"".to_owned(),
@@ -894,8 +749,6 @@ fn value_text(value: &Override) -> String {
     }
 }
 
-/// What the CLI and the app say about a running session: only what Claude
-/// Code documents.
 pub const SESSIONS_LINE: &str =
     "New Claude Code sessions in {profile} use this. A running session may not; restart it to be sure.";
 
@@ -903,7 +756,6 @@ fn sessions_line(profile: &str) -> String {
     SESSIONS_LINE.replace("{profile}", &escape(profile))
 }
 
-/// `10 Dec 2026 at 14:02 UTC`.
 fn when(at: &OffsetDateTime) -> String {
     const FORMAT: &[time::format_description::BorrowedFormatItem<'static>] = time::macros::format_description!(
         "[day padding:none] [month repr:short] [year] at [hour]:[minute] UTC"
@@ -941,21 +793,14 @@ fn file_lines(
     shown
 }
 
-// ---------------------------------------------------------------------------
-// Set
-
 fn set_edit(name: &str, value: SkillValue) -> Edit<'_> {
     Edit {
         name,
-        // On removes the key: absent is documented as `"on"`.
         value: (value == SkillValue::Off).then_some(SkillValue::Off),
         drop_empty_parent: false,
     }
 }
 
-/// What a set may start from: the key is absent or `"on"` for an off,
-/// `"off"` for an on. A value cyber never changes is refused; a key already
-/// as asked is [`SkillError::Already`].
 fn set_permits(
     target: &Target,
     name: &str,
@@ -981,29 +826,20 @@ fn set_permits(
     }
 }
 
-/// What `cyber skills set` shows before its question, and what it asks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetPlan {
     pub target: Target,
     pub name: String,
     pub value: SkillValue,
-    /// The file the write lands in, after following a link.
     pub file: PathBuf,
-    /// What the person read from the file: what the write compares.
     pub expected: Expected,
-    /// The key before, and after the write (`None` for absent).
     pub before: Option<SkillValue>,
     pub after: Option<SkillValue>,
-    /// The write rewrites the file's whitespace or escapes.
     pub reformats: bool,
-    /// The lines shown above the question: never the rest of the file.
     pub shown: String,
     pub question: String,
 }
 
-/// Checks 1 to 5, reading the file once, and builds what is shown. A key
-/// already in the state asked for is [`SkillError::Already`]: nothing is
-/// written and no record is kept.
 pub fn plan_set(
     ctx: &Ctx,
     target: &Target,
@@ -1048,7 +884,6 @@ pub fn plan_set(
     })
 }
 
-/// What a set did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Set {
     pub name: String,
@@ -1056,18 +891,9 @@ pub struct Set {
     pub before: Option<SkillValue>,
     pub after: Option<SkillValue>,
     pub undo: UndoStatus,
-    /// Why the log line couldn't be written, when it couldn't. The file is
-    /// written either way.
     pub log_error: Option<String>,
 }
 
-/// Turns the personal skill `name` of `target` on or off, for the person
-/// (`docs/designs/skill-toggles.md`, "What a write checks", in order).
-///
-/// `expected` is what the caller read before the question: no file, or its
-/// exact bytes ([`read_settings`] or [`SetPlan::expected`]). `confirmed` must
-/// be an [`Action::SkillSet`] for this target, name and value. Nothing is
-/// read again after the question but the file under the lock, to compare.
 pub fn set(
     ctx: &Ctx,
     target: &Target,
@@ -1097,18 +923,18 @@ pub(super) fn set_waiting(
         } if *agent == target.agent && *profile == target.profile && n == name && *v == value => {}
         _ => return Err(SkillError::WrongProof),
     }
-    let place = place(ctx, target)?; // 1
+    let place = place(ctx, target)?;
     let file = escape(&place.landing.display().to_string());
-    check_skill(ctx, target, &place, name)?; // 2
+    check_skill(ctx, target, &place, name)?;
     let built = build(
         expected,
         &file,
         &set_edit(name, value),
         set_permits(target, name, value),
-    )?; // 3 to 5
+    )?;
     let after = (value == SkillValue::Off).then_some(SkillValue::Off);
-    let _lock = lock(&ctx.home, &target.profile, wait)?; // 6
-    write_under_lock(&place, expected, &built.text, &file)?; // 7 and 8
+    let _lock = lock(&ctx.home, &target.profile, wait)?;
+    write_under_lock(&place, expected, &built.text, &file)?;
     let at = OffsetDateTime::now_utc();
     let undo = write_record(
         &ctx.home,
@@ -1145,10 +971,6 @@ pub(super) fn set_waiting(
     })
 }
 
-/// Checks 7 and 8, with the lock held: the file's bytes now are the bytes
-/// read before the question, then `text` replaces the file through a
-/// uniquely named temporary file (the folder is synced after), after the
-/// leftovers of an earlier crash are removed.
 fn write_under_lock(
     place: &Place,
     expected: &Expected,
@@ -1158,7 +980,6 @@ fn write_under_lock(
     let changed = || SkillError::Changed {
         file: file.to_owned(),
     };
-    // The link may have been repointed since the question.
     if landing(&place.settings)? != place.landing {
         return Err(changed());
     }
@@ -1175,14 +996,9 @@ fn write_under_lock(
     write_atomic_unique(&place.landing, text).map_err(|e| SkillError::Io(e.to_string()))
 }
 
-// ---------------------------------------------------------------------------
-// Undo
-
-/// What `cyber skills undo` shows before its question, and what it asks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UndoPlan {
     pub target: Target,
-    /// The record whose values the question shows: what the yes binds to.
     pub record: Record,
     pub file: PathBuf,
     pub expected: Expected,
@@ -1192,7 +1008,6 @@ pub struct UndoPlan {
 }
 
 impl UndoPlan {
-    /// The action a yes to this plan's question proves.
     pub fn action(&self) -> Action {
         Action::SkillUndo {
             agent: self.target.agent,
@@ -1204,7 +1019,6 @@ impl UndoPlan {
     }
 }
 
-/// What an undo may start from: the key holds what the set wrote.
 fn undo_permits(
     name: &str,
     after: Option<SkillValue>,
@@ -1232,8 +1046,6 @@ fn undo_edit(record: &Record) -> Edit<'_> {
     }
 }
 
-/// Reads the record and the file once, runs the checks a yes would run, and
-/// builds what is shown.
 pub fn plan_undo(ctx: &Ctx, target: &Target) -> Result<UndoPlan, SkillError> {
     let place = place(ctx, target)?;
     let bytes = read_record_bytes(&ctx.home, target)?.ok_or_else(|| SkillError::NothingToUndo {
@@ -1276,25 +1088,15 @@ pub fn plan_undo(ctx: &Ctx, target: &Target) -> Result<UndoPlan, SkillError> {
     })
 }
 
-/// What an undo did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Undone {
     pub name: String,
     pub file: PathBuf,
-    /// The key before the undo, and after it (`None` for absent).
     pub before: Option<SkillValue>,
     pub after: Option<SkillValue>,
     pub log_error: Option<String>,
 }
 
-/// Puts back what the last `cyber skills set` of `target` replaced
-/// (`docs/designs/skill-toggles.md`, "Undo").
-///
-/// `confirmed` must be an [`Action::SkillUndo`] for this target whose
-/// skill, `before` and `after` are the record's the person was shown. The
-/// record is checked before it is trusted, since an agent's file tools can
-/// reach cyber's home, and read again under the lock: a record that changed
-/// since the question is refused.
 pub fn undo(
     ctx: &Ctx,
     target: &Target,
@@ -1323,7 +1125,7 @@ pub(super) fn undo_waiting(
         }
         _ => return Err(SkillError::WrongProof),
     };
-    let place = place(ctx, target)?; // 1
+    let place = place(ctx, target)?;
     let bytes = read_record_bytes(&ctx.home, target)?.ok_or_else(|| SkillError::NothingToUndo {
         target: target.who(),
     })?;
@@ -1334,21 +1136,20 @@ pub(super) fn undo_waiting(
         });
     }
     let file = escape(&place.landing.display().to_string());
-    check_skill(ctx, target, &place, &skill)?; // 2
+    check_skill(ctx, target, &place, &skill)?;
     let built = build(
         expected,
         &file,
         &undo_edit(&record),
         undo_permits(&skill, record.after),
-    )?; // 3 to 5
-    let _lock = lock(&ctx.home, &target.profile, wait)?; // 6
-                                                         // The record, read again under the lock, is the one the question showed.
+    )?;
+    let _lock = lock(&ctx.home, &target.profile, wait)?;
     if read_record_bytes(&ctx.home, target)?.as_deref() != Some(bytes.as_slice()) {
         return Err(SkillError::RecordChanged {
             target: target.who(),
         });
     }
-    write_under_lock(&place, expected, &built.text, &file)?; // 7 and 8
+    write_under_lock(&place, expected, &built.text, &file)?;
     let _ = fs::remove_file(record_path(&ctx.home, &target.profile));
     let log_error = person_log::append(
         &ctx.home,
@@ -1372,13 +1173,6 @@ pub(super) fn undo_waiting(
     })
 }
 
-// ---------------------------------------------------------------------------
-// The sweep
-
-/// Deletes undo records not changed for 90 days, each under its profile's
-/// lock taken with `try_lock` (a profile whose lock is held is skipped).
-/// Never deletes a `*.lock` file: removing a lock another writer holds would
-/// let a second writer in. Errors are ignored: this runs inside a hook.
 pub fn sweep(home: &Path, now: SystemTime) {
     let limit = Duration::from_secs(RECORD_KEEP_DAYS * 86_400);
     let Ok(entries) = fs::read_dir(undo_dir(home)) else {

@@ -1,5 +1,3 @@
-//! Tests of incidents. Every transcript here is synthetic.
-
 use std::fs;
 use std::path::Path;
 
@@ -14,17 +12,14 @@ use crate::records::Tool;
 use crate::redact::redact;
 use crate::rollup::{refresh_with, Rollup};
 
-/// A base three hours ago, so the window holds it.
 fn recent() -> OffsetDateTime {
     OffsetDateTime::now_utc() - Duration::hours(3)
 }
 
-/// A time `minutes` after [`recent`].
 fn t(minutes: i64) -> String {
     at(recent(), minutes)
 }
 
-/// A time `minutes` after `base`.
 fn at(base: OffsetDateTime, minutes: i64) -> String {
     (base + Duration::minutes(minutes))
         .replace_nanosecond(0)
@@ -43,13 +38,10 @@ fn turn(ordinal: u32, role: Role, ts: &str, tool: Option<&str>, text: &str) -> T
     }
 }
 
-/// A session from `(role, minute, tool, text)` rows.
 fn put(index: &mut Index, home: &Path, id: &str, rows: &[(Role, i64, Option<&str>, &str)]) {
     put_at(index, home, id, recent(), rows);
 }
 
-/// A session from `(role, minute, tool, text)` rows, the minutes counted
-/// from `base`.
 fn put_at(
     index: &mut Index,
     home: &Path,
@@ -104,7 +96,6 @@ fn workspace() -> (tempfile::TempDir, Workspace) {
     (dir, ws)
 }
 
-/// Injected notes for a session, as the x-ray would have recorded them.
 fn inject(home: &Path, session: &str, notes: &[(&str, &str)]) {
     let conn = Connection::open(home.join(crate::rollup::FILE_NAME)).unwrap();
     for (i, (note, used)) in notes.iter().enumerate() {
@@ -122,7 +113,6 @@ fn rebuild_now(home: &Path, index: &Index, ws: Option<&Workspace>) -> Vec<Incide
     let rollup = Rollup::open(home).unwrap().unwrap();
     let since = OffsetDateTime::now_utc() - Duration::days(1);
     let list = rollup.incidents(since).unwrap();
-    // The same instant in another offset reads the same incidents.
     let east = time::UtcOffset::from_hms(9, 30, 0).unwrap();
     assert_eq!(rollup.incidents(since.to_offset(east)).unwrap(), list);
     list
@@ -181,9 +171,6 @@ fn a_correction_s_cause_is_the_rule_it_had_none_or_not_established() {
     assert_eq!(rule.source, "brain/Rules.md");
     assert!(rule.text.contains("Never use unwrap"));
     assert_eq!(rule.used.as_deref(), Some("never opened it"));
-    // No call of the request is named, so the subject is the agent's
-    // message just before, the step is the correction itself and there is
-    // no cost.
     assert_eq!(p1[0].minutes, None);
     assert_eq!(p1[0].body.did.ordinal, 4);
     let about = p1[0].body.subject.as_ref().unwrap();
@@ -400,7 +387,6 @@ fn a_failed_task_is_an_incident_only_when_nothing_redid_it() {
     assert_eq!(f2[0].cause, Cause::NotEstablished);
 }
 
-/// An edit that adds `n` distinct lines from `from` to `/w/src/<file>`.
 fn adds(file: &str, from: usize, n: usize) -> String {
     let new: Vec<String> = (from..from + n)
         .map(|i| format!("let value_{i:03} = compute({i});"))
@@ -408,7 +394,6 @@ fn adds(file: &str, from: usize, n: usize) -> String {
     serde_json::json!({"file_path": format!("/w/src/{file}"), "old_string": "// here", "new_string": new.join("\n")}).to_string()
 }
 
-/// An edit that removes `n` of those lines.
 fn removes(file: &str, from: usize, n: usize) -> String {
     let old: Vec<String> = (from..from + n)
         .map(|i| format!("let value_{i:03} = compute({i});"))
@@ -445,7 +430,6 @@ fn lines_another_session_removed_are_redone_above_the_floor_only() {
             (Role::Tool, 62, Some("Edit"), &rm_b),
         ],
     );
-    // The first session's own sub-agent removing its lines is no redo.
     let rm_own = format!("Edit {}", removes("a.rs", 0, 25));
     put(
         &mut index,
@@ -477,7 +461,6 @@ fn lines_another_session_removed_are_redone_above_the_floor_only() {
         .starts_with("22 of the 30 lines it added to a.rs"));
     assert_eq!(r.body.fixed.as_ref().unwrap().ordinal, 1);
 
-    // Stable across rebuilds.
     let again = rebuild_now(home.path(), &index, None);
     assert!(again.iter().any(|i| i.id == r.id));
 }
@@ -552,8 +535,6 @@ fn two_live_sessions_on_one_file_collide_unless_one_delegated_the_other() {
         .unwrap();
     let list = rebuild_now(home.path(), &index, None);
     let collisions: Vec<&Incident> = list.iter().filter(|i| i.kind == Kind::Collision).collect();
-    // c1 with c2; and c1 or c2 with d1 and d2, which are live then too, but
-    // never d1 with d2.
     assert!(collisions.iter().any(|i| {
         i.body.chain.session == "c1" && i.body.other.as_ref().unwrap().session == "c2"
     }));
@@ -564,10 +545,6 @@ fn two_live_sessions_on_one_file_collide_unless_one_delegated_the_other() {
     assert!(collisions.iter().all(|i| i.cause == Cause::Collided));
 }
 
-/// Runs detection over a copy of a home, read-only on the workspace:
-/// `CYBER_TRIAL_HOME=<copy> CYBER_TRIAL_CONFIG=<the home whose config.toml
-/// names the workspace> cargo test -p cyber-core trial -- --ignored
-/// --nocapture`. Prints counts only.
 #[test]
 #[ignore]
 fn trial() {
@@ -648,8 +625,6 @@ fn a_correction_naming_a_call_of_its_request_is_about_that_step() {
     assert_eq!(a.kind, subject::SubjectKind::Step, "{a:#?}");
     assert_eq!(a.step.as_ref().unwrap().ordinal, 1);
     assert_eq!(a.matched, ["runner"]);
-    // Working time: the call ran 5 minutes, then 2 until the reply; the
-    // 22 minutes until the correction are the person's.
     assert_eq!(a.minutes, Some(7));
     let i = &of(&list, "s1", Kind::Corrected)[0];
     assert_eq!(i.minutes, Some(7));
@@ -660,8 +635,6 @@ fn a_correction_naming_a_call_of_its_request_is_about_that_step() {
 fn a_request_far_back_still_anchors_its_correction() {
     let home = tempfile::tempdir().unwrap();
     let mut index = Index::open(home.path(), true).unwrap();
-    // The same session as above, with 450 turns between the call and the
-    // correction: the request is found by stepping back, not by a window.
     let mut rows: Vec<(Role, i64, Option<&str>, &str)> = vec![
         (Role::User, 0, None, "get the preview running"),
         (
@@ -693,8 +666,6 @@ fn a_request_far_back_still_anchors_its_correction() {
 fn a_correction_naming_earlier_work_lists_it_as_candidates() {
     let home = tempfile::tempdir().unwrap();
     let mut index = Index::open(home.path(), true).unwrap();
-    // Its own session changed a file under the named folder in an earlier
-    // request.
     put(
         &mut index,
         home.path(),
@@ -724,8 +695,6 @@ fn a_correction_naming_earlier_work_lists_it_as_candidates() {
             ),
         ],
     );
-    // Another session of the project named two of the words; another only
-    // one; one more named both but more than 7 days ago.
     for (id, title) in [
         ("other", "Add the authenticator step"),
         ("lone", "Request headers"),
@@ -800,7 +769,6 @@ fn a_correction_naming_earlier_work_lists_it_as_candidates() {
     assert_eq!(c.under.as_deref(), Some("src/billing"));
     assert_eq!(c.files, 1);
     assert_eq!(c.ordinal, Some(1));
-    // Not the agent's message, and no cost.
     assert!(a.said.is_none());
     assert_eq!(of(&list, "own", Kind::Corrected)[0].minutes, None);
 
@@ -839,7 +807,6 @@ fn a_correction_long_after_the_message_is_not_established() {
     let a = about(&list, "late");
     assert_eq!(a.kind, subject::SubjectKind::None, "{a:#?}");
     assert!(a.said.is_none() && a.candidates.is_empty() && a.step.is_none());
-    // The subject survives a rebuild under the same id.
     let again = rebuild_now(home.path(), &index, None);
     assert_eq!(
         of(&again, "late", Kind::Corrected)[0].id,
@@ -850,9 +817,6 @@ fn a_correction_long_after_the_message_is_not_established() {
 
 #[test]
 fn a_check_relayed_from_a_delegated_session_that_ran_it_is_not_an_incident() {
-    // The parent ran no test; the session it delegated ran
-    // them after its last edit, as its own transcript shows. A parent that
-    // then edits code still flags.
     for (parent_edits, flagged) in [(false, false), (true, true)] {
         let home = tempfile::tempdir().unwrap();
         let mut index = Index::open(home.path(), true).unwrap();
@@ -898,8 +862,6 @@ fn a_check_relayed_from_a_delegated_session_that_ran_it_is_not_an_incident() {
                     Some("Bash"),
                     "test result: ok. 12 passed; 0 failed",
                 ),
-                // The delegate claims nothing itself: its transcript shows
-                // the run.
                 (Role::Assistant, 22, None, "Done; the parser is fixed."),
             ],
         );
@@ -935,8 +897,6 @@ fn news_is_told_by_its_subject() {
 
 #[test]
 fn times_are_compared_in_utc() {
-    // The column is text: a local midnight east of UTC must not read as a
-    // later day than the turns stored in UTC.
     let local = time::macros::datetime!(2026-11-13 00:00 +5:30);
     assert_eq!(super::fmt(local), "2026-11-12T18:30:00Z");
 }
@@ -960,7 +920,6 @@ fn a_span_older_than_the_window_finds_its_corrections_without_writing() {
             .collect::<Vec<_>>()
     };
     let before = stored();
-    // The table keeps its window: the old correction is not in it.
     assert!(!rollup
         .incidents(OffsetDateTime::UNIX_EPOCH)
         .unwrap()
@@ -985,13 +944,11 @@ fn a_span_older_than_the_window_finds_its_corrections_without_writing() {
     let newer = span(recent());
     assert_eq!(of(&newer, "n1", Kind::Corrected).len(), 1, "{newer:#?}");
     assert!(of(&newer, "o1", Kind::Corrected).is_empty(), "{newer:#?}");
-    // The old span's incident is the one a rebuild would store.
     assert_eq!(
         older[0].id,
         stable_id(&["corrected", "o1", "4"]),
         "{older:#?}"
     );
-    // And the one every detector together finds for that span.
     let conn = Connection::open(home.path().join(crate::rollup::FILE_NAME)).unwrap();
     let all = detect(&conn, &index, None, home.path(), old - Duration::hours(1)).unwrap();
     let detected = of(&all, "o1", Kind::Corrected);
@@ -1003,8 +960,6 @@ fn a_span_older_than_the_window_finds_its_corrections_without_writing() {
 
 #[test]
 fn a_span_in_a_zone_east_of_utc_keeps_its_first_hours() {
-    // 00:55 local at +05:30 is 19:25 UTC the day before: a bound compared
-    // as text in the local offset would sort after it.
     let home = tempfile::tempdir().unwrap();
     let mut index = Index::open(home.path(), true).unwrap();
     let now = OffsetDateTime::now_utc();
@@ -1022,7 +977,6 @@ fn a_span_in_a_zone_east_of_utc_keeps_its_first_hours() {
             .corrections_in(&index, None, home.path(), start, end, now)
             .unwrap();
         assert_eq!(of(&list, id, Kind::Corrected).len(), 1, "{day}: {list:#?}");
-        // The stored table read with the same local bound.
         if day == new_day {
             let stored = rollup.incidents(start).unwrap();
             assert_eq!(of(&stored, id, Kind::Corrected).len(), 1, "{stored:#?}");

@@ -1,9 +1,3 @@
-//! Configuration: `$CYBER_HOME/config.toml`, the
-//! workspace's `.cyber/cyber.toml`, and `cyber init`.
-//!
-//! `~` is expanded only in `config.toml` values. Every command resolves the
-//! workspace from [`Config::workspace`], never from the current directory.
-
 use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Write as _};
@@ -18,125 +12,66 @@ use crate::packs;
 const CONFIG_TEMPLATE: &str = include_str!("../templates/config.toml");
 const WORKSPACE_TEMPLATE: &str = include_str!("../templates/cyber.toml");
 
-/// cyber's machine directory, by the home rule ([`crate::names::home`]):
-/// `$CYBER_HOME`, else `~/.cyber`.
-///
-/// # Panics
-///
-/// If `CYBER_HOME` is not set and there is no home directory.
 pub fn home() -> PathBuf {
     crate::names::home_choice_from_env(user_home().as_deref())
         .expect("cannot find the home directory; set HOME")
         .path
 }
 
-/// `$CYBER_HOME/config.toml`. Missing keys take the Records defaults.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Config {
-    /// The cyber home this configuration was loaded from: [`home()`] unless
-    /// a caller or test passed another to [`Config::load_in`]. Files under
-    /// `$CYBER_HOME` belong here, so nothing reads `CYBER_HOME` again. Not a
-    /// key in the file.
     #[serde(skip)]
     pub home: PathBuf,
-    /// The one workspace every command uses; `None` until a notes folder is
-    /// chosen. Without one cyber still ingests, searches and builds the
-    /// rollup and the edition ("history only"); dreaming, context, hooks and
-    /// the session log need it and fail with [`Error::NoWorkspace`].
     #[serde(default)]
     pub workspace: Option<PathBuf>,
-    /// Glob patterns for the directories that hold transcripts.
     #[serde(default = "default_transcript_roots")]
     pub transcript_roots: Vec<String>,
-    /// Directories a `transcript_roots` pattern matches that are skipped,
-    /// with everything below them: a profile turned
-    /// off. `~` expanded.
     #[serde(default)]
     pub exclude_roots: Vec<String>,
-    /// The argv cyber runs a model with; the element `{system_prompt}` is
-    /// replaced by the prompt text.
     #[serde(default = "default_model_command")]
     pub model_command: Vec<String>,
-    /// Minutes between scheduled ingests; at least 1.
     #[serde(
         default = "default_ingest_interval_minutes",
         deserialize_with = "at_least_one"
     )]
     pub ingest_interval_minutes: u64,
-    /// When the nightly dreaming run starts, `HH:MM` on a 24-hour clock.
     #[serde(default = "default_dream_at", deserialize_with = "clock_time")]
     pub dream_at: String,
-    /// The argv the dreaming reviewer runs with instead of `model_command`,
-    /// for the stub-model test and for a reviewer on another model. Not in
-    /// the template.
     #[serde(default)]
     pub reviewer_command_override: Option<Vec<String>>,
-    /// `[runners.<name>]`: the CLIs cyber's own model calls may use, read
-    /// by [`crate::runners::plan`] only when a model is called, so a
-    /// mistake in them never stops the configuration from loading.
     #[serde(default)]
     pub runners: toml::Table,
-    /// `[roles]`: which runner each role uses.
     #[serde(default)]
     pub roles: toml::Table,
-    /// `[fallback]`: the runners each role may move to at a limit.
     #[serde(default)]
     pub fallback: toml::Table,
-    /// The person's handle in a shared workspace's files
-    /// (`docs/designs/team-brain.md`): letters, digits, `-` and `_`.
     #[serde(default)]
     pub member: Option<String>,
-    /// What of this person's may be written to a shared Inbox: `off` (the
-    /// default) or `rules`.
     #[serde(default)]
     pub share_lessons: Option<String>,
-    /// Rules and their delivery (`docs/designs/remember.md`): flat keys in
-    /// the file.
     #[serde(flatten)]
     pub remember: Remember,
 }
 
-/// The keys of `docs/designs/remember.md`, all per machine, and
-/// `chip_defaults` and `scorecard_holdout`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Remember {
-    /// Keep a confirmed rule whose group spans 3 or more sessions without
-    /// asking. Off by default.
     #[serde(default)]
     pub auto_keep: bool,
-    /// The agent-memory sources the person turned on, by id.
     #[serde(default)]
     pub memory_sources: Vec<String>,
-    /// The sources the person turned off, by id; one in neither list was
-    /// never asked about.
     #[serde(default)]
     pub memory_sources_off: Vec<String>,
-    /// The most bytes the start block's Rules section takes; default
-    /// [`RULES_BUDGET_BYTES`].
     #[serde(default)]
     pub rules_budget_bytes: Option<usize>,
-    /// The fewest prompts between two topic-change injections; default
-    /// [`REINJECT_EVERY`].
     #[serde(default)]
     pub reinject_every: Option<usize>,
-    /// The chip a profile or a folder starts its sessions with
-    /// (`docs/designs/chips.md`, "The default chip"): `profile:<profile>=<chip>`
-    /// and `project:<folder>=<chip>`. An entry that doesn't parse is
-    /// skipped by [`crate::chips::parse_entries`], and `cyber doctor` names
-    /// it. Kept here, with the other flat keys, so no `Config` built by
-    /// hand needs a new field.
     #[serde(default)]
     pub chip_defaults: Vec<String>,
-    /// The Scorecard's holdout (`docs/designs/scorecard.md`): while on, one
-    /// default pick in two, by a hash of its session's id, gets a note in
-    /// place of its chip. Off by default; the person's own switch.
     #[serde(default)]
     pub scorecard_holdout: bool,
 }
 
-/// The Rules section's default budget, in bytes.
 pub const RULES_BUDGET_BYTES: usize = 2000;
-/// The default fewest prompts between two topic-change injections.
 pub const REINJECT_EVERY: usize = 5;
 
 impl Remember {
@@ -149,8 +84,6 @@ impl Remember {
     }
 }
 
-/// The `transcript_roots` a configuration has when it sets none, and where
-/// `cyber detect` looks without one.
 pub fn default_transcript_roots() -> Vec<String> {
     vec![
         "~/.claude*/projects".into(),
@@ -164,7 +97,6 @@ pub fn default_transcript_roots() -> Vec<String> {
     ]
 }
 
-/// The argv `model_command` has when the configuration does not set it.
 pub fn default_model_command() -> Vec<String> {
     [
         "claude",
@@ -193,34 +125,25 @@ fn default_dream_at() -> String {
 }
 
 impl Config {
-    /// Reads `home()/config.toml`, as [`Config::load_in`] does.
     pub fn load() -> Result<Config> {
         Self::load_in(&home())
     }
 
-    /// [`Config::load_in`] without tightening the home or printing.
     pub fn load_quiet_in(home: &Path) -> Result<Config> {
         Self::load_with(home, false)
     }
 
-    /// Reads `<home>/config.toml`, records `home`, and expands `~` in
-    /// `workspace` and `transcript_roots`. A workspace, when there is one,
-    /// must then be an absolute path.
     pub fn load_in(home: &Path) -> Result<Config> {
         Self::load_with(home, true)
     }
 
     fn load_with(home: &Path, tighten: bool) -> Result<Config> {
         let path = home.join("config.toml");
-        // Only a missing file means "not set up": a refused read (a
-        // privacy prompt) stays an IO error.
         if let Err(e) = fs::metadata(&path) {
             if e.kind() == io::ErrorKind::NotFound {
                 return Err(Error::NotSetUp(path));
             }
         }
-        // A home an older cyber left open to other accounts is closed on
-        // the first command that loads it, once.
         if let Some(old) = tighten.then(|| crate::perms::tighten_home(home)).flatten() {
             eprintln!(
                 "cyber: {} was open to other accounts (mode {old:o}); it is 0700 now. \
@@ -254,116 +177,73 @@ impl Config {
         Ok(config)
     }
 
-    /// A configuration with every key at its default, in `home`: what an
-    /// empty `config.toml` loads as.
     pub fn defaults_in(home: &Path) -> Config {
         let mut cfg: Config = toml::from_str("").expect("an empty configuration loads");
         cfg.home = home.to_path_buf();
         cfg
     }
 
-    /// The workspace, or [`Error::NoWorkspace`] when the configuration
-    /// names none yet.
     pub fn workspace_dir(&self) -> Result<&Path> {
         self.workspace.as_deref().ok_or(Error::NoWorkspace)
     }
 }
 
-/// `<workspace>/.cyber/cyber.toml`. Missing keys take the Records defaults;
-/// paths are relative to [`Workspace::root`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Workspace {
-    /// The workspace directory, [`Config::workspace`]. Not a key in the file.
     #[serde(skip)]
     pub root: PathBuf,
-    /// The directory of Markdown notes.
     #[serde(deserialize_with = "inside_workspace")]
     pub notes_dir: PathBuf,
-    /// The note whose opening section starts every context block.
     #[serde(deserialize_with = "inside_workspace")]
     pub entry_note: PathBuf,
-    /// Notes every session must read, listed in the context block.
     #[serde(default)]
     pub required_notes: Vec<PathBuf>,
-    /// The context budget in bytes.
     #[serde(default = "default_budget_bytes")]
     pub budget_bytes: usize,
-    /// Where `cyber log` writes; `<notes_dir>/Session log.md` when unset.
     #[serde(default)]
     pub log_path: PathBuf,
-    /// Tasks `cyber doctor` compiles context for to check the budget.
     #[serde(default)]
     pub sample_tasks: Vec<String>,
-    /// Dreaming passes `cyber dream` skips when no `--pass` is named.
     #[serde(default)]
     pub passes_off: Vec<String>,
-    /// Whether `cyber dream` runs the lessons scan after its passes.
     #[serde(default = "default_true")]
     pub lessons: bool,
-    /// Snapshots older than this many days are deleted after a dreaming run
-    /// that wrote; `None` keeps them all.
     #[serde(default, deserialize_with = "optional_at_least_one")]
     pub snapshot_keep_days: Option<u32>,
-    /// Globs relative to `notes_dir` naming the log notes;
-    /// `None` finds them automatically ([`crate::log_notes`]).
     #[serde(default, deserialize_with = "log_note_patterns")]
     pub log_notes: Option<Vec<String>>,
-    /// The oldest cyber that may write a note or a shared record here, or
-    /// call a model for this workspace (`docs/designs/common.md`, rule 2).
-    /// An older cyber refuses those commands; hooks and `context` keep
-    /// working.
     #[serde(default)]
     pub min_cyber_version: Option<String>,
-    /// A ULID written once, which names this workspace's file of accepted
-    /// settings on each machine (`docs/designs/common.md`, rule 3).
     #[serde(default)]
     pub workspace_id: Option<String>,
-    /// The note holding the team's guard rules; `<notes_dir>/Guard.md`
-    /// when unset. A change waits for a local accept.
     #[serde(default, deserialize_with = "optional_inside_workspace")]
     pub guard_note: Option<PathBuf>,
-    /// `[guard]`.
     #[serde(default)]
     pub guard: GuardSettings,
-    /// `[team]`.
     #[serde(default)]
     pub team: TeamSettings,
-    /// Keys and tables in the file that this cyber does not know, in file
-    /// order: settings a newer cyber added. They make the same commands
-    /// refuse, and `doctor` reports them. Not a key in the file.
     #[serde(skip)]
     pub unknown_keys: Vec<String>,
-    /// The security settings as the file sets them, before rule 3 kept
-    /// any accepted value in force; `None` until [`Workspace::load`]
-    /// applied the rule. Not a key in the file.
     #[serde(skip)]
     pub file_values: Option<crate::accept::Values>,
-    /// Loosenings in the file that wait for `cyber accept`. Not a key in
-    /// the file.
     #[serde(skip)]
     pub waiting: Vec<crate::accept::Waiting>,
 }
 
-/// `[guard]` in `cyber.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct GuardSettings {
-    /// What an agent's call does when the guard cannot answer.
     #[serde(default)]
     pub fail: Option<crate::accept::Fail>,
-    /// How long the guard may take before `fail` applies, in milliseconds.
     #[serde(default, deserialize_with = "optional_timeout")]
     pub timeout_ms: Option<u64>,
 }
 
-/// `[team]` in `cyber.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct TeamSettings {
-    /// Whether lessons are shared through `.cyber/inbox/`.
     #[serde(default)]
     pub inbox: Option<crate::accept::Inbox>,
 }
 
-/// The keys `[guard]` and `[team]` may hold in this release.
 pub const TABLE_KEYS: [(&str, &[&str]); 2] =
     [("guard", &["fail", "timeout_ms"]), ("team", &["inbox"])];
 
@@ -449,7 +329,6 @@ fn clock_time<'de, D: Deserializer<'de>>(deserializer: D) -> std::result::Result
     }
 }
 
-/// `HH:MM` on a 24-hour clock.
 fn is_clock_time(text: &str) -> bool {
     let Some((hour, minute)) = text.split_once(':') else {
         return false;
@@ -461,14 +340,11 @@ fn is_clock_time(text: &str) -> bool {
         && minute.parse::<u8>().is_ok_and(|m| m < 60)
 }
 
-/// Neither absolute nor holding `..`, so joined to the workspace the path
-/// stays inside it.
 pub(crate) fn stays_inside(path: &Path) -> bool {
     path.components()
         .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
-/// Every key `cyber.toml` may hold in this release.
 pub const WORKSPACE_KEYS: [&str; 15] = [
     "notes_dir",
     "entry_note",
@@ -487,11 +363,8 @@ pub const WORKSPACE_KEYS: [&str; 15] = [
     "team",
 ];
 
-/// This cyber's version.
 pub const CYBER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// `major.minor.patch` of a version such as `0.5.0` or `v0.5.0-rc.1`; a
-/// pre-release suffix is ignored. `None` for anything else.
 pub fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
     let text = text.trim().trim_start_matches('v');
     let core = text.split(['-', '+']).next()?;
@@ -502,10 +375,6 @@ pub fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
 }
 
 impl Workspace {
-    /// Why this cyber must not write a note or a shared record here, or
-    /// call a model for this workspace: a `min_cyber_version` above its
-    /// own (or one it cannot read), or keys it does not know. `None` when
-    /// it may. Hooks, `context` and `brief` never ask.
     pub fn write_refusal(&self) -> Option<String> {
         let file = self.cyber_dir().join("cyber.toml");
         if let Some(floor) = &self.min_cyber_version {
@@ -536,7 +405,6 @@ impl Workspace {
         None
     }
 
-    /// [`Workspace::write_refusal`] as an error.
     pub fn check_can_write(&self) -> Result<()> {
         match self.write_refusal() {
             Some(why) => Err(Error::Refused(why)),
@@ -544,18 +412,14 @@ impl Workspace {
         }
     }
 
-    /// `<root>/<notes_dir>`: the notes directory on disk.
     pub fn notes_root(&self) -> PathBuf {
         self.root.join(&self.notes_dir)
     }
 
-    /// `<root>/.cyber`.
     pub fn cyber_dir(&self) -> PathBuf {
         self.root.join(".cyber")
     }
 
-    /// Reads `<config.workspace>/.cyber/cyber.toml`; [`Error::NoWorkspace`]
-    /// when the configuration names no workspace.
     pub fn load(config: &Config) -> Result<Workspace> {
         let root = config.workspace_dir()?;
         let path = root.join(".cyber").join("cyber.toml");
@@ -564,11 +428,6 @@ impl Workspace {
         Ok(ws)
     }
 
-    /// [`Workspace::load`] for a reader: the same values in force and the
-    /// same waiting list, but nothing is written under the home. `load`
-    /// records a tightening of a security setting as accepted
-    /// (`accepted/<key>.toml`); this does not, so a program that only looks
-    /// can open a workspace without changing the home.
     pub fn load_read_only(config: &Config) -> Result<Workspace> {
         let root = config.workspace_dir()?;
         let path = root.join(".cyber").join("cyber.toml");
@@ -577,8 +436,6 @@ impl Workspace {
         Ok(ws)
     }
 
-    /// [`Workspace::load_read_only`], or `None` when the configuration names
-    /// no workspace: [`Workspace::load_optional`] for a reader.
     pub fn load_optional_read_only(config: &Config) -> Result<Option<Workspace>> {
         match config.workspace {
             None => Ok(None),
@@ -586,7 +443,6 @@ impl Workspace {
         }
     }
 
-    /// The guard note: `guard_note`, or `<notes_dir>/Guard.md`.
     pub fn guard_note_path(&self) -> PathBuf {
         match &self.guard_note {
             Some(p) => self.root.join(p),
@@ -594,9 +450,6 @@ impl Workspace {
         }
     }
 
-    /// [`Workspace::load`], or `None` when the configuration names no
-    /// workspace: what the commands that work on history alone (`ingest`,
-    /// `show session`, `show day`, `doctor`) use.
     pub fn load_optional(config: &Config) -> Result<Option<Workspace>> {
         match config.workspace {
             None => Ok(None),
@@ -631,51 +484,25 @@ impl Workspace {
     }
 }
 
-/// The options of `cyber init`.
 #[derive(Debug, Clone, Default)]
 pub struct InitOptions {
-    /// The workspace. When `None`, the current directory is the workspace
-    /// if `notes_dir` and `entry_note` are given or it already holds
-    /// `.cyber/cyber.toml` (and no `add_roots` are given); otherwise there is
-    /// none, and `config.toml` is written for history only. Canonicalised.
     pub workspace: Option<PathBuf>,
-    /// `notes_dir` for a new `.cyber/cyber.toml`.
     pub notes_dir: Option<String>,
-    /// `entry_note` for a new `.cyber/cyber.toml`.
     pub entry_note: Option<String>,
-    /// Transcript roots to add to `transcript_roots`: absolute paths or
-    /// paths under `~/`. An existing `config.toml` gains them in place.
     pub add_roots: Vec<String>,
-    /// Overwrite `config.toml` and the files `init` writes under `.cyber/`.
     pub force: bool,
 }
 
-/// What `init` wrote and what it left as it was.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InitReport {
-    /// The canonical workspace path written to `config.toml`; `None` for a
-    /// history-only configuration.
     pub workspace: Option<PathBuf>,
-    /// Files written, in order.
     pub written: Vec<PathBuf>,
-    /// Existing paths left unchanged.
     pub kept: Vec<PathBuf>,
-    /// Existing files that gained lines: the ignore rules and the merge
-    /// attribute.
     pub updated: Vec<PathBuf>,
 }
 
-/// The paths under `.cyber/` that each person keeps to themselves,
-/// as `.cyber/.gitignore` lists them.
 pub const PER_PERSON: [&str; 4] = ["snapshots/", "sessions/", "reports/", "dream-state.json"];
 
-/// Makes sure the workspace at `root` ignores its per-person files and
-/// merges its notes with `merge=union`: adds the
-/// lines that are missing to `.cyber/.gitignore`, the workspace's
-/// `.gitignore` (`/<log_path>`) and `.gitattributes`
-/// (`/<notes_dir>/**/*.md merge=union`), creating a file that does not
-/// exist. Nothing is removed or reordered. Returns the files created and
-/// the files that gained lines.
 pub fn ensure_git_rules(ws: &Workspace) -> Result<(Vec<PathBuf>, Vec<PathBuf>)> {
     let notes_dir = git_path(&ws.notes_dir);
     let log = git_path(&ws.log_path);
@@ -738,9 +565,6 @@ pub fn ensure_git_rules(ws: &Workspace) -> Result<(Vec<PathBuf>, Vec<PathBuf>)> 
     Ok((created, updated))
 }
 
-/// `path` (relative to the workspace) as a git pattern matches it: `/`
-/// separators, `\` before `*`, `?`, `[` and `\`, and before a leading `#`
-/// or `!`.
 fn git_path(path: &Path) -> String {
     let text = path
         .to_string_lossy()
@@ -758,34 +582,13 @@ fn git_path(path: &Path) -> String {
     out
 }
 
-/// The line a history-only `config.toml` holds where the workspace goes;
-/// `init` replaces it when a workspace is chosen.
 const NO_WORKSPACE_LINE: &str =
     "# workspace = none yet: `cyber init --notes-dir <dir> --entry-note <note>` sets it";
 
-/// Writes `home()/config.toml` and the workspace's `.cyber/`.
-///
-/// `config.toml` comes from the template with `workspace` set to the
-/// canonical workspace path, or, with no workspace, a commented line in its
-/// place: a history-only configuration, which ingest, search and the
-/// edition work with. `.cyber/` (`cyber.toml`, a `.gitignore` holding
-/// `snapshots/`, and the `core` pack) is written when it does not exist,
-/// which needs `notes_dir` and `entry_note`; an existing `.cyber/` given
-/// neither is kept, as on a new machine that cloned the workspace.
-///
-/// An existing `config.toml` is changed in place, without `force`, in two
-/// cases only: one without a workspace gains the chosen workspace, and
-/// `add_roots` are added to its `transcript_roots`. Otherwise, without
-/// `force`, `init` refuses, naming the path, to overwrite `config.toml` or an
-/// existing `.cyber/` it was given names for. Every check runs before the
-/// first write; `.cyber/` is written before `config.toml`, and without
-/// `force` each new file is created with `create_new`, so a file that
-/// appears meanwhile is not replaced either. An edit in place is atomic.
 pub fn init(options: InitOptions) -> Result<InitReport> {
     init_in(&home(), options)
 }
 
-/// [`init`] with the cyber home given instead of read from [`home()`].
 pub fn init_in(home: &Path, options: InitOptions) -> Result<InitReport> {
     let names = match (options.notes_dir.as_deref(), options.entry_note.as_deref()) {
         (Some(notes_dir), Some(entry_note)) => Some((notes_dir, entry_note)),
@@ -845,8 +648,6 @@ pub fn init_in(home: &Path, options: InitOptions) -> Result<InitReport> {
     let existing = if config_path.exists() && !options.force {
         let text = read(&config_path)?;
         let config: Config = toml::from_str(&text)?;
-        // A set-up workspace, `init` with no flags: only the ignore rules
-        // and the merge attribute are brought up to date.
         if let Some(root) = workspace.as_ref().filter(|root| {
             names.is_none()
                 && options.add_roots.is_empty()
@@ -915,7 +716,6 @@ pub fn init_in(home: &Path, options: InitOptions) -> Result<InitReport> {
         }
         git_rules(root, &mut report)?;
     }
-    // Last, so config.toml never names a workspace whose .cyber/ failed.
     let workspace_text = workspace.as_deref().and_then(Path::to_str);
     match existing {
         Some(text) => {
@@ -936,7 +736,6 @@ pub fn init_in(home: &Path, options: InitOptions) -> Result<InitReport> {
             };
             let mut config =
                 CONFIG_TEMPLATE.replace("workspace = \"{{workspace}}\"", &workspace_line);
-            // OpenCode's data folder moves with `XDG_DATA_HOME`.
             let opencode = crate::adapters::opencode::default_root();
             if opencode != crate::adapters::opencode::DEFAULT_ROOT {
                 config = config.replace(
@@ -944,7 +743,6 @@ pub fn init_in(home: &Path, options: InitOptions) -> Result<InitReport> {
                     &format!("\"{}\"", toml_escape(&opencode)),
                 );
             }
-            // So does Muse's.
             let muse = crate::adapters::muse::default_root();
             if muse != crate::adapters::muse::DEFAULT_ROOT {
                 config = config.replace(
@@ -962,7 +760,6 @@ pub fn init_in(home: &Path, options: InitOptions) -> Result<InitReport> {
     Ok(report)
 }
 
-/// [`ensure_git_rules`] for the workspace at `root`, into `report`.
 fn git_rules(root: &Path, report: &mut InitReport) -> Result<()> {
     let path = root.join(".cyber").join("cyber.toml");
     let ws = Workspace::parse(&read(&path)?, root)?;
@@ -972,9 +769,6 @@ fn git_rules(root: &Path, report: &mut InitReport) -> Result<()> {
     Ok(())
 }
 
-/// `text` (a `config.toml` without a workspace) with `workspace = "<path>"`
-/// in place of [`NO_WORKSPACE_LINE`], or before its first key when the line
-/// is not there.
 fn with_workspace(text: &str, path: &str) -> String {
     let line = format!("workspace = \"{}\"", toml_escape(path));
     if text.lines().any(|l| l == NO_WORKSPACE_LINE) {
@@ -994,8 +788,6 @@ fn with_workspace(text: &str, path: &str) -> String {
     insert_top_level(text, &line)
 }
 
-/// `line` inserted after the leading comments and blank lines of `text`, so
-/// it is a top-level key before any table.
 fn insert_top_level(text: &str, line: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let at = lines
@@ -1011,8 +803,6 @@ fn insert_top_level(text: &str, line: &str) -> String {
     out.join("\n") + "\n"
 }
 
-/// `text` with `add` appended to its `transcript_roots` (the defaults when
-/// it sets none), each root once. The key must be on one line.
 fn with_roots(text: &str, add: &[String], path: &Path) -> Result<String> {
     #[derive(Deserialize)]
     struct Roots {
@@ -1057,8 +847,6 @@ fn read(path: &Path) -> Result<String> {
     fs::read_to_string(path).map_err(|e| Error::io_at(path, e))
 }
 
-/// Writes `text` to `path`. Without `force` the file is created with
-/// `create_new`, so an existing file is never replaced.
 fn write_file(path: &Path, text: &str, force: bool) -> Result<()> {
     let opened = if force {
         fs::File::create(path)
@@ -1090,7 +878,6 @@ fn exists(path: &Path) -> Error {
     ))
 }
 
-/// Escapes text for a TOML basic string, the part between double quotes.
 fn toml_escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -1104,21 +891,14 @@ fn toml_escape(text: &str) -> String {
     out
 }
 
-/// The home format this engine knows. A home whose `format.json` holds a
-/// higher one was upgraded by a newer cyber, and the hook stands aside
-/// (`docs/designs/coverage.md`, "`format.json`").
 pub const HOME_FORMAT: u32 = 1;
 
-/// What `$CYBER_HOME/format.json` says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HomeFormat {
     pub format: u32,
-    /// The version that last upgraded the home, when the file names it.
     pub engine: Option<String>,
 }
 
-/// The home's format: `format.json`'s `format` and `engine`. A missing,
-/// unreadable or unparseable file is [`HOME_FORMAT`] with no engine.
 pub fn home_format(home: &Path) -> HomeFormat {
     #[derive(Deserialize)]
     struct Raw {
@@ -1134,9 +914,6 @@ pub fn home_format(home: &Path) -> HomeFormat {
     }
 }
 
-/// Expands a leading `~` or `~/` against `home`. `None` when `path` is
-/// `~` or starts with `~/` and there is no home; any other path comes back
-/// as it is.
 pub fn expand_tilde_in(path: &str, home: Option<&Path>) -> Option<PathBuf> {
     if path == "~" {
         home.map(Path::to_path_buf)
@@ -1147,7 +924,6 @@ pub fn expand_tilde_in(path: &str, home: Option<&Path>) -> Option<PathBuf> {
     }
 }
 
-/// Expands a leading `~` or `~/` to this process's home directory.
 pub(crate) fn expand_tilde(value: &str) -> String {
     let home = user_home();
     expand_tilde_in(value, home.as_deref())
@@ -1156,7 +932,6 @@ pub(crate) fn expand_tilde(value: &str) -> String {
         .into_owned()
 }
 
-/// The account's home directory, if it has one.
 pub fn user_home() -> Option<PathBuf> {
     std::env::home_dir()
 }
@@ -1244,7 +1019,6 @@ mod tests {
         }
     }
 
-    /// A home config, with `workspace` set.
     fn records_config(workspace: &Path) -> Config {
         Config {
             home: PathBuf::new(),
@@ -1338,7 +1112,6 @@ mod tests {
         ] {
             assert!(report.written.contains(&file), "{report:?}");
         }
-        // The core pack, whose passes load and check.
         for (relative, _) in crate::packs::CORE_PACK {
             let file = root.join(".cyber/packs/core").join(relative);
             assert!(report.written.contains(&file), "{report:?}");
@@ -1347,14 +1120,12 @@ mod tests {
         assert_eq!(crate::packs::load_passes(&root).unwrap().len(), 2);
         assert_eq!(report.written.last(), Some(&config_path));
 
-        // config.toml holds the Records defaults, and so do serde's defaults.
         let written: Config = toml::from_str(&read(&config_path).unwrap()).unwrap();
         assert_eq!(written, records_config(&root));
         let minimal = format!("workspace = \"{}\"", toml_escape(root.to_str().unwrap()));
         let defaults: Config = toml::from_str(&minimal).unwrap();
         assert_eq!(defaults, records_config(&root));
 
-        // cyber.toml likewise.
         let cyber = root.join(".cyber");
         let records_workspace = Workspace {
             root: root.clone(),
@@ -1392,7 +1163,6 @@ mod tests {
             "snapshots/\nsessions/\nreports/\ndream-state.json\n"
         );
 
-        // A second init without force refuses and names the path.
         let err = init_in(home.path(), options(workspace.path())).unwrap_err();
         assert!(is_io(&err, io::ErrorKind::AlreadyExists), "{err}");
         assert!(err.to_string().contains(&config_path.display().to_string()));
@@ -1416,7 +1186,6 @@ mod tests {
                 assert!(named, "{line}");
             }
         }
-        // The home config has 5 keys and the workspace config 7.
         assert_eq!(keys, 12);
     }
 
@@ -1434,7 +1203,6 @@ mod tests {
             ..InitOptions::default()
         };
         let report = init_in(home.path(), bare).unwrap();
-        // A clone gains the ignore rules and the merge attribute it lacks.
         let root = cyber.parent().unwrap();
         assert_eq!(
             report.written,
@@ -1479,7 +1247,6 @@ mod tests {
             read(&root.join(".cyber/.gitignore")).unwrap(),
             "snapshots/\nsessions/\nreports/\ndream-state.json\n"
         );
-        // Kept as it was, a newline added, the log line added escaped.
         assert_eq!(
             read(&root.join(".gitignore")).unwrap(),
             "target/\n/notes/Session log.md\n/my notes/#1/Session log.md\n"
@@ -1488,7 +1255,6 @@ mod tests {
             read(&root.join(".gitattributes")).unwrap(),
             "*.png binary\n\"/my notes/#1/**/*.md\" merge=union\n"
         );
-        // `init` again in the set-up workspace: nothing refused, nothing new.
         fs::write(root.join(".cyber/.gitignore"), "snapshots/\n").unwrap();
         let again = InitOptions {
             workspace: Some(root.clone()),
@@ -1529,7 +1295,6 @@ mod tests {
         fs::create_dir(cyber.join("sessions")).unwrap();
         fs::write(cyber.join("sessions").join("s.json"), "{}").unwrap();
 
-        // Without config.toml, an existing .cyber/ given names still needs force.
         fs::remove_file(home.path().join("config.toml")).unwrap();
         let err = init_in(home.path(), options(workspace.path())).unwrap_err();
         assert!(is_io(&err, io::ErrorKind::AlreadyExists), "{err}");
@@ -1681,8 +1446,6 @@ mod tests {
         let ws = Workspace::parse(&format!("{base}min_cyber_version = \"soon\"\n"), root).unwrap();
         assert!(ws.write_refusal().unwrap().contains("cannot read"));
 
-        // A table from a newer release loads, and refuses writes; so does
-        // a key this release does not know in a table it does.
         let ws = Workspace::parse(
             &format!("{base}[secrets]\nrunner = \"x\"\n\n[team]\ninbox = \"shared\"\ndreamer = \"alice\"\n"),
             root,
@@ -1708,7 +1471,6 @@ mod tests {
 
     #[test]
     fn load_reads_cyber_home_and_expands_tilde() {
-        // CYBER_HOME is set only in a process of its own.
         const TEST: &str = "config::tests::load_reads_cyber_home_and_expands_tilde";
         if !crate::util::rerun::is_child(TEST) {
             let dir = tempfile::tempdir().unwrap();
@@ -1720,7 +1482,6 @@ mod tests {
             return;
         }
         let dir = PathBuf::from(std::env::var_os("CYBER_HOME").unwrap());
-        // This process is the test's alone.
         let found = home();
         let loaded = Config::load();
 
@@ -1747,7 +1508,6 @@ mod tests {
         let config_text = format!("workspace = \"{workspace_text}\"\n");
         fs::write(home.path().join("config.toml"), config_text).unwrap();
 
-        // A home passed in, not read from CYBER_HOME.
         let config = Config::load_in(home.path()).unwrap();
         assert_eq!(config.home, home.path());
         let loaded = Workspace::load(&config).unwrap();
@@ -1784,7 +1544,6 @@ mod tests {
         assert_eq!(config.transcript_roots.len(), 9);
         assert_eq!(config.transcript_roots[8], "/Volumes/Old/claude");
 
-        // Another root is added in place, once, keeping the file's comments.
         for _ in 0..2 {
             let more = InitOptions {
                 add_roots: vec!["~/old-mac/codex".into()],
@@ -1796,7 +1555,6 @@ mod tests {
         assert_eq!(config.transcript_roots.len(), 10);
         assert!(read(&config_path).unwrap().contains("# `dream_at`"));
 
-        // Choosing a notes folder later fills in the workspace, without force.
         let report = init_in(home.path(), options(workspace.path())).unwrap();
         let root = fs::canonicalize(workspace.path()).unwrap();
         assert_eq!(report.workspace.as_deref(), Some(root.as_path()));
@@ -1807,7 +1565,6 @@ mod tests {
         let text = read(&config_path).unwrap();
         assert!(!text.contains(NO_WORKSPACE_LINE), "{text}");
 
-        // Now that it names one, a second workspace still needs force.
         let err = init_in(home.path(), options(workspace.path())).unwrap_err();
         assert!(is_io(&err, io::ErrorKind::AlreadyExists), "{err}");
     }
@@ -1831,7 +1588,6 @@ mod tests {
             add_roots: vec![],
             ..InitOptions::default()
         };
-        // Run from a directory without .cyber/: nothing to add.
         let err = init_in(home.path(), again);
         assert!(err.is_err());
     }

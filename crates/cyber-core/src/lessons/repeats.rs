@@ -1,24 +1,3 @@
-//! `cyber stats repeats`: how often the person repeats a rule they already
-//! gave, per 100 person-typed sessions per week, and why each recent
-//! repeat happened (`docs/designs/remember.md`, "The metric").
-//!
-//! Definitions, the same on anyone's history:
-//! - a person-typed session is a top-level session a person started with
-//!   at least one turn they typed ([`super::detect::person_sessions`]);
-//! - a correction is a group member from a transcript;
-//! - a repeat is a session in which the person corrected a group that
-//!   already had a correction in an earlier, different session, or a
-//!   memory line cyber read before; one per (group, session).
-//!
-//! Every week is computed from the current group store, so a better
-//! grouping changes past weeks too.
-//!
-//! [`sample`] draws the audit's sample of repeats for a person to label
-//! (`docs/eval/repeats-2026-12-10.md`). Unlike the report, whose output
-//! carries counts only, a sample holds the person's own redacted quotes, so
-//! it is written only where the person points `--out`, never into the home
-//! or the workspace.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
@@ -30,17 +9,12 @@ use super::{Lesson, Status};
 
 pub mod sample;
 
-/// Why a repeat happened, from its group's rule when it happened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Cause {
-    /// No rule had been drafted, or it was declined, rejected or dismissed.
     NotLearned,
-    /// A rule was drafted and waiting for the person.
     Pending,
-    /// The rule was kept and the session was not given it.
     NotDelivered,
-    /// The rule was in what the session was given.
     DeliveredIgnored,
     HeldByGuard,
 }
@@ -81,7 +55,6 @@ impl Cause {
     }
 }
 
-/// One repeat.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Repeat {
     pub group: Ulid,
@@ -92,12 +65,9 @@ pub struct Repeat {
     pub route: RepeatRoute,
 }
 
-/// One ISO week (UTC).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Week {
-    /// `2026-W47`.
     pub week: String,
-    /// Its Monday.
     pub start: Date,
     pub sessions: usize,
     pub corrections: usize,
@@ -114,22 +84,16 @@ pub struct RouteWeek {
     pub repeats_per_100: Option<f64>,
 }
 
-/// What `cyber stats repeats` prints.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Report {
-    /// Oldest first; weeks before [`Report::covered_from`] are left out.
     pub weeks: Vec<Week>,
-    /// The repeats of the last 30 days by cause, every cause listed.
     pub breakdown: Vec<(Cause, usize)>,
-    /// Groups are complete from this time; `None` after a whole backfill.
     #[serde(with = "time::serde::rfc3339::option")]
     pub covered_from: Option<OffsetDateTime>,
     pub backfilled: bool,
 }
 
 impl Report {
-    /// This week's repeats per 100 sessions and those of the week 4 weeks
-    /// before, when both weeks are covered.
     pub fn headline(&self) -> (Option<f64>, Option<f64>) {
         let n = self.weeks.len();
         let this = self.weeks.last().and_then(|w| w.repeats_per_100);
@@ -149,8 +113,6 @@ fn week_name(d: Date) -> String {
     format!("{year}-W{week:02}")
 }
 
-/// What a session was given, by the delivery log or its recorded start
-/// block, and the kept rules the guard held for it instead.
 pub struct Delivered<'a> {
     pub log: &'a BTreeMap<String, BTreeSet<Ulid>>,
     pub held: &'a BTreeMap<String, BTreeSet<Ulid>>,
@@ -194,8 +156,6 @@ pub fn route(
     }
 }
 
-/// The cause of a repeat in `session` at `at`, by the state of `lesson`
-/// then.
 pub fn cause(lesson: Option<&Lesson>, session: &str, at: OffsetDateTime, d: &Delivered) -> Cause {
     let Some(l) = lesson.filter(|l| l.created <= at) else {
         return Cause::NotLearned;
@@ -229,8 +189,6 @@ pub fn cause(lesson: Option<&Lesson>, session: &str, at: OffsetDateTime, d: &Del
     }
 }
 
-/// The repeats in `store`: for each group, each session after the first
-/// that corrected it (or after a memory line read earlier), once.
 pub fn repeats(store: &Store, lessons: &[Lesson], d: &Delivered) -> Vec<Repeat> {
     let mut out = Vec::new();
     for g in &store.groups {
@@ -252,10 +210,8 @@ fn group_repeats(g: &Group, lessons: &[Lesson], d: &Delivered) -> Vec<Repeat> {
         .filter(|m| m.source == Source::Memory)
         .map(|m| m.at)
         .min();
-    // Each session's first correction of the group, oldest first.
     let mut first: BTreeMap<&str, OffsetDateTime> = BTreeMap::new();
     for m in g.members.iter().filter(|m| m.source == Source::Correction) {
-        // A member is a turn the person typed by construction.
         let Some(s) = m.session.as_deref().map(root) else {
             continue;
         };
@@ -282,9 +238,6 @@ fn group_repeats(g: &Group, lessons: &[Lesson], d: &Delivered) -> Vec<Repeat> {
     out
 }
 
-/// The Mondays of the weeks a report of `weeks` weeks up to `now` shows,
-/// oldest first, and the time the store's groups are complete from. A week
-/// only part covered by the store is left out.
 fn window(store: &Store, weeks: usize, now: OffsetDateTime) -> (Vec<Date>, Option<OffsetDateTime>) {
     let this = monday(now.date());
     let covered_from = if store.backfilled.is_some() {
@@ -304,7 +257,6 @@ fn window(store: &Store, weeks: usize, now: OffsetDateTime) -> (Vec<Date>, Optio
     (starts, covered_from)
 }
 
-/// The report for the `weeks` ISO weeks up to the one holding `now`.
 pub fn report(
     store: &Store,
     lessons: &[Lesson],
@@ -377,9 +329,6 @@ pub fn report(
 
 type BySession = BTreeMap<String, BTreeSet<Ulid>>;
 
-/// The rules each session was given and the rules the guard held for it,
-/// from the hook log's runs that carry rules (`start`, `rules-only` and
-/// `topic`; a `prompt` line holds notes only) and that delivered.
 fn delivered(home: &std::path::Path, since: OffsetDateTime) -> (BySession, BySession) {
     use crate::hook_log::{self, Event, Outcome};
     let mut log: BySession = BTreeMap::new();
@@ -429,9 +378,6 @@ pub fn rule_fires(home: &std::path::Path, lessons: &[Lesson]) -> Vec<RuleFires> 
     out
 }
 
-/// Reads what the report and the sample both need from disk and hands it
-/// to `f`: the store, the lessons, the index's person-typed sessions, the
-/// delivery log and, with a workspace, the session records.
 fn with_home<T>(
     cfg: &crate::config::Config,
     ws: Option<&crate::config::Workspace>,
@@ -464,7 +410,6 @@ fn with_home<T>(
     Ok(f(&store, &lessons, &people, &d))
 }
 
-/// The report from what is on disk.
 pub fn from_home(
     cfg: &crate::config::Config,
     ws: Option<&crate::config::Workspace>,
@@ -476,8 +421,6 @@ pub fn from_home(
     })
 }
 
-/// The audit sample from what is on disk: the same inputs as
-/// [`from_home`].
 pub fn sample_from_home(
     cfg: &crate::config::Config,
     ws: Option<&crate::config::Workspace>,
@@ -539,7 +482,6 @@ mod tests {
     }
 
     fn at(day: i64) -> OffsetDateTime {
-        // A Monday.
         OffsetDateTime::parse(
             "2026-11-02T10:00:00Z",
             &time::format_description::well_known::Rfc3339,
@@ -595,7 +537,6 @@ mod tests {
         };
         let r = report(&store, &[], &people, &d, 2, at(9));
         assert_eq!(r.weeks.len(), 2);
-        // Week 1: 5 sessions, 3 corrections, 1 repeat (s2 once).
         assert_eq!(
             (
                 r.weeks[0].sessions,

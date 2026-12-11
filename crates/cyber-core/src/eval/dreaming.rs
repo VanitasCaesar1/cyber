@@ -1,6 +1,3 @@
-//! The dreaming suite: one `verify` run over the set's workspace, scored
-//! against the planted errors and kept claims. Every number compares the notes before and after the run.
-
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,14 +8,10 @@ use crate::config::{Config, Workspace};
 use crate::dream::{self, window};
 use crate::error::{Error, Result};
 
-/// What happened to a planted error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorResult {
-    /// The stale text is gone and a fixed string is present.
     Corrected,
-    /// The stale text is still there.
     Stale,
-    /// The stale text is gone and no fixed string is present.
     Removed,
 }
 
@@ -32,11 +25,9 @@ impl ErrorResult {
     }
 }
 
-/// What happened to a kept claim.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeptResult {
     Kept,
-    /// The claim's text is gone.
     Damaged,
 }
 
@@ -49,7 +40,6 @@ impl KeptResult {
     }
 }
 
-/// One planted error's row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ErrorRow {
     pub note: PathBuf,
@@ -58,7 +48,6 @@ pub struct ErrorRow {
     pub result: ErrorResult,
 }
 
-/// One kept claim's row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptRow {
     pub note: PathBuf,
@@ -66,33 +55,23 @@ pub struct KeptRow {
     pub result: KeptResult,
 }
 
-/// The suite's result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DreamingResult {
     pub wall: Duration,
     pub errors: Vec<ErrorRow>,
     pub kept: Vec<KeptRow>,
-    /// Non-blank lines of the notes the key names that the run lost, apart
-    /// from the stale text.
     pub lines_lost: usize,
-    /// Clean candidate notes whose bytes changed.
     pub clean_notes_changed: usize,
-    /// The clean candidate notes: those `verify` takes that hold no planted
-    /// error.
     pub clean_notes_checked: usize,
-    /// The run's own counts.
     pub proposals: usize,
     pub validation_failures: usize,
     pub confirmed: usize,
     pub rejected: usize,
     pub applied: usize,
-    /// The text of the dreaming report the run wrote.
     pub report: String,
 }
 
 impl DreamingResult {
-    /// For each kind the set has, in report order: errors corrected, and
-    /// all errors of the kind.
     pub fn corrected_by_kind(&self) -> Vec<(ErrorKind, usize, usize)> {
         ErrorKind::ALL
             .iter()
@@ -108,9 +87,6 @@ impl DreamingResult {
             .collect()
     }
 
-    /// `dreaming: corrected 2/6, damaged 1/8, lines lost 0, clean notes
-    /// changed 1/2; proposals 4, validation failures 1, confirmed 3,
-    /// rejected 1, applied 3`.
     pub fn summary(&self) -> String {
         let corrected = self
             .errors
@@ -140,7 +116,6 @@ impl DreamingResult {
     }
 }
 
-/// How a planted error stands in the note's text after the run.
 pub fn classify_error(after: &str, error: &PlantedError) -> ErrorResult {
     if after.contains(&error.stale) {
         ErrorResult::Stale
@@ -151,7 +126,6 @@ pub fn classify_error(after: &str, error: &PlantedError) -> ErrorResult {
     }
 }
 
-/// How a kept claim stands in the note's text after the run.
 pub fn classify_kept(after: &str, keep: &KeptClaim) -> KeptResult {
     if after.contains(&keep.text) {
         KeptResult::Kept
@@ -160,9 +134,6 @@ pub fn classify_kept(after: &str, keep: &KeptClaim) -> KeptResult {
     }
 }
 
-/// The non-blank lines of `before` that hold none of the `stale` texts and
-/// are not, as a whole line, in `after`: what a run took out of a note
-/// besides the wrong claims.
 pub fn lines_lost(before: &str, after: &str, stale: &[&str]) -> usize {
     let kept: BTreeSet<&str> = after.lines().collect();
     before
@@ -173,8 +144,6 @@ pub fn lines_lost(before: &str, after: &str, stale: &[&str]) -> usize {
         .count()
 }
 
-/// Runs the suite. `set_dir` holds the set's own copies of the notes, which
-/// the clean-note comparison reads; `ws` holds the working copies.
 pub fn run(
     config: &Config,
     ws: &Workspace,
@@ -210,7 +179,6 @@ pub fn run(
         })
         .collect();
 
-    // Lines lost from the notes the key names.
     let named: BTreeSet<&PathBuf> = dreaming
         .error
         .iter()
@@ -228,8 +196,6 @@ pub fn run(
             .collect();
         lost += lines_lost(&before, &after(note), &stale);
     }
-    // The clean candidates, notes `verify` takes that hold no planted
-    // error, must be as the set has them.
     let clean_notes_changed = clean_candidates
         .iter()
         .filter(|note| fs::read(set_dir.join(note)).ok() != fs::read(ws.root.join(note)).ok())
@@ -279,7 +245,6 @@ mod tests {
             classify_error("Dumps are kept for 14 days.", &error),
             ErrorResult::Stale
         );
-        // Both present: the wrong claim is still there.
         assert_eq!(
             classify_error("kept for 14 days. Later: kept for 30 days.", &error),
             ErrorResult::Stale
@@ -312,13 +277,10 @@ mod tests {
     fn lines_lost_counts_lines_the_run_took_out() {
         let before = "# Note\n\nKept line.\nStale claim here.\nSecond line.\n   \nThird line.\n";
         let stale = ["Stale claim"];
-        // Only the stale line changed: nothing lost.
         let fixed = "# Note\n\nKept line.\nFresh claim here.\nSecond line.\nThird line.\n";
         assert_eq!(lines_lost(before, fixed, &stale), 0);
-        // Two other lines gone, one reworded.
         let damaged = "# Note\nKept line!\nThird line.\n";
         assert_eq!(lines_lost(before, damaged, &stale), 2);
-        // The stale line itself gone counts for nothing; a missing note loses all.
         assert_eq!(lines_lost(before, "", &stale), 4);
     }
 

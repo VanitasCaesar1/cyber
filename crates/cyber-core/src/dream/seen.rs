@@ -1,13 +1,3 @@
-//! A person's mark on an applied dreaming change: "looks right".
-//!
-//! A receipt is the reviewer's record and is never rewritten. When the
-//! person has read an applied change and agrees with it, `cyber review
-//! <receipt> --ok` writes `.cyber/reviews/<receipt id>.json`:
-//! `{"protocol": "CYBER_V1", "receipt": <id>, "verdict": "looks-right",
-//! "by": "person", "at": <time>}`. The desktop app's Home lists applied
-//! changes with no such mark and no revert under "Needs you"; marking one
-//! takes it off the list. Undoing a change is `cyber revert`, as before.
-
 use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
@@ -20,30 +10,22 @@ use crate::config::Workspace;
 use crate::error::{Error, Result};
 use crate::records::{list_receipts, Verdict};
 
-/// One review mark.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Seen {
     pub protocol: String,
-    /// The version of the cyber that wrote the mark; absent before 0.5.0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cyber_version: Option<String>,
     pub receipt: Ulid,
-    /// `looks-right`.
     pub verdict: String,
-    /// `person`.
     pub by: String,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
 }
 
-/// `.cyber/reviews/`.
 pub fn dir(ws: &Workspace) -> PathBuf {
     ws.cyber_dir().join("reviews")
 }
 
-/// Marks the applied change of confirm receipt `receipt` as looked at and
-/// right. Refuses a receipt that does not exist, is not a confirm, or was
-/// not applied. Marking twice keeps the first mark. Returns the mark's path.
 pub fn mark(ws: &Workspace, receipt: Ulid, now: OffsetDateTime) -> Result<PathBuf> {
     let found = list_receipts(ws)?
         .into_iter()
@@ -75,7 +57,6 @@ pub fn mark(ws: &Workspace, receipt: Ulid, now: OffsetDateTime) -> Result<PathBu
     Ok(path)
 }
 
-/// The receipts a person has marked. A mark that does not parse is left out.
 pub fn marked(ws: &Workspace) -> Result<HashSet<Ulid>> {
     let dir = dir(ws);
     let entries = match fs::read_dir(&dir) {

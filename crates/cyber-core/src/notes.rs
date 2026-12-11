@@ -1,15 +1,3 @@
-//! Markdown notes: frontmatter and body kept byte-exact, titles, headings,
-//! links, the linter, snapshots, and [`apply`], the only path by which
-//! dreaming writes a note.
-//!
-//! Conventions from the design: a note's title is the text of its first
-//! body line beginning `# `, or the file stem; its headings are the body
-//! lines beginning with one to six `#` and a space; its first body line is
-//! the first non-blank body line that is not a heading. A link `[[X]]`,
-//! after stripping a `|alias` and then a `#heading` suffix, resolves to
-//! `<notes_dir>/X.md` if that note exists, else, when `X` has no `/`, to
-//! the unique note named `X.md`; otherwise it dangles.
-
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
@@ -28,48 +16,28 @@ use crate::error::{Error, Result};
 use crate::records::{Confirmed, ProposalKind};
 use crate::util::{hex, sha256, write_atomic, write_new};
 
-/// The note types a frontmatter `type` may have, and a pass's `note_types`
-/// may name.
 pub const NOTE_TYPES: &[&str] = &["policy", "decision", "log", "evidence", "topic"];
 
-/// The five frontmatter keys cyber reads. Other keys stay in the raw bytes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Frontmatter {
-    /// `policy`, `decision`, `log`, `evidence` or `topic`, as written.
     pub r#type: Option<String>,
-    /// `current`, `planned` or `superseded`, as written.
     pub status: Option<String>,
-    /// `YYYY-MM-DD`.
     pub updated: Option<Date>,
-    /// `YYYY-MM-DD`; the note is overdue once this is before today.
     pub review_after: Option<Date>,
-    /// Paths the note's claims come from.
     pub sources: Option<Vec<String>>,
 }
 
-/// A Markdown note, read byte-exact.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Note {
-    /// The path the note was read from.
     pub path: PathBuf,
-    /// The frontmatter block, both `---` lines included; empty without one.
     pub raw_frontmatter: Vec<u8>,
-    /// Everything after the frontmatter block.
     pub body: Vec<u8>,
-    /// The known keys; `None` when absent, of the wrong shape, or when the
-    /// block does not parse.
     pub frontmatter: Frontmatter,
-    /// Why the frontmatter block does not parse as YAML, if it does not.
     pub frontmatter_error: Option<String>,
-    /// One message per known key of the wrong shape, or for a block that
-    /// parses but is not a mapping.
     pub frontmatter_warnings: Vec<String>,
 }
 
 impl Note {
-    /// Reads a note. A first line `---` (ending `\n` or `\r\n`) opens a
-    /// frontmatter block that ends at the next line that is exactly `---`;
-    /// without that closing line the whole file is body.
     pub fn read(path: &Path) -> Result<Note> {
         let bytes = fs::read(path).map_err(|e| Error::io_at(path, e))?;
         Ok(Note::parse(path, bytes))
@@ -101,14 +69,11 @@ impl Note {
         note
     }
 
-    /// Writes `raw_frontmatter` then `body`, byte for byte, atomically.
-    /// Tests only: [`apply`] is the one path that writes a note.
     #[cfg(test)]
     pub fn write(&self, path: &Path) -> Result<()> {
         write_atomic(path, &[&self.raw_frontmatter[..], &self.body[..]].concat())
     }
 
-    /// The text of the first body line beginning `# `, else the file stem.
     pub fn title(&self) -> String {
         let body = String::from_utf8_lossy(&self.body);
         match body.lines().find_map(|line| line.strip_prefix("# ")) {
@@ -121,7 +86,6 @@ impl Note {
         }
     }
 
-    /// The text of every body line beginning with one to six `#` and a space.
     pub fn headings(&self) -> Vec<String> {
         let body = String::from_utf8_lossy(&self.body);
         body.lines()
@@ -130,7 +94,6 @@ impl Note {
             .collect()
     }
 
-    /// The first non-blank body line that is not a heading, trimmed.
     pub fn first_body_line(&self) -> Option<String> {
         let body = String::from_utf8_lossy(&self.body);
         body.lines()
@@ -139,7 +102,6 @@ impl Note {
     }
 }
 
-/// Reads a note, or `None` when it vanished after the scan listed it.
 fn read_present(path: &Path) -> Result<Option<Note>> {
     match Note::read(path) {
         Ok(note) => Ok(Some(note)),
@@ -148,8 +110,6 @@ fn read_present(path: &Path) -> Result<Option<Note>> {
     }
 }
 
-/// The YAML byte range inside a leading frontmatter block, and the offset
-/// where the block, closing line included, ends.
 fn split_frontmatter(bytes: &[u8]) -> Option<(std::ops::Range<usize>, usize)> {
     let open = if bytes.starts_with(b"---\n") {
         4
@@ -175,10 +135,6 @@ fn split_frontmatter(bytes: &[u8]) -> Option<(std::ops::Range<usize>, usize)> {
     None
 }
 
-/// Reads the known keys from a frontmatter block's YAML. Only YAML that
-/// does not parse is an error. A known key of the wrong shape reads as
-/// absent and adds a warning, as does a block that is not a mapping. A
-/// blank or comment-only block has no keys.
 fn parse_frontmatter(yaml: &[u8]) -> std::result::Result<(Frontmatter, Vec<String>), String> {
     let text = std::str::from_utf8(yaml).map_err(|e| format!("not UTF-8: {e}"))?;
     let mut frontmatter = Frontmatter::default();
@@ -206,8 +162,6 @@ fn parse_frontmatter(yaml: &[u8]) -> std::result::Result<(Frontmatter, Vec<Strin
     Ok((frontmatter, warnings))
 }
 
-/// A known key's value; `None` when it is absent, null or of the wrong
-/// shape, and the wrong shape adds a warning.
 fn known<T: DeserializeOwned>(
     mapping: &Mapping,
     key: &str,
@@ -223,7 +177,6 @@ fn known<T: DeserializeOwned>(
     }
 }
 
-/// A known date key, written `YYYY-MM-DD`.
 fn known_date(mapping: &Mapping, key: &str, warnings: &mut Vec<String>) -> Option<Date> {
     let text: String = known(mapping, key, warnings)?;
     let format = time::macros::format_description!("[year]-[month]-[day]");
@@ -238,7 +191,6 @@ fn known_date(mapping: &Mapping, key: &str, warnings: &mut Vec<String>) -> Optio
     }
 }
 
-/// A heading line's text: one to six `#`, a space, then the text.
 fn heading(line: &str) -> Option<&str> {
     let hashes = line.bytes().take_while(|&b| b == b'#').count();
     let text = line[hashes..].strip_prefix(' ')?;
@@ -248,50 +200,36 @@ fn heading(line: &str) -> Option<&str> {
 static LINK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\[\[([^\[\]\n]+)\]\]").expect("the link pattern is valid"));
 
-/// The inner text of every `[[...]]` link in `text`.
 pub fn links(text: &str) -> impl Iterator<Item = &str> + '_ {
     LINK.captures_iter(text)
         .filter_map(|captures| captures.get(1))
         .map(|inner| inner.as_str())
 }
 
-/// `path` without `.` components, so that `./brain/a.md` and `brain/a.md`
-/// compare equal.
 pub fn normalise(path: &Path) -> PathBuf {
     path.components()
         .filter(|c| *c != Component::CurDir)
         .collect()
 }
 
-/// `X` from `X`, `X|alias`, `X#heading` or `X#heading|alias`.
 fn link_target(text: &str) -> &str {
     let text = text.split_once('|').map_or(text, |(target, _)| target);
     text.split_once('#').map_or(text, |(target, _)| target)
 }
 
-/// Where a link points.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Link {
-    /// The note's path, relative to the notes directory.
     Resolved(PathBuf),
-    /// No note, or more than one candidate.
     Dangling,
 }
 
-/// Every note under a notes directory.
 #[derive(Debug, Clone)]
 pub struct Notes {
-    /// The notes directory as given to [`Notes::scan`].
     pub root: PathBuf,
-    /// The notes by path relative to `root`.
     pub notes: BTreeMap<PathBuf, Note>,
 }
 
 impl Notes {
-    /// Reads every `*.md` regular file under `notes_dir`. Symlinks are not
-    /// followed, and hidden entries, `.cyber/` among them, are skipped. A
-    /// file or directory that vanishes during the scan is skipped, since
-    /// agents edit notes at any time; a missing `notes_dir` is an error.
     pub fn scan(notes_dir: &Path) -> Result<Notes> {
         let mut notes = BTreeMap::new();
         let entries = WalkDir::new(notes_dir)
@@ -330,7 +268,6 @@ impl Notes {
         })
     }
 
-    /// Resolves a link's inner text, such as `Sub/Topic B|alias`.
     pub fn resolve_link(&self, text: &str) -> Link {
         let target = link_target(text);
         let direct = PathBuf::from(format!("{target}.md"));
@@ -350,10 +287,6 @@ impl Notes {
         Link::Dangling
     }
 
-    /// The linter's findings in note path order: an error for frontmatter
-    /// that does not parse as YAML, and warnings for missing frontmatter,
-    /// each known key of the wrong shape, each dangling link and a
-    /// `review_after` before today (UTC).
     pub fn lint(&self) -> Vec<LintFinding> {
         self.lint_on(OffsetDateTime::now_utc().date())
     }
@@ -395,25 +328,16 @@ impl Notes {
     }
 }
 
-/// One linter finding. Only [`LintFinding::Error`] is an error; the rest
-/// are warnings. Paths are relative to the notes directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LintFinding {
-    /// The frontmatter block does not parse as YAML.
     Error { note: PathBuf, message: String },
-    /// `missing frontmatter`.
     MissingFrontmatter { note: PathBuf },
-    /// The frontmatter parses, but a known key has the wrong shape (it
-    /// reads as absent) or the block is not a mapping.
     BadFrontmatter { note: PathBuf, message: String },
-    /// `dangling link`: no note, or more than one candidate.
     DanglingLink { note: PathBuf, link: String },
-    /// `overdue`: `review_after` is before today.
     Overdue { note: PathBuf, review_after: Date },
 }
 
 impl LintFinding {
-    /// The note the finding is about, relative to the notes directory.
     pub fn note(&self) -> &Path {
         match self {
             Self::Error { note, .. }
@@ -424,8 +348,6 @@ impl LintFinding {
         }
     }
 
-    /// The finding's kind: `error`, `missing-frontmatter`,
-    /// `bad-frontmatter`, `dangling-link` or `overdue`.
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Error { .. } => "error",
@@ -436,8 +358,6 @@ impl LintFinding {
         }
     }
 
-    /// The finding's detail: the message, the link as `[[<link>]]`, the
-    /// `review_after` date, or nothing for a missing frontmatter block.
     pub fn detail(&self) -> String {
         match self {
             Self::Error { message, .. } | Self::BadFrontmatter { message, .. } => message.clone(),
@@ -447,7 +367,6 @@ impl LintFinding {
         }
     }
 
-    /// Whether this finding is an error rather than a warning.
     pub fn is_error(&self) -> bool {
         matches!(self, LintFinding::Error { .. })
     }
@@ -481,11 +400,6 @@ impl fmt::Display for LintFinding {
     }
 }
 
-/// Invariant 3, with the rules [`Notes::scan`] applies to notes. `path`,
-/// relative to `workspace`, must be relative without `..` and name a
-/// visible `*.md` file below `notes_dir` (no component below it starts
-/// with `.`). After symlink resolution it must still be such a file: a
-/// regular file inside `notes_dir` and not under `.cyber/`.
 pub fn validate_proposal_path(workspace: &Path, notes_dir: &Path, path: &Path) -> Result<()> {
     let outside = || Error::PathOutsideNotes(path.to_path_buf());
     if !names_a_note(notes_dir, path) {
@@ -509,9 +423,6 @@ pub fn validate_proposal_path(workspace: &Path, notes_dir: &Path, path: &Path) -
     }
 }
 
-/// Invariant 3 for a `create`: `path` passes the
-/// path rules as written, does not exist, and its parent directory exists
-/// inside `notes_dir` after symlink resolution and not under `.cyber/`.
 pub fn validate_new_note_path(workspace: &Path, notes_dir: &Path, path: &Path) -> Result<()> {
     let outside = || Error::PathOutsideNotes(path.to_path_buf());
     if !names_a_note(notes_dir, path) {
@@ -539,8 +450,6 @@ pub fn validate_new_note_path(workspace: &Path, notes_dir: &Path, path: &Path) -
     }
 }
 
-/// A snapshot for a `create`: an empty file at the place [`snapshot`]
-/// would copy the note to, since the note did not exist.
 pub fn snapshot_empty(workspace: &Path, proposal_id: Ulid, note_path: &Path) -> Result<PathBuf> {
     if !is_plain_relative(note_path) {
         return Err(Error::PathOutsideNotes(note_path.to_path_buf()));
@@ -557,9 +466,6 @@ pub fn snapshot_empty(workspace: &Path, proposal_id: Ulid, note_path: &Path) -> 
     Ok(relative)
 }
 
-/// The path part of [`validate_proposal_path`] that needs no file system:
-/// `path` is relative without `..` and names a visible `*.md` file below
-/// `notes_dir`.
 pub(crate) fn names_a_note(notes_dir: &Path, path: &Path) -> bool {
     is_plain_relative(path)
         && path
@@ -567,8 +473,6 @@ pub(crate) fn names_a_note(notes_dir: &Path, path: &Path) -> bool {
             .is_ok_and(is_visible_markdown)
 }
 
-/// A path whose components are all visible (none starts with `.`) and
-/// whose file name ends `.md`.
 fn is_visible_markdown(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "md")
         && path.components().all(|c| match c {
@@ -577,10 +481,6 @@ fn is_visible_markdown(path: &Path) -> bool {
         })
 }
 
-/// Copies the note at `note_path` (relative to `workspace`) to
-/// `<workspace>/.cyber/snapshots/<proposal id>/<note path>`, creating
-/// parents, and returns that path relative to the workspace, the form a
-/// receipt's `snapshot` takes. An existing snapshot is never overwritten.
 pub fn snapshot(workspace: &Path, proposal_id: Ulid, note_path: &Path) -> Result<PathBuf> {
     if !is_plain_relative(note_path) {
         return Err(Error::PathOutsideNotes(note_path.to_path_buf()));
@@ -599,17 +499,6 @@ pub fn snapshot(workspace: &Path, proposal_id: Ulid, note_path: &Path) -> Result
     Ok(relative)
 }
 
-/// Applies a confirmed proposal to its note. This is the only path by which
-/// dreaming writes a note, and it takes a [`Confirmed`], which only a
-/// confirming receipt yields.
-///
-/// Refuses with `PathOutsideNotes` when the note path is absolute or holds
-/// `..`, `NoteChanged` when the note no longer hashes to the
-/// proposal's `before_hash`, `OldNotUnique` when a `replace`'s `old` does
-/// not occur exactly once, and `ReplaceOverCap` when `old` plus `new`
-/// exceed half the note's bytes. `append` adds a final newline to a
-/// non-empty note that lacks one, then `new`. The write is atomic; returns
-/// the new SHA-256.
 pub fn apply(workspace: &Path, confirmed: &Confirmed) -> Result<[u8; 32]> {
     let note = confirmed.note();
     if !is_plain_relative(note) {
@@ -646,8 +535,6 @@ pub fn apply(workspace: &Path, confirmed: &Confirmed) -> Result<[u8; 32]> {
     Ok(sha256(&changed))
 }
 
-/// A proposal's change, applied to note bytes in memory. Dreaming's
-/// validation uses it to compute `after_hash`.
 pub(crate) fn change(note: &[u8], kind: ProposalKind, old: &[u8], new: &[u8]) -> Result<Vec<u8>> {
     match kind {
         ProposalKind::Replace => {
@@ -684,12 +571,8 @@ pub(crate) fn change(note: &[u8], kind: ProposalKind, old: &[u8], new: &[u8]) ->
     }
 }
 
-/// How often `old` occurs in `note`, counting a match at every offset so
-/// overlapping matches count separately (`aa` occurs twice in `aaa`), and
-/// where the first occurrence starts.
 pub(crate) fn occurrences(note: &[u8], old: &[u8]) -> (usize, Option<usize>) {
     if old.is_empty() {
-        // An empty pattern matches at every offset.
         return (note.len() + 1, Some(0));
     }
     let (mut count, mut first, mut from) = (0, None, 0);
@@ -701,8 +584,6 @@ pub(crate) fn occurrences(note: &[u8], old: &[u8]) -> (usize, Option<usize>) {
     (count, first)
 }
 
-/// A relative path of normal components only, so it stays inside whatever
-/// directory it is joined to.
 fn is_plain_relative(path: &Path) -> bool {
     path.components().next().is_some()
         && path.components().all(|c| matches!(c, Component::Normal(_)))
@@ -716,14 +597,12 @@ mod tests {
 
     const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/notes");
 
-    /// Where `workspace_with` puts its note.
     const NOTE: &str = "brain/Note.md";
 
     fn fixture(name: &str) -> PathBuf {
         Path::new(FIXTURES).join(name)
     }
 
-    /// A temporary workspace whose only note is `NOTE`.
     fn workspace_with(text: &[u8]) -> tempfile::TempDir {
         let workspace = tempfile::tempdir().unwrap();
         fs::create_dir(workspace.path().join("brain")).unwrap();
@@ -731,8 +610,6 @@ mod tests {
         workspace
     }
 
-    /// A `Confirmed` for `note`, made the only way there is: a proposal
-    /// file, a receipt confirming it, and `Confirmed::check`.
     fn confirmed_for(
         note: &str,
         kind: ProposalKind,
@@ -860,7 +737,6 @@ mod tests {
     #[test]
     fn crlf_notes_keep_their_line_endings() {
         let bytes = fs::read(fixture("CRLF.md")).unwrap();
-        // Fails if git or an editor turned the fixture's CRLF into LF.
         let newlines = bytes.iter().filter(|&&b| b == b'\n').count();
         assert_eq!(bytes.windows(2).filter(|w| w == b"\r\n").count(), newlines);
         let note = Note::read(&fixture("CRLF.md")).unwrap();
@@ -894,7 +770,6 @@ mod tests {
         let note = |name: &str| &notes.notes[Path::new(name)];
 
         assert!(note("Bad.md").frontmatter_error.is_some());
-        // A key of the wrong shape reads as absent; the others still parse.
         let date = note("Date.md");
         assert_eq!(date.frontmatter_error, None);
         assert_eq!(date.frontmatter.review_after, None);
@@ -907,7 +782,6 @@ mod tests {
         assert_eq!(note("Open.md").body, b"---\nno closing line\n");
         assert_eq!(note("Plain.md").title(), "Plain");
 
-        // Only YAML that does not parse is an error; wrong shapes warn.
         let lint = notes.lint();
         let errors: Vec<String> = lint
             .iter()
@@ -977,7 +851,6 @@ mod tests {
         assert_eq!(notes.resolve_link("Missing"), Link::Dangling);
         assert_eq!(notes.resolve_link("Other/Topic B"), Link::Dangling);
 
-        // A note directly under the notes directory wins over same-named ones.
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("Sub")).unwrap();
         fs::write(dir.path().join("Dup.md"), "# Dup\n").unwrap();
@@ -1052,18 +925,15 @@ mod tests {
         #[cfg(unix)]
         assert!(check("brain", "brain/Inside.md").is_ok());
         for (notes_dir, path) in [
-            // Not relative, or climbing out with `..`.
             ("brain", "/etc/hosts"),
             ("brain", "brain/../outside.md"),
             ("brain", "./brain/Note.md"),
-            // Not below notes_dir, or not a visible Markdown file there.
             ("brain", "outside.md"),
             ("brain", "brain/.hidden.md"),
             ("brain", "brain/.obsidian/x.md"),
             ("brain", "brain/notes.txt"),
             ("brain", "brain/Sub"),
             (".", ".cyber/x.md"),
-            // Missing, or resolving outside notes_dir or to a hidden file.
             ("brain", "brain/Missing.md"),
             ("brain", "brain/Escape.md"),
             ("brain", "brain/Alias.md"),
@@ -1089,7 +959,6 @@ mod tests {
             fs::read(workspace.path().join(&relative)).unwrap(),
             b"before\n"
         );
-        // A second snapshot for the same proposal is refused, not overwritten.
         fs::write(workspace.path().join(NOTE), "after\n").unwrap();
         let again = snapshot(workspace.path(), id, Path::new(NOTE));
         assert!(
@@ -1111,7 +980,6 @@ mod tests {
         let after = fs::read(workspace.path().join(NOTE)).unwrap();
         assert_eq!(after, b"# Webhooks\n\nThe migration ran on 7 November.\n");
         assert_eq!(hash, sha256(&after));
-        // The temporary file was renamed away.
         let entries = fs::read_dir(workspace.path().join("brain")).unwrap();
         assert_eq!(entries.count(), 1);
 
@@ -1122,7 +990,6 @@ mod tests {
             let after = fs::read(workspace.path().join(NOTE)).unwrap();
             assert_eq!(after, b"# A\nlast line\n## More\n");
         }
-        // An empty note gets no leading newline.
         let workspace = workspace_with(b"");
         let append = confirmed(ProposalKind::Append, "", "## More\n", b"");
         apply(workspace.path(), &append).unwrap();
@@ -1157,7 +1024,6 @@ mod tests {
         assert!(matches!(absent, Err(Error::OldNotUnique(0))), "{absent:?}");
         let twice = apply(root, &replace("alpha", "ALPHA"));
         assert!(matches!(twice, Err(Error::OldNotUnique(2))), "{twice:?}");
-        // "nana" overlaps itself in "nanana": two occurrences, not one.
         let overlapping = apply(root, &replace("nana", "NANA"));
         assert!(
             matches!(overlapping, Err(Error::OldNotUnique(2))),
@@ -1165,7 +1031,6 @@ mod tests {
         );
         let empty = apply(root, &replace("", "x"));
         assert!(matches!(empty, Err(Error::OldNotUnique(_))), "{empty:?}");
-        // old + new = 11 + 25 = 36 bytes, over half of the note's 50.
         let large = apply(root, &replace("gamma delta", "a much longer replacement"));
         assert!(
             matches!(
@@ -1179,7 +1044,6 @@ mod tests {
         );
         assert_eq!(fs::read(root.join(NOTE)).unwrap(), text);
 
-        // Exactly half is allowed: 5 + 20 = 25.
         apply(root, &replace("gamma", "GAMMA, then a little")).unwrap();
     }
 

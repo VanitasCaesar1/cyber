@@ -1,11 +1,3 @@
-//! Rules that already live in agents' own memory files, read only from
-//! sources the person turned on (`docs/designs/remember.md`, "Rules from
-//! where they already live").
-//!
-//! [`discover`] names the sources on this machine from directory entries
-//! only. [`lines`] reads one source, read-only, and returns its rule-shaped
-//! lines, redacted. Nothing here writes to any agent's files.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -18,37 +10,23 @@ use crate::hooks::AgentDirs;
 
 use super::detect::one_line;
 
-/// What a source's files hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
-    /// A rules file the person writes (`CLAUDE.md`, `AGENTS.md`,
-    /// `GEMINI.md`, Cursor rules): its bullets.
     Rules,
-    /// Claude Code auto-memory: files of type `feedback`, written by an
-    /// agent.
     FeedbackMemory,
 }
 
-/// One source of rules on this machine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Source {
-    /// `claude-code:<account>/CLAUDE.md`, `claude-code:<account>/memory`,
-    /// `codex:AGENTS.md`, `cursor:rules`, `gemini:GEMINI.md`.
     pub id: String,
-    /// `claude-code`, `codex`, `cursor` or `gemini`.
     pub tool: &'static str,
-    /// The Claude Code account (`default` for `~/.claude`, `work` for
-    /// `~/.claude-work`); `None` for the others.
     pub account: Option<String>,
-    /// The folder its files are relative to.
     pub root: PathBuf,
-    /// Its files, relative to `root`, sorted.
     pub files: Vec<PathBuf>,
     pub kind: Kind,
 }
 
-/// Whether the person turned a source on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum State {
@@ -67,7 +45,6 @@ impl State {
     }
 }
 
-/// Source `id`'s state in `cfg`.
 pub fn state(cfg: &Config, id: &str) -> State {
     if cfg.remember.memory_sources.iter().any(|s| s == id) {
         State::On
@@ -78,7 +55,6 @@ pub fn state(cfg: &Config, id: &str) -> State {
     }
 }
 
-/// The sources on this machine, by directory entries only: no file is read.
 pub fn discover(places: &AgentDirs) -> Vec<Source> {
     let mut out = Vec::new();
     let mut claude: Vec<(String, PathBuf)> = Vec::new();
@@ -210,18 +186,13 @@ fn canonical(p: &Path) -> PathBuf {
     p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
 }
 
-/// One rule-shaped line of a source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Line {
-    /// Relative to the source's root.
     pub file: String,
-    /// From 1.
     pub line: u32,
-    /// Redacted, one line, at most 160 characters.
     pub text: String,
 }
 
-/// The fewest and most words of a rule-shaped line.
 const MIN_WORDS: usize = 3;
 const MAX_WORDS: usize = 60;
 
@@ -231,8 +202,6 @@ static ITEM: LazyLock<Regex> = LazyLock::new(|| {
 static LINK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\[([^\]]*)\]\([^)]*\)").expect("valid regex"));
 
-/// A Markdown item's text as an agent would read it: links as their text,
-/// emphasis and code marks dropped, one line, redacted.
 fn plain(text: &str) -> String {
     let t = LINK.replace_all(text, "$1");
     let t = t.replace("**", "").replace('`', "").replace("__", "");
@@ -244,8 +213,6 @@ fn words(text: &str) -> usize {
     text.split_whitespace().count()
 }
 
-/// The rule-shaped lines of a rules file: its list items of
-/// [`MIN_WORDS`] to [`MAX_WORDS`] words outside code fences and frontmatter.
 pub fn rules_lines(file: &str, text: &str) -> Vec<Line> {
     let mut out = Vec::new();
     let mut fenced = false;
@@ -282,9 +249,6 @@ pub fn rules_lines(file: &str, text: &str) -> Vec<Line> {
     out
 }
 
-/// The rule of a Claude Code auto-memory file of type `feedback`: its
-/// body's first paragraph, or its `description`; `None` for any other
-/// type.
 pub fn feedback_line(file: &str, text: &str) -> Option<Line> {
     let rest = text.strip_prefix("---\n")?;
     let end = rest.find("\n---")?;
@@ -338,8 +302,6 @@ pub fn feedback_line(file: &str, text: &str) -> Option<Line> {
     })
 }
 
-/// The rule-shaped lines of `source`, read now, newest file first. A file
-/// that cannot be read is left out.
 pub fn lines(source: &Source) -> Vec<Line> {
     let mut files: Vec<(std::time::SystemTime, &PathBuf)> = source
         .files

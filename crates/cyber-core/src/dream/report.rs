@@ -1,16 +1,3 @@
-//! Dreaming step 8: `.cyber/reports/<date>-dream.md`.
-//!
-//! Line 1 is `status: ok` or `status: failed`, line 2 `error: <text>` on
-//! failure, then `started: <RFC 3339 time>` (from 0.7.0; older reports
-//! have none), then the sections `## Window`, `## Inputs`, `## Omissions`,
-//! `## Proposals`, `## Validation failures`, `## Verdicts` and
-//! `## Applied`, with one bullet per item. A run writes the report of its
-//! UTC start date, `<date>-dream.md`. A later run on the same UTC day
-//! replaces that report only when it is a dry run's; otherwise it writes
-//! `<date>-<n>-dream.md` with the smallest `n` from 2 that is free or holds
-//! a dry run's report, so no real run's report is ever replaced. Reports
-//! order by date, then by `n` (the unnumbered one is 1).
-
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -23,28 +10,18 @@ use crate::error::{Error, Result};
 use crate::records::Listed;
 use crate::util::{flatten, write_atomic};
 
-/// The newest dreaming report and how its run ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportStatus {
     pub path: PathBuf,
-    /// The date in the file name.
     pub date: Date,
-    /// The run's number on that date: 1 for `<date>-dream.md`, `n` for
-    /// `<date>-<n>-dream.md`.
     pub seq: u32,
-    /// Line 1 is `status: failed`.
     pub failed: bool,
-    /// Line 2 without its `error: ` prefix, of a failed report.
     pub error: Option<String>,
-    /// The run was a dry run (its `## Window` holds [`DRY_RUN_LINE`]): it
-    /// wrote nothing and does not count as a dreaming run.
     pub dry_run: bool,
 }
 
-/// The `## Window` bullet a dry run writes.
 pub const DRY_RUN_LINE: &str = "dry run: nothing is written but this report";
 
-/// Whether a report's `## Window` section names a dry run.
 fn is_dry_run(text: &str) -> bool {
     let mut in_window = false;
     for line in text.lines() {
@@ -57,38 +34,28 @@ fn is_dry_run(text: &str) -> bool {
     false
 }
 
-/// One dreaming report with the ids its Proposals and Applied lists name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportRun {
     pub status: ReportStatus,
-    /// The first word of each bullet under `## Proposals`.
     pub proposals: Vec<Ulid>,
-    /// The first word of each bullet under `## Applied`: receipt ids.
     pub applied: Vec<Ulid>,
-    /// When the run began (`started:`); `None` in reports before 0.7.0.
     pub started: Option<time::OffsetDateTime>,
 }
 
-/// What one run reports, section by section; each entry is one bullet.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
-    /// Set when the run failed.
     pub error: Option<String>,
-    /// When the run began.
     pub started: Option<time::OffsetDateTime>,
     pub window: Vec<String>,
     pub inputs: Vec<String>,
     pub omissions: Vec<String>,
-    /// `<proposal id> <note path> …`.
     pub proposals: Vec<String>,
     pub validation_failures: Vec<String>,
     pub verdicts: Vec<String>,
-    /// `<receipt id> <snapshot path>`.
     pub applied: Vec<String>,
 }
 
 impl Report {
-    /// The report's text. Every bullet and the error are one line each.
     pub fn render(&self) -> String {
         let mut out = String::new();
         match &self.error {
@@ -125,10 +92,6 @@ impl Report {
         out
     }
 
-    /// Writes the report as `.cyber/reports/<date>-dream.md` atomically and
-    /// returns that path. When that name holds a real (not dry) run's
-    /// report, it writes `<date>-<n>-dream.md` instead, with the smallest `n`
-    /// from 2 whose file is missing or a dry run's report.
     pub fn write(&self, ws: &Workspace, date: Date) -> Result<PathBuf> {
         let dir = ws.cyber_dir().join("reports");
         fs::create_dir_all(&dir).map_err(|e| Error::io_at(&dir, e))?;
@@ -138,7 +101,6 @@ impl Report {
             match fs::read_to_string(&path) {
                 Err(err) if err.kind() == io::ErrorKind::NotFound => break path,
                 Ok(text) if is_dry_run(&text) => break path,
-                // A real run's report, or one that cannot be read: keep it.
                 _ => seq += 1,
             }
         };
@@ -147,7 +109,6 @@ impl Report {
     }
 }
 
-/// `<date>-dream.md` for the day's first report, `<date>-<n>-dream.md` after.
 fn file_name(date: Date, seq: u32) -> String {
     if seq <= 1 {
         format!("{date}-dream.md")
@@ -156,9 +117,6 @@ fn file_name(date: Date, seq: u32) -> String {
     }
 }
 
-/// The date and number of a report file name, `<YYYY-MM-DD>-dream.md`
-/// (number 1) or `<YYYY-MM-DD>-<n>-dream.md` with `n` from 2 written without
-/// leading zeros; `None` for any other name, a hidden one included.
 fn name_date(name: &str) -> Option<(Date, u32)> {
     let stem = name.strip_suffix("-dream.md")?;
     let mut parts = stem.splitn(4, '-');
@@ -176,8 +134,6 @@ fn name_date(name: &str) -> Option<(Date, u32)> {
     Some((date, seq))
 }
 
-/// The dated reports in `.cyber/reports/`, newest first: by date, then by
-/// number. A missing directory is none.
 fn report_files(ws: &Workspace) -> Result<Vec<((Date, u32), PathBuf)>> {
     let dir = ws.cyber_dir().join("reports");
     let entries = match fs::read_dir(&dir) {
@@ -196,9 +152,6 @@ fn report_files(ws: &Workspace) -> Result<Vec<((Date, u32), PathBuf)>> {
     Ok(files)
 }
 
-/// The path of the newest dreaming report, the one with the greatest date
-/// and number; `None` when the directory is missing, cannot be
-/// read, or holds none.
 pub(crate) fn newest_path(ws: &Workspace) -> Option<PathBuf> {
     report_files(ws)
         .ok()?
@@ -207,8 +160,6 @@ pub(crate) fn newest_path(ws: &Workspace) -> Option<PathBuf> {
         .map(|(_, path)| path)
 }
 
-/// Whether any dreaming report is a real run's, not a dry run's: before
-/// one, a missing success is "not set up yet".
 pub(crate) fn any_real_run(ws: &Workspace) -> bool {
     report_files(ws).is_ok_and(|files| {
         files
@@ -217,10 +168,6 @@ pub(crate) fn any_real_run(ws: &Workspace) -> bool {
     })
 }
 
-/// How the newest dreaming report says its run ended. `Ok(None)` when the
-/// reports directory is missing or cannot be read, or holds no report; an
-/// error naming the file when the newest report cannot be read. A report
-/// counts as failed when it starts `status: failed`, whatever else it holds.
 pub fn newest(ws: &Workspace) -> Result<Option<ReportStatus>> {
     let Some(path) = newest_path(ws) else {
         return Ok(None);
@@ -248,12 +195,6 @@ fn status_of(path: &Path, text: &str) -> Option<ReportStatus> {
     })
 }
 
-/// Every dreaming report, newest first (by date, then number), parsed from what
-/// [`Report::render`] writes: line 1 `status: ok` or `status: failed`, line 2
-/// `error: <text>` when failed, and under `## Proposals` and `## Applied`
-/// the first word of each bullet as an id (the rest of a bullet, a note
-/// path that may hold spaces, is ignored). A report that does not parse is
-/// an entry holding its error. A missing directory is an empty list.
 pub fn list(ws: &Workspace) -> Result<Vec<Listed<ReportRun>>> {
     Ok(report_files(ws)?
         .into_iter()
@@ -266,7 +207,6 @@ pub fn list(ws: &Workspace) -> Result<Vec<Listed<ReportRun>>> {
         .collect())
 }
 
-/// The `started:` line among the lines before the first section.
 fn started_of(text: &str) -> Option<time::OffsetDateTime> {
     text.lines()
         .take_while(|l| !l.starts_with("## "))
@@ -371,11 +311,9 @@ mod tests {
             ..Report::default()
         };
         let day = date!(2026 - 11 - 08);
-        // A dry run's report is replaced, by a dry run or a real run.
         let first = dry.write(&ws, day).unwrap();
         assert_eq!(first, reports.join("2026-11-08-dream.md"));
         assert_eq!(Report::default().write(&ws, day).unwrap(), first);
-        // A real run's report is kept: the next run takes the next number.
         let failed = Report {
             error: Some("boom".into()),
             ..Report::default()
@@ -388,7 +326,6 @@ mod tests {
         let third = dry.write(&ws, day).unwrap();
         assert_eq!(third, reports.join("2026-11-08-3-dream.md"));
         assert_eq!(Report::default().write(&ws, day).unwrap(), third);
-        // Newest is the greatest number on the newest date, 10 after 9.
         put(&ws, "2026-11-08-9-dream.md", "status: ok\n");
         put(&ws, "2026-11-08-10-dream.md", "status: failed\nerror: x\n");
         let top = newest(&ws).unwrap().unwrap();
@@ -475,8 +412,6 @@ mod tests {
         let dry = format!("status: ok\n\n## Window\n\n- {DRY_RUN_LINE}\n- a to b: done\n");
         put(&ws, "2026-11-08-dream.md", &dry);
         assert!(newest(&ws).unwrap().unwrap().dry_run);
-        // The same words elsewhere, such as in an input's note path, are not
-        // a dry run.
         let not = format!("status: ok\n\n## Inputs\n\n- {DRY_RUN_LINE}\n");
         put(&ws, "2026-11-09-dream.md", &not);
         assert!(!newest(&ws).unwrap().unwrap().dry_run);
@@ -486,7 +421,6 @@ mod tests {
     fn newest_names_the_file_it_cannot_read() {
         let dir = tempfile::tempdir().unwrap();
         let ws = workspace(dir.path());
-        // A directory with a report's name cannot be read as one.
         fs::create_dir_all(ws.cyber_dir().join("reports/2026-11-09-dream.md")).unwrap();
         let err = newest(&ws).unwrap_err();
         assert!(err.to_string().contains("2026-11-09-dream.md"), "{err}");

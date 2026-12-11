@@ -1,6 +1,3 @@
-//! A pack as files in memory: reading a directory, and the path, layout,
-//! text and size rules and the pack hash.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Read;
@@ -12,48 +9,36 @@ pub use super::MAX_FILE_BYTES;
 use crate::error::{Error, Result};
 use crate::util::{hex, sha256};
 
-/// Files outside `tests/`, in bytes in all.
 pub const MAX_OUTSIDE_TESTS_BYTES: usize = 131_072;
-/// The whole pack, in bytes.
 pub const MAX_PACK_BYTES: usize = 524_288;
-/// Files in a pack.
 pub const MAX_FILES: usize = 100;
-/// Components in a path.
 pub const MAX_DEPTH: usize = 6;
-/// Bytes in a path.
 pub const MAX_PATH_BYTES: usize = 200;
 
-/// The files of a pack: path (`/`-separated, relative to the pack) to bytes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PackFiles(BTreeMap<String, Vec<u8>>);
 
 impl PackFiles {
-    /// The bytes of `path`, if the pack has it.
     pub fn get(&self, path: &str) -> Option<&[u8]> {
         self.0.get(path).map(Vec::as_slice)
     }
 
-    /// Every path, in byte order.
     pub fn paths(&self) -> impl Iterator<Item = &str> {
         self.0.keys().map(String::as_str)
     }
 
-    /// Every path with its bytes, in byte order of path.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &[u8])> {
         self.0.iter().map(|(p, b)| (p.as_str(), b.as_slice()))
     }
 
-    /// The number of files.
     pub fn len(&self) -> usize {
         self.0.len()
     }
 
-    /// Whether there is no file.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
-    /// The bytes of all files together.
     pub fn total_bytes(&self) -> usize {
         self.0.values().map(Vec::len).sum()
     }
@@ -63,14 +48,10 @@ impl PackFiles {
     }
 }
 
-/// `<path>: <why>`, escaped: a directory entry's name is outside text, and
-/// `read_dir` names it before any path rule has looked at it.
 fn refused(path: &str, why: &str) -> Error {
     Error::Pack(super::escape(&format!("{path}: {why}")))
 }
 
-/// Opens `path` for reading, refusing a symbolic link at the last
-/// component where the target allows it.
 fn open_no_follow(path: &Path) -> std::io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();
     options.read(true);
@@ -82,9 +63,6 @@ fn open_no_follow(path: &Path) -> std::io::Result<fs::File> {
     options.open(path)
 }
 
-/// Whether the opened file has more than one name: a hard link to a file
-/// outside the pack would be read as if it were the pack's own. Not
-/// detectable off Unix, where this is `false`.
 #[cfg(unix)]
 fn has_other_links(meta: &fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
@@ -96,22 +74,8 @@ fn has_other_links(_meta: &fs::Metadata) -> bool {
     false
 }
 
-/// The most `skipped` paths [`read_dir`] lists; the rest are counted.
 const MAX_SKIPPED: usize = 100;
 
-/// Reads the pack in `dir`, and returns it with the paths it skipped.
-///
-/// Before any other check it skips every entry whose name starts with `.`
-/// (not descending into it) and an `origin.json` at the root, decided from
-/// the raw name before the UTF-8 check. It refuses a symbolic link and
-/// anything that is neither a regular file nor a directory, and a file with
-/// more than one hard link. A file is
-/// opened without following links, and at most [`MAX_FILE_BYTES`] + 1 bytes
-/// of it are read. It stops with an error at the first file past
-/// [`MAX_FILES`] files, and at the first file that takes the running total
-/// over [`MAX_PACK_BYTES`], so a huge directory is never read whole. After
-/// 100 skipped paths the list ends with one line `… and <n> more`. A `dir`
-/// that is not a directory is an error.
 pub fn read_dir(dir: &Path) -> Result<(PackFiles, Vec<String>)> {
     let root = fs::symlink_metadata(dir).map_err(|e| Error::io_at(dir, e))?;
     if !root.is_dir() && !root.file_type().is_symlink() {
@@ -213,9 +177,6 @@ pub fn read_dir(dir: &Path) -> Result<(PackFiles, Vec<String>)> {
     Ok((files, skipped))
 }
 
-/// The path rules: one to six components of at most 200 bytes in all, each
-/// matching `^[A-Za-z0-9][A-Za-z0-9 ._-]{0,99}$` and not ending in a space
-/// or a dot. The error is `<path>: breaks the path rules (<why>)`.
 pub fn check_path(path: &str) -> std::result::Result<(), String> {
     let breaks = |why: &str| format!("{path}: breaks the path rules ({why})");
     let components: Vec<&str> = path.split('/').collect();
@@ -240,7 +201,6 @@ pub fn check_path(path: &str) -> std::result::Result<(), String> {
     Ok(())
 }
 
-/// Whether `s` matches `^[a-z0-9]+(-[a-z0-9]+)*$`.
 pub(crate) fn is_slug(s: &str) -> bool {
     !s.is_empty()
         && s.split('-').all(|part| {
@@ -251,7 +211,6 @@ pub(crate) fn is_slug(s: &str) -> bool {
         })
 }
 
-/// Whether `path` is a file the layout table allows.
 fn allowed(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     let stem_of = |name: &str, ext: &str| name.strip_suffix(ext).map(str::to_owned);
@@ -274,8 +233,6 @@ fn allowed(path: &str) -> bool {
     }
 }
 
-/// The pack layout table, and case-insensitive equality of paths and of
-/// directory prefixes. One message per problem.
 pub fn check_layout(files: &PackFiles) -> Vec<String> {
     let mut errors = Vec::new();
     for path in files.paths() {
@@ -309,8 +266,6 @@ pub fn check_layout(files: &PackFiles) -> Vec<String> {
     errors
 }
 
-/// The code points a human cannot see but a model reads: sorted, disjoint
-/// ranges. Unassigned code points are not listed.
 const DENIED: &[(u32, u32)] = &[
     (0x0000, 0x0008),
     (0x000B, 0x000C),
@@ -338,8 +293,6 @@ const DENIED: &[(u32, u32)] = &[
     (0x10_0000, 0x10_FFFD),
 ];
 
-/// Whether `c` is one of the denied code points of the table above. The
-/// desktop app escapes the same set when it shows text from cyber's files.
 pub fn is_denied(c: char) -> bool {
     let c = u32::from(c);
     DENIED
@@ -355,9 +308,6 @@ pub fn is_denied(c: char) -> bool {
         .is_ok()
 }
 
-/// The text rules: UTF-8, and none of the denied code points. The error is
-/// `<path>: not UTF-8` or `<path>:<line>:<column>: U+<hex>`, line and
-/// column 1-based, the column in code points.
 pub fn check_text(path: &str, bytes: &[u8]) -> std::result::Result<(), String> {
     let text = std::str::from_utf8(bytes).map_err(|_| format!("{path}: not UTF-8"))?;
     let (mut line, mut column) = (1, 1);
@@ -375,7 +325,6 @@ pub fn check_text(path: &str, bytes: &[u8]) -> std::result::Result<(), String> {
     Ok(())
 }
 
-/// The size rules.
 pub fn check_sizes(files: &PackFiles) -> Vec<String> {
     let mut errors = Vec::new();
     let mut outside = 0;
@@ -410,9 +359,6 @@ pub fn check_sizes(files: &PackFiles) -> Vec<String> {
     errors
 }
 
-/// The pack hash: the lowercase hex SHA-256 of one line `<path> NUL <hex
-/// SHA-256 of the file> LF` per file, in byte order of path, `origin.json`
-/// left out.
 pub fn pack_hash(files: &PackFiles) -> String {
     let mut text = Vec::new();
     for (path, bytes) in files.iter().filter(|(path, _)| *path != "origin.json") {
@@ -527,7 +473,6 @@ mod tests {
                 let err = check_text("a.md", format!("ab{c}").as_bytes()).unwrap_err();
                 assert_eq!(err, format!("a.md:1:3: U+{cp:04X}"));
             }
-            // The code point after the range, when it is not another range.
             let after = char::from_u32(hi + 1);
             if let Some(c) = after.filter(|c| !is_denied(*c)) {
                 assert!(
@@ -536,7 +481,6 @@ mod tests {
                 );
             }
         }
-        // The explicitly listed boundaries.
         for cp in [
             0x09_u32,
             0x0A,
@@ -595,7 +539,6 @@ mod tests {
             ["files outside tests/: 131073 bytes, over the 131072-byte limit"]
         );
 
-        // Under tests/ the outside limit does not apply, the pack limit does.
         let mut files = PackFiles::default();
         for n in 0..8 {
             files.insert(format!("tests/a/notes/{n}.md"), vec![b'a'; 65_536]);
@@ -721,8 +664,6 @@ mod tests {
             "templates/x.md: a hard link; packs may not contain links"
         );
 
-        // A refused entry whose name holds a terminal escape is named in
-        // escaped form.
         let dir = tempfile::tempdir().unwrap();
         let name = "\u{1b}]0;pwned\u{7}";
         std::os::unix::fs::symlink("/etc/hosts", dir.path().join(name)).unwrap();
@@ -751,7 +692,6 @@ mod tests {
         let err = read_dir(dir.path()).unwrap_err();
         assert!(matches!(err, Error::Pack(_)), "{err}");
         assert_eq!(err.to_string(), "pack: more than 100 files");
-        // Exactly 100 files is fine.
         fs::remove_file(dir.path().join("f100.md")).unwrap();
         assert_eq!(read_dir(dir.path()).unwrap().0.len(), 100);
 
@@ -814,7 +754,7 @@ mod tests {
         fs::write(dir.path().join("a.md"), "a").unwrap();
         let hidden = std::ffi::OsStr::from_bytes(b".\xff");
         if fs::write(dir.path().join(hidden), "x").is_err() {
-            return; // the file system refuses non-UTF-8 names
+            return;
         }
         let (files, skipped) = read_dir(dir.path()).unwrap();
         assert_eq!(files.paths().collect::<Vec<_>>(), ["a.md"]);

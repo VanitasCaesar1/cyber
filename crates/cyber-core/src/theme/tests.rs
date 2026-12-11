@@ -1,6 +1,5 @@
 use super::*;
 
-/// A complete style written for the tests, every one of the 31 keys.
 fn full_style() -> Map<String, Value> {
     STYLE_KEYS
         .iter()
@@ -22,7 +21,6 @@ fn family(extra_theme: &str, style: &Map<String, Value>) -> String {
     )
 }
 
-/// The themes of a family text, through the strict check.
 fn themes_of(text: &str) -> Vec<Theme> {
     check_desktop_theme(text).unwrap().themes()
 }
@@ -113,7 +111,6 @@ fn a_family_with_and_without_the_cyber_object() {
 
 #[test]
 fn each_fallback_row() {
-    // Dock: panel.background, then surface.background.
     let mut style = full_style();
     style.remove("panel.background");
     let t = &themes_of(&family("", &style))[0];
@@ -123,12 +120,10 @@ fn each_fallback_row() {
         parse_colour(style["surface.background"].as_str().unwrap())
     );
     assert!(t.warnings.is_empty());
-    // Centre pane: editor.background, then background.
     let mut style = full_style();
     style.remove("editor.background");
     let t = &themes_of(&family("", &style))[0];
     assert_eq!(t.colors.centre, t.colors.window);
-    // Pickers: elevated_surface, then surface.
     let mut style = full_style();
     style.remove("elevated_surface.background");
     let t = &themes_of(&family("", &style))[0];
@@ -136,7 +131,6 @@ fn each_fallback_row() {
         Some(t.colors.elevated),
         parse_colour(style["surface.background"].as_str().unwrap())
     );
-    // Hover and selected rows.
     let mut style = full_style();
     style.remove("ghost_element.hover");
     style.remove("ghost_element.selected");
@@ -149,7 +143,6 @@ fn each_fallback_row() {
         Some(t.colors.selected),
         parse_colour(style["element.selected"].as_str().unwrap())
     );
-    // Fallbacks do not chain: with neither dock key, the built-in dock is used.
     let mut style = full_style();
     style.remove("panel.background");
     style.remove("surface.background");
@@ -185,23 +178,17 @@ fn strict_check_accepts_a_small_theme() {
 fn strict_check_refuses_what_the_design_lists() {
     let style = r##"{"background":"#ffffff"}"##;
     let cases: Vec<(String, &str)> = vec![
-        // unknown fields at every level
         (r##"{"name":"P","author":"A","themes":[{"name":"T","appearance":"dark","style":{}}],"x":1}"##.into(), "unknown field `x`"),
         (strict(r##"{"nonsense":"#ffffff"}"##, ""), "unknown style key `nonsense`"),
         (strict(style, r#","extra":1"#), "unknown field `extra`"),
         (strict(style, r#","cyber":{"colour":1}"#), "unknown field `colour`"),
-        // a duplicate key
         (strict(r##"{"text":"#ffffff","text":"#000000"}"##, ""), "duplicate style key `text`"),
         (r##"{"name":"P","name":"Q","author":"A","themes":[{"name":"T","appearance":"dark","style":{}}]}"##.into(), "duplicate field"),
-        // $schema is a URL
         (r##"{"$schema":"https://zed.dev/x.json","name":"P","author":"A","themes":[{"name":"T","appearance":"dark","style":{}}]}"##.into(), "unknown field `$schema`"),
-        // a background
         (strict(style, r#","cyber":{"background":{"image":"a.png"}}"#), "unknown field `background`"),
-        // bad colours
         (strict(r##"{"text":"#fff"}"##, ""), "not a colour"),
         (strict(r##"{"text":"red"}"##, ""), "not a colour"),
         (strict(r##"{"text":5}"##, ""), "invalid type"),
-        // font family
         (strict(style, r#","cyber":{"font_family":"a/b"}"#), "font_family"),
         (strict(style, r#","cyber":{"font_family":"a:b"}"#), "font_family"),
         (strict(style, r#","cyber":{"font_family":"https://x"}"#), "font_family"),
@@ -209,17 +196,14 @@ fn strict_check_refuses_what_the_design_lists() {
         (strict(style, &format!(r#","cyber":{{"font_family":"{}"}}"#, "a".repeat(65))), "font_family"),
         (strict(style, r#","cyber":{"font_size":9.9}"#), "font_size"),
         (strict(style, r#","cyber":{"font_size":24.5}"#), "font_size"),
-        // appearance, shape, missing style
         (r##"{"name":"P","author":"A","themes":[{"name":"T","appearance":"sepia","style":{}}]}"##.into(), "sepia"),
         (r##"{"name":"P","author":"A","themes":[{"name":"T","appearance":"dark"}]}"##.into(), "missing field `style`"),
         (r##"{"name":"P","themes":[]}"##.into(), "missing field `author`"),
-        // counts and lengths
         (r##"{"name":"P","author":"A","themes":[]}"##.into(), "1 to 16"),
         (format!(r##"{{"name":"{}","author":"A","themes":[{{"name":"T","appearance":"dark","style":{{}}}}]}}"##, "n".repeat(65)), "`name`"),
         (format!(r##"{{"name":"P","author":"{}","themes":[{{"name":"T","appearance":"dark","style":{{}}}}]}}"##, "n".repeat(129)), "`author`"),
         (format!(r##"{{"name":"P","author":"A","themes":[{{"name":"{}","appearance":"dark","style":{{}}}}]}}"##, "n".repeat(65)), "themes[0].name"),
         (r##"{"name":"P","author":"A","themes":[{"name":"","appearance":"dark","style":{}}]}"##.into(), "themes[0].name"),
-        // comments and trailing commas
         (strict(style, "").replace('}', ",}"), "theme.json"),
     ];
     for (text, fault) in cases {
@@ -235,7 +219,6 @@ fn strict_check_refuses_what_the_design_lists() {
         seventeen.join(",")
     );
     assert!(check_desktop_theme(&text).unwrap_err().contains("1 to 16"));
-    // 64 and 128 characters are fine
     let text = format!(
         r#"{{"name":"{}","author":"{}","themes":[{{"name":"{}","appearance":"dark","style":{{}}}}]}}"#,
         "n".repeat(64),
@@ -266,15 +249,12 @@ fn contrast_follows_wcag_and_the_compositing_rule() {
     let r = contrast(black, white, white, Appearance::Light);
     assert!((r - 21.0).abs() < 0.01, "{r}");
     assert!((contrast(white, white, white, Appearance::Light) - 1.0).abs() < 1e-6);
-    // Half-transparent black over a white window is mid grey (about 3.9 to 1).
     let half = Rgba(0x00000080);
     let r = contrast(half, white, white, Appearance::Light);
     assert!(r > 3.5 && r < 4.3, "{r}");
-    // A transparent window is composited over white (light) or black (dark).
     let clear = Rgba(0xffffff00);
     assert!((contrast(black, clear, clear, Appearance::Light) - 21.0).abs() < 0.01);
     assert!((contrast(white, clear, clear, Appearance::Dark) - 21.0).abs() < 0.01);
-    // Order does not matter.
     assert_eq!(
         contrast(black, white, white, Appearance::Light),
         contrast(white, black, white, Appearance::Light)
@@ -350,8 +330,6 @@ fn builtin_themes_meet_aa_on_every_surface() {
 
 #[test]
 fn check_desktop_theme_runs_the_text_rules_on_decoded_strings() {
-    // A right-to-left override written as an escape passes a check of the
-    // raw bytes; it is refused once decoded, with the place of the string.
     let text =
         strict(r##"{"text":"#ffffff"}"##, "").replace(r#""name":"T""#, r#""name":"a\u202eb""#);
     assert!(!text.as_bytes().contains(&0xe2));

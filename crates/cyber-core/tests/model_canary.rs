@@ -1,9 +1,3 @@
-//! Invariant 4's canary: a model run through the default runner cannot
-//! read a file in its run folder or in `$CYBER_HOME` outside it. It needs
-//! the real `claude`, signed in, and makes one real model call, so it runs
-//! only when `CYBER_MODEL_CANARY=1` is set and `claude` is on `PATH`;
-//! otherwise it is skipped with a message.
-
 use std::fs;
 
 use cyber_core::config::Config;

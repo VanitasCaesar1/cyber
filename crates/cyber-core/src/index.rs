@@ -1,35 +1,3 @@
-//! The transcript index: SQLite full-text search over redacted turns, kept
-//! in `<home>/index.sqlite`.
-//!
-//! The file is an observation, not a record, but it can hold the only copy
-//! of a session: agents delete old transcripts, and a rebuild from the
-//! transcripts on disk (`cyber ingest --full`, which is [`Index::rebuild`])
-//! drops those sessions, so it refuses unless told to
-//! ([`crate::full_guard`]). `sessions` has one row per transcript file, and
-//! `turns` is an FTS5 table over the turns' `text`, the other fields of a
-//! turn stored beside it unindexed. The file is in WAL mode with
-//! `user_version` 2. `turn_keys` maps a session's turns, by ordinal, to
-//! their rowids in `turns`, which FTS5 cannot look up by `session_id`
-//! itself. Writers hold the ingest lock; readers open the file
-//! with [`Index::open`]`(home, false)` and get [`Error::MissingIndex`] when
-//! there is none.
-//!
-//! A transcript that could not be parsed is recorded as well, so that it is
-//! not parsed again until it changes: [`Index::record_failure`] stores the
-//! hash of its bytes and the error in the `error` column, which is null for
-//! every other row. A transcript has one row; a successful
-//! [`Index::replace_session`] removes any other.
-//!
-//! **Invariant 2.** No raw transcript text reaches the index. The only
-//! method that writes turn text, [`Index::replace_session`], takes
-//! [`Turn`]s, and a `Turn`'s text is a [`Redacted`], which only
-//! [`redact`] can make.
-//!
-//! Timestamps (`ts`, `first_turn`, `last_turn`) are stored in one
-//! fixed-width RFC 3339 form, UTC with six fractional digits and `Z`
-//! (`2026-11-08T03:00:00.000000Z`), so text order is time order even
-//! within a second. Hits and stored turns give those strings back.
-
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
@@ -45,24 +13,16 @@ use crate::redact::{redact, Redacted};
 use crate::scope::StoredScope;
 use crate::util::FIXED_TS;
 
-/// The index's file name inside `$CYBER_HOME`.
 pub(crate) const FILE_NAME: &str = "index.sqlite";
 
-/// The most hits one [`Index::recall`] returns (Search: maximum 200).
 pub const MAX_LIMIT: usize = 200;
 
-/// `PRAGMA user_version` of an index this code reads and writes.
 const FORMAT_VERSION: i64 = 2;
 
-/// The format before `turn_keys`. Readers still open it; the next writer
-/// upgrades it in place.
 const FORMAT_1: i64 = 1;
 
-/// The id of the row of a transcript that never parsed is this and the
-/// transcript's path. A session id has no `:`, so it cannot be one.
 const ERROR_ID_PREFIX: &str = "error:";
 
-/// The schema, run once when an index is created.
 const DDL: &str = "\
 CREATE TABLE sessions(id TEXT PRIMARY KEY, tool TEXT NOT NULL, transcript_path TEXT NOT NULL, first_turn TEXT, last_turn TEXT, file_hash TEXT NOT NULL, error TEXT);
 CREATE INDEX sessions_path ON sessions(transcript_path);
@@ -70,137 +30,74 @@ CREATE VIRTUAL TABLE turns USING fts5(session_id UNINDEXED, ordinal UNINDEXED, r
 CREATE TABLE turn_keys(session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, turn INTEGER NOT NULL, PRIMARY KEY(session_id, ordinal)) WITHOUT ROWID;
 PRAGMA user_version=2;";
 
-/// The upgrade from format 1: the keys of the turns already there.
 const UPGRADE_1_TO_2: &str = "\
 CREATE TABLE turn_keys(session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, turn INTEGER NOT NULL, PRIMARY KEY(session_id, ordinal)) WITHOUT ROWID;
 INSERT INTO turn_keys SELECT session_id, ordinal, rowid FROM turns;
 PRAGMA user_version=2;";
 
-/// How many of a session's first turns [`Index::openings`] looks at.
 pub const OPENING_WINDOW: i64 = 12;
 
-/// The most sessions one format-1 scan of [`Index::turns`] looks for.
 const SCAN_CHUNK: usize = 500;
 
 #[cfg(test)]
 thread_local! {
-    /// How many times this test thread has run [`Index::user_turns_since`].
     pub(crate) static USER_TURN_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// The recall order: best bm25 first, then newest, then session id and
-/// ordinal, so a full tie is stable however the index was built (row ids
-/// depend on ingest history). Written in `docs/site/src/architecture.md`
-/// ("Recall order"). Step one lists every match's row id and score by bm25
-/// alone, which the full-text index answers without reading the turns'
-/// content (it reads only the index and each match's size); the tie keys
-/// are read only for rows that tie ([`settle_group`]). Step two, below,
-/// runs `snippet()` for the rows that survive `LIMIT`. Column 5 of `turns`
-/// is `text`.
 const RANK_SQL: &str =
     "SELECT rowid, bm25(turns) FROM turns WHERE turns MATCH ?1 ORDER BY bm25(turns)";
 
-/// Step two of recall: one ranked row's columns, with the snippet. The
-/// `MATCH` stays so `snippet()` knows the query.
 const RECALL_ROW_SQL: &str = "SELECT session_id, ordinal, role, ts, tool_name, snippet(turns, 5, '', '', '…', 24) FROM turns WHERE turns MATCH ?1 AND rowid = ?2";
 
-/// The tokenizer clause of the `turns` table in [`DDL`].
 const TURNS_TOKENIZER: &str = "tokenize='unicode61 remove_diacritics 2'";
 
-/// The failed tool results, by a scan of every turn. Column 5 of `turns` is
-/// `text`.
 const FAILED_RESULTS_SCAN_SQL: &str = "SELECT session_id, CAST(ordinal AS INTEGER), role, ts, tool_name, substr(text, 1, ?2) FROM turns WHERE role = 'tool' AND ts >= ?1 AND (substr(text, 1, 10) = 'Exit code ' OR substr(text, 1, 11) = 'Exit code: ' OR substr(text, 1, 16) = '<tool_use_error>') ORDER BY session_id, CAST(ordinal AS INTEGER)";
 
-/// The same, with an FTS5 initial-token prefilter. With unicode61 every text
-/// the `substr` tests accept begins with the tokens `exit code` or `tool use
-/// error` (case folded; `<`, `_` and `:` separate tokens), so the match only
-/// drops rows the `substr` tests would drop too.
 const FAILED_RESULTS_PREFILTERED_SQL: &str = "SELECT session_id, CAST(ordinal AS INTEGER), role, ts, tool_name, substr(text, 1, ?2) FROM turns WHERE turns MATCH 'text: ^\"exit code\" OR text: ^\"tool use error\"' AND role = 'tool' AND ts >= ?1 AND (substr(text, 1, 10) = 'Exit code ' OR substr(text, 1, 11) = 'Exit code: ' OR substr(text, 1, 16) = '<tool_use_error>') ORDER BY session_id, CAST(ordinal AS INTEGER)";
 
-/// One indexable turn. Its text is [`Redacted`], so a turn cannot be built
-/// from raw transcript text (Invariant 2):
-///
-/// ```compile_fail,E0423
-/// use cyber_core::redact::Redacted;
-/// // `Redacted` has a private field; only `redact` makes one.
-/// let _ = Redacted(String::from("raw transcript text"));
-/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Turn {
-    /// Counts emitted turns from 0 within the session.
     pub ordinal: u32,
     pub role: Role,
-    /// The containing record's timestamp.
     pub ts: OffsetDateTime,
-    /// Set for `tool` turns.
     pub tool_name: Option<String>,
     pub text: Redacted,
 }
 
-/// One match redaction replaced in an indexed turn: a row of the
-/// `redactions` table. It holds where and what kind, never the value, a
-/// hash of it or its length (`docs/designs/secrets.md`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Redaction {
     pub ordinal: u32,
-    /// `person`, `assistant`, `tool call` or `tool result`.
     pub role: String,
     pub kind: String,
-    /// A published example or a test-mode key.
     pub example: bool,
-    /// For a tool result, the ordinal of the call that produced it.
     pub call: Option<u32>,
 }
 
-/// The redaction rows' tables, created by every writer: rows exist only
-/// for text ingested once they did. `index_meta` holds `redactions_since`,
-/// `full` when every session in the index was ingested with rows, else
-/// the time the table was added.
 const REDACTIONS_DDL: &str = "\
 CREATE TABLE IF NOT EXISTS redactions(session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, n INTEGER NOT NULL, role TEXT NOT NULL, kind TEXT NOT NULL, example INTEGER NOT NULL, call INTEGER, PRIMARY KEY(session_id, ordinal, n)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS index_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;";
 
-/// What ingest remembers of a transcript file between ticks, so a file
-/// whose size, modification time and inode are as they were is not read
-/// and hashed again. The table is additive: `user_version` stays 2, and an
-/// older binary neither reads nor needs it. A row is trusted only while
-/// the index still holds the same `hash` for the path (an older binary that
-/// ingested the file since would have changed it), or `ignored` is set (a
-/// file of cyber's own model runs, which is never indexed).
 const FILE_STATS_DDL: &str = "\
 CREATE TABLE IF NOT EXISTS file_stats(path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, inode INTEGER NOT NULL, hash TEXT NOT NULL, parser TEXT NOT NULL, ignored INTEGER NOT NULL) WITHOUT ROWID;";
 
-/// Each session's scope, resolved once when ingest first indexes it
-/// (`docs/designs/coverage.md`, Ingest stores each session's scope).
-/// Additive like `file_stats`: `user_version` stays 2. Nothing in a row
-/// depends on the config; `scope::from_stored` derives the rest.
 const SESSION_SCOPES_DDL: &str = "\
 CREATE TABLE IF NOT EXISTS session_scopes(session_id TEXT PRIMARY KEY, kind TEXT NOT NULL, key TEXT, folder TEXT, root TEXT, resolved_at TEXT NOT NULL) WITHOUT ROWID;";
 
-/// A row of `file_stats`: the file as it was when ingest last judged it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileStat {
     pub size: u64,
-    /// Modification time, in nanoseconds since the Unix epoch.
     pub mtime_ns: i64,
-    /// The inode, or 0 where the platform has none.
     pub inode: u64,
-    /// The hash ingest stored for the file (with its parser revision).
     pub hash: String,
-    /// The parser revisions it was judged with: a parser change looks again.
     pub parser: String,
-    /// The file was left out (cyber's own model run), not indexed.
     pub ignored: bool,
 }
 
 impl Turn {
-    /// The indexable form of a parsed turn: its text, and its tool name
-    /// too, go through [`redact`].
     pub fn from_raw(raw: RawTurn) -> Turn {
         Turn::from_raw_counted(raw).0
     }
 
-    /// [`Turn::from_raw`], and the matches redaction replaced in its text.
     pub fn from_raw_counted(raw: RawTurn) -> (Turn, Vec<crate::redact::Hit>) {
         let (text, hits) = crate::redact::redact_counted(&raw.text);
         let turn = Turn {
@@ -214,122 +111,76 @@ impl Turn {
     }
 }
 
-/// Where a session came from: the columns of its `sessions` row that the
-/// turns do not give.
 #[derive(Debug, Clone, Copy)]
 pub struct SessionSource<'a> {
-    /// The session id per Conventions.
     pub id: &'a str,
     pub tool: Tool,
-    /// The transcript file the turns were parsed from.
     pub transcript_path: &'a Path,
-    /// Lowercase hex SHA-256 of that file's bytes.
     pub file_hash: &'a str,
 }
 
-/// One search result: a turn that matched, as the index stores it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hit {
-    /// The session id.
     pub session: String,
-    /// The session's tool, `claude-code` or `codex`.
     pub tool: String,
     pub ordinal: u32,
-    /// `user`, `assistant` or `tool`.
     pub role: String,
-    /// RFC 3339 in UTC.
     pub ts: String,
-    /// Set for `tool` turns.
     pub tool_name: Option<String>,
-    /// Up to 24 tokens around the match, `…` where the text goes on. It can
-    /// span several lines; the one-line output must flatten it.
     pub snippet: String,
-    /// The bm25 rank: lower is a better match, and it is negative.
     pub score: f64,
 }
 
-/// One turn read back from the index.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredTurn {
     pub ordinal: u32,
-    /// `user`, `assistant` or `tool`.
     pub role: String,
-    /// RFC 3339 in UTC.
     pub ts: String,
     pub tool_name: Option<String>,
-    /// The redacted text.
     pub text: String,
 }
 
-/// A turn read back from the index with its session's id: what dreaming
-/// gathers as input and cites as evidence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionTurn {
     pub session: String,
     pub ordinal: u32,
-    /// `user`, `assistant` or `tool`.
     pub role: String,
-    /// RFC 3339 in UTC.
     pub ts: String,
     pub tool_name: Option<String>,
-    /// The redacted text.
     pub text: String,
 }
 
-/// The most characters of a turn's text a [`TurnMark`] keeps from its
-/// start, and from its end.
 pub const MARK_HEAD: usize = 2_000;
 pub const MARK_TAIL: usize = 400;
 
-/// One turn as [`Index::turn_marks`] reads it: its place and kind, the
-/// start and end of its text, and for a tool call the file, description
-/// and command its input names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnMark {
     pub ordinal: u32,
-    /// `user`, `assistant` or `tool`.
     pub role: String,
-    /// RFC 3339 in UTC.
     pub ts: String,
     pub tool_name: Option<String>,
-    /// The text's first [`MARK_HEAD`] characters.
     pub head: String,
-    /// Its last [`MARK_TAIL`] characters, when the head does not hold all
-    /// of it.
     pub tail: Option<String>,
-    /// A call's `file_path`, `notebook_path` or `path`.
     pub file: Option<String>,
-    /// A call's `description`, else its `title`.
     pub about: Option<String>,
-    /// A call's `command` (an array as its JSON text), cut to
-    /// [`MARK_HEAD`] characters.
     pub command: Option<String>,
-    /// It is a tool call whose input is JSON.
     pub call: bool,
 }
 
-/// A chip an agent loaded by asking for it ([`Index::chip_asks`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChipAsk {
-    /// The session's id, as the hook log writes it.
     pub session: String,
     pub at: OffsetDateTime,
-    /// The chip's name, lower-cased.
     pub name: String,
 }
 
-/// A transcript whose latest parse failed, as [`Index::record_failure`]
-/// recorded it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FailedFile {
     pub transcript_path: String,
-    /// Lowercase hex SHA-256 of the bytes that did not parse.
     pub file_hash: String,
-    /// The redacted error.
     pub error: String,
 }
 
-/// An open transcript index.
 #[derive(Debug)]
 pub struct Index {
     conn: Connection,
@@ -338,33 +189,10 @@ pub struct Index {
 }
 
 impl Index {
-    /// Opens `<home>/index.sqlite`. When there is none, or only an empty,
-    /// never-initialised database file, `create` false gives
-    /// [`Error::MissingIndex`] and `create` true makes one: the DDL, WAL
-    /// mode and `user_version` 2, with the directory if need be.
-    ///
-    /// A writer (`create` true) upgrades a format-1 index in place, in one
-    /// transaction: readers keep the old snapshot until it commits. A reader
-    /// accepts formats 1 and 2 and changes nothing. An index of another
-    /// format fails with a message naming `cyber ingest --full`, which
-    /// writes a new one.
-    ///
-    /// `create` true is for writers. It also puts an existing index back in
-    /// WAL mode (a [`rebuild`](Index::rebuild) leaves a rollback-journal
-    /// file) and sets `synchronous` to `NORMAL`: with WAL that can lose the
-    /// last commits to a power cut but not corrupt the file, and the index
-    /// can be rebuilt.
     pub fn open(home: &Path, create: bool) -> Result<Index> {
         Index::open_in(home, create, false)
     }
 
-    /// [`Index::open`] with `create` false, and the file opened read-only
-    /// (`SQLITE_OPEN_READ_ONLY`): SQLite is not asked for write access, so
-    /// nothing in the index is written, no write-ahead log is checkpointed
-    /// and no format is upgraded. For a program that only looks, such as the
-    /// desktop app. The WAL's `-shm` index may still be created beside the
-    /// file while the connection is open, as for any WAL reader; it is
-    /// SQLite's scratch, not the index's content.
     pub fn open_read_only(home: &Path) -> Result<Index> {
         Index::open_in(home, false, true)
     }
@@ -445,22 +273,10 @@ impl Index {
         Ok(Index { conn, path, format })
     }
 
-    /// The index's format: 1 for one a reader opened before a writer
-    /// upgraded it, otherwise 2.
     pub fn format(&self) -> i64 {
         self.format
     }
 
-    /// Builds a new index in `<home>/index.sqlite.tmp`, lets `fill` write
-    /// the sessions into it, and swaps it in over `index.sqlite`; the
-    /// result is `fill`'s. Until the swap the old index is untouched, and
-    /// when `fill` fails it stays.
-    ///
-    /// The new file is checkpointed, switched to `journal_mode=DELETE` and
-    /// closed, any stale `index.sqlite-wal` and `-shm` are removed, and it
-    /// is renamed over `index.sqlite`, so nothing but that one file is left
-    /// behind. The next [`Index::open`] with `create` true restores WAL.
-    /// Callers hold the ingest lock.
     pub fn rebuild<T>(home: &Path, fill: impl FnOnce(&mut Index) -> Result<T>) -> Result<T> {
         fs::create_dir_all(home).map_err(|e| Error::io_at(home, e))?;
         let target = home.join(FILE_NAME);
@@ -474,13 +290,10 @@ impl Index {
         let value = match built {
             Ok(value) => value,
             Err(err) => {
-                // Best effort: the error that matters is the one being returned.
                 let _ = remove_with_sidecars(&temp);
                 return Err(err);
             }
         };
-        // Never inherit a stale write-ahead log: its frames would replay
-        // into the new file.
         remove_if_exists(&with_suffix(&target, "-wal"))?;
         remove_if_exists(&with_suffix(&target, "-shm"))?;
         remove_if_exists(&with_suffix(&temp, "-wal"))?;
@@ -489,9 +302,6 @@ impl Index {
         Ok(value)
     }
 
-    /// Stores `id`'s scope unless it has one: the first answer stands, so a
-    /// checkout moved or deleted later doesn't move its sessions. Nothing
-    /// is written to an index still in format 1 (a reader's open).
     pub fn put_scope(&mut self, id: &str, scope: &StoredScope) -> Result<()> {
         if self.format != FORMAT_VERSION {
             return Ok(());
@@ -522,8 +332,6 @@ impl Index {
         Ok(())
     }
 
-    /// Every stored scope, by session id. An index without the table (one
-    /// no writer of this version opened) has none.
     pub fn scopes(&self) -> Result<HashMap<String, StoredScope>> {
         if !has_session_scopes(&self.conn)? {
             return Ok(HashMap::new());
@@ -556,7 +364,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The distinct folders sessions ran in, for the project-copy scan.
     pub fn scope_folders(&self) -> Result<Vec<PathBuf>> {
         if !has_session_scopes(&self.conn)? {
             return Ok(Vec::new());
@@ -570,22 +377,14 @@ impl Index {
             .collect::<rusqlite::Result<_>>()?)
     }
 
-    /// During a rebuild, puts back the old index's scope rows for every
-    /// session this one holds, over the fresh ones its walk wrote, so a
-    /// rebuild keeps each session's first answer. Nothing happens when the
-    /// old index or its table is missing.
     pub(crate) fn keep_scopes_from(&mut self, old: &Path) -> Result<()> {
         crate::full_guard::keep_scopes(&self.conn, old)
     }
 
-    /// How many sessions the index at `old` has that this one lacks, for the
-    /// check [`crate::full_guard`] makes before a rebuild swaps in.
     pub(crate) fn sessions_lost_from(&self, old: &Path) -> Result<u64> {
         crate::full_guard::lost_in_rebuild(&self.conn, old)
     }
 
-    /// Checkpoints the write-ahead log into the file, leaves WAL mode and
-    /// closes the connection, so the file stands alone.
     fn finish(self) -> Result<()> {
         let Index { conn, path, .. } = self;
         conn.flush_prepared_statement_cache();
@@ -610,21 +409,10 @@ impl Index {
         conn.close().map_err(|(_, err)| Error::Sqlite(err))
     }
 
-    /// Replaces everything the index holds for `session`: in one
-    /// transaction it removes the other rows of the same transcript (its
-    /// failure, or the session it held under another id, with that
-    /// session's turns), deletes the session's turns, inserts `turns` and
-    /// upserts the `sessions` row, which has no error. `first_turn` and
-    /// `last_turn` are the timestamps of the first and the last of `turns`
-    /// (in ordinal order), or null when there are none.
-    ///
-    /// A turn's `ts` is stored in UTC. The deletes go through `turn_keys`,
-    /// so none of them scans the turns.
     pub fn replace_session(&mut self, session: &SessionSource<'_>, turns: &[Turn]) -> Result<()> {
         self.replace_session_with(session, turns, &[])
     }
 
-    /// [`Index::replace_session`], with the session's redaction rows.
     pub fn replace_session_with(
         &mut self,
         session: &SessionSource<'_>,
@@ -648,7 +436,6 @@ impl Index {
             rows.collect::<rusqlite::Result<_>>()?
         };
         for (id, has_turns) in &others {
-            // A row with no first turn has no turns to delete.
             if *has_turns {
                 delete_turns(&tx, id)?;
             }
@@ -705,18 +492,6 @@ impl Index {
         Ok(())
     }
 
-    /// Records that the transcript at `transcript_path`, whose bytes hash
-    /// to `file_hash`, could not be parsed, so that [`Index::file_hashes`]
-    /// holds the hash and ingest leaves the file alone until it changes.
-    /// The error is [`Redacted`], like everything else the index stores: a
-    /// parser's message can quote the transcript.
-    ///
-    /// A transcript that has a row keeps it, turns and all (they are from
-    /// the last parse that worked), with the new hash and the error. One
-    /// that has none gets the row `error:<transcript path>`: `tool`, the
-    /// path, the hash and the error, no first or last turn and no turns. A
-    /// later [`Index::replace_session`] for the transcript removes either
-    /// kind of error.
     pub fn record_failure(
         &mut self,
         tool: Tool,
@@ -749,10 +524,6 @@ impl Index {
         Ok(())
     }
 
-    /// Removes the failure row of a transcript that has only a failure (it
-    /// never parsed), so a file no adapter reads any more stops counting as
-    /// a parse failure. A session's own row is left alone. Returns whether
-    /// a row was removed.
     pub fn forget_failure(&mut self, transcript_path: &str) -> Result<bool> {
         let id = format!("{ERROR_ID_PREFIX}{transcript_path}");
         let removed = self.conn.execute(
@@ -765,7 +536,6 @@ impl Index {
         Ok(removed > 0)
     }
 
-    /// The transcripts whose latest parse failed, by path.
     pub fn failed_files(&self) -> Result<Vec<FailedFile>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT transcript_path, file_hash, error FROM sessions \
@@ -781,9 +551,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The file hash of every transcript the index holds a row for,
-    /// parsed or failed, by the transcript path as stored: what ingest
-    /// compares a file with to skip it.
     pub fn file_hashes(&self) -> Result<HashMap<String, String>> {
         let mut stmt = self
             .conn
@@ -792,8 +559,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// What ingest remembered of each transcript file, by path as stored.
-    /// An index with no `file_stats` table gives none.
     pub fn file_stats(&self) -> Result<HashMap<String, FileStat>> {
         let has: bool = self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'file_stats')",
@@ -822,9 +587,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Stores `stats` (replacing a path's row) and removes the rows of the
-    /// paths in `gone`, in one transaction. A reader-opened or older index
-    /// with no table is left alone.
     pub fn save_file_stats(&mut self, stats: &[(String, FileStat)], gone: &[String]) -> Result<()> {
         if self.format != FORMAT_VERSION || (stats.is_empty() && gone.is_empty()) {
             return Ok(());
@@ -857,9 +619,6 @@ impl Index {
         Ok(())
     }
 
-    /// Every parsed session's file hash, tool and transcript path, by id:
-    /// what the rollup compares with to find the sessions to compute again
-    /// (`crate::rollup::refresh`). Transcripts that failed are left out.
     pub fn session_hashes(&self) -> Result<HashMap<String, (String, String, PathBuf)>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT id, file_hash, tool, transcript_path FROM sessions WHERE error IS NULL",
@@ -871,12 +630,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Searches the turns, best match first and, among equal matches, the
-    /// newest first: at most `limit` hits, never more than [`MAX_LIMIT`].
-    ///
-    /// Unless `raw`, `query` is one quoted phrase (its inner `"` doubled),
-    /// so no query is invalid. A `raw` query is FTS5 syntax, and one that
-    /// is not valid fails with the index's own error ([`Error::Sqlite`]).
     pub fn recall(&self, query: &str, limit: usize, raw: bool) -> Result<Vec<Hit>> {
         let limit = limit.min(MAX_LIMIT) as i64;
         let phrase;
@@ -886,7 +639,6 @@ impl Index {
             phrase = quote_phrase(query);
             &phrase
         };
-        // One snapshot for both statements, so every hit's session is there.
         let snapshot = self.conn.unchecked_transaction()?;
         let ranked = ranked_top(&snapshot, query, limit as usize)?;
         let mut hits = Vec::with_capacity(ranked.len());
@@ -914,7 +666,6 @@ impl Index {
         Ok(hits)
     }
 
-    /// Whether the index holds turn `ordinal` of `session`.
     pub fn exists(&self, session: &str, ordinal: u32) -> Result<bool> {
         if !session_row_exists(&self.conn, session)? {
             return Ok(false);
@@ -928,10 +679,6 @@ impl Index {
         Ok(stmt.query_row(params![session, ordinal], |row| row.get(0))?)
     }
 
-    /// Every turn of `session`, by ordinal; none for a session the index
-    /// does not hold.
-    /// Session `id`'s redaction rows, in turn order; none when the index
-    /// has no redaction table yet.
     pub fn redactions(&self, id: &str) -> Result<Vec<Redaction>> {
         if !has_redactions(&self.conn)? {
             return Ok(Vec::new());
@@ -951,10 +698,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Since when redaction rows are written: `None` when every session
-    /// in the index has them (a new or fully rebuilt index), else the
-    /// time the table was added; `Some("")` when the index has no table
-    /// yet.
     pub fn redactions_since(&self) -> Result<Option<String>> {
         if !has_redactions(&self.conn)? {
             return Ok(Some(String::new()));
@@ -996,7 +739,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The ids of `parent`'s sub-agent sessions (`<parent>-agent-…`), sorted.
     pub fn sub_agents(&self, parent: &str) -> Result<Vec<String>> {
         let prefix = format!("{parent}-agent-");
         let mut stmt = self
@@ -1006,10 +748,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The turns of `session` that can name a note, by ordinal: user and
-    /// assistant turns, and tool calls (a tool turn whose text starts with
-    /// its tool's name and a space), whose text holds `.md` or `[[`. Tool
-    /// results are left out.
     pub fn note_mentions(&self, id: &str) -> Result<Vec<StoredTurn>> {
         if !session_row_exists(&self.conn, id)? {
             return Ok(Vec::new());
@@ -1035,15 +773,10 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The tool calls of session `id` whose input holds `needle` (a tool
-    /// turn whose text starts with its tool's name and a space), by
-    /// ordinal. Tool results are left out.
     pub fn calls_holding(&self, id: &str, needle: &str) -> Result<Vec<StoredTurn>> {
         self.call_rows(id, Some(needle))
     }
 
-    /// Every tool call of session `id`, by ordinal: [`Index::calls_holding`]
-    /// without the needle, for a caller that tests many needles in memory.
     pub fn calls(&self, id: &str) -> Result<Vec<StoredTurn>> {
         self.call_rows(id, None)
     }
@@ -1072,8 +805,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The number of turns of every indexed session, in one scan of
-    /// `turn_keys` (of the `turns` table on a format-1 index).
     pub fn turn_counts(&self) -> Result<HashMap<String, u64>> {
         let sql = if self.format >= 2 {
             "SELECT session_id, COUNT(*) FROM turn_keys GROUP BY session_id"
@@ -1088,7 +819,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// How many sessions the index holds.
     pub fn session_count(&self) -> Result<u64> {
         let n: i64 = self
             .conn
@@ -1096,8 +826,6 @@ impl Index {
         Ok(u64::try_from(n).unwrap_or(0))
     }
 
-    /// The ids of the sessions that have turns, read from `sessions` alone
-    /// (`first_turn` is null for a session without turns and for a failure).
     pub fn sessions_with_turns(&self) -> Result<HashSet<String>> {
         let mut stmt = self
             .conn
@@ -1106,7 +834,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// How many sessions have turns, from `sessions` alone.
     pub fn sessions_with_turns_count(&self) -> Result<u64> {
         let n: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM sessions WHERE first_turn IS NOT NULL",
@@ -1116,8 +843,6 @@ impl Index {
         Ok(u64::try_from(n).unwrap_or(0))
     }
 
-    /// Every indexed session's tool (as the index writes it) and transcript
-    /// path, by id.
     pub fn sources(&self) -> Result<HashMap<String, (String, PathBuf)>> {
         let mut stmt = self
             .conn
@@ -1129,7 +854,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// One session's tool and transcript path, when it is indexed.
     pub fn source(&self, id: &str) -> Result<Option<(String, PathBuf)>> {
         let mut stmt = self
             .conn
@@ -1141,10 +865,6 @@ impl Index {
         Ok(rows.next().transpose()?)
     }
 
-    /// Each session's opening user turns: those among its first
-    /// [`OPENING_WINDOW`] turns, at most `n` of them, in order, each cut to
-    /// `max_chars` characters. One query; sessions without a user turn in
-    /// that window are left out. On a format-1 index it scans every turn.
     pub fn openings(&self, n: usize, max_chars: usize) -> Result<HashMap<String, Vec<String>>> {
         let sql = if self.format >= 2 {
             "SELECT k.session_id, substr(t.text, 1, ?2) FROM turn_keys k JOIN turns t ON t.rowid = k.turn WHERE k.ordinal < ?1 AND t.role = 'user' ORDER BY k.session_id, k.ordinal"
@@ -1167,9 +887,6 @@ impl Index {
         Ok(out)
     }
 
-    /// The ids of the sessions with a turn at or after `start` and before
-    /// `end`, sorted. It scans the turns, as every lookup by an unindexed
-    /// column does.
     pub fn sessions_between(
         &self,
         start: OffsetDateTime,
@@ -1184,10 +901,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The ids of the sessions whose last turn is at or after `since`,
-    /// sorted: one read of the `sessions` table, no turn scan. A session
-    /// that ran before `since` and after it is included; one that ended
-    /// before is not.
     pub fn sessions_active_since(&self, since: OffsetDateTime) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT id FROM sessions WHERE error IS NULL AND last_turn >= ?1 ORDER BY id",
@@ -1196,9 +909,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The `user` turns at or after `since` whose text is at most
-    /// `max_chars` characters, by session and ordinal: the lessons pass's
-    /// candidates for a person's turn. One scan of the turns.
     pub fn user_turns_since(
         &self,
         since: OffsetDateTime,
@@ -1214,17 +924,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The tool results at or after `since` that report a failure, the
-    /// first `max_chars` characters of each: text starting `Exit code `
-    /// (Claude Code), `Exit code: ` (Codex) or `<tool_use_error>`. Whether
-    /// the exit code is 0 is left to the caller.
-    ///
-    /// The exact `substr`, role and time tests decide what is returned. When
-    /// the turns table uses the tokenizer cyber creates it with, an FTS5
-    /// initial-token query (`^"exit code"`, `^"tool use error"`) first
-    /// narrows the rows to the few that begin with those tokens, so the
-    /// query reads those rows instead of every turn. Any other tokenizer
-    /// gets the scan of every turn.
     pub fn failed_results_since(
         &self,
         since: OffsetDateTime,
@@ -1250,17 +949,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The chips agents loaded by asking in `[since, until]`: a `cyber_chip`
-    /// call (as an agent names a tool: `cyber_chip`, or `mcp__cyber__cyber_chip`
-    /// in Claude Code) or a `cyber chip show <name>` shell command, whose
-    /// result starts `cyber chip: ` (a miss starts `cyber: ` and is not an
-    /// ask). By session, then time (`docs/designs/chips.md`, "Asking for a
-    /// chip").
-    ///
-    /// One query finds the sessions with a tool turn that has the word
-    /// `chip` in the window (with the full-text prefilter when the tokenizer
-    /// is cyber's, else a scan); each is then read once, so a call is paired
-    /// with its result as the x-ray pairs them.
     pub fn chip_asks(&self, since: OffsetDateTime, until: OffsetDateTime) -> Result<Vec<ChipAsk>> {
         use time::format_description::well_known::Rfc3339;
         let sql = if self.turns_tokenizer_is_ours()? {
@@ -1292,8 +980,6 @@ impl Index {
         Ok(out)
     }
 
-    /// Whether `turns` was created with the tokenizer in [`DDL`], the one
-    /// whose tokens the initial-token prefilter relies on.
     fn turns_tokenizer_is_ours(&self) -> Result<bool> {
         let sql: Option<String> = self
             .conn
@@ -1306,8 +992,6 @@ impl Index {
         Ok(sql.is_some_and(|sql| sql.contains(TURNS_TOKENIZER)))
     }
 
-    /// Up to `n` turns of `session` before `ordinal`, nearest first, each
-    /// cut to its first `max_chars` characters.
     pub fn turns_before(
         &self,
         session: &str,
@@ -1329,10 +1013,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The newest turn of `session` at an ordinal in `lo..ordinal` that
-    /// `pick` accepts, each turn cut to its first `max_chars` characters.
-    /// Turns are stepped newest first and the walk stops at the first one
-    /// picked, so a turn that is far back costs only the turns before it.
     pub fn newest_turn_before(
         &self,
         session: &str,
@@ -1358,11 +1038,6 @@ impl Index {
         Ok(None)
     }
 
-    /// The turns of `session` from `start` up to (not including) `end`, by
-    /// ordinal, each as a [`TurnMark`]: what a day's lanes and a
-    /// correction's step read. A tool call's
-    /// file, description and command are read from its input in the
-    /// query, so a large call is not read whole.
     pub fn turn_marks(
         &self,
         session: &str,
@@ -1372,9 +1047,6 @@ impl Index {
         self.turn_marks_between(session, 0, u32::MAX, start, end)
     }
 
-    /// [`Index::turn_marks`] for the turns at ordinals `lo..hi` only. The
-    /// time bounds live on an unindexed column, so the ordinal bounds are
-    /// what keep the query off the rest of a long session.
     pub fn turn_marks_between(
         &self,
         session: &str,
@@ -1388,7 +1060,6 @@ impl Index {
         } else {
             "SELECT CAST(ordinal AS INTEGER) AS ordinal, role, ts, tool_name, text FROM turns WHERE session_id = ?1 AND CAST(ordinal AS INTEGER) >= ?6 AND CAST(ordinal AS INTEGER) < ?7"
         };
-        // A call's input is the text after `<tool> `, when it is JSON.
         let sql = format!(
             "SELECT ordinal, role, ts, tool_name, head, tail, \
                coalesce(json_extract(input, '$.file_path'), json_extract(input, '$.notebook_path'), json_extract(input, '$.path')), \
@@ -1417,8 +1088,6 @@ impl Index {
             ],
             |row| {
                 let text_field = |i: usize| -> rusqlite::Result<Option<String>> {
-                    // `json_extract` of an array is its JSON text; of a
-                    // number, a number.
                     match row.get_ref(i)? {
                         rusqlite::types::ValueRef::Text(t) => {
                             Ok(Some(String::from_utf8_lossy(t).into_owned()))
@@ -1443,9 +1112,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// How many turns hold a word that starts with `prefix` (letters and
-    /// digits only), counted with the full-text index and stopped at
-    /// `cap`: whether a word is rare in this home. A prefix with other characters counts 0.
     pub fn turns_holding(&self, prefix: &str, cap: usize) -> Result<usize> {
         if prefix.is_empty() || !prefix.chars().all(char::is_alphanumeric) {
             return Ok(0);
@@ -1463,9 +1129,6 @@ impl Index {
         Ok(usize::try_from(n).unwrap_or(0))
     }
 
-    /// How many turns the index holds. On a format-2 index this counts the
-    /// full-text table's document sizes, one row per turn in far fewer
-    /// pages than `turn_keys` takes.
     pub fn turn_total(&self) -> Result<u64> {
         let sql = if self.format >= 2 {
             "SELECT count(*) FROM turns_docsize"
@@ -1476,8 +1139,6 @@ impl Index {
         Ok(u64::try_from(n).unwrap_or(0))
     }
 
-    /// The ordinal of every indexed session's last turn, in one scan of
-    /// `turn_keys` (of the `turns` table on a format-1 index).
     pub fn last_ordinals(&self) -> Result<HashMap<String, u32>> {
         let sql = if self.format >= 2 {
             "SELECT session_id, MAX(ordinal) FROM turn_keys GROUP BY session_id"
@@ -1489,7 +1150,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The ordinal of `session`'s last turn; `None` when it has none.
     pub fn last_ordinal(&self, session: &str) -> Result<Option<u32>> {
         let sql = if self.format >= 2 {
             "SELECT MAX(ordinal) FROM turn_keys WHERE session_id = ?1"
@@ -1500,7 +1160,6 @@ impl Index {
         Ok(stmt.query_row([session], |row| row.get(0))?)
     }
 
-    /// Turn `ordinal` of `session`; `None` when the index does not hold it.
     pub fn turn(&self, session: &str, ordinal: u32) -> Result<Option<SessionTurn>> {
         if !session_row_exists(&self.conn, session)? {
             return Ok(None);
@@ -1525,11 +1184,6 @@ impl Index {
         }))
     }
 
-    /// The turns the `(session, ordinal)` pairs name, in the pairs' order;
-    /// a pair the index does not hold is left out. On format 2 each pair is
-    /// one indexed lookup. On format 1 the turns are found by one scan of
-    /// `turns` for each chunk of 500 distinct sessions, and a session
-    /// without a row is skipped, as in [`Index::turn`].
     pub fn turns(&self, pairs: &[(String, u32)]) -> Result<Vec<SessionTurn>> {
         if self.format >= 2 {
             let mut found = Vec::new();
@@ -1573,10 +1227,6 @@ impl Index {
             .collect())
     }
 
-    /// The best `limit` turns that match `query`, FTS5 syntax as written,
-    /// best match first and, among equal matches, the newest first. Ranks
-    /// from the full-text index alone, then reads only those turns' text,
-    /// so a common word does not read every matching turn from disk.
     pub fn search_top(&self, query: &str, limit: usize) -> Result<Vec<SessionTurn>> {
         let ids: Vec<i64> = {
             let mut stmt = self.conn.prepare_cached(
@@ -1605,18 +1255,11 @@ impl Index {
         Ok(out)
     }
 
-    /// The turns that match `query`, FTS5 syntax as written, best match
-    /// first and, among equal matches, the newest first. `keep` sees each
-    /// match in that order, and the search stops at the first it refuses.
     pub fn search_turns(
         &self,
         query: &str,
         mut keep: impl FnMut(&SessionTurn) -> bool,
     ) -> Result<Vec<SessionTurn>> {
-        // Rank row ids first, so no sort carries every match's text; read a
-        // turn's text only when `keep` is about to see it.
-        // One snapshot for the whole walk, so a writer that re-ingests a
-        // session meanwhile cannot move or reuse a ranked row id.
         let snapshot = self.conn.unchecked_transaction()?;
         let mut ids: Vec<(i64, f64)> = rank_all(&snapshot, query)?;
         let mut start = 0;
@@ -1648,17 +1291,12 @@ impl Index {
     }
 }
 
-/// Every match's `(rowid, bm25)`, best score first. Ties are in no
-/// particular order; [`settle_group`] orders them.
 fn rank_all(conn: &Connection, query: &str) -> Result<Vec<(i64, f64)>> {
     let mut stmt = conn.prepare_cached(RANK_SQL)?;
     let rows = stmt.query_map([query], |row| Ok((row.get(0)?, row.get(1)?)))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Orders the run of equal scores that starts at `ids[start]` by newest
-/// `ts`, then session id, then ordinal, reading them only when the run has
-/// more than one row. Returns where the run ends.
 fn settle_group(conn: &Connection, ids: &mut [(i64, f64)], start: usize) -> Result<usize> {
     let score = ids[start].1;
     let end = start + ids[start..].iter().take_while(|(_, s)| *s == score).count();
@@ -1688,9 +1326,6 @@ fn settle_group(conn: &Connection, ids: &mut [(i64, f64)], start: usize) -> Resu
     Ok(end)
 }
 
-/// The best `n` matches in recall order: best score, then newest, then
-/// session id and ordinal. The tie keys are read only for the rows tied
-/// at a score the cut reaches.
 fn ranked_top(conn: &Connection, query: &str, n: usize) -> Result<Vec<(i64, f64)>> {
     let mut ids = rank_all(conn, query)?;
     let mut start = 0;
@@ -1701,9 +1336,6 @@ fn ranked_top(conn: &Connection, query: &str, n: usize) -> Result<Vec<(i64, f64)
     Ok(ids)
 }
 
-/// WAL mode, so readers and the one writer do not block each other, and
-/// `synchronous=NORMAL`. WAL is best effort: a file system that cannot
-/// give it leaves the journal mode as it was.
 fn tune_for_writing(conn: &Connection) -> Result<()> {
     match conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0)) {
         Ok(mode) if mode.eq_ignore_ascii_case("wal") => {}
@@ -1714,8 +1346,6 @@ fn tune_for_writing(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Creates the redaction tables when missing, and records since when
-/// rows exist: `full` for a new index, else now.
 fn ensure_redactions(conn: &Connection, new: bool) -> Result<()> {
     conn.execute_batch(REDACTIONS_DDL)?;
     let since = if new {
@@ -1732,8 +1362,6 @@ fn ensure_redactions(conn: &Connection, new: bool) -> Result<()> {
     Ok(())
 }
 
-/// Whether the index has the redaction tables (an index no writer of 0.5.0
-/// opened has not).
 fn has_redactions(conn: &Connection) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'redactions')",
@@ -1742,8 +1370,6 @@ fn has_redactions(conn: &Connection) -> Result<bool> {
     )?)
 }
 
-/// Whether the index has `session_scopes` (an index no writer of this
-/// version opened has not).
 fn has_session_scopes(conn: &Connection) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'session_scopes')",
@@ -1752,7 +1378,6 @@ fn has_session_scopes(conn: &Connection) -> Result<bool> {
     )?)
 }
 
-/// Deletes `session`'s scope row, where the index has the table.
 fn delete_scope(conn: &Connection, session: &str) -> Result<()> {
     if has_session_scopes(conn)? {
         conn.execute(
@@ -1763,7 +1388,6 @@ fn delete_scope(conn: &Connection, session: &str) -> Result<()> {
     Ok(())
 }
 
-/// Deletes `session`'s turns, found through `turn_keys`, and its keys.
 fn delete_turns(conn: &Connection, session: &str) -> Result<()> {
     conn.execute(
         "DELETE FROM turns WHERE rowid IN (SELECT turn FROM turn_keys WHERE session_id = ?1)",
@@ -1781,13 +1405,10 @@ fn session_row_exists(conn: &Connection, id: &str) -> Result<bool> {
     Ok(stmt.query_row([id], |row| row.get(0))?)
 }
 
-/// `query` as one FTS5 phrase: wrapped in `"`, inner `"` doubled.
 fn quote_phrase(query: &str) -> String {
     format!("\"{}\"", query.replace('"', "\"\""))
 }
 
-/// The one form the index stores a timestamp in: RFC 3339 in UTC with six
-/// fractional digits and `Z`, fixed width so that text order is time order.
 pub(crate) fn format_ts(ts: OffsetDateTime) -> Result<String> {
     ts.checked_to_offset(UtcOffset::UTC)
         .ok_or_else(|| format!("{ts:?} is out of range in UTC"))
@@ -1800,7 +1421,6 @@ pub(crate) fn format_ts(ts: OffsetDateTime) -> Result<String> {
         })
 }
 
-/// `path` with `suffix` appended to its file name: `index.sqlite-wal`.
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(suffix);
@@ -1815,15 +1435,12 @@ fn remove_if_exists(path: &Path) -> Result<()> {
     }
 }
 
-/// Removes `path` and the write-ahead log and shared memory beside it.
 fn remove_with_sidecars(path: &Path) -> Result<()> {
     remove_if_exists(path)?;
     remove_if_exists(&with_suffix(path, "-wal"))?;
     remove_if_exists(&with_suffix(path, "-shm"))
 }
 
-/// A `SessionTurn` from a row of `session_id, ordinal, role, ts,
-/// tool_name, text`.
 fn session_turn_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionTurn> {
     Ok(SessionTurn {
         session: row.get(0)?,
@@ -1844,9 +1461,6 @@ mod tests {
         OffsetDateTime::parse(ts, &Rfc3339).unwrap()
     }
 
-    /// Every file in `dir` as (name, size, modified), but SQLite's own
-    /// scratch beside a WAL index (`-wal`, `-shm`), which any reader of a
-    /// WAL database may leave behind.
     fn files(dir: &Path) -> Vec<(String, u64, std::time::SystemTime)> {
         let mut out: Vec<_> = fs::read_dir(dir)
             .unwrap()
@@ -1868,8 +1482,6 @@ mod tests {
         out
     }
 
-    /// A read-only open reads what a reader reads and changes no file (SQLite's
-    /// `-wal` and `-shm` scratch aside); a write through it fails.
     #[test]
     fn a_read_only_open_reads_and_writes_nothing() {
         let home = tempfile::tempdir().unwrap();
@@ -1929,8 +1541,6 @@ mod tests {
         assert_eq!((counts["s1"], counts["s2"]), (2, 1));
     }
 
-    /// Synthetic tool results, one per way a text can start, in a session
-    /// with a person's turn and an old failure around them.
     fn failed_result_fixture(index: &mut Index) {
         let texts: [(Role, &str, &str); 24] = [
             (Role::Tool, "2026-11-08T03:00:00Z", "Exit code 1\nboom"),
@@ -1946,7 +1556,6 @@ mod tests {
                 "<tool_use_error>File not found</tool_use_error>",
             ),
             (Role::Tool, "2026-11-08T03:00:04Z", "<tool_use_error>"),
-            // The folded case and the other spellings the substr tests refuse.
             (Role::Tool, "2026-11-08T03:00:05Z", "exit code 1 lower case"),
             (Role::Tool, "2026-11-08T03:00:06Z", "EXIT CODE 1 upper case"),
             (Role::Tool, "2026-11-08T03:00:07Z", "Exit Code 1 title case"),
@@ -1955,7 +1564,6 @@ mod tests {
             (Role::Tool, "2026-11-08T03:00:10Z", "Exit code\n1"),
             (Role::Tool, "2026-11-08T03:00:11Z", "Exit codes: 3"),
             (Role::Tool, "2026-11-08T03:00:12Z", "Exit code:2 no space"),
-            // Whitespace or markup before the marker, the marker mid-text.
             (
                 Role::Tool,
                 "2026-11-08T03:00:13Z",
@@ -1987,7 +1595,6 @@ mod tests {
                 "2026-11-08T03:00:19Z",
                 "<tool use error> spaces",
             ),
-            // Not a tool result.
             (
                 Role::User,
                 "2026-11-08T03:00:20Z",
@@ -1998,7 +1605,6 @@ mod tests {
                 "2026-11-08T03:00:21Z",
                 "<tool_use_error>quoted",
             ),
-            // Outside the window, and a late one.
             (Role::Tool, "2026-10-01T00:00:00Z", "Exit code 1 long ago"),
             (Role::Tool, "2026-11-20T00:00:00Z", "Exit code: 9 later"),
         ];
@@ -2026,7 +1632,6 @@ mod tests {
             .unwrap();
         let fast = index.failed_results_since(since, 4000).unwrap();
         assert_eq!(fast, scan);
-        // The ones the substr tests accept, in session then ordinal order.
         let got: Vec<(&str, u32)> = fast
             .iter()
             .map(|t| (t.session.as_str(), t.ordinal))
@@ -2046,7 +1651,6 @@ mod tests {
                 ("s1", 23),
             ]
         );
-        // The cut applies to the text, and an earlier `since` adds the old one.
         assert_eq!(
             index.failed_results_since(since, 6).unwrap()[0].text,
             "Exit c"
@@ -2064,8 +1668,6 @@ mod tests {
         failed_result_fixture(&mut index);
         let since = at("2026-11-01T00:00:00Z");
         let expected = index.failed_results_since(since, 4000).unwrap();
-        // The same rows in a table made with the ascii tokenizer, which does
-        // not fold case or split on `_` the way the prefilter assumes.
         index
             .conn
             .execute_batch(
@@ -2102,7 +1704,6 @@ mod tests {
             ),
             turn(4, Role::User, "2026-11-08T03:00:04Z", None, "third"),
         ];
-        // A user turn past the window is not an opening.
         turns.push(turn(12, Role::User, "2026-11-08T03:00:12Z", None, "late"));
         index
             .replace_session(&source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h1"), &turns)
@@ -2174,7 +1775,6 @@ mod tests {
         index
             .replace_session(&source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h1"), &turns)
             .unwrap();
-        // The newest match before ordinal 6, within the allowed span.
         let got = index
             .newest_turn_before("s1", 6, 0, 4000, |t| t.role == "tool")
             .unwrap()
@@ -2182,7 +1782,6 @@ mod tests {
         let all = index.turns_before("s1", 6, 400, 4000).unwrap();
         assert_eq!(got, *all.iter().find(|t| t.role == "tool").unwrap());
         assert_eq!(got.ordinal, 5);
-        // The cheap count agrees with the keys after a re-index.
         index
             .replace_session(
                 &source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h2"),
@@ -2197,12 +1796,10 @@ mod tests {
         index
             .replace_session(&source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h3"), &turns)
             .unwrap();
-        // The lower bound stops the walk.
         assert!(index
             .newest_turn_before("s1", 6, 5, 4000, |t| t.role == "user")
             .unwrap()
             .is_none());
-        // Marks bounded by ordinal are the unbounded ones, cut.
         let (start, end) = (at("2026-11-10T09:00:00Z"), at("2026-11-10T10:00:00Z"));
         let whole = index.turn_marks("s1", start, end).unwrap();
         let part = index.turn_marks_between("s1", 2, 5, start, end).unwrap();
@@ -2211,7 +1808,6 @@ mod tests {
             .filter(|m| (2..5).contains(&m.ordinal))
             .collect();
         assert_eq!(part, cut);
-        // Every call is the needle's calls when the needle is in them all.
         let calls = index.calls("s1").unwrap();
         assert_eq!(calls, index.calls_holding("s1", "Bash").unwrap());
         assert_eq!(calls.len(), 3);
@@ -2309,7 +1905,6 @@ mod tests {
         }
     }
 
-    /// `(session, ordinal)` of each hit, in order.
     fn ids_of(hits: &[Hit]) -> Vec<(&str, u32)> {
         hits.iter()
             .map(|h| (h.session.as_str(), h.ordinal))
@@ -2400,8 +1995,6 @@ mod tests {
             .unwrap();
 
         let hits = index.recall("invoice webhook retry", 20, false).unwrap();
-        // s2/0 and s1/0 are the same text, so they tie and the newer is
-        // first; then the medium turn, then the long one.
         assert_eq!(ids_of(&hits), [("s2", 0), ("s1", 0), ("s2", 2), ("s1", 1)]);
         assert!(hits.windows(2).all(|pair| pair[0].score <= pair[1].score));
         assert!(hits[0].score < 0.0);
@@ -2412,15 +2005,12 @@ mod tests {
         assert_eq!(hits[0].role, "user");
         assert_eq!(hits[0].ts, "2026-11-08T04:00:00.000000Z");
         assert_eq!(hits[0].tool_name, None);
-        // A short turn is its own snippet; a long one is cut around the
-        // match with an ellipsis at each end.
         assert_eq!(hits[0].snippet, "invoice webhook retry");
         let long = &hits[3].snippet;
         assert!(long.contains("invoice webhook retry"), "{long}");
         assert!(long.starts_with('…') && long.ends_with('…'), "{long}");
         assert!(long.split_whitespace().count() <= 24 + 2, "{long}");
 
-        // A tool turn comes back with its name; a missing word, with nothing.
         let hits = index.recall("kubernetes", 20, false).unwrap();
         assert_eq!(ids_of(&hits), [("s2", 1)]);
         assert_eq!(hits[0].role, "tool");
@@ -2429,7 +2019,6 @@ mod tests {
         assert!(index.recall("terraform", 20, false).unwrap().is_empty());
     }
 
-    /// The recall query before the two-step change, kept to prove the order.
     const OLD_RECALL_SQL: &str = "SELECT session_id, ordinal, role, ts, tool_name, snippet(turns, 5, '', '', '…', 24), bm25(turns) FROM turns WHERE turns MATCH ?1 ORDER BY bm25(turns), ts DESC LIMIT ?2";
 
     type Row = (String, u32, String, String, Option<String>, String, f64);
@@ -2437,8 +2026,6 @@ mod tests {
     #[test]
     fn two_step_recall_keeps_the_one_step_order_and_snippets() {
         let (_home, mut index) = open_new();
-        // Eight sessions: equal text at different times (ties on bm25 that
-        // `ts DESC` breaks), and longer or shorter turns around them.
         for n in 0..8u32 {
             let ts = format!("2026-11-0{}T03:00:00Z", 1 + (n * 5) % 8);
             let longer = format!("retry {}", "pad ".repeat(n as usize));
@@ -2488,7 +2075,6 @@ mod tests {
                     .collect();
                 assert_eq!(one, two, "query {query}, limit {limit}");
             }
-            // `search_turns` walks the same order, to the end.
             let mut stmt = index
                 .conn
                 .prepare("SELECT session_id, ordinal FROM turns WHERE turns MATCH ?1 ORDER BY bm25(turns), ts DESC")
@@ -2569,19 +2155,14 @@ mod tests {
                 ],
             )
             .unwrap();
-        // Quotes in the query are part of the phrase, not of the syntax.
         let hits = index.recall("say \"hello\"", 20, false).unwrap();
         assert_eq!(ids_of(&hits), [("s1", 0)]);
-        // `-` would be an operator in a raw query.
         let hits = index.recall("foo-bar", 20, false).unwrap();
         assert_eq!(ids_of(&hits), [("s1", 1)]);
-        // `AND` is a word in a phrase, so the words must be adjacent...
         let hits = index.recall("invoice AND webhook", 20, false).unwrap();
         assert_eq!(ids_of(&hits), [("s1", 3)]);
-        // ...and an operator in a raw query.
         let hits = index.recall("invoice AND webhook", 20, true).unwrap();
         assert_eq!(ids_of(&hits), [("s1", 3), ("s1", 2)]);
-        // Whatever the text, a phrase is never a syntax error.
         for query in [
             "", "\"", "\"\"", "AND", "(", "NEAR(", "*", "???", "a:b", "x -y",
         ] {
@@ -2641,7 +2222,6 @@ mod tests {
         index
             .replace_session(
                 &source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h1"),
-                // Inserted out of order; a +09:30 timestamp is stored in UTC.
                 &[
                     turn(
                         2,
@@ -2774,7 +2354,6 @@ mod tests {
             .unwrap();
         assert_eq!(index.recall("alpha", 20, false).unwrap().len(), 3);
 
-        // The transcript changed: fewer turns, a new hash and path.
         let changed = source("s1", Tool::ClaudeCode, "/t/moved/s1.jsonl", "new-hash");
         index
             .replace_session(
@@ -2854,7 +2433,6 @@ mod tests {
         assert_eq!(index.recall("redacted aws", 20, false).unwrap().len(), 1);
     }
 
-    /// Every column of every `sessions` row, by id.
     type SessionRow = (
         String,
         String,
@@ -2916,9 +2494,7 @@ mod tests {
             .record_failure(Tool::Codex, Path::new("/t/bad.jsonl"), "h-bad", &error)
             .unwrap();
 
-        // The hash is held, so ingest skips the file until it changes.
         assert_eq!(index.file_hashes().unwrap()["/t/bad.jsonl"], "h-bad");
-        // The row: id from the path, its tool, no turns, the hash and the error.
         assert_eq!(
             session_rows(&index),
             [row(
@@ -2944,7 +2520,6 @@ mod tests {
             .unwrap()
             .is_empty());
 
-        // Failing again, on other bytes, replaces the row rather than adding one.
         index
             .record_failure(
                 Tool::Codex,
@@ -3000,8 +2575,6 @@ mod tests {
             .replace_session(&source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h1"), &turns)
             .unwrap();
 
-        // The file changed and no longer parses: its row stays, with the new
-        // hash and the error, and so do its turns.
         index
             .record_failure(
                 Tool::ClaudeCode,
@@ -3025,7 +2598,6 @@ mod tests {
         assert_eq!(index.recall("alpha", 20, false).unwrap().len(), 1);
         assert_eq!(index.failed_files().unwrap().len(), 1);
 
-        // Fixed: the same session again, and the error is gone.
         index
             .replace_session(&source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h3"), &turns)
             .unwrap();
@@ -3038,7 +2610,6 @@ mod tests {
     #[test]
     fn a_good_parse_removes_the_other_rows_of_the_transcript() {
         let (_home, mut index) = open_new();
-        // A transcript that failed, then parses: its error row goes.
         index
             .record_failure(
                 Tool::Codex,
@@ -3064,8 +2635,6 @@ mod tests {
         assert_eq!(ids, ["fixed"]);
         assert_eq!(index.file_hashes().unwrap().len(), 1);
 
-        // A transcript whose session id changed: the old session, with its
-        // turns, goes. Another transcript's rows stay.
         index
             .replace_session(
                 &source("other", Tool::Codex, "/t/other.jsonl", "h-other"),
@@ -3106,7 +2675,6 @@ mod tests {
         assert_eq!(hashes.len(), 2);
         assert_eq!(hashes["/t/fixed.jsonl"], "h-new");
 
-        // A failure and a changed session id together: gone too.
         index
             .record_failure(
                 Tool::Codex,
@@ -3141,14 +2709,12 @@ mod tests {
         assert!(matches!(result, Err(Error::MissingIndex)), "{result:?}");
         assert!(!missing_home.exists());
 
-        // An empty file is a database that was never initialised.
         fs::write(home.path().join(FILE_NAME), b"").unwrap();
         let result = Index::open(home.path(), false);
         assert!(matches!(result, Err(Error::MissingIndex)), "{result:?}");
         Index::open(home.path(), true).unwrap();
         Index::open(home.path(), false).unwrap();
 
-        // create makes the missing directories too.
         Index::open(&missing_home, true).unwrap();
         assert!(missing_home.join(FILE_NAME).is_file());
     }
@@ -3190,7 +2756,6 @@ mod tests {
         }
         let index = Index::open(home.path(), false).unwrap();
         assert_eq!(index.recall("persisted words", 20, false).unwrap().len(), 1);
-        // Closing the last connection removes the write-ahead log.
         drop(index);
         assert_eq!(file_names(home.path()), [FILE_NAME]);
     }
@@ -3217,7 +2782,6 @@ mod tests {
                 other => panic!("create={create}: expected a format error, got {other:?}"),
             }
         }
-        // A database that is not ours at all is the same refusal, not a rewrite.
         let foreign = tempfile::tempdir().unwrap();
         let conn = Connection::open(foreign.path().join(FILE_NAME)).unwrap();
         conn.execute_batch("CREATE TABLE other(x)").unwrap();
@@ -3240,8 +2804,6 @@ mod tests {
             )
             .unwrap();
         }
-        // What a crashed run leaves: a log beside the old index, and a
-        // half-built temporary.
         for stale in [
             "index.sqlite-wal",
             "index.sqlite-shm",
@@ -3273,7 +2835,6 @@ mod tests {
         drop(index);
         assert_eq!(file_names(home.path()), [FILE_NAME]);
 
-        // A writer puts the rebuilt file back in WAL mode.
         let index = Index::open(home.path(), true).unwrap();
         assert_eq!(journal_mode(&index), "wal");
         assert_eq!(index.recall("beta", 20, false).unwrap().len(), 1);
@@ -3317,7 +2878,6 @@ mod tests {
         assert!(index.recall("beta", 20, false).unwrap().is_empty());
     }
 
-    /// Two sessions: `a` with turns on the 7th and 8th, `b` on the 9th.
     fn three_days() -> (tempfile::TempDir, Index) {
         let (home, mut index) = open_new();
         let a = [
@@ -3422,7 +2982,6 @@ mod tests {
     #[test]
     fn a_full_tie_breaks_by_session_id_whatever_the_write_order() {
         let (_home, mut index) = open_new();
-        // Written "second" first, so a row-id order would put it first.
         for id in ["second", "first"] {
             index
                 .replace_session(
@@ -3502,15 +3061,12 @@ mod tests {
         assert_eq!(busy, quiet);
     }
 
-    /// The format-1 schema, as it was written before `turn_keys`.
     const DDL_1: &str = "\
 CREATE TABLE sessions(id TEXT PRIMARY KEY, tool TEXT NOT NULL, transcript_path TEXT NOT NULL, first_turn TEXT, last_turn TEXT, file_hash TEXT NOT NULL, error TEXT);
 CREATE INDEX sessions_path ON sessions(transcript_path);
 CREATE VIRTUAL TABLE turns USING fts5(session_id UNINDEXED, ordinal UNINDEXED, role UNINDEXED, ts UNINDEXED, tool_name UNINDEXED, text, tokenize='unicode61 remove_diacritics 2');
 PRAGMA user_version=1;";
 
-    /// A format-1 index in a new home: sessions `a` (two turns) and `b`
-    /// (three), written with the old DDL.
     fn format_1_home() -> tempfile::TempDir {
         let home = tempfile::tempdir().unwrap();
         let conn = Connection::open(home.path().join(FILE_NAME)).unwrap();
@@ -3601,13 +3157,11 @@ PRAGMA user_version=1;";
             .unwrap();
         assert_eq!(keys(&index), rowids(&index));
         assert_eq!(keys(&index).len(), 4);
-        // Re-ingest with fewer turns.
         index
             .replace_session(&source("s1", Tool::Codex, "/t/x.jsonl", "h3"), &two[..1])
             .unwrap();
         assert_eq!(keys(&index), rowids(&index));
         assert_eq!(keys(&index).len(), 3);
-        // The same transcript under another id removes the first id's turns.
         index
             .replace_session(&source("s3", Tool::Codex, "/t/x.jsonl", "h4"), &two)
             .unwrap();
@@ -3713,8 +3267,6 @@ PRAGMA user_version=1;";
             .collect::<rusqlite::Result<_>>()
             .unwrap();
         let plan = plan.join("\n");
-        // `turn_keys` is searched by its key; FTS5 reports its rowid lookup
-        // as a scan of the virtual table with index 0 (the `=` constraint).
         assert!(
             plan.contains("SEARCH k USING PRIMARY KEY (session_id=?)"),
             "{plan}"
@@ -3765,7 +3317,6 @@ PRAGMA user_version=1;";
         );
     }
 
-    /// A stored scope for the tests, at a fixed time.
     fn scope_of(kind: &str, folder: &str, at_ts: &str) -> StoredScope {
         StoredScope {
             kind: kind.to_owned(),
@@ -3804,14 +3355,12 @@ PRAGMA user_version=1;";
     fn an_existing_index_gains_session_scopes_when_a_writer_opens_it() {
         let home = tempfile::tempdir().unwrap();
         let index = Index::open(home.path(), true).unwrap();
-        // As an index an older writer made: no `session_scopes`.
         index
             .conn
             .execute_batch("DROP TABLE session_scopes")
             .unwrap();
         drop(index);
 
-        // A reader's open adds nothing, and reads no rows.
         let read = Index::open(home.path(), false).unwrap();
         assert!(!has_table(&read, "session_scopes"));
         assert!(read.scopes().unwrap().is_empty());
@@ -3831,14 +3380,12 @@ PRAGMA user_version=1;";
             .unwrap();
         let first = scope_of("repository-remote", "/w/app", "2026-11-08T03:00:00Z");
         index.put_scope("s1", &first).unwrap();
-        // The first answer stands: a later one changes nothing.
         index
             .put_scope(
                 "s1",
                 &scope_of("folder", "/w/moved", "2026-11-09T03:00:00Z"),
             )
             .unwrap();
-        // The transcript grew and was indexed again.
         index
             .replace_session(&source("s1", Tool::ClaudeCode, "/t/s1.jsonl", "h2"), &turns)
             .unwrap();
@@ -3875,13 +3422,11 @@ PRAGMA user_version=1;";
         index
             .put_scope("old", &scope_of("folder", "/w/a", "2026-11-08T03:00:00Z"))
             .unwrap();
-        // The file now holds another session: the old one goes, scope and all.
         index
             .replace_session(&source("new", Tool::Codex, "/t/x.jsonl", "h2"), &turns)
             .unwrap();
         assert!(index.scopes().unwrap().is_empty());
 
-        // A failure row forgotten takes its scope row with it.
         let error = redact("expected value at line 1 column 1");
         index
             .record_failure(Tool::Codex, Path::new("/t/bad.jsonl"), "h-bad", &error)
@@ -3903,13 +3448,11 @@ PRAGMA user_version=1;";
         let before = index.scopes().unwrap();
         let elsewhere = tempfile::tempdir().unwrap();
 
-        // No old index.
         index
             .keep_scopes_from(&elsewhere.path().join(FILE_NAME))
             .unwrap();
         assert_eq!(index.scopes().unwrap(), before);
 
-        // An old index without the table.
         let old = Index::open(elsewhere.path(), true).unwrap();
         old.conn.execute_batch("DROP TABLE session_scopes").unwrap();
         drop(old);
@@ -3946,7 +3489,6 @@ PRAGMA user_version=1;";
                 )
                 .unwrap();
         }
-        // What the walk resolved today, with the worktree deleted.
         index
             .put_scope("kept", &scope_of("folder", "/w/wt", "2026-11-09T03:00:00Z"))
             .unwrap();
@@ -3960,7 +3502,6 @@ PRAGMA user_version=1;";
         assert_eq!(scopes.len(), 2, "{scopes:?}");
         assert_eq!(scopes["kept"], first);
         assert_eq!(scopes["fresh"], fresh);
-        // The old index is attached read-only and let go.
         let attached: i64 = index
             .conn
             .query_row("SELECT count(*) FROM pragma_database_list", [], |row| {

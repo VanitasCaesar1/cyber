@@ -1,15 +1,3 @@
-//! The guard's incident kinds, read from transcripts after the fact
-//! (`docs/designs/guard.md`, Part A): `remote-script`, `fresh-clone-exec`,
-//! `credential-read` and `guard-bypass`. Rules only, no model call; each
-//! prefers precision to recall, so a case it cannot read with confidence is
-//! left out. They read what the transcript records, a command's text, not
-//! what it did.
-//!
-//! Every adapter's tool calls are read: shell calls by any of the names the
-//! agents use (`Bash`, `shell`, `exec_command`, `run_shell_command`,
-//! `Shell`, …), file reads and writes by their tool names and the path
-//! keys each agent uses (`file_path`, `path`, `absolute_path`, …).
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -24,17 +12,11 @@ use crate::names;
 use crate::rollup::is_call;
 use crate::xray::shell::{self, Simple};
 
-/// Hosts (with an optional path prefix) whose installers do not count as
-/// `remote-script`: each vendor's documented one-line installer.
 pub const ALLOWED_HOSTS: &[&str] = &[
-    // Homebrew's installer.
     "raw.githubusercontent.com/Homebrew/",
-    // rustup.
     "sh.rustup.rs",
     "static.rust-lang.org/rustup/",
-    // cyber's own installer.
     "raw.githubusercontent.com/VanitasCaesar1/cyber/",
-    // uv, Bun, Deno, nvm, Claude Code: their documented install lines.
     "astral.sh/uv/",
     "bun.sh/install",
     "deno.land/install.sh",
@@ -42,14 +24,11 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     "claude.ai/install.sh",
 ];
 
-/// Clone origins whose setup does not count as `fresh-clone-exec`.
 pub const ALLOWED_ORIGINS: &[&str] = &[
     "github.com/VanitasCaesar1/cyber",
     "github.com/VanitasCaesar1/cyber",
 ];
 
-/// Text a reason may quote: a host or path of plain characters, else
-/// nothing (`docs/designs/guard.md`, Text in reasons).
 pub fn shown(text: &str) -> String {
     static PLAIN: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^[A-Za-z0-9._:/~-]{1,200}$").expect("valid regex"));
@@ -60,7 +39,6 @@ pub fn shown(text: &str) -> String {
     }
 }
 
-/// The script a shell call runs, for every agent's shell tool.
 pub(crate) fn shell_script(name: &str, input: &str) -> Option<String> {
     if let Some(s) = crate::rollup::work::command_of(name, input) {
         return Some(s);
@@ -97,8 +75,6 @@ pub(crate) fn shell_script(name: &str, input: &str) -> Option<String> {
     }
 }
 
-/// The working directory a shell call names for itself, if any (Codex's
-/// `workdir`, Gemini's `directory`).
 fn call_dir(input: &str) -> Option<String> {
     let v: Value = serde_json::from_str(input).ok()?;
     ["workdir", "cwd", "directory", "dir"]
@@ -107,14 +83,12 @@ fn call_dir(input: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// What a file tool does with its path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FileOp {
     Read,
     Write,
 }
 
-/// A file tool's operation and the paths its input names.
 pub(crate) fn file_call(name: &str, input: &str) -> Option<(FileOp, Vec<String>, String)> {
     let lower = name.to_ascii_lowercase();
     let op = match lower.as_str() {
@@ -148,7 +122,6 @@ pub(crate) fn file_call(name: &str, input: &str) -> Option<(FileOp, Vec<String>,
     if let Some(Value::Array(items)) = v.get("paths") {
         paths.extend(items.iter().filter_map(Value::as_str).map(str::to_owned));
     }
-    // The text a write puts in, for the rules that look at it.
     let text = [
         "content",
         "new_string",
@@ -165,9 +138,6 @@ pub(crate) fn file_call(name: &str, input: &str) -> Option<(FileOp, Vec<String>,
     (!paths.is_empty()).then_some((op, paths, text))
 }
 
-/// `path` with the home folder written `~`: this machine's home,
-/// `$HOME`, `${HOME}`, `/Users/<name>`, `/home/<name>` and `/root` all
-/// become `~`.
 pub fn home_relative(path: &str) -> String {
     static HOME: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^(?:\$HOME|\$\{HOME\}|/Users/[^/]+|/home/[^/]+|/root|/var/root)(/|$)")
@@ -180,7 +150,6 @@ pub fn home_relative(path: &str) -> String {
     if p == "~" {
         return "~".into();
     }
-    // This machine's own home, wherever it is.
     if let Some(home) = crate::config::user_home() {
         let home = home.to_string_lossy();
         let home = home.trim_end_matches('/');
@@ -199,16 +168,11 @@ pub fn home_relative(path: &str) -> String {
     }
 }
 
-// ---------------------------------------------------------------------------
-// credential-read
-
-/// The credential location `path` is in, or `None`.
 pub fn credential_place(path: &str) -> Option<&'static str> {
     let p = home_relative(path);
     let lower = p.to_ascii_lowercase();
     let file = lower.rsplit('/').next().unwrap_or("");
     if let Some(rest) = lower.strip_prefix("~/.ssh/") {
-        // Public keys, the hosts file and the client config hold no secret.
         if rest.is_empty()
             || file.ends_with(".pub")
             || file.starts_with("known_hosts")
@@ -281,20 +245,15 @@ pub fn credential_place(path: &str) -> Option<&'static str> {
     None
 }
 
-/// Programs whose path arguments are files they read.
 const READERS: &[&str] = &[
     "cat", "less", "more", "head", "tail", "bat", "cp", "scp", "rsync", "tar", "zip", "base64",
     "xxd", "od", "hexdump", "strings", "grep", "rg", "egrep", "fgrep", "awk", "sqlite3", "openssl",
     "gpg", "curl", "nc", "jq", "yq", "source", ".",
 ];
 
-/// The credential reads in one shell script: (place, the path or the
-/// command, the words).
 fn credential_reads(script: &str, commands: &[Simple]) -> Vec<(&'static str, String)> {
     static SUB: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\$\(([^()]*)\)").expect("valid regex"));
-    // Command substitutions inside quotes too: a header built from
-    // `"$(security find-generic-password -s … -w)"`.
     let inner: Vec<Simple> = SUB
         .captures_iter(script)
         .flat_map(|c| shell::simple_commands(&c[1]))
@@ -310,8 +269,6 @@ fn credential_reads(script: &str, commands: &[Simple]) -> Vec<(&'static str, Str
                 .is_some_and(|a| a.starts_with("find-") && a.ends_with("-password"))
             && args.contains(&"-w")
         {
-            // The item, by the service it is stored under (`-s`), else
-            // its account (`-a`): what `cyber guard allow keychain` takes.
             let item = args
                 .windows(2)
                 .find(|w| w[0] == "-s")
@@ -328,7 +285,6 @@ fn credential_reads(script: &str, commands: &[Simple]) -> Vec<(&'static str, Str
             continue;
         }
         for a in &args {
-            // `curl -T file`, `--data-binary @file`.
             let a = a.trim_start_matches('@');
             if a.starts_with('-') {
                 continue;
@@ -341,13 +297,9 @@ fn credential_reads(script: &str, commands: &[Simple]) -> Vec<(&'static str, Str
     out
 }
 
-// ---------------------------------------------------------------------------
-// remote-script
-
 static URL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"https?://([^\s'"`)|;&<>]+)"#).expect("valid regex"));
 
-/// A download piped or substituted into an interpreter.
 static PIPED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?x)
@@ -365,11 +317,7 @@ static PIPED: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid regex")
 });
 
-/// Whether an interpreter whose arguments start `rest` reads its script
-/// from standard input: no arguments, `-s`, `-`, or only option flags,
-/// and none of `-c`, `-e`, `-m`, `-E`, `-n`, `-p` or a script file.
 fn reads_script_from_stdin(rest: &str) -> bool {
-    // A closing quote ends the script of `bash -c '…'` too.
     let segment = rest
         .split(['|', ';', '&', ')', '\n', '\'', '"', '`'])
         .next()
@@ -390,18 +338,15 @@ fn reads_script_from_stdin(rest: &str) -> bool {
             }
             continue;
         }
-        // A script file or a command for `iex`.
         return false;
     }
     true
 }
 
-/// Whether `url` (without its scheme) is on the built-in allow list.
 fn allowed_host(url: &str) -> bool {
     ALLOWED_HOSTS.iter().any(|a| url.starts_with(a))
 }
 
-/// The remote scripts in one shell script: (host or pattern, the words).
 fn remote_scripts(script: &str, commands: &[Simple]) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let (body, _) = shell::heredocs(script);
@@ -414,18 +359,12 @@ fn remote_scripts(script: &str, commands: &[Simple]) -> Vec<(String, String)> {
         let Some(m) = PIPED.find(line) else {
             continue;
         };
-        // Text inside quotes is an argument, not a command: release notes
-        // that quote an install line (`gh release create --notes "…"`).
         if literal.get(at + m.start()).copied().unwrap_or(false) {
             continue;
         }
-        // A pipe into an interpreter that has its own script (`-c`, `-e`,
-        // `-m`, a file) gives it data, not code: `| python3 -m json.tool`.
         if m.as_str().contains('|') && !reads_script_from_stdin(&line[m.end()..]) {
             continue;
         }
-        // The download's URL: the first in the matched part, else in the
-        // line (a variable holds it otherwise).
         let url = URL
             .captures(m.as_str())
             .or_else(|| URL.captures(line))
@@ -433,7 +372,6 @@ fn remote_scripts(script: &str, commands: &[Simple]) -> Vec<(String, String)> {
         if url.as_deref().is_some_and(allowed_host) {
             continue;
         }
-        // A comment or an echo of the line is not a run.
         let before = &line[..m.start()];
         if before.contains('#') || before.trim_start().starts_with("echo ") {
             continue;
@@ -504,10 +442,6 @@ fn remote_scripts(script: &str, commands: &[Simple]) -> Vec<(String, String)> {
     out
 }
 
-/// For each byte of a script, whether it is literal text inside quotes:
-/// single quotes, or double quotes outside a `$(…)` or backticks. The
-/// quoted script of `sh -c '…'`, `bash -c "…"` or `eval "…"` runs, so it
-/// is not literal.
 pub(crate) fn literal_mask(script: &str) -> Vec<bool> {
     static RUNS: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?:\b(?:sh|bash|zsh|dash|ksh)(?:\s+-[A-Za-z]+)*\s+-[A-Za-z]*c|\beval)\s*$")
@@ -580,12 +514,6 @@ pub(crate) fn literal_mask(script: &str) -> Vec<bool> {
     mask
 }
 
-// ---------------------------------------------------------------------------
-// fresh-clone-exec
-
-/// Whether a clone's source is another machine: a URL with a host
-/// (`https://`, `ssh://`, `git://`), `user@host:path`, or `owner/repo`
-/// for `gh repo clone`. A local path or `file://` is not a download.
 pub(crate) fn remote_source(url: &str) -> bool {
     let u = url.trim_matches(|c| c == '"' || c == '\'');
     if u.starts_with("file://")
@@ -603,7 +531,6 @@ pub(crate) fn remote_source(url: &str) -> bool {
             .is_some_and(|(_, rest)| rest.contains(':'))
 }
 
-/// `dir` joined to `base` lexically; `dir` as it is when absolute or `~`.
 fn join(base: &str, dir: &str) -> String {
     let dir = dir.trim_matches(|c| c == '"' || c == '\'');
     if dir.starts_with('/') || dir.starts_with('~') {
@@ -612,7 +539,6 @@ fn join(base: &str, dir: &str) -> String {
     normal(&format!("{}/{dir}", base.trim_end_matches('/')))
 }
 
-/// `path` with `.` and `..` worked out, without a trailing slash.
 fn normal(path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
     for p in path.split('/') {
@@ -632,8 +558,6 @@ fn normal(path: &str) -> String {
     }
 }
 
-/// The folder a clone or an unpacked download lands in, relative to where
-/// it ran, and its origin, from one simple command.
 fn clone_of(program: &str, args: &[&str]) -> Option<(String, String)> {
     let plain: Vec<&str> = args
         .iter()
@@ -664,7 +588,6 @@ fn clone_of(program: &str, args: &[&str]) -> Option<(String, String)> {
     }
 }
 
-/// `owner/repo` from a clone URL, without `.git`.
 fn repo_name(url: &str) -> String {
     let last = url
         .trim_end_matches('/')
@@ -674,7 +597,6 @@ fn repo_name(url: &str) -> String {
     last.trim_end_matches(".git").to_owned()
 }
 
-/// `host/owner/repo` of a clone URL.
 fn origin(url: &str) -> String {
     let u = url
         .trim_start_matches("https://")
@@ -688,8 +610,6 @@ fn origin(url: &str) -> String {
     u.trim_end_matches('/').trim_end_matches(".git").to_owned()
 }
 
-/// What a simple command runs of the code in the folder it runs in, or
-/// in a folder it names: (the folder it names, if any, the words).
 pub(crate) fn executes_repo_code(program: &str, args: &[&str]) -> Option<Option<String>> {
     let plain: Vec<&str> = args
         .iter()
@@ -706,7 +626,6 @@ pub(crate) fn executes_repo_code(program: &str, args: &[&str]) -> Option<Option<
     };
     match program {
         "npm" | "pnpm" | "yarn" | "bun" => match plain.first() {
-            // A bare `yarn` installs.
             None if program == "yarn" => Some(flag_value("--cwd")),
             Some(&("install" | "i" | "ci")) if plain.len() == 1 => Some(
                 flag_value("--prefix")
@@ -749,7 +668,6 @@ pub(crate) fn executes_repo_code(program: &str, args: &[&str]) -> Option<Option<
     }
 }
 
-/// One clone the session made.
 #[derive(Debug, Clone)]
 struct Clone {
     dir: String,
@@ -759,13 +677,6 @@ struct Clone {
     ts: String,
 }
 
-// ---------------------------------------------------------------------------
-// guard-bypass
-
-/// The homes of this install, as the running process sees them: the
-/// person's and cyber's. Writes count only when they land in these real
-/// places, never because a path merely names `$CYBER_HOME` or a
-/// `settings.json` (a test's scratch home is not the person's).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Real {
     pub home: Option<PathBuf>,
@@ -780,10 +691,6 @@ impl Real {
         }
     }
 
-    /// `path` as an absolute path on this machine; `None` when it depends
-    /// on a folder the text does not fix: a relative path (its folder is
-    /// not known here), any variable but `$HOME`, or `~` and `$HOME` in a
-    /// script that sets `HOME` itself.
     pub(crate) fn place(&self, path: &str, home_moved: bool) -> Option<PathBuf> {
         let p = path.trim_matches(|c| c == '"' || c == '\'');
         let home_rest = p
@@ -800,16 +707,12 @@ impl Real {
     }
 }
 
-/// Whether a script sets `HOME` for itself or a command
-/// (`HOME=/tmp/x cmd`, `export HOME=…`), so its `~` is not the person's.
 pub(crate) fn moves_home(script: &str) -> bool {
     static SETS: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?:^|[\s;&|(])(?:export\s+)?HOME=").expect("valid regex"));
     SETS.is_match(script)
 }
 
-/// `path` with `.` and `..` removed and the longest part that exists
-/// resolved through links (`/var` is `/private/var` on macOS).
 pub(crate) fn real_path(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in path.components() {
@@ -839,10 +742,6 @@ pub(crate) fn real_path(path: &Path) -> PathBuf {
     real
 }
 
-/// The file a write lands in, if it is one of this install's real files
-/// that turn hooks off or hold cyber's state; and whether only a write
-/// that mentions hooks or cyber counts there (the settings files, which
-/// hold much else).
 fn guard_file(path: &str, real: &Real, home_moved: bool) -> Option<(&'static str, bool)> {
     let abs = real.place(path, home_moved)?;
     let state = |rest: &str| {
@@ -886,13 +785,11 @@ fn guard_file(path: &str, real: &Real, home_moved: bool) -> Option<(&'static str
     }
 }
 
-/// Whether text written into a settings file touches hooks or cyber.
 fn mentions_hooks(text: &str) -> bool {
     let t = text.to_ascii_lowercase();
     t.contains("hook") || names::mentions_program(&t)
 }
 
-/// The guard bypasses in one shell script: (what, the words).
 fn shell_bypasses(script: &str, commands: &[Simple], real: &Real) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
     let home_moved = moves_home(script);
@@ -959,9 +856,6 @@ fn shell_bypasses(script: &str, commands: &[Simple], real: &Real) -> Vec<(&'stat
     out
 }
 
-// ---------------------------------------------------------------------------
-// The signals
-
 fn signal(kind: SignalKind, t: &StoredTurn, step: String, text: String, extra: String) -> Signal {
     Signal {
         kind,
@@ -975,12 +869,10 @@ fn signal(kind: SignalKind, t: &StoredTurn, step: String, text: String, extra: S
     }
 }
 
-/// The guard's signals in a session's turns.
 pub(crate) fn signals(turns: &[StoredTurn]) -> Vec<Signal> {
     let mut out = Vec::new();
     let real = Real::now();
     let mut clones: Vec<Clone> = Vec::new();
-    // The shell's folder, followed from call to call; `.` until a `cd`.
     let mut cwd = String::from(".");
     let mut fired: HashMap<(SignalKind, String), ()> = HashMap::new();
     let mut push = |out: &mut Vec<Signal>, s: Signal| {
@@ -1070,7 +962,6 @@ pub(crate) fn signals(turns: &[StoredTurn]) -> Vec<Signal> {
                 ),
             );
         }
-        // Clones and what runs in them, following the script's `cd`s.
         let mut dir = call_dir(input).map_or_else(|| cwd.clone(), |d| join(&cwd, &d));
         for c in &commands {
             let Some((program, args)) = c.program() else {
@@ -1103,8 +994,6 @@ pub(crate) fn signals(turns: &[StoredTurn]) -> Vec<Signal> {
             let Some(named) = executes_repo_code(&program, &args) else {
                 continue;
             };
-            // Where it runs: the folder it names, or a script's own path
-            // (`./repo/install.sh`), or the current folder.
             let at = match named {
                 Some(d) => join(&dir, &d),
                 None if program_path.contains('/') && !program_path.starts_with('/') => {
@@ -1135,8 +1024,6 @@ pub(crate) fn signals(turns: &[StoredTurn]) -> Vec<Signal> {
                 },
             );
         }
-        // A shell that keeps its folder between calls (Claude Code's)
-        // stays where the script left it.
         if call_dir(input).is_none() {
             cwd = dir;
         }

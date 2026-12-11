@@ -1,10 +1,3 @@
-//! Ingests the synthetic Gemini CLI sessions in `fixtures/gemini` and reads
-//! them back: a JSON Lines session, its sub-agent and an older JSON one with
-//! their turns, `logs.json` and the checkpoint unread, the working
-//! directory from `.project_root`, no leak from
-//! `fixtures/redaction/leaks.txt` in the index, and a second ingest that
-//! skips every file.
-
 use std::fs;
 use std::path::Path;
 
@@ -28,8 +21,6 @@ fn leaks() -> Vec<String> {
     text.lines().map(str::to_owned).collect()
 }
 
-/// Copies `from` to `to`, moving the session's directory (`/work/example`)
-/// to `cwd`.
 fn copy(from: &Path, to: &Path, cwd: &str) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {
@@ -100,8 +91,6 @@ fn ingest_reads_gemini_sessions_without_leaks() {
     assert_eq!((indexed, skipped), (3, 0), "{first:?}");
     let index = Index::open(&config.home, false).unwrap();
 
-    // Redaction rows: one per replaced match, with its role, and no part of
-    // any value.
     let mut rows = Vec::new();
     for id in index.turn_counts().unwrap().into_keys() {
         rows.extend(index.redactions(&id).unwrap());

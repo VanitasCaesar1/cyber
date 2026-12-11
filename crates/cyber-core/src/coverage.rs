@@ -1,15 +1,3 @@
-//! The coverage report (`docs/designs/coverage.md`, "The coverage report"):
-//! the share of sessions that got their memory, and why the others didn't.
-//!
-//! [`report`] joins four things over a window: the sessions the rollup
-//! holds, the hook log, what is installed now and what was installed when.
-//! [`classify`] decides one session, and `report` calls it for every
-//! session, so a screen that shows one session can't disagree with the
-//! totals. The open gaps (`gaps.rs`) are decided here too, so the CLI and
-//! the app list the same ones.
-//!
-//! It reads and never writes.
-
 mod gaps;
 
 use std::collections::{HashMap, HashSet};
@@ -27,48 +15,27 @@ use crate::index::Index;
 use crate::rollup::{Rollup, SessionFacts};
 use crate::scope::{self, StoredScope};
 
-/// The share below which `cyber doctor --coverage` fails, as a percentage.
 pub const TARGET_PERCENT: usize = 99;
-/// How many eligible sessions the window needs before its rate counts: under
-/// this the doctor reads `measuring` and `--coverage` doesn't fail.
 pub const MEASURED_FROM: usize = 20;
-/// One rollup bucket: a session whose activity is all in the current bucket
-/// is kept by reading one bucket past `now`.
 const BUCKET: i64 = 900;
-/// How many misses the report lists.
 const MISSES_LISTED: usize = 10;
-/// A failure counts only when no delivery of the same start sits this close.
 const SAME_START: Duration = Duration::seconds(10);
 
-// ----------------------------------------------------------------- types
-
-/// Why a session missed its memory; the first that applies, in this order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Reason {
-    /// The row is off: the person said no.
     HooksOff,
-    /// The row has no hook now, or the session began before it had one.
     NoHookInstalled,
-    /// An OpenCode or dsh session with no start line: the plugin doesn't
-    /// call the hook.
     PluginNotUpdated,
-    /// A start ended in `error`.
     HookError,
-    /// A start ended in `engine-too-old`.
     EngineTooOld,
-    /// A start was skipped for want of a `config.toml`.
     NotConfigured,
-    /// Only rules were given where the workspace's block was due.
     RulesOnly,
-    /// A start was claimed and nothing was delivered.
     ClaimedNotDelivered,
-    /// A hook was installed and nothing ran.
     NoHookRun,
 }
 
 impl Reason {
-    /// The reason's name, as the text form shows it.
     pub fn name(self) -> &'static str {
         match self {
             Reason::HooksOff => "hooks off",
@@ -83,8 +50,6 @@ impl Reason {
         }
     }
 
-    /// The name inside a gap's sentence: `plugin not updated` reads `the
-    /// plugin doesn't call cyber`.
     pub fn gap_name(self) -> &'static str {
         match self {
             Reason::PluginNotUpdated => "the plugin doesn't call cyber",
@@ -92,10 +57,6 @@ impl Reason {
         }
     }
 
-    /// What to do about a miss of this reason, and the cyber arguments that
-    /// do it (without the leading `cyber`; none when the fix is a thing to
-    /// check). `why` is the failing line's `why` for a hook error; the
-    /// engine version a home needs comes from `ctx`.
     pub fn fix(self, ctx: &Context, row: &Row, why: Option<&str>) -> (String, Option<Vec<String>>) {
         let agent = row.agent.as_str();
         if row.state.is_none() {
@@ -196,8 +157,6 @@ impl Reason {
     }
 }
 
-/// How a gap's fix reads on one line: its command with `cyber` in front, or
-/// the `fix` text when it has no command.
 pub fn command_or_fix(command: Option<&[String]>, fix: &str) -> String {
     match command {
         Some(args) => format!("cyber {}", args.join(" ")),
@@ -205,56 +164,40 @@ pub fn command_or_fix(command: Option<&[String]>, fix: &str) -> String {
     }
 }
 
-/// One miss: a session that didn't get its memory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Miss {
     pub session: String,
     pub agent: RowAgent,
     pub profile: Option<String>,
-    /// The row's canonical folder.
     pub dir: Option<PathBuf>,
-    /// The client the transcript names, read for the listed misses only.
     pub client: Option<String>,
-    /// The session's folder, `~` for the home folder and under it.
     pub folder: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub started: OffsetDateTime,
     pub reason: Reason,
-    /// The failing line's `why`, when the reason came from a line.
     pub why: Option<String>,
-    /// The failing line's `source`.
     pub source: Option<String>,
 }
 
-/// What one session came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Covered,
     Miss(Miss),
-    /// Every start line was `skipped` (`excluded`): the person kept the
-    /// profile or agent out of cyber, so the session is neither covered nor
-    /// a miss.
     Excluded,
-    /// The session's tool is outside the target (Cursor, Muse, Command
-    /// Code): it has no hook to measure.
     OutsideTarget,
-    /// It began before the window, or the window has not opened.
     BeforeWindow,
 }
 
-/// One session's start lines and what they came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionCoverage {
     pub lines: Vec<HookRun>,
     pub outcome: Outcome,
 }
 
-/// A share: how many of the eligible sessions were covered.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Rate {
     pub eligible: usize,
     pub covered: usize,
-    /// 0 to 1; none with no eligible session.
     pub rate: Option<f64>,
 }
 
@@ -267,19 +210,15 @@ impl Rate {
         }
     }
 
-    /// The share as shown: a whole percent, floored, so 98.6% reads 98%
-    /// and never passes for 99.
     pub fn percent(&self) -> Option<usize> {
         (self.eligible > 0).then(|| self.covered * 100 / self.eligible)
     }
 
-    /// Whether the exact ratio is under the 99% target.
     pub fn below_target(&self) -> bool {
         self.eligible > 0 && self.covered * 100 < self.eligible * TARGET_PERCENT
     }
 }
 
-/// A [`Rate`] per agent.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AgentRate {
     pub name: String,
@@ -287,7 +226,6 @@ pub struct AgentRate {
     pub rate: Rate,
 }
 
-/// A [`Rate`] per Claude Code profile.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ProfileRate {
     pub name: String,
@@ -296,8 +234,6 @@ pub struct ProfileRate {
     pub rate: Rate,
 }
 
-/// A [`Rate`] per repository: a remote, or a folder shown by its name with
-/// its key beside it, so two folders of one name stay apart.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RepositoryRate {
     pub name: String,
@@ -306,27 +242,20 @@ pub struct RepositoryRate {
     pub rate: Rate,
 }
 
-/// Sessions of an agent the target leaves out.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Outside {
     pub agent: String,
     pub sessions: usize,
-    /// Cursor only: the share of its hook ids that match an indexed
-    /// session.
     pub id_match: Option<f64>,
 }
 
-/// A profile whose hook and whose indexed sessions don't add up (Goal 4).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Unmatched {
     pub profile: String,
-    /// It has a hook installed.
     pub hooked: bool,
-    /// How many sessions of it the index holds in the window.
     pub indexed: usize,
 }
 
-/// One day's eligible and covered sessions, a local date.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Day {
     #[serde(serialize_with = "date_text")]
@@ -344,35 +273,22 @@ fn date_text<S: Serializer>(date: &Date, s: S) -> Result<S::Ok, S::Error> {
     ))
 }
 
-/// One row: an agent and, for Claude Code, a profile.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Row {
     pub agent: RowAgent,
     pub profile: Option<String>,
-    /// The canonical folder holding the row's file: a Claude Code profile or
-    /// the Codex home; none for the other agents and the unknown rows.
     pub dir: Option<PathBuf>,
-    /// None for OpenCode, dsh and the unknown rows.
     pub file: Option<PathBuf>,
-    /// The `status --all` state; none for a row sessions name that no hook
-    /// state can be read for (the unknown profile, the unknown Codex home).
     pub state: Option<RowState>,
-    /// What `status --all` notes about the row; none for OpenCode, dsh and
-    /// the unknown rows, which it has no row for.
     pub notes: Option<Vec<RowNote>>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub on_at: Option<OffsetDateTime>,
-    /// None for Cursor, which is outside the target.
     pub eligible: Option<usize>,
     pub covered: Option<usize>,
-    /// The last time a hook run covered one of the row's sessions.
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_covered: Option<OffsetDateTime>,
-    /// Whether `cyber hooks install --agent` can reach the row: false for a
-    /// folder only sessions name and for the unknown rows.
     #[serde(skip)]
     pub installable: bool,
-    /// The folder the row's file was found in, before links were resolved.
     #[serde(skip)]
     found: Option<PathBuf>,
 }
@@ -396,7 +312,6 @@ impl Row {
         }
     }
 
-    /// A row no `status_all` row stands for: sessions name it alone.
     fn named_by_sessions(agent: RowAgent) -> Row {
         let counted = agent != RowAgent::Cursor;
         Row {
@@ -415,15 +330,10 @@ impl Row {
         }
     }
 
-    /// The folder the row's file was found in, before links were resolved
-    /// (`hooks::found_dir`): where an agent's reader names its transcript
-    /// folder from.
     pub fn found_dir(&self) -> Option<&Path> {
         self.found.as_deref()
     }
 
-    /// The row's key: `<agent>`, or `<agent>:<canonical folder>` for a
-    /// Claude Code profile and a Codex home.
     pub fn key(&self) -> String {
         match (self.agent, &self.dir) {
             (RowAgent::ClaudeCode | RowAgent::Codex, Some(dir)) => {
@@ -433,7 +343,6 @@ impl Row {
         }
     }
 
-    /// The row as `status_all` gives it; none for a row with no state.
     fn status(&self) -> Option<StatusRow> {
         Some(StatusRow {
             agent: self.agent,
@@ -446,8 +355,6 @@ impl Row {
         })
     }
 
-    /// Whether the row is the Claude Code profile at `folder` (as a
-    /// transcript's path names it).
     fn is_profile_at(&self, folder: &Path, canonical: Option<&Path>) -> bool {
         self.agent == RowAgent::ClaudeCode
             && self.dir.is_some()
@@ -456,7 +363,6 @@ impl Row {
                 || (canonical.is_some() && self.dir.as_deref() == canonical))
     }
 
-    /// Whether the transcript at `path` is under the Codex row's `sessions`.
     fn holds_codex(&self, path: &Path) -> bool {
         self.agent == RowAgent::Codex
             && self.dir.is_some()
@@ -474,7 +380,6 @@ impl Row {
     }
 }
 
-/// What kind of gap, one of the four in Open gaps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum OpenKind {
@@ -484,42 +389,31 @@ pub enum OpenKind {
     KeepMissing,
 }
 
-/// One open gap, with the three texts a screen shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Open {
     pub agent: RowAgent,
     pub profile: Option<String>,
     pub dir: Option<PathBuf>,
-    /// The row's key ([`Row::key`]).
     pub row: String,
     pub kind: OpenKind,
-    /// The miss reason it carries; none for hook missing and hooked, not
-    /// read.
     pub reason: Option<Reason>,
     pub sentence: String,
     pub menu: String,
     pub fix: String,
-    /// The cyber arguments that fix it, without the leading `cyber`; none
-    /// when the fix is a thing to check.
     pub command: Option<Vec<String>>,
 }
 
-/// The report.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Coverage {
     pub window_days: i64,
-    /// None until the window opens: before cyber logged a hook run or
-    /// recorded an install.
     #[serde(with = "time::serde::rfc3339::option")]
     pub window_start: Option<OffsetDateTime>,
     pub eligible: usize,
     pub covered: usize,
-    /// None with no eligible session.
     pub rate: Option<f64>,
     pub by_agent: Vec<AgentRate>,
     pub by_profile: Vec<ProfileRate>,
     pub by_repository: Vec<RepositoryRate>,
-    /// Automated sessions, rated apart from the target.
     pub automated: Rate,
     pub outside_target: Vec<Outside>,
     pub unmatched_profiles: Vec<Unmatched>,
@@ -527,22 +421,12 @@ pub struct Coverage {
     pub open: Vec<Open>,
     pub misses: Vec<Miss>,
     pub days: Vec<Day>,
-    /// The 95th percentile of `ms` over the window's start runs, by nearest
-    /// rank.
     pub p95_start_ms: Option<u64>,
-    /// Claude Code profiles whose hooks can't name a chip, because they run
-    /// only cyber's plugin or its `--rules-only` user hook, which register
-    /// session start alone (`docs/designs/chips.md`). Filled only while
-    /// `$CYBER_HOME/chips/` exists, and left out of the JSON when empty, so
-    /// the report without the folder is as it was.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub chips_ask_only: Vec<String>,
 }
 
 impl Coverage {
-    /// The report of a home with nothing to measure from (no rollup, no
-    /// index): every count 0 and every list empty but the rows `status_all`
-    /// gave and the gaps that need no session.
     fn unmeasured(window: Duration, rows: &[StatusRow], gaps: &[hooks::HookGap]) -> Coverage {
         let open = gaps
             .iter()
@@ -587,56 +471,39 @@ impl Coverage {
         }
     }
 
-    /// The target agents' share, as [`Rate`].
     pub fn share(&self) -> Rate {
         Rate::of(self.eligible, self.covered)
     }
 
-    /// Whether the window holds enough eligible sessions for its rate to
-    /// count.
     pub fn measured(&self) -> bool {
         self.eligible >= MEASURED_FROM
     }
 
-    /// Whether the measured rate is under the target: `cyber doctor
-    /// --coverage` exits 1.
     pub fn below_target(&self) -> bool {
         self.measured() && self.share().below_target()
     }
 }
 
-// --------------------------------------------------------------- context
-
-/// What [`report`] loads once and [`classify`] reads: the window, the rows,
-/// the sessions in it, the stored scopes and the hook log's lines by id.
 #[derive(Debug, Clone)]
 pub struct Context {
-    /// None while the window has not opened.
     pub window_start: Option<OffsetDateTime>,
     pub now: OffsetDateTime,
     pub rows: Vec<Row>,
-    /// The sessions whose first turn is in the window, oldest first.
     pub sessions: Vec<SessionFacts>,
-    /// The `engine` of the home's `format.json`, for `engine too old`.
     pub(crate) engine: Option<String>,
     pub(crate) user_home: Option<PathBuf>,
     workspace: Option<PathBuf>,
     scopes: HashMap<String, StoredScope>,
-    /// `start` and `rules-only` lines, by session, oldest first.
     lines: HashMap<String, Vec<HookRun>>,
-    /// Every session id the rollup returned, in or out of the window.
     indexed: HashSet<String>,
-    /// Each window session's row key.
     assigned: HashMap<String, String>,
 }
 
 impl Context {
-    /// The row with `key`.
     pub fn row(&self, key: &str) -> Option<&Row> {
         self.rows.iter().find(|r| r.key() == key)
     }
 
-    /// The row `session` belongs to.
     pub fn row_of(&self, session: &SessionFacts) -> Option<&Row> {
         let key = match self.assigned.get(&session.id) {
             Some(key) => Some(key.clone()),
@@ -645,18 +512,14 @@ impl Context {
         self.row(&key)
     }
 
-    /// The session's `start` and `rules-only` lines, oldest first.
     pub fn lines_of(&self, id: &str) -> &[HookRun] {
         self.lines.get(id).map(Vec::as_slice).unwrap_or(&[])
     }
 
-    /// The stored scope's repository key and name, as the report groups by.
     fn scope_of(&self, id: &str) -> Option<&StoredScope> {
         self.scopes.get(id)
     }
 
-    /// Whether the workspace serves the session's stored scope. A session
-    /// with no stored scope is not served.
     fn serves(&self, id: &str) -> bool {
         self.scopes.get(id).is_some_and(|s| {
             scope::from_stored(self.workspace.as_deref(), s)
@@ -665,9 +528,6 @@ impl Context {
         })
     }
 
-    /// Whether `line` is a run that covers the session: a `start` that
-    /// delivered or had nothing to give, or a `rules-only` one where no
-    /// workspace serves the session.
     fn covers(&self, id: &str, line: &HookRun) -> bool {
         if !matches!(line.outcome, Ran::Delivered | Ran::Empty) {
             return false;
@@ -680,14 +540,10 @@ impl Context {
     }
 }
 
-/// The agent a tool or log name stands for.
 fn agent_of(name: &str) -> Option<RowAgent> {
     RowAgent::ALL.into_iter().find(|a| a.as_str() == name)
 }
 
-/// Where the window starts: the later of `now - window` and the earlier of
-/// the first monthly hook-log line and the first `on` time in the record;
-/// none when neither exists, so the window has not opened.
 fn window_start(
     home: &Path,
     installed: &HookRecord,
@@ -707,7 +563,6 @@ fn window_start(
     Some(began.max(now - window).min(now))
 }
 
-/// The row a session belongs to, by key, when one exists.
 fn find_row(rows: &[Row], session: &SessionFacts, lines: &[HookRun]) -> Option<String> {
     let agent = agent_of(&session.tool)?;
     let path = session.transcript_path.as_path();
@@ -721,8 +576,6 @@ fn find_row(rows: &[Row], session: &SessionFacts, lines: &[HookRun]) -> Option<S
                     rows.iter()
                         .find(|r| r.is_profile_at(&folder, Some(&canonical)))
                 }),
-            // No profile folder: the profile the session's own line names,
-            // judged on the finished table, else the unknown profile.
             None => by_logged_name(rows, lines).or_else(|| {
                 rows.iter()
                     .find(|r| r.agent == agent && r.state.is_none() && r.dir.is_none())
@@ -737,8 +590,6 @@ fn find_row(rows: &[Row], session: &SessionFacts, lines: &[HookRun]) -> Option<S
     found.map(Row::key)
 }
 
-/// The Claude Code row a session's own start line names, when exactly one
-/// row has that profile name (two folders can share one).
 fn by_logged_name<'a>(rows: &'a [Row], lines: &[HookRun]) -> Option<&'a Row> {
     let name = lines
         .iter()
@@ -753,9 +604,6 @@ fn by_logged_name<'a>(rows: &'a [Row], lines: &[HookRun]) -> Option<&'a Row> {
     }
 }
 
-/// Adds the row `session` needs and `find_row` didn't find: a Claude Code
-/// profile folder only sessions name, the unknown profile, an unknown Codex
-/// home, an OpenCode or dsh row, or a row for an agent with none.
 #[allow(clippy::too_many_arguments)]
 fn add_row(
     rows: &mut Vec<Row>,
@@ -810,7 +658,6 @@ fn add_row(
     Some(key)
 }
 
-/// Loads what [`report`] and [`classify`] read, once.
 #[allow(clippy::too_many_arguments)]
 pub fn context(
     rollup: &Rollup,
@@ -841,7 +688,6 @@ pub fn context(
             }
         }
         sessions.sort_by(|a, b| (a.first_turn, &a.id).cmp(&(b.first_turn, &b.id)));
-        // A day either side of the window, for sessions near its edges.
         let runs = hook_log::read(
             home,
             start - Duration::days(1),
@@ -862,17 +708,10 @@ pub fn context(
         .collect();
 
     let mut table: Vec<Row> = rows.iter().map(Row::from_status).collect();
-    // Only a person's top-level sessions of an agent in the target make a
-    // row or are assigned to one: an automated run with a scratch profile
-    // folder, or a sub-agent, counts only where the report rates it.
     let eligible: Vec<&SessionFacts> = sessions
         .iter()
         .filter(|s| matches!(kind_of(s), Kind::Eligible))
         .collect();
-    // First every row, found by folder; a Claude Code session with no
-    // profile folder waits for the second pass, which names it from its
-    // own line against the finished table, so the order of the sessions
-    // can't change the answer.
     for session in &eligible {
         let folderless = session.tool == RowAgent::ClaudeCode.as_str()
             && hooks::claude_profile_dir(&session.transcript_path).is_none();
@@ -889,8 +728,6 @@ pub fn context(
             assigned.insert(session.id.clone(), key);
         }
     }
-    // Claude Code and Codex rows by folder (a row with no folder last), then
-    // as `status_all` orders them.
     table.sort_by(|a, b| {
         (a.agent, a.dir.is_none(), &a.dir, &a.file).cmp(&(
             b.agent,
@@ -915,13 +752,6 @@ pub fn context(
     }
 }
 
-// -------------------------------------------------------------- classify
-
-/// The start lines that count as failures: an `error` or `engine-too-old`
-/// line, unless a delivered or empty line with the same `source` lies within
-/// 10 seconds of it, which means another copy of the hook answered that
-/// start (a plugin run whose resolve timed out beside a full start's
-/// delivery).
 fn failures(lines: &[HookRun]) -> Vec<&HookRun> {
     lines
         .iter()
@@ -936,7 +766,6 @@ fn failures(lines: &[HookRun]) -> Vec<&HookRun> {
         .collect()
 }
 
-/// Whether every line was `skipped` (`excluded`).
 fn all_excluded(lines: &[HookRun]) -> bool {
     !lines.is_empty()
         && lines
@@ -944,15 +773,11 @@ fn all_excluded(lines: &[HookRun]) -> bool {
             .all(|l| l.outcome == Ran::Skipped && l.why == Some(Why::Excluded))
 }
 
-/// The folder the session ran in, `~`-shortened.
 fn folder_of(ctx: &Context, id: &str) -> Option<String> {
     let folder = ctx.scope_of(id)?.folder.as_deref()?;
     Some(hooks::shorten(folder, ctx.user_home.as_deref()))
 }
 
-/// Decides one session. The caller has already decided it is a session the
-/// report counts (a top-level session of an agent in the target); this says
-/// whether it got its memory, and if not, why.
 pub fn classify(ctx: &Context, session: &SessionFacts) -> SessionCoverage {
     let lines = ctx.lines_of(&session.id).to_vec();
     if matches!(kind_of(session), Kind::Outside) {
@@ -1000,8 +825,6 @@ fn decide(
             .find(|l| l.outcome == outcome && (why.is_none() || l.why == why))
     };
 
-    // A row sessions name that no hook state can be read for (the unknown
-    // profile, an unknown Codex home) has nothing to classify against.
     let unknown = row.is_some_and(|r| r.state.is_none())
         && matches!(agent, RowAgent::ClaudeCode | RowAgent::Codex);
     let (reason, line): (Reason, Option<&HookRun>) = if unknown {
@@ -1046,15 +869,10 @@ fn decide(
     })
 }
 
-/// What kind of session the report counts it as.
 pub(crate) enum Kind {
-    /// A person's top-level session of an agent in the target.
     Eligible,
-    /// The same, started by a program: rated apart.
     Automated,
-    /// A sub-agent's: counted nowhere.
     Subagent,
-    /// An agent outside the target, counted.
     Outside,
 }
 

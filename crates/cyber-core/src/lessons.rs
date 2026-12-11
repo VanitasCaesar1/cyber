@@ -1,14 +1,3 @@
-//! The lessons pass: corrections a person gave
-//! and failures that repeat across sessions, proposed as rules.
-//!
-//! [`detect`] finds candidates in the index without a model; [`draft`]
-//! drafts a rule for each new cluster with one model call per batch and has
-//! a reviewer in a fresh context confirm each one; [`scan`] runs both and keeps
-//! the records in `$CYBER_HOME/lessons/`. Nothing reaches a note before the
-//! person keeps a lesson: [`keep`] writes it as dreaming writes, through a
-//! proposal and a confirm receipt whose reviewer is `human`, so `cyber
-//! revert` undoes it.
-
 pub mod checks;
 pub mod detect;
 pub mod draft;
@@ -39,7 +28,6 @@ use crate::rollup::Rollup;
 use crate::util::{hex, json_files, sha256, write_atomic, write_atomic_relaxed};
 pub use rules_cache::{rules_view, RulesView};
 
-/// A lesson's kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
@@ -47,7 +35,6 @@ pub enum Kind {
     Failure,
     AskRule,
     AskNote,
-    /// From a search of the notes that found nothing.
     Miss,
 }
 
@@ -63,30 +50,18 @@ impl Kind {
     }
 }
 
-/// Where a lesson is in its life.
-///
-/// A status this cyber doesn't know, written by a newer one, loads as
-/// [`Status::Unknown`] with the raw value and is written back as it was: it
-/// is never delivered, never reopened and never overwritten.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
-    /// Confirmed by the reviewer, waiting in the Inbox.
     Pending,
     Kept,
-    /// Dismissed by the person.
     Dismissed,
-    /// The drafter found no lasting rule.
     Declined,
-    /// The reviewer rejected the draft.
     Rejected,
     Retired,
-    /// A status from a newer cyber, as written.
     Unknown(String),
 }
 
 impl Status {
-    /// Dismissed, declined or rejected: reopens after 3 more sessions. An
-    /// unknown status is not closed, so it never reopens.
     pub fn closed(&self) -> bool {
         matches!(
             self,
@@ -94,7 +69,6 @@ impl Status {
         )
     }
 
-    /// The value as written to a record.
     pub fn as_str(&self) -> &str {
         match self {
             Status::Pending => "pending",
@@ -227,10 +201,8 @@ pub struct Applied {
     pub name: String,
 }
 
-/// How many more sessions reopen a closed lesson.
 pub const REOPEN_AFTER: usize = 3;
 
-/// One thing cyber saw.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Evidence {
     pub session: String,
@@ -241,28 +213,20 @@ pub struct Evidence {
     pub project: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
-    /// The person's words, or a failure's signature; at most 160
-    /// characters of redacted index text.
     pub quote: String,
-    /// The agent action before it.
     #[serde(default)]
     pub action: Option<String>,
 }
 
-/// Where a kept lesson goes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Target {
-    /// Relative to the workspace.
     pub note: PathBuf,
-    /// A heading's text, without its `#`s; `None` for the note's end.
     #[serde(default)]
     pub section: Option<String>,
-    /// The note does not exist yet.
     #[serde(default)]
     pub new: bool,
 }
 
-/// How often it was seen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Seen {
     pub sessions: usize,
@@ -271,12 +235,10 @@ pub struct Seen {
     pub first: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
     pub last: OffsetDateTime,
-    /// The most sessions on one local day.
     #[serde(default)]
     pub most_in_a_day: usize,
 }
 
-/// The review of the draft, made in a fresh context.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LessonReview {
     pub reviewer: String,
@@ -285,52 +247,36 @@ pub struct LessonReview {
     pub notes: String,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
-    /// The runner that reviewed; absent before 0.5.0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner: Option<crate::runners::RunnerRecord>,
 }
 
-/// What Keep did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeptBy {
     pub receipt: Ulid,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
     pub edited: bool,
-    /// Who kept it; absent before 0.8.0, when only the person could.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<Keeper>,
 }
 
-/// Who kept a rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Keeper {
-    /// The person, with no agent marker in the environment.
     Person,
-    /// An agent's command, answering cyber's ask.
     Agent,
-    /// `auto_keep`.
     Auto,
 }
 
-/// Where a rule applies.
-///
-/// A scope from a newer cyber loads as [`Scope::Unknown`] with the raw value,
-/// is written back as it was, and its rule is not delivered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Scope {
-    /// How the person wants agents to work anywhere: delivered in every
-    /// session, inside the workspace or not.
     Machine,
-    /// About the workspace's code, notes or product.
     Workspace,
-    /// A scope from a newer cyber, as written.
     Unknown(String),
 }
 
 impl Scope {
-    /// The value as written to a record.
     pub fn as_str(&self) -> &str {
         match self {
             Scope::Machine => "machine",
@@ -357,30 +303,22 @@ impl<'de> Deserialize<'de> for Scope {
     }
 }
 
-/// A lesson's place among the person's rules (`docs/designs/remember.md`):
-/// optional fields, flat in the record, absent before 0.8.0.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Links {
-    /// Its group in `groups.json`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<Ulid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<Scope>,
-    /// For a rule read from an agent memory: the source's id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
-    /// The lessons whose rules this one replaces.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub supersedes: Vec<Ulid>,
-    /// The lesson that replaced this one; set with status `dismissed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub superseded_by: Option<Ulid>,
-    /// How many times its group was drafted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drafts: Option<u32>,
 }
 
-/// `$CYBER_HOME/lessons/<id>.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lesson {
     pub id: Ulid,
@@ -404,10 +342,8 @@ pub struct Lesson {
     pub closed_sessions: Option<usize>,
     #[serde(default)]
     pub kept: Option<KeptBy>,
-    /// For a lesson from Ask: the question.
     #[serde(default)]
     pub ask: Option<String>,
-    /// Its directory in the shared Inbox (`L-<id>`), once shared.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -427,7 +363,6 @@ pub struct Lesson {
 }
 
 impl Lesson {
-    /// Saves the record atomically.
     pub fn save(&self, home: &Path) -> Result<()> {
         let dir = dir(home);
         fs::create_dir_all(&dir).map_err(|e| Error::io_at(&dir, e))?;
@@ -435,12 +370,10 @@ impl Lesson {
             &dir.join(format!("{}.json", self.id)),
             &records::encode_shared(self)?,
         )?;
-        // The rules cache is stale now; the next start rebuilds it.
         let _ = fs::remove_file(rules_cache::cache_path(home));
         Ok(())
     }
 
-    /// Reads one record, refusing a missing or different `protocol`.
     pub fn load(path: &Path) -> Result<Lesson> {
         #[cfg(test)]
         rules_cache::READS.with(|r| r.set((r.get().0 + 1, r.get().1)));
@@ -482,13 +415,10 @@ impl Lesson {
     }
 }
 
-/// `$CYBER_HOME/lessons/`.
 pub fn dir(home: &Path) -> PathBuf {
     home.join("lessons")
 }
 
-/// Every lesson record that loads, newest first. A missing directory is
-/// none; a record that does not load is left out.
 pub fn list(home: &Path) -> Result<Vec<Lesson>> {
     let mut out: Vec<Lesson> = json_files(&dir(home))?
         .iter()
@@ -498,7 +428,6 @@ pub fn list(home: &Path) -> Result<Vec<Lesson>> {
     Ok(out)
 }
 
-/// The lessons waiting in the Inbox, newest first.
 pub fn pending(home: &Path) -> Result<Vec<Lesson>> {
     Ok(list(home)?
         .into_iter()
@@ -506,7 +435,6 @@ pub fn pending(home: &Path) -> Result<Vec<Lesson>> {
         .collect())
 }
 
-/// One lesson by id.
 pub fn get(home: &Path, id: Ulid) -> Result<Lesson> {
     let path = dir(home).join(format!("{id}.json"));
     if !path.exists() {
@@ -515,7 +443,6 @@ pub fn get(home: &Path, id: Ulid) -> Result<Lesson> {
     Lesson::load(&path)
 }
 
-/// `$CYBER_HOME/lessons-state.json`: the last scan.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
     #[serde(default, with = "time::serde::rfc3339::option")]
@@ -527,17 +454,12 @@ pub struct State {
     pub confirmed: usize,
     pub model_calls: usize,
     pub error: Option<String>,
-    /// Clusters that matched a lesson in the shared Inbox: counted, not
-    /// drafted.
     #[serde(default)]
     pub shared_matched: usize,
-    /// Corrections placed into groups this run.
     #[serde(default)]
     pub placed: usize,
-    /// Match calls made (counted in `model_calls` too).
     #[serde(default)]
     pub match_calls: usize,
-    /// Corrections left for a later run: the call cap, or a model error.
     #[serde(default)]
     pub left: usize,
 }
@@ -547,7 +469,6 @@ impl State {
         home.join("lessons-state.json")
     }
 
-    /// The last scan's state; `None` before the first.
     pub fn load(home: &Path) -> Option<State> {
         fs::read(State::path(home))
             .ok()
@@ -559,23 +480,14 @@ impl State {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Keep and Dismiss
-
-/// What [`keep`] wrote.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Kept {
     pub lesson: Lesson,
     pub receipt: records::Receipt,
     pub proposal: records::Proposal,
-    /// What became of the rules it replaces, one line each.
     pub replaced: Vec<String>,
 }
 
-/// Keeps pending lesson `id`: one change against its target
-/// note as it is now, written through a proposal and a confirm receipt
-/// whose reviewer is `human`, with a snapshot, so that `cyber revert`
-/// undoes it. `title` and `text` replace the drafted title and rule (Edit).
 pub fn keep(
     cfg: &Config,
     ws: &Workspace,
@@ -588,11 +500,6 @@ pub fn keep(
     keep_lesson(cfg, ws, lesson, title, text, now)
 }
 
-/// [`keep`] on a lesson record in hand: a local one, or one made from a
-/// shared lesson's wording. Its bullet carries the lesson's marker, and
-/// keeping refuses when a note already holds the marker of its lesson or
-/// of one linked to it. On a shared lesson it also writes the person's
-/// decision.
 pub fn keep_lesson(
     cfg: &Config,
     ws: &Workspace,
@@ -604,7 +511,6 @@ pub fn keep_lesson(
     keep_lesson_by(cfg, ws, lesson, title, text, now, keeper())
 }
 
-/// [`keep_lesson`], kept by `by`.
 fn keep_lesson_by(
     cfg: &Config,
     ws: &Workspace,
@@ -744,7 +650,6 @@ fn keep_lesson_by(
         edited,
         by: Some(by),
     });
-    // A shared lesson: the person's decision travels with the repository.
     if team::inbox_dir(ws).join(&dir).is_dir() {
         if let Some(member) = cfg.member.as_deref() {
             team::decide(
@@ -777,53 +682,33 @@ fn keep_lesson_by(
     })
 }
 
-/// A kept rule as a session gets it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rule {
     pub id: Ulid,
     pub text: String,
-    /// A machine rule: every session gets it, inside the workspace or not.
     pub machine: bool,
-    /// How many sessions its corrections span.
     pub sessions: usize,
-    /// Its key terms, to match a prompt's.
     pub terms: Vec<String>,
     pub route: Option<Route>,
     pub applied_rule: Option<String>,
 }
 
-/// The kept rules in force, best first (most sessions, then newest kept).
-/// A replaced rule is left out, and so is a workspace rule whose bullet is
-/// no longer in its note (reverted or removed by hand) or, with no
-/// workspace, any workspace rule.
 pub fn kept_rules(home: &Path, ws: Option<&Workspace>) -> Vec<Rule> {
     RulesView::build(&list(home).unwrap_or_default()).rules(ws)
 }
 
-/// What keeping a rule did, wherever it went.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptRule {
     pub lesson: Lesson,
-    /// The note it was written into; `None` for a machine rule, which
-    /// lives in `$CYBER_HOME` only.
     pub note: Option<PathBuf>,
-    /// The receipt: a note change's, or the line in `lessons/kept.jsonl`.
     pub receipt: Ulid,
-    /// What became of the rules it replaces, one line each.
     pub replaced: Vec<String>,
 }
 
-/// `$CYBER_HOME/lessons/kept.jsonl`: one line per keep or undo of a rule
-/// that lives in `$CYBER_HOME` only.
 pub fn kept_log(home: &Path) -> PathBuf {
     dir(home).join("kept.jsonl")
 }
 
-/// Keeps pending lesson `id` where it belongs: a machine rule (a memory
-/// lesson, or one the drafter scoped `machine`) in `$CYBER_HOME` only,
-/// never in a note; any other into its target note, as [`keep`] does.
-/// `into_note` writes a machine rule with a target note into that note
-/// instead, as a workspace rule.
 pub fn keep_rule(
     cfg: &Config,
     ws: Option<&Workspace>,
@@ -836,7 +721,6 @@ pub fn keep_rule(
     keep_rule_by(cfg, ws, id, title, text, into_note, now, keeper())
 }
 
-/// [`keep_rule`], kept by `by`.
 #[allow(clippy::too_many_arguments)]
 fn keep_rule_by(
     cfg: &Config,
@@ -909,9 +793,6 @@ fn keep_rule_by(
     })
 }
 
-/// Takes back kept rule `id`: a rule in a note through the revert of its
-/// receipt (as `cyber revert` does), a machine rule by a line in
-/// [`kept_log`]. Either way the lesson is dismissed. Returns one line.
 pub fn undo(cfg: &Config, ws: Option<&Workspace>, id: Ulid, now: OffsetDateTime) -> Result<String> {
     let mut lesson = get(&cfg.home, id)?;
     let Some(kept) = lesson
@@ -923,8 +804,6 @@ pub fn undo(cfg: &Config, ws: Option<&Workspace>, id: Ulid, now: OffsetDateTime)
     };
     let in_note = lesson.target.is_some() && lesson.links.scope != Some(Scope::Machine);
     let line = if in_note {
-        // The bullet goes out through its own proposal and receipt, so a
-        // later change to the same note does not stand in the way.
         let ws = ws.ok_or(Error::NoWorkspace)?;
         let note = lesson
             .target
@@ -1004,13 +883,9 @@ fn take_back_guard_rule(
     })
 }
 
-/// Rules offered per ask, at most.
 pub const ASK_MAX: usize = 3;
-/// A rule is offered in an ask at most once per this many hours.
 pub const ASK_EVERY_HOURS: i64 = 24;
 
-/// `$CYBER_HOME/lessons-asked.json`: when each pending rule was last
-/// offered in an ask, by id.
 pub fn asked_path(home: &Path) -> PathBuf {
     home.join("lessons-asked.json")
 }
@@ -1028,25 +903,15 @@ fn asked_at(asked: &BTreeMap<String, String>, id: Ulid) -> Option<OffsetDateTime
         .and_then(|t| OffsetDateTime::parse(t, &time::format_description::well_known::Rfc3339).ok())
 }
 
-/// Whether rule `id` was offered in an ask in the last
-/// [`ASK_EVERY_HOURS`] hours: the only rules an agent may keep or dismiss
-/// for the person.
 pub fn was_asked(home: &Path, id: Ulid, now: OffsetDateTime) -> bool {
     asked_at(&load_asked(home), id)
         .is_some_and(|t| now - t <= time::Duration::hours(ASK_EVERY_HOURS))
 }
 
-/// The ask for a start block: up to [`ASK_MAX`] pending rules drafted from
-/// the person's corrections and not offered in the last
-/// [`ASK_EVERY_HOURS`] hours, with how to record each answer; `None` when
-/// there is none, with the ids it offers ([`mark_asked`] records them once
-/// shown). Memory lessons and rules that replace a team rule are never in
-/// it.
 pub fn ask(home: &Path, now: OffsetDateTime) -> Option<(String, Vec<Ulid>)> {
     RulesView::build(&list(home).ok()?).ask(home, now)
 }
 
-/// Records that rules `ids` were offered in an ask now.
 pub fn mark_asked(home: &Path, ids: &[Ulid], now: OffsetDateTime) {
     let mut asked = load_asked(home);
     let stamp = now
@@ -1060,12 +925,8 @@ pub fn mark_asked(home: &Path, ids: &[Ulid], now: OffsetDateTime) {
     }
 }
 
-/// The rules `auto_keep` keeps after a scan: pending, drafted from
-/// corrections in 3 or more sessions, replacing nothing.
 pub const AUTO_KEEP_SESSIONS: usize = 3;
 
-/// Keeps every pending rule that qualifies for `auto_keep`, as
-/// [`Keeper::Auto`]; one line for each, for the report.
 pub fn auto_keep(cfg: &Config, ws: &Workspace, now: OffsetDateTime) -> Vec<String> {
     let mut out = Vec::new();
     let Ok(all) = list(&cfg.home) else {
@@ -1090,7 +951,6 @@ pub fn auto_keep(cfg: &Config, ws: &Workspace, now: OffsetDateTime) -> Vec<Strin
     out
 }
 
-/// Appends one line to [`kept_log`].
 fn log_kept(
     home: &Path,
     receipt: Ulid,
@@ -1119,7 +979,6 @@ fn log_kept(
     Ok(())
 }
 
-/// [`supersede`] with no workspace: the record only.
 fn supersede_record(cfg: &Config, old: Ulid, by: Ulid, now: OffsetDateTime) -> Result<String> {
     let mut lesson = get(&cfg.home, old)?;
     let line = format!("replaced: {}", lesson.title);
@@ -1131,11 +990,6 @@ fn supersede_record(cfg: &Config, old: Ulid, by: Ulid, now: OffsetDateTime) -> R
     Ok(line)
 }
 
-/// Closes lesson `old`, which kept lesson `by` replaces: status
-/// `dismissed` with `superseded_by`, and, when it was kept into a note, its
-/// bullet removed through a proposal and a confirm receipt whose reviewer
-/// is `human`, so `cyber revert` restores it. A shared rule's bullet is
-/// left for the team. Returns one line saying what happened.
 pub fn supersede(
     cfg: &Config,
     ws: &Workspace,
@@ -1211,8 +1065,6 @@ pub fn supersede(
     Ok(line)
 }
 
-/// Removes `bullet` (one whole line) from `note` through a proposal and a
-/// human confirm receipt.
 fn remove_line(
     ws: &Workspace,
     note: &Path,
@@ -1284,8 +1136,6 @@ pub fn retire_sources_hint(count: usize) -> String {
     )
 }
 
-/// Dismisses pending lesson `id`: it reopens only after
-/// [`REOPEN_AFTER`] more sessions.
 pub fn dismiss(cfg: &Config, id: Ulid, now: OffsetDateTime) -> Result<Lesson> {
     let mut lesson = get(&cfg.home, id)?;
     if lesson.status != Status::Pending {
@@ -1300,24 +1150,17 @@ pub fn dismiss(cfg: &Config, id: Ulid, now: OffsetDateTime) -> Result<Lesson> {
     Ok(lesson)
 }
 
-/// [`bullet`] with the lesson's marker at the end, which Obsidian and
-/// GitHub hide: `<!-- cyber:lesson L-… -->`.
 pub fn bullet_marked(title: &str, rule: &str, date: time::Date, dir: &str) -> String {
     let line = bullet(title, rule, date);
     format!("{} {}\n", line.trim_end(), team::marker(dir))
 }
 
-/// The line a kept rule adds to a note.
 pub fn bullet(title: &str, rule: &str, date: time::Date) -> String {
     let title = title.trim().trim_end_matches(['.', ':', ';']);
     let rule = rule.split_whitespace().collect::<Vec<_>>().join(" ");
     format!("- **{title}.** {rule} *(lesson kept {date})*\n")
 }
 
-/// The change that puts `bullet` into `text`: after the
-/// last non-blank line of `section` when it is not the note's last
-/// section, as a replacement whose `old` is that line (with lines above
-/// it until it occurs once, at most 5); else an append.
 pub fn insertion(
     text: &str,
     section: Option<&str>,
@@ -1392,24 +1235,15 @@ fn last_line_is_bullet(text: &str) -> bool {
         .is_some_and(|l| l.trim_start().starts_with("- "))
 }
 
-/// A candidate note for a lesson: its path relative to the workspace, its
-/// title and headings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Candidate {
     pub path: PathBuf,
     pub title: String,
     pub headings: Vec<String>,
-    /// The entry note or a required note: where the workspace keeps the
-    /// rules every agent reads.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub agent_rules: bool,
 }
 
-/// The notes the context compiler's relevance score ranks highest for
-/// `terms` (a term found in a note's title or a heading scores one), at
-/// most `n`, then the entry note and the required notes (marked
-/// `agent_rules`) when not among them. The session log and notes of type
-/// `log` are never a target.
 pub fn candidate_notes(
     ws: &Workspace,
     notes: &Notes,
@@ -1445,8 +1279,6 @@ pub fn candidate_notes(
         .take(n)
         .map(|(_, _, path, note)| (path, note))
         .collect();
-    // Rules usually live in the entry note and the required notes: offer
-    // them too.
     let rules: Vec<PathBuf> = std::iter::once(&ws.entry_note)
         .chain(&ws.required_notes)
         .filter_map(|w| {
@@ -1489,8 +1321,6 @@ pub fn candidate_notes(
         .collect()
 }
 
-/// A new note's path for `title`: `<notes_dir>/<title>.md`, the title's
-/// characters that are not letters, digits, spaces or `-` dropped.
 pub fn new_note_path(ws: &Workspace, title: &str) -> PathBuf {
     let clean: String = title
         .chars()
@@ -1512,21 +1342,13 @@ pub fn new_note_path(ws: &Workspace, title: &str) -> PathBuf {
     notes::normalise(&path)
 }
 
-// ---------------------------------------------------------------------------
-// The scan
-
-/// What [`scan`] did.
 #[derive(Debug, Clone, Default)]
 pub struct Scanned {
     pub state: State,
-    /// Lines for a report: drafts dropped, model errors.
     pub notes: Vec<String>,
-    /// Lessons that reached the Inbox this run.
     pub confirmed: Vec<Lesson>,
 }
 
-/// How many days the next scan `cyber dream` runs reads: 21 when no scan
-/// has run yet (no `lessons-state.json`), else 7.
 pub fn first_scan_days(home: &Path) -> u32 {
     if home.join("lessons-state.json").exists() {
         7
@@ -1535,8 +1357,6 @@ pub fn first_scan_days(home: &Path) -> u32 {
     }
 }
 
-/// Who is keeping a rule now: an agent when the environment carries an
-/// agent's marker (`accept::AGENT_MARKERS`), else the person.
 pub fn keeper() -> Keeper {
     if crate::accept::agent_marker(|k| std::env::var(k).ok()).is_some() {
         Keeper::Agent
@@ -1545,38 +1365,20 @@ pub fn keeper() -> Keeper {
     }
 }
 
-/// How [`scan_with`] runs.
 #[derive(Debug, Clone)]
 pub struct ScanOptions {
-    /// Days of failures to read (1 to 30); corrections are read for
-    /// [`CORRECTION_DAYS`], or all of them in a backfill.
     pub days: u32,
-    /// Draft and review, but write no record, group or state.
     pub dry_run: bool,
-    /// Place every unplaced correction in the index.
     pub backfill: bool,
-    /// Match calls the run may make.
     pub max_calls: usize,
-    /// Where agent memories are looked for; only sources the person turned
-    /// on are read.
     pub places: crate::hooks::AgentDirs,
 }
 
-/// The days of corrections a scan places, when it is not a backfill.
 pub const CORRECTION_DAYS: i64 = 30;
-/// The most drafts a group gets when the drafter or the reviewer keeps
-/// closing it.
 pub const MAX_DRAFTS: u32 = 3;
-/// A dismissed rule comes back only after this many new sessions…
 pub const DISMISSED_SESSIONS: usize = 2;
-/// …and this many days.
 pub const DISMISSED_DAYS: i64 = 14;
 
-/// Runs the lessons pass: the person's corrections of the last
-/// [`CORRECTION_DAYS`] days are placed into groups, failures of the last
-/// `days` days are clustered, and groups and failures that call for a rule
-/// are drafted and reviewed. With `dry_run` it drafts and reviews but
-/// writes no record, group or state.
 pub fn scan(cfg: &Config, ws: &Workspace, days: u32, dry_run: bool) -> Result<Scanned> {
     scan_with(
         cfg,
@@ -1591,11 +1393,6 @@ pub fn scan(cfg: &Config, ws: &Workspace, days: u32, dry_run: bool) -> Result<Sc
     )
 }
 
-/// Whether group `g`, whose lesson is `l`, is drafted (again) now: a group
-/// with corrections in two sessions and no lesson; a declined or rejected
-/// one that recurred in a new session, up to [`MAX_DRAFTS`] drafts; a
-/// dismissed one after [`DISMISSED_SESSIONS`] new sessions and
-/// [`DISMISSED_DAYS`] days. A replaced rule never comes back.
 pub fn wants_draft(g: &groups::Group, l: Option<&Lesson>, now: OffsetDateTime) -> bool {
     if g.sessions().len() < 2 {
         return false;
@@ -1617,7 +1414,6 @@ pub fn wants_draft(g: &groups::Group, l: Option<&Lesson>, now: OffsetDateTime) -
             .len()
     };
     match &l.status {
-        // A status from a newer cyber is not this one's to reopen.
         Status::Pending | Status::Kept | Status::Retired | Status::Unknown(_) => false,
         Status::Declined | Status::Rejected => {
             l.links.drafts.unwrap_or(1) < MAX_DRAFTS && since(l.updated) >= 1
@@ -1630,8 +1426,6 @@ pub fn wants_draft(g: &groups::Group, l: Option<&Lesson>, now: OffsetDateTime) -
     }
 }
 
-/// [`scan`] with every option: `cyber lessons backfill` runs it with
-/// `backfill` and its own call cap.
 pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Scanned> {
     let now = OffsetDateTime::now_utc();
     let offset = crate::usage::local_offset_at(now);
@@ -1640,8 +1434,6 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
     let days = opts.days;
     let dry_run = opts.dry_run;
     let since = now - time::Duration::days(i64::from(days.clamp(1, 30)));
-    // Corrections are scanned once, below, over their own window; the `days`
-    // window only needs the repeated failures and the session count.
     let sessions = detect::session_count(&rollup, since)?;
     let failures = detect::failures(&index, &rollup, since, offset)?;
     let notes = Notes::scan(&ws.notes_root())?;
@@ -1656,7 +1448,6 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
         ..Scanned::default()
     };
 
-    // The person's corrections, placed into groups by meaning.
     let corrections_since = if opts.backfill {
         OffsetDateTime::UNIX_EPOCH
     } else {
@@ -1677,7 +1468,6 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
         &titles,
         now,
     );
-    // Rules from the agent memories the person turned on.
     let mut lines = Vec::new();
     for source in memory::discover(&opts.places) {
         if memory::state(cfg, &source.id) == memory::State::On {
@@ -1707,8 +1497,6 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
     if store.covered_from.is_none_or(|c| c > corrections_since) && placed.left == 0 {
         store.covered_from = Some(corrections_since);
     }
-    // Lessons drafted before groups existed find their group by key and
-    // terms, once.
     for g in store.groups.iter_mut().filter(|g| g.lesson.is_none()) {
         let Some(cluster) = g.cluster(offset) else {
             continue;
@@ -1735,8 +1523,6 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
     out.state.candidates = clusters.len() + failures.len();
     clusters.extend(failures.into_iter().map(|c| (None, c)));
 
-    // The shared Inbox, when it is in force: a correction the team already
-    // has is counted, not drafted.
     let team_on = team::enabled(ws);
     let shared = if team_on { team::read(ws) } else { Vec::new() };
     let team_groups = team::groups(&shared);
@@ -1747,9 +1533,7 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
     let writes_shared =
         team_on && !dry_run && member.is_some() && team::Share::of(cfg) == team::Share::Rules;
 
-    // A group a newer group reverses is outdated: it is not drafted.
     let outdated_groups: BTreeSet<Ulid> = store.groups.iter().filter_map(|g| g.reverses).collect();
-    // Clusters that match a record update it; the rest are drafted.
     let mut to_draft: Vec<(Option<Ulid>, detect::Cluster)> = Vec::new();
     for (gid, cluster) in clusters {
         let team_has = team_on && cluster.kind == Kind::Correction && {
@@ -1773,9 +1557,6 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
                         out.state.shared_matched += 1;
                         if writes_shared {
                             let mine = records.iter().find(|l| record_of(l, gid, &cluster));
-                            // Counts go to the person's own lesson's
-                            // directory when they shared one, else to the
-                            // group's first.
                             let dir = mine
                                 .and_then(|l| l.shared.clone())
                                 .filter(|d| group.iter().any(|&i| shared[i].dir == *d))
@@ -1937,8 +1718,6 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
     Ok(out)
 }
 
-/// The rule group `g` reverses: its lesson's id and rule, or, with no
-/// lesson yet, the reversed group's newest quote.
 fn reversed(
     store: &groups::Store,
     records: &[Lesson],
@@ -1955,10 +1734,6 @@ fn reversed(
     })
 }
 
-/// What `cyber lessons backfill` would do: the corrections in the whole
-/// index not placed yet, how many the pre-filter places, and the model
-/// calls the rest and the drafts after them would need. No model call, no
-/// write.
 pub fn backfill_estimate(cfg: &Config) -> Result<groups::Estimate> {
     let now = OffsetDateTime::now_utc();
     let index = Index::open(&cfg.home, false)?;
@@ -2115,8 +1890,6 @@ pub fn scan_routes(cfg: &Config, ws: &Workspace, max_calls: usize) -> Result<Rou
     Ok(run)
 }
 
-/// Whether record `l` is the lesson of the cluster from group `gid` (by
-/// its link), or of a failure cluster (by key).
 fn record_of(l: &Lesson, gid: Option<Ulid>, cluster: &detect::Cluster) -> bool {
     match gid {
         Some(g) => l.links.group == Some(g),
@@ -2124,10 +1897,6 @@ fn record_of(l: &Lesson, gid: Option<Ulid>, cluster: &detect::Cluster) -> bool {
     }
 }
 
-/// After a scan with the shared Inbox in force: each confirmed correction
-/// whose evidence all ran in the workspace is shared, when the person said
-/// `share_lessons = "rules"`, or named as shareable when they have not;
-/// lessons already shared get fresh counts.
 fn share_after_scan(
     cfg: &Config,
     ws: &Workspace,
@@ -2166,9 +1935,6 @@ fn share_after_scan(
     Ok(())
 }
 
-/// The local lessons that can be shared: corrections, waiting or kept,
-/// not shared yet, whose every evidence session ran in the workspace or
-/// one of its worktrees.
 pub fn shareable(cfg: &Config, ws: &Workspace) -> Result<Vec<Lesson>> {
     let index = Index::open(&cfg.home, false)?;
     let origins = crate::session_meta::origins(&index)?;
@@ -2185,10 +1951,6 @@ pub fn shareable(cfg: &Config, ws: &Workspace) -> Result<Vec<Lesson>> {
         .collect())
 }
 
-/// Whether a correction lesson may go to the shared Inbox: not a machine
-/// rule, no memory line in its group, and every correction of its group
-/// (not only the evidence the lesson keeps) run in the workspace or one of
-/// its worktrees.
 fn may_share(
     lesson: &Lesson,
     store: &groups::Store,
@@ -2218,9 +1980,6 @@ fn may_share(
         })
 }
 
-/// Shares `lessons` as `member` (`cyber lessons share`, after the person
-/// said yes): each gets its directory, wording and counts; a kept one also
-/// the person's keep decision. Returns the directories.
 pub fn share_lessons(
     cfg: &Config,
     ws: &Workspace,
@@ -2255,10 +2014,6 @@ pub fn share_lessons(
     Ok(dirs)
 }
 
-/// The person's consent, given: writes `member` and
-/// `share_lessons = "rules"` to `config.toml`, then shares `lessons`
-/// ([`share_lessons`]). `cyber lessons share` calls it after its terminal
-/// question, which shows [`team::consent`] first. Returns the directories written.
 pub fn share_with_consent(
     cfg: &mut Config,
     ws: &Workspace,
@@ -2281,8 +2036,6 @@ pub fn share_with_consent(
     share_lessons(cfg, ws, member, lessons, now)
 }
 
-/// The local record for shared lesson `dir`, or one made from the
-/// wording a person sees first, waiting to be kept.
 fn record_for_shared(cfg: &Config, ws: &Workspace, dir: &str) -> Result<Lesson> {
     let id: Ulid = dir
         .strip_prefix("L-")
@@ -2350,8 +2103,6 @@ fn record_for_shared(cfg: &Config, ws: &Workspace, dir: &str) -> Result<Lesson> 
     })
 }
 
-/// Keeps shared lesson `dir` (`cyber lessons keep L-…`): its note change as
-/// any keep, and the person's decision in the shared Inbox.
 pub fn keep_shared(
     cfg: &Config,
     ws: &Workspace,
@@ -2369,9 +2120,6 @@ pub fn keep_shared(
     keep_lesson(cfg, ws, lesson, title, text, now)
 }
 
-/// Dismisses shared lesson `dir` as the person: `reason` is `wrong`,
-/// `not-for-us` or `duplicate` (then `of` names the lesson it repeats,
-/// and the two are linked). A dismissal never edits a note.
 pub fn dismiss_shared(
     cfg: &Config,
     ws: &Workspace,
@@ -2432,8 +2180,6 @@ pub fn dismiss_shared(
     Ok(())
 }
 
-/// One marker `cyber lessons markers` adds: a kept bullet, before and
-/// after.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarkerPlan {
     pub lesson: Ulid,
@@ -2442,8 +2188,6 @@ pub struct MarkerPlan {
     pub new: String,
 }
 
-/// Finds each kept local lesson's bullet in its note (by the line keep
-/// inserted: its bold title and `*(lesson kept`) that has no marker yet.
 pub fn plan_markers(cfg: &Config, ws: &Workspace) -> Result<Vec<MarkerPlan>> {
     let mut out = Vec::new();
     for lesson in list(&cfg.home)? {
@@ -2486,8 +2230,6 @@ pub fn plan_markers(cfg: &Config, ws: &Workspace) -> Result<Vec<MarkerPlan>> {
     Ok(out)
 }
 
-/// Writes `plans` as human-reviewed changes with snapshots and receipts,
-/// so `cyber revert` removes a marker. Returns the receipts' ids.
 pub fn write_markers(
     ws: &Workspace,
     plans: &[MarkerPlan],
@@ -2537,7 +2279,6 @@ pub fn write_markers(
     Ok(receipts)
 }
 
-/// Whether record `l` is `cluster`'s lesson.
 fn matches(l: &Lesson, cluster: &detect::Cluster) -> bool {
     if l.kind != cluster.kind {
         return false;
@@ -2586,9 +2327,6 @@ fn new_record(cluster: &detect::Cluster, now: OffsetDateTime) -> Lesson {
     }
 }
 
-/// Adds `cluster`'s evidence and counts to `l`: evidence by (session,
-/// ordinal) without repeats, newest first, at most 6; counts never shrink,
-/// since the window moves on.
 fn merge(l: &mut Lesson, cluster: &detect::Cluster, now: OffsetDateTime) {
     for e in &cluster.evidence {
         if !l

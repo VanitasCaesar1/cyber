@@ -1,13 +1,3 @@
-//! Where a pack comes from: a directory on this machine or a git
-//! repository fetched over https, and the `git` runner both the fetch and
-//! the later items use.
-//!
-//! Git is an external program, never a library and never a checkout: cyber
-//! fetches one commit without files over 64 KiB into a bare repository in a
-//! temporary directory, cuts the remote off, and reads the pack's files
-//! with `ls-tree` and `cat-file`. No link is created on disk and no
-//! checkout filter runs.
-
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -26,86 +16,58 @@ use super::manifest::is_pack_name;
 use crate::error::{Error, Result};
 use crate::model::{clip, drain_capped};
 
-/// The filter that leaves out every blob of 65,537 bytes or more.
 const FILTER: &str = "blob:limit=65537";
 
-/// How long to wait for the output threads after git has exited.
 const DRAIN_GRACE: Duration = Duration::from_secs(5);
 
-/// The most `skipped` paths [`read_tree`] lists; the rest are counted.
 const MAX_SKIPPED: usize = 100;
 
-/// The most standard output a git call may print: an `ls-tree` of a huge
-/// tree is the largest answer cyber asks for.
 const MAX_STDOUT: usize = 8 * 1024 * 1024;
 
-/// The most standard error a git call may print.
 const MAX_STDERR: usize = 64 * 1024;
 
-/// The most the temporary repository may grow to during the fetch.
 const MAX_FETCH_BYTES: u64 = 16 * 1024 * 1024;
 
-/// How often the size of the temporary repository is read.
 const SIZE_POLL: Duration = Duration::from_millis(200);
 
-/// How often a running git process is looked at.
 const TICK: Duration = Duration::from_millis(50);
 
-/// A parsed `cyber add` argument.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
-    /// A directory on this machine, absolute and canonical.
     Path(PathBuf),
-    /// A directory of a git repository at an https URL.
     Git {
-        /// The repository URL.
         url: String,
-        /// The pack's directory in the repository; empty for the root.
         path: String,
-        /// A branch, tag or 40-character commit; `None` for the remote's
-        /// default branch.
         git_ref: Option<String>,
     },
-    /// A pack listed in a registry index, by exact name; the index comes
-    /// from `--registry`.
-    Registry { name: String },
+    Registry {
+        name: String,
+    },
 }
 
-/// A pack read from a source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fetched {
-    /// The pack's files.
     pub files: PackFiles,
-    /// The commit read, for a git source.
     pub commit: Option<String>,
-    /// Hidden entries and a root `origin.json`, skipped before any check.
     pub skipped: Vec<String>,
 }
 
-/// How git is run.
 #[derive(Debug, Clone)]
 pub struct GitOptions {
-    /// Also allow `file://` URLs. For tests only; the CLI passes `false`.
     pub allow_file: bool,
-    /// After this long a git process is killed.
     pub timeout: Duration,
 }
 
 impl GitOptions {
-    /// https only, 120 seconds: what the CLI, the registry tools and the
-    /// install code use.
     pub const HTTPS: GitOptions = GitOptions {
         allow_file: false,
         timeout: Duration::from_secs(120),
     };
 }
 
-/// What a git process printed and how it exited.
 #[derive(Debug, Clone)]
 pub struct GitOutput {
-    /// The exit status.
     pub status: i32,
-    /// Everything it wrote to standard output.
     pub stdout: Vec<u8>,
 }
 
@@ -118,16 +80,10 @@ static GIT_REF: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$").expect("the git ref pattern is valid")
 });
 
-/// An error whose text may hold a name or a line that came from outside:
-/// escaped, so it cannot move a terminal's cursor.
 fn pack_err(message: impl Into<String>) -> Error {
     Error::Pack(escape(&message.into()))
 }
 
-/// Reads a `cyber add` argument as a path, a git source or a registry name. A path starts
-/// with `/`, `./`, `../` or `~/` (expanded with `user_home`), is joined to
-/// `cwd` when relative, and is canonicalised. A git source is
-/// `https://<repository>[//<directory>][@<ref>]`.
 pub fn parse(arg: &str, cwd: &Path, user_home: Option<&Path>) -> Result<Source> {
     if arg.starts_with('/') || arg.starts_with("./") || arg.starts_with("../") {
         return parse_path(arg, PathBuf::from(arg), cwd);
@@ -188,12 +144,6 @@ fn parse_git(arg: &str) -> Result<Source> {
     })
 }
 
-/// The rules every git source obeys, whether it was typed, read from an
-/// `origin.json` or given with `--ref`: an https URL with no user name,
-/// query, fragment or percent sign and no `.` or `..` segment, a ref that is
-/// a branch, tag or commit name, and a directory that obeys the path rules.
-/// With `allow_file` (tests only) a `file://` URL passes. The error is the
-/// reason, without the source.
 pub fn check_git_source(
     url: &str,
     path: &str,
@@ -228,8 +178,6 @@ pub fn check_git_source(
     Ok(())
 }
 
-/// Reads the pack in a directory on this machine: [`files::read_dir`]
-/// with no commit.
 pub fn read_path(dir: &Path) -> Result<Fetched> {
     let (files, skipped) = files::read_dir(dir)?;
     Ok(Fetched {
@@ -239,11 +187,6 @@ pub fn read_path(dir: &Path) -> Result<Fetched> {
     })
 }
 
-/// Runs `git` with `args` (in `dir` when given) and returns any exit
-/// status. Every call carries the transport restrictions and environment of
-/// [`git_command`]; standard input is null unless
-/// `stdin` is given. A timeout kills git, and so does output past the caps
-/// (8 MiB of standard output, 64 KiB of standard error).
 pub fn run_git(
     dir: Option<&Path>,
     args: &[&str],
@@ -253,12 +196,9 @@ pub fn run_git(
     run(dir, args, stdin, options, &Limits::default()).map(|(output, _)| output)
 }
 
-/// What a git call may produce before it is killed.
 struct Limits {
     stdout: usize,
     stderr: usize,
-    /// A directory that may not grow past the given bytes, and the message
-    /// when it does.
     watch: Option<(PathBuf, u64, String)>,
 }
 
@@ -272,7 +212,6 @@ impl Default for Limits {
     }
 }
 
-/// The bytes of the files below `dir`, links not followed.
 fn dir_bytes(dir: &Path) -> u64 {
     WalkDir::new(dir)
         .follow_links(false)
@@ -284,15 +223,6 @@ fn dir_bytes(dir: &Path) -> u64 {
         .sum()
 }
 
-/// The command `git` with the transport restrictions, a clean environment
-/// and no hook, template or file-system monitor of the user's.
-///
-/// Every variable named `GIT_*` is removed first, so a cyber started from a
-/// git hook, `git rebase --exec` or `git submodule foreach` cannot be pointed
-/// at the caller's repository (`GIT_DIR`, `GIT_WORK_TREE`), at other
-/// programs (`GIT_EXEC_PATH`, `GIT_SSH_COMMAND`, `GIT_PROXY_COMMAND`) or at
-/// injected configuration (`GIT_CONFIG_*`); the user's own git configuration
-/// files, and with them the credential helpers, still apply.
 fn git_command(options: &GitOptions) -> Command {
     let mut command = Command::new("git");
     for (name, _) in std::env::vars_os() {
@@ -331,7 +261,6 @@ fn git_command(options: &GitOptions) -> Command {
     command
 }
 
-/// [`run_git`], also returning what git wrote to standard error.
 fn run(
     dir: Option<&Path>,
     args: &[&str],
@@ -402,7 +331,6 @@ fn run(
             )));
         }
     };
-    // Output past a cap that arrived before git exited is as much a failure.
     for (over, cap) in [(&stdout_over, limits.stdout), (&stderr_over, limits.stderr)] {
         if over.load(Ordering::SeqCst) {
             return Err(pack_err(format!(
@@ -419,9 +347,6 @@ fn run(
     Ok((output, stderr))
 }
 
-/// [`run_git`], with a non-zero exit status turned into
-/// `git <subcommand> failed: <last non-empty stderr line>`. The line is
-/// escaped: git echoes what a server or a file name told it.
 pub fn run_git_ok(
     dir: Option<&Path>,
     args: &[&str],
@@ -455,8 +380,6 @@ fn run_git_ok_limited(
     )))
 }
 
-/// Fetches `git_ref` (or the default branch) of `url` into a new bare
-/// repository in a temporary directory and reads `path` from it.
 pub fn fetch_git(
     url: &str,
     path: &str,
@@ -469,11 +392,6 @@ pub fn fetch_git(
     read_tree(&repo, &commit, path, options)
 }
 
-/// Steps 1 to 4 of the fetch: a bare repository at `repo`, one commit
-/// without files over 64 KiB, the remote removed, and the commit's id. The
-/// repository is made without a template (no hooks are copied in) and git is
-/// killed if the repository passes 16 MiB, which a server that ignores the
-/// size filter would cause.
 pub(crate) fn fetch_into(
     repo: &Path,
     url: &str,
@@ -483,7 +401,6 @@ pub(crate) fn fetch_into(
     fetch_into_limited(repo, url, git_ref, options, MAX_FETCH_BYTES)
 }
 
-/// [`fetch_into`] with the repository's size limit as a parameter.
 fn fetch_into_limited(
     repo: &Path,
     url: &str,
@@ -538,7 +455,6 @@ fn fetch_into_limited(
     Ok(String::from_utf8_lossy(&out).trim().to_owned())
 }
 
-/// `16 MiB` for a whole number of mebibytes, else `<n> bytes`.
 fn size_text(bytes: u64) -> String {
     if bytes > 0 && bytes.is_multiple_of(1024 * 1024) {
         format!("{} MiB", bytes / (1024 * 1024))
@@ -547,19 +463,11 @@ fn size_text(bytes: u64) -> String {
     }
 }
 
-/// One `ls-tree` entry that passed rules 1 to 3.
 struct Entry {
     path: String,
     oid: String,
 }
 
-/// Steps 5 to 7 on a repository that already holds `commit`: the files of
-/// the directory `path` ("" for the root). Hidden entries and a root
-/// `origin.json` are skipped; every other entry is checked in turn against
-/// the path rules, the mode, the size and then read.
-///
-/// A component that is exactly `.` or `..` is not a hidden entry: the path
-/// rules refuse it. Paths that differ only in case are refused.
 pub fn read_tree(repo: &Path, commit: &str, path: &str, options: &GitOptions) -> Result<Fetched> {
     if commit.starts_with('-') {
         return Err(pack_err("a commit may not start with -"));
@@ -589,7 +497,6 @@ pub fn read_tree(repo: &Path, commit: &str, path: &str, options: &GitOptions) ->
         )));
     }
 
-    // Rules 1 to 3, in entry order, up to the first entry that fails.
     let mut skipped = Vec::new();
     let mut more = 0usize;
     let mut candidates: Vec<Entry> = Vec::new();
@@ -648,8 +555,6 @@ pub fn read_tree(repo: &Path, commit: &str, path: &str, options: &GitOptions) ->
             path: name.to_owned(),
             oid: oid.to_owned(),
         });
-        // One past the limit is enough to refuse the pack: no need to read
-        // the rest of a huge listing.
         if candidates.len() > MAX_FILES {
             break;
         }
@@ -658,8 +563,6 @@ pub fn read_tree(repo: &Path, commit: &str, path: &str, options: &GitOptions) ->
         skipped.push(format!("… and {more} more"));
     }
 
-    // Rule 4: sizes, in one call; an earlier entry's size outranks a later
-    // entry's failure.
     let mut sizes = Vec::new();
     if !candidates.is_empty() {
         let input: String = candidates.iter().map(|e| format!("{}\n", e.oid)).collect();
@@ -709,7 +612,6 @@ pub fn read_tree(repo: &Path, commit: &str, path: &str, options: &GitOptions) ->
         return Err(error);
     }
 
-    // Paths that differ only in case would collide on some disks.
     let mut names = PackFiles::default();
     for entry in &candidates {
         names.insert(entry.path.clone(), Vec::new());
@@ -721,7 +623,6 @@ pub fn read_tree(repo: &Path, commit: &str, path: &str, options: &GitOptions) ->
         return Err(pack_err(collision));
     }
 
-    // Rule 5: the content.
     let mut pack = PackFiles::default();
     for entry in candidates {
         let bytes = run_git_ok(Some(repo), &["cat-file", "blob", &entry.oid], None, options)?;
@@ -755,7 +656,6 @@ mod tests {
         }
     }
 
-    /// Runs git in `dir` with a fixed identity and no user configuration.
     fn git(dir: &Path, args: &[&str]) -> String {
         git_in(dir, args, None)
     }
@@ -796,7 +696,6 @@ mod tests {
         String::from_utf8_lossy(&out.stdout).trim().to_owned()
     }
 
-    /// A repository on branch `main` that others may fetch from, filtered.
     fn new_repo() -> tempfile::TempDir {
         let dir = tempfile::tempdir().expect("tempdir");
         git(dir.path(), &["init", "--quiet", "-b", "main"]);
@@ -828,7 +727,6 @@ mod tests {
         git_in(dir, &["hash-object", "-w", "--stdin"], Some(text))
     }
 
-    /// `git mktree --missing` over `(mode, type, oid, name)` entries.
     fn tree(dir: &Path, entries: &[(&str, &str, &str, &str)]) -> String {
         let input: String = entries
             .iter()
@@ -837,7 +735,6 @@ mod tests {
         git_in(dir, &["mktree", "--missing"], Some(&input))
     }
 
-    /// Commits `tree` as the only commit of `main`.
     fn commit_tree(dir: &Path, tree: &str) -> String {
         let commit = git(dir, &["commit-tree", tree, "-m", "x"]);
         git(dir, &["update-ref", "refs/heads/main", &commit]);
@@ -938,7 +835,6 @@ mod tests {
             "pack.toml: over the 65536-byte limit (the fetch left it out)"
         );
 
-        // Read straight from a repository that holds the blob, the size is known.
         let err = read_tree(repo.path(), &commit, "big", &options()).expect_err("refused");
         assert_eq!(
             err.to_string(),
@@ -1183,8 +1079,6 @@ mod tests {
 
     #[test]
     fn git_runs_with_a_clean_environment_and_leaves_the_callers_repository_alone() {
-        // The caller's GIT_* variables are set only in a process of its own,
-        // which fetches; this one makes the repositories and checks them.
         const TEST: &str = "packs::source::tests::git_runs_with_a_clean_environment_and_leaves_the_callers_repository_alone";
         if crate::util::rerun::is_child(TEST) {
             let source = PathBuf::from(std::env::var_os("CYBER_TEST_SOURCE").unwrap());
@@ -1200,7 +1094,6 @@ mod tests {
         write(source.path(), "pack.toml", b"x");
         commit_all(source.path(), "pack");
 
-        // The caller's repository, as a git hook would leave it in GIT_DIR.
         let theirs = new_repo();
         write(theirs.path(), "mine.txt", b"mine");
         commit_all(theirs.path(), "mine");
@@ -1232,8 +1125,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_temporary_repository_is_made_without_the_users_templates_and_hooks() {
-        // The person's HOME is set only in a process of its own, which
-        // fetches; this one makes the templates and the source.
         const TEST: &str = "packs::source::tests::the_temporary_repository_is_made_without_the_users_templates_and_hooks";
         if crate::util::rerun::is_child(TEST) {
             let source = PathBuf::from(std::env::var_os("CYBER_TEST_SOURCE").unwrap());
@@ -1412,7 +1303,6 @@ mod tests {
         assert!(!err.contains('\u{1b}') && !err.contains('\u{7}'), "{err:?}");
         assert!(err.contains("\\u{1b}]0;pwned\\u{7}"), "{err}");
 
-        // The last line git printed to standard error is escaped too.
         let dir = tempfile::tempdir().expect("tempdir");
         let err = run_git_ok(
             Some(dir.path()),
@@ -1447,7 +1337,6 @@ mod tests {
                 "{bad:?}"
             );
         }
-        // A file URL passes only for the tests' option.
         assert!(check_git_source("file:///tmp/x", "", None, true).is_ok());
         assert!(check_git_source("file:///tmp/x\n", "", None, true).is_err());
     }

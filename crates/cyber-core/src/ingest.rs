@@ -1,62 +1,3 @@
-//! Ingest: walks the transcript roots, redacts every turn, indexes it and
-//! derives session records.
-//!
-//! [`ingest`] takes `$CYBER_HOME/ingest.lock`; when another ingest holds it
-//! the result is [`IngestSummary::AlreadyRunning`] and nothing else is
-//! done. Then it lists, for each adapter and each of its roots, every
-//! regular file under the root that the adapter claims (a symlink is not
-//! followed), and takes them newest first (by modification time, then
-//! path), so that a first ingest of months of history has the recent days
-//! early. A file that holds many sessions (OpenCode's database) is listed
-//! as its sessions instead, each at a path of its own and dated by when it
-//! last changed ([`Adapter::sessions_in`]); a database that cannot be
-//! listed is recorded as a parse failure and counted as skipped. For each
-//! file:
-//!
-//! 1. Files under `$CYBER_HOME/model-runs/` are never read.
-//! 2. Unless `full`, a file whose size, modification time (nanoseconds) and
-//!    inode are those `file_stats` holds for its path, judged with the
-//!    same parser revisions, whose recorded hash is still the one the index
-//!    holds (or that is never indexed), is skipped without being read. A
-//!    file modified in the last two seconds is never remembered. Otherwise
-//!    the file is hashed (SHA-256, followed by `+<revision>` when the
-//!    adapter needs a newer parser for its bytes); a session in a database
-//!    takes its stamp as its hash, and the database is not read. Unless
-//!    `full`, a file whose hash is the one the index holds for its path is
-//!    skipped.
-//! 3. Otherwise the adapter parses it, every turn goes through
-//!    [`redact`] ([`Turn::from_raw`]),
-//!    [`Index::replace_session`] stores the session and
-//!    [`sessions::derive`] writes its record when it needs one.
-//!
-//! A file that cannot be read is skipped with a warning and counted as
-//! skipped. A file that cannot be parsed is skipped with a warning too, and
-//! counted as skipped, and the index records its hash and the error
-//! ([`Index::record_failure`]), so it is not parsed again until it changes
-//! or a `full` ingest tries every file; the rows the index already has for
-//! it stay. One bad file does not stop an ingest of gigabytes. A failed
-//! `derive` is a warning as well. An index error ends the ingest.
-//!
-//! `full` first checks that it loses nothing and has the disk it needs
-//! ([`crate::full_guard`]): it refuses, changing nothing, when the index
-//! holds parsed sessions whose transcript no longer exists (agents delete
-//! old transcripts, and the index may hold the only copy), unless the person
-//! asked to drop them ([`ingest_full_dropping_missing`]), and when the free
-//! space beside the index is less than the index's size plus a tenth.
-//!
-//! With `full` the sessions are written into a new index that
-//! [`Index::rebuild`] swaps in at the end, and every file is parsed. (That
-//! index starts empty, so a file that fails to parse has no old rows in it.)
-//! Then [`crate::rollup::refresh`] brings the rollup up to date, a warning
-//! when it fails. Without `full` that happens only when the tick indexed or
-//! removed a file, an earlier refresh did not finish (`rollup.pending`), or
-//! the rollup is missing or in another format. It is also refreshed every
-//! [`ROLLUP_EVERY`] files that indexed something, so a reader can build a
-//! home from what is read so far. A tick whose last such refresh covered
-//! every file it indexed or failed, and removed nothing, does not refresh
-//! again at the end. The last step is `ingest-state.json`.
-//! [`ingest_with_progress`] reports each file as it goes ([`Progress`]).
-
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, OpenOptions, TryLockError};
@@ -74,88 +15,50 @@ use crate::redact::redact;
 use crate::sessions;
 use crate::util::{hex, sha256};
 
-/// Held while an ingest runs, in `$CYBER_HOME`.
 const LOCK_FILE: &str = "ingest.lock";
-/// The last ingest's time and counts, in `$CYBER_HOME`.
 const STATE_FILE: &str = "ingest-state.json";
-/// A file modified this recently is not trusted by the stat pre-check: a
-/// second write could leave the same modification time.
 const RECENT_NS: i64 = 2_000_000_000;
 
-/// The shape of what the stat pre-check remembers. Change it when the
-/// meaning of a `file_stats` row changes, so every file is read once more.
 const STAT_SCHEMA: &str = "stat-1";
 
-/// The stamp a file's stat was judged with: [`STAT_SCHEMA`] and the
-/// adapters' revision ids ([`adapters::PARSER_REVISIONS`]). It leaves out
-/// the cyber version on purpose. A file whose hash is unchanged was never
-/// parsed again by a new release (the hash skip), so a release need not
-/// read every file; and two builds of different versions on one home (a
-/// development build beside the installed one, or the app's CLI beside
-/// cargo's) would otherwise undo each other's rows on every tick.
 static PARSER: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| format!("{STAT_SCHEMA}/{}", adapters::PARSER_REVISIONS));
 
-/// The working directory of model runs, in `$CYBER_HOME`; never read.
 const MODEL_RUNS_DIR: &str = "model-runs";
-/// Files between two refreshes of the rollup during an ingest, counted
-/// only when files were indexed since the last refresh.
 pub const ROLLUP_EVERY: u64 = 250;
 
 #[cfg(test)]
 thread_local! {
-    /// How many rollup refreshes this thread's ticks have started.
     static REFRESHES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
-/// Set in `$CYBER_HOME` once an ingest has indexed a file, and cleared only
-/// when the end-of-run refresh of the rollup succeeds. While it is there,
-/// the next ingest refreshes the rollup even if it indexes nothing.
 const ROLLUP_PENDING: &str = "rollup.pending";
 
-/// Where an ingest is, after a file: what the reading screen shows.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Progress {
-    /// Files handled so far (indexed or skipped), and in all.
     pub files_done: u64,
     pub files_total: u64,
-    /// Their bytes so far, and in all.
     pub bytes_done: u64,
     pub bytes_total: u64,
-    /// Files indexed and skipped so far.
     pub indexed: u64,
     pub skipped: u64,
-    /// The file just handled, and its modification time.
     pub path: PathBuf,
     #[serde(default, with = "time::serde::rfc3339::option")]
     pub modified: Option<OffsetDateTime>,
-    /// Whether the rollup was refreshed after this file.
     pub rollup: bool,
 }
 
-/// What an ingest did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IngestSummary {
-    /// Another ingest holds the lock; nothing was done. The CLI prints
-    /// `ingest already running` and exits 0.
     AlreadyRunning,
     Done {
-        /// Files parsed and written to the index.
         indexed: u64,
-        /// Matching files not indexed: unchanged, or unreadable, or not
-        /// parseable.
         skipped: u64,
-        /// Session records written or updated.
         derived: u64,
-        /// Derived records removed because their session does not belong
-        /// to the workspace.
         removed: u64,
     },
 }
 
 impl fmt::Display for IngestSummary {
-    /// `ingest already running`, or
-    /// `indexed <n> files, skipped <m>, derived <k> sessions`, then, when
-    /// records were removed, a second line saying how many and why.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             IngestSummary::AlreadyRunning => f.write_str("ingest already running"),
@@ -182,18 +85,10 @@ impl fmt::Display for IngestSummary {
     }
 }
 
-/// Ingests the transcripts under `cfg.transcript_roots` with the real
-/// adapters; see [`ingest_with`]. Without a workspace (a history-only
-/// configuration) the index and the rollup are built and no session record
-/// is derived.
 pub fn ingest(cfg: &Config, ws: Option<&Workspace>, full: bool) -> Result<IngestSummary> {
     ingest_with(cfg, ws, full, &adapters::all())
 }
 
-/// A full ingest that a person asked to drop the indexed sessions whose
-/// transcripts no longer exist (`cyber ingest --full --drop-missing`),
-/// calling `on` after each file when it is given. [`ingest`] with `full`
-/// refuses in that case ([`Error::FullIngestRefused`]).
 pub fn ingest_full_dropping_missing(
     cfg: &Config,
     ws: Option<&Workspace>,
@@ -202,7 +97,6 @@ pub fn ingest_full_dropping_missing(
     run_with(cfg, ws, true, true, &adapters::all(), on)
 }
 
-/// [`ingest`], calling `on` after each file.
 pub fn ingest_with_progress(
     cfg: &Config,
     ws: Option<&Workspace>,
@@ -212,9 +106,6 @@ pub fn ingest_with_progress(
     run(cfg, ws, full, &adapters::all(), Some(on))
 }
 
-/// [`ingest`] with the adapters given, so a test can pass its own. `full`
-/// parses every file and builds the index anew; otherwise files whose hash
-/// the index already holds are skipped.
 pub fn ingest_with(
     cfg: &Config,
     ws: Option<&Workspace>,
@@ -256,16 +147,12 @@ fn run_with(
         Err(TryLockError::WouldBlock) => return Ok(IngestSummary::AlreadyRunning),
         Err(TryLockError::Error(err)) => return Err(Error::io_at(&lock_path, err)),
     }
-    // From here the lock is held until `lock` drops, at the end.
 
     let counts = if full {
         crate::full_guard::check(&cfg.home, drop_missing)?;
         Index::rebuild(&cfg.home, |index| {
             let counts = walk(cfg, ws, adapters, full, index, &HashMap::new(), on.take())?;
-            // Each session keeps the scope it was first given.
             index.keep_scopes_from(&cfg.home.join(crate::index::FILE_NAME))?;
-            // The early check saw only which transcripts exist. Count what
-            // the rebuild really lost before it is swapped in.
             if !drop_missing {
                 let lost = index.sessions_lost_from(&cfg.home.join(crate::index::FILE_NAME))?;
                 if lost > 0 {
@@ -278,8 +165,6 @@ fn run_with(
         let mut index = Index::open(&cfg.home, true)?;
         let known = index.file_hashes()?;
         let counts = walk(cfg, ws, adapters, full, &mut index, &known, on.take())?;
-        // A failure recorded for a file no adapter reads any more (such as
-        // a Workflow journal, before adapters left it out) is forgotten.
         for failed in index.failed_files()? {
             let path = Path::new(&failed.transcript_path);
             if !adapters.iter().any(|a| a.file_matches(path)) {
@@ -289,9 +174,6 @@ fn run_with(
         counts
     };
 
-    // A workspace whose records were written before records were limited to
-    // the workspace's own sessions is cleaned once (and again by a full
-    // ingest).
     let state_path = cfg.home.join(STATE_FILE);
     let previous = IngestState::load(&state_path).ok();
     let mut counts = counts;
@@ -306,14 +188,6 @@ fn run_with(
         }
     }
 
-    // The rollup is a cache: a failure to refresh it is a warning, and the
-    // next ingest tries again, because `rollup.pending` stays until a
-    // refresh finishes. A tick that indexed nothing leaves a rollup that is
-    // there, in this binary's format and in step with the index as it is.
-    // (That skips linking delegated tasks to child sessions as well: a link
-    // T3 Code records late waits for the next tick that indexes a file.)
-    // A refresh during the walk that already covered every indexed and
-    // failed file, with nothing removed during the tick, is not repeated.
     let pending = cfg.home.join(ROLLUP_PENDING);
     let covered = !full
         && counts.refreshed_at == Some((counts.indexed, counts.failed))
@@ -345,7 +219,6 @@ fn run_with(
             Err(err) => tracing::warn!("cannot refresh the rollup: {err}"),
         }
     }
-    // The usage cache likewise (`usage`): numbers only, for headroom.
     let now = OffsetDateTime::now_utc();
     let offset = crate::usage::local_offset_at(now);
     match crate::usage::refresh(cfg, now, offset) {
@@ -380,7 +253,6 @@ fn run_with(
     })
 }
 
-/// Removes the marker once the rollup is up to date.
 fn clear_rollup_pending(path: &Path) {
     if let Err(err) = fs::remove_file(path) {
         if err.kind() != std::io::ErrorKind::NotFound {
@@ -389,8 +261,6 @@ fn clear_rollup_pending(path: &Path) {
     }
 }
 
-/// Records that the rollup may be behind the index. A failure to write it
-/// is a warning: the rollup is a cache.
 fn mark_rollup_pending(path: &Path) {
     if path.exists() {
         return;
@@ -400,8 +270,6 @@ fn mark_rollup_pending(path: &Path) {
     }
 }
 
-/// Whether `<home>/rollup.sqlite` exists in this binary's format, so that
-/// an ingest that changed nothing can leave it alone.
 fn rollup_usable(home: &Path) -> bool {
     matches!(crate::rollup::Rollup::open(home), Ok(Some(_)))
 }
@@ -412,17 +280,10 @@ struct Counts {
     skipped: u64,
     derived: u64,
     removed: u64,
-    /// Files the index held that failed to parse this time: the rollup
-    /// leaves failed transcripts out, so it has to drop their sessions.
     failed: u64,
-    /// The `(indexed, failed)` counts at the walk's last refresh of the
-    /// rollup, if it made one.
     refreshed_at: Option<(u64, u64)>,
 }
 
-/// Removes every derived record in `ws` whose session the index holds and
-/// that does not belong to the workspace. A record
-/// whose session the index does not hold is kept. Returns how many went.
 fn sweep(ws: &Workspace, index: &Index, adapters: &[Box<dyn Adapter>]) -> Result<u64> {
     let scope = sessions::Scope::new(ws)?;
     let mut removed = 0;
@@ -449,10 +310,6 @@ fn sweep(ws: &Workspace, index: &Index, adapters: &[Box<dyn Adapter>]) -> Result
     Ok(removed)
 }
 
-/// Lists every file an adapter claims under its roots, then ingests each,
-/// newest first, into `index`. `known` maps the transcript paths the index
-/// holds to their hashes. Without `full`, the rollup is refreshed every
-/// [`ROLLUP_EVERY`] files, when files were indexed since the last refresh.
 fn walk(
     cfg: &Config,
     ws: Option<&Workspace>,
@@ -463,10 +320,8 @@ fn walk(
     mut on: Option<&mut dyn FnMut(&Progress)>,
 ) -> Result<Counts> {
     let model_runs = cfg.home.join(MODEL_RUNS_DIR);
-    // A file reached through two overlapping roots is ingested once.
     let mut seen: HashSet<PathBuf> = HashSet::new();
     let mut files: Vec<Found> = Vec::new();
-    // Databases whose sessions cannot be listed: skipped.
     let mut unreadable = 0;
     for (which, adapter) in adapters.iter().enumerate() {
         for root in adapter.roots(cfg) {
@@ -491,7 +346,6 @@ fn walk(
                 {
                     continue;
                 }
-                // A file that holds many sessions is one entry per session.
                 match adapter.sessions_in(path) {
                     Some(Ok(listed)) => {
                         index.forget_failure(&path.to_string_lossy())?;
@@ -554,14 +408,11 @@ fn walk(
     };
     let scope = ws.map(sessions::Scope::new).transpose()?;
     let stats = index.file_stats()?;
-    // Rows for files that are gone are dropped at the end.
     let present: HashSet<String> = files
         .iter()
         .filter(|f| f.stamp.is_none())
         .map(|f| f.path.to_string_lossy().into_owned())
         .collect();
-    // Only a path the disk reports as missing: a walk error or an unmounted
-    // root must not cost the next tick a read of every file under it.
     let gone: Vec<String> = stats
         .keys()
         .filter(|k| !present.contains(*k))
@@ -586,7 +437,6 @@ fn walk(
             ..Counts::default()
         },
     };
-    // How many files had been indexed at the last refresh of the rollup.
     let mut refreshed_at = 0;
     let pending = cfg.home.join(ROLLUP_PENDING);
     let mut marked = false;
@@ -609,7 +459,6 @@ fn walk(
         progress.modified = found.modified;
         progress.rollup = false;
         if !marked && (run.counts.indexed > 0 || run.counts.failed > 0) {
-            // From the first file on, a run that dies leaves the marker.
             mark_rollup_pending(&pending);
             marked = true;
         }
@@ -619,8 +468,6 @@ fn walk(
             && progress.files_done.is_multiple_of(ROLLUP_EVERY)
             && run.counts.indexed > refreshed_at
         {
-            // A cache: a failure here is a warning, as at the end. Only
-            // when files were indexed since the last refresh.
             #[cfg(test)]
             REFRESHES.with(|n| n.set(n.get() + 1));
             match crate::rollup::refresh(&cfg.home, ws, run.index) {
@@ -640,26 +487,18 @@ fn walk(
     Ok(run.counts)
 }
 
-/// How many remembered stats are saved at once.
 const STATS_BATCH: usize = 200;
 
-/// A file to ingest, found under one of an adapter's roots.
 struct Found {
     adapter: usize,
     root: PathBuf,
     path: PathBuf,
     bytes: u64,
     modified: Option<OffsetDateTime>,
-    /// For a session inside a file that holds many, its stamp, which
-    /// stands in for the hash of its bytes.
     stamp: Option<String>,
-    /// Size, modification time and inode, when the file is old enough to
-    /// trust them (`trusted_stat`).
     stat: Option<(u64, i64, u64)>,
 }
 
-/// The size, modification time (nanoseconds) and inode of a file, or
-/// `None` when it was modified in the last [`RECENT_NS`] or in the future.
 fn trusted_stat(meta: &fs::Metadata) -> Option<(u64, i64, u64)> {
     let mtime = meta.modified().ok()?;
     let ns = match mtime.duration_since(std::time::UNIX_EPOCH) {
@@ -682,29 +521,18 @@ fn trusted_stat(meta: &fs::Metadata) -> Option<(u64, i64, u64)> {
 
 struct Run<'a> {
     ws: Option<&'a Workspace>,
-    /// `$CYBER_HOME/model-runs` and `review-runs`: a session that ran in
-    /// either is one of cyber's own model calls, saved by a CLI that kept
-    /// it somewhere cyber reads, and is never indexed
-    /// (`docs/designs/runners.md`, Leaving no transcript).
     own_runs: [PathBuf; 2],
-    /// Which sessions belong to `ws`.
     scope: Option<&'a sessions::Scope>,
-    /// The account's home, where the repository search for a session's
-    /// scope stops.
     user_home: Option<&'a Path>,
     full: bool,
     known: &'a HashMap<String, String>,
-    /// What the last ticks remembered of each file (`Index::file_stats`).
     stats: &'a HashMap<String, FileStat>,
-    /// Stats to save: files judged since the last flush.
     pending: Vec<(String, FileStat)>,
     index: &'a mut Index,
     counts: Counts,
 }
 
 impl Run<'_> {
-    /// Saves the stats gathered so far and drops the rows of `gone`. A
-    /// cache: a failure is a warning, and the next tick reads the files.
     fn flush_stats(&mut self, gone: &[String]) {
         let pending = std::mem::take(&mut self.pending);
         if let Err(err) = self.index.save_file_stats(&pending, gone) {
@@ -712,7 +540,6 @@ impl Run<'_> {
         }
     }
 
-    /// Remembers `stat` for `path`, judged with `hash`.
     fn remember(&mut self, path: &Path, stat: Option<(u64, i64, u64)>, hash: &str, ignored: bool) {
         let Some((size, mtime_ns, inode)) = stat else {
             return;
@@ -731,9 +558,6 @@ impl Run<'_> {
         }
     }
 
-    /// Whether `stat` is what the last tick saw of `path` and its verdict
-    /// still stands: the index holds the hash it was judged with, or the
-    /// file is one that is never indexed.
     fn unchanged(&self, path: &Path, stat: Option<(u64, i64, u64)>) -> bool {
         let Some((size, mtime_ns, inode)) = stat else {
             return false;
@@ -749,8 +573,6 @@ impl Run<'_> {
             && (row.ignored || self.known.get(key.as_ref()) == Some(&row.hash))
     }
 
-    /// Ingests one transcript file, or one session of a file that holds
-    /// many (`stamp` is then its stamp), or skips it.
     fn file(
         &mut self,
         adapter: &dyn Adapter,
@@ -759,8 +581,6 @@ impl Run<'_> {
         stamp: Option<&str>,
         stat: Option<(u64, i64, u64)>,
     ) -> Result<()> {
-        // Size, modification time and inode as the last tick saw them: no
-        // need to read the file. `full` always reads.
         if !self.full && stamp.is_none() && self.unchanged(path, stat) {
             self.counts.skipped += 1;
             return Ok(());
@@ -774,9 +594,6 @@ impl Run<'_> {
             }),
         };
         let hash = match read {
-            // A file that needs a newer parser is stored under its hash and
-            // that revision, so an index that holds the plain hash reads it
-            // again once.
             Ok(hash) => hash,
             Err(err) => {
                 tracing::warn!(path = %path.display(), "skipping unreadable transcript: {err}");
@@ -798,8 +615,6 @@ impl Run<'_> {
         } = match adapter.parse(root, path) {
             Ok(parsed) => parsed,
             Err(err) => {
-                // A parser's message can quote the transcript: redact it
-                // before it goes anywhere.
                 let message = redact(&err.to_string());
                 tracing::warn!(
                     path = %path.display(),
@@ -835,8 +650,6 @@ impl Run<'_> {
         };
         self.index
             .replace_session_with(&source, &turns, &redactions)?;
-        // The session's scope, resolved now while its folder most likely
-        // still exists; a session that has a row keeps it.
         let stored = match &cwd {
             Some(cwd) => crate::scope::stored(cwd, self.user_home),
             None => crate::scope::StoredScope {
@@ -853,8 +666,6 @@ impl Run<'_> {
         let (Some(ws), Some(scope)) = (self.ws, self.scope) else {
             return Ok(());
         };
-        // Only a session that belongs gets a record in the workspace; one
-        // that does not loses a derived record it had.
         if !scope.belongs(self.index, &id, cwd.as_deref())? {
             if sessions::is_valid_id(&id) && sessions::remove_derived(ws, &id)? {
                 self.counts.removed += 1;
@@ -872,10 +683,6 @@ impl Run<'_> {
     }
 }
 
-/// A row per match redaction replaced, with the turn's role and, for a
-/// tool result, the call that produced it: the latest earlier call of the
-/// same tool that had no result yet, before the next words of the person
-/// or the assistant (the rollup's pairing).
 fn redaction_rows(
     turns: &[Turn],
     hits: &[Vec<crate::redact::Hit>],
@@ -933,19 +740,11 @@ mod tests {
     use std::rc::Rc;
     use time::format_description::well_known::Rfc3339;
 
-    /// A transcript format of the test's own. Line 1 is
-    /// `<id>\t<tool>\t<started>`, then one `<role>\t<ts>\t<tool_name>\t<text>`
-    /// line per turn; a `.fake` file is claimed, anything else is not. Its
-    /// errors quote the line they are about, as a JSON parser's can.
     struct Fake {
         roots: Vec<PathBuf>,
-        /// How many files `parse` has been called on.
         parses: Rc<Cell<usize>>,
-        /// While set, a file named `flaky.fake` does not parse.
         broken: Rc<Cell<bool>>,
-        /// While set, a file named `flaky.fake` is not claimed.
         ignored: Rc<Cell<bool>>,
-        /// The directory a transcript ran in when its header names none.
         ws: Option<PathBuf>,
     }
 
@@ -962,8 +761,6 @@ mod tests {
     }
 
     impl Adapter for Fake {
-        /// The header's fourth field, else the workspace: a test session
-        /// runs in the workspace unless it says otherwise.
         fn cwd(&self, _id: &str, path: &Path) -> Option<PathBuf> {
             let text = fs::read_to_string(path).ok()?;
             let header = text.lines().next()?;
@@ -1050,15 +847,12 @@ mod tests {
     }
 
     struct Env {
-        /// Held for the whole test: see `util::serial`.
         _serial: std::sync::MutexGuard<'static, ()>,
         dir: tempfile::TempDir,
-        /// Where the transcripts are.
         root: PathBuf,
         cfg: Config,
         ws: Workspace,
         adapters: Vec<Box<dyn Adapter>>,
-        /// The `parses` and `broken` of the adapter in `adapters`.
         parses: Rc<Cell<usize>>,
         broken: Rc<Cell<bool>>,
         ignored: Rc<Cell<bool>>,
@@ -1141,7 +935,6 @@ mod tests {
                 .join(format!("{id}.json"))
         }
 
-        /// The three transcripts most tests start from.
         fn three_files(&self) {
             write(
                 &self.root.join("a.fake"),
@@ -1239,8 +1032,6 @@ mod tests {
         let env = Env::new();
         env.three_files();
         assert_eq!(env.ingest(false), done(3, 0, 3));
-        // Nothing but the index, the lock, the state and the rollup is left
-        // in the home.
         assert_eq!(
             env.home_files(),
             [
@@ -1251,7 +1042,6 @@ mod tests {
                 "usage.sqlite"
             ]
         );
-        // The rollup holds every session ingest indexed.
         let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
         let days = rollup.days(time::UtcOffset::UTC).unwrap();
         assert_eq!(days.len(), 1);
@@ -1259,7 +1049,6 @@ mod tests {
         assert_eq!(days[0].turns, 6);
 
         let index = env.index();
-        // Both turns match as well as each other, so the newer comes first.
         let hits = index.recall("alpha migration", 20, false).unwrap();
         assert_eq!(sessions_of(&hits), [("sess-a", 1), ("sess-a", 0)]);
         assert_eq!(hits[0].tool, "claude-code");
@@ -1271,8 +1060,6 @@ mod tests {
 
         let a = Session::load(&env.record_path("sess-a")).unwrap();
         assert!(a.derived && a.handoff.is_none());
-        // `started` is the adapter's (the header's 02:59:00), not the first
-        // turn's; `ended` is the last turn's.
         assert_eq!(
             a.started,
             OffsetDateTime::parse("2026-11-08T02:59:00Z", &Rfc3339).unwrap()
@@ -1297,7 +1084,6 @@ mod tests {
         assert_eq!(env.index().recall("alpha", 20, false).unwrap().len(), 2);
     }
 
-    /// Dates every transcript an hour back, so the stat pre-check trusts it.
     fn age(env: &Env) {
         let when = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
         for name in ["a.fake", "nested/dir/b.fake", "c.fake"] {
@@ -1322,9 +1108,6 @@ mod tests {
         assert_eq!(stat_rows(&env), 3);
         assert_eq!(env.ingest(false), done(0, 3, 0));
 
-        // The proof that the file is not read: a change that keeps the size,
-        // the modification time and the inode is not seen by a plain tick,
-        // and is by a full one.
         let path = env.root.join("c.fake");
         let before = fs::metadata(&path).unwrap();
         let text = fs::read_to_string(&path).unwrap().replace("gamma", "omega");
@@ -1444,7 +1227,6 @@ mod tests {
         let parses = env.parses.get();
         assert_eq!(env.ingest(false), done(0, 4, 0));
         assert_eq!(env.parses.get(), parses);
-        // The file changes and the adapter works again: it is parsed.
         write(
             &flaky,
             "sess-flaky",
@@ -1493,7 +1275,6 @@ mod tests {
             .unwrap();
         drop(conn);
         let parses = env.parses.get();
-        // Read and hashed, found unchanged by its hash, remembered anew.
         assert_eq!(env.ingest(false), done(0, 3, 0));
         let rows = env.index().file_stats().unwrap();
         assert!(rows.values().all(|r| r.parser == *PARSER));
@@ -1503,8 +1284,6 @@ mod tests {
 
     #[test]
     fn the_stat_stamp_leaves_out_the_cyber_version() {
-        // A version in the stamp would make every release read every file,
-        // and two builds on one home undo each other's rows each tick.
         assert!(!PARSER.contains(env!("CARGO_PKG_VERSION")), "{}", *PARSER);
         assert!(PARSER.starts_with(STAT_SCHEMA));
         assert!(PARSER.ends_with(adapters::PARSER_REVISIONS));
@@ -1545,8 +1324,6 @@ mod tests {
         env.three_files();
         age(&env);
         env.ingest(false);
-        // An older binary ingested a different file at this path since: the
-        // index's hash is no longer the one the stat row was judged with.
         let conn = rusqlite::Connection::open(env.cfg.home.join("index.sqlite")).unwrap();
         conn.execute(
             "UPDATE sessions SET file_hash = 'stale' WHERE id = 'sess-a'",
@@ -1569,8 +1346,6 @@ mod tests {
             .unwrap();
         assert_eq!(version, 2);
         drop(conn);
-        // 0.8.6's `open_at` checks only `user_version`, so it opens this
-        // index; here the current reader recalls from it.
         assert_eq!(env.index().recall("alpha", 20, false).unwrap().len(), 2);
     }
 
@@ -1580,7 +1355,6 @@ mod tests {
         env.three_files();
         env.ingest(false);
 
-        // A longer transcript: a new turn and a later end.
         write(
             &env.root.join("a.fake"),
             "sess-a",
@@ -1607,8 +1381,6 @@ mod tests {
         );
         drop(index);
 
-        // Different words, same turns and times: indexed again, but the
-        // record it would derive is the one it has.
         write(
             &env.root.join("a.fake"),
             "sess-a",
@@ -1637,12 +1409,8 @@ mod tests {
         let env = Env::new();
         env.three_files();
         env.ingest(false);
-        // A transcript that is gone is gone from a rebuilt index; its
-        // record stays.
         fs::remove_file(env.root.join("c.fake")).unwrap();
 
-        // Every file is parsed again, and the records they derive are the
-        // ones already written. The person asked to drop what is gone.
         let summary = run_with(&env.cfg, Some(&env.ws), true, true, &env.adapters, None).unwrap();
         assert_eq!(summary, done(2, 0, 0));
         assert_eq!(
@@ -1655,7 +1423,6 @@ mod tests {
                 "usage.sqlite"
             ]
         );
-        // The rebuilt index lost a session; so did the rollup.
         let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
         assert!(rollup.session("codex-c").unwrap().is_none());
         assert!(rollup.session("sess-a").unwrap().is_some());
@@ -1669,7 +1436,6 @@ mod tests {
         drop(index);
         drop(rollup);
 
-        // The rebuilt index is a working one: an ingest skips what it holds.
         assert_eq!(env.ingest(false), done(0, 2, 0));
         assert_eq!(
             env.home_files(),
@@ -1725,12 +1491,10 @@ mod tests {
             "{message}"
         );
         assert!(message.contains("--drop-missing"), "{message}");
-        // Nothing changed: the index is the same file and still finds the session.
         assert_eq!(fs::read(env.cfg.home.join("index.sqlite")).unwrap(), before);
         assert_eq!(env.index().recall("alpha", 20, false).unwrap().len(), 2);
         assert!(!env.cfg.home.join("index.sqlite.tmp").exists());
 
-        // A plain ingest is not refused and keeps the session.
         env.ingest(false);
         assert_eq!(env.index().recall("alpha", 20, false).unwrap().len(), 2);
     }
@@ -1741,7 +1505,6 @@ mod tests {
         env.three_files();
         env.ingest(false);
         let before = fs::read(env.cfg.home.join("index.sqlite")).unwrap();
-        // The files all exist, but no adapter root covers them any more.
         let elsewhere = env.dir.path().join("elsewhere");
         fs::create_dir_all(&elsewhere).unwrap();
         let adapters: Vec<Box<dyn Adapter>> = vec![Box::new(Fake::new(vec![elsewhere]))];
@@ -1785,7 +1548,6 @@ mod tests {
         assert_eq!(env.index().recall("alpha", 20, false).unwrap().len(), 0);
     }
 
-    /// A transcript that ran in `cwd`.
     fn write_in(path: &Path, id: &str, cwd: &Path) {
         let text = format!(
             "{id}\tclaude-code\t2026-11-08T02:59:00Z\t{}\nuser\t2026-11-08T03:00:00Z\t\tworktree words\n",
@@ -1799,7 +1561,6 @@ mod tests {
     fn a_full_ingest_keeps_the_scope_of_a_deleted_worktree() {
         let env = Env::new();
         let base = fs::canonicalize(env.dir.path()).unwrap();
-        // A repository with a remote, and a worktree of it, as git writes them.
         let main = base.join("repos/app");
         fs::create_dir_all(main.join(".git")).unwrap();
         fs::write(
@@ -1829,15 +1590,11 @@ mod tests {
         assert_eq!(row.root.as_deref(), Some(main.as_path()));
         let key = row.key.clone().unwrap();
         assert!(key.contains("acme/app"), "{key}");
-        // A session that ran in a plain folder is keyed by it.
         assert_eq!(first["sess-a"].kind, "folder");
         assert_eq!(first.len(), 4);
 
-        // The worktree is removed, as `git worktree remove` does.
         fs::remove_dir_all(&wt).unwrap();
         fs::remove_dir_all(&admin).unwrap();
-        // A fresh resolve would now say `folder`; the rebuild keeps the
-        // first answer.
         assert_eq!(crate::scope::stored(&wt, None).kind, "folder");
         assert_eq!(env.ingest(true), done(4, 0, 0));
         let rebuilt = env.index().scopes().unwrap();
@@ -1878,7 +1635,6 @@ mod tests {
         for full in [false, true] {
             assert_eq!(env.ingest(full), IngestSummary::AlreadyRunning);
         }
-        // Nothing was done: no index, no state, no records.
         assert_eq!(env.home_files(), ["ingest.lock"]);
         assert!(!env.ws.root.join(".cyber").exists());
 
@@ -1897,7 +1653,6 @@ mod tests {
             "claude-code",
             &[("user", "2026-11-08T07:00:00Z", "", "from a model run")],
         );
-        // The root holds both the transcripts and the cyber home.
         let adapters: Vec<Box<dyn Adapter>> = vec![Box::new(Fake {
             ws: Some(env.ws.root.clone()),
             ..Fake::new(vec![env.dir.path().to_path_buf()])
@@ -1910,7 +1665,6 @@ mod tests {
             assert!(index.recall("model run", 20, false).unwrap().is_empty());
             assert!(!env.record_path("model-run").exists());
         }
-        // The same file anywhere else is read.
         fs::rename(
             env.cfg.home.join("model-runs/nested/run.fake"),
             env.root.join("run.fake"),
@@ -1970,7 +1724,6 @@ mod tests {
                     "done with [redacted:aws]"
                 ]
             );
-            // Not in the file either, nor in the derived handoff.
             let file = fs::read(env.cfg.home.join("index.sqlite")).unwrap();
             assert!(!file.windows(8).any(|w| w == b"AKIAFAKE"));
             let record = fs::read_to_string(env.record_path("leaky")).unwrap();
@@ -2002,12 +1755,10 @@ mod tests {
         declared.save(&env.record_path("sess-a")).unwrap();
         let before = fs::read(env.record_path("sess-a")).unwrap();
 
-        // Two records are derived; sess-a is indexed all the same.
         assert_eq!(env.ingest(false), done(3, 0, 2));
         assert_eq!(fs::read(env.record_path("sess-a")).unwrap(), before);
         assert_eq!(env.index().recall("alpha", 20, false).unwrap().len(), 2);
 
-        // Neither a changed transcript nor a full ingest touches it.
         write(
             &env.root.join("a.fake"),
             "sess-a",
@@ -2020,7 +1771,6 @@ mod tests {
         assert_eq!(Session::load(&env.record_path("sess-a")).unwrap(), declared);
     }
 
-    /// A transcript of a session that ran in `/elsewhere`.
     fn write_elsewhere(path: &Path, id: &str, text: &str) {
         let body = format!(
             "{id}\tclaude-code\t2026-11-08T02:59:00Z\t/elsewhere\nuser\t2026-11-08T03:00:00Z\t\t{text}\n"
@@ -2031,9 +1781,6 @@ mod tests {
 
     #[test]
     fn only_sessions_that_belong_get_a_record() {
-        // Run in the workspace, or naming one of its
-        // notes; another project's session is indexed and searchable, and
-        // leaves nothing in the workspace.
         let env = Env::new();
         let note = env.ws.root.join("notes/Alpha.md");
         fs::create_dir_all(note.parent().unwrap()).unwrap();
@@ -2068,8 +1815,6 @@ mod tests {
             &[("user", "2026-11-08T03:00:00Z", "", "fix the gamma parser")],
         );
         assert_eq!(env.ingest(false), done(3, 0, 1));
-        // As an older ingest left it: a derived record for every session,
-        // and a declared one for a session elsewhere that ran the hooks.
         let old = Session {
             id: "old".into(),
             tool: Tool::ClaudeCode,
@@ -2112,11 +1857,9 @@ mod tests {
         assert!(env.record_path("kept").is_file(), "a declared record stays");
         assert!(env.record_path("here").is_file());
 
-        // Once swept, the next ingest does not look again.
         old.save(&env.record_path("old")).unwrap();
         assert_eq!(env.ingest(false), done(0, 3, 0));
         assert!(env.record_path("old").is_file());
-        // A full ingest does, and a changed file is judged as it is read.
         assert_eq!(
             env.ingest(true),
             IngestSummary::Done {
@@ -2145,7 +1888,6 @@ mod tests {
         let state = IngestState::load(&state_path).unwrap();
         assert_eq!((state.files_seen, state.files_indexed), (3, 0));
 
-        // The raw file: protocol first, the three keys.
         let json: serde_json::Value =
             serde_json::from_slice(&fs::read(&state_path).unwrap()).unwrap();
         assert_eq!(json["protocol"], "CYBER_V1");
@@ -2153,7 +1895,6 @@ mod tests {
         assert_eq!(json["files_indexed"], 0);
         assert!(json["last_ingest"].as_str().unwrap().ends_with('Z'));
 
-        // A run that did nothing because another holds the lock leaves it be.
         let bytes = fs::read(&state_path).unwrap();
         let held = File::open(env.cfg.home.join("ingest.lock")).unwrap();
         held.try_lock().unwrap();
@@ -2161,7 +1902,6 @@ mod tests {
         assert_eq!(fs::read(&state_path).unwrap(), bytes);
     }
 
-    /// The `file_hash` a transcript with these bytes is recorded under.
     fn hash_of(bytes: &[u8]) -> String {
         hex(&sha256(bytes))
     }
@@ -2173,7 +1913,6 @@ mod tests {
         let bad = env.root.join("a.fake");
         fs::write(&bad, "not a transcript at all").unwrap();
 
-        // b and c are indexed; a fails, counts as skipped, and is recorded.
         assert_eq!(env.ingest(false), done(2, 1, 2));
         assert_eq!(env.parses.get(), 3);
         let index = env.index();
@@ -2186,13 +1925,11 @@ mod tests {
             failed[0].error.contains("no tool in the header"),
             "{failed:?}"
         );
-        // Its hash is held like any other file's: that is what skips it.
         let hashes = index.file_hashes().unwrap();
         assert_eq!(hashes.len(), 3);
         assert_eq!(hashes[bad.to_str().unwrap()], failed[0].file_hash);
         drop(index);
 
-        // Nothing has changed: no file is parsed again, the bad one included.
         assert_eq!(env.ingest(false), done(0, 3, 0));
         assert_eq!(env.parses.get(), 3);
         let state = IngestState::load(&env.cfg.home.join("ingest-state.json")).unwrap();
@@ -2208,7 +1945,6 @@ mod tests {
         fs::write(env.root.join("a.fake"), "not a transcript at all").unwrap();
         assert_eq!(env.ingest(false), done(2, 1, 2));
 
-        // The file changes into a transcript: parsed, indexed, derived.
         write(
             &env.root.join("a.fake"),
             "sess-a",
@@ -2220,7 +1956,6 @@ mod tests {
         let index = env.index();
         assert!(index.failed_files().unwrap().is_empty());
         assert_eq!(index.recall("alpha migration", 20, false).unwrap().len(), 1);
-        // One row for the file now: the session's.
         let hashes = index.file_hashes().unwrap();
         assert_eq!(hashes.len(), 3);
         let error_rows: i64 = rusqlite::Connection::open(env.cfg.home.join("index.sqlite"))
@@ -2250,7 +1985,6 @@ mod tests {
             "codex",
             &[("user", "2026-11-08T05:00:00Z", "", "gamma changed")],
         );
-        // a changed and fails; c changed and is indexed; b is as it was.
         assert_eq!(env.ingest(false), done(1, 2, 1));
         let index = env.index();
         assert_eq!(index.recall("alpha migration", 20, false).unwrap().len(), 2);
@@ -2259,11 +1993,9 @@ mod tests {
         let failed = index.failed_files().unwrap();
         assert_eq!(failed.len(), 1);
         assert_eq!(failed[0].file_hash, hash_of(b"not a transcript at all"));
-        // The failure marks the file's row; it does not add a second one.
         assert_eq!(index.file_hashes().unwrap().len(), 3);
         drop(index);
 
-        // The failure is held: nothing is parsed again.
         let parsed = env.parses.get();
         assert_eq!(env.ingest(false), done(0, 3, 0));
         assert_eq!(env.parses.get(), parsed);
@@ -2282,8 +2014,6 @@ mod tests {
         env.broken.set(true);
         env.ingest(false);
         assert_eq!(env.index().failed_files().unwrap().len(), 1);
-        // The adapter no longer reads such files: the failure goes, and the
-        // other sessions stay.
         env.ignored.set(true);
         env.ingest(false);
         let index = env.index();
@@ -2305,20 +2035,16 @@ mod tests {
         assert_eq!(env.ingest(false), done(3, 1, 3));
         assert_eq!(env.index().failed_files().unwrap().len(), 1);
 
-        // The adapter is fixed, but the file's bytes are as they were.
         env.broken.set(false);
         assert_eq!(env.ingest(false), done(0, 4, 0));
         assert!(!env.index().exists("sess-flaky", 0).unwrap());
 
-        // A full ingest tries every file, and now it parses.
         assert_eq!(env.ingest(true), done(4, 0, 1));
         let index = env.index();
         assert!(index.failed_files().unwrap().is_empty());
         assert_eq!(index.recall("flaky words", 20, false).unwrap().len(), 1);
 
-        // Still broken, a full ingest records the failure in the new index.
         drop(index);
-        // That drops the session it indexed before, so it needs the flag.
         env.broken.set(true);
         let err = ingest_with(&env.cfg, Some(&env.ws), true, &env.adapters).unwrap_err();
         assert!(matches!(err, Error::FullIngestRefused(_)), "{err}");
@@ -2332,7 +2058,6 @@ mod tests {
     #[test]
     fn a_failure_is_recorded_redacted() {
         let env = Env::new();
-        // The error quotes the line it is about, and the line is a secret.
         fs::write(env.root.join("leaky.fake"), "aws AKIAFAKEFAKEFAKE0000\n").unwrap();
         assert_eq!(env.ingest(false), done(0, 1, 0));
         let failed = env.index().failed_files().unwrap();
@@ -2394,8 +2119,6 @@ mod tests {
         let env = Env::new();
         env.three_files();
         assert_eq!(env.ingest(false), done(3, 0, 3));
-        // Drop a session from the rollup behind ingest's back: a refresh
-        // would bring it back, so its absence shows no refresh ran.
         let path = env.cfg.home.join("rollup.sqlite");
         let drop_a = || {
             let conn = rusqlite::Connection::open(&path).unwrap();
@@ -2407,12 +2130,10 @@ mod tests {
         let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
         assert!(rollup.session("sess-a").unwrap().is_none());
         drop(rollup);
-        // A full ingest refreshes it.
         env.ingest(true);
         let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
         assert!(rollup.session("sess-a").unwrap().is_some());
         drop(rollup);
-        // So does a missing file, with nothing to index.
         crate::rollup::remove(&env.cfg.home).unwrap();
         assert_eq!(env.ingest(false), done(0, 3, 0));
         let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
@@ -2425,8 +2146,6 @@ mod tests {
         env.three_files();
         assert_eq!(env.ingest(false), done(3, 0, 3));
         assert!(!env.cfg.home.join(ROLLUP_PENDING).exists());
-        // A run that indexed files and died before its refresh finished:
-        // the marker is there and the rollup is missing a session.
         let path = env.cfg.home.join("rollup.sqlite");
         let conn = rusqlite::Connection::open(&path).unwrap();
         conn.execute("DELETE FROM sessions WHERE id = 'sess-a'", [])
@@ -2478,13 +2197,10 @@ mod tests {
             run(&env.cfg, Some(&env.ws), false, &env.adapters, Some(&mut on)).unwrap();
             at
         };
-        // A first run refreshes at file 250, before the last file.
         assert_eq!(rollups(&env), vec![ROLLUP_EVERY]);
-        // A second run changes nothing, so no refresh happens at all.
         assert!(rollups(&env).is_empty());
     }
 
-    /// Runs a tick and returns how many rollup refreshes it started.
     fn refreshes_in_a_tick(env: &Env) -> u32 {
         REFRESHES.with(|n| n.set(0));
         run(&env.cfg, Some(&env.ws), false, &env.adapters, None).unwrap();
@@ -2507,8 +2223,6 @@ mod tests {
     fn an_incremental_tick_indexing_one_file_among_many_refreshes_once() {
         let env = Env::new();
         many_files(&env);
-        // One new file; the newest, so it is read among the first
-        // ROLLUP_EVERY, and the refresh at file 250 covers it.
         write(
             &env.root.join("new.fake"),
             "sess-new",
@@ -2531,7 +2245,6 @@ mod tests {
             "claude-code",
             &[("user", "2026-11-08T03:00:00Z", "", "a question")],
         );
-        // An old file is read last, after the refresh at file 250.
         let old = env.root.join("old.fake");
         write(
             &old,
@@ -2559,8 +2272,6 @@ mod tests {
         let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
         assert!(rollup.session("sess-a").unwrap().is_some());
         drop(rollup);
-        // a.fake changes and no longer parses: nothing is indexed, but the
-        // rollup, which leaves failed transcripts out, must drop sess-a.
         fs::write(env.root.join("a.fake"), "not a transcript at all").unwrap();
         assert_eq!(env.ingest(false), done(0, 3, 0));
         let rollup = crate::rollup::Rollup::open(&env.cfg.home).unwrap().unwrap();
@@ -2572,8 +2283,6 @@ mod tests {
 
     #[test]
     fn the_real_adapters_are_the_default() {
-        // No transcript roots are configured, so there is nothing to read;
-        // this only checks that `ingest` runs end to end with `all()`.
         let env = Env::new();
         let summary = ingest(&env.cfg, Some(&env.ws), false).unwrap();
         assert_eq!(summary, done(0, 0, 0));
@@ -2583,7 +2292,6 @@ mod tests {
     fn progress_reports_each_file_newest_first_and_history_needs_no_workspace() {
         let env = Env::new();
         env.three_files();
-        // a.fake is the newest, then b, then c.
         let now = std::time::SystemTime::now();
         for (name, age) in [("a.fake", 0), ("nested/dir/b.fake", 60), ("c.fake", 120)] {
             let path = env.root.join(name);

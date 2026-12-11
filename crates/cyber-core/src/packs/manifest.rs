@@ -1,16 +1,12 @@
-//! `pack.toml`: the manifest of a pack.
-
 use serde::Deserialize;
 
 use super::first_line;
 use crate::records::check_protocol;
 
-/// Names a pack may not take.
 pub const RESERVED_NAMES: &[&str] = &[
     "core", "cyber", "builtin", "local", "registry", "official", "test", "tests",
 ];
 
-/// What a pack is: passes for dreaming, or a theme.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
@@ -20,7 +16,6 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// The word `pack.toml` and the registry index use.
     pub fn as_str(self) -> &'static str {
         match self {
             Kind::Passes => "passes",
@@ -29,7 +24,6 @@ impl Kind {
     }
 }
 
-/// A parsed `pack.toml`; `protocol` is checked and not kept.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
@@ -40,16 +34,12 @@ pub struct Manifest {
     pub license: String,
     #[serde(default)]
     pub kind: Kind,
-    /// The web theme contract `theme.css` is written against; a theme pack
-    /// only.
     pub theme_contract: Option<u32>,
-    /// The desktop theme format of `theme.json`; a theme pack only.
     pub desktop_theme_format: Option<u32>,
 }
 
-/// Whether `s` matches `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`.
 pub fn is_pack_name(s: &str) -> bool {
-    let mut previous_dash = true; // a leading `-` or digit is not allowed
+    let mut previous_dash = true;
     let mut first = true;
     for c in s.chars() {
         match c {
@@ -81,9 +71,6 @@ fn one_line(s: &str, max: usize) -> bool {
     (1..=max).contains(&s.chars().count()) && !s.chars().any(char::is_control)
 }
 
-/// Parses `pack.toml` and checks every manifest rule. The error is the
-/// TOML parser's, the protocol error, or `<key>: <rule>`; the caller adds
-/// the `pack.toml: ` prefix.
 pub fn parse(text: &str) -> std::result::Result<Manifest, String> {
     let mut table: toml::Table = toml::from_str(text).map_err(first_line)?;
     check_protocol(table.remove("protocol").map(|found| match found {
@@ -139,9 +126,6 @@ pub fn parse(text: &str) -> std::result::Result<Manifest, String> {
     Ok(manifest)
 }
 
-/// The `kind` a manifest text declares, read as loosely as possible so a
-/// pack whose manifest has another fault is still checked as the kind it
-/// says it is. Anything unreadable is a pass pack.
 pub fn peek_kind(text: &str) -> Kind {
     let theme = text
         .parse::<toml::Table>()
@@ -256,7 +240,6 @@ mod tests {
         assert_eq!(theme.kind.as_str(), "theme");
         assert_eq!(theme.theme_contract, Some(1));
         assert_eq!(theme.desktop_theme_format, Some(1));
-        // Each key alone is fine in a theme pack.
         let web_only = THEME.replace("desktop_theme_format = 1\n", "");
         assert_eq!(parse(&web_only).unwrap().desktop_theme_format, None);
         assert_eq!(

@@ -1,9 +1,3 @@
-//! Ingests the synthetic Cursor transcripts in `fixtures/cursor` and reads
-//! them back: the session, its sub-agent and an older flat transcript with
-//! their turns, the sidecar unread, the working directory read back from
-//! the project folder's slug, no leak from `fixtures/redaction/leaks.txt`
-//! in the index, and a second ingest that skips every file.
-
 use std::fs;
 use std::path::Path;
 
@@ -47,7 +41,6 @@ fn ingest_reads_cursor_transcripts_without_leaks() {
     std::env::set_var("CYBER_HOME", home.path());
     let workspace = tempfile::tempdir().unwrap();
     let workspace = fs::canonicalize(workspace.path()).unwrap();
-    // Cursor names the project folder after the workspace's path.
     let root = home.path().join("cursor-home/projects");
     let project = root.join(cursor::slug(workspace.to_str().unwrap()));
     copy(
@@ -97,8 +90,6 @@ fn ingest_reads_cursor_transcripts_without_leaks() {
     assert_eq!((indexed, skipped), (3, 0), "{first:?}");
     let index = Index::open(&config.home, false).unwrap();
 
-    // Redaction rows: one per replaced match, with its role, and no part of
-    // any value.
     let mut rows = Vec::new();
     for id in index.turn_counts().unwrap().into_keys() {
         rows.extend(index.redactions(&id).unwrap());

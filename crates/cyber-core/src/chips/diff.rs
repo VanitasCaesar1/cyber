@@ -1,11 +1,3 @@
-//! A unified diff of two texts, for the question `cyber chip write` and
-//! `cyber chip undo` ask: the whole change, shown in full. At most 9 000
-//! bytes on the new side and 64 KiB on the old one, so a plain longest-
-//! common-subsequence over the lines between the unchanged ends is enough.
-//! Nothing here escapes: the caller writes what it prints through
-//! `packs::escape_block`.
-
-/// The lines of `text`, each with its line feed (the last may have none).
 fn lines(text: &str) -> Vec<&str> {
     text.split_inclusive('\n').collect()
 }
@@ -17,34 +9,23 @@ enum Tag {
     Add,
 }
 
-/// A diff: the unified text, and how many lines each side lost or gained.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diff {
-    /// `--- `, `+++ ` and the hunks; empty when the texts are equal.
     pub text: String,
     pub removed: usize,
     pub added: usize,
 }
 
 impl Diff {
-    /// Lines changed: the larger of the lines taken out and put in, so one
-    /// line replaced by one is "1 line changed".
     pub fn changed(&self) -> usize {
         self.removed.max(self.added)
     }
 }
 
-/// The most cells the longest-common-subsequence table may have. Past it
-/// the changed middle is shown as all removed, then all added: still the
-/// whole change, only not minimal.
 const MAX_CELLS: usize = 4_000_000;
 
-/// Lines of context around a change.
 const CONTEXT: usize = 3;
 
-/// A unified diff from `old` (headed `--- old_label`) to `new` (headed
-/// `+++ new_label`). `old` is `None` for a chip that doesn't exist yet: the
-/// diff is against nothing.
 pub fn unified(old_label: &str, new_label: &str, old: Option<&str>, new: &str) -> Diff {
     let a = lines(old.unwrap_or(""));
     let b = lines(new);
@@ -59,7 +40,6 @@ pub fn unified(old_label: &str, new_label: &str, old: Option<&str>, new: &str) -
         };
     }
     let mut text = format!("--- {old_label}\n+++ {new_label}\n");
-    // Positions in each side before op `i`.
     let mut at = Vec::with_capacity(ops.len() + 1);
     let (mut i, mut j) = (0usize, 0usize);
     for (t, _) in &ops {
@@ -92,7 +72,6 @@ pub fn unified(old_label: &str, new_label: &str, old: Option<&str>, new: &str) -
         let old_n = slice.iter().filter(|(t, _)| *t != Tag::Add).count();
         let new_n = slice.iter().filter(|(t, _)| *t != Tag::Del).count();
         let (oi, nj) = at[from];
-        // A side with no lines names the line before the hunk, as diff does.
         let old_start = if old_n == 0 { oi } else { oi + 1 };
         let new_start = if new_n == 0 { nj } else { nj + 1 };
         text.push_str(&format!(
@@ -118,7 +97,6 @@ pub fn unified(old_label: &str, new_label: &str, old: Option<&str>, new: &str) -
     }
 }
 
-/// The edit script from `a` to `b`.
 fn script<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<(Tag, &'a str)> {
     let mut head = 0;
     while head < a.len() && head < b.len() && a[head] == b[head] {
@@ -145,7 +123,6 @@ fn middle<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<(Tag, &'a str)> {
         return out;
     }
     let w = b.len() + 1;
-    // lcs[i * w + j]: the longest common subsequence of a[i..] and b[j..].
     let mut lcs = vec![0u32; (a.len() + 1) * w];
     for i in (0..a.len()).rev() {
         for j in (0..b.len()).rev() {
@@ -243,7 +220,6 @@ mod tests {
 
     #[test]
     fn applying_the_diff_reproduces_the_new_text_on_random_edits() {
-        // A small deterministic generator, no dependency.
         let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
         let mut next = move |n: u64| {
             x ^= x << 13;

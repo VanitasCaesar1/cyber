@@ -15,7 +15,6 @@ fn file(id: &str) -> PathBuf {
     Path::new(PROJECT).join(format!("{id}.jsonl"))
 }
 
-/// `(role, tool name, text)` of each turn.
 fn shape(p: &Parsed) -> Vec<(Role, Option<&str>, &str)> {
     p.turns
         .iter()
@@ -81,7 +80,6 @@ fn only_session_files_under_commandcode_match() {
     ] {
         assert!(!CommandCode.file_matches(Path::new(path)), "{path}");
     }
-    // None of them is a Claude Code transcript.
     for path in [file(S1), sidecar] {
         assert!(is_under_commandcode(&path));
         assert!(!super::super::claude_code::ClaudeCode.file_matches(&path));

@@ -1,5 +1,3 @@
-//! Rules cache tests, on synthetic lessons only.
-
 use std::time::SystemTime;
 
 use serde_json::{json, Value};
@@ -28,8 +26,6 @@ fn lesson(status: &str, title: &str, rule: &str, extra: Value) -> Lesson {
     serde_json::from_value(record).expect("a lesson")
 }
 
-/// Makes the folder look untouched for an hour, so the racy rule trusts a
-/// cache written now.
 fn age(home: &Path) {
     let old = SystemTime::now() - Duration::from_secs(3600);
     fs::File::open(dir(home))
@@ -46,7 +42,6 @@ fn reset() {
     READS.with(|r| r.set((0, 0)));
 }
 
-/// 400 lessons, 10% kept.
 fn many(home: &Path) {
     for n in 0..400 {
         let status = if n % 10 == 0 { "kept" } else { "declined" };
@@ -76,7 +71,6 @@ fn a_warm_cache_decodes_no_lesson_and_a_save_a_delete_or_a_new_build_rebuilds_on
     assert_eq!(reads().0, 0, "a warm cache decodes none");
     assert_eq!(served, first);
 
-    // A save removes the cache.
     lesson("kept", "new", "A new rule.", json!({}))
         .save(home)
         .unwrap();
@@ -89,7 +83,6 @@ fn a_warm_cache_decodes_no_lesson_and_a_save_a_delete_or_a_new_build_rebuilds_on
     view_with(home, "b1", true);
     assert_eq!(reads().0, 0);
 
-    // A delete by hand shows in the stamp.
     let gone = json_files(&dir(home)).unwrap().remove(0);
     fs::remove_file(gone).unwrap();
     age(home);
@@ -102,7 +95,6 @@ fn a_warm_cache_decodes_no_lesson_and_a_save_a_delete_or_a_new_build_rebuilds_on
     view_with(home, "b1", true);
     assert_eq!(reads().0, 0);
 
-    // Another build, or format, rebuilds.
     reset();
     view_with(home, "b2", true);
     assert_eq!(reads().0, 400, "a new build is a miss");
@@ -118,13 +110,11 @@ fn a_cache_inside_the_racy_window_or_with_a_changed_ctime_is_rebuilt() {
             .save(home)
             .unwrap();
     }
-    // Written now, with the folder changed now: not trusted.
     view_with(home, "b", true);
     reset();
     view_with(home, "b", true);
     assert_eq!(reads().0, 5, "the racy window is not served");
 
-    // Same mtime, new ctime (a permission change): not the same folder.
     age(home);
     view_with(home, "b", true);
     reset();
@@ -145,8 +135,6 @@ fn the_racy_rule_goes_by_when_the_stamp_was_taken_not_when_the_file_was_written(
     lesson("kept", "t", "A rule.", json!({}))
         .save(home)
         .unwrap();
-    // The folder changed a second before the stamp was taken, and the
-    // cache file itself is old: a slow rebuild, not a quiet folder.
     let near = SystemTime::now() - Duration::from_secs(1);
     fs::File::open(dir(home))
         .unwrap()
@@ -162,7 +150,6 @@ fn the_racy_rule_goes_by_when_the_stamp_was_taken_not_when_the_file_was_written(
     view_with(home, "b", true);
     assert_eq!(reads().0, 1, "a stamp taken inside the window is a miss");
 
-    // A quiet folder is served even from a file written just now.
     age(home);
     view_with(home, "b", true);
     reset();
@@ -187,7 +174,6 @@ fn a_prompt_miss_a_missing_folder_and_an_unwritable_cache_write_nothing_and_stil
     fs::write(home.join("cache"), "a file where the folder goes").unwrap();
     assert_eq!(view_with(home, "b", true).rules(None).len(), 1);
 
-    // Garbage, or a file from another format, is a miss.
     fs::remove_file(home.join("cache")).unwrap();
     fs::create_dir(home.join("cache")).unwrap();
     fs::write(cache_path(home), "{not json").unwrap();
@@ -222,8 +208,6 @@ fn the_ask_and_the_rules_from_the_cache_equal_those_from_the_lessons() {
         ),
     )
     .unwrap();
-    // A shared kept rule, a pending lesson replacing it, one replacing a
-    // plain one, a memory lesson, and an ordinary pending one.
     let shared = lesson("kept", "Shared", "A team rule.", json!({"shared": "L-1"}));
     let plain = lesson("kept", "Plain", "A plain rule.", json!({}));
     let over_shared = lesson(

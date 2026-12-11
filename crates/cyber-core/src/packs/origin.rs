@@ -1,5 +1,3 @@
-//! `origin.json`: where an installed pack came from.
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
@@ -13,10 +11,8 @@ use crate::error::{Error, Result};
 use crate::records::{decode, encode, Verdict};
 use crate::util::write_atomic;
 
-/// The file name inside a pack directory.
 const FILE: &str = "origin.json";
 
-/// Where an installed pack came from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Origin {
     pub name: String,
@@ -24,7 +20,6 @@ pub struct Origin {
     pub source: OriginSource,
     pub commit: Option<String>,
     pub pack_hash: String,
-    /// Every file as installed, except `origin.json`, with its SHA-256.
     pub files: BTreeMap<String, String>,
     pub review: ReviewRef,
     pub registry_review: Option<RegistryReviewRef>,
@@ -34,15 +29,12 @@ pub struct Origin {
     pub updated: OffsetDateTime,
 }
 
-/// The source of a pack.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum OriginSource {
     Git {
         url: String,
-        /// `""` for the repository root.
         path: String,
-        /// `None` for the default branch.
         #[serde(rename = "ref")]
         git_ref: Option<String>,
     },
@@ -59,8 +51,6 @@ pub enum OriginSource {
     },
 }
 
-/// The local pack review of the content last installed, with the full
-/// record. The record has no `protocol` key of its own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReviewRef {
     pub id: String,
@@ -70,7 +60,6 @@ pub struct ReviewRef {
     pub record: PackReview,
 }
 
-/// The registry's review of the same content.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegistryReviewRef {
     pub id: String,
@@ -80,13 +69,10 @@ pub struct RegistryReviewRef {
 }
 
 impl Origin {
-    /// Writes `<pack_dir>/origin.json` atomically, `protocol` first.
     pub fn save(&self, pack_dir: &Path) -> Result<()> {
         write_atomic(&pack_dir.join(FILE), &encode(self)?)
     }
 
-    /// Reads `<pack_dir>/origin.json`; `None` when there is none. A
-    /// missing or different `protocol` is [`Error::Protocol`].
     pub fn load(pack_dir: &Path) -> Result<Option<Origin>> {
         let path = pack_dir.join(FILE);
         match fs::read(&path) {

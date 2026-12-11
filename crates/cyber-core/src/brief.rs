@@ -1,13 +1,3 @@
-//! `cyber brief --task <text>`: the start block for a new agent, in parts a
-//! person can turn off. Read-only.
-//!
-//! The parts: the entry note's opening and each required line, as the
-//! session-start hook gives them; each relevant note the context compiler
-//! picks for the task; up to three past sessions Ask's search finds for the
-//! task, each one short digest line; and kept lessons that share a key term
-//! with the task. Excerpts come from the index and the rollup, which hold
-//! redacted text only.
-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -23,14 +13,10 @@ use crate::notes::Notes;
 use crate::resume;
 use crate::rollup::Rollup;
 
-/// How many past sessions a brief offers.
 pub const SESSIONS: usize = 3;
-/// How many kept rules a brief offers.
 pub const RULES: usize = 5;
-/// A session digest's limit, in bytes.
 pub const DIGEST_BYTES: usize = 700;
 
-/// Which group a part is in, in block order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Group {
@@ -41,8 +27,6 @@ pub enum Group {
 }
 
 impl Group {
-    /// The block's heading for the group; `None` for required, whose lines
-    /// carry their own `required:` prefix.
     pub fn heading(self) -> Option<&'static str> {
         match self {
             Group::Required => None,
@@ -53,59 +37,40 @@ impl Group {
     }
 }
 
-/// One part of a brief.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Part {
-    /// `entry`, `required:<path>`, `relevant:<path>`, `session:<id>`,
-    /// `rule:<lesson id>`: what `--off` names.
     pub id: String,
     pub group: Group,
     pub title: String,
-    /// Why it is here, short: `entry note`, the ranking's reason (`names
-    /// the repo <name>`, `matches <strongest words>`), `<profile> · <day>`.
     pub reason: String,
-    /// The lines it adds to the block, without a trailing newline.
     pub text: String,
-    /// `text`'s bytes and its newline.
     pub bytes: usize,
-    /// A note's path, relative to the workspace.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<PathBuf>,
-    /// The note's own size: what reading it costs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note_bytes: Option<u64>,
-    /// A session's id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
-    /// A session's profile, for the menu's default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
-    /// A weak relevant pick: the app starts it off.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub weak: bool,
 }
 
-/// A brief: its parts, all on, and what the block is measured against.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Brief {
     pub task: String,
-    /// The workspace's folder name.
     pub workspace: String,
     pub budget: usize,
     pub parts: Vec<Part>,
 }
 
-/// What a brief reads.
 pub struct Inputs<'a> {
     pub cfg: &'a Config,
     pub ws: &'a Workspace,
     pub index: Option<&'a Index>,
     pub rollup: Option<&'a Rollup>,
-    /// The notes and their directory relative to the workspace, for Ask's
-    /// note matching; sessions are searched without them.
     pub notes: Option<(&'a Notes, &'a Path)>,
-    /// The repository the new agent will work in, which lifts the notes
-    /// that name it ([`context::rank::repo_name`]).
     pub repo: Option<&'a str>,
 }
 
@@ -125,7 +90,6 @@ fn part(id: String, group: Group, title: String, reason: String, text: String) -
     }
 }
 
-/// Cuts `s` to at most `max` bytes at a character boundary, with `…`.
 fn cut_bytes(s: &str, max: usize) -> String {
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
     if s.len() <= max {
@@ -140,9 +104,6 @@ fn cut_bytes(s: &str, max: usize) -> String {
     out
 }
 
-/// `s` without Markdown that reads badly on one line: fenced code blocks
-/// are dropped, emphasis marks and inline backticks go, links keep their
-/// text.
 fn plain(s: &str) -> String {
     let mut out = String::new();
     let mut fenced = false;
@@ -157,7 +118,6 @@ fn plain(s: &str) -> String {
         out.push_str(line.trim_start_matches(['#', '>', ' ']));
         out.push(' ');
     }
-    // An unclosed fence on one line (`a ```code``` b`): drop between marks.
     let mut parts = out.split("```");
     let mut kept = String::new();
     let mut inside = false;
@@ -175,7 +135,6 @@ fn plain(s: &str) -> String {
         .join(" ")
 }
 
-/// The note title a relevant line names: `- <title>: <first line>`.
 fn relevant_title(line: &str) -> String {
     let rest = line.trim_start_matches("- ");
     rest.split_once(": ")
@@ -184,7 +143,6 @@ fn relevant_title(line: &str) -> String {
         .to_owned()
 }
 
-/// Builds the brief for `task`.
 pub fn build(inp: &Inputs<'_>, task: &str) -> Result<Brief> {
     let ws = inp.ws;
     let compiled = context::compile(
@@ -254,7 +212,6 @@ pub fn build(inp: &Inputs<'_>, task: &str) -> Result<Brief> {
         }
     }
 
-    // Past sessions: Ask's search, no model.
     if let Some(index) = inp.index {
         let asked = ask::search(
             &ask::Inputs {
@@ -318,7 +275,6 @@ pub fn build(inp: &Inputs<'_>, task: &str) -> Result<Brief> {
         }
     }
 
-    // Kept rules that share a key term with the task.
     if !task_terms.is_empty() {
         let mut kept: Vec<lessons::Lesson> = lessons::list(&inp.cfg.home)
             .unwrap_or_default()
@@ -356,7 +312,6 @@ pub fn build(inp: &Inputs<'_>, task: &str) -> Result<Brief> {
     })
 }
 
-/// [`build`] with the configuration's index and rollup.
 pub fn run(cfg: &Config, ws: &Workspace, task: &str) -> Result<Brief> {
     let index = Index::open(&cfg.home, false).ok();
     let rollup = Rollup::open(&cfg.home).ok().flatten();
@@ -376,8 +331,6 @@ pub fn run(cfg: &Config, ws: &Workspace, task: &str) -> Result<Brief> {
     )
 }
 
-/// The block with the parts `on` keeps: a header, the task, then the
-/// groups in order, each under its heading, separated by blank lines.
 pub fn assemble(brief: &Brief, on: impl Fn(&Part) -> bool) -> String {
     let mut body = format!("task: {}\n", brief.task);
     let mut group: Option<Group> = None;
@@ -393,12 +346,9 @@ pub fn assemble(brief: &Brief, on: impl Fn(&Part) -> bool) -> String {
         body.push_str(&p.text);
         body.push('\n');
         if p.id == "entry" {
-            // The required lines follow after a blank line, as in the
-            // session-start block.
             group = None;
         }
     }
-    // The header names the whole block's size, itself included.
     let mut size = body.len();
     for _ in 0..3 {
         let head = header(brief, size);
@@ -420,14 +370,10 @@ fn header(brief: &Brief, size: usize) -> String {
     )
 }
 
-/// The block with every part on except those whose id `off` names.
 pub fn assemble_without(brief: &Brief, off: &[String]) -> String {
     assemble(brief, |p| !off.contains(&p.id))
 }
 
-/// A kept rule a brief may offer: kept, and with a scope this cyber can
-/// place (a scope from a newer cyber is not delivered, as in
-/// [`lessons::kept_rules`]).
 fn in_force(l: &lessons::Lesson) -> bool {
     l.status == Status::Kept && !matches!(l.links.scope, Some(lessons::Scope::Unknown(_)))
 }

@@ -1,28 +1,14 @@
-//! Dreaming step 2, notes over budget: a note too large for
-//! a prompt is read in parts made of whole sections.
-//!
-//! A section starts at each heading line (one to six `#` and a space, as in
-//! Conventions) outside a fenced code block (a line starting with three
-//! backticks or three tildes opens or closes one); the text before the first
-//! heading is a section of its own. A part is a run of consecutive
-//! sections of at most a given size; a section larger than that is cut at
-//! line ends, and a line larger than that is a part alone.
-
 use std::ops::Range;
 
-/// An excerpt of a note: a byte range of its bytes, and its lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Excerpt {
     pub bytes: Range<usize>,
-    /// The first and last line shown, counted from 1.
     pub first_line: usize,
     pub last_line: usize,
-    /// The note's line count.
     pub lines: usize,
 }
 
 impl Excerpt {
-    /// The excerpt of `bytes` at `range`.
     pub fn of(bytes: &[u8], range: Range<usize>) -> Excerpt {
         let lines_before = |end: usize| bytes[..end].iter().filter(|&&b| b == b'\n').count();
         let shown = &bytes[range.clone()];
@@ -41,12 +27,10 @@ impl Excerpt {
         }
     }
 
-    /// Whether the excerpt reaches the note's end.
     pub fn reaches_end(&self, note_len: usize) -> bool {
         self.bytes.end >= note_len
     }
 
-    /// `lines <first>-<last> of <n>`.
     pub fn label(&self) -> String {
         format!(
             "lines {}-{} of {}",
@@ -64,7 +48,6 @@ fn line_count(bytes: &[u8]) -> usize {
     }
 }
 
-/// The byte ranges of every line, newline included.
 fn lines(bytes: &[u8]) -> Vec<Range<usize>> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -88,7 +71,6 @@ fn is_fence(line: &[u8]) -> bool {
     line.starts_with(b"```") || line.starts_with(b"~~~")
 }
 
-/// The byte ranges of the note's sections, in order, covering every byte.
 pub fn sections(bytes: &[u8]) -> Vec<Range<usize>> {
     let mut out: Vec<Range<usize>> = Vec::new();
     let mut fenced = false;
@@ -108,8 +90,6 @@ pub fn sections(bytes: &[u8]) -> Vec<Range<usize>> {
     out
 }
 
-/// `range` cut at line ends into pieces of at most `max` bytes; a line over
-/// `max` is a piece alone.
 fn cut(bytes: &[u8], range: Range<usize>, max: usize) -> Vec<Range<usize>> {
     let mut out = Vec::new();
     let mut start = range.start;
@@ -128,8 +108,6 @@ fn cut(bytes: &[u8], range: Range<usize>, max: usize) -> Vec<Range<usize>> {
     out
 }
 
-/// The note's parts of at most `max` bytes each, in order, covering every
-/// byte.
 pub fn parts(bytes: &[u8], max: usize) -> Vec<Range<usize>> {
     let mut pieces = Vec::new();
     for section in sections(bytes) {
@@ -149,9 +127,6 @@ pub fn parts(bytes: &[u8], max: usize) -> Vec<Range<usize>> {
     out
 }
 
-/// The note's last sections that fit in `max` bytes together; when the last
-/// section alone is larger, its last lines that fit (at least its last
-/// line).
 pub fn tail(bytes: &[u8], max: usize) -> Range<usize> {
     let all = sections(bytes);
     let Some(last) = all.last().cloned() else {
@@ -178,9 +153,6 @@ pub fn tail(bytes: &[u8], max: usize) -> Range<usize> {
     start..last.end
 }
 
-/// Which parts of a note over budget a `per_note` pass reads, at most
-/// `limit`, in note order: first the parts that hold text an observed edit
-/// wrote (each text at least 16 bytes), then the last part.
 pub fn chosen(
     bytes: &[u8],
     parts: &[Range<usize>],
@@ -262,7 +234,6 @@ mod tests {
         );
         let both = tail(bytes, 80);
         assert!(texts(bytes, &[both])[0].starts_with("## One"));
-        // The last section alone is too large: its last lines that fit.
         assert_eq!(texts(bytes, &[tail(bytes, 16)]), ["\nSecond entry.\n"]);
     }
 
