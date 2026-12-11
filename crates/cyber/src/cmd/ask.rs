@@ -1,8 +1,3 @@
-//! `cyber ask "<question>" [--json] [--sources-only] [--limit N]`: has any
-//! agent already solved this? Searches every indexed session and the notes,
-//! prints ranked sources and, unless `--sources-only`, one model call's
-//! answer that cites them (dropped when its citations do not check out).
-
 use std::io::{self, Write};
 use std::process::ExitCode;
 
@@ -13,15 +8,15 @@ use super::{load_history, one_line};
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// The question, in your own words
+    #[arg(help = "The question, in your own words")]
     question: String,
-    /// Print the result as one JSON object
+    #[arg(help = "Print the result as one JSON object")]
     #[arg(long)]
     json: bool,
-    /// Skip the model: sources only
+    #[arg(help = "Skip the model: sources only")]
     #[arg(long)]
     sources_only: bool,
-    /// The most sources to list
+    #[arg(help = "The most sources to list")]
     #[arg(long, default_value_t = ask::DEFAULT_LIMIT)]
     limit: usize,
 }
@@ -30,8 +25,6 @@ pub fn run(args: Args) -> Result<ExitCode> {
     let (config, ws) = load_history()?;
     let mut asked = ask::run(&config, ws.as_ref(), &args.question, args.limit)?;
     if !args.sources_only {
-        // The answer is a model call: refused as writes are when the
-        // workspace asks for a newer cyber; the sources still print.
         if let Some(why) = ws.as_ref().and_then(|ws| ws.write_refusal()) {
             anyhow::bail!("{why} (cyber ask --sources-only still works)");
         }
@@ -46,8 +39,6 @@ pub fn run(args: Args) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The text `cyber ask` prints for `asked`, to `out`. `cyber mcp`'s
-/// `cyber_ask` returns it too.
 pub fn write_text(asked: &ask::Asked, out: &mut dyn Write) -> Result<()> {
     if asked.terms.is_empty() {
         writeln!(out, "nothing to search for in that question")?;

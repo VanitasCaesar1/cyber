@@ -1,11 +1,3 @@
-//! `cyber mcp install --client <client> [--write]`: prints the client's MCP
-//! configuration for `cyber mcp`, with this binary's absolute path; with
-//! `--write`, merges it into the client's user file. Writing keeps every
-//! other server and key in their order, replaces only an earlier `cyber`
-//! entry, backs the file up first, and refuses a file it cannot read as
-//! plain JSON (a file with comments) rather than lose anything. The paths
-//! and formats, with their sources, are in `docs/mcp.md`.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -14,18 +6,21 @@ use anyhow::{anyhow, bail, Context as _, Result};
 
 use super::ordered::Json;
 
-/// The name cyber's entry has in every client's file.
 pub const NAME: &str = "cyber";
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// The client to configure
+    #[arg(help = "The client to configure")]
     #[arg(long, value_enum)]
     client: Client,
-    /// Merge the entry into the client's file (a backup is kept) instead of printing it
+    #[arg(
+        help = "Merge the entry into the client's file (a backup is kept) instead of printing it"
+    )]
     #[arg(long)]
     write: bool,
-    /// Configure `cyber mcp --allow-write`, which adds the tool that queues corrections to the Inbox
+    #[arg(
+        help = "Configure `cyber mcp --allow-write`, which adds the tool that queues corrections to the Inbox"
+    )]
     #[arg(long)]
     allow_write: bool,
 }
@@ -54,7 +49,6 @@ impl Client {
         }
     }
 
-    /// The key that holds the servers in the client's file.
     fn key(self) -> &'static str {
         match self {
             Client::Zed => "context_servers",
@@ -63,8 +57,6 @@ impl Client {
     }
 }
 
-/// Where a client keeps its MCP servers, under `home`. `None` for Claude
-/// Code, whose user servers live in its own state file.
 pub fn config_path(client: Client, home: &Path) -> Option<PathBuf> {
     Some(match client {
         Client::Cursor => home.join(".cursor/mcp.json"),
@@ -83,8 +75,6 @@ pub fn config_path(client: Client, home: &Path) -> Option<PathBuf> {
     })
 }
 
-/// cyber's entry for `client`: the command and its arguments, in the
-/// fields that client reads.
 pub fn entry(client: Client, command: &str, allow_write: bool) -> Json {
     let mut args = vec![Json::string("mcp")];
     if allow_write {
@@ -102,19 +92,13 @@ pub fn entry(client: Client, command: &str, allow_write: bool) -> Json {
     Json::object(fields)
 }
 
-/// What `--write` did.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Written {
-    /// The file already held this entry; nothing was written.
     Unchanged,
-    /// The entry was added; `backup` is the earlier file's copy, if there
-    /// was a file.
     Added { backup: Option<PathBuf> },
-    /// An earlier `cyber` entry was replaced.
     Updated { backup: PathBuf },
 }
 
-/// Merges `entry` under `key` › `cyber` in the JSON file at `path`.
 pub fn merge(path: &Path, key: &str, entry: Json, stamp: &str) -> Result<Written> {
     let existing = match fs::read_to_string(path) {
         Ok(text) => Some(text),
@@ -176,14 +160,10 @@ pub fn merge(path: &Path, key: &str, entry: Json, stamp: &str) -> Result<Written
     })
 }
 
-/// The path a client should run: the `cyber` on `PATH` when it is this
-/// binary (a Homebrew link stays valid across upgrades, its target does
-/// not), this binary's own path otherwise.
 pub fn command_path() -> Result<PathBuf> {
     cyber_core::hooks::binary_path().context("finding this binary's path")
 }
 
-/// `YYYYMMDDTHHMMSSZ`, for backup names.
 fn stamp() -> String {
     let now = time::OffsetDateTime::now_utc();
     format!(
@@ -207,7 +187,6 @@ pub fn run(args: Args) -> Result<ExitCode> {
     let home =
         cyber_core::config::user_home().ok_or_else(|| anyhow!("no home directory; set HOME"))?;
     let Some(path) = config_path(client, &home) else {
-        // Claude Code: its CLI writes its own state file.
         let extra = if args.allow_write {
             " --allow-write"
         } else {
@@ -290,7 +269,6 @@ mod tests {
             read(&path),
             "{\n  \"theme\": \"dark\",\n  \"mcpServers\": {\n    \"other\": {\n      \"command\": \"/bin/other\",\n      \"args\": []\n    },\n    \"cyber\": {\n      \"type\": \"stdio\",\n      \"command\": \"/opt/cyber\",\n      \"args\": [\n        \"mcp\"\n      ]\n    }\n  },\n  \"zz\": 1\n}\n"
         );
-        // The same entry again writes nothing.
         let again = merge(
             &path,
             "mcpServers",
@@ -300,7 +278,6 @@ mod tests {
         .unwrap();
         assert_eq!(again, Written::Unchanged);
         assert!(!dir.path().join("mcp.json.cyber-backup-T").exists());
-        // A new path replaces the entry in place.
         let moved = merge(
             &path,
             "mcpServers",

@@ -1,8 +1,3 @@
-//! `cyber view morning|strip|map|note|guard|counts [--json]`: the night's
-//! models, Morning, Brain and Guard (`cyber_view::night`), read-only.
-//! `--json` prints what a reader draws; the site's web replica is generated
-//! from it.
-
 use std::collections::{BTreeSet, HashMap};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -21,53 +16,59 @@ use time::{Duration, OffsetDateTime, UtcOffset};
 
 #[derive(clap::Subcommand)]
 pub enum Command {
-    /// The last night pass, the rules waiting for you, and what was applied and rejected
+    #[command(
+        about = "The last night pass, the rules waiting for you, and what was applied and rejected"
+    )]
     Morning {
         #[arg(long)]
         json: bool,
     },
-    /// Yesterday's activity, the night with its pass, and this morning
+    #[command(about = "Yesterday's activity, the night with its pass, and this morning")]
     Strip {
         #[arg(long)]
         json: bool,
     },
-    /// Every note with its folder, flags, reads this week and links, and the map's layout at each zoom level
+    #[command(
+        about = "Every note with its folder, flags, reads this week and links, and the map's layout at each zoom level"
+    )]
     Map {
         #[arg(long)]
         json: bool,
-        /// Lay the map out in an arrangement, as a reader does for a
-        /// person who arranged it: a JSON file `{"columns": [["folder:Runbooks", "note:notes/index.md"], ...]}`
+        #[arg(
+            help = "Lay the map out in an arrangement, as a reader does for a person who arranged it: a JSON file `{\"columns\": [[\"folder:Runbooks\", \"note:notes/index.md\"], ...]}`"
+        )]
         #[arg(long, value_name = "FILE")]
         arrangement: Option<PathBuf>,
-        /// Lay cyber's layout out for a view this many points wide and high
-        /// (`1220x690`), as a reader does: the number of columns that shows
-        /// the whole map largest there
+        #[arg(
+            help = "Lay cyber's layout out for a view this many points wide and high (`1220x690`), as a reader does: the number of columns that shows the whole map largest there"
+        )]
         #[arg(long, value_name = "WxH", value_parser = parse_view)]
         view: Option<(f32, f32)>,
     },
-    /// One note's rules, pending rules with their evidence, readers, links and receipts
+    #[command(
+        about = "One note's rules, pending rules with their evidence, readers, links and receipts"
+    )]
     Note {
-        /// The note's path relative to the workspace
+        #[arg(help = "The note's path relative to the workspace")]
         path: PathBuf,
         #[arg(long)]
         json: bool,
     },
-    /// The guard's incidents of the last days, in plain words, with what to do
+    #[command(about = "The guard's incidents of the last days, in plain words, with what to do")]
     Guard {
-        /// Days to cover (1 to 14)
+        #[arg(help = "Days to cover (1 to 14)")]
         #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(i64).range(1..=14))]
         days: i64,
         #[arg(long)]
         json: bool,
     },
-    /// The top bar's badges and the runner that answers Ask
+    #[command(about = "The top bar's badges and the runner that answers Ask")]
     Counts {
         #[arg(long)]
         json: bool,
     },
 }
 
-/// Everything the models read, once.
 struct Loaded {
     ws: Workspace,
     history: History,
@@ -81,9 +82,6 @@ struct Loaded {
     offset: UtcOffset,
 }
 
-/// Whether a view command shows the repeats figure. Only `view morning`
-/// does, and the scan behind it reads every turn in the index, which is most
-/// of the time any other view command takes.
 fn wants_repeats(command: &Command) -> bool {
     matches!(command, Command::Morning { .. })
 }
@@ -135,8 +133,6 @@ fn morning_of(l: &Loaded) -> morning::Morning {
     })
 }
 
-/// Builds the map: the notes the last pass fixed and the ones it was
-/// refused, from Morning.
 fn map_of(l: &Loaded) -> map::NotesMap {
     let m = morning_of(l);
     let fixed: BTreeSet<PathBuf> = m
@@ -158,7 +154,6 @@ fn map_of(l: &Loaded) -> map::NotesMap {
     })
 }
 
-/// `1220x690`: a view's width and height in points.
 fn parse_view(s: &str) -> Result<(f32, f32), String> {
     let (w, h) = s
         .split_once('x')
@@ -347,7 +342,6 @@ pub fn run(command: Command) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// A path as given, or under the notes folder when it is relative to it.
 fn note_path(ws: &Workspace, path: &Path) -> PathBuf {
     let p = cyber_core::notes::normalise(path);
     if ws.root.join(&p).is_file() {
@@ -369,7 +363,6 @@ fn print_note_line(n: &map::MapNote) {
     println!("  {}  {}{chip}", n.title, n.reads_label());
 }
 
-/// Guard over `days` days, leaving out what `dismissed` names.
 pub fn guard_of(
     config: &Config,
     days: i64,
@@ -402,8 +395,6 @@ pub fn guard_of(
     ))
 }
 
-/// The badges: lesson files, the fleet's waiting rows, the week's guard
-/// incidents, the last ingest and the ask runner.
 pub fn counts_of(config: &Config, ws: Option<&Workspace>) -> counts::Counts {
     let now = OffsetDateTime::now_utc();
     let offset = usage::local_offset_at(now);
@@ -487,7 +478,6 @@ fn print_morning(m: &morning::Morning) {
     }
 }
 
-/// The strip as one line of block characters, corrections as `!`.
 fn sparkline(beats: &[u32], corrections: &[usize]) -> String {
     const BARS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
     let max = beats.iter().copied().max().unwrap_or(0).max(1) as f32;

@@ -1,8 +1,3 @@
-//! `cyber accept [--list]`: accept, on this machine, the loosenings of
-//! security settings that wait (`docs/designs/common.md`, rule 3). It
-//! shows each one, then asks. It needs a terminal on stdin and stdout and
-//! refuses when an agent's marker is set; there is no `--yes`.
-
 use std::io::{self, BufRead as _, Write as _};
 use std::process::ExitCode;
 
@@ -12,7 +7,7 @@ use cyber_core::config::{self, Config, Workspace};
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// Only list what waits; change nothing (agents may run this)
+    #[arg(help = "Only list what waits; change nothing (agents may run this)")]
     #[arg(long)]
     list: bool,
 }

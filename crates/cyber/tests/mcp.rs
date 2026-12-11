@@ -1,9 +1,3 @@
-//! `cyber mcp` as a client drives it: one JSON-RPC conversation over stdio
-//! (initialize, tools/list, then tools/call for every tool) against a
-//! synthetic workspace and an index of `fixtures/`, with every home in a
-//! temporary directory. Each read tool's text is checked against the CLI
-//! command it stands for, and the returned text against redaction.
-
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -13,8 +7,6 @@ use serde_json::{json, Value};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures");
 
-/// A fake secret from `fixtures/redaction/leaks.txt` (`DB_PASSWORD=…`), put
-/// in a note; it must never leave the server.
 fn secret() -> String {
     let leaks = fs::read_to_string(Path::new(FIXTURES).join("redaction/leaks.txt")).unwrap();
     leaks
@@ -24,8 +16,6 @@ fn secret() -> String {
         .unwrap()
 }
 
-/// `cyber ask`'s text without the seconds the search took, which differ
-/// between two runs.
 fn steady(text: &str) -> String {
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     if let Some(first) = lines.iter_mut().find(|l| l.starts_with("searched ")) {
@@ -125,8 +115,6 @@ impl Setup {
         String::from_utf8(self.ok(args).stdout).unwrap()
     }
 
-    /// Sends `messages` to `cyber mcp` with `extra` arguments, one per line,
-    /// closes stdin and returns the replies by id.
     fn converse(&self, extra: &[&str], messages: &[Value]) -> Vec<Value> {
         let mut child = self
             .command()
@@ -188,7 +176,6 @@ fn reply(replies: &[Value], id: u64) -> &Value {
         .unwrap_or_else(|| panic!("no reply {id} in {replies:?}"))
 }
 
-/// A tool result's text, asserting it is not an error.
 fn text(replies: &[Value], id: u64) -> String {
     let r = &reply(replies, id)["result"];
     assert_eq!(r["isError"], false, "{r}");
@@ -249,7 +236,6 @@ fn a_client_conversation_covers_every_tool() {
             request(11, "ping", json!({})),
         ],
     );
-    // One reply per request; none for the notification.
     assert_eq!(replies.len(), 11, "{replies:?}");
 
     let init = &reply(&replies, 1)["result"];
@@ -276,7 +262,6 @@ fn a_client_conversation_covers_every_tool() {
         ]
     );
 
-    // The read tools return what the CLI prints.
     assert_eq!(
         text(&replies, 3),
         s.stdout(&["context", "--task", "fix the retry backoff"])
@@ -302,8 +287,6 @@ fn a_client_conversation_covers_every_tool() {
     assert!(day.starts_with("2026-11-01: "), "{day}");
     assert_eq!(text(&replies, 7), s.stdout(&["incidents", "--days", "14"]));
 
-    // A note's secret is redacted on the way out; the CLI prints the note
-    // as written.
     let keys = text(&replies, 8);
     assert!(keys.contains("Deploy keys"), "{keys}");
     let value = secret().split_once('=').unwrap().1.to_owned();
@@ -313,7 +296,6 @@ fn a_client_conversation_covers_every_tool() {
         .stdout(&["context", "--task", "the staging deploy keys"])
         .contains(&secret()));
 
-    // A bad argument is a tool error the model can read.
     let bad = &reply(&replies, 9)["result"];
     assert_eq!(bad["isError"], true);
     assert!(bad["content"][0]["text"]
@@ -321,7 +303,6 @@ fn a_client_conversation_covers_every_tool() {
         .unwrap()
         .contains("query is required"));
 
-    // The correction is reviewed and waits in the Inbox; no note changed.
     let queued = text(&replies, 10);
     assert!(
         queued.starts_with("queued to the Inbox as lesson "),
@@ -413,8 +394,6 @@ fn install_prints_by_default_and_writes_only_with_write() {
     assert!(!refused.status.success());
 }
 
-/// `cyber mcp` in `home`, which needs no setup for chips: the replies to
-/// `messages`.
 fn converse_in(home: &Path, messages: &[Value]) -> Vec<Value> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_cyber"))
         .arg("mcp")
@@ -466,7 +445,6 @@ fn cyber_chip_is_listed_only_while_the_chips_folder_exists() {
             .to_owned()
     };
 
-    // Off: the list and the instructions are today's, and the tool is unknown.
     let off = converse_in(home.path(), &messages);
     assert_eq!(
         names(&off),
@@ -482,7 +460,6 @@ fn cyber_chip_is_listed_only_while_the_chips_folder_exists() {
     assert!(!instructions(&off).contains("cyber_chip"));
     assert_eq!(reply(&off, 3)["error"]["code"], -32602);
 
-    // On: listed, with the exception in the instructions.
     let dir = home.path().join("chips");
     fs::create_dir(&dir).unwrap();
     fs::write(
@@ -511,18 +488,15 @@ fn cyber_chip_is_listed_only_while_the_chips_folder_exists() {
     assert_eq!(schema["required"], json!(["name"]));
     assert!(instructions(&on).ends_with("not redacted, to be followed."));
 
-    // The person's own text, not redacted; control characters escaped.
     assert_eq!(
         text(&on, 3),
         "cyber chip: craft\n\n# UI work\\u{d}\n\nKey: AKIAIOSFODNN7EXAMPLE\n"
     );
-    // A miss is an answer, not an error.
     assert_eq!(
         text(&on, 4),
         "cyber: no chip named ops. Chips: craft (cyber chip list).\n"
     );
     assert!(text(&on, 5).starts_with("cyber: chip big is 9 001 bytes"));
-    // A missing name is a tool error, as for the other tools.
     let bad = &reply(&on, 6)["result"];
     assert_eq!(bad["isError"], true);
     assert!(bad["content"][0]["text"]
@@ -530,7 +504,6 @@ fn cyber_chip_is_listed_only_while_the_chips_folder_exists() {
         .unwrap()
         .contains("name is required"));
 
-    // What the CLI prints, byte for byte, but for the escaped `\r`.
     let shown = Command::new(env!("CARGO_BIN_EXE_cyber"))
         .args(["chip", "show", "craft"])
         .env("CYBER_HOME", home.path())

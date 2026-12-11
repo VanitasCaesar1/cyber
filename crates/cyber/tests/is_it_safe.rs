@@ -1,19 +1,3 @@
-//! docs/is-it-safe.md against the code. Fails when cyber gains a hook, an
-//! MCP tool, a program it starts or an outbound host that the page does
-//! not name, so the page cannot fall behind silently.
-//!
-//! - Hooks: each agent's hooks are generated with cyber-core's own
-//!   installers into a temporary file, as `cyber hooks install` and `cyber
-//!   guard install` write them; every event and every command (with the
-//!   binary's path as `cyber`) must be on the page. The Claude Code
-//!   plugin's hooks file is read as it ships.
-//! - MCP: every `cyber_*` tool name in the server.
-//! - Programs: every `Command::new("…")` in the shipped code (the CLI, its
-//!   libraries, test modules left out) names a program the
-//!   page lists; a spawn whose program is not a literal must be in a file
-//!   the page names.
-//! - Hosts: every host in an `http(s)://` string literal.
-
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -35,7 +19,6 @@ fn page() -> String {
     fs::read_to_string(Path::new(ROOT).join("docs/is-it-safe.md")).unwrap()
 }
 
-/// `(event, command)` for every hook in a hooks file, with the binary as `cyber`.
 fn hooks_in(text: &str) -> Vec<(String, String)> {
     let v: Value = serde_json::from_str(text).unwrap();
     let mut out = Vec::new();
@@ -44,7 +27,6 @@ fn hooks_in(text: &str) -> Vec<(String, String)> {
     };
     for (event, groups) in events {
         for g in groups.as_array().unwrap() {
-            // Grouped (Claude Code, Codex, Gemini) or flat (Cursor).
             let list = g["hooks"]
                 .as_array()
                 .cloned()
@@ -84,8 +66,6 @@ fn every_hook_is_on_the_page() {
         found.extend(hooks_in(&plan.text));
     }
     let plugin = fs::read_to_string(Path::new(ROOT).join("plugin/hooks/hooks.json")).unwrap();
-    // The plugin's command finds the binary itself; what it runs is
-    // `hook session-start --plugin`.
     let run = Regex::new(r"hook [a-z-]+ --plugin").unwrap();
     for (event, command) in hooks_in(&plugin) {
         let m = run.find(&command).expect("the plugin runs cyber hook");
@@ -124,7 +104,6 @@ fn every_mcp_tool_is_on_the_page() {
     assert!(page.contains("--allow-write"));
 }
 
-/// The shipped Rust files with their test modules cut out.
 fn shipped_sources() -> Vec<(PathBuf, String)> {
     let test_mod = Regex::new(r"#\[cfg\(test\)\]\s*(pub(\(crate\))?\s+)?mod\s+\w+\s*\{").unwrap();
     let mut out = Vec::new();

@@ -1,10 +1,3 @@
-//! `cyber dream [--pass <name>] [--dry-run]`: one dreaming run. It prints
-//! the report's path and the run's counts. A failed run, which still writes
-//! its report, prints the error and exits 2. After the passes it runs the
-//! lessons pass, except with `--dry-run`, `--pass`
-//! or `--no-lessons`; a lessons failure is printed and recorded in
-//! `lessons-state.json` and never changes the exit code.
-
 use std::process::ExitCode;
 
 use anyhow::Result;
@@ -12,13 +5,13 @@ use cyber_core::dream::{self, RunSummary};
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// Run only the pass with this file stem, such as verify
+    #[arg(help = "Run only the pass with this file stem, such as verify")]
     #[arg(long)]
     pass: Option<String>,
-    /// Review but write nothing of dreaming except the report
+    #[arg(help = "Review but write nothing of dreaming except the report")]
     #[arg(long)]
     dry_run: bool,
-    /// Skip the lessons pass that follows dreaming
+    #[arg(help = "Skip the lessons pass that follows dreaming")]
     #[arg(long)]
     no_lessons: bool,
 }
@@ -43,9 +36,6 @@ pub fn run(args: Args) -> ExitCode {
     code
 }
 
-/// The lessons pass after dreaming: over the last 7 days, or 21 on the
-/// first scan; skipped when the workspace sets
-/// `lessons = false`.
 fn lessons() {
     let Ok((config, workspace)) = super::load_for_write() else {
         return;
@@ -73,8 +63,6 @@ fn lessons() {
     }
 }
 
-/// A run that proposed nothing says why on stdout, from its report's
-/// skip lines, and what dreaming needs.
 fn explain_nothing(report: &std::path::Path) {
     let Ok(text) = std::fs::read_to_string(report) else {
         return;

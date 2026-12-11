@@ -1,13 +1,3 @@
-//! `cyber dream --pass verify` with
-//! `fixtures/stub-model/model.sh` as the model and the reviewer, over the
-//! synthetic transcripts in `fixtures/`, scenario by scenario.
-//!
-//! Each test has its own `CYBER_HOME` and workspace, with `fixtures/notes/`
-//! copied to `notes/`. Before the run, session `stub-1` is declared as
-//! touching `notes/Topic A.md`, the note every stub proposal names, and
-//! `last_success` is set before 1 November 2026, the transcripts' day, so
-//! that the window covers them.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -15,14 +5,10 @@ use std::process::{Command, Output, Stdio};
 use serde_json::Value;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures");
-/// The note the stub's proposals change.
 const TARGET: &str = "notes/Topic A.md";
-/// The text of turn `stub-1` 1, which the stub's proposals quote as `new`.
 const TURN_1: &str = "I'll ask a sub-agent where the sender sleeps between retries.";
-/// `dream-state.json` with the window starting before the transcripts.
 const STATE: &str = "{\"protocol\":\"CYBER_V1\",\"last_success\":\"2026-11-01T00:00:00Z\"}\n";
 
-/// A cyber home and a workspace, set up and ingested.
 struct Stub {
     home: tempfile::TempDir,
     _dir: tempfile::TempDir,
@@ -70,8 +56,6 @@ impl Stub {
         ]);
         stub.ok(&["session", "end", "--session", "stub-1", "--note", TARGET]);
         let out = stub.ok(&["ingest"]);
-        // The fixtures ran in another folder and name no note: indexed,
-        // with no record in this workspace.
         assert_eq!(
             stdout(&out),
             "indexed 3 files, skipped 0, derived 0 sessions\n"
@@ -80,8 +64,6 @@ impl Stub {
         stub
     }
 
-    /// Runs `cyber` with `args`, the stub's scenario and verdict in its
-    /// environment.
     fn run(&self, args: &[&str], scenario: &str, verdict: &str) -> Output {
         Command::new(env!("CARGO_BIN_EXE_cyber"))
             .args(args)
@@ -95,15 +77,12 @@ impl Stub {
             .unwrap()
     }
 
-    /// Runs `cyber` with `args` and asserts it succeeded.
     fn ok(&self, args: &[&str]) -> Output {
         let out = self.run(args, "", "");
         assert!(out.status.success(), "cyber {args:?}: {}", stderr(&out));
         out
     }
 
-    /// `cyber dream --pass verify` and `extra`, with the stub playing
-    /// `scenario` and its reviewer saying `verdict`.
     fn dream(&self, extra: &[&str], scenario: &str, verdict: &str) -> Output {
         let mut args = vec!["dream", "--pass", "verify"];
         args.extend_from_slice(extra);
@@ -118,7 +97,6 @@ impl Stub {
         self.workspace.join(".cyber/dream-state.json")
     }
 
-    /// The files in `.cyber/<dir>`, sorted.
     fn files(&self, dir: &str) -> Vec<PathBuf> {
         let Ok(entries) = fs::read_dir(self.workspace.join(".cyber").join(dir)) else {
             return Vec::new();
@@ -135,7 +113,6 @@ impl Stub {
             .collect()
     }
 
-    /// The one dreaming report.
     fn report(&self) -> String {
         let reports = self.files("reports");
         assert_eq!(reports.len(), 1, "{reports:?}");
@@ -242,8 +219,6 @@ fn a_dry_run_reviews_and_writes_only_the_report() {
     assert!(stub.files("proposals").is_empty());
     assert!(stub.files("snapshots").is_empty());
     assert_eq!(stub.note(), original);
-    // The file is normally absent; this test wrote it to open the window, and
-    // the dry run leaves it as it was.
     assert_eq!(fs::read_to_string(stub.state_path()).unwrap(), STATE);
 }
 
@@ -300,8 +275,6 @@ fn reverting_the_older_of_two_changes_to_one_note_fails_naming_the_newer() {
     let proposal_path = |id: &str| stub.workspace.join(format!(".cyber/proposals/{id}.json"));
     let receipt_path = |id: &str| stub.workspace.join(format!(".cyber/receipts/{id}.json"));
 
-    // A later applied change to the same note: its own proposal and a
-    // confirm receipt applied after the first.
     let newer_proposal = "01JC9X4Q3A8M2K7N5P6R8S9T0V";
     let newer_receipt = "01JC9X4Q3A8M2K7N5P6R8S9T0W";
     let mut proposal: Value = serde_json::from_slice(
@@ -342,7 +315,6 @@ fn reverting_the_older_of_two_changes_to_one_note_fails_naming_the_newer() {
     }
 }
 
-/// Copies the directory `from` to `to`, byte for byte.
 fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {

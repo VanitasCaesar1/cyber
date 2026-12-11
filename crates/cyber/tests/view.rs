@@ -1,17 +1,9 @@
-//! `cyber view …` as the night map reads it: on an empty workspace
-//! everywhere, and on the synthetic demo home (`scripts/demo-home.sh`, macOS
-//! only: it uses BSD `date`). `brief` and `fleet` are tested in `brief.rs`.
-
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
 use serde_json::Value;
 
-/// A time zone where it is about noon now. The demo home stamps its
-/// sessions minutes and hours before now, and cyber groups corrections by
-/// local day: run where midnight is far from now, so the counts never
-/// depend on the hour the test runs at.
 fn midday_tz() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -20,13 +12,11 @@ fn midday_tz() -> String {
     let off = 12 - (secs / 3600 % 24) as i64;
     match off {
         0 => "UTC".into(),
-        // The Etc zones' sign is the other way round: Etc/GMT-5 is UTC+5.
         o if o > 0 => format!("Etc/GMT-{o}"),
         o => format!("Etc/GMT+{}", -o),
     }
 }
 
-/// Runs `cyber` as a person with `user_home` as their home would.
 fn run(home: &Path, user_home: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_cyber"))
         .args(args)
@@ -96,7 +86,6 @@ fn an_empty_workspace_says_no_pass_has_run() {
     assert_eq!(map["notes"].as_array().unwrap().len(), 2);
     assert_eq!(map["edges"].as_array().unwrap().len(), 1);
     assert_eq!(map["mid"]["cards"].as_array().unwrap().len(), 2);
-    // No line at rest; each of the two notes has the one link as its own.
     let focus = map["mid"]["focus"].as_array().unwrap();
     assert_eq!(focus.len(), 2);
     assert!(focus.iter().all(|f| f[1].as_array().unwrap().len() == 1));
@@ -117,10 +106,6 @@ fn an_empty_workspace_says_no_pass_has_run() {
     assert_eq!(c["guard_important"], 0);
 }
 
-/// Builds the synthetic demo home (`scripts/demo-home.sh`) in a new folder
-/// under the build's, with `user` as the person's home while it runs. Not
-/// under /var/folders, whose sessions the lessons pass counts as a
-/// program's.
 #[cfg(target_os = "macos")]
 fn build_demo(user: &Path) -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
@@ -213,13 +198,6 @@ fn the_demo_home_fills_every_view() {
     assert!(c["indexed"].is_string());
 }
 
-/// Goal 8's parity test: `delivery::load` in this process reads what the
-/// CLI's `doctor --coverage --json` and `hooks status --all --json` print,
-/// on the demo home, so the view model and the CLI can't drift. The demo's
-/// hook log opens the window three days ago and puts every other line a
-/// minute before now, so the seconds between the two halves change no
-/// count; `days`, the one field that depends on the local offset, is left
-/// out.
 #[cfg(target_os = "macos")]
 #[test]
 fn delivery_load_agrees_with_the_cli_on_the_demo_home() {
@@ -233,8 +211,6 @@ fn delivery_load_agrees_with_the_cli_on_the_demo_home() {
     let home = demo.join("home");
     let profiles = demo.join("profiles");
     let cli_bin = fs::canonicalize(env!("CARGO_BIN_EXE_cyber")).unwrap();
-    // The workspace's own project copy and its shared one: an exact copy
-    // an install removes, and one it keeps.
     let ws = demo.join("ws");
     let cli = cli_bin.to_string_lossy();
     for name in ["settings.local.json", "settings.json"] {
@@ -262,11 +238,9 @@ fn delivery_load_agrees_with_the_cli_on_the_demo_home() {
         );
         serde_json::from_slice(&out.stdout).unwrap()
     };
-    // `doctor --coverage` exits 1 when the rate is under its target.
     let cov = cli_json(&["doctor", "--coverage", "--json", "--days", "14"], &[0, 1]);
     let status = cli_json(&["hooks", "status", "--all", "--json"], &[0]);
 
-    // The rate: the counts are equal and there is something to count.
     let eligible = cov["eligible"].as_u64().unwrap() as usize;
     let covered = cov["covered"].as_u64().unwrap() as usize;
     assert!(eligible > 0, "{cov}");
@@ -278,7 +252,6 @@ fn delivery_load_agrees_with_the_cli_on_the_demo_home() {
     };
     assert_eq!(measured.rate, want);
 
-    // The rows, unfiltered, by agent and canonical folder.
     let key = |r: &Value| format!("{}\u{1}{}", r["agent"], r["dir"]);
     let mut got: Vec<Value> = serde_json::to_value(&d.rows)
         .unwrap()
@@ -301,7 +274,6 @@ fn delivery_load_agrees_with_the_cli_on_the_demo_home() {
         assert_eq!(g["missed"].as_u64(), missed, "{w}");
     }
 
-    // The misses' sessions and reasons, in the report's order.
     let misses = |v: &Value| -> Vec<(Value, Value)> {
         v.as_array()
             .unwrap()
@@ -315,8 +287,6 @@ fn delivery_load_agrees_with_the_cli_on_the_demo_home() {
         misses(&cov["misses"])
     );
 
-    // The open gaps, and none of them a command that installs everywhere or
-    // in a workspace.
     let open: Vec<Value> = cov["open"]
         .as_array()
         .unwrap()
@@ -338,7 +308,6 @@ fn delivery_load_agrees_with_the_cli_on_the_demo_home() {
         );
     }
 
-    // The project copies, exact one with a null `why` included.
     let by_file = |v: &Value| -> Vec<Value> {
         let mut all = v.as_array().unwrap().clone();
         all.sort_by_key(|c| format!("{}{}", c["file"], c["why"]));

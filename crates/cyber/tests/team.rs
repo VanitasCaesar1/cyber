@@ -1,15 +1,3 @@
-//! One workspace shared by two people through git. Two scratch homes, a bare
-//! remote, the workspace cloned twice; each person has their own synthetic
-//! Claude Code sessions (one in the workspace, one in another project),
-//! runs a session start and end with a handoff that links the same note,
-//! dreams with a stand-in model that appends to that note, commits with
-//! `git add -A`, and pulls the other's commits with `git pull --rebase`.
-//!
-//! It checks that nothing per person is ever staged, that the pull has no
-//! conflict, that neither dream moves the other's window, that another
-//! project's session leaves no record, and that `doctor`'s `receipts` and
-//! `git` rows stay quiet after the merge. Skipped when `git` is missing.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -19,8 +7,6 @@ use time::{Duration, OffsetDateTime};
 
 const NOTE: &str = "notes/Shared.md";
 
-/// The stand-in model: as the reviewer it confirms; otherwise it appends
-/// `$TEAM_TEXT` to the shared note, citing turn 0 of `$TEAM_SESSION`.
 const MODEL: &str = r#"#!/bin/sh
 cat > /dev/null
 if [ -n "$TEAM_REVIEW" ]; then
@@ -41,7 +27,6 @@ fn git_found() -> bool {
 
 struct Person {
     name: &'static str,
-    /// Their home folder, `$HOME` and `$CYBER_HOME` below it.
     dir: PathBuf,
     ws: PathBuf,
     session: String,
@@ -97,8 +82,6 @@ impl Person {
         git_in(&self.ws, &self.dir, self.name, args)
     }
 
-    /// Writes the person's two transcripts: one run in the workspace, one
-    /// in another project.
     fn transcripts(&self, at: OffsetDateTime) {
         let root = self.dir.join("transcripts").join("projects").join("p");
         fs::create_dir_all(&root).unwrap();
@@ -159,7 +142,6 @@ impl Person {
         v["last_success"].as_str().map(str::to_owned)
     }
 
-    /// `doctor`'s row `name`: `(status, detail)`.
     fn doctor_row(&self, name: &str) -> (String, String) {
         let out = self.cyber(&["doctor"]);
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -175,7 +157,6 @@ impl Person {
         )
     }
 
-    /// Staged or untracked paths, as `git status --porcelain` lists them.
     fn status(&self) -> Vec<String> {
         self.git(&["status", "--porcelain", "--untracked-files=all"])
             .lines()
@@ -256,7 +237,6 @@ fn two_people_share_one_workspace_through_git() {
     git_in(&base, &base, "setup", &["init", "--bare", "remote.git"]);
     let remote = remote.display().to_string();
 
-    // Ann starts the workspace and pushes it.
     let ann = Person::new(&base, "ann");
     git_in(&ann.dir, &ann.dir, "ann", &["clone", "-q", &remote, "ws"]);
     fs::create_dir_all(ann.ws.join("notes")).unwrap();
@@ -275,7 +255,6 @@ fn two_people_share_one_workspace_through_git() {
     ann.git(&["commit", "-q", "-m", "a workspace"]);
     ann.git(&["push", "-q", "origin", "HEAD:main"]);
 
-    // Ben clones it; `init` with no flags keeps the workspace's files.
     let ben = Person::new(&base, "ben");
     git_in(&ben.dir, &ben.dir, "ben", &["clone", "-q", &remote, "ws"]);
     let out = ben.ok(&["init"]);
@@ -290,7 +269,6 @@ fn two_people_share_one_workspace_through_git() {
     for (p, offset) in [(&ann, 0), (&ben, 30)] {
         p.configure(&model);
         p.transcripts(at + Duration::minutes(offset));
-        // In an existing setup, init only checks the rules.
         let out = p.ok(&["init"]);
         assert!(out.contains("are in place"), "{out}");
         p.ok(&[
@@ -316,7 +294,6 @@ fn two_people_share_one_workspace_through_git() {
         ]);
         let out = p.ok(&["ingest"]);
         assert!(out.starts_with("indexed 2 files"), "{out}");
-        // Another project's session is indexed and leaves no record.
         let records = p.ws.join(".cyber/sessions");
         assert!(records.join(format!("{}.json", p.session)).is_file());
         assert!(!records.join(format!("{}-other.json", p.name)).exists());
@@ -330,7 +307,6 @@ fn two_people_share_one_workspace_through_git() {
     let ben_window = ben.last_success();
     assert_ne!(ann_window, ben_window, "two runs, two windows");
 
-    // Each commits everything git sees; Ann pushes first.
     for p in [&ann, &ben] {
         p.git(&["add", "-A"]);
         p.assert_nothing_per_person("after git add -A");
@@ -349,14 +325,12 @@ fn two_people_share_one_workspace_through_git() {
         }
         assert!(!note.contains("<<<<<<<"), "{note}");
         p.assert_nothing_per_person("after pulling");
-        // Neither pull moved the other's dreaming window.
         let own = if p.name == "ann" {
             &ann_window
         } else {
             &ben_window
         };
         assert_eq!(&p.last_success(), own, "{}'s window", p.name);
-        // The other's session records never arrive.
         let other = if p.name == "ann" { "ben" } else { "ann" };
         assert!(!p
             .ws
@@ -388,7 +362,6 @@ fn doctor_names_tracked_per_person_files_and_the_fix() {
         "--entry-note",
         "notes/START HERE.md",
     ]);
-    // A workspace from before: its rules are gone and a record is tracked.
     fs::write(p.ws.join(".cyber/.gitignore"), "snapshots/\n").unwrap();
     fs::remove_file(p.ws.join(".gitignore")).unwrap();
     let record = p.ws.join(".cyber/sessions/s1.json");
@@ -412,7 +385,6 @@ fn doctor_names_tracked_per_person_files_and_the_fix() {
     assert_eq!(status, "warn", "{detail}");
     assert!(detail.contains("cyber init"), "{detail}");
 
-    // `init` with no flags adds only the missing lines.
     let out = p.ok(&["init"]);
     assert!(out.contains("updated"), "{out}");
     assert_eq!(
@@ -432,7 +404,6 @@ fn doctor_names_tracked_per_person_files_and_the_fix() {
 
 #[test]
 fn a_closed_pipe_ends_quietly() {
-    // `cyber --help | head -1` must not panic.
     let base = tempfile::tempdir().unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_cyber"))
         .arg("--help")
@@ -441,7 +412,6 @@ fn a_closed_pipe_ends_quietly() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    // Close the read end before the child writes.
     drop(child.stdout.take());
     let out = child.wait_with_output().unwrap();
     let stderr = String::from_utf8_lossy(&out.stderr);

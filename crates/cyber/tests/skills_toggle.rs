@@ -1,11 +1,4 @@
-//! `cyber skills set` and `cyber skills undo` refuse an agent and a missing
-//! terminal before they read or show anything
-//! (`docs/designs/skill-toggles.md`, "Who may write: the person only"). The
-//! harness has no terminal, so every write here is a refusal; the `y` path
-//! needs a terminal and is checked by hand in one, as `cyber accept`'s is.
-//! Every file is in a temporary home: no real `~/.claude*`, `~/.cyber` or
-//! settings file is read or written, and `claude` is a script written here.
-#![allow(clippy::disallowed_methods)] // tests build temporary homes
+#![allow(clippy::disallowed_methods)]
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
@@ -14,7 +7,6 @@ use std::process::{Command, Output, Stdio};
 
 const CYBER: &str = env!("CARGO_BIN_EXE_cyber");
 
-/// Every variable `accept::AGENT_MARKERS` names.
 const MARKERS: [&str; 12] = [
     "CLAUDECODE",
     "CLAUDE_CODE_ENTRYPOINT",
@@ -120,7 +112,6 @@ fn both_commands_are_refused_under_each_agent_marker_and_write_nothing() {
                 )) && e.contains(&format!("{marker} is set")),
                 "{marker} {args:?}: {e}"
             );
-            // Refused before anything is shown.
             assert_eq!(out(&o), "", "{marker} {args:?}");
             w.untouched();
         }
@@ -146,9 +137,6 @@ fn both_commands_are_refused_without_a_terminal_and_name_the_reason() {
 #[test]
 fn the_switch_is_refused_for_the_other_agents_and_unknown_profiles_and_writes_nothing() {
     let w = World::new();
-    // The person check comes first; these run past it only with a terminal,
-    // so a refusal here is the person check. The agent and profile rules are
-    // in the core tests; here only that nothing is written.
     for agent in ["codex", "opencode", "nobody"] {
         let o = w.run(&["skills", "set", "design", "off", "--agent", agent], None);
         assert_eq!(o.status.code(), Some(1), "{agent}");
@@ -170,7 +158,6 @@ fn the_switch_is_refused_for_the_other_agents_and_unknown_profiles_and_writes_no
     );
     assert_eq!(o.status.code(), Some(1));
     w.untouched();
-    // A value other than on or off is a usage error, never written.
     for value in ["name-only", "user-invocable-only", "maybe"] {
         let o = w.run(
             &["skills", "set", "design", value, "--agent", "claude-code"],

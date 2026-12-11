@@ -1,7 +1,3 @@
-//! `cyber config show|set|unset|add|remove`: one setting in `config.toml`
-//! or the workspace's `cyber.toml` (`cyber_core::settings`). Without `--yes` a change is only printed: the file, the
-//! line before and the line after.
-
 use std::process::ExitCode;
 
 use anyhow::Result;
@@ -10,34 +6,38 @@ use cyber_core::settings::{self, Op};
 
 #[derive(clap::Subcommand)]
 pub enum Command {
-    /// Print the settings cyber reads, and the files they come from
+    #[command(about = "Print the settings cyber reads, and the files they come from")]
     Show {
-        /// Print one JSON object
+        #[arg(help = "Print one JSON object")]
         #[arg(long)]
         json: bool,
     },
-    /// Set a key: ingest_interval_minutes, dream_at, budget_bytes, lessons (on|off), snapshot_keep_days, model_command (a JSON array or words), role.<role> <runner>, fallback.<role> 'a,b', and the security settings guard.fail, guard.timeout_ms, guard_note, team.inbox, min_cyber_version
+    #[command(
+        about = "Set a key: ingest_interval_minutes, dream_at, budget_bytes, lessons (on|off), snapshot_keep_days, model_command (a JSON array or words), role.<role> <runner>, fallback.<role> 'a,b', and the security settings guard.fail, guard.timeout_ms, guard_note, team.inbox, min_cyber_version"
+    )]
     Set {
         key: String,
         value: String,
-        /// Write the change; without it, only print it
+        #[arg(help = "Write the change; without it, only print it")]
         #[arg(long)]
         yes: bool,
     },
-    /// Remove a key's line, so its default applies
+    #[command(about = "Remove a key's line, so its default applies")]
     Unset {
         key: String,
         #[arg(long)]
         yes: bool,
     },
-    /// Add a value to a list: transcript_roots, exclude_roots, required_notes, passes_off, chip_defaults (profile:<profile>=<chip> or project:<folder>=<chip>)
+    #[command(
+        about = "Add a value to a list: transcript_roots, exclude_roots, required_notes, passes_off, chip_defaults (profile:<profile>=<chip> or project:<folder>=<chip>)"
+    )]
     Add {
         key: String,
         value: String,
         #[arg(long)]
         yes: bool,
     },
-    /// Remove a value from a list
+    #[command(about = "Remove a value from a list")]
     Remove {
         key: String,
         value: String,
@@ -63,7 +63,6 @@ pub fn run(command: Command) -> Result<ExitCode> {
         Command::Add { key, value, yes } => (key, Op::Add(value), yes),
         Command::Remove { key, value, yes } => (key, Op::Remove(value), yes),
     };
-    // role.<role> and fallback.<role> live in [roles] and [fallback].
     if let Some((table @ ("role" | "fallback"), role)) = key.split_once('.') {
         use cyber_core::runners::edit::Change;
         let change = match (table, &op) {
@@ -82,18 +81,11 @@ pub fn run(command: Command) -> Result<ExitCode> {
         };
         return super::runners::write(&home, &change, yes);
     }
-    // share_lessons is the person's own consent: never an agent's, never
-    // without a terminal.
     if key == "share_lessons" && matches!(&op, Op::Set(v) if v.trim() != "off") && yes {
         if let Some(why) = cyber_core::accept::person_refusal("cyber config set share_lessons") {
             anyhow::bail!(why);
         }
     }
-    // chip_defaults picks which of the person's chips a session starts
-    // with, and scorecard_holdout withholds chips from half of those
-    // picks: the person's choice, in both directions. An agent that turned
-    // the holdout on would withhold chips; one that turned it off, or
-    // changed a default, would end or change the window.
     if matches!(key.as_str(), "chip_defaults" | "scorecard_holdout") && yes {
         let what = match &op {
             Op::Set(_) => "set",

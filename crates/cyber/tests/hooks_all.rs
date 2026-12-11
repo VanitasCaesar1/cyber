@@ -1,12 +1,3 @@
-//! `cyber hooks install|uninstall|status --all` through the binary, in a
-//! scratch `HOME` with `CYBER_HOME` at its default, `~/.cyber`: the
-//! environment variables a profile or Codex home comes from, a home with
-//! no `config.toml`, exclusions read from the config, a file that can't be
-//! written, project copies, and the binary path the hooks name. What
-//! `install_all` decides row by row is `cyber_core::hooks`'s own tests.
-//!
-//! Design: docs/designs/coverage.md, "Installing everywhere".
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -17,7 +8,6 @@ const CYBER: &str = env!("CARGO_BIN_EXE_cyber");
 
 struct Machine {
     _dir: tempfile::TempDir,
-    /// `$HOME`, canonical.
     home: PathBuf,
 }
 
@@ -33,7 +23,6 @@ impl Machine {
         self.home.join(".cyber")
     }
 
-    /// A Claude Code profile: a folder holding `projects/`.
     fn profile(&self, name: &str) -> PathBuf {
         let dir = self.home.join(name);
         fs::create_dir_all(dir.join("projects")).unwrap();
@@ -45,7 +34,6 @@ impl Machine {
         fs::write(self.cyber_home().join("config.toml"), text).unwrap();
     }
 
-    /// `bin <args>` with `env` added to a clean environment.
     fn run_with(&self, bin: &Path, args: &[&str], env: &[(&str, &Path)]) -> Output {
         let mut cmd = Command::new(bin);
         cmd.env_clear()
@@ -57,9 +45,6 @@ impl Machine {
             cmd.env(k, v);
         }
         cmd.args(args).current_dir(&self.home).stdin(Stdio::null());
-        // A binary `copy_of_cyber` just wrote can be busy for a moment on
-        // Linux: another test's child, forked while the copy's write handle
-        // was open, holds it until it execs. Try again for up to a second.
         for _ in 0..50 {
             match cmd.output() {
                 Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
@@ -109,7 +94,6 @@ fn s(path: &Path) -> String {
     path.display().to_string()
 }
 
-/// The paths in a report's list.
 fn paths(v: &Value, key: &str) -> Vec<String> {
     v[key]
         .as_array()
@@ -119,7 +103,6 @@ fn paths(v: &Value, key: &str) -> Vec<String> {
         .collect()
 }
 
-/// The status row whose file (or folder) is `path`.
 fn row<'a>(status: &'a Value, path: &Path) -> &'a Value {
     status["rows"]
         .as_array()
@@ -154,7 +137,6 @@ fn before_init_a_dry_run_lists_the_profiles_and_creates_no_home() {
     assert!(!m.cyber_home().exists(), "a dry run created the home");
     assert!(!claude.join("settings.json").exists());
 
-    // A named agent's file is written before init too, its folder created.
     m.ok(&["hooks", "install", "--agent", "codex"]);
     assert!(text(&m.home.join(".codex/hooks.json")).contains("hook session-start --agent codex"));
 }
@@ -184,7 +166,6 @@ fn a_profile_hooked_through_claude_config_dir_is_removed_without_it() {
         text(&file)
     );
 
-    // Without the variable, the record still names the file.
     let out = m.ok(&["hooks", "uninstall", "--all"]);
     assert!(
         out.contains("removed     ~/work/claude/settings.json"),
@@ -303,7 +284,6 @@ fn profiles_that_enable_cybers_plugin_are_listed_and_noted() {
     let v = m.json(&["hooks", "uninstall", "--all", "--dry-run", "--json"]);
     assert_eq!(paths(&v, "plugin_profiles"), [s(&claude)], "{v}");
 
-    // Off, with the hook put back by hand and the plugin on: both notes.
     let hooked = text(&claude.join("settings.json"));
     m.ok(&["hooks", "uninstall", "--all"]);
     fs::write(claude.join("settings.json"), hooked).unwrap();
@@ -346,7 +326,6 @@ fn a_settings_file_linked_into_a_repository_is_warned_of() {
     assert_eq!(shared[0]["repository"], s(&dotfiles), "{v}");
     assert_eq!(shared[0]["file"], s(&dotfiles.join("claude/settings.json")));
 
-    // A link outside any repository is no warning.
     let plain = m.home.join("plain");
     fs::create_dir_all(&plain).unwrap();
     fs::write(plain.join("settings.json"), "{}").unwrap();
@@ -399,14 +378,12 @@ fn excluding_one_profiles_projects_leaves_the_others_hooked() {
         "{status}"
     );
     assert!(!text(&work.join("settings.json")).contains("hook session-start"));
-    // An entry for one project inside a profile changes nothing.
     assert_eq!(
         row(&status, &claude.join("settings.json"))["state"],
         "installed",
         "{status}"
     );
 
-    // Lifting the exclusion: the profile reads missing until installed.
     m.config("");
     let status = m.json(&["hooks", "status", "--all", "--json"]);
     assert_eq!(
@@ -453,15 +430,11 @@ fn only_the_workspaces_own_exact_copy_goes_and_only_when_claude_code_is_covered(
     let local = ws.join(".claude/settings.local.json");
     let shared = ws.join(".claude/settings.json");
     fs::copy(&local, &shared).unwrap();
-    // A nested repository's copies are only listed for a folder a session
-    // ran in; the workspace's own settings.json is enough here.
 
-    // Narrowed to Codex: the copy stays, and isn't listed.
     let v = m.json(&["hooks", "install", "--agent", "codex", "--yes", "--json"]);
     assert!(v["removed_copies"].as_array().unwrap().is_empty(), "{v}");
     assert!(text(&local).contains("hook session-start"));
 
-    // Without --yes and no terminal: listed, left, exit 0.
     let out = m.ok(&["hooks", "install", "--all"]);
     assert!(
         out.contains("(cyber hooks install --agent claude-code --yes removes it)"),
@@ -517,9 +490,6 @@ fn the_workspace_copy_stays_while_a_profile_is_excluded() {
     assert!(!text(&local).contains("hook session-start"));
 }
 
-// ---------------------------------------------------------------- binary
-
-/// A copy of cyber at `<home>/<rel>/cyber`, the real file.
 fn copy_of_cyber(m: &Machine, rel: &str) -> PathBuf {
     let dir = m.home.join(rel);
     fs::create_dir_all(&dir).unwrap();
@@ -538,8 +508,6 @@ fn session_start_command(file: &Path) -> String {
 
 #[test]
 fn a_real_binary_in_the_usual_folders_is_stable_with_no_warning() {
-    // `cargo install` puts the real file in ~/.cargo/bin; install.sh in
-    // ~/.local/bin, and records it in bin-path.
     for rel in [".cargo/bin", ".local/bin"] {
         let m = Machine::new();
         let claude = m.profile(".claude");
@@ -573,7 +541,6 @@ fn the_real_path_warns_on_every_run_and_replaces_another_binary() {
     let m = Machine::new();
     let claude = m.profile(".claude");
     let real = fs::canonicalize(CYBER).unwrap();
-    // bin-path names another binary that exists.
     fs::create_dir_all(m.cyber_home()).unwrap();
     fs::write(m.cyber_home().join("bin-path"), "/bin/sh").unwrap();
     let v = m.json(&["hooks", "install", "--all", "--dry-run", "--json"]);
@@ -585,7 +552,6 @@ fn the_real_path_warns_on_every_run_and_replaces_another_binary() {
         format!("{} hook session-start", real.display())
     );
     assert_eq!(text(&m.cyber_home().join("bin-path")).trim(), s(&real));
-    // bin-path now holds the real path itself: still a warning.
     let v = m.json(&["hooks", "install", "--all", "--dry-run", "--json"]);
     assert!(kinds(&v).contains(&"unlinked-binary".to_owned()), "{v}");
 }

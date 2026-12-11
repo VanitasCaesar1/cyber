@@ -1,9 +1,4 @@
-//! `cyber chip write` and `cyber chip undo` refuse an agent and a missing
-//! terminal before they read or show anything (`docs/designs/chips.md`,
-//! "Who may write: the person only"). The harness has no terminal, so
-//! every run here is a refusal; the `y` path needs a terminal and is checked
-//! by hand in one, as `cyber accept`'s is.
-#![allow(clippy::disallowed_methods)] // tests build temporary homes
+#![allow(clippy::disallowed_methods)]
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,7 +6,6 @@ use std::process::{Command, Output, Stdio};
 
 const CYBER: &str = env!("CARGO_BIN_EXE_cyber");
 
-/// Every variable `accept::AGENT_MARKERS` names.
 const MARKERS: [&str; 12] = [
     "CLAUDECODE",
     "CLAUDE_CODE_ENTRYPOINT",
@@ -107,7 +101,6 @@ fn both_commands_are_refused_under_each_agent_marker_and_write_nothing() {
                 )) && e.contains(&format!("{marker} is set")),
                 "{marker} {args:?}: {e}"
             );
-            // Refused before anything is shown.
             assert_eq!(out(&o), "", "{marker} {args:?}");
             w.untouched();
         }
@@ -142,7 +135,6 @@ fn a_symlink_for_from_and_a_missing_chips_folder_change_nothing() {
     );
     assert_eq!(o.status.code(), Some(1));
     w.untouched();
-    // With chips off, still a refusal, and no folder appears.
     fs::remove_dir_all(w.home.join("chips")).unwrap();
     let o = w.run(
         &["chip", "write", "craft", "--from", w.from.to_str().unwrap()],

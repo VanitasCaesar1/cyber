@@ -1,9 +1,3 @@
-//! `cyber xray <session> [--json]`: the context a session was given and
-//! whether it used it, what it searched the notes for, and whether its
-//! claims have evidence. `cyber xray --fleet [--days N] [--json]`: the
-//! fleet's use of its context and the tune tips. `cyber xray unrequire
-//! <note> [--yes]`: makes a required note relevant-only.
-
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -20,27 +14,28 @@ use super::{load, load_history};
 pub struct Args {
     #[command(subcommand)]
     command: Option<Command>,
-    /// The session's id (from `cyber fleet`)
+    #[arg(help = "The session's id (from `cyber fleet`)")]
     session: Option<String>,
-    /// The fleet's use of its context over the last days, and tune tips
+    #[arg(help = "The fleet's use of its context over the last days, and tune tips")]
     #[arg(long)]
     fleet: bool,
-    /// Days the fleet stats cover (1 to 30)
+    #[arg(help = "Days the fleet stats cover (1 to 30)")]
     #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(u32).range(1..=30))]
     days: u32,
-    /// Print one JSON object
+    #[arg(help = "Print one JSON object")]
     #[arg(long)]
     json: bool,
 }
 
 #[derive(clap::Subcommand)]
 enum Command {
-    /// Remove a note from required_notes in .cyber/cyber.toml (prints the
-    /// change; writes it only with --yes)
+    #[command(
+        about = "Remove a note from required_notes in .cyber/cyber.toml (prints the change; writes it only with --yes)"
+    )]
     Unrequire {
-        /// The note, relative to the workspace (`brain/Open questions.md`)
+        #[arg(help = "The note, relative to the workspace (`brain/Open questions.md`)")]
         note: PathBuf,
-        /// Write the change
+        #[arg(help = "Write the change")]
         #[arg(long)]
         yes: bool,
     },
@@ -230,7 +225,6 @@ pub fn run(args: Args) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// A full id, or the one indexed session an id prefix names.
 fn cut(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_owned();

@@ -24,6 +24,8 @@ installed /Users/you/Library/LaunchAgents/dev.cyber.dream.plist
 
 For each job, `install` writes `~/Library/LaunchAgents/<label>.plist`, unloads any earlier version, and loads the new one with `launchctl bootstrap gui/<your user id>`. Running it again is safe and is how you apply a changed `ingest_interval_minutes` or `dream_at`.
 
+Other programs read these files. In each, the first `ProgramArguments` entry is the `cyber` binary, and `EnvironmentVariables.CYBER_HOME`, when present, is the home in use. Both keep their names and meaning across releases.
+
 The jobs run the absolute path of the `cyber` binary that ran `install`, with the environment of the shell that ran it:
 
 - `PATH` and `HOME`, always;

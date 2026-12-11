@@ -1,7 +1,3 @@
-//! `cyber stats repeats --sample` (`docs/eval/repeats-2026-12-10.md`), over
-//! a synthetic group store in a temporary home. The real `~/.cyber` is
-//! never read or written, and no real history is used.
-
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -15,7 +11,6 @@ use ulid::Ulid;
 struct Fixture {
     home: tempfile::TempDir,
     user_home: tempfile::TempDir,
-    /// Where samples may go: outside every repository.
     out: tempfile::TempDir,
 }
 
@@ -34,8 +29,6 @@ impl Fixture {
         }
     }
 
-    /// An index, a rollup and one group of `sessions` sessions, one a day
-    /// ending today.
     fn seed(&self, sessions: i64) {
         let index = Index::open(self.home.path(), true).unwrap();
         cyber_core::rollup::refresh(self.home.path(), None, &index).unwrap();
@@ -153,7 +146,6 @@ fn an_existing_file_is_refused_and_left_alone() {
     assert!(stderr(&out).contains("already exists"), "{}", stderr(&out));
     assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
     assert!(!f.out.path().join("repeats.key.json").exists());
-    // The key's name taken is refused too, and the sample not written.
     fs::remove_file(&path).unwrap();
     fs::write(f.out.path().join("repeats.key.json"), "mine").unwrap();
     let out = f.run(&["--sample", "5", "--out", path.to_str().unwrap()]);
@@ -174,7 +166,6 @@ fn a_path_inside_a_git_repository_is_refused() {
         assert!(stderr(&out).contains("git work tree"), "{}", stderr(&out));
         assert!(!path.exists());
     }
-    // A worktree's `.git` is a file.
     let wt = tempfile::tempdir().unwrap();
     fs::write(wt.path().join(".git"), "gitdir: elsewhere").unwrap();
     let out = f.run(&[

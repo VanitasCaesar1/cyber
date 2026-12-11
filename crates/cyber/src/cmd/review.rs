@@ -1,8 +1,3 @@
-//! `cyber review <receipt>... --ok`: marks applied dreaming changes as read
-//! and right (`cyber_core::dream::seen`). The receipt is not changed; the
-//! mark is `.cyber/reviews/<receipt>.json`. To undo a change instead, run
-//! `cyber revert <receipt>`.
-
 use std::process::ExitCode;
 
 use anyhow::{bail, Context as _, Result};
@@ -12,10 +7,10 @@ use ulid::Ulid;
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// Confirm receipts of applied changes
+    #[arg(help = "Confirm receipts of applied changes")]
     #[arg(required = true)]
     receipts: Vec<String>,
-    /// The change looks right (the only mark there is)
+    #[arg(help = "The change looks right (the only mark there is)")]
     #[arg(long)]
     ok: bool,
 }

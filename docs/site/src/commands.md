@@ -6,7 +6,7 @@ Run `cyber` with no arguments first. With no `config.toml` it prints what `cyber
 
 Commands read `config.toml` in your home (`cyber doctor` shows where it is; `CYBER_HOME` moves it) and work on the one workspace named there, never on the current directory. Before setup they print `cyber is not set up yet` and exit 1, naming `cyber` as the way to start. The exceptions are `detect`, `start`, `eval` without `--with-model`, `packs check`, `packs test`, `schedule uninstall` and `schedule status`, which read no configuration (`init` writes it). A history-only setup has no workspace; commands that need notes say so.
 
-Unless a command says otherwise, an error prints to stderr and the exit code is 1. Set `RUST_LOG` (for example `RUST_LOG=debug`) to change the log level; the default is `warn`, and logs go to stderr.
+Unless a command says otherwise, an error prints to stderr and the exit code is 1. Error text is escaped, because it can carry a file name, a git line or an index field: every control character, zero-width character and direction mark except line feed and tab prints as `\u{..}`, so it cannot move the cursor. Set `RUST_LOG` (for example `RUST_LOG=debug`) to change the log level; the default is `warn`, and logs go to stderr.
 
 **Start here**
 
@@ -776,6 +776,8 @@ It prints each pass's skip reason (`consolidate: no note to work on`) and, when 
 A run ingests new transcripts first. If another ingest holds the lock, the run goes on with the index as it is, and the `Inputs` section of its report says so.
 
 Exit codes: 0 on success; 2 when the run fails, for example when the model cannot be reached. A failed run still writes its report, with `status: failed`.
+
+The lessons pass runs after dreaming, whether dreaming succeeded or not, unless you give `--dry-run`, `--pass` or `--no-lessons`, or the workspace sets `lessons = false`. A lessons failure is printed and recorded in `lessons-state.json`, and the exit code stays as dreaming set it.
 
 ## cyber lessons
 

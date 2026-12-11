@@ -1,18 +1,3 @@
-//! `cyber setup [--agent claude-code|codex] [--workspace <dir>]
-//! [--notes-dir <rel>] [--entry-note <rel>] [--yes]`: the whole first run,
-//! the command the Claude Code plugin's `/cyber:setup` and the Codex
-//! plugin's `$cyber` run.
-//!
-//! Without `--yes` it prints the plan and writes nothing. With `--yes` it
-//! runs, as this same binary: `cyber init` (unless the workspace is
-//! already cyber's), `cyber hooks install --all --yes` (every agent's
-//! user-level hooks, narrowed by `--agent`), and `cyber ingest`, stopping
-//! at the first that fails. It never schedules anything:
-//! it ends by naming `cyber schedule install`, which the plugins run only
-//! after the person says yes.
-//!
-//! Design: docs/designs/setup.md.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -20,13 +5,12 @@ use anyhow::{bail, Context as _, Result};
 use cyber_core::config::Config;
 use cyber_core::hooks::{RowAgent, RowState};
 
-/// The agent the setup is for.
 #[derive(clap::ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SetupAgent {
-    /// Claude Code: every profile's settings.json
+    #[value(help = "Claude Code: every profile's settings.json")]
     #[default]
     ClaudeCode,
-    /// Codex: $CODEX_HOME/hooks.json (~/.codex/hooks.json)
+    #[value(help = "Codex: $CODEX_HOME/hooks.json (~/.codex/hooks.json)")]
     Codex,
 }
 
@@ -48,30 +32,28 @@ impl SetupAgent {
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// Only this agent's hooks; without it, every agent found on this machine
+    #[arg(help = "Only this agent's hooks; without it, every agent found on this machine")]
     #[arg(long, value_enum)]
     agent: Option<SetupAgent>,
-    /// The project; the enclosing Git repository's root, else the current directory
+    #[arg(help = "The project; the enclosing Git repository's root, else the current directory")]
     #[arg(long)]
     workspace: Option<PathBuf>,
-    /// The notes folder, relative to the project [default: notes]
+    #[arg(help = "The notes folder, relative to the project [default: notes]")]
     #[arg(long)]
     notes_dir: Option<String>,
-    /// The entry note, relative to the project [default: <notes>/START HERE.md]
+    #[arg(help = "The entry note, relative to the project [default: <notes>/START HERE.md]")]
     #[arg(long)]
     entry_note: Option<String>,
-    /// Run the steps; without it, print them and write nothing
+    #[arg(help = "Run the steps; without it, print them and write nothing")]
     #[arg(long)]
     yes: bool,
 }
 
-/// One step: what it runs and what it writes.
 struct Step {
     args: Vec<String>,
     what: String,
 }
 
-/// The steps for `args`, given the configuration as it is.
 fn plan(args: &Args, config: Option<&Config>, root: &Path) -> Result<Vec<Step>> {
     let notes = args.notes_dir.clone().unwrap_or_else(|| "notes".to_owned());
     let entry = args
@@ -151,8 +133,6 @@ fn shell_quote(s: &str) -> String {
     }
 }
 
-/// The project: `--workspace`, else the Git root above the current
-/// directory, else the current directory.
 fn project(args: &Args) -> Result<PathBuf> {
     let here = std::env::current_dir().context("cannot read the current directory")?;
     let dir = match &args.workspace {

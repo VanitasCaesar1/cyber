@@ -1,6 +1,3 @@
-//! `cyber hook session-start --agent cursor` and `cyber hooks install
-//! --agent cursor`, with `CYBER_HOME` and `HOME` in temporary directories.
-
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -73,7 +70,6 @@ impl Setup {
         child.wait_with_output().unwrap()
     }
 
-    /// The last line of the hook log.
     fn last_line(&self) -> Value {
         let logs = self.home.path().join("logs");
         let mut files: Vec<PathBuf> = fs::read_dir(&logs)
@@ -86,7 +82,6 @@ impl Setup {
         serde_json::from_str(text.lines().last().unwrap()).unwrap()
     }
 
-    /// A `sessionStart` of session `id` with `roots`; what it printed.
     fn start(&self, id: &str, roots: &[&Path]) -> String {
         let input = serde_json::json!({
             "conversation_id": id,
@@ -137,14 +132,11 @@ fn the_start_block_goes_only_to_a_session_in_the_workspace() {
         )
     );
     assert_eq!(line["scope"]["kind"], "workspace");
-    // A second answer to the same start within seconds is claimed.
     assert_eq!(s.start("c1", &[&sub]), "");
     assert_eq!(s.last_line()["why"], "claimed");
-    // The first root the workspace serves wins, wherever it is in the list.
     let elsewhere = tempfile::tempdir().unwrap();
     let out = s.start("c2", &[elsewhere.path(), &sub]);
     assert!(out.contains("Read the protocol first."), "{out}");
-    // Outside the workspace, and with no roots: the machine rules, here none.
     assert_eq!(s.start("c3", &[elsewhere.path()]), "");
     let line = s.last_line();
     assert_eq!(
@@ -156,7 +148,6 @@ fn the_start_block_goes_only_to_a_session_in_the_workspace() {
         )
     );
     assert_eq!(s.start("c4", &[]), "");
-    // Read-only: no session record.
     assert!(
         !s.workspace.join(".cyber/sessions").exists()
             || fs::read_dir(s.workspace.join(".cyber/sessions"))
@@ -185,8 +176,6 @@ fn install_writes_cursors_hooks_file_in_home() {
         command.starts_with('/') && command.ends_with("/cyber hook session-start --agent cursor"),
         "{command}"
     );
-    // One row for the file, then, after an uninstall narrowed to Cursor,
-    // the person's no: `off`, not `missing`.
     let row = |out: &std::process::Output| {
         String::from_utf8_lossy(&out.stdout)
             .lines()
