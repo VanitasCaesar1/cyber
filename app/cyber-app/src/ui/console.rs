@@ -235,19 +235,19 @@ pub fn pill_with(t: &Tokens, label: impl Into<Label>, dot: Option<El>) -> El {
     .label(label.name())
 }
 
-pub fn count_pill(t: &Tokens, n: usize) -> El {
+pub fn count_pill(t: &Tokens, n: usize, on_selection: bool) -> El {
     row()
         .key("count")
         .min_w(space::COUNT_H)
         .h(space::COUNT_H)
         .radius(space::COUNT_H / 2.0)
-        .px(space::XS)
+        .px(space::SNUG)
         .center()
-        .fill(t.bright)
+        .fill(if on_selection { t.button } else { t.edge })
         .child(
             text(n.to_string())
-                .font(ty::PILL)
-                .color(t.bright_ink)
+                .font(ty::READING)
+                .color(t.text)
                 .a11y_hidden(),
         )
         .label(format!("{n} waiting"))

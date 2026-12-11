@@ -200,7 +200,7 @@ fn section_row(t: &Tokens, section: Section, chosen: bool, needs: usize) -> El {
     let ink = if chosen { t.text } else { t.muted };
     let name = section.label();
     let trailing = if needs > 0 {
-        console::count_pill(t, needs).a11y_hidden()
+        console::count_pill(t, needs, chosen).a11y_hidden()
     } else {
         text(shortcut(section))
             .font(ty::PILL)
