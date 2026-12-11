@@ -52,6 +52,7 @@ pub struct Button<'a> {
     reason: Option<String>,
     out: bool,
     disclosed: Option<bool>,
+    flush: bool,
 }
 
 impl<'a> Button<'a> {
@@ -69,6 +70,7 @@ impl<'a> Button<'a> {
             reason: None,
             out: false,
             disclosed: None,
+            flush: false,
         }
     }
 
@@ -84,6 +86,11 @@ impl<'a> Button<'a> {
 
     pub fn disclosure(mut self, open: bool) -> Self {
         self.disclosed = Some(open);
+        self
+    }
+
+    pub fn flush(mut self) -> Self {
+        self.flush = true;
         self
     }
 
@@ -130,7 +137,7 @@ impl<'a> Button<'a> {
 
     pub fn face(&self) -> Face {
         let shown = if self.running {
-            "RUNNING".to_owned()
+            "Running".to_owned()
         } else {
             let mut s = self.label.shown();
             if self.out {
@@ -170,9 +177,6 @@ impl<'a> Button<'a> {
         };
 
         let mut words = row().center_y().gap(space::XS);
-        if tier == Tier::Destructive {
-            words = words.child(super::state::dot(t, crate::data::Tone::Bad));
-        }
         if self.running {
             words = words.child(spinner(ink, size, self.still));
         }
@@ -219,7 +223,12 @@ impl<'a> Button<'a> {
             .hit()
             .h(size.height())
             .px(size.padding())
+            .radius(space::CORNER)
+            .continuous_corners()
             .center();
+        if self.flush && tier == Tier::Quiet {
+            b = b.ml(-size.padding());
+        }
         if let Some(reason) = &self.reason {
             b = b.help(reason.clone());
         }
@@ -238,32 +247,28 @@ impl<'a> Button<'a> {
         }
 
         if !face.pressable {
-            let edge = match tier {
-                Tier::Quiet => crate::tokens::CLEAR,
-                _ => t.edge,
+            let b = match tier {
+                Tier::Quiet => b,
+                _ => b.fill(t.button_off).border(space::HAIRLINE, t.ring),
             };
-            let b = b.disabled(true).border(1.0, edge);
-            return focusable(b, t);
+            return focusable(b.disabled(true), t);
         }
         let b = focusable(b, t);
         let b = match tier {
-            _ if primary => b
-                .fill(t.bright)
-                .border(1.0, t.bright)
-                .hover_fill(t.muted)
-                .press_fill(t.muted)
-                .hover_border(t.muted)
-                .press_border(t.bright),
-            Tier::Secondary | Tier::Destructive => b
-                .border(1.0, t.edge_strong)
-                .hover_fill(t.raised)
-                .press_fill(t.edge)
-                .press_border(t.text),
-            Tier::Quiet => b
-                .border(1.0, crate::tokens::CLEAR)
-                .hover_fill(t.raised)
-                .press_fill(t.edge)
-                .press_border(t.text),
+            _ if primary => super::console::lift(
+                t,
+                b.fill(t.bright)
+                    .hover_fill(t.bright_hover)
+                    .press_fill(t.bright_press),
+            ),
+            Tier::Secondary | Tier::Destructive => super::console::lift(
+                t,
+                b.fill(t.button)
+                    .border(space::HAIRLINE, t.ring)
+                    .hover_fill(t.button_hover)
+                    .press_fill(t.button_press),
+            ),
+            Tier::Quiet => b.hover_fill(t.raised).press_fill(t.edge),
         };
         quick(b)
     }
@@ -312,6 +317,10 @@ fn note_primary(key: &str) {
 }
 
 static REDUCED: AtomicBool = AtomicBool::new(false);
+
+pub fn reduced_motion() -> bool {
+    REDUCED.load(Ordering::Relaxed)
+}
 
 pub fn set_reduced_motion(on: bool) {
     REDUCED.store(on, Ordering::Relaxed);
@@ -369,6 +378,8 @@ pub fn icon_button(t: &Tokens, key: &str, name: &str, tip: &str, glyph: El) -> E
         .help(tip.to_owned())
         .hit()
         .size(space::ICON_BUTTON, space::ICON_BUTTON)
+        .radius(space::CORNER)
+        .continuous_corners()
         .center()
         .hover_fill(t.raised)
         .press_fill(t.edge)
@@ -456,7 +467,7 @@ impl Switch {
 }
 
 pub fn switch(t: &Tokens, key: &str, label: &str, sw: &Switch, enabled: bool, still: bool) -> El {
-    let mut s = console::square_switch(t, key, label, sw.shown(), enabled);
+    let mut s = console::toggle(t, key, label, sw.shown(), enabled);
     if sw.running() {
         s = s.child(
             row()
@@ -464,7 +475,7 @@ pub fn switch(t: &Tokens, key: &str, label: &str, sw: &Switch, enabled: bool, st
                 .gap(space::XS)
                 .center_y()
                 .child(spinner(t.muted, Size::Regular, still))
-                .child(text("RUNNING").font(ty::TITLE).color(t.muted))
+                .child(text("Running").font(ty::TITLE).color(t.muted))
                 .a11y_hidden(),
         );
     }
@@ -481,10 +492,10 @@ mod tests {
     }
 
     #[test]
-    fn a_ready_button_says_its_label_in_capitals_and_is_pressable() {
+    fn a_ready_button_says_its_label_as_written_and_is_pressable() {
         let t = tokens();
         let f = Button::new(&t, "k", "Run checks", Tier::Secondary).face();
-        assert_eq!(f.shown, "RUN CHECKS");
+        assert_eq!(f.shown, "Run checks");
         assert_eq!(f.name, "Run checks");
         assert!(f.pressable);
     }
@@ -495,7 +506,7 @@ mod tests {
         let f = Button::new(&t, "k", "Run now", Tier::Secondary)
             .running(true)
             .face();
-        assert_eq!(f.shown, "RUNNING");
+        assert_eq!(f.shown, "Running");
         assert_eq!(f.name, "Run now, running");
         assert!(!f.pressable);
     }
@@ -506,7 +517,7 @@ mod tests {
         let f = Button::new(&t, "k", "Run now", Tier::Secondary)
             .because("The limit resets at 05:00.")
             .face();
-        assert_eq!((f.shown.as_str(), f.pressable), ("RUN NOW", false));
+        assert_eq!((f.shown.as_str(), f.pressable), ("Run now", false));
         assert!(
             !Button::new(&t, "k", "Keep", Tier::Quiet)
                 .enabled(false)
@@ -521,7 +532,7 @@ mod tests {
         let f = Button::new(&t, "k", "Open install steps", Tier::Secondary)
             .out()
             .face();
-        assert_eq!(f.shown, "OPEN INSTALL STEPS ↗");
+        assert_eq!(f.shown, "Open install steps ↗");
         assert_eq!(f.name, "Open install steps");
     }
 
@@ -531,7 +542,7 @@ mod tests {
         let l = Label::words("Install hook in ").then_verbatim("work2");
         assert_eq!(
             Button::new(&t, "k", l, Tier::Secondary).face().shown,
-            "INSTALL HOOK IN work2"
+            "Install hook in work2"
         );
     }
 

@@ -128,6 +128,9 @@ impl State {
     pub fn set_appearance(&mut self, appearance: Appearance, tx: &mut Tx) {
         self.appearance = appearance;
         self.prefs.set_appearance(appearance);
+        if !self.home_view.reduce_motion.get() {
+            tx.color_motion(rune::tok::motion::REFLOW);
+        }
         tx.set_color_scheme(appearance.scheme());
     }
 

@@ -13,7 +13,7 @@ struct Toggle {
 
 fn toggle_view(s: &Toggle, cx: &mut Cx<Toggle>) -> El {
     let t = Tokens::for_appearance(cx.system_dark());
-    let mut sw = console::square_switch(&t, "sw", "Design for Claude Code", s.on, s.enabled);
+    let mut sw = console::toggle(&t, "sw", "Design for Claude Code", s.on, s.enabled);
     if s.enabled {
         sw = sw.on_press(|s: &mut Toggle| {
             s.pressed += 1;
@@ -65,7 +65,7 @@ fn has_state(n: &Value, state: &str) -> bool {
 }
 
 #[test]
-fn the_square_switch_toggles_when_pressed_and_says_so_in_its_state() {
+fn the_toggle_toggles_when_pressed_and_says_so_in_its_state() {
     for dark in [true, false] {
         let mut rt = toggle(false, true, dark);
         let tree = rt.accessibility_json();
@@ -86,7 +86,7 @@ fn the_square_switch_toggles_when_pressed_and_says_so_in_its_state() {
 }
 
 #[test]
-fn the_square_switch_presses_with_the_keyboard_and_takes_focus() {
+fn the_toggle_presses_with_the_keyboard_and_takes_focus() {
     let mut rt = toggle(false, true, true);
     rt.key(KeyEvent {
         key: Key::Tab,
@@ -116,12 +116,14 @@ fn a_switch_that_cannot_be_pressed_reads_disabled_and_does_nothing() {
 }
 
 #[test]
-fn the_square_switch_has_square_corners_and_no_round_knob() {
-    assert_eq!(console::SWITCH_TRACK, (36.0, 20.0));
+fn the_toggle_is_a_round_track_with_a_round_knob_and_no_word() {
+    assert_eq!(console::SWITCH_TRACK, (34.0, 20.0));
     assert!(console::SWITCH_KNOB < console::SWITCH_TRACK.1);
     let rt = toggle(true, true, true);
     assert!(rt.find("sw/track").is_some());
     assert!(rt.find("sw/knob").is_some());
+    let tree = rt.accessibility_json();
+    assert!(!tree.to_string().contains("\"On\""));
 }
 
 fn app(dark: bool) -> Runtime<State> {
@@ -156,7 +158,6 @@ fn a_sheet_is_a_card_over_a_scrim_that_closes_on_escape_and_gives_focus_back() {
         assert!(rt.state.search.open);
         assert!(rt.find("search-dialog").is_some(), "the card");
         assert!(rt.find("search-scrim").is_some(), "the scrim");
-        assert!(rt.find("search-dialog/brackets").is_some(), "its brackets");
         rt.key(KeyEvent {
             key: Key::Escape,
             mods: Mods::default(),
@@ -175,18 +176,18 @@ fn a_sheet_is_a_card_over_a_scrim_that_closes_on_escape_and_gives_focus_back() {
 }
 
 #[test]
-fn the_scrim_is_the_canvas_at_78_percent_with_no_blur() {
+fn the_scrim_is_the_canvas_at_60_percent_with_no_blur() {
     for t in [Tokens::dark(), Tokens::light()] {
-        assert_eq!(console::SCRIM_ALPHA, 0.78);
+        assert_eq!(console::SCRIM_ALPHA, 0.6);
         let scrim = t.canvas.alpha(console::SCRIM_ALPHA).hex();
-        assert!(scrim.to_lowercase().ends_with("c7"), "{scrim}");
+        assert!(scrim.to_lowercase().ends_with("99"), "{scrim}");
     }
 }
 
 #[test]
 fn a_title_row_keeps_the_persons_names_in_their_case() {
     let l = console::Label::words("Save chip ").then_verbatim("craft");
-    assert_eq!(l.shown(), "SAVE CHIP craft");
+    assert_eq!(l.shown(), "Save chip craft");
     assert_eq!(l.name(), "Save chip craft");
 }
 
@@ -195,11 +196,8 @@ fn a_person_only_sheet_is_flagged_and_its_footer_holds_cancel_then_the_action() 
     let t = Tokens::dark();
     let cancel = console::button(&t, "sheet/cancel", "Cancel").autofocus();
     let confirm = cyber_app::ui::button::screen_primary(&t, "sheet/confirm", "Write chip").build();
-    let modal = console::Modal::new("sheet", "Save chip", rune::el()).person_only(
-        cancel,
-        Some(confirm),
-        cyber_app::ui::button::Tier::Secondary,
-    );
+    let modal =
+        console::Modal::new("sheet", "Save chip", rune::el()).person_only(cancel, Some(confirm));
     assert!(modal.is_person_only());
     assert!(!console::Modal::new("plain", "Plain", rune::el()).is_person_only());
 }

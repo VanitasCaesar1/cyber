@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use rune::{
     Curve, Drag, Easing, El, Key, KeyEvent, MagnifyEvent, Phase, PointerEvent, ScrollSpec, Shape,
-    TextStyle, Tween, Tx, WheelEvent, canvas_with, canvas_with_live, col, el, row, text,
+    Tween, Tx, WheelEvent, canvas_with, canvas_with_live, col, el, row, text,
 };
 use rune_kit::Skeleton;
 
@@ -14,11 +14,11 @@ use crate::data::{Headline, MissRow, Need, NeedAction, Overview, Repository, Rul
 use crate::settings::AgentRow;
 use crate::tokens::{Tokens, motion, space};
 use crate::ui::button::{Button, Tier};
-use crate::ui::console::{self, Item, TabStyle, Ticks};
+use crate::ui::console::{self, Item, Meter, TabStyle};
 use crate::ui::coverage;
 use crate::ui::error::{Action, ActionKind};
 use crate::ui::map::{self, Block, Camera, Look, Rect};
-use crate::ui::{dotmatrix, icons, ty};
+use crate::ui::{icons, ty};
 
 pub const COPIED_FOR: f64 = 2.0;
 
@@ -127,6 +127,8 @@ pub struct HomeView {
     pub hover: Option<usize>,
     pub focused: bool,
     pub section: [f32; 2],
+    pub origin_y: f32,
+    pub detail_y: Option<f32>,
     pub coverage_open: bool,
     pub details_open: bool,
     pub leader: Option<Tween<[f32; 2]>>,
@@ -151,6 +153,8 @@ impl Default for HomeView {
                 space::WINDOW.0 - crate::sidebar::WIDTH,
                 space::WINDOW.1 - crate::shell::TOP_BAR,
             ],
+            origin_y: 0.0,
+            detail_y: None,
             coverage_open: false,
             details_open: false,
             leader: None,
@@ -494,10 +498,21 @@ pub fn screen(t: &Tokens, s: &State) -> El {
 
 fn keep_section(s: &mut State, r: [f32; 4], tx: &mut Tx) {
     let was = s.home_view.section;
-    if (was[0] - r[2]).abs() > 0.01 || (was[1] - r[3]).abs() > 0.01 {
+    let moved = (s.home_view.origin_y - r[1]).abs() > 0.01;
+    s.home_view.origin_y = r[1];
+    if moved || (was[0] - r[2]).abs() > 0.01 || (was[1] - r[3]).abs() > 0.01 {
         s.home_view.section = [r[2], r[3]];
     } else {
         tx.live_only();
+    }
+}
+
+fn keep_detail(s: &mut State, r: [f32; 4], tx: &mut Tx) {
+    let top = r[1] - s.home_view.origin_y;
+    if s.home_view.detail_y.is_some_and(|y| (y - top).abs() <= 0.5) {
+        tx.live_only();
+    } else {
+        s.home_view.detail_y = Some(top);
     }
 }
 
@@ -510,13 +525,11 @@ const SHOWN_HERE: usize = 3;
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
-const KEY_LINE: &str = "Height: sessions in 14 days · ring: a session missed its memory";
 const CHIP_TIP: &str =
     "Set with cyber config add chip_defaults. CYBER_CHIP in a session overrides it.";
 
 fn shadowed(t: &Tokens) -> El {
-    let (y, blur, colour) = t.shadow;
-    console::panel(t).shadow(y, blur, colour)
+    console::floating_card(t)
 }
 
 fn when(at: time::OffsetDateTime) -> String {
@@ -548,7 +561,7 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
         .child(stage(t, s, &blocks, cam, selected, empty));
 
     let left_w = map::left_width(section);
-    let room = section[1] - space::PAGE - map::STRIP - space::L - space::L;
+    let room = section[1] - space::PAGE - map::STRIP - space::PAGE - space::L;
     let status = (d.status.headline != Headline::Empty).then(|| status_card(t, s, d));
     let panel = selected.map(|i| repository_panel(t, s, &blocks[i], d));
     let panel_body = |(fixed, rest): (El, El)| {
@@ -566,7 +579,7 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
                     .shrink()
                     .min_h(0.0)
                     .scroll(ScrollSpec::default())
-                    .scroll_edge_fade(SCROLL_FADE)
+                    .scroll_edge_fade(space::SCROLL_FADE)
                     .child(rest),
             )
     };
@@ -607,6 +620,9 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
             .w(left_w)
             .max_h(room)
             .gap(space::L);
+        if let Some(status) = status {
+            c = c.child(shadowed(t).key("home/status").w_full().child(status));
+        }
         if let Some(panel) = panel {
             c = c.child(
                 console::floating_card(t)
@@ -614,30 +630,20 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
                     .w_full()
                     .shrink()
                     .min_h(0.0)
+                    .on_layout_tx(keep_detail)
                     .child(panel_body(panel)),
             );
-        }
-        if let Some(status) = status {
-            c = c.child(shadowed(t).key("home/status").w_full().child(status));
         }
         c
     };
     root = root.child(left);
 
     if let (Some(i), Some(tween)) = (selected, v.leader.as_ref()) {
-        root = root.child(leader(
-            t,
-            &blocks[i],
-            cam,
-            tween,
-            i,
-            section,
-            &v.live.steady,
-        ));
+        root = root.child(leader(t, &blocks[i], cam, tween, i, v));
     }
 
     root.child(coverage_stack(t, s, d, collapsed, !s.map_is_empty()))
-        .child(zoom_buttons(t))
+        .children((!empty).then(|| zoom_buttons(t)))
         .child(tab_strip(t, s, d))
 }
 
@@ -781,14 +787,7 @@ fn label_layer(
         .map(|b| (b.index, map::faces(b, &cam).marker))
         .collect();
     let mut order: Vec<&Block> = blocks.iter().collect();
-    order.sort_by_key(|b| {
-        (
-            selected != Some(b.index),
-            v.hover != Some(b.index),
-            b.missed() == 0,
-            b.index,
-        )
-    });
+    order.sort_by_key(|b| (selected != Some(b.index), v.hover != Some(b.index), b.index));
     let mut plates = std::collections::HashMap::new();
     for b in order {
         let wanted =
@@ -797,6 +796,10 @@ fn label_layer(
             continue;
         }
         let m = map::faces(b, &cam).marker;
+        let must = selected == Some(b.index) || v.hover == Some(b.index);
+        if !must && map::hit(blocks, &cam, m) != Some(b.index) {
+            continue;
+        }
         let hovered = v.hover == Some(b.index);
         let chars = b.label.chars().count().max(if hovered {
             hover_line(b).chars().count()
@@ -805,7 +808,6 @@ fn label_layer(
         });
         let w = (chars as f32 * PLATE_CHAR + PLATE_PAD).min(PLATE_MAX);
         let ph = if hovered { PLATE_HOVER_H } else { PLATE_H };
-        let must = selected == Some(b.index) || hovered;
         let g = PLATE_GAP;
         let clashes = |r: [f32; 4]| {
             placed
@@ -822,15 +824,22 @@ fn label_layer(
         let top = m[1] - PLATE_H / 2.0;
         let right = [m[0] + PLATE_OFFSET, top, m[0] + PLATE_OFFSET + w, top + ph];
         let left = [m[0] - PLATE_OFFSET - w, top, m[0] - PLATE_OFFSET, top + ph];
-        let chosen = if !clashes(right) {
-            Some(right)
-        } else if !clashes(left) {
-            Some(left)
-        } else if must {
-            Some(right)
-        } else {
-            None
-        };
+        let above = [
+            m[0] - w / 2.0,
+            m[1] - PLATE_OFFSET - ph,
+            m[0] + w / 2.0,
+            m[1] - PLATE_OFFSET,
+        ];
+        let below = [
+            m[0] - w / 2.0,
+            m[1] + PLATE_OFFSET,
+            m[0] + w / 2.0,
+            m[1] + PLATE_OFFSET + ph,
+        ];
+        let chosen = [right, left, above, below]
+            .into_iter()
+            .find(|r| !clashes(*r))
+            .or(must.then_some(right));
         if let Some(r) = chosen {
             placed.push(r);
             plates.insert(b.index, [r[0], r[1]]);
@@ -881,6 +890,7 @@ const PLATE_PAD: f32 = 14.0;
 const PLATE_MAX: f32 = 240.0;
 const PLATE_OFFSET: f32 = 12.0;
 const PLATE_PX: f32 = 6.0;
+const PLATE_RADIUS: f32 = 4.0;
 
 fn hover_line(b: &Block) -> String {
     format!("{} sessions · {} got their memory", b.sessions, b.covered)
@@ -949,6 +959,8 @@ fn plate(t: &Tokens, b: &Block, at: [f32; 2], selected: bool, ring: bool, hovere
         .min_h(PLATE_H)
         .px(PLATE_PX)
         .center_y()
+        .radius(PLATE_RADIUS)
+        .continuous_corners()
         .fill(t.frame)
         .border(
             if ring { space::FOCUS_WEIGHT } else { 1.0 },
@@ -1012,18 +1024,17 @@ fn leader(
     cam: Camera,
     tween: &Tween<[f32; 2]>,
     index: usize,
-    section: [f32; 2],
-    steady: &rune::Live<f32>,
+    v: &HomeView,
 ) -> El {
+    let (section, detail_y, steady) = (v.section, v.detail_y, &v.live.steady);
     let collapsed = map::collapsed(section);
     let from = map::faces(b, &cam).marker;
     let to_x = space::PAGE + map::left_width(section) + LEADER_OUT;
-    let to_y = space::PAGE
-        + if collapsed {
-            LEADER_COLLAPSED_Y
-        } else {
-            LEADER_FULL_Y
-        };
+    let to_y = if collapsed {
+        space::PAGE + LEADER_COLLAPSED_Y
+    } else {
+        detail_y.unwrap_or(space::PAGE) + LEADER_FULL_Y
+    };
     let elbow = [to_x + LEADER_ELBOW, to_y];
     let ink = t.bright;
     canvas_with(move |_, _| {
@@ -1044,32 +1055,30 @@ fn leader(
     .a11y_hidden()
 }
 
-const LEADER_OUT: f32 = 6.0;
+const LEADER_OUT: f32 = 0.0;
 const LEADER_ELBOW: f32 = 32.0;
 const LEADER_COLLAPSED_Y: f32 = 40.0;
 const LEADER_FULL_Y: f32 = 28.0;
 
 fn zoom_buttons(t: &Tokens) -> El {
-    let button = |key: &str, glyph: &str, name: &str, tip: &str, on: fn(&mut State)| {
-        let face = if glyph.chars().count() > 1 {
-            ty::PILL
-        } else {
-            ty::LEAD
-        };
+    let button = |key: &str, glyph: &str, name: &str, tip: &str, keys: &str, on: fn(&mut State)| {
+        let face = ty::TITLE;
         console::quick(console::focusable(
-            row()
+            console::lift(t, row())
                 .key(key.to_owned())
                 .role("button")
                 .label(name.to_owned())
                 .help(tip.to_owned())
+                .help_keys([rune::HelpKey::cmd(), rune::HelpKey::text(keys)])
                 .hit()
                 .size(map::ZOOM_BUTTON, map::ZOOM_BUTTON)
+                .radius(space::CORNER)
+                .continuous_corners()
                 .center()
-                .fill(t.frame)
-                .border(1.0, t.edge_strong)
-                .hover_fill(t.raised)
-                .press_fill(t.edge)
-                .press_border(t.text)
+                .fill(t.button)
+                .border(space::HAIRLINE, t.ring)
+                .hover_fill(t.button_hover)
+                .press_fill(t.button_press)
                 .child(
                     text(glyph.to_owned())
                         .font(face)
@@ -1093,23 +1102,25 @@ fn zoom_buttons(t: &Tokens) -> El {
             "map/zoom-in",
             "+",
             "Zoom in",
-            "Zoom in ⌘+, or ⌘ and scroll",
+            "Zoom in, or ⌘ and scroll",
+            "+",
             |s| s.zoom_map(1),
         ))
         .child(button(
             "map/zoom-out",
             "\u{2212}",
             "Zoom out",
-            "Zoom out ⌘−, or ⌘ and scroll",
+            "Zoom out, or ⌘ and scroll",
+            "\u{2212}",
             |s| s.zoom_map(-1),
         ))
-        .child(button("map/fit", "FIT", "Fit the map", "Fit ⌘0", |s| {
+        .child(button("map/fit", "Fit", "Fit the map", "Fit", "0", |s| {
             s.fit_map()
         }))
 }
 
 fn label(t: &Tokens, words: &str) -> El {
-    text(words.to_uppercase()).font(ty::TITLE).color(t.muted)
+    text(words.to_owned()).font(ty::CAPTION).color(t.muted)
 }
 
 fn rule_line(t: &Tokens, words: &str) -> El {
@@ -1128,7 +1139,7 @@ fn repository_panel(t: &Tokens, s: &State, b: &Block, d: &Overview) -> (El, El) 
 
     let mut head = col().w_full().gap(space::XS).child(
         text(b.label.clone())
-            .font(ty::LEAD)
+            .font(ty::HEADING)
             .color(t.text)
             .truncate()
             .role("heading")
@@ -1148,6 +1159,7 @@ fn repository_panel(t: &Tokens, s: &State, b: &Block, d: &Overview) -> (El, El) 
                 row().w_full().child(
                     Button::new(t, "detail/finder", "Open in Finder", Tier::Quiet)
                         .compact()
+                        .flush()
                         .build()
                         .on_press(move |_: &mut State, tx: &mut Tx| {
                             let _ = tx.open_path(folder.clone());
@@ -1157,16 +1169,25 @@ fn repository_panel(t: &Tokens, s: &State, b: &Block, d: &Overview) -> (El, El) 
         }
     }
 
+    let kit = t.kit();
+    let reduced = s.home_view.reduce_motion.get();
     let stat = |key: &str, n: usize, unit: &str, name: &str| {
         col()
             .key(key.to_owned())
             .role("group")
             .label(format!("{name}: {n}"))
             .gap(space::XS)
-            .child(text(n.to_string()).font(STAT).color(t.text).a11y_hidden())
+            .child(console::rolling(
+                &kit,
+                format!("{key}/n"),
+                n.to_string(),
+                ty::STAT,
+                t.text,
+                reduced,
+            ))
             .child(
-                text(unit.to_uppercase())
-                    .font(ty::TITLE)
+                text(unit.to_owned())
+                    .font(ty::CAPTION)
                     .color(t.muted)
                     .a11y_hidden(),
             )
@@ -1236,7 +1257,7 @@ fn repository_panel(t: &Tokens, s: &State, b: &Block, d: &Overview) -> (El, El) 
             "home/here",
             crate::ui::state::EmptyKind::Cleared,
             None,
-            "Nothing waits here",
+            "No rules wait here",
             None,
             None,
             crate::ui::state::BlockSize::Compact,
@@ -1263,7 +1284,7 @@ fn repository_panel(t: &Tokens, s: &State, b: &Block, d: &Overview) -> (El, El) 
             "home/learned",
             crate::ui::state::EmptyKind::Waiting,
             None,
-            "Rules learned here appear here",
+            "No rules learned here yet",
             None,
             None,
             crate::ui::state::BlockSize::Compact,
@@ -1390,7 +1411,6 @@ fn here_rule(t: &Tokens, r: &RuleRow) -> El {
         )
 }
 
-const SCROLL_FADE: f32 = 24.0;
 const TITLE_CHARS: usize = 80;
 const RULE_CHARS: usize = 90;
 
@@ -1426,6 +1446,8 @@ fn learned_row(t: &Tokens, d: &Overview, r: &RuleRow) -> El {
             row.role("button")
                 .help("Open the note")
                 .hit()
+                .radius(space::CORNER)
+                .continuous_corners()
                 .hover_fill(t.raised)
                 .press_fill(t.edge)
                 .on_press(move |_: &mut State, tx: &mut Tx| {
@@ -1452,7 +1474,7 @@ fn status_card(t: &Tokens, s: &State, d: &Overview) -> El {
         .child(crate::ui::state::dot_of(t, tone))
         .child(
             text(st.first.clone())
-                .font(ty::LEAD)
+                .font(ty::HEADING)
                 .color(t.text)
                 .grow(1.0)
                 .min_w(0.0)
@@ -1507,7 +1529,11 @@ fn status_card(t: &Tokens, s: &State, d: &Overview) -> El {
     rows
 }
 
-fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: bool) -> El {
+fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, has_map: bool) -> El {
+    let kit = t.kit();
+    if !has_map && d.percent.is_none() {
+        return el().key("home/coverage-stack");
+    }
     let lead = |compact: bool, words: &str| match d.percent {
         Some(p) => row()
             .key("home/lead")
@@ -1515,14 +1541,14 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: b
             .label(format!("{p}% of sessions got their memory"))
             .gap(if compact { space::S } else { space::M })
             .center_y()
-            .child(if compact {
-                text(format!("{p}%"))
-                    .font(STAT)
-                    .color(t.bright)
-                    .a11y_hidden()
-            } else {
-                dotmatrix::dotmatrix(t, &format!("{p}%"), DOT, DOT_GAP, t.bright)
-            })
+            .child(console::rolling(
+                &kit,
+                format!("home/lead/{}", if compact { "compact" } else { "full" }),
+                format!("{p}%"),
+                if compact { ty::STAT } else { ty::HERO },
+                t.bright,
+                s.home_view.reduce_motion.get(),
+            ))
             .child(
                 text(words.to_owned())
                     .font(ty::BODY)
@@ -1534,7 +1560,7 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: b
             ),
         None => row().key("home/lead").gap(space::M).center_y().child(
             text("Sessions show here as they start")
-                .font(ty::LEAD)
+                .font(ty::HEADING)
                 .color(t.text)
                 .grow(1.0)
                 .min_w(0.0)
@@ -1585,16 +1611,9 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: b
             t,
             "Learning from",
             Some(&format!("{agents} · {repos}")),
-            false,
         ));
     }
 
-    let key_line = text(KEY_LINE)
-        .key("map/key")
-        .font(ty::BODY)
-        .color(t.muted)
-        .w_full()
-        .wrap();
     let stack = col()
         .key("home/coverage-stack")
         .pin(None, Some(space::PAGE), Some(space::PAGE), None)
@@ -1608,25 +1627,21 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: b
                 .gap(space::M)
                 .child(lead(false, "of sessions got their memory"))
                 .child(field(FIELD_H))
-                .child(details)
-                .children(keyed.then_some(key_line)),
+                .child(details),
         );
     }
     let open = s.home_view.coverage_open;
     let bar = coverage_meter(t, d, open);
     let mut stack = stack.child(bar);
     if open {
-        stack = stack.child(console::appear(
+        stack = stack.child(
             shadowed(t)
                 .key("home/coverage/field")
                 .w(map::COVERAGE_W)
                 .gap(space::M)
                 .child(field(FIELD_H))
-                .child(details)
-                .children(keyed.then_some(key_line)),
-            rune::Edge::Top,
-            s.home_view.reduce_motion.get(),
-        ));
+                .child(details),
+        );
     }
     stack
 }
@@ -1653,7 +1668,7 @@ fn coverage_meter(t: &Tokens, d: &Overview, open: bool) -> El {
         .w_full()
         .gap(space::S)
         .center_y()
-        .children(number.map(|n| text(n).font(STAT).color(t.bright).a11y_hidden()))
+        .children(number.map(|n| text(n).font(ty::STAT).color(t.bright).a11y_hidden()))
         .child(
             text(words)
                 .font(ty::BODY)
@@ -1707,27 +1722,16 @@ const WINDOW: i64 = crate::data::WINDOW_DAYS;
 const METER_H: f32 = 18.0;
 const METER_CARD_H: f32 = 64.0;
 
-const DOT: f32 = 4.0;
-const DOT_GAP: f32 = 2.0;
 const FIELD_H: f32 = 96.0;
 
-const STAT: TextStyle = TextStyle {
-    features: "'tnum' 1",
-    ..TextStyle::new(22.0, 500.0).mono()
-};
-
-const CARD_H: f32 = 112.0;
+const CARD_H: f32 = 104.0;
 const CARD_GAP: f32 = 10.0;
 const CARD_TIGHT: f32 = 6.0;
 const NEED_W: f32 = 280.0;
 const COUNT_W: f32 = 120.0;
 const REPEATS_W: f32 = 190.0;
-const STRIP_PX: f32 = 14.0;
-const STRIP_PY: f32 = 7.0;
-const TAB_H: f32 = 30.0;
+const TAB_H: f32 = 24.0;
 const BAR_W: f32 = 150.0;
-const BAR_W_SHORT: f32 = 96.0;
-const BAR_THIN: f32 = 6.0;
 
 fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
     let chosen = s.home_tab();
@@ -1758,10 +1762,7 @@ fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
         "Home",
         &items,
         chosen.index(),
-        TabStyle::Cut {
-            height: TAB_H,
-            behind: t.canvas,
-        },
+        TabStyle::Segmented { height: TAB_H },
         |s: &mut State, i: usize| s.home_view.tab = Some(Tab::ALL[i]),
     );
     let cards = match chosen {
@@ -1796,15 +1797,13 @@ fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
             Some(space::PAGE),
         )
         .h(map::STRIP)
-        .child(row().pl(STRIP_PX).child(tabs))
         .child(
-            col()
+            shadowed(t)
                 .w_full()
-                .grow(1.0)
-                .py(STRIP_PY)
-                .px(STRIP_PX)
-                .fill(t.frame)
-                .border(1.0, t.edge)
+                .h_full()
+                .padding(space::L)
+                .gap(space::S)
+                .child(row().child(tabs))
                 .child(strip),
         )
 }
@@ -1821,14 +1820,13 @@ fn card(t: &Tokens, key: impl Into<String>, width: f32) -> El {
 fn needs_cards(t: &Tokens, d: &Overview) -> Vec<El> {
     let needs = d.needs();
     if needs.is_empty() {
-        let bar = |w: f32| el().w(w).h(BAR_THIN).fill(t.tick_unlit);
-        return vec![
-            card(t, "needs-you/empty", NEED_W)
-                .child(bar(BAR_W))
-                .child(bar(BAR_W_SHORT))
-                .child(el().grow(1.0))
-                .child(text("Nothing needs you").font(ty::LEAD).color(t.text)),
-        ];
+        return vec![strip_block(
+            t,
+            "needs-you/empty",
+            crate::ui::state::EmptyKind::Cleared,
+            "You're all caught up",
+            None,
+        )];
     }
     needs.iter().map(|n| need_card(t, n)).collect()
 }
@@ -1850,7 +1848,7 @@ fn need_card(t: &Tokens, need: &Need) -> El {
     card(t, key, NEED_W)
         .child(
             text(need.title.clone())
-                .font(ty::LEAD)
+                .font(ty::HEADING)
                 .color(t.text)
                 .w_full()
                 .wrap(),
@@ -1866,27 +1864,38 @@ fn need_card(t: &Tokens, need: &Need) -> El {
         .child(row().child(button))
 }
 
-fn waiting_block(t: &Tokens, key: &str, headline: &str) -> El {
+fn strip_block(
+    t: &Tokens,
+    key: &str,
+    kind: crate::ui::state::EmptyKind,
+    headline: &str,
+    sentence: Option<&str>,
+) -> El {
     crate::ui::state::block(
         t,
         key,
-        crate::ui::state::EmptyKind::Waiting,
+        kind,
         None,
         headline,
-        None,
+        sentence,
         None,
         crate::ui::state::BlockSize::Compact,
     )
 }
 
+fn waiting_block(t: &Tokens, key: &str, headline: &str) -> El {
+    strip_block(t, key, crate::ui::state::EmptyKind::Waiting, headline, None)
+}
+
 fn week_cards(t: &Tokens, d: &Overview) -> Vec<El> {
     let w = d.week;
     if w.kept_by_cyber + w.kept_by_you + w.dismissed + w.waiting == 0 {
-        return vec![waiting_block(
-            t,
-            "home/week",
-            "Numbers appear after the first nightly run",
-        )];
+        let headline = if d.status.headline == crate::data::Headline::Empty {
+            "Numbers appear after the first nightly run"
+        } else {
+            "No rules kept or dismissed this week"
+        };
+        return vec![waiting_block(t, "home/week", headline)];
     }
     let count = |key: &str, name: &str, n: usize| {
         card(t, key.to_owned(), COUNT_W)
@@ -1894,7 +1903,12 @@ fn week_cards(t: &Tokens, d: &Overview) -> Vec<El> {
             .label(format!("{name}: {n}"))
             .child(label(t, name).a11y_hidden())
             .child(el().grow(1.0))
-            .child(text(n.to_string()).font(STAT).color(t.text).a11y_hidden())
+            .child(
+                text(n.to_string())
+                    .font(ty::STAT)
+                    .color(t.text)
+                    .a11y_hidden(),
+            )
     };
     vec![
         count("week/kept-by-cyber", "Kept by Cyber", w.kept_by_cyber),
@@ -1906,7 +1920,7 @@ fn week_cards(t: &Tokens, d: &Overview) -> Vec<El> {
             .label("Repeats avoided: not measured yet")
             .child(label(t, "Repeats avoided").a11y_hidden())
             .child(el().grow(1.0))
-            .child(console::tick_meter(t, Ticks::of(0.0, 1.0)))
+            .child(console::meter(t, Meter::of(0.0, 1.0)))
             .child(
                 text("Not measured yet")
                     .font(ty::BODY)
@@ -1916,7 +1930,6 @@ fn week_cards(t: &Tokens, d: &Overview) -> Vec<El> {
     ]
 }
 
-const START_NONE_W: f32 = 300.0;
 const START_W: f32 = 320.0;
 
 fn start_block_cards(t: &Tokens, d: &Overview) -> Vec<El> {
@@ -1928,34 +1941,28 @@ fn start_block_cards(t: &Tokens, d: &Overview) -> Vec<El> {
                 "Sizes appear after the first session",
             )];
         }
-        return vec![
-            card(t, "start-block/none", START_NONE_W)
-                .child(label(t, "Start block"))
-                .child(el().grow(1.0))
-                .child(
-                    text(format!(
-                        "No start block in {} days",
-                        crate::data::WINDOW_DAYS
-                    ))
-                    .font(ty::BODY)
-                    .color(t.muted),
-                ),
-        ];
+        return vec![strip_block(
+            t,
+            "start-block/none",
+            crate::ui::state::EmptyKind::Waiting,
+            &format!("No start block in {} days", crate::data::WINDOW_DAYS),
+            None,
+        )];
     };
     vec![
         card(t, "start-block/size", START_W)
             .role("group")
             .label(kb(b.bytes))
             .child(label(t, "Largest start block").a11y_hidden())
-            .child(text(kb(b.bytes)).font(STAT).color(t.text).a11y_hidden())
+            .child(text(kb(b.bytes)).font(ty::STAT).color(t.text).a11y_hidden())
             .child(el().grow(1.0))
             .child(
                 row()
                     .gap(CARD_GAP)
                     .center_y()
-                    .child(console::tick_meter(
+                    .child(console::meter(
                         t,
-                        Ticks::of(b.bytes as f64, b.budget as f64),
+                        Meter::of(b.bytes as f64, b.budget as f64),
                     ))
                     .child(
                         text(format!("of {}", kb(b.budget)))
@@ -1971,25 +1978,20 @@ pub fn kb(bytes: usize) -> String {
     format!("{:.1} KB", bytes as f64 / 1024.0)
 }
 
-const NO_AGENT_W: f32 = 360.0;
 const HOOK_W: f32 = 300.0;
 
 fn hooks_cards(t: &Tokens, agents: &[AgentRow]) -> Vec<El> {
     if agents.is_empty() {
-        return vec![
-            card(t, "hook/none", NO_AGENT_W)
-                .child(text("No agent found").font(ty::LEAD).color(t.text))
-                .child(
-                    text(
-                        "Cyber looks for Claude Code, Codex, Gemini CLI, Cursor, OpenCode and dsh \
-                         in their usual folders.",
-                    )
-                    .font(ty::BODY)
-                    .color(t.muted)
-                    .w_full()
-                    .wrap(),
-                ),
-        ];
+        return vec![strip_block(
+            t,
+            "hook/none",
+            crate::ui::state::EmptyKind::Waiting,
+            "No agent found",
+            Some(
+                "Cyber looks for Claude Code, Codex, Gemini CLI, Cursor, OpenCode and dsh in their \
+                 usual folders.",
+            ),
+        )];
     }
     agents
         .iter()
@@ -2026,7 +2028,12 @@ fn hook_card(t: &Tokens, i: usize, a: &AgentRow) -> El {
     card(t, key, HOOK_W)
         .role("group")
         .label(format!("{}: {} · {last}", a.name, a.state))
-        .child(text(a.name.clone()).font(ty::LEAD).color(t.text).truncate())
+        .child(
+            text(a.name.clone())
+                .font(ty::HEADING)
+                .color(t.text)
+                .truncate(),
+        )
         .child(r)
         .child(text(last).font(ty::BODY).color(t.muted).truncate())
 }

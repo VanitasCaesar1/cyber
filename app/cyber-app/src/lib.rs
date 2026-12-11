@@ -31,7 +31,9 @@ use std::time::{Duration, Instant};
 
 use crate::prefs::Preferences as _;
 use cyber_core::hooks::AgentDirs;
-use rune::{App, AppSpec, Cx, El, Key, KeyEvent, Latest, TextEdit, Titlebar, Tx, WakeKey, Waker};
+use rune::{
+    App, AppSpec, Cx, El, Key, KeyEvent, Latest, MenuItem, TextEdit, Titlebar, Tx, WakeKey, Waker,
+};
 use time::OffsetDateTime;
 
 use crate::data::{HomeData, Overview};
@@ -883,7 +885,10 @@ pub fn spec() -> AppSpec<State> {
                 s.load_now();
             }),
             ("loadout-error", |s| failed_scene(s, Section::Loadout)),
-            ("settings-error", |s| failed_scene(s, Section::Settings)),
+            ("settings-error", |s| {
+                failed_scene(s, Section::Settings);
+                s.pane = crate::settings_view::Pane::Agents;
+            }),
             ("memory", |s| {
                 s.section = Section::Memory;
                 s.load_now();
@@ -1059,15 +1064,85 @@ pub fn run() {
     let scheme = FIRST_APPEARANCE
         .get_or_init(|| prefs::Defaults.appearance())
         .scheme();
-    App::new(spec)
+    let mut app = App::new(spec)
         .titlebar(Titlebar::new(shell::TOP_BAR))
-        .color_scheme(scheme)
-        .run();
+        .color_scheme(scheme);
+    for item in menu() {
+        app = app.menu_item(item);
+    }
+    app.run();
+}
+
+fn key(shortcut: &str) -> rune::Shortcut {
+    shortcut.parse().expect("a valid shortcut")
+}
+
+pub fn menu() -> Vec<MenuItem<State>> {
+    vec![
+        MenuItem::new("Settings…", |s: &mut State, _| {
+            s.go(Section::Settings);
+            s.search.open = false;
+        })
+        .id("settings")
+        .key_equivalent(key("cmd+comma")),
+        MenuItem::new("Home", |s: &mut State, _| {
+            s.go(Section::Home);
+            s.search.open = false;
+        })
+        .id("go-home")
+        .menu("View")
+        .key_equivalent(key("cmd+1")),
+        MenuItem::new("Loadout", |s: &mut State, _| {
+            s.go(Section::Loadout);
+            s.search.open = false;
+        })
+        .id("go-loadout")
+        .menu("View")
+        .key_equivalent(key("cmd+3")),
+        MenuItem::separator().menu("View"),
+        MenuItem::new("Search", |s: &mut State, _| s.toggle_search())
+            .id("search")
+            .menu("View")
+            .key_equivalent(key("cmd+k")),
+        MenuItem::new("Read again", |s: &mut State, _| {
+            s.asked_read = true;
+            s.reload();
+        })
+        .id("read-again")
+        .menu("View")
+        .key_equivalent(key("cmd+r")),
+        MenuItem::separator().menu("View"),
+        MenuItem::new("Toggle Sidebar", |s: &mut State, _| s.toggle_sidebar())
+            .id("toggle-sidebar")
+            .menu("View")
+            .key_equivalent(key("ctrl+cmd+s")),
+        MenuItem::new("New Chip", |s: &mut State, _| {
+            s.go(Section::Loadout);
+            s.search.open = false;
+            s.start_new_chip();
+        })
+        .id("new-chip")
+        .menu("Chip")
+        .key_equivalent(key("cmd+n")),
+        MenuItem::new("Save Chip…", |s: &mut State, _| {
+            if s.section == Section::Loadout {
+                s.open_save_sheet();
+            }
+        })
+        .id("save-chip")
+        .menu("Chip")
+        .key_equivalent(key("cmd+s")),
+    ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_menu_bar_holds_every_shortcut_the_window_answers() {
+        assert_eq!(menu().len(), 10);
+    }
     use std::time::Instant;
 
     fn slow_read() -> Read {

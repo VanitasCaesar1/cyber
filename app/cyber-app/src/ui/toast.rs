@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rune::{Curve, Easing, Edge, El, LiveRegion, Transition, Tx, col, el, row, text};
+use rune::{Curve, Easing, Edge, El, LiveRegion, Transition, Tx, col, row, text};
 use rune_kit::headless::{Toast as HeadlessToast, ToastEntry, ToastEvent, ToastRegion, ToastStack};
 
 use super::button::{Button, Tier};
@@ -259,7 +259,7 @@ fn toast_view(t: &Tokens, e: &ToastEntry<View>, reduced: bool) -> El {
     let (id, v) = (e.id, &e.options);
     let mut words = col().gap(space::XS).grow(1.0).min_w(0.0).child(
         text(v.title.clone())
-            .font(ty::LEAD)
+            .font(ty::HEADING)
             .color(t.text)
             .wrap()
             .w_full(),
@@ -306,21 +306,28 @@ fn toast_view(t: &Tokens, e: &ToastEntry<View>, reduced: bool) -> El {
             .build()
             .on_press(move |s: &mut State| s.toasts.dismiss(id, s.clock)),
     );
-    let mut card = col()
+    let mut card = super::console::elevate(t, col(), super::console::FLOATING)
         .key(format!("toast/{id}"))
         .w(WIDTH)
         .padding(space::M)
         .gap(space::S)
+        .radius(space::CORNER_PANEL)
+        .continuous_corners()
         .fill(t.frame)
         .border(1.0, t.edge)
-        .shadow(t.shadow.0, t.shadow.1, t.shadow.2)
         .transition(toast_transition(reduced))
         .transition_motion(
             Curve::tween(motion::SHEET_IN, Easing::EASE_OUT),
-            Curve::tween(motion::SHEET_OUT, Easing::EASE_OUT),
+            Curve::tween(motion::SHEET_OUT, Easing::EASE_IN),
         )
-        .child(words)
-        .child(row().w_full().child(el().grow(1.0)).child(actions));
+        .child(
+            row()
+                .w_full()
+                .gap(space::M)
+                .center_y()
+                .child(words)
+                .child(actions),
+        );
     if let (Some(err), true) = (&v.error, v.kind == Kind::Failure) {
         let copy = err.detail.clone();
         card = card.child(error::details(

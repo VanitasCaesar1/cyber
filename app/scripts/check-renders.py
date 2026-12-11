@@ -26,7 +26,7 @@ def png_size(data):
 
 def distinct_colours(data):
     """The number of distinct values among a sample of the PNG's decoded bytes (the console look is
-    greys, so the sample is large enough to reach the brackets and the text)."""
+    greys, so the sample is large enough to reach the edges and the text)."""
     pos, idat = 8, b""
     while pos < len(data):
         n, kind = struct.unpack(">I4s", data[pos : pos + 8])
@@ -81,7 +81,7 @@ def main():
             else:
                 needs = ('"Sections"', '"Search"', '"Repositories"')
             if png.name.startswith("loadout-empty-off"):
-                needs += ('"Make your first chip.', '"Turn on chips"')
+                needs += ('"Chips are off.', '"Turn on chips"')
             elif png.name.startswith("loadout-empty-on"):
                 needs += ('"Make your first chip.', '"New chip"')
         for need in needs:

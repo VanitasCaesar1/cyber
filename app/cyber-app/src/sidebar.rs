@@ -1,4 +1,7 @@
-use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
+use rune::{
+    El, HelpKey, Key, KeyEvent, PointerPress, PopupItem, PopupMenu, ScrollSpec, Tx, col, el, row,
+    text,
+};
 
 use crate::State;
 use crate::data::Tone;
@@ -15,9 +18,6 @@ pub const WIDTH: f32 = 232.0;
 pub const FITS_FROM: f32 = 900.0;
 const ROW_H: f32 = 30.0;
 const REPO_H: f32 = 28.0;
-const BAR_W: f32 = 22.0;
-const BAR_H: f32 = 4.0;
-const BAR_MIN_MISS: f32 = 3.0;
 const SEARCH_H: f32 = 28.0;
 const ICON: f32 = 16.0;
 const HEADING_H: f32 = 24.0;
@@ -79,19 +79,6 @@ pub fn is_toggle(ev: &KeyEvent) -> bool {
     }
 }
 
-pub fn bar_split(sessions: usize, covered: usize) -> (f32, f32) {
-    if sessions == 0 {
-        return (0.0, 0.0);
-    }
-    let missed = sessions.saturating_sub(covered);
-    let red = if missed == 0 {
-        0.0
-    } else {
-        (BAR_W * missed as f32 / sessions as f32).max(BAR_MIN_MISS)
-    };
-    (BAR_W - red, red)
-}
-
 pub fn busiest_first(blocks: &[Block]) -> Vec<&Block> {
     let mut blocks: Vec<&Block> = blocks.iter().collect();
     blocks.sort_by(|a, b| {
@@ -130,7 +117,7 @@ fn masthead(t: &Tokens, inset: f32) -> El {
                 .gap(space::S)
                 .center_y()
                 .child(console::cyber_mark(t, 16.0))
-                .child(text("CYBER").font(ty::TITLE).color(t.text).a11y_hidden())
+                .child(text("Cyber").font(ty::HEADING).color(t.text).a11y_hidden())
                 .role("heading")
                 .level(1)
                 .label("Cyber"),
@@ -142,13 +129,16 @@ fn search(t: &Tokens) -> El {
         .key("search")
         .role("button")
         .label("Search")
-        .help("Search ⌘K")
+        .help("Search")
+        .help_keys([HelpKey::cmd(), HelpKey::text("K")])
         .hit()
         .w_full()
         .h(SEARCH_H)
         .px(space::S)
         .gap(space::S)
         .center_y()
+        .radius(space::CORNER)
+        .continuous_corners()
         .fill(t.canvas)
         .border(1.0, t.edge)
         .hover_border(t.edge_strong)
@@ -159,7 +149,7 @@ fn search(t: &Tokens) -> El {
         .child(text("⌘K").font(ty::PILL).color(t.faint).a11y_hidden())
         .on_press(|s: &mut State| s.toggle_search());
     el().w_full()
-        .px(space::M)
+        .px(space::S)
         .pb(space::M)
         .child(console::quick(console::focusable(field, t)))
 }
@@ -180,6 +170,14 @@ fn shortcut(section: Section) -> &'static str {
     }
 }
 
+fn shortcut_key(section: Section) -> &'static str {
+    match section {
+        Section::Loadout => "3",
+        Section::Settings => ",",
+        _ => "1",
+    }
+}
+
 fn sections(t: &Tokens, s: &State) -> El {
     let needs = s.overview().map_or(0, |d| d.needs_count());
     let mut list = col()
@@ -192,75 +190,64 @@ fn sections(t: &Tokens, s: &State) -> El {
         .pb(space::M);
     for section in Section::ALL {
         let chosen = s.section == section && !s.parts;
-        list = list.child(section_row(t, section, chosen));
-        if section == Section::Home && needs > 0 {
-            list = list.child(needs_row(t, needs));
-        }
+        let count = if section == Section::Home { needs } else { 0 };
+        list = list.child(section_row(t, section, chosen, count));
     }
     list
 }
 
-fn section_row(t: &Tokens, section: Section, chosen: bool) -> El {
+fn section_row(t: &Tokens, section: Section, chosen: bool, needs: usize) -> El {
     let ink = if chosen { t.text } else { t.muted };
     let name = section.label();
+    let trailing = if needs > 0 {
+        console::count_pill(t, needs).a11y_hidden()
+    } else {
+        text(shortcut(section))
+            .font(ty::PILL)
+            .color(t.faint)
+            .a11y_hidden()
+    };
     let mut r = row()
         .key(format!("sidebar/section/{}", name.to_lowercase()))
         .role("tab")
-        .label(name)
-        .help(format!("{name} {}", shortcut(section)))
+        .label(if needs > 0 {
+            format!(
+                "{name}, {needs} need{} you",
+                if needs == 1 { "s" } else { "" }
+            )
+        } else {
+            name.to_owned()
+        })
+        .help(name.to_owned())
+        .help_keys([HelpKey::cmd(), HelpKey::text(shortcut_key(section))])
         .a11y_selected(chosen)
         .hit()
         .w_full()
         .h(ROW_H)
         .px(space::S)
-        .gap(space::COZY)
+        .gap(space::S)
         .center_y()
+        .radius(space::CORNER)
+        .continuous_corners()
         .hover_fill(t.raised)
         .press_fill(t.edge)
         .child(icons::icon(section_icon(section), ink, ICON).a11y_hidden())
         .child(
-            text(name.to_uppercase())
+            text(name.to_owned())
                 .font(ty::TITLE)
                 .color(ink)
                 .a11y_hidden(),
         )
         .child(el().grow(1.0))
-        .child(
-            text(shortcut(section))
-                .font(ty::PILL)
-                .color(t.faint)
-                .a11y_hidden(),
-        )
+        .child(trailing)
         .on_press(move |s: &mut State| {
             s.go(section);
             s.parts = false;
             s.search.open = false;
         });
     if chosen {
-        r = r.fill(t.raised).child(console::leading_bar(t));
+        r = r.fill(t.edge);
     }
-    console::quick(console::focusable(r, t))
-}
-
-fn needs_row(t: &Tokens, needs: usize) -> El {
-    let r = row()
-        .key("sidebar/needs")
-        .role("button")
-        .label(format!("Needs you, {needs} waiting"))
-        .help("Open Home on Needs you")
-        .hit()
-        .w_full()
-        .h(ROW_H - 4.0)
-        .pl(space::S + ICON + space::COZY)
-        .pr(space::S)
-        .gap(space::S)
-        .center_y()
-        .hover_fill(t.raised)
-        .press_fill(t.edge)
-        .child(text("NEEDS YOU").font(ty::PILL).color(t.text).a11y_hidden())
-        .child(el().grow(1.0))
-        .child(console::count_pill(t, needs).a11y_hidden())
-        .on_press(|s: &mut State, tx: &mut Tx| s.open_home(Tab::NeedsYou, tx));
     console::quick(console::focusable(r, t))
 }
 
@@ -276,9 +263,9 @@ fn heading(t: &Tokens, words: &str, count: Option<usize>) -> El {
         .level(2)
         .label(words.to_owned())
         .child(
-            text(words.to_uppercase())
-                .font(ty::PILL)
-                .color(t.faint)
+            text(words.to_owned())
+                .font(ty::SECTION)
+                .color(t.muted)
                 .a11y_hidden(),
         )
         .child(el().grow(1.0));
@@ -359,16 +346,22 @@ fn repositories(t: &Tokens, s: &State) -> El {
     };
     let hover = if on_home { s.home_view.hover } else { None };
     let other = d.other_folders;
+    let folders: Vec<(crate::ui::map::Id, std::path::PathBuf)> = d
+        .repositories
+        .iter()
+        .filter_map(|r| Some((crate::ui::map::Id::of(r), r.folder.clone()?)))
+        .collect();
     rune::memo(
         "sidebar/repositories",
         (print, other, selected.clone(), hover, t.dark),
-        move || repo_list(t, &all, selected, hover, other),
+        move || repo_list(t, &all, &folders, selected, hover, other),
     )
 }
 
 fn repo_list(
     t: &Tokens,
     all: &[Block],
+    folders: &[(crate::ui::map::Id, std::path::PathBuf)],
     selected: Option<crate::ui::map::Id>,
     hover: Option<usize>,
     other: usize,
@@ -402,7 +395,11 @@ fn repo_list(
     for b in blocks.iter().copied() {
         let chosen = selected.as_ref() == Some(&b.id);
         let hovered = hover == Some(b.index);
-        list = list.child(repo_row(t, b, chosen, hovered));
+        let folder = folders
+            .iter()
+            .find(|(id, _)| *id == b.id)
+            .map(|(_, f)| f.clone());
+        list = list.child(repo_row(t, b, chosen, hovered, folder));
     }
     if other > 0 {
         list = list.child(
@@ -431,29 +428,28 @@ fn repo_list(
             .grow(1.0)
             .min_h(0.0)
             .scroll(ScrollSpec::default())
+            .scroll_edge_fade(space::SCROLL_FADE)
             .child(list),
     )
 }
 
-fn coverage_bar(t: &Tokens, b: &Block) -> El {
-    let (lit, missed) = bar_split(b.sessions, b.covered);
-    el().w(BAR_W)
-        .h(BAR_H)
-        .fill(t.tick_unlit)
-        .child(
-            el().pin(Some(0.0), Some(0.0), None, Some(0.0))
-                .w(lit)
-                .fill(t.tick_lit),
+fn repo_menu(folder: bool) -> PopupMenu {
+    PopupMenu::new()
+        .item(PopupItem::new("show", "Show on Home").symbol("map"))
+        .item(
+            PopupItem::new("finder", "Open in Finder")
+                .symbol("folder")
+                .enabled(folder),
         )
-        .child(
-            el().pin(None, Some(0.0), Some(0.0), Some(0.0))
-                .w(missed)
-                .fill(crate::ui::state::tone_color(t, Tone::Bad)),
-        )
-        .a11y_hidden()
 }
 
-fn repo_row(t: &Tokens, b: &Block, chosen: bool, hovered: bool) -> El {
+fn repo_row(
+    t: &Tokens,
+    b: &Block,
+    chosen: bool,
+    hovered: bool,
+    folder: Option<std::path::PathBuf>,
+) -> El {
     let index = b.index;
     let missed = b.missed();
     let name = if missed > 0 {
@@ -488,9 +484,10 @@ fn repo_row(t: &Tokens, b: &Block, chosen: bool, hovered: bool) -> El {
         .px(space::S)
         .gap(space::S)
         .center_y()
+        .radius(space::CORNER)
+        .continuous_corners()
         .hover_fill(t.raised)
         .press_fill(t.edge)
-        .child(coverage_bar(t, b))
         .child(
             text(b.label.clone())
                 .font(ty::BODY)
@@ -500,19 +497,35 @@ fn repo_row(t: &Tokens, b: &Block, chosen: bool, hovered: bool) -> El {
                 .min_w(0.0)
                 .a11y_hidden(),
         )
+        .child(mark.a11y_hidden())
         .child(
             text(b.sessions.to_string())
                 .font(ty::NUMBER)
                 .color(t.faint)
                 .a11y_hidden(),
         )
-        .child(mark.a11y_hidden())
         .on_hover_change(move |s: &mut State, inside: bool, tx: &mut Tx| {
             s.hover_block(index, inside, tx)
         })
-        .on_press(move |s: &mut State| s.open_block(index));
+        .on_press(move |s: &mut State| s.open_block(index))
+        .on_secondary_press(move |_: &mut State, at: PointerPress, tx: &mut Tx| {
+            let folder = folder.clone();
+            tx.popup_menu(
+                repo_menu(folder.is_some()),
+                at,
+                move |s: &mut State, picked, tx: &mut Tx| match picked {
+                    Some("show") => s.open_block(index),
+                    Some("finder") => {
+                        if let Some(f) = &folder {
+                            let _ = tx.open_path(f);
+                        }
+                    }
+                    _ => {}
+                },
+            );
+        });
     if chosen {
-        r = r.fill(t.raised).child(console::leading_bar(t));
+        r = r.fill(t.edge);
     } else if hovered {
         r = r.fill(t.raised);
     }
@@ -527,7 +540,8 @@ fn foot(t: &Tokens, s: &State) -> El {
     let mut foot = col()
         .key("sidebar/foot")
         .w_full()
-        .padding(space::M)
+        .px(space::L)
+        .py(space::M)
         .gap(space::S)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.edge);
     if let Some(d) = s.overview() {
@@ -539,9 +553,9 @@ fn foot(t: &Tokens, s: &State) -> El {
                 .center_y()
                 .label(format!("Next nightly run at {}", d.dream_at))
                 .child(
-                    text("NIGHTLY RUN")
-                        .font(ty::PILL)
-                        .color(t.faint)
+                    text("Nightly run")
+                        .font(ty::BODY)
+                        .color(t.muted)
                         .a11y_hidden(),
                 )
                 .child(el().grow(1.0))
@@ -556,10 +570,14 @@ fn foot(t: &Tokens, s: &State) -> El {
         let pill = console::pill_with(t, reading.words.as_str(), Some(reading.dot(t)))
             .key("sidebar/hooks")
             .w_full()
+            .px(space::S)
+            .mx(-space::S)
             .role("button")
             .label(reading.full.clone())
             .help(reading.full)
             .hit()
+            .radius(space::CORNER)
+            .continuous_corners()
             .hover_fill(t.raised)
             .press_border(t.text)
             .on_press(|s: &mut State, tx: &mut Tx| s.open_home(Tab::Hooks, tx));
@@ -574,7 +592,7 @@ fn foot(t: &Tokens, s: &State) -> El {
             .center_y()
             .child(
                 text(when)
-                    .font(ty::PILL)
+                    .font(ty::READING)
                     .color(t.faint)
                     .nowrap()
                     .a11y_hidden(),
@@ -595,7 +613,8 @@ fn foot(t: &Tokens, s: &State) -> El {
                     Some(_) => "Reading the home".to_owned(),
                     None => "Read again".to_owned(),
                 })
-                .help("Read again ⌘R")
+                .help("Read again")
+                .help_keys([HelpKey::cmd(), HelpKey::text("R")])
                 .on_press(|s: &mut State| {
                     s.asked_read = true;
                     s.reload();

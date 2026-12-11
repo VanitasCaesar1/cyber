@@ -587,7 +587,10 @@ fn check_row(t: &Tokens, c: &CheckRow) -> El {
     row()
         .key(format!("checks/{}", c.name.replace(' ', "-")))
         .role("group")
-        .label(format!("{word}: {}. {detail}", c.name))
+        .label(format!(
+            "{word}: {}. {detail}",
+            console::sentence_case(&c.name)
+        ))
         .w_full()
         .gap(space::M)
         .py(space::S)
@@ -597,7 +600,12 @@ fn check_row(t: &Tokens, c: &CheckRow) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(space::XS)
-                .child(text(c.name.clone()).font(ty::LEAD).color(t.text).w_full())
+                .child(
+                    text(console::sentence_case(&c.name))
+                        .font(ty::HEADING)
+                        .color(t.text)
+                        .w_full(),
+                )
                 .child(text(detail).font(ty::BODY).color(t.muted).w_full().wrap()),
         )
 }
@@ -628,7 +636,7 @@ fn rule_row(t: &Tokens, r: &RuleRow) -> El {
         .gap(space::XS)
         .child(
             text(short(&r.title, 120))
-                .font(ty::LEAD)
+                .font(ty::HEADING)
                 .color(t.text)
                 .w_full()
                 .wrap(),

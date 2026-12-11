@@ -21,9 +21,6 @@ use crate::ui::state::{self, BlockSize, EmptyKind, Preview, notice};
 use crate::ui::toast::Toast;
 use crate::ui::{skill_switch, ty};
 
-pub const SKILLS_NOTE: &str =
-    "Only Claude Code's personal skills have a switch. Codex's and a plugin's are read-only here.";
-
 fn page() -> El {
     col().key("instincts").w_full().gap(space::XL)
 }
@@ -36,12 +33,19 @@ pub fn pane(t: &Tokens, s: &State, d: &SettingsData) -> El {
         .child(skills(t, s, d))
 }
 
-fn heading(t: &Tokens, key: &str, title: &str) -> El {
-    group(t, key, title, Vec::new(), None)
+fn boxed(t: &Tokens, block: El) -> El {
+    col()
+        .w_full()
+        .py(space::L)
+        .radius(space::CORNER_PANEL)
+        .continuous_corners()
+        .fill(crate::ui::rows::box_fill(t))
+        .border(space::HAIRLINE, t.edge)
+        .child(block)
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
+fn heading(t: &Tokens, key: &str, title: &str) -> El {
+    group(t, key, title, Vec::new(), None)
 }
 
 fn open_failure(s: &mut State, what: &str, detail: String) {
@@ -77,16 +81,20 @@ fn instructions(t: &Tokens, d: &SettingsData) -> El {
         return col()
             .key("instincts/instructions")
             .w_full()
+            .gap(space::S)
             .child(heading(t, key, title))
-            .child(state::block(
+            .child(boxed(
                 t,
-                "instincts/base/empty",
-                EmptyKind::Waiting,
-                None,
-                "Instruction files appear here",
-                Some("An agent's own file, like CLAUDE.md, shows here."),
-                None,
-                BlockSize::Compact,
+                state::block(
+                    t,
+                    "instincts/base/empty",
+                    EmptyKind::Waiting,
+                    None,
+                    "Instruction files appear here",
+                    Some("An agent's own file, like CLAUDE.md, shows here."),
+                    None,
+                    BlockSize::Compact,
+                ),
             ));
     }
     let rows = d
@@ -105,7 +113,9 @@ fn instructions(t: &Tokens, d: &SettingsData) -> El {
                 ],
             );
             if let Some(target) = b.open.clone() {
-                r = r.on_press(move |s: &mut State| open_base(s, &target));
+                r = r
+                    .on_press(move |s: &mut State| open_base(s, &target))
+                    .external();
             }
             r
         })
@@ -113,6 +123,7 @@ fn instructions(t: &Tokens, d: &SettingsData) -> El {
     col()
         .key("instincts/instructions")
         .w_full()
+        .gap(space::S)
         .child(heading(t, key, title))
         .child(table(
             t,
@@ -132,14 +143,17 @@ fn open_loadout(t: &Tokens, key: &str) -> El {
 
 fn chips(t: &Tokens, d: &SettingsData, loadout: Option<&Result<LoadoutData, AppError>>) -> El {
     let title = "Chips";
-    let out = col().key("instincts/chips").w_full().gap(space::XL);
+    let out = col().key("instincts/chips").w_full().gap(space::S);
     let data = match loadout {
         Some(Ok(l)) => l,
         Some(Err(e)) => {
             let p = crate::ui::error::presentation(e);
-            return out.child(heading(t, "instincts/chips/title", title)).child(
-                state::error_block(t, "instincts/chips/error", &p, None, BlockSize::Compact),
-            );
+            return out
+                .child(heading(t, "instincts/chips/title", title))
+                .child(boxed(
+                    t,
+                    state::error_block(t, "instincts/chips/error", &p, None, BlockSize::Compact),
+                ));
         }
         None => return out,
     };
@@ -157,32 +171,32 @@ fn chips(t: &Tokens, d: &SettingsData, loadout: Option<&Result<LoadoutData, AppE
         };
         return out
             .child(heading(t, "instincts/chips/title", title))
-            .child(state::block(
+            .child(boxed(
                 t,
-                "instincts/chips/empty",
-                EmptyKind::FirstUse,
-                Some(Preview::Chips),
-                headline,
-                Some(sentence),
-                Some(open_loadout(t, "instincts/chips/open")),
-                BlockSize::Compact,
+                state::block(
+                    t,
+                    "instincts/chips/empty",
+                    EmptyKind::FirstUse,
+                    Some(Preview::Chips),
+                    headline,
+                    Some(sentence),
+                    Some(open_loadout(t, "instincts/chips/open")),
+                    BlockSize::Compact,
+                ),
             ));
     }
     let rows = data.chips.iter().map(chip_row).collect();
     let mut out = col().key("instincts/chips").w_full().gap(space::XL).child(
         col()
             .w_full()
-            .child(heading(
-                t,
-                "instincts/chips/title",
-                &plural(data.chips.len(), "chip", "chips"),
-            ))
+            .gap(space::S)
+            .child(heading(t, "instincts/chips/title", title))
             .child(table(
                 t,
                 "instincts/chips/table",
-                &["Chip", "Size", "About"],
-                crate::settings_view::widths(&[190.0, 90.0, 0.0], &[140.0, 70.0, 0.0]),
-                &[1],
+                &["Chip", "About", "Size"],
+                crate::settings_view::widths(&[150.0, 0.0, 90.0], &[120.0, 0.0, 70.0]),
+                &[2],
                 rows,
             )),
     );
@@ -206,8 +220,8 @@ fn chip_row(c: &ChipRow) -> TableRow {
         format!("instincts/chip/{}", c.name),
         vec![
             Cell::chip(c.name.clone(), c.letter, mark_of(&c.state)),
-            Cell::size(c.bytes),
             Cell::plain(about(c)),
+            Cell::size(c.bytes),
         ],
     )
     .on_press(move |s: &mut State| {
@@ -290,16 +304,22 @@ fn skills(t: &Tokens, s: &State, d: &SettingsData) -> El {
     let mut out = col().key("instincts/skills").w_full().gap(space::L);
     if i.skills.is_empty() {
         return out
+            .gap(space::S)
             .child(heading(t, "instincts/skills/title", "Skills"))
-            .child(state::block(
+            .child(boxed(
                 t,
-                "instincts/skills/empty",
-                EmptyKind::FirstUse,
-                Some(Preview::Rows(2)),
-                "Skills appear here",
-                Some("A skill is a folder with a SKILL.md that an agent loads when it needs it."),
-                None,
-                BlockSize::Compact,
+                state::block(
+                    t,
+                    "instincts/skills/empty",
+                    EmptyKind::Waiting,
+                    Some(Preview::Rows(2)),
+                    "Skills appear here",
+                    Some(
+                        "A skill is a folder with a SKILL.md that an agent loads when it needs it.",
+                    ),
+                    None,
+                    BlockSize::Compact,
+                ),
             ));
     }
     if needs_filter(i.skills.len()) {
@@ -333,15 +353,18 @@ fn skills(t: &Tokens, s: &State, d: &SettingsData) -> El {
     let needle = s.skill_filter.text.trim().to_lowercase();
     let shown: Vec<&SkillRow> = i.skills.iter().filter(|r| matches(r, &needle)).collect();
     if shown.is_empty() {
-        return out.child(state::block(
+        return out.child(boxed(
             t,
-            "instincts/skills/none",
-            EmptyKind::NoResults,
-            None,
-            "No skill matches",
-            Some("Try a word from its name or description."),
-            None,
-            BlockSize::Compact,
+            state::block(
+                t,
+                "instincts/skills/none",
+                EmptyKind::NoResults,
+                None,
+                "No skill matches",
+                Some("Try a word from its name or description."),
+                None,
+                BlockSize::Compact,
+            ),
         ));
     }
     let offered = s.switch_offered();
@@ -357,7 +380,7 @@ fn skills(t: &Tokens, s: &State, d: &SettingsData) -> El {
             .filter(|r| r.seen_by == who)
             .map(|r| skill_row(t, s, d, r, offered))
             .collect();
-        let title = format!("{} for {who}", plural(rows.len(), "skill", "skills"));
+        let title = format!("Skills for {who}");
         out = out.child(group(
             t,
             &format!("instincts/skills/group/{who}"),
@@ -370,14 +393,6 @@ fn skills(t: &Tokens, s: &State, d: &SettingsData) -> El {
         None => Some("Checking Claude Code\u{2026}".to_owned()),
         Some(f) => f.check.found(user_home),
     };
-    out = out.child(
-        text(SKILLS_NOTE)
-            .key("instincts/skills/note")
-            .font(ty::BODY)
-            .color(t.muted)
-            .wrap()
-            .w_full(),
-    );
     if let Some(found) = tail {
         out = out.child(
             text(found)

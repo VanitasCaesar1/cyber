@@ -316,6 +316,37 @@ fn the_sheet_shows_hidden_characters_escaped_never_raw() {
 }
 
 #[test]
+fn escape_cancels_the_new_chip_wherever_focus_is() {
+    let (_t, home) = home_with(&[("craft", CRAFT)]);
+    let mut rt = runtime(state(&home, Person::present()));
+    click(&mut rt, "loadout/new");
+    frame(&mut rt);
+    assert!(rt.state.new_chip.is_some());
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some("loadout/new/name"),
+        "the name field takes focus as the form opens"
+    );
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    frame(&mut rt);
+    assert!(rt.state.new_chip.is_none(), "Escape leaves the form");
+    click(&mut rt, "loadout/new");
+    click(&mut rt, "loadout/new/name");
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    frame(&mut rt);
+    assert!(
+        rt.state.new_chip.is_none(),
+        "and from inside the name field"
+    );
+}
+
+#[test]
 fn a_new_chip_is_named_checked_as_typed_and_written_only_on_save() {
     let (_t, home) = home_with(&[("craft", CRAFT)]);
     let mut rt = runtime(state(&home, Person::present()));
@@ -378,7 +409,7 @@ fn undoing_a_new_chip_deletes_it() {
         sentence.starts_with("Your save on ") && sentence.contains("deletes the chip"),
         "{sentence}"
     );
-    assert!(has_name(&rt, "Undo save"));
+    assert!(has_name(&rt, "Delete chip"));
     click(&mut rt, "chip-sheet/confirm");
     assert!(
         !home.join("chips/ci.md").exists(),
@@ -395,10 +426,7 @@ fn undoing_a_new_chip_deletes_it() {
 fn undo_puts_the_chip_back_and_is_offered_only_while_the_record_can_be_undone() {
     let (_t, home) = home_with(&[("craft", CRAFT)]);
     let mut rt = runtime(state(&home, Person::present()));
-    assert!(
-        is_disabled(&rt, "Undo save"),
-        "no save yet, nothing to undo"
-    );
+    assert!(!has_name(&rt, "Undo save"), "no save yet, nothing to undo");
     type_at_end(&mut rt, "craft", "more\n");
     click(&mut rt, "loadout/editor/save");
     click(&mut rt, "chip-sheet/confirm");
@@ -407,7 +435,7 @@ fn undo_puts_the_chip_back_and_is_offered_only_while_the_record_can_be_undone() 
     rt.state.reload_loadout_now();
     frame(&mut rt);
     assert!(
-        is_disabled(&rt, "Undo save"),
+        !has_name(&rt, "Undo save"),
         "undoable is false after a later edit"
     );
     let (_t2, home2) = home_with(&[("craft", CRAFT)]);
@@ -424,7 +452,7 @@ fn undo_puts_the_chip_back_and_is_offered_only_while_the_record_can_be_undone() 
     assert!(plan.diff.contains("-more"), "{}", plan.diff);
     click(&mut rt2, "chip-sheet/confirm");
     assert_eq!(on_disk(&home2, "craft"), CRAFT);
-    assert!(is_disabled(&rt2, "Undo save"), "one level, no redo");
+    assert!(!has_name(&rt2, "Undo save"), "one level, no redo");
 }
 
 #[test]
@@ -498,7 +526,7 @@ fn a_chip_over_the_cap_opens_for_editing_with_save_off_and_a_save_that_fits_cann
     click(&mut rt, "chip-sheet/confirm");
     assert_eq!(on_disk(&home, "architect").len(), 8_730);
     assert!(!has_name(&rt, "Undo"), "no Undo in the toast");
-    assert!(is_disabled(&rt, "Undo save"));
+    assert!(!has_name(&rt, "Undo save"));
     assert!(chips::undo_record(&home, "architect").unwrap().is_none());
     assert!(has_name(&rt, "architect: 8 730 / 9 000 B, Fits"));
     assert!(has_name(

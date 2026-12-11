@@ -16,14 +16,29 @@ pub struct Tokens {
     pub text: Color,
     pub muted: Color,
     pub faint: Color,
-    pub tick_lit: Color,
-    pub tick_unlit: Color,
+    pub meter_fill: Color,
+    pub meter_track: Color,
     pub skeleton: Color,
     pub block: [Color; 3],
     pub bright: Color,
     pub bright_ink: Color,
     pub marks: crate::ui::state::Marks,
     pub shadow: (f32, f32, Color),
+    pub button: Color,
+    pub button_hover: Color,
+    pub button_press: Color,
+    pub bright_hover: Color,
+    pub bright_press: Color,
+    pub ring: Color,
+    pub contact: Color,
+    pub glint: Color,
+    pub track: Color,
+    pub thumb: Color,
+    pub button_off: Color,
+    pub drop_far: Color,
+    pub drop_near: Color,
+    pub knob_drop: Color,
+    pub knob_ring: Color,
 }
 
 fn c(s: &str) -> Color {
@@ -49,22 +64,37 @@ impl Tokens {
             text: c("#F4F4F4"),
             muted: c("#A0A0A0"),
             faint: c("#8A8A8A"),
-            tick_lit: c("#CFCFCF"),
-            tick_unlit: c("#333333"),
+            meter_fill: c("#CFCFCF"),
+            meter_track: c("#333333"),
             skeleton: c("#383838"),
             block: [c("#333333"), c("#222222"), c("#151515")],
             bright: c("#F4F4F4"),
             bright_ink: c("#080808"),
             marks: Marks::new(c("#5FB346"), c("#D9A845"), c("#E0524F")),
             shadow: (18.0, 40.0, Color::BLACK.alpha(0.70)),
+            button: c("#262626"),
+            button_hover: c("#2E2E2E"),
+            button_press: c("#383838"),
+            bright_hover: c("#E0E0E0"),
+            bright_press: c("#C6C6C6"),
+            ring: Color::WHITE.alpha(0.10),
+            contact: Color::BLACK.alpha(0.45),
+            glint: Color::WHITE.alpha(0.07),
+            track: c("#1C1C1C"),
+            thumb: c("#3A3A3A"),
+            button_off: c("#262626").alpha(0.5),
+            drop_far: Color::BLACK.alpha(0.40),
+            drop_near: Color::BLACK.alpha(0.35),
+            knob_drop: Color::BLACK.alpha(0.45),
+            knob_ring: Color::BLACK.alpha(0.30),
         }
     }
 
     pub fn light() -> Tokens {
         Tokens {
             dark: false,
-            canvas: c("#F4F4F4"),
-            frame: c("#E4E4E4"),
+            canvas: c("#EBEBEB"),
+            frame: c("#FAFAFA"),
             well: c("#FFFFFF"),
             raised: c("#D8D8D8"),
             edge: c("#CFCFCF"),
@@ -72,14 +102,29 @@ impl Tokens {
             text: c("#0B0B0B"),
             muted: c("#4A4A4A"),
             faint: c("#5A5A5A"),
-            tick_lit: c("#2A2A2A"),
-            tick_unlit: c("#C9C9C9"),
+            meter_fill: c("#2A2A2A"),
+            meter_track: c("#C9C9C9"),
             skeleton: c("#BEBEBE"),
             block: [c("#FFFFFF"), c("#D4D4D4"), c("#C4C4C4")],
             bright: c("#0B0B0B"),
             bright_ink: c("#F4F4F4"),
             marks: Marks::new(c("#2E7D1F"), c("#8A6100"), c("#C42B2A")),
             shadow: (12.0, 28.0, Color::BLACK.alpha(0.12)),
+            button: c("#FFFFFF"),
+            button_hover: c("#F5F5F5"),
+            button_press: c("#E6E6E6"),
+            bright_hover: c("#2A2A2A"),
+            bright_press: c("#3D3D3D"),
+            ring: Color::BLACK.alpha(0.14),
+            contact: Color::BLACK.alpha(0.10),
+            glint: Color::TRANSPARENT,
+            track: c("#E2E2E2"),
+            thumb: c("#FFFFFF"),
+            button_off: c("#FFFFFF").alpha(0.5),
+            drop_far: Color::BLACK.alpha(0.06),
+            drop_near: Color::BLACK.alpha(0.08),
+            knob_drop: Color::BLACK.alpha(0.18),
+            knob_ring: Color::BLACK.alpha(0.12),
         }
     }
 
@@ -105,8 +150,8 @@ impl Tokens {
             xs: space::CORNER,
             sm: space::CORNER,
             md: space::CORNER,
-            lg: space::CORNER,
-            xl: space::CORNER,
+            lg: space::CORNER_PANEL,
+            xl: space::CORNER_PANEL,
         };
         kit
     }
@@ -129,8 +174,8 @@ pub mod space {
     pub const BAR_H: f32 = 6.0;
     pub const PARTS_CELL: (f32, f32) = (250.0, 280.0);
     pub const PARTS_COLUMN: f32 = 500.0;
-    pub const SETTINGS_LIST: f32 = 252.0;
-    pub const SETTINGS_LIST_COMPACT: f32 = 200.0;
+    pub const SETTINGS_LIST: f32 = 200.0;
+    pub const SETTINGS_PANE: f32 = 640.0;
     pub const TIME_FIELD: f32 = 96.0;
     pub const MODEL_FIELD: f32 = 320.0;
     pub const MODEL_FIELD_COMPACT: f32 = 220.0;
@@ -160,14 +205,12 @@ pub mod space {
     pub const CONTROL_COMPACT_PX: f32 = 8.0;
     pub const ICON_BUTTON: f32 = 32.0;
 
-    pub const CORNER: f32 = 0.0;
-    pub const BRACKET_LEN: f32 = 10.0;
-    pub const BRACKET_WEIGHT: f32 = 1.5;
-    pub const BRACKET_OFFSET: f32 = 4.0;
+    pub const CORNER: f32 = 6.0;
+    pub const CORNER_PANEL: f32 = 10.0;
+    pub const SCROLL_FADE: f32 = 24.0;
     pub const FOCUS_WEIGHT: f32 = 1.5;
     pub const FOCUS_OFFSET: f32 = 2.0;
     pub const RING_ROOM: f32 = FOCUS_WEIGHT + FOCUS_OFFSET;
-    pub const TAB_CUT: f32 = 10.0;
     pub const WINDOW: (f32, f32) = (1280.0, 760.0);
     pub const WINDOW_MIN: (f32, f32) = (880.0, 600.0);
 }
@@ -176,7 +219,6 @@ pub mod motion {
     pub const SHEET_IN: f32 = 0.220;
     pub const SHEET_OUT: f32 = 0.150;
     pub const PRESS: f32 = 0.080;
-    pub const SWITCH: f32 = 0.120;
     pub const SKELETON_AFTER: f32 = 0.200;
 }
 
@@ -239,7 +281,7 @@ mod tests {
                 ("edge strong", t.edge_strong),
                 ("muted", t.muted),
                 ("faint", t.faint),
-                ("tick unlit", t.tick_unlit),
+                ("meter track", t.meter_track),
                 ("skeleton", t.skeleton),
                 ("block left", t.block[1]),
                 ("block right", t.block[2]),
@@ -347,15 +389,15 @@ mod tests {
     }
 
     #[test]
-    fn bright_carries_its_ink_and_the_tick_meter_reads_on_its_panel() {
+    fn bright_carries_its_ink_and_the_meter_reads_on_its_panel() {
         for t in both() {
             let r = contrast(t.bright_ink, t.bright);
             assert!(r >= 4.5, "bright ink on bright in {} is {r:.2}:1", name(&t));
             for (surface, bg) in [("frame", t.frame), ("well", t.well)] {
-                let r = contrast(t.tick_lit, bg);
+                let r = contrast(t.meter_fill, bg);
                 assert!(
                     r >= 3.0,
-                    "tick lit on {surface} in {} is {r:.2}:1",
+                    "meter fill on {surface} in {} is {r:.2}:1",
                     name(&t)
                 );
             }

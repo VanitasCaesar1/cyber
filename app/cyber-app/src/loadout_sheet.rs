@@ -27,7 +27,7 @@ impl Mark {
         match self {
             Mark::Added => "+",
             Mark::Removed => "-",
-            Mark::Restored => "←",
+            Mark::Restored => "+",
             Mark::Context | Mark::Hunk => "",
         }
     }
@@ -100,7 +100,12 @@ fn sheet(t: &Tokens, s: &State, c: &Confirm, layer: &mut Vec<El>) {
         ),
         Sheet::Undo(p) => (
             "chip-undo",
-            Label::words("Undo save of ").then_verbatim(p.name.clone()),
+            Label::words(if p.deletes {
+                "Delete chip "
+            } else {
+                "Undo save of "
+            })
+            .then_verbatim(p.name.clone()),
             p.diff.as_str(),
             "loadout/editor/undo",
         ),
@@ -115,6 +120,7 @@ fn sheet(t: &Tokens, s: &State, c: &Confirm, layer: &mut Vec<El>) {
     let long = diff.lines().count() > FIT_LINES;
     let name = title.name();
     let mut modal = footer(t, s, c, console::Modal::new(key, name, body(t, c)))
+        .at_top()
         .title(title)
         .width(SHEET_W)
         .height(if long {
@@ -172,7 +178,11 @@ fn body(t: &Tokens, c: &Confirm) -> El {
             out = details(t, out, c.details, &more, diff, "");
         }
         Sheet::SkillUndo(p) => {
-            let more = skill_edit::undo_command(&p.target.profile);
+            let more = format!(
+                "{}\n{}",
+                skill_edit::undo_question(p),
+                skill_edit::undo_command(&p.target.profile)
+            );
             out = details(t, out, c.details, &more, diff, "");
         }
         Sheet::Save(_) => out = out.child(diff_block(t, diff, Mark::Added)),
@@ -189,15 +199,12 @@ fn note_line(t: &Tokens, words: String) -> El {
 }
 
 fn details(t: &Tokens, out: El, open: bool, more: &str, shown: &str, skip: &str) -> El {
-    let toggle = Button::new(
-        t,
-        "chip-sheet/details",
-        if open { "Hide details" } else { "Details" },
-        Tier::Quiet,
-    )
-    .compact()
-    .build()
-    .on_press(|s: &mut State| s.toggle_sheet_details());
+    let toggle = Button::new(t, "chip-sheet/details", "Details", Tier::Quiet)
+        .compact()
+        .flush()
+        .disclosure(open)
+        .build()
+        .on_press(|s: &mut State| s.toggle_sheet_details());
     let mut out = out.child(row().child(toggle));
     if open {
         let lines: String = shown
@@ -219,6 +226,8 @@ fn key_block(t: &Tokens, lines: &str) -> El {
         .w_full()
         .gap(space::XS)
         .padding(space::M)
+        .radius(space::CORNER)
+        .continuous_corners()
         .border(1.0, t.edge)
         .fill(t.well);
     for (i, line) in lines.lines().enumerate() {
@@ -246,6 +255,8 @@ fn diff_block(t: &Tokens, diff: &str, plus: Mark) -> El {
         .w_full()
         .gap(0.0)
         .padding(space::M)
+        .radius(space::CORNER)
+        .continuous_corners()
         .border(1.0, t.edge)
         .fill(t.well);
     let marked = marked(diff, plus);
@@ -281,15 +292,20 @@ fn diff_row(t: &Tokens, i: usize, mark: Mark, line: &str) -> El {
                 .w(space::L)
                 .child(text(mark.gutter()).font(ty::MONO).color(ink).a11y_hidden()),
         )
-        .child(
-            text(shown.to_owned())
+        .child({
+            let words = text(shown.to_owned())
                 .font(ty::MONO)
                 .color(ink)
                 .wrap()
                 .grow(1.0)
                 .min_w(0.0)
-                .a11y_hidden(),
-        );
+                .a11y_hidden();
+            if mark == Mark::Removed {
+                words.strike(0, shown.len(), None)
+            } else {
+                words
+            }
+        });
     if let Some(f) = fill {
         r = r.fill(f);
     }
@@ -301,12 +317,12 @@ fn footer<'a>(t: &Tokens, s: &State, c: &Confirm, modal: console::Modal<'a>) -> 
         t,
         "chip-sheet/cancel",
         if c.refused { "Close" } else { "Cancel" },
-        Tier::Quiet,
+        Tier::Secondary,
     )
     .build()
     .on_press(|s: &mut State| s.close_sheet());
     if c.refused {
-        return modal.person_only(cancel, None, Tier::Secondary);
+        return modal.person_only(cancel, None);
     }
     let (label, tier) = match &c.sheet {
         Sheet::TurnOn(_) => ("Turn on chips", Tier::Secondary),
@@ -319,7 +335,11 @@ fn footer<'a>(t: &Tokens, s: &State, c: &Confirm, modal: console::Modal<'a>) -> 
             },
         ),
         Sheet::Undo(p) => (
-            "Undo save",
+            if p.deletes {
+                "Delete chip"
+            } else {
+                "Undo save"
+            },
             if p.deletes {
                 Tier::Destructive
             } else {
@@ -355,5 +375,5 @@ fn footer<'a>(t: &Tokens, s: &State, c: &Confirm, modal: console::Modal<'a>) -> 
             Sheet::SkillUndo(_) => confirm.on_press(|s: &mut State| s.confirm_skill_undo()),
         };
     }
-    modal.person_only(cancel, Some(confirm), tier)
+    modal.person_only(cancel, Some(confirm))
 }

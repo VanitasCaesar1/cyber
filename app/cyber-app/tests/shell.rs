@@ -260,11 +260,11 @@ fn the_hooks_reading_says_check_or_problem_in_words_and_gives_the_reason_in_full
     };
 
     let ok = read(4, 4, Tone::Ok);
-    assert_eq!(ok.words, "Hooks 4 agents");
+    assert_eq!(ok.words, "Hooks set up for 4 agents");
     assert_eq!(ok.tone, Some(Tone::Ok));
 
     let warn = read(3, 4, Tone::Warn);
-    assert_eq!(warn.words, "Hooks 3 of 4 · Check");
+    assert_eq!(warn.words, "1 agent needs its hook");
 
     let gap = Reading::of(&Hooks {
         with_hook: 1,
@@ -272,16 +272,16 @@ fn the_hooks_reading_says_check_or_problem_in_words_and_gives_the_reason_in_full
         missing: 1,
         tone: Tone::Warn,
     });
-    assert_eq!(gap.words, "Hooks · 1 to set up");
+    assert_eq!(gap.words, "1 hook to set up");
     assert_eq!(gap.tone, Some(Tone::Warn));
     assert!(gap.full.contains("1 profile has no hook yet"));
     assert!(warn.full.contains("3 of 4 agents found have their hook"));
     let bad = read(2, 4, Tone::Bad);
-    assert_eq!(bad.words, "Hooks 2 of 4 · Problem");
+    assert_eq!(bad.words, "Sessions start without memory");
     assert!(bad.full.contains("without memory"), "{}", bad.full);
 
     let none = read(0, 0, Tone::Ok);
-    assert_eq!(none.words, "Hooks: no agent found");
+    assert_eq!(none.words, "No agent found");
     assert_eq!(none.tone, None);
 }
 
@@ -322,4 +322,29 @@ fn when_the_index_cannot_be_read_the_sidebar_says_so_instead_of_loading_for_ever
     assert!(rt.find("sidebar/repos/loading").is_none());
     let tree = rt.accessibility_json();
     assert!(named(&tree, "heading", "Repositories").is_some());
+}
+
+#[test]
+fn a_section_shows_whole_on_the_frame_after_the_click_without_fading_in() {
+    let mut rt = runtime(true);
+    rt.click("sidebar/section/settings");
+    rt.frame(1.0 / 60.0);
+    let page = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("settings"))
+        .expect("the Settings page");
+    assert_eq!(page.opacity, 1.0);
+    assert!(
+        !rt.elements().iter().any(|e| e.exiting),
+        "Home is gone at once, not fading out over Settings"
+    );
+    rt.click("settings/section/advanced");
+    rt.frame(1.0 / 60.0);
+    let pane = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("settings/pane/advanced"))
+        .expect("the Advanced pane");
+    assert_eq!(pane.opacity, 1.0);
 }

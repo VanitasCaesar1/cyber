@@ -332,14 +332,14 @@ fn agents_are_one_table_and_setup_is_offered_while_a_hook_is_missing() {
     fs::create_dir_all(w.user.join(".codex")).unwrap();
     let rt = present(&w, Pane::Agents);
     let tree = rt.accessibility_json();
-    for column in ["AGENT", "PROFILES", "HOOK", "LAST SESSION"] {
+    for column in ["Agent", "Profiles", "Hook", "Last session"] {
         assert!(has_name(&tree, column), "no column {column}");
     }
-    assert!(has_name(&tree, "2 agents"));
     assert!(has_name(&tree, "Claude Code") && has_name(&tree, "Codex"));
     assert!(has_name(&tree, "No hook"));
     assert!(rt.find("settings/agents/table").is_some());
     assert!(named(&tree, "button", "Set up hooks").is_some());
+    assert!(rt.find("settings/agent/0/fix").is_some() || rt.find("settings/agent/1/fix").is_some());
 }
 
 #[test]
@@ -391,7 +391,7 @@ fn a_home_with_no_agents_keeps_the_frame_and_says_what_will_fill_it() {
         &tree,
         "Agents appear here. Cyber adds its hook to each agent it finds."
     ));
-    assert!(!has_name(&tree, "AGENT"), "no table over nothing");
+    assert!(!has_name(&tree, "Agent"), "no table over nothing");
 }
 
 #[test]
@@ -528,13 +528,7 @@ fn advanced_is_a_grid_of_values_and_run_checks_opens_the_checks_sheet() {
     let w = world();
     let mut rt = present(&w, Pane::Advanced);
     let tree = rt.accessibility_json();
-    for label in [
-        "Location",
-        "Size",
-        "Free space",
-        "Settings file",
-        "Run every check",
-    ] {
+    for label in ["Location", "Size", "Free space", "Settings file", "Checks"] {
         assert!(has_name(&tree, label), "no row {label}");
     }
     assert!(named(&tree, "button", "Run checks").is_some());

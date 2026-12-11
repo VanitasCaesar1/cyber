@@ -20,7 +20,7 @@ pub const RING_GAP: f32 = 3.0;
 pub const LEFT_FULL: f32 = 320.0;
 pub const LEFT_COLLAPSED: f32 = 280.0;
 pub const COVERAGE_W: f32 = 320.0;
-pub const STRIP: f32 = 156.0;
+pub const STRIP: f32 = 168.0;
 pub const GUTTER: f32 = 64.0;
 pub const ZOOM_BUTTON: f32 = 28.0;
 const GAP_LEFT: f32 = 20.0;
@@ -1005,10 +1005,10 @@ mod tests {
     fn the_clear_area_at_the_default_and_the_least_window() {
         let full = clear_area([1052.0, 672.0]);
         assert!(!collapsed([1052.0, 672.0]));
-        assert_eq!((full.x, full.y, full.w, full.h), (360.0, 0.0, 628.0, 482.0));
+        assert_eq!((full.x, full.y, full.w, full.h), (360.0, 0.0, 628.0, 470.0));
         assert!(collapsed([832.0, 552.0]));
         let small = clear_area([832.0, 552.0]);
-        assert_eq!((small.x, small.w, small.h), (320.0, 448.0, 362.0));
+        assert_eq!((small.x, small.w, small.h), (320.0, 448.0, 350.0));
         assert!(!collapsed([1040.0 - 48.0, 700.0 - 48.0]));
         assert!(collapsed([1039.0 - 48.0, 700.0 - 48.0]));
         assert!(collapsed([1040.0 - 48.0, 699.0 - 48.0]));

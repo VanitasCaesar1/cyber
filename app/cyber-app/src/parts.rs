@@ -25,9 +25,9 @@ pub fn raise_toasts(s: &mut State) {
 }
 
 fn heading(t: &Tokens, words: &str) -> El {
-    text(words.to_uppercase())
-        .font(ty::TITLE)
-        .color(t.muted)
+    text(words.to_owned())
+        .font(ty::HEADING)
+        .color(t.text)
         .a11y_hidden()
 }
 
@@ -137,6 +137,8 @@ fn state_cell(t: &Tokens, e: El) -> El {
     col()
         .w(space::PARTS_CELL.0)
         .h(space::PARTS_CELL.1)
+        .radius(space::CORNER_PANEL)
+        .continuous_corners()
         .fill(t.frame)
         .border(1.0, t.edge)
         .child(e)
@@ -158,7 +160,7 @@ fn blocks(t: &Tokens) -> El {
             "cleared",
             EmptyKind::Cleared,
             Preview::Rows(3),
-            "Nothing waits here",
+            "No rules wait here",
             None,
             None,
         ),
@@ -219,7 +221,7 @@ fn blocks(t: &Tokens) -> El {
             "parts/state/compact",
             EmptyKind::Cleared,
             None,
-            "Nothing waits here",
+            "No rules wait here",
             None,
             None,
             BlockSize::Compact,

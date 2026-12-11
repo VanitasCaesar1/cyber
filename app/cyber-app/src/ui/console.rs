@@ -1,4 +1,4 @@
-use rune::{Color, Curve, Easing, El, LineCap, ScrollSpec, Shape, canvas_with, col, el, row, text};
+use rune::{Color, Curve, Easing, El, ScrollSpec, Shape, canvas_with, col, el, row, text};
 use rune_kit::Kit;
 
 use super::button::{Button, Tier, icon_button};
@@ -7,8 +7,29 @@ use super::ty;
 use crate::tokens::{Tokens, motion, space};
 
 pub fn quick(e: El) -> El {
-    let c = || Curve::tween(motion::PRESS, Easing::EASE_OUT);
-    e.hover_motion(c(), c()).press_motion(c(), c())
+    let out = || Curve::tween(motion::PRESS, Easing::EASE_OUT);
+    e.hover_motion(rune::Anim::INSTANT, out())
+        .press_motion(rune::Anim::INSTANT, out())
+}
+
+pub fn lift(t: &Tokens, e: El) -> El {
+    e.shadow(0.5, 1.5, t.contact).box_shadow(rune::Shadow {
+        y: 0.5,
+        color: t.glint,
+        inset: true,
+        ..rune::Shadow::default()
+    })
+}
+
+pub fn elevate(t: &Tokens, e: El, far: f32) -> El {
+    e.shadow(far, far * 2.0, t.drop_far)
+        .shadow(far / 2.0, far, t.drop_near)
+        .box_shadow(rune::Shadow {
+            y: 0.5,
+            color: t.glint,
+            inset: true,
+            ..rune::Shadow::default()
+        })
 }
 
 pub fn appear(e: El, from: rune::Edge, reduced: bool) -> El {
@@ -26,13 +47,21 @@ pub fn appear(e: El, from: rune::Edge, reduced: bool) -> El {
     };
     e.transition(t).transition_motion(
         Curve::tween(motion::SHEET_IN, Easing::EASE_OUT),
-        Curve::tween(motion::SHEET_OUT, Easing::EASE_OUT),
+        Curve::tween(motion::SHEET_OUT, Easing::EASE_IN),
     )
 }
 
 pub fn focusable(e: El, t: &Tokens) -> El {
     e.focusable(true)
         .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
+}
+
+pub fn rounded(e: El) -> El {
+    e.radius(space::CORNER).continuous_corners()
+}
+
+pub fn rounded_panel(e: El) -> El {
+    e.radius(space::CORNER_PANEL).continuous_corners()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,10 +83,7 @@ impl Label {
     }
 
     pub fn shown(&self) -> String {
-        self.0
-            .iter()
-            .map(|(s, up)| if *up { s.to_uppercase() } else { s.clone() })
-            .collect()
+        self.0.iter().map(|(s, _)| s.as_str()).collect()
     }
 
     pub fn name(&self) -> String {
@@ -84,15 +110,17 @@ impl From<&String> for Label {
 }
 
 pub fn panel(t: &Tokens) -> El {
-    col()
-        .padding(space::L)
-        .gap(space::COZY)
-        .fill(t.frame)
-        .border(1.0, t.edge)
+    rounded_panel(
+        col()
+            .padding(space::L)
+            .gap(space::COZY)
+            .fill(t.frame)
+            .border(1.0, t.edge),
+    )
 }
 
 pub fn titled_panel(t: &Tokens, key: &str, title: &str, body: El) -> El {
-    col()
+    rounded_panel(col())
         .key(key.to_owned())
         .fill(t.frame)
         .border(1.0, t.edge)
@@ -102,85 +130,46 @@ pub fn titled_panel(t: &Tokens, key: &str, title: &str, body: El) -> El {
                 .h(space::TITLE_ROW)
                 .px(space::L)
                 .center_y()
-                .child(panel_title(t, title, None, false)),
+                .child(panel_title(t, title, None)),
         )
         .child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden())
         .child(body.padding(space::L))
 }
 
 pub fn inset(t: &Tokens) -> El {
-    col()
+    rounded(col())
         .padding(space::M)
         .gap(space::SNUG)
-        .fill(t.well)
-        .border(1.0, t.edge)
+        .fill(if t.dark { t.well } else { t.canvas })
 }
 
 pub fn floating_card(t: &Tokens) -> El {
-    let (y, blur, color) = t.shadow;
-    brackets_around(t, panel(t), Bracket::Outside).shadow(y, blur, color)
+    elevate(t, panel(t), FLOATING)
 }
 
-pub fn panel_title(t: &Tokens, first: &str, second: Option<&str>, lead: bool) -> El {
-    let first_colour = if lead { t.text } else { t.muted };
+pub const FLOATING: f32 = 8.0;
+pub const OVERLAY: f32 = 16.0;
+
+pub fn panel_title(t: &Tokens, first: &str, second: Option<&str>) -> El {
+    let first_colour = t.text;
     let mut name = first.to_string();
-    let mut lines = col().gap(space::TIGHT).child(
-        text(first.to_uppercase())
-            .font(ty::TITLE)
-            .color(first_colour),
-    );
+    let mut lines = col()
+        .gap(space::TIGHT)
+        .child(text(first.to_owned()).font(ty::HEADING).color(first_colour));
     if let Some(second) = second {
         name.push_str(": ");
         name.push_str(second);
-        lines = lines.child(text(second.to_uppercase()).font(ty::TITLE).color(t.muted));
+        lines = lines.child(text(second.to_owned()).font(ty::BODY).color(t.muted));
     }
     lines.role("heading").level(2).label(sentence_case(&name))
 }
 
-fn sentence_case(s: &str) -> String {
+pub fn sentence_case(s: &str) -> String {
     let mut chars = s.chars();
     match chars.next() {
         Some(c) => c.to_uppercase().chain(chars).collect(),
         None => String::new(),
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Bracket {
-    Outside,
-}
-
-pub fn bracket_rects(w: f32, h: f32, edge: f32) -> [[f32; 4]; 8] {
-    let (len, k) = (space::BRACKET_LEN, space::BRACKET_WEIGHT);
-    let (l, t, r, b) = (edge, edge, w - edge, h - edge);
-    [
-        [l, t, len, k],
-        [l, t, k, len],
-        [r - len, t, len, k],
-        [r - k, t, k, len],
-        [l, b - k, len, k],
-        [l, b - len, k, len],
-        [r - len, b - k, len, k],
-        [r - k, b - len, k, len],
-    ]
-}
-
-pub fn brackets(t: &Tokens, placement: Bracket) -> El {
-    let ink = t.text;
-    let Bracket::Outside = placement;
-    let reach = space::BRACKET_OFFSET + space::BRACKET_WEIGHT;
-    canvas_with(move |[w, h], _| {
-        bracket_rects(w, h, 0.0)
-            .into_iter()
-            .fold(Shape::new(), |s, r| s.rect(r, ink))
-    })
-    .key("brackets")
-    .pin(Some(-reach), Some(-reach), Some(-reach), Some(-reach))
-    .a11y_hidden()
-}
-
-pub fn brackets_around(t: &Tokens, e: El, placement: Bracket) -> El {
-    e.child(brackets(t, placement))
 }
 
 pub fn pill(t: &Tokens, label: impl Into<Label>, dot: Option<Color>) -> El {
@@ -193,12 +182,7 @@ pub fn pill(t: &Tokens, label: impl Into<Label>, dot: Option<Color>) -> El {
 
 pub fn pill_with(t: &Tokens, label: impl Into<Label>, dot: Option<El>) -> El {
     let label = label.into();
-    let mut r = row()
-        .h(space::PILL_H)
-        .px(space::S)
-        .gap(space::SNUG)
-        .center_y()
-        .border(1.0, t.edge_strong);
+    let mut r = row().h(space::PILL_H).gap(space::SNUG).center_y();
     if let Some(d) = dot {
         r = r.child(d);
     }
@@ -216,6 +200,7 @@ pub fn count_pill(t: &Tokens, n: usize) -> El {
         .key("count")
         .min_w(space::COUNT_H)
         .h(space::COUNT_H)
+        .radius(space::COUNT_H / 2.0)
         .px(space::XS)
         .center()
         .fill(t.bright)
@@ -255,6 +240,7 @@ pub fn rail_button(t: &Tokens, key: &str, name: &str, tip: &str, glyph: El, coun
                 .key("count")
                 .min_w(space::COUNT_SMALL_H)
                 .h(space::COUNT_SMALL_H)
+                .radius(space::COUNT_SMALL_H / 2.0)
                 .px(space::KNOB_PX)
                 .center()
                 .fill(t.bright)
@@ -292,95 +278,104 @@ pub fn cyber_mark(t: &Tokens, size: f32) -> El {
     .a11y_hidden()
 }
 
-pub const TICKS: usize = 32;
-pub const TICK_W: f32 = 2.0;
-pub const TICK_GAP: f32 = 1.5;
-pub const TICK_H: f32 = 14.0;
-pub const CURSOR_H: f32 = TICK_H * 1.25;
+pub const METER_W: f32 = 110.0;
+pub const METER_H: f32 = 4.0;
+pub const MARK_H: f32 = 10.0;
+const MARK_W: f32 = 1.5;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Ticks {
-    pub lit: usize,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Meter {
+    pub share: f32,
     pub over: bool,
-    pub cursor: Option<usize>,
+    pub mark: Option<f32>,
 }
 
-impl Ticks {
-    pub fn of(value: f64, whole: f64) -> Ticks {
-        let none = Ticks {
-            lit: 0,
-            over: false,
-            cursor: None,
-        };
+impl Meter {
+    pub fn of(value: f64, whole: f64) -> Meter {
         if value.is_nan() || value <= 0.0 {
-            return none;
+            return Meter {
+                share: 0.0,
+                over: false,
+                mark: None,
+            };
         }
-        let n = TICKS as f64;
         if whole.is_nan() || whole <= 0.0 || value > whole {
             let at = if whole.is_nan() || whole <= 0.0 {
-                1
+                0.0
             } else {
-                (n * whole / value).round() as usize
+                (whole / value) as f32
             };
-            return Ticks {
-                lit: TICKS,
+            return Meter {
+                share: 1.0,
                 over: true,
-                cursor: Some(at.clamp(1, TICKS)),
+                mark: Some(at),
             };
         }
-        let lit = (n * value / whole).round() as usize;
-        Ticks {
-            lit: if value == whole {
-                TICKS
-            } else {
-                lit.clamp(1, TICKS - 1)
-            },
+        let share = if value == whole {
+            1.0
+        } else {
+            ((value / whole) as f32).clamp(Meter::least(), Meter::most())
+        };
+        Meter {
+            share,
             over: false,
-            cursor: None,
+            mark: None,
         }
     }
 
-    pub fn width() -> f32 {
-        TICKS as f32 * TICK_W + (TICKS - 1) as f32 * TICK_GAP
+    pub fn least() -> f32 {
+        METER_H / METER_W
+    }
+
+    pub fn most() -> f32 {
+        1.0 - METER_H / 2.0 / METER_W
     }
 }
 
-pub fn tick_meter(t: &Tokens, ticks: Ticks) -> El {
-    let (lit, unlit, ink) = (t.tick_lit, t.tick_unlit, t.text);
-    canvas_with(move |[_, h], _| {
-        let mut s = Shape::new();
-        for i in 0..TICKS {
-            let x = i as f32 * (TICK_W + TICK_GAP);
-            s = s.rect(
-                [x, (h - TICK_H) / 2.0, TICK_W, TICK_H],
-                if i < ticks.lit { lit } else { unlit },
-            );
-        }
-        if let Some(c) = ticks.cursor {
-            let x = (c - 1) as f32 * (TICK_W + TICK_GAP);
-            s = s.rect([x, (h - CURSOR_H) / 2.0, TICK_W, CURSOR_H], ink);
-        }
-        s
-    })
-    .size(Ticks::width(), CURSOR_H)
-    .a11y_hidden()
+pub fn meter(t: &Tokens, m: Meter) -> El {
+    let round = METER_H / 2.0;
+    let mut track = row()
+        .w(METER_W)
+        .h(METER_H)
+        .radius(round)
+        .fill(t.meter_track);
+    if m.share > 0.0 {
+        track = track.child(
+            el().w(m.share * METER_W)
+                .h_full()
+                .radius(round)
+                .fill(t.meter_fill),
+        );
+    }
+    let mut out = row().size(METER_W, MARK_H).center_y().child(track);
+    if let Some(at) = m.mark {
+        let x = (at * METER_W - MARK_W / 2.0).clamp(0.0, METER_W - MARK_W);
+        out = out.child(
+            el().key("meter/mark")
+                .pin(Some(x), Some(0.0), None, Some(0.0))
+                .w(MARK_W)
+                .radius(MARK_W / 2.0)
+                .fill(t.text),
+        );
+    }
+    out.a11y_hidden()
 }
 
-pub fn meter_row(t: &Tokens, key: &str, name: &str, number: &str, ticks: Ticks) -> El {
+pub fn meter_row(t: &Tokens, key: &str, name: &str, number: &str, m: Meter) -> El {
     let mut r = row()
         .key(key.to_owned())
         .role("group")
         .label(name.to_owned())
         .gap(space::COZY)
         .center_y()
-        .child(tick_meter(t, ticks))
+        .child(meter(t, m))
         .child(
             text(number.to_owned())
                 .font(ty::READING)
                 .color(t.text)
                 .a11y_hidden(),
         );
-    if ticks.over {
+    if m.over {
         r = r.child(super::state::dot(t, crate::data::Tone::Warn));
     }
     r
@@ -409,6 +404,24 @@ impl Item {
     }
 }
 
+pub const SEGMENT_PAD: f32 = 2.0;
+
+pub fn segment_pill(t: &Tokens, group: &str, index: usize) -> El {
+    lift(
+        t,
+        el().key(format!("{group}/pill/{index}"))
+            .matched(format!("{group}/pill"))
+            .matched_in_place()
+            .matched_motion(rune::Spring::new(0.28, 0.0))
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(SEGMENT_CORNER)
+            .continuous_corners()
+            .fill(t.thumb)
+            .a11y_hidden(),
+    )
+}
+pub const SEGMENT_CORNER: f32 = space::CORNER - SEGMENT_PAD;
+
 fn underline(t: &Tokens) -> El {
     el().key("underline")
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
@@ -420,7 +433,7 @@ fn underline(t: &Tokens) -> El {
 #[derive(Clone, Copy, Debug)]
 pub enum TabStyle {
     Bar { height: f32 },
-    Cut { height: f32, behind: Color },
+    Segmented { height: f32 },
 }
 
 pub fn tab_list<S: 'static>(
@@ -436,20 +449,22 @@ pub fn tab_list<S: 'static>(
         .key(key.to_owned())
         .role("tablist")
         .label(name.to_owned())
-        .focus_group()
-        .gap(if matches!(style, TabStyle::Cut { .. }) {
-            4.0
-        } else {
-            0.0
-        });
+        .focus_group();
+    if matches!(style, TabStyle::Segmented { .. }) {
+        list = rounded(list)
+            .fill(t.track)
+            .padding(SEGMENT_PAD)
+            .gap(SEGMENT_PAD);
+    }
     for (i, it) in items.iter().enumerate() {
         let sel = i == chosen;
         let pick = on_pick.clone();
         let ink = if sel { t.text } else { t.muted };
-        let label = text(it.label.to_uppercase())
+        let label = text(it.label.clone())
             .font(ty::TITLE)
             .color(ink)
             .a11y_hidden();
+        let segmented = matches!(style, TabStyle::Segmented { .. });
         let mut tab = row()
             .key(it.key.clone())
             .role("tab")
@@ -458,40 +473,22 @@ pub fn tab_list<S: 'static>(
             .hit()
             .px(space::TAB_PX)
             .center()
+            .children((segmented && sel).then(|| segment_pill(t, key, i)))
             .child(label)
             .on_press(move |s: &mut S| pick(s, i));
         tab = match style {
             TabStyle::Bar { height } => tab.h(height).hover_fill(t.raised).press_border(t.text),
-            TabStyle::Cut { height, behind } => {
-                let cut = canvas_with(move |[w, _], _| {
-                    let c = space::TAB_CUT;
-                    Shape::new().fill([[w - c, 0.0], [w, 0.0], [w, c]], behind)
-                })
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .a11y_hidden();
-                let edge = t.edge_strong;
-                let outline = canvas_with(move |[w, h], _| {
-                    let c = space::TAB_CUT;
-                    let (l, r, top, bot) = (0.5, w - 0.5, 0.5, h - 0.5);
-                    let butt = LineCap::Butt;
-                    Shape::new()
-                        .line([0.0, top], [w - c, top], 1.0, butt, edge)
-                        .line([w - c, top], [r, c], 1.0, butt, edge)
-                        .line([r, c], [r, h], 1.0, butt, edge)
-                        .line([w, bot], [0.0, bot], 1.0, butt, edge)
-                        .line([l, h], [l, 0.0], 1.0, butt, edge)
-                })
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .a11y_hidden();
-                tab.h(height)
-                    .fill(if sel { t.frame } else { crate::tokens::CLEAR })
-                    .hover_fill(t.raised)
-                    .press_fill(t.edge)
-                    .child(cut)
-                    .child(outline)
+            TabStyle::Segmented { height } => {
+                let tab = tab
+                    .h(height - 2.0 * SEGMENT_PAD)
+                    .px(space::M)
+                    .radius(SEGMENT_CORNER)
+                    .continuous_corners()
+                    .press_fill(t.edge);
+                if sel { tab } else { tab.hover_fill(t.raised) }
             }
         };
-        if sel {
+        if sel && matches!(style, TabStyle::Bar { .. }) {
             tab = tab.child(underline(t));
         }
         list = list.child(quick(focusable(tab, t)));
@@ -501,66 +498,65 @@ pub fn tab_list<S: 'static>(
 
 pub fn leading_bar(t: &Tokens) -> El {
     el().key("selected-bar")
-        .pin(Some(0.0), Some(0.0), None, Some(0.0))
+        .pin(Some(0.0), Some(space::CORNER), None, Some(space::CORNER))
         .w(space::FOCUS_WEIGHT)
+        .radius(space::FOCUS_WEIGHT / 2.0)
         .fill(t.text)
         .a11y_hidden()
 }
 
-pub const SWITCH_TRACK: (f32, f32) = (36.0, 20.0);
-pub const SWITCH_KNOB: f32 = 12.0;
+pub const SWITCH_TRACK: (f32, f32) = (34.0, 20.0);
+pub const SWITCH_KNOB: f32 = 16.0;
+const SWITCH_PAD: f32 = 2.0;
 
-pub fn square_switch(t: &Tokens, key: &str, label: &str, on: bool, enabled: bool) -> El {
+pub fn toggle(t: &Tokens, key: &str, label: &str, on: bool, enabled: bool) -> El {
     let (w, h) = SWITCH_TRACK;
     let (fill, knob, edge) = match (enabled, on) {
         (false, _) => (crate::tokens::CLEAR, t.faint, t.edge),
         (true, true) => (t.bright, t.bright_ink, t.bright),
-        (true, false) => (t.well, t.muted, t.edge_strong),
+        (true, false) => (t.edge, if t.dark { t.text } else { t.well }, t.edge_strong),
     };
-    let mut inner = row().w_full().h_full().center_y().px(space::KNOB_PX);
-    if on {
-        inner = inner.child(el().grow(1.0));
-    }
-    inner = inner.child(
-        el().key(format!("{key}/knob"))
-            .size(SWITCH_KNOB, SWITCH_KNOB)
-            .fill(knob),
-    );
-    if !on {
-        inner = inner.child(el().grow(1.0));
-    }
-    let word_ink = match (enabled, on) {
-        (false, _) => t.faint,
-        (true, true) => t.text,
-        (true, false) => t.muted,
+    let x = if on {
+        w - SWITCH_KNOB - SWITCH_PAD
+    } else {
+        SWITCH_PAD
     };
+    let mut dot = el()
+        .key(format!("{key}/knob"))
+        .size(SWITCH_KNOB, SWITCH_KNOB)
+        .absolute(x, SWITCH_PAD)
+        .radius(SWITCH_KNOB / 2.0)
+        .fill(knob)
+        .lead(rune::Spring::new(0.2, 0.0), rune::Spring::new(0.3, 0.0));
+    if enabled {
+        dot = dot
+            .shadow(1.0, 2.5, t.knob_drop)
+            .shadow(0.0, 0.5, t.knob_ring);
+    }
     let r = row()
         .key(key.to_owned())
         .role("switch")
         .label(label.to_owned())
         .checked(on)
         .hit()
-        .h(space::SWITCH_ROW)
+        .h(h)
+        .radius(h / 2.0)
         .gap(space::S)
         .center_y()
         .child(
             el().key(format!("{key}/track"))
                 .size(w, h)
+                .radius(h / 2.0)
                 .fill(fill)
                 .border(1.0, edge)
-                .child(inner)
-                .a11y_hidden(),
-        )
-        .child(
-            text(if on { "ON" } else { "OFF" })
-                .font(ty::TITLE)
-                .color(word_ink)
+                .motion(rune::tok::motion::SNAP)
+                .child(dot)
                 .a11y_hidden(),
         );
     if !enabled {
         return focusable(r.disabled(true), t);
     }
-    quick(focusable(r, t).hover_fill(t.raised).press_border(t.text))
+    quick(focusable(r, t).press_brightness(0.92))
 }
 
 pub fn skeleton_bar(t: &Tokens, kit: &Kit, w: f32, h: f32) -> El {
@@ -570,6 +566,22 @@ pub fn skeleton_bar(t: &Tokens, kit: &Kit, w: f32, h: f32) -> El {
         .radius(space::CORNER)
         .color(t.skeleton)
         .build(kit)
+}
+
+pub fn rolling(
+    kit: &Kit,
+    key: String,
+    value: String,
+    font: rune::TextStyle,
+    color: Color,
+    reduced: bool,
+) -> El {
+    rune_kit::RollingText::new(key, value)
+        .font(font)
+        .color(color)
+        .reduced_motion(reduced)
+        .build(kit)
+        .a11y_hidden()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -594,9 +606,11 @@ pub struct Modal<'a> {
     primary: Option<El>,
 }
 
-pub const SCRIM_ALPHA: f32 = 0.78;
+pub const SCRIM_ALPHA: f32 = 0.6;
 
 pub const TOP_SHEET_Y: f32 = 96.0;
+
+const SHEET_SCALE: f32 = 0.96;
 
 impl<'a> Modal<'a> {
     pub fn new(key: &'a str, name: impl Into<String>, body: El) -> Modal<'a> {
@@ -652,15 +666,9 @@ impl<'a> Modal<'a> {
         self
     }
 
-    pub fn person_only(mut self, cancel: El, confirm: Option<El>, tier: Tier) -> Modal<'a> {
+    pub fn person_only(mut self, cancel: El, confirm: Option<El>) -> Modal<'a> {
         let cancel = cancel.autofocus().press_on_return();
         let footer = match confirm {
-            Some(confirm) if tier == Tier::Destructive => row()
-                .w_full()
-                .gap(space::S)
-                .child(confirm)
-                .child(el().grow(1.0))
-                .child(cancel),
             Some(confirm) => row().gap(space::S).child(cancel).child(confirm),
             None => row().gap(space::S).child(cancel),
         };
@@ -684,7 +692,7 @@ impl<'a> Modal<'a> {
     }
 
     pub fn card(self, t: &Tokens) -> El {
-        let mut card = floating_card(t)
+        let mut card = elevate(t, panel(t), OVERLAY)
             .key(format!("{}-card", self.key))
             .w_full()
             .max_w(self.width)
@@ -693,26 +701,25 @@ impl<'a> Modal<'a> {
             .shrink()
             .min_h(0.0);
         if let Some(title) = &self.title {
-            card = card
-                .child(
-                    row()
-                        .key(format!("{}-title", self.key))
-                        .w_full()
-                        .h(space::SHEET_TITLE_ROW)
-                        .px(space::L)
-                        .center_y()
-                        .child(
-                            text(title.shown())
-                                .font(ty::TITLE)
-                                .color(t.text)
-                                .truncate()
-                                .role("heading")
-                                .level(2)
-                                .label(title.name()),
-                        ),
-                )
-                .child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden());
+            card = card.child(
+                row()
+                    .key(format!("{}-title", self.key))
+                    .w_full()
+                    .h(space::SHEET_TITLE_ROW)
+                    .px(space::L)
+                    .center_y()
+                    .child(
+                        text(title.shown())
+                            .font(ty::HEADING)
+                            .color(t.text)
+                            .truncate()
+                            .role("heading")
+                            .level(2)
+                            .label(title.name()),
+                    ),
+            );
         }
+        let titled = self.title.is_some();
         if let Some(header) = self.header {
             card = card.child(header);
             if !self.no_body {
@@ -725,30 +732,40 @@ impl<'a> Modal<'a> {
             .shrink()
             .min_h(0.0)
             .scroll(ScrollSpec::default())
-            .child(col().w_full().padding(space::L).child(self.body));
+            .scroll_edge_fade(space::SCROLL_FADE)
+            .child(
+                col()
+                    .w_full()
+                    .px(space::L)
+                    .pt(if titled { 0.0 } else { space::L })
+                    .pb(space::L)
+                    .child(self.body),
+            );
         if !self.no_body {
             card = match self.height {
                 ModalHeight::Fit => card.child(body),
                 ModalHeight::Fixed(h) => card.h(h).child(body.grow(1.0)),
             };
         }
+        let scrolls = matches!(self.height, ModalHeight::Fixed(_));
         let footer = match (self.footer, self.primary) {
             (Some(rest), Some(primary)) => Some(row().gap(space::S).child(rest).child(primary)),
             (None, Some(primary)) => Some(primary),
             (rest, None) => rest,
         };
         if let Some(footer) = footer {
-            card = card
-                .child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden())
-                .child(
-                    row()
-                        .key(format!("{}-footer", self.key))
-                        .w_full()
-                        .padding(space::FOOTER_PAD)
-                        .center_y()
-                        .child(el().grow(1.0))
-                        .child(footer),
-                );
+            if scrolls {
+                card = card.child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden());
+            }
+            card = card.child(
+                row()
+                    .key(format!("{}-footer", self.key))
+                    .w_full()
+                    .padding(space::FOOTER_PAD)
+                    .center_y()
+                    .child(el().grow(1.0))
+                    .child(footer),
+            );
         }
         card
     }
@@ -772,7 +789,17 @@ impl<'a> Modal<'a> {
         if let Some(trigger) = self.focus_return.clone() {
             dialog = dialog.focus_return(trigger);
         }
-        dialog.content(self.card(t)).build(layer);
+        let reduced = super::button::reduced_motion();
+        let enter = if reduced {
+            rune::Transition::opacity()
+        } else {
+            rune::Transition::scale(SHEET_SCALE).combined(rune::Transition::opacity())
+        };
+        let card = self.card(t).transition(enter).transition_motion(
+            Curve::tween(motion::SHEET_IN, Easing::EASE_OUT),
+            Curve::tween(motion::SHEET_OUT, Easing::EASE_IN),
+        );
+        dialog.content(card).build(layer);
     }
 }
 
@@ -781,83 +808,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_meters_lit_count_is_the_share_rounded() {
-        assert_eq!(Ticks::of(0.0, 10.0).lit, 0);
-        assert_eq!(Ticks::of(5.0, 10.0).lit, 16);
-        assert_eq!(Ticks::of(23.0, 24.0).lit, 31);
-        assert_eq!(Ticks::of(1.0, 64.0).lit, 1);
-        assert_eq!(Ticks::of(3.0, 64.0).lit, 2);
-        assert_eq!(Ticks::of(5.0, 64.0).lit, 3);
+    fn a_meters_fill_is_its_share() {
+        assert_eq!(Meter::of(0.0, 10.0).share, 0.0);
+        assert_eq!(Meter::of(5.0, 10.0).share, 0.5);
+        assert_eq!(Meter::of(10.0, 10.0).share, 1.0);
     }
 
     #[test]
-    fn any_value_above_zero_lights_at_least_one_tick() {
+    fn any_value_above_zero_shows_at_least_a_round_dot() {
         for v in [0.000_1, 0.1, 1.0] {
-            assert_eq!(Ticks::of(v, 10_000.0).lit, 1, "{v}");
+            assert_eq!(Meter::of(v, 10_000.0).share, Meter::least(), "{v}");
         }
-        assert_eq!(Ticks::of(0.0, 10.0).lit, 0);
-        assert_eq!(Ticks::of(-3.0, 10.0).lit, 0);
-        assert_eq!(Ticks::of(f64::NAN, 10.0).lit, 0);
+        assert_eq!(Meter::of(-3.0, 10.0).share, 0.0);
+        assert_eq!(Meter::of(f64::NAN, 10.0).share, 0.0);
     }
 
     #[test]
-    fn a_value_below_its_whole_lights_at_most_31_and_at_the_whole_all_32() {
-        let t = Ticks::of(8999.0, 9000.0);
-        assert_eq!((t.lit, t.over, t.cursor), (31, false, None));
-        let t = Ticks::of(9000.0, 9000.0);
-        assert_eq!((t.lit, t.over, t.cursor), (32, false, None));
-        assert_eq!(Ticks::of(1.0, 1.000_000_1).lit, 31);
+    fn a_value_below_its_whole_stops_short_of_the_end() {
+        let m = Meter::of(8999.0, 9000.0);
+        assert_eq!((m.share, m.over, m.mark), (Meter::most(), false, None));
+        assert!(Meter::most() < 1.0);
     }
 
     #[test]
-    fn past_the_whole_the_scale_becomes_the_value_and_the_cursor_is_where_the_whole_falls() {
-        let t = Ticks::of(9120.0, 9000.0);
-        assert_eq!((t.lit, t.over, t.cursor), (32, true, Some(32)));
-        let t = Ticks::of(12_000.0, 9000.0);
-        assert_eq!((t.lit, t.over, t.cursor), (32, true, Some(24)));
-        let t = Ticks::of(18_000.0, 9000.0);
-        assert_eq!(t.cursor, Some(16));
-        let t = Ticks::of(1.0e9, 9000.0);
-        assert_eq!((t.lit, t.over, t.cursor), (32, true, Some(1)));
+    fn past_the_whole_the_bar_is_full_and_the_mark_is_where_the_whole_falls() {
+        let m = Meter::of(12_000.0, 9000.0);
+        assert_eq!((m.share, m.over, m.mark), (1.0, true, Some(0.75)));
+        assert_eq!(Meter::of(18_000.0, 9000.0).mark, Some(0.5));
+        let m = Meter::of(1.0, 0.0);
+        assert_eq!((m.share, m.over, m.mark), (1.0, true, Some(0.0)));
+        assert_eq!(Meter::of(0.0, 0.0).share, 0.0);
     }
 
     #[test]
-    fn a_meter_against_nothing_is_past_it_when_it_has_a_value() {
-        let t = Ticks::of(1.0, 0.0);
-        assert_eq!((t.lit, t.over, t.cursor), (32, true, Some(1)));
-        assert_eq!(Ticks::of(0.0, 0.0).lit, 0);
-    }
-
-    #[test]
-    fn a_label_uppercases_its_words_and_keeps_the_persons_names() {
+    fn a_label_shows_its_words_as_written_with_the_persons_names() {
         let l = Label::words("Install hook in ").then_verbatim("work2");
-        assert_eq!(l.shown(), "INSTALL HOOK IN work2");
+        assert_eq!(l.shown(), "Install hook in work2");
         assert_eq!(l.name(), "Install hook in work2");
         let l = Label::words("Missed 1 · ").then_verbatim("acme/web");
-        assert_eq!(l.shown(), "MISSED 1 · acme/web");
-        assert_eq!(Label::from("Copy command").shown(), "COPY COMMAND");
-    }
-
-    #[test]
-    fn the_track_is_32_ticks_two_wide_with_one_and_a_half_gaps() {
-        assert_eq!(Ticks::width(), 110.5);
-        assert_eq!(CURSOR_H, 17.5);
-    }
-
-    #[test]
-    fn brackets_are_two_ten_point_strokes_a_corner_one_and_a_half_thick() {
-        let rects = bracket_rects(200.0, 100.0, 0.0);
-        assert_eq!(rects.len(), 8);
-        for [x, y, w, h] in rects {
-            assert!(x >= 0.0 && y >= 0.0 && x + w <= 200.0 && y + h <= 100.0);
-            let mut side = [w, h];
-            side.sort_by(f32::total_cmp);
-            assert_eq!(side, [1.5, 10.0], "a stroke is 10 long and 1.5 thick");
-        }
-        assert_eq!(rects[0][..2], [0.0, 0.0]);
-        assert_eq!(rects[2][0] + rects[2][2], 200.0);
-        assert_eq!(rects[4][1] + rects[4][3], 100.0);
-        assert_eq!(rects[6][0] + rects[6][2], 200.0);
-        assert_eq!(rects[6][1] + rects[6][3], 100.0);
+        assert_eq!(l.shown(), "Missed 1 · acme/web");
+        assert_eq!(Label::from("Copy command").shown(), "Copy command");
     }
 }

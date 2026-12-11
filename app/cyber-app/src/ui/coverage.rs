@@ -112,13 +112,13 @@ pub fn strip(t: &Tokens, days: &[Day], today: Option<usize>, height: f32) -> run
             let x = pitch * col as f32 + (pitch - w) / 2.0;
             let got = day.sessions.len() - day.misses();
             if day.sessions.is_empty() {
-                shape = shape.rect([x, height - STRIP_EMPTY, w, STRIP_EMPTY], t.tick_unlit);
+                shape = shape.rect([x, height - STRIP_EMPTY, w, STRIP_EMPTY], t.meter_track);
                 continue;
             }
             let lit = if today == Some(col) {
                 t.bright
             } else {
-                t.tick_lit
+                t.meter_fill
             };
             let got_h = got as f32 * unit;
             let miss_h = day.misses() as f32 * unit;
@@ -160,7 +160,7 @@ fn drawing(t: &Tokens, days: &[Day], today: Option<usize>) -> rune::El {
                 shape = shape.rounded_rect(
                     [c[0] - d / 2.0, c[1] - d / 2.0, d, d],
                     d / 2.0,
-                    t.tick_unlit,
+                    t.meter_track,
                 );
             }
             let shown = day.sessions.len().min(MAX_DOTS);
@@ -170,7 +170,7 @@ fn drawing(t: &Tokens, days: &[Day], today: Option<usize>) -> rune::El {
                     shape = shape.rounded_rect(
                         [c[0] - d / 2.0, c[1] - d / 2.0, d, d],
                         d / 2.0,
-                        t.tick_lit,
+                        t.meter_fill,
                     );
                 } else {
                     shape = shape.stroke_with(

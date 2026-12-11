@@ -213,21 +213,21 @@ fn person_log(home: &Path) -> Vec<Value> {
 const DESIGN_SWITCH: &str = "instincts/skill/claude/default/design/switch";
 
 #[test]
-fn the_page_has_three_groups_and_no_screen_title_of_its_own() {
+fn the_page_has_its_title_and_three_groups() {
     let w = world(Some("2.1.340"));
     let rt = runtime(state(&w, Person::present()));
     assert!(has_name(&rt, "Instincts, chips and skills"));
     for group in [
         "Instructions every session gets",
-        "2 chips",
-        "6 skills for Claude Code (default) and OpenCode",
+        "Chips",
+        "Skills for Claude Code (default) and OpenCode",
     ] {
         assert!(has_name(&rt, group), "no group {group}");
     }
     assert_eq!(
         role_count(&rt, "heading"),
-        10,
-        "the window's own (Cyber, the section and Repositories) and one per group, none for the screen"
+        11,
+        "the window's own (Cyber, the section and Repositories), the pane's title and one per group"
     );
 }
 
@@ -235,7 +235,7 @@ fn the_page_has_three_groups_and_no_screen_title_of_its_own() {
 fn instructions_are_a_table_of_file_agent_and_size_and_each_row_opens_its_file() {
     let w = world(Some("2.1.340"));
     let rt = runtime(state(&w, Person::present()));
-    for column in ["FILE", "AGENT", "SIZE"] {
+    for column in ["File", "Agent", "Size"] {
         assert!(has_name(&rt, column), "no column {column}");
     }
     assert!(has_name(
@@ -259,7 +259,7 @@ fn a_chip_row_opens_the_loadout() {
     let mut rt = runtime(state(&w, Person::present()));
     assert!(has_name(
         &rt,
-        "craft, 30 B, Default for the default profile"
+        "craft, Default for the default profile, 30 B"
     ));
     click(&mut rt, "instincts/chip/craft");
     assert_eq!(rt.state.section, Section::Loadout);
@@ -291,7 +291,7 @@ fn a_home_with_no_chips_folder_offers_the_loadout_and_hides_the_chip_table() {
     fs::remove_dir_all(w.home.join("chips")).unwrap();
     fs::write(w.home.join("config.toml"), "").unwrap();
     let mut rt = runtime(state(&w, Person::present()));
-    assert!(!has_name(&rt, "CHIP"));
+    assert!(!has_name(&rt, "Chip"));
     click(&mut rt, "instincts/chips/open");
     assert_eq!(rt.state.section, Section::Loadout);
 }
@@ -300,8 +300,8 @@ fn a_home_with_no_chips_folder_offers_the_loadout_and_hides_the_chip_table() {
 fn skills_are_grouped_by_who_sees_them_and_each_switch_is_named() {
     let w = world(Some("2.1.340"));
     let rt = runtime(state(&w, Person::present()));
-    assert!(has_name(&rt, "1 skill for Claude Code (default)"));
-    assert!(has_name(&rt, "1 skill for Codex and OpenCode"));
+    assert!(has_name(&rt, "Skills for Claude Code (default)"));
+    assert!(has_name(&rt, "Skills for Codex and OpenCode"));
     assert!(has_state(
         &rt,
         "design for Claude Code (default) and OpenCode",

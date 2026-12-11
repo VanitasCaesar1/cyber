@@ -34,7 +34,7 @@ const SPACING: [&str; 8] = [
     ".width(",
 ];
 
-const DRAWINGS: [&str; 3] = ["src/ui/map.rs", "src/ui/dotmatrix.rs", "src/ui/coverage.rs"];
+const DRAWINGS: [&str; 2] = ["src/ui/map.rs", "src/ui/coverage.rs"];
 
 const BANNED: [&str; 7] = [
     "nothing yet",
