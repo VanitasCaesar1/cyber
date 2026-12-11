@@ -1,6 +1,3 @@
-//! The Loadout, headless: the socket board, the chosen chip's limits, the arrows, Open in
-//! editor, and the empty state, over chips made by hand and over a scratch home's own folder.
-
 use cyber_app::data::HomeData;
 use cyber_app::loadout::{ChipRow, LoadoutData, State as ChipState};
 use cyber_app::shell::Section;
@@ -245,7 +242,6 @@ fn every_control_has_a_name_in_both_appearances() {
 
 #[test]
 fn the_chosen_socket_has_the_bar_on_its_leading_edge_and_the_others_have_none() {
-    // Selection is never a fill alone (app-console.md, Colour).
     let mut rt = runtime(Some(filled()), true);
     assert!(rt.find("loadout/socket/architect/selected-bar").is_some());
     for other in ["craft", "notes", "ops"] {
@@ -272,7 +268,6 @@ fn naming_a_new_chip_clears_the_sockets_bar() {
 #[test]
 fn each_socket_draws_its_size_against_the_cap_as_a_tick_meter_with_its_number() {
     let tree = runtime(Some(filled()), true).accessibility_json();
-    // The meter and its number are one named group; the drawing has no value of its own.
     for (name, group) in [
         ("craft", "Size, 3 412 / 9 000 B"),
         ("ops", "Size, 8 990 / 9 000 B"),
@@ -288,12 +283,9 @@ fn a_chips_ticks_come_from_the_cap_with_the_past_the_cap_rule() {
     use cyber_app::loadout::CAP_BYTES;
     use cyber_app::ui::console::Ticks;
     let cap = CAP_BYTES as f64;
-    // 3 412 of 9 000: 12.1 ticks. 8 990 of 9 000 is 31.96, held at 31 until the cap is reached.
     assert_eq!(Ticks::of(3_412.0, cap).lit, 12);
     assert_eq!(Ticks::of(8_990.0, cap).lit, 31);
     assert_eq!(Ticks::of(0.0, cap).lit, 0);
-    // Past the cap the scale becomes the size: all 32 lit, the cursor where the cap falls, and a
-    // warn dot after the number.
     let over = Ticks::of(9_001.0, cap);
     assert_eq!((over.lit, over.over, over.cursor), (32, true, Some(32)));
     let far = Ticks::of(12_000.0, cap);

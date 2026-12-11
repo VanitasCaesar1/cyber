@@ -1,6 +1,3 @@
-//! What the status bar shows: the newest dreaming report, the context
-//! warnings, the last ingest and the index's format.
-
 use std::path::Path;
 
 use cyber_core::config::{Config, Workspace};
@@ -11,30 +8,20 @@ use cyber_core::index::Index;
 use cyber_core::records::IngestState;
 use time::OffsetDateTime;
 
-/// The status bar's data. A part that fails to load is left empty and its
-/// error is added to `errors`. Error text is as the engine gives it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Status {
-    /// The newest dreaming report; `None` when there is none.
     pub report: Option<ReportStatus>,
-    /// `context::warnings`: lines like `warning: last dreaming run failed`.
     pub warnings: Vec<String>,
-    /// When the last ingest finished; `None` before the first.
     pub last_ingest: Option<OffsetDateTime>,
-    /// The last ingest is more than three intervals old.
     pub ingest_stale: bool,
-    /// The index's format (1 before `cyber ingest` upgrades it, then 2);
-    /// `None` without a readable index.
     pub index_format: Option<i64>,
     pub errors: Vec<String>,
 }
 
-/// Reads the status at `now`. Writes nothing.
 pub fn load(cfg: &Config, ws: &Workspace, now: OffsetDateTime) -> Status {
     let mut errors = Vec::new();
     let mut fail = |what: &str, e: &dyn std::fmt::Display| {
         let line = format!("{what}: {e}");
-        // The report is read twice (here and by the warnings): say it once.
         if !errors.contains(&line) {
             errors.push(line);
         }
@@ -79,8 +66,6 @@ pub fn load(cfg: &Config, ws: &Workspace, now: OffsetDateTime) -> Status {
     }
 }
 
-/// The status of a configuration with no notes folder: the last ingest
-/// and the index's format; no dreaming. Writes nothing.
 pub fn load_history(cfg: &Config, now: OffsetDateTime) -> Status {
     let mut errors = Vec::new();
     let mut fail = |what: &str, e: &dyn std::fmt::Display| errors.push(format!("{what}: {e}"));

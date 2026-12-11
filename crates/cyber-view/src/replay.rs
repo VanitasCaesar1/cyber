@@ -1,11 +1,3 @@
-//! Replay: the day counts `cyber start` prints
-//!
-//! One lane per top-level session with a turn that day, its sub-agents and
-//! delegated sessions as child tracks under it. A track is the stretches a
-//! session worked, waited on the person or stood at a usage limit, read
-//! from the index's turns of the day. The day's line counts them. No model
-//! call, nothing written.
-
 use std::collections::{HashMap, HashSet};
 
 use cyber_core::incidents::subject::{is_request, IDLE_GAP, RUN_CAP};
@@ -15,24 +7,16 @@ use time::{Date, Duration, OffsetDateTime, UtcOffset};
 
 use crate::fleet::tail::ends_with_question;
 
-/// How far beyond the day the turns are read, so a wait or a working
-/// stretch that crosses midnight is whole.
 pub const MARGIN: Duration = Duration::hours(12);
-/// A lone turn is drawn this wide.
 const LONE: Duration = Duration::seconds(30);
 
-/// What a stretch of a track was.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SpanKind {
-    /// The session was working: turns close together, or a call running.
     Working,
-    /// It waited on the person: a question or a plan to approve.
     Waiting,
-    /// It stood at a usage limit.
     Limit,
 }
 
-/// One stretch of a track.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Span {
     pub start: OffsetDateTime,
@@ -46,18 +30,14 @@ impl Span {
     }
 }
 
-/// One session's drawing.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Track {
     pub id: String,
-    /// In time order, clipped to the day.
     pub spans: Vec<Span>,
-    /// Its first turn inside the day.
     pub first: Option<OffsetDateTime>,
 }
 
 impl Track {
-    /// The time of its spans of `kind`.
     pub fn total(&self, kind: SpanKind) -> Duration {
         self.spans
             .iter()
@@ -67,29 +47,22 @@ impl Track {
     }
 }
 
-/// A top-level session's lane.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Lane {
     pub track: Track,
-    /// Its sub-agents, workflow agents and delegated sessions active that
-    /// day, by first activity.
     pub children: Vec<Track>,
 }
 
-/// The day's line: counts only.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DayLine {
     pub threads: usize,
     pub subs: usize,
-    /// Working time of every session, sub-agents included.
     pub work: Duration,
-    /// Time lanes waited on the person, and in how many waits.
     pub waited: Duration,
     pub questions: usize,
     pub limits: usize,
 }
 
-/// One day.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Day {
     pub lanes: Vec<Lane>,
@@ -100,9 +73,6 @@ fn ts(t: &TurnMark) -> Option<OffsetDateTime> {
     parse_ts(&t.ts)
 }
 
-/// A session's track over the day `start..end` from its turns (read with
-/// [`MARGIN`] on each side). `person`: a session a person started, whose
-/// questions are waits.
 pub fn track_of(
     id: &str,
     marks: &[TurnMark],
@@ -150,7 +120,6 @@ pub fn track_of(
         if !person || !ends_with_question(text) {
             continue;
         }
-        // The next turn that is not an injection must be the person's.
         let next = rest.iter().find(|(_, u)| u.role != "user" || is_request(u));
         if let Some((e, u)) = next {
             if u.role == "user" && is_request(u) {
@@ -160,16 +129,12 @@ pub fn track_of(
     }
     held.retain(|s| s.end > s.start || s.kind == SpanKind::Limit);
     let inside_held = |t: OffsetDateTime| held.iter().any(|s| s.start <= t && t < s.end);
-    // Working: turns close together, or a call running; never inside a
-    // wait or a limit.
     let mut work: Vec<(OffsetDateTime, OffsetDateTime)> = Vec::new();
     let mut push = |s: OffsetDateTime, e: OffsetDateTime| match work.last_mut() {
         Some(last) if s <= last.1 + Duration::seconds(1) => last.1 = last.1.max(e),
         _ => work.push((s, e)),
     };
     for (i, (at, t)) in turns.iter().enumerate() {
-        // A limit's own message is not work, even where it has no stretch
-        // (a sub-agent stopped by its parent's limit writes one and ends).
         if inside_held(*at) || (t.role == "assistant" && rollup::is_usage_limit(&t.head)) {
             continue;
         }
@@ -190,7 +155,6 @@ pub fn track_of(
         })
         .collect();
     spans.extend(held);
-    // Clip to the day.
     let mut spans: Vec<Span> = spans
         .into_iter()
         .filter(|s| (s.end > start || s.start >= start) && s.start < end)
@@ -211,8 +175,6 @@ pub fn track_of(
     }
 }
 
-/// The lane each session of the day draws in: itself when it is a lane,
-/// else the top session above it that is active that day.
 fn roots(
     days: &HashMap<&str, &InRange>,
     delegations: &HashMap<String, String>,
@@ -239,7 +201,6 @@ fn roots(
     out
 }
 
-/// A pull request's short name: `owner/repo#12`.
 pub fn pull_name(url: &str) -> String {
     let parts: Vec<&str> = url.trim_end_matches('/').split('/').collect();
     match parts.as_slice() {
@@ -248,7 +209,6 @@ pub fn pull_name(url: &str) -> String {
     }
 }
 
-/// Reads one local day. Writes nothing.
 pub fn load(
     rollup: &Rollup,
     index: &Index,
@@ -284,7 +244,6 @@ pub fn load(
             children: Vec::new(),
         });
     }
-    // Children, under their lane.
     let mut kids: Vec<&InRange> = ranged
         .iter()
         .filter(|s| root.get(&s.facts.id).is_some_and(|r| *r != s.facts.id))
@@ -303,7 +262,6 @@ pub fn load(
     Ok(Day { lanes, line })
 }
 
-/// The day's line from its lanes.
 pub fn day_line(lanes: &[Lane]) -> DayLine {
     let mut line = DayLine {
         threads: lanes.len(),
@@ -359,7 +317,6 @@ mod tests {
 
     fn kinds(tr: &Track) -> Vec<(SpanKind, String, String)> {
         let hm = |t: OffsetDateTime| format!("{:02}:{:02}", t.hour(), t.minute());
-        // Working pieces merged for the test: consecutive pieces of one kind.
         let mut out: Vec<(SpanKind, OffsetDateTime, OffsetDateTime)> = Vec::new();
         for s in &tr.spans {
             match out.last_mut() {
@@ -391,7 +348,6 @@ mod tests {
                 false,
             ),
             call,
-            // A 20-minute command counts as work.
             t(2, "tool", "2026-11-10T09:21:00Z", Some("Bash"), "ok", false),
             t(
                 3,
@@ -401,7 +357,6 @@ mod tests {
                 "Done. Shall I merge it?",
                 false,
             ),
-            // The person answers 30 minutes later: a wait.
             t(4, "user", "2026-11-10T09:52:00Z", None, "yes", false),
             t(
                 5,
@@ -411,7 +366,6 @@ mod tests {
                 "Merging.",
                 false,
             ),
-            // An hour idle, then a limit, then the resume.
             t(
                 6,
                 "assistant",

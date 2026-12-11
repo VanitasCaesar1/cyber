@@ -1,6 +1,3 @@
-//! The search sheet, headless: ⌘K and the top bar open it, Esc closes it, the groups read as
-//! headings and lists, the arrows move, and a row copies or opens.
-
 use cyber_app::search::{Action, Group, Item, Results};
 use cyber_app::shell::Section;
 use cyber_app::{State, view};
@@ -23,7 +20,6 @@ fn runtime() -> Runtime<State> {
             scale: 2.0,
         },
     );
-    // The window's key handler, which a bare runtime does not carry.
     rt.on_key = cyber_app::spec().on_key;
     rt.frame(0.0);
     rt

@@ -1,57 +1,28 @@
-//! The cyber web theme contract, version 1.
-//!
-//! cyber's web pages (the registry's static site and the documentation) share
-//! one stylesheet. This crate holds that stylesheet, the built-in themes, the
-//! mark, the lists of custom properties, class names and page names that
-//! themes may rely on, and the checks that decide whether a piece of custom CSS
-//! is acceptable. It has no dependencies.
-//!
-//! What each property and class means, the layer order, and the rules for
-//! personal CSS and shared theme packs are written in
-//! the web theme contract. This crate holds the code for that contract;
-//! it does not repeat its text.
-
 use std::collections::BTreeMap;
 use std::fmt;
 
-/// The version of the theme contract. The base stylesheet begins with a
-/// comment that names it.
 pub const CONTRACT_VERSION: u32 = 1;
 
-/// The base stylesheet: the layout of every contract class. Its `:root` block
-/// gives every property the `default` theme's value, so the `default` theme is
-/// this stylesheet alone and a page using it links no theme file.
 pub const BASE_CSS: &str = include_str!("../css/base.css");
 
-/// The `dark` theme: the dark values under `:root`.
 pub const DARK_CSS: &str = include_str!("../css/dark.css");
 
-/// The `auto` theme: the `dark` theme inside a `prefers-color-scheme: dark`
-/// media query, so the page follows the device.
 pub const AUTO_CSS: &str = concat!(
     "@media (prefers-color-scheme: dark) {\n",
     include_str!("../css/dark.css"),
     "}\n"
 );
 
-/// The Cyber mark as an SVG drawn in `currentColor` (docs/designs/cyber-mark.md),
-/// from `brand/cyber-mark.svg`. Pages inline it with the
-/// class `hp-mark`.
 pub const MARK_SVG: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../brand/cyber-mark.svg"
 ));
 
-/// The page icon: the mark's 16-pixel cut on graphite, from
-/// `brand/cyber-icon.svg`.
 pub const ICON_SVG: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../brand/cyber-icon.svg"
 ));
 
-/// The mark for inlining beside the visible name: [`MARK_SVG`] with the given
-/// class and `aria-hidden="true"` in place of its `role` and label, so screen
-/// readers skip it. Pages call it with `"hp-mark"`.
 pub fn mark_svg(class: &str) -> String {
     let class = class
         .replace('&', "&amp;")
@@ -64,7 +35,6 @@ pub fn mark_svg(class: &str) -> String {
     )
 }
 
-/// Every custom property of the contract, with its leading dashes.
 pub const PROPERTIES: &[&str] = &[
     "--hp-page-bg",
     "--hp-content-bg",
@@ -95,8 +65,6 @@ pub const PROPERTIES: &[&str] = &[
     "--hp-color-scheme",
 ];
 
-/// Every class name of the contract, without the dot. The per-page classes
-/// `hp-page-<name>` are listed by [`PAGES`] instead.
 pub const CLASSES: &[&str] = &[
     "hp-page",
     "hp-skip",
@@ -159,7 +127,6 @@ pub const CLASSES: &[&str] = &[
     "hp-code",
 ];
 
-/// The page names: a page's `body` carries the class `hp-page-<name>`.
 pub const PAGES: &[&str] = &[
     "front",
     "new",
@@ -190,8 +157,6 @@ pub const PAGES: &[&str] = &[
     "docs",
 ];
 
-/// Pairs of colour properties, foreground first, whose contrast must be at
-/// least 4.5:1 in a built-in or shared theme.
 pub const TEXT_PAIRS: &[(&str, &str)] = &[
     ("--hp-text", "--hp-content-bg"),
     ("--hp-muted", "--hp-content-bg"),
@@ -206,8 +171,6 @@ pub const TEXT_PAIRS: &[(&str, &str)] = &[
     ("--hp-bar-text", "--hp-bar-bg"),
 ];
 
-/// Pairs of colour properties, foreground first, whose contrast must be at
-/// least 3:1: the parts of controls and the focus outlines.
 pub const CONTROL_PAIRS: &[(&str, &str)] = &[
     ("--hp-vote", "--hp-content-bg"),
     ("--hp-focus", "--hp-content-bg"),
@@ -215,21 +178,14 @@ pub const CONTROL_PAIRS: &[(&str, &str)] = &[
     ("--hp-bar-focus", "--hp-bar-bg"),
 ];
 
-/// The largest size of a custom stylesheet, in bytes (64 KiB).
 pub const CSS_MAX: usize = 65_536;
 
 const TEXT_FLOOR: f64 = 4.5;
 const CONTROL_FLOOR: f64 = 3.0;
 
-/// Why a piece of custom CSS was refused.
-///
-/// It prints as `theme.css:<line>: <what>`. `line` counts from 1; it is 0 when
-/// the problem is the size of the file, not a place in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CssError {
-    /// The line of the problem, or 0 for a size error.
     pub line: usize,
-    /// What is wrong, in plain words.
     pub what: String,
 }
 
@@ -250,9 +206,6 @@ impl fmt::Display for CssError {
 
 impl std::error::Error for CssError {}
 
-/// Checks a member's personal CSS: at most [`CSS_MAX`] bytes and no control
-/// characters other than tab, line feed and carriage return. Any other CSS is
-/// allowed, because personal CSS reaches only its author.
 pub fn check_personal_css(text: &str) -> Result<(), CssError> {
     if text.len() > CSS_MAX {
         return Err(CssError::new(
@@ -274,10 +227,6 @@ pub fn check_personal_css(text: &str) -> Result<(), CssError> {
     Ok(())
 }
 
-/// Checks a theme pack's `theme.css` against the shared theme rules: only
-/// `:root` blocks (at the top level or inside a light or dark
-/// `prefers-color-scheme` media query), only contract properties, each value
-/// in its grammar, and the contrast floors met in every scheme.
 pub fn check_theme_pack_css(text: &str) -> Result<(), CssError> {
     check_personal_css(text)?;
     let clean = strip_comments(text)?;
@@ -285,8 +234,6 @@ pub fn check_theme_pack_css(text: &str) -> Result<(), CssError> {
     check_contrast(&blocks)
 }
 
-/// The WCAG contrast ratio of two colours written `#rgb` or `#rrggbb`, or
-/// `None` for any other form. The ratio runs from 1 to 21.
 pub fn contrast(foreground: &str, background: &str) -> Option<f64> {
     let a = luminance(parse_hex(foreground)?);
     let b = luminance(parse_hex(background)?);
@@ -326,10 +273,6 @@ fn luminance(rgb: [u8; 3]) -> f64 {
     0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2])
 }
 
-// ---- the scanner for the closed grammar of shared themes ----
-
-/// Replaces each comment with spaces, keeping line breaks so that line numbers
-/// stay right. Text inside quotes is left alone.
 fn strip_comments(text: &str) -> Result<String, CssError> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -416,8 +359,6 @@ impl Parser {
         self.pos >= self.chars.len()
     }
 
-    /// Reads a rule's prelude up to its `{` and consumes the brace. Returns the
-    /// prelude with its whitespace collapsed and the line it starts on.
     fn prelude(&mut self) -> Result<(String, usize), CssError> {
         let start = self.pos;
         let line = self.line_at(start);
@@ -445,7 +386,6 @@ impl Parser {
         ))
     }
 
-    /// Reads declarations up to the closing brace of a `:root` block.
     fn declarations(&mut self, open_line: usize) -> Result<Vec<Decl>, CssError> {
         let mut decls: Vec<Decl> = Vec::new();
         loop {
@@ -592,8 +532,6 @@ fn parse_blocks(text: &str) -> Result<Vec<Block>, CssError> {
     }
 }
 
-// ---- value grammars ----
-
 fn check_value(name: &str, value: &str) -> Result<(), String> {
     let bad = |what: &str| Err(format!("`{name}`: {what}"));
     match name {
@@ -664,14 +602,12 @@ fn check_value(name: &str, value: &str) -> Result<(), String> {
     }
 }
 
-/// A plain non-negative decimal number: digits, then optionally a dot and digits.
 fn number(text: &str) -> Option<f64> {
     let (int, frac) = match text.split_once('.') {
         Some((i, f)) => (i, Some(f)),
         None => (text, None),
     };
     let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
-    // `.5` is a number; `5.` and a bare `.` are not.
     let int_ok = int.is_empty() && frac.is_some() || digits(int);
     if !int_ok || frac.is_some_and(|f| !digits(f)) {
         return None;
@@ -684,11 +620,9 @@ fn number(text: &str) -> Option<f64> {
     text.parse().ok()
 }
 
-/// A number followed by one of the given units.
 fn length<'a>(text: &str, units: &[&'a str]) -> Option<(f64, &'a str)> {
     units.iter().find_map(|&unit| {
         let head = text.strip_suffix(unit)?;
-        // `em` is the end of `rem`; the number part decides which one it was.
         number(head).map(|n| (n, unit))
     })
 }
@@ -765,10 +699,6 @@ fn check_font(value: &str) -> Result<(), String> {
     Ok(())
 }
 
-// ---- contrast floors ----
-
-/// The first `:root` block of a stylesheet as (property, value) pairs. It is for
-/// the built-in files, which are well formed; it is not the shared-theme check.
 fn root_values(css: &str) -> Vec<(String, String)> {
     let Some(start) = css.find(":root") else {
         return Vec::new();
@@ -802,8 +732,6 @@ fn check_contrast(blocks: &[Block]) -> Result<(), CssError> {
             .into_iter()
             .map(|(k, v)| (k, (v, 0)))
             .collect();
-        // Blocks apply in file order, as a browser applies them: a later
-        // declaration wins, whether it is top-level or in this scheme's block.
         for block in blocks
             .iter()
             .filter(|b| b.scheme == Scheme::Top || b.scheme == scheme)
@@ -861,7 +789,6 @@ mod tests {
         for class in CLASSES {
             let selector = format!(".{class}");
             let found = BASE_CSS.match_indices(&selector).any(|(i, _)| {
-                // `.hp-vote` must not be satisfied by `.hp-vote-button` alone.
                 let after = BASE_CSS[i + selector.len()..].chars().next();
                 !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-')
             });
@@ -956,7 +883,6 @@ mod tests {
 
     #[test]
     fn every_target_has_a_24_pixel_minimum_size() {
-        // The selectors are written as they appear in base.css, one rule each.
         for selector in [
             ".hp-vote-button",
             ".hp-link-button",
@@ -1346,15 +1272,11 @@ mod tests {
 
     #[test]
     fn blocks_apply_in_file_order_so_a_later_top_level_block_beats_a_media_block() {
-        // The dark block is fine on its own; the top-level block after it
-        // sets a muted colour that is too dark on the dark background, and in
-        // a browser it wins there. Line 16 is that declaration.
         let css = "@media (prefers-color-scheme: dark) {\n  :root {\n    --hp-page-bg: #000000;\n    --hp-content-bg: #000000;\n    --hp-code-bg: #000000;\n    --hp-text: #ffffff;\n    --hp-muted: #cccccc;\n    --hp-link: #ffffff;\n    --hp-link-visited: #cccccc;\n    --hp-error: #ff9999;\n    --hp-vote: #cccccc;\n    --hp-focus: #ffffff;\n  }\n}\n:root {\n  --hp-muted: #5f5f5f;\n}\n";
         let e = refused(css);
         assert_eq!(e.line, 16, "{e}");
         assert!(e.what.contains("--hp-muted"), "{}", e.what);
         assert!(e.what.contains("dark"), "{}", e.what);
-        // The same two blocks the other way round: the media block wins.
         let css = ":root {\n  --hp-muted: #5f5f5f;\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n    --hp-page-bg: #000000;\n    --hp-content-bg: #000000;\n    --hp-code-bg: #000000;\n    --hp-text: #ffffff;\n    --hp-muted: #cccccc;\n    --hp-link: #ffffff;\n    --hp-link-visited: #cccccc;\n    --hp-error: #ff9999;\n    --hp-vote: #cccccc;\n    --hp-focus: #ffffff;\n  }\n}\n";
         assert_eq!(check_theme_pack_css(css), Ok(()));
     }

@@ -1,9 +1,3 @@
-//! Dot-matrix numerals: 5 × 7 dots per glyph, the unlit dots faint. For at most two
-//! hero numbers per screen; every other number is Geist with tabular figures.
-//!
-//! Fallback if Rune could not draw it (desktop.md): the number in Geist, tabular.
-//! Rune draws it as one canvas of rounded rectangles, so the fallback is not used.
-
 use rune::{Color, El, Shape, canvas_with};
 
 use crate::tokens::Tokens;
@@ -11,7 +5,6 @@ use crate::tokens::Tokens;
 pub const COLS: usize = 5;
 pub const ROWS: usize = 7;
 
-/// One glyph: seven rows of five bits, the leftmost dot the highest bit.
 fn glyph(c: char) -> Option<[u8; ROWS]> {
     Some(match c {
         '0' => [
@@ -60,13 +53,10 @@ fn glyph(c: char) -> Option<[u8; ROWS]> {
     })
 }
 
-/// Whether the dot at (`col`, `row`) of `c` is lit. `None` for a character with no glyph.
 pub fn lit(c: char, col: usize, row: usize) -> Option<bool> {
     glyph(c).map(|g| g[row] & (1 << (COLS - 1 - col)) != 0)
 }
 
-/// The text's size in points: `dot` is a dot's diameter and `gap` the space between dots; a
-/// two-dot column separates glyphs, so digits read as digits.
 pub fn size_of(text: &str, dot: f32, gap: f32) -> (f32, f32) {
     let n = text.chars().count();
     let pitch = dot + gap;
@@ -79,8 +69,6 @@ pub fn size_of(text: &str, dot: f32, gap: f32) -> (f32, f32) {
     (w, ROWS as f32 * pitch - gap)
 }
 
-/// `text` in dot-matrix, lit dots in `lit_colour`, unlit ones in the tokens' faint dot. The
-/// accessible name is the text itself.
 pub fn dotmatrix(t: &Tokens, text: &str, dot: f32, gap: f32, lit_colour: Color) -> El {
     let (w, h) = size_of(text, dot, gap);
     let unlit = t.tick_unlit;
@@ -127,9 +115,7 @@ mod tests {
 
     #[test]
     fn the_size_follows_the_glyph_count() {
-        // Two glyphs: 2 × 5 dots plus a two-dot column between, 7 rows tall.
         let (w, h) = size_of("21", 4.0, 2.0);
-        // Each glyph is 5 × 6 - 2 = 28 wide; the gap between is 2 × 6.
         assert!((w - (2.0 * 28.0 + 12.0)).abs() < 1e-4, "{w}");
         assert!((h - (7.0 * 6.0 - 2.0)).abs() < 1e-4, "{h}");
         assert_eq!(size_of("", 4.0, 2.0).0, 0.0);

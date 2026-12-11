@@ -1,19 +1,3 @@
-//! Turning a Claude Code personal skill on or off from Settings, and undoing it
-//! (`docs/designs/desktop.md`, Settings › "Instincts, chips and skills"; `docs/designs/skill-toggles.md`).
-//!
-//! The app writes a skill's switch in two places only, both here: `skills::set` after the
-//! switch's sheet confirm button, and `skills::undo` after the undo sheet's. Each takes the proof
-//! of the person that only that button's handler builds (`PersonConfirmed::sheet`), bound to this
-//! skill, this profile and this value (or the undo record the sheet showed), and is the same
-//! function `cyber skills set` and `cyber skills undo` call. The plans (what a sheet shows) come
-//! from `skills::plan_set` and `skills::plan_undo`, which read the file once and write nothing;
-//! the bytes they read are the bytes the write compares, so a `settings.json` changed while the
-//! sheet was open is refused, never overwritten. `app/clippy.toml` bans every `std::fs` write.
-//!
-//! Which `claude` the check found, and its version, decide whether the page offers the switch at
-//! all (2.1.129 or later). The check runs when the page opens (`State::check_claude`), in the
-//! background, and again inside every plan and every write.
-
 use std::time::Instant;
 
 use cyber_core::accept::PersonConfirmed;
@@ -26,18 +10,14 @@ use crate::State;
 use crate::loadout_edit::{Confirm, Person, Sheet};
 use crate::ui::console::Label;
 
-/// The version check is run again after this long, when the page is open.
 pub const CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(300);
 
-/// What looking for Claude Code found, and when.
 #[derive(Clone, Debug)]
 pub struct Found {
     pub check: Check,
     pub at: Instant,
 }
 
-/// A refusal as one plain sentence for the page: without the CLI's "cyber:" and its advice to
-/// run the command again, and ending "Nothing was written." or "Nothing was undone."
 pub fn say(e: &SkillError) -> String {
     let line = crate::words::plain(&e.to_string());
     let (head, tail) = match line.split_once("; nothing ") {
@@ -54,12 +34,9 @@ pub fn say(e: &SkillError) -> String {
     format!("{head}.{tail}")
 }
 
-/// Why a confirmed switch or undo did nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
-    /// No proof of the person: an agent started the app, or it has no window.
     Refused(String),
-    /// A write's own refusal: the file changed, the record changed, the version, the lock.
     Write(SkillError),
 }
 
@@ -72,8 +49,6 @@ impl Failure {
     }
 }
 
-/// The switch sheet's confirm button: builds the proof for this skill, this profile and this
-/// value, then writes with `skills::set`, passing the bytes the plan read.
 pub fn confirm_set(ctx: &Ctx, plan: &SetPlan, person: &Person) -> Result<skills::Set, Failure> {
     let action = cyber_core::accept::Action::SkillSet {
         agent: plan.target.agent,
@@ -94,8 +69,6 @@ pub fn confirm_set(ctx: &Ctx, plan: &SetPlan, person: &Person) -> Result<skills:
     .map_err(Failure::Write)
 }
 
-/// The undo sheet's confirm button: the proof carries the record the sheet showed (skill, before
-/// and after), so a record another set replaced meanwhile is refused.
 pub fn confirm_undo(
     ctx: &Ctx,
     plan: &UndoPlan,
@@ -106,7 +79,6 @@ pub fn confirm_undo(
     skills::undo(ctx, &plan.target, &plan.expected, proof).map_err(Failure::Write)
 }
 
-/// `on` or `off`, as the CLI spells a value.
 pub fn word(value: SkillValue) -> &'static str {
     match value {
         SkillValue::On => "on",
@@ -114,7 +86,6 @@ pub fn word(value: SkillValue) -> &'static str {
     }
 }
 
-/// The sheet's title: "Turn off design for Claude Code (default)".
 pub fn set_title(plan: &SetPlan) -> String {
     format!(
         "Turn {} {} for Claude Code ({})",
@@ -124,7 +95,6 @@ pub fn set_title(plan: &SetPlan) -> String {
     )
 }
 
-/// [`set_title`] for the sheet's title row: the skill's name and the profile keep their case.
 pub fn set_label(plan: &SetPlan) -> Label {
     Label::words(format!("Turn {} ", word(plan.value)))
         .then_verbatim(plan.name.clone())
@@ -133,7 +103,6 @@ pub fn set_label(plan: &SetPlan) -> Label {
         .then(")")
 }
 
-/// The sheet's one sentence: what changes and where, as desktop.md words it.
 pub fn set_lead(plan: &SetPlan, shown_file: &str) -> String {
     let after = match plan.after {
         Some(v) => format!("sets skillOverrides.{} to \"{}\"", plan.name, word(v)),
@@ -142,7 +111,6 @@ pub fn set_lead(plan: &SetPlan, shown_file: &str) -> String {
     format!("{} {after} in {shown_file}.", set_title(plan))
 }
 
-/// The undo sheet's title: "Put back design for Claude Code (default)".
 pub fn undo_title(plan: &UndoPlan) -> String {
     format!(
         "Put back {} for Claude Code ({})",
@@ -150,7 +118,6 @@ pub fn undo_title(plan: &UndoPlan) -> String {
     )
 }
 
-/// [`undo_title`] for the sheet's title row.
 pub fn undo_label(plan: &UndoPlan) -> Label {
     Label::words("Put back ")
         .then_verbatim(plan.record.skill.clone())
@@ -159,7 +126,6 @@ pub fn undo_label(plan: &UndoPlan) -> Label {
         .then(")")
 }
 
-/// What the undo sheet asks: the question the CLI asks, without its `[y/N]`.
 pub fn undo_lead(plan: &UndoPlan) -> String {
     let asked = plan
         .question
@@ -169,12 +135,10 @@ pub fn undo_lead(plan: &UndoPlan) -> String {
     crate::words::plain(asked)
 }
 
-/// What the sheet says about sessions, which is only what Claude Code documents.
 pub fn sessions_line(profile: &str) -> String {
     SESSIONS_LINE.replace("{profile}", profile)
 }
 
-/// The CLI command a switch is the same as.
 pub fn set_command(name: &str, value: SkillValue, profile: &str) -> String {
     format!(
         "cyber skills set {name} {} --agent claude-code --profile {profile}",
@@ -182,14 +146,11 @@ pub fn set_command(name: &str, value: SkillValue, profile: &str) -> String {
     )
 }
 
-/// The CLI command an undo is the same as.
 pub fn undo_command(profile: &str) -> String {
     format!("cyber skills undo --agent claude-code --profile {profile}")
 }
 
 impl State {
-    /// What the writes and their plans need: cyber's home, the agents' folders and where to look
-    /// for `claude`.
     pub fn skill_ctx(&self) -> Ctx {
         Ctx {
             home: self.home.clone(),
@@ -198,13 +159,10 @@ impl State {
         }
     }
 
-    /// Whether the switch is offered: `claude` was found and says 2.1.129 or later.
     pub fn switch_offered(&self) -> bool {
         self.claude.as_ref().is_some_and(|f| f.check.ready())
     }
 
-    /// Looks for `claude` now, on this thread: for the headless scenes and the tests, which have
-    /// no time to wait. The window uses [`State::check_claude`].
     pub fn check_claude_now(&mut self) {
         self.claude = Some(Found {
             check: skills::check(&self.lookup),
@@ -212,9 +170,6 @@ impl State {
         });
     }
 
-    /// Takes a landed check, and starts a new one when the page is open and the last is old or
-    /// there is none (it runs `claude --version`, and maybe the login shell, so never while the
-    /// page is closed). Whether anything changed.
     pub fn check_claude(&mut self) -> bool {
         let mut changed = false;
         if let Some(check) = self.check_loader.take() {
@@ -238,7 +193,6 @@ impl State {
         changed
     }
 
-    /// The skill rows and bases read again now: after a write, so the page shows what landed.
     pub fn reload_skills(&mut self) {
         let dirs = self.dirs.clone();
         let home = self.home.clone();
@@ -247,8 +201,6 @@ impl State {
         }
     }
 
-    /// A switch pressed: opens the confirmation sheet for turning `name` in `profile` the other
-    /// way from `on`. Nothing is written yet.
     pub fn open_skill_sheet(&mut self, profile: &str, name: &str, on: bool) {
         self.skill_problem = None;
         if self.confirm.is_some() || self.person.why_not().is_some() || !self.switch_offered() {
@@ -268,7 +220,6 @@ impl State {
         }
     }
 
-    /// Undo on a row or in a toast: opens the undo sheet for `profile`'s last switch.
     pub fn open_skill_undo_sheet(&mut self, profile: &str) {
         self.skill_problem = None;
         if self.confirm.is_some() || self.person.why_not().is_some() {
@@ -287,7 +238,6 @@ impl State {
         }
     }
 
-    /// The switch sheet's confirm button.
     pub fn confirm_skill_set(&mut self) {
         let Some(Confirm {
             sheet: Sheet::SkillSet(plan),
@@ -321,7 +271,6 @@ impl State {
         }
     }
 
-    /// The undo sheet's confirm button.
     pub fn confirm_skill_undo(&mut self) {
         let Some(Confirm {
             sheet: Sheet::SkillUndo(plan),
@@ -347,7 +296,6 @@ impl State {
                 );
             }
             Err(f) => {
-                // The record changed, or the key did: the sheet says so and only closes.
                 let refused = matches!(f, Failure::Write(_));
                 self.fail_skill(f);
                 if let Some(c) = self.confirm.as_mut() {
@@ -357,14 +305,12 @@ impl State {
         }
     }
 
-    /// A confirmed action that did nothing: the sheet stays and says why.
     fn fail_skill(&mut self, f: Failure) {
         if let Some(c) = self.confirm.as_mut() {
             c.problem = Some(f.sentence());
         }
     }
 
-    /// A toast after a switch, with Undo while its record exists.
     fn push_skill_toast(&mut self, title: String, detail: String, undo_profile: Option<String>) {
         self.push_toast(title, Some(detail), None);
         if let Some(t) = self.toasts.last_mut() {
@@ -376,8 +322,6 @@ impl State {
     }
 }
 
-/// Whether `record` is the last switch of the skill `name` in `profile`, and the key still holds
-/// what it wrote: the row offers Undo for it. `on` is the switch as the page reads it now.
 pub fn undoable_here(record: &Record, profile: &str, name: &str, on: bool) -> bool {
     record.agent == RowAgent::ClaudeCode
         && record.profile == profile

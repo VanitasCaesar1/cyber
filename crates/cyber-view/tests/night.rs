@@ -1,4 +1,4 @@
-#![allow(clippy::disallowed_methods)] // tests build temporary workspaces
+#![allow(clippy::disallowed_methods)]
 
 mod common;
 
@@ -19,17 +19,12 @@ fn report() -> Report {
     }
 }
 
-/// Loading Night leaves Morning's repeats figure out and never asks for it:
-/// the scan behind it reads every turn in the index. It is filled in by a
-/// second step, and only that step runs the computation.
 #[test]
 fn loading_night_does_not_compute_the_repeats() {
     let env = common::env();
     let ws = common::workspace(&env);
     let cfg = cyber_core::config::Config::load_in(&env.home).unwrap();
     let now = datetime!(2026-11-08 12:00 UTC);
-    // An index and a rollup, so the real computation succeeds: were `load`
-    // to run it, the figure would be there.
     let index = cyber_core::index::Index::open(&env.home, true).unwrap();
     cyber_core::rollup::refresh(&env.home, Some(&ws), &index).unwrap();
     drop(index);
@@ -61,7 +56,6 @@ fn loading_night_does_not_compute_the_repeats() {
     assert_eq!(calls.get(), 1);
     assert!(full.morning.repeats.is_some());
 
-    // The second step gives the same Morning as asking up front.
     let mut late = quick;
     late.set_repeats(Some(&report()));
     assert_eq!(late.morning, full.morning);
@@ -71,15 +65,12 @@ fn loading_night_does_not_compute_the_repeats() {
 
 #[test]
 fn a_report_that_cannot_be_computed_shows_no_figure() {
-    // A home with no index: the computation fails, and so does nothing show.
     let env = common::env();
     let ws = common::workspace(&env);
     let cfg = cyber_core::config::Config::load_in(&env.home).unwrap();
     assert!(night::repeats(&cfg, &ws, datetime!(2026-11-08 12:00 UTC)).is_none());
 }
 
-/// A workspace with two linked notes and no night pass: every model says so
-/// plainly. No binary and no demo home, so this runs on every OS.
 #[test]
 fn an_empty_workspace_says_no_pass_has_run() {
     let env = common::env();
@@ -103,7 +94,6 @@ fn an_empty_workspace_says_no_pass_has_run() {
     assert_eq!(map["notes"].as_array().unwrap().len(), 2);
     assert_eq!(map["edges"].as_array().unwrap().len(), 1);
     assert_eq!(map["mid"]["cards"].as_array().unwrap().len(), 2);
-    // No line at rest; each of the two notes has the one link as its own.
     let focus = map["mid"]["focus"].as_array().unwrap();
     assert_eq!(focus.len(), 2);
     assert!(focus.iter().all(|f| f[1].as_array().unwrap().len() == 1));

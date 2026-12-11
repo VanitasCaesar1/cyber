@@ -1,6 +1,3 @@
-//! `cyber-registry`: checks the registry's entries, runs the fresh-context
-//! review of a pack and builds the registry index. Errors print to stderr and exit 1.
-
 mod build;
 mod check;
 mod review;
@@ -20,7 +17,7 @@ use clap::{Parser, Subcommand};
     about = "The cyber pack registry's tool"
 )]
 struct Cli {
-    /// The repository that holds `registry/`
+    #[arg(help = "The repository that holds `registry/`")]
     #[arg(long, global = true, default_value = ".")]
     repo_root: PathBuf,
     #[command(subcommand)]
@@ -29,22 +26,22 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Check each entry (or one); exits 1 on any error
+    #[command(about = "Check each entry (or one); exits 1 on any error")]
     Check(check::Args),
-    /// Review a pack with a fresh-context model and save the review
+    #[command(about = "Review a pack with a fresh-context model and save the review")]
     Review(review::Args),
-    /// Write the index of the entries that pass the checks
+    #[command(about = "Write the index of the entries that pass the checks")]
     Build(build::Args),
-    /// The stub model of the fixture tests: replies with a file's text
+    #[command(about = "The stub model of the fixture tests: replies with a file's text")]
     #[command(hide = true)]
     StubModel {
-        /// The file whose text is the reply
+        #[arg(help = "The file whose text is the reply")]
         #[arg(long)]
         reply: PathBuf,
-        /// The file the prompt is appended to, as one JSON line
+        #[arg(help = "The file the prompt is appended to, as one JSON line")]
         #[arg(long)]
         log: PathBuf,
-        /// The system prompt the caller passed
+        #[arg(help = "The system prompt the caller passed")]
         #[arg(long, default_value = "")]
         system_prompt: String,
     },

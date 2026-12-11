@@ -1,19 +1,3 @@
-//! What Home shows, read from cyber's files through `cyber-core` and nothing else.
-//!
-//! [`load`] reads a home and returns a [`HomeData`], a plain value the screen draws. It
-//! writes nothing: the configuration is read with [`Config::load_quiet_in`] (the loud one
-//! tightens a home's permissions), the workspace with [`Workspace::load_optional_read_only`]
-//! (the other records an accepted setting), the index with [`Index::open_read_only`], and
-//! the hook log and the lessons are only listed. `tests/read_only.rs` checks it. The pieces that decide something (the status
-//! sentence, the day cells, what needs the person) are plain functions of what was read, so
-//! tests build the input by hand.
-//!
-//! Some things the design shows have no data yet, and are left out rather than made up:
-//! the Backup chip and its Needs-you items (no backup exists), "Add a model to draft rules",
-//! "Reverted", "Went stale" and "Retired" in This week (a lesson has no such state), a
-//! repository's rule count, sessions today and agents seen (the report does not break them
-//! down), and "Indexing" (no ingest lock is recorded).
-
 use std::path::{Path, PathBuf};
 
 use cyber_core::config::{self, Config, Workspace};
@@ -30,65 +14,44 @@ use crate::loadout::LoadoutData;
 use crate::settings::SettingsData;
 use crate::ui::coverage::Day;
 
-/// The window the lead tile shows: the same 14 days `cyber doctor --coverage` reads.
 pub const WINDOW_DAYS: i64 = 14;
 
-/// "Not working" below this share of sessions, with at least [`NOT_WORKING_FROM`] eligible
-/// ones (desktop.md, Home).
 pub const NOT_WORKING_BELOW_PERCENT: usize = 90;
 pub const NOT_WORKING_FROM: usize = 20;
 
-/// The default nightly run time when the configuration does not say.
 pub const DEFAULT_DREAM_AT: &str = "03:30";
 
-/// The status sentence's state, in the design's order of precedence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Headline {
     EngineTooOld,
     Error,
     NotWorking,
     Working,
-    /// A new install with nothing to learn from yet.
     Empty,
 }
 
-/// A command the person can run that fixes what the sentence or a card says. The app only
-/// shows and copies it; it never runs it (the first stages are read-only).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fix {
-    /// The button's label, as the design words it ("Install hook in work2").
     pub label: String,
-    /// The command line, without a leading `cyber` only when it is the CLI's; always shown whole.
     pub command: String,
 }
 
-/// The status sentence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     pub headline: Headline,
-    /// The first line: bright when working, muted when not.
     pub first: String,
-    /// The second line.
     pub second: String,
-    /// What the lead tile's button does, when there is a fix.
     pub fix: Option<Fix>,
 }
 
-/// One repository: a block on Home's map. A repository is identified by its name and key
-/// (`coverage.rs` keeps two folders of one name apart by key).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Repository {
     pub name: String,
-    /// What keeps two repositories of one name apart: a remote, or the folder's path. None when
-    /// the report gave none.
     pub key: Option<String>,
-    /// Eligible sessions in the window.
     pub sessions: usize,
-    /// Of those, how many got their memory.
     pub covered: usize,
 }
 
-/// What the person has to do. Shown in the design's order; the bell counts them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Need {
     pub key: &'static str,
@@ -96,7 +59,6 @@ pub struct Need {
     pub fix: Option<Fix>,
 }
 
-/// The six numbers of "This week" that exist today.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Week {
     pub kept_by_cyber: usize,
@@ -105,14 +67,12 @@ pub struct Week {
     pub waiting: usize,
 }
 
-/// The largest start block of the window against the budget.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StartBlock {
     pub bytes: usize,
     pub budget: usize,
 }
 
-/// How the Hooks chip reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
     Ok,
@@ -120,7 +80,6 @@ pub enum Tone {
     Bad,
 }
 
-/// The Hooks chip: agents with a hook against agents found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hooks {
     pub with_hook: usize,
@@ -128,21 +87,15 @@ pub struct Hooks {
     pub tone: Tone,
 }
 
-/// Everything Home draws.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HomeData {
     pub status: Status,
-    /// Fourteen days, oldest first; the last is today.
     pub days: Vec<Day>,
     pub today: usize,
-    /// The report's one sentence, for the field's accessible name.
     pub field_name: String,
-    /// The share of sessions that got their memory, floored, once enough sessions count.
     pub percent: Option<usize>,
-    /// Eligible sessions in the window, and how many are from a day's count above 15.
     pub eligible: usize,
     pub covered: usize,
-    /// Agents outside Goal 1's target with sessions in the window, as "Cursor 4".
     pub not_measured: Vec<String>,
     pub repositories: Vec<Repository>,
     pub agents_seen: usize,
@@ -153,24 +106,18 @@ pub struct HomeData {
     pub week: Week,
     pub auto_keep: bool,
     pub hooks: Hooks,
-    /// When the brake or the home has nothing to measure from, why.
     pub not_measured_why: Option<String>,
     pub dream_at: String,
-    /// What Settings draws; read with the rest, so one background load serves both screens.
     pub settings: SettingsData,
-    /// What the Loadout draws, read with the rest.
     pub loadout: LoadoutData,
 }
 
 impl HomeData {
-    /// Whether the bell shows its dot: something needs the person.
     pub fn needs_you(&self) -> bool {
         !self.needs.is_empty()
     }
 }
 
-/// Reads `home` at `now`. `dirs` says where the agents keep their files (the process's
-/// environment in the app, a scratch home in tests).
 pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> HomeData {
     let format = config::home_format(home);
     let cfg = match Config::load_quiet_in(home) {
@@ -180,10 +127,8 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> HomeData {
     };
     let setup = match &cfg {
         Ok(cfg) => cfg.clone(),
-        // Nothing to read with: the defaults, so the screen can still say what it can.
         Err(_) => Config::defaults_in(home),
     };
-    // Read-only: no format upgrade, no checkpoint, nothing written to the index.
     let index = Index::open_read_only(home);
     let index_error = match &index {
         Err(Error::MissingIndex) | Ok(_) => None,
@@ -200,7 +145,6 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> HomeData {
         Measure::Measured(c) => (c, None),
         Measure::NotMeasured { why, coverage } => (coverage, Some(why)),
     };
-    // Read-only: `load_optional` would record a tightened security setting as accepted.
     let ws = Workspace::load_optional_read_only(&setup).ok().flatten();
     let budget = ws
         .as_ref()
@@ -251,20 +195,14 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> HomeData {
     data
 }
 
-/// What [`HomeData`] is made from, so a test can hand each part in.
 pub struct Inputs<'a> {
     pub now: OffsetDateTime,
     pub cov: &'a Coverage,
-    /// Why there is no report to measure from, when so.
     pub absent: Option<Absent>,
-    /// The home has a `config.toml`.
     pub set_up: bool,
-    /// The configuration is there and can't be read.
     pub config_error: Option<String>,
     pub index_error: Option<String>,
-    /// The newest dreaming report says it failed: its error.
     pub dream_failed: Option<String>,
-    /// `format.json` is newer than this engine: the engine it names.
     pub engine_too_old: Option<Option<String>>,
     pub auto_keep: bool,
     pub dream_at: String,
@@ -352,7 +290,6 @@ impl Inputs<'_> {
         }
     }
 
-    /// First match wins (desktop.md, Home).
     fn status(&self, hooks: &Hooks) -> Status {
         let cov = self.cov;
         let line = |headline, first: &str, second: String, fix| Status {
@@ -460,7 +397,6 @@ impl Inputs<'_> {
         }
     }
 
-    /// A miss with a fix has the fix as the tile's button: the first open gap that has one.
     fn first_fix(&self) -> Option<Fix> {
         self.cov.open.iter().find_map(|o| {
             let command = o.command.as_ref()?;
@@ -471,8 +407,6 @@ impl Inputs<'_> {
         })
     }
 
-    /// What only the person can do, in the design's order. A hook failing is an `error`
-    /// outcome in the last day's log; waiting rules are the pending lessons.
     fn needs(&self, week: &Week) -> Vec<Need> {
         let mut out = Vec::new();
         if week.waiting > 0 {
@@ -514,12 +448,10 @@ impl Inputs<'_> {
     }
 }
 
-/// `s` for a plural count.
 fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
 
-/// An error as one plain sentence: its first line, with a closing full stop.
 fn sentence(raw: &str) -> String {
     let line = raw
         .lines()
@@ -530,13 +462,10 @@ fn sentence(raw: &str) -> String {
     format!("{line}.")
 }
 
-/// A local calendar date.
 pub fn local_date(t: OffsetDateTime) -> Date {
     t.to_offset(local_offset_at(t)).date()
 }
 
-/// The 14 cells, oldest first: the report's days matched by date, an unseen day empty, a day
-/// with a rule kept marked. A day's misses come first, so the red rings sit at the stack's foot.
 pub fn day_cells(cov: &Coverage, today: Date, kept_days: &[Date]) -> Vec<Day> {
     (0..WINDOW_DAYS)
         .rev()
@@ -556,7 +485,6 @@ pub fn day_cells(cov: &Coverage, today: Date, kept_days: &[Date]) -> Vec<Day> {
         .collect()
 }
 
-/// The report's one sentence, which is the field's accessible name.
 pub fn field_name(cov: &Coverage) -> String {
     let sessions = cov.eligible;
     match cov.share().percent() {
@@ -568,7 +496,6 @@ pub fn field_name(cov: &Coverage) -> String {
     }
 }
 
-/// "Cursor", "Claude Code": the name a person knows an agent by.
 pub fn agent_name(raw: &str) -> String {
     match raw {
         "claude-code" => "Claude Code",
@@ -582,7 +509,6 @@ pub fn agent_name(raw: &str) -> String {
     .to_owned()
 }
 
-/// The two-letter mark of an agent on a repository card.
 pub fn agent_mark(agent: RowAgent) -> &'static str {
     match agent {
         RowAgent::ClaudeCode => "Cl",
@@ -594,8 +520,6 @@ pub fn agent_mark(agent: RowAgent) -> &'static str {
     }
 }
 
-/// The Hooks chip: agents with a hook against agents found. Ok when every agent found has one,
-/// warn when one lacks it, bad when the coverage row is a problem (the sentence's rule).
 pub fn hooks_chip(cov: &Coverage) -> Hooks {
     let found = |s: RowState| {
         !matches!(
@@ -632,7 +556,6 @@ pub fn hooks_chip(cov: &Coverage) -> Hooks {
     }
 }
 
-/// "This week": the last 7 days of lessons. Waiting is whatever waits now.
 pub fn week(lessons: &[Lesson], now: OffsetDateTime) -> Week {
     let since = now - Duration::days(7);
     let mut w = Week::default();
@@ -641,9 +564,6 @@ pub fn week(lessons: &[Lesson], now: OffsetDateTime) -> Week {
             LessonStatus::Pending => w.waiting += 1,
             LessonStatus::Kept => {
                 if let Some(k) = l.kept.as_ref().filter(|k| k.at >= since) {
-                    // A rule kept before the keeper was recorded was the person's: automatic
-                    // keeping did not exist then. An agent's keep (which the person-only rule
-                    // now refuses) is neither the person's nor cyber's own.
                     match k.by {
                         Some(Keeper::Auto) => w.kept_by_cyber += 1,
                         Some(Keeper::Agent) => {}
@@ -658,7 +578,6 @@ pub fn week(lessons: &[Lesson], now: OffsetDateTime) -> Week {
     w
 }
 
-/// The home the app reads: `$CYBER_HOME`, else `~/.cyber`.
 pub fn home() -> PathBuf {
     config::home()
 }
@@ -669,7 +588,6 @@ mod tests {
     use cyber_core::coverage::{AgentRate, Day as CovDay, Rate, RepositoryRate};
     use time::macros::{date, datetime};
 
-    /// A kept lesson as a record reads, by `by`: "person", "agent", "auto" or none.
     fn kept(n: u8, by: Option<&str>, at: &str) -> Lesson {
         let mut kept = serde_json::json!({
             "receipt": format!("01J000000000000000000000{n:02}"),
@@ -703,10 +621,8 @@ mod tests {
             kept(1, Some("auto"), recent),
             kept(2, Some("auto"), recent),
             kept(3, Some("person"), recent),
-            // Kept before the keeper was recorded: the person's, because only they could.
             kept(4, None, recent),
             kept(5, Some("agent"), recent),
-            // Kept two weeks ago: not this week.
             kept(6, Some("person"), "2026-11-25T10:00:00Z"),
         ];
         let w = week(&lessons, now);
@@ -714,7 +630,6 @@ mod tests {
     }
 
     fn empty_cov() -> Coverage {
-        // A home with nothing to measure from.
         let Measure::NotMeasured { coverage, .. } = coverage::measure(
             &Config::defaults_in(Path::new("/nonexistent-cyber-home")),
             None,
@@ -777,7 +692,6 @@ mod tests {
     fn the_first_match_wins() {
         let cov = measured(100, 50);
         let now = datetime!(2026-12-09 12:00 UTC);
-        // A problem, an error and a newer home: the newer home wins.
         let mut i = inputs(&cov, now);
         i.engine_too_old = Some(Some("0.12.0".to_owned()));
         i.index_error = Some("The index can't be opened: locked".to_owned());
@@ -787,11 +701,9 @@ mod tests {
             s.second,
             "This home was upgraded by Cyber 0.12.0. Update the app."
         );
-        // Without it, the error wins over the problem.
         let mut i = inputs(&cov, now);
         i.index_error = Some("The index can't be opened: locked".to_owned());
         assert_eq!(i.build().status.headline, Headline::Error);
-        // Without that, the problem.
         let s = inputs(&cov, now).build().status;
         assert_eq!(s.headline, Headline::NotWorking);
         assert_eq!(s.first, "Cyber is not working");
@@ -838,7 +750,6 @@ mod tests {
                 eligible: 2,
                 covered: 2,
             },
-            // Outside the window: not drawn.
             CovDay {
                 date: today - Duration::days(20),
                 eligible: 9,

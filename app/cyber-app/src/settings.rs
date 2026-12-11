@@ -1,17 +1,3 @@
-//! What Settings shows, read through `cyber-core` (desktop.md, Settings): each agent and
-//! profile's hook, the memory sources, what learning and the schedule are set to, and the
-//! home's path, size and free space.
-//!
-//! Settings is read-only in this stage. A control that would write a key or run a command
-//! gives the command that does it instead, which the person copies. The design's commands are
-//! the CLI's today (`cyber config set`, `cyber hooks install`); where the design names one
-//! that does not exist yet (`cyber settings set`, `cyber lessons auto`), the existing one is used.
-//!
-//! Left out because nothing backs it: Launch at login and the menu-bar item (the app's own
-//! preferences arrive with the preferences file), Appearance (it follows the system), the
-//! Backup section (no backup exists), a source's `Read` and `Propose` levels (a source is on or
-//! off), the model CLIs found, and the nightly call budget (no such key).
-
 use std::path::{Path, PathBuf};
 
 use cyber_core::config::Config;
@@ -23,35 +9,25 @@ use time::macros::format_description;
 
 use crate::data::{Fix, Tone, agent_name};
 
-/// One agent or profile and its hook.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentRow {
-    /// "Claude Code", or "Claude Code, work" for a profile.
     pub name: String,
-    /// Where its files are, with `~` for the user's folder; none for an agent with one place.
     pub folder: Option<String>,
-    /// "Hook installed", "No hook".
     pub state: String,
     pub tone: Tone,
-    /// "Last delivered 9 Dec", or none when no session has been covered.
     pub last: Option<String>,
-    /// Install or Repair: the command that does it.
     pub fix: Option<Fix>,
 }
 
-/// One source of rules from an agent's memory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceRow {
     pub id: String,
     pub name: String,
     pub on: bool,
-    /// "On", "Off" or "Not asked".
     pub state: String,
-    /// The command that turns it the other way.
     pub fix: Fix,
 }
 
-/// Everything Settings draws.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SettingsData {
     pub agents: Vec<AgentRow>,
@@ -60,17 +36,13 @@ pub struct SettingsData {
     pub model_command: String,
     pub dream_at: String,
     pub ingest_minutes: u64,
-    /// The home's path with the user's folder written as `~`.
     pub home: String,
     pub config_path: PathBuf,
     pub config_exists: bool,
     pub free: Option<u64>,
-    /// The Instincts, chips and skills page (`instincts.rs`); the chips are the Loadout's data.
     pub instincts: crate::instincts::InstinctsData,
 }
 
-/// The hook of each row the coverage report found, in its order. A folder that is no profile
-/// is not a row.
 pub fn agent_rows(cov: &Coverage, user_home: Option<&Path>) -> Vec<AgentRow> {
     cov.rows
         .iter()
@@ -88,7 +60,6 @@ pub fn agent_rows(cov: &Coverage, user_home: Option<&Path>) -> Vec<AgentRow> {
         .collect()
 }
 
-/// One row: its hook's words and colour, and the command that installs or repairs it.
 pub fn agent_row(
     agent: RowAgent,
     profile: Option<&str>,
@@ -104,7 +75,6 @@ pub fn agent_row(
         RowState::Missing => ("No hook", Tone::Warn, Some("Install")),
         RowState::NoPluginHook => ("Plugin not started", Tone::Warn, Some("Repair")),
         RowState::Broken => ("Hook broken", Tone::Bad, Some("Repair")),
-        // Off and left out are the person's choice, not a fault: no fix, no warning colour.
         RowState::Off => ("Off", Tone::Ok, None),
         RowState::Excluded => ("Left out", Tone::Ok, None),
         RowState::NotAProfile => return None,
@@ -127,7 +97,6 @@ pub fn agent_row(
     })
 }
 
-/// The sources on this machine and what the configuration says of each.
 pub fn source_rows(sources: &[Source], cfg: &Config) -> Vec<SourceRow> {
     sources
         .iter()
@@ -143,8 +112,6 @@ pub fn source_rows(sources: &[Source], cfg: &Config) -> Vec<SourceRow> {
                     s.id.split_once(':').map_or(s.id.as_str(), |(_, f)| f)
                 ),
             };
-            // `cyber lessons sources` is the command that turns a source on or off; the
-            // configuration keys behind it are not meant to be edited by hand.
             let (verb, flag) = if on {
                 ("Turn off", "--off")
             } else {
@@ -169,9 +136,6 @@ pub fn source_rows(sources: &[Source], cfg: &Config) -> Vec<SourceRow> {
         .collect()
 }
 
-/// Reads Settings' own parts: the configuration, the sources and the free space. The home's
-/// size is not read here: [`dir_size`] walks the whole home, so the window asks for it only
-/// while the Advanced pane is open, and at most once a minute.
 pub fn load(cov: &Coverage, cfg: &Config, dirs: &AgentDirs, now: OffsetDateTime) -> SettingsData {
     let home = &cfg.home;
     let config_path = home.join("config.toml");
@@ -194,7 +158,6 @@ pub fn load(cov: &Coverage, cfg: &Config, dirs: &AgentDirs, now: OffsetDateTime)
     }
 }
 
-/// "9 Dec": a time as the local day.
 pub fn short_date(t: OffsetDateTime) -> String {
     let local = t.to_offset(cyber_core::usage::local_offset_at(t));
     local
@@ -202,10 +165,8 @@ pub fn short_date(t: OffsetDateTime) -> String {
         .unwrap_or_default()
 }
 
-/// The most entries a size walk looks at, so a home with millions of files cannot stall a read.
 const WALK_LIMIT: usize = 200_000;
 
-/// The total size of the files under `dir`, links not followed; none when the walk hit its limit.
 pub fn dir_size(dir: &Path) -> Option<u64> {
     let mut total = 0u64;
     let mut seen = 0usize;
@@ -232,7 +193,6 @@ pub fn dir_size(dir: &Path) -> Option<u64> {
     Some(total)
 }
 
-/// Free bytes for an unprivileged writer on the filesystem holding `dir`.
 pub fn free_bytes(dir: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
@@ -246,7 +206,6 @@ pub fn free_bytes(dir: &Path) -> Option<u64> {
     Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
 }
 
-/// "1.2 GB", "340 MB", "12 KB": decimal units, one decimal above a gigabyte.
 pub fn bytes_text(bytes: u64) -> String {
     const UNITS: [(&str, f64); 3] = [("GB", 1e9), ("MB", 1e6), ("KB", 1e3)];
     for (unit, size) in UNITS {

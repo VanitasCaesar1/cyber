@@ -1,4 +1,4 @@
-#![allow(clippy::disallowed_methods)] // tests build temporary workspaces
+#![allow(clippy::disallowed_methods)]
 
 mod common;
 
@@ -30,14 +30,12 @@ fn rows_are_sorted_by_path_with_titles_and_lint_counts() {
     let ws = common::workspace(&env);
     let got = brain::load(&ws, &history(&ws));
     let paths: Vec<_> = got.rows.iter().map(|r| r.path.clone()).collect();
-    // Byte order: upper-case before lower-case, `b.md` before `sub/`.
     assert_eq!(
         paths,
         ["brain/Z.md", "brain/b.md", "brain/sub/a.md"].map(PathBuf::from)
     );
     let titles: Vec<_> = got.rows.iter().map(|r| r.title.as_str()).collect();
     assert_eq!(titles, ["Zed", "Bee", "a"]);
-    // `b.md`: missing frontmatter and two dangling links.
     let lint: Vec<_> = got.rows.iter().map(|r| r.lint).collect();
     assert_eq!(lint, [0, 3, 0]);
 }
@@ -51,7 +49,6 @@ fn a_title_with_a_hidden_character_is_escaped() {
     assert_eq!(got.rows[0].title, "Safe\\u{202E}Text");
 }
 
-/// A notes directory written `./brain` gives the paths `brain` gives.
 #[test]
 fn a_dot_slash_notes_directory_gives_the_same_row_paths() {
     let plain = common::env();

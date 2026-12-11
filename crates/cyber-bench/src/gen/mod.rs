@@ -1,22 +1,3 @@
-//! The synthetic history generator.
-//!
-//! `generate(scale, seed, dir)` writes Claude Code transcripts (with
-//! sub-agent folders and background-task notices), Codex rollouts and one
-//! OpenCode database. The tree is a pure function of
-//! [`GENERATOR_VERSION`], the scale and the seed: no clock, no environment,
-//! no directory order and no dependency's random numbers reach the bytes.
-//! The bytes also depend on two shared fixtures, `fixtures/redaction/leaks.txt`
-//! and `fixtures/opencode/schema.sql`, and on the bundled SQLite and
-//! `serde_json`. Change anything that changes the bytes and you change the
-//! version, because every bench result records it; the pinned digest in
-//! `tests/ingest.rs` fails when the bytes move.
-//!
-//! Every file is marked synthetic: the `{"synthetic": true}` first line of
-//! each transcript, the `synthetic` row of the database's `kv` table and
-//! `synthetic.json` at the root. Secret-shaped strings come from
-//! `fixtures/redaction/leaks.txt` (every one invented), so redaction has
-//! work to do.
-
 mod claude;
 mod codex;
 mod opencode;
@@ -36,12 +17,9 @@ use rng::Rng;
 use script::{script, Params};
 use text::{hex, uuid, Vocab};
 
-/// Bumped whenever the generator's output changes.
 pub const GENERATOR_VERSION: u32 = 2;
 
-/// 2026-10-01T00:00:00Z in ms: every session sits at an offset from here.
 const ANCHOR_MS: u64 = 1_790_812_800_000;
-/// Sessions start within this many days of the anchor.
 const SPAN_DAYS: u64 = 60;
 
 const LEAKS: &str = include_str!("../../../../fixtures/redaction/leaks.txt");
@@ -53,18 +31,12 @@ pub enum Scale {
     L,
 }
 
-/// A scale's shape, in rounded generic numbers.
 struct Shape {
-    /// Transcript files (Claude Code, its sub-agents and Codex).
     files: u64,
-    /// OpenCode sessions, in the one database.
     opencode_sessions: u64,
-    /// Turns across all of them, about.
     turns: u64,
     projects: u64,
-    /// The heaviest file's weight over the median's, which bounds the tail.
     tail: u64,
-    /// Multiplies tool output lengths.
     bulk: u64,
 }
 
@@ -120,19 +92,14 @@ impl FromStr for Scale {
     }
 }
 
-/// What a generation wrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Summary {
-    /// Files written, the database and `synthetic.json` included.
     pub files: u64,
-    /// Sessions a cyber ingest indexes from them.
     pub sessions: u64,
-    /// Turns the generator emitted (a tool call and its result are two).
     pub turns: u64,
     pub bytes: u64,
 }
 
-/// A writer that counts what passes through it.
 pub(crate) struct Counted<W: Write> {
     inner: W,
     pub count: u64,
@@ -156,11 +123,9 @@ impl<W: Write> Write for Counted<W> {
     }
 }
 
-/// `2026-10-01T00:00:00.000Z` for `ms` since the epoch.
 pub(crate) fn iso(ms: u64) -> String {
     let (secs, milli) = (ms / 1000, ms % 1000);
     let (days, rem) = (secs / 86_400, secs % 86_400);
-    // Days to a civil date: Howard Hinnant's algorithm.
     let z = days as i64 + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -228,7 +193,6 @@ fn plan_files(shape: &Shape, seed: u64) -> Vec<FilePlan> {
         let Plan::Sub { parent } = plans[i].plan else {
             continue;
         };
-        // A sub-agent starts a little after its parent.
         plans[i].start = plans[parent].start + 30_000 + rng.below(600_000);
         if let Plan::Top { subs, .. } = &mut plans[parent].plan {
             *subs += 1;
@@ -253,8 +217,6 @@ fn open(path: &Path) -> io::Result<BufWriter<File>> {
     Ok(BufWriter::with_capacity(1 << 20, File::create(path)?))
 }
 
-/// Writes the history for `scale` and `seed` into `dir`, which must be
-/// missing or empty.
 pub fn generate(scale: Scale, seed: u64, dir: &Path) -> io::Result<Summary> {
     if dir.exists() && fs::read_dir(dir)?.next().is_some() {
         return Err(io::Error::new(
@@ -274,9 +236,6 @@ pub fn generate(scale: Scale, seed: u64, dir: &Path) -> io::Result<Summary> {
         bytes: 0,
     };
 
-    // Each file's identity comes from its own stream, so a file's content
-    // does not depend on the files written before it. The parent of a
-    // sub-agent needs the parent's session id, so ids are drawn first.
     let session_ids: Vec<String> = (0..plans.len())
         .map(|i| uuid(&mut Rng::stream(seed, i as u64 + 1, 0x1D)))
         .collect();
@@ -369,7 +328,6 @@ pub fn generate(scale: Scale, seed: u64, dir: &Path) -> io::Result<Summary> {
         summary.bytes += bytes;
     }
 
-    // The OpenCode database.
     let oc_dir = dir.join("opencode");
     fs::create_dir_all(&oc_dir)?;
     let db_path = oc_dir.join("opencode.db");
@@ -420,8 +378,6 @@ pub fn generate(scale: Scale, seed: u64, dir: &Path) -> io::Result<Summary> {
     Ok(summary)
 }
 
-/// SHA-256 over a tree: each file's path relative to `dir`, its length and
-/// its bytes, in path order.
 pub fn tree_digest(dir: &Path) -> io::Result<String> {
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];

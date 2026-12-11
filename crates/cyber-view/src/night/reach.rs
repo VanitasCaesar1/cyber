@@ -1,6 +1,3 @@
-//! Which agents the start block reaches, and how: the agents with a row
-//! whose cyber hook, rules-only entry or plugin starts their sessions.
-
 use cyber_core::hooks::{RowAgent, RowState};
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -8,34 +5,22 @@ use time::OffsetDateTime;
 use super::{agent, Agent};
 use crate::delivery::Delivery;
 
-/// One agent the start block reaches.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Reach {
     pub agent: Agent,
-    /// `at session start`, `at session start, through its hooks`, `at
-    /// session start, rules only`, `at session start, through cyber's
-    /// plugin`, `at chat start`.
     pub how: &'static str,
-    /// The Claude Code profiles it reaches, by name; empty for the other
-    /// agents.
     pub profiles: Vec<String>,
-    /// How many of the agent's sessions in the window got their memory;
-    /// none until the report is read, before the window opens, and for an
-    /// agent with no session to count (Cursor's are never counted).
     pub rate: Option<Share>,
-    /// The last time a hook run covered one of the agent's sessions.
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_covered: Option<OffsetDateTime>,
 }
 
-/// A share of sessions: how many of the eligible ones were covered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Share {
     pub covered: u32,
     pub eligible: u32,
 }
 
-/// How a hook in `state` reaches `agent`'s sessions.
 fn how(agent: RowAgent, state: RowState) -> &'static str {
     match (state, agent) {
         (RowState::Plugin, _) => "at session start, through cyber's plugin",
@@ -46,12 +31,10 @@ fn how(agent: RowAgent, state: RowState) -> &'static str {
     }
 }
 
-/// A count as the JSON writes it: a `u32`, never past its largest.
 fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-/// How well a state reaches: a full hook, then a plugin, then rules only.
 fn rank(state: RowState) -> Option<u8> {
     match state {
         RowState::Installed => Some(0),
@@ -61,11 +44,6 @@ fn rank(state: RowState) -> Option<u8> {
     }
 }
 
-/// The agents with a row in the `installed`, `rules-only` or `plugin`
-/// state, one each in the rows' order. With several rows of an agent, `how`
-/// is the best of their states and `profiles` names every Claude Code
-/// profile that reaches. `rate` and `last_covered` count every row of the
-/// agent, whatever its state, as the report's `by_agent` does.
 pub fn reaches(d: &Delivery) -> Vec<Reach> {
     let mut out: Vec<(RowAgent, u8, Reach)> = Vec::new();
     for row in &d.rows {

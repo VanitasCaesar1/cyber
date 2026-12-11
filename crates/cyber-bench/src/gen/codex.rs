@@ -1,6 +1,3 @@
-//! Codex rollouts: `{timestamp, type, payload}` lines, a `session_meta`
-//! first, messages and `function_call` / `function_call_output` pairs.
-
 use std::io::{self, Write};
 
 use serde_json::{json, Value};
@@ -12,7 +9,6 @@ pub struct Writer<W: Write> {
     out: Counted<W>,
 }
 
-/// The shell command a call stands for.
 fn command(call: &Call) -> String {
     let s = |key: &str| {
         call.input

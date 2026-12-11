@@ -78,7 +78,8 @@ Tags and releases are made by the owner. To prepare one, branch `release/<versio
 
 ## Style
 
-- Plain language in docs and comments. Say what the code does, not how clever it is.
+- Plain language in docs. Say what the code does, not how clever it is.
+- No comments in code, doc comments included: a fact the code doesn't show goes in a name, a type, a test or the design doc. A test (`crates/cyber/tests/no_comments.rs`) holds every Rust file to its count in `crates/cyber/tests/comments.baseline`, which only goes down. `// SAFETY:` on an `unsafe` block is the one kind allowed, and a command's or flag's help goes in `#[command(about = "…")]` or `#[arg(help = "…")]`.
 - No fixtures that contain real transcripts, notes, keys or personal data from any project. Make them up. Every `*.jsonl` fixture begins with the line `{"synthetic": true}`.
 - Prefer deleting code to adding it.
 

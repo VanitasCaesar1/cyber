@@ -1,16 +1,11 @@
-//! Agents' *Recent* column: the last finished sessions, each with one line
-//! on how it ended.
-
 use serde::Serialize;
 use time::{OffsetDateTime, UtcOffset};
 
 use super::{agent, day_hm, Agent};
 use crate::fleet::{Fleet, Row, State};
 
-/// How many finished sessions *Recent* lists.
 pub const RECENT: usize = 5;
 
-/// One finished session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Recent {
     pub id: String,
@@ -20,15 +15,11 @@ pub struct Recent {
     pub project: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
-    /// `08:02`, `Thu 17:20`.
     pub when: String,
-    /// `Merged #212. Its claim "all tests pass" was checked.`
     pub line: String,
-    /// `ok`, `unverified`, `bad` or empty: the mark beside it.
     pub mark: &'static str,
 }
 
-/// When a session ended, if it did.
 fn ended(r: &Row) -> Option<OffsetDateTime> {
     match &r.state {
         State::Finished { at } | State::Interrupted { at, .. } | State::Stopped { at, .. } => {
@@ -47,7 +38,6 @@ fn pull_number(url: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The line and the mark for a finished row.
 pub fn line(r: &Row, offset: UtcOffset) -> (String, &'static str) {
     let merged = r
         .pulls
@@ -116,7 +106,6 @@ pub fn line(r: &Row, offset: UtcOffset) -> (String, &'static str) {
     }
 }
 
-/// The last [`RECENT`] finished top-level sessions, newest first.
 pub fn recent(fleet: &Fleet, now: OffsetDateTime, offset: UtcOffset) -> Vec<Recent> {
     let mut rows: Vec<(&Row, OffsetDateTime)> = fleet
         .rows
