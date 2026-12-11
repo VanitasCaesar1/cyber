@@ -1,30 +1,3 @@
-//! The shared Inbox (`docs/designs/team-brain.md`): lesson identities and
-//! decisions, shared through the workspace's git repository.
-//!
-//! With `[team] inbox = "shared"` in force (accepted on this machine,
-//! `docs/designs/common.md` rule 3), a correction lesson whose every
-//! evidence session ran inside the workspace or one of its worktrees is
-//! written to `.cyber/inbox/L-<ulid>/`, one file per person and kind, once
-//! the person has said `share_lessons = "rules"`:
-//!
-//! ```text
-//! .cyber/inbox/L-01JC7Q…/
-//!   lesson-alice.json          Alice's wording; written once
-//!   seen-alice.json            Alice's counts; rewritten only by Alice
-//!   decision-bob-01JE….json    Bob kept it
-//!   same-as-L-01JD…-bob.json   Bob linked it to another lesson
-//! ```
-//!
-//! Nobody edits a file another person wrote, and no file name depends on
-//! the lesson's text. No quotes and no session ids are shared. A scan
-//! compares each correction cluster's terms with every shared lesson's, in
-//! code: a match with a decision is not drafted, a match without one only
-//! counts. Kept bullets carry `<!-- cyber:lesson L-… -->`, which Obsidian
-//! and GitHub hide.
-//!
-//! Names and verdicts written by others are labels, not identities: they
-//! are shown as written, beside the git commit author of the file.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -40,33 +13,24 @@ use crate::config::{Config, Workspace};
 use crate::error::{Error, Result};
 use crate::records;
 
-/// `<workspace>/.cyber/inbox/`.
 pub fn inbox_dir(ws: &Workspace) -> PathBuf {
     ws.cyber_dir().join("inbox")
 }
 
-/// Whether the shared Inbox is in force for this workspace on this
-/// machine.
 pub fn enabled(ws: &Workspace) -> bool {
     ws.team.inbox == Some(Inbox::Shared)
 }
 
-/// The directory name of the lesson with id `id`: `L-<id>`.
 pub fn dir_name(id: Ulid) -> String {
     format!("L-{id}")
 }
 
-/// The word a kept lesson's marker starts with. A format of the notes, not
-/// a program name: it stays as it is through the rename.
 pub const MARKER_WORD: &str = "cyber:lesson";
 
-/// The marker a kept lesson's bullet ends with.
 pub fn marker(dir: &str) -> String {
     format!("<!-- {MARKER_WORD} {dir} -->")
 }
 
-/// The person's choice of what of theirs may be written to the shared
-/// Inbox (`share_lessons` in `config.toml`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Share {
     Off,
@@ -74,8 +38,6 @@ pub enum Share {
 }
 
 impl Share {
-    /// The setting as `config.toml` holds it; anything but `rules` is off
-    /// (`rules+quotes` ships later).
     pub fn of(cfg: &Config) -> Share {
         match cfg.share_lessons.as_deref() {
             Some("rules") => Share::Rules,
@@ -84,24 +46,19 @@ impl Share {
     }
 }
 
-/// `lesson-<member>.json`: one person's wording of a lesson.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wording {
     pub kind: Kind,
-    /// The terms a scan matches against.
     pub terms: Vec<String>,
     pub title: String,
     pub rule: String,
     #[serde(default)]
     pub target: Option<Target>,
-    /// The reviewer's verdict, as the writer's cyber recorded it.
     pub verdict: String,
-    /// The runner that reviewed, by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner: Option<String>,
 }
 
-/// `seen-<member>.json`: one person's counts. No quotes, no session ids.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Counts {
     pub sessions: usize,
@@ -113,7 +70,6 @@ pub struct Counts {
     pub agents: Vec<String>,
 }
 
-/// `keep` or `dismiss`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Verdict {
@@ -121,7 +77,6 @@ pub enum Verdict {
     Dismiss,
 }
 
-/// `decision-<member>-<ulid>.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Decision {
     pub verdict: Verdict,
@@ -132,16 +87,12 @@ pub struct Decision {
     pub receipt: Option<Ulid>,
     #[serde(default)]
     pub edited: bool,
-    /// For a dismissal: `wrong`, `duplicate` or `not-for-us`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// The sessions everyone had seen when it was dismissed: it reopens
-    /// after [`super::REOPEN_AFTER`] more.
     #[serde(default)]
     pub sessions_at: usize,
 }
 
-/// `same-as-<other>-<member>.json`: this lesson is `other`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SameAs {
     pub other: String,
@@ -150,24 +101,18 @@ pub struct SameAs {
     pub at: OffsetDateTime,
 }
 
-/// A file someone wrote, with what it says about its writer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Written<T> {
-    /// The member named in the file name.
     pub member: String,
     pub record: T,
-    /// The `cyber_version` the file carries.
     pub cyber_version: Option<String>,
     pub path: PathBuf,
 }
 
-/// One shared lesson directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shared {
-    /// `L-<ulid>`.
     pub dir: String,
     pub path: PathBuf,
-    /// By file name order: the first is the one shown.
     pub wordings: Vec<Written<Wording>>,
     pub seen: Vec<Written<Counts>>,
     pub decisions: Vec<Written<Decision>>,
@@ -175,7 +120,6 @@ pub struct Shared {
 }
 
 impl Shared {
-    /// Every wording's terms.
     pub fn terms(&self) -> BTreeSet<String> {
         self.wordings
             .iter()
@@ -195,13 +139,10 @@ fn read_one<T: serde::de::DeserializeOwned>(path: &Path) -> Option<(T, Option<St
     Some((record, version))
 }
 
-/// A member handle in a file name is letters, digits, `-` and `_`.
 fn handle_ok(text: &str) -> bool {
     crate::settings::valid_handle(text)
 }
 
-/// Every shared lesson in the workspace, by directory name. Files that do
-/// not parse, or whose names do not follow the layout, are left out.
 pub fn read(ws: &Workspace) -> Vec<Shared> {
     let mut out = Vec::new();
     let Ok(entries) = fs::read_dir(inbox_dir(ws)) else {
@@ -294,8 +235,6 @@ pub fn read(ws: &Workspace) -> Vec<Shared> {
     out
 }
 
-/// The lessons linked by `same-as` files, as groups of indices into
-/// `lessons`: a decision on any member applies to all.
 pub fn groups(lessons: &[Shared]) -> Vec<Vec<usize>> {
     let mut parent: Vec<usize> = (0..lessons.len()).collect();
     fn find(p: &mut [usize], i: usize) -> usize {
@@ -322,20 +261,14 @@ pub fn groups(lessons: &[Shared]) -> Vec<Vec<usize>> {
     by_root.into_values().collect()
 }
 
-/// A group's state from its decisions; it never depends on timestamps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
-    /// No decision yet.
     Open,
-    /// Some keep and no dismissal (or only `duplicate` dismissals).
     Kept,
-    /// Only dismissals.
     Dismissed,
-    /// A keep and a dismissal: listed together so the two can talk.
     Crossed,
 }
 
-/// The decisions of every lesson in a group.
 pub fn decisions<'a>(lessons: &'a [Shared], group: &[usize]) -> Vec<&'a Written<Decision>> {
     group
         .iter()
@@ -346,7 +279,6 @@ pub fn decisions<'a>(lessons: &'a [Shared], group: &[usize]) -> Vec<&'a Written<
 pub fn state(lessons: &[Shared], group: &[usize]) -> State {
     let d = decisions(lessons, group);
     let keep = d.iter().any(|d| d.record.verdict == Verdict::Keep);
-    // A duplicate dismissal links two lessons; it is no verdict on the rule.
     let dismiss = d.iter().any(|d| {
         d.record.verdict == Verdict::Dismiss && d.record.reason.as_deref() != Some("duplicate")
     });
@@ -355,12 +287,10 @@ pub fn state(lessons: &[Shared], group: &[usize]) -> State {
         (true, false) => State::Kept,
         (true, true) => State::Crossed,
         (false, true) => State::Dismissed,
-        // Only duplicate links: open.
         (false, false) => State::Open,
     }
 }
 
-/// Sessions seen across every person's `seen` file in the group.
 pub fn sessions(lessons: &[Shared], group: &[usize]) -> usize {
     group
         .iter()
@@ -369,8 +299,6 @@ pub fn sessions(lessons: &[Shared], group: &[usize]) -> usize {
         .sum()
 }
 
-/// The group whose terms match `terms` by the scan's rule
-/// ([`detect::same_terms`]).
 pub fn find_group(
     lessons: &[Shared],
     groups: &[Vec<usize>],
@@ -382,7 +310,6 @@ pub fn find_group(
     })
 }
 
-/// The group holding directory `dir`.
 pub fn group_of(lessons: &[Shared], groups: &[Vec<usize>], dir: &str) -> Option<usize> {
     groups
         .iter()
@@ -396,7 +323,6 @@ fn write_record<T: Serialize>(path: &Path, record: &T) -> Result<()> {
     crate::util::write_atomic(path, &records::encode_shared(record)?)
 }
 
-/// The wording a local lesson shares.
 pub fn wording_of(lesson: &Lesson) -> Wording {
     Wording {
         kind: lesson.kind,
@@ -417,7 +343,6 @@ pub fn wording_of(lesson: &Lesson) -> Wording {
     }
 }
 
-/// The counts a local lesson shares.
 pub fn counts_of(lesson: &Lesson) -> Counts {
     Counts {
         sessions: lesson.seen.sessions,
@@ -428,8 +353,6 @@ pub fn counts_of(lesson: &Lesson) -> Counts {
     }
 }
 
-/// The files sharing `lesson` writes for `member`: its wording (only when
-/// this person has none there yet) and its counts.
 pub fn planned_files(ws: &Workspace, member: &str, lesson: &Lesson) -> Vec<PathBuf> {
     let dir = inbox_dir(ws).join(dir_name(lesson.id));
     let mut out = Vec::new();
@@ -441,8 +364,6 @@ pub fn planned_files(ws: &Workspace, member: &str, lesson: &Lesson) -> Vec<PathB
     out
 }
 
-/// Writes `lesson` to the shared Inbox as `member`: its directory is
-/// `L-<lesson id>`. Never replaces another person's file.
 pub fn share(ws: &Workspace, member: &str, lesson: &Lesson) -> Result<String> {
     let dir = dir_name(lesson.id);
     let path = inbox_dir(ws).join(&dir);
@@ -454,7 +375,6 @@ pub fn share(ws: &Workspace, member: &str, lesson: &Lesson) -> Result<String> {
     Ok(dir)
 }
 
-/// Rewrites `member`'s counts for `dir`.
 pub fn write_seen(ws: &Workspace, member: &str, dir: &str, counts: &Counts) -> Result<()> {
     write_record(
         &inbox_dir(ws).join(dir).join(format!("seen-{member}.json")),
@@ -462,7 +382,6 @@ pub fn write_seen(ws: &Workspace, member: &str, dir: &str, counts: &Counts) -> R
     )
 }
 
-/// Writes `member`'s decision on `dir`.
 pub fn decide(ws: &Workspace, member: &str, dir: &str, decision: &Decision) -> Result<PathBuf> {
     let path = inbox_dir(ws)
         .join(dir)
@@ -471,7 +390,6 @@ pub fn decide(ws: &Workspace, member: &str, dir: &str, decision: &Decision) -> R
     Ok(path)
 }
 
-/// Links `dir` to `other` as the same lesson, as `member`.
 pub fn link(
     ws: &Workspace,
     member: &str,
@@ -492,8 +410,6 @@ pub fn link(
     )
 }
 
-/// The worktrees of the workspace's git repository and the workspace:
-/// where a session must have run for its lesson to be shared.
 pub fn workspace_roots(ws: &Workspace) -> Vec<PathBuf> {
     let mut roots = vec![fs::canonicalize(&ws.root).unwrap_or_else(|_| ws.root.clone())];
     if let Ok(entries) = fs::read_dir(ws.root.join(".git").join("worktrees")) {
@@ -508,10 +424,6 @@ pub fn workspace_roots(ws: &Workspace) -> Vec<PathBuf> {
     roots
 }
 
-/// Whether every evidence session of `lesson` ran with its working
-/// directory inside the workspace or one of its worktrees, by the
-/// sessions' recorded folders (`cwd`). A session with no known folder
-/// counts as outside.
 pub fn from_workspace(
     lesson: &Lesson,
     folders: &std::collections::HashMap<String, crate::session_meta::Origin>,
@@ -529,7 +441,6 @@ pub fn from_workspace(
         })
 }
 
-/// Where in the notes a marker for any of `dirs` is: (note, line).
 pub fn markers_in_notes(ws: &Workspace, dirs: &[&str]) -> Vec<(PathBuf, String)> {
     let mut out = Vec::new();
     for entry in walkdir::WalkDir::new(ws.notes_root())
@@ -554,8 +465,6 @@ pub fn markers_in_notes(ws: &Workspace, dirs: &[&str]) -> Vec<(PathBuf, String)>
     out
 }
 
-/// The commit author of `path` in the workspace's git history, if git
-/// knows one: the evidence of who pushed a file.
 pub fn committer(ws: &Workspace, path: &Path) -> Option<String> {
     let out = Command::new("git")
         .arg("-C")
@@ -570,20 +479,14 @@ pub fn committer(ws: &Workspace, path: &Path) -> Option<String> {
     (out.status.success() && !name.is_empty()).then_some(name)
 }
 
-/// What sharing writes, in the words `cyber lessons share` shows before
-/// the person says yes.
 pub fn consent(member: &str) -> String {
     format!(
         "Sharing writes your lessons' titles, rules, match terms and counts into the repository (no quotes, no session ids), under the handle {member}. You commit and push them as usual."
     )
 }
 
-/// The question after [`consent`] and the files.
 pub const CONSENT_QUESTION: &str = "Share these, and later lessons from this workspace?";
 
-/// The handle suggested for a person: the local part of
-/// `git config user.email` in `root`, when it is a valid handle (never
-/// `user.name`, often a full name).
 pub fn suggested_handle(root: &Path) -> Option<String> {
     let out = Command::new("git")
         .arg("-C")
@@ -598,45 +501,32 @@ pub fn suggested_handle(root: &Path) -> Option<String> {
     crate::settings::valid_handle(&local).then_some(local)
 }
 
-/// One decision as a person sees it: the verdict and name as written,
-/// beside the commit author of the file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Seen {
     pub verdict: Verdict,
-    /// For a dismissal, as written.
     pub reason: Option<String>,
-    /// The `by` the file names: a label.
     pub by: String,
-    /// The commit author of the file; `None` before it is committed.
     pub committer: Option<String>,
     pub at: OffsetDateTime,
 }
 
-/// One entry of the shared Inbox: a group of linked lesson directories,
-/// as `cyber lessons` lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
-    /// The group's directories; the first is the one shown and acted on.
     pub dirs: Vec<String>,
     pub kind: Kind,
     pub title: String,
     pub rule: String,
     pub target: Option<Target>,
-    /// The reviewer's verdict, as written in the first wording.
     pub verdict: String,
-    /// Who wrote the first wording (its file name), and its committer.
     pub worded_by: String,
     pub worded_committer: Option<String>,
-    /// Other wordings: (member, title).
     pub also: Vec<(String, String)>,
-    /// Sessions per member, as each `seen` file says.
     pub seen: Vec<(String, usize)>,
     pub decisions: Vec<Seen>,
     pub state: State,
 }
 
 impl Entry {
-    /// "alice 3, bob 1".
     pub fn seen_words(&self) -> String {
         self.seen
             .iter()
@@ -645,14 +535,11 @@ impl Entry {
             .join(", ")
     }
 
-    /// Every directory of the group holds `dir`.
     pub fn holds(&self, dir: &str) -> bool {
         self.dirs.iter().any(|d| d == dir)
     }
 }
 
-/// The shared Inbox's entries, one per group, in directory order.
-/// Reads git for each file's committer.
 pub fn entries(ws: &Workspace) -> Vec<Entry> {
     let shared = read(ws);
     let mut out = Vec::new();
@@ -696,20 +583,14 @@ pub fn entries(ws: &Workspace) -> Vec<Entry> {
     out
 }
 
-/// What the `doctor` team row reports.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Health {
     pub lessons: usize,
-    /// A lesson's marker in more than one bullet: (dir, places).
     pub duplicate_markers: Vec<(String, Vec<PathBuf>)>,
-    /// Groups with a keep and a dismissal: their first directory.
     pub crossed: Vec<String>,
-    /// Members whose latest file was written by a cyber below the
-    /// workspace's `min_cyber_version`: (member, version).
     pub below_floor: Vec<(String, String)>,
 }
 
-/// The team's health for `doctor`.
 pub fn health(ws: &Workspace) -> Health {
     let lessons = read(ws);
     let groups = groups(&lessons);

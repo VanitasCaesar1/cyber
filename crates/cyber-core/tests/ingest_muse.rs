@@ -1,9 +1,3 @@
-//! Ingests the synthetic Muse Code log in `fixtures/muse` and reads it
-//! back: one session with its turns, the sub-agent log left unread, the
-//! working directory from the log, no leak from
-//! `fixtures/redaction/leaks.txt` in the index or the derived record, and a
-//! second ingest that skips the file.
-
 use std::fs;
 use std::path::Path;
 
@@ -25,8 +19,6 @@ fn leaks() -> Vec<String> {
     text.lines().map(str::to_owned).collect()
 }
 
-/// Copies `fixtures/muse` to `to`, moving the session's working directory
-/// (`/work/example`) to `cwd`.
 fn copy(from: &Path, to: &Path, cwd: &str) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {
@@ -98,8 +90,6 @@ fn ingest_reads_a_muse_log_into_a_session_without_leaks() {
     );
     let index = Index::open(&config.home, false).unwrap();
 
-    // Redaction rows: one per replaced match, with its role, and no part of
-    // any value.
     let mut rows = Vec::new();
     for id in index.turn_counts().unwrap().into_keys() {
         rows.extend(index.redactions(&id).unwrap());

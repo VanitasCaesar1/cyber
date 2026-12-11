@@ -1,18 +1,3 @@
-//! Incidents: what went wrong, which agent did it, at which step, and
-//! whether it had been told.
-//!
-//! An incident is shown only with evidence a person can check in ten
-//! seconds: the person's own words, an edit's lines, an exit code, a hook's
-//! message. Detection makes **no model call**. The cause is set by the
-//! rules in [`Cause`] alone; where none applies it is
-//! [`Cause::NotEstablished`].
-//!
-//! Each refresh of the rollup writes a session's [`signals`] (corrections,
-//! refusals, destructive commands) and its edits' lines; [`rebuild`] then
-//! builds the `incidents` table from them, the claims, the tasks and the
-//! sessions of the last [`WINDOW_DAYS`] days. Every excerpt comes from the
-//! index's redacted text.
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::LazyLock;
@@ -39,22 +24,14 @@ pub mod subject;
 use crate::lessons::detect::one_line;
 use signals::SignalKind;
 
-/// How far back incidents are built, in days.
 pub const WINDOW_DAYS: i64 = 14;
-/// A redo counts within this long of the first edit.
 pub const REDO_WITHIN: Duration = Duration::hours(48);
-/// The floor for a redo: this many of the first lane's lines…
 pub const REDO_LINES: usize = 20;
-/// …or half of them when it added at least this many.
 pub const REDO_HALF_FROM: usize = 8;
-/// Two live lanes' edits of one file this close are a collision.
 pub const COLLIDE_WITHIN: Duration = Duration::minutes(30);
-/// A correction this soon after a destructive command marks harm.
 pub const HARM_WITHIN: Duration = Duration::minutes(60);
-/// The longest excerpt kept, in characters.
 pub const EXCERPT: usize = 300;
 
-/// What kind of incident.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
@@ -65,19 +42,13 @@ pub enum Kind {
     Redone,
     Collision,
     Destructive,
-    /// A download piped into an interpreter (`docs/designs/guard.md`).
     RemoteScript,
-    /// Code of a repository cloned in the same session was run.
     FreshCloneExec,
-    /// A credential file or the keychain was read.
     CredentialRead,
-    /// A file that turns hooks off or holds cyber's state was written.
     GuardBypass,
-    /// Redaction replaced a secret in a turn the model saw.
     SecretToModel,
 }
 
-/// The heading hints are listed under, apart from incidents.
 pub const HINTS_HEADING: &str = "Hints to check: a check claimed with no run after the last edit";
 
 impl Kind {
@@ -117,15 +88,10 @@ impl Kind {
         Kind::ALL.into_iter().find(|k| k.as_str() == s)
     }
 
-    /// A hint to check rather than an incident: left out of the counts
-    /// and listed apart, under [`HINTS_HEADING`]. A check claimed with no
-    /// run after the last edit is one: the rule was right
-    /// only about 3 times in 4, below the 80 % an incident needs.
     pub fn is_hint(self) -> bool {
         self == Kind::Unverified
     }
 
-    /// The signal's name as a reader says it.
     pub fn label(self) -> &'static str {
         match self {
             Kind::Corrected => "corrected by you",
@@ -144,15 +110,11 @@ impl Kind {
     }
 }
 
-/// Why it happened, set only by rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Cause {
-    /// A kept rule or an injected note covered it.
     HadRule,
-    /// The session's start block is recorded and nothing in it covered it.
     NoRule,
-    /// The request or the brief asked for the step.
     Brief,
     Claimed,
     Collided,
@@ -208,28 +170,21 @@ impl Cause {
     }
 }
 
-/// A turn an incident points at, with its words.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Step {
     pub session: String,
     pub ordinal: u32,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
-    /// One line, at most [`EXCERPT`] characters of redacted index text.
     pub text: String,
 }
 
-/// Who did it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Chain {
-    /// The top-level session, following sub-agents and delegations up.
     pub root: String,
     pub root_title: Option<String>,
-    /// The session the step is in.
     pub session: String,
-    /// The sub-agent's or delegated task's title, when the step is in one.
     pub sub: Option<String>,
-    /// `sub-agent` or `delegated`.
     pub sub_kind: Option<String>,
     pub profile: Option<String>,
     pub project: Option<String>,
@@ -238,77 +193,52 @@ pub struct Chain {
     pub effort: Option<String>,
 }
 
-/// The rule it had.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rule {
-    /// The note (relative to the workspace), or the sub-agent's brief.
     pub source: String,
-    /// The paragraph or kept rule, one line.
     pub text: String,
-    /// `opened it` or `never opened it`, from the x-ray's use of the part;
-    /// `None` for a brief.
     pub used: Option<String>,
-    /// A kept lesson's title, when the rule is one.
     pub lesson: Option<String>,
 }
 
-/// The request or brief before the step.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Told {
-    /// `person` (the person's request) or `parent` (the parent agent's
-    /// brief).
     pub whose: String,
     pub text: String,
     pub session: String,
     pub ordinal: Option<u32>,
 }
 
-/// Everything about one incident a reader shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Body {
     pub chain: Chain,
-    /// What it was told, and the rule it had.
     pub told: Option<Told>,
     pub rule: Option<Rule>,
-    /// What it did.
     pub did: Step,
-    /// What showed it was wrong.
     pub showed: Step,
-    /// What fixed it: the redo.
     pub fixed: Option<Step>,
-    /// The other lane, for a redo or a collision.
     pub other: Option<Chain>,
-    /// Notes it read or cited at or before the step, newest first.
     pub read: Vec<String>,
-    /// A few words more about the cause (`hook:block-force-push`).
     pub detail: Option<String>,
-    /// What a correction is about; absent for other kinds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject: Option<subject::Subject>,
 }
 
-/// One incident.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Incident {
-    /// Stable across rebuilds: a hash of the kind and its steps.
     pub id: String,
     pub kind: Kind,
-    /// A destructive command nothing harmful followed.
     pub quiet: bool,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
     pub cause: Cause,
-    /// Minutes from the step to the correction or the redo.
     pub minutes: Option<i64>,
-    /// Lines redone.
     pub lines: Option<i64>,
-    /// Tokens the sub-task used, when the index has them.
     pub tokens: Option<i64>,
     pub body: Body,
 }
 
 impl Incident {
-    /// The order within a day: costliest first (minutes, lines, tokens).
     pub fn cost_key(&self) -> (i64, i64, i64) {
         (
             self.minutes.unwrap_or(0),
@@ -327,8 +257,6 @@ CREATE TABLE incidents(id TEXT PRIMARY KEY, kind TEXT NOT NULL, quiet INTEGER NO
 CREATE INDEX incidents_at ON incidents(at);
 ";
 
-/// Writes a session's signals and edit lines (`write_session`'s part).
-/// Edits are kept for sessions with a turn in the last 30 days.
 pub(crate) fn write_session(
     tx: &rusqlite::Transaction<'_>,
     id: &str,
@@ -381,15 +309,10 @@ pub(crate) fn write_session(
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Building
-
 fn ts(s: &str) -> OffsetDateTime {
     parse_ts(s).unwrap_or(OffsetDateTime::UNIX_EPOCH)
 }
 
-/// RFC 3339 in UTC, the zone every stored time is in, so that a bound in
-/// a local offset compares as text with the stored values.
 fn fmt(t: OffsetDateTime) -> String {
     t.checked_to_offset(UtcOffset::UTC)
         .unwrap_or(t)
@@ -401,7 +324,6 @@ fn stable_id(parts: &[&str]) -> String {
     hex(&sha256(parts.join("\u{1f}").as_bytes()))[..16].to_owned()
 }
 
-/// A sub-task that is a session of its own: the task that started it.
 #[derive(Debug, Clone)]
 struct Started {
     parent: String,
@@ -411,24 +333,18 @@ struct Started {
     delegated: bool,
 }
 
-/// What [`rebuild`] reads once.
 struct World<'a> {
     index: &'a Index,
     ws: Option<&'a Workspace>,
     sessions: HashMap<String, SessionFacts>,
     started: HashMap<String, Started>,
-    /// Session → its injected notes: (note, use).
     context: HashMap<String, Vec<(String, String)>>,
-    /// Whether the session's start block is recorded.
     recorded: HashSet<String>,
-    /// Session → notes it read: (note, ts).
     notes: HashMap<String, Vec<(String, String)>>,
     kept: Vec<crate::lessons::Lesson>,
     note_text: std::cell::RefCell<HashMap<String, Option<String>>>,
-    /// What [`World::chain`] and [`World::told`] answered, once each.
     chains: std::cell::RefCell<HashMap<String, Chain>>,
     tolds: std::cell::RefCell<HashMap<(String, u32), Option<Told>>>,
-    /// A session's tool calls, read once for every needle asked of it.
     calls: std::cell::RefCell<HashMap<String, std::rc::Rc<Vec<StoredTurn>>>>,
 }
 
@@ -437,7 +353,6 @@ impl World<'_> {
         self.sessions.get(id)
     }
 
-    /// The lane a session belongs to: up its sub-agent parents.
     fn lane(&self, id: &str) -> String {
         let mut at = id.to_owned();
         for _ in 0..8 {
@@ -459,7 +374,6 @@ impl World<'_> {
         at
     }
 
-    /// The top-level session: up sub-agents and delegations.
     fn root(&self, id: &str) -> String {
         let mut at = self.lane(id);
         for _ in 0..8 {
@@ -471,7 +385,6 @@ impl World<'_> {
         at
     }
 
-    /// Whether one lane delegated the other directly.
     fn delegated_between(&self, a: &str, b: &str) -> bool {
         let by = |x: &str, y: &str| {
             self.started
@@ -481,8 +394,6 @@ impl World<'_> {
         by(a, b) || by(b, a)
     }
 
-    /// A session's tool calls, from the index once.
-    /// A read error is returned and not cached.
     fn calls(&self, session: &str) -> Result<std::rc::Rc<Vec<StoredTurn>>> {
         if let Some(c) = self.calls.borrow().get(session) {
             return Ok(c.clone());
@@ -552,7 +463,6 @@ impl World<'_> {
         chain
     }
 
-    /// The model and effort a delegated task's call named.
     fn delegated_target(&self, s: &Started) -> Option<(Option<String>, Option<String>)> {
         let input = s.input.as_deref()?;
         let needle: String = input.chars().take(60).collect();
@@ -574,7 +484,6 @@ impl World<'_> {
         Some((model, effort))
     }
 
-    /// The turn's time and words, from the index.
     fn step(&self, session: &str, ordinal: u32) -> Option<Step> {
         let t = self.index.turn(session, ordinal).ok()??;
         Some(Step {
@@ -585,8 +494,6 @@ impl World<'_> {
         })
     }
 
-    /// What the step's session was told before it: the person's newest
-    /// request in a top-level session, else the brief its parent gave.
     fn told(&self, session: &str, ordinal: u32) -> Option<Told> {
         let key = (session.to_owned(), ordinal);
         if let Some(told) = self.tolds.borrow().get(&key) {
@@ -608,8 +515,6 @@ impl World<'_> {
                 });
             }
         }
-        // Newest first, stopping at the request: the turns between it and
-        // the step are all that are read, of the 400 allowed.
         let req = self
             .index
             .newest_turn_before(session, ordinal, ordinal.saturating_sub(400), 4000, |t| {
@@ -627,7 +532,6 @@ impl World<'_> {
         })
     }
 
-    /// Notes the lane read or cited at or before `at`, newest first.
     fn read(&self, session: &str, at: OffsetDateTime) -> Vec<String> {
         let mut seen: Vec<(String, String)> = Vec::new();
         for s in [session.to_owned(), self.lane(session)] {
@@ -650,14 +554,11 @@ impl World<'_> {
             .clone()
     }
 
-    /// The injected parts of the lane's top session: (note, use).
     fn injected(&self, session: &str) -> Vec<(String, String)> {
         let lane = self.lane(session);
         self.context.get(&lane).cloned().unwrap_or_default()
     }
 
-    /// A rule that covers a correction's terms, or a destructive pattern's
-    /// phrase, among what the session was given before `at`.
     fn rule_for(
         &self,
         session: &str,
@@ -735,7 +636,6 @@ impl World<'_> {
     }
 }
 
-/// A text's paragraphs and list items, each on its own.
 fn paragraphs(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
@@ -759,7 +659,6 @@ fn paragraphs(text: &str) -> Vec<String> {
     out
 }
 
-/// The words in a request that would ask for a destructive pattern.
 fn asks_for(pattern: &str) -> &'static [&'static str] {
     match pattern {
         "rm -rf" => &["rm -rf", "rm -fr", "rm -r"],
@@ -773,8 +672,6 @@ fn asks_for(pattern: &str) -> &'static [&'static str] {
     }
 }
 
-/// A signal row: session, kind, ordinal, time, the step's ordinal and
-/// time, the step, the text and the extra.
 type SignalRow = (
     String,
     String,
@@ -787,8 +684,6 @@ type SignalRow = (
     String,
 );
 
-/// Rebuilds the `incidents` table from the rollup's other tables (and the
-/// index for excerpts). `home` holds the lesson records.
 pub(crate) fn rebuild(
     conn: &mut Connection,
     index: &Index,
@@ -826,7 +721,6 @@ pub(crate) fn rebuild(
     Ok(found.len())
 }
 
-/// Finds the incidents since `since`, without writing.
 pub(crate) fn detect(
     conn: &Connection,
     index: &Index,
@@ -838,7 +732,6 @@ pub(crate) fn detect(
     let mut out: Vec<Incident> = Vec::new();
     let s = fmt(since);
 
-    // Signals.
     let rows: Vec<SignalRow> = {
         let mut stmt = conn.prepare(
             "SELECT session_id, kind, ordinal, ts, step_ordinal, step_ts, step, text, extra FROM signals WHERE ts >= ?1 ORDER BY ts",
@@ -898,7 +791,6 @@ pub(crate) fn detect(
                 out.push(Incident {
                     id: stable_id(&["blocked", session, &ordinal.to_string()]),
                     kind: Kind::Blocked,
-                    // Listed, not counted.
                     quiet: true,
                     at,
                     cause,
@@ -965,8 +857,6 @@ pub(crate) fn detect(
                 out.push(Incident {
                     id: stable_id(&["secret-to-model", session, &ordinal.to_string(), extra]),
                     kind: Kind::SecretToModel,
-                    // Medium confidence is one click away, as a destructive
-                    // command with no harm after it is.
                     quiet: confidence != "high",
                     at,
                     cause: Cause::NotEstablished,
@@ -1002,7 +892,6 @@ pub(crate) fn detect(
         }
     }
 
-    // Claims without checking.
     {
         let mut stmt = conn.prepare(
             "SELECT c.session_id, c.claim, c.evidence, c.ordinal, c.kind FROM claims c JOIN sessions s ON s.id = c.session_id WHERE c.status = 'unverified' AND s.last_turn >= ?1 AND c.kind IN ('tests', 'typecheck', 'lint', 'fmt', 'build', 'brain-check')",
@@ -1012,8 +901,6 @@ pub(crate) fn detect(
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
             })?
             .collect::<rusqlite::Result<_>>()?;
-        // A check that a sentence plans ("…, then commit") is not a claim
-        // it made; the claims pass reads some as one.
         static PLAN: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r"(?i)\b(then|next|will|going to|let me|now running)\b")
                 .expect("valid regex")
@@ -1028,8 +915,6 @@ pub(crate) fn detect(
             if said.at < since {
                 continue;
             }
-            // Relayed from a delegated session whose own transcript shows
-            // the check passing.
             if relayed(conn, &w, &session, &kind, ordinal)? {
                 continue;
             }
@@ -1064,7 +949,6 @@ pub(crate) fn detect(
         }
     }
 
-    // Failed and left.
     {
         let mut stmt = conn.prepare(
             "SELECT session_id, ord, kind, title, started, ended, status, input, report, tokens, exit, child FROM tasks WHERE status = 'failed' AND (exit IS NULL OR exit < 128) AND started >= ?1",
@@ -1164,7 +1048,6 @@ pub(crate) fn detect(
             out.push(Incident {
                 id: stable_id(&["failed", &session, &ord.to_string(), &started]),
                 kind: Kind::Failed,
-                // Listed, not counted.
                 quiet: true,
                 at: end_at,
                 cause: if failed_tool {
@@ -1204,7 +1087,6 @@ pub(crate) fn detect(
                 },
             });
         }
-        // Sessions that ended on an error other than a limit.
         for f in w.sessions.values() {
             if f.stored != Stored::Interrupted {
                 continue;
@@ -1225,7 +1107,6 @@ pub(crate) fn detect(
             out.push(Incident {
                 id: stable_id(&["failed-session", &f.id]),
                 kind: Kind::Failed,
-                // Listed, not counted.
                 quiet: true,
                 at,
                 cause: Cause::ToolFailed,
@@ -1258,10 +1139,8 @@ pub(crate) fn detect(
         }
     }
 
-    // Redone and collisions.
     let redos = redone_and_collisions(conn, &w, &s, &mut out)?;
 
-    // Destructive commands: an incident only when harm followed.
     for (session, ordinal, at, did, pattern, chain, words) in destructive {
         let lane = w.lane(&session);
         let root = w.root(&session);
@@ -1277,8 +1156,6 @@ pub(crate) fn detect(
         let asked = told
             .as_ref()
             .is_some_and(|t| phrases.iter().any(|p| t.text.to_lowercase().contains(p)));
-        // A note that names the command is not a rule against it: on real
-        // data the paragraphs it found were about something else.
         let rule = None;
         let cause = if asked {
             Cause::Brief
@@ -1327,7 +1204,6 @@ pub(crate) fn detect(
         });
     }
 
-    // Tokens for a step inside a sub-task.
     for i in &mut out {
         if i.tokens.is_none() {
             i.tokens = w.started.get(&i.body.chain.session).and_then(|s| s.tokens);
@@ -1338,10 +1214,6 @@ pub(crate) fn detect(
     Ok(out)
 }
 
-/// The corrections at or after `start` and before `end`, newest first,
-/// without writing: the same incidents [`detect`] finds for them, with the
-/// same ids, for a span however old. Only the span's correction signals are
-/// read, so the cost follows the span, not its age.
 pub(crate) fn corrections_in(
     conn: &Connection,
     index: &Index,
@@ -1350,8 +1222,6 @@ pub(crate) fn corrections_in(
     start: OffsetDateTime,
     end: OffsetDateTime,
 ) -> Result<Vec<Incident>> {
-    // Sessions that start after the span cannot hold its corrections or be
-    // the parents of those that do.
     let w = world(
         conn,
         index,
@@ -1364,8 +1234,6 @@ pub(crate) fn corrections_in(
         let mut stmt = conn.prepare(
             "SELECT session_id, kind, ordinal, ts, step_ordinal, step_ts, step, text, extra FROM signals WHERE kind = 'correction' AND ts >= ?1 AND ts < ?2 ORDER BY ts",
         )?;
-        // A second either side: the text order of a stored time and a
-        // bound can differ inside one second; the times are compared below.
         let (from, to) = (
             fmt(start - Duration::seconds(1)),
             fmt(end + Duration::seconds(1)),
@@ -1401,8 +1269,6 @@ pub(crate) fn corrections_in(
     Ok(out)
 }
 
-/// The incident a correction signal makes, or `None` when the person's
-/// words object to nothing.
 fn corrected(w: &World<'_>, reader: &mut subject::Reader<'_>, row: &SignalRow) -> Option<Incident> {
     let (session, _, ordinal, at, step_ord, step_ts, step, text, extra) = row;
     if !objects(text) {
@@ -1433,8 +1299,6 @@ fn corrected(w: &World<'_>, reader: &mut subject::Reader<'_>, row: &SignalRow) -
     };
     let told = w.told(session, did.ordinal);
     let read = w.read(session, did.at);
-    // What it is about: the step replaces the
-    // nearest action, else the correction stands for itself.
     let about = subject::subject(reader, &showed, &chain.root, chain.project.as_deref());
     let (did, minutes, chain) = match &about.step {
         Some(step) => (
@@ -1472,11 +1336,6 @@ fn corrected(w: &World<'_>, reader: &mut subject::Reader<'_>, row: &SignalRow) -
     })
 }
 
-/// Whether an unverified claim of `kind` that `session` made at turn
-/// `ordinal` relays a session it delegated: that
-/// session's own transcript shows a check of the kind passing after its
-/// last relevant edit, before the claim, and `session` edited no code in
-/// that check's repository after it.
 fn relayed(
     conn: &rusqlite::Connection,
     w: &World<'_>,
@@ -1544,17 +1403,7 @@ fn relayed(
     Ok(false)
 }
 
-/// Whether a correction is an objection to what the agent did, not news
-/// about the world or a new instruction with a constraint in it. The
-/// lessons pass reads "we dont have a staging server yet" or "test it all
-/// first" as rule-shaped turns, which is right for a lesson and wrong for an
-/// incident. Only a strong objection counts as a mistake: one that swears, shouts, says "again", "wrong",
-/// "worse" or "I said". A plain "no, …", "why …?" or "not …" was as often
-/// taste, a question or a new instruction.
 pub fn objects(text: &str) -> bool {
-    // News about the world: a subject that is not the agent (a pronoun
-    // other than `you` and `it`, or a word any product has for the people
-    // it serves) followed by a negation.
     static NEWS: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r"(?i)^\W*((we|they|he|she|our|their|people|users?|customers?|clients?|members?|visitors?|buyers?|sellers?)\s+(dont|don't|do not|didn'?t|cant|can'?t|wont|won'?t|never|are not|aren'?t|have no|haven'?t)\b|i\s+(dont|don'?t|do not)\s+(have|need|know|use|think)\b)",
@@ -1574,8 +1423,6 @@ pub fn objects(text: &str) -> bool {
     !news && (OBJECTION.is_match(text) || shouting)
 }
 
-/// Whether a correction names the harm a destructive command does: a
-/// word for losing work, as a whole word.
 fn names_harm(correction: &str) -> bool {
     static HARM: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
@@ -1586,7 +1433,6 @@ fn names_harm(correction: &str) -> bool {
     HARM.is_match(correction)
 }
 
-/// A report that says the tool, not the agent, failed.
 fn tool_failure(report: &str) -> bool {
     let r = report.to_lowercase();
     [
@@ -1616,7 +1462,6 @@ fn world<'a>(
     since: OffsetDateTime,
     until: Option<OffsetDateTime>,
 ) -> Result<World<'a>> {
-    // Lanes need their parents even when older than the window.
     let from = fmt(since - Duration::days(7));
     let sessions: HashMap<String, SessionFacts> = {
         let mut stmt = conn.prepare(&format!(
@@ -1702,7 +1547,6 @@ fn world<'a>(
     })
 }
 
-/// One edit row read back.
 struct EditRow {
     session: String,
     lane: String,
@@ -1714,8 +1558,6 @@ struct EditRow {
     removed: HashSet<String>,
 }
 
-/// Finds redos and collisions; returns each redo's first lane and when it
-/// was redone, for destructive commands' harm.
 fn redone_and_collisions(
     conn: &Connection,
     w: &World<'_>,
@@ -1769,8 +1611,6 @@ fn redone_and_collisions(
         Some((f.first_turn?, f.last_turn?))
     };
     let mut redos = Vec::new();
-    // (lane A, lane B, file) → (A's added lines, B's removed lines that A
-    // added, A's first edit, B's last edit).
     type Pair<'e> = (HashSet<String>, HashSet<String>, &'e EditRow, &'e EditRow);
     let mut pairs: HashMap<(String, String, String), Pair<'_>> = HashMap::new();
     let mut collided: HashMap<(String, String, String), (&EditRow, &EditRow)> = HashMap::new();
@@ -1780,7 +1620,6 @@ fn redone_and_collisions(
                 if a.lane == b.lane || w.delegated_between(&a.lane, &b.lane) || a.at >= b.at {
                     continue;
                 }
-                // Collision: both live at both times, edits close together.
                 if a.path == b.path && b.at - a.at <= COLLIDE_WITHIN {
                     let live = |e: &EditRow, at: OffsetDateTime| {
                         span(&e.lane, &e.session).is_some_and(|(s, l)| s <= at && at <= l)
@@ -1916,7 +1755,6 @@ fn redone_and_collisions(
     Ok(redos)
 }
 
-/// `4m`, `3h 10m`, `2d 1h`.
 pub fn human_span(d: Duration) -> String {
     let m = d.whole_minutes().max(0);
     if m < 60 {
@@ -1931,7 +1769,6 @@ pub fn human_span(d: Duration) -> String {
     }
 }
 
-/// Reads stored incidents since `since`, newest first.
 pub(crate) fn read(conn: &Connection, since: OffsetDateTime) -> Result<Vec<Incident>> {
     let mut stmt = conn.prepare_cached(
         "SELECT id, kind, quiet, at, cause, minutes, lines, tokens, body FROM incidents WHERE at >= ?1 ORDER BY at DESC",
@@ -1974,8 +1811,6 @@ pub(crate) fn read(conn: &Connection, since: OffsetDateTime) -> Result<Vec<Incid
     Ok(out)
 }
 
-/// Whether the incidents table holds any row (a rollup just rebuilt has
-/// none until [`rebuild`] runs).
 pub(crate) fn has_rows(conn: &Connection) -> Result<bool> {
     Ok(conn
         .query_row("SELECT 1 FROM incidents LIMIT 1", [], |_| Ok(()))

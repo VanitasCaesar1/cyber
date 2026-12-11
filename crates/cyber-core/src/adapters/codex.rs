@@ -1,28 +1,3 @@
-//! Codex transcripts: every `rollout-*.jsonl` under a transcript root.
-//!
-//! Each line is `{"timestamp": ..., "type": ..., "payload": {...}}`; other
-//! top-level keys and record types are ignored. The first `session_meta`
-//! line with a `payload.id` names the session, `codex-<payload.id>`, and
-//! gives its start: `payload.timestamp`, or the line's own `timestamp` when
-//! the payload has none. A file without one is an error. `response_item`
-//! payloads make turns, each stamped with its line's `timestamp`:
-//!
-//! - `message` with role `user` or `assistant`: one turn per `content[]`
-//!   item that has a `text`, whatever the item's `type` (`input_text`,
-//!   `output_text`); any other role, `developer` included, is skipped;
-//! - `function_call`: one `tool` turn named by `name`, whose text is
-//!   `<name> <arguments>` with `arguments` as written;
-//! - `function_call_output`: one `tool` turn named by the `function_call`
-//!   with the same `call_id` (or unnamed), whose text is `output`;
-//! - `custom_tool_call` and `local_shell_call`, unconfirmed against a real
-//!   rollout: mapped like `function_call` when the payload has a `name`
-//!   (with `arguments`, or else `input`), skipped otherwise;
-//!   `custom_tool_call_output`, likewise unconfirmed: mapped like
-//!   `function_call_output` when it has an `output`, skipped otherwise;
-//! - `reasoning` and every other payload type are never indexed.
-//!
-//! `event_msg` and every other record type are skipped.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -36,7 +11,6 @@ use super::{
 use crate::config::Config;
 use crate::error::Result;
 
-/// The Codex adapter.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Codex;
 
@@ -59,7 +33,6 @@ impl Adapter for Codex {
         let mut turns = Vec::new();
         each_json_line(path, |line| {
             match line.get("type").and_then(Value::as_str) {
-                // The first one that names a session wins.
                 Some("session_meta") if meta.is_none() => meta = session_meta(&line),
                 Some("response_item") => {
                     let Some(ts) = timestamp(line.get("timestamp")) else {
@@ -92,9 +65,6 @@ impl Adapter for Codex {
     }
 }
 
-/// The session id and start from a `session_meta` line. The start is
-/// `payload.timestamp`, or the line's own `timestamp` when the payload has
-/// none. `None` when there is no id or no usable start.
 fn session_meta(line: &Value) -> Option<(String, OffsetDateTime)> {
     let payload = line.get("payload")?;
     let id = payload.get("id")?.as_str().filter(|id| !id.is_empty())?;
@@ -103,9 +73,6 @@ fn session_meta(line: &Value) -> Option<(String, OffsetDateTime)> {
     Some((id.to_owned(), started))
 }
 
-/// Adds the turns for one `response_item` payload, if it makes any.
-/// `call_names` maps each `function_call` id seen so far to its function's
-/// name.
 fn add_item(
     turns: &mut Vec<RawTurn>,
     call_names: &mut HashMap<String, String>,
@@ -165,7 +132,6 @@ fn add_item(
     }
 }
 
-/// A string as written; any other value as compact JSON.
 fn as_written(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
@@ -192,13 +158,11 @@ mod tests {
             .unwrap()
     }
 
-    /// Line `n` (from 1) of `fixtures/redaction/leaks.txt`.
     fn leak(n: usize) -> String {
         let leaks = fs::read_to_string(format!("{FIXTURES}/redaction/leaks.txt")).unwrap();
         leaks.lines().nth(n - 1).unwrap().to_owned()
     }
 
-    /// Writes `lines` as a rollout at `<dir>/rollout-<name>.jsonl`.
     fn write(dir: &Path, name: &str, lines: &[Value]) -> PathBuf {
         let path = dir.join(format!("rollout-{name}.jsonl"));
         let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
@@ -225,11 +189,8 @@ mod tests {
         let parsed = fixture();
         assert_eq!(parsed.id, "codex-01900000-c0de-7000-8000-000000000001");
         assert_eq!(parsed.tool, Tool::Codex);
-        // payload.timestamp, not the session_meta line's own timestamp.
         assert_eq!(parsed.started, datetime!(2026-11-01 11:00:00 UTC));
 
-        // Role, tool name, timestamp (the line's), the start of the text,
-        // and the leaks.txt lines the text must hold.
         let expected = [
             (
                 Role::User,
@@ -283,13 +244,11 @@ mod tests {
             }
         }
 
-        // Two messages (one per role), one call and one output.
         let count = |role| parsed.turns.iter().filter(|turn| turn.role == role).count();
         assert_eq!(count(Role::User), 1);
         assert_eq!(count(Role::Assistant), 1);
         assert_eq!(count(Role::Tool), 2);
 
-        // The call's text is its name and its arguments, as written.
         assert_eq!(
             parsed.turns[1].text,
             format!(
@@ -298,8 +257,6 @@ mod tests {
             )
         );
 
-        // Nothing from the developer message, the reasoning item or the
-        // event_msg reaches a turn.
         for turn in &parsed.turns {
             for never in [
                 "Synthetic developer instructions",
@@ -339,11 +296,7 @@ mod tests {
                     json!({"type": "reasoning",
                                 "summary": [{"type": "summary_text", "text": "never"}]}),
                 ),
-                item(
-                    AT,
-                    // Without a name, a custom tool call is skipped.
-                    json!({"type": "custom_tool_call", "input": "never"}),
-                ),
+                item(AT, json!({"type": "custom_tool_call", "input": "never"})),
                 item(
                     AT,
                     json!({"type": "message", "role": "user", "content": [
@@ -481,7 +434,6 @@ mod tests {
                     AT,
                     json!({"type": "custom_tool_call_output", "call_id": "k1", "output": "Done"}),
                 ),
-                // No output, or no name: skipped.
                 item(
                     AT,
                     json!({"type": "custom_tool_call_output", "call_id": "k1"}),
@@ -584,7 +536,6 @@ mod tests {
         assert_eq!(
             turns,
             [
-                // As written: the string's own spacing is kept.
                 (
                     0,
                     Role::Tool,

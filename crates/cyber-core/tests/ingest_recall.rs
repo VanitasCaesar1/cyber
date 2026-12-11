@@ -1,8 +1,3 @@
-//! Ingests the synthetic transcripts in `fixtures/` and searches them:
-//! three sessions, every turn indexed, no
-//! leak from `fixtures/redaction/leaks.txt` in the index or in a derived
-//! record, and a second ingest that skips every file.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -17,7 +12,6 @@ const CLAUDE: &str = "stub-1";
 const SUBAGENT: &str = "stub-1-agent-a1";
 const CODEX: &str = "codex-01900000-c0de-7000-8000-000000000001";
 
-/// The redaction kinds, in the order they are applied.
 const KINDS: [&str; 10] = [
     "pem", "aws", "github", "provider", "jwt", "auth", "kv", "email", "aadhaar", "phone",
 ];
@@ -27,9 +21,6 @@ fn leaks() -> Vec<String> {
     text.lines().map(str::to_owned).collect()
 }
 
-/// Copies the fixtures' Claude Code and Codex transcripts under `to`,
-/// moving their working directory (`/work/example`) to `cwd`, so that their
-/// sessions ran in that workspace and get records there.
 fn fixtures_in(to: &Path, cwd: &Path) {
     fn copy(from: &Path, to: &Path, cwd: &str) {
         fs::create_dir_all(to).unwrap();
@@ -50,16 +41,12 @@ fn fixtures_in(to: &Path, cwd: &Path) {
     }
 }
 
-/// A configuration whose only transcript roots are a copy of `fixtures/`
-/// in the home, run in the workspace, with the cyber home and the
-/// workspace in temporary directories.
 fn setup(home: &Path, workspace: &Path) -> (Config, Workspace) {
     let copies = home.join("transcripts");
     fixtures_in(&copies, workspace);
     let config = Config {
         home: home.to_path_buf(),
         workspace: Some(workspace.to_path_buf()),
-        // Not `fixtures/eval`, whose transcripts belong to the eval set.
         transcript_roots: vec![
             copies.join("claude-code").display().to_string(),
             copies.join("codex").display().to_string(),
@@ -100,9 +87,6 @@ fn record(ws: &Workspace, id: &str) -> Session {
     Session::load(&path).unwrap()
 }
 
-/// Runs this file's tests one at a time. One of them sets `CYBER_HOME`, and
-/// ingest reads the environment from C (`localtime_r` reads `TZ`) without
-/// Rust's lock, so no other test may be ingesting while it does.
 fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -111,8 +95,6 @@ fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
 #[test]
 fn ingest_indexes_the_fixtures_and_recall_finds_them_without_leaks() {
     let _one = one_at_a_time();
-    // Integration tests keep CYBER_HOME in a temporary directory; ingest
-    // itself uses the configuration's home.
     let home = tempfile::tempdir().unwrap();
     std::env::set_var("CYBER_HOME", home.path());
     let workspace = tempfile::tempdir().unwrap();
@@ -133,12 +115,8 @@ fn ingest_indexes_the_fixtures_and_recall_finds_them_without_leaks() {
         "indexed 3 files, skipped 0, derived 3 sessions"
     );
 
-    // Three sessions, two Claude Code (one a nested sub-agent) and one
-    // Codex, and 22 turns: 13 + 5 + 4.
     let index = Index::open(&config.home, false).unwrap();
 
-    // Redaction rows: one per replaced match, with its role, and no part of
-    // any value.
     let mut rows = Vec::new();
     for id in index.turn_counts().unwrap().into_keys() {
         rows.extend(index.redactions(&id).unwrap());
@@ -178,7 +156,6 @@ fn ingest_indexes_the_fixtures_and_recall_finds_them_without_leaks() {
         ]
     );
 
-    // A phrase from the transcripts hits; a leaked value does not.
     let hits = index.recall("retry backoff", 20, false).unwrap();
     assert!(hits.iter().any(|hit| hit.session == CODEX), "{hits:?}");
     assert!(index
@@ -186,8 +163,6 @@ fn ingest_indexes_the_fixtures_and_recall_finds_them_without_leaks() {
         .unwrap()
         .is_empty());
 
-    // No leaks.txt line is found by recall or present in any indexed text,
-    // and every kind of redaction marker is.
     let texts: Vec<String> = db
         .prepare("SELECT text FROM turns")
         .unwrap()
@@ -208,8 +183,6 @@ fn ingest_indexes_the_fixtures_and_recall_finds_them_without_leaks() {
         );
     }
 
-    // The derived records: the Codex handoff is its last assistant turn,
-    // redacted like the index (it carries leak lines 11 and 12).
     for id in [CLAUDE, SUBAGENT] {
         let session = record(&ws, id);
         assert!(session.derived && session.handoff.is_none(), "{id}");
@@ -226,7 +199,6 @@ fn ingest_indexes_the_fixtures_and_recall_finds_them_without_leaks() {
     let state = IngestState::load(&config.home.join("ingest-state.json")).unwrap();
     assert_eq!((state.files_seen, state.files_indexed), (3, 3));
 
-    // Nothing changed, so a second ingest skips every file.
     let second = ingest(&config, Some(&ws), false).unwrap();
     assert_eq!(
         second,
@@ -239,10 +211,6 @@ fn ingest_indexes_the_fixtures_and_recall_finds_them_without_leaks() {
     );
 }
 
-/// A CLI that saved cyber's own model call where cyber reads transcripts:
-/// a session whose working directory is a run folder is never indexed,
-/// whatever adapter read it (`docs/designs/runners.md`, Leaving no
-/// transcript).
 #[test]
 fn sessions_that_ran_in_a_model_run_folder_are_not_indexed() {
     let _one = one_at_a_time();

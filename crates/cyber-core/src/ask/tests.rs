@@ -1,5 +1,3 @@
-//! Tests of `cyber ask`. Every transcript and note here is synthetic.
-
 use super::*;
 use crate::adapters::Role;
 use crate::index::{SessionSource, Turn};
@@ -91,7 +89,6 @@ fn env() -> Env {
             "set up the database screenshots folder",
         )],
     );
-    // A sub-agent's hit counts for its parent.
     let p3 = dir.join("s1").join("subagents").join("agent-a.jsonl");
     put(
         &mut index,

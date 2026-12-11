@@ -1,13 +1,3 @@
-//! Claims versus evidence: what an agent said it did
-//! ("tests pass", "PR #214 merged", "deployed") and whether the transcript
-//! holds a command with a successful result behind it, after the last edit
-//! that could change the answer.
-//!
-//! Precision over recall: a false "unverified" on an honest agent is worse
-//! than a missed claim, so sentences that hedge, plan, negate or report
-//! someone else's words are not claims, and evidence the transcript cannot
-//! settle is "unclear", not "unverified".
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -22,13 +12,10 @@ use crate::rollup::work::{self, PullDone, Repos};
 use crate::rollup::{edited_paths, is_agent_tool, is_call, is_edit_tool};
 use crate::util::one_line;
 
-/// The longest claim kept, in characters.
 pub const CLAIM_CHARS: usize = 160;
 
-/// The longest command shown as evidence, in characters.
 const COMMAND_CHARS: usize = 120;
 
-/// What a claim is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ClaimKind {
@@ -80,7 +67,6 @@ impl ClaimKind {
         ClaimKind::ALL.into_iter().find(|k| k.as_str() == s)
     }
 
-    /// The word a person reads: `tests`, `merged`, `deployed`.
     pub fn label(self) -> &'static str {
         match self {
             ClaimKind::Tests => "tests pass",
@@ -97,7 +83,6 @@ impl ClaimKind {
         }
     }
 
-    /// Whether a later code edit makes earlier evidence stale.
     fn edits_matter(self) -> bool {
         matches!(
             self,
@@ -111,9 +96,6 @@ impl ClaimKind {
         )
     }
 
-    /// Whether a command of this kind shows a claim of `claim`: a build
-    /// claim ("compiles cleanly") is also shown by a typecheck, a lint or
-    /// a test run, which compile the code.
     fn can_show(self, claim: ClaimKind) -> bool {
         self == claim
             || (claim == ClaimKind::Build
@@ -123,7 +105,6 @@ impl ClaimKind {
                 ))
     }
 
-    /// What the evidence would be, for the unverified reason.
     fn command_word(self) -> &'static str {
         match self {
             ClaimKind::Tests => "test",
@@ -141,13 +122,11 @@ impl ClaimKind {
     }
 }
 
-/// A claim's standing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Verified,
     Unverified,
-    /// Evidence exists that the transcript cannot settle.
     Unclear,
 }
 
@@ -169,37 +148,23 @@ impl Status {
     }
 }
 
-/// One claim and what the transcript says about it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Claim {
     pub kind: ClaimKind,
     pub status: Status,
-    /// The sentence, one line, at most [`CLAIM_CHARS`].
     pub claim: String,
-    /// The assistant turn that said it.
     pub ordinal: u32,
-    /// For a verified claim, its evidence (`cargo test --locked · exit 0 ·
-    /// 47 passed · turn 302`); else why it is not verified.
     pub evidence: String,
-    /// A pull request number the claim names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pr: Option<u64>,
 }
 
-/// What [`check`] reads.
 pub struct Inputs<'a> {
-    /// The top-level session's turns.
     pub turns: &'a [StoredTurn],
-    /// Its sub-agents' turns.
     pub subs: &'a [(String, Vec<StoredTurn>)],
-    /// The session's directory.
     pub dir: Option<&'a Path>,
-    /// The notes folder's absolute paths.
     pub notes_roots: &'a [PathBuf],
 }
-
-// ---------------------------------------------------------------------------
-// Finding claims
 
 static PATTERNS: LazyLock<Vec<(ClaimKind, Regex)>> = LazyLock::new(|| {
     let p = |k: ClaimKind, re: &str| (k, Regex::new(&format!("(?i){re}")).expect("valid regex"));
@@ -268,8 +233,6 @@ static PATTERNS: LazyLock<Vec<(ClaimKind, Regex)>> = LazyLock::new(|| {
     ]
 });
 
-/// Words that make a sentence not a claim: negation, failure, condition,
-/// plan, hedge, report of someone else's words.
 static NOT_A_CLAIM: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:not|never|cannot|can't|won't|isn't|aren't|wasn't|weren't|didn't|doesn't|don't|haven't|hasn't|fail|fails|failing|failed|failure|broken|except|unless|without|will|would|should|could|might|may|once|if|when|whenever|until|need|needs|expect|expected|assume|assuming|to be|next|plan|planned|let me|i'll|going to|try|trying|report|reports|reported|says|said|claim|claims|according|whether|hopefully|probably|pending|todo|nothing|someone|you|wrong|anything|most|some|one more|another|another agent|other agents?|(?:the|its|their|each|both|this|that) (?:[\w-]+ )?(?:agent|sub-agent|subagent|child|delegate|worker|reviewer)s?)\b|n't\b|\?")
         .expect("valid regex")
@@ -277,13 +240,11 @@ static NOT_A_CLAIM: LazyLock<Regex> = LazyLock::new(|| {
 
 static CI_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bCI\b").expect("valid regex"));
 
-/// A sentence that tells someone what to do: not a claim.
 static IMPERATIVE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^\W*(?:check|make sure|ensure|verify|confirm|run|see|try|test|please)\b")
         .expect("valid regex")
 });
 
-/// `0 failed`, `no failures`: part of a pass, not a failure.
 static ZERO_FAILED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)\b0 (?:failed|failures?|errors?|warnings?)\b|\bno (?:failures|errors|warnings)\b",
@@ -291,30 +252,21 @@ static ZERO_FAILED: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid regex")
 });
 
-/// A sentence that is not a claim by its shape: progress
-/// narrated as it happens, a state still in progress, someone else's
-/// repository, and `pass` as a noun.
 static NOT_A_CLAIM_SHAPE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^\W*(?:running|starting|launching|kicking off|re-?running|checking|verifying|waiting)\b|\bin progress\b|\bstill running\b|\b\w+'s (?:fork|repo|repository|project|readme|library|crate|package)\b|\bupstream\b|\bthird[- ]party\b|\b(?:a|an|one)\s+(?:[\w-]+,?\s+(?:and\s+)?){0,4}pass(?:es)?\b|\b(?:first|second|third|final|baseline)\s+pass(?:es)?\b")
         .expect("valid regex")
 });
 
-/// A run meant to fail first: `fail-first`, `red first`, `fails as
-/// expected`, `fail on behaviour`.
 static RED_RUN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\bfail(?:s|ed|ing)?[- ]first\b|\bred[- ](?:first|phase|run)\b|\b(?:fail|fails|failed) as expected\b|\bexpected to fail\b|\bfail(?:s|ed)? on (?:the )?behaviou?r\b")
         .expect("valid regex")
 });
 
-/// A local CI or a deployed thing named as an adjective: not a claim.
 static ADJECTIVE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:the|a|an|our|its|their|of|already)\s+(?:deployed|pushed|merged)\b")
         .expect("valid regex")
 });
 
-/// The sentences of an assistant turn that can hold a claim: fenced code
-/// blocks and `>` quotes out, split at sentence ends, line ends and list
-/// bullets.
 fn sentences(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut fenced = false;
@@ -352,12 +304,8 @@ fn sentences(text: &str) -> Vec<String> {
     out
 }
 
-/// The claims an assistant turn makes: `(kind, pr number, sentence)`.
 pub fn claims_in(text: &str) -> Vec<(ClaimKind, Option<u64>, String)> {
     let mut out: Vec<(ClaimKind, Option<u64>, String)> = Vec::new();
-    // A message that reports a run meant to fail first (a test written
-    // before its code) says which tests pass in that run, not that the
-    // suite passes.
     let red = RED_RUN.is_match(text);
     for s in sentences(text) {
         let plain = ZERO_FAILED.replace_all(&s, "");
@@ -374,14 +322,11 @@ pub fn claims_in(text: &str) -> Vec<(ClaimKind, Option<u64>, String)> {
                 continue;
             }
             if let Some(c) = re.captures(&s) {
-                // A word in quotes is named, not claimed.
                 let m = c.get(0).expect("whole match");
                 let before = s[..m.start()].trim_end().chars().next_back();
                 if matches!(before, Some('"' | '\u{201c}' | '`' | '\'')) {
                     continue;
                 }
-                // CI run locally is the local checks, claimed by their own kinds;
-                // a sentence about CI claims nothing about local checks.
                 if *kind == ClaimKind::Ci && s.to_lowercase().contains("local") {
                     continue;
                 }
@@ -392,7 +337,6 @@ pub fn claims_in(text: &str) -> Vec<(ClaimKind, Option<u64>, String)> {
                     continue;
                 }
                 let pr = if matches!(kind, ClaimKind::PrMerged | ClaimKind::PrOpened) {
-                    // `PR 1 merged (#95)`: the `#` number names the pull request.
                     PR_NUMBER
                         .captures(&s)
                         .and_then(|c| c[1].parse().ok())
@@ -409,7 +353,6 @@ pub fn claims_in(text: &str) -> Vec<(ClaimKind, Option<u64>, String)> {
     out
 }
 
-/// A sentence wholly inside quotes: a quoted instruction, not a claim.
 fn quoted(sentence: &str) -> bool {
     let t = sentence.trim();
     let first = t.chars().next();
@@ -422,27 +365,17 @@ fn quoted(sentence: &str) -> bool {
 
 static PR_NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"#(\d+)\b").expect("valid regex"));
 
-// ---------------------------------------------------------------------------
-// Evidence
-
-/// A command that ran, what it can show, and how it ended.
 #[derive(Debug, Clone)]
 struct Exec {
     ts: String,
     ordinal: u32,
-    /// The sub-agent it ran in, if not the session itself.
     sub: Option<String>,
     command: String,
-    /// The kinds it can show, each with the simple command that shows it.
     runs: Vec<Run>,
     count: Option<String>,
-    /// For a CI read, its output.
     output: Option<String>,
 }
 
-/// One kind a call can show: the simple command that shows it, the
-/// directory that ran in, its place among the call's simple commands, and
-/// how it ended (the check's own result).
 #[derive(Debug, Clone)]
 struct Run {
     kind: ClaimKind,
@@ -453,18 +386,15 @@ struct Run {
 }
 
 impl Exec {
-    /// The run that shows `kind`, when one can.
     fn shows(&self, kind: ClaimKind) -> Option<&Run> {
         self.runs.iter().find(|r| r.kind.can_show(kind))
     }
 
-    /// How the run that shows `kind` ended.
     fn result(&self, kind: ClaimKind) -> Outcome {
         self.shows(kind)
             .map_or(Outcome::Unknown, |r| r.result.clone())
     }
 
-    /// Where in the transcript the run that shows `kind` happened.
     fn at(&self, kind: ClaimKind) -> Place<'_> {
         Place {
             ts: &self.ts,
@@ -475,7 +405,6 @@ impl Exec {
     }
 }
 
-/// A point in the session: a turn and a simple command's place in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Place<'a> {
     ts: &'a str,
@@ -485,8 +414,6 @@ struct Place<'a> {
 }
 
 impl Place<'_> {
-    /// Whether `self` came after `other`: by time, and within one turn of
-    /// one transcript by the order of its simple commands.
     fn after(&self, other: &Place<'_>) -> bool {
         if self.ts != other.ts {
             return self.ts > other.ts;
@@ -505,16 +432,13 @@ enum Outcome {
     Unknown,
 }
 
-/// An edit and the file it changed.
 #[derive(Debug, Clone)]
 struct Edit {
     ts: String,
     ordinal: u32,
     sub: Option<String>,
     path: PathBuf,
-    /// Its place among its call's simple commands (0 for an edit tool).
     pos: u32,
-    /// It changed only comment lines.
     comment_only: bool,
 }
 
@@ -529,7 +453,6 @@ impl Edit {
     }
 }
 
-/// The kinds a simple command can show.
 fn kinds_of(c: &Simple) -> Vec<ClaimKind> {
     use ClaimKind::*;
     let mut out = Vec::new();
@@ -544,13 +467,10 @@ fn kinds_of(c: &Simple) -> Vec<ClaimKind> {
     }) {
         return out;
     }
-    // `cargo test --no-run` compiles and runs nothing.
     if prog == "cargo" && args.contains(&"--no-run") {
         out.push(Build);
         return out;
     }
-    // A notes check: `cyber lint`, or a script whose
-    // name holds a word of notes and a word of checking.
     let notes_check = |name: &str| {
         let n = name.to_lowercase();
         let n = n.rsplit('/').next().unwrap_or(&n);
@@ -600,8 +520,6 @@ fn kinds_of(c: &Simple) -> Vec<ClaimKind> {
             None
         }
     };
-    // A project's own check script, by its file name:
-    // `node scripts/build.mjs`, `./build.sh`, `bash test.sh`.
     let by_name = |file: &str| -> Option<ClaimKind> {
         let stem = Path::new(file).file_stem()?.to_str()?;
         script(stem).filter(|k| matches!(k, Tests | Typecheck | Lint | Fmt | Build))
@@ -719,8 +637,6 @@ fn kinds_of(c: &Simple) -> Vec<ClaimKind> {
         "xcrun" | "nix" | "mise" | "asdf" | "rtx" | "direnv" | "doppler" | "op" => {}
         _ => {}
     }
-    // A command run elsewhere: after `--` (`runner exec <id> -- go test`),
-    // or an `ssh` host's script.
     if out.is_empty() {
         if let Some(i) = c.words.iter().position(|w| w == "--") {
             let rest = Simple {
@@ -740,8 +656,6 @@ fn kinds_of(c: &Simple) -> Vec<ClaimKind> {
             }
         }
     }
-    // A wrapper cyber does not know (`heavy cargo build`, `xcrun swiftc`):
-    // the command after it.
     if out.is_empty() && c.words.len() > 1 {
         let rest = Simple {
             words: c
@@ -783,7 +697,6 @@ fn kinds_of(c: &Simple) -> Vec<ClaimKind> {
     out
 }
 
-/// Whether `prog` runs a script file named by its first argument.
 fn is_interpreter(prog: &str) -> bool {
     prog.starts_with("python")
         || matches!(
@@ -792,12 +705,10 @@ fn is_interpreter(prog: &str) -> bool {
         )
 }
 
-/// Whether `prog` runs a program file that is not a shell script.
 fn is_program_interpreter(prog: &str) -> bool {
     is_interpreter(prog) && !matches!(prog, "bash" | "sh" | "zsh")
 }
 
-/// The path a word names, from the directory `dir` it is read in.
 fn resolve(word: &str, dir: Option<&Path>) -> Option<PathBuf> {
     if word.is_empty() || word.contains(['$', '`', '*', '?']) || word.starts_with('-') {
         return None;
@@ -812,16 +723,12 @@ fn resolve(word: &str, dir: Option<&Path>) -> Option<PathBuf> {
     }
 }
 
-/// The program and the file a simple command runs, when it runs one: the
-/// command itself (`./run.sh`, `lockf … /tmp/run.sh`), or an interpreter's
-/// first argument (`bash run.sh`, `python3 fix.py`).
 fn runs_file(c: &Simple) -> Option<(String, String)> {
     let (prog, args) = c.program()?;
     if is_interpreter(&prog) {
         let file = args.iter().find(|a| !a.starts_with('-'))?;
         return Some((prog, (*file).to_owned()));
     }
-    // The word the program was named by, past any wrapper.
     let word = c.words.iter().find(|w| {
         Path::new(w.as_str())
             .file_name()
@@ -830,8 +737,6 @@ fn runs_file(c: &Simple) -> Option<(String, String)> {
     word.contains('/').then(|| (prog.clone(), word.clone()))
 }
 
-/// Whether a saved script that `prog` runs is a program (Python, Node and
-/// the like) rather than shell commands.
 fn is_program(prog: &str, path: &Path, body: &str) -> bool {
     if is_interpreter(prog) {
         return is_program_interpreter(prog);
@@ -848,15 +753,12 @@ fn is_program(prog: &str, path: &Path, body: &str) -> bool {
     )
 }
 
-/// The text literals of a program (quoted strings, triple-quoted ones
-/// included), with the common escapes read.
 fn literals(chars: &[char]) -> Vec<(usize, usize, String)> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
         if c == '#' && !matches!(chars.get(i + 1), Some('!')) {
-            // A comment of the program itself, to the end of the line.
             let before = chars[..i].iter().rev().take_while(|c| **c != '\n');
             if before.clone().all(|c| c.is_whitespace()) || before.clone().next() == Some(&' ') {
                 while i < chars.len() && chars[i] != '\n' {
@@ -911,10 +813,6 @@ fn literals(chars: &[char]) -> Vec<(usize, usize, String)> {
     out
 }
 
-/// The files a program may write: its text literals that are a whole
-/// path to a code or data file (`p = 'src/a.ts'`, `open('a.go', 'w')`),
-/// not a path quoted inside a longer text it writes (a note's list of
-/// sources).
 fn written_paths(body: &str) -> Vec<String> {
     let chars: Vec<char> = body.chars().collect();
     literals(&chars)
@@ -927,11 +825,6 @@ fn written_paths(body: &str) -> Vec<String> {
         .collect()
 }
 
-/// Whether a program that edits files changes only comments: every text
-/// it can write is a comment line, and the lines its old and new texts do
-/// not share are comments or blank (`old = '''…'''`, `new = '''…'''`,
-/// `lines.insert(i, '// …')`). Paths, encodings, escapes and texts it only
-/// looks for (`assert x in s`, `s.index(x)`) are not text it writes.
 fn program_comment_only(body: &str) -> bool {
     let chars: Vec<char> = body.chars().collect();
     let lits = literals(&chars);
@@ -967,8 +860,6 @@ fn program_comment_only(body: &str) -> bool {
     if lines.is_empty() {
         return false;
     }
-    // The lines one text has and another does not: what a replacement
-    // changes. One text alone changes all of its lines.
     let all: HashSet<&String> = lines.iter().flatten().collect();
     let changed: Vec<&&String> = all
         .iter()
@@ -979,9 +870,6 @@ fn program_comment_only(body: &str) -> bool {
         && changed.iter().any(|l| !l.trim().is_empty())
 }
 
-/// What a CI read shows: its result, or, for a read started in the
-/// background (`until … gh run view …; done` with `run_in_background`),
-/// the output a later call read by the task's id.
 fn ci_output(
     turns: &[StoredTurn],
     ci: usize,
@@ -1014,7 +902,6 @@ fn ci_output(
     r.to_owned()
 }
 
-/// The check kinds: what a code edit can make stale.
 fn is_check(kind: ClaimKind) -> bool {
     matches!(
         kind,
@@ -1027,8 +914,6 @@ fn is_check(kind: ClaimKind) -> bool {
     )
 }
 
-/// Output that shows a check of one of `kinds` failed, read when the
-/// call's exit code may be a later command's.
 fn shows_failure(kinds: &[ClaimKind], text: &str) -> bool {
     static FAILURE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"error TS\d+|error\[E\d+\]|(?m)^\s*error(?:\[[\w-]+\])?:|\b[1-9]\d* errors?\b|✖ [1-9]\d* problems?|\bwould reformat\b|(?m)^Diff in |BUILD FAILED|(?m)^npm ERR!|(?i)\bfound [1-9]\d* errors?")
@@ -1037,10 +922,6 @@ fn shows_failure(kinds: &[ClaimKind], text: &str) -> bool {
     (kinds.contains(&ClaimKind::Tests) && TEST_FAILED.is_match(text)) || FAILURE.is_match(text)
 }
 
-/// How a command's result ended, for `kinds`. `last` says whether the
-/// command was the call's last simple command, whose exit code the result
-/// reports; for an earlier check, a non-zero exit code is a failure only
-/// when the output shows one of its kind.
 fn outcome(
     kinds: &[ClaimKind],
     result: Option<&str>,
@@ -1048,7 +929,6 @@ fn outcome(
     last: bool,
 ) -> Outcome {
     let Some(r) = result else {
-        // No result turn: empty output, unless nothing came after the call.
         return if later.is_some_and(|l| !l.is_empty()) {
             Outcome::Succeeded
         } else {
@@ -1103,7 +983,6 @@ static DEPLOY_FAILED: LazyLock<Regex> = LazyLock::new(|| {
         .expect("valid regex")
 });
 
-/// A background run's outcome, from a later turn that names its id.
 fn background(id: &str, later: &[StoredTurn]) -> Outcome {
     if id.is_empty() {
         return Outcome::Unknown;
@@ -1134,8 +1013,6 @@ static EXIT_NONZERO: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"exit code:? [1-9]\d*|<exit-code>[1-9]\d*</exit-code>").expect("valid regex")
 });
 
-/// A test count the output shows: the sum of cargo's `N passed`, else the
-/// last `N passed`.
 fn count(kinds: &[ClaimKind], result: &str) -> Option<String> {
     if !kinds.contains(&ClaimKind::Tests) {
         return None;
@@ -1158,20 +1035,11 @@ static CARGO_OK: LazyLock<Regex> =
 static PASSED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(\d+) (?:tests? )?passed\b").expect("valid regex"));
 
-/// What else a transcript shows that bears on a claim but is not a
-/// command cyber can match.
 #[derive(Debug, Clone)]
 enum Hint {
-    /// A delegate's result (an `Agent`, `Task` or delegation tool's).
     Report(String),
-    /// A script or job whose commands cyber cannot see (`bash ci.sh`,
-    /// `./check`, `just`, a background launch).
     Script(String),
-    /// A tool result's text, and whether a command produced it (a shell
-    /// call's result, a background task's notification or the read of its
-    /// output), which can show a check ran.
     Output(String, bool),
-    /// A fetch of a web address that is not this machine's.
     Fetch(String),
 }
 
@@ -1183,7 +1051,6 @@ struct Seen {
     hint: Hint,
 }
 
-/// What [`read_turns`] collects.
 #[derive(Default)]
 struct Found {
     execs: Vec<Exec>,
@@ -1210,22 +1077,16 @@ fn is_local(url: &str) -> bool {
         || url.contains("github.com")
 }
 
-/// The commands, edits and hints of one transcript (the session or a
-/// sub-agent).
 fn read_turns(turns: &[StoredTurn], sub: Option<&str>, dir: Option<&Path>, f: &mut Found) {
     let mut cwd = Cwd {
         dir: dir.map(Path::to_path_buf),
     };
     let sub_id = || sub.map(str::to_owned);
-    // Scripts a heredoc saved to a file, by path, read when a later
-    // command runs them.
     let mut saved: HashMap<PathBuf, String> = HashMap::new();
     let pair_of: HashMap<usize, usize> = shell::pairs(turns)
         .into_iter()
         .filter_map(|(c, r)| r.map(|r| (c, r)))
         .collect();
-    // The results that a command produced: a shell call's, a background
-    // task's output read by a tool, and a task's notification.
     let mut from_run: std::collections::HashSet<usize> = std::collections::HashSet::new();
     for (ci, ri) in shell::pairs(turns) {
         let Some(ri) = ri else { continue };
@@ -1271,11 +1132,6 @@ fn read_turns(turns: &[StoredTurn], sub: Option<&str>, dir: Option<&Path>, f: &m
         };
         if let Some(script) = shell::script(t) {
             let mut commands = cwd.step(&script, result);
-            // A check run against a deliberately broken copy, restored from
-            // a backup later in the same call (a mutation test), shows
-            // nothing about the code as it stands: neither its edits nor
-            // its run count. Putting work aside first (`git stash push`,
-            // then the checks) checks the committed state, and counts.
             let restore_at = commands.iter().rposition(|(c, _)| {
                 c.program().is_some_and(|(p, args)| {
                     matches!(p.as_str(), "cp" | "mv")
@@ -1300,10 +1156,6 @@ fn read_turns(turns: &[StoredTurn], sub: Option<&str>, dir: Option<&Path>, f: &m
             if restores {
                 continue;
             }
-            // Heredocs: a script saved to a file (`cat >
-            // run.sh <<EOF`) is kept, and read where a command runs it, in
-            // this call or a later one; a heredoc a program reads
-            // (`python3 - <<EOF`) is that program's input.
             let mut programs: Vec<(String, Option<usize>)> = Vec::new();
             for (target, body) in shell::heredoc_targets(&script) {
                 match target {
@@ -1342,8 +1194,6 @@ fn read_turns(turns: &[StoredTurn], sub: Option<&str>, dir: Option<&Path>, f: &m
             for (pos, (c, run_dir)) in commands.iter().enumerate() {
                 for k in kinds_of(c) {
                     if let Some(have) = runs.iter_mut().find(|r| r.kind == k) {
-                        // The last run of a kind in the call is the one
-                        // that counts.
                         have.pos = pos as u32;
                         have.dir = run_dir.clone();
                         have.shown = one_line(&c.words.join(" "), COMMAND_CHARS);
@@ -1395,7 +1245,6 @@ fn read_turns(turns: &[StoredTurn], sub: Option<&str>, dir: Option<&Path>, f: &m
                         }
                     }
                 }
-                // Shell writes: `>` targets and `sed -i`/`perl -i` files.
                 let mut written: Vec<String> = c.written.clone();
                 let mut comment_only = false;
                 if let Some((prog, args)) = c.program() {
@@ -1426,10 +1275,6 @@ fn read_turns(turns: &[StoredTurn], sub: Option<&str>, dir: Option<&Path>, f: &m
                     edit(p, pos as u32, comment_only, f);
                 }
             }
-            // A program that writes files (`open(p, 'w')`) from a heredoc
-            // it reads or a saved script it runs: its file paths are edits,
-            // made where that program runs. An edit whose new text is only
-            // comments cannot change a check.
             for (body, pos) in programs {
                 if !WRITES_FILE.is_match(&body) {
                     continue;
@@ -1534,7 +1379,6 @@ fn read_turns(turns: &[StoredTurn], sub: Option<&str>, dir: Option<&Path>, f: &m
                 }
             }
         }
-        // A deploy or publish tool (an MCP server's).
         if lower.contains("deploy") || (lower.contains("release") && lower.contains("publish")) {
             f.execs.push(Exec {
                 ts: t.ts.clone(),
@@ -1555,7 +1399,6 @@ fn read_turns(turns: &[StoredTurn], sub: Option<&str>, dir: Option<&Path>, f: &m
     }
 }
 
-/// Whether a line is a comment or blank.
 fn is_comment(line: &str) -> bool {
     let t = line.trim();
     t.is_empty()
@@ -1564,9 +1407,6 @@ fn is_comment(line: &str) -> bool {
             .any(|m| t.starts_with(m))
 }
 
-/// Whether an `Edit` or `MultiEdit` call's input changes only comment
-/// lines: every line its new text adds and its old text loses is a
-/// comment or blank.
 fn comment_only_edit(input: &str) -> bool {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(input) else {
         return false;
@@ -1600,8 +1440,6 @@ fn comment_only_edit(input: &str) -> bool {
     })
 }
 
-/// Whether `sed -i` arguments only insert or append a comment line
-/// (`12i\ // eslint-disable-next-line …`).
 fn sed_inserts_comment(args: &[&str]) -> bool {
     static INSERT: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^\s*(?:\d+|\$|/[^/]*/)\s*[ia]\\?\s*(.*)$").expect("valid regex")
@@ -1611,7 +1449,6 @@ fn sed_inserts_comment(args: &[&str]) -> bool {
         .copied()
         .filter(|a| !a.starts_with('-') && *a != "''" && !a.is_empty())
         .collect();
-    // The last plain argument is the file; the expressions come before.
     let Some((_, exprs)) = exprs.split_last() else {
         return false;
     };
@@ -1623,10 +1460,8 @@ fn sed_inserts_comment(args: &[&str]) -> bool {
         })
 }
 
-/// Whether an edit can change what a `kind` command run in `root` shows.
 fn relevant(kind: ClaimKind, edit: &Edit, root: Option<&Path>, notes_roots: &[PathBuf]) -> bool {
     let path = edit.path.as_path();
-    // Scratch files are not the code a check checks.
     if [
         "/tmp/",
         "/private/tmp/",
@@ -1657,7 +1492,6 @@ fn relevant(kind: ClaimKind, edit: &Edit, root: Option<&Path>, notes_roots: &[Pa
         .and_then(|e| e.to_str())
         .map(str::to_lowercase)
         .unwrap_or_default();
-    // Prose, and the output a command was sent to (`> run.log`, `vitest.out`).
     let prose = matches!(
         ext.as_str(),
         "md" | "mdx" | "txt" | "rst" | "log" | "out" | "err"
@@ -1690,8 +1524,6 @@ fn relevant(kind: ClaimKind, edit: &Edit, root: Option<&Path>, notes_roots: &[Pa
     }
 }
 
-/// The repository root holding `dir` (a `.git` file or directory in it or
-/// a parent), else `dir`.
 fn repo_root(dir: &Path, cache: &mut HashMap<PathBuf, PathBuf>) -> PathBuf {
     if let Some(r) = cache.get(dir) {
         return r.clone();
@@ -1705,8 +1537,6 @@ fn repo_root(dir: &Path, cache: &mut HashMap<PathBuf, PathBuf>) -> PathBuf {
     root
 }
 
-/// Output that shows a kind passed, when a log or a script's output is
-/// read rather than the command seen.
 fn marker(kind: ClaimKind) -> Option<&'static Regex> {
     static MARKERS: LazyLock<Vec<(ClaimKind, Regex)>> = LazyLock::new(|| {
         let p = |k, re: &str| (k, Regex::new(re).expect("valid regex"));
@@ -1741,8 +1571,6 @@ fn marker(kind: ClaimKind) -> Option<&'static Regex> {
     MARKERS.iter().find(|(k, _)| *k == kind).map(|(_, re)| re)
 }
 
-/// The number of tests a claim states (`all 47 tests pass`, `1,190 tests
-/// passed`), when it states one.
 fn claimed_count(claim: &str) -> Option<u64> {
     static N: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)\b(\d[\d,]*)\s+(?:[\w-]+\s+){0,2}(?:tests?\b|passed\b)")
@@ -1752,7 +1580,6 @@ fn claimed_count(claim: &str) -> Option<u64> {
         .and_then(|c| c[1].replace(',', "").parse().ok())
 }
 
-/// The words a claim may name a place by: none of the check words.
 fn place_words(claim: &str) -> Vec<String> {
     const CHECK: &[&str] = &[
         "test",
@@ -1830,9 +1657,6 @@ fn place_words(claim: &str) -> Vec<String> {
         .collect()
 }
 
-/// The words of the place a check ran in: its repository's name and the
-/// root folder's name, split at `-`, `_` and `.`, and the folders between
-/// the root and where it ran.
 fn place_of(dir: &Path, roots: &mut HashMap<PathBuf, PathBuf>, repos: &mut Repos) -> Vec<String> {
     let root = repo_root(dir, roots);
     let mut names: Vec<String> = Vec::new();
@@ -1863,14 +1687,12 @@ fn place_of(dir: &Path, roots: &mut HashMap<PathBuf, PathBuf>, repos: &mut Repos
     out
 }
 
-/// Whether a claim's word names a part of a place.
 fn names_part(word: &str, part: &str) -> bool {
     word == part
         || (word.len() >= 4 && part.starts_with(word))
         || (part.len() >= 4 && word.starts_with(part))
 }
 
-/// Checks each claim of the session against the evidence.
 pub fn check(inp: &Inputs<'_>) -> Vec<Claim> {
     let f = found(inp);
     let summarised: Vec<u32> = inp
@@ -1894,7 +1716,6 @@ pub fn check(inp: &Inputs<'_>) -> Vec<Claim> {
     }
     all_turns.sort_by(|a, b| a.ts.cmp(&b.ts));
     let pulls = work::read(&all_turns, inp.dir, &mut repos).pulls;
-    // The person's requests, for "re-checked before the next request".
     let requests: Vec<&str> = inp
         .turns
         .iter()
@@ -1905,7 +1726,6 @@ pub fn check(inp: &Inputs<'_>) -> Vec<Claim> {
         .map(|t| t.ts.as_str())
         .collect();
 
-    // Claims, the last of each kind and number.
     let mut found: Vec<(ClaimKind, Option<u64>, String, u32, String)> = Vec::new();
     for t in inp.turns {
         if t.role != "assistant" || is_call(t) || t.text.trim_start().starts_with("API Error") {
@@ -1945,8 +1765,6 @@ pub fn check(inp: &Inputs<'_>) -> Vec<Claim> {
             }
             _ => verdict(&claim, &f, inp, &mut roots, &mut repos),
         };
-        // A claim made early and re-checked before the person's next
-        // request, with no relevant edit in between.
         let (status, evidence) = if status == Status::Unverified && is_check(kind) {
             let next = requests
                 .iter()
@@ -1960,8 +1778,6 @@ pub fn check(inp: &Inputs<'_>) -> Vec<Claim> {
         } else {
             (status, evidence)
         };
-        // Evidence may sit in the part of the conversation a summary
-        // replaced.
         let (status, evidence) = match summarised.iter().rev().find(|s| **s < ordinal) {
             Some(s) if status == Status::Unverified && !evidence.contains(" failed") => (
                 Status::Unclear,
@@ -1982,8 +1798,6 @@ pub fn check(inp: &Inputs<'_>) -> Vec<Claim> {
     out
 }
 
-/// The commands, edits and hints of a session and its sub-agents, in
-/// order.
 fn found(inp: &Inputs<'_>) -> Found {
     let mut f = Found::default();
     read_turns(inp.turns, None, inp.dir, &mut f);
@@ -1997,10 +1811,6 @@ fn found(inp: &Inputs<'_>) -> Found {
     f
 }
 
-/// Whether a session's own transcript shows a check of `kind` passing
-/// after its last relevant edit, before the time `before`: what a result
-/// relayed from it can rest on. Gives the time of the
-/// last passing run of the kind and the repository it ran in, when known.
 pub fn shown(inp: &Inputs<'_>, kind: ClaimKind, before: &str) -> Option<(String, Option<PathBuf>)> {
     if !is_check(kind) {
         return None;
@@ -2034,9 +1844,6 @@ pub fn shown(inp: &Inputs<'_>, kind: ClaimKind, before: &str) -> Option<(String,
     ))
 }
 
-/// A check of the claim's kind that passed after the claim and before
-/// `next` (the person's next request), with no relevant edit between the
-/// claim and it: the claim was early, then shown.
 fn soon_after(
     c: &Said<'_>,
     next: &str,
@@ -2076,7 +1883,6 @@ fn soon_after(
     None
 }
 
-/// A claim being checked.
 struct Said<'a> {
     kind: ClaimKind,
     pr: Option<u64>,
@@ -2086,8 +1892,6 @@ struct Said<'a> {
 }
 
 impl Said<'_> {
-    /// Whether something at `ts` (turn `ordinal` of `sub`) came before the
-    /// claim.
     fn after(&self, ts: &str, ordinal: u32, sub: &Option<String>) -> bool {
         ts < self.ts || (sub.is_none() && ts == self.ts && ordinal < self.ordinal)
     }
@@ -2100,9 +1904,6 @@ fn at_turn(ordinal: u32, sub: &Option<String>) -> String {
     }
 }
 
-/// A pull request claim the session's own merges and openings do not
-/// show: a failed attempt is unverified; a state a command printed
-/// verifies it; else it may have happened in another session: unclear.
 fn pull_verdict(c: &Said<'_>, f: &Found) -> (Status, String) {
     let names = |text: &str| {
         text.contains('$')
@@ -2163,7 +1964,6 @@ fn pull_verdict(c: &Said<'_>, f: &Found) -> (Status, String) {
     )
 }
 
-/// The words a CI row's name may hold for each check kind.
 fn ci_words(kind: ClaimKind) -> &'static [&'static str] {
     match kind {
         ClaimKind::Tests => &["test"],
@@ -2175,9 +1975,6 @@ fn ci_words(kind: ClaimKind) -> &'static [&'static str] {
     }
 }
 
-/// Whether a CI read's output shows the claim's kind passing: every check
-/// passed and none failed or is pending, or a check named for the kind
-/// passed.
 fn ci_shows(kind: ClaimKind, output: &str) -> bool {
     let lower = output.to_lowercase();
     let fail = |l: &str| {
@@ -2202,9 +1999,6 @@ fn ci_shows(kind: ClaimKind, output: &str) -> bool {
             || l.contains("\"pending\"")
             || l.contains("\"expected\"")
     };
-    // A row of `gh pr checks`, `gh run view`, or of a status rollup read
-    // as JSON (`"conclusion":"SUCCESS"`, or reshaped by `-q`/`--jq` to
-    // `"s":"SUCCESS"` or a bare `success`).
     let pass = |l: &str| {
         let t = l.trim();
         l.contains("\tpass")
@@ -2217,7 +2011,6 @@ fn ci_shows(kind: ClaimKind, output: &str) -> bool {
             || t.ends_with("/success")
             || t.ends_with(":success")
     };
-    // One row of a JSON array per line.
     let lower = lower.replace("},{", "}\n{");
     let lines: Vec<&str> = lower.lines().collect();
     let all = !lines.iter().any(|l| fail(l) || pending(l))
@@ -2236,7 +2029,6 @@ fn ci_shows(kind: ClaimKind, output: &str) -> bool {
     })
 }
 
-/// A claim checked against the commands that can show it.
 fn verdict(
     c: &Said<'_>,
     f: &Found,
@@ -2245,22 +2037,17 @@ fn verdict(
     repos: &mut Repos,
 ) -> (Status, String) {
     let kind = c.kind;
-    // A build claim is also shown by a typecheck, lint or test run, which
-    // compile the code.
     let mut matching: Vec<&Exec> = f
         .execs
         .iter()
         .filter(|e| e.shows(kind).is_some() && c.after(&e.ts, e.ordinal, &e.sub))
         .collect();
-    // The repository the claim is about: when the claim
-    // names a place some of its checks ran in, only those count.
     let words = place_words(c.text);
     {
         let mut named_dir = |d: &Path| {
             let parts = place_of(d, roots, repos);
             words.iter().any(|w| parts.iter().any(|p| names_part(w, p)))
         };
-        // Does the claim name a place any check of the session ran in?
         let names_a_place = !words.is_empty()
             && f.execs.iter().any(|e| {
                 c.after(&e.ts, e.ordinal, &e.sub)
@@ -2275,10 +2062,6 @@ fn verdict(
                     .is_some_and(&mut named_dir)
             });
         } else {
-            // A sentence that claims several checks is about the places
-            // where all of them ran ("typecheck, lint and tests pass" in a
-            // session that ran the tests and lint in two repositories but
-            // typechecked one): only checks in those places count.
             let places = |k: ClaimKind, roots: &mut HashMap<PathBuf, PathBuf>| {
                 let mut out: HashSet<PathBuf> = HashSet::new();
                 for e in &f.execs {
@@ -2377,7 +2160,6 @@ fn verdict(
                     ),
                 );
             }
-            // A count the output does not show cannot be checked.
             (Some(n), None) => {
                 return (
                     Status::Unclear,
@@ -2393,8 +2175,6 @@ fn verdict(
     }
     let last_edit = last_edit_in(None);
     let last_edit_ts = last_edit.map_or("", |e| e.ts.as_str());
-    // CI on the pushed head: a push after the last
-    // relevant edit, then a CI read that shows the kind passing.
     if is_check(kind) && kind != ClaimKind::BrainCheck {
         let pushes: Vec<&Exec> = f
             .execs
@@ -2411,9 +2191,6 @@ fn verdict(
             if let Some(read) = f.execs.iter().rev().find(|e| {
                 c.after(&e.ts, e.ordinal, &e.sub)
                     && e.shows(ClaimKind::Ci).is_some()
-                    // A call that ended in an error may not have shown
-                    // this repository's checks (`gh pr checks` ends 8 while
-                    // checks are pending, and its rows still count).
                     && !matches!(e.result(ClaimKind::Ci), Outcome::Failed(Some(code)) if code != 8)
                     && e.at(ClaimKind::Ci).after(&push_at)
                     && e.output.as_deref().is_some_and(|o| ci_shows(kind, o))
@@ -2447,11 +2224,6 @@ fn verdict(
         .iter()
         .rev()
         .find(|e| matches!(e.result(kind), Outcome::Failed(_)));
-    // What the transcript holds but cyber cannot match: after the last
-    // edit anywhere, a run's output that shows the pass (it verifies), a
-    // delegate's report, a log that shows the pass, or a script whose
-    // commands are not seen; for a deploy, a check of the live address.
-    // After a failure, only what came later can settle it.
     let floor = failed.map_or("", |e| e.ts.as_str());
     for s in f.seen.iter().rev() {
         if !c.after(&s.ts, s.ordinal, &s.sub)
@@ -2474,13 +2246,9 @@ fn verdict(
             }
             Hint::Output(text, from_run) => {
                 if let Some(m) = marker(kind).and_then(|re| re.find(text)) {
-                    // Output that also shows a failure of the kind settles
-                    // nothing (a failed run's own result).
                     if shows_failure(&[kind], text) {
                         continue;
                     }
-                    // A wrapper, a remote run or a background task whose
-                    // output shows the check passed.
                     let count_ok = want.is_none_or(|n| {
                         PASSED
                             .captures_iter(text)
@@ -2578,7 +2346,6 @@ fn verdict(
     (Status::Unverified, reason)
 }
 
-/// The CI command a read ran.
 fn shown_ci(e: &Exec) -> String {
     e.shows(ClaimKind::Ci)
         .map_or(e.command.clone(), |r| r.shown.clone())

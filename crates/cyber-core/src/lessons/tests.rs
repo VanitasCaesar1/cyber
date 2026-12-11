@@ -1,5 +1,3 @@
-//! Lessons tests, on synthetic text and sessions only.
-
 use std::fs;
 use std::path::Path;
 
@@ -46,7 +44,6 @@ fn a_persons_text_leaves_out_injected_and_relayed_turns() {
     assert_eq!(person_text("<system-reminder>no</system-reminder>"), None);
     assert_eq!(person_text("Stop hook feedback: no, not done"), None);
     assert_eq!(person_text("The manager said: never use spaces"), None);
-    // Any role reported in the third person, not one project's titles.
     assert_eq!(
         person_text("The lead decided: never deploy on fridays"),
         None
@@ -133,7 +130,6 @@ fn variants_of_one_error_are_one_failure() {
         "Blocked: sleep N followed by: tail -N <path> To wait for a condition, use Monitor",
         "Blocked: sleep N followed by: cat <path> grep -E <q> head -N. To wait for a condition"
     ));
-    // Both are zsh's unmatched glob.
     assert!(detect::same_error(
         "(eval):N: no matches found: --include=*.<ext>",
         "(eval):N: no matches found: <path>*"
@@ -166,7 +162,6 @@ fn a_rule_goes_after_its_sections_last_line_or_at_the_end() {
     assert!(String::from_utf8(after)
         .unwrap()
         .contains("- Use rg.\n- **Use tabs.**"));
-    // The last section, or no section: an append.
     let (kind, old, new) = insertion(note, Some("Delegation"), &bullet);
     assert_eq!(
         (kind, old.as_str(), new.as_str()),
@@ -175,9 +170,6 @@ fn a_rule_goes_after_its_sections_last_line_or_at_the_end() {
     let (kind, _, _) = insertion(note, Some("Missing"), &bullet);
     assert_eq!(kind, ProposalKind::Append);
 }
-
-// ---------------------------------------------------------------------------
-// End to end, with stub model and reviewer
 
 fn add_turns(s: &Setup, id: &str, turns: &[(Role, Option<&str>, &str)], start: OffsetDateTime) {
     let turns: Vec<Turn> = turns
@@ -212,8 +204,6 @@ fn says(s: &Setup, who: &str, text: &str) {
     fs::write(s.stubs.path().join(format!("{who}.json")), reply).unwrap();
 }
 
-/// Two sessions where the person corrects spaces to tabs, three where
-/// the same zsh glob error repeats, and a notes file with a Tools section.
 fn scene() -> Setup {
     let s = Setup::new();
     s.add_note(
@@ -306,7 +296,6 @@ fn detection_finds_the_correction_once_and_the_repeated_failure() {
     );
 }
 
-/// Like [`add_turns`], with each turn's own time.
 fn add_turns_at(s: &Setup, id: &str, turns: &[(Role, Option<&str>, &str, OffsetDateTime)]) {
     let turns: Vec<Turn> = turns
         .iter()
@@ -340,8 +329,6 @@ fn replayed_and_copied_transcripts_are_not_new_corrections() {
     let s = scene();
     let then = OffsetDateTime::now_utc() - Duration::hours(2);
     let shot = r#"Bash {"command":"npx prettier --use-spaces b.html"}"#;
-    // A transcript replayed into a new session: its user turns share one
-    // time.
     add_turns_at(
         &s,
         "r1",
@@ -353,8 +340,6 @@ fn replayed_and_copied_transcripts_are_not_new_corrections() {
             (Role::User, None, "stop using spaces for indentation", then),
         ],
     );
-    // A copy of session c1 under another id: the same turns at their
-    // first times.
     let c1 = OffsetDateTime::now_utc() - Duration::hours(3);
     add_turns_at(
         &s,
@@ -391,9 +376,6 @@ fn replayed_and_copied_transcripts_are_not_new_corrections() {
 
 #[test]
 fn the_scan_reads_failures_and_sessions_without_the_corrections_scan() {
-    // scan_with takes failures and the session count from these two calls
-    // and scans corrections once, over its own window. They must agree with
-    // `find`, which `cyber lessons candidates` still uses.
     let s = scene();
     let index = s.index();
     let rollup = Rollup::open(&s.cfg.home).unwrap().unwrap();
@@ -410,8 +392,6 @@ fn the_scan_reads_failures_and_sessions_without_the_corrections_scan() {
         found.sessions
     );
 
-    // And scan_with reads the person's turns once, not twice, and records
-    // the same session count and candidates.
     let before = crate::index::USER_TURN_SCANS.with(std::cell::Cell::get);
     let opts = ScanOptions {
         days: 1,
@@ -448,7 +428,6 @@ fn scan_keep_revert_and_dismiss() {
     let scanned = scan(&s.cfg, &s.ws, 7, false).unwrap();
     assert_eq!(scanned.state.candidates, 2);
     assert_eq!(scanned.state.confirmed, 2, "{:?}", scanned.notes);
-    // One drafting call per kind, one review per draft.
     assert_eq!(scanned.state.model_calls, 4);
     let reviewer_prompt = fs::read_to_string(s.stubs.path().join("reviewer.stdin")).unwrap();
     assert!(reviewer_prompt.contains("<<<UNTRUSTED evidence>>>"));
@@ -469,12 +448,10 @@ fn scan_keep_revert_and_dismiss() {
         Some("Indentation and tools")
     );
 
-    // Nothing was written to the note before Keep.
     let note_path = s.ws.root.join("notes/Agent rules.md");
     let before = fs::read_to_string(&note_path).unwrap();
     assert!(!before.contains("tabs"));
 
-    // Keep, edited.
     let now = OffsetDateTime::now_utc();
     let kept = keep(
         &s.cfg,
@@ -501,11 +478,9 @@ fn scan_keep_revert_and_dismiss() {
         "kept twice"
     );
 
-    // Revert like a dreaming change.
     crate::dream::apply::revert(&s.ws, kept.receipt.id, false).unwrap();
     assert_eq!(fs::read_to_string(&note_path).unwrap(), before);
 
-    // Dismiss; a scan with no new sessions neither redrafts nor reopens it.
     dismiss(&s.cfg, failure.id, now).unwrap();
     let again = scan(&s.cfg, &s.ws, 7, false).unwrap();
     assert_eq!(again.state.model_calls, 0);
@@ -601,11 +576,6 @@ fn keeping_a_new_note_creates_it_and_revert_removes_it() {
     assert!(!path.exists());
 }
 
-// ---------------------------------------------------------------------------
-// The shared Inbox (docs/designs/team-brain.md)
-
-/// Session `id` in `home`'s index, whose transcript names `cwd` as its
-/// folder, as Claude Code's does.
 fn put_in(
     home: &Path,
     id: &str,
@@ -647,7 +617,6 @@ fn put_in(
         .unwrap();
 }
 
-/// A person's two corrections about indentation, in `cwd`.
 fn corrections(home: &Path, prefix: &str, words: [&str; 2], cwd: &Path) {
     let now = OffsetDateTime::now_utc() - Duration::hours(2);
     let shot = r#"Bash {"command":"npx prettier --use-spaces a.html"}"#;
@@ -672,10 +641,6 @@ fn refresh(home: &Path) {
     crate::rollup::refresh(home, Some(&ws), &Index::open(home, true).unwrap()).unwrap();
 }
 
-/// Alice's and Bob's homes on one workspace with the shared Inbox in
-/// force, the stub model drafting the indentation rule. The workspace is
-/// under `/tmp`: sessions whose folder is in macOS's per-user temporary
-/// folder count as automated and are never read for lessons.
 fn team_scene() -> (
     Setup,
     (tempfile::TempDir, tempfile::TempDir),
@@ -756,7 +721,6 @@ fn two_people_get_one_shared_lesson_and_one_decision() {
     );
     assert!(!shared_text.contains("a0"), "no session ids: {shared_text}");
 
-    // Bob corrects his agent the same way, in other words: no draft.
     corrections(
         &bob.home,
         "b",
@@ -779,7 +743,6 @@ fn two_people_get_one_shared_lesson_and_one_decision() {
     assert_eq!(shared.len(), 1);
     assert_eq!(shared[0].seen.len(), 2);
 
-    // Bob keeps it: the bullet carries the marker, his decision is a file.
     let kept = keep_shared(&bob, &ws, &dir, None, None, OffsetDateTime::now_utc()).unwrap();
     assert_eq!(kept.receipt.reviewer, "human");
     let note = fs::read_to_string(root.join("notes/Agent rules.md")).unwrap();
@@ -792,7 +755,6 @@ fn two_people_get_one_shared_lesson_and_one_decision() {
     assert_eq!(shared[0].decisions.len(), 1);
     assert_eq!(shared[0].decisions[0].member, "bob");
     assert_eq!(team::state(&shared, &[0]), team::State::Kept);
-    // Alice cannot keep it again; her scans no longer draft it.
     let err = keep(
         &s.cfg,
         &ws,
@@ -806,7 +768,6 @@ fn two_people_get_one_shared_lesson_and_one_decision() {
     let again = scan(&s.cfg, &ws, 7, false).unwrap();
     assert_eq!(again.state.model_calls, 0);
 
-    // Alice dismisses it: crossed, both listed; the note is not touched.
     dismiss_shared(
         &s.cfg,
         &ws,
@@ -883,7 +844,6 @@ fn a_lesson_from_another_project_stays_local_and_off_shares_nothing() {
     s.cfg.member = Some("alice".into());
     s.cfg.share_lessons = Some("rules".into());
     let elsewhere = tempfile::tempdir().unwrap();
-    // One session in the workspace, one in another repository.
     corrections(
         &s.cfg.home,
         "a",
@@ -920,7 +880,6 @@ fn a_lesson_from_another_project_stays_local_and_off_shares_nothing() {
         "evidence from another repository stays local"
     );
 
-    // Carol, with share_lessons off: her lesson is not written, and she is told.
     carol.member = Some("carol".into());
     carol.share_lessons = None;
     corrections(
@@ -943,12 +902,9 @@ fn a_lesson_from_another_project_stays_local_and_off_shares_nothing() {
         "{:?}",
         scanned.notes
     );
-    // Sharing it, as `cyber lessons share` does after
-    // the person's yes: the handle and the setting go to config.toml.
     let ready = shareable(&carol, &ws).unwrap();
     assert_eq!(ready.len(), 1);
     carol.member = None;
-    // A set-up home has its config.toml; this test's has none yet.
     fs::write(carol.home.join("config.toml"), "").unwrap();
     assert!(share_with_consent(
         &mut carol,
@@ -967,7 +923,6 @@ fn a_lesson_from_another_project_stays_local_and_off_shares_nothing() {
     let saved = Config::load_in(&carol.home).unwrap();
     assert_eq!(saved.member.as_deref(), Some("carol"));
     assert_eq!(saved.share_lessons.as_deref(), Some("rules"));
-    // The entry as the CLI and the app list it.
     let entries = team::entries(&ws);
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].dirs, dirs);
@@ -1005,7 +960,6 @@ fn markers_are_added_to_bullets_kept_before_and_revert_removes_them() {
         OffsetDateTime::now_utc(),
     )
     .unwrap();
-    // As a 0.5 keep wrote it: no marker.
     let path = s.ws.root.join("notes/Agent rules.md");
     let marker = format!(" {}", team::marker(&team::dir_name(lesson.id)));
     let old = fs::read_to_string(&path).unwrap().replace(&marker, "");
@@ -1020,11 +974,6 @@ fn markers_are_added_to_bullets_kept_before_and_revert_removes_them() {
     assert_eq!(fs::read_to_string(&path).unwrap(), old);
 }
 
-// ---------------------------------------------------------------------------
-// Groups by meaning (docs/designs/remember.md)
-
-/// A Setup whose model prints `match.json` for a match call and
-/// `dreamer.json` for anything else, with one note to keep rules in.
 fn grouped() -> Setup {
     let mut s = Setup::new();
     s.add_note(
@@ -1049,7 +998,6 @@ fn grouped() -> Setup {
     s
 }
 
-/// Session `id`: the agent runs `command`, the person answers `said`.
 fn corrected(s: &Setup, id: &str, command: &str, said: &str, at: OffsetDateTime) {
     let call = format!(r#"Bash {{"command":"{command}"}}"#);
     add_turns(
@@ -1123,10 +1071,8 @@ fn one_rule_in_other_words_weeks_apart_is_one_group_and_drafted_at_once() {
     assert_eq!(both[0].lesson, Some(lesson.id));
     assert_eq!(lesson.links.scope, Some(Scope::Workspace));
     assert_eq!(lesson.links.drafts, Some(1));
-    // The match call showed the older correction as the candidate.
     let asked = fs::read_to_string(s.stubs.path().join("match.json.stdin")).unwrap();
     assert!(asked.contains("no, this repo uses pnpm"), "{asked}");
-    // A second scan places nothing again and drafts nothing.
     let again = scan(&s.cfg, &s.ws, 7, false).unwrap();
     assert_eq!((again.state.match_calls, again.state.drafted), (0, 0));
 }
@@ -1182,7 +1128,6 @@ fn a_newer_rule_that_reverses_a_kept_one_replaces_it_when_kept() {
         .unwrap()
         .contains("Ask the person before running a migration."));
 
-    // Weeks later the person takes it back, twice.
     corrected(
         &s,
         "m3",
@@ -1228,7 +1173,6 @@ fn a_newer_rule_that_reverses_a_kept_one_replaces_it_when_kept() {
     let old = get(&s.cfg.home, old.id).unwrap();
     assert_eq!(old.status, Status::Dismissed);
     assert_eq!(old.links.superseded_by, Some(new.id));
-    // A replaced rule never comes back.
     let store = groups::Store::load(&s.cfg.home).unwrap();
     let g = store
         .groups
@@ -1357,13 +1301,11 @@ fn auto_keep_keeps_a_rule_seen_in_three_sessions_with_who_kept_it() {
     let l = get(&s.cfg.home, out.confirmed[0].id).unwrap();
     assert_eq!(l.status, Status::Kept);
     assert_eq!(l.kept.unwrap().by, Some(Keeper::Auto));
-    // And it is in force.
     let rules = kept_rules(&s.cfg.home, Some(&s.ws));
     assert_eq!(rules.len(), 1);
     assert!(!rules[0].machine);
 }
 
-/// A lesson record as a newer cyber may write it.
 fn newer_lesson(status: &str, scope: Option<&str>) -> Lesson {
     let mut record = json!({
         "id": Ulid::generate().to_string(),
@@ -1403,7 +1345,6 @@ fn a_status_and_a_scope_from_a_newer_cyber_keep_their_raw_value() {
     let scope: Scope = serde_json::from_value(json!("team")).unwrap();
     assert_eq!(scope, Scope::Unknown("team".into()));
     assert_eq!(serde_json::to_value(&scope).unwrap(), json!("team"));
-    // Inside a record, where `scope` is flattened beside the other links.
     let lesson = newer_lesson("shelved", Some("team"));
     assert_eq!(lesson.status, Status::Unknown("shelved".into()));
     assert_eq!(lesson.links.scope, Some(Scope::Unknown("team".into())));
@@ -1423,13 +1364,9 @@ fn a_lesson_from_a_newer_cyber_is_not_delivered_or_reopened() {
         l.save(home.path()).unwrap();
     }
     assert_eq!(list(home.path()).unwrap().len(), 4, "all four load");
-    // Only the lesson both of whose values this cyber knows is in force:
-    // a status it can't read is not `Kept`, and a scope it can't read is not
-    // one it can place.
     let rules = kept_rules(home.path(), None);
     assert_eq!(rules.len(), 1);
     assert_eq!(rules[0].id, kept.id);
-    // An unknown status is not closed, so it never reopens.
     assert!(!shelved.status.closed());
     assert!(Status::Dismissed.closed() && Status::Declined.closed() && Status::Rejected.closed());
     assert!(!Status::Pending.closed() && !Status::Kept.closed());
@@ -1454,8 +1391,6 @@ fn a_lessons_pass_writes_a_newer_lessons_values_back_unchanged() {
         .into_iter()
         .find(|l| l.kind == Kind::Correction)
         .unwrap();
-    // Leave the record as a newer cyber would have: a status and a scope
-    // this one doesn't know, from a lesson that has grown since.
     lesson.status = Status::Unknown("shelved".into());
     lesson.links.scope = Some(Scope::Unknown("team".into()));
     lesson.closed_sessions = Some(0);
@@ -1466,8 +1401,6 @@ fn a_lessons_pass_writes_a_newer_lessons_values_back_unchanged() {
     assert_eq!(on_disk["status"], "shelved");
     assert_eq!(on_disk["scope"], "team");
 
-    // The scan sees the cluster grown past the record, so it merges and saves
-    // the record; it must not reopen it for drafting either.
     let calls = scan(&s.cfg, &s.ws, 7, false).unwrap().state.model_calls;
     let after: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(after["status"], "shelved");
@@ -1479,8 +1412,6 @@ fn a_lessons_pass_writes_a_newer_lessons_values_back_unchanged() {
         again.seen.sessions > 1,
         "the pass did save the grown record: {again:?}"
     );
-    // Only the failure cluster is drafted; the correction's lesson is not
-    // reopened.
     assert!(calls <= 2, "{calls} model calls");
 }
 

@@ -1,6 +1,3 @@
-//! The report itself: [`report`] runs [`classify`] over every session and
-//! adds up the numbers (`docs/designs/coverage.md`, Numbers).
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -8,7 +5,6 @@ use time::{Date, Duration, OffsetDateTime};
 
 use super::*;
 
-/// A tally of eligible and covered sessions.
 #[derive(Default, Clone, Copy)]
 struct Tally {
     eligible: usize,
@@ -26,7 +22,6 @@ impl Tally {
     }
 }
 
-/// The repository a stored scope names, as a name and a key.
 fn repository_of(scope: Option<&StoredScope>) -> (String, Option<String>) {
     let Some(scope) = scope else {
         return ("unknown".to_owned(), None);
@@ -44,7 +39,6 @@ fn repository_of(scope: Option<&StoredScope>) -> (String, Option<String>) {
     }
 }
 
-/// The 95th percentile of `values` by nearest rank.
 pub(super) fn p95(mut values: Vec<u64>) -> Option<u64> {
     if values.is_empty() {
         return None;
@@ -54,8 +48,6 @@ pub(super) fn p95(mut values: Vec<u64>) -> Option<u64> {
     values.get(rank.saturating_sub(1)).copied()
 }
 
-/// The coverage report over the last `window` before `now`, never starting
-/// before cyber began logging. Reads everything and writes nothing.
 #[allow(clippy::too_many_arguments)]
 pub fn report(
     rollup: &Rollup,
@@ -158,7 +150,6 @@ pub fn report(
         }
     }
 
-    // Row counts, then the gaps that need them.
     for row in &mut ctx.rows {
         if row.agent == RowAgent::Cursor {
             continue;
@@ -173,8 +164,6 @@ pub fn report(
     }
     let open = gaps::open_gaps(&ctx, &entries, cfg, dirs);
 
-    // The ten most recent misses, with the client read from each one's
-    // transcript.
     misses.sort_by(|a, b| (b.0.started, &b.0.session).cmp(&(a.0.started, &a.0.session)));
     let misses: Vec<Miss> = misses
         .into_iter()
@@ -250,17 +239,14 @@ pub fn report(
         open,
         misses,
         p95_start_ms,
-        // Filled by `measure`, which knows whether chips are on.
         chips_ask_only: Vec::new(),
     }
 }
 
-/// The agent's name for the per-agent rate.
 fn agent_name(tool: &str) -> &'static str {
     agent_of(tool).map_or("unknown", RowAgent::as_str)
 }
 
-/// Every local date of the window with its counts, empty days included.
 fn days(ctx: &Context, by_day: &BTreeMap<Date, Tally>) -> Vec<Day> {
     let Some(start) = ctx.window_start else {
         return Vec::new();
@@ -286,8 +272,6 @@ fn days(ctx: &Context, by_day: &BTreeMap<Date, Tally>) -> Vec<Day> {
     out
 }
 
-/// Goal 4: a hooked profile with no indexed session in the window, and an
-/// indexed profile with no hook.
 fn unmatched(ctx: &Context, indexed_in_row: &HashMap<String, usize>) -> Vec<Unmatched> {
     if ctx.window_start.is_none() {
         return Vec::new();
@@ -320,8 +304,6 @@ fn unmatched(ctx: &Context, indexed_in_row: &HashMap<String, usize>) -> Vec<Unma
     out
 }
 
-/// The agents the target leaves out: Cursor, Muse and Command Code, with
-/// the share of Cursor's hook ids that match an indexed session.
 fn outside_target(ctx: &Context, counts: &BTreeMap<&str, usize>) -> Vec<Outside> {
     let in_window = |l: &&HookRun| {
         ctx.window_start

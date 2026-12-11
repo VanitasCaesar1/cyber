@@ -105,7 +105,6 @@ fn read_skips_earlier_months_and_events_not_asked_for() {
         &run("2026-11-02T00:00:00Z", "d", Event::Unknown("team".into())),
         true,
     );
-    // A month the reader doesn't know, and a line that doesn't read.
     fs::write(home.path().join("logs/hooks-2026-13.jsonl"), "x\n").unwrap();
     let mut f = OpenOptions::new()
         .append(true)
@@ -167,7 +166,6 @@ fn read_takes_the_old_injections_log_after_the_months() {
 
 #[test]
 fn the_topic_log_test_reads_through_the_hook_log() {
-    // Moved from `context::topic`: two lines written, two read.
     let home = tempfile::tempdir().unwrap();
     let mut r = HookRun::new(
         OffsetDateTime::UNIX_EPOCH,
@@ -226,7 +224,6 @@ fn a_lost_append_returns_quietly() {
     let r = run("2026-11-02T00:00:00Z", "s", Event::Start);
     append(home.path(), &r, true);
     fs::set_permissions(&logs, fs::Permissions::from_mode(0o700)).unwrap();
-    // Root ignores the mode; the point is only that nothing panicked.
     let _ = read(home.path(), r.at, ALL);
 }
 
@@ -244,12 +241,10 @@ fn a_start_claim_holds_for_the_window_and_per_source() {
         claim(h, "s1", start(Some("startup")), t0 + Duration::from_secs(2)).unwrap(),
         Claim::Taken
     );
-    // A resume right after the startup is a start of its own.
     assert_eq!(
         claim(h, "s1", start(Some("resume")), t0 + Duration::from_secs(3)).unwrap(),
         Claim::New
     );
-    // Past the window the same start claims again.
     assert_eq!(
         claim(
             h,
@@ -260,11 +255,9 @@ fn a_start_claim_holds_for_the_window_and_per_source() {
         .unwrap(),
         Claim::New
     );
-    // Sources outside the five share `other`.
     assert_eq!(claim(h, "s2", start(Some("../x")), t0).unwrap(), Claim::New);
     assert_eq!(claim(h, "s2", start(None), t0).unwrap(), Claim::Taken);
     assert!(claims_dir(h).join("s2.start-other").is_file());
-    // Another session's start is its own.
     assert_eq!(
         claim(h, "s3", start(Some("startup")), t0).unwrap(),
         Claim::New
@@ -358,7 +351,6 @@ fn sweep_keeps_105_weeks_of_log_and_a_day_of_claims() {
     let now_at = at("2026-12-08T12:00:00Z");
     let now = sys(now_at);
     let week = Duration::from_secs(7 * 86_400);
-    // A month that ended 106 weeks ago, and one that ended 104 weeks ago.
     let old_end = now_at - time::Duration::weeks(106);
     let kept_end = now_at - time::Duration::weeks(104);
     let month_before = |end: OffsetDateTime| end - time::Duration::days(40);
@@ -378,11 +370,9 @@ fn sweep_keeps_105_weeks_of_log_and_a_day_of_claims() {
         week * 106 + Duration::from_secs(86_400 * 40),
     );
     set_age(&kept_path, now, week * 104);
-    // `injections.jsonl` goes by when it was last written.
     fs::write(legacy_path(h), "").unwrap();
     set_age(&legacy_path(h), now, week * 106);
 
-    // A two-day-old claim goes; a fresh one and the key stay.
     let t_old = now - Duration::from_secs(2 * 86_400);
     claim(h, "a", ClaimOf::Start("startup"), t_old).unwrap();
     claim(h, "b", ClaimOf::Prompt("hi"), now).unwrap();
@@ -393,12 +383,10 @@ fn sweep_keeps_105_weeks_of_log_and_a_day_of_claims() {
         now,
         Duration::from_secs(30 * 86_400),
     );
-    // A claim whose file is old but whose time inside is fresh stays.
     claim(h, "c", ClaimOf::Start("resume"), now).unwrap();
     let c = claims_dir(h).join("c.start-resume");
     set_age(&c, now, Duration::from_secs(2 * 86_400));
 
-    // Topic state not changed for 15 days goes.
     crate::context::topic::Topic::default()
         .save(h, "t")
         .unwrap();
@@ -448,7 +436,6 @@ fn a_line_without_chips_is_written_as_it_was_and_the_chip_fields_round_trip() {
         let back: HookRun = serde_json::from_str(text.trim_end()).unwrap();
         assert_eq!(back, r);
     }
-    // The arm follows the chip's fields, and is left out when unset.
     for arm in [LoggedArm::Chip, LoggedArm::Holdout] {
         let mut r = run("2026-12-09T10:00:00.000Z", "s1", Event::Prompt);
         r.chip = Some("craft".into());
@@ -462,7 +449,6 @@ fn a_line_without_chips_is_written_as_it_was_and_the_chip_fields_round_trip() {
         let back: HookRun = serde_json::from_str(text.trim_end()).unwrap();
         assert_eq!(back, r);
     }
-    // A line from a cyber that logs a way this one doesn't know.
     let newer = text.replace(r#""ms":0}"#, r#""ms":0,"chip_via":"quarantined"}"#);
     let back: HookRun = serde_json::from_str(newer.trim_end()).unwrap();
     assert_eq!(back.chip, None);

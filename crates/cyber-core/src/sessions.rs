@@ -1,15 +1,3 @@
-//! Session records, `.cyber/sessions/<id>.json`.
-//!
-//! [`start`] and [`end`] write a declared record (`cyber session`, and
-//! `cyber hook` with [`set_task_seen_and_context`] and [`set_context_start`]);
-//! [`derive()`] writes the record of a session that has no declared one;
-//! [`list`] reads them all and [`render_log`] makes the session log.
-//! Session ids must pass [`is_valid_id`]: they become file names.
-//!
-//! A **declared** record is written by `cyber session` and `cyber hook`; a
-//! **derived** record, by ingest alone. [`derive()`] never touches a declared
-//! one, so a record has one writer.
-
 use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -25,11 +13,8 @@ use crate::notes;
 use crate::records::{list_sessions, load_error, Listed, Session, Tool, Verdict};
 use crate::util::{flatten, write_atomic};
 
-/// The longest session id: ids become file names.
 const MAX_ID_LEN: usize = 128;
 
-/// Whether `id` matches `[A-Za-z0-9_-]{1,128}`, the ids that are safe to
-/// use as a file name.
 pub fn is_valid_id(id: &str) -> bool {
     (1..=MAX_ID_LEN).contains(&id.len())
         && id
@@ -37,16 +22,10 @@ pub fn is_valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// `<workspace>/.cyber/sessions/<id>.json`. The id must be valid.
 pub(crate) fn record_path(ws: &Workspace, id: &str) -> PathBuf {
     ws.cyber_dir().join("sessions").join(format!("{id}.json"))
 }
 
-/// Which sessions belong to a workspace: those
-/// whose working directory is the workspace root or inside it (or inside
-/// one of its git worktrees), and those whose indexed turns read, edit or
-/// discuss one of its notes. Only those get a derived record
-/// in `.cyber/sessions/`; a declared record belongs by being declared.
 pub struct Scope {
     root: PathBuf,
     notes_dir: PathBuf,
@@ -55,13 +34,11 @@ pub struct Scope {
 }
 
 impl Scope {
-    /// Scans `ws`'s notes once; the scope is then reused for every session.
     pub fn new(ws: &Workspace) -> Result<Scope> {
         Ok(Scope {
             root: ws.root.clone(),
             notes_dir: ws.notes_dir.clone(),
             log: notes::normalise(&ws.log_path),
-            // A missing notes folder (`doctor` reports it) has no notes.
             notes: if ws.notes_root().is_dir() {
                 notes::Notes::scan(&ws.notes_root())?
             } else {
@@ -73,8 +50,6 @@ impl Scope {
         })
     }
 
-    /// Whether session `id`, which ran in `cwd` (when its transcript says)
-    /// and whose turns the index holds, belongs.
     pub fn belongs(&self, index: &Index, id: &str, cwd: Option<&Path>) -> Result<bool> {
         let resolver = crate::dream::observed::Resolver::new(
             &self.root,
@@ -89,8 +64,6 @@ impl Scope {
     }
 }
 
-/// Removes session `id`'s record when it is a derived one, and says whether
-/// it did. A declared record, or none, is left alone.
 pub fn remove_derived(ws: &Workspace, id: &str) -> Result<bool> {
     if !is_valid_id(id) {
         return Ok(false);
@@ -105,26 +78,6 @@ pub fn remove_derived(ws: &Workspace, id: &str) -> Result<bool> {
     }
 }
 
-/// Writes the derived record of session `id`, found in a transcript of
-/// `tool`, and says whether it wrote one. `started` is when the adapter
-/// says the session began (`Parsed.started`: the `session_meta` timestamp
-/// for Codex, the first kept record's timestamp for Claude Code), and
-/// `turns` are the session's turns as indexed.
-///
-/// - An invalid id is skipped with a warning (`Ok(false)`).
-/// - A declared record (`derived` false) is never touched.
-/// - Otherwise the record is built from the transcript: empty `task`,
-///   `task_seen` false, `started` as given and `ended` the last turn's
-///   timestamp, or `started` when there are no turns (a derived session is
-///   never open), both in UTC, no notes touched and no handoff. For Codex,
-///   dsh and OpenCode, `handoff` is the last assistant turn's text, redacted like everything
-///   else in the index, with `handoff_derived` true.
-/// - It is written, with [`Session::save`], only when no record exists or
-///   the existing derived record differs, so an unchanged transcript never
-///   rewrites it and a full ingest is idempotent.
-///
-/// A record that exists but cannot be read is an error and is left alone:
-/// it may be a declared record.
 pub fn derive(
     ws: &Workspace,
     id: &str,
@@ -185,18 +138,10 @@ fn derived_record(id: &str, tool: Tool, started: OffsetDateTime, turns: &[Turn])
     }
 }
 
-/// `ts` in UTC, the zone every timestamp in a record is written in; `ts`
-/// itself in the one case it cannot be converted.
 fn utc(ts: OffsetDateTime) -> OffsetDateTime {
     ts.checked_to_offset(UtcOffset::UTC).unwrap_or(ts)
 }
 
-/// Starts session `id` (`cyber session start`). With no record yet, it
-/// writes a declared one: the task given, `task_seen` false, started now
-/// and open. An existing declared record is reopened: `ended` becomes null
-/// and everything else, `task` and `handoff` included, is kept. A derived
-/// record is replaced by a declared one, which [`derive()`] then never
-/// writes. An id that fails [`is_valid_id`] is `InvalidSessionId`.
 pub fn start(ws: &Workspace, tool: Tool, id: &str, task: Option<&str>) -> Result<Session> {
     start_at(ws, tool, id, task, OffsetDateTime::now_utc())
 }
@@ -212,12 +157,6 @@ fn start_at(
     pending.save_started()
 }
 
-/// A session being started whose record is not on disk yet: the session
-/// hook compiles its context from [`session`](Self::session), then saves
-/// the record once, with the context it printed ([`finish`](Self::finish)),
-/// or as [`start`] would have ([`save_started`](Self::save_started)) when
-/// the compile failed. Dropping it writes nothing. The record is the one
-/// read at [`begin`]: a write by another process in between is overwritten.
 #[derive(Debug)]
 #[must_use = "the record is written only by finish or save_started"]
 pub struct PendingStart {
@@ -226,20 +165,15 @@ pub struct PendingStart {
 }
 
 impl PendingStart {
-    /// The record [`start`] would write.
     pub fn session(&self) -> &Session {
         &self.record
     }
 
-    /// Writes the record [`start`] would write.
     pub fn save_started(self) -> Result<Session> {
         self.record.save(&self.path)?;
         Ok(self.record)
     }
 
-    /// Writes the record once, as [`start`] then [`set_context_start`]
-    /// would leave it: `context_bytes_at_start` is `bytes` and
-    /// `context_start` is `text` unless a resumed record already has one.
     pub fn finish(mut self, bytes: usize, text: &str) -> Result<Session> {
         self.record.context_bytes_at_start = bytes;
         if self.record.context_start.is_none() {
@@ -250,8 +184,6 @@ impl PendingStart {
     }
 }
 
-/// [`start`] without the write: the record it would save, to be saved by
-/// the returned [`PendingStart`]. Same errors as [`start`].
 pub fn begin(ws: &Workspace, tool: Tool, id: &str, task: Option<&str>) -> Result<PendingStart> {
     begin_at(ws, tool, id, task, OffsetDateTime::now_utc())
 }
@@ -292,12 +224,6 @@ fn begin_at(
     Ok(PendingStart { path, record })
 }
 
-/// Ends declared session `id` (`cyber session end`): `ended` is now;
-/// `notes` are appended to `notes_touched`, skipping duplicates; a
-/// `handoff` (Markdown naming notes with `[[...]]` links) replaces the
-/// record's, with `handoff_derived` false. `no_change_reason` becomes
-/// `no_change`, else `unspecified` when neither notes nor a handoff were
-/// given, else null. A missing or derived record is `NoDeclaredSession`.
 pub fn end(
     ws: &Workspace,
     id: &str,
@@ -332,16 +258,10 @@ fn end_at(
         None if notes.is_empty() && handoff.is_none() => Some("unspecified".to_owned()),
         None => None,
     };
-    // Fully flushed: no later hook or ingest writes a declared session's
-    // end again, and its handoff exists nowhere else.
     record.save_durable(&path)?;
     Ok(record)
 }
 
-/// Ends declared session `id` as a Codex hook does: `ended` is now, and
-/// `handoff`, when given, replaces the record's with `handoff_derived`
-/// true and no `no_change_reason`, as ingest would have derived it; with
-/// none it ends as [`end`] does with nothing given (`unspecified`).
 pub fn end_with_derived_handoff(
     ws: &Workspace,
     id: &str,
@@ -359,9 +279,6 @@ pub fn end_with_derived_handoff(
     Ok(record)
 }
 
-/// Sets a declared session's `task` and `task_seen` (`cyber hook prompt`,
-/// on the first prompt), also recording the text the prompt hook printed as
-/// `context_prompt`.
 pub fn set_task_seen_and_context(
     ws: &Workspace,
     id: &str,
@@ -378,9 +295,6 @@ pub fn set_task_seen_and_context(
     Ok(record)
 }
 
-/// Sets a declared session's `context_bytes_at_start` (`cyber hook
-/// session-start`), also recording the text the hook printed as
-/// `context_start`.
 pub fn set_context_start(
     ws: &Workspace,
     id: &str,
@@ -389,8 +303,6 @@ pub fn set_context_start(
 ) -> Result<Session> {
     let (path, mut record) = declared(ws, id)?;
     record.context_bytes_at_start = bytes;
-    // A resumed session's hook prints the block again; the x-ray shows the
-    // one it started with.
     if let (Some(text), None) = (text, &record.context_start) {
         record.context_start = Some(text.to_owned());
     }
@@ -398,8 +310,6 @@ pub fn set_context_start(
     Ok(record)
 }
 
-/// The record of session `id`, declared or derived; `None` when there is
-/// none. An id that fails [`is_valid_id`] is `InvalidSessionId`.
 pub fn get(ws: &Workspace, id: &str) -> Result<Option<Session>> {
     if !is_valid_id(id) {
         return Err(Error::InvalidSessionId(id.to_owned()));
@@ -407,8 +317,6 @@ pub fn get(ws: &Workspace, id: &str) -> Result<Option<Session>> {
     read_record(&record_path(ws, id))
 }
 
-/// Every session record in `.cyber/sessions/`, newest `started` first and
-/// then by id. A record that cannot be read is an error.
 pub fn list(ws: &Workspace) -> Result<Vec<Session>> {
     let mut records = list_sessions(ws)?
         .into_iter()
@@ -418,27 +326,10 @@ pub fn list(ws: &Workspace) -> Result<Vec<Session>> {
     Ok(records)
 }
 
-/// Newest `started` first, then by id.
 fn sort_sessions(records: &mut [Session]) {
     records.sort_by(|a, b| b.started.cmp(&a.started).then_with(|| a.id.cmp(&b.id)));
 }
 
-/// The session log (`cyber log`): `# Session log`, then `## <YYYY-MM-DD>`
-/// for each UTC day sessions started on, newest first, then one line per
-/// session, newest first:
-///
-/// `- <HH:MM> <tool> <id> — <task or (no task)> — ended <time|open> —
-/// turns <count|?> — notes: [[a]], [[b]] — handoff: yes|derived|no
-/// (<no_change_reason>) — dreaming: <n> confirmed, <m> rejected`
-///
-/// Times are UTC; an end on a later day carries its date. The turn count
-/// comes from `index`, `?` when it has no turns for the session or there
-/// is no index. A note is linked by its path below `notes_dir` without
-/// `.md`; `none` when no note was touched. `n` and `m` count the confirm
-/// and reject receipts whose proposal's `evidence` names the session.
-///
-/// Fails on the first session record, receipt or proposal that cannot be
-/// read.
 pub fn render_log(ws: &Workspace, index: Option<&Index>) -> Result<String> {
     let turns = match index {
         Some(index) => index.turn_counts()?,
@@ -460,39 +351,26 @@ pub fn render_log(ws: &Workspace, index: Option<&Index>) -> Result<String> {
     Ok(out)
 }
 
-/// Whether a session handed off, as a `cyber log` line says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Handoff {
-    /// The session wrote no handoff.
     No,
-    /// Ingest derived the handoff from the transcript.
     Derived,
-    /// The agent declared the handoff.
     Yes,
 }
 
-/// The facts of one `cyber log` line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogRow {
     pub id: String,
     pub tool: Tool,
     pub started: OffsetDateTime,
-    /// `None` while the session is open.
     pub ended: Option<OffsetDateTime>,
-    /// May be empty.
     pub task: String,
-    /// The indexed turns; `None` without an index, or when it has none.
     pub turns: Option<u64>,
-    /// Paths relative to the workspace.
     pub notes: Vec<PathBuf>,
     pub handoff: Handoff,
     pub no_change_reason: Option<String>,
-    /// Ingest made the record from a transcript: cyber's hooks did not
-    /// see the session start.
     pub derived: bool,
-    /// Confirm receipts whose proposal's evidence names the session.
     pub confirmed: usize,
-    /// Reject receipts whose proposal's evidence names the session.
     pub rejected: usize,
 }
 
@@ -522,8 +400,6 @@ fn row_of(
     }
 }
 
-/// The row of session `id`, with `turns` as given: `None` when it has no
-/// record, an error when its record cannot be read.
 pub fn log_row(ws: &Workspace, id: &str, turns: Option<u64>) -> Result<Option<LogRow>> {
     let Some(session) = get(ws, id)? else {
         return Ok(None);
@@ -534,9 +410,6 @@ pub fn log_row(ws: &Workspace, id: &str, turns: Option<u64>) -> Result<Option<Lo
     Ok(Some(row))
 }
 
-/// Writes [`render_log`] to the workspace's `log_path` atomically and
-/// returns the path written. `log_path` must be a file path relative to the
-/// workspace, without `..`.
 pub fn write_log(ws: &Workspace, index: Option<&Index>) -> Result<PathBuf> {
     if ws.log_path.file_name().is_none() || !stays_inside(&ws.log_path) {
         let why = format!(
@@ -554,7 +427,6 @@ pub fn write_log(ws: &Workspace, index: Option<&Index>) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// The `cyber log` line of `row`, as [`render_log`] writes it.
 pub fn log_line(ws: &Workspace, row: &LogRow) -> String {
     let started = utc(row.started);
     let ended = match row.ended.map(utc) {
@@ -603,8 +475,6 @@ fn hh_mm(at: OffsetDateTime) -> String {
     format!("{:02}:{:02}", at.hour(), at.minute())
 }
 
-/// The `[[...]]` target naming a note path: the path below `notes_dir`
-/// without `.md`, which a link resolves back to.
 fn link_target(ws: &Workspace, note: &Path) -> String {
     let notes_dir = notes::normalise(&ws.notes_dir);
     let below = note.strip_prefix(&notes_dir).unwrap_or(note);
@@ -612,11 +482,6 @@ fn link_target(ws: &Workspace, note: &Path) -> String {
     text.strip_suffix(".md").unwrap_or(&text).to_owned()
 }
 
-/// For each session, the confirm and reject receipts whose proposal's
-/// `evidence` names it, from [`crate::dream::history`]. Revert receipts are
-/// not counted. With `strict`, a receipt that cannot be read, or a confirm
-/// or reject receipt whose proposal cannot be, is an error; without it,
-/// such a receipt is passed over.
 fn dreaming_counts(ws: &Workspace, strict: bool) -> Result<HashMap<String, (usize, usize)>> {
     let history = history(ws)?;
     if strict {
@@ -667,8 +532,6 @@ fn dreaming_counts(ws: &Workspace, strict: bool) -> Result<HashMap<String, (usiz
     Ok(counts)
 }
 
-/// The declared record of `id` and its path; a missing or derived record is
-/// `NoDeclaredSession`.
 fn declared(ws: &Workspace, id: &str) -> Result<(PathBuf, Session)> {
     if !is_valid_id(id) {
         return Err(Error::InvalidSessionId(id.to_owned()));
@@ -680,7 +543,6 @@ fn declared(ws: &Workspace, id: &str) -> Result<(PathBuf, Session)> {
     }
 }
 
-/// The record at `path`; `None` when there is none.
 fn read_record(path: &Path) -> Result<Option<Session>> {
     match Session::load(path) {
         Ok(record) => Ok(Some(record)),
@@ -776,8 +638,6 @@ mod tests {
     fn derive_writes_the_record_of_a_claude_code_transcript() {
         let dir = tempfile::tempdir().unwrap();
         let ws = workspace(dir.path());
-        // The adapter's start is before the first turn (03:36:53): it is
-        // the record's `started`; the last turn is its `ended`.
         let wrote = derive(
             &ws,
             "stub-1",
@@ -845,7 +705,6 @@ mod tests {
         let bytes = fs::read_to_string(dir.path().join(".cyber/sessions/codex-01a1.json")).unwrap();
         assert!(!bytes.contains("AKIAFAKE"), "{bytes}");
 
-        // No assistant turn, no handoff, and nothing derived.
         let only_user = [turn(0, Role::User, "2026-11-01T03:36:53Z", "hello")];
         derive(
             &ws,
@@ -894,7 +753,6 @@ mod tests {
         )
         .unwrap();
         let text = fs::read_to_string(dir.path().join(".cyber/sessions/acst.json")).unwrap();
-        // The adapter's start (13:00 +09:30) and the last turn (13:10:10 +09:30).
         assert!(
             text.contains("\"started\": \"2026-11-01T03:30:00Z\""),
             "{text}"
@@ -968,7 +826,6 @@ mod tests {
         let start = at("2026-11-01T03:00:00Z");
         assert!(derive(&ws, "stub-1", Tool::ClaudeCode, start, &conversation()).unwrap());
 
-        // The same record in another layout: equal, so it is left as it is.
         let compact = serde_json::to_vec(
             &serde_json::from_slice::<serde_json::Value>(&fs::read(&path).unwrap()).unwrap(),
         )
@@ -977,7 +834,6 @@ mod tests {
         assert!(!derive(&ws, "stub-1", Tool::ClaudeCode, start, &conversation()).unwrap());
         assert_eq!(fs::read(&path).unwrap(), compact);
 
-        // The transcript grew: the record follows it.
         let mut longer = conversation();
         longer.push(turn(
             4,
@@ -993,7 +849,6 @@ mod tests {
         assert_ne!(fs::read(&path).unwrap(), compact);
         assert!(!derive(&ws, "stub-1", Tool::ClaudeCode, start, &longer).unwrap());
 
-        // The adapter dates the session differently: a different record.
         let later_start = at("2026-11-01T03:10:00Z");
         assert!(derive(&ws, "stub-1", Tool::ClaudeCode, later_start, &longer).unwrap());
         assert_eq!(Session::load(&path).unwrap().started, later_start);
@@ -1047,17 +902,14 @@ mod tests {
             let new = tempfile::tempdir().unwrap();
             let (old_ws, new_ws) = (workspace(old.path()), workspace(new.path()));
             if resumed {
-                // A declared record that already printed a block, then ended.
                 for ws in [&old_ws, &new_ws] {
                     start_at(ws, Tool::Codex, "ab12cd34", Some("task"), at(START)).unwrap();
                     set_context_start(ws, "ab12cd34", 7, Some("first block")).unwrap();
                     end_at(ws, "ab12cd34", &[], Some("[[a]]"), None, at(START)).unwrap();
                 }
             }
-            // Start then set_context_start: two saves.
             start_at(&old_ws, Tool::ClaudeCode, "ab12cd34", None, at(START)).unwrap();
             set_context_start(&old_ws, "ab12cd34", 42, Some("the block\n")).unwrap();
-            // The new path: one save.
             let pending = begin_at(&new_ws, Tool::ClaudeCode, "ab12cd34", None, at(START)).unwrap();
             assert!(resumed || !record_path(&new_ws, "ab12cd34").exists());
             pending.finish(42, "the block\n").unwrap();
@@ -1078,13 +930,10 @@ mod tests {
         let saved = pending.save_started().unwrap();
         assert_eq!(saved.context_bytes_at_start, 0);
         assert!(record_path(&new_ws, "ab12cd34").exists());
-        // Dropped without a save, nothing is written.
         let _ = begin_at(&new_ws, Tool::ClaudeCode, "other", None, at(START)).unwrap();
         assert!(!record_path(&new_ws, "other").exists());
     }
 
-    /// A running session's record takes the relaxed write; its end, which
-    /// carries the handoff, takes the full flush (see `util::Durability`).
     #[test]
     fn a_sessions_end_is_fully_flushed_and_its_start_is_not() {
         use crate::util::WRITES;
@@ -1174,7 +1023,6 @@ mod tests {
             declared,
             declared_record("stub-1", Tool::ClaudeCode, "pick up")
         );
-        // From then on ingest does not write it.
         assert!(!derive(
             &ws,
             "stub-1",
@@ -1195,13 +1043,11 @@ mod tests {
         let ws = workspace(dir.path());
         let ended_at = at("2026-11-08T04:15:00Z");
 
-        // Neither notes nor a handoff: unspecified.
         start_at(&ws, Tool::ClaudeCode, "plain", None, at(START)).unwrap();
         let plain = end_at(&ws, "plain", &[], None, None, ended_at).unwrap();
         assert_eq!(plain.ended, Some(ended_at));
         assert_eq!(plain.no_change_reason.as_deref(), Some("unspecified"));
 
-        // Notes, each kept once, and a handoff: no reason.
         start_at(&ws, Tool::ClaudeCode, "noted", None, at(START)).unwrap();
         let webhooks = PathBuf::from("notes/Webhooks.md");
         let topic = PathBuf::from("notes/Topic A.md");
@@ -1222,7 +1068,6 @@ mod tests {
         assert!(!noted.handoff_derived);
         assert_eq!(noted.no_change_reason, None);
 
-        // A no-change reason is kept as given.
         start_at(&ws, Tool::Codex, "quiet", None, at(START)).unwrap();
         let quiet = end_at(&ws, "quiet", &[], None, Some("read only"), ended_at).unwrap();
         assert_eq!(quiet.no_change_reason.as_deref(), Some("read only"));
@@ -1297,7 +1142,6 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let ws = workspace(dir.path());
-        // A declared Claude Code session, ended with a note and a handoff.
         start_at(
             &ws,
             Tool::ClaudeCode,
@@ -1315,7 +1159,6 @@ mod tests {
             at("2026-11-08T04:15:00Z"),
         )
         .unwrap();
-        // A derived Codex session the day before, which the index lacks.
         let last = turn(
             0,
             Role::Assistant,
@@ -1331,7 +1174,6 @@ mod tests {
         )
         .unwrap();
 
-        // The index holds three turns of the first session.
         let home = tempfile::tempdir().unwrap();
         let mut index = Index::open(home.path(), true).unwrap();
         let source = SessionSource {
@@ -1352,8 +1194,6 @@ mod tests {
         ];
         index.replace_session(&source, &turns).unwrap();
 
-        // Dreaming: a proposal citing both sessions, confirmed and later
-        // reverted (a revert is not counted); one citing the first, rejected.
         let cyber = ws.cyber_dir();
         let proposal = |n: u128, sessions: &[&str]| Proposal {
             id: Ulid::from_parts(1, n),
@@ -1503,13 +1343,10 @@ mod tests {
         let sessions = ws.cyber_dir().join("sessions");
         fs::write(sessions.join("bad.json"), "{").unwrap();
 
-        // One receipt that does not load, and one that does.
         let receipts = ws.cyber_dir().join("receipts");
         fs::create_dir_all(&receipts).unwrap();
         fs::write(receipts.join("half.json"), "").unwrap();
 
-        // It fails on the unreadable session, and on the unreadable receipt
-        // once the session is gone.
         assert!(render_log(&ws, None).is_err());
         fs::remove_file(sessions.join("bad.json")).unwrap();
         let err = render_log(&ws, None).unwrap_err();

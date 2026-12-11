@@ -1,17 +1,3 @@
-//! Command Code sessions: `~/.commandcode/projects/<slug>/<session id>.jsonl`
-//! ([`DEFAULT_ROOT`]), as Command Code 1.88 writes them (see
-//! `docs/designs/command-code-adapter.md`).
-//!
-//! The first JSON line is the header, `{"type": "session", "version": 3,
-//! "id", "timestamp", "cwd"}`; a file without one, or in another version,
-//! is not read. The session is `command-code-<id>`, started at the header's
-//! `timestamp`. Every `message` entry after it makes turns, one per content
-//! block, stamped with the entry's `timestamp`, in file order (every
-//! branch of the entry tree): `text` a user or assistant turn by the
-//! message's role, `tool_use` a tool turn `<name> <input>`, `tool_result` a
-//! tool turn named by the `tool_use` with the same id. Thinking blocks and
-//! every other entry type are skipped.
-
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -26,13 +12,10 @@ use super::{
 use crate::config::Config;
 use crate::error::Result;
 
-/// Where Command Code keeps its sessions. No setting moves it.
 pub const DEFAULT_ROOT: &str = "~/.commandcode/projects";
 
-/// The only session file version read.
 pub const VERSION: u64 = 3;
 
-/// The Command Code adapter.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CommandCode;
 
@@ -97,7 +80,6 @@ impl Adapter for CommandCode {
     }
 }
 
-/// A session file's header.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Header {
     pub id: String,
@@ -105,9 +87,6 @@ pub struct Header {
     pub cwd: Option<PathBuf>,
 }
 
-/// Whether `path` is a Command Code session file: `<id>.jsonl` (no other
-/// dot in the name, so not `<id>.checkpoints.jsonl` or `<id>.prompts.jsonl`)
-/// in a project folder under a `.commandcode` folder.
 pub fn is_session(path: &Path) -> bool {
     has_extension_jsonl(path)
         && path
@@ -126,14 +105,10 @@ pub fn is_session(path: &Path) -> bool {
             })
 }
 
-/// Whether `path` lies under a `.commandcode` folder: none of its files is
-/// a Claude Code transcript.
 pub fn is_under_commandcode(path: &Path) -> bool {
     path.components().any(|c| c.as_os_str() == ".commandcode")
 }
 
-/// The header of the session file at `path`, from its first lines; `None`
-/// when it cannot be read or has none in the version read.
 pub fn header(path: &Path) -> Option<Header> {
     let file = std::fs::File::open(path).ok()?;
     for line in BufReader::new(file).lines().take(4) {
@@ -148,7 +123,6 @@ pub fn header(path: &Path) -> Option<Header> {
     None
 }
 
-/// A fixture's `{"synthetic": true}` first line.
 fn is_marker(line: &Value) -> bool {
     line.get("synthetic").is_some() && line.get("type").is_none()
 }
@@ -185,8 +159,6 @@ fn read_header(line: &Value) -> std::result::Result<Header, String> {
     })
 }
 
-/// Adds the turns of one message. `call_names` maps each `tool_use` id
-/// seen so far to its tool's name.
 fn add_message(
     turns: &mut Vec<RawTurn>,
     call_names: &mut HashMap<String, String>,

@@ -1,16 +1,3 @@
-//! Counting chips: what `cyber stats chips` prints and what `cyber xray`
-//! says of one session (`docs/designs/chips.md`, "What is logged, and what
-//! is never logged"). Read-only. It lives in `cyber-core`, so the desktop
-//! app reads the same numbers.
-//!
-//! Three places know a session's chip, and the first chip a session
-//! received, by any of the ways, is its chip:
-//!
-//! - the hook log: `named`, `default` and `restored` lines name a chip the
-//!   session received, with the `chip` field;
-//! - the index: a turn that asked for the chip ([`Index::chip_asks`]);
-//! - the chip state, `hook-state/chips/<id>.json`, which outlives the log.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -22,21 +9,13 @@ use crate::error::Result;
 use crate::hook_log::{self, Event, HookRun};
 use crate::index::{Index, StoredTurn};
 
-/// How a session came to have its chip, in the words `cyber xray` and the
-/// desktop app print.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum How {
-    /// The first line of a prompt named it.
     Named,
-    /// The session's default chip.
     Default,
-    /// The agent called `cyber_chip` or ran `cyber chip show`.
     Asked,
-    /// Re-added at compaction or resume: the log holds no earlier line.
     Restored,
-    /// The Scorecard's holdout withheld the default chip. The session did
-    /// not receive it; the name is the chip withheld.
     HeldOut,
 }
 
@@ -52,52 +31,35 @@ impl How {
     }
 }
 
-/// A session's chip and how it came.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SessionChip {
     pub name: String,
     pub via: How,
 }
 
-/// What `cyber stats chips --json` prints: the counts the rollout reads.
-/// This struct's serialization is the JSON.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Stats {
-    /// The window, RFC 3339 UTC.
     #[serde(with = "time::serde::rfc3339")]
     pub since: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
     pub until: OffsetDateTime,
-    /// Sessions per chip. A session's chip is the first it received.
     pub sessions: BTreeMap<String, u32>,
-    /// The sum of `sessions`.
     pub sessions_total: u32,
-    /// Chips loaded by asking, one per successful call; a miss isn't a
-    /// load.
     pub asked: u32,
-    /// Sessions that asked for one chip and were named a different one.
     pub stacked: u32,
-    /// Sessions that asked for the chip they already had after a start
-    /// whose `source` was `compact` or `resume`.
     pub re_asked: u32,
-    /// Sessions with at least one refusal.
     pub refused_sessions: u32,
-    /// Misses, counted per log line.
     pub refused: u32,
     pub over_cap: u32,
     pub unreadable: u32,
     pub no_such_chip: u32,
 }
 
-/// The one session's facts the counts need.
 #[derive(Default)]
 struct Per {
-    /// When the chip was first received, with a tie-break: a log line
-    /// before an ask at the same instant.
     first: Option<(OffsetDateTime, u8, String)>,
     named: BTreeSet<String>,
     asked: Vec<(OffsetDateTime, String)>,
-    /// Starts whose source was `compact` or `resume`.
     restarts: Vec<OffsetDateTime>,
     refused: bool,
 }
@@ -114,12 +76,6 @@ impl Per {
     }
 }
 
-/// The chip counts for `[since, until]`.
-///
-/// The hook log is read with the events `Prompt`, `Topic` and `Start` and
-/// kept between `since` and `until`; asks come from the index. Nothing is
-/// written: `index` is whatever the caller opened, read-only for a program
-/// that only looks.
 pub fn stats(
     home: &Path,
     index: &Index,
@@ -197,17 +153,6 @@ pub fn stats(
     Ok(out)
 }
 
-/// The chip a session had and how it came, or `None` when the log, the
-/// index and the chip state hold nothing: the first chip it received.
-/// `turns` are the session's turns from the index.
-///
-/// The hook log is read from a day before the session's first turn. The
-/// chip state is used only when the log has no line that delivered a chip
-/// (the log is kept shorter than the state): `default` when the state says
-/// the default delivered it, else `named`; a state with no chip only settles
-/// the session and names none. When the log shows the Scorecard's
-/// holdout withheld a chip and no chip was received, that chip's name is
-/// returned as `held-out`.
 pub fn session_chip(home: &Path, session: &str, turns: &[StoredTurn]) -> Option<SessionChip> {
     let since = turns
         .iter()
@@ -222,7 +167,6 @@ pub fn session_chip(home: &Path, session: &str, turns: &[StoredTurn]) -> Option<
             .filter(|r| r.session == session)
             .collect();
 
-    // (when, tie-break, chip, how)
     let mut seen: Vec<(OffsetDateTime, u8, String, How)> = Vec::new();
     let mut held_out = None;
     for run in &runs {
@@ -243,8 +187,6 @@ pub fn session_chip(home: &Path, session: &str, turns: &[StoredTurn]) -> Option<
     }
     if seen.is_empty() {
         if let Some(state) = crate::chips::State::load(home, session) {
-            // A state with no chip only settles the session; one with a chip
-            // says how it came: `default` while a default is set, else named.
             if let Some(chip) = state.chip {
                 let how = match state.via {
                     Some(crate::chips::Via::Default) => How::Default,
@@ -271,8 +213,6 @@ pub fn session_chip(home: &Path, session: &str, turns: &[StoredTurn]) -> Option<
     }
 }
 
-/// `t` in UTC with its fractions of a second dropped, as the window is
-/// printed.
 fn whole_seconds(t: OffsetDateTime) -> OffsetDateTime {
     t.to_offset(UtcOffset::UTC)
         .replace_nanosecond(0)

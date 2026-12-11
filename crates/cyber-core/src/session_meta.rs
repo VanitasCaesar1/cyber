@@ -1,11 +1,3 @@
-//! What a reader needs to recognise a session beyond its record: where it
-//! ran and who started it (its [`Origin`], read from the head of its
-//! transcript), a human [`title`], and what kind each turn is
-//! ([`classify`]). The app and
-//! `cyber show session` read sessions through these functions alike.
-//!
-//! Everything here reads; nothing writes.
-
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
@@ -21,61 +13,27 @@ use crate::error::Result;
 use crate::index::Index;
 use crate::redact::redact;
 
-/// The most bytes [`origin`] reads from a transcript.
 pub const HEAD_BYTES: u64 = 1 << 20;
-/// Once the working directory, session and entrypoint are known, the head
-/// is read no further than this looking for a title record.
 const HEAD_SOFT_BYTES: usize = 64 << 10;
-/// The most lines [`origin`] reads from a transcript's head.
 const HEAD_LINES: usize = 40;
-/// The most bytes [`origin`] reads from a transcript's end, for a title
-/// record written after its head.
 pub const TAIL_BYTES: u64 = 64 << 10;
-/// How many opening user turns a title looks at, and how much of each.
 pub const OPENINGS: usize = 4;
 pub const OPENING_CHARS: usize = 4000;
-/// The longest title, in characters.
 pub const TITLE_CHARS: usize = 100;
 
-/// Where a session ran and who started it, from its transcript's head.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Origin {
-    /// The working directory, when the transcript names one.
     pub cwd: Option<PathBuf>,
-    /// For a Claude Code sub-agent's transcript, the session that started
-    /// it.
     pub parent: Option<String>,
-    /// A sub-agent's description, from the `.meta.json` Claude Code writes
-    /// beside its transcript; redacted.
     pub description: Option<String>,
-    /// The title the tool or its client gave the session: Claude Code's
-    /// `custom-title` record (a client's thread name, or `/rename`), else
-    /// its `ai-title`; the last one in the transcript wins. Redacted.
     pub named: Option<String>,
-    /// Whether [`Origin::named`] is a `custom-title`, which outranks a
-    /// sub-agent's description.
     pub named_by_person: bool,
-    /// Started by a program rather than a person: an Agent SDK run (Claude
-    /// Code's `sdk-cli` entrypoint for `claude -p`, or any other `sdk-`
-    /// one, such as `sdk-ts` and `sdk-py`), a `codex exec` run (Codex's
-    /// `source` is `exec`), or a working directory under macOS's per-user
-    /// temporary directories (`/var/folders`). Not `/tmp`. A client built
-    /// on the SDK that names itself, such as `t3-code`, is a person's.
     pub automated: bool,
-    /// The client the tool names: Claude Code's `entrypoint` (`cli` in a
-    /// terminal, `t3-code` in T3 Code, `sdk-cli` for `claude -p`), or
-    /// Codex's `source` when it is a string (`cli`, `vscode`, `exec`).
     pub entrypoint: Option<String>,
-    /// The first git branch the transcript's head names: Claude Code's
-    /// `gitBranch` (not a detached `HEAD`), Codex's `session_meta`
-    /// `payload.git.branch`. Redacted.
     pub branch: Option<String>,
 }
 
 impl Origin {
-    /// The client a person ran the session in, when the transcript says:
-    /// `T3 Code`, `terminal`, or `editor` (Codex's `vscode`, which an
-    /// editor's thread gives, T3 Code's included).
     pub fn client(&self) -> Option<&'static str> {
         match self.entrypoint.as_deref()? {
             "t3-code" => Some("T3 Code"),
@@ -85,9 +43,6 @@ impl Origin {
         }
     }
 
-    /// The working directory's last component: the project, as rows show
-    /// it.
-    /// The home folder is never a project.
     pub fn project(&self) -> Option<String> {
         let cwd = self.cwd.as_ref()?;
         if crate::config::user_home().is_some_and(|h| h == *cwd) {
@@ -97,8 +52,6 @@ impl Origin {
     }
 }
 
-/// Every indexed session's origin, by id. Reads each transcript's head;
-/// a transcript that is gone or unreadable gives an empty origin.
 pub fn origins(index: &Index) -> Result<HashMap<String, Origin>> {
     Ok(index
         .sources()?
@@ -110,8 +63,6 @@ pub fn origins(index: &Index) -> Result<HashMap<String, Origin>> {
         .collect())
 }
 
-/// The origin of session `id`, a `tool` session (`claude-code`, `codex`,
-/// `dsh` or `opencode`) whose transcript is `path`.
 pub fn origin(id: &str, tool: &str, path: &Path) -> Origin {
     if tool == "dsh" {
         return dsh_origin(path);
@@ -159,8 +110,6 @@ pub fn origin(id: &str, tool: &str, path: &Path) -> Origin {
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    // A sub-agent's transcript (`<sessionId>-<stem>`) has no title record:
-    // its first record says all there is to read.
     let nested = id != stem && id.ends_with(&format!("-{stem}"));
     let mut reader = BufReader::new(file.take(HEAD_BYTES));
     let mut line = String::new();
@@ -185,8 +134,6 @@ pub fn origin(id: &str, tool: &str, path: &Path) -> Origin {
                         .pointer("/payload/git/branch")
                         .and_then(Value::as_str)
                         .map(str::to_owned);
-                    // How the thread started: a string names the client;
-                    // `{"subagent": ...}` marks a thread Codex spawned.
                     match v.pointer("/payload/source") {
                         Some(Value::String(source)) => entrypoint = Some(source.clone()),
                         Some(Value::Object(source)) => {
@@ -210,8 +157,6 @@ pub fn origin(id: &str, tool: &str, path: &Path) -> Origin {
             }
             continue;
         }
-        // Claude Code: the keys sit at the record's top level, after the
-        // message; read them without parsing a large message.
         if out.cwd.is_none() {
             out.cwd = top_level_string(&line, "cwd").map(PathBuf::from);
         }
@@ -240,7 +185,6 @@ pub fn origin(id: &str, tool: &str, path: &Path) -> Origin {
             .filter(|t| !t.is_empty());
     }
     if let Some(parent) = session_id {
-        // The adapter names a sub-agent's transcript `<sessionId>-<stem>`.
         if id == format!("{parent}-{stem}") {
             out.parent = Some(parent);
             out.description = sub_agent_description(path);
@@ -259,10 +203,6 @@ pub fn origin(id: &str, tool: &str, path: &Path) -> Origin {
     out
 }
 
-/// A dsh session's origin, from its log's header and [`dsh::facts`]: the
-/// working directory, the session a sub-agent belongs under, its label as
-/// the description, and the newest title as the name, which dsh writes
-/// itself (not the person). No entrypoint or branch: dsh logs neither.
 fn dsh_origin(path: &Path) -> Origin {
     let Some(h) = dsh::header(path) else {
         return Origin::default();
@@ -285,11 +225,6 @@ fn dsh_origin(path: &Path) -> Origin {
     }
 }
 
-/// An OpenCode session's origin, from its row in the database: the
-/// working directory, the session a sub-agent belongs under, and its title,
-/// which OpenCode writes itself (not the person): a sub-agent's is the task
-/// it was given, its description; another session's is its name. No
-/// entrypoint or branch: OpenCode stores neither.
 fn opencode_origin(path: &Path) -> Origin {
     let Some(info) = opencode::info(path) else {
         return Origin::default();
@@ -312,7 +247,6 @@ fn opencode_origin(path: &Path) -> Origin {
     }
 }
 
-/// Keeps the last `custom-title` and `ai-title` seen.
 fn note_title(line: &str, titles: &mut (Option<String>, Option<String>)) {
     if line.starts_with("{\"type\":\"custom-title\"") {
         if let Some(t) = top_level_string(line, "customTitle") {
@@ -325,13 +259,10 @@ fn note_title(line: &str, titles: &mut (Option<String>, Option<String>)) {
     }
 }
 
-/// Whether a title has been seen; the head stops early only then.
 fn has_title(titles: &(Option<String>, Option<String>)) -> bool {
     titles.0.is_some() || titles.1.is_some()
 }
 
-/// Title records in the transcript's last [`TAIL_BYTES`]: a session renamed
-/// late has its newest title there.
 fn read_tail_titles(path: &Path, titles: &mut (Option<String>, Option<String>)) {
     use std::io::{Seek, SeekFrom};
     let Ok(mut file) = File::open(path) else {
@@ -351,19 +282,15 @@ fn read_tail_titles(path: &Path, titles: &mut (Option<String>, Option<String>)) 
         return;
     }
     let text = String::from_utf8_lossy(&bytes);
-    // The first line may be cut; title records are short and whole.
     for line in text.lines() {
         note_title(line, titles);
     }
 }
 
-/// `"key":"value"` at the top level of one JSON line, decoded. A key inside
-/// a string value is escaped (`\"key\"`) and so never matches.
 fn top_level_string(line: &str, key: &str) -> Option<String> {
     let needle = format!("\"{key}\":\"");
     let start = line.find(&needle)? + needle.len() - 1;
     let rest = &line[start..];
-    // Find the closing quote, skipping escaped characters.
     let bytes = rest.as_bytes();
     let mut i = 1;
     while i < bytes.len() {
@@ -376,10 +303,6 @@ fn top_level_string(line: &str, key: &str) -> Option<String> {
     None
 }
 
-/// `description` from `<transcript stem>.meta.json`, redacted.
-/// The description of sub-agent `agent_id` of the Claude Code session
-/// whose transcript is `transcript`, from the `.meta.json` beside the
-/// sub-agent's transcript (`<dir>/<session>/subagents/agent-<id>.jsonl`).
 pub fn agent_description(transcript: &Path, agent_id: &str) -> Option<String> {
     if agent_id.is_empty() || !agent_id.chars().all(|c| c.is_ascii_alphanumeric()) {
         return None;
@@ -395,19 +318,13 @@ fn sub_agent_description(path: &Path) -> Option<String> {
     sub_agent_meta(path).description
 }
 
-/// What Claude Code's `.meta.json` beside a sub-agent's transcript says:
-/// its description and model, redacted. Nothing else is kept.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SubAgentMeta {
     pub description: Option<String>,
-    /// `haiku`, `sonnet`, `opus`, or a model id.
     pub model: Option<String>,
-    /// Claude Code says the sub-agent finished (`"finished": true`).
     pub finished: Option<bool>,
 }
 
-/// The `.meta.json` beside the sub-agent transcript at `path`; at most
-/// 64 KiB is read.
 pub fn sub_agent_meta(path: &Path) -> SubAgentMeta {
     let mut out = SubAgentMeta::default();
     if opencode::split(path).is_some() {
@@ -455,42 +372,26 @@ pub fn sub_agent_meta(path: &Path) -> SubAgentMeta {
     out
 }
 
-/// macOS's per-user temporary directories (`$TMPDIR`), where programs, not
-/// people, start sessions. `/tmp` is not one: people work there too.
 fn is_temporary(cwd: &Path) -> bool {
     [Path::new("/var/folders"), Path::new("/private/var/folders")]
         .iter()
         .any(|r| cwd.starts_with(r))
 }
 
-/// What kind of text a user turn carries that is not a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Injection {
-    /// A client's summary of an earlier thread (`Context handoff (…):`).
     ContextHandoff,
     SystemReminder,
     TaskNotification,
-    /// A slash command, its caveat or its output.
     Command,
-    /// A skill's text, loaded into the conversation.
     Skill,
-    /// `[Request interrupted by user]` and the like.
     Interrupted,
-    /// An image the client put in the conversation (`[Image: …]`): a
-    /// pasted screenshot, or a picture a tool read.
     Image,
-    /// A summary of the conversation before a compaction: Claude Code's
-    /// (`This session is being continued from a previous conversation …`)
-    /// and the OpenCode adapter's (`[Compaction summary, auto]`).
     Summary,
-    /// Instructions a client put first in the conversation: Codex's
-    /// `# AGENTS.md instructions for <dir>`, `<user_instructions>` and
-    /// `<environment_context>`.
     Instructions,
 }
 
 impl Injection {
-    /// The label a reader sees.
     pub fn label(self) -> &'static str {
         match self {
             Injection::ContextHandoff => "Context handoff",
@@ -506,17 +407,12 @@ impl Injection {
     }
 }
 
-/// What a turn is, for a reader.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TurnKind {
-    /// Something a person asked.
     Request,
-    /// Text a tool or client put in the user's place.
     Injection(Injection),
     Assistant,
-    /// A tool call: its text is `<name> <input>`.
     ToolCall,
-    /// A tool's output.
     ToolResult,
 }
 
@@ -540,12 +436,9 @@ const INJECTIONS: &[(&str, Injection)] = &[
         "This session is being continued from a previous conversation",
         Injection::Summary,
     ),
-    // The OpenCode adapter's turn for a compaction summary.
     ("[Compaction summary", Injection::Summary),
 ];
 
-/// The kind of a turn with this `role` (`user`, `assistant` or `tool`),
-/// tool name and text.
 pub fn classify(role: &str, tool_name: Option<&str>, text: &str) -> TurnKind {
     match role {
         "assistant" => TurnKind::Assistant,
@@ -572,10 +465,6 @@ fn injection(text: &str) -> Option<Injection> {
         .map(|(_, kind)| *kind)
 }
 
-/// The opening user turns among a session's own turns, as
-/// [`Index::openings`] gives them for every session: the user turns among
-/// the first [`crate::index::OPENING_WINDOW`] ordinals, at most
-/// [`OPENINGS`], each cut to [`OPENING_CHARS`] characters.
 pub fn openings_of(turns: &[crate::index::StoredTurn]) -> Vec<String> {
     turns
         .iter()
@@ -585,10 +474,6 @@ pub fn openings_of(turns: &[crate::index::StoredTurn]) -> Vec<String> {
         .collect()
 }
 
-/// A session's title: the name a person or client gave it (`custom-title`);
-/// a sub-agent's description; the tool's own `ai-title`; else the first request
-/// among `openings` (its opening user turns), what is not a request taken
-/// out; else the record's `task`, likewise. `None` when none gives one.
 pub fn title(task: &str, openings: &[String], origin: Option<&Origin>) -> Option<String> {
     if let Some(o) = origin {
         let named = o
@@ -615,8 +500,6 @@ pub fn title(task: &str, openings: &[String], origin: Option<&Origin>) -> Option
         .filter(|h| !h.is_empty())
 }
 
-/// The request in a user turn's text, or `None` when it carries none. A
-/// context handoff's request is its first `[Historical user; …]` entry.
 pub fn request_text(text: &str) -> Option<String> {
     let t = text.trim();
     let body = match injection(t) {
@@ -646,10 +529,6 @@ static LEADING_ID: LazyLock<Regex> = LazyLock::new(|| {
         .expect("valid regex")
 });
 
-/// A request without what only tags an attachment: a
-/// pasted file's `[File: …]`, a client's `<t3_context>` block, a tag on a
-/// line of its own or opening one (`<pasted_content id="…">`), and a
-/// leading session id or hash (`15cef8bc-… - continue this`).
 fn strip_attachments(text: &str) -> String {
     let t = FILE_TAG.replace_all(text, "");
     let t = CLIENT_BLOCK.replace_all(&t, "");
@@ -658,8 +537,6 @@ fn strip_attachments(text: &str) -> String {
     t.into_owned()
 }
 
-/// A client's title that names nothing: a session id or
-/// hash, a path, a tag, or a slash command's caveat.
 pub fn is_junk_title(title: &str) -> bool {
     let t = title.trim();
     let bare = t.strip_prefix("Session ").unwrap_or(t);
@@ -673,7 +550,6 @@ pub fn is_junk_title(title: &str) -> bool {
             .is_some_and(|m| m.end() >= bare.len().saturating_sub(1))
 }
 
-/// The first `[Historical user; …]` entry's text in a context handoff.
 fn handoff_request(text: &str) -> Option<&str> {
     let start = text.find("[Historical user;")?;
     let rest = &text[start..];
@@ -683,8 +559,6 @@ fn handoff_request(text: &str) -> Option<&str> {
     Some(&rest[..end])
 }
 
-/// Removes leading orchestration lines, such as a repeated "Act as the
-/// implementation sub-agent for this task.".
 fn strip_preamble(mut text: &str) -> &str {
     loop {
         let t = text.trim_start();
@@ -699,7 +573,6 @@ fn strip_preamble(mut text: &str) -> &str {
     }
 }
 
-/// Removes Markdown links to non-web citations (`[Assistant quote](t3-citation://…)`).
 fn strip_citations(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -729,10 +602,6 @@ fn strip_citations(text: &str) -> String {
     out
 }
 
-/// A title from a request: its first non-empty line, Markdown heading and
-/// emphasis marks removed, whitespace collapsed; a line over
-/// [`TITLE_CHARS`] is cut at its first sentence's end when that comes
-/// early enough, else at a word boundary with an ellipsis.
 pub fn headline(request: &str) -> String {
     let line = request
         .lines()
@@ -781,13 +650,9 @@ fn collapse(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// A tool call's one-line summary: its input's description, command, path,
-/// pattern, query or URL when it has one, else the input as compact JSON.
-/// `text` is the call's turn text, `<name> <input>`.
 pub fn call_summary(name: &str, text: &str) -> String {
     let input = text.strip_prefix(name).unwrap_or(text).trim();
     let value: Option<Value> = serde_json::from_str(input).ok();
-    // Codex's arguments are a JSON string of JSON.
     let value = match value {
         Some(Value::String(s)) => serde_json::from_str(&s).ok(),
         v => v,
@@ -974,7 +839,6 @@ mod tests {
             classify("user", None, compacted),
             TurnKind::Injection(Injection::Summary)
         );
-        // Neither is a request, so neither becomes a title.
         assert_eq!(request_text(compacted), None);
         assert_eq!(request_text("[Image: original 1280x4512]"), None);
     }
@@ -1070,8 +934,6 @@ mod tests {
         let auto = dir.path().join("proj/s2.jsonl");
         fs::write(&auto, "{\"type\":\"user\",\"entrypoint\":\"sdk-cli\",\"cwd\":\"/work/x\",\"sessionId\":\"s2\"}\n").unwrap();
         assert!(origin("s2", "claude-code", &auto).automated);
-        // Every Agent SDK run is a program's; a client on the SDK that
-        // names itself is a person's.
         for (n, entrypoint, automated) in [
             (6, "sdk-ts", true),
             (7, "sdk-py", true),
@@ -1101,8 +963,6 @@ mod tests {
         );
     }
 
-    /// A Codex rollout whose `session_meta` line carries `source`, as Codex
-    /// writes it, or none.
     fn rollout_with(dir: &Path, name: &str, source: Option<&str>) -> PathBuf {
         let path = dir.join(format!("rollout-{name}.jsonl"));
         let source = source.map_or(String::new(), |s| format!(",\"source\":{s}"));
@@ -1121,7 +981,6 @@ mod tests {
     fn codex_source_names_the_client_a_subagent_and_exec() {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
-        // (source, parent, automated, entrypoint, client)
         type Case<'a> = (
             Option<&'a str>,
             Option<&'a str>,
@@ -1161,8 +1020,6 @@ mod tests {
             assert_eq!(o.cwd.as_deref(), Some(Path::new("/work/app")));
             assert_eq!(o.branch.as_deref(), Some("main"));
         }
-        // `exec` marks only Codex automated: another tool's `exec` is not
-        // an Agent SDK name.
         let claude = d.join("proj/c1.jsonl");
         fs::create_dir_all(claude.parent().unwrap()).unwrap();
         fs::write(&claude, "{\"type\":\"user\",\"entrypoint\":\"exec\",\"cwd\":\"/work/x\",\"sessionId\":\"c1\"}\n").unwrap();

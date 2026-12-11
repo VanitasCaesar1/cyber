@@ -1,8 +1,3 @@
-//! Tests of where a session worked and what it did to pull requests. Every
-//! transcript and repository here is synthetic; the shapes copy real mess:
-//! a working directory that is not where the work was, worktrees that are
-//! gone, pull requests named but never opened, merges that failed.
-
 use std::path::Path;
 
 use super::*;
@@ -38,7 +33,6 @@ fn say(text: &str) -> StoredTurn {
     turn("assistant", None, text)
 }
 
-/// A checkout at `dir` whose origin is `remote`.
 fn checkout(dir: &Path, remote: &str) {
     fs::create_dir_all(dir.join(".git")).unwrap();
     fs::write(
@@ -50,7 +44,6 @@ fn checkout(dir: &Path, remote: &str) {
     .unwrap();
 }
 
-/// A worktree at `dir` of the checkout at `main`.
 fn worktree(dir: &Path, main: &Path, name: &str) {
     fs::create_dir_all(dir).unwrap();
     fs::create_dir_all(main.join(".git/worktrees").join(name)).unwrap();
@@ -92,13 +85,11 @@ fn commands_split_into_simple_commands() {
         ]
     );
     assert_eq!(program(&c[1])[0], "git");
-    // A here-document is text: its apostrophe does not open a quote.
     let c = simple_commands(
         "cd /w/a && git commit -q -F - <<'EOF'\nfix: the job's environment\n\nIt's \"quoted\" | piped\nEOF\ngit push -q && gh pr create --title \"t\" --body-file - <<EOF2\nbody's\nEOF2\necho done",
     );
     let firsts: Vec<&str> = c.iter().map(|w| w[0].as_str()).collect();
     assert_eq!(firsts, ["cd", "git", "git", "gh", "echo"]);
-    // A command inside `$(…)`, and after a shell keyword.
     let c = simple_commands(
         "url=$(gh pr create --body \"$(cat x)\") && if gh pr checks 3 | grep -q fail; then echo red; else gh pr merge 3 --squash; fi",
     );
@@ -133,7 +124,6 @@ fn the_project_is_where_it_worked_not_where_it_started() {
     worktree(&wt, &widgets, "fix-listing");
     let turns = [
         turn("user", None, "Fix the listing page"),
-        // It reads the umbrella's notes, then works in a worktree of widgets.
         bash(&format!("cd {} && git status --short", widgets.display())),
         out(&format!("Shell cwd was reset to {}", umbrella.display())),
         edit(&wt.join("src/listing.rs")),
@@ -146,8 +136,6 @@ fn the_project_is_where_it_worked_not_where_it_started() {
     let w = read(&turns, Some(&umbrella), &mut repos());
     assert_eq!(w.project, Some(("widgets".to_owned(), 4)));
 
-    // Mostly notes in the working directory, which is no repository, and
-    // one fix in widgets: the working directory's.
     let notes = [
         edit(&umbrella.join("notes/a.md")),
         edit(&umbrella.join("notes/b.md")),
@@ -177,7 +165,6 @@ fn a_gone_worktree_is_its_checkouts() {
     ];
     let w = read(&turns, Some(Path::new("/elsewhere/umbrella")), &mut repos());
     assert_eq!(w.project, Some(("widgets".to_owned(), 4)));
-    // A Codex worktree names its repository in its path.
     let codex = [edit(Path::new(
         "/u/.codex/worktrees/a1b2/parser/src/lib.rs",
     ))];
@@ -263,7 +250,6 @@ fn merged_is_a_merge_that_did_not_fail() {
     let cd = format!("cd {}", widgets.display());
     let url = |n: u64| format!("https://github.com/acme/widgets/pull/{n}");
     let turns = [
-        // Output piped away: nothing indexed for the result, a success.
         bash(&format!("{cd} && gh pr merge 45 --squash --delete-branch 2>&1 | tail -1; git checkout -q main")),
         say("Merged."),
         bash(&format!("{cd} && gh pr merge 46 --squash")),
@@ -306,7 +292,6 @@ fn merged_is_a_merge_that_did_not_fail() {
 fn a_number_without_a_remote_takes_the_owner_the_session_saw() {
     let tmp = tempfile::tempdir().unwrap();
     let widgets = tmp.path().join("widgets");
-    // A checkout with no origin.
     fs::create_dir_all(widgets.join(".git")).unwrap();
     let turns = [
         say("CI is green on https://github.com/acme/widgets/pull/7."),

@@ -1,15 +1,3 @@
-//! Adapters: one tool's transcript files into sessions and turns.
-//!
-//! The adapters walk every transcript root and claim files by name, so a
-//! root may hold any tool's files: Codex takes `rollout-*.jsonl`, dsh takes
-//! its session logs (`session.v<N>.jsonl`, optionally `.zstd`, in a
-//! session folder of a project folder), and Claude Code takes every other
-//! `*.jsonl` but Cursor's (under `agent-transcripts/`), Gemini CLI's (under
-//! `.gemini/`) and Command Code's,
-//! and OpenCode takes its database (`opencode.db`), which holds
-//! many sessions ([`Adapter::sessions_in`]). Every transcript belongs to the
-//! one configured workspace.
-
 pub mod claude_code;
 pub mod codex;
 pub mod command_code;
@@ -31,17 +19,14 @@ use crate::config::{expand_tilde, Config};
 use crate::error::{Error, Result};
 pub use crate::records::Tool;
 
-/// Who produced a turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     User,
     Assistant,
-    /// A tool call or a tool result.
     Tool,
 }
 
 impl Role {
-    /// `user`, `assistant` or `tool`, as the index stores it.
     pub fn as_str(self) -> &'static str {
         match self {
             Role::User => "user",
@@ -51,81 +36,48 @@ impl Role {
     }
 }
 
-/// One content block of a transcript, before redaction: a text block, a
-/// tool call or a tool result. Reasoning blocks are never turns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawTurn {
-    /// Counts emitted turns from 0.
     pub ordinal: u32,
     pub role: Role,
-    /// The containing record's timestamp.
     pub ts: OffsetDateTime,
-    /// Set for `tool` turns.
     pub tool_name: Option<String>,
     pub text: String,
 }
 
-/// One transcript file, parsed as one session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parsed {
-    /// The session id per Conventions.
     pub id: String,
     pub tool: Tool,
     pub started: OffsetDateTime,
     pub turns: Vec<RawTurn>,
 }
 
-/// One session inside a file that holds many (OpenCode's database), as
-/// [`Adapter::sessions_in`] lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listed {
-    /// The session's own path, `<file>#<session id>`: what the index stores
-    /// as its transcript path, and what [`Adapter::parse`] is given.
     pub path: PathBuf,
-    /// A value that changes whenever the session does. The index stores it
-    /// as the session's file hash, so an unchanged session is not read.
     pub stamp: String,
-    /// When the session last changed.
     pub modified: Option<OffsetDateTime>,
 }
 
-/// Every id an adapter's `revision` can return, as one string. Change it
-/// with any such id: the ingest keys its stat pre-check on it, so a build
-/// whose parser changed reads every file once more, release or not.
 pub const PARSER_REVISIONS: &str = "claude-code:queued-1";
 
-/// Reads one tool's transcripts.
 pub trait Adapter {
     fn tool(&self) -> Tool;
-    /// The directories to walk for this tool's files.
     fn roots(&self, cfg: &Config) -> Vec<PathBuf>;
-    /// Whether a file under a root is this tool's transcript.
     fn file_matches(&self, path: &Path) -> bool;
-    /// Parses a matching file found under `root`.
     fn parse(&self, root: &Path, path: &Path) -> Result<Parsed>;
-    /// A revision of the parser that this file's bytes need, when they hold
-    /// records an earlier parser skipped: the ingest stores the file's hash
-    /// with it, so an older index reads the file again once.
     fn revision(&self, _bytes: &[u8]) -> Option<&'static str> {
         None
     }
-    /// The directory session `id`, parsed from `path`, ran in, when its
-    /// transcript names one (`session_meta::origin`): which workspace it
-    /// belongs to.
     fn cwd(&self, id: &str, path: &Path) -> Option<PathBuf> {
         crate::session_meta::origin(id, self.tool().as_str(), path).cwd
     }
-    /// The sessions inside a matching file that holds many, each ingested
-    /// as if it were a file of its own ([`Listed`]); `None`, the default,
-    /// for a file that is one transcript. An error (the file cannot be
-    /// opened, or is in a format this adapter does not read) is recorded as
-    /// the file's parse failure.
     fn sessions_in(&self, _path: &Path) -> Option<Result<Vec<Listed>>> {
         None
     }
 }
 
-/// The adapters ingest runs, in order.
 pub fn all() -> Vec<Box<dyn Adapter>> {
     vec![
         Box::new(claude_code::ClaudeCode),
@@ -139,9 +91,6 @@ pub fn all() -> Vec<Box<dyn Adapter>> {
     ]
 }
 
-/// The configured `transcript_roots` with `~` expanded and globs matched:
-/// every existing directory they name, sorted. A pattern that is not a
-/// valid glob is skipped with a warning.
 pub fn transcript_roots(cfg: &Config) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     for pattern in &cfg.transcript_roots {
@@ -162,13 +111,6 @@ pub fn transcript_roots(cfg: &Config) -> Vec<PathBuf> {
     roots
 }
 
-/// Whether `path` is read by ingest: a configured `transcript_roots` entry
-/// covers it and no `exclude_roots` entry does. A pattern covers a folder
-/// when it matches the folder or one above it, so a literal root covers
-/// what lies under it; the match is on the path alone, whether or not the
-/// folder exists yet, and `*` never crosses a `/`. A `~` in a root expands
-/// against `user_home`; with no home, a root that starts with `~` covers
-/// nothing and an exclusion that does is ignored.
 pub fn root_covers(cfg: &Config, user_home: Option<&Path>, path: &Path) -> bool {
     let options = glob::MatchOptions {
         require_literal_separator: true,
@@ -197,19 +139,12 @@ pub fn root_covers(cfg: &Config, user_home: Option<&Path>, path: &Path) -> bool 
         })
 }
 
-/// Whether a walk of a transcript root goes into `entry`: everywhere but
-/// the folders inside OpenCode's data folder (its snapshots and cloned
-/// repositories), whose files are not transcripts.
 pub fn descend(entry: &walkdir::DirEntry) -> bool {
     !(entry.depth() > 0
         && entry.file_type().is_dir()
         && entry.path().parent().is_some_and(opencode::is_data_dir))
 }
 
-/// The id cyber gives a session that `agent`'s hook names `raw`, the same
-/// id its adapter gives the transcript: Claude Code's as given; Codex's,
-/// Gemini CLI's and Cursor's as `<agent>-<raw>`; OpenCode's and dsh's as
-/// `<agent>-<id part>` ([`dsh::id_part`]). `None` for another agent.
 pub fn session_id(agent: &str, raw: &str) -> Option<String> {
     match agent {
         "claude-code" => Some(raw.to_owned()),
@@ -219,7 +154,6 @@ pub fn session_id(agent: &str, raw: &str) -> Option<String> {
     }
 }
 
-/// Whether `dir` equals or lies below one of `excluded`.
 pub fn is_excluded(dir: &Path, excluded: &[PathBuf]) -> bool {
     excluded
         .iter()
@@ -230,9 +164,6 @@ fn has_extension_jsonl(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "jsonl")
 }
 
-/// A Claude Code Workflow's journal, `…/workflows/<run>/journal.jsonl`:
-/// a log of the run's agents, not a transcript. The agents' own
-/// transcripts beside it are.
 fn is_workflow_journal(path: &Path) -> bool {
     path.file_name().is_some_and(|name| name == "journal.jsonl")
         && path
@@ -247,27 +178,15 @@ fn is_rollout(path: &Path) -> bool {
         .is_some_and(|name| name.as_encoded_bytes().starts_with(b"rollout-"))
 }
 
-/// The error for a file that opened but is not a transcript its adapter can
-/// use. There is no parse-specific `Error` variant, so it is an
-/// `InvalidData` I/O error that names `path`.
 fn invalid_data(path: &Path, what: &str) -> Error {
     Error::io_at(path, io::Error::new(io::ErrorKind::InvalidData, what))
 }
 
-/// Calls `visit` with each line of the JSON Lines file at `path` that holds
-/// a JSON value, in file order.
-///
-/// Blank lines are passed over. A line that is not valid JSON, such as a
-/// partly written last line, is skipped with a warning that names the file
-/// and the line number and quotes none of the content. Only a failure to
-/// open or read the file is an error.
 fn each_json_line(path: &Path, visit: impl FnMut(Value)) -> Result<()> {
     let file = File::open(path).map_err(|err| Error::io_at(path, err))?;
     each_json_line_in(BufReader::with_capacity(1 << 18, file), path, visit)
 }
 
-/// [`each_json_line`] over lines already open: `path` only names them in
-/// warnings and errors.
 fn each_json_line_in(
     mut reader: impl BufRead,
     path: &Path,
@@ -295,14 +214,11 @@ fn each_json_line_in(
     Ok(())
 }
 
-/// The RFC 3339 timestamp in a JSON field, as UTC. `None` when the field is
-/// missing, is not a string, or is not RFC 3339.
 fn timestamp(field: Option<&Value>) -> Option<OffsetDateTime> {
     let ts = OffsetDateTime::parse(field?.as_str()?, &Rfc3339).ok()?;
     Some(ts.to_offset(UtcOffset::UTC))
 }
 
-/// Appends a turn, numbered after the turns already emitted.
 fn push_turn(
     turns: &mut Vec<RawTurn>,
     role: Role,
@@ -368,8 +284,6 @@ mod tests {
             session_id("dsh", s1).as_deref(),
             Some(id(&dsh::Dsh, &dsh_root, &log).as_str())
         );
-        // An id that isn't a plain file name part is hashed, as the
-        // adapters hash it.
         assert_eq!(
             session_id("opencode", "ses/../x"),
             Some(format!("opencode-{}", dsh::id_part("ses/../x")))
@@ -397,21 +311,15 @@ mod tests {
         );
     }
 
-    /// The redaction kinds, in the order they are applied.
     const KINDS: [&str; 10] = [
         "pem", "aws", "github", "provider", "jwt", "auth", "kv", "email", "aadhaar", "phone",
     ];
 
-    /// The lines of `fixtures/redaction/leaks.txt`.
     fn leaks() -> Vec<String> {
         let text = fs::read_to_string(format!("{FIXTURES}/redaction/leaks.txt")).unwrap();
         text.lines().map(str::to_owned).collect()
     }
 
-    /// The turns of each adapter's synthetic transcripts, parsed with
-    /// `fixtures/` as the root: Claude Code's two files, then Codex's, then
-    /// dsh's normal session, then OpenCode's, from a database built from
-    /// the fixture's SQL, then Muse's, then Command Code's, then Cursor's, then Gemini CLI's.
     fn fixture_turns() -> [(&'static str, Vec<RawTurn>); 8] {
         let root = Path::new(FIXTURES);
         let claude_code = [
@@ -502,7 +410,6 @@ mod tests {
                 .collect();
             for text in &redacted {
                 for leak in &leaks {
-                    // The whole line, and the secret without its label.
                     let (_, secret) = leak.split_once(' ').unwrap();
                     assert!(
                         !text.contains(leak.as_str()),
@@ -531,15 +438,12 @@ mod tests {
             each_json_line(&path, |value| seen.push(value)).unwrap();
             seen
         };
-        // CRLF, blank lines, text, invalid UTF-8, a cut-off object and a
-        // last line with no newline.
         let whole = read(
             "whole.jsonl",
             b"{\"n\":1}\r\n\r\n  \t\n\
               not json\n\xff\xfe{\"n\":2}\n{\"n\":\n{\"n\":3}\n[4]",
         );
         assert_eq!(whole, [json!({"n": 1}), json!({"n": 3}), json!([4])]);
-        // A partly written last line is skipped, not an error.
         let cut = read("cut.jsonl", b"{\"n\":1}\n{\"n\":2,\"text\":\"par");
         assert_eq!(cut, [json!({"n": 1})]);
         assert!(read("empty.jsonl", b"").is_empty());
@@ -560,7 +464,6 @@ mod tests {
         let shifted = ts("2026-11-01T19:30:00.5+09:30").unwrap();
         assert_eq!(shifted, utc);
         assert_eq!(shifted.offset(), UtcOffset::UTC);
-        // The offset is required.
         for bad in [
             "",
             "yesterday",
@@ -626,7 +529,6 @@ mod tests {
                 dir.path().join(".claude-work/projects")
             ]
         );
-        // A root turned off is skipped.
         let cfg = Config {
             exclude_roots: vec![format!("{home}/.claude-work")],
             ..cfg
@@ -684,7 +586,6 @@ mod tests {
             Path::new("/u/.claude-work/projects")
         ));
         assert!(root_covers(&cfg, home, Path::new("/u/.codex/sessions")));
-        // Under a root, and a folder that doesn't exist.
         assert!(root_covers(
             &cfg,
             home,
@@ -696,7 +597,6 @@ mod tests {
             home,
             Path::new("/elsewhere/codex/sessions")
         ));
-        // With no home a `~` root covers nothing.
         assert!(!root_covers(&cfg, None, Path::new("/u/.claude/projects")));
     }
 

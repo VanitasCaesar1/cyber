@@ -1,12 +1,3 @@
-//! What a long session was given, and when its topic changes
-//! (`docs/designs/remember.md`, "Topic change").
-//!
-//! `$CYBER_HOME/hook-state/<session>.json` holds, per session, the prompt
-//! count, the key terms of the prompts since the last injection, and the
-//! notes and rules already given. [`Topic::changed`] decides from the
-//! prompt's terms alone, so a prompt that is not a new topic costs no notes
-//! scan. What each hook run gave is in the hook log ([`crate::hook_log`]).
-
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,35 +9,24 @@ use crate::error::{Error, Result};
 use crate::hooks::GuardAgent;
 use crate::util::write_atomic_relaxed;
 
-/// The fewest key terms a prompt needs to be a new topic.
 pub const MIN_TERMS: usize = 3;
-/// A new topic shares less than this Jaccard index with the terms since
-/// the last injection.
 pub const MAX_OVERLAP: f64 = 0.2;
-/// State files older than this many days are removed at a session start.
 pub const KEEP_DAYS: i64 = 14;
 
-/// One session's hook state.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Topic {
     pub prompts: usize,
-    /// Prompts since the last injection (the first prompt's counts).
     pub since: usize,
-    /// Key terms of the prompts since the last injection.
     pub terms: BTreeSet<String>,
-    /// Notes already given, relative to the workspace.
     pub notes: Vec<PathBuf>,
-    /// Rules already given.
     pub rules: Vec<Ulid>,
 }
 
-/// `$CYBER_HOME/hook-state/`.
 pub fn dir(home: &Path) -> PathBuf {
     home.join("hook-state")
 }
 
 fn path(home: &Path, session: &str) -> PathBuf {
-    // Session ids are `[A-Za-z0-9_-]`; anything else is replaced.
     let safe: String = session
         .chars()
         .map(|c| {
@@ -61,7 +41,6 @@ fn path(home: &Path, session: &str) -> PathBuf {
 }
 
 impl Topic {
-    /// The session's state; `None` when the hooks never started it.
     pub fn load(home: &Path, session: &str) -> Option<Topic> {
         let bytes = fs::read(path(home, session)).ok()?;
         serde_json::from_slice(&bytes).ok()
@@ -73,10 +52,6 @@ impl Topic {
         write_atomic_relaxed(&path(home, session), &serde_json::to_vec(self)?)
     }
 
-    /// Counts a prompt with `terms` and says whether it is a new topic:
-    /// at least [`MIN_TERMS`] terms, at least `every` prompts since the
-    /// last injection, and an overlap under [`MAX_OVERLAP`] with the terms
-    /// since then. When it is not, its terms join those.
     pub fn changed(&mut self, terms: &[String], every: usize) -> bool {
         self.prompts += 1;
         self.since += 1;
@@ -99,9 +74,6 @@ impl Topic {
     }
 }
 
-/// Removes state files not changed for [`KEEP_DAYS`] days, passing over
-/// folders (`claims/`, which [`crate::hook_log::sweep`] cleans). Errors
-/// are ignored: this runs inside a hook.
 pub fn sweep(home: &Path, now: std::time::SystemTime) {
     let Ok(entries) = fs::read_dir(dir(home)) else {
         return;
@@ -135,7 +107,6 @@ impl Guard<'_> {
     }
 }
 
-/// What a later prompt on a new topic gets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Topical {
     pub text: String,
@@ -144,12 +115,6 @@ pub struct Topical {
     pub notes: Vec<PathBuf>,
 }
 
-/// A later prompt of `session`: when its topic is new ([`Topic::changed`]),
-/// the kept rules that share its words and were not given yet (at most 3)
-/// and the relevant notes not given yet, within `budget` bytes (the
-/// workspace's, less what the prompt hook gives first, a chip).
-/// `None` when the topic is the same, the session has no state, or there is
-/// nothing new. The state is saved either way.
 pub fn next(
     cfg: &crate::config::Config,
     ws: &crate::config::Workspace,
@@ -236,10 +201,8 @@ mod tests {
     fn a_new_topic_needs_enough_words_enough_prompts_and_little_overlap() {
         let mut s = Topic::default();
         s.changed(&t(&["deploy", "staging", "docker"]), 2);
-        // Too soon after the last injection.
         assert!(!s.changed(&t(&["invoice", "pdf", "layout"]), 2));
         assert!(!s.changed(&t(&["fix"]), 2), "too few words");
-        // Overlaps what was said since (the invoice words joined).
         assert!(!s.changed(&t(&["invoice", "pdf", "footer"]), 2));
         assert!(s.changed(&t(&["android", "build", "gradle"]), 2));
         assert_eq!(s.since, 0);

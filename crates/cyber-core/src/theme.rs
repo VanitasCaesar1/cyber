@@ -1,12 +1,3 @@
-//! The desktop theme format.
-//!
-//! A theme file is a theme family in the JSON format of the Zed editor's
-//! themes (version 0.2.0) with one optional `cyber` object per theme.
-//! [`check_desktop_theme`] is the strict check of a theme pack's `theme.json`,
-//! which comes from other people. Anything unknown is an error.
-//!
-//! Themes are data. Nothing here runs, includes or fetches anything.
-
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::OnceLock;
@@ -14,11 +5,8 @@ use std::sync::OnceLock;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-/// The version of the strict format that a pack declares as
-/// `desktop_theme_format` in its `pack.toml`.
 pub const DESKTOP_THEME_FORMAT: u32 = 1;
 
-/// A colour, `0xRRGGBBAA`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Rgba(pub u32);
 
@@ -28,7 +16,6 @@ impl Rgba {
     }
 }
 
-/// Whether a theme is for a light or a dark window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Appearance {
@@ -36,8 +23,6 @@ pub enum Appearance {
     Dark,
 }
 
-/// A colour that is `#rrggbb` or `#rrggbbaa`, in either case. `#rgb` is not
-/// a colour.
 pub fn parse_colour(text: &str) -> Option<Rgba> {
     let hex = text.strip_prefix('#')?;
     if !hex.is_ascii() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -52,21 +37,16 @@ pub fn parse_colour(text: &str) -> Option<Rgba> {
     }
 }
 
-/// Every colour the app draws with, one variant per field of [`Colors`].
 macro_rules! colors {
     ($($variant:ident => $field:ident),* $(,)?) => {
-        /// A field of [`Colors`], named so that [`STYLE_KEYS`] can say which
-        /// colours a style key feeds.
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum ColorField {
             $( $variant, )*
         }
 
         impl ColorField {
-            /// Every field, in the order of [`Colors`].
             pub const ALL: [ColorField; 28] = [$(ColorField::$variant),*];
 
-            /// The field's name in [`Colors`].
             pub fn name(self) -> &'static str {
                 match self {
                     $( ColorField::$variant => stringify!($field), )*
@@ -74,14 +54,12 @@ macro_rules! colors {
             }
         }
 
-        /// Every colour the app draws with.
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub struct Colors {
             $( pub $field: Rgba, )*
         }
 
         impl Colors {
-            /// One colour by its field.
             pub fn get(&self, field: ColorField) -> Rgba {
                 match field {
                     $( ColorField::$variant => self.$field, )*
@@ -132,15 +110,6 @@ colors! {
 
 use ColorField as F;
 
-/// The one table of the 31 style keys the app reads: each Zed key and the
-/// colours it feeds. For one colour, its keys are tried in the order they
-/// have here, and the first present colour is used. It drives the strict
-/// check's list of allowed keys, and a test checks
-/// each built-in file against it, so they cannot drift.
-///
-/// A key feeds more than one colour in two cases: `background` is the window
-/// and the centre pane's second choice, `surface.background` the dock's and
-/// the pickers' second choice.
 pub const STYLE_KEYS: [(&str, &[ColorField]); 31] = [
     ("panel.background", &[F::Dock]),
     ("editor.background", &[F::Centre]),
@@ -179,8 +148,6 @@ fn is_style_key(key: &str) -> bool {
     STYLE_KEYS.iter().any(|(k, _)| *k == key)
 }
 
-/// The colour of `field`: the first key of [`STYLE_KEYS`] that feeds it and
-/// holds a colour.
 fn pick(style: &Map<String, Value>, field: ColorField) -> Option<Rgba> {
     STYLE_KEYS
         .iter()
@@ -221,7 +188,6 @@ impl Colors {
     }
 }
 
-/// One theme, ready for the app to draw with.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Theme {
     pub name: String,
@@ -229,18 +195,12 @@ pub struct Theme {
     pub colors: Colors,
     pub font_family: Option<String>,
     pub font_size: f32,
-    /// Faults that did not stop the theme loading, for the theme picker.
     pub warnings: Vec<String>,
 }
-
-// ---------------------------------------------------------------------
-// Built-in themes
-// ---------------------------------------------------------------------
 
 const LIGHT_JSON: &str = include_str!("../themes/cyber-light.json");
 const DARK_JSON: &str = include_str!("../themes/cyber-dark.json");
 
-/// Cyber Light and Cyber Dark, in that order.
 pub fn builtin() -> [Theme; 2] {
     static CACHE: OnceLock<[Theme; 2]> = OnceLock::new();
     CACHE
@@ -262,10 +222,6 @@ fn builtin_for(appearance: Appearance) -> Theme {
         Appearance::Dark => dark,
     }
 }
-
-// ---------------------------------------------------------------------
-// Building a theme from a style map and a cyber object
-// ---------------------------------------------------------------------
 
 struct CyberSettings {
     font_family: Option<String>,
@@ -310,11 +266,6 @@ fn make_theme(
     }
 }
 
-// ---------------------------------------------------------------------
-// The strict check of a pack's theme.json
-// ---------------------------------------------------------------------
-
-/// A pack's `theme.json`: a theme family with no unknown field anywhere.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DesktopThemeFile {
@@ -323,7 +274,6 @@ pub struct DesktopThemeFile {
     pub themes: Vec<DesktopTheme>,
 }
 
-/// One theme of a pack's family.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DesktopTheme {
@@ -333,7 +283,6 @@ pub struct DesktopTheme {
     pub cyber: Option<DesktopCyber>,
 }
 
-/// The `cyber` object of a pack's theme: a font and a size, no background.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DesktopCyber {
@@ -343,8 +292,6 @@ pub struct DesktopCyber {
 
 impl Eq for DesktopCyber {}
 
-/// The `style` object of a pack's theme: only keys of [`STYLE_KEYS`], each
-/// once, each a string (that the check then requires to be a colour).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DesktopStyle(pub BTreeMap<String, String>);
 
@@ -389,12 +336,6 @@ impl DesktopStyle {
     }
 }
 
-/// The strict check of a pack's `theme.json`, the one gate that `cyber add`,
-/// `cyber packs update` and the registry share. Typed structures
-/// refuse an unknown field at every level (a duplicate key too); colour,
-/// length, count and font-family rules run after parsing, then the pack
-/// text rules ([`crate::packs::files::check_text`]) on every
-/// decoded string.
 pub fn check_desktop_theme(text: &str) -> std::result::Result<DesktopThemeFile, String> {
     let file: DesktopThemeFile =
         serde_json::from_str(text).map_err(|e| format!("theme.json: {e}"))?;
@@ -439,8 +380,6 @@ pub fn check_desktop_theme(text: &str) -> std::result::Result<DesktopThemeFile, 
             }
         }
     }
-    // The text rules run on the decoded strings, so an escape such as
-    // `\u202e` is seen as the character it is.
     for (label, value) in file.decoded_strings() {
         crate::packs::files::check_text(&label, value.as_bytes())?;
     }
@@ -448,9 +387,6 @@ pub fn check_desktop_theme(text: &str) -> std::result::Result<DesktopThemeFile, 
 }
 
 impl DesktopThemeFile {
-    /// Every decoded key and value a pack theme holds with its place, such as
-    /// `theme.json: themes[0].style.panel.background`, for the text rules. A
-    /// style key is checked under the place of its value.
     pub fn decoded_strings(&self) -> Vec<(String, &str)> {
         let mut out = vec![
             ("theme.json: name".to_string(), self.name.as_str()),
@@ -470,7 +406,6 @@ impl DesktopThemeFile {
         out
     }
 
-    /// The family's themes, with the same fallbacks as a user's file.
     pub fn themes(&self) -> Vec<Theme> {
         self.themes_with(true)
     }
@@ -499,7 +434,6 @@ impl DesktopThemeFile {
     }
 }
 
-/// `text` cut to `max` characters, for error messages.
 fn truncate(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         text.to_string()
@@ -508,10 +442,6 @@ fn truncate(text: &str, max: usize) -> String {
         format!("{head}...")
     }
 }
-
-// ---------------------------------------------------------------------
-// Contrast
-// ---------------------------------------------------------------------
 
 fn over(fg: [u8; 4], bg: [f64; 3]) -> [f64; 3] {
     let a = f64::from(fg[3]) / 255.0;
@@ -534,9 +464,6 @@ fn luminance(c: [f64; 3]) -> f64 {
     0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
 }
 
-/// The WCAG contrast ratio of `a` against `b`. A colour with alpha is
-/// composited over `window`, and `window` over opaque white for a light
-/// theme or opaque black for a dark one.
 pub fn contrast(a: Rgba, b: Rgba, window: Rgba, appearance: Appearance) -> f32 {
     let base = match appearance {
         Appearance::Light => [255.0; 3],

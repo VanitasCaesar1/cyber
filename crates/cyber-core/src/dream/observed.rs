@@ -1,40 +1,3 @@
-//! Dreaming step 2, observed notes: the notes a session's
-//! own transcript shows it editing, discussing or reading, found in its
-//! indexed turns rather than in its session record.
-//!
-//! A turn names a note when a path in it resolves to an existing note
-//! under `notes_dir`:
-//!
-//! - **edit**: the `file_path` of a Claude Code `Edit`, `MultiEdit`,
-//!   `Write` or `NotebookEdit` call; a Codex `apply_patch` file (`*** Update
-//!   File:` or `*** Add File:`); in a shell command, the target of `>` or
-//!   `>>`, the files of `tee`, of `sed -i` and `perl -i`, and the last
-//!   argument of `cp`, `mv` and `install`.
-//! - **read**: the `file_path` of `Read`, the `path` of `Grep` and `Glob`,
-//!   and every other path in a shell command (Claude Code `Bash`, Codex
-//!   `shell`, `exec_command`, `local_shell`).
-//! - **discuss**: a path or a resolving `[[link]]` in a user or assistant
-//!   turn, or in the input of any other tool call (a sub-agent's prompt).
-//!
-//! Tool results are never read: a listing or a file's contents names paths
-//! the session did not choose.
-//!
-//! An absolute path counts when it is under the workspace root or the root
-//! of one of the workspace's git worktrees. A relative path in a tool call
-//! resolves against the `cd` before it in the same shell command, else the
-//! call's `workdir`, else the session's directory: for Claude Code, the
-//! workspace root, a worktree root or a directory directly under the
-//! workspace root whose encoded name is the transcript's project directory
-//! (`/` and every other character that is not a letter or digit become
-//! `-`); for Codex, the `cwd` of the rollout's `session_meta`; for dsh, the
-//! `cwd` of the log's header; for OpenCode, the session's `directory`. A
-//! relative
-//! path whose directory is unknown does not count, so another project's own
-//! `brain/` is not taken for the workspace's. In user, assistant and other
-//! prose, a relative path also counts when it names a note relative to the
-//! workspace root or to `notes_dir`. The generated session log (`log_path`)
-//! is never a candidate.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -47,7 +10,6 @@ use serde_json::Value;
 use crate::index::StoredTurn;
 use crate::notes::{links, normalise, Link, Notes};
 
-/// How a turn names a note, weakest first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     Read,
@@ -65,33 +27,23 @@ impl Kind {
     }
 }
 
-/// One note named by one turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Observation {
-    /// Relative to the workspace: `<notes_dir>/<path below it>`.
     pub note: PathBuf,
     pub kind: Kind,
     pub ordinal: u32,
-    /// For an edit, the text it wrote where the call says so (the
-    /// `new_string` of an `Edit`, each of a `MultiEdit`); otherwise empty.
     pub written: Vec<String>,
 }
 
-/// What dreaming knows about one candidate note in a chunk.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Seen {
-    /// The strongest kind seen.
     pub kind: Option<Kind>,
-    /// Distinct turns (or session records) that name the note.
     pub evidence: usize,
-    /// The sessions that named it.
     pub sessions: BTreeSet<String>,
-    /// Text edits wrote into it.
     pub written: Vec<String>,
 }
 
 impl Seen {
-    /// Counts one more piece of evidence of `kind` from `session`.
     pub fn add(&mut self, session: &str, kind: Kind, written: &[String]) {
         self.kind = self.kind.max(Some(kind));
         self.evidence += 1;
@@ -103,7 +55,6 @@ impl Seen {
         }
     }
 
-    /// Adds everything `other` holds.
     pub fn merge(&mut self, other: &Seen) {
         self.kind = self.kind.max(other.kind);
         self.evidence += other.evidence;
@@ -116,8 +67,6 @@ impl Seen {
     }
 }
 
-/// Orders candidate notes best first: the strongest kind (edit, then
-/// discuss, then read), then the most evidence, then the path.
 pub fn rank(candidates: &BTreeMap<PathBuf, Seen>) -> Vec<PathBuf> {
     let mut ordered: Vec<(&PathBuf, &Seen)> = candidates.iter().collect();
     ordered.sort_by(|(a_path, a), (b_path, b)| {
@@ -129,24 +78,16 @@ pub fn rank(candidates: &BTreeMap<PathBuf, Seen>) -> Vec<PathBuf> {
     ordered.into_iter().map(|(path, _)| path.clone()).collect()
 }
 
-/// Resolves paths as written in turns to the workspace's notes.
 #[derive(Debug, Clone)]
 pub struct Resolver<'a> {
-    /// The workspace root, as configured and canonicalised, then the roots
-    /// of the workspace's other git worktrees.
     roots: Vec<PathBuf>,
-    /// Directories a Claude Code session may start in, by encoded name.
     encoded: HashMap<String, PathBuf>,
     notes_dir: PathBuf,
     notes: &'a Notes,
-    /// Relative to the workspace; never a candidate.
     exclude: Option<PathBuf>,
 }
 
 impl<'a> Resolver<'a> {
-    /// A resolver for the workspace at `root` whose notes, `notes`, are
-    /// under `notes_dir` (relative to `root`). The worktrees are found from
-    /// the workspace's git directory, if it has one.
     pub fn new(
         root: &Path,
         notes_dir: &Path,
@@ -185,8 +126,6 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    /// Whether `dir` is a root (the workspace or one of its worktrees) or
-    /// inside one.
     pub fn holds(&self, dir: &Path) -> bool {
         let dir = lexical(dir);
         let canonical = dir.canonicalize().ok();
@@ -195,19 +134,10 @@ impl<'a> Resolver<'a> {
         })
     }
 
-    /// The notes directory under each root, absolute.
     pub fn notes_roots(&self) -> Vec<PathBuf> {
         self.roots.iter().map(|r| r.join(&self.notes_dir)).collect()
     }
 
-    /// The directory session paths resolve against: for `claude-code`, the
-    /// directory whose encoded name is the transcript's project directory
-    /// (the one after `projects/`); for `codex`, the rollout's `cwd`; for
-    /// `dsh`, the log header's `cwd`; for `opencode`, the session's
-    /// `directory`; for `muse`, the log's `workspace_root`; for
-    /// `command-code`, the header's `cwd`; for `cursor`, the project
-    /// folder's slug read back against the file system; for `gemini`, the
-    /// project folder's `.project_root`.
     pub fn session_dir(&self, tool: &str, transcript: &Path) -> Option<PathBuf> {
         match tool {
             "claude-code" => {
@@ -227,8 +157,6 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    /// The note `written` names, relative to the workspace: an absolute
-    /// path under a root, or a relative one under `dir`.
     pub fn note_at(&self, written: &str, dir: Option<&Path>) -> Option<PathBuf> {
         let written = written.trim();
         if written.is_empty() {
@@ -246,8 +174,6 @@ impl<'a> Resolver<'a> {
             .and_then(|relative| self.note_in_workspace(relative))
     }
 
-    /// For prose: [`Resolver::note_at`], else a relative path naming a note
-    /// from the workspace root or from `notes_dir`.
     fn note_in_prose(&self, written: &str, dir: Option<&Path>) -> Option<PathBuf> {
         if let Some(note) = self.note_at(written, dir) {
             return Some(note);
@@ -261,8 +187,6 @@ impl<'a> Resolver<'a> {
             .or_else(|| self.note_in_workspace(&self.notes_dir.join(&path)))
     }
 
-    /// `relative`, a path relative to the workspace, when it names an
-    /// existing note that may be a candidate.
     fn note_in_workspace(&self, relative: &Path) -> Option<PathBuf> {
         let below = relative.strip_prefix(&self.notes_dir).ok()?;
         if !self.notes.notes.contains_key(below) {
@@ -272,7 +196,6 @@ impl<'a> Resolver<'a> {
         (self.exclude.as_ref() != Some(&note)).then_some(note)
     }
 
-    /// The note a `[[link]]` resolves to, relative to the workspace.
     fn note_linked(&self, inner: &str) -> Option<PathBuf> {
         match self.notes.resolve_link(inner) {
             Link::Resolved(below) => self.note_in_workspace(&self.notes_dir.join(below)),
@@ -281,8 +204,6 @@ impl<'a> Resolver<'a> {
     }
 }
 
-/// The notes `turn` names, each once per kind, with `dir` the session's
-/// directory ([`Resolver::session_dir`]).
 pub fn observe(resolver: &Resolver<'_>, dir: Option<&Path>, turn: &StoredTurn) -> Vec<Observation> {
     let mut found: Vec<(PathBuf, Kind, Vec<String>)> = Vec::new();
     match turn.role.as_str() {
@@ -313,8 +234,6 @@ pub fn observe(resolver: &Resolver<'_>, dir: Option<&Path>, turn: &StoredTurn) -
         .collect()
 }
 
-/// A tool turn's name and input, when it is a call: its text starts with
-/// its tool name and a space. A result's text does not.
 pub(crate) fn call(turn: &StoredTurn) -> Option<(&str, &str)> {
     let name = turn.tool_name.as_deref()?;
     let input = turn.text.strip_prefix(name)?.strip_prefix(' ')?;
@@ -323,18 +242,11 @@ pub(crate) fn call(turn: &StoredTurn) -> Option<(&str, &str)> {
 
 type Found = Vec<(PathBuf, Kind, Vec<String>)>;
 
-/// Programs that only print, search or edit text: a `session-end` among
-/// their arguments is text, not a command run.
 const TEXT_TOOLS: [&str; 16] = [
     "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "cat", "less", "head", "tail", "sed",
     "awk", "perl", "git", "jq",
 ];
 
-/// Whether `turn` is a shell call that runs a session-end command:
-/// a simple command whose arguments hold the word
-/// `session-end`, or the words `session end`, and whose program is not one
-/// of [`TEXT_TOOLS`]. A workspace that ends its sessions with its own tool
-/// (`mytool session-end`, `cyber session end`) shows it this way.
 pub fn ends_session(turn: &StoredTurn) -> bool {
     let Some((name, input)) = call(turn) else {
         return false;
@@ -368,7 +280,6 @@ pub fn ends_session(turn: &StoredTurn) -> bool {
     commands.iter().any(|words| runs_session_end(words))
 }
 
-/// Whether one simple command runs a session end: see [`ends_session`].
 fn runs_session_end(words: &[Word]) -> bool {
     let words: Vec<&str> = words
         .iter()
@@ -492,8 +403,6 @@ fn tool_call(
     }
 }
 
-/// The notes prose names: resolving `[[links]]`, backticked paths ending
-/// `.md` (which may hold spaces), and other paths ending `.md`.
 fn prose(resolver: &Resolver<'_>, dir: Option<&Path>, text: &str, out: &mut Found) {
     for inner in links(text) {
         if let Some(note) = resolver.note_linked(inner) {
@@ -514,8 +423,6 @@ fn prose(resolver: &Resolver<'_>, dir: Option<&Path>, text: &str, out: &mut Foun
 static BACKTICKED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"`([^`\n]+\.md)`").expect("the backticked path pattern is valid"));
 
-/// A path ending `.md`, without spaces, quotes, brackets or shell
-/// operators.
 static MD_PATH: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"[^\s"'`(){}\[\],;=<>|&*?]*\.md\b"#).expect("the path pattern is valid")
 });
@@ -541,11 +448,9 @@ fn is_shell(program: &str) -> bool {
     matches!(name, "bash" | "sh" | "zsh" | "dash")
 }
 
-/// One shell word, unquoted, and how a redirection used it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Word {
     pub(crate) text: String,
-    /// The target of `>` or `>>`.
     pub(crate) written: bool,
 }
 
@@ -558,8 +463,6 @@ impl Word {
     }
 }
 
-/// The notes a shell script names. `cd` changes the directory for the
-/// commands after it in the same script.
 fn shell(resolver: &Resolver<'_>, dir: Option<&Path>, script: &str, out: &mut Found) {
     let mut cd = dir.map(Path::to_path_buf);
     for command in split_commands(script) {
@@ -567,7 +470,6 @@ fn shell(resolver: &Resolver<'_>, dir: Option<&Path>, script: &str, out: &mut Fo
     }
 }
 
-/// The notes one simple command names, and the effect of a `cd`.
 fn command_paths(
     resolver: &Resolver<'_>,
     cd: &mut Option<PathBuf>,
@@ -614,8 +516,6 @@ fn command_paths(
                 _ => false,
             }
     };
-    // The program word too: a heredoc's lines, read as commands, may start
-    // with a path.
     for (i, word) in words.iter().enumerate() {
         let written = if i == 0 {
             word.written
@@ -646,12 +546,6 @@ fn is_assignment(word: &str) -> bool {
     }
 }
 
-/// Splits a script into simple commands of unquoted words. Quotes and
-/// backslashes work as in a POSIX shell; `;`, `&`, `|`, newlines and
-/// parentheses end a command; `>`/`>>` mark the next word as written, a
-/// redirection to a file descriptor (`2>&1`) names no file, a `<<`
-/// delimiter is not a word, and `#` at the start of a word comments out the
-/// rest of the line. Heredoc bodies are read as commands: an approximation.
 pub(crate) fn split_commands(script: &str) -> Vec<Vec<Word>> {
     let mut commands = Vec::new();
     let mut words: Vec<Word> = Vec::new();
@@ -735,7 +629,6 @@ pub(crate) fn split_commands(script: &str) -> Vec<Vec<Word>> {
                 }
             }
             '>' => {
-                // `2>` names a file descriptor, not a word.
                 if in_word && word.chars().all(|c| c.is_ascii_digit()) {
                     word.clear();
                     in_word = false;
@@ -820,7 +713,6 @@ pub(crate) fn split_commands(script: &str) -> Vec<Vec<Word>> {
     commands
 }
 
-/// `path` with `.` and `..` components resolved without the file system.
 fn lexical(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
@@ -835,8 +727,6 @@ fn lexical(path: &Path) -> PathBuf {
     out
 }
 
-/// A directory's name as Claude Code writes its project directory: every
-/// character that is not an ASCII letter or digit becomes `-`.
 pub fn encode(dir: &Path) -> String {
     dir.to_string_lossy()
         .chars()
@@ -844,9 +734,6 @@ pub fn encode(dir: &Path) -> String {
         .collect()
 }
 
-/// The roots of the other worktrees of the git repository at `root`, from
-/// its common git directory: the main worktree, when `root` is a linked
-/// one, and each `worktrees/<name>/gitdir`.
 fn worktrees(root: &Path) -> Vec<PathBuf> {
     let Some(common) = common_dir(root) else {
         return Vec::new();
@@ -872,7 +759,6 @@ fn worktrees(root: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// The common git directory of the repository whose worktree is `root`.
 pub(crate) fn common_dir(root: &Path) -> Option<PathBuf> {
     let dot_git = root.join(".git");
     let meta = fs::symlink_metadata(&dot_git).ok()?;
@@ -889,8 +775,6 @@ pub(crate) fn common_dir(root: &Path) -> Option<PathBuf> {
     common.canonicalize().ok()
 }
 
-/// The `cwd` of a Codex rollout's first `session_meta`, read from at most
-/// its first 20 lines.
 pub(crate) fn codex_cwd(transcript: &Path) -> Option<PathBuf> {
     let file = fs::File::open(transcript).ok()?;
     for line in BufReader::new(file).lines().take(20) {
@@ -911,9 +795,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// A workspace at `<tmp>/ws` with notes under `brain/`, among them
-    /// `brain/Ops/Session log.md` and `brain/START HERE.md`, and a git
-    /// repository with one linked worktree at `<tmp>/ws-wt/feature`.
     struct Ws {
         _dir: tempfile::TempDir,
         root: PathBuf,
@@ -938,7 +819,6 @@ mod tests {
                 fs::write(path, "# Note\n").unwrap();
             }
             fs::create_dir_all(root.join("app")).unwrap();
-            // A linked worktree, as `git worktree add` lays it out.
             let worktree = base.join("ws-wt").join("feature");
             let gitdir = root.join(".git").join("worktrees").join("feature");
             fs::create_dir_all(&gitdir).unwrap();
@@ -1017,8 +897,6 @@ mod tests {
         );
         let write = call_turn("Write", json!({"file_path": note, "content": "x"}));
         assert_eq!(seen(&ws, None, &write), [("brain/Topic.md".into(), "edit")]);
-        // A file outside the notes, a note that does not exist, and a path
-        // outside the workspace name nothing.
         for path in [
             ws.root.join("app/README.md"),
             ws.root.join("brain/Missing.md"),
@@ -1047,7 +925,6 @@ mod tests {
     fn tool_results_and_the_generated_log_are_never_candidates() {
         let ws = Ws::new();
         let note = ws.root.join("brain/Topic.md").display().to_string();
-        // A result: its text does not start with the tool's name.
         let result = turn(4, "tool", Some("Bash"), &format!("{note}:3: a match"));
         assert!(seen(&ws, None, &result).is_empty());
         let log = ws
@@ -1074,7 +951,6 @@ mod tests {
                 ("brain/Topic.md".into(), "read")
             ]
         );
-        // Another project's directory: its own brain/ is not the workspace's.
         assert!(seen(&ws, Some(Path::new("/other/project")), &bash).is_empty());
     }
 
@@ -1168,7 +1044,6 @@ mod tests {
                 ("brain/Topic.md".into(), "discuss"),
             ]
         );
-        // A sub-agent's prompt is prose too.
         let agent = call_turn(
             "Agent",
             json!({"prompt": "Read brain/Topic.md first.", "description": "x"}),
@@ -1189,7 +1064,6 @@ mod tests {
             resolver.session_dir("claude-code", &main),
             Some(ws.root.clone())
         );
-        // A sub-agent's transcript is nested under its session.
         let nested = PathBuf::from(format!(
             "/h/.claude-2/projects/{project}/abc/subagents/agent-1.jsonl"
         ));
@@ -1291,7 +1165,6 @@ mod tests {
             "shell",
             json!({ "command": ["notesctl", "session-end"] })
         ));
-        // Text that names the command, a result, another tool's input.
         assert!(!ends(
             "Bash",
             json!({ "command": "grep -rn session-end tools/" })

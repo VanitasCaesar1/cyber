@@ -14,7 +14,6 @@ fn log() -> PathBuf {
         .join("session.jsonl")
 }
 
-/// `(role, tool name, text)` of each turn.
 fn shape(p: &Parsed) -> Vec<(Role, Option<&str>, &str)> {
     p.turns
         .iter()
@@ -22,7 +21,6 @@ fn shape(p: &Parsed) -> Vec<(Role, Option<&str>, &str)> {
         .collect()
 }
 
-/// Writes `lines` as `<dir>/2026/11/02/<id>/session.jsonl`.
 fn write_log(dir: &Path, id: &str, lines: &[Value]) -> PathBuf {
     let path = dir.join("2026/11/02").join(id).join("session.jsonl");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -81,7 +79,6 @@ fn the_fixture_parses_into_its_turns() {
         )
     );
     assert_eq!(p.turns[1].ts, datetime!(2026-11-01 11:00:00.2 UTC));
-    // Nothing from the system prompt, tasks, or the future payload version.
     assert!(p.turns.iter().all(|t| !t.text.contains("Never indexed")));
 }
 
@@ -94,7 +91,6 @@ fn only_top_level_logs_in_dated_folders_match() {
         .join("subagent/01a1d0f0-0000-7000-8000-000000000002/session.jsonl");
     assert!(sub.exists());
     assert!(!Muse.file_matches(&sub));
-    // Neither log is the Claude Code adapter's.
     assert!(is_muse_file(&log()) && is_muse_file(&sub));
     assert!(!super::super::claude_code::ClaudeCode.file_matches(&log()));
     assert!(!super::super::claude_code::ClaudeCode.file_matches(&sub));
@@ -151,7 +147,6 @@ fn other_versions_are_skipped_and_a_log_without_a_session_is_an_error() {
     assert_eq!(p.started, datetime!(1970-01-01 00:00:01 UTC));
     assert_eq!(shape(&p), [(Role::User, None, "kept")]);
 
-    // A tool result whose call was never seen is unnamed.
     let path = write_log(
         dir.path(),
         "t",
@@ -178,8 +173,6 @@ fn other_versions_are_skipped_and_a_log_without_a_session_is_an_error() {
 
 #[test]
 fn the_default_root_follows_xdg_data_home() {
-    // Read only: the test does not set the variable, which other tests
-    // share.
     let expected = match std::env::var_os("XDG_DATA_HOME").map(PathBuf::from) {
         Some(dir) if dir.is_absolute() => dir.join("muse/sessions").display().to_string(),
         _ => DEFAULT_ROOT.to_owned(),

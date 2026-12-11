@@ -1,7 +1,3 @@
-//! Shell calls as the x-ray reads them: calls paired with their results,
-//! scripts split into simple commands, wrappers taken off, and the shell's
-//! directory followed from call to call.
-
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -14,9 +10,6 @@ use crate::names;
 use crate::rollup::is_call;
 use crate::rollup::work::command_of;
 
-/// Each call's index in `turns` with its result's: the next tool turn of
-/// the same tool that is not a call, before the next words of the person
-/// or the assistant (the rollup's rule).
 pub(crate) fn pairs(turns: &[StoredTurn]) -> Vec<(usize, Option<usize>)> {
     let mut pairs: Vec<(usize, Option<usize>)> = Vec::new();
     let mut waiting: Vec<usize> = Vec::new();
@@ -39,21 +32,17 @@ pub(crate) fn pairs(turns: &[StoredTurn]) -> Vec<(usize, Option<usize>)> {
     pairs
 }
 
-/// A call's tool name and parsed input.
 pub(crate) fn input(turn: &StoredTurn) -> Option<(&str, Value)> {
     let (name, raw) = call(turn)?;
     let v = serde_json::from_str(raw).ok()?;
     Some((name, v))
 }
 
-/// The script a shell call runs.
 pub(crate) fn script(turn: &StoredTurn) -> Option<String> {
     let (name, raw) = call(turn)?;
     command_of(name, raw)
 }
 
-/// One simple command: its words, and the words that are `>`/`>>`
-/// targets.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Simple {
     pub words: Vec<String>,
@@ -61,9 +50,6 @@ pub(crate) struct Simple {
 }
 
 impl Simple {
-    /// The program's base name and its arguments, past environment
-    /// assignments and wrappers (`env`, `time`, `npx`, `timeout 60`,
-    /// `uv run`, `python -m`, a `+toolchain`).
     pub fn program(&self) -> Option<(String, Vec<&str>)> {
         let mut w: Vec<&str> = self.words.iter().map(String::as_str).collect();
         loop {
@@ -118,7 +104,6 @@ impl Simple {
                         }
                     }
                 }
-                // `lockf [-k] [-t secs] <lock file> <command>`, `flock`.
                 "lockf" | "flock" => {
                     w.remove(0);
                     while let Some(x) = w.first().copied() {
@@ -159,11 +144,6 @@ impl Simple {
 }
 
 impl Simple {
-    /// The home variables ([`names::HOME_VAR`]) this command sets for its
-    /// own run, as `(name, value)`: assignments before the program
-    /// (`CYBER_HOME=/x cyber init`) and `env` arguments, both read before
-    /// [`Simple::program`] strips them. Words after the program are its
-    /// arguments and don't count.
     pub fn home_assignments(&self) -> Vec<(&'static str, String)> {
         self.words
             .iter()
@@ -172,8 +152,6 @@ impl Simple {
             .collect()
     }
 
-    /// The home variables an `export` command sets for the commands after
-    /// it (`export CYBER_HOME=/tmp/h`); empty for any other command.
     pub fn exported_homes(&self) -> Vec<(&'static str, String)> {
         match self.words.split_first() {
             Some((first, rest)) if base(first) == "export" => {
@@ -184,8 +162,6 @@ impl Simple {
     }
 }
 
-/// `word` as `NAME=value` for [`names::HOME_VAR`], its quotes taken
-/// off.
 fn home_assignment(word: &str) -> Option<(&'static str, String)> {
     let (name, value) = word.split_once('=')?;
     let name = [names::HOME_VAR].into_iter().find(|v| *v == name)?;
@@ -209,9 +185,6 @@ fn is_assignment(word: &str) -> bool {
     }
 }
 
-/// A script's heredoc bodies taken out (`<<EOF` … `EOF`, `<<'EOF'`,
-/// `<<-EOF`), each with the command line that fed it: a body is a program's
-/// input, not shell commands.
 pub(crate) fn heredocs(script: &str) -> (String, Vec<String>) {
     let mut out = String::with_capacity(script.len());
     let mut bodies = Vec::new();
@@ -235,10 +208,6 @@ pub(crate) fn heredocs(script: &str) -> (String, Vec<String>) {
     (out, bodies)
 }
 
-/// Each heredoc of a script with the file it is saved to, when the line
-/// that opens it writes it with `cat > <file>` or `tee <file>` (a script
-/// kept to run later), or `None` when a program reads it (`python3 -
-/// <<EOF`).
 pub(crate) fn heredoc_targets(script: &str) -> Vec<(Option<String>, String)> {
     static OPENER: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"<<-?\s*['"]?\w+['"]?"#).expect("valid regex"));
@@ -269,12 +238,11 @@ pub(crate) fn heredoc_targets(script: &str) -> Vec<(Option<String>, String)> {
     out
 }
 
-/// The delimiter of the heredoc a line opens, if it opens one.
 fn heredoc_delimiter(line: &str) -> Option<String> {
     let i = line.find("<<")?;
     let rest = &line[i + 2..];
     if rest.starts_with('<') {
-        return None; // a here-string, `<<<`
+        return None;
     }
     let rest = rest.trim_start_matches('-').trim_start();
     let word: String = rest
@@ -285,8 +253,6 @@ fn heredoc_delimiter(line: &str) -> Option<String> {
     (!word.is_empty() && word.chars().all(|c| c.is_alphanumeric() || c == '_')).then_some(word)
 }
 
-/// A script's simple commands, heredoc bodies left out, and the script of
-/// a `bash -c '…'` (`sh`, `zsh`, after any wrapper) read in its place.
 pub(crate) fn simple_commands(script: &str) -> Vec<Simple> {
     simple_commands_at(script, 0)
 }
@@ -389,19 +355,12 @@ fn plain_commands(script: &str) -> Vec<Simple> {
         .collect()
 }
 
-/// The shell's directory, followed across calls: the session's, moved by
-/// a call whose script starts `cd <absolute dir>`, reset by a result that
-/// says `Shell cwd was reset to <dir>`.
 #[derive(Debug, Clone)]
 pub(crate) struct Cwd {
     pub dir: Option<PathBuf>,
 }
 
 impl Cwd {
-    /// The simple commands of `script`, each with the directory it runs
-    /// in (a `cd <dir>` earlier in the script moves it), and moves the
-    /// shell's directory to where the script left it, or to where the
-    /// result says the client reset it.
     pub fn step(&mut self, script: &str, result: Option<&str>) -> Vec<(Simple, Option<PathBuf>)> {
         let mut dir = self.dir.clone();
         let mut out = Vec::new();
@@ -431,7 +390,6 @@ impl Cwd {
     }
 }
 
-/// `path` with `.` and `..` resolved by text.
 pub(crate) fn lexical(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in path.components() {
@@ -446,7 +404,6 @@ pub(crate) fn lexical(path: &Path) -> PathBuf {
     out
 }
 
-/// A result's text without the client's own trailing notes.
 pub(crate) fn output_lines(result: &str) -> Vec<&str> {
     result
         .lines()
@@ -456,14 +413,6 @@ pub(crate) fn output_lines(result: &str) -> Vec<&str> {
         .collect()
 }
 
-/// The chips a session loaded by asking, each as its call's index in
-/// `turns` and the chip's name: a `cyber_chip` tool call (the name as the
-/// agent gives it: `cyber_chip`, or `mcp__cyber__cyber_chip`) or a shell
-/// command `cyber chip show <name>` (any path to `cyber`, found by parsing
-/// the command), whose result's first line starts `cyber chip: `, all of
-/// them under `cyber` too ([`crate::names`]). A miss
-/// starts `cyber: `, and a call with no result is not known to have loaded
-/// anything, so neither counts.
 pub(crate) fn chip_asks(turns: &[StoredTurn]) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     for (call, result) in pairs(turns) {
@@ -481,8 +430,6 @@ pub(crate) fn chip_asks(turns: &[StoredTurn]) -> Vec<(usize, String)> {
     out
 }
 
-/// The chip a call asks for, lower-cased, when it is a `cyber_chip` call or
-/// a `cyber chip show <name>` command.
 fn asked_chip(turn: &StoredTurn) -> Option<String> {
     let (tool, input) = input(turn)?;
     if names::is_chip_tool(tool) {
@@ -498,7 +445,6 @@ fn asked_chip(turn: &StoredTurn) -> Option<String> {
     })
 }
 
-/// The exit code a result starts with (`Exit code 2`), when it does.
 pub(crate) fn exit_code(result: &str) -> Option<i64> {
     let t = result.trim_start();
     let rest = t

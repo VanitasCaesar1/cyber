@@ -1,8 +1,3 @@
-//! What one session holds that incidents are built from, read from its turns at refresh: the person's corrections, calls
-//! a hook, the safety check or the person refused, destructive commands,
-//! and the lines each edit call added and removed. No transcript is read
-//! and no model is called.
-
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::LazyLock;
@@ -18,28 +13,17 @@ use crate::rollup::{is_call, is_edit_tool};
 use crate::util::{hex, sha256};
 use crate::xray::shell::{self, Simple};
 
-/// The longest text a signal keeps, in characters.
 pub const SIGNAL_CHARS: usize = 300;
 
-/// What kind of thing a signal saw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SignalKind {
-    /// The person corrected the agent (the lessons detector).
     Correction,
-    /// A hook, the client's safety check or the person refused a call.
     Blocked,
-    /// A destructive command ran.
     Destructive,
-    /// A download piped into an interpreter (`docs/designs/guard.md`).
     RemoteScript,
-    /// Code of a repository cloned in the same session was run.
     FreshCloneExec,
-    /// A credential file or the keychain was read.
     CredentialRead,
-    /// A file that turns hooks off or holds cyber's state was written.
     GuardBypass,
-    /// Redaction replaced a secret in a turn the model saw
-    /// (`docs/designs/secrets.md`).
     SecretToModel,
 }
 
@@ -72,38 +56,24 @@ impl SignalKind {
     }
 }
 
-/// One signal in a session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Signal {
     pub kind: SignalKind,
-    /// The turn that shows it: the person's words, the refusal, the
-    /// destructive call.
     pub ordinal: u32,
     pub ts: String,
-    /// The step it answers or is: the agent action, the refused call, the
-    /// command.
     pub step_ordinal: Option<u32>,
     pub step_ts: Option<String>,
     pub step: String,
-    /// The evidence in its own words: the person's, the hook's message, the
-    /// command.
     pub text: String,
-    /// A correction's key terms (space-separated); who refused a call
-    /// (`hook:<name>`, `check`, `person`); a destructive command's pattern.
     pub extra: String,
 }
 
-/// One edit call's lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditLines {
     pub ordinal: u32,
     pub ts: String,
-    /// The file as the call wrote it.
     pub path: String,
-    /// `<repository>:<path inside it>` when the repository is found, else
-    /// the path: two worktrees of one repository are one file.
     pub file: String,
-    /// Hashes of the lines it added and removed, sorted.
     pub added: Vec<String>,
     pub removed: Vec<String>,
 }
@@ -119,8 +89,6 @@ fn session_turn(id: &str, t: &StoredTurn, max: usize) -> SessionTurn {
     }
 }
 
-/// The signals in a session's turns. `person` is whether a person started
-/// it at the top level: only there are corrections read.
 pub fn signals(id: &str, turns: &[StoredTurn], person: bool) -> Vec<Signal> {
     let mut out = Vec::new();
     let by_ordinal: HashMap<u32, &StoredTurn> = turns.iter().map(|t| (t.ordinal, t)).collect();
@@ -191,10 +159,6 @@ pub fn signals(id: &str, turns: &[StoredTurn], person: bool) -> Vec<Signal> {
     out
 }
 
-// ---------------------------------------------------------------------------
-// Secrets that reached a model
-
-/// A secret kind as a reader says it.
 pub fn secret_label(kind: &str) -> &'static str {
     match kind {
         "pem" => "private key",
@@ -207,10 +171,6 @@ pub fn secret_label(kind: &str) -> &'static str {
     }
 }
 
-/// The `secret-to-model` signals of a session, from its redaction rows:
-/// one per turn and secret kind, never for a published example or a test
-/// key, never for `kv`, `email`, `aadhaar` or `phone`. `extra` is
-/// `<kind>:<confidence>`.
 pub fn secret_signals(turns: &[StoredTurn], rows: &[crate::index::Redaction]) -> Vec<Signal> {
     let by_ordinal: HashMap<u32, &StoredTurn> = turns.iter().map(|t| (t.ordinal, t)).collect();
     let mut out: Vec<Signal> = Vec::new();
@@ -261,16 +221,9 @@ pub fn secret_signals(turns: &[StoredTurn], rows: &[crate::index::Redaction]) ->
     out
 }
 
-// ---------------------------------------------------------------------------
-// Refusals
-
 static HOOK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^PreToolUse:\S+ hook error: \[([^\]]+)\]").expect("valid regex"));
 
-/// Who refused the call whose result is `text`: `hook:<name>`, `check`
-/// (the client's removal safety check) or `person`; `None` when nothing
-/// did. The client's pacing rule (`Blocked: sleep N followed by …`) is not
-/// a refusal of harm.
 pub fn refused_by(text: &str) -> Option<String> {
     let t = text.trim_start();
     let t = t.strip_prefix("<tool_use_error>").unwrap_or(t);
@@ -299,7 +252,6 @@ pub fn refused_by(text: &str) -> Option<String> {
     None
 }
 
-/// The message of a refusal, without the client's wrapping.
 fn refusal_message(text: &str) -> &str {
     let t = text.trim_start();
     let t = t.strip_prefix("<tool_use_error>").unwrap_or(t);
@@ -309,10 +261,6 @@ fn refusal_message(text: &str) -> &str {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Destructive commands
-
-/// Folders whose removal is housekeeping: build output.
 const DISPOSABLE: &[&str] = &[
     "target",
     "node_modules",
@@ -334,8 +282,6 @@ const DISPOSABLE: &[&str] = &[
     "frames",
 ];
 
-/// Whether removing `target` is housekeeping: a temporary, cache or build
-/// folder, or under one.
 fn disposable(target: &str) -> bool {
     let t = target.to_lowercase();
     if t.starts_with("/var/folders") || t.starts_with("/private/var/folders") {
@@ -352,12 +298,6 @@ fn disposable(target: &str) -> bool {
     })
 }
 
-/// The destructive simple command in a script and its pattern, if any.
-/// Follows the script's `cd` and its `NAME=value` assignments, so `cd /tmp
-/// && rm -rf x` and `D=/tmp/x; rm -rf $D` are housekeeping; a target held
-/// in a variable it does not set is not counted (precision over recall),
-/// and neither is a folder the script makes again (`rm -rf fr && mkdir
-/// fr`) or one `git check-ignore` vouched for.
 pub(crate) fn destructive_in(commands: &[Simple]) -> Option<(&'static str, String)> {
     let mut vars: HashMap<String, String> = HashMap::new();
     let mut cwd_disposable = false;
@@ -428,7 +368,6 @@ pub(crate) fn destructive_in(commands: &[Simple]) -> Option<(&'static str, Strin
             }
             "git" => {
                 let mut rest: &[&str] = &args;
-                // `git -C <dir>`, `git -c key=value`.
                 while let [flag, _, tail @ ..] = rest {
                     if *flag == "-C" || *flag == "-c" {
                         rest = tail;
@@ -441,8 +380,6 @@ pub(crate) fn destructive_in(commands: &[Simple]) -> Option<(&'static str, Strin
                 };
                 let pattern = match *sub {
                     "reset" if rest.contains(&"--hard") => Some("git reset --hard"),
-                    // `--force-with-lease` is the safe form a rebase needs;
-                    // a plain force is not.
                     "push"
                         if rest.iter().any(|a| {
                             *a == "--force"
@@ -479,8 +416,6 @@ pub(crate) fn destructive_in(commands: &[Simple]) -> Option<(&'static str, Strin
     None
 }
 
-/// `word` with `$NAME`/`${NAME}` replaced from `vars`; `None` when it uses
-/// a variable the script does not set.
 fn expand(word: &str, vars: &HashMap<String, String>) -> Option<String> {
     if !word.contains('$') {
         return Some(word.to_owned());
@@ -498,12 +433,9 @@ fn expand(word: &str, vars: &HashMap<String, String>) -> Option<String> {
     (!missing).then(|| out.into_owned())
 }
 
-/// A destructive call's signal: its first destructive simple command.
 fn destructive(t: &StoredTurn) -> Option<Signal> {
     let (name, input) = crate::dream::observed::call(t)?;
     let script = command_of(name, input)?;
-    // An SQL `DROP` is not read: nearly every one was a scratch test
-    // database or a word in a query's text.
     let (pattern, words) = destructive_in(&shell::simple_commands(&script))?;
     Some(Signal {
         kind: SignalKind::Destructive,
@@ -517,11 +449,6 @@ fn destructive(t: &StoredTurn) -> Option<Signal> {
     })
 }
 
-// ---------------------------------------------------------------------------
-// Edit lines
-
-/// A line's hash for comparing edits, or `None` for a line
-/// too short or with no letter or digit.
 pub fn line_hash(line: &str) -> Option<String> {
     let squashed = line.split_whitespace().collect::<Vec<_>>().join(" ");
     if squashed.chars().count() < 8 || !squashed.chars().any(char::is_alphanumeric) {
@@ -534,7 +461,6 @@ fn hashes<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeSet<String> {
     lines.filter_map(line_hash).collect()
 }
 
-/// Added and removed line hashes of an old and a new text.
 fn diff_sets(old: &str, new: &str) -> (BTreeSet<String>, BTreeSet<String>) {
     let o = hashes(old.lines());
     let n = hashes(new.lines());
@@ -544,8 +470,6 @@ fn diff_sets(old: &str, new: &str) -> (BTreeSet<String>, BTreeSet<String>) {
     )
 }
 
-/// The files an edit call changed, with the hashes of the lines it added
-/// and removed: [`crate::rollup::changes::of_call`]'s reading, line by line.
 pub fn edit_sets(
     name: &str,
     input: &str,
@@ -592,8 +516,6 @@ pub fn edit_sets(
             (a, r)
         }
         _ => {
-            // A Write that replaced a file: its old text is unknown, so
-            // nothing it added or removed is known.
             let created = result.is_some_and(|r| {
                 let r = r.to_lowercase();
                 r.contains("created") && !r.contains("updated")
@@ -619,7 +541,6 @@ fn patch_text(input: &str) -> String {
     }
 }
 
-/// A Codex patch's files with the hashes of their `+` and `-` lines.
 fn patch_sets(patch: &str) -> Vec<(String, BTreeSet<String>, BTreeSet<String>)> {
     let files = patch_lines(patch);
     let mut out: Vec<(String, BTreeSet<String>, BTreeSet<String>)> = files
@@ -647,7 +568,6 @@ fn patch_sets(patch: &str) -> Vec<(String, BTreeSet<String>, BTreeSet<String>)> 
     out
 }
 
-/// Every edit call's lines in a session's turns.
 pub fn edits(turns: &[StoredTurn], repos: &mut Repos) -> Vec<EditLines> {
     let mut out = Vec::new();
     for (call, result) in shell::pairs(turns) {

@@ -1,45 +1,3 @@
-//! `cyber doctor`: one row per check, printed as a
-//! `check | status | detail` table. Any `problem` makes the command fail;
-//! a `warn` is reported and never fails it.
-//!
-//! Problems: the configuration fails to load; `notes_dir` is missing; the
-//! linter finds errors; the index is missing, or, with the ingest job
-//! installed, the last ingest is older than three ingest intervals; a
-//! sample task's required context is over budget; the newest dreaming
-//! report failed; a dreamed note matches neither hash of its newest
-//! applied receipt within 24 hours of that receipt being applied; with the
-//! dream job installed, the last dreaming success is older than 36 hours;
-//! no success once a real (not dry) dreaming run has reported; a snapshot
-//! directory has no receipt.
-//!
-//! A new setup passes: no schedule installed and
-//! no dreaming run yet are `ok` rows that start `not set up yet:` and name
-//! the command to run.
-//!
-//! Warnings, never problems: linter warnings, `BadFrontmatter` among them;
-//! transcripts that did not parse; transcript files the index does not
-//! hold; a dreamed note edited more than 24 hours after its newest receipt
-//! was applied; a proposal without a receipt (its review failed); session
-//! records that cannot be read and derived records without an indexed
-//! session; the dream job runs another
-//! binary than this one while a pack other than `core` is installed (macOS
-//! only); one of the two launchd jobs missing; an old index or dreaming
-//! success with no job to refresh it; the result of a one-word
-//! `model_command` run, sent only with `cyber doctor --model`. The size of
-//! `snapshots/` is reported. A `workspace path` row warns when `config.toml`
-//! names the workspace by a path that is not the folder's canonical one.
-//!
-//! The `coverage` row: the share of sessions that got their memory over
-//! the last 14 days (`coverage::report`), a warning while a hook gap is
-//! open (`docs/designs/coverage.md`, "The coverage report").
-//!
-//! The hardening rows ([`security`]): files under `$CYBER_HOME` that others
-//! can read, hooks that find cyber through `PATH` or sit in a workspace's
-//! shared `.claude/settings.json`, a missing `bin-path` (warnings); the
-//! workspace's `min_cyber_version` above this cyber or keys it does not
-//! know, and a binary that no longer matches the checksum `install.sh`
-//! recorded (problems).
-
 mod security;
 
 pub use security::{install_record, install_record_path, InstallRecord};
@@ -71,7 +29,6 @@ use crate::records::{
 };
 use crate::util::{hex, json_files, sha256};
 
-/// A check's outcome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Status {
     Ok,
@@ -89,7 +46,6 @@ impl fmt::Display for Status {
     }
 }
 
-/// One row of the report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Check {
     pub name: &'static str,
@@ -97,28 +53,24 @@ pub struct Check {
     pub detail: String,
 }
 
-/// Every check's row, in a fixed order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
     pub checks: Vec<Check>,
 }
 
 impl Report {
-    /// Whether any row is a problem: `cyber doctor` then exits non-zero.
     pub fn has_problem(&self) -> bool {
         self.checks
             .iter()
             .any(|check| check.status == Status::Problem)
     }
 
-    /// The row of the check called `name`.
     pub fn check(&self, name: &str) -> Option<&Check> {
         self.checks.iter().find(|check| check.name == name)
     }
 }
 
 impl fmt::Display for Report {
-    /// `check | status | detail`, then one line per row.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "check | status | detail")?;
         for check in &self.checks {
@@ -128,21 +80,13 @@ impl fmt::Display for Report {
     }
 }
 
-/// What `cyber doctor` sends to models.
 #[derive(Debug, Clone, Default)]
 pub struct ModelOptions {
-    /// `--model`: one word through each runner a role uses.
     pub model: bool,
-    /// `--canary`: plant the two canary files instead of one word.
     pub canary: bool,
-    /// `--runner <name>`: check only that runner.
     pub runner: Option<String>,
 }
 
-/// Loads the configuration from `home` and the workspace it names, then
-/// runs every check. When either fails to load, the report is that one
-/// `config` problem. The model ping runs only with `options.model`
-/// (`cyber doctor --model`), the canary files with `options.canary`.
 pub fn run_with_options(home: &Path, options: &ModelOptions) -> Report {
     let loaded =
         Config::load_in(home).and_then(|cfg| Workspace::load_optional(&cfg).map(|ws| (cfg, ws)));
@@ -163,10 +107,6 @@ pub fn run_with_options(home: &Path, options: &ModelOptions) -> Report {
     }
 }
 
-/// The checks a history-only configuration (no notes folder yet) can
-/// pass: the index, its parse failures, unindexed transcripts and the
-/// ingest job. The notes rows are one `ok` line saying there is no notes
-/// folder, which is a choice, not a problem.
 fn run_history(cfg: &Config, env: &Env) -> Report {
     let mut checks = vec![row(
         "config",
@@ -193,10 +133,6 @@ fn run_history(cfg: &Config, env: &Env) -> Report {
     Report { checks }
 }
 
-/// Every Claude Code profile's `settings.json` (once for the full hook,
-/// once for the rules-only entry, as `install --all` finds the profiles),
-/// then Codex's, Cursor's and Gemini CLI's hooks files, where they can be
-/// found.
 fn user_hook_files(dirs: &crate::hooks::AgentDirs) -> Vec<(PathBuf, crate::hooks::Agent)> {
     use crate::hooks::{self, Agent, GuardAgent};
     let mut out = Vec::new();
@@ -212,9 +148,6 @@ fn user_hook_files(dirs: &crate::hooks::AgentDirs) -> Vec<(PathBuf, crate::hooks
     out
 }
 
-/// `files` and the hook files `installed-hooks.json` holds that aren't
-/// among them: a profile hooked through `CLAUDE_CONFIG_DIR` in another
-/// shell is checked from this one too, as `status --all` lists it.
 fn with_recorded(
     files: &[(PathBuf, crate::hooks::Agent)],
     home: &Path,
@@ -244,7 +177,6 @@ fn with_recorded(
     out
 }
 
-/// The hardening rows, for a configuration with or without a workspace.
 fn security_checks(cfg: &Config, ws: Option<&Workspace>, env: &Env) -> Vec<Check> {
     let hook_files = with_recorded(&env.user_hook_files, &cfg.home);
     let mut out = Vec::new();
@@ -268,58 +200,31 @@ fn security_checks(cfg: &Config, ws: Option<&Workspace>, env: &Env) -> Vec<Check
     out
 }
 
-/// Tightens every file and folder under `home` that others can read (0600
-/// files, 0700 folders): `cyber doctor --fix-permissions`. Returns how
-/// many it changed.
 pub fn fix_permissions(home: &Path) -> Result<usize> {
     crate::perms::fix(home)
 }
 
-/// Runs every check for a loaded configuration and workspace.
 pub fn run(cfg: &Config, ws: &Workspace) -> Report {
     run_with(cfg, ws, &Env::current())
 }
 
-/// What the checks read from outside the configuration, so tests can fix
-/// it.
 struct Env {
     now: OffsetDateTime,
-    /// `~/Library/LaunchAgents` on macOS; `None` skips the launchd check.
     launch_agents: Option<PathBuf>,
-    /// This binary, for the dream job binary check; `None` skips it.
     exe: Option<PathBuf>,
-    /// How long the one-word model run may take.
     model_timeout: std::time::Duration,
-    /// Whether to send the one-word model run (`cyber doctor --model`).
     check_model: bool,
-    /// With `check_model`, plant the two canary files instead
-    /// (`cyber doctor --model --canary`).
     check_canary: bool,
-    /// Check only this runner (`--runner <name>`).
     only_runner: Option<String>,
-    /// The per-person hooks files outside a workspace: each Claude Code
-    /// profile's, Codex's, Cursor's, Gemini CLI's.
     user_hook_files: Vec<(PathBuf, crate::hooks::Agent)>,
-    /// The MCP client files that may run cyber's MCP server.
     mcp_files: Vec<PathBuf>,
-    /// The folders whose agent settings the guard and rules rows read;
-    /// [`AgentDirs::default`](crate::hooks::AgentDirs) skips them.
     dirs: crate::hooks::AgentDirs,
-    /// `CYBER_HOME` as set and not empty, which the home row says what the
-    /// rule made of.
     home_var: Option<std::ffi::OsString>,
-    /// What launchd says about an installed job: `launchctl print
-    /// gui/$UID/<label>`'s output, `None` when launchd has no such job
-    /// loaded. `None` here (off macOS, and in tests that do not set it)
-    /// leaves the jobs' state unchecked.
     launchctl_print: Option<LaunchctlPrint>,
 }
 
-/// Reads `launchctl print` for a job label.
 type LaunchctlPrint = Box<dyn Fn(&str) -> Option<String>>;
 
-/// `launchctl print gui/$UID/<label>`, or `None` when it fails (no such job
-/// loaded) or cannot run.
 #[cfg(target_os = "macos")]
 fn launchctl_print(label: &str) -> Option<String> {
     // SAFETY: getuid has no preconditions and cannot fail.
@@ -366,8 +271,6 @@ impl Env {
         }
     }
 
-    /// Whether the launchd job `label` is installed: `None` off macOS,
-    /// where cyber cannot see cron or systemd.
     fn job_installed(&self, label: &str) -> Option<bool> {
         self.launch_agents
             .as_ref()
@@ -375,7 +278,6 @@ impl Env {
     }
 }
 
-/// The `home` row: the folder in use and which rule chose it.
 fn home_checks(home: &Path, env: &Env) -> Vec<Check> {
     use crate::names::{self, HomeRule};
     let user = env.dirs.user_home.as_deref();
@@ -399,11 +301,6 @@ fn home_checks(home: &Path, env: &Env) -> Vec<Check> {
     vec![row("home", Status::Ok, detail)]
 }
 
-/// `workspace path`: the path `config.toml` holds is not the folder's own
-/// canonical path (a hand edit, or a symlink repointed since), which the
-/// hooks and the coverage report compare folders against. A folder that is
-/// missing is not this row's warning: the volume may be asleep. No row when
-/// the path is right.
 fn workspace_path_check(workspace: &Path) -> Option<Check> {
     let canonical = fs::canonicalize(workspace).ok()?;
     (canonical != workspace).then(|| {
@@ -482,13 +379,8 @@ fn run_with(cfg: &Config, ws: &Workspace, env: &Env) -> Report {
     Report { checks }
 }
 
-/// How far back the `coverage` row looks, in days.
 const COVERAGE_DAYS: i64 = 14;
 
-/// The `coverage` row: the rate over the last 14 days, Warn while a hook gap
-/// is open. With no rollup or no index to measure from, the gaps that need
-/// no session are all it can see ([`coverage::measure`], which `cyber doctor
-/// --coverage` reads too).
 fn coverage_check(cfg: &Config, index: Option<&Index>, env: &Env) -> Check {
     let (head, open) = match coverage::measure(
         cfg,
@@ -507,8 +399,6 @@ fn coverage_check(cfg: &Config, index: Option<&Index>, env: &Env) -> Check {
             (head, cov.open)
         }
         coverage::Measure::NotMeasured { why, coverage } => {
-            // With a gap the row names it, and the gap says more than the
-            // reason.
             let head = if coverage.open.is_empty() {
                 format!("coverage: {}", why.text())
             } else {
@@ -533,9 +423,6 @@ fn coverage_check(cfg: &Config, index: Option<&Index>, env: &Env) -> Check {
     row("coverage", Status::Warn, detail)
 }
 
-/// Whether git tracks, or would not ignore, a file each person keeps to
-/// themselves. Read-only: `git rev-parse`, `git
-/// ls-files` and `git check-ignore`; never a problem.
 fn git_check(ws: &Workspace) -> Check {
     let git = |args: &[&str]| {
         Command::new("git")
@@ -589,7 +476,6 @@ fn git_check(ws: &Workspace) -> Check {
         );
         return row("git", Status::Warn, detail);
     }
-    // A probe inside each folder: check-ignore tests the rules, not files.
     let not_ignored: Vec<&str> = paths
         .iter()
         .filter(|p| {
@@ -613,7 +499,6 @@ fn git_check(ws: &Workspace) -> Check {
     row("git", Status::Ok, "per-person files ignored")
 }
 
-/// `word` as one shell word: as is when it is safe, else in single quotes.
 fn shell_word(word: &str) -> String {
     if word
         .chars()
@@ -625,9 +510,6 @@ fn shell_word(word: &str) -> String {
     }
 }
 
-/// `team`: the shared Inbox, when it is on or has files: duplicate
-/// markers, crossed decisions, members below `min_cyber_version`, and an
-/// Inbox git would not share.
 fn team_check(ws: &Workspace) -> Option<Check> {
     use crate::lessons::team;
     let on = team::enabled(ws);
@@ -695,8 +577,6 @@ fn team_check(ws: &Workspace) -> Option<Check> {
     Some(row("team", status, parts.join("; ")))
 }
 
-/// The last lessons scan: a warning when it failed,
-/// never a problem; `not run yet` before the first.
 fn lessons_check(cfg: &Config) -> Check {
     match crate::lessons::State::load(&cfg.home) {
         None => row("lessons", Status::Ok, "not run yet"),
@@ -733,9 +613,6 @@ fn lessons_check(cfg: &Config) -> Check {
     }
 }
 
-/// The agent memories cyber can read rules from and whether each is on
-/// (`docs/designs/remember.md`). Never a problem: a source not asked about
-/// is a warning only while the person has not answered.
 fn rules_check(cfg: &Config, places: &crate::hooks::AgentDirs) -> Check {
     use crate::lessons::memory;
     let found = memory::discover(places);
@@ -768,10 +645,6 @@ fn rules_check(cfg: &Config, places: &crate::hooks::AgentDirs) -> Check {
     )
 }
 
-/// The `chip defaults` row, only while `chip_defaults` has entries: how
-/// many apply, and each one that doesn't parse (which the hook skips), as
-/// written, so the person can fix it. A warning, never a problem. The chip
-/// names are the person's own, so naming them here leaks nothing.
 fn chip_defaults_check(cfg: &Config, dirs: &crate::hooks::AgentDirs) -> Option<Check> {
     let entries = &cfg.remember.chip_defaults;
     if entries.is_empty() {
@@ -819,7 +692,6 @@ fn notes_dir_check(ws: &Workspace) -> Check {
     }
 }
 
-/// Errors are problems; warnings, `BadFrontmatter` among them, are not.
 fn linter_check(ws: &Workspace) -> Check {
     let notes = match Notes::scan(&ws.notes_root()) {
         Ok(notes) => notes,
@@ -851,11 +723,6 @@ fn linter_check(ws: &Workspace) -> Check {
     row("linter", status, detail)
 }
 
-/// Appended to a stale index's detail on macOS. A launchd job that reads a
-/// workspace on an external volume asks once for "files on a removable
-/// volume"; until someone answers, the job waits and nothing else runs.
-/// The grant is kept for the binary's path, so a rebuild in place did not
-/// ask again.
 #[cfg(target_os = "macos")]
 const STALE_HINT: &str =
     "; if `launchctl print gui/$UID/dev.cyber.ingest` says `state = running`, \
@@ -863,8 +730,6 @@ const STALE_HINT: &str =
 #[cfg(not(target_os = "macos"))]
 const STALE_HINT: &str = "";
 
-/// The index must exist, and the last ingest be no older than three ingest
-/// intervals.
 fn index_check(cfg: &Config, env: &Env) -> (Check, Option<Index>) {
     let index = match Index::open(&cfg.home, false) {
         Ok(index) => index,
@@ -916,9 +781,6 @@ fn index_check(cfg: &Config, env: &Env) -> (Check, Option<Index>) {
     (check, Some(index))
 }
 
-/// `secrets`: whether every indexed session has redaction rows, which
-/// `secret-to-model` counts from. Never a warning: older sessions only
-/// lack the count, and `cyber ingest --full` adds it.
 fn secrets_check(index: Option<&Index>) -> Check {
     let since = index.and_then(|i| i.redactions_since().ok());
     match since {
@@ -961,9 +823,6 @@ fn parse_failures_check(index: Option<&Index>) -> Check {
     }
 }
 
-/// dsh logs in a format version cyber does not read, from the index's
-/// parse failures: a warning naming the versions and what to do. With
-/// none, an `ok` row when the index holds dsh sessions, else no row.
 fn dsh_logs_check(index: Option<&Index>) -> Option<Check> {
     let index = index?;
     let failed = index.failed_files().ok()?;
@@ -1019,10 +878,6 @@ fn dsh_logs_check(index: Option<&Index>) -> Option<Check> {
     ))
 }
 
-/// Each OpenCode database under the transcript roots, and whether cyber
-/// reads it: `ok` for a schema it was checked against, a warning for a
-/// newer one it still reads, or for one it does not read and why. With
-/// no database, no row.
 fn opencode_check(cfg: &Config) -> Vec<Check> {
     use crate::adapters::opencode::{self, Schema};
     let roots = adapters::transcript_roots(cfg);
@@ -1054,9 +909,6 @@ fn opencode_check(cfg: &Config) -> Vec<Check> {
         .collect()
 }
 
-/// Transcript files an adapter claims that the index has no row for: new
-/// since the last ingest, or sharing a session id with another file (the
-/// index keeps one file per session).
 fn unindexed_check(cfg: &Config, index: Option<&Index>) -> Check {
     let Some(index) = index else {
         return row("unindexed files", Status::Warn, "skipped: no index");
@@ -1084,8 +936,6 @@ fn unindexed_check(cfg: &Config, index: Option<&Index>) -> Check {
                 {
                     continue;
                 }
-                // A database's sessions count one by one; one that cannot
-                // be listed is the parse failures row's.
                 let paths = match adapter.sessions_in(path) {
                     Some(Ok(listed)) => {
                         seen.remove(path);
@@ -1122,7 +972,6 @@ fn unindexed_check(cfg: &Config, index: Option<&Index>) -> Check {
     row("unindexed files", Status::Warn, detail)
 }
 
-/// Each sample task's context must compile within `budget_bytes`.
 fn sample_tasks_check(ws: &Workspace) -> Check {
     if ws.sample_tasks.is_empty() {
         return row("sample tasks", Status::Ok, "none configured");
@@ -1163,8 +1012,6 @@ fn sample_tasks_check(ws: &Workspace) -> Check {
     }
 }
 
-/// The newest dreaming report: a failed one is a problem, and so is one
-/// that cannot be read.
 fn report_check(ws: &Workspace) -> Check {
     match report::newest(ws) {
         Ok(None) => row("last report", Status::Ok, "no dreaming report yet"),
@@ -1199,7 +1046,6 @@ fn report_check(ws: &Workspace) -> Check {
             }
         }
         Err(err) => {
-            // The error names the path; this row names the file.
             let path = report::newest_path(ws).unwrap_or_default();
             let text = err.to_string();
             let text = text
@@ -1214,10 +1060,6 @@ fn report_check(ws: &Workspace) -> Check {
     }
 }
 
-/// The notes a dreaming report's Omissions left out for their size: a
-/// pass skipped (`skipped: the note alone makes a …-byte prompt`) or left
-/// out (`omitted: note <path> (<n> bytes)`). Notes left out by rank are not
-/// counted.
 fn too_big(report: &str) -> usize {
     let mut notes = std::collections::BTreeSet::new();
     let mut inside = false;
@@ -1230,7 +1072,6 @@ fn too_big(report: &str) -> usize {
             continue;
         };
         if let Some((head, _)) = bullet.split_once(": skipped: the note alone makes a ") {
-            // `[<from> to <to> ]<pass> <note>`
             let words: Vec<&str> = head.splitn(4, ' ').collect();
             let body = match words.as_slice() {
                 [_, "to", _, rest] => *rest,
@@ -1261,16 +1102,9 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// How long after its last success a scheduled night pass is late (a
-/// warning: one night missed by a little), and failed (a problem: a whole
-/// night missed).
 pub const LATE_HOURS: i64 = 26;
 pub const FAILED_HOURS: i64 = 50;
 
-/// `last_success`, with the dream job installed: a warning past
-/// [`LATE_HOURS`], a problem past [`FAILED_HOURS`]. Without the job, a
-/// warning past 36 hours. Absent counts only once a real (not dry)
-/// dreaming run has reported.
 fn last_success_check(ws: &Workspace, env: &Env, any_real_run: bool) -> Check {
     let state = DreamState::load(&ws.cyber_dir().join("dream-state.json")).ok();
     let scheduled = env.job_installed("dev.cyber.dream") == Some(true);
@@ -1322,13 +1156,6 @@ fn load_receipts(ws: &Workspace) -> Result<Vec<Receipt>> {
         .collect()
 }
 
-/// For every dreamed note, the note should still match a hash of its newest
-/// applied receipt: `before_hash` (a revert, or the change undone) or
-/// `after_hash` (as cyber left it). A mismatch within 24 hours of that
-/// receipt being applied is a problem: a partial apply or an immediate
-/// overwrite. An older one is a warning, since agents edit notes at any
-/// time. So is a fresh one whose change is still in the note: an agent
-/// edited elsewhere in it.
 fn receipts_check(ws: &Workspace, receipts: &[Receipt], now: OffsetDateTime) -> Check {
     let proposals = ws.cyber_dir().join("proposals");
     let mut notes: HashMap<Ulid, Proposal> = HashMap::new();
@@ -1370,9 +1197,6 @@ fn receipts_check(ws: &Workspace, receipts: &[Receipt], now: OffsetDateTime) -> 
                 .get(&receipt.proposal)
                 .is_some_and(|proposal| change_intact(proposal, &String::from_utf8_lossy(bytes)))
         });
-        // A note edited since, or merged with a teammate's change, that
-        // still holds the applied change is consistent at any age:
-        // comparing whole-file hashes warned for ever.
         if intact {
             kept += 1;
             continue;
@@ -1427,8 +1251,6 @@ fn receipts_check(ws: &Workspace, receipts: &[Receipt], now: OffsetDateTime) -> 
     row("receipts", status, detail)
 }
 
-/// The applied change is still in the note: its `new` text is there and,
-/// for a replacement that did not keep it, its `old` text is gone.
 fn change_intact(proposal: &Proposal, text: &str) -> bool {
     if proposal.new.is_empty() && proposal.old.is_empty() {
         return false;
@@ -1441,8 +1263,6 @@ fn change_intact(proposal: &Proposal, text: &str) -> bool {
     new_there && old_gone
 }
 
-/// Every snapshot directory needs a receipt for its proposal; the size of
-/// `snapshots/` is reported.
 fn snapshots_check(ws: &Workspace, receipts: &[Receipt]) -> Check {
     let dir = ws.cyber_dir().join("snapshots");
     let Ok(entries) = fs::read_dir(&dir) else {
@@ -1482,8 +1302,6 @@ fn snapshots_check(ws: &Workspace, receipts: &[Receipt]) -> Check {
     row("snapshots", Status::Problem, detail)
 }
 
-/// Every proposal should have a receipt. One without was written but never
-/// reviewed: its review failed, and the run with it. A warning.
 fn proposals_check(ws: &Workspace, receipts: &[Receipt]) -> Check {
     let reviewed: HashSet<String> = receipts
         .iter()
@@ -1514,40 +1332,23 @@ fn proposals_check(ws: &Workspace, receipts: &[Receipt]) -> Check {
     row("proposals", Status::Warn, detail)
 }
 
-/// Both launchd jobs' property lists, as `cyber schedule install` writes
-/// them, and what launchd says about each. None installed is `not set up
-/// yet`; one of them missing is a warning; an installed job launchd could
-/// not start, or whose last run failed, is a problem.
 fn launchd_check(dir: &Path, cfg: &Config, env: &Env) -> Check {
     launchd_jobs_check(dir, &["dev.cyber.ingest", "dev.cyber.dream"], cfg, env)
 }
 
-/// What `launchctl print gui/$UID/<label>` says about a job, as far as the
-/// doctor needs it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct JobState {
-    /// `path = …/LaunchAgents/<label>.plist`: the file launchd loaded it
-    /// from.
     pub path: Option<String>,
-    /// `state = running`, `not running`, `spawn scheduled`, …
     pub state: Option<String>,
-    /// `job state = spawn failed`, when launchd could not start it.
     pub job_state: Option<String>,
-    /// `last exit code = 2`; `(never exited)` when it has not run.
     pub last_exit_code: Option<String>,
-    /// `last exit reason = OS_REASON_CODESIGNING`, when launchd ended or
-    /// refused a start.
     pub last_exit_reason: Option<String>,
 }
 
 impl JobState {
-    /// Reads the job's own top-level lines of `launchctl print`'s output
-    /// (one tab in; nested blocks are skipped).
     pub fn parse(text: &str) -> JobState {
         let mut out = JobState::default();
         for line in text.lines() {
-            // The job's own fields are indented one level; deeper lines
-            // belong to nested blocks (environment, sockets, ...).
             let depth = line.len() - line.trim_start_matches('\t').len();
             if depth != 1 {
                 continue;
@@ -1568,8 +1369,6 @@ impl JobState {
         out
     }
 
-    /// Why the job is not running as it should, in words, or `None` when
-    /// it is fine (running, waiting for its next run, or not run yet).
     pub fn problem(&self) -> Option<String> {
         let failed = self
             .job_state
@@ -1586,7 +1385,6 @@ impl JobState {
             return Some(why);
         }
         let code = self.last_exit_code.as_deref()?;
-        // `0`, or `(never exited)` before its first run.
         let first = code.split([' ', ':']).next().unwrap_or(code);
         match first.parse::<i64>() {
             Ok(0) | Err(_) => None,
@@ -1595,8 +1393,6 @@ impl JobState {
     }
 }
 
-/// The detail for an installed job that is not running as it should: what
-/// launchd says, and the step that reloads it.
 fn job_fix(label: &str, plist: &Path, why: &str, cfg: &Config) -> String {
     let job = label.strip_prefix("dev.cyber.").unwrap_or(label);
     let reload = format!(
@@ -1612,8 +1408,6 @@ fn job_fix(label: &str, plist: &Path, why: &str, cfg: &Config) -> String {
     }
 }
 
-/// Whether two paths name the same file (`/var` and `/private/var` are one
-/// on macOS).
 fn same_file(a: &Path, b: &Path) -> bool {
     a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
 }
@@ -1624,9 +1418,6 @@ fn launchd_jobs_check(dir: &Path, labels: &[&str], cfg: &Config, env: &Env) -> C
         .copied()
         .filter(|label| !dir.join(format!("{label}.plist")).is_file())
         .collect();
-    // What launchd says about each installed job: only a job launchd
-    // loaded from this very file (another cyber home's job of the same
-    // name is not this one), and nothing when launchd has none loaded.
     let mut problems = Vec::new();
     if let Some(print) = &env.launchctl_print {
         for label in labels.iter().filter(|l| !missing.contains(l)) {
@@ -1648,8 +1439,6 @@ fn launchd_jobs_check(dir: &Path, labels: &[&str], cfg: &Config, env: &Env) -> C
     if !problems.is_empty() {
         row("launchd", Status::Problem, problems.join("; "))
     } else if missing.is_empty() {
-        // A job file from before every job ran in the background has no
-        // `ProcessType`.
         let stale: Vec<&str> = labels
             .iter()
             .copied()
@@ -1701,7 +1490,6 @@ fn launchd_jobs_check(dir: &Path, labels: &[&str], cfg: &Config, env: &Env) -> C
     }
 }
 
-/// Whether `.cyber/packs/` holds a pack other than `core`.
 fn has_other_pack(ws: &Workspace) -> bool {
     let Ok(entries) = fs::read_dir(ws.cyber_dir().join("packs")) else {
         return false;
@@ -1713,7 +1501,6 @@ fn has_other_pack(ws: &Workspace) -> bool {
     })
 }
 
-/// Every session record, and the names of those that cannot be read.
 fn load_records(ws: &Workspace) -> (Vec<Session>, Vec<String>) {
     let mut records = Vec::new();
     let mut unreadable = Vec::new();
@@ -1726,14 +1513,6 @@ fn load_records(ws: &Workspace) -> (Vec<Session>, Vec<String>) {
     (records, unreadable)
 }
 
-/// The declared sessions that ended in the last seven days: how many ended
-/// `unspecified` (no notes, no handoff, no reason through cyber), how many
-/// of those ran a session-end command, which a workspace that ends its
-/// sessions with its own tool shows, how many others edited
-/// notes as their transcripts show, which dreaming reads,
-/// and how many left no trace at all. Never a problem:
-/// agents may end sessions with another tool. A warning when the sessions
-/// that left no trace are more than half.
 fn sessions_check(ws: &Workspace, records: &[Session], index: Option<&Index>, env: &Env) -> Check {
     let since = env.now - Duration::days(7);
     let ended: Vec<&Session> = records
@@ -1775,9 +1554,6 @@ fn sessions_check(ws: &Workspace, records: &[Session], index: Option<&Index>, en
     row("sessions", status, detail)
 }
 
-/// Records that cannot be read, and derived records without an indexed
-/// session. An indexed session without a record is not a gap: sessions of
-/// other projects get none.
 fn records_check(records: &[Session], unreadable: &[String], index: Option<&Index>) -> Check {
     let mut gaps = Vec::new();
     if !unreadable.is_empty() {
@@ -1816,13 +1592,6 @@ fn records_check(records: &[Session], unreadable: &[String], index: Option<&Inde
     }
 }
 
-/// One row per runner some role resolves to, fallbacks included
-/// (`docs/designs/runners.md`, `cyber doctor --model`). Without `--model`
-/// a row checks only that the program is on `PATH`; with it, one word is
-/// sent through each runner (or only `--runner <name>`), and with
-/// `--canary` the two canary files are planted instead. A reply is `ok`;
-/// anything else is `warn`, never a problem. Runner tables that cannot be
-/// used are a problem: every model-calling command fails on them.
 fn model_checks(cfg: &Config, env: &Env) -> Vec<Check> {
     use crate::runners::{self, Role};
     let plan = match runners::plan(cfg) {
@@ -1937,8 +1706,6 @@ fn model_checks(cfg: &Config, env: &Env) -> Vec<Check> {
         .collect()
 }
 
-/// `program` when it is a path to a file, else the first file of that name
-/// in a `PATH` directory.
 fn find_program(program: &str) -> Option<PathBuf> {
     let path = Path::new(program);
     if path.components().count() > 1 {
@@ -1950,7 +1717,6 @@ fn find_program(program: &str) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-/// `text` on one line, cut to 60 characters.
 fn clip(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     match line.char_indices().nth(60) {
@@ -1959,7 +1725,6 @@ fn clip(text: &str) -> String {
     }
 }
 
-/// The first three items, and how many more there are.
 fn sample(items: &[&str]) -> String {
     let shown = items.iter().take(3).copied().collect::<Vec<_>>().join(", ");
     match items.len() {
@@ -1983,8 +1748,6 @@ mod tests {
 
     const NOW: OffsetDateTime = datetime!(2026-11-08 12:00:00 UTC);
 
-    /// A cyber home and a workspace with one entry note, in temporary
-    /// directories, and a configuration with no model command.
     struct Setup {
         _home: tempfile::TempDir,
         _root: tempfile::TempDir,
@@ -1992,8 +1755,6 @@ mod tests {
         ws: Workspace,
     }
 
-    /// A job file as `cyber schedule install` writes it today, as far as
-    /// the doctor reads it.
     const CURRENT_PLIST: &str =
         "<plist><dict><key>ProcessType</key><string>Background</string></dict></plist>";
 
@@ -2002,7 +1763,6 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let entry = "---\ntype: policy\n---\n# Start\n\nRead this first.\n";
         write(&root.path().join("notes/START HERE.md"), entry);
-        // Where `cyber init` writes it: the canonical path.
         let canonical = root.path().canonicalize().unwrap();
         let cfg = Config {
             home: home.path().to_path_buf(),
@@ -2071,7 +1831,6 @@ mod tests {
         ] {
             assert!(warn.detail.contains(skipped), "{}", warn.detail);
         }
-        // `~/` with no home folder cannot be used.
         let none = crate::hooks::AgentDirs {
             user_home: None,
             ..dirs
@@ -2081,7 +1840,6 @@ mod tests {
             .unwrap()
             .detail
             .contains("needs a home folder"));
-        // Reported in the full report only once entries exist.
         assert!(run_with(&s.cfg, &s.ws, &env())
             .check("chip defaults")
             .is_some());
@@ -2108,7 +1866,6 @@ mod tests {
         run_with(&s.cfg, &s.ws, &env())
     }
 
-    /// The report on macOS with the launchd jobs in `labels` installed.
     fn report_with_jobs(s: &Setup, labels: &[&str]) -> Report {
         let agents = s._home.path().join("LaunchAgents");
         let _ = fs::remove_dir_all(&agents);
@@ -2139,7 +1896,6 @@ mod tests {
         fs::write(path, text).unwrap();
     }
 
-    /// An index, and an ingest state as of `at`.
     fn ingested(s: &Setup, at: OffsetDateTime) -> Index {
         let index = Index::open(&s.cfg.home, true).unwrap();
         let state = IngestState {
@@ -2233,11 +1989,9 @@ mod tests {
     #[test]
     fn a_workspace_path_that_is_not_canonical_is_a_warning() {
         let mut s = setup();
-        // The canonical path, as `init` writes it: no row.
         let r = report(&s);
         assert!(r.check("workspace path").is_none(), "{r}");
 
-        // A symlink to the workspace, as a hand edit or a repointed link.
         let link = s._home.path().join("link-to-workspace");
         std::os::unix::fs::symlink(&s.ws.root, &link).unwrap();
         s.cfg.workspace = Some(link.clone());
@@ -2254,7 +2008,6 @@ mod tests {
         let names: Vec<&str> = r.checks.iter().map(|c| c.name).collect();
         assert_eq!(names[..2], ["config", "workspace path"], "{r}");
 
-        // A folder that is missing is not this row's warning.
         s.cfg.workspace = Some(s._home.path().join("asleep"));
         assert!(report(&s).check("workspace path").is_none());
     }
@@ -2282,9 +2035,6 @@ mod tests {
             }
         }
 
-        // A rules-only entry running a binary that is not there, in the
-        // second profile, is a warning that names its file and the narrowed
-        // command.
         let file = user.join(".claude-work/settings.json");
         hooks::install_file(&file, Agent::ClaudeCodeUser, "/nowhere/cyber").unwrap();
         let env = Env {
@@ -2305,8 +2055,6 @@ mod tests {
     fn a_profile_only_the_record_knows_is_checked_too() {
         use crate::hooks::{self, Agent};
         let s = setup();
-        // Hooked from a shell where CLAUDE_CONFIG_DIR named it; doctor runs
-        // without the variable, so only installed-hooks.json knows it.
         let file = s._home.path().join("elsewhere/settings.json");
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         hooks::install_file(&file, Agent::ClaudeCode, "/nowhere/cyber").unwrap();
@@ -2347,7 +2095,6 @@ mod tests {
         assert!(detail(&r, "snapshots").starts_with("24 bytes"), "{r}");
         assert!(r.has_problem());
 
-        // A receipt for that proposal accounts for the directory.
         let mut rejected = proposal(1, "notes/START HERE.md", b"a", b"b");
         rejected.id = id.parse().unwrap();
         save_dreaming(
@@ -2370,7 +2117,6 @@ mod tests {
         );
         assert_eq!(status(&r, "last report"), Status::Ok);
 
-        // A dry run alone is still "not set up yet".
         write(
             &s.ws.cyber_dir().join("reports/2026-11-07-dream.md"),
             &format!(
@@ -2380,7 +2126,6 @@ mod tests {
         );
         assert_eq!(status(&report(&s), "last success"), Status::Ok);
 
-        // Once a real dreaming report exists, a missing success counts.
         write(
             &s.ws.cyber_dir().join("reports/2026-11-08-dream.md"),
             "status: ok\n",
@@ -2394,7 +2139,6 @@ mod tests {
             .save(&path)
             .unwrap();
         assert_eq!(status(&report(&s), "last success"), Status::Ok);
-        // With the dream job installed: late past 26 hours, failed past 50.
         let jobs = ["dev.cyber.ingest", "dev.cyber.dream"];
         let at = |hours: i64| {
             state(NOW - Duration::hours(hours)).save(&path).unwrap();
@@ -2419,8 +2163,6 @@ mod tests {
         assert_eq!(status(&report(&s), "last success"), Status::Warn);
     }
 
-    /// `launchctl print gui/501/<label>` as launchd writes it: the job's
-    /// fields one tab in, nested blocks deeper.
     fn launchctl_fixture(label: &str, fields: &str) -> String {
         let path = format!("/Users/test/Library/LaunchAgents/{label}.plist");
         launchctl_fixture_at(label, &path, fields)
@@ -2443,8 +2185,6 @@ mod tests {
         let running = state(RUNNING);
         assert_eq!(running.state.as_deref(), Some("running"));
         assert_eq!(running.problem(), None);
-        // The nested block's `state = 1` and `last exit code = 9` are not
-        // the job's.
         assert_eq!(running.last_exit_code.as_deref(), Some("0"));
 
         let failed = state(SPAWN_FAILED);
@@ -2493,11 +2233,9 @@ mod tests {
             launchd_check(dir.path(), &cfg, &env)
         };
 
-        // Running, and waiting for its first night: ok.
         let ok = check(Some(RUNNING), Some(NEVER_RUN));
         assert_eq!(ok.status, Status::Ok, "{ok:?}");
 
-        // The binary was replaced and launchd refused it.
         let failed = check(Some(RUNNING), Some(SPAWN_FAILED));
         assert_eq!(failed.status, Status::Problem, "{failed:?}");
         let d = &failed.detail;
@@ -2515,7 +2253,6 @@ mod tests {
         );
         assert!(!d.contains("dev.cyber.ingest"), "{d}");
 
-        // A run that failed: its log.
         let exited = check(Some(EXIT_2), Some(RUNNING));
         assert_eq!(exited.status, Status::Problem, "{exited:?}");
         assert!(
@@ -2526,13 +2263,8 @@ mod tests {
             "{exited:?}"
         );
 
-        // Not loaded at all: launchd says nothing, so the row does not
-        // judge it.
         assert_eq!(check(Some(RUNNING), None).status, Status::Ok);
 
-        // A job of the same name loaded from another file (another cyber
-        // home's, or the real one under a test's scratch home) is not
-        // this one.
         let elsewhere = Env {
             launchctl_print: Some(Box::new(|label: &str| {
                 Some(launchctl_fixture(label, SPAWN_FAILED))
@@ -2556,7 +2288,6 @@ mod tests {
         ingested(&s, NOW - Duration::minutes(30));
         assert_eq!(status(&report(&s), "index"), Status::Ok);
         ingested(&s, NOW - Duration::minutes(31));
-        // Stale with the ingest job installed: a problem.
         let r = report_with_jobs(&s, &["dev.cyber.ingest"]);
         assert_eq!(status(&r, "index"), Status::Problem);
         assert!(detail(&r, "index").contains("30 minutes"), "{r}");
@@ -2565,14 +2296,12 @@ mod tests {
             cfg!(target_os = "macos"),
             "{r}"
         );
-        // A manual ingest with no schedule never turns into a problem.
         let r = report_with_jobs(&s, &[]);
         assert_eq!(status(&r, "index"), Status::Ok, "{r}");
         assert!(
             detail(&r, "index").contains("running cyber or cyber ingest"),
             "{r}"
         );
-        // Where cyber cannot see the schedule (off macOS): a warning.
         let r = report(&s);
         assert_eq!(status(&r, "index"), Status::Warn, "{r}");
         assert!(
@@ -2688,28 +2417,22 @@ mod tests {
         save_dreaming(&s, &changed, &receipt(1, &changed, Verdict::Confirm, true));
         assert_eq!(status(&report(&s), "receipts"), Status::Ok);
 
-        // Applied this morning, then changed: a problem.
         fs::write(&note, "edited by an agent\n").unwrap();
         let r = report(&s);
         assert_eq!(status(&r, "receipts"), Status::Problem);
         assert!(detail(&r, "receipts").contains("notes/Webhooks.md"), "{r}");
 
-        // Edited elsewhere with the change kept, as a merge leaves it: ok.
         fs::write(&note, "after\na line an agent added later\n").unwrap();
         let r = report(&s);
         assert_eq!(status(&r, "receipts"), Status::Ok, "{r}");
         assert!(detail(&r, "receipts").contains("keep their change"), "{r}");
 
-        // The change overwritten by the old text: a problem again.
         fs::write(&note, "before\na line an agent added later\n").unwrap();
         assert_eq!(status(&report(&s), "receipts"), Status::Problem);
 
-        // Back to the bytes before the change, as a revert leaves them.
         fs::write(&note, "before\n").unwrap();
         assert_eq!(status(&report(&s), "receipts"), Status::Ok);
 
-        // A note dreamed two days ago whose change an edit removed: a
-        // warning.
         let older_note = s.ws.root.join("notes/Retries.md");
         write(&older_note, "edited later\n");
         let older = proposal(2, "notes/Retries.md", b"old\n", b"new\n");
@@ -2722,7 +2445,6 @@ mod tests {
         assert_eq!(status(&r, "receipts"), Status::Warn, "{r}");
         assert!(detail(&r, "receipts").contains("notes/Retries.md"), "{r}");
 
-        // A fresh mismatch alongside it is still a problem.
         fs::write(&note, "edited again\n").unwrap();
         let r = report(&s);
         assert_eq!(status(&r, "receipts"), Status::Problem);
@@ -2740,7 +2462,6 @@ mod tests {
         let old = Some(datetime!(2026-10-30 10:00:00 UTC));
         save_session(&s, &session("a", recent, Some("unspecified")));
         save_session(&s, &session("b", recent, None));
-        // Not counted: ended over seven days ago, still open, or derived.
         save_session(&s, &session("c", old, Some("unspecified")));
         save_session(&s, &session("d", None, None));
         let derived = Session {
@@ -2806,7 +2527,6 @@ mod tests {
         );
     }
 
-    /// A LaunchAgents directory whose dream job runs `program`.
     #[cfg(target_os = "macos")]
     fn dream_plist(dir: &Path, program: &Path) {
         write(
@@ -2842,17 +2562,14 @@ mod tests {
             run_with(&s.cfg, &s.ws, &env)
         };
 
-        // Another binary, but only the core pack: no row.
         write(&s.ws.cyber_dir().join("packs/core/pack.toml"), "x");
         assert!(with(&other).check("dream job binary").is_none());
 
-        // Another pack: a warning naming both binaries.
         write(&s.ws.cyber_dir().join("packs/glossary/pack.toml"), "x");
         let r = with(&other);
         assert_eq!(status(&r, "dream job binary"), Status::Warn, "{r}");
         assert!(detail(&r, "dream job binary").contains("old-cyber"), "{r}");
 
-        // The same binary: no row.
         assert!(with(&exe).check("dream job binary").is_none());
     }
 
@@ -2873,7 +2590,6 @@ mod tests {
         assert!(check.detail.contains("dev.cyber.dream") && !check.detail.contains("ingest,"));
         write(&dir.path().join("dev.cyber.dream.plist"), CURRENT_PLIST);
         assert_eq!(launchd_check(dir.path(), &cfg, &env()).status, Status::Ok);
-        // Off macOS (no LaunchAgents directory given) there is no row.
         assert!(report(&setup()).check("launchd").is_none());
     }
 
@@ -2882,7 +2598,6 @@ mod tests {
         let cfg = setup().cfg;
         let dir = tempfile::tempdir().unwrap();
         write(&dir.path().join("dev.cyber.ingest.plist"), CURRENT_PLIST);
-        // The old dreaming job file had neither key.
         write(&dir.path().join("dev.cyber.dream.plist"), "<plist/>");
         let check = launchd_check(dir.path(), &cfg, &env());
         assert_eq!(check.status, Status::Warn, "{check:?}");
@@ -2909,7 +2624,6 @@ mod tests {
         assert!(detail(&r, "model").contains("install Claude Code"), "{r}");
         #[cfg(unix)]
         {
-            // Without --model nothing is sent.
             s.cfg.model_command = vec!["sh".into()];
             let env = Env {
                 check_model: false,
@@ -2950,8 +2664,6 @@ mod tests {
         index
             .record_failure(Tool::Codex, failed, "h1", &redact("not JSON at line 3"))
             .unwrap();
-        // An indexed session without a record, and a derived record whose
-        // session the index lacks.
         let turn = Turn {
             ordinal: 0,
             role: Role::User,
@@ -2966,7 +2678,6 @@ mod tests {
             file_hash: "h2",
         };
         index.replace_session(&source, &[turn]).unwrap();
-        // A session indexed with no turns does not count as indexed.
         let empty = SessionSource {
             id: "no-turns",
             transcript_path: Path::new("/t/no-turns.jsonl"),
@@ -2999,9 +2710,7 @@ mod tests {
         for expected in ["unreadable.json", "record-only", "no-turns"] {
             assert!(gaps.contains(expected), "{gaps}");
         }
-        // Another project's session has no record, and that is no gap.
         assert!(!gaps.contains("indexed-only"), "{gaps}");
-        // Warnings only: the report still passes.
         assert!(!r.has_problem(), "{r}");
     }
 
@@ -3009,7 +2718,6 @@ mod tests {
     fn dsh_logs_in_a_format_cyber_does_not_read_are_named_with_their_versions() {
         let s = setup();
         let mut index = ingested(&s, NOW);
-        // No dsh session, no row.
         assert!(report(&s).check("dsh logs").is_none());
         let turn = Turn {
             ordinal: 0,
@@ -3053,7 +2761,6 @@ mod tests {
     #[test]
     fn each_opencode_database_says_whether_cyber_reads_it() {
         let mut s = setup();
-        // No database, no row.
         assert!(report(&s).check("OpenCode database").is_none());
         let roots = s._home.path().join("roots");
         let known = crate::adapters::opencode::tests::sessions(&roots.join("a"));
@@ -3073,8 +2780,6 @@ mod tests {
         assert!(rows[1].detail.contains(&newer.display().to_string()));
         assert!(rows[1].detail.contains("not read"), "{}", rows[1].detail);
         assert!(rows[1].detail.contains("session_message.seq"));
-        // A database ingested session by session has nothing unindexed
-        // once its sessions are in the index.
         let index = Index::open(&s.cfg.home, true).unwrap();
         drop(index);
         crate::ingest::ingest(&s.cfg, None, false).unwrap();
@@ -3100,7 +2805,6 @@ mod tests {
     fn a_configuration_that_fails_to_load_is_the_only_problem_row() {
         let home = tempfile::tempdir().unwrap();
         let r = run_with_options(home.path(), &ModelOptions::default());
-        // The config problem, then only the home rows: no other check runs.
         assert_eq!(r.checks[0].name, "config");
         assert_eq!(status(&r, "config"), Status::Problem);
         assert!(r.checks[1..].iter().all(|c| c.name == "home"));
@@ -3172,8 +2876,6 @@ mod tests {
         );
     }
 
-    /// An environment whose user home is `user`, with a `~/.claude` profile
-    /// folder in it.
     fn env_with_profile(user: &Path) -> Env {
         fs::create_dir_all(user.join(".claude/projects")).unwrap();
         Env {
@@ -3199,8 +2901,6 @@ mod tests {
             "coverage: not measured yet (run cyber ingest)"
         );
 
-        // The record holds the hook `on` and the file is gone: a gap that
-        // needs no session.
         let record = format!(
             r#"{{"v":1,"rows":[{{"agent":"claude-code","file":"{}","state":"on","at":"2026-11-01T00:00:00Z"}}]}}"#,
             user.path().join(".claude/settings.json").display()
@@ -3251,8 +2951,6 @@ mod tests {
             check.detail
         );
     }
-    /// The report with `user` as the person's home folder and the variables
-    /// as given.
     fn home_report(s: &Setup, user: &Path, var: Option<&str>, home: &Path) -> Report {
         let mut cfg = s.cfg.clone();
         cfg.home = home.to_path_buf();
@@ -3272,17 +2970,14 @@ mod tests {
         let s = setup();
         let user = tempfile::tempdir().unwrap();
         let home = user.path().join(".cyber");
-        // No variable: ~/.cyber.
         let r = home_report(&s, user.path(), None, &home);
         assert_eq!(status(&r, "home"), Status::Ok);
         assert_eq!(
             detail(&r, "home"),
             "~/.cyber; chosen because CYBER_HOME is not set, so ~/.cyber"
         );
-        // A variable.
         let r = home_report(&s, user.path(), Some("/x"), Path::new("/x"));
         assert_eq!(detail(&r, "home"), "/x; chosen because CYBER_HOME is set");
-        // A home the caller gave is not the rule's.
         let scratch = user.path().join("scratch");
         let r = home_report(&s, user.path(), None, &scratch);
         assert!(detail(&r, "home").ends_with("given, not found by the home rule"));

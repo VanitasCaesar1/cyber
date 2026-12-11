@@ -1,6 +1,3 @@
-//! The eval report: Markdown on stdout. The
-//! `## Summary` lines are the stable part that tests and baselines compare.
-
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
@@ -11,47 +8,34 @@ use super::Models;
 use crate::redact::redact;
 use crate::util::flatten;
 
-/// What one suite did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome<T> {
     Ran(T),
-    /// Not run, and why.
     Skipped(String),
-    /// Run and failed, with the error.
     Failed(String),
 }
 
-/// A whole eval run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
-    /// The set directory as the caller gave it.
     pub set: String,
-    /// See [`Set::hash`](super::set::Set::hash).
     pub set_hash: String,
-    /// See [`core_pack_hash`](super::core_pack_hash).
     pub core_pack_hash: String,
-    /// The cyber version that ran.
     pub version: String,
-    /// The commands a model run used; `None` for a run without a model.
     pub models: Option<Models>,
     pub started: OffsetDateTime,
     pub context: Outcome<ContextResult>,
     pub recall: Outcome<RecallResult>,
     pub dreaming: Outcome<DreamingResult>,
-    /// When the dreaming run failed, the report it wrote about itself, if
-    /// it wrote one.
     pub failed_dreaming_report: Option<String>,
 }
 
 impl Report {
-    /// Whether any suite failed. A skipped suite is not a failure.
     pub fn failed(&self) -> bool {
         matches!(self.context, Outcome::Failed(_))
             || matches!(self.recall, Outcome::Failed(_))
             || matches!(self.dreaming, Outcome::Failed(_))
     }
 
-    /// The report as Markdown.
     pub fn render(&self) -> String {
         let started = self
             .started
@@ -67,8 +51,6 @@ impl Report {
         match &self.models {
             None => out.push_str("- model: none\n"),
             Some(models) => {
-                // The command goes into reports that may be committed, so it
-                // is redacted like any text cyber stores.
                 let command = models.model_command.join(" ");
                 out.push_str(&format!("- model: {}\n", redact(&command).as_str()));
                 if let Some(reviewer) = &models.reviewer_command_override {
@@ -120,8 +102,6 @@ impl Report {
     }
 }
 
-/// `<suite>: <summary>`, `<suite>: skipped: <reason>` or
-/// `<suite>: failed: <error>`, with its newline.
 fn summary_line<T>(suite: &str, outcome: &Outcome<T>, summary: fn(&T) -> String) -> String {
     match outcome {
         Outcome::Ran(result) => format!("{}\n", summary(result)),
@@ -130,7 +110,6 @@ fn summary_line<T>(suite: &str, outcome: &Outcome<T>, summary: fn(&T) -> String)
     }
 }
 
-/// A section body for a suite that did not run.
 fn not_run<T>(outcome: &Outcome<T>) -> String {
     match outcome {
         Outcome::Failed(error) => format!("(failed: {})\n", flatten(error)),
@@ -138,8 +117,6 @@ fn not_run<T>(outcome: &Outcome<T>) -> String {
     }
 }
 
-/// One table cell: one line, with a backslash before each character
-/// Markdown would read as formatting or as the end of the cell.
 fn cell(text: &str) -> String {
     let mut out = String::new();
     for c in flatten(text).chars() {
@@ -196,8 +173,6 @@ fn recall_table(result: &RecallResult) -> String {
     out
 }
 
-/// `text` in a fenced code block whose fence is longer than any run of
-/// backticks inside it.
 fn fenced(text: &str) -> String {
     let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     let fence = "`".repeat((longest + 1).max(3));
@@ -205,8 +180,6 @@ fn fenced(text: &str) -> String {
     format!("{fence}markdown\n{text}{newline}{fence}\n")
 }
 
-/// The dreaming section: wall time, the two tables, corrections by kind
-/// and the run's report in a fenced block.
 fn dreaming_section(result: &DreamingResult) -> String {
     let mut out = format!(
         "Wall time: {:.1} s. One sample: a small difference from another run means little.\n\n",

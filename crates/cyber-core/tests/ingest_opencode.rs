@@ -1,10 +1,3 @@
-//! Ingests a database built from the synthetic SQL in `fixtures/opencode`
-//! and reads it back: every session, sub-agents under their session, a
-//! fork without its copied history, no leak from
-//! `fixtures/redaction/leaks.txt` in the index or a derived record, a
-//! second ingest that reads nothing, a third that reads only the session
-//! that changed, and a database of another schema as a parse failure.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -23,7 +16,6 @@ const S2: &str = "ses_2222synthetic0000000002";
 const S3: &str = "ses_3333synthetic0000000003";
 const S6: &str = "ses_6666synthetic0000000006";
 
-/// The redaction kinds, in the order they are applied.
 const KINDS: [&str; 10] = [
     "pem", "aws", "github", "provider", "jwt", "auth", "kv", "email", "aadhaar", "phone",
 ];
@@ -41,8 +33,6 @@ fn sub(sid: &str) -> String {
     format!("opencode-{S1}-agent-{sid}")
 }
 
-/// Builds `<data>/opencode.db` from the fixture SQL, with the shop's
-/// working directory moved to `cwd`.
 fn build(data: &Path, cwd: &str, files: &[&str]) -> PathBuf {
     fs::create_dir_all(data).unwrap();
     let db = data.join("opencode.db");
@@ -91,9 +81,6 @@ fn setup(home: &Path, workspace: &Path, roots: Vec<String>) -> (Config, Workspac
     (config, ws)
 }
 
-/// Runs this file's tests one at a time. One of them sets `CYBER_HOME`, and
-/// ingest reads the environment from C (`localtime_r` reads `TZ`) without
-/// Rust's lock, so no other test may be ingesting while it does.
 fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -111,11 +98,8 @@ fn ingest_reads_opencode_sessions_incrementally_without_leaks() {
         &workspace.path().display().to_string(),
         &["schema.sql", "sessions.sql"],
     );
-    // OpenCode's snapshots and cloned repositories are not walked: the
-    // Claude Code adapter would claim this file.
     fs::create_dir_all(data.join("repos/r")).unwrap();
     fs::write(data.join("repos/r/notes.jsonl"), "{}\n").unwrap();
-    // A database of another schema, in its own data folder.
     let future = build(
         &home.path().join("future/opencode"),
         "/home/synthetic/shop",
@@ -130,9 +114,6 @@ fn ingest_reads_opencode_sessions_incrementally_without_leaks() {
         ],
     );
 
-    // Seven sessions; the future database is skipped. The three in the
-    // workspace and their sub-agents get records; the two in
-    // /home/synthetic/garden do not.
     let first = ingest(&config, Some(&ws), false).unwrap();
     assert_eq!(
         first,
@@ -146,8 +127,6 @@ fn ingest_reads_opencode_sessions_incrementally_without_leaks() {
 
     let index = Index::open(&config.home, false).unwrap();
 
-    // Redaction rows: one per replaced match, with its role, and no part of
-    // any value.
     let mut rows = Vec::new();
     for id in index.turn_counts().unwrap().into_keys() {
         rows.extend(index.redactions(&id).unwrap());
@@ -188,7 +167,6 @@ fn ingest_reads_opencode_sessions_incrementally_without_leaks() {
     assert_eq!(fork.len(), 2);
     assert!(!fork.iter().any(|t| t.text.contains("INHERITED")));
 
-    // The future database is a parse failure that names its schema.
     let failed = index.failed_files().unwrap();
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0].transcript_path, future.display().to_string());
@@ -198,7 +176,6 @@ fn ingest_reads_opencode_sessions_incrementally_without_leaks() {
         failed[0].error
     );
 
-    // Recall finds a session by its words; no leaked value is indexed.
     let hits = index.recall("checkout total", 20, false).unwrap();
     assert!(hits.iter().any(|h| h.session == hid(S1)), "{hits:?}");
     let texts: Vec<String> = conn
@@ -226,7 +203,6 @@ fn ingest_reads_opencode_sessions_incrementally_without_leaks() {
     assert!(all.contains("<tool_use_error>Error: Cannot write /etc/hosts"));
     assert!(!all.contains("notes.jsonl"));
 
-    // Origins: the working directory, the parent and the title.
     let sources = index.sources().unwrap();
     let origin = |id: &str| {
         let (tool, path) = &sources[id];
@@ -241,7 +217,6 @@ fn ingest_reads_opencode_sessions_incrementally_without_leaks() {
     assert_eq!(o2.description.as_deref(), Some("Check the cart totals"));
     assert_eq!(o2.named, None);
 
-    // A derived record's handoff is the last reply, redacted.
     let path = ws
         .cyber_dir()
         .join("sessions")
@@ -255,7 +230,6 @@ fn ingest_reads_opencode_sessions_incrementally_without_leaks() {
         assert!(!handoff.contains(&leak), "handoff holds {leak:?}");
     }
 
-    // Nothing changed: a second ingest reads no session.
     let second = ingest(&config, Some(&ws), false).unwrap();
     assert_eq!(
         second,
@@ -267,7 +241,6 @@ fn ingest_reads_opencode_sessions_incrementally_without_leaks() {
         }
     );
 
-    // OpenCode adds a message to one session: only that one is read again.
     let writer = Connection::open(&db).unwrap();
     writer
         .execute(
@@ -324,8 +297,6 @@ fn endings_tokens_and_attachments_reach_the_rollup_redacted() {
     );
     ingest(&config, Some(&ws), false).unwrap();
 
-    // The session ended on an API error: stored as interrupted, the
-    // error's first line as the detail, as for Claude Code.
     let rollup = Rollup::open(&config.home).unwrap().unwrap();
     let facts = rollup.session(&hid(S8)).unwrap().unwrap();
     assert_eq!(facts.stored, Stored::Interrupted);
@@ -333,7 +304,6 @@ fn endings_tokens_and_attachments_reach_the_rollup_redacted() {
         facts.ending_detail.as_deref(),
         Some("API Error: 503 provider.internal: Upstream connection reset.")
     );
-    // Its work counts in the day the card and the overview read.
     let start = facts.first_turn.unwrap();
     let day = rollup
         .sessions_in(start, start + time::Duration::hours(1))
@@ -341,12 +311,10 @@ fn endings_tokens_and_attachments_reach_the_rollup_redacted() {
     let s8 = day.iter().find(|s| s.facts.id == hid(S8)).unwrap();
     assert!(s8.last.unwrap() > s8.first.unwrap());
 
-    // The sub-agent run's tool calls reach Fleet's task line.
     let tasks = rollup.tasks_of(&hid(S1)).unwrap();
     let agent = tasks.iter().find(|t| t.tools.is_some()).unwrap();
     assert_eq!((agent.tokens, agent.tools), (None, Some(2)));
 
-    // An attachment's name and path are indexed, redacted; its bytes are not.
     let index = Index::open(&config.home, false).unwrap();
     let turns = index.turns_for_session(&hid(S8)).unwrap();
     let first = &turns[0].text;

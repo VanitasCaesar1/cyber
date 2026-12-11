@@ -1,14 +1,3 @@
-//! What agent history this machine holds, before anything is indexed: `cyber
-//! detect` and the app's first-run screens.
-//!
-//! [`detect`] matches each transcript root pattern, walks the directories
-//! it names and counts the files the adapters would ingest, their bytes and
-//! their newest and oldest modification times. It reads directory entries
-//! and file metadata only, except that OpenCode's database is opened
-//! read-only to count its sessions: nothing is written, and no index is
-//! needed. It also names the agent tools whose folders exist but
-//! that cyber has no adapter for yet.
-
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -18,53 +7,34 @@ use walkdir::WalkDir;
 use crate::adapters;
 use crate::config::expand_tilde;
 
-/// One directory a root pattern matched.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Dir {
-    /// The directory on disk.
     pub path: PathBuf,
-    /// The directory with the home directory written `~`.
     pub display: String,
-    /// `claude-code`, `codex`, `dsh` or `opencode`: the tool whose files it
-    /// holds, or, with none, the tool its path suggests.
     pub tool: &'static str,
-    /// The Claude Code profile: `default` for `~/.claude`, `work` for
-    /// `~/.claude-work`; `None` for Codex, dsh, OpenCode and other paths.
     pub profile: Option<String>,
-    /// Transcript files an ingest would read (sub-agent transcripts count,
-    /// as they do in the index); for OpenCode, the sessions in its
-    /// database.
     pub files: u64,
-    /// Their size in bytes.
     pub bytes: u64,
-    /// The newest and oldest modification time among them.
     #[serde(with = "time::serde::rfc3339::option")]
     pub newest: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub oldest: Option<OffsetDateTime>,
-    /// `exclude_roots` names it (or a directory above it): ingest skips it.
     pub excluded: bool,
 }
 
-/// One configured `transcript_roots` pattern and what it matched.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Root {
-    /// The pattern as configured, `~` kept.
     pub pattern: String,
-    /// The directories it matched, sorted by path.
     pub dirs: Vec<Dir>,
 }
 
-/// An agent tool cyber cannot read yet, and whether its folder is here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Unsupported {
     pub name: &'static str,
-    /// The folder, `~` kept.
     pub path: &'static str,
     pub present: bool,
 }
 
-/// Everything [`detect`] found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Detected {
     pub roots: Vec<Root>,
@@ -72,8 +42,6 @@ pub struct Detected {
 }
 
 impl Detected {
-    /// Marks the directories `exclude_roots` (as `config.toml` holds them)
-    /// covers.
     pub fn mark_excluded(&mut self, exclude_roots: &[String]) {
         let excluded: Vec<PathBuf> = exclude_roots
             .iter()
@@ -87,14 +55,8 @@ impl Detected {
     }
 }
 
-/// Agent tools with no adapter yet, and where they keep their folders:
-/// none since Gemini CLI's adapter.
 const UNSUPPORTED: [(&str, &str); 0] = [];
 
-/// Matches `patterns` (as `config.toml` holds them, `~` not yet expanded or
-/// already expanded) and counts what each directory holds, leaving out
-/// `$CYBER_HOME/model-runs/` as ingest does. `user_home` writes paths with
-/// `~`.
 pub fn detect(patterns: &[String], cyber_home: &Path, user_home: Option<&Path>) -> Detected {
     let adapters = adapters::all();
     let model_runs = cyber_home.join("model-runs");
@@ -146,8 +108,6 @@ pub fn detect(patterns: &[String], cyber_home: &Path, user_home: Option<&Path>) 
                 let Ok(meta) = entry.metadata() else {
                     continue;
                 };
-                // A database counts its sessions, each stamped with when it
-                // last changed; one cyber cannot read counts none.
                 let times: Vec<Option<OffsetDateTime>> = match adapter.sessions_in(entry.path()) {
                     Some(listed) => listed
                         .map(|l| l.into_iter().map(|l| l.modified).collect())
@@ -220,7 +180,6 @@ pub fn detect(patterns: &[String], cyber_home: &Path, user_home: Option<&Path>) 
     Detected { roots, unsupported }
 }
 
-/// The tool a directory's path suggests.
 fn tool_of(path: &Path) -> &'static str {
     if path.components().any(|c| c.as_os_str() == ".codex") {
         "codex"
@@ -246,7 +205,6 @@ fn tool_of(path: &Path) -> &'static str {
     }
 }
 
-/// A pattern with the home directory written `~`.
 fn pattern_display(pattern: &str, user_home: Option<&Path>) -> String {
     match user_home.and_then(|h| h.to_str()) {
         Some(home) if !home.is_empty() => match pattern.strip_prefix(home) {
@@ -258,22 +216,18 @@ fn pattern_display(pattern: &str, user_home: Option<&Path>) -> String {
 }
 
 impl Detected {
-    /// Every matched directory, in order.
     pub fn dirs(&self) -> impl Iterator<Item = &Dir> {
         self.roots.iter().flat_map(|r| r.dirs.iter())
     }
 
-    /// Transcript files in all.
     pub fn files(&self) -> u64 {
         self.dirs().map(|d| d.files).sum()
     }
 
-    /// Their bytes in all.
     pub fn bytes(&self) -> u64 {
         self.dirs().map(|d| d.bytes).sum()
     }
 
-    /// The oldest and newest modification times in all.
     pub fn span(&self) -> Option<(OffsetDateTime, OffsetDateTime)> {
         let oldest = self.dirs().filter_map(|d| d.oldest).min()?;
         let newest = self.dirs().filter_map(|d| d.newest).max()?;
@@ -303,17 +257,14 @@ mod tests {
         fs::write(work.join("agent-1.jsonl"), "1").unwrap();
         fs::write(work.join("../../b.jsonl"), "12").unwrap();
         fs::write(codex.join("rollout-2026-11-09T01-00-00-x.jsonl"), "123").unwrap();
-        // A dsh session: only its newest generation is a transcript.
         fs::write(dsh.join("session.v4.jsonl.zstd"), "1234").unwrap();
         fs::write(dsh.join("session.v3.jsonl"), "older").unwrap();
         fs::write(dsh.join("session.lock"), "").unwrap();
-        // A model run under $CYBER_HOME is never counted.
         let cyber = home.join(".claude-cyber");
         fs::create_dir_all(cyber.join("projects/model-runs")).unwrap();
         fs::write(cyber.join("projects/model-runs/m.jsonl"), "x").unwrap();
         fs::create_dir_all(home.join(".gemini")).unwrap();
 
-        // `~` would expand to the user's home, so the patterns are absolute.
         let patterns = [
             format!("{}/.claude*/projects", home.display()),
             format!("{}/.codex/sessions", home.display()),
@@ -342,7 +293,6 @@ mod tests {
         assert_eq!(found.files(), 5);
         assert_eq!(found.bytes(), 15);
         assert!(found.span().is_some());
-        // Every agent folder cyber knows of has an adapter now.
         assert!(found.unsupported.is_empty());
         let json = serde_json::to_value(&found).unwrap();
         assert_eq!(json["roots"][0]["dirs"][0]["files"], 1);
@@ -353,7 +303,6 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path();
         let db = crate::adapters::opencode::tests::sessions(&home.join(".local/share"));
-        // Its snapshots and cloned repositories are not transcripts.
         let repo = db.parent().unwrap().join("repos/r");
         fs::create_dir_all(&repo).unwrap();
         fs::write(repo.join("x.jsonl"), "{}").unwrap();

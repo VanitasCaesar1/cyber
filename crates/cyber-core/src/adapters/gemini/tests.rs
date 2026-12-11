@@ -13,7 +13,6 @@ fn chats() -> PathBuf {
     Path::new(PROJECT).join("chats")
 }
 
-/// `(role, tool name, text)` of each turn.
 fn shape(p: &Parsed) -> Vec<(Role, Option<&str>, &str)> {
     p.turns
         .iter()
@@ -38,8 +37,6 @@ fn the_json_lines_session_parses_into_its_turns() {
         turns[1],
         (Role::Assistant, None, "I'll read the sender first.")
     );
-    // The message was written twice as its calls finished: read once, as
-    // last written.
     assert_eq!(
         turns[2],
         (
@@ -57,7 +54,6 @@ fn the_json_lines_session_parses_into_its_turns() {
         turns[5],
         (Role::Tool, Some("run_shell_command"), "Exit Code: 1")
     );
-    // The info message is skipped.
     assert_eq!(
         turns[6],
         (

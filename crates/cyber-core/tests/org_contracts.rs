@@ -1,23 +1,3 @@
-//! The Rust half of the org brain's contract test
-//! (docs/designs/org-contracts.md, "Proving both sides agree"). The hub's
-//! half validates the same fixtures against the schemas.
-//!
-//! - Every schema under `record/`, `wire/` and `local/` has a type in the
-//!   table below, a `minimal.json`, a `full.json` and an invalid fixture.
-//! - Every valid fixture parses and writes back equal as JSON.
-//! - Every invalid fixture fails to parse.
-//! - Every object in every valid fixture, given a field its schema doesn't
-//!   name, fails to parse.
-//! - Every `enum` and `const` value in the schemas, and every form of
-//!   `via`, appears in some valid fixture, so a value dropped or renamed on
-//!   one side fails the other side's test.
-//! - Every `refused-by-code` fixture fails too: these are valid to the
-//!   schemas, and each breaks a rule only code can check (an impossible
-//!   date, `seq` order, a record from another stream). The hub's test
-//!   requires the schema to accept them and its own checks to refuse them.
-//! - The vectors run through `repo::normalise`, the `repo` newtype and the
-//!   path newtype.
-
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -32,7 +12,6 @@ fn round_trip<T: Shape>(text: &str) -> Result<Value, ContractError> {
     Ok(serde_json::to_value(&value)?)
 }
 
-/// Each schema, by its path under `schemas/` without `.json`, and its type.
 const TABLE: &[(&str, RoundTrip)] = &[
     ("record/note", round_trip::<record::Note>),
     ("record/file", round_trip::<record::File>),
@@ -73,7 +52,6 @@ fn json_files(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// Every schema path under `record/`, `wire/` and `local/`, without `.json`.
 fn schema_names() -> BTreeSet<String> {
     let schemas = contracts().join("schemas");
     let mut names = BTreeSet::new();
@@ -253,18 +231,14 @@ fn a_time_written_from_rust_has_three_fractional_digits() {
     let time = common::Time::try_from(at).unwrap();
     let value = serde_json::to_value(time).unwrap();
     assert_eq!(value, "2026-11-27T13:04:05.123Z");
-    // It equals what it reads back as, nanoseconds and all.
     let back: common::Time = serde_json::from_value(value).unwrap();
     assert_eq!(back, time);
-    // A year that can't be written is refused, not written wrongly.
     let negative = time::macros::datetime!(-0001-01-01 0:00 UTC);
     assert!(common::Time::try_from(negative).is_err());
     let tomorrow_utc = time::macros::datetime!(9999-12-31 23:00 -05:00);
     assert!(common::Time::try_from(tomorrow_utc).is_err());
 }
 
-/// JSON pointers to every object in `value`, except `headers` maps, whose
-/// keys are free.
 fn object_pointers(value: &Value, at: String, out: &mut Vec<String>) {
     match value {
         Value::Object(map) => {
@@ -318,11 +292,6 @@ fn add_scalar(v: &Value, scope: &str, path: &str, out: &mut BTreeSet<(String, St
     }
 }
 
-/// Each `enum` or `const` value in a schema, as JSON text, with where it
-/// sits: the schema (`record/rule`, or `common` for a `$defs` entry in
-/// `common.json`, or `envelope`) and the property path inside it, so
-/// `declined` as a rule's state isn't satisfied by a proposal's. A value
-/// under `not` is one the schema forbids, so it is skipped.
 fn schema_values(
     schema: &Value,
     scope: &str,
@@ -356,9 +325,6 @@ fn schema_values(
                     schema_values(sub, scope, &at, out);
                 }
             }
-            // `common.json`'s entries are matched by name. Another schema's
-            // own entry (`wire/result`'s `tagged_open`) is used from its
-            // root, so its values sit at the root's paths.
             "$defs" => {
                 for (name, sub) in item.as_object().into_iter().flatten() {
                     let at = if scope == "common" { name } else { path };
@@ -370,9 +336,6 @@ fn schema_values(
     }
 }
 
-/// Every scalar in a fixture, as JSON text, with its schema and property
-/// path (array indices left out). A `{kind, record}` pair's record is
-/// counted under `record/<kind>`.
 fn fixture_values(
     value: &Value,
     scope: &str,
@@ -438,11 +401,9 @@ fn every_enum_value_and_via_form_has_a_valid_fixture() {
         }
     }
     let covered = |(scope, path, v): &(String, String, String)| match scope.as_str() {
-        // A `$defs` entry: wherever a field of that name holds it.
         "common" => seen
             .iter()
             .any(|(_, p, x)| x == v && p.rsplit('/').next() == Some(path.as_str())),
-        // The envelope: in a record of any kind.
         "envelope" => seen
             .iter()
             .any(|(s, p, x)| s.starts_with("record/") && p == path && x == v),

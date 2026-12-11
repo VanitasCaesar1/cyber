@@ -1,30 +1,3 @@
-//! Runners: which CLI, model, effort and account cyber's own model calls
-//! use (`docs/designs/runners.md`).
-//!
-//! A runner is named in `$CYBER_HOME/config.toml` under `[runners.<name>]`
-//! and used per role through `[roles]`: `default`, and optionally
-//! `propose`, `review`, `lessons` and `ask`, which fall back to `default`.
-//! `[fallback]` lists the runners a role moves to when its runner's account
-//! is at its limit; a fallback never leaves the runner's `data_domain`
-//! unless `[fallback] cross_domain` names the role.
-//!
-//! Two presets: `claude`, today's argv plus `--model` and `--effort`, with
-//! `account` as `CLAUDE_CONFIG_DIR`; and `command`, any argv that meets the
-//! contract (prompt on stdin; the system prompt as an argument, a file or
-//! inline between markers; the reply as one JSON object's `result`, the
-//! whole stdout, or a file).
-//!
-//! Every runner runs with a limited environment ([`environment`]) and
-//! inside an OS sandbox ([`sandbox`]), except the two implicit runners an
-//! older configuration's `model_command` and `reviewer_command_override`
-//! become, which keep today's behaviour (the whole environment, no
-//! sandbox) so an existing setup keeps working; `cyber runners migrate`
-//! turns them into real runners.
-//!
-//! The tables are read lazily: a mistake in them never stops
-//! `config.toml` from loading, so hooks, `context` and `brief` keep
-//! working; only the commands that call a model fail, naming it.
-
 pub mod edit;
 pub mod sandbox;
 
@@ -37,17 +10,12 @@ use serde::{Deserialize, Serialize};
 use crate::config::{default_model_command, expand_tilde, Config};
 use crate::error::{Error, Result};
 
-/// The roles a runner can serve, in the order `cyber runners` lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
-    /// Each dreaming pass's proposing run.
     Propose,
-    /// The dreaming reviewer, the lessons reviewer, the pack review.
     Review,
-    /// The lessons drafter.
     Lessons,
-    /// `cyber ask` without `--sources-only`.
     Ask,
 }
 
@@ -63,9 +31,6 @@ impl Role {
         }
     }
 
-    /// Whether what the role writes is shared (a proposal, a receipt, a
-    /// lesson): such a role reads transcript text and may not run a model
-    /// with tools unless the runner allows it.
     pub fn writes(self) -> bool {
         !matches!(self, Role::Ask)
     }
@@ -75,7 +40,6 @@ impl Role {
     }
 }
 
-/// A runner's preset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Preset {
@@ -83,44 +47,31 @@ pub enum Preset {
     Command,
 }
 
-/// How a `command` runner's reply is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ReplyMode {
-    /// One JSON object with a string `result`, as `claude -p` prints.
     JsonResult,
-    /// The whole stdout, trimmed.
     Stdout,
-    /// The file at `{reply_file}`.
     File,
 }
 
-/// How the system prompt reaches the CLI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SystemPrompt {
-    /// As an argument, `{system_prompt}`.
     Flag,
-    /// In a file in the run folder, `{system_prompt_file}`.
     File,
-    /// At the top of the user prompt, between `<<<SYSTEM>>>` and
-    /// `<<<END SYSTEM>>>`.
     Inline,
 }
 
-/// The argv placeholders of a `command` runner.
 pub const SYSTEM_PROMPT: &str = "{system_prompt}";
 pub const SYSTEM_PROMPT_FILE: &str = "{system_prompt_file}";
 pub const REPLY_FILE: &str = "{reply_file}";
 pub const RUN_DIR: &str = "{run_dir}";
 
-/// The efforts `claude --effort` takes.
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
-/// The longest a runner may run.
 pub const MAX_TIMEOUT_SECS: u64 = 1800;
 
-/// One `[runners.<name>]` table, as written.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawRunner {
@@ -142,37 +93,25 @@ struct RawRunner {
     limit_exit_codes: Vec<i32>,
 }
 
-/// A runner, resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Runner {
     pub name: String,
     pub preset: Preset,
-    /// `claude`: `--model`; `None` is the CLI's default.
     pub model: Option<String>,
-    /// `claude`: `--effort`.
     pub effort: Option<String>,
-    /// `claude`: the account folder, passed as `CLAUDE_CONFIG_DIR`.
     pub account: Option<PathBuf>,
-    /// Where this runner's prompts may go; fallback stays inside it.
     pub data_domain: String,
     pub timeout: Duration,
-    /// `command`: the argv with its placeholders.
     pub argv: Vec<String>,
     pub reply: ReplyMode,
-    /// Environment variable names passed on beyond the base list.
     pub env_pass: Vec<String>,
     pub allow_tools: bool,
     pub allow_unsandboxed: bool,
-    /// `command`: exit codes that mean the account is at its limit.
     pub limit_exit_codes: Vec<i32>,
-    /// One of the implicit runners an older `model_command` or
-    /// `reviewer_command_override` becomes: it inherits the whole
-    /// environment and runs without the sandbox, as before 0.5.0.
     pub legacy: bool,
 }
 
 impl Runner {
-    /// The `claude` preset with nothing set: today's default call.
     pub fn default_claude() -> Runner {
         Runner {
             name: "claude".into(),
@@ -192,9 +131,6 @@ impl Runner {
         }
     }
 
-    /// The argv this runner starts, placeholders not yet filled: for
-    /// `claude`, [`default_model_command`] then `--model` and `--effort`
-    /// when set; for `command`, its `argv`.
     pub fn argv(&self) -> Vec<String> {
         match self.preset {
             Preset::Claude => {
@@ -211,7 +147,6 @@ impl Runner {
         }
     }
 
-    /// How the system prompt reaches this runner's CLI.
     pub fn system_prompt(&self) -> SystemPrompt {
         let argv = self.argv();
         if argv.iter().any(|a| a == SYSTEM_PROMPT) {
@@ -223,9 +158,6 @@ impl Runner {
         }
     }
 
-    /// Whether the model can use tools: `claude` runs with `--tools ""`;
-    /// a `command` runner is assumed to unless a canary run showed it
-    /// cannot read a planted file ([`canary_passed`]).
     pub fn may_have_tools(&self, home: &Path) -> bool {
         match self.preset {
             Preset::Claude => false,
@@ -233,8 +165,6 @@ impl Runner {
         }
     }
 
-    /// The account folder Fleet reads this runner's meter from: `account`,
-    /// else `$CLAUDE_CONFIG_DIR` for an implicit runner, else `~/.claude`.
     pub fn account_dir(&self) -> Option<PathBuf> {
         if self.preset != Preset::Claude {
             return None;
@@ -245,46 +175,31 @@ impl Runner {
     }
 }
 
-/// `$CYBER_HOME/runners/<name>.canary`: written by `cyber doctor --model
-/// --canary` when the runner could not read either planted file.
 pub fn canary_file(home: &Path, name: &str) -> PathBuf {
     home.join("runners").join(format!("{name}.canary"))
 }
 
-/// Whether the last canary run of runner `name` passed.
 pub fn canary_passed(home: &Path, name: &str) -> bool {
     std::fs::read_to_string(canary_file(home, name)).is_ok_and(|t| t.trim() == "passed")
 }
 
-/// Every runner and role in a configuration, resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     pub runners: BTreeMap<String, Runner>,
-    /// `default` and the roles set, each to a runner's name.
     pub roles: BTreeMap<String, String>,
-    /// Each role's fallback runners, in order.
     pub fallback: BTreeMap<String, Vec<String>>,
-    /// Roles whose fallback may leave the runner's data domain.
     pub cross_domain: Vec<String>,
-    /// Whether the plan comes from `[runners]` (or from the older keys and
-    /// the default).
     pub configured: bool,
 }
 
-/// Whether the configuration sets the older keys: a `model_command` other
-/// than the default, or a `reviewer_command_override`.
 pub fn has_legacy_keys(cfg: &Config) -> bool {
     cfg.model_command != default_model_command() || cfg.reviewer_command_override.is_some()
 }
 
-/// What `[runners]` holds, or nothing.
 fn has_runners(cfg: &Config) -> bool {
     !cfg.runners.is_empty() || !cfg.roles.is_empty() || !cfg.fallback.is_empty()
 }
 
-/// The configuration's runners and roles. Fails when the tables are
-/// wrong, or when they sit beside `model_command` or
-/// `reviewer_command_override` (`cyber runners migrate` moves those).
 pub fn plan(cfg: &Config) -> Result<Plan> {
     if !has_runners(cfg) {
         return Ok(implicit(cfg));
@@ -383,8 +298,6 @@ fn legacy_names(cfg: &Config) -> Vec<&'static str> {
     out
 }
 
-/// The plan without `[runners]`: the `claude` preset with today's argv,
-/// or the implicit runners the older keys become.
 fn implicit(cfg: &Config) -> Plan {
     let mut runners = BTreeMap::new();
     let mut roles = BTreeMap::new();
@@ -544,7 +457,6 @@ fn resolve(name: &str, raw: RawRunner) -> Result<Runner> {
     Ok(runner)
 }
 
-/// Whether `name` can name a runner.
 pub fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 40
@@ -553,16 +465,13 @@ pub fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// One step of a role's chain: a runner, or the reason it may not serve.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step<'a> {
     pub runner: &'a Runner,
-    /// Why this fallback may not be used; `None` when it may.
     pub refused: Option<String>,
 }
 
 impl Plan {
-    /// The runner name `role` resolves to.
     pub fn runner_name(&self, role: Role) -> &str {
         self.roles
             .get(role.key())
@@ -571,14 +480,10 @@ impl Plan {
             .unwrap_or("claude")
     }
 
-    /// The runner `role` resolves to.
     pub fn runner(&self, role: Role) -> Option<&Runner> {
         self.runners.get(self.runner_name(role))
     }
 
-    /// `role`'s runner, then each of its fallbacks (the role's own list, or
-    /// `default`'s), each with the reason it may not serve: a runner in
-    /// another data domain, unless `cross_domain` names the role.
     pub fn chain(&self, role: Role) -> Vec<Step<'_>> {
         let Some(first) = self.runner(role) else {
             return Vec::new();
@@ -612,11 +517,6 @@ impl Plan {
         out
     }
 
-    /// Why `runner` may not serve `role`, if it may not: the review role
-    /// needs a real system prompt; a role that writes needs a runner
-    /// without tools (or `allow_tools`) and a sandbox (or
-    /// `allow_unsandboxed`). The implicit runners of the older keys are
-    /// exempt, as before 0.5.0.
     pub fn refusal(&self, home: &Path, runner: &Runner, role: Role) -> Option<String> {
         if runner.legacy {
             return None;
@@ -651,26 +551,19 @@ impl Plan {
     }
 }
 
-/// What a receipt or a lesson review records about the runner that
-/// answered: never the account folder, which can name its owner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunnerRecord {
     pub name: String,
     pub preset: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cli_version: Option<String>,
-    /// The model id, or `(CLI default)`.
     pub model: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
     pub data_domain: String,
-    /// `on` or `off`.
     pub sandbox: String,
-    /// `none` or `unknown`.
     pub tools: String,
-    /// `flag`, `file` or `inline`.
     pub system_prompt: String,
-    /// The runner this call fell back from, and why.
     #[serde(default)]
     pub fallback_from: Option<String>,
 }
@@ -709,11 +602,6 @@ impl RunnerRecord {
     }
 }
 
-/// The environment a runner's CLI gets (`docs/designs/runners.md`,
-/// Environment): the base list, `TMPDIR` set to the run folder, the
-/// preset's login variables, and `env_pass`. `vars` is the environment
-/// cyber was started with. The implicit runners of the older keys are not
-/// limited; the caller does not call this for them.
 pub fn environment(
     runner: &Runner,
     vars: &[(String, String)],
@@ -769,8 +657,6 @@ pub fn environment(
     out
 }
 
-/// The text `cyber runners` prints: each runner, each role with its
-/// fallbacks and their domains, and the CLIs found on `PATH`.
 pub fn describe(cfg: &Config, plan: &Plan) -> String {
     use std::fmt::Write as _;
     let mut out = String::new();

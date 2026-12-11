@@ -1,14 +1,3 @@
-//! `cyber ask`: has any agent already solved this? Searches every indexed
-//! session and the workspace's notes for a question, groups the hits by
-//! session or note, and ranks them as sources; optionally one model call
-//! writes an answer that cites them.
-//!
-//! The search needs no model and writes nothing. The written answer goes
-//! through `model_command` ([`crate::model`]), given only the top sources'
-//! excerpts, which come from the index (redacted text only) and the notes.
-//! It must cite at least one source and only returned ones, or it is
-//! dropped and the sources stand alone.
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::LazyLock;
@@ -27,17 +16,11 @@ use crate::notes::Notes;
 use crate::rollup::{self, Rollup};
 use crate::session_meta;
 
-/// The most question words searched for.
 const MAX_TERMS: usize = 8;
-/// The most matching turns read.
 const MAX_TURNS: usize = 600;
-/// Turns kept per source as excerpts for the answer.
 const EXCERPTS: usize = 3;
-/// The longest excerpt of one turn, in characters.
 const EXCERPT_CHARS: usize = 1500;
-/// The most excerpt text given to the model, in bytes.
 const PROMPT_BUDGET: usize = 24 * 1024;
-/// The default number of sources.
 pub const DEFAULT_LIMIT: usize = 6;
 
 const STOP: &[&str] = &[
@@ -122,8 +105,6 @@ const STOP: &[&str] = &[
     "want",
 ];
 
-/// The question's search words: lower-case, without stop words and words
-/// under three letters, in order, at most [`MAX_TERMS`].
 pub fn terms(question: &str) -> Vec<String> {
     let mut seen = HashSet::new();
     question
@@ -135,8 +116,6 @@ pub fn terms(question: &str) -> Vec<String> {
         .collect()
 }
 
-/// A word's stem for matching: a plural or `-ing`/`-ed` ending off, for
-/// words long enough to keep a root.
 fn stem(term: &str) -> String {
     for suffix in ["ing", "ed", "es", "s"] {
         if term.chars().count() > 5 {
@@ -148,8 +127,6 @@ fn stem(term: &str) -> String {
     term.to_owned()
 }
 
-/// An FTS5 query of `terms`, each a prefix of its stem, joined by `op`
-/// (`" "` is AND, `" OR "`).
 fn fts_query(terms: &[String], op: &str) -> String {
     terms
         .iter()
@@ -161,7 +138,6 @@ fn fts_query(terms: &[String], op: &str) -> String {
         .join(op)
 }
 
-/// How many times did the search look.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Searched {
     pub sessions: u64,
@@ -169,17 +145,12 @@ pub struct Searched {
     pub ms: u64,
 }
 
-/// One ranked source.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Source {
-    /// From 1, as the answer cites it.
     pub n: usize,
-    /// `session` or `note`.
     pub kind: String,
-    /// A session's id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
-    /// A note's path, relative to the workspace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<PathBuf>,
     pub title: String,
@@ -189,33 +160,25 @@ pub struct Source {
     pub tool: Option<String>,
     #[serde(default)]
     pub project: Option<String>,
-    /// RFC 3339: the last matching turn, or the note's last change.
     #[serde(default)]
     pub time: Option<String>,
-    /// The best hit, short: `you: …`, `agent: …`, `Bash: …`.
     pub why: String,
     pub matched: Vec<String>,
     pub hits: u32,
-    /// The best matching turn, to open the session at.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ordinal: Option<u32>,
-    /// The command that resumes the session ([`crate::resume::command`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume: Option<String>,
-    /// What the model is given.
     #[serde(skip)]
     pub excerpts: Vec<String>,
 }
 
-/// The written answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Answer {
     pub text: String,
-    /// The source numbers it cites, in order of first citation.
     pub citations: Vec<usize>,
 }
 
-/// `cyber ask`'s result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Asked {
     pub question: String,
@@ -223,16 +186,12 @@ pub struct Asked {
     pub searched: Searched,
     pub sources: Vec<Source>,
     pub answer: Option<Answer>,
-    /// Why there is no answer although one was asked for.
     pub answer_dropped: Option<String>,
 }
 
-/// What a search reads.
 pub struct Inputs<'a> {
     pub index: &'a Index,
     pub rollup: Option<&'a Rollup>,
-    /// The notes and their directory relative to the workspace, which
-    /// note sources' paths start with.
     pub notes: Option<(&'a Notes, &'a std::path::Path)>,
     pub limit: usize,
 }
@@ -245,11 +204,6 @@ struct Group {
     last: String,
 }
 
-/// A tool call that runs cyber's own search or context.
-/// `cyber_ask` is the dsh and OpenCode plugins' tool (`plugins/dsh/`,
-/// `plugins/opencode/`), which their adapters store as
-/// `cyber_ask {"question": …}`. An MCP call (`mcp__cyber__cyber_ask`) has no
-/// word boundary before its `cyber_ask` and is not counted.
 static CYBER_CALL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
         r"\b{}(\s+(ask|recall|context)\b|_ask\b)",
@@ -258,11 +212,6 @@ static CYBER_CALL: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid regex")
 });
 
-/// Whether `t` is a tool call that runs `cyber ask`, `cyber recall` or
-/// `cyber context` (or the dsh or OpenCode plugin's `cyber_ask`), or a tool result of
-/// one: a result whose nearest earlier
-/// tool calls (those before it with only calls and results between) hold
-/// such a call.
 pub fn cyber_output(index: &Index, t: &SessionTurn) -> Result<bool> {
     if t.role != "tool" {
         return Ok(false);
@@ -298,8 +247,6 @@ fn matched_terms(text: &str, terms: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// About `width` characters of `text` around its first match of `terms`,
-/// on one line, with `…` where it goes on.
 pub fn snippet(text: &str, terms: &[String], width: usize) -> String {
     let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let lower = flat.to_lowercase();
@@ -322,8 +269,6 @@ pub fn snippet(text: &str, terms: &[String], width: usize) -> String {
     s
 }
 
-/// A turn's text as a reader sees it: a tool call by its summary (its
-/// command, path or query), not its JSON.
 fn readable(t: &SessionTurn) -> String {
     match t.tool_name.as_deref() {
         Some(name) if t.role == "tool" && t.text.starts_with(name) => {
@@ -333,9 +278,6 @@ fn readable(t: &SessionTurn) -> String {
     }
 }
 
-/// The most distinct question words in one paragraph of `body` (or its
-/// title): a note matches where the words sit together, not when a long
-/// note names each somewhere. The words and the paragraph.
 fn best_paragraph<'b>(title: &str, body: &'b str, terms: &[String]) -> (Vec<String>, &'b str) {
     let in_title = matched_terms(title, terms);
     let mut best: (Vec<String>, &str) = (Vec::new(), "");
@@ -364,7 +306,6 @@ fn who(t: &SessionTurn) -> String {
     }
 }
 
-/// Searches for `question`: ranked sources, no answer.
 pub fn search(inp: &Inputs<'_>, question: &str) -> Result<Asked> {
     let started = Instant::now();
     let terms = terms(question);
@@ -386,7 +327,6 @@ pub fn search(inp: &Inputs<'_>, question: &str) -> Result<Asked> {
     }
     let limit = inp.limit.max(1);
 
-    // Sessions: turns with every word, and turns with any.
     let mut groups: HashMap<String, Group> = HashMap::new();
     let mut seen: HashSet<(String, u32)> = HashSet::new();
     let automated = |id: &str| -> bool {
@@ -408,13 +348,10 @@ pub fn search(inp: &Inputs<'_>, question: &str) -> Result<Asked> {
             if *skip.entry(root.clone()).or_insert_with(|| automated(&root)) {
                 continue;
             }
-            // cyber's own ask, recall and context, and what they printed,
-            // are not a source.
             if cyber_output(inp.index, &t)? {
                 continue;
             }
             let m = matched_terms(&t.text, &terms);
-            // bm25 order: earlier is better; an AND hit counts double.
             let weight = if op == " " { 2.0 } else { 1.0 } / (1.0 + rank as f64 / 50.0);
             let g = groups.entry(root.clone()).or_insert_with(|| Group {
                 root,
@@ -432,8 +369,6 @@ pub fn search(inp: &Inputs<'_>, question: &str) -> Result<Asked> {
         }
     }
 
-    // A session scores by its best turns, not by how long it is, and a
-    // newer one a little higher.
     let now = OffsetDateTime::now_utc();
     let mut sessions: Vec<Group> = groups.into_values().collect();
     for g in &mut sessions {
@@ -451,7 +386,6 @@ pub fn search(inp: &Inputs<'_>, question: &str) -> Result<Asked> {
         .map(|g| g.score)
         .fold(0.0, f64::max)
         .max(1e-9);
-    // Only the leading sessions are read in full (titles, origins).
     sessions.sort_by(|a, b| {
         b.matched
             .len()
@@ -467,8 +401,6 @@ pub fn search(inp: &Inputs<'_>, question: &str) -> Result<Asked> {
     }
     let mut ranked: Vec<Ranked> = Vec::new();
     for g in sessions.drain(..) {
-        // The why-line: the best turn a person or the agent said, else the
-        // best tool call.
         let best = g
             .turns
             .iter()
@@ -541,8 +473,6 @@ pub fn search(inp: &Inputs<'_>, question: &str) -> Result<Asked> {
         });
     }
 
-    // Notes: matched in memory, by the paragraph (or title) that holds the
-    // most of the question's words.
     if let Some((notes, notes_dir)) = inp.notes {
         let mut found = Vec::new();
         for (rel, note) in &notes.notes {
@@ -561,8 +491,6 @@ pub fn search(inp: &Inputs<'_>, question: &str) -> Result<Asked> {
             let path = crate::notes::normalise(&notes_dir.join(rel));
             found.push((matched, score, time, path, title, para));
         }
-        // A note's strength is absolute: the share of the words its best
-        // paragraph and its title hold, so the best note is not 1 by fiat.
         let max_n = 2.0 * terms.len().max(1) as f64;
         for (matched, score, time, path, title, para) in found {
             ranked.push(Ranked {
@@ -590,8 +518,6 @@ pub fn search(inp: &Inputs<'_>, question: &str) -> Result<Asked> {
         }
     }
 
-    // Words matched first, then strength within the kind; notes take at
-    // most a third of the places while sessions remain.
     let n_terms = terms.len().max(1) as f64;
     let key = |r: &Ranked| r.coverage as f64 / n_terms + 0.5 * r.score;
     ranked.sort_by(|a, b| key(b).total_cmp(&key(a)).then_with(|| b.time.cmp(&a.time)));
@@ -629,11 +555,8 @@ pub fn search(inp: &Inputs<'_>, question: &str) -> Result<Asked> {
     Ok(asked)
 }
 
-/// The ask pass's system prompt.
 pub const SYSTEM_PROMPT: &str = "You are cyber's ask pass. Follow the rules in the message.";
 
-/// The user prompt: the question, the rules and the sources' excerpts,
-/// within [`PROMPT_BUDGET`].
 pub fn prompt(asked: &Asked) -> String {
     let mut out = format!(
         "A developer asks whether any of their coding agents already solved something.\n\n\
@@ -675,8 +598,6 @@ pub fn prompt(asked: &Asked) -> String {
 static CITE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\[(\d+(?:\s*[,–-]\s*\d+)*)\]").expect("valid regex"));
 
-/// Checks an answer's citations against `n` sources: the numbers it cites,
-/// in order, or why it cannot stand.
 pub fn validate(text: &str, n: usize) -> std::result::Result<Vec<usize>, String> {
     let mut cited = Vec::new();
     for c in CITE.captures_iter(text) {
@@ -699,8 +620,6 @@ pub fn validate(text: &str, n: usize) -> std::result::Result<Vec<usize>, String>
     Ok(cited)
 }
 
-/// Adds the written answer to `asked`: one model call; a reply whose
-/// citations do not check out is dropped, with the reason.
 pub fn answer(cfg: &Config, asked: &mut Asked) {
     if asked.sources.is_empty() {
         asked.answer_dropped = Some("nothing matched, so there is nothing to answer from".into());
@@ -723,7 +642,6 @@ pub fn answer(cfg: &Config, asked: &mut Asked) {
     }
 }
 
-/// The search with the configuration's index, rollup and notes.
 pub fn run(cfg: &Config, ws: Option<&Workspace>, question: &str, limit: usize) -> Result<Asked> {
     let index = Index::open(&cfg.home, false)?;
     let rollup = Rollup::open(&cfg.home).ok().flatten();

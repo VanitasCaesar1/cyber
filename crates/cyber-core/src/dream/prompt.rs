@@ -1,13 +1,3 @@
-//! Dreaming step 3: the rendered prompt.
-//!
-//! Each `{{name}}` placeholder becomes that input's text between a
-//! `<<<UNTRUSTED name>>>` line and a `<<<END name>>>` line, in one pass, so
-//! input text that looks like a placeholder stays as it is. Over the pass's
-//! budget, turns are dropped from the lowest-ranked end, each drop noted as
-//! `omitted: turns (<bytes>)`; still over, the pass fails with the size.
-//! The prompt ends with [`CLOSING_INSTRUCTION`], which is added only to a
-//! prompt file that does not already end with it.
-
 use std::io;
 use std::sync::LazyLock;
 
@@ -16,22 +6,18 @@ use regex::{Captures, Regex};
 use crate::error::{Error, Result};
 use crate::records::Input;
 
-/// The sentence every rendered prompt ends with (Dreaming step 3).
 pub const CLOSING_INSTRUCTION: &str = "Respond with only a JSON array of objects `{note, kind, old, new, evidence: [{session, ordinal}], reason}` as your final message; an empty array means no proposals.";
 
 static PLACEHOLDER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\{\{([^{}]*)\}\}").expect("the placeholder pattern is valid"));
 
-/// A rendered prompt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rendered {
     pub text: String,
-    /// The size of each turn dropped to fit the budget, in drop order.
     pub dropped: Vec<usize>,
 }
 
 impl Rendered {
-    /// One `omitted: turns (<bytes>)` line per dropped turn.
     pub fn omitted_lines(&self) -> Vec<String> {
         self.dropped
             .iter()
@@ -40,9 +26,6 @@ impl Rendered {
     }
 }
 
-/// Renders `template` with `inputs`, the text of each input but `turns`,
-/// and `turns`, one entry per turn with the best-ranked first, within
-/// `budget` bytes. Turns count only when the template has `{{turns}}`.
 pub fn render(
     template: &str,
     inputs: &[(Input, String)],
@@ -67,8 +50,6 @@ pub fn render(
                 format!("prompt over budget: {} > {budget} bytes", text.len()),
             )));
         }
-        // Drop, from the lowest-ranked end, at least as many bytes as the
-        // prompt is over; render again in case `{{turns}}` occurs twice.
         let mut excess = text.len() - budget;
         while kept > 0 && excess > 0 {
             kept -= 1;
@@ -79,14 +60,10 @@ pub fn render(
     }
 }
 
-/// The size of `template` rendered with `inputs` and no turns: the
-/// smallest prompt these inputs can make, since only turns are dropped.
 pub fn size_without_turns(template: &str, inputs: &[(Input, String)]) -> Result<usize> {
     Ok(substitute(&with_closing_instruction(template), inputs, &[])?.len())
 }
 
-/// `template`, ending with [`CLOSING_INSTRUCTION`] on its own paragraph
-/// unless it already does.
 fn with_closing_instruction(template: &str) -> String {
     let trimmed = template.trim_end();
     if trimmed.ends_with(CLOSING_INSTRUCTION) {
@@ -96,8 +73,6 @@ fn with_closing_instruction(template: &str) -> String {
     }
 }
 
-/// One pass over `template`, each placeholder replaced by its delimited
-/// block. A placeholder for an input that was not given is an error.
 fn substitute(template: &str, inputs: &[(Input, String)], turns: &[String]) -> Result<String> {
     let mut missing = None;
     let text = PLACEHOLDER.replace_all(template, |captures: &Captures| {
@@ -127,7 +102,6 @@ fn substitute(template: &str, inputs: &[(Input, String)], turns: &[String]) -> R
     }
 }
 
-/// `content` between the delimiter lines of input `name`.
 fn block(name: &str, content: &str) -> String {
     let content = content.strip_suffix('\n').unwrap_or(content);
     if content.is_empty() {
@@ -197,7 +171,6 @@ mod tests {
         let template = format!("{{{{turns}}}}\n\n{CLOSING_INSTRUCTION}\n");
         let turns: Vec<String> = ["a".repeat(100), "b".repeat(100), "c".repeat(100)].into();
         let full = render(&template, &[], &turns, 10_000).unwrap();
-        // Room for two turns, not three.
         let budget = full.text.len() - 50;
         let rendered = render(&template, &[], &turns, budget).unwrap();
         assert_eq!(rendered.dropped, [100]);

@@ -1,21 +1,3 @@
-//! Which notes a task makes relevant: BM25F over
-//! each note's title, headings, path and the start of its body, with a
-//! boost for notes that name the repository the session works in.
-//!
-//! Words match whole, after a light stemming (plurals, `-ing`, `-ed`, a
-//! final `e`), so "add" no longer matches "address". A word found in many
-//! notes weighs less than one found in few (IDF). Task words that say
-//! nothing about the subject ("add", "fix", "the", "into"…) are dropped. A
-//! note must score at least three quarters of the IDF of a word found in
-//! one note only ([`Params::min_score`]) and half the best note's score,
-//! so a task with weak matches gets fewer notes rather than five poor
-//! ones: a lone title match passes for a word in up to about an eighth of
-//! the notes, a passing mention in one body does not. Ties go to the most
-//! recently updated note, then the path.
-//!
-//! Notes are tokenised at call time from what [`Notes::scan`] already read;
-//! no index is read or written.
-
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -25,35 +7,22 @@ use time::Date;
 
 use crate::notes::{Note, Notes};
 
-/// How many notes the relevant part lists at most.
 pub const LIMIT: usize = 5;
 
-/// The ranking's knobs. [`Params::default`] is what cyber ships; the eval
-/// (`cyber eval relevant --params`) can try others.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Params {
-    /// Field weights.
     pub title: f64,
     pub headings: f64,
     pub path: f64,
     pub body: f64,
-    /// Bytes of the body read, from its start.
     pub body_bytes: usize,
-    /// BM25 term-frequency saturation.
     pub k1: f64,
-    /// BM25 length normalisation of the body (the other fields have none).
     pub b: f64,
-    /// The weight of the repository's name, matched in a title or path.
     pub repo: f64,
-    /// At most this many distinct task words count, in task order.
     pub max_terms: usize,
-    /// A picked note scores at least this share of the IDF of a word found
-    /// in one note only, so the floor follows the number of notes.
     pub min_score: f64,
-    /// … and at least this share of the best note's score.
     pub min_share: f64,
-    /// Words shorter than this are dropped.
     pub min_chars: usize,
 }
 
@@ -76,29 +45,19 @@ impl Default for Params {
     }
 }
 
-/// One picked note.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Pick {
-    /// Relative to the notes directory.
     pub path: PathBuf,
     pub score: f64,
-    /// The task's words that matched, strongest first, as the task wrote
-    /// them (lower-cased).
     pub words: Vec<String>,
-    /// The note's title or path names the session's repository.
     pub names_repo: bool,
 }
 
 impl Pick {
-    /// A weak pick: it does not name the repository, and
-    /// it matched no word of the task or scored under half of `top`, the
-    /// best pick's score.
     pub fn is_weak(&self, top: f64) -> bool {
         !self.names_repo && (self.words.is_empty() || self.score < top * 0.5)
     }
 
-    /// Why it was picked, for a person: `names the repo cyber`, then the
-    /// strongest matched words, at most three.
     pub fn reason(&self, repo: Option<&str>) -> String {
         let mut parts = Vec::new();
         if self.names_repo {
@@ -118,9 +77,7 @@ impl Pick {
     }
 }
 
-/// Task words that say what to do, not what about, and common English.
 const STOP: &[&str] = &[
-    // English
     "the",
     "and",
     "for",
@@ -318,7 +275,6 @@ const STOP: &[&str] = &[
     "no",
     "us",
     "go",
-    // What a task asks for, not its subject
     "add",
     "adds",
     "added",
@@ -407,16 +363,12 @@ const STOP: &[&str] = &[
     "following",
 ];
 
-/// A word's stem: a plural, `-ing` or `-ed` ending off, then a final `e`,
-/// for words long enough to keep a root. Applied to task and note words
-/// alike, so "releases", "released" and "release" all match.
 pub fn stem(word: &str) -> String {
     let mut out = String::new();
     stem_into(word, &mut out);
     out
 }
 
-/// [`stem`] into `out`, which is cleared first, so a loop reuses one buffer.
 fn stem_into(word: &str, out: &mut String) {
     out.clear();
     out.push_str(word);
@@ -443,17 +395,12 @@ fn stem_into(word: &str, out: &mut String) {
     }
 }
 
-/// Lower-cased words of `text`: runs of letters and digits.
 fn words(text: &str) -> impl Iterator<Item = String> + '_ {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .map(str::to_lowercase)
 }
 
-/// Counts, in one pass over `text`, the words of `min_chars` characters or
-/// more (lower-cased, as [`words`] gives them), and adds to `tf[i]` each
-/// word whose stem is `stems[i]`. Returns the number of those words. No
-/// map is built, and an ASCII word is not allocated; the buffers are reused.
 fn count_terms(
     text: &str,
     min_chars: usize,
@@ -487,9 +434,6 @@ fn count_terms(
     total
 }
 
-/// The task's terms: `(stem, word as written)`, in task order, without
-/// stop words, pure numbers and words under `min_chars`, at most
-/// `max_terms`.
 pub fn terms(task: &str, params: &Params) -> Vec<(String, String)> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
@@ -511,13 +455,10 @@ pub fn terms(task: &str, params: &Params) -> Vec<(String, String)> {
     out
 }
 
-/// The repository name's words, lower-cased: `acme-store` gives
-/// `["acme", "store"]`.
 fn repo_words(repo: &str) -> Vec<String> {
     words(repo).map(|w| stem(&w)).collect()
 }
 
-/// Whether `phrase` occurs as consecutive words of `text`.
 fn has_phrase(text: &str, phrase: &[String]) -> bool {
     if phrase.is_empty() {
         return false;
@@ -526,11 +467,9 @@ fn has_phrase(text: &str, phrase: &[String]) -> bool {
     ws.windows(phrase.len()).any(|win| win == phrase)
 }
 
-/// One note, tokenised.
 struct Doc<'a> {
     path: &'a Path,
     updated: Option<Date>,
-    /// Term frequencies, one per task term, in task order.
     title: Vec<u32>,
     headings: Vec<u32>,
     path_words: Vec<u32>,
@@ -547,7 +486,6 @@ fn body_text(note: &Note, cap: usize) -> String {
     String::from_utf8_lossy(&note.body[..end]).into_owned()
 }
 
-/// The path's words: its folders and file stem.
 fn path_text(path: &Path) -> String {
     path.with_extension("")
         .components()
@@ -556,10 +494,6 @@ fn path_text(path: &Path) -> String {
         .join(" ")
 }
 
-/// Ranks the notes for `task`, best first, at most [`LIMIT`]. `repo` is
-/// the name of the repository the session works in, when known; `skip`
-/// lists notes (relative to the notes directory) never picked, such as
-/// the required notes the block already names.
 pub fn rank(
     notes: &Notes,
     task: &str,
@@ -645,7 +579,6 @@ pub fn rank(
             }
         }
         if d.names_repo {
-            // One title-strength match of the name.
             let w = params.repo;
             score += repo_idf * w * (params.k1 + 1.0) / (w + params.k1);
         }
@@ -680,9 +613,6 @@ pub fn rank(
         .collect()
 }
 
-/// The earlier ranking, kept as the eval's baseline: the
-/// number of task words of three or more characters found as substrings of
-/// the title or a heading; ties by most recent `updated`, then path.
 pub fn rank_v1(notes: &Notes, task: &str) -> Vec<PathBuf> {
     let mut tokens: Vec<String> = Vec::new();
     for token in task.split(|c: char| !c.is_alphanumeric()) {
@@ -717,10 +647,6 @@ pub fn rank_v1(notes: &Notes, task: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The name of the git repository `dir` lies in: the directory holding the
-/// repository's common `.git`, so a linked worktree gives its main
-/// repository's name. `None` outside a repository, or when that repository
-/// is `workspace` itself (its name says nothing about the task).
 pub fn repo_name(dir: &Path, workspace: &Path) -> Option<String> {
     let mut at = Some(dir);
     while let Some(d) = at {
@@ -781,7 +707,6 @@ mod tests {
         .into_iter()
         .map(|(_, w)| w)
         .collect();
-        // "retry" has the same stem as "retries", so it is not repeated.
         assert_eq!(t, ["webhook", "retries"]);
     }
 
@@ -797,7 +722,6 @@ mod tests {
                 "# Fleet keys\n\nKeyboard shortcuts for the fleet.\n",
             ),
         ]);
-        // "add" is a stop word and would only match inside other words.
         let picks = rank(&n, "add a fleet shortcut", None, &[], &Params::default());
         assert_eq!(paths(&picks), ["Fleet keys.md"]);
         assert_eq!(picks[0].words, ["fleet", "shortcut"]);
@@ -874,7 +798,6 @@ mod tests {
         assert_eq!(cyber.reason(Some("cyber")), "names the repo cyber");
         let album = picks.iter().find(|p| !p.names_repo).unwrap();
         assert_eq!(album.reason(Some("cyber")), "matches keyboard, shortcut");
-        // Without the repo, the cyber note matches nothing.
         let picks = rank(&n, "keyboard shortcut", None, &[], &params);
         assert_eq!(paths(&picks), ["Album keys.md"]);
     }
@@ -903,7 +826,6 @@ mod tests {
             ("b.md", "---\nupdated: 2026-05-01\n---\n# Webhook b\n"),
             ("c.md", "# Webhook c\n"),
             ("d.md", "---\nupdated: 2026-09-01\n---\n# Webhook d\n"),
-            // A word every note holds says nothing; these make it rare.
             ("x.md", "# Other x\n"),
             ("y.md", "# Other y\n"),
             ("z.md", "# Other z\n"),
@@ -935,7 +857,6 @@ mod tests {
         fs::create_dir_all(repo.join(".git/worktrees/wt")).unwrap();
         fs::create_dir_all(repo.join("src")).unwrap();
         assert_eq!(repo_name(&repo.join("src"), &root).as_deref(), Some("tern"));
-        // A linked worktree names its main repository.
         let wt = root.join("tern-wt/feature");
         fs::create_dir_all(&wt).unwrap();
         fs::write(repo.join(".git/worktrees/wt/commondir"), "../..\n").unwrap();
@@ -945,7 +866,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(repo_name(&wt, &root).as_deref(), Some("tern"));
-        // The workspace itself, or no repository: none.
         assert_eq!(repo_name(&repo, &repo), None);
         assert_eq!(repo_name(&root, &root), None);
     }
@@ -965,8 +885,6 @@ mod tests {
         assert!(!pick(1.0, &[], true).is_weak(10.0));
     }
 
-    /// The scorer as it was before it counted only the task's stems: a map
-    /// of every word's count per field. Frozen here as the parity oracle.
     mod frozen {
         use super::super::*;
         use std::collections::HashMap;
@@ -1140,8 +1058,6 @@ mod tests {
 
     #[test]
     fn counting_only_the_task_stems_ranks_exactly_as_the_full_count_did() {
-        // Words with Unicode (Greek final sigma, a dotted capital I, sharp s,
-        // accents), short words, digits, and one root in several forms.
         const POOL: &[&str] = &[
             "release",
             "releases",

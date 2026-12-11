@@ -1,13 +1,3 @@
-//! Dreaming step 6: the isolated review of one proposal.
-//!
-//! The reviewer's system prompt is the pass's persona. Its user prompt is
-//! the note, the change (`kind`, `old` and `new`) and the evidence turns,
-//! the evidence between untrusted delimiters; the proposal's `reason` is
-//! never part of it. It runs `reviewer_command_override` when that is set,
-//! else `model_command`, and its reply must be a JSON object
-//! `{"verdict": "confirm"|"reject", "notes": …}`: anything else counts as
-//! `reject`.
-
 use serde_json::{json, Value};
 use time::OffsetDateTime;
 
@@ -19,34 +9,19 @@ use crate::model;
 use crate::records::{ProposalKind, Verdict};
 use crate::util::flatten;
 
-/// What the reviewer sees. There is no `reason`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewerInput {
-    /// The persona's text, the system prompt.
     pub persona: String,
-    /// The note's text as the proposal saw it.
     pub note: String,
     pub kind: ProposalKind,
     pub old: String,
     pub new: String,
-    /// The turns the proposal cites.
     pub evidence: Vec<SessionTurn>,
-    /// For a pass outside `core`: `inputs::session_line` of each session the
-    /// evidence cites, in id order. Empty for `core`.
     pub sessions: Vec<String>,
-    /// For a pass outside `core`: the pack persona's text, which the message
-    /// carries as criteria. `None` for `core`.
     pub criteria: Option<String>,
 }
 
 impl ReviewerInput {
-    /// The user prompt: `## Note`, `## Change` as one JSON object, and
-    /// `## Evidence` with one JSON object per turn between
-    /// `<<<UNTRUSTED evidence>>>` and `<<<END evidence>>>`. With `criteria`,
-    /// `## Sessions` (one line per session between `<<<UNTRUSTED sessions>>>`
-    /// and `<<<END sessions>>>`) and `## Pack criteria` (the persona as one
-    /// JSON string, between `<<<UNTRUSTED criteria>>>` and `<<<END
-    /// criteria>>>`) follow.
     pub fn user_prompt(&self) -> String {
         let change = json!({"kind": self.kind, "old": self.old, "new": self.new});
         let evidence: Vec<String> = self.evidence.iter().map(turn_line).collect();
@@ -68,25 +43,16 @@ impl ReviewerInput {
     }
 }
 
-/// A reviewer's verdict on one proposal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Review {
-    /// `Confirm` or `Reject`.
     pub verdict: Verdict,
-    /// The reviewer's free text.
     pub notes: String,
-    /// The persona's name, for the receipt's `reviewer`.
     pub reviewer: String,
-    /// The receipt-form argv.
     pub invocation: String,
-    /// When the reply came.
     pub at: OffsetDateTime,
-    /// The runner that answered.
     pub runner: Option<crate::runners::RunnerRecord>,
 }
 
-/// Runs the reviewer named `reviewer` on `input`. A model error, such as a
-/// non-zero exit, is an error, not a rejection.
 pub fn review(cfg: &Config, reviewer: &str, input: &ReviewerInput) -> Result<Review> {
     let reply = model::run_role(
         cfg,
@@ -105,8 +71,6 @@ pub fn review(cfg: &Config, reviewer: &str, input: &ReviewerInput) -> Result<Rev
     })
 }
 
-/// The verdict and notes in a reply that is one JSON object, perhaps in a
-/// code fence. Anything else is `reject`, with notes saying so.
 pub fn parse_reply(reply: &str) -> (Verdict, String) {
     if let Some(object) = reply_object(reply) {
         let notes = object
@@ -131,8 +95,6 @@ pub fn parse_reply(reply: &str) -> (Verdict, String) {
     )
 }
 
-/// The reply, without a code fence, parsed as one JSON object; `None` for
-/// anything else.
 pub(crate) fn reply_object(reply: &str) -> Option<serde_json::Map<String, Value>> {
     match serde_json::from_str::<Value>(unfenced(reply.trim())) {
         Ok(Value::Object(object)) => Some(object),
@@ -140,7 +102,6 @@ pub(crate) fn reply_object(reply: &str) -> Option<serde_json::Map<String, Value>
     }
 }
 
-/// `text` without a surrounding Markdown code fence and its info string.
 fn unfenced(text: &str) -> &str {
     let Some(body) = text
         .strip_prefix("```")

@@ -1,51 +1,18 @@
-//! The OS sandbox every runner starts in (`docs/designs/runners.md`, The
-//! sandbox).
-//!
-//! On macOS, `sandbox-exec` with a profile built per call; on Linux,
-//! bubblewrap (`bwrap`) when it is on `PATH` and works. Elsewhere there is
-//! no sandbox: `claude` still runs (its isolation is no tools, as before),
-//! a `command` runner in a role that writes is refused unless it sets
-//! `allow_unsandboxed`, and `doctor` says which.
-//!
-//! What the profile allows:
-//!
-//! - **read** the run folder, the CLI's executable and its install folder,
-//!   the account folder (for Claude Code also `~/.claude.json` and, on
-//!   macOS, the login keychain, which it reads with `/usr/bin/security`),
-//!   and everything outside the home folder, `$CYBER_HOME` and the
-//!   workspace (system libraries, certificate stores);
-//! - **write** the run folder (the child's `TMPDIR`), the account folder
-//!   and those Claude Code files, and the system's temporary folders;
-//! - **network**: allowed, since the CLI must reach its provider.
-//!
-//! Everything else under `$HOME`, `$CYBER_HOME` outside the run folder,
-//! and the workspace is denied. This is a limit on what an injected
-//! instruction can make the CLI read, not a security boundary: the
-//! account folder holds the CLI's own credentials and stays readable.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
-/// What a sandboxed call may touch.
 #[derive(Debug, Clone, Default)]
 pub struct Policy {
-    /// The call's own folder: read and write.
     pub run_dir: PathBuf,
-    /// The person's home folder: denied except what is allowed below.
     pub home: Option<PathBuf>,
-    /// `$CYBER_HOME`: denied except the run folder.
     pub cyber_home: Option<PathBuf>,
-    /// The workspace: denied.
     pub workspace: Option<PathBuf>,
-    /// Folders and files the CLI may read.
     pub read: Vec<PathBuf>,
-    /// Folders and files the CLI may read and write.
     pub write: Vec<PathBuf>,
 }
 
-/// Which sandbox this machine has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     SandboxExec,
@@ -55,9 +22,6 @@ pub enum Kind {
 
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
-/// The sandbox this machine has, probed once: `sandbox-exec` on macOS;
-/// on Linux, a `bwrap` on `PATH` that can start `true` in a new mount
-/// namespace (some distributions forbid that without privileges).
 pub fn kind() -> Kind {
     static KIND: OnceLock<Kind> = OnceLock::new();
     *KIND.get_or_init(|| {
@@ -80,12 +44,10 @@ pub fn kind() -> Kind {
     })
 }
 
-/// Whether calls can be sandboxed here.
 pub fn available() -> bool {
     kind() != Kind::None
 }
 
-/// The sandbox's name for `runners` and `doctor`.
 pub fn kind_name() -> &'static str {
     match kind() {
         Kind::SandboxExec => "sandbox-exec",
@@ -95,16 +57,10 @@ pub fn kind_name() -> &'static str {
     }
 }
 
-/// `path` with links resolved, or as given when it does not exist.
 fn real(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// The folders to allow for reading a CLI found at `program` (as found on
-/// `PATH`): its install folder, two levels above the real executable (a
-/// versioned binary's folder, or a Node package's prefix), but never the
-/// home folder or a folder directly in it, which would open far more than
-/// the CLI; and the link itself when `program` is one.
 pub fn install_paths(program: &Path, home: Option<&Path>) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let home = home.map(real);
@@ -135,13 +91,11 @@ pub fn install_paths(program: &Path, home: Option<&Path>) -> Vec<PathBuf> {
     out
 }
 
-/// A string as an SBPL string literal.
 fn sbpl(path: &Path) -> String {
     let text = path.display().to_string();
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// The `sandbox-exec` profile for `policy`.
 pub fn macos_profile(policy: &Policy) -> String {
     let mut p = String::from("(version 1)\n(allow default)\n");
     let mut denied = Vec::new();
@@ -154,10 +108,6 @@ pub fn macos_profile(policy: &Policy) -> String {
     for dir in &denied {
         p.push_str(&format!("(deny file-read-data (subpath {}))\n", sbpl(dir)));
     }
-    // Writes: nowhere but the system's temporary folders and devices, then
-    // never in the denied folders (which may sit in a temporary folder),
-    // then the run folder and the allowed places. The last matching rule
-    // wins.
     p.push_str("(deny file-write* (subpath \"/\"))\n");
     p.push_str(
         "(allow file-write* (subpath \"/private/var/folders\") (subpath \"/private/tmp\") (subpath \"/dev\"))\n",
@@ -183,9 +133,6 @@ pub fn macos_profile(policy: &Policy) -> String {
     p
 }
 
-/// The `bwrap` arguments for `policy`, before the command: the whole
-/// system read-only, the home folder, `$CYBER_HOME` and the workspace
-/// hidden under empty folders, then the allowed paths bound back.
 pub fn bwrap_args(policy: &Policy) -> Vec<String> {
     let mut a: Vec<String> = [
         "--ro-bind",
@@ -228,9 +175,6 @@ pub fn bwrap_args(policy: &Policy) -> Vec<String> {
     a
 }
 
-/// `argv` wrapped in this machine's sandbox, with `program` (the first
-/// element, already resolved to a path) run directly. `None` when there is
-/// no sandbox here.
 pub fn wrap(argv: &[String], policy: &Policy) -> Option<Vec<String>> {
     match kind() {
         Kind::SandboxExec => {
@@ -253,11 +197,6 @@ pub fn wrap(argv: &[String], policy: &Policy) -> Option<Vec<String>> {
     }
 }
 
-/// The paths Claude Code reads and writes for `account` (its config
-/// folder; `None` is `~/.claude`) beyond the folder itself: the client
-/// settings file (`~/.claude.json` for the default account), and on macOS
-/// the login keychain, where it keeps its sign-in and which it reads and
-/// refreshes with `/usr/bin/security`.
 pub fn claude_paths(account: &Path, home: Option<&Path>) -> Vec<PathBuf> {
     let mut out = vec![
         account.to_path_buf(),
@@ -267,7 +206,6 @@ pub fn claude_paths(account: &Path, home: Option<&Path>) -> Vec<PathBuf> {
         if cfg!(target_os = "macos") {
             out.push(home.join("Library/Keychains"));
         }
-        // The native installer's state and caches.
         out.push(home.join(".local/state/claude"));
         out.push(home.join(".cache/claude"));
         out.push(home.join("Library/Caches/claude-cli-nodejs"));
@@ -300,8 +238,6 @@ mod tests {
         assert!(!paths.contains(&home.join(".local")), "{paths:?}");
         assert!(!paths.contains(&home), "{paths:?}");
 
-        // A binary directly in a folder of the home folder gets that
-        // folder only.
         fs::create_dir_all(home.join("bin")).unwrap();
         fs::write(home.join("bin/tool"), "x").unwrap();
         assert_eq!(
@@ -326,15 +262,10 @@ mod tests {
         assert!(p.contains("(allow file-read-data (subpath \"/h/.cyber/model-runs/01X\"))"));
         assert!(p.contains("(allow file-write* (subpath \"/h/.claude\"))"));
         assert!(p.contains("(allow file-read-data (subpath \"/h/.local/share/claude\"))"));
-        // Allows come after the denies they open.
         assert!(p.find("deny file-read-data").unwrap() < p.find("allow file-read-data").unwrap());
         assert_eq!(sbpl(Path::new("/a \"b\"")), "\"/a \\\"b\\\"\"");
     }
 
-    /// The test plan's sandbox check: a stub CLI tries to read a file in
-    /// the home folder, in `$CYBER_HOME` and in the workspace, and to
-    /// write outside its run folder; all four fail, and reading and
-    /// writing its run folder work. Runs where a sandbox is available.
     #[test]
     fn a_sandboxed_stub_reaches_only_its_run_folder() {
         if !available() {

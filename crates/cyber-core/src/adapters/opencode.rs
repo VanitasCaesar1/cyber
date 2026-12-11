@@ -1,40 +1,3 @@
-//! OpenCode's database, as `docs/designs/opencode-adapter.md` describes it.
-//!
-//! OpenCode 2 keeps every session in one SQLite database,
-//! `<data>/opencode.db` (or `opencode-<channel>.db`), `<data>` being
-//! `$XDG_DATA_HOME/opencode` or `~/.local/share/opencode`. The database is
-//! opened read-only ([`open`]) and never written. Each session is ingested
-//! as a transcript of its own at `<database>#<session id>`
-//! ([`session_path`]), skipped while its stamp ([`Adapter::sessions_in`])
-//! is the one the index holds.
-//!
-//! Tables read: `session_v2` (one row per session), `session_message`
-//! (its messages, in `seq` order, `data` the message as JSON),
-//! `session_part` (assistant content kept apart, when OpenCode's
-//! `experimental.part_rows` is on), `event_sequence` (per session, the
-//! number of its newest change) and `migration` (the schema's version).
-//! Turns, each stamped with its own time:
-//!
-//! - `user`: one `user` turn of `text` and a line per attached file
-//!   ([`attachment_line`]: name, type, size, path; never the bytes);
-//! - `assistant`: one `assistant` turn per non-empty `text` item; per
-//!   `tool` item, a `tool` turn for the call (`<name> <input>`, with the
-//!   core tools under Claude Code's names and argument names,
-//!   [`stored_name`], [`stored_input`]) and, once it finished, one for its
-//!   result ([`result_text`], with a line per file item, and for a
-//!   sub-agent call the sub-agent's `<usage>`); reasoning is never a turn;
-//!   then, for an `error`, the turn Claude Code would write for it
-//!   (`[Request interrupted by user]`, `Failed to authenticate: …`,
-//!   `API Error: …`);
-//! - `idle`: for a `failed` or `interrupted` run with no such turn yet, one;
-//! - `compaction`, completed: a `[Compaction summary, <reason>]` user turn;
-//! - every other message type is not a turn.
-//!
-//! In a fork, the messages copied from the session it was forked from are
-//! skipped. A sub-agent is `opencode-<top>-agent-<id>`, `<top>` the
-//! session at the top of its `parent_id` chain; any other session is
-//! `opencode-<id>`.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -47,22 +10,16 @@ use super::{invalid_data, push_turn, Adapter, Listed, Parsed, RawTurn, Role, Too
 use crate::config::Config;
 use crate::error::{Error, Result};
 
-/// OpenCode's data folder when `XDG_DATA_HOME` is not set.
 pub const DEFAULT_ROOT: &str = "~/.local/share/opencode";
 
-/// The migration that named `session_v2`: the oldest schema read.
 pub const OLDEST: &str = "20260804233008_loose_psylocke";
 
-/// The newest migration this adapter was checked against (OpenCode 2.2.7).
 pub const NEWEST_KNOWN: &str = "20261030054400_job";
 
-/// How long a read waits for OpenCode's lock before it gives up.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// How many parents up a sub-agent's chain is followed.
 const CHAIN_DEPTH: usize = 16;
 
-/// The columns read, by table; a database without one of them is not read.
 const REQUIRED: [(&str, &[&str]); 3] = [
     (
         "session_v2",
@@ -92,7 +49,6 @@ const REQUIRED: [(&str, &[&str]); 3] = [
     ("migration", &["id"]),
 ];
 
-/// The OpenCode adapter.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct OpenCode;
 
@@ -138,8 +94,6 @@ impl Adapter for OpenCode {
     }
 }
 
-/// OpenCode's data folder: `$XDG_DATA_HOME/opencode` when `XDG_DATA_HOME`
-/// is an absolute path, else [`DEFAULT_ROOT`].
 pub fn default_root() -> String {
     match std::env::var_os("XDG_DATA_HOME").map(PathBuf::from) {
         Some(dir) if dir.is_absolute() => dir.join("opencode").to_string_lossy().into_owned(),
@@ -147,8 +101,6 @@ pub fn default_root() -> String {
     }
 }
 
-/// Whether `path` names an OpenCode database: `opencode.db`, or
-/// `opencode-<channel>.db` other than the preview `opencode-next.db`.
 pub fn is_database(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
@@ -167,8 +119,6 @@ pub fn is_database(path: &Path) -> bool {
         })
 }
 
-/// Whether `dir` is OpenCode's data folder: named `opencode`, holding a
-/// database. The walks of the transcript roots do not go below it.
 pub fn is_data_dir(dir: &Path) -> bool {
     dir.file_name().is_some_and(|n| n == "opencode")
         && std::fs::read_dir(dir)
@@ -176,7 +126,6 @@ pub fn is_data_dir(dir: &Path) -> bool {
             .unwrap_or(false)
 }
 
-/// The path of session `sid` in the database at `db`: `<db>#<sid>`.
 pub fn session_path(db: &Path, sid: &str) -> PathBuf {
     let mut s = db.as_os_str().to_owned();
     s.push("#");
@@ -184,7 +133,6 @@ pub fn session_path(db: &Path, sid: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
-/// The database and session of a [`session_path`].
 pub fn split(path: &Path) -> Option<(PathBuf, String)> {
     let text = path.to_str()?;
     let (db, sid) = text.rsplit_once('#')?;
@@ -192,8 +140,6 @@ pub fn split(path: &Path) -> Option<(PathBuf, String)> {
     (is_database(&db) && !sid.is_empty() && !sid.contains('/')).then(|| (db, sid.to_owned()))
 }
 
-/// Opens the database at `db` read-only: `mode=ro`, no `immutable`, a
-/// short busy timeout. Nothing this module does writes.
 pub fn open(db: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open_with_flags(
         db,
@@ -209,12 +155,9 @@ fn sql_error(db: &Path, err: rusqlite::Error) -> Error {
     invalid_data(db, &format!("cannot read the OpenCode database: {err}"))
 }
 
-/// Where a database's schema stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Schema {
-    /// A newest migration this adapter was checked against.
     Known(String),
-    /// A newer one, with every column read still there.
     Newer(String),
 }
 
@@ -226,7 +169,6 @@ impl Schema {
     }
 }
 
-/// The database's newest migration, or `None` when it has none.
 fn newest_migration(conn: &Connection) -> Option<String> {
     conn.query_row("SELECT max(id) FROM migration", [], |r| {
         r.get::<_, Option<String>>(0)
@@ -235,7 +177,6 @@ fn newest_migration(conn: &Connection) -> Option<String> {
     .flatten()
 }
 
-/// The columns of `table`; empty when there is no such table.
 fn columns(conn: &Connection, table: &str) -> Vec<String> {
     let Ok(mut stmt) = conn.prepare("SELECT name FROM pragma_table_info(?1)") else {
         return Vec::new();
@@ -245,8 +186,6 @@ fn columns(conn: &Connection, table: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Whether the database is one this adapter reads: its schema, or why
-/// not, as the message `cyber doctor` shows.
 pub fn check(conn: &Connection) -> std::result::Result<Schema, String> {
     let newest = newest_migration(conn);
     let named = newest.clone().unwrap_or_else(|| "(none)".into());
@@ -270,7 +209,6 @@ pub fn check(conn: &Connection) -> std::result::Result<Schema, String> {
     })
 }
 
-/// The message for a database from before OpenCode 2.
 pub fn older(migration: &str) -> String {
     format!(
         "OpenCode database schema {migration} is older than cyber reads (OpenCode 2, \
@@ -278,39 +216,31 @@ pub fn older(migration: &str) -> String {
     )
 }
 
-/// The schema of the database at `db`, or why it is not read.
 pub fn check_path(db: &Path) -> std::result::Result<Schema, String> {
     let conn = open(db).map_err(|e| format!("cannot open the OpenCode database: {e}"))?;
     check(&conn)
 }
 
-/// What the database says of a session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Info {
     pub id: String,
-    /// The session a sub-agent was started from.
     pub parent: Option<String>,
-    /// For a fork, the session it was forked from and the boundary.
     pub fork_of: Option<String>,
     pub fork_boundary: Option<String>,
     pub directory: Option<PathBuf>,
-    /// As written (not redacted). `None` until OpenCode names it.
     pub title: Option<String>,
     pub created: OffsetDateTime,
     pub updated: OffsetDateTime,
-    /// The start and the end of the newest run.
     pub busy: Option<OffsetDateTime>,
     pub idle: Option<OffsetDateTime>,
 }
 
 impl Info {
-    /// Whether a run has started and not ended.
     pub fn running(&self) -> bool {
         self.busy.is_some_and(|b| self.idle.is_none_or(|i| b > i))
     }
 }
 
-/// Unix milliseconds as a UTC time.
 fn ms(value: i64) -> Option<OffsetDateTime> {
     OffsetDateTime::from_unix_timestamp_nanos(i128::from(value) * 1_000_000).ok()
 }
@@ -319,8 +249,6 @@ fn json_ms(field: Option<&Value>) -> Option<OffsetDateTime> {
     ms(field?.as_i64()?)
 }
 
-/// `time_busy` and `time_idle`, as SQL, or `NULL` where the schema has
-/// no such column.
 fn run_columns(conn: &Connection) -> (&'static str, &'static str) {
     let have = columns(conn, "session_v2");
     let has = |c: &str| have.iter().any(|h| h == c);
@@ -369,8 +297,6 @@ fn info_in(conn: &Connection, sid: &str) -> rusqlite::Result<Option<Info>> {
     .optional()
 }
 
-/// What the database says of the session at a [`session_path`]; `None`
-/// when it cannot be read.
 pub fn info(path: &Path) -> Option<Info> {
     let (db, sid) = split(path)?;
     let conn = open(&db).ok()?;
@@ -378,8 +304,6 @@ pub fn info(path: &Path) -> Option<Info> {
     info_in(&conn, &sid).ok().flatten()
 }
 
-/// The session at the top of `info`'s `parent_id` chain: `None` for a
-/// session that is not a sub-agent.
 fn top_of(conn: &Connection, info: &Info) -> Option<String> {
     let mut top = info.parent.clone()?;
     for _ in 0..CHAIN_DEPTH {
@@ -401,8 +325,6 @@ fn top_of(conn: &Connection, info: &Info) -> Option<String> {
     Some(top)
 }
 
-/// cyber's id for a session: `opencode-<id>`, or for a sub-agent
-/// `opencode-<top>-agent-<id>`.
 fn cyber_id(conn: &Connection, info: &Info) -> String {
     match top_of(conn, info) {
         Some(top) => format!(
@@ -414,8 +336,6 @@ fn cyber_id(conn: &Connection, info: &Info) -> String {
     }
 }
 
-/// cyber's id for the session at a [`session_path`], and, for a
-/// sub-agent, the id of the session it belongs under.
 pub fn ids(path: &Path) -> Option<(String, Option<String>)> {
     let (db, sid) = split(path)?;
     let conn = open(&db).ok()?;
@@ -425,11 +345,6 @@ pub fn ids(path: &Path) -> Option<(String, Option<String>)> {
     Some((cyber_id(&conn, &info), parent))
 }
 
-/// The sessions in the database at `db`, each with its stamp (its
-/// `event_sequence` number, its `time_updated` and its count of messages)
-/// and when it last changed (the newest of its `time_updated`,
-/// `time_busy`, `time_idle` and its newest message's `time_created`).
-/// Reads no message content: the counts and times come from the indexes.
 pub fn list(db: &Path) -> Result<Vec<Listed>> {
     let conn = open(db).map_err(|e| sql_error(db, e))?;
     if let Err(what) = check(&conn) {
@@ -467,7 +382,6 @@ pub fn list(db: &Path) -> Result<Vec<Listed>> {
         .map_err(|e| sql_error(db, e))
 }
 
-/// One message, as read.
 struct Message {
     kind: String,
     seq: i64,
@@ -475,10 +389,6 @@ struct Message {
     data: Value,
 }
 
-/// The session's own messages in `seq` order: in a fork, those copied
-/// from the session it was forked from are left out. Assistant messages
-/// have their `session_part` rows put first in their `content`. A
-/// message whose `data` is not JSON is skipped with a warning.
 fn messages(conn: &Connection, info: &Info, path: &Path) -> rusqlite::Result<Vec<Message>> {
     let parts = parts_of(conn, &info.id)?;
     let own_after = fork_start(conn, info)?;
@@ -525,8 +435,6 @@ fn messages(conn: &Connection, info: &Info, path: &Path) -> rusqlite::Result<Vec
     Ok(out)
 }
 
-/// `session_part` rows of a session by message, in `ordinal` order, each
-/// a content item with its `type`.
 fn parts_of(conn: &Connection, sid: &str) -> rusqlite::Result<HashMap<String, Vec<Value>>> {
     let mut out: HashMap<String, Vec<Value>> = HashMap::new();
     let have = columns(conn, "session_part");
@@ -556,14 +464,9 @@ fn parts_of(conn: &Connection, sid: &str) -> rusqlite::Result<HashMap<String, Ve
     Ok(out)
 }
 
-/// Where a fork's own messages start.
 enum ForkStart {
-    /// Not a fork: every message is its own.
     All,
-    /// After this `seq`: the copy ends at the boundary.
     AfterSeq(i64),
-    /// From this time: the boundary is not in the database any more, and
-    /// the copied messages are older than the fork.
     Since(OffsetDateTime),
 }
 
@@ -601,8 +504,6 @@ fn fork_start(conn: &Connection, info: &Info) -> rusqlite::Result<ForkStart> {
 
 fn turns_of(conn: &Connection, info: &Info, path: &Path) -> rusqlite::Result<Vec<RawTurn>> {
     let mut turns = Vec::new();
-    // Since the last `user` message: an assistant step ended in an error,
-    // or was aborted. An `idle` then adds no second ending.
     let (mut run_error, mut run_aborted) = (false, false);
     for m in messages(conn, info, path)? {
         let Some(ts) = m.created else {
@@ -683,18 +584,10 @@ fn turns_of(conn: &Connection, info: &Info, path: &Path) -> rusqlite::Result<Vec
     Ok(turns)
 }
 
-/// Claude Code's words for a run the person stopped, which cyber's ending
-/// classifier reads as "stopped by you".
 pub const INTERRUPTED: &str = "[Request interrupted by user]";
 
-/// How a compaction summary's turn starts; the turn classifier reads it as
-/// an earlier conversation's summary.
 pub const COMPACTION_PREFIX: &str = "[Compaction summary";
 
-/// The turn an assistant message's `error` adds, in the words cyber's
-/// ending classifier reads: an aborted step as the person's stop, a
-/// failed sign-in as `Failed to authenticate`, anything else as an
-/// `API Error`.
 fn ending_of(error: &Value) -> (Role, String) {
     match error.get("type").and_then(Value::as_str) {
         Some("aborted") => (Role::User, INTERRUPTED.to_owned()),
@@ -706,12 +599,10 @@ fn ending_of(error: &Value) -> (Role, String) {
     }
 }
 
-/// `API Error: <status> <type>: <message>`.
 fn api_error(error: &Value) -> String {
     format!("API Error: {}", error_words(error, true))
 }
 
-/// `<status> <type>: <message>`, each part only when it is there.
 fn error_words(error: &Value, with_type: bool) -> String {
     let status = error.get("status").and_then(Value::as_i64);
     let kind = error
@@ -737,10 +628,6 @@ fn error_words(error: &Value, with_type: bool) -> String {
     }
 }
 
-/// The line for one file a person attached ([`attachment_line`]):
-/// `bytes`, else the size its base64 `data` decodes to; the path of a
-/// `uri` source that names a file. `None` for a value that is not an
-/// object.
 fn user_attachment(file: &Value) -> Option<String> {
     let file = file.as_object()?;
     let mime = file.get("mime").and_then(Value::as_str);
@@ -767,9 +654,6 @@ fn user_attachment(file: &Value) -> Option<String> {
     ))
 }
 
-/// The line for a tool result's `file` item: its name, type and path, and
-/// for a `data:` URL the size its payload decodes to (the payload itself is
-/// never kept).
 fn tool_attachment(item: &Value) -> String {
     let uri = item.get("uri").and_then(Value::as_str).unwrap_or("");
     let mime = item.get("mime").and_then(Value::as_str);
@@ -789,8 +673,6 @@ fn tool_attachment(item: &Value) -> String {
     attachment_line(name.as_deref(), mime, size, path.as_deref())
 }
 
-/// `[Image: <name>, <mime>, <size> bytes, <path>]`, or `[File: …]` for a
-/// type that is not `image/*`; a part not known is left out.
 pub fn attachment_line(
     name: Option<&str>,
     mime: Option<&str>,
@@ -815,8 +697,6 @@ pub fn attachment_line(
     }
 }
 
-/// The path a `file:` URL names, percent-decoded, or an absolute path as
-/// given. `None` for any other URI (`data:`, `media:`, a web address).
 fn path_of_uri(uri: &str) -> Option<String> {
     if let Some(rest) = uri.strip_prefix("file://") {
         let rest = rest.strip_prefix("localhost").unwrap_or(rest);
@@ -848,7 +728,6 @@ fn last_part(path: &str) -> Option<String> {
     path.rsplit('/').find(|p| !p.is_empty()).map(str::to_owned)
 }
 
-/// The number of bytes base64 `text` decodes to, from its length alone.
 pub fn base64_len(text: &str) -> u64 {
     let t = text.trim_end_matches(['\n', '\r']);
     let pad = t.bytes().rev().take(2).filter(|b| *b == b'=').count() as u64;
@@ -856,7 +735,6 @@ pub fn base64_len(text: &str) -> u64 {
     (n / 4 * 3 + (n % 4) * 3 / 4).saturating_sub(pad)
 }
 
-/// The size of a `data:` URL's payload (`<mime>[;base64],<payload>`).
 fn data_url_len(rest: &str) -> Option<u64> {
     let (head, payload) = rest.split_once(',')?;
     Some(if head.ends_with(";base64") {
@@ -866,9 +744,6 @@ fn data_url_len(rest: &str) -> Option<u64> {
     })
 }
 
-/// A sub-agent session's token use: the sum of OpenCode's total over its
-/// own assistant messages (`None` when none records tokens), and its tool
-/// calls. `None` when the session is not in the database.
 fn sub_agent_usage(conn: &Connection, sid: &str) -> Option<(Option<u64>, u64)> {
     let exists: Option<i64> = conn
         .query_row("SELECT 1 FROM session_v2 WHERE id = ?1", [sid], |r| {
@@ -914,9 +789,6 @@ fn sub_agent_usage(conn: &Connection, sid: &str) -> Option<(Option<u64>, u64)> {
     Some((counted.then(|| tokens.max(0.0).round() as u64), tools))
 }
 
-/// The turns of one assistant content item. A finished sub-agent call's
-/// result ends with the sub-agent's token use, in the `<usage>` block
-/// Claude Code writes ([`sub_agent_usage`]).
 fn add_item(turns: &mut Vec<RawTurn>, item: &Value, ts: OffsetDateTime, conn: &Connection) {
     match item.get("type").and_then(Value::as_str) {
         Some("text") => {
@@ -953,23 +825,16 @@ fn add_item(turns: &mut Vec<RawTurn>, item: &Value, ts: OffsetDateTime, conn: &C
     }
 }
 
-/// A tool item, as stored.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Call {
-    /// The call's id.
     pub id: String,
-    /// The stored name ([`stored_name`]).
     pub name: String,
-    /// The stored arguments ([`stored_input`]).
     pub input: Value,
-    /// `streaming`, `running`, `completed` or `error`.
     pub status: String,
-    /// The result's text, once the call finished ([`result_text`]).
     pub result: Option<String>,
 }
 
 impl Call {
-    /// The call in a tool item; `None` when it has no name.
     pub fn of(item: &Value) -> Option<Call> {
         let raw = item.get("name").and_then(Value::as_str)?;
         let name = stored_name(raw).to_owned();
@@ -981,7 +846,6 @@ impl Call {
             .to_owned();
         let input = match state.get("input") {
             Some(Value::Object(map)) => stored_input(raw, map.clone()),
-            // A call still streaming has its input as raw text.
             Some(Value::String(s)) => serde_json::from_str::<Value>(s)
                 .ok()
                 .and_then(|v| v.as_object().cloned())
@@ -1024,7 +888,6 @@ impl Call {
         })
     }
 
-    /// The call's turn text: `<name> <input as JSON>`, or the name alone.
     pub fn text(&self) -> String {
         match &self.input {
             Value::Object(map) if !map.is_empty() => format!("{} {}", self.name, self.input),
@@ -1033,8 +896,6 @@ impl Call {
     }
 }
 
-/// The text items of a result's `content`, then a line for each `file`
-/// item ([`tool_attachment`]), joined by newlines.
 fn content_text(content: Option<&Value>) -> String {
     match content {
         Some(Value::String(s)) => s.clone(),
@@ -1054,9 +915,6 @@ fn content_text(content: Option<&Value>) -> String {
     }
 }
 
-/// The name an OpenCode tool is stored under: Claude Code's name for the
-/// core tools that do the same thing, else OpenCode's own. The names
-/// before OpenCode 2 (`bash`, `task`) map as their successors do.
 pub fn stored_name(name: &str) -> &str {
     match name {
         "shell" | "bash" => "Bash",
@@ -1076,8 +934,6 @@ pub fn stored_name(name: &str) -> &str {
     }
 }
 
-/// A call's arguments with Claude Code's names for the core tools' keys
-/// ([`stored_name`]); every other key, and every other tool's, as written.
 pub fn stored_input(name: &str, mut input: Map<String, Value>) -> Value {
     let rename = |input: &mut Map<String, Value>, from: &str, to: &str| {
         if !input.contains_key(to) {
@@ -1112,10 +968,6 @@ pub fn stored_input(name: &str, mut input: Map<String, Value>) -> Value {
     Value::Object(input)
 }
 
-/// A result's text as cyber's readers of failures know it: a `Bash`
-/// result whose last line is `Exit code: N` (a signal name may follow)
-/// starts `Exit code N` on a line of its own instead; a failed call is
-/// wrapped in `<tool_use_error>`. Anything else as written.
 pub fn result_text(stored: &str, text: &str, is_error: bool) -> String {
     let text = match (stored, exit_marker(text)) {
         ("Bash", Some((code, body))) => format!("Exit code {code}\n{body}"),
@@ -1128,7 +980,6 @@ pub fn result_text(stored: &str, text: &str, is_error: bool) -> String {
     }
 }
 
-/// `(N, the text before it)` when the last line is `Exit code: N`.
 fn exit_marker(text: &str) -> Option<(i64, &str)> {
     let trimmed = text.trim_end();
     let (body, last) = match trimmed.rfind('\n') {
@@ -1140,8 +991,6 @@ fn exit_marker(text: &str) -> Option<(i64, &str)> {
     Some((digits.parse().ok()?, body))
 }
 
-/// The model and the effort of the session's newest assistant message:
-/// its `model.id` and `model.variant`, as written (not redacted).
 pub fn model(path: &Path) -> (Option<String>, Option<String>) {
     let Some((db, sid)) = split(path) else {
         return (None, None);
@@ -1171,15 +1020,12 @@ pub fn model(path: &Path) -> (Option<String>, Option<String>) {
     (text("/model/id"), text("/model/variant"))
 }
 
-/// Whether `title` is one OpenCode gives a session before it names it.
 pub fn is_placeholder_title(title: &str) -> bool {
     ["New session - ", "Child session - "]
         .iter()
         .any(|p| title.starts_with(p))
 }
 
-/// The sessions of the OpenCode databases under `roots` changed at or
-/// after `since` (Unix seconds), as [`list`] dates them.
 pub fn sessions_since(roots: &[PathBuf], since: i64) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for db in databases(roots) {
@@ -1196,8 +1042,6 @@ pub fn sessions_since(roots: &[PathBuf], since: i64) -> Vec<PathBuf> {
     out
 }
 
-/// The OpenCode databases under `roots`: in a root, or in an OpenCode
-/// data folder below it.
 pub fn databases(roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for root in roots {
@@ -1215,7 +1059,6 @@ pub fn databases(roots: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
-/// The time of the newest message of the session at a [`session_path`].
 pub fn last_turn_at(path: &Path) -> Option<OffsetDateTime> {
     let (db, sid) = split(path)?;
     let conn = open(&db).ok()?;
@@ -1230,14 +1073,6 @@ pub fn last_turn_at(path: &Path) -> Option<OffsetDateTime> {
     t.and_then(ms)
 }
 
-/// The session's newest `max` user and assistant messages as Claude Code
-/// transcript records, one JSON line each, oldest first: the shape Fleet's
-/// tail reader knows. A person's message is a `user` record of text; an
-/// assistant step an `assistant` record of its text and `tool_use` blocks
-/// (stored names and arguments), with `stop_reason` `end_turn` once it
-/// finished without a call; each finished call's result a `user` record
-/// of one `tool_result`. Nothing is redacted: these lines are read and
-/// dropped, never stored.
 pub fn as_claude_lines(path: &Path, max: usize) -> Vec<String> {
     use serde_json::json;
     let Some((db, sid)) = split(path) else {

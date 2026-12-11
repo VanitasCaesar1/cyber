@@ -1,22 +1,3 @@
-//! Muse Code session logs: `<root>/<YYYY>/<MM>/<DD>/<session id>/session.jsonl`
-//! under `${XDG_DATA_HOME:-~/.local/share}/muse/sessions` ([`default_root`]).
-//!
-//! Muse is closed source; this follows what Muse 1.4.18 wrote in real
-//! sessions (see `docs/designs/muse-adapter.md`). Each line is a record
-//! envelope, `{schema_version, stream: {kind, id}, recorded_at, payload_type,
-//! payload_schema_version, payload}`, with `recorded_at` in microseconds
-//! since the Unix epoch; or a retained frame, `{retained_frame, children:
-//! [{record_json: "<an envelope as a JSON string>"}]}`, read as its children
-//! in order. An envelope or frame whose version is not 1 is skipped.
-//!
-//! The first envelope's `stream.id` names the session, `muse-<id>`, and its
-//! `recorded_at` is the start. `runtime.session` run events make turns:
-//! `started` (`prompt`) a user turn, `assistant_message_committed` (`text`)
-//! an assistant turn, `assistant_tool_calls_committed` one tool turn per
-//! call (`<name> <args>`), `tool_result_batch_committed` one tool turn per
-//! result, named by the call with the same `call_id`. Everything else is
-//! skipped. Sub-agent logs (`subagent/<id>/session.jsonl`) are not read.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -29,17 +10,12 @@ use super::{
 use crate::config::Config;
 use crate::error::Result;
 
-/// Muse's sessions folder when `XDG_DATA_HOME` is not set.
 pub const DEFAULT_ROOT: &str = "~/.local/share/muse/sessions";
 
-/// The only envelope, payload and frame version read.
 const VERSION: u64 = 1;
 
-/// How many lines [`workspace_root`] reads before it gives up: the
-/// metadata record comes second in every log seen.
 const HEAD_LINES: usize = 64;
 
-/// The Muse adapter.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Muse;
 
@@ -98,8 +74,6 @@ impl Adapter for Muse {
     }
 }
 
-/// Muse's sessions folder: `$XDG_DATA_HOME/muse/sessions` when
-/// `XDG_DATA_HOME` is an absolute path, else [`DEFAULT_ROOT`].
 pub fn default_root() -> String {
     match std::env::var_os("XDG_DATA_HOME").map(PathBuf::from) {
         Some(dir) if dir.is_absolute() => dir
@@ -111,8 +85,6 @@ pub fn default_root() -> String {
     }
 }
 
-/// Whether `path` is a top-level Muse log,
-/// `…/<YYYY>/<MM>/<DD>/<session id>/session.jsonl`.
 pub fn is_log(path: &Path) -> bool {
     if path.file_name().is_none_or(|n| n != "session.jsonl") {
         return false;
@@ -132,9 +104,6 @@ pub fn is_log(path: &Path) -> bool {
         && digits(year, 4)
 }
 
-/// Whether `path` is a Muse log, read or not: a top-level log
-/// ([`is_log`]) or a sub-agent's, `<session>/subagent/<id>/session.jsonl`.
-/// No other adapter claims one.
 pub fn is_muse_file(path: &Path) -> bool {
     if is_log(path) {
         return true;
@@ -149,9 +118,6 @@ pub fn is_muse_file(path: &Path) -> bool {
             .is_some_and(|session| is_log(&session.join("session.jsonl")))
 }
 
-/// The session's working directory, the `workspace_root` of its
-/// `runtime.session.metadata` record, from the first lines of the log at
-/// `path`. `None` when the file cannot be read or does not say.
 pub fn workspace_root(path: &Path) -> Option<PathBuf> {
     use std::io::{BufRead, BufReader};
     let file = std::fs::File::open(path).ok()?;
@@ -175,8 +141,6 @@ pub fn workspace_root(path: &Path) -> Option<PathBuf> {
     None
 }
 
-/// The envelopes on one line: the line itself, or a frame's children in
-/// order. A frame in another version is noted in `skipped` and gives none.
 fn envelopes(line: Value, skipped: &mut Vec<String>) -> Vec<Value> {
     if line.get("retained_frame").is_none() {
         return vec![line];
@@ -197,12 +161,7 @@ fn envelopes(line: Value, skipped: &mut Vec<String>) -> Vec<Value> {
         .collect()
 }
 
-/// Whether an envelope's `schema_version` and (when present)
-/// `payload_schema_version` are [`VERSION`]; otherwise notes it in
-/// `skipped`, unless the line has no `schema_version` at all.
 fn version_ok(envelope: &Value, skipped: &mut Vec<String>) -> bool {
-    // A line with no version at all, such as a fixture's synthetic marker,
-    // is not an envelope.
     let Some(schema) = envelope.get("schema_version") else {
         return false;
     };
@@ -225,13 +184,11 @@ fn version_label(v: Option<u64>) -> String {
     v.map_or_else(|| "none".to_owned(), |v| v.to_string())
 }
 
-/// `recorded_at`, microseconds since the epoch, as UTC.
 fn recorded_at(envelope: &Value) -> Option<OffsetDateTime> {
     let micros = envelope.get("recorded_at")?.as_i64()?;
     OffsetDateTime::from_unix_timestamp_nanos(i128::from(micros) * 1000).ok()
 }
 
-/// The session the envelope's stream names.
 fn stream_id(envelope: &Value) -> Option<String> {
     let stream = envelope.get("stream")?;
     if stream.get("kind").and_then(Value::as_str) != Some("session") {
@@ -244,8 +201,6 @@ fn stream_id(envelope: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Adds the turns one envelope makes, if any. `call_names` maps each tool
-/// call's `call_id` seen so far to its tool's name.
 fn add_record(
     turns: &mut Vec<RawTurn>,
     call_names: &mut HashMap<String, String>,

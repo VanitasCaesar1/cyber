@@ -1,18 +1,3 @@
-//! Dreaming steps 4 and 5: the proposals in a model's reply, and the checks
-//! each passes before review.
-//!
-//! A proposal is checked against the notes that went into its prompt: its
-//! note path per Invariant 3 and one of those notes; a non-empty `new`; an
-//! empty `old` for an `append`; at least one evidence pair, each in the
-//! index; for a `replace`, a `new` that quotes a cited turn (a passage of at least [`QUOTE_MIN_CHARS`] characters copied from it, or
-//! its whole text when shorter, compared with whitespace runs as one space),
-//! an `old` that occurs exactly once and the size cap; for a note the
-//! prompt showed as an excerpt, an `old` inside the excerpt and an `append`
-//! only when the excerpt reaches the note's end. cyber then
-//! computes `before_hash` from the prompt-time bytes and `after_hash` with
-//! `notes::change`, the change `apply` makes, in memory. A valid proposal is written once, to
-//! `proposals/<id>.json`, and never changed.
-
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -29,9 +14,6 @@ use crate::notes;
 use crate::records::{encode, Evidence, Proposal, ProposalKind};
 use crate::util::{hex, sha256, write_new};
 
-/// A proposal as the model wrote it: `{note, kind, old, new, evidence:
-/// [{session, ordinal}], reason}`. A missing `old` or `reason` reads as
-/// empty.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Draft {
     pub note: String,
@@ -44,17 +26,12 @@ pub struct Draft {
     pub reason: String,
 }
 
-/// The outcome of checking a draft.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Checked {
-    /// The proposal, with its id and both hashes.
     Valid(Proposal),
-    /// Why the draft failed; it is reported, not reviewed.
     Invalid(String),
 }
 
-/// The first JSON array in `reply`: the elements of the array that parses
-/// from the earliest `[` where one does. `None` when there is none.
 pub fn first_array(reply: &str) -> Option<Vec<Value>> {
     reply.match_indices('[').find_map(|(at, _)| {
         let mut values = serde_json::Deserializer::from_str(&reply[at..]).into_iter::<Value>();
@@ -65,14 +42,11 @@ pub fn first_array(reply: &str) -> Option<Vec<Value>> {
     })
 }
 
-/// The most an `append` from a pass outside `core` may add, in bytes.
 pub const OUTSIDE_APPEND_CAP: usize = 2048;
 
-/// Why a change to the guard note is refused.
 pub const GUARD_NOTE: &str =
     "the guard note holds the team's guard rules; only people change it, never dreaming";
 
-/// Whether `path` (relative to the workspace) is the guard note.
 pub fn is_guard_note(ws: &Workspace, path: &Path) -> bool {
     crate::notes::normalise(path)
         == crate::notes::normalise(
@@ -82,12 +56,6 @@ pub fn is_guard_note(ws: &Workspace, path: &Path) -> bool {
         )
 }
 
-/// Checks `draft` from pass `pass` against `notes`, the notes that went
-/// into its prompt. `outside` is `None` for a `core` pass; for a pass
-/// outside `core` it holds the ids of the prompt's sessions, and after the
-/// checks above an `append` over [`OUTSIDE_APPEND_CAP`] bytes and evidence
-/// from any other session are invalid too. Errors are those of reading the
-/// index.
 pub fn check(
     ws: &Workspace,
     index: &Index,
@@ -210,13 +178,8 @@ pub fn check(
     }))
 }
 
-/// The fewest characters a `replace`'s `new` must copy in a row from a
-/// cited turn whose text is longer.
 pub const QUOTE_MIN_CHARS: usize = 32;
 
-/// `text` as quotes compare it: the two-character escapes `\n`, `\r` and
-/// `\t` as whitespace and `\"` as `"` (a tool call's input is indexed as
-/// JSON), each run of whitespace as one space, trimmed.
 pub fn squash(text: &str) -> Vec<char> {
     let mut out: Vec<char> = Vec::with_capacity(text.len());
     let mut chars = text.chars().peekable();
@@ -246,8 +209,6 @@ pub fn squash(text: &str) -> Vec<char> {
     out
 }
 
-/// Whether `new` holds [`QUOTE_MIN_CHARS`] characters in a row of `turn`,
-/// or all of `turn` when it is shorter; both squashed.
 pub fn quotes(new: &[char], turn: &[char]) -> bool {
     if turn.is_empty() {
         return false;
@@ -258,7 +219,6 @@ pub fn quotes(new: &[char], turn: &[char]) -> bool {
     has_common_run(new, turn, QUOTE_MIN_CHARS)
 }
 
-/// The longest run of characters `new` shares with `turn`, both squashed.
 pub fn longest_quote(new: &[char], turn: &[char]) -> usize {
     let (mut low, mut high) = (0, new.len().min(turn.len()));
     while low < high {
@@ -295,12 +255,10 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
-/// `<workspace>/.cyber/proposals/<id>.json`.
 pub fn path(ws: &Workspace, id: Ulid) -> PathBuf {
     ws.cyber_dir().join("proposals").join(format!("{id}.json"))
 }
 
-/// Writes `proposals/<id>.json` once: an existing file is never replaced.
 pub fn write(ws: &Workspace, proposal: &Proposal) -> Result<()> {
     let file = path(ws, proposal.id);
     if let Some(dir) = file.parent() {
@@ -375,8 +333,6 @@ mod tests {
         assert_eq!(proposal.reason, "because");
     }
 
-    /// A replace of a dated sentence citing turn 0 of session `s3`,
-    /// whose text is `turn`.
     fn citing(s: &Setup, turn: &str, new: &str) -> Checked {
         s.add_session_turns(
             "s3",
@@ -405,8 +361,6 @@ mod tests {
     #[test]
     fn a_quote_is_a_long_enough_run_of_a_cited_turn_with_whitespace_squashed() {
         let s = Setup::new();
-        // A long turn: 32 characters in a row are enough, across a line
-        // break and indentation.
         let turn = "The deploy ran on 7 November at 03:30 and the queue\n\n    drained by 04:10, per the runbook. Nothing else changed.";
         let valid = citing(&s, turn, "drained by 04:10, per the runbook");
         assert!(matches!(valid, Checked::Valid(_)), "{valid:?}");
@@ -415,14 +369,11 @@ mod tests {
         let wrapped = turn.replace("\n\n    ", "\n");
         let valid = citing(&s, &wrapped, "queue drained by 04:10, per the runbook");
         assert!(matches!(valid, Checked::Valid(_)), "{valid:?}");
-        // A tool call's input is indexed as JSON: `\n` and `\"` read as a
-        // line break and a quote.
         drop(s);
         let s = Setup::new();
         let json = r#"Bash {"command":"echo \"queue drained\nby 04:10, per the runbook\""}"#;
         let valid = citing(&s, json, "\"queue drained by 04:10, per the");
         assert!(matches!(valid, Checked::Valid(_)), "{valid:?}");
-        // Too short a run of a long turn.
         drop(s);
         let s = Setup::new();
         match citing(&s, turn, "ran on 7 November at 03:30") {
@@ -562,7 +513,6 @@ mod tests {
             Checked::Invalid("evidence s2 is not a session of this prompt".into())
         );
         assert!(matches!(run(&foreign, None), Checked::Valid(_)));
-        // The new checks run after the old ones.
         let mut both = append(&over);
         both.old = "x".into();
         assert_eq!(

@@ -1,5 +1,3 @@
-//! The chip counts, on synthetic logs and transcripts only.
-
 use std::fs;
 use std::path::PathBuf;
 
@@ -28,7 +26,6 @@ fn home() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
 }
 
-/// A hook-log line of `event` for `session`.
 fn log(
     home: &Path,
     session: &str,
@@ -46,7 +43,6 @@ fn log(
     hook_log::append(home, &run, true);
 }
 
-/// A transcript: calls with results, one minute apart from `from`.
 struct Transcript {
     turns: Vec<Turn>,
     from: OffsetDateTime,
@@ -119,7 +115,6 @@ fn count(home: &Path) -> Stats {
 #[test]
 fn a_session_has_the_first_chip_it_received_by_any_way() {
     let h = home();
-    // Named at the first prompt, then restored: one session, `craft`.
     log(
         h.path(),
         "named",
@@ -136,7 +131,6 @@ fn a_session_has_the_first_chip_it_received_by_any_way() {
         Some(("craft", "restored")),
         Some("compact"),
     );
-    // A default.
     log(
         h.path(),
         "dflt",
@@ -145,12 +139,10 @@ fn a_session_has_the_first_chip_it_received_by_any_way() {
         Some(("ops", "default")),
         None,
     );
-    // Asked only: the index, no log line.
     Transcript::new(at(3, 12))
         .user("do the thing")
         .mcp("mcp__cyber__cyber_chip", "craft", CRAFT)
         .store(h.path(), "asked");
-    // The agent asked first, then a prompt named another: the ask was first.
     Transcript::new(at(4, 8))
         .user("go")
         .mcp("cyber_chip", "ops", OPS)
@@ -185,7 +177,6 @@ fn an_ask_is_found_through_an_absolute_path_after_cd_and_the_codex_name() {
             CRAFT,
         )
         .store(h.path(), "shell");
-    // Codex names an MCP tool `mcp__<server>__<tool>` in a function call.
     let mut codex = Transcript::new(at(2, 10)).user("go");
     codex.push(
         Role::Tool,
@@ -212,14 +203,10 @@ fn a_miss_a_lookalike_and_a_call_without_a_result_are_not_asks() {
     let h = home();
     Transcript::new(at(2, 9))
         .user("go")
-        // printed a miss
         .bash("cyber chip show crafts", MISS)
-        // not the command
         .bash("echo cyber chip show craft", "cyber chip show craft\n")
         .bash("cyber chip list", "craft\tUI work\nops\n")
-        // an MCP call that missed
         .mcp("mcp__cyber__cyber_chip", "crafts", MISS)
-        // some other tool that ends in a similar name
         .mcp("mcp__x__not_cyber_chip", "craft", CRAFT)
         .store(h.path(), "misses");
     let mut orphan = Transcript::new(at(2, 20)).user("go");
@@ -239,9 +226,9 @@ fn a_re_ask_after_compaction_counts_once_per_session() {
     let h = home();
     Transcript::new(at(2, 9))
         .user("go")
-        .mcp("mcp__cyber__cyber_chip", "craft", CRAFT) // 09:01
+        .mcp("mcp__cyber__cyber_chip", "craft", CRAFT)
         .user("more")
-        .mcp("mcp__cyber__cyber_chip", "craft", CRAFT) // 09:04, after the compact below
+        .mcp("mcp__cyber__cyber_chip", "craft", CRAFT)
         .mcp("mcp__cyber__cyber_chip", "craft", CRAFT)
         .store(h.path(), "re");
     log(
@@ -252,7 +239,6 @@ fn a_re_ask_after_compaction_counts_once_per_session() {
         None,
         Some("compact"),
     );
-    // Asked twice with no compaction between: not a re-ask.
     Transcript::new(at(3, 9))
         .user("go")
         .mcp("mcp__cyber__cyber_chip", "ops", OPS)
@@ -266,7 +252,6 @@ fn a_re_ask_after_compaction_counts_once_per_session() {
         None,
         Some("compact"),
     );
-    // A resume after the chip, asking a different chip: not the same chip.
     Transcript::new(at(4, 9))
         .user("go")
         .mcp("mcp__cyber__cyber_chip", "ops", OPS)
@@ -333,7 +318,6 @@ fn misses_count_per_log_line_and_refusals_per_session_too() {
     let mut none = HookRun::new(at(2, 9), "claude-code", "d", Event::Prompt);
     none.chip_via = Some(ChipVia::NoSuchChip);
     hook_log::append(h.path(), &none, true);
-    // Outside the window.
     log(
         h.path(),
         "z",
@@ -350,7 +334,6 @@ fn misses_count_per_log_line_and_refusals_per_session_too() {
         Some(("craft", "refused")),
         None,
     );
-    // Not a chip event.
     let mut other = HookRun::new(at(2, 9), "claude-code", "e", Event::SessionEnd);
     other.chip = Some("craft".into());
     other.chip_via = Some(ChipVia::Named);
@@ -474,7 +457,6 @@ fn a_session_chip_comes_from_the_log_then_the_ask_then_the_state() {
             via: How::Asked
         })
     );
-    // Asked first (08:01), then named (09:00): the first one.
     log(
         h.path(),
         "ask",
@@ -488,7 +470,6 @@ fn a_session_chip_comes_from_the_log_then_the_ask_then_the_state() {
         How::Asked
     );
 
-    // Only the chip state, kept longer than the log: named.
     let state = crate::chips::State {
         chip: Some("craft".into()),
         at: at(2, 9),
@@ -508,7 +489,6 @@ fn a_session_chip_comes_from_the_log_then_the_ask_then_the_state() {
         })
     );
 
-    // A state the default wrote says `default`; a settled state names none.
     let state = crate::chips::State {
         chip: Some("ops".into()),
         at: at(2, 9),
@@ -539,7 +519,6 @@ fn a_session_chip_comes_from_the_log_then_the_ask_then_the_state() {
         .save(h.path(), "settled", &crate::hook_log::IdSource::Input)
         .unwrap();
     assert_eq!(session_chip(h.path(), "settled", &turns_of(plain())), None);
-    // A state the holdout wrote, with no chip received: the withheld name.
     let held = crate::chips::State {
         chip: None,
         at: at(2, 9),
@@ -558,7 +537,6 @@ fn a_session_chip_comes_from_the_log_then_the_ask_then_the_state() {
         })
     );
 
-    // The holdout withheld it: the withheld name, not a received chip.
     log(
         h.path(),
         "held",
@@ -576,7 +554,6 @@ fn a_session_chip_comes_from_the_log_then_the_ask_then_the_state() {
     );
 }
 
-/// SQLite's own scratch beside a WAL database, which any reader may make.
 fn scratch(p: &Path) -> bool {
     let name = p.to_string_lossy();
     name.ends_with("-shm") || name.ends_with("-wal")

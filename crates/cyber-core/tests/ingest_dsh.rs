@@ -1,9 +1,3 @@
-//! Ingests the synthetic dsh logs in `fixtures/dsh` and reads them back:
-//! the newest generation of each session, sub-agents under their session,
-//! a fork without its inherited history, the unread format version as a
-//! parse failure, no leak from `fixtures/redaction/leaks.txt` in the
-//! index or a derived record, and a second ingest that skips every file.
-
 use std::fs;
 use std::path::Path;
 
@@ -24,7 +18,6 @@ const S4: &str = "dsh-44444444-4444-4444-8444-444444444444";
 const S6: &str =
     "dsh-11111111-1111-4111-8111-111111111111-agent-66666666-6666-4666-8666-666666666666";
 
-/// The redaction kinds, in the order they are applied.
 const KINDS: [&str; 10] = [
     "pem", "aws", "github", "provider", "jwt", "auth", "kv", "email", "aadhaar", "phone",
 ];
@@ -34,8 +27,6 @@ fn leaks() -> Vec<String> {
     text.lines().map(str::to_owned).collect()
 }
 
-/// Copies `fixtures/dsh` to `to`, moving the plain logs' working directory
-/// (`/home/synthetic/shop`) to `cwd`; the compressed fork keeps its own.
 fn copy(from: &Path, to: &Path, cwd: &str) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {
@@ -101,8 +92,6 @@ fn ingest_reads_dsh_logs_into_sessions_and_sub_agents_without_leaks() {
     let workspace = tempfile::tempdir().unwrap();
     let (config, ws) = setup(home.path(), workspace.path());
 
-    // Five sessions; the v9 log is a parse failure, counted as skipped.
-    // The fork ran elsewhere, so it has no derived record here.
     let first = ingest(&config, Some(&ws), false).unwrap();
     assert_eq!(
         first,
@@ -116,8 +105,6 @@ fn ingest_reads_dsh_logs_into_sessions_and_sub_agents_without_leaks() {
 
     let index = Index::open(&config.home, false).unwrap();
 
-    // Redaction rows: one per replaced match, with its role, and no part of
-    // any value.
     let mut rows = Vec::new();
     for id in index.turn_counts().unwrap().into_keys() {
         rows.extend(index.redactions(&id).unwrap());
@@ -145,18 +132,14 @@ fn ingest_reads_dsh_logs_into_sessions_and_sub_agents_without_leaks() {
     assert_eq!(ids, [S1, S2, S3, S6, S4]);
     assert!(rows.iter().all(|(_, tool)| tool == "dsh"));
 
-    // The newest generation only: the v3 log beside session 1 is not read.
     let s1 = index.turns_for_session(S1).unwrap();
     assert!(!s1.iter().any(|t| t.text.contains("OLD GENERATION")));
     assert_eq!(s1.first().map(|t| t.role.as_str()), Some("user"));
-    // A fork holds its own turns, not the history it inherited.
     let fork = index.turns_for_session(S3).unwrap();
     assert_eq!(fork.len(), 2);
     assert!(!fork.iter().any(|t| t.text.contains("INHERITED")));
-    // Sub-agents, a sub-agent's sub-agent included, are under session 1.
     assert_eq!(index.sub_agents(S1).unwrap(), [S2, S3, S6]);
 
-    // The unread format is a parse failure that names its version.
     let failed = index.failed_files().unwrap();
     assert_eq!(failed.len(), 1);
     assert!(failed[0].transcript_path.ends_with("session.v9.jsonl"));
@@ -168,7 +151,6 @@ fn ingest_reads_dsh_logs_into_sessions_and_sub_agents_without_leaks() {
         failed[0].error
     );
 
-    // Recall finds the session by its words; a leaked value is not there.
     let hits = index.recall("checkout total", 20, false).unwrap();
     assert!(hits.iter().any(|h| h.session == S1), "{hits:?}");
     let texts: Vec<String> = db
@@ -192,11 +174,9 @@ fn ingest_reads_dsh_logs_into_sessions_and_sub_agents_without_leaks() {
             "no [redacted:{kind}]"
         );
     }
-    // The failed check reads as a failure the way cyber's readers know it.
     assert!(all.contains("Exit code 1\nFAIL tests/checkout.test.ts"));
     assert!(all.contains("<tool_use_error>Error: Cannot write /etc/hosts"));
 
-    // Origins: the working directory, the parent and the title.
     let sources = index.sources().unwrap();
     let origin = |id: &str| {
         let (tool, path) = &sources[id];
@@ -211,7 +191,6 @@ fn ingest_reads_dsh_logs_into_sessions_and_sub_agents_without_leaks() {
     assert_eq!(o2.description.as_deref(), Some("Check the cart totals"));
     assert_eq!(origin(S6).parent.as_deref(), Some(S1));
 
-    // A derived record's handoff is the last reply, redacted.
     let path = ws.cyber_dir().join("sessions").join(format!("{S1}.json"));
     let record = Session::load(&path).unwrap();
     assert!(record.derived && record.handoff_derived);
@@ -222,7 +201,6 @@ fn ingest_reads_dsh_logs_into_sessions_and_sub_agents_without_leaks() {
         assert!(!handoff.contains(&leak), "handoff holds {leak:?}");
     }
 
-    // Nothing changed: a second ingest skips every file.
     let second = ingest(&config, Some(&ws), false).unwrap();
     assert_eq!(
         second,

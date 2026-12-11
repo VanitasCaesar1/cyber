@@ -1,6 +1,3 @@
-//! Pack validation: the errors that refuse a pack and the warnings that
-//! go to its reviewer.
-
 use std::collections::BTreeSet;
 use std::path::{Component, Path};
 use std::sync::LazyLock;
@@ -16,21 +13,16 @@ use crate::error::Error;
 use crate::records::{Pass, PASS_KEYS};
 use crate::redact::redact;
 
-/// What validation found.
 #[derive(Debug, Clone, Default)]
 pub struct Validation {
-    /// The manifest, when `pack.toml` parsed.
     pub manifest: Option<Manifest>,
-    /// Each pass that loaded, by name.
     pub passes: Vec<(String, Pass)>,
-    /// Each fixture test that parsed, by case name.
     pub cases: Vec<(String, Case)>,
     pub errors: Vec<String>,
     pub warnings: Vec<String>,
 }
 
 impl Validation {
-    /// Whether there is no error.
     pub fn is_ok(&self) -> bool {
         self.errors.is_empty()
     }
@@ -55,7 +47,6 @@ static REDACTED: LazyLock<Regex> =
 
 const SECTIONS: [&str; 4] = ["## Role", "## What you receive", "## Rules", "## Reply"];
 
-/// The `<kind>` of the first redaction in `text`, when redaction changes it.
 fn redaction_kind(text: &str) -> Option<String> {
     let redacted = redact(text);
     if redacted.as_str() == text {
@@ -69,8 +60,6 @@ fn redaction_kind(text: &str) -> Option<String> {
     Some(kind.to_owned())
 }
 
-/// `path` as a `/`-separated string when it is a relative path of normal
-/// components.
 fn inside(path: &Path) -> Option<String> {
     let mut parts = Vec::new();
     for component in path.components() {
@@ -86,8 +75,6 @@ fn text_of<'a>(files: &'a PackFiles, path: &str) -> Option<&'a str> {
     files.get(path).and_then(|b| std::str::from_utf8(b).ok())
 }
 
-/// Which notes a pass works on, in words: `works on every touched note`,
-/// `works on notes of type decision` and so on.
 pub fn filter_words(pass: &Pass) -> String {
     match (&pass.note_types, &pass.note_paths) {
         (None, None) => "works on every touched note".to_owned(),
@@ -101,9 +88,6 @@ pub fn filter_words(pass: &Pass) -> String {
     }
 }
 
-/// The line that describes a pass in the install summary and in the pack
-/// review's message: what it reads, how it gets work and which notes it
-/// works on.
 pub fn pass_line(name: &str, pass: &Pass) -> String {
     let reads: Vec<&str> = pass.reads.iter().map(|input| input.as_str()).collect();
     let calls = if pass.per_note {
@@ -118,7 +102,6 @@ pub fn pass_line(name: &str, pass: &Pass) -> String {
     )
 }
 
-/// The files a theme pack may hold.
 const THEME_FILES: [&str; 6] = [
     "pack.toml",
     "README.md",
@@ -128,9 +111,6 @@ const THEME_FILES: [&str; 6] = [
     "theme.json",
 ];
 
-/// The layout errors: the table of pass packs, or the five files of a theme
-/// pack (`theme.css` and `theme.json` are unexpected in a pass pack, and
-/// everything else is in a theme pack).
 fn layout_errors(files: &PackFiles, theme: bool) -> Vec<String> {
     let mut errors = check_layout(files);
     if theme {
@@ -150,9 +130,6 @@ fn layout_errors(files: &PackFiles, theme: bool) -> Vec<String> {
     errors
 }
 
-/// The install summary's lines for a theme pack's files, and none for a
-/// pass pack: `theme web: theme.css, contract <n>, <bytes> bytes` and
-/// `theme desktop: theme.json, format <n>, <bytes> bytes`.
 pub fn theme_lines(files: &PackFiles, manifest: &Manifest) -> Vec<String> {
     let mut lines = Vec::new();
     if manifest.kind != Kind::Theme {
@@ -173,8 +150,6 @@ pub fn theme_lines(files: &PackFiles, manifest: &Manifest) -> Vec<String> {
     lines
 }
 
-/// The theme rules: the files and versions agree with the manifest, and
-/// each file passes the check that guards its format.
 fn check_theme(files: &PackFiles, v: &mut Validation) {
     let css = files.get("theme.css");
     let json = files.get("theme.json");
@@ -238,7 +213,6 @@ fn check_theme(files: &PackFiles, v: &mut Validation) {
             match crate::theme::check_desktop_theme(text) {
                 Err(e) => v.errors.push(e),
                 Ok(file) => {
-                    // The format takes free text in names; no value is a URL.
                     for (place, value) in file.decoded_strings() {
                         if value.contains("://") {
                             v.errors.push(format!("{place}: a URL is not allowed"));
@@ -250,7 +224,6 @@ fn check_theme(files: &PackFiles, v: &mut Validation) {
     }
 }
 
-/// Validates a pack read into memory.
 pub fn validate(files: &PackFiles) -> Validation {
     let mut v = Validation::default();
     let theme = files
@@ -258,7 +231,6 @@ pub fn validate(files: &PackFiles) -> Validation {
         .and_then(|bytes| std::str::from_utf8(bytes).ok())
         .is_some_and(|text| manifest::peek_kind(text) == Kind::Theme);
 
-    // Path, layout, size and text rules.
     for path in files.paths() {
         if let Err(e) = check_path(path) {
             v.errors.push(e);
@@ -272,11 +244,10 @@ pub fn validate(files: &PackFiles) -> Validation {
         }
     }
 
-    // The manifest, the README and the passes.
     match files.get("pack.toml") {
         None => v.errors.push("pack.toml: missing".to_owned()),
         Some(bytes) => match std::str::from_utf8(bytes) {
-            Err(_) => {} // reported as not UTF-8 above
+            Err(_) => {}
             Ok(text) => match manifest::parse(text) {
                 Ok(m) => v.manifest = Some(m),
                 Err(e) => v.errors.push(format!("pack.toml: {e}")),
@@ -305,7 +276,6 @@ pub fn validate(files: &PackFiles) -> Validation {
         check_pass(files, path, &mut v);
     }
 
-    // The fixture tests.
     let all_pass_names: BTreeSet<String> = pass_paths
         .iter()
         .filter_map(|p| p.strip_prefix("passes/")?.strip_suffix(".toml"))
@@ -358,7 +328,6 @@ pub fn validate(files: &PackFiles) -> Validation {
     v.errors.extend(errors);
     v.cases = cases;
 
-    // Redaction: an error under tests/, a warning elsewhere.
     for path in files.paths() {
         let Some(text) = text_of(files, path) else {
             continue;
@@ -375,8 +344,6 @@ pub fn validate(files: &PackFiles) -> Validation {
     v
 }
 
-/// A note a case names, in a session or in `[[expect.note]]`: under
-/// `notes/`, without `..`, and present in `tests/<case>/notes/`.
 fn check_case_note(
     files: &PackFiles,
     case: &str,
@@ -398,7 +365,7 @@ fn check_pass(files: &PackFiles, path: &str, v: &mut Validation) {
         .expect("a pass path");
     let fail = |why: &str| format!("{path}: {why}");
     let Some(text) = text_of(files, path) else {
-        return; // reported as not UTF-8
+        return;
     };
     if !is_slug(name) {
         v.errors.push(fail(&format!(
@@ -460,8 +427,6 @@ fn check_pass(files: &PackFiles, path: &str, v: &mut Validation) {
 }
 
 fn warn(files: &PackFiles, v: &mut Validation) {
-    // A pass that failed to parse still names its files, when its TOML
-    // reads as a table; when it does not, no file can be called unreferenced.
     let mut named: Vec<(&str, String)> = Vec::new();
     let mut unknown = false;
     for (path, bytes) in files.iter() {
@@ -738,7 +703,6 @@ mod tests {
         ));
         assert!(e.contains("unknown placeholder {{odd}}"), "{e}");
 
-        // Names: the pattern and the two reserved ones.
         let mut renamed = without(&base, "passes/glossary-terms.toml");
         renamed.insert("passes/verify.toml".into(), PASS.as_bytes().to_vec());
         assert_eq!(
@@ -908,7 +872,6 @@ mod tests {
         let e = errors(&pass(&PASS.replace("per_note = true\n", "")));
         assert_eq!(e.len(), 1, "{e:?}");
         assert!(e[0].contains("missing field `per_note`"), "{e:?}");
-        // A pass that does not parse leaves its files unreferenced-free.
         assert!(warnings(&pass(&PASS.replace("per_note = true\n", ""))).is_empty());
     }
 
@@ -1012,8 +975,6 @@ mod tests {
         );
     }
 
-    // ---- theme packs ----
-
     const THEME_MANIFEST: &str = "protocol = \"CYBER_V1\"\nname = \"calm\"\nkind = \"theme\"\n\
         version = \"1.0.0\"\ndescription = \"A calm theme.\"\nauthors = [\"Ada\"]\n\
         license = \"MIT\"\ntheme_contract = 1\ndesktop_theme_format = 1\n";
@@ -1041,7 +1002,6 @@ mod tests {
         assert!(v.warnings.is_empty(), "{:?}", v.warnings);
         assert_eq!(v.manifest.as_ref().unwrap().kind, Kind::Theme);
         assert!(v.passes.is_empty() && v.cases.is_empty());
-        // Either file alone is a theme, with its version alone.
         let web_only = without(&theme_pack(), "theme.json");
         let web_only = with(
             &web_only,
@@ -1065,12 +1025,10 @@ mod tests {
     #[test]
     fn theme_layout_and_the_pass_pack_refusal() {
         let base = theme_pack();
-        // A pass pack with theme files has them refused as unexpected.
         let pass_with_css = with(&minimal(), "theme.css", THEME_CSS);
         assert_eq!(errors(&pass_with_css), ["unexpected file theme.css"]);
         let pass_with_json = with(&minimal(), "theme.json", THEME_JSON);
         assert_eq!(errors(&pass_with_json), ["unexpected file theme.json"]);
-        // A pass pack's manifest cannot carry the theme keys.
         let keyed = with(
             &minimal(),
             "pack.toml",
@@ -1080,7 +1038,6 @@ mod tests {
             errors(&keyed),
             ["pack.toml: theme_contract: only a theme pack has it"]
         );
-        // A theme pack holds nothing else: no pass, prompt, persona, template or test.
         for path in [
             "passes/a.toml",
             "prompts/a.md",
@@ -1095,10 +1052,8 @@ mod tests {
                 "{path}"
             );
         }
-        // Nothing but the theme files and a licence: LICENSE.md is fine too.
         let md = with(&without(&base, "LICENSE"), "LICENSE.md", "MIT\n");
         assert!(errors(&md).is_empty());
-        // The pass-pack rules do not apply: no `passes/: no pass`.
         assert!(!errors(&base).iter().any(|e| e.contains("no pass")));
     }
 
@@ -1176,7 +1131,6 @@ mod tests {
         let low = css_error(":root {\n  --hp-text: #888888;\n}\n");
         assert!(low.starts_with("theme.css:2: "), "{low}");
         assert!(low.contains("4.5"), "{low}");
-        // Comments hide nothing, and a theme pack's text is still text.
         assert_eq!(
             errors(&with(&base, "theme.css", "/* \u{202E} */\n"))
                 .into_iter()
@@ -1184,7 +1138,6 @@ mod tests {
                 .count(),
             1
         );
-        // Nothing runs a theme.css check when the version is not 1.
         let skipped = with(
             &with(&base, "theme.css", "a {}\n"),
             "pack.toml",

@@ -1,27 +1,3 @@
-//! `cyber eval relevant`: how well the relevant notes match what agents
-//! went on to use, measured on the user's own sessions. Read-only; nothing it reads leaves the machine.
-//!
-//! For each session that started in the last `days` (top-level, person
-//! started; sub-agents too with `subagents`), the ground truth is the set
-//! of notes the session opened, discussed or edited (the rollup's notes),
-//! less the notes the relevant part never picks (entry,
-//! required, session log) and notes that no longer exist. A session with
-//! no such note is left out. Its task is its first request: the declared
-//! record's `task`, else its first user turn's request text from the
-//! index. Its repository is the one its working directory lies in.
-//!
-//! Each case is ranked by the current ranking and by the earlier
-//! ranking ([`rank::rank_v1`]) and scored at five: recall (the share
-//! of a session's notes listed, averaged over sessions), precision (listed
-//! notes that were used, over all listed), MRR (one over the rank of the
-//! first used note) and hit rate (sessions with at least one used note
-//! listed). The most recent `holdout` share of sessions is reported apart,
-//! so that tuning on the rest can be checked on sessions it did not see.
-//!
-//! The ground truth is a proxy: an agent may open a note for a reason
-//! unrelated to its first request, and the block it was given (the old
-//! ranking's picks among it) may have steered what it opened.
-
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
@@ -40,15 +16,10 @@ use crate::notes::{normalise, Notes};
 use crate::rollup::Rollup;
 use crate::{session_meta, sessions};
 
-/// How many of a session's first user turns are searched for its request.
 const REQUEST_TURNS: usize = 60;
 
-/// A note used by more than this share of the tuning sessions is a hub:
-/// the "without hubs" scores leave it out of what sessions expect, so they
-/// measure task-specific picks.
 pub const HUB_SHARE: f64 = 0.1;
 
-/// The five notes most used in `used`, most first, then by path.
 fn popular(used: &[Vec<PathBuf>]) -> Vec<PathBuf> {
     let mut uses: HashMap<&PathBuf, usize> = HashMap::new();
     for p in used.iter().flatten() {
@@ -63,18 +34,15 @@ fn popular(used: &[Vec<PathBuf>]) -> Vec<PathBuf> {
         .collect()
 }
 
-/// What to evaluate.
 #[derive(Debug, Clone)]
 pub struct Options {
     pub days: i64,
-    /// The most recent share of sessions held out, 0 to 1.
     pub holdout: f64,
     pub subagents: bool,
     pub params: rank::Params,
     pub now: OffsetDateTime,
 }
 
-/// One session.
 #[derive(Debug, Clone, Serialize)]
 pub struct Case {
     pub session: String,
@@ -83,18 +51,13 @@ pub struct Case {
     pub subagent: bool,
     pub task: String,
     pub repo: Option<String>,
-    /// The notes it used, relative to the workspace.
     pub expected: Vec<PathBuf>,
-    /// The baseline's picks.
     pub v1: Vec<PathBuf>,
-    /// The current ranking's picks, and why.
     pub picked: Vec<PathBuf>,
     pub why: Vec<String>,
-    /// The reference: the notes the earlier sessions used most.
     pub popular: Vec<PathBuf>,
 }
 
-/// Scores over a set of cases.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Metrics {
     pub sessions: usize,
@@ -102,14 +65,11 @@ pub struct Metrics {
     pub precision: f64,
     pub mrr: f64,
     pub hit_rate: f64,
-    /// Notes listed per session, on average.
     pub listed: f64,
-    /// Sessions with nothing listed.
     pub empty: usize,
 }
 
 impl Metrics {
-    /// Scores `(expected, listed)` pairs.
     pub fn of<'a>(cases: impl Iterator<Item = (&'a [PathBuf], &'a [PathBuf])>) -> Metrics {
         let mut m = Metrics::default();
         let (mut hits, mut listed) = (0usize, 0usize);
@@ -142,7 +102,6 @@ impl Metrics {
         m
     }
 
-    /// `recall@5 0.21  precision@5 0.18  mrr 0.30  hit 0.41  listed 4.2  empty 3`.
     pub fn line(&self) -> String {
         format!(
             "recall@5 {:.3}  precision@5 {:.3}  mrr {:.3}  hit {:.3}  listed {:.2}  empty {}",
@@ -151,19 +110,14 @@ impl Metrics {
     }
 }
 
-/// The baseline and the current ranking over one set of cases.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Pair {
     pub v1: Metrics,
     pub current: Metrics,
-    /// A reference, not a ranking: the five notes most used by the
-    /// sessions before each one, whatever its task.
     pub popular: Metrics,
 }
 
 impl Pair {
-    /// Scores `cases`, each expecting its notes less `hubs`; a case left
-    /// expecting nothing is not counted.
     fn of<'a>(cases: impl Iterator<Item = &'a Case>, hubs: &[PathBuf]) -> Pair {
         let kept: Vec<(&Case, Vec<PathBuf>)> = cases
             .map(|c| {
@@ -188,7 +142,6 @@ impl Pair {
     }
 }
 
-/// The eval's outcome.
 #[derive(Debug, Clone, Serialize)]
 pub struct Report {
     pub days: i64,
@@ -198,9 +151,7 @@ pub struct Report {
     pub all: Pair,
     pub tuning: Pair,
     pub held_out: Pair,
-    /// Notes used by more than [`HUB_SHARE`] of the tuning sessions.
     pub hubs: Vec<PathBuf>,
-    /// The same, with the hubs taken out of what each session expects.
     pub all_specific: Pair,
     pub tuning_specific: Pair,
     pub held_out_specific: Pair,
@@ -208,7 +159,6 @@ pub struct Report {
 }
 
 impl Report {
-    /// The aggregate numbers, without any task text or note name.
     pub fn render(&self) -> String {
         let mut out = format!(
             "relevant notes, last {} days, {} sessions ({} held out){}\n",
@@ -242,7 +192,6 @@ impl Report {
     }
 }
 
-/// Builds the cases and scores them.
 pub fn run(ws: &Workspace, index: &Index, rollup: &Rollup, opts: &Options) -> Result<Report> {
     let notes = Notes::scan(&ws.notes_root())?;
     let notes_dir = normalise(&ws.notes_dir);
@@ -263,7 +212,6 @@ pub fn run(ws: &Workspace, index: &Index, rollup: &Rollup, opts: &Options) -> Re
     });
 
     let mut cases = Vec::new();
-    // The notes each earlier case used, for the popularity reference.
     let mut used: Vec<Vec<PathBuf>> = Vec::new();
     for row in rows {
         let f = &row.facts;
@@ -361,8 +309,6 @@ pub fn run(ws: &Workspace, index: &Index, rollup: &Rollup, opts: &Options) -> Re
     })
 }
 
-/// A session's first request: its declared record's task, else the
-/// request text of its first user turns in the index.
 fn first_request(ws: &Workspace, index: &Index, id: &str) -> Result<Option<String>> {
     if sessions::is_valid_id(id) {
         if let Some(record) = sessions::get(ws, id)? {
@@ -379,7 +325,6 @@ fn first_request(ws: &Workspace, index: &Index, id: &str) -> Result<Option<Strin
         .find_map(|t| session_meta::request_text(&t.text)))
 }
 
-/// The `cwd` a Claude Code transcript's first records name.
 fn transcript_cwd(path: &Path) -> Option<PathBuf> {
     let file = File::open(path).ok()?;
     for line in BufReader::new(file).lines().take(50) {
@@ -412,9 +357,9 @@ mod tests {
         let b_picked: Vec<PathBuf> = Vec::new();
         let m = Metrics::of([(&a[..], &a_picked[..]), (&b[..], &b_picked[..])].into_iter());
         assert_eq!(m.sessions, 2);
-        assert!((m.recall - 0.25).abs() < 1e-9); // (1/2 + 0) / 2
-        assert!((m.precision - 0.5).abs() < 1e-9); // 1 of 2 listed
-        assert!((m.mrr - 0.25).abs() < 1e-9); // (1/2 + 0) / 2
+        assert!((m.recall - 0.25).abs() < 1e-9);
+        assert!((m.precision - 0.5).abs() < 1e-9);
+        assert!((m.mrr - 0.25).abs() < 1e-9);
         assert!((m.hit_rate - 0.5).abs() < 1e-9);
         assert!((m.listed - 1.0).abs() < 1e-9);
         assert_eq!(m.empty, 1);

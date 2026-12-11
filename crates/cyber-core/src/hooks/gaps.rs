@@ -1,14 +1,3 @@
-//! The hook gaps that need no session (`docs/designs/coverage.md`, Open
-//! gaps): a hook that is missing or broken, and a hooked folder no
-//! `transcript_roots` entry reads. [`fallback_gaps`] reads them from
-//! [`status_all`]'s rows alone, so the doctor and the view models can show
-//! the same gap the coverage report opens.
-//!
-//! [`gap_texts`] words the first five rows of the table in Open gaps; the
-//! report, which knows the sessions, words the last.
-//!
-//! [`status_all`]: super::status_all
-
 use std::path::Path;
 
 use serde::Serialize;
@@ -17,42 +6,26 @@ use super::{RowAgent, RowState, StatusRow};
 use crate::config::Config;
 use crate::hooks::{transcript_folder, AgentDirs};
 
-/// Which row of the table in Open gaps a gap's texts come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GapKind {
-    /// No hook where one belongs.
     HookMissing,
-    /// No hook, in a folder only sessions name: the fix runs in a shell
-    /// that sets `CLAUDE_CONFIG_DIR`, so it has no command.
     FolderOnly,
-    /// The hook names a cyber that is gone.
     Broken,
-    /// Only the rules-only entry is installed.
     RulesOnly,
-    /// Hooked, but no `transcript_roots` entry reads the folder.
     NotRead,
 }
 
-/// One open hook gap, with the three texts the doctor, the CLI and the
-/// views show.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HookGap {
     pub agent: RowAgent,
-    /// [`StatusRow::dir`].
     pub dir: Option<std::path::PathBuf>,
-    /// The row's key: `<agent>`, `claude-code:<canonical profile folder>`
-    /// or `codex:<canonical Codex home>`.
     pub row: String,
     pub sentence: String,
     pub menu: String,
     pub fix: String,
-    /// The cyber arguments that fix it, without the leading `cyber`; none
-    /// when the fix is a thing to do or check.
     pub command: Option<Vec<String>>,
 }
 
-/// The row's key: `<agent>`, or `<agent>:<canonical folder>` for a Claude
-/// Code profile and a Codex home, so two folders of one name stay apart.
 pub fn row_key(row: &StatusRow) -> String {
     match (row.agent, &row.dir) {
         (RowAgent::ClaudeCode | RowAgent::Codex, Some(dir)) => {
@@ -62,9 +35,6 @@ pub fn row_key(row: &StatusRow) -> String {
     }
 }
 
-/// The folder a Claude Code profile's or a Codex home's file was found in,
-/// before links are resolved: the parent of [`StatusRow::file`]. `row.dir`
-/// is the same folder resolved. For the other agents, `row.dir`.
 pub fn found_dir(row: &StatusRow) -> Option<&Path> {
     match row.agent {
         RowAgent::ClaudeCode | RowAgent::Codex => row
@@ -76,7 +46,6 @@ pub fn found_dir(row: &StatusRow) -> Option<&Path> {
     }
 }
 
-/// `path` with a leading `user_home` written as `~`.
 pub fn shorten(path: &Path, user_home: Option<&Path>) -> String {
     match user_home.and_then(|h| path.strip_prefix(h).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
@@ -85,9 +54,6 @@ pub fn shorten(path: &Path, user_home: Option<&Path>) -> String {
     }
 }
 
-/// `<profile> profile` for a Claude Code row, else the agent's name,
-/// followed by the row's folder (`~`-shortened) in parentheses when
-/// another of `rows` is named the same.
 pub fn row_label(row: &StatusRow, rows: &[StatusRow], user_home: Option<&Path>) -> String {
     let name = |r: &StatusRow| match (r.agent, &r.profile) {
         (RowAgent::ClaudeCode, Some(p)) => format!("{p} profile"),
@@ -101,11 +67,6 @@ pub fn row_label(row: &StatusRow, rows: &[StatusRow], user_home: Option<&Path>) 
     }
 }
 
-/// The `sentence`, `menu` and `fix` of one gap. `row` is [`row_label`],
-/// `folder` the row's transcript folder (`~`-shortened; for a folder only
-/// sessions name, that folder) and `n` the row's misses in the window: the
-/// part of the sentence after the comma appears only when `n` is above 0.
-/// A sentence reads `1 session` for one.
 pub fn gap_texts(
     kind: GapKind,
     row: &str,
@@ -154,18 +115,6 @@ pub fn gap_texts(
     }
 }
 
-/// The gaps `rows` open without a session, one per row, "hook missing"
-/// first: a `broken` row, and a `missing` row the record holds `on`
-/// (cyber's hook was there and is gone), of Claude Code, Codex or Gemini
-/// CLI; and, for a hooked row of those agents (`installed`, `rules-only` or
-/// `plugin`) with no such gap, "hooked, not read" when no
-/// `transcript_roots` entry covers its transcript folder
-/// ([`crate::adapters::root_covers`]).
-///
-/// `excluded`, `off`, `not-a-profile`, never-hooked `missing` and Cursor
-/// rows open nothing, and a rules-only row opens no "hook missing" here:
-/// that needs the sessions. This is the session-independent part of the
-/// coverage report's gaps.
 pub fn fallback_gaps(rows: &[StatusRow], cfg: &Config, dirs: &AgentDirs) -> Vec<HookGap> {
     let user_home = dirs.user_home.as_deref();
     let mut out = Vec::new();
@@ -176,9 +125,6 @@ pub fn fallback_gaps(rows: &[StatusRow], cfg: &Config, dirs: &AgentDirs) -> Vec<
         ) {
             continue;
         }
-        // The folder as found (`~/.claude/projects`) and as resolved
-        // (`row.dir` is canonical): ingest's roots match the found path, so
-        // a profile reached through a link is read when either is covered.
         let found = transcript_folder(row.agent, found_dir(row), dirs);
         let resolved = transcript_folder(row.agent, row.dir.as_deref(), dirs);
         let shown = found
@@ -315,7 +261,6 @@ mod tests {
             );
             assert_eq!(got[0].command, None);
         }
-        // Codex under a relocated home, and Gemini CLI once its root is gone.
         let codex = row(RowAgent::Codex, "/elsewhere/codex", RowState::Installed);
         assert_eq!(gaps(&[codex]).len(), 1);
         let mut none = cfg();
@@ -399,8 +344,6 @@ mod tests {
                 "run cyber hooks install --agent claude-code".to_owned()
             )
         );
-        // The part after the comma never appears for a gap that isn't about
-        // sessions, whatever `n` is.
         assert_eq!(
             t(GapKind::NotRead, 4).0,
             "work profile: hooked, but its sessions aren't read"
@@ -409,8 +352,6 @@ mod tests {
 
     #[test]
     fn a_profile_found_through_a_link_is_read_when_its_found_folder_is() {
-        // `~/.claude` links to `~/dotfiles/claude`: `dir` is resolved, the
-        // file is where it was found, and the default roots match that.
         let mut r = row(
             RowAgent::ClaudeCode,
             "/u/dotfiles/claude",
@@ -418,7 +359,6 @@ mod tests {
         );
         r.file = Some(PathBuf::from("/u/.claude/settings.json"));
         assert!(gaps(&[r.clone()]).is_empty());
-        // Neither covered: the gap names the folder as found.
         r.file = Some(PathBuf::from("/x/.claude/settings.json"));
         r.dir = Some(PathBuf::from("/x/dotfiles/claude"));
         let got = gaps(&[r]);

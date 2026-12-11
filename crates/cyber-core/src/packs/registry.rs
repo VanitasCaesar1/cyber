@@ -1,8 +1,3 @@
-//! The registry's types: its settings, an entry, the index the client
-//! reads, the rule that lists a pack by its reviews, and the confusable
-//! name check. The
-//! client and the registry tool share these definitions.
-
 use std::fs;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -18,7 +13,6 @@ use super::review::PackReview;
 use crate::error::{Error, Result};
 use crate::records::{check_protocol, decode, Verdict};
 
-/// The only reviewer a listing counts.
 const REVIEWER: &str = "pack-reviewer";
 
 static REPO: LazyLock<Regex> = LazyLock::new(|| {
@@ -33,8 +27,6 @@ static LOGIN: LazyLock<Regex> = LazyLock::new(|| {
 static LICENSE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9.+-]{1,64}$").expect("the licence pattern is valid"));
 
-/// The repository's name and owner, when `repo` obeys the registry's
-/// repository rule. The error is the rule that fails.
 fn check_repo(repo: &str) -> std::result::Result<&str, String> {
     let Some(captures) = REPO.captures(repo) else {
         return Err(
@@ -53,8 +45,6 @@ fn is_hex(text: &str, len: usize) -> bool {
     text.len() == len && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// Reads TOML text with a `protocol` key into `T` (which has no
-/// `protocol` field), checking the protocol first.
 fn parse_toml<T: serde::de::DeserializeOwned>(text: &str) -> std::result::Result<T, String> {
     let mut table: toml::Table = toml::from_str(text).map_err(first_line)?;
     check_protocol(table.remove("protocol").map(|found| match found {
@@ -65,26 +55,18 @@ fn parse_toml<T: serde::de::DeserializeOwned>(text: &str) -> std::result::Result
     table.try_into().map_err(first_line)
 }
 
-/// `registry/registry.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
-    /// This repository: its pins are read from the local clone.
     pub repo: String,
-    /// Owners whose repositories are first-party.
     pub first_party: Vec<String>,
-    /// Permissive licences a listed pack may use.
     pub licenses: Vec<String>,
-    /// Pack-reviewer persona hashes whose reviews count.
     pub personas: Vec<String>,
-    /// Name pairs accepted after a look; order ignored.
     #[serde(default)]
     pub confusable_ok: Vec<[String; 2]>,
 }
 
 impl Settings {
-    /// Parses `registry.toml` and checks its rules. The error is the TOML
-    /// parser's, the protocol error, or `<key>: <rule>`.
     pub fn parse(text: &str) -> std::result::Result<Settings, String> {
         let settings: Settings = parse_toml(text)?;
         check_repo(&settings.repo)?;
@@ -107,7 +89,6 @@ impl Settings {
         Ok(settings)
     }
 
-    /// Whether the pair is accepted in `confusable_ok`, in either order.
     pub fn allows_pair(&self, a: &str, b: &str) -> bool {
         self.confusable_ok
             .iter()
@@ -115,26 +96,19 @@ impl Settings {
     }
 }
 
-/// `registry/packs/<name>.toml`, written by the submitter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
     pub name: String,
     pub repo: String,
-    /// GitHub's numeric id of the repository.
     pub repo_id: u64,
-    /// GitHub's numeric id of the repository's owner.
     pub owner_id: u64,
-    /// `""` for the repository root.
     pub path: String,
-    /// 40 lowercase hex characters.
     pub commit: String,
     pub maintainers: Vec<String>,
 }
 
 impl Entry {
-    /// Parses `registry/packs/<stem>.toml` and checks its rules, including
-    /// that the file stem equals `name`.
     pub fn parse(stem: &str, text: &str) -> std::result::Result<Entry, String> {
         let entry: Entry = parse_toml(text)?;
         if !is_pack_name(&entry.name)
@@ -166,7 +140,6 @@ impl Entry {
         Ok(entry)
     }
 
-    /// The repository's owner, the first group of `repo`.
     pub fn owner(&self) -> &str {
         self.repo
             .strip_prefix("https://github.com/")
@@ -175,8 +148,6 @@ impl Entry {
     }
 }
 
-/// `index.json`: the listed packs, as `cyber-registry build` writes it.
-/// Keys the reader does not know are ignored, so the fields only grow.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Index {
     #[serde(with = "time::serde::rfc3339")]
@@ -185,7 +156,6 @@ pub struct Index {
     pub packs: Vec<IndexPack>,
 }
 
-/// How many packs the index lists.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Counts {
     pub listed: u64,
@@ -197,7 +167,6 @@ fn passes_kind() -> String {
     "passes".to_owned()
 }
 
-/// One listed pack.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexPack {
     pub name: String,
@@ -214,15 +183,12 @@ pub struct IndexPack {
     pub path: String,
     pub commit: String,
     pub pack_hash: String,
-    /// `passes`, or `theme` for a theme pack.
     #[serde(default = "passes_kind")]
     pub kind: String,
     #[serde(default)]
     pub passes: Vec<IndexPass>,
-    /// A theme pack's web theme contract.
     #[serde(default)]
     pub theme_contract: Option<u32>,
-    /// A theme pack's desktop theme format.
     #[serde(default)]
     pub desktop_theme_format: Option<u32>,
     #[serde(default)]
@@ -230,7 +196,6 @@ pub struct IndexPack {
     pub review: IndexReview,
 }
 
-/// A pass of a listed pack.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexPass {
     pub name: String,
@@ -242,7 +207,6 @@ pub struct IndexPass {
     pub note_paths: Option<Vec<String>>,
 }
 
-/// A file of a listed pack.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexFile {
     pub path: String,
@@ -250,7 +214,6 @@ pub struct IndexFile {
     pub sha256: String,
 }
 
-/// The review that lists a pack.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexReview {
     pub id: String,
@@ -259,16 +222,9 @@ pub struct IndexReview {
     pub at: OffsetDateTime,
 }
 
-/// The most bytes of an index file the client reads.
 pub const MAX_INDEX_BYTES: u64 = 4 * 1024 * 1024;
 
 impl IndexPack {
-    /// Checks what the client is about to use against the rules an `Entry`
-    /// obeys: a pack name of 2 to 40 bytes that is not reserved, the GitHub
-    /// repository pattern (with `allow_file`, tests only, a plain `file://`
-    /// URL too), the path rules, 40 lowercase hex characters of commit and 64
-    /// of pack hash. An index is data from outside; nothing in it reaches
-    /// `git` or the terminal before this passes. The error is `<key>: <rule>`.
     pub fn check(&self, allow_file: bool) -> std::result::Result<(), String> {
         if !is_pack_name(&self.name)
             || !(2..=40).contains(&self.name.len())
@@ -300,8 +256,6 @@ impl IndexPack {
 }
 
 impl Index {
-    /// Reads an index file of at most [`MAX_INDEX_BYTES`], refusing a
-    /// missing or different `protocol`.
     pub fn load(path: &Path) -> Result<Index> {
         use std::io::Read as _;
         let file = fs::File::open(path).map_err(|e| Error::io_at(path, e))?;
@@ -318,17 +272,11 @@ impl Index {
         decode(&bytes).map_err(|e| Error::Pack(format!("{}: {e}", path.display())))
     }
 
-    /// The listed pack named `name`, exactly.
     pub fn find(&self, name: &str) -> Option<&IndexPack> {
         self.packs.iter().find(|p| p.name == name)
     }
 }
 
-/// The review that lists `entry` at `pack_hash`: a review whose pack, hash
-/// and repository id equal the entry's, by `pack-reviewer` with a persona
-/// hash in `settings.personas` and a `confirm` verdict, and no review of
-/// the same pack, hash and repository id with a `reject`. Of several
-/// confirming reviews, the newest. The error says which rule failed.
 pub fn listing_review<'a>(
     reviews: &'a [PackReview],
     entry: &Entry,
@@ -362,8 +310,6 @@ pub fn listing_review<'a>(
         })
 }
 
-/// A name lowercased, with `-` deleted and `0 1 3 5 7` mapped to
-/// `o l e s t`.
 pub fn normalise(name: &str) -> String {
     name.chars()
         .filter(|c| *c != '-')
@@ -379,8 +325,6 @@ pub fn normalise(name: &str) -> String {
         .collect()
 }
 
-/// The optimal-string-alignment (restricted Damerau–Levenshtein) distance
-/// between `a` and `b`, in characters.
 pub fn distance(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();
@@ -407,9 +351,6 @@ pub fn distance(a: &str, b: &str) -> usize {
     d[a.len() * width + b.len()]
 }
 
-/// Whether two names are confusable: equal once normalised, or within
-/// distance 1 when the longer normalised form has at most 8 characters and
-/// within distance 2 otherwise.
 pub fn confusable(a: &str, b: &str) -> bool {
     let (a, b) = (normalise(a), normalise(b));
     if a == b {
@@ -419,8 +360,6 @@ pub fn confusable(a: &str, b: &str) -> bool {
     distance(&a, &b) <= if longer <= 8 { 1 } else { 2 }
 }
 
-/// The listed names whose normalised form is within distance 2 of
-/// `name`'s, nearest first and by name among equals.
 pub fn suggest(index: &Index, name: &str) -> Vec<String> {
     let wanted = normalise(name);
     let mut near: Vec<(usize, &str)> = index
@@ -579,7 +518,6 @@ mod tests {
         ] {
             assert!(!confusable(a, b), "{a} {b}");
         }
-        // Distance 2 is allowed only past 8 characters.
         assert!(!confusable("abcdefgh", "abcdexyh"));
         assert!(confusable("abcdefghi", "abcdexyhi"));
     }
@@ -592,7 +530,6 @@ mod tests {
         assert_eq!(distance("", ""), 0);
         assert_eq!(distance("abc", ""), 3);
         assert_eq!(distance("kitten", "sitting"), 3);
-        // A swap of neighbours counts once (optimal string alignment).
         assert_eq!(distance("ab", "ba"), 1);
         assert_eq!(distance("ca", "abc"), 3);
     }
@@ -714,7 +651,6 @@ mod tests {
             let err = p.check(false).unwrap_err();
             assert!(err.starts_with(want), "{want}: {err}");
         }
-        // A file URL passes only when the caller allows it (tests).
         let mut file = pack("glossary-terms");
         file.repo = "file:///tmp/x".into();
         assert!(file.check(true).is_ok());
@@ -783,7 +719,6 @@ mod tests {
         let found = listing_review(std::slice::from_ref(&confirm), &entry(), &hash, &settings);
         assert_eq!(found.unwrap().id, "c1");
 
-        // The newest confirming review is the one that lists.
         let reviews = [
             review("c1", Verdict::Confirm, 10),
             review("c2", Verdict::Confirm, 20),
@@ -795,7 +730,6 @@ mod tests {
             "c2"
         );
 
-        // A reject blocks, even with a later confirm.
         let reviews = [
             review("r1", Verdict::Reject, 10),
             review("c1", Verdict::Confirm, 20),
@@ -803,7 +737,6 @@ mod tests {
         let err = listing_review(&reviews, &entry(), &hash, &settings).unwrap_err();
         assert!(err.contains("r1 rejected"), "{err}");
 
-        // A reject of other content or another repository does not.
         let mut other_hash = review("r1", Verdict::Reject, 10);
         other_hash.pack_hash = "d".repeat(64);
         let mut other_repo = review("r2", Verdict::Reject, 10);
@@ -811,8 +744,6 @@ mod tests {
         let reviews = [other_hash, other_repo, confirm.clone()];
         assert!(listing_review(&reviews, &entry(), &hash, &settings).is_ok());
 
-        // An unaccepted persona hash, another reviewer, another hash, another
-        // repository id and a missing one do not count.
         let mut persona = confirm.clone();
         persona.persona_hash = "e".repeat(64);
         let mut reviewer = confirm.clone();

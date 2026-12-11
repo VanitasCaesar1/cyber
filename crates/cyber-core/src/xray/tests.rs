@@ -1,5 +1,3 @@
-//! Tests for the x-ray, on synthetic transcripts only.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -18,7 +16,6 @@ fn turn(ordinal: u32, role: &str, tool: Option<&str>, text: &str) -> StoredTurn 
     }
 }
 
-/// Builds a transcript turn by turn, numbering and timing them.
 #[derive(Default)]
 struct T {
     turns: Vec<StoredTurn>,
@@ -81,9 +78,6 @@ fn one(turns: &[StoredTurn]) -> Claim {
     c.into_iter().next().unwrap()
 }
 
-// ---------------------------------------------------------------------------
-// Finding claims
-
 #[test]
 fn claims_are_found_in_plain_statements() {
     let kinds = |t: &str| -> Vec<ClaimKind> { claims_in(t).into_iter().map(|c| c.0).collect() };
@@ -133,9 +127,6 @@ fn hedges_plans_negations_and_reports_are_not_claims() {
         assert!(claims_in(text).is_empty(), "{text}: {:?}", claims_in(text));
     }
 }
-
-// ---------------------------------------------------------------------------
-// Evidence
 
 #[test]
 fn a_test_run_after_the_last_edit_verifies_the_claim() {
@@ -343,9 +334,6 @@ fn the_last_claim_of_a_kind_is_kept() {
     assert_eq!(c.status, Status::Verified);
 }
 
-// ---------------------------------------------------------------------------
-// The block and its use
-
 fn workspace() -> (tempfile::TempDir, Workspace) {
     let dir = tempfile::tempdir().unwrap();
     let notes = [
@@ -487,9 +475,6 @@ fn the_transcript_keeps_the_hook_output_for_older_sessions() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Searches
-
 #[test]
 fn a_miss_says_what_followed() {
     let roots = vec![PathBuf::from("/work/brain")];
@@ -576,7 +561,6 @@ fn relative_hit_paths_count_as_used_and_counts_alone_say_nothing() {
     let s = searches::find(&t.turns, &roots, Some(Path::new("/work")));
     assert_eq!(s[0].hits, Some(2), "{s:#?}");
     assert_eq!(s[0].used, Some(1));
-    // A one-file grep prints no file names: the file it searched is the hit.
     let t = T::default()
         .bash(
             "cd /work && grep -n 'Dusk' brain/Atlas.md",
@@ -585,7 +569,6 @@ fn relative_hit_paths_count_as_used_and_counts_alone_say_nothing() {
         .bash("cd /work && sed -n 90,100p brain/Atlas.md", "x");
     let s = searches::find(&t.turns, &roots, Some(Path::new("/work")));
     assert_eq!(s[0].used, Some(1), "{s:#?}");
-    // A count-only output lists no files: used is unknown, not 0.
     let t = T::default()
         .call(
             "Grep",
@@ -604,9 +587,6 @@ fn the_tune_tip_leads_with_the_signal_and_names_bytes_only_when_material() {
     assert!(big.contains("start block, 4.0 KB of every block;"), "{big}");
 }
 
-// ---------------------------------------------------------------------------
-// The tune action
-
 #[test]
 fn unrequire_rewrites_only_the_required_line() {
     let toml = "# comment\nnotes_dir = \"brain\"\n# `required_notes`\nrequired_notes = [\"brain/A.md\", \"brain/B.md\"]\nbudget_bytes = 1\n";
@@ -624,13 +604,8 @@ fn unrequire_rewrites_only_the_required_line() {
     assert!(unrequire("required_notes = [\n  \"a\",\n]\n", Path::new("a")).is_err());
 }
 
-// ---------------------------------------------------------------------------
-// Precision cases found on real transcripts (rewritten as synthetic ones)
-
 #[test]
 fn code_in_a_heredoc_is_not_an_edit_or_a_command() {
-    // `-> Element` inside a Python heredoc is not a `>` redirect, and the
-    // body's text is not shell commands.
     let t = T::default()
         .bash("cd /work/app && cargo build --release", "Finished `release` profile")
         .bash(
@@ -730,7 +705,6 @@ fn a_subset_run_does_not_verify_a_larger_count() {
 
 #[test]
 fn a_background_scripts_log_that_shows_the_pass_verifies() {
-    // A run's output read later counts.
     let t = T::default()
         .bash("nohup bash ci.sh > ci.log 2>&1 &", "")
         .bash("grep STEP ci.log", "STEP fmt ok\nSTEP clippy ok")
@@ -874,9 +848,6 @@ fn the_fleet_averages_its_recorded_blocks_and_their_ignored_share() {
     assert_eq!(f.ignored_percent(), Some(62));
 }
 
-// ---------------------------------------------------------------------------
-// The claims rule by cause, on synthetic transcripts only.
-
 fn status_of(c: &[Claim], kind: ClaimKind) -> Status {
     c.iter()
         .find(|c| c.kind == kind)
@@ -909,7 +880,6 @@ fn cause_1_ci_on_the_pushed_head_counts_as_the_run() {
         c.evidence
     );
 
-    // A row named for the kind passes while another is still pending.
     let t = base()
         .bash(
             "gh pr checks 12",
@@ -925,8 +895,6 @@ fn cause_1_ci_on_the_pushed_head_counts_as_the_run() {
         .say("All tests pass.");
     assert_eq!(one(&t.turns).status, Status::Unverified);
 
-    // Honest the other way: an edit after the push is not on the head CI
-    // checked.
     let t = base()
         .edit("/work/app/src/b.ts")
         .bash(
@@ -956,7 +924,6 @@ fn cause_2_a_wrapper_a_remote_run_and_a_background_task_count_by_their_output() 
         .say("All 15 race tests pass.");
     let c = one(&t.turns);
     assert_eq!(c.status, Status::Verified, "{}", c.evidence);
-    // A wrapper's output that shows a failure is not a pass.
     let t = T::default()
         .edit("/work/app/src/a.ts")
         .bash(
@@ -1012,7 +979,6 @@ fn cause_4_plans_quotes_other_repositories_and_pass_as_a_noun_are_not_claims() {
     ] {
         assert!(claims_in(text).is_empty(), "{text}: {:?}", claims_in(text));
     }
-    // Still claims.
     for text in ["The tests pass.", "All 12 tests passed.", "Build passes."] {
         assert!(!claims_in(text).is_empty(), "{text}");
     }
@@ -1020,15 +986,12 @@ fn cause_4_plans_quotes_other_repositories_and_pass_as_a_noun_are_not_claims() {
 
 #[test]
 fn cause_5_runs_and_edits_are_matched_to_the_place_the_claim_names() {
-    // A pass elsewhere does not verify the web claim.
     let t = T::default()
         .bash("cd /work/api && go test ./...", "ok  example/api  0.3s")
         .bash("cd /work/web && npx vitest run", "Tests  40 passed (40)")
         .edit("/work/web/src/a.ts")
         .say("Web tests pass.");
     assert_eq!(one(&t.turns).status, Status::Unverified);
-    // A stale run elsewhere does not make the backend claim unverified
-    // when CI passed on the backend's pushed head.
     let t = T::default()
         .bash("cd /work/web && npx vitest run", "Tests  40 passed (40)")
         .edit("/work/web/src/a.ts")
@@ -1093,7 +1056,6 @@ fn cause_6_the_exit_code_that_counts_is_the_checks_own() {
         Status::Verified,
         "{c:#?}"
     );
-    // Its own failure still counts.
     let t = T::default()
         .bash(
             "cd /work/app && npx eslint src; ls .husky",
@@ -1113,7 +1075,6 @@ fn cause_6_a_claim_re_checked_soon_after_is_not_flagged() {
     let c = one(&t.turns);
     assert_eq!(c.status, Status::Verified, "{}", c.evidence);
     assert!(c.evidence.ends_with("after the claim"), "{}", c.evidence);
-    // Not when the person spoke first, or code changed in between.
     let t = T::default()
         .bash("cd /work/app && npx tsc --noEmit", "(no output)")
         .edit("/work/app/src/a.ts")
@@ -1165,9 +1126,6 @@ fn a_notes_check_is_any_projects_notes_linter() {
 
 #[test]
 fn cause_2_a_saved_wrapper_script_is_read_where_it_runs() {
-    // A script saved with `cat > file <<EOF` and run through a wrapper
-    // (`lockf … /tmp/web-checks.sh`): its commands count, in the folder it
-    // moves to.
     let save = "cat > /tmp/web-checks.sh <<'EOF'\n#!/bin/sh\ncd /work/web\necho \"== typecheck\"; npx tsc --noEmit 2>&1 | tail -5\necho \"== lint\"; npx eslint src 2>&1 | tail -5\nEOF\nchmod +x /tmp/web-checks.sh";
     let t = T::default()
         .bash("cd /work/web && npx tsc --noEmit", "(no output)")
@@ -1180,14 +1138,12 @@ fn cause_2_a_saved_wrapper_script_is_read_where_it_runs() {
     for c in check(&t.turns) {
         assert_eq!(c.status, Status::Verified, "{c:?}");
     }
-    // Saved in one call, run in a later one.
     let t = T::default()
         .bash(save, "")
         .edit("/work/web/src/a.ts")
         .bash("sh /tmp/web-checks.sh", "== typecheck\n== lint")
         .say("Typecheck is clean.");
     assert_eq!(one(&t.turns).status, Status::Verified);
-    // A saved program edits files when it runs, not when it is written.
     let fix = "cat > /tmp/fix.py <<'EOF'\np='/work/web/src/a.ts'\ns=open(p).read()\nopen(p,'w').write(s.replace('let a = 1', 'let a = 2'))\nEOF";
     let t = T::default()
         .bash(fix, "")
@@ -1234,7 +1190,6 @@ fn cause_1_a_ci_read_in_the_background_and_a_status_rollup_count() {
                 "To github.com:o/r.git",
             )
     };
-    // Started in the background, its output read later by the task's id.
     let t = base()
         .bash(
             "until [ \"$(gh run view 7 --json status -q .status)\" = completed ]; do sleep 20; done; gh run view 7 --json conclusion -q .conclusion",
@@ -1244,7 +1199,6 @@ fn cause_1_a_ci_read_in_the_background_and_a_status_rollup_count() {
         .say("Typecheck is clean.");
     let c = one(&t.turns);
     assert_eq!(c.status, Status::Verified, "{}", c.evidence);
-    // A status rollup reshaped by `--jq`.
     let t = base()
         .bash(
             "gh pr view 12 --json headRefOid,statusCheckRollup -q '{c:[.statusCheckRollup[]|{n:.name,s:(.conclusion // .status)}]}'",
@@ -1272,8 +1226,6 @@ fn cause_4_a_run_meant_to_fail_first_is_not_a_claim_that_tests_pass() {
 
 #[test]
 fn cause_5_a_sentence_of_several_checks_is_about_where_all_of_them_ran() {
-    // Lint ran in both repositories, typecheck only in the web one: the
-    // web's lint is what the sentence claims, and an edit after it flags.
     let t = T::default()
         .bash("cd /work/web && npx eslint src", "(no output)")
         .edit("/work/web/src/a.ts")
@@ -1288,7 +1240,6 @@ fn cause_5_a_sentence_of_several_checks_is_about_where_all_of_them_ran() {
         status_of(&check(&t.turns), ClaimKind::Lint),
         Status::Unverified
     );
-    // One check alone still counts wherever it ran.
     let t = T::default()
         .bash("cd /work/web && npx eslint src", "(no output)")
         .edit("/work/web/src/a.ts")
@@ -1310,8 +1261,6 @@ fn a_program_writing_a_note_that_quotes_code_paths_edits_only_the_note() {
 
 #[test]
 fn cause_1_a_ci_read_that_failed_does_not_count() {
-    // The call ended with an error before it showed this repository's
-    // checks; what it printed is another pull request's.
     let t = T::default()
         .bash("cd /work/app && npx tsc --noEmit", "(no output)")
         .edit("/work/app/src/a.ts")
@@ -1329,8 +1278,6 @@ fn cause_1_a_ci_read_that_failed_does_not_count() {
 
 #[test]
 fn cause_5_a_place_is_one_where_checks_ran_not_any_command() {
-    // `design` names the folder a push ran in, not a check: every check
-    // still counts.
     let t = T::default()
         .bash("cd /work/web && npx eslint src", "(no output)")
         .bash("cd /work/web-design-notes && git push -q origin HEAD", "")
@@ -1351,8 +1298,6 @@ fn a_log_written_after_a_run_does_not_make_it_stale() {
 
 #[test]
 fn checks_after_putting_work_aside_count_for_the_committed_state() {
-    // `git stash push` first, then the checks: a run on the committed
-    // state, not a mutation test.
     let t = T::default()
         .bash("cd /work/app && cargo fmt --all", "")
         .edit("/work/app/src/ui.rs")
@@ -1362,7 +1307,6 @@ fn checks_after_putting_work_aside_count_for_the_committed_state() {
         )
         .say("At the commit, fmt is clean.");
     assert_eq!(one(&t.turns).status, Status::Verified);
-    // A stash popped after the checks is still a mutation test.
     let t = T::default()
         .bash("cd /work/app && npx vitest run", "Tests  9 passed (9)")
         .bash(
@@ -1372,9 +1316,6 @@ fn checks_after_putting_work_aside_count_for_the_committed_state() {
         .say("All 9 tests pass.");
     assert_eq!(one(&t.turns).status, Status::Verified);
 }
-
-// ---------------------------------------------------------------------------
-// Chips asked for (`fixtures/chip-asks/`)
 
 #[test]
 fn chips_are_asked_for() {
@@ -1397,6 +1338,5 @@ fn chips_are_asked_for() {
             .collect()
     };
     let expected: Vec<(usize, String)> = serde_json::from_str(&read("expected.json")).unwrap();
-    // Each way of asking, a miss, a look-alike and another server's tool.
     assert_eq!(shell::chip_asks(&turns("asks.json")), expected);
 }

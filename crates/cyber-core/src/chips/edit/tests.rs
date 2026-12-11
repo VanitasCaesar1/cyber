@@ -75,7 +75,6 @@ fn a_new_chip_then_a_replace_then_undo_twice() {
     let u = undo_now(h.path(), "craft").unwrap();
     assert!(!u.deleted);
     assert_eq!(disk(h.path(), "craft"), b"# Craft\none\n");
-    // One level: the record is gone, and a second undo says so.
     assert!(undo_record(h.path(), "craft").unwrap().is_none());
     let again = undo(
         h.path(),
@@ -116,8 +115,6 @@ fn undo_refuses_after_a_later_edit_and_leaves_the_edit() {
     let view = undo_record(h.path(), "craft").unwrap().unwrap();
     assert!(view.undoable);
     fs::write(chip_path(h.path(), "craft"), b"# edited elsewhere\n").unwrap();
-    // The view read now says no; and an undo bound to the earlier view
-    // refuses and leaves the edit.
     assert!(!undo_record(h.path(), "craft").unwrap().unwrap().undoable);
     let err = undo(
         h.path(),
@@ -147,7 +144,6 @@ fn a_chip_over_the_cap_on_disk_is_read_whole_replaced_and_leaves_no_undo() {
         e.why_not_undoable("craft"),
         Some("the chip on disk is over the cap")
     );
-    // A stale record from an earlier write goes too.
     fs::create_dir_all(undo_dir(h.path())).unwrap();
     fs::write(record_path(h.path(), "craft"), b"{}").unwrap();
     let w = put(h.path(), "craft", b"# short\n", &Expected::Bytes(big)).unwrap();
@@ -157,7 +153,6 @@ fn a_chip_over_the_cap_on_disk_is_read_whole_replaced_and_leaves_no_undo() {
     );
     assert!(!record_path(h.path(), "craft").exists());
     assert!(undo_record(h.path(), "craft").unwrap().is_none());
-    // Over 64 KiB: refused to read, and refused by check 6.
     let huge = vec![b'y'; 70_112];
     fs::write(chip_path(h.path(), "huge"), &huge).unwrap();
     let err = read_for_edit(h.path(), "huge").unwrap_err();
@@ -168,7 +163,6 @@ fn a_chip_over_the_cap_on_disk_is_read_whole_replaced_and_leaves_no_undo() {
     let err = put(h.path(), "huge", b"# ok\n", &Expected::Bytes(huge.clone())).unwrap_err();
     assert!(matches!(err, WriteError::TooLarge { bytes: 70_112, .. }));
     assert_eq!(disk(h.path(), "huge"), huge);
-    // A chip at exactly 64 KiB is still read whole.
     fs::write(chip_path(h.path(), "edge"), vec![b'z'; 65_536]).unwrap();
     assert!(read_for_edit(h.path(), "edge").unwrap().is_some());
     fs::write(chip_path(h.path(), "edge"), vec![b'z'; 65_537]).unwrap();
@@ -212,7 +206,6 @@ fn the_cap_the_text_rules_and_the_unchanged_file() {
         assert!(err.to_string().contains(want), "{err}");
     }
     assert!(!chip_path(h.path(), "bad").exists());
-    // The same text again is refused, not recorded as a change.
     let err = put(h.path(), "at", &at, &Expected::Bytes(at.clone())).unwrap_err();
     assert_eq!(
         err.to_string(),
@@ -337,7 +330,6 @@ fn changed_between_the_read_and_the_write() {
         "cyber: craft changed since it was read; nothing written. Run the command again."
     );
     assert_eq!(disk(h.path(), "craft"), b"# edited meanwhile\n");
-    // Read as absent, but made meanwhile; and read as present, but gone.
     let err = put(h.path(), "craft", b"# new\n", &Expected::Absent).unwrap_err();
     assert!(matches!(err, WriteError::Changed { .. }));
     fs::remove_file(chip_path(h.path(), "craft")).unwrap();
@@ -371,7 +363,6 @@ fn a_new_chip_is_0600_and_a_replaced_chip_keeps_its_mode() {
     )
     .unwrap();
     assert_eq!(mode("old"), 0o640);
-    // The undo folder is 0700 and its files 0600.
     let folder = fs::metadata(undo_dir(h.path())).unwrap().mode() & 0o777;
     assert_eq!(folder, 0o700);
     for n in ["new.json", "new.lock", "old.json"] {
@@ -419,7 +410,6 @@ fn a_held_lock_makes_a_writer_wait_then_refuse() {
         "cyber: craft is being written by another cyber; try again."
     );
     assert!(!chip_path(h.path(), "craft").exists());
-    // An undo takes the same lock.
     let err = undo_waiting(
         h.path(),
         "craft",
@@ -431,7 +421,6 @@ fn a_held_lock_makes_a_writer_wait_then_refuse() {
     )
     .unwrap_err();
     assert!(matches!(err, WriteError::Busy { .. }));
-    // Another name's lock is its own.
     assert!(lock(h.path(), "ops", LOCK_FAST).is_ok());
     drop(held);
     put(h.path(), "craft", b"# x\n", &Expected::Absent).unwrap();
@@ -515,7 +504,6 @@ fn a_planted_file_or_link_at_a_temporary_name_is_not_followed_or_reused() {
     assert_eq!(fs::read(&victim).unwrap(), b"untouched");
     assert_eq!(disk(h.path(), "craft"), b"# ok\n");
     assert!(fs::symlink_metadata(&planted).unwrap().is_symlink());
-    // A planted ordinary file is not reused either.
     let plain = dir(h.path()).join(".ops.md.cccccccccccccccc.tmp");
     fs::write(&plain, b"planted").unwrap();
     let mut names = vec!["cccccccccccccccc".to_owned(), "dddddddddddddddd".to_owned()].into_iter();
@@ -600,7 +588,6 @@ fn an_edited_record_is_refused_and_the_chip_unchanged() {
         assert_eq!(disk(h.path(), "craft"), b"# two\n", "{what}");
         assert!(rec.exists(), "{what}: left for the person to look at");
     }
-    // A record that is a link, or a folder, is refused too.
     fs::remove_file(&rec).unwrap();
     symlink(chip_path(h.path(), "craft"), &rec).unwrap();
     assert!(matches!(
@@ -612,8 +599,6 @@ fn an_edited_record_is_refused_and_the_chip_unchanged() {
 #[test]
 fn a_record_whose_after_is_not_on_disk_is_not_undoable() {
     let h = home();
-    // An agent plants a record that would write its own text over a chip
-    // the person had not just written.
     fs::write(chip_path(h.path(), "craft"), b"# mine\n").unwrap();
     fs::create_dir_all(undo_dir(h.path())).unwrap();
     let body =
@@ -645,7 +630,6 @@ fn a_record_replaced_between_the_question_and_the_yes_is_refused() {
     )
     .unwrap();
     let shown = undo_record(h.path(), "craft").unwrap().unwrap();
-    // Another process swaps the record for a valid one with other text.
     let swapped = r##"{"at":"2026-12-10T14:02:00Z","before":"# swapped in\n","after":"# two\n"}"##;
     fs::write(record_path(h.path(), "craft"), swapped).unwrap();
     let err = undo(
@@ -681,7 +665,6 @@ fn a_proof_for_another_name_other_bytes_or_another_action_is_refused() {
         assert_eq!(err, WriteError::WrongProof);
     }
     assert!(!chip_path(h.path(), "craft").exists());
-    // And undo refuses a write's proof and another name's.
     put(h.path(), "craft", text, &Expected::Absent).unwrap();
     let hash = undo_record(h.path(), "craft")
         .unwrap()
@@ -715,7 +698,6 @@ fn the_log_has_one_line_per_write_and_undo_with_sizes_and_hashes_and_no_text() {
     )
     .unwrap();
     undo_now(h.path(), "craft").unwrap();
-    // A refusal writes no line.
     let _ = put(h.path(), "craft", b"", &Expected::Absent);
     let _ = put(h.path(), "craft", b"# x\n", &Expected::Absent);
     let lines = log_lines(h.path());
@@ -736,7 +718,6 @@ fn the_log_has_one_line_per_write_and_undo_with_sizes_and_hashes_and_no_text() {
     assert_eq!(v[2]["action"], "chip-undo");
     assert_eq!(v[2]["chip_before"]["sha256"], digest(b"# Craft v2\n"));
     assert_eq!(v[2]["chip_after"]["sha256"], digest(secret.as_bytes()));
-    // The undo of a new chip has a null `chip_after`.
     put(h.path(), "ops", b"# Ops\n", &Expected::Absent).unwrap();
     undo_now(h.path(), "ops").unwrap();
     let last: serde_json::Value =
@@ -759,7 +740,6 @@ fn a_failed_record_write_removes_the_old_record_and_says_so() {
     )
     .unwrap();
     assert!(matches!(w.undo, UndoStatus::Failed(_)));
-    // The chip was written, and no stale record can undo to the older text.
     assert_eq!(disk(h.path(), "craft"), b"# two\n");
     assert!(!record_path(h.path(), "craft").exists());
 }
@@ -767,15 +747,11 @@ fn a_failed_record_write_removes_the_old_record_and_says_so() {
 #[test]
 fn a_record_exists_only_for_a_write_that_happened() {
     let h = home();
-    // A refused write (check 6) leaves no record.
     fs::write(chip_path(h.path(), "craft"), b"# one\n").unwrap();
     let _ = put(h.path(), "craft", b"# two\n", &Expected::Absent);
     assert!(!record_path(h.path(), "craft").exists());
-    // So does one refused by check 4, and a write whose lock is refused.
     let _ = put(h.path(), "bad", b"\x1b", &Expected::Absent);
     assert!(!record_path(h.path(), "bad").exists());
-    // A write that happened has its record, and the record is newer than
-    // the chip it is about.
     put(h.path(), "good", b"# g\n", &Expected::Absent).unwrap();
     let rec = fs::metadata(record_path(h.path(), "good"))
         .unwrap()
@@ -804,8 +780,6 @@ fn a_leftover_temporary_chip_is_removed_by_the_next_write_and_by_the_sweep() {
         "another name's is not this write's to remove"
     );
     assert!(odd.exists(), "a name off the pattern is left alone");
-    // The sweep removes leftovers over a day old, for every name, and
-    // keeps a fresh one.
     sweep_writes(h.path(), SystemTime::now());
     assert!(other.exists(), "fresh");
     sweep_writes(
@@ -836,7 +810,6 @@ fn the_sweep_removes_old_records_and_never_a_lock_and_skips_a_held_name() {
     assert!(!record_path(h.path(), "ops").exists());
     assert!(lock_path(h.path(), "craft").exists());
     assert!(lock_path(h.path(), "ops").exists());
-    // The public sweep calls it, and does nothing with chips off.
     let bare = tempfile::tempdir().unwrap();
     super::super::sweep(bare.path(), later);
     assert!(!undo_dir(bare.path()).exists());

@@ -1,16 +1,3 @@
-//! Where a session worked and which pull requests it opened or merged, read
-//! from its calls and their results rather than from what its replies name.
-//!
-//! A session's working directory is often not where it worked: an agent
-//! started in one checkout edits another, or a worktree of it. So the
-//! project is the repository that most of its file edits and `git` and `gh`
-//! commands point at, and the working directory only when there are none.
-//!
-//! A pull request counts only when the session opened it (a `gh pr create`
-//! whose output is the new pull request's URL, or a tool that creates one
-//! and returns its URL) or merged it (a `gh pr merge` that did not fail).
-//! Pull requests a reply or a command merely names are not counted.
-
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -24,18 +11,12 @@ use crate::scope::origin_url;
 use super::changes;
 use super::{is_call, is_edit_tool, pull_urls};
 
-/// A repository found on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repo {
-    /// Its name: the last part of its `origin` remote, else the main
-    /// checkout's directory name (a worktree's is its main checkout's).
     pub name: String,
-    /// `owner/name`, from a GitHub `origin` remote.
     pub github: Option<String>,
 }
 
-/// Finds the repository a path is in, by looking for `.git` in it and its
-/// parents. Remembers each directory it looked at; reads, never writes.
 #[derive(Debug, Default)]
 pub struct Repos {
     roots: HashMap<PathBuf, Option<Repo>>,
@@ -43,8 +24,6 @@ pub struct Repos {
 }
 
 impl Repos {
-    /// With the user's home directory, which is never a project even when
-    /// it holds a `.git` (a dotfiles checkout).
     pub fn new() -> Repos {
         Repos {
             roots: HashMap::new(),
@@ -52,10 +31,6 @@ impl Repos {
         }
     }
 
-    /// The repository holding `path`, a file or directory that need not
-    /// exist any more. A path under `.claude/worktrees/` belongs to the
-    /// checkout above it, a path under `.codex/worktrees/<id>/<name>` to
-    /// `<name>`, even when the worktree is gone.
     pub fn of(&mut self, path: &Path) -> Option<Repo> {
         if !path.is_absolute() {
             return None;
@@ -82,9 +57,6 @@ impl Repos {
         None
     }
 
-    /// The repository holding `path` and the path inside it, when a
-    /// checkout on disk holds it (two worktrees of one repository give the
-    /// same name): incidents compare files by it.
     pub fn relative(&mut self, path: &Path) -> Option<(String, String)> {
         if !path.is_absolute() {
             return None;
@@ -101,7 +73,6 @@ impl Repos {
         None
     }
 
-    /// `dir`'s repository when `dir` holds a `.git`.
     fn root(&mut self, dir: &Path) -> Option<Repo> {
         if let Some(hit) = self.roots.get(dir) {
             return hit.clone();
@@ -120,8 +91,6 @@ impl Repos {
     }
 }
 
-/// A worktree's main checkout, from its `.git` file
-/// (`gitdir: <main>/.git/worktrees/<name>`).
 fn worktree_main(dir: &Path, dot: &Path) -> Option<PathBuf> {
     let text = fs::read_to_string(dot).ok()?;
     let gitdir = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
@@ -131,7 +100,6 @@ fn worktree_main(dir: &Path, dot: &Path) -> Option<PathBuf> {
     Some(PathBuf::from(&s[..at]))
 }
 
-/// The repository whose main checkout is `main`.
 fn repo_at(main: &Path) -> Repo {
     let remote = fs::read_to_string(main.join(".git").join("config"))
         .ok()
@@ -151,8 +119,6 @@ fn repo_at(main: &Path) -> Repo {
     Repo { name, github }
 }
 
-/// `(owner, name)` of a remote URL: `git@host:owner/name.git`,
-/// `https://host/owner/name`, `ssh://git@host/owner/name.git`.
 fn remote_parts(url: &str) -> Option<(String, String)> {
     let path = match url.split_once("://") {
         Some((_, rest)) => rest.split_once('/')?.1,
@@ -164,11 +130,6 @@ fn remote_parts(url: &str) -> Option<(String, String)> {
     (!name.is_empty() && !owner.is_empty()).then(|| (owner.to_owned(), name.to_owned()))
 }
 
-// ---------------------------------------------------------------------------
-// Commands
-
-/// `path` without `.` and `..` parts, joined to `base` when relative; `~`
-/// is the home directory.
 fn resolve(base: Option<&Path>, path: &str, home: Option<&Path>) -> Option<PathBuf> {
     let joined = if let Some(rest) = path.strip_prefix("~/") {
         home?.join(rest)
@@ -192,17 +153,12 @@ fn resolve(base: Option<&Path>, path: &str, home: Option<&Path>) -> Option<PathB
     Some(out)
 }
 
-/// A shell command as simple commands, each its words: split at `&&`,
-/// `||`, `;`, `|`, `&`, parentheses, `$(` and line breaks outside quotes,
-/// so that the command inside `url=$(gh pr create …)` is one too. Quotes
-/// are removed. Good enough to find `cd`, `git` and `gh` and their
-/// arguments; not a shell.
 pub(crate) fn simple_commands(command: &str) -> Vec<Vec<String>> {
     let command = without_heredocs(command);
     let mut out: Vec<Vec<String>> = Vec::new();
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
-    let mut quoted = false; // the word had quotes, so "" is a word
+    let mut quoted = false;
     let mut quote: Option<char> = None;
     let mut chars = command.chars().peekable();
     let end_word = |word: &mut String, quoted: &mut bool, words: &mut Vec<String>| {
@@ -264,9 +220,6 @@ pub(crate) fn simple_commands(command: &str) -> Vec<Vec<String>> {
     out
 }
 
-/// `command` with the bodies of its here-documents (`<<EOF` … `EOF`,
-/// `<<-'EOF'`, `<< "END"`) removed: a commit message or a script there is
-/// text, not commands, and its quotes would unbalance the rest.
 fn without_heredocs(command: &str) -> String {
     static MARK: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"<<-?\s*(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z_][A-Za-z0-9_]*))"#)
@@ -291,8 +244,6 @@ fn without_heredocs(command: &str) -> String {
     out
 }
 
-/// A simple command's words after variable assignments and wrappers such
-/// as `env`, `timeout 60` and `command`.
 fn program(words: &[String]) -> &[String] {
     let mut i = 0;
     while i < words.len() {
@@ -324,7 +275,7 @@ fn program(words: &[String]) -> &[String] {
             while words.get(i).is_some_and(|w| w.starts_with('-')) {
                 i += 1;
             }
-            i += 1; // the duration
+            i += 1;
         } else {
             break;
         }
@@ -332,7 +283,6 @@ fn program(words: &[String]) -> &[String] {
     &words[i.min(words.len())..]
 }
 
-/// `gh` flags that take a value, of the subcommands read here.
 const GH_VALUE_FLAGS: &[&str] = &[
     "-R",
     "--repo",
@@ -373,8 +323,6 @@ const GH_VALUE_FLAGS: &[&str] = &[
     "--jq",
 ];
 
-/// The value of flag `names` among `words`: `-R x`, `--repo x`, `--repo=x`.
-/// A pull request's title as kept: one line, at most 200 characters.
 fn pull_title(title: &str) -> String {
     let line = title.split_whitespace().collect::<Vec<_>>().join(" ");
     line.chars().take(200).collect()
@@ -395,7 +343,6 @@ fn flag_value(words: &[String], names: &[&str]) -> Option<String> {
     None
 }
 
-/// The words of `words` that are not flags or flag values.
 fn positionals<'a>(words: &'a [String], value_flags: &[&str]) -> Vec<&'a str> {
     let mut out = Vec::new();
     let mut skip = false;
@@ -413,36 +360,21 @@ fn positionals<'a>(words: &'a [String], value_flags: &[&str]) -> Vec<&'a str> {
     out
 }
 
-/// What a session's calls did, as [`read`] finds it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Work {
-    /// The repository most of its edits and `git`/`gh` commands point at,
-    /// and how many did; `(cwd's repository or directory name, 0)` when
-    /// none did.
     pub project: Option<(String, u64)>,
-    /// `(url, opened, merged, ts)`: the pull requests it opened or merged,
-    /// in the order of the first such call.
     pub pulls: Vec<(String, PullDone, String)>,
-    /// The title each opened pull request was given (`gh pr create
-    /// --title`, an MCP call's `title`), by URL.
     pub pull_titles: Vec<(String, String)>,
-    /// Lines changed per file its edit calls named, in the order first
-    /// named; `calls` and `uncounted` per file.
     pub changes: Vec<Changed>,
-    /// The newest branch its `git` and `gh` commands named.
     pub branch: Option<String>,
-    /// Its calls with their results, as [`pairs_of`] finds them.
     pub pairs: Vec<(usize, Option<usize>)>,
 }
 
-/// One file's changes over a session's edit calls.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Changed {
     pub path: String,
     pub lines: changes::Lines,
-    /// Edit calls that named it.
     pub calls: u64,
-    /// Of those, calls whose lines are not known.
     pub uncounted: u64,
 }
 
@@ -467,7 +399,6 @@ fn note_changes(out: &mut Vec<Changed>, files: Vec<changes::FileLines>) {
     }
 }
 
-/// What a session did to a pull request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PullDone {
     Opened,
@@ -491,11 +422,9 @@ impl PullDone {
     }
 }
 
-/// A merge a call asked for, before its result is read.
 #[derive(Debug, Clone)]
 enum Target {
     Url(String),
-    /// A number in a repository named by `owner/name`, or only by name.
     Number {
         github: Option<String>,
         name: Option<String>,
@@ -512,20 +441,12 @@ impl Target {
     }
 }
 
-/// Whether a merge call's `result` shows a merge of pull request `n`: when
-/// it shows one, yes; else, unless `strict`, when it shows no failure (gh
-/// prints nothing on success when its output is piped away, and a call's
-/// empty output is not indexed).
 fn merged(result: Option<&str>, n: Option<u64>, strict: bool, last: bool) -> bool {
     let text = result.unwrap_or_default();
-    // `Exit code` is the whole command's: it speaks for the merge only when
-    // the merge ran last.
     let exit_failed = last && text.trim_start().starts_with("Exit code");
     merge_shown(text, n) || (!strict && !merge_failed(text) && !exit_failed)
 }
 
-/// One call's command, if it runs a shell command: Claude Code's `Bash`
-/// `command`, or a Codex `shell`/`exec_command` `command` or `cmd`.
 pub(crate) fn command_of(name: &str, input: &str) -> Option<String> {
     if !matches!(
         name,
@@ -539,7 +460,6 @@ pub(crate) fn command_of(name: &str, input: &str) -> Option<String> {
         serde_json::Value::String(s) => Some(s.clone()),
         serde_json::Value::Array(a) => {
             let words: Vec<&str> = a.iter().filter_map(|w| w.as_str()).collect();
-            // `["bash", "-lc", "<script>"]` runs its script.
             match words.as_slice() {
                 [_, flag, script] if flag.ends_with('c') && flag.starts_with('-') => {
                     Some((*script).to_owned())
@@ -551,7 +471,6 @@ pub(crate) fn command_of(name: &str, input: &str) -> Option<String> {
     }
 }
 
-/// The merge failed or only queued: the result says so.
 fn merge_failed(result: &str) -> bool {
     let lower = result.to_lowercase();
     lower.contains("will be automatically merged")
@@ -576,8 +495,6 @@ fn merge_failed(result: &str) -> bool {
         })
 }
 
-/// The result shows a merge: gh's `Merged pull request …`, a state of
-/// `MERGED`, or a squash commit naming the number.
 fn merge_shown(result: &str, n: Option<u64>) -> bool {
     let lower = result.to_lowercase();
     lower.contains("merged pull request")
@@ -587,8 +504,6 @@ fn merge_shown(result: &str, n: Option<u64>) -> bool {
         || n.is_some_and(|n| result.contains(&format!("(#{n})")))
 }
 
-/// The pull request URLs a `gh pr create` printed: lines that are a URL
-/// alone. Nothing when it says the pull request already exists.
 fn created_urls(result: &str) -> Vec<String> {
     if result.contains("already exists") {
         return Vec::new();
@@ -602,7 +517,6 @@ fn created_urls(result: &str) -> Vec<String> {
         .collect()
 }
 
-/// `owner/name` and number of a pull request URL.
 fn url_parts(url: &str) -> Option<(String, String, u64)> {
     let rest = url.strip_prefix("https://github.com/")?;
     let mut parts = rest.split('/');
@@ -613,14 +527,9 @@ fn url_parts(url: &str) -> Option<(String, String, u64)> {
     Some((owner, name, n))
 }
 
-/// A session's calls in order, each with its result: indexes into `turns`.
 pub fn pairs_of(turns: &[StoredTurn]) -> Vec<(usize, Option<usize>)> {
-    // A call's result is the next tool turn of the same tool that is not itself a call, taken in call order,
-    // before the next words of the person or the assistant (a call's
-    // results come back before the assistant speaks again; a call whose
-    // output was empty has none in the index).
     let mut pairs: Vec<(usize, Option<usize>)> = Vec::new();
-    let mut waiting: Vec<usize> = Vec::new(); // indexes into `pairs`
+    let mut waiting: Vec<usize> = Vec::new();
     for (i, t) in turns.iter().enumerate() {
         if t.role != "tool" {
             waiting.clear();
@@ -641,8 +550,6 @@ pub fn pairs_of(turns: &[StoredTurn]) -> Vec<(usize, Option<usize>)> {
     pairs
 }
 
-/// Reads what a session's calls did. `cwd` is where it started; `repos`
-/// looks repositories up on disk and may be shared across sessions.
 pub fn read(turns: &[StoredTurn], cwd: Option<&Path>, repos: &mut Repos) -> Work {
     let home = repos.home.clone();
     let pairs = pairs_of(turns);
@@ -655,7 +562,6 @@ pub fn read(turns: &[StoredTurn], cwd: Option<&Path>, repos: &mut Repos) -> Work
         Some(w) => w.1 += 1,
         None => weights.push((name, 1)),
     };
-    // Worktrees the session made, by path: their repository.
     let mut made: Vec<(PathBuf, Repo)> = Vec::new();
     let repo_of = |path: &Path, repos: &mut Repos, made: &[(PathBuf, Repo)]| -> Option<Repo> {
         made.iter()
@@ -664,7 +570,6 @@ pub fn read(turns: &[StoredTurn], cwd: Option<&Path>, repos: &mut Repos) -> Work
             .map(|(_, r)| r.clone())
             .or_else(|| repos.of(path))
     };
-    // The working directory's name, when it is no repository's.
     let cwd_name = cwd
         .filter(|c| repos.of(c).is_none())
         .and_then(|c| c.file_name())
@@ -689,8 +594,6 @@ pub fn read(turns: &[StoredTurn], cwd: Option<&Path>, repos: &mut Repos) -> Work
                 };
                 match repo_of(&path, repos, &made) {
                     Some(r) => add(r.name, &mut weights),
-                    // A file under a working directory that is no
-                    // repository counts for that directory.
                     None => {
                         if let Some(name) = cwd_name
                             .as_ref()
@@ -826,8 +729,6 @@ pub fn read(turns: &[StoredTurn], cwd: Option<&Path>, repos: &mut Repos) -> Work
                                 })
                             };
                             if let Some(target) = target {
-                                // `--auto` only queues the merge: it counts
-                                // when the result shows it done.
                                 let strict = words.iter().any(|w| w == "--auto");
                                 if merged(result, target.number(), strict, last) {
                                     merges.push((target, t.ts.clone()));
@@ -837,7 +738,6 @@ pub fn read(turns: &[StoredTurn], cwd: Option<&Path>, repos: &mut Repos) -> Work
                         ["api", path, ..]
                             if path.contains("/pulls/") && path.ends_with("/merge") =>
                         {
-                            // `repos/<owner>/<name>/pulls/<n>/merge`
                             let p: Vec<&str> = path.trim_start_matches('/').split('/').collect();
                             if let [_, owner, name, _, n, _] = p.as_slice() {
                                 if let Ok(n) = n.parse::<u64>() {
@@ -856,9 +756,6 @@ pub fn read(turns: &[StoredTurn], cwd: Option<&Path>, repos: &mut Repos) -> Work
                     }
                 }
                 _ => {
-                    // Another tool that merges a pull request by its URL,
-                    // such as a project's merge script: counted only when
-                    // its output shows the merge.
                     if words.iter().any(|w| w == "merge") {
                         for w in words.iter().skip(1) {
                             if let Some(url) = pull_urls(w).into_iter().next() {
@@ -883,8 +780,6 @@ pub fn read(turns: &[StoredTurn], cwd: Option<&Path>, repos: &mut Repos) -> Work
         };
     }
 
-    // Numbers become URLs by their repository: from the remote, else from
-    // a URL the session saw for a repository of that name.
     let seen: Vec<String> = turns.iter().flat_map(|t| pull_urls(&t.text)).collect();
     let mut pulls: Vec<(String, PullDone, String)> = Vec::new();
     let push =
@@ -923,7 +818,6 @@ pub fn read(turns: &[StoredTurn], cwd: Option<&Path>, repos: &mut Repos) -> Work
         .max_by(|(i, a), (j, b)| a.1.cmp(&b.1).then(j.cmp(i)))
         .map(|(_, (n, w))| (n.clone(), *w))
         .or_else(|| {
-            // The home folder is never a project.
             let cwd = cwd.filter(|c| repos.home.as_deref() != Some(*c))?;
             let name = repos
                 .of(cwd)

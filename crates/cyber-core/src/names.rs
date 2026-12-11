@@ -1,33 +1,18 @@
-//! The name cyber answers to: one place, read by every detector.
-//!
-//! Every place that decides "is this cyber?" asks this module, and none
-//! compares with a quoted name: `tests/names_in_one_place.rs` fails on any
-//! that does.
-//!
-//! It also owns the home rule ([`home`]): which folder is cyber's home, the
-//! same answer in every place that asks.
-
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-/// The name of the program.
 pub const PROGRAM: &str = "cyber";
 
-/// The folder under a person's home that is cyber's home.
 pub const HOME_DIR: &str = ".cyber";
 
-/// The variable that names the home.
 pub const HOME_VAR: &str = "CYBER_HOME";
 
-/// [`PROGRAM`] as a regular expression, for the detectors that match text.
 pub const PROGRAM_PATTERN: &str = "cyber";
 
-/// Whether `base`, a program's base name (no folders), is cyber's.
 pub fn is_program(base: &str) -> bool {
     base == PROGRAM
 }
 
-/// Whether the file name of `path` is cyber's: `/usr/local/bin/cyber`.
 pub fn is_program_path(path: &str) -> bool {
     Path::new(path)
         .file_name()
@@ -35,36 +20,25 @@ pub fn is_program_path(path: &str) -> bool {
         .is_some_and(is_program)
 }
 
-/// Whether `text` names cyber anywhere, in a word or inside one
-/// (`/opt/cyber/bin/cyber`). A cheap first test before an exact one.
 pub fn mentions_program(text: &str) -> bool {
     text.contains(PROGRAM)
 }
 
-/// A bare tool's name without cyber's prefix: `cyber_ask` is `ask`. `None`
-/// for a name that has no such prefix, and for an MCP tool
-/// (`mcp__cyber__cyber_ask`), which is not counted.
 pub fn tool_base(name: &str) -> Option<&str> {
     name.strip_prefix(PROGRAM)?
         .strip_prefix('_')
         .filter(|rest| !rest.is_empty())
 }
 
-/// Whether `tool` is the tool that loads a chip, as an agent names it:
-/// `cyber_chip`, bare or from an MCP server (`mcp__cyber__cyber_chip`).
 pub fn is_chip_tool(tool: &str) -> bool {
     tool.rsplit("__").next().and_then(tool_base) == Some("chip")
 }
 
-/// Whether `line` is the first line of a chip loaded: `cyber chip: ` and the
-/// chip's name. A miss (`cyber: …`) is not.
 pub fn is_chip_line(line: &str) -> bool {
     line.strip_prefix(PROGRAM)
         .is_some_and(|rest| rest.starts_with(" chip: "))
 }
 
-/// Whether `text` is a line cyber printed, read back: it starts with the
-/// program's name as a word (`cyber has not read …`, `cyber: …`).
 pub fn is_own_line(text: &str) -> bool {
     text.trim_start().strip_prefix(PROGRAM).is_some_and(|rest| {
         rest.chars()
@@ -73,48 +47,32 @@ pub fn is_own_line(text: &str) -> bool {
     })
 }
 
-/// Whether `name` is the `name` of a hook entry cyber writes: `cyber-<sub>`
-/// or `cyber-guard` (Gemini CLI lists hooks by name).
 pub fn is_entry_name(name: &str) -> bool {
     name.strip_prefix(PROGRAM)
         .and_then(|rest| rest.strip_prefix('-'))
         .is_some_and(|sub| !sub.is_empty())
 }
 
-/// Whether `dir`, a folder's name under the person's home, is cyber's home.
 pub fn is_home_dir(dir: &str) -> bool {
     dir == HOME_DIR
 }
 
-/// The value of [`HOME_VAR`], when it is set and not empty. The one place the
-/// variable is read.
 pub fn home_override() -> Option<OsString> {
     std::env::var_os(HOME_VAR).filter(|dir| !dir.is_empty())
 }
 
-/// What chose the home.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HomeRule {
-    /// `CYBER_HOME` is set.
     Var,
-    /// It is not: `~/.cyber`.
     Default,
 }
 
-/// The chosen home and the rule that chose it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HomeChoice {
     pub path: PathBuf,
     pub rule: HomeRule,
 }
 
-/// The home rule, with its reason. `var` is `CYBER_HOME`'s value (an empty
-/// one counts as unset), `user_home` the person's home folder.
-///
-/// 1.  `$CYBER_HOME`.
-/// 2.  Otherwise `~/.cyber`.
-///
-/// `None` only when the variable is not set and there is no `user_home`.
 pub fn home_choice(var: Option<&OsStr>, user_home: Option<&Path>) -> Option<HomeChoice> {
     if let Some(path) = var.filter(|dir| !dir.is_empty()).map(PathBuf::from) {
         return Some(HomeChoice {
@@ -128,12 +86,10 @@ pub fn home_choice(var: Option<&OsStr>, user_home: Option<&Path>) -> Option<Home
     })
 }
 
-/// [`home_choice`]'s folder.
 pub fn home(var: Option<&OsStr>, user_home: Option<&Path>) -> Option<PathBuf> {
     home_choice(var, user_home).map(|c| c.path)
 }
 
-/// The home this process finds: the rule over the real variable.
 pub fn home_choice_from_env(user_home: Option<&Path>) -> Option<HomeChoice> {
     home_choice(home_override().as_deref(), user_home)
 }
@@ -162,7 +118,6 @@ mod tests {
     fn a_bare_tool_loses_its_prefix() {
         assert_eq!(tool_base("cyber_ask"), Some("ask"));
         assert_eq!(tool_base("cyber_chip"), Some("chip"));
-        // MCP tools are not bare, and are not counted.
         assert_eq!(tool_base("mcp__cyber__cyber_ask"), None);
         assert_eq!(tool_base("ask"), None);
         assert_eq!(tool_base("cyber_"), None);

@@ -1,11 +1,3 @@
-//! Packs: directories of passes, prompts and personas under
-//! `.cyber/packs/<name>/`. Packs are data and never execute; a pass may
-//! read only what its `reads` declares.
-//!
-//! The `core` pack ships inside cyber ([`CORE_PACK`]) and `cyber init`
-//! writes it ([`write_core_pack`]); the person who maintains the workspace may edit it from then
-//! on. [`load_passes`] reads every pack's passes and checks them.
-
 pub mod files;
 pub mod install;
 pub mod manifest;
@@ -27,22 +19,15 @@ use regex::Regex;
 use crate::error::{Error, Result};
 use crate::records::{Input, Pass};
 
-/// Whether `c` is hidden from a reader or moves a terminal: a control, a
-/// line separator or a bidirectional or format mark.
 pub(crate) fn is_hidden(c: char) -> bool {
     let code = u32::from(c);
     c.is_control() || matches!(code, 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x2069 | 0xFEFF)
 }
 
-/// The reason of a TOML error, without its source excerpt.
 fn first_line(err: toml::de::Error) -> String {
     err.message().lines().next().unwrap_or_default().to_owned()
 }
 
-/// `text` with every control, line-separator and bidirectional character
-/// written as `\u{..}`, so text from a pack, an index, git or a model cannot
-/// start a line or move the cursor. Every message that can carry outside
-/// text goes through this.
 pub fn escape(text: &str) -> String {
     text.chars()
         .map(|c| {
@@ -55,7 +40,6 @@ pub fn escape(text: &str) -> String {
         .collect()
 }
 
-/// [`escape`], keeping line feed and tab: for a diff, which is many lines.
 pub fn escape_block(text: &str) -> String {
     text.chars()
         .map(|c| {
@@ -68,7 +52,6 @@ pub fn escape_block(text: &str) -> String {
         .collect()
 }
 
-/// The `core` pack: each file's path inside the pack and its contents.
 pub const CORE_PACK: &[(&str, &str)] = &[
     (
         "passes/consolidate.toml",
@@ -96,13 +79,8 @@ pub const CORE_PACK: &[(&str, &str)] = &[
     ),
 ];
 
-/// The system prompt of the reviewer of every pass outside `core`: cyber's
-/// own, the same for every pack. The pack's persona reaches the reviewer
-/// as criteria in its message.
 pub const PASS_REVIEWER: &str = include_str!("../../personas/pass-reviewer.md");
 
-/// Writes [`CORE_PACK`] under `<workspace>/.cyber/packs/core/`, replacing
-/// files that exist, and returns the paths written.
 pub fn write_core_pack(workspace: &Path) -> Result<Vec<PathBuf>> {
     let dir = workspace.join(".cyber").join("packs").join("core");
     let mut written = Vec::new();
@@ -120,19 +98,8 @@ pub fn write_core_pack(workspace: &Path) -> Result<Vec<PathBuf>> {
 static PLACEHOLDER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\{\{([^{}]*)\}\}").expect("the placeholder pattern is valid"));
 
-/// The largest prompt or persona the loader accepts, in bytes. A `core`
-/// persona goes to the model as one command-line argument.
 pub const MAX_FILE_BYTES: u64 = 65_536;
 
-/// Every pass under `<workspace>/.cyber/packs/*/passes/*.toml`, in lexical
-/// order of `<pack>/<name>`, each checked: its `protocol`, that `reads`
-/// names only known inputs, that its `prompt` and `reviewer` are regular
-/// files of at most [`MAX_FILE_BYTES`] inside the pack, and that the
-/// prompt's `{{...}}` placeholders are known inputs named in `reads`.
-/// Hidden entries are skipped. A symbolic link is an error: a pack
-/// directory, its `passes/` directory, a pass file, or any component of a
-/// prompt or persona path below the pack directory. Two passes with one
-/// file name, in any packs, are an error naming both files.
 pub fn load_passes(workspace: &Path) -> Result<Vec<(PathBuf, Pass)>> {
     let packs = workspace.join(".cyber").join("packs");
     let mut files = Vec::new();
@@ -189,8 +156,6 @@ pub fn load_passes(workspace: &Path) -> Result<Vec<(PathBuf, Pass)>> {
     Ok(loaded)
 }
 
-/// The metadata of `path` itself, not of what a link points to: none when
-/// it is missing, an error when it is a symbolic link.
 fn inspect(path: &Path) -> Result<Option<fs::Metadata>> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => Err(link(path)),
@@ -207,10 +172,6 @@ fn link(path: &Path) -> Error {
     ))
 }
 
-/// `relative` inside `pack`: a relative path without `..` that names a
-/// regular file of at most [`MAX_FILE_BYTES`], reached through no symbolic
-/// link below `pack` and whose canonical path lies inside the canonical
-/// `pack`. Components of `pack` itself are not checked.
 fn checked_pack_file(pass: &Path, pack: &Path, relative: &Path, key: &str) -> Result<PathBuf> {
     let inside = relative.components().next().is_some()
         && relative
@@ -248,8 +209,6 @@ fn checked_pack_file(pass: &Path, pack: &Path, relative: &Path, key: &str) -> Re
     Ok(path)
 }
 
-/// Checks that each `{{name}}` placeholder of `prompt` is a known input
-/// named in `reads`. `label` names the prompt in the message.
 pub fn check_placeholders(
     prompt: &str,
     label: &str,
@@ -286,8 +245,6 @@ fn invalid(path: &Path, why: &str) -> Error {
     )
 }
 
-/// The entries of `dir` whose names do not start with `.`, sorted; none
-/// when `dir` is missing.
 fn visible_entries(dir: &Path) -> Result<Vec<PathBuf>> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -407,13 +364,10 @@ mod tests {
             load_passes(workspace.path())
         };
 
-        // A good pass loads after core's two, in lexical order.
         let passes = load(pass("prompts/p.md", "\"notes\"")).unwrap();
         assert_eq!(passes.len(), 3);
         assert!(passes[2].0.ends_with("mine/passes/a.toml"));
 
-        // A placeholder outside reads, an unknown placeholder, an unknown
-        // read, a missing or escaping file, and a wrong protocol all fail.
         write(&mine.join("prompts/turns.md"), "{{notes}} and {{turns}}\n");
         let err = load(pass("prompts/turns.md", "\"notes\"")).unwrap_err();
         assert!(err.to_string().contains("{{turns}}"), "{err}");
@@ -463,7 +417,6 @@ mod tests {
             assert_eq!(err.to_string(), want);
         };
 
-        // A pack directory that is a link.
         let workspace = tempfile::tempdir().unwrap();
         let real = workspace.path().join("elsewhere");
         let pack = pack_with_pass(workspace.path(), "mine");
@@ -471,7 +424,6 @@ mod tests {
         symlink(&real, &pack).unwrap();
         refused(load_passes(workspace.path()).unwrap_err(), &pack);
 
-        // A pass file that is a link.
         let workspace = tempfile::tempdir().unwrap();
         let pack = pack_with_pass(workspace.path(), "mine");
         let pass = pack.join("passes/a.toml");
@@ -480,7 +432,6 @@ mod tests {
         symlink(&moved, &pass).unwrap();
         refused(load_passes(workspace.path()).unwrap_err(), &pass);
 
-        // A prompt and a persona that are links.
         for file in ["prompts/p.md", "personas/r.md"] {
             let workspace = tempfile::tempdir().unwrap();
             let pack = pack_with_pass(workspace.path(), "mine");

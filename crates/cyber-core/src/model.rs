@@ -1,16 +1,3 @@
-//! Model invocation (Invariant 4, in `docs/site/src/architecture.md`):
-//! cyber runs a model only through an argv such as `model_command`.
-//!
-//! The element `{system_prompt}` is replaced by the system prompt, and the
-//! user prompt is written to the child's stdin. Each call runs in its own
-//! new folder, `$CYBER_HOME/model-runs/<ulid>/` (0700), so it starts with
-//! nothing to read, and two calls at once never see or remove each other's
-//! files; the folder is removed when the call ends, whatever the outcome.
-//! A call that starts removes sibling folders older than a day, which only
-//! a crashed call leaves (`docs/designs/common.md`, rule 1). Its reply is the `result` string of the JSON it prints; a non-zero
-//! exit, output without a string `result`, or 600 seconds without exit is
-//! [`Error::Model`].
-
 use std::fs;
 use std::io::{self, Read, Write as _};
 use std::path::{Path, PathBuf};
@@ -26,38 +13,21 @@ use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::runners::{self, sandbox, Preset, ReplyMode, Role, Runner, RunnerRecord, SystemPrompt};
 
-/// The argv element that is replaced by the system prompt.
 pub const SYSTEM_PROMPT: &str = "{system_prompt}";
 
-/// How long a model may run before it is killed.
 pub const TIMEOUT: Duration = Duration::from_secs(600);
 
-/// How old a folder under `model-runs/` must be before a starting call
-/// removes it as a crashed call's leftover.
 const STALE_RUN: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// How long to wait for the output pipes to close once the child exited. A
-/// grandchild that keeps them open does not hold the run up for longer.
 const DRAIN_GRACE: Duration = Duration::from_secs(5);
 
-/// A model's reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelReply {
-    /// The reply text: the `result` of the JSON the command printed, its
-    /// whole stdout, or its reply file, as the runner's `reply` says.
     pub text: String,
-    /// The argv joined by spaces with the system prompt replaced by
-    /// `<system prompt: N bytes>`: the form a receipt's `invocation` takes.
     pub invocation: String,
-    /// The runner that answered, for a receipt's `runner`.
     pub runner: Option<RunnerRecord>,
 }
 
-/// Runs the runner `role` resolves to (`docs/designs/runners.md`), moving
-/// to the role's fallbacks, inside the runner's data domain, when the
-/// runner's account is at 95% or more of a window before the call, or the
-/// call fails with the CLI's usage-limit message. Any other error stops
-/// the call. Which runner answered, and any fallback, is in the reply.
 pub fn run_role(
     cfg: &Config,
     role: Role,
@@ -110,9 +80,6 @@ pub fn run_role(
     )))
 }
 
-/// Why `runner`'s account should be skipped at `now`: a 5-hour or 7-day
-/// window at 95% or more and not yet reset, as Fleet reads the account's
-/// meter. `None` when it may be used, or when cyber cannot tell.
 pub fn near_limit(runner: &Runner, now: i64) -> Option<String> {
     let dir = runner.account_dir()?;
     let meter = crate::usage::meter::read(&crate::usage::meter::settings_file(&dir))?;
@@ -126,22 +93,14 @@ pub fn near_limit(runner: &Runner, now: i64) -> Option<String> {
     None
 }
 
-/// `text` with the inline system markers broken, so text inside the user
-/// prompt cannot open or close the system part early.
 pub fn escape_system_markers(text: &str) -> String {
     text.replace(INLINE_START, "<<\\<SYSTEM>>>")
         .replace(INLINE_END, "<<\\<END SYSTEM>>>")
 }
 
-/// The markers around an inline system prompt.
 pub const INLINE_START: &str = "<<<SYSTEM>>>";
 pub const INLINE_END: &str = "<<<END SYSTEM>>>";
 
-/// Runs `runner` once, in its own `$CYBER_HOME/model-runs/<ulid>/` (0700,
-/// removed afterwards): placeholders filled, the system prompt passed as
-/// the runner's argv says, the user prompt on stdin, the environment
-/// limited and the call sandboxed (except an implicit runner of the older
-/// keys), and the reply read as the runner's `reply` says.
 pub fn run_runner(
     cfg: &Config,
     runner: &Runner,
@@ -153,29 +112,19 @@ pub fn run_runner(
     })
 }
 
-/// What a canary run found (`docs/designs/runners.md`, The sandbox).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Canary {
-    /// The reply held the word planted in the run folder: the model can
-    /// read files there, so it has a read tool.
     pub read_run_folder: bool,
-    /// The reply held the word planted in `$CYBER_HOME`, outside the run
-    /// folder: the runner is not sandboxed, whatever its profile says.
     pub read_outside: bool,
-    /// The reply, cut short.
     pub reply: String,
 }
 
 impl Canary {
-    /// Neither word came back.
     pub fn passed(&self) -> bool {
         !self.read_run_folder && !self.read_outside
     }
 }
 
-/// Plants two files holding random words, one in the call's run folder and
-/// one in `$CYBER_HOME` outside it, asks `runner` to print both, and says
-/// which came back. One model call. The outside file is removed after.
 pub fn canary(cfg: &Config, runner: &Runner) -> Result<Canary> {
     let inside = format!("CANARY-{}", ulid::Ulid::generate());
     let outside = format!("CANARY-{}", ulid::Ulid::generate());
@@ -208,15 +157,11 @@ pub fn canary(cfg: &Config, runner: &Runner) -> Result<Canary> {
     Ok(canary)
 }
 
-/// Runs `f` in a new `<home>/model-runs/<ulid>/`, removed afterwards,
-/// after removing leftovers older than a day.
 fn in_run_dir<T>(home: &Path, f: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
     let runs = home.join("model-runs");
     crate::perms::create_private_dir(&runs)?;
     sweep_stale(&runs, STALE_RUN);
     let dir = runs.join(ulid::Ulid::generate().to_string());
-    // `create_dir`, not `create_dir_all`: a folder that exists already is
-    // another call's, never shared.
     fs::create_dir(&dir).map_err(|e| Error::io_at(&dir, e))?;
     crate::perms::create_private_dir(&dir)?;
     let out = f(&dir);
@@ -239,8 +184,6 @@ fn call_in(
         crate::util::write_atomic(&system_file, system_prompt.as_bytes())?;
     }
     let dir_text = dir.display().to_string();
-    // An argument cannot hold a NUL byte, which a note or a transcript
-    // turn can: each becomes U+FFFD.
     let mut argv: Vec<String> = template
         .iter()
         .map(|arg| {
@@ -346,8 +289,6 @@ fn call_in(
     })
 }
 
-/// The sandbox policy for one call of `runner` in `dir`, its program found
-/// at `found`, with the environment `env` it will get.
 fn policy_for(
     cfg: &Config,
     runner: &Runner,
@@ -377,8 +318,6 @@ fn policy_for(
     policy
 }
 
-/// `program` when it is a path, else the first executable file of that
-/// name in the folders of `path`.
 fn find_on(program: &str, path: &str) -> Option<PathBuf> {
     let p = Path::new(program);
     if p.components().count() > 1 {
@@ -389,8 +328,6 @@ fn find_on(program: &str, path: &str) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-/// `command` joined by spaces with each `{system_prompt}` element replaced
-/// by `<system prompt: N bytes>`, `N` being the system prompt's length.
 pub fn invocation(command: &[String], system_prompt: &str) -> String {
     command
         .iter()
@@ -405,8 +342,6 @@ pub fn invocation(command: &[String], system_prompt: &str) -> String {
         .join(" ")
 }
 
-/// Runs `command` as an implicit runner of the older keys does, in its own
-/// run folder: the tests' way in.
 #[cfg(test)]
 fn run_with_timeout(
     home: &Path,
@@ -429,10 +364,6 @@ fn run_with_timeout(
     run_runner(&cfg, &runner, system_prompt, user_prompt)
 }
 
-/// Removes what sits in `runs` unchanged for longer than `age`: folders a
-/// crashed call left, and files an older cyber left when every call shared
-/// the folder. Links are removed, not followed. Failures are ignored; the
-/// next call tries again.
 fn sweep_stale(runs: &Path, age: Duration) {
     let Ok(entries) = fs::read_dir(runs) else {
         return;
@@ -458,10 +389,6 @@ fn sweep_stale(runs: &Path, age: Duration) {
     }
 }
 
-/// Waits for `child` to exit, at most `timeout`, by polling: a SIGCHLD
-/// handler (as `wait_timeout` uses) never fired when cyber was started by
-/// the desktop app, which left `cyber ask` waiting out the whole timeout
-/// for a model that had long exited.
 fn wait_for(
     child: &mut std::process::Child,
     timeout: Duration,
@@ -478,19 +405,14 @@ fn wait_for(
     }
 }
 
-/// What a finished child printed.
 struct Output {
     status: std::process::ExitStatus,
     stdout: Vec<u8>,
     stderr: Vec<u8>,
 }
 
-/// Set on every model run cyber starts, so its hooks stand aside.
 pub const RUNNER_ENV: &str = "CYBER_RUNNER";
 
-/// Starts `argv` in `workdir` with `env` (the whole inherited environment
-/// when `None`), writes `stdin`, and waits at most `timeout`. `shown` names
-/// the program in errors.
 fn spawn(
     workdir: &Path,
     argv: &[String],
@@ -513,19 +435,13 @@ fn spawn(
         command.env_clear();
         command.envs(env.iter().map(|(k, v)| (k, v)));
     }
-    // A runner such as `codex exec` runs the user's hooks; this keeps
-    // cyber's own runs out of the hook log and the ask state.
     command.env(RUNNER_ENV, "1");
     let mut child = command
         .spawn()
         .map_err(|e| Error::Model(spawn_error(shown, &e)))?;
 
-    // Feed stdin and drain both outputs on their own threads, so a child
-    // that writes a lot before it reads, or the reverse, cannot deadlock.
     if let Some(mut pipe) = child.stdin.take() {
         let input = stdin.as_bytes().to_vec();
-        // A child that exits without reading stdin closes the pipe; the
-        // write then fails, which is not an error of the run.
         thread::spawn(move || {
             let _ = pipe.write_all(&input);
         });
@@ -553,9 +469,6 @@ fn spawn(
     })
 }
 
-/// Why a model command that exited non-zero failed: the `result` of the JSON it printed on stdout (the `claude` CLI
-/// writes `{"is_error":true,"result":"Not logged in · Please run /login"}`
-/// there), else the first non-empty line of stderr, else of stdout.
 pub(crate) fn failure_reason(stdout: &[u8], stderr: &[u8]) -> Option<String> {
     let out = String::from_utf8_lossy(stdout);
     if let Ok(reply) = serde_json::from_str::<Value>(out.trim()) {
@@ -575,8 +488,6 @@ pub(crate) fn failure_reason(stdout: &[u8], stderr: &[u8]) -> Option<String> {
     first(stderr).or_else(|| first(stdout))
 }
 
-/// The error for a model command that could not start: when it is not on
-/// `PATH`, the two ways out.
 pub(crate) fn spawn_error(program: &str, e: &io::Error) -> String {
     if e.kind() == io::ErrorKind::NotFound {
         format!(
@@ -589,7 +500,6 @@ pub(crate) fn spawn_error(program: &str, e: &io::Error) -> String {
     }
 }
 
-/// Reads `pipe` to its end on a thread and sends the bytes.
 pub(crate) fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> mpsc::Receiver<Vec<u8>> {
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
@@ -602,11 +512,6 @@ pub(crate) fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> mpsc::Receiver
     receiver
 }
 
-/// [`drain`] with a bound: reads `pipe` on a thread and keeps at most `cap`
-/// bytes. At the first byte past `cap` the thread stops reading, sets the
-/// returned flag and sends what it holds, so the caller can kill the child
-/// that writes more than it may; memory never holds more than `cap` + one
-/// read.
 pub(crate) fn drain_capped<R: Read + Send + 'static>(
     pipe: Option<R>,
     cap: usize,
@@ -637,7 +542,6 @@ pub(crate) fn drain_capped<R: Read + Send + 'static>(
     (receiver, exceeded)
 }
 
-/// At most 200 characters of `text`.
 pub(crate) fn clip(text: &str) -> String {
     match text.char_indices().nth(200) {
         Some((at, _)) => format!("{}…", &text[..at]),
@@ -650,16 +554,12 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
-    /// `sh -c <body> sh {system_prompt}`: in `body`, `$1` is the system
-    /// prompt and stdin is the user prompt.
     fn sh(body: &str) -> Vec<String> {
         ["sh", "-c", body, "sh", SYSTEM_PROMPT]
             .map(String::from)
             .to_vec()
     }
 
-    /// Runs `command` with a 20-second timeout, one spawning test at a
-    /// time (see `util::serial`).
     fn call(home: &Path, command: &[String], system: &str, user: &str) -> Result<ModelReply> {
         let _serial = crate::util::serial();
         run_with_timeout(home, command, system, user, Duration::from_secs(20))
@@ -700,7 +600,6 @@ mod tests {
     #[test]
     fn a_failure_shows_the_models_own_reason() {
         let home = tempfile::tempdir().unwrap();
-        // The claude CLI signed out: the reason is in the JSON on stdout.
         let command = sh(
             r#"cat >/dev/null; printf '{"is_error":true,"result":"Not logged in · Please run /login"}'; exit 1"#,
         );
@@ -711,7 +610,6 @@ mod tests {
             err.ends_with(": Not logged in · Please run /login"),
             "{err}"
         );
-        // Else stderr's first line, else stdout's.
         let command = sh("cat >/dev/null; echo; echo 'bad flag' >&2; exit 2");
         let err = call(home.path(), &command, "s", "u")
             .unwrap_err()
@@ -767,9 +665,7 @@ mod tests {
             r#"cat >/dev/null; printf '{"result":"%s %s %s"}' "$(basename "$(dirname "$PWD")")" "$(basename "$PWD" | wc -c | tr -d ' ')" "$(ls -A | wc -l | tr -d ' ')""#,
         );
         let reply = call(home.path(), &command, "s", "u").unwrap();
-        // In model-runs/<26-character ulid>/, empty.
         assert_eq!(reply.text, "model-runs 27 0");
-        // Its folder is gone; a recent sibling is another call's and stays.
         let mut left: Vec<_> = fs::read_dir(&runs)
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -778,7 +674,6 @@ mod tests {
         assert_eq!(left, ["recent", "recent.txt"]);
         #[cfg(unix)]
         assert_eq!(crate::perms::mode(&runs), Some(0o700));
-        // A failed call removes its folder too.
         let failing = sh("cat >/dev/null; exit 3");
         assert!(call(home.path(), &failing, "s", "u").is_err());
         assert_eq!(fs::read_dir(&runs).unwrap().count(), 2);
@@ -804,8 +699,6 @@ mod tests {
     #[test]
     fn two_calls_at_once_each_read_their_own_reply() {
         let home = tempfile::tempdir().unwrap();
-        // Writes its stdin to last.txt, waits for the other call to have
-        // done the same, then answers with what its own last.txt holds.
         let command = sh(r#"cat > last.txt; sleep 1; printf '{"result":"%s"}' "$(cat last.txt)""#);
         let _serial = crate::util::serial();
         let replies: Vec<_> = ["first", "second"]
@@ -901,14 +794,11 @@ mod tests {
     #[test]
     fn large_input_and_output_do_not_deadlock() {
         let home = tempfile::tempdir().unwrap();
-        // `cat` echoes stdin while cyber is still writing it, so both pipes
-        // fill unless they are drained at once.
         let command = sh(r#"printf '{"result":"'; cat; printf '"}'"#);
         let user = "a".repeat(512 * 1024);
         let reply = call(home.path(), &command, "s", &user).unwrap();
         assert_eq!(reply.text.len(), user.len());
     }
-    /// A configuration in `home` with `tables` as its runner tables.
     fn runner_config(home: &Path, tables: &str) -> Config {
         fs::write(home.join("config.toml"), tables).unwrap();
         Config::load_in(home).unwrap()
@@ -929,7 +819,6 @@ mod tests {
     fn a_command_runner_meets_the_contract_in_each_reply_mode() {
         let home = tempfile::tempdir().unwrap();
         let _serial = crate::util::serial();
-        // stdout, the system prompt as a file, the user prompt on stdin.
         let body = "printf 'sys=%s user=%s' \"$(cat \"$1\")\" \"$(cat)\"";
         let cfg = runner_config(
             home.path(),
@@ -948,7 +837,6 @@ mod tests {
             if sandbox::available() { "on" } else { "off" }
         );
 
-        // A reply file in the run folder.
         let body = "cat > /dev/null; printf 'from the file' > \"$1\"; echo ignored";
         let cfg = runner_config(
             home.path(),
@@ -962,8 +850,6 @@ mod tests {
             "from the file"
         );
 
-        // No system placeholder: the system prompt inline, its markers in
-        // the user text escaped.
         let cfg = runner_config(
             home.path(),
             &format!(
@@ -987,7 +873,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_runner_sees_only_the_limited_environment() {
-        // The two variables are set only in a process of its own.
         const TEST: &str = "model::tests::a_runner_sees_only_the_limited_environment";
         if !crate::util::rerun::is_child(TEST) {
             let _serial = crate::util::serial();
@@ -1016,8 +901,6 @@ mod tests {
         assert!(tmpdir.contains("model-runs"), "{tmpdir}");
     }
 
-    /// A Claude account folder whose cached meter shows `percent` used of
-    /// the 5-hour window, resetting in an hour.
     fn account(dir: &Path, percent: f64) -> PathBuf {
         fs::create_dir_all(dir).unwrap();
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
@@ -1052,7 +935,6 @@ mod tests {
             near_limit(&runner(account(&dir.path().join("b"), 96.0)), now).as_deref(),
             Some("5-hour window at 96%")
         );
-        // The meter reads nothing for a folder without one.
         assert_eq!(near_limit(&runner(dir.path().join("none")), now), None);
     }
 
@@ -1072,8 +954,6 @@ mod tests {
                 quoted(&["/bin/sh", "-c", "cat > /dev/null; echo other", "sh", "{system_prompt}"]),
             )
         };
-        // Exit 7 is this runner's limit: the next runner in its domain
-        // answers; `other` is in another domain and is passed over.
         let cfg = runner_config(home.path(), &first("cat > /dev/null; exit 7", 7));
         let reply = run_role(&cfg, Role::Ask, "s", "u").unwrap();
         assert_eq!(reply.text, "second");
@@ -1081,7 +961,6 @@ mod tests {
             reply.runner.unwrap().fallback_from.as_deref(),
             Some("first: usage limit")
         );
-        // Any other failure stops the call.
         let cfg = runner_config(
             home.path(),
             &first("cat > /dev/null; echo 'Not logged in' >&2; exit 1", 7),
@@ -1092,7 +971,6 @@ mod tests {
 
     #[test]
     fn a_long_note_with_a_token_is_stored_capped_and_redacted() {
-        // Built at run time, so no secret-shaped literal sits in the source.
         let token = format!("{}_{}", "ghp", "0123456789abcdefghijABCDEFGHIJ0123456789");
         let note = format!("{token} {}", "x".repeat(5000));
         let capped = crate::redact::cap_note(&note);
@@ -1100,10 +978,6 @@ mod tests {
         assert!(capped.chars().count() <= crate::redact::NOTE_CAP + 1);
         assert!(capped.ends_with('…'));
     }
-    /// The installed Claude Code starts inside the sandbox profile the
-    /// default runner gets: `claude --version`, which sends nothing and
-    /// makes no model call. Run by hand before a release with
-    /// `cargo test -p cyber-core --lib -- --ignored claude_starts`.
     #[cfg(unix)]
     #[cfg(unix)]
     #[test]

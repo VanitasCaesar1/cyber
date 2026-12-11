@@ -1,29 +1,3 @@
-//! Dreaming: `cyber dream`'s run, and `revert`.
-//!
-//! For each day chunk of the window ([`window`]) and each pass, in lexical
-//! order of `<pack>/<name>`: gather the inputs ([`inputs`]), render the
-//! prompt ([`prompt`]), run the model, check each proposal and write the
-//! valid ones ([`validate`]), review each ([`reviewer`]), and apply what is
-//! confirmed ([`apply`]). `last_success` advances after each chunk. The
-//! report ([`report`]) is written at the end, and also when the run fails:
-//! then it says `status: failed`, the window stays at the failed chunk, and
-//! [`run`] returns the error, which `cyber dream` turns into exit code 2.
-//!
-//! A run first ingests, incrementally and in the same process, before the
-//! window is computed, so the turns of the last few minutes are covered.
-//! When another ingest holds the lock, it goes on with the index as it is
-//! and says so in the report.
-//!
-//! A pass's model call has one fixed line as its system prompt,
-//! [`pass_system_prompt`], and the rendered prompt on stdin: transcript
-//! text stays out of the system prompt and out of the argument list, whose
-//! single-argument limit on Linux (128 KiB) is below the default budget.
-//!
-//! `--dry-run` writes no proposal, receipt, snapshot, note or
-//! `dream-state.json`: of dreaming, only the report. It still ingests and
-//! runs the model and the reviewer, and the report lists what they
-//! returned.
-
 pub mod apply;
 pub mod inputs;
 pub mod observed;
@@ -63,45 +37,27 @@ use reviewer::ReviewerInput;
 use validate::{Checked, Draft};
 use window::Chunk;
 
-/// The most parts of one note over budget that a `per_note` pass reads in
-/// one chunk.
 pub const MAX_PARTS_PER_NOTE: usize = 2;
 
-/// The size a note given whole to a pass that is not `per_note` is cut to,
-/// its last sections, when the prompt is over budget.
 pub const TAIL_BYTES: usize = 16_384;
 
-/// The system prompt of pass `name`'s model call. The rendered prompt,
-/// with the pass's rules and inputs, is the message on stdin.
 pub fn pass_system_prompt(name: &str) -> String {
     format!("You are cyber's {name} pass. Follow the rules in the message.")
 }
 
-/// A proposal with every receipt that names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
     pub proposal_id: Ulid,
-    /// The proposal file, or why it could not be read. A receipt whose
-    /// proposal file is missing is listed under an entry carrying that error.
     pub proposal: Listed<Proposal>,
-    /// Sorted by receipt id.
     pub receipts: Vec<Receipt>,
 }
 
-/// Every proposal with its receipts, as [`history`] reads them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct History {
-    /// One per proposal id, sorted by id.
     pub changes: Vec<Change>,
-    /// Each receipt that does not load, and each proposal file whose name is
-    /// not an id, with the error.
     pub unreadable: Vec<(PathBuf, String)>,
 }
 
-/// Reads `.cyber/proposals/` and `.cyber/receipts/` into one [`Change`] per
-/// proposal file named `<id>.json`, and one per proposal id a receipt names
-/// without a file, sorted by proposal id, each with its receipts sorted by
-/// id. Fails only when a directory cannot be read.
 pub fn history(ws: &Workspace) -> Result<History> {
     let mut changes: BTreeMap<Ulid, Change> = BTreeMap::new();
     let mut unreadable = Vec::new();
@@ -152,25 +108,18 @@ pub fn history(ws: &Workspace) -> Result<History> {
     })
 }
 
-/// What a run did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RunSummary {
-    /// The report written.
     pub report: PathBuf,
-    /// Day chunks completed.
     pub chunks: usize,
-    /// Proposals that passed validation.
     pub proposals: usize,
     pub validation_failures: usize,
     pub confirmed: usize,
     pub rejected: usize,
-    /// Changes written to notes.
     pub applied: usize,
 }
 
 impl fmt::Display for RunSummary {
-    /// `<report>: <n> chunks, <n> proposals, <n> validation failures,
-    /// <n> confirmed, <n> rejected, <n> applied`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
@@ -186,8 +135,6 @@ impl fmt::Display for RunSummary {
     }
 }
 
-/// Runs every pass, or only the one whose file stem is `pass`, over the
-/// window. A failure writes the failed report and returns the error.
 pub fn run(cfg: &Config, ws: &Workspace, pass: Option<&str>, dry_run: bool) -> Result<RunSummary> {
     run_at(cfg, ws, pass, dry_run, OffsetDateTime::now_utc())
 }
@@ -233,8 +180,6 @@ pub(crate) fn run_at(
     Ok(run.summary)
 }
 
-/// Deletes snapshot files under `.cyber/snapshots/` last modified more than
-/// `days` days before `now` and returns how many.
 pub fn prune_snapshots(ws: &Workspace, days: u32, now: OffsetDateTime) -> Result<usize> {
     let dir = ws.cyber_dir().join("snapshots");
     if !dir.is_dir() {
@@ -259,24 +204,13 @@ pub fn prune_snapshots(ws: &Workspace, days: u32, now: OffsetDateTime) -> Result
     Ok(n)
 }
 
-/// A pass ready to run.
 struct LoadedPass {
-    /// The pass file's stem.
     name: String,
     pass: Pass,
-    /// The prompt file's text.
     template: String,
-    /// The reviewer's system prompt: the pass's persona for `core`, else
-    /// [`packs::PASS_REVIEWER`].
     persona: String,
-    /// The persona file's stem, the receipts' `reviewer`; for a pass
-    /// outside `core`, `pass-reviewer/<persona file stem>`.
     reviewer: String,
-    /// Whether the pass is in the `core` pack, whose dreaming is unchanged.
     core: bool,
-    /// For a pass outside `core`, the persona file's text, which the
-    /// reviewer's message carries as criteria; `persona` is then cyber's
-    /// [`packs::PASS_REVIEWER`].
     criteria: Option<String>,
 }
 
@@ -286,8 +220,6 @@ struct Run<'a> {
     dry_run: bool,
     report: Report,
     summary: RunSummary,
-    /// The workspace's log notes, relative to it,
-    /// found when the run starts.
     log_notes: BTreeSet<PathBuf>,
 }
 
@@ -360,11 +292,6 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// One pass over one chunk: once per note for a `per_note` pass, else
-    /// once, and not at all when there is no note to change. A pass that
-    /// reads `turns` takes the observed notes too; the notes are ranked and
-    /// at most `max_notes` are kept. A note over half the
-    /// budget is read in parts, or cut to its tail.
     fn pass(
         &mut self,
         index: &Index,
@@ -458,14 +385,6 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Fits a pass that is not `per_note` to its budget, in this order, while the prompt is over budget: the sessions
-    /// that touched or cited none of the notes in the prompt are left out;
-    /// the largest note given whole and over [`TAIL_BYTES`] is cut to its
-    /// last sections; the sessions with nothing to say (no handoff, no notes
-    /// touched) are left out, largest line first; the largest note is left
-    /// out, and with it the sessions that touched or cited only it. Each
-    /// kind of session left out is one Omissions line with its count.
-    /// `false`, with a `skipped` line, when no note is left.
     fn fit(
         &mut self,
         pass: &LoadedPass,
@@ -560,8 +479,6 @@ impl Run<'_> {
         Ok(true)
     }
 
-    /// A `per_note` call, or the `skipped` line when the note alone makes
-    /// the prompt over budget.
     fn call_within(
         &mut self,
         index: &Index,
@@ -581,9 +498,6 @@ impl Run<'_> {
         }
     }
 
-    /// A note over half the budget, for a `per_note` pass: its parts of at
-    /// most a quarter of the budget, of which it reads at most
-    /// [`MAX_PARTS_PER_NOTE`] (`sections::chosen`), one call each.
     #[allow(clippy::too_many_arguments)]
     fn parts(
         &mut self,
@@ -627,9 +541,6 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// A copy of `found` with only the notes `pass` selects by its
-    /// `note_types` and `note_paths`, and the sessions that touched or cited
-    /// one of them. A note that cannot be read is reported and left out.
     fn filtered(&mut self, pass: &LoadedPass, found: &ChunkInputs, label: &str) -> ChunkInputs {
         let notes_dir = normalise(&self.ws.notes_dir);
         let mut kept = ChunkInputs::default();
@@ -670,7 +581,6 @@ impl Run<'_> {
         kept
     }
 
-    /// Steps 3 to 7 for one model call.
     fn call(
         &mut self,
         index: &Index,
@@ -726,7 +636,6 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Steps 5 (the write), 6 and 7 for one valid proposal.
     fn review(
         &mut self,
         index: &Index,
@@ -821,8 +730,6 @@ impl Run<'_> {
     }
 }
 
-/// Every pass, or the one whose file stem is `only`, with its prompt and
-/// persona read.
 fn load_passes(ws: &Workspace, only: Option<&str>) -> Result<Vec<LoadedPass>> {
     let mut passes = Vec::new();
     for (path, pass) in packs::load_passes(&ws.root)? {
@@ -830,7 +737,6 @@ fn load_passes(ws: &Workspace, only: Option<&str>) -> Result<Vec<LoadedPass>> {
         if only.is_some_and(|only| only != name) {
             continue;
         }
-        // `passes_off`: a named pass still runs.
         if only.is_none() && ws.passes_off.contains(&name) {
             continue;
         }
@@ -869,7 +775,6 @@ fn load_passes(ws: &Workspace, only: Option<&str>) -> Result<Vec<LoadedPass>> {
     Ok(passes)
 }
 
-/// `err`, its message led by `what` when it is a model or file error.
 fn about(what: &str, err: Error) -> Error {
     match err {
         Error::Model(message) => Error::Model(format!("{what}: {message}")),
@@ -888,7 +793,6 @@ fn read(path: &Path) -> Result<String> {
     fs::read_to_string(path).map_err(|e| Error::io_at(path, e))
 }
 
-/// `YYYY-MM-DDTHH:MM:SSZ`.
 fn ts(at: OffsetDateTime) -> String {
     let format =
         time::macros::format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]Z");
@@ -897,10 +801,6 @@ fn ts(at: OffsetDateTime) -> String {
         .unwrap_or_default()
 }
 
-/// `Some(size)` when `gathered`, rendered for `pass` without any turns, is
-/// over the pass budget: no dropping of turns can make it fit.
-/// Leaves out of `gathered` the sessions that touched or cited none of its
-/// notes, as `found` records them, and returns how many it left out.
 fn leave_unrelated(found: &ChunkInputs, gathered: &mut Gathered) -> usize {
     let cited: BTreeSet<&String> = gathered
         .notes
@@ -915,9 +815,6 @@ fn leave_unrelated(found: &ChunkInputs, gathered: &mut Gathered) -> usize {
     before - gathered.sessions.len()
 }
 
-/// A session with nothing of its own to say about a note: no handoff and
-/// no notes touched. It can still be in a prompt because its
-/// transcript names a note.
 fn says_nothing(session: &SessionInput) -> bool {
     let record = &session.record;
     record.notes_touched.is_empty()
@@ -947,14 +844,12 @@ pub(crate) mod tests {
 
     pub(crate) const NOTE_PATH: &str = "notes/Topic.md";
     pub(crate) const NOTE: &str = "# Topic\n\nThe migration ran on 3 November.\n\nIt was planned in October and checked twice before the release went out.\n";
-    /// The text of turn `s1` 1, which a valid replace quotes.
     pub(crate) const TURN_1: &str = "Topic: it ran on 7 November";
 
     pub(crate) fn at(text: &str) -> OffsetDateTime {
         OffsetDateTime::parse(text, &Rfc3339).unwrap()
     }
 
-    /// A workspace at `root` with `notes/` as its notes directory.
     pub(crate) fn workspace_at(root: &Path) -> Workspace {
         Workspace {
             root: root.to_path_buf(),
@@ -1017,14 +912,7 @@ pub(crate) mod tests {
         assert!(!snaps.join("old.md").exists() && snaps.join("new.md").exists());
     }
 
-    /// A cyber home and a workspace with the core pack, the note
-    /// `notes/Topic.md`, and session `s1`, which touched it, with two turns
-    /// in the 24 hours before `now`. The model and the reviewer are stubs
-    /// that print `dreamer.json` and `reviewer.json` from `stubs/` and save
-    /// their prompts beside them.
     pub(crate) struct Setup {
-        /// Held for the whole test: the stubs are processes (see
-        /// `util::serial`).
         _serial: std::sync::MutexGuard<'static, ()>,
         pub home: tempfile::TempDir,
         pub workspace: tempfile::TempDir,
@@ -1041,8 +929,6 @@ pub(crate) mod tests {
             let stubs = tempfile::tempdir().unwrap();
             let ws = workspace_at(workspace.path());
             crate::packs::write_core_pack(workspace.path()).unwrap();
-            // Each stub prints `<name>.json` and saves its stdin and its
-            // system prompt as `<name>.stdin` and `<name>.system`.
             let stub = |name: &str| {
                 let at = |suffix: &str| {
                     stubs
@@ -1116,7 +1002,6 @@ pub(crate) mod tests {
             fs::write(path, text).unwrap();
         }
 
-        /// Session `id` with one user turn at `ts`.
         pub(crate) fn add_session(
             &self,
             id: &str,
@@ -1191,7 +1076,6 @@ pub(crate) mod tests {
                 .unwrap();
         }
 
-        /// A receipt with `verdict` for `proposal`, nothing applied.
         pub(crate) fn write_receipt(&self, proposal: Ulid, verdict: Verdict) {
             let receipt = Receipt {
                 id: Ulid::generate(),
@@ -1213,7 +1097,6 @@ pub(crate) mod tests {
                 .unwrap();
         }
 
-        /// The dreamer replies with `proposals` as its JSON array.
         fn dreamer_proposes(&self, proposals: serde_json::Value) {
             self.dreamer_says(&proposals.to_string());
         }
@@ -1233,21 +1116,16 @@ pub(crate) mod tests {
             run_at(&self.cfg, &self.ws, Some("verify"), dry_run, self.now)
         }
 
-        /// Writes `.cyber/packs/<name>/` from `files`, `(path in the pack,
-        /// text)`.
         pub(crate) fn with_pack(&self, name: &str, files: &[(&str, &str)]) {
             for (path, text) in files {
                 self.add_note(&format!(".cyber/packs/{name}/{path}"), text);
             }
         }
 
-        /// Runs only pass `name`.
         pub(crate) fn run_pass(&self, name: &str) -> Result<RunSummary> {
             run_at(&self.cfg, &self.ws, Some(name), false, self.now)
         }
 
-        /// The pack `acme` with one pass, `keeper`, that reads notes and
-        /// turns; `extra` is added to its pass file.
         fn with_acme(&self, extra: &str) {
             let pass = format!(
                 "protocol = \"CYBER_V1\"\nprompt = \"prompts/keeper.md\"\n\
@@ -1268,8 +1146,6 @@ pub(crate) mod tests {
             );
         }
 
-        /// The newest report: a second run on the same day writes
-        /// `<date>-<n>-dream.md` beside the first.
         fn report(&self) -> String {
             fs::read_to_string(report::newest_path(&self.ws).unwrap()).unwrap()
         }
@@ -1327,7 +1203,6 @@ pub(crate) mod tests {
             !rendered.contains("{\"note\":\"notes/Topic.md\""),
             "{rendered}"
         );
-        // Only the session that touched a kept note stays.
         assert!(rendered.contains("\"id\":\"s2\""), "{rendered}");
         assert!(!rendered.contains("\"id\":\"s1\""), "{rendered}");
         assert!(s.report().contains("keeper: 1 sessions, 1 notes,"));
@@ -1432,7 +1307,6 @@ pub(crate) mod tests {
         let s = Setup::new();
         s.add_session("s2", at("2026-11-07T02:00:00Z"), &[], None);
         s.with_acme("");
-        // A reviewer call would fail the run.
         fs::write(s.stubs.path().join("reviewer.json"), "not json").unwrap();
         let long = "x".repeat(2049);
         s.dreamer_proposes(append("s1", 1, &long));
@@ -1522,9 +1396,6 @@ pub(crate) mod tests {
             summary.report,
             s.ws.cyber_dir().join("reports/2026-11-08-dream.md")
         );
-        // The dreamer's message is the rendered prompt, with its delimited
-        // inputs, under a one-line system prompt; the reviewer's system
-        // prompt is the persona, and its message has no reason.
         let stub = |file: &str| fs::read_to_string(s.stubs.path().join(file)).unwrap();
         let rendered = stub("dreamer.stdin");
         assert!(
@@ -1570,7 +1441,6 @@ pub(crate) mod tests {
             {"note": NOTE_PATH, "kind": "rewrite"},
             "not an object",
         ]));
-        // A reviewer call would fail the run.
         fs::write(s.stubs.path().join("reviewer.json"), "not json").unwrap();
         let summary = s.run(false).unwrap();
         assert_eq!((summary.proposals, summary.validation_failures), (0, 4));
@@ -1622,7 +1492,6 @@ pub(crate) mod tests {
         assert!(report.starts_with("status: failed\nerror: "), "{report}");
         assert!(report.contains(": failed\n"), "{report}");
         assert!(!window::state_path(&s.ws).exists());
-        // A command that exits non-zero fails the same way.
         fs::remove_file(s.stubs.path().join("dreamer.json")).unwrap();
         let err = s.run(false).unwrap_err();
         assert!(matches!(err, Error::Model(_)), "{err:?}");
@@ -1664,7 +1533,6 @@ pub(crate) mod tests {
         assert!(s.report().starts_with("status: failed\n"));
     }
 
-    /// A note of `bytes` bytes, more than any pass budget allows.
     fn huge_note(bytes: usize) -> String {
         format!("# Log\n\n{}\n", "a log line\n".repeat(bytes / 11))
     }
@@ -1680,7 +1548,6 @@ pub(crate) mod tests {
             ));
         }
         s.add_note(NOTE_PATH, &note);
-        // A replace outside the part read is refused before review.
         s.dreamer_proposes(json!([{
             "note": NOTE_PATH, "kind": "replace", "old": "ran on 3 November",
             "new": TURN_1, "evidence": [{"session": "s1", "ordinal": 1}], "reason": "r"
@@ -1693,7 +1560,6 @@ pub(crate) mod tests {
                 && report.contains("parts of at most 50000 bytes; reading lines "),
             "{report}"
         );
-        // Without an observed edit, the last part only: one call.
         assert_eq!(
             report.matches(": 1 sessions, 1 notes").count(),
             1,
@@ -1735,14 +1601,10 @@ pub(crate) mod tests {
         assert!(rendered.len() <= 200_000);
     }
 
-    /// The pack `wide` with one pass, `digest`, that reads sessions and
-    /// notes within `budget` bytes, not per note.
     fn with_wide(s: &Setup, budget: usize) {
         with_wide_reading(s, budget, "");
     }
 
-    /// [`with_wide`], its pass reading `turns` too when `turns` is
-    /// `", \"turns\""`.
     fn with_wide_reading(s: &Setup, budget: usize, turns: &str) {
         let pass = format!(
             "protocol = \"CYBER_V1\"\nprompt = \"prompts/digest.md\"\n\
@@ -1767,8 +1629,6 @@ pub(crate) mod tests {
         );
     }
 
-    /// `count` sessions `<prefix>NN` at 02:00 touching `touched`, each with
-    /// a pasted brief of 5,000 bytes as its task and `handoff`.
     fn add_briefed_sessions(
         s: &Setup,
         prefix: &str,
@@ -1791,8 +1651,6 @@ pub(crate) mod tests {
     fn sessions_alone_over_budget_still_leave_the_notes_and_call_the_model() {
         let s = Setup::new();
         with_wide(&s, 20_000);
-        // 40 bounded lines of about 750 bytes: the sessions alone are over
-        // the budget, and none of them touched or cited a note.
         add_briefed_sessions(&s, "u", 40, &[], None);
         s.dreamer_proposes(json!([]));
         s.run_pass("digest").unwrap();
@@ -1837,8 +1695,6 @@ pub(crate) mod tests {
     fn when_the_sessions_of_the_last_note_alone_are_over_budget_the_skip_says_so() {
         let s = Setup::new();
         with_wide(&s, 20_000);
-        // Every session touched the one note: none can be left out, and
-        // leaving out the note does not make the sessions fit.
         add_briefed_sessions(&s, "t", 40, &[NOTE_PATH], Some("Checked [[Topic]]."));
         s.dreamer_proposes(json!([]));
         s.run_pass("digest").unwrap();
@@ -1852,8 +1708,6 @@ pub(crate) mod tests {
         assert!(!s.stubs.path().join("dreamer.stdin").exists());
     }
 
-    /// Session `id` whose turns are tool calls `(ts, tool, input)` and whose
-    /// record names no note.
     fn add_tool_session(s: &Setup, id: &str, calls: &[(OffsetDateTime, &str, serde_json::Value)]) {
         let turns: Vec<Turn> = calls
             .iter()
@@ -1905,8 +1759,6 @@ pub(crate) mod tests {
         let s = Setup::new();
         with_wide_reading(&s, 20_000, ", \"turns\"");
         let root = s.workspace.path().display().to_string();
-        // 40 sessions whose transcripts read the note but whose records
-        // have no handoff and touched no note, each with a long brief.
         for n in 0..40 {
             let id = format!("r{n:02}");
             add_tool_session(
@@ -1989,8 +1841,6 @@ pub(crate) mod tests {
             report.contains("2 sessions; declared 1 notes; observed 3 notes (1 edited, 0 discussed, 2 read) in 1 sessions"),
             "{report}"
         );
-        // Edits first (B observed, Topic declared; equal evidence, so by
-        // path), then reads by evidence: A (2 turns), C (1).
         assert!(
             report.contains("verify notes/B.md: 1 sessions, 1 notes"),
             "{report}"
@@ -2007,7 +1857,6 @@ pub(crate) mod tests {
             report.contains("verify: omitted: note notes/C.md (rank 4 of 4, over max_notes 2)"),
             "{report}"
         );
-        // Consolidate reads no turns: it takes the declared note only.
         fs::remove_file(window::state_path(&s.ws)).unwrap();
         run_at(&s.cfg, &s.ws, Some("consolidate"), true, s.now).unwrap();
         let rendered = fs::read_to_string(s.stubs.path().join("dreamer.stdin")).unwrap();
@@ -2019,8 +1868,6 @@ pub(crate) mod tests {
     #[test]
     fn verify_ranks_log_notes_after_every_other_note() {
         let s = Setup::new();
-        // A folder of dated write-ups (log notes) and one
-        // topic note the session only reads.
         for day in 1..=5 {
             s.add_note(
                 &format!("notes/Sessions/2026-11-0{day}-run.md"),
@@ -2056,8 +1903,6 @@ pub(crate) mod tests {
         s.dreamer_proposes(json!([]));
         s.run(false).unwrap();
         let report = s.report();
-        // The read topic note outranks both edited log notes; one log note
-        // still fills the slot left over.
         assert!(
             report.contains("verify notes/Topic.md: 1 sessions, 1 notes"),
             "{report}"
@@ -2168,8 +2013,6 @@ pub(crate) mod tests {
         for r in [&second, &receipt] {
             r.save(&receipts.join(format!("{}.json", r.id))).unwrap();
         }
-        // A proposal file that is not named by an id, and a receipt that
-        // does not load.
         fs::write(proposals.join("notes.json"), "{}").unwrap();
         fs::write(receipts.join("half.json"), "").unwrap();
 

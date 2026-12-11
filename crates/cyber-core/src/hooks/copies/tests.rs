@@ -1,14 +1,8 @@
-//! Tests of the project-copy scan. Every folder is synthetic, under a
-//! temporary folder, and passed in; no test reads or sets the process's
-//! environment.
-
 use std::time::Duration;
 
 use super::*;
 use crate::scope::StoredScope;
 
-/// A user's home, a cyber home at its default place, a workspace and the
-/// binary an install would choose.
 struct Machine {
     _tmp: tempfile::TempDir,
     base: PathBuf,
@@ -36,7 +30,6 @@ fn machine_in(tmp: tempfile::TempDir) -> Machine {
     }
     fs::write(&bin, "").unwrap();
     fs::write(&other_bin, "").unwrap();
-    // A set-up `~/.cyber` is the default home (the home rule), not `~/.cyber`.
     fs::write(home.join("config.toml"), "").unwrap();
     Machine {
         _tmp: tmp,
@@ -79,17 +72,14 @@ impl Machine {
     }
 }
 
-/// The command cyber writes for `sub`, naming `bin`.
 fn cmd(bin: &Path, sub: &str) -> String {
     Agent::ClaudeCode.command(&bin.to_string_lossy(), sub)
 }
 
-/// A hook group as cyber writes it.
 fn group(command: &str) -> serde_json::Value {
     serde_json::json!({"hooks": [{"type": "command", "command": command}]})
 }
 
-/// Writes `<folder>/.claude/<name>` holding `SessionStart` groups.
 fn settings(folder: &Path, name: &str, groups: Vec<serde_json::Value>) -> PathBuf {
     let file = folder.join(".claude").join(name);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -125,7 +115,6 @@ fn only_the_workspace_local_exact_copy_is_removable() {
     let exact = group(&cmd(&m.bin, "session-start"));
     let local = settings(&m.ws, "settings.local.json", vec![exact.clone()]);
     let shared = settings(&m.ws, "settings.json", vec![exact.clone()]);
-    // A repository nested under the workspace is its own folder.
     let nested = m.ws.join("libs/nested");
     let nested_shared = settings(&nested, "settings.json", vec![exact.clone()]);
     let nested_local = settings(&nested, "settings.local.json", vec![exact.clone()]);
@@ -145,7 +134,6 @@ fn only_the_workspace_local_exact_copy_is_removable() {
     );
     assert!(!report.unfinished);
 
-    // While a Claude Code profile has no hook, the workspace's copy stays.
     let off = scan(&m, &[&m.ws, &nested, &session], true);
     assert!(off.removable.is_empty());
     assert_eq!(off.kept[0].file, local);
@@ -174,7 +162,6 @@ fn each_kept_copy_says_why_in_order() {
         group(&cmd(&m.other_bin, "session-start")),
         edited,
         edited_other,
-        // Not cyber's: never listed.
         group("echo hi"),
         group(&format!(
             "{} hook session-start --rules-only",
@@ -188,10 +175,7 @@ fn each_kept_copy_says_why_in_order() {
     assert_eq!(
         got,
         vec![
-            // A CYBER_HOME prefix naming this home, which is the default,
-            // serves the same home as the user-level hook.
             (None, true),
-            // An exact copy naming another binary is removed, and says so.
             (Some(KeptWhy::OtherBinary), true),
             (Some(KeptWhy::OtherHome), false),
             (Some(KeptWhy::Edited), false),
@@ -237,7 +221,6 @@ fn remove_copies_takes_exact_copies_and_nothing_else() {
     let mut edited_other = group(&exact_other);
     edited_other["hooks"][0]["timeout"] = serde_json::json!(5);
     let other_home = format!("CYBER_HOME={} {exact}", m.base.join("other-home").display());
-    // The exact copy shares its group with a team's hook, which stays.
     let shared_group = serde_json::json!({"hooks": [
         {"type": "command", "command": exact},
         {"type": "command", "command": "team-tool start"}
@@ -279,7 +262,6 @@ fn remove_copies_takes_exact_copies_and_nothing_else() {
     assert_eq!(left[2]["hooks"][0]["command"], exact_other);
     assert_eq!(left[3]["hooks"][0]["command"], other_home);
 
-    // A second run finds nothing and writes nothing.
     let before = fs::read_to_string(&file).unwrap();
     assert!(remove_copies(&file, &copies).unwrap().is_empty());
     assert_eq!(fs::read_to_string(&file).unwrap(), before);
@@ -308,7 +290,6 @@ fn a_slow_folder_leaves_the_scan_unfinished_and_nothing_removed() {
     let first = m.base.join("first");
     settings(&first, "settings.json", vec![exact.clone()]);
     let local = settings(&m.ws, "settings.local.json", vec![exact]);
-    // The workspace's folder is the second scanned, and it stalls.
     let slow = |path: &Path| {
         if path.to_string_lossy().contains("/ws/") {
             std::thread::sleep(Duration::from_millis(600));
@@ -329,7 +310,6 @@ fn a_slow_folder_leaves_the_scan_unfinished_and_nothing_removed() {
     assert_eq!(report.kept[0].why, Some(KeptWhy::Elsewhere));
     assert!(report.removable.is_empty());
 
-    // An unfinished report removes nothing, even confirmed.
     let mut unfinished = scan(&m, &[&m.ws], false);
     assert_eq!(unfinished.removable.len(), 1);
     unfinished.unfinished = true;
@@ -370,8 +350,6 @@ fn home_missing_folders_and_repeats_are_skipped() {
 
 #[test]
 fn a_transcript_gives_its_folder_unless_it_was_automated() {
-    // Not under the system's temporary folder: on macOS that is where
-    // automated sessions run, and they are skipped.
     let m = machine_in(tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap());
     let project = m.base.join("project");
     let local = settings(
@@ -453,7 +431,6 @@ fn the_index_gives_the_folders_sessions_ran_in() {
         ]
     );
 
-    // Without an index, only the workspace is scanned.
     let alone = project_copies(&m.home, &m.dirs(), &m.cfg(), None, None, &[], &m.bin);
     assert_eq!(alone.listed().len(), 1);
 }

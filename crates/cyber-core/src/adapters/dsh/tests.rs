@@ -25,7 +25,6 @@ fn parse(path: &Path) -> Parsed {
     Dsh.parse(&root(), path).unwrap()
 }
 
-/// `(role, tool name, text)` of each turn.
 fn shape(p: &Parsed) -> Vec<(Role, Option<&str>, &str)> {
     p.turns
         .iter()
@@ -33,8 +32,6 @@ fn shape(p: &Parsed) -> Vec<(Role, Option<&str>, &str)> {
         .collect()
 }
 
-/// Writes `lines` as a log at `<dir>/--p--/<id>/<name>`, after the
-/// synthetic marker.
 fn write_log(dir: &Path, id: &str, name: &str, lines: &[Value]) -> PathBuf {
     let path = dir.join("--p--").join(id).join(name);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -59,9 +56,6 @@ fn the_normal_session_parses_into_its_turns() {
     assert_eq!(p.tool, Tool::Dsh);
     assert_eq!(p.started, datetime!(2026-11-01 10:00:00 UTC));
     let turns = shape(&p);
-    // The person's words only: dsh's runtime context and sub-agent notices
-    // are not turns, nor are reasoning, the system prompt or tool-call
-    // blocks inside a reply.
     let users: Vec<_> = turns.iter().filter(|t| t.0 == Role::User).collect();
     assert_eq!(users.len(), 1);
     assert!(users[0].2.starts_with("Fix the failing checkout test"));
@@ -82,8 +76,6 @@ fn the_normal_session_parses_into_its_turns() {
     );
     assert_eq!(turns[3].0, Role::Tool);
     assert_eq!(turns[3].1, Some("Read"));
-    // Calls under the names cyber's readers know, results named by their
-    // call.
     let names: Vec<_> = turns.iter().filter_map(|t| t.1).collect();
     for name in ["Bash", "Edit", "apply_patch", "Write", "Agent"] {
         assert!(names.contains(&name), "{name}: {names:?}");
@@ -91,7 +83,6 @@ fn the_normal_session_parses_into_its_turns() {
     assert!(!names
         .iter()
         .any(|n| ["bash", "edit", "write", "subagent", "subagent_fork"].contains(n)));
-    // Every turn is stamped with its event's time.
     assert!(p.turns.windows(2).all(|w| w[0].ts <= w[1].ts));
     assert!(p.turns.iter().all(|t| t.ts > p.started));
     let ordinals: Vec<u32> = p.turns.iter().map(|t| t.ordinal).collect();
@@ -109,7 +100,6 @@ fn failed_results_are_written_as_cybers_readers_know_them() {
     assert!(texts.contains(
         &"<tool_use_error>Error: Cannot write /etc/hosts: the path is outside the workspace.</tool_use_error>"
     ));
-    // A passing run is left as written.
     assert!(texts.contains(&"PASS tests/checkout.test.ts\nTests: 12 passed\n"));
 
     assert_eq!(result_text(Some("Bash"), "ok\n".into(), false), "ok\n");
@@ -125,7 +115,6 @@ fn failed_results_are_written_as_cybers_readers_know_them() {
         ),
         "Exit code 2\na\n[stderr]\nb"
     );
-    // Only a shell result's last line counts.
     assert_eq!(
         result_text(Some("Read"), "x\n[exit code: 1]".into(), false),
         "x\n[exit code: 1]"
@@ -145,8 +134,6 @@ fn only_the_newest_generation_is_the_session() {
     let claimed = logs_under(&root());
     assert!(claimed.contains(&v4));
     assert!(!claimed.contains(&v3));
-    // Each session folder gives one log: six sessions, the unread v9 one
-    // included.
     assert_eq!(claimed.len(), 6, "{claimed:#?}");
 }
 
@@ -177,7 +164,6 @@ fn file_names_are_read_as_dsh_names_them() {
     ] {
         assert_eq!(is_log(Path::new(path)), is, "{path}");
     }
-    // Claude Code leaves dsh logs alone, and still takes its own files.
     let claude = super::super::claude_code::ClaudeCode;
     assert!(!claude.file_matches(Path::new("r/--home-a--/id/session.v4.jsonl")));
     assert!(claude.file_matches(Path::new("p/-home-a/abc.jsonl")));
@@ -204,7 +190,6 @@ fn a_sub_agent_is_named_under_the_top_of_its_chain() {
             (Role::Assistant, None, "The totals add up."),
         ]
     );
-    // A sub-agent of a sub-agent is still under the top session.
     let grandchild = parse(&log(S6, "session.v4.jsonl"));
     assert_eq!(grandchild.id, format!("dsh-{S1}-agent-{S6}"));
 }
@@ -220,7 +205,6 @@ fn a_parent_not_under_the_root_names_the_sub_agent_itself() {
         Dsh.parse(dir.path(), &path).unwrap().id,
         "dsh-gone-agent-kid"
     );
-    // A fork the person made has no origin: it is a session of its own.
     let mut h = head("own", 4);
     h["parentSession"] = json!("gone");
     let path = write_log(dir.path(), "own", "session.v4.jsonl", &[h]);
@@ -255,7 +239,6 @@ fn a_torn_last_frame_is_dropped_and_the_rest_is_read() {
         .join(S3)
         .join("session.v4.jsonl.zstd");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
-    // Cut into the last frame.
     fs::write(&path, &bytes[..bytes.len() - 20]).unwrap();
     let log = read(&path).unwrap();
     assert_eq!(log.header.id, S3);
@@ -263,7 +246,6 @@ fn a_torn_last_frame_is_dropped_and_the_rest_is_read() {
     assert!(!log.events.is_empty());
     assert!(log.events.len() < whole.events.len());
     assert_eq!(log.events[..], whole.events[..log.events.len()]);
-    // Garbage after the frames ends the stream too.
     let mut extra = bytes.clone();
     extra.extend_from_slice(b"not a frame at all");
     fs::write(&path, &extra).unwrap();
@@ -347,14 +329,10 @@ fn bad_events_are_skipped_and_a_log_without_a_header_is_an_error() {
         "session.v4.jsonl",
         &[
             head("s", 4),
-            // No time.
             json!({"type": "user/message", "seq": 0, "data": {"content": [{"type": "text", "text": "lost"}], "source": {"kind": "user"}}}),
-            // An event type cyber does not know.
             json!({"type": "future/thing", "seq": 1, "time": t, "data": {"text": "skipped"}}),
-            // An image and an empty reply are not turns.
             json!({"type": "user/message", "seq": 2, "time": t, "data": {"content": [{"type": "image"}, {"type": "text", "text": "kept"}], "source": {"kind": "user"}}}),
             json!({"type": "assistant/message", "seq": 3, "time": t, "data": {"message": {"content": [{"type": "text", "text": "  "}]}}}),
-            // A result whose call is not in the log has no name.
             json!({"type": "tool/result", "seq": 4, "time": t, "data": {"message": {"toolCallId": "x", "content": [{"type": "text", "text": "orphan"}]}}}),
         ],
     );

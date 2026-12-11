@@ -1,24 +1,3 @@
-//! Token usage per profile and the headroom estimate built on it.
-//!
-//! A cache in `<home>/usage.sqlite`, like the rollup an observation that
-//! can be deleted and rebuilt at any time. [`refresh`] runs at the end of
-//! `cyber ingest`. It reads the transcripts under `transcript_roots`
-//! modified in the last [`LOOKBACK`], each only past the offset it reached
-//! last time, and keeps numbers only:
-//!
-//! - every Claude Code assistant message's usage, once per message id, as
-//!   [weighted tokens](weighted);
-//! - the client's limit messages (`You've hit your 5-hour limit · resets
-//!   2:40pm (…)`), with the reset they name;
-//! - Codex's own rate-limit figure, when a rollout's `token_count` event
-//!   carries one.
-//!
-//! No text is kept. [`Snapshot::read`] adds what was written since the last
-//! refresh, read-only, so a reader is current between ingests, and
-//! [`headroom`] turns a snapshot into an estimate per profile. The estimate
-//! is learned only from the profile's own past limit hits; without one it
-//! says so ([`Estimate::NoEstimate`]) rather than borrowing a number.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Seek, SeekFrom};
@@ -37,20 +16,14 @@ use crate::error::{Error, Result};
 
 pub mod meter;
 
-/// The cache's file name inside `$CYBER_HOME`.
 pub const FILE_NAME: &str = "usage.sqlite";
 
-/// `PRAGMA user_version` of a cache this code reads and writes.
 const FORMAT: i64 = 1;
 
-/// How far back usage and limit hits are kept and learned from.
 pub const LOOKBACK: Duration = Duration::days(8);
 
-/// The length of Claude's usage window.
 pub const WINDOW: Duration = Duration::hours(5);
 
-/// Without a cache entry, a reader reads a whole transcript only when it
-/// was written this recently: enough for the current window.
 const UNCACHED_TAIL: Duration = Duration::hours(6);
 
 const DDL: &str = "\
@@ -62,29 +35,17 @@ CREATE TABLE meters(profile TEXT NOT NULL, ts INTEGER NOT NULL, used_percent REA
 CREATE TABLE profiles(profile TEXT PRIMARY KEY, tool TEXT NOT NULL, dir TEXT);
 PRAGMA user_version=1;";
 
-// ---------------------------------------------------------------------------
-// What a transcript line holds
-
-/// One assistant message's usage.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Message {
     pub profile: String,
-    /// The API's message id (else the request id): a message written
-    /// several times, once per content block, counts once.
     pub id: String,
-    /// Unix seconds.
     pub ts: i64,
-    /// [`weighted`] tokens.
     pub units: f64,
 }
 
-/// Which limit a limit message names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LimitKind {
-    /// The 5-hour window (`5-hour limit`, `session limit`, and any other
-    /// limit that is not weekly).
     Window,
-    /// The weekly limit.
     Weekly,
 }
 
@@ -105,17 +66,14 @@ impl LimitKind {
     }
 }
 
-/// A limit message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LimitHit {
     pub profile: String,
     pub ts: i64,
     pub kind: LimitKind,
-    /// When the message says the limit resets, unix seconds.
     pub reset: Option<i64>,
 }
 
-/// Codex's own figure, from a rollout's `token_count` event.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Meter {
     pub profile: String,
@@ -125,9 +83,6 @@ pub struct Meter {
     pub resets_at: Option<i64>,
 }
 
-/// Input, cache writes, cache reads and output, weighted by their relative
-/// prices: `input + 1.25 × cache_creation + 0.1 × cache_read + 5 ×
-/// output`. Only consistency matters: a limit is learned in these units.
 pub fn weighted(input: f64, cache_creation: f64, cache_read: f64, output: f64) -> f64 {
     input + 1.25 * cache_creation + 0.1 * cache_read + 5.0 * output
 }
@@ -136,8 +91,6 @@ static LIMIT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\bhit your ((?:[\w-]+ ){0,3})limit\b|usage limit reached")
         .expect("valid regex")
 });
-/// Whether `text` is a usage-limit message of Claude Code (`You've hit
-/// your session limit`, `Claude AI usage limit reached`).
 pub fn is_limit_message(text: &str) -> bool {
     LIMIT.is_match(text)
 }
@@ -149,9 +102,6 @@ static RESET: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid regex")
 });
 
-/// The reset a limit message names, as an instant: its clock time in
-/// `offset` (the machine's), on the named day, else on the first day that
-/// puts it after the message at `ts`.
 pub fn parse_reset(text: &str, ts: OffsetDateTime, offset: UtcOffset) -> Option<OffsetDateTime> {
     let c = RESET.captures(text)?;
     let mut hour: u8 = c["h"].parse().ok()?;
@@ -206,7 +156,6 @@ fn month_of(s: &str) -> Option<Month> {
     Some(m)
 }
 
-/// What one transcript line adds.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Line {
     Message(Message),
@@ -214,8 +163,6 @@ pub enum Line {
     Meter(Meter),
 }
 
-/// Reads one line of a transcript of `profile`. Lines that carry no usage,
-/// limit or meter are `None`; a quick text check skips most of them unparsed.
 pub fn parse_line(line: &str, profile: &str, codex: bool, offset: UtcOffset) -> Option<Line> {
     if codex {
         if !line.contains("\"rate_limits\"") || !line.contains("\"used_percent\"") {
@@ -307,10 +254,6 @@ fn parse_ts(s: &str) -> Option<OffsetDateTime> {
     OffsetDateTime::parse(s, &Rfc3339).ok()
 }
 
-/// The machine's UTC offset at `t`, from the C library's time zone rules
-/// (`localtime_r`, which is safe with other threads running as long as
-/// none of them changes the environment, since it reads `TZ` without
-/// Rust's lock; cyber itself never changes it); UTC when it cannot be read.
 pub fn local_offset_at(t: OffsetDateTime) -> UtcOffset {
     #[cfg(unix)]
     {
@@ -331,24 +274,16 @@ pub fn local_offset_at(t: OffsetDateTime) -> UtcOffset {
     UtcOffset::UTC
 }
 
-// ---------------------------------------------------------------------------
-// Profiles and files
-
-/// A transcript file and the profile it belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transcript {
     pub path: PathBuf,
     pub profile: String,
     pub codex: bool,
-    /// The profile's config dir (`~/.claude-work`), for Claude Code.
     pub dir: Option<PathBuf>,
-    /// Unix seconds.
     pub mtime: i64,
     pub size: u64,
 }
 
-/// The Claude config dir a transcript is under: the nearest ancestor named
-/// `.claude` or `.claude-<name>`.
 pub fn config_dir_of(path: &Path) -> Option<PathBuf> {
     path.ancestors()
         .find(|a| {
@@ -366,8 +301,6 @@ fn mtime_of(meta: &fs::Metadata) -> i64 {
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
 }
 
-/// Every transcript under `roots` modified at or after `since` (unix
-/// seconds), newest first.
 pub fn transcripts(roots: &[PathBuf], since: i64) -> Vec<Transcript> {
     let mut out = Vec::new();
     for root in roots {
@@ -409,9 +342,6 @@ pub fn transcripts(roots: &[PathBuf], since: i64) -> Vec<Transcript> {
     out
 }
 
-/// Reads `t` from byte `from` to its last complete line: what the lines
-/// add, and the offset after the last complete line. A file shorter than
-/// `from` (rewritten) is read from the start.
 pub fn read_from(t: &Transcript, from: u64, offset: UtcOffset) -> io::Result<(Vec<Line>, u64)> {
     let mut file = File::open(&t.path)?;
     let len = file.metadata()?.len();
@@ -436,9 +366,6 @@ pub fn read_from(t: &Transcript, from: u64, offset: UtcOffset) -> io::Result<(Ve
     }
     Ok((out, pos))
 }
-
-// ---------------------------------------------------------------------------
-// The cache
 
 fn open_for_writing(home: &Path) -> Result<Connection> {
     let path = home.join(FILE_NAME);
@@ -475,7 +402,6 @@ fn open_for_writing(home: &Path) -> Result<Connection> {
     }
 }
 
-/// Deletes `<home>/usage.sqlite` and its WAL files, if present.
 pub fn remove(home: &Path) -> Result<()> {
     for suffix in ["", "-wal", "-shm"] {
         let path = home.join(format!("{FILE_NAME}{suffix}"));
@@ -488,12 +414,9 @@ pub fn remove(home: &Path) -> Result<()> {
     Ok(())
 }
 
-/// What [`refresh`] did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Refreshed {
-    /// Files read (in part or whole).
     pub read: u64,
-    /// Messages added.
     pub messages: u64,
 }
 
@@ -530,16 +453,11 @@ fn store(tx: &rusqlite::Transaction<'_>, lines: &[Line]) -> Result<u64> {
     Ok(added)
 }
 
-/// Brings `<home>/usage.sqlite` up to date with the transcripts under the
-/// configuration's roots modified in the last [`LOOKBACK`], and forgets
-/// what is older. `offset` is the machine's UTC offset, which limit
-/// messages' clock times are read in.
 pub fn refresh(cfg: &Config, now: OffsetDateTime, offset: UtcOffset) -> Result<Refreshed> {
     let roots = crate::adapters::transcript_roots(cfg);
     refresh_roots(&cfg.home, &roots, now, offset)
 }
 
-/// [`refresh`] over `roots`.
 pub fn refresh_roots(
     home: &Path,
     roots: &[PathBuf],
@@ -612,37 +530,24 @@ pub fn refresh_roots(
     Ok(done)
 }
 
-// ---------------------------------------------------------------------------
-// Reading
-
-/// A profile cyber has seen transcripts of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProfileInfo {
     pub name: String,
     pub codex: bool,
-    /// The Claude config dir.
     pub dir: Option<PathBuf>,
 }
 
-/// Everything [`headroom`] needs, the cache plus what was written since.
 #[derive(Debug, Clone, Default)]
 pub struct Snapshot {
     pub profiles: Vec<ProfileInfo>,
-    /// By profile, in time order, once per message id.
     pub messages: BTreeMap<String, Vec<(i64, f64)>>,
     pub limits: Vec<LimitHit>,
     pub meters: Vec<Meter>,
-    /// Whether a cache was there to read; without one only the last hours
-    /// are known and no limit can be learned.
     pub cached: bool,
-    /// Each Claude profile's cached client meter, read when
-    /// the snapshot is read; never stored.
     pub claude_meters: BTreeMap<String, meter::Meter>,
 }
 
 impl Snapshot {
-    /// Reads the cache read-only (if any), then the bytes written since to
-    /// the transcripts under `roots`. Changes nothing.
     pub fn read(
         home: &Path,
         roots: &[PathBuf],
@@ -677,7 +582,6 @@ impl Snapshot {
         for m in &msgs {
             ids.insert((m.profile.clone(), m.id.clone()));
         }
-        // What was written since: tails of known files, recent new files.
         let recent = (now - UNCACHED_TAIL).unix_timestamp();
         for t in transcripts(roots, since) {
             profiles
@@ -731,8 +635,6 @@ impl Snapshot {
 }
 
 impl Snapshot {
-    /// Reads each Claude profile's client meter from its
-    /// settings file; a profile without one keeps the estimate.
     pub fn read_meters(&mut self) {
         self.claude_meters = self
             .profiles
@@ -817,57 +719,40 @@ fn read_cache(
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Headroom
-
-/// The current window of a profile.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum WindowState {
-    /// No message in the last [`WINDOW`]: the whole allowance is there.
     None,
-    /// A window is open: when it started and ends, and the weighted tokens
-    /// used in it so far. `anchored` when a limit message gave its end.
     Open {
         start: i64,
         end: i64,
         used: f64,
         anchored: bool,
     },
-    /// A limit message's reset is still ahead.
-    Limited { reset: i64 },
+    Limited {
+        reset: i64,
+    },
 }
 
-/// How much of the window is left.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Estimate {
-    /// A fraction from 0 to 1.
     Left(f64),
-    /// A window is open but no limit was learned for this profile.
     NoEstimate,
 }
 
-/// Where a window's figure comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
-    /// The client's own meter.
     Meter,
-    /// The estimate from the profile's transcripts.
     Estimate,
 }
 
-/// What is left of one window.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Left {
-    /// A fraction from 0 to 1.
     pub frac: f64,
     pub source: Source,
-    /// When the window resets, if it is open and the reset is known.
     pub resets_at: Option<i64>,
-    /// The meter named a reset that has passed and was not refreshed since.
     pub reset_passed: Option<i64>,
 }
 
-/// One profile's headroom.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Headroom {
     pub profile: String,
@@ -875,28 +760,18 @@ pub struct Headroom {
     pub dir: Option<PathBuf>,
     pub window: WindowState,
     pub estimate: Estimate,
-    /// The learned limit, in weighted tokens, and from how many windows
-    /// that ended in a limit hit.
     pub limit: Option<f64>,
     pub limit_from: usize,
-    /// A weekly limit whose reset is ahead.
     pub weekly_until: Option<i64>,
-    /// The newest message.
     pub last_seen: Option<i64>,
-    /// For Codex: its own figure was used.
     pub from_meter: bool,
-    /// The client's cached meter, when the profile's settings file has one.
     pub meter: Option<meter::Meter>,
-    /// The meter's fetch time when it is stale.
     pub meter_stale: Option<i64>,
-    /// The 5-hour window: the meter's figure, or the estimate.
     pub five: Option<Left>,
-    /// The 7-day window: the meter's figure only.
     pub seven: Option<Left>,
 }
 
 impl Headroom {
-    /// The fraction left, when one is known.
     pub fn left(&self) -> Option<f64> {
         match self.estimate {
             Estimate::Left(f) => Some(f),
@@ -904,7 +779,6 @@ impl Headroom {
         }
     }
 
-    /// When the current limit or window resets, if known.
     pub fn resets(&self) -> Option<i64> {
         if let Some(w) = self.weekly_until {
             return Some(w);
@@ -916,8 +790,6 @@ impl Headroom {
         }
     }
 
-    /// Whether a person could use this profile now: no limit hit ahead,
-    /// and neither window used up.
     pub fn usable(&self) -> bool {
         self.weekly_until.is_none()
             && !matches!(self.window, WindowState::Limited { .. })
@@ -927,7 +799,6 @@ impl Headroom {
                 .all(|l| l.frac > 0.0)
     }
 
-    /// Whether any figure is the client's meter.
     pub fn metered(&self) -> bool {
         [self.five, self.seven]
             .iter()
@@ -936,16 +807,12 @@ impl Headroom {
     }
 }
 
-/// The weighted tokens used from `start` to `end` inclusive.
 fn used_between(msgs: &[(i64, f64)], start: i64, end: i64) -> f64 {
     let lo = msgs.partition_point(|m| m.0 < start);
     let hi = msgs.partition_point(|m| m.0 <= end);
     msgs[lo..hi.max(lo)].iter().map(|m| m.1).sum()
 }
 
-/// The limit learned from `hits` (one profile's 5-hour window hits): per
-/// distinct reset, the weighted tokens from the window's start to the
-/// first hit; the median of those, and how many there were.
 pub fn learn_limit(msgs: &[(i64, f64)], hits: &[&LimitHit]) -> (Option<f64>, usize) {
     let mut first: BTreeMap<i64, i64> = BTreeMap::new();
     for h in hits {
@@ -974,8 +841,6 @@ pub fn learn_limit(msgs: &[(i64, f64)], hits: &[&LimitHit]) -> (Option<f64>, usi
     (Some(median), n)
 }
 
-/// The current window from `msgs` (in time order) and the profile's
-/// 5-hour window hits, at `now`.
 pub fn current_window(msgs: &[(i64, f64)], hits: &[&LimitHit], now: i64) -> WindowState {
     let w = WINDOW.whole_seconds();
     if let Some(reset) = hits
@@ -985,8 +850,6 @@ pub fn current_window(msgs: &[(i64, f64)], hits: &[&LimitHit], now: i64) -> Wind
     {
         return WindowState::Limited { reset };
     }
-    // Forward through the messages: a window starts at the first message
-    // after the previous one ended, or at a known reset minus 5 hours.
     let resets: Vec<i64> = {
         let mut r: Vec<i64> = hits.iter().filter_map(|h| h.reset).collect();
         r.sort_unstable();
@@ -996,12 +859,9 @@ pub fn current_window(msgs: &[(i64, f64)], hits: &[&LimitHit], now: i64) -> Wind
     let mut cur: Option<(i64, i64, bool)> = None;
     for &(ts, _) in msgs.iter().filter(|m| m.0 <= now) {
         if cur.is_none_or(|(_, end, _)| ts >= end) {
-            // A reset whose window holds this message anchors it.
             let anchored = resets.iter().find(|r| **r - w <= ts && ts < **r);
             cur = Some(match anchored {
                 Some(r) => (r - w, *r, true),
-                // The client's resets fall on 10-minute marks: a window
-                // starts on the mark at or before its first message.
                 None => (ts - ts.rem_euclid(600), ts - ts.rem_euclid(600) + w, false),
             });
         }
@@ -1017,8 +877,6 @@ pub fn current_window(msgs: &[(i64, f64)], hits: &[&LimitHit], now: i64) -> Wind
     }
 }
 
-/// Every profile's headroom at `now`, from `snap`. Profiles seen in the
-/// last [`LOOKBACK`] only, by name.
 pub fn headroom(snap: &Snapshot, now: OffsetDateTime) -> Vec<Headroom> {
     let now_s = now.unix_timestamp();
     let empty = Vec::new();
@@ -1089,8 +947,6 @@ pub fn headroom(snap: &Snapshot, now: OffsetDateTime) -> Vec<Headroom> {
             };
             let client = snap.claude_meters.get(&p.name).copied();
             let (five, seven, meter_stale) = windows(client, window, estimate, last_seen, now_s);
-            // The figure every reader uses: the tighter window's, when the
-            // meter gave one; a limit message wins.
             let estimate = match (window, five, seven) {
                 (WindowState::Limited { .. }, _, _) => Estimate::Left(0.0),
                 (_, f, s) if f.is_some_and(|l| l.source == Source::Meter) || s.is_some() => {
@@ -1123,10 +979,6 @@ pub fn headroom(snap: &Snapshot, now: OffsetDateTime) -> Vec<Headroom> {
         .collect()
 }
 
-/// A Claude profile's two windows at `now`: the 5-hour
-/// window from a current meter, else the transcript estimate; the 7-day
-/// window from the meter at any age. Also the meter's fetch time when it
-/// is stale.
 fn windows(
     client: Option<meter::Meter>,
     window: WindowState,
@@ -1165,32 +1017,19 @@ fn windows(
     (five, seven, (!current).then_some(m.fetched_at))
 }
 
-/// The step of a [`Drain`]'s samples.
 pub const DRAIN_STEP: i64 = 600;
-/// The burn rate is read over this much of the window's end.
 pub const BURN_OVER: i64 = 30 * 60;
 
-/// How a profile's open 5-hour window has drained, and where it is heading.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Drain {
-    /// The window, Unix seconds.
     pub start: i64,
     pub end: i64,
-    /// The fraction used at the end of each [`DRAIN_STEP`] from the
-    /// window's start, the last one at the time it was read.
     pub samples: Vec<f64>,
-    /// The fraction used now.
     pub used: f64,
-    /// The fraction used per hour over the last [`BURN_OVER`].
     pub burn: f64,
-    /// When the window is used up at that rate, if before it resets.
     pub empty_at: Option<i64>,
 }
 
-/// `room`'s open 5-hour window as a drain, from the snapshot's messages
-/// (Claude) or meter readings (Codex) scaled to the window's own figure:
-/// a current client meter's percent over the tokens counted in the window,
-/// else the learned limit. `None` without an open window or a figure.
 pub fn drain(snap: &Snapshot, room: &Headroom, now: OffsetDateTime) -> Option<Drain> {
     let now = now.unix_timestamp();
     let w = WINDOW.whole_seconds();
@@ -1266,8 +1105,6 @@ pub fn drain(snap: &Snapshot, room: &Headroom, now: OffsetDateTime) -> Option<Dr
     let counted = used_between(msgs, start, now);
     let scale = match five.source {
         Source::Meter if counted > 0.0 => (1.0 - five.frac) / counted,
-        // The meter says what is used but no message in the window shows
-        // when: flat at its figure, burning nothing.
         Source::Meter => {
             let samples = vec![1.0 - five.frac; steps(start).len()];
             return Some(finish(start, end, samples, 0.0));
@@ -1283,15 +1120,10 @@ pub fn drain(snap: &Snapshot, room: &Headroom, now: OffsetDateTime) -> Option<Dr
     Some(finish(start, end, samples, burn))
 }
 
-/// The Claude profile to use next: the most headroom among those with an
-/// estimate, usable now; ties go to the one seen most recently. With the
-/// meter, a profile's headroom is its tighter window's.
 pub fn use_next(rooms: &[Headroom]) -> Option<&Headroom> {
     use_next_except(rooms, &[])
 }
 
-/// [`use_next`] leaving out the profiles in `skip`, such as those whose
-/// sign-in failed recently.
 pub fn use_next_except<'a>(rooms: &'a [Headroom], skip: &[String]) -> Option<&'a Headroom> {
     rooms
         .iter()

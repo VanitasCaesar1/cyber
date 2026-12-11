@@ -1,8 +1,3 @@
-//! The skill toggles: the read path, the version check, and every check of a
-//! write and an undo (`docs/designs/skill-toggles.md`). Every file here is
-//! in a temporary home: no test touches a real `~/.claude*`, `~/.cyber` or
-//! settings file, and the `claude` that is run is a script the test wrote.
-
 use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
@@ -13,7 +8,6 @@ use super::*;
 use crate::accept::{Action, PersonConfirmed};
 use crate::hooks::{AgentDirs, RowAgent};
 
-/// A temporary user home with a profile, `claude` and cyber's home.
 struct World {
     _dir: tempfile::TempDir,
     user: PathBuf,
@@ -99,7 +93,6 @@ impl World {
         Target::claude_code("default")
     }
 
-    /// The bytes the page or the command read before the question.
     fn expected(&self) -> Expected {
         read_settings(&self.ctx, &self.target()).unwrap().expected
     }
@@ -135,9 +128,6 @@ fn json(text: &str) -> serde_json::Value {
     serde_json::from_str(text).unwrap()
 }
 
-// ---------------------------------------------------------------------------
-// The version check
-
 #[test]
 fn a_version_is_read_from_its_line_and_only_from_it() {
     let v = |l: &str| Version::parse_line(l).map(|v| v.to_string());
@@ -167,7 +157,6 @@ fn claude_is_found_in_the_documented_order() {
     assert_eq!(claude_binary(&lookup), Some(fixed.clone()));
     fs::remove_file(&fixed).unwrap();
     assert_eq!(claude_binary(&lookup), Some(old_local.clone()));
-    // A file that is not executable is not claude.
     fs::set_permissions(&old_local, fs::Permissions::from_mode(0o644)).unwrap();
     assert_eq!(claude_binary(&lookup), None);
 }
@@ -178,7 +167,6 @@ fn claude_is_found_only_through_the_login_shell() {
     fs::remove_file(w.user.join(".local/bin/claude")).unwrap();
     let nvm = w.user.join("nvm/bin/claude");
     script(&nvm, CLAUDE_OK);
-    // A login shell whose startup files print before it answers.
     let shell = w.user.join("fake-shell");
     script(
         &shell,
@@ -191,10 +179,8 @@ fn claude_is_found_only_through_the_login_shell() {
     lookup.shell = Some(shell.clone());
     assert_eq!(claude_binary(&lookup), Some(nvm.clone()));
     assert!(check(&lookup).ready());
-    // An alias or a function is not a path.
     script(&shell, "#!/bin/sh\necho \"alias claude='x'\"\n");
     assert_eq!(claude_binary(&lookup), None);
-    // A shell that doesn't answer in time costs the timeout, not a hang.
     script(&shell, "#!/bin/sh\nexec sleep 5\n");
     lookup.timeout = Duration::from_millis(200);
     let start = std::time::Instant::now();
@@ -212,7 +198,6 @@ fn a_claude_below_the_first_version_with_the_key_is_not_ready() {
     assert!(!got.ready());
     let why = got.why_read_only(Some(&w.user)).unwrap();
     assert!(why.contains("2.1.128") && why.contains("2.1.129"), "{why}");
-    // The skills are read-only and say so; a write is refused.
     let err = w.set("design", SkillValue::Off).unwrap_err();
     assert!(matches!(err, SkillError::Version { .. }), "{err}");
     assert!(err.to_string().contains("Use /skills in Claude Code"));
@@ -225,7 +210,6 @@ fn a_claude_below_the_first_version_with_the_key_is_not_ready() {
 fn no_claude_a_slow_claude_and_an_unreadable_one_leave_the_skills_read_only() {
     let w = World::new();
     let claude = w.user.join(".local/bin/claude");
-    // A claude that sleeps past the timeout.
     script(&claude, "#!/bin/sh\nexec sleep 5\n");
     let mut ctx = w.ctx.clone();
     ctx.lookup.timeout = Duration::from_millis(300);
@@ -242,7 +226,6 @@ fn no_claude_a_slow_claude_and_an_unreadable_one_leave_the_skills_read_only() {
         ),
         "{got:?}"
     );
-    // Output with no version line, and a claude that fails.
     script(&claude, "#!/bin/sh\necho hello\n");
     assert!(matches!(
         check(&ctx.lookup),
@@ -259,7 +242,6 @@ fn no_claude_a_slow_claude_and_an_unreadable_one_leave_the_skills_read_only() {
             ..
         }
     ));
-    // No claude at all.
     fs::remove_file(&claude).unwrap();
     assert_eq!(check(&ctx.lookup), Check::NotFound);
     let err = plan_set(&ctx, &w.target(), "design", SkillValue::Off).unwrap_err();
@@ -278,9 +260,6 @@ fn the_page_names_the_binary_it_checked() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// The read path
-
 #[test]
 fn frontmatter_gives_the_name_and_the_description_and_nothing_else() {
     let (n, d) = read::frontmatter_fields(
@@ -297,7 +276,6 @@ fn frontmatter_gives_the_name_and_the_description_and_nothing_else() {
     assert_eq!(d.as_deref(), Some("folded across two lines"));
     let (n, _) = read::frontmatter_fields("---\nname: 'it''s'\n---\n");
     assert_eq!(n.as_deref(), Some("it's"));
-    // An indented key, no frontmatter, or one never closed: no name.
     assert_eq!(read::frontmatter_fields("---\n  name: x\n---\n").0, None);
     assert_eq!(read::frontmatter_fields("name: x\n").0, None);
     assert_eq!(read::frontmatter_fields("---\nname: x\n").0, None);
@@ -345,7 +323,6 @@ fn each_of_the_four_values_is_shown_as_the_table_says() {
     assert_eq!(Override::NameOnly.words(), "Name only");
     assert_eq!(Override::UserInvocableOnly.words(), "You only");
     assert_eq!(Override::Unknown(String::new()).words(), "Unknown value");
-    // Name only and You only are never written, by a set or by an undo.
     for name in ["c", "d", "e", "f"] {
         let err = plan_set(&w.ctx, &w.target(), name, SkillValue::Off).unwrap_err();
         assert!(matches!(err, SkillError::Fixed { .. }), "{name}: {err}");
@@ -374,7 +351,6 @@ fn a_skill_whose_frontmatter_name_differs_from_its_folder_is_read_only() {
         );
     }
     assert!(!w.settings().exists());
-    // A frontmatter name equal to the folder's is the same as none.
     w.skill(".claude", "same", Some("same"));
     assert_eq!(
         switch_of(&installed(&w.ctx.dirs), "default", "same"),
@@ -397,7 +373,6 @@ fn plugin_skills_are_listed_for_the_profiles_that_enable_them_and_have_no_switch
             plugin.display()
         ),
     );
-    // Not enabled: not listed.
     w.write_settings("{}");
     assert!(profile_of(&installed(&w.ctx.dirs), "default")
         .skills
@@ -435,8 +410,6 @@ fn a_name_found_nowhere_is_refused() {
     let w = World::new();
     let err = w.set("nothing", SkillValue::Off).unwrap_err();
     assert!(matches!(err, SkillError::NotFound { .. }), "{err}");
-    // Not a path: a folder name only, and the file is derived from the
-    // profile, never from the name.
     let err = w.set("../../etc", SkillValue::Off).unwrap_err();
     assert!(matches!(err, SkillError::NotFound { .. }), "{err}");
     assert!(!w.settings().exists());
@@ -448,7 +421,6 @@ fn a_linked_skill_folder_is_followed_once_and_a_codex_skill_is_read_only() {
     let elsewhere = w.user.join("dotfiles/skills/linked");
     put(&elsewhere.join("SKILL.md"), "---\ndescription: L\n---\n");
     symlink(&elsewhere, w.profile(".claude").join("skills/linked")).unwrap();
-    // A folder without SKILL.md isn't a skill, and neither is a dotfile.
     fs::create_dir_all(w.profile(".claude").join("skills/empty")).unwrap();
     fs::create_dir_all(w.profile(".claude").join("skills/.hidden")).unwrap();
     put(
@@ -498,9 +470,6 @@ fn profiles_are_named_as_hooks_status_names_them() {
     assert!(matches!(err, SkillError::NoProfile(_)), "{err}");
 }
 
-// ---------------------------------------------------------------------------
-// Checks 1 to 5
-
 #[test]
 fn off_writes_the_one_key_and_keeps_the_rest_in_order() {
     let w = World::new();
@@ -529,12 +498,10 @@ fn off_writes_the_one_key_and_keeps_the_rest_in_order() {
     assert_eq!(new["permissions"], old["permissions"]);
     assert_eq!(new["env"], old["env"]);
     assert_eq!(new["model"], old["model"]);
-    // The key order is kept and skillOverrides is added at the end.
     let at = |k: &str| text.find(&format!("\"{k}\"")).unwrap();
     assert!(at("env") < at("permissions") && at("permissions") < at("model"));
     assert!(at("model") < at("skillOverrides"));
     assert!(text.ends_with("}\n"));
-    // 2-space indentation, as hooks writes the same file.
     assert!(text.contains("\n  \"model\": \"opus\",\n"));
 }
 
@@ -579,7 +546,6 @@ fn a_switch_already_in_the_state_asked_for_writes_nothing_and_keeps_no_record() 
         "cyber: design is already off for Claude Code (default)."
     );
     assert!(w.set("design", SkillValue::Off).is_err());
-    // Absent and "on" are both on already.
     w.write_settings("{}");
     let err = w.set("design", SkillValue::On).unwrap_err();
     assert_eq!(
@@ -631,7 +597,6 @@ fn a_symlinked_settings_file_is_written_through_and_the_link_kept() {
         json(&fs::read_to_string(&target).unwrap())["skillOverrides"],
         json("{\"design\": \"off\"}")
     );
-    // A relative link, and a chain, work as they do for hooks.
     fs::remove_file(w.settings()).unwrap();
     let relative = w.profile(".claude").join("rel");
     put(&relative.join("real.json"), "{}");
@@ -660,8 +625,6 @@ fn a_link_to_a_missing_folder_or_file_is_refused_and_nothing_is_created() {
         );
         assert!(got.is_err());
         assert_eq!(missing.exists(), round == 1, "no folder is created");
-        // The first round: no folder is created. The second: the target's
-        // folder is there and the file is not.
         fs::create_dir_all(&missing).unwrap();
     }
     assert!(!missing.join("settings.json").exists());
@@ -708,7 +671,6 @@ fn a_file_that_is_not_strict_json_is_refused_and_left_alone() {
         );
         assert_eq!(w.read_settings(), text, "left alone");
     }
-    // The message names the file and what is wrong.
     w.write_settings("{\"env\": 1, \"env\": 2}");
     let err = plan_set(&w.ctx, &w.target(), "design", SkillValue::Off).unwrap_err();
     assert_eq!(
@@ -718,10 +680,8 @@ fn a_file_that_is_not_strict_json_is_refused_and_left_alone() {
             w.settings().display()
         )
     );
-    // `//` inside a string is no comment.
     w.write_settings("{\"url\": \"https://example.org/*x*/\"}");
     assert!(plan_set(&w.ctx, &w.target(), "design", SkillValue::Off).is_ok());
-    // A skillOverrides that isn't an object is left as it is.
     w.write_settings("{\"skillOverrides\": [1]}");
     let err = plan_set(&w.ctx, &w.target(), "design", SkillValue::Off).unwrap_err();
     assert!(matches!(err, SkillError::BadOverrides { .. }), "{err}");
@@ -732,7 +692,6 @@ fn a_file_changed_since_it_was_read_is_never_overwritten() {
     let w = World::new();
     w.write_settings("{\"model\": \"opus\"}\n");
     let plan = plan_set(&w.ctx, &w.target(), "design", SkillValue::Off).unwrap();
-    // A rule the person added with /permissions while the question waited.
     let edited = "{\"model\": \"opus\", \"permissions\": {\"deny\": [\"Bash(rm:*)\"]}}\n";
     w.write_settings(edited);
     let err = set(
@@ -754,7 +713,6 @@ fn a_file_changed_since_it_was_read_is_never_overwritten() {
     );
     assert_eq!(w.read_settings(), edited);
     assert!(!record_path(&w.ctx.home, "default").exists());
-    // A file that appeared, or went, since it was read.
     fs::remove_file(w.settings()).unwrap();
     assert!(matches!(
         set(
@@ -786,7 +744,6 @@ fn a_file_changed_since_it_was_read_is_never_overwritten() {
 #[test]
 fn reformatting_is_reported_and_a_formatted_file_is_not() {
     let w = World::new();
-    // The rule `cyber hooks install` applies: two-space indentation.
     w.write_settings("{\n  \"model\": \"opus\"\n}\n");
     assert!(
         !plan_set(&w.ctx, &w.target(), "design", SkillValue::Off)
@@ -797,7 +754,6 @@ fn reformatting_is_reported_and_a_formatted_file_is_not() {
     let plan = plan_set(&w.ctx, &w.target(), "design", SkillValue::Off).unwrap();
     assert!(plan.reformats);
     assert!(plan.shown.contains("This also reformats the file.\n"));
-    // Four-space indentation, and a number written another way.
     w.write_settings("{\n    \"n\": 1.0\n}\n");
     assert!(
         plan_set(&w.ctx, &w.target(), "design", SkillValue::Off)
@@ -853,9 +809,6 @@ fn only_claude_codes_switch_is_written() {
     assert!(err.contains("permissions"), "{err}");
 }
 
-// ---------------------------------------------------------------------------
-// The proof
-
 #[test]
 fn a_proof_for_another_skill_profile_value_or_action_is_refused() {
     let w = World::new();
@@ -899,9 +852,6 @@ fn a_proof_for_another_skill_profile_value_or_action_is_refused() {
     assert!(try_with(proof_set("design", SkillValue::Off)).is_ok());
 }
 
-// ---------------------------------------------------------------------------
-// The record, the log and the lock
-
 #[test]
 fn a_set_keeps_one_short_record_and_one_log_line() {
     let w = World::new();
@@ -927,7 +877,6 @@ fn a_set_keeps_one_short_record_and_one_log_line() {
     let dir = undo_dir(&w.ctx.home);
     assert_eq!(fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
     assert!(lock_path(&w.ctx.home, "default").is_file());
-    // The log line: the action, the target and the two values.
     let lines = crate::person_log::read(&w.ctx.home);
     assert_eq!(lines.len(), 1);
     assert_eq!(
@@ -969,7 +918,6 @@ fn undo_of_an_absent_key_removes_it_and_the_object_the_set_added() {
             after: None
         }
     );
-    // One level: a second undo has nothing to do.
     let err = w.undo().unwrap_err();
     assert_eq!(
         err.to_string(),
@@ -987,7 +935,6 @@ fn undo_keeps_an_object_that_was_there_before_the_set() {
         json(&w.read_settings()),
         json("{\"skillOverrides\": {\"other\": \"off\"}}")
     );
-    // An emptied object the set did not add stays as `{}`.
     w.write_settings("{\"skillOverrides\": {}}");
     w.set("design", SkillValue::Off).unwrap();
     w.undo().unwrap();
@@ -1032,7 +979,6 @@ fn undo_record_reads_a_record_as_an_undo_would_and_nothing_else() {
     let record = undo_record(&w.ctx.home, &w.target()).unwrap().unwrap();
     assert_eq!(record.skill, "design");
     assert_eq!((record.before, record.after), (None, Some(SkillValue::Off)));
-    // A record an undo would refuse is refused here, so a page never offers it.
     write_record(&w, &record_body("design", "null", "\"off\"", "work"));
     assert!(matches!(
         undo_record(&w.ctx.home, &w.target()),
@@ -1045,17 +991,12 @@ fn undo_refuses_a_record_that_was_edited() {
     let w = World::new();
     w.write_settings("{\"skillOverrides\": {\"design\": \"off\"}}");
     let bad = [
-        // Another profile.
         record_body("design", "null", "\"off\"", "work"),
-        // A value cyber never writes, in either field.
         record_body("design", "\"name-only\"", "\"off\"", "default"),
         record_body("design", "null", "\"user-invocable-only\"", "default"),
-        // Before equal to after.
         record_body("design", "\"off\"", "\"off\"", "default"),
         record_body("design", "null", "null", "default"),
-        // A pair no set produces.
         record_body("design", "\"on\"", "null", "default"),
-        // Another agent, a path, a missing field, an extra field, no JSON.
         record_body("design", "null", "\"off\"", "default").replace("claude-code", "codex"),
         record_body("design", "null", "\"off\"", "default").replace("}", ", \"path\": \"/etc/x\"}"),
         record_body("design", "null", "\"off\"", "default").replace("\"before\": null, ", ""),
@@ -1096,7 +1037,6 @@ fn undo_refuses_a_record_replaced_after_the_question() {
     w.write_settings("{\"skillOverrides\": {\"design\": \"off\", \"other\": \"off\"}}");
     write_record(&w, &record_body("design", "null", "\"off\"", "default"));
     let plan = plan_undo(&w.ctx, &w.target()).unwrap();
-    // An agent's file tool swaps the record for another skill's.
     write_record(&w, &record_body("other", "null", "\"off\"", "default"));
     let err = undo(
         &w.ctx,
@@ -1109,7 +1049,6 @@ fn undo_refuses_a_record_replaced_after_the_question() {
         err.to_string(),
         "cyber: the undo record for Claude Code (default) changed since you were asked; nothing undone."
     );
-    // Other values, the same skill.
     write_record(&w, &record_body("design", "\"on\"", "\"off\"", "default"));
     assert!(matches!(
         undo(
@@ -1149,7 +1088,6 @@ fn undo_with_a_changed_file_or_the_wrong_proof_writes_nothing() {
     let w = World::new();
     w.set("design", SkillValue::Off).unwrap();
     let plan = plan_undo(&w.ctx, &w.target()).unwrap();
-    // Wrong proof: another skill's undo, another profile's, a set's.
     let wrong = [
         Action::SkillUndo {
             agent: RowAgent::ClaudeCode,
@@ -1188,7 +1126,6 @@ fn undo_with_a_changed_file_or_the_wrong_proof_writes_nothing() {
             "{got:?}"
         );
     }
-    // The file changed after the question.
     let edited = format!("{}\n", before.trim_end());
     w.write_settings(&format!("{edited}\n"));
     let err = undo(
@@ -1216,7 +1153,6 @@ fn a_later_set_replaces_the_record_and_a_failed_record_is_removed() {
         record["skill"], "other",
         "no redo: the later set replaced it"
     );
-    // The record can't be written: the old one is removed and the set says so.
     FAIL_RECORD.with(|f| f.set(true));
     w.write_settings("{}");
     let done = w.set("design", SkillValue::Off).unwrap();
@@ -1257,7 +1193,6 @@ fn a_crashed_writes_leftover_is_removed_by_the_next_write_and_named_for_doctor()
     w.write_settings("{}");
     let dir = w.profile(".claude");
     put(&dir.join(".settings.json.0123456789abcdef.tmp"), "x");
-    // Other names are not cyber's and stay.
     put(&dir.join(".settings.json.tmp"), "x");
     put(&dir.join(".settings.json.0123456789abcde.tmp"), "x");
     put(&dir.join(".other.json.0123456789abcdef.tmp"), "x");
@@ -1276,9 +1211,6 @@ fn a_crashed_writes_leftover_is_removed_by_the_next_write_and_named_for_doctor()
     }
 }
 
-// ---------------------------------------------------------------------------
-// The sweep
-
 #[test]
 fn the_sweep_deletes_old_records_and_never_a_lock() {
     let w = World::new();
@@ -1286,16 +1218,13 @@ fn the_sweep_deletes_old_records_and_never_a_lock() {
     let record = record_path(&w.ctx.home, "default");
     let lock = lock_path(&w.ctx.home, "default");
     assert!(record.is_file() && lock.is_file());
-    // Fresh: kept.
     sweep(&w.ctx.home, SystemTime::now());
     assert!(record.exists());
-    // 89 days: kept. 91 days: deleted, and the lock stays.
     sweep(
         &w.ctx.home,
         SystemTime::now() + Duration::from_secs(89 * 86_400),
     );
     assert!(record.exists());
-    // A held lock: skipped.
     let held = write::lock(&w.ctx.home, "default", Duration::from_secs(1)).unwrap();
     sweep(
         &w.ctx.home,
@@ -1309,7 +1238,6 @@ fn the_sweep_deletes_old_records_and_never_a_lock() {
     );
     assert!(!record.exists());
     assert!(lock.exists(), "a lock is never deleted");
-    // No folder: nothing happens and nothing is made.
     let bare = tempfile::tempdir().unwrap();
     sweep(bare.path(), SystemTime::now());
     assert!(!undo_dir(bare.path()).exists());
@@ -1328,9 +1256,6 @@ fn hook_logs_sweep_calls_the_skills_sweep() {
     assert!(lock_path(&w.ctx.home, "default").exists());
 }
 
-// ---------------------------------------------------------------------------
-// The lock cyber's other writers take
-
 #[test]
 fn only_a_claude_code_profiles_settings_file_takes_the_lock() {
     let w = World::new();
@@ -1339,20 +1264,17 @@ fn only_a_claude_code_profiles_settings_file_takes_the_lock() {
     let take = |p: &Path| write::lock_for_write_in(p, dirs, Some(home)).unwrap();
     assert!(take(&w.settings()).is_some());
     assert!(take(&w.user.join(".claude-work/settings.json")).is_some());
-    // A project's file, another file in a profile, and Codex's are not.
     assert!(take(&w.user.join("project/.claude/settings.json")).is_none());
     assert!(take(&w.user.join("project/.claude/settings.local.json")).is_none());
     assert!(take(&w.profile(".claude").join("settings.local.json")).is_none());
     assert!(take(&w.user.join(".codex/hooks.json")).is_none());
     assert!(take(&w.user.join(".gemini/settings.json")).is_none());
-    // $CLAUDE_CONFIG_DIR is a profile too, named by its folder.
     let mut dirs = w.ctx.dirs.clone();
     dirs.claude_config_dir = Some(w.user.join("elsewhere"));
     let held = write::lock_for_write_in(&w.user.join("elsewhere/settings.json"), &dirs, Some(home))
         .unwrap();
     assert!(held.is_some());
     assert!(lock_path(home, "elsewhere").is_file());
-    // With no home to lock in, nothing is locked.
     assert!(write::lock_for_write_in(&w.settings(), &w.ctx.dirs, None)
         .unwrap()
         .is_none());
@@ -1392,14 +1314,12 @@ fn a_hook_install_or_removal_waits_for_a_toggle_holding_the_lock() {
             got.map(|_| ())
         })
     };
-    // While the toggle holds the lock the install has not read or written.
     assert!(rx.recv_timeout(Duration::from_millis(400)).is_err());
     assert_eq!(w.read_settings(), "{\"model\": \"opus\"}\n");
     drop(held);
     rx.recv_timeout(Duration::from_secs(5)).unwrap();
     handle.join().unwrap().unwrap();
     assert!(w.read_settings().contains("hooks"));
-    // The same for a removal.
     let held = lock(&home, "default", Duration::from_secs(1)).unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
     let handle = {
@@ -1417,7 +1337,6 @@ fn a_hook_install_or_removal_waits_for_a_toggle_holding_the_lock() {
     rx.recv_timeout(Duration::from_secs(5)).unwrap();
     handle.join().unwrap().unwrap();
     assert!(!w.read_settings().contains("\"cyber"));
-    // A toggle and an install in turn lose neither change.
     w.set("design", SkillValue::Off).unwrap();
     install_file_locked(&path, Agent::ClaudeCode, "cyber", &|p| {
         write::lock_for_write_in(p, &dirs, Some(&home))

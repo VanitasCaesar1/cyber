@@ -1,19 +1,3 @@
-//! The repeats audit's sample and its key
-//! (`docs/eval/repeats-2026-12-10.md`, "The sample").
-//!
-//! Every repeat in the window gets the key
-//! `SHA-256(seed as 8 bytes big-endian ‖ group id ‖ 0x00 ‖ session id)`;
-//! the sample is the `n` lowest keys, numbered 1 to `n` in that order, or
-//! every repeat when there are `n` or fewer. The same seed and the same
-//! group store give the same sample.
-//!
-//! The sample file holds what a person needs to label an item and nothing
-//! that would let the label lean on cyber's own reading: no session, group
-//! or lesson id, no cause, and not the rule cyber drafted from the group.
-//! Those go in the key file, which is not opened until every label is
-//! done. The sample holds the person's redacted quotes, so both files are
-//! written only where the person points `--out`.
-
 use std::path::Path;
 
 use serde::Serialize;
@@ -26,38 +10,28 @@ use crate::lessons::groups::{Group, Member, Source, Store};
 use crate::lessons::Lesson;
 use crate::util::{sha256, write_new};
 
-/// `format` of the sample file.
 pub const SAMPLE_FORMAT: &str = "cyber-repeats-sample-1";
-/// `format` of the key file.
 pub const KEY_FORMAT: &str = "cyber-repeats-key-1";
 
-// Window days as `2026-11-02`, not serde's default `[2026, 306]`.
 time::serde::format_description!(day, Date, "[year]-[month]-[day]");
 
-/// How many members before a repeat are shown besides the first.
 const RECENT: usize = 3;
 
-/// What both files say about how they were drawn.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Header {
     pub format: &'static str,
     pub seed: u64,
-    /// The first day of the first week in the window.
     #[serde(with = "day::option")]
     pub window_start: Option<Date>,
-    /// The last day of the last week in the window.
     #[serde(with = "day::option")]
     pub window_end: Option<Date>,
     #[serde(with = "time::serde::rfc3339")]
     pub drawn_at: OffsetDateTime,
     pub cyber_version: &'static str,
-    /// Repeats in the window, before the draw.
     pub total_in_window: usize,
-    /// Items in the file.
     pub n: usize,
 }
 
-/// This repeat's correction.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct This {
     pub quote: String,
@@ -68,19 +42,15 @@ pub struct This {
     pub project: Option<String>,
 }
 
-/// An earlier member of the group, from another session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Earlier {
     pub quote: String,
     pub action: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
-    /// `correction` or `memory`.
     pub source: &'static str,
 }
 
-/// The group's rule, if one was drafted: in the key only, so the label
-/// doesn't lean on cyber's reading of the group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Rule {
     pub lesson: String,
@@ -89,17 +59,12 @@ pub struct Rule {
     pub status: String,
 }
 
-/// One item to label.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Item {
     pub number: usize,
     pub this: This,
-    /// The first member, then the most recent ones before this repeat,
-    /// oldest first.
     pub earlier: Vec<Earlier>,
-    /// For the person: `real`, `not-real` or `unsure`.
     pub label: Option<String>,
-    /// For the person: one line.
     pub note: String,
 }
 
@@ -110,7 +75,6 @@ pub struct SampleFile {
     pub items: Vec<Item>,
 }
 
-/// What a number stands for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct KeyItem {
     pub number: usize,
@@ -129,14 +93,12 @@ pub struct KeyFile {
     pub items: Vec<KeyItem>,
 }
 
-/// The two files of a draw.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Drawn {
     pub sample: SampleFile,
     pub key: KeyFile,
 }
 
-/// The sort key of one repeat.
 fn order_key(seed: u64, group: &str, session: &str) -> [u8; 32] {
     let mut bytes = Vec::with_capacity(8 + group.len() + 1 + session.len());
     bytes.extend_from_slice(&seed.to_be_bytes());
@@ -158,8 +120,6 @@ fn earlier_of(m: &Member) -> Earlier {
     }
 }
 
-/// The members of `g` before `this` from other sessions: the first, then
-/// the three most recent, each once, oldest first.
 fn earlier(g: &Group, session: &str, this: OffsetDateTime) -> Vec<Earlier> {
     let mut before: Vec<&Member> = g
         .members
@@ -177,8 +137,6 @@ fn earlier(g: &Group, session: &str, this: OffsetDateTime) -> Vec<Earlier> {
         .collect()
 }
 
-/// Draws the sample of the repeats in the `weeks` ISO weeks up to the one
-/// holding `now`: the weeks [`super::report`] shows.
 pub fn draw(
     store: &Store,
     lessons: &[Lesson],
@@ -277,8 +235,6 @@ pub fn draw(
     }
 }
 
-/// Writes the sample to `out` and the key to `key`, each new and 0600,
-/// never replacing a file. Neither is written when either exists.
 pub fn write_files(drawn: &Drawn, out: &Path, key: &Path) -> Result<()> {
     for p in [out, key] {
         if std::fs::symlink_metadata(p).is_ok() {
@@ -308,7 +264,6 @@ mod tests {
     use crate::lessons::groups::Matched;
 
     fn at(day: i64) -> OffsetDateTime {
-        // A Monday.
         OffsetDateTime::parse(
             "2026-11-02T10:00:00Z",
             &time::format_description::well_known::Rfc3339,
@@ -423,8 +378,6 @@ mod tests {
     #[test]
     fn the_window_decides_which_repeats_are_eligible() {
         let s = store(1, 12);
-        // Four weeks up to day 10 (week of day 7): days 7 to 13 and the
-        // three before. Sessions on days 0..=11; repeats start at day 1.
         let a = drawn(&s, &[], 1, 100);
         assert!(a.key.items.iter().all(|k| k.at.date() >= at(-14).date()));
         let narrow = {
@@ -493,7 +446,6 @@ mod tests {
         s.groups[0].members = (0..8)
             .map(|k| member(&format!("s{k}"), k, &format!("q{k}")))
             .collect();
-        // Memory line before everything.
         let mut mem = member("x", -1, "memory line");
         mem.session = None;
         mem.source = Source::Memory;
@@ -509,7 +461,6 @@ mod tests {
         assert_eq!(quotes, ["memory line", "q4", "q5", "q6"]);
         assert_eq!(item.earlier[0].source, "memory");
         assert_eq!(item.earlier[1].source, "correction");
-        // Few before: no duplicates.
         let item = a
             .sample
             .items

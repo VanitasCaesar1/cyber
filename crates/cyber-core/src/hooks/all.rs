@@ -1,17 +1,3 @@
-//! Hooks wherever a session can start (`docs/designs/coverage.md`,
-//! Installing everywhere): every Claude Code profile's `settings.json`,
-//! Codex's, Gemini CLI's and Cursor's user files, found or recorded.
-//!
-//! [`install_all`], [`uninstall_all`] and [`status_all`] work on the union
-//! of the files they discover and the files recorded in
-//! `$CYBER_HOME/installed-hooks.json` ([`HookRecord`]), which also keeps
-//! the person's no: to one agent (`by: agent`) or to everything
-//! (`off_since`). OpenCode and dsh have no file: their plugins install
-//! themselves, and the record holds only their no.
-//!
-//! Every path comes from [`AgentDirs`]: nothing here reads the process's
-//! environment but the running binary's path.
-
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
@@ -33,16 +19,11 @@ use crate::index::Index;
 use crate::names;
 use crate::rollup::Rollup;
 
-/// The record's file name in the cyber home.
 pub const RECORD_FILE: &str = "installed-hooks.json";
 
-/// The version of the record, the report objects and the status object.
 const V: u32 = 1;
 
 impl RowAgent {
-    /// The files a row of this agent owns: Claude Code's full hook and its
-    /// rules-only entry, one each for Codex, Cursor and Gemini CLI, none
-    /// for OpenCode and dsh, whose rows are the record's alone.
     pub fn file_agents(self) -> &'static [Agent] {
         match self {
             RowAgent::ClaudeCode => &[Agent::ClaudeCode, Agent::ClaudeCodeUser],
@@ -65,33 +46,20 @@ impl From<GuardAgent> for RowAgent {
     }
 }
 
-/// A Claude Code profile's name: `default` for `~/.claude`, the suffix for
-/// `~/.claude-<name>`, else the folder's name.
 pub fn profile_name(dir: &Path) -> String {
     crate::rollup::profile_of("claude-code", dir)
         .or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_else(|| dir.display().to_string())
 }
 
-// ---------------------------------------------------------------- binary
-
-/// Something an install or a status wants the person to know.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Warning {
-    /// The hooks name the binary's real path, which may sit in a versioned
-    /// folder an upgrade removes.
     UnlinkedBinary { path: PathBuf },
-    /// A settings file written through a link whose target is inside a git
-    /// work tree: committing it carries cyber's absolute paths elsewhere.
     SharedSettings { file: PathBuf, repository: PathBuf },
-    /// The installing home is not the one the home rule picks with no
-    /// variable set, which user-level hooks serve unless the agent's
-    /// environment sets `CYBER_HOME`.
     NonDefaultHome { home: PathBuf },
 }
 
-/// The folders searched, after `PATH`, for a stable `cyber`.
 fn link_folders(home: Option<&Path>) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(home) = home {
@@ -103,10 +71,6 @@ fn link_folders(home: Option<&Path>) -> Vec<PathBuf> {
     out
 }
 
-/// A stable path to the running binary: a `cyber` on `PATH` that resolves
-/// to it (the real file itself included), else one in `~/.local/bin`,
-/// `~/.cargo/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, in that order,
-/// else `None`.
 pub fn linked_binary() -> io::Result<Option<PathBuf>> {
     let exe = std::env::current_exe()?;
     let real = fs::canonicalize(&exe).unwrap_or(exe);
@@ -134,10 +98,6 @@ fn linked_binary_for(
         .find(|c| resolves(c))
 }
 
-/// The path hooks and `bin-path` name: [`linked_binary`] when there is
-/// one; else the home's recorded `bin-path` when it is a link to the
-/// running binary (absolute, present, not its own canonical path); else
-/// the running binary's canonical path, with [`Warning::UnlinkedBinary`].
 pub fn chosen_binary(home: &Path) -> io::Result<(PathBuf, Option<Warning>)> {
     if let Some(linked) = linked_binary()? {
         return Ok((linked, None));
@@ -165,9 +125,6 @@ fn chosen_from(real: &Path, recorded: Option<PathBuf>) -> (PathBuf, Option<Warni
     )
 }
 
-// ---------------------------------------------------------------- record
-
-/// A row's recorded state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RecordState {
@@ -175,33 +132,25 @@ pub enum RecordState {
     Off,
 }
 
-/// One file cyber manages, or an OpenCode or dsh row (no file), with its
-/// state and when that state began.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RecordRow {
-    /// A string, so a row of an agent this engine doesn't know is kept.
     pub agent: String,
     #[serde(default)]
     pub profile: Option<String>,
     #[serde(default)]
     pub file: Option<PathBuf>,
     pub state: RecordState,
-    /// `agent` when an uninstall narrowed to the agent turned it off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
-    /// Keys a newer engine wrote, kept as they were.
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
 }
 
-/// `$CYBER_HOME/installed-hooks.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HookRecord {
     pub v: u32,
-    /// When a plain `uninstall --all` said no to everything; cleared by the
-    /// next plain `install --all`.
     #[serde(default, with = "time::serde::rfc3339::option")]
     pub off_since: Option<OffsetDateTime>,
     #[serde(default)]
@@ -221,8 +170,6 @@ impl Default for HookRecord {
     }
 }
 
-/// Whether `a` and `b` name the same file: by canonical path when both
-/// resolve, else as written.
 fn same_path(a: &Path, b: &Path) -> bool {
     match (fs::canonicalize(a), fs::canonicalize(b)) {
         (Ok(x), Ok(y)) => x == y,
@@ -231,7 +178,6 @@ fn same_path(a: &Path, b: &Path) -> bool {
 }
 
 impl HookRecord {
-    /// The row for `agent`'s `file` (`None` for OpenCode and dsh).
     pub fn row(&self, agent: RowAgent, file: Option<&Path>) -> Option<&RecordRow> {
         self.rows.iter().find(|r| {
             r.agent == agent.as_str()
@@ -260,8 +206,6 @@ impl HookRecord {
             .any(|r| r.agent == agent.as_str() && r.state == RecordState::On)
     }
 
-    /// Whether the person said no to `agent` alone: an `off` row with
-    /// `by: agent` and no `on` row.
     pub fn agent_said_no(&self, agent: RowAgent) -> bool {
         !self.has_on(agent)
             && self.rows.iter().any(|r| {
@@ -271,15 +215,10 @@ impl HookRecord {
             })
     }
 
-    /// Whether a file of `agent` the record doesn't hold reads `off`: the
-    /// person said no to the agent, or to everything while the agent has
-    /// no `on` row.
     pub fn new_file_off(&self, agent: RowAgent) -> bool {
         self.agent_said_no(agent) || (self.off_since.is_some() && !self.has_on(agent))
     }
 
-    /// Records `agent`'s `file` in `state`. A row already in that state
-    /// keeps its `at`; `by` is set as given.
     fn set(
         &mut self,
         agent: RowAgent,
@@ -312,7 +251,6 @@ impl HookRecord {
         }
     }
 
-    /// Drops `agent`'s row for `file`.
     fn clear(&mut self, agent: RowAgent, file: Option<&Path>) -> bool {
         let before = self.rows.len();
         self.rows.retain(|r| {
@@ -327,7 +265,6 @@ impl HookRecord {
     }
 }
 
-/// The record in `home`; a missing or unreadable one is an empty record.
 pub fn read_installed(home: &Path) -> HookRecord {
     fs::read_to_string(home.join(RECORD_FILE))
         .ok()
@@ -342,9 +279,6 @@ fn write_installed(home: &Path, record: &HookRecord) -> Result<()> {
     crate::util::write_atomic(&home.join(RECORD_FILE), text.as_bytes())
 }
 
-// ---------------------------------------------------------------- status
-
-/// A row's state, in `status --all`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RowState {
@@ -356,40 +290,26 @@ pub enum RowState {
     Off,
     Excluded,
     NotAProfile,
-    /// An OpenCode or dsh row with sessions and no plugin start: the
-    /// coverage report's alone.
     NoPluginHook,
 }
 
-/// What a row's state leaves out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum RowNote {
-    /// Some of cyber's entries are there, not all.
     PartlyInstalled,
-    /// An `off` or `excluded` profile still enables cyber's plugin.
     PluginStillOn,
-    /// An `off` or `excluded` row's file still holds cyber's entries.
     HookStillInstalled,
-    /// A cyber entry names a program that doesn't exist.
     MissingProgram { path: PathBuf },
 }
 
-/// One profile's or agent's row.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StatusRow {
     pub agent: RowAgent,
-    /// A Claude Code profile's name; none for the other agents.
     pub profile: Option<String>,
-    /// The canonical folder holding the row's file: a Claude Code profile
-    /// (for a not-a-profile row, the folder itself) or the Codex home;
-    /// none for the other agents.
     pub dir: Option<PathBuf>,
-    /// None for OpenCode, dsh and a not-a-profile folder.
     pub file: Option<PathBuf>,
     pub state: RowState,
     pub notes: Vec<RowNote>,
-    /// When the record's `on` began, while it is `on`.
     #[serde(with = "time::serde::rfc3339::option")]
     pub on_at: Option<OffsetDateTime>,
 }
@@ -403,14 +323,10 @@ fn is_dash_folder(dir: &Path) -> bool {
         .is_some_and(|n| n.to_string_lossy().starts_with(".claude-"))
 }
 
-/// Whether the Claude Code profile at `dir` enables cyber's plugin.
 fn enables_plugin(dir: &Path) -> bool {
     fs::read_to_string(claude_settings_path(dir)).is_ok_and(|t| text_enables_plugin(&t))
 }
 
-/// The state of `agent`'s `file` and its notes: `Excluded`, `Off`,
-/// `Broken`, `Installed`, `Plugin`, `RulesOnly`, `Missing`, the first that
-/// fits.
 fn file_state(
     agent: RowAgent,
     file: &Path,
@@ -485,10 +401,6 @@ fn file_state(
     )
 }
 
-/// One Claude Code profile's state and notes: `NotAProfile` for a
-/// `~/.claude-*` folder with neither `settings.json` nor `projects/`,
-/// `Excluded` when its `projects` folder is in `exclude_roots`, then as
-/// for any file.
 pub fn claude_profile_state(
     profile_dir: &Path,
     cfg: &Config,
@@ -511,9 +423,6 @@ pub fn claude_profile_state(
     )
 }
 
-/// The files a row's agent has on this machine, found and recorded, with
-/// the folder each is in (a Claude Code profile, the Codex home): one
-/// entry per canonical file.
 fn files_of(
     agent: RowAgent,
     dirs: &AgentDirs,
@@ -554,8 +463,6 @@ fn files_of(
     out
 }
 
-/// Every profile's and agent's row, discovered and recorded, in
-/// [`RowAgent`] order, then by canonical folder (then file).
 pub fn status_all(home: &Path, dirs: &AgentDirs, cfg: &Config) -> Vec<StatusRow> {
     let record = read_installed(home);
     status_with(dirs, cfg, &record)
@@ -631,9 +538,6 @@ fn status_with(dirs: &AgentDirs, cfg: &Config, record: &HookRecord) -> Vec<Statu
     out
 }
 
-/// The warnings `status --all` and an install give beside the rows: a
-/// settings file written through a link into a git work tree, and a home
-/// that isn't the one the rule picks with no variable set.
 pub fn status_warnings(dirs: &AgentDirs, rows: &[StatusRow], home: &Path) -> Vec<Warning> {
     let mut out = Vec::new();
     for row in rows {
@@ -668,9 +572,6 @@ pub fn status_warnings(dirs: &AgentDirs, rows: &[StatusRow], home: &Path) -> Vec
     out
 }
 
-// ---------------------------------------------------------------- install
-
-/// Which agents a run covers; empty means every agent.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AllOptions {
     pub agents: Vec<RowAgent>,
@@ -688,7 +589,6 @@ impl AllOptions {
     }
 }
 
-/// A row in a report's lists.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RowRef {
     pub agent: RowAgent,
@@ -696,12 +596,10 @@ pub struct RowRef {
     pub file: Option<PathBuf>,
 }
 
-/// Why a folder or file was passed over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SkipWhy {
     NotAProfile,
-    /// An excluded profile or agent whose file held no cyber entry.
     Excluded,
     NoFolder,
 }
@@ -712,7 +610,6 @@ pub struct Skipped {
     pub why: SkipWhy,
 }
 
-/// A cyber entry in a project's `.claude/settings*.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProjectCopy {
     pub file: PathBuf,
@@ -720,7 +617,6 @@ pub struct ProjectCopy {
     pub command: String,
 }
 
-/// Why a project copy is left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum KeptWhy {
@@ -738,13 +634,9 @@ pub struct KeptCopy {
     pub event: String,
     pub command: String,
     pub why: Option<KeptWhy>,
-    /// An exact copy in the workspace's `settings.local.json`: an install
-    /// that covers Claude Code removes it once confirmed (`--yes`).
     pub removable: bool,
 }
 
-/// What an install or uninstall did, or with `dry_run` would do. Each file
-/// is in one list, but `plugin_profiles` repeats profiles.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct AllReport {
     pub v: u32,
@@ -764,7 +656,6 @@ pub struct AllReport {
     pub warnings: Vec<Warning>,
 }
 
-/// The file a named agent's hook goes into when its folder is missing.
 fn default_file(agent: RowAgent, dirs: &AgentDirs) -> Option<(Option<PathBuf>, PathBuf)> {
     match agent {
         RowAgent::ClaudeCode => default_claude_profile(dirs).map(|d| {
@@ -781,8 +672,6 @@ fn default_file(agent: RowAgent, dirs: &AgentDirs) -> Option<(Option<PathBuf>, P
     }
 }
 
-/// A file a run failed to write, kept to fail the run after every other
-/// file was tried.
 struct Failure {
     file: PathBuf,
     err: Error,
@@ -804,7 +693,6 @@ fn failed(failures: Vec<Failure>) -> Result<()> {
     Err(Error::Io(io::Error::other(message)))
 }
 
-/// Applies `plan` unless this is a dry run.
 fn apply(plan: &SettingsPlan, dry_run: bool) -> Result<()> {
     if dry_run {
         Ok(())
@@ -813,27 +701,10 @@ fn apply(plan: &SettingsPlan, dry_run: bool) -> Result<()> {
     }
 }
 
-/// Removes every cyber entry of `agent` from `file`, as one plan.
 fn plan_remove_all(file: &Path, agent: RowAgent) -> Result<SettingsPlan> {
     super::plan_uninstall_all(file, agent.file_agents())
 }
 
-/// Installs cyber's hooks for every profile and agent `opts` covers.
-///
-/// A Claude Code profile gets the full hook (its rules-only entry
-/// replaced); Codex, Gemini CLI and Cursor their user-level hooks. An
-/// excluded profile or agent has cyber's entries removed and its record
-/// left as it was. A row the person said no to (`by: agent`, or a new file
-/// while `off_since` holds and its agent has no `on` row) is kept off
-/// unless `opts` names its agent. A named agent whose folder is missing
-/// gets it created. Every file is tried before a failure fails the run;
-/// the record changes only for the files written. `bin-path` is rewritten
-/// from [`chosen_binary`]. When the run covers Claude Code, wrote or
-/// confirmed an `on` Claude Code row and every Claude Code write
-/// succeeded, the workspace's exact project copies are removed with
-/// `opts.yes` (listed in `removed_copies`; a dry run lists them there too),
-/// and every other copy is listed in `kept_copies` with why
-/// ([`super::project_copies`]). A dry run writes nothing.
 pub fn install_all(
     home: &Path,
     dirs: &AgentDirs,
@@ -855,7 +726,6 @@ pub fn install_all(
     )
 }
 
-/// Where the project-copy scan finds the folders sessions ran in.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Sources<'a> {
     pub rollup: Option<&'a Rollup>,
@@ -882,9 +752,6 @@ fn install_with(
         ..AllReport::default()
     };
     let mut failures = Vec::new();
-    // Whether this run wrote or confirmed an `on` Claude Code row, and
-    // whether a Claude Code write failed: project copies go only when the
-    // first holds and the second doesn't.
     let mut claude_on = false;
     let mut claude_failed = false;
     for agent in RowAgent::ALL {
@@ -893,8 +760,6 @@ fn install_with(
         }
         let named = opts.names(agent);
         if agent.file_agents().is_empty() {
-            // OpenCode and dsh: the plugin installs itself; only the
-            // person's no is recorded.
             let Some(row) = start
                 .row(agent, None)
                 .filter(|r| r.state == RecordState::Off)
@@ -916,9 +781,6 @@ fn install_with(
         }
         let mut mine: Vec<&StatusRow> = rows.iter().filter(|r| r.agent == agent).collect();
         let extra;
-        // A named agent always gets its default file (`$CLAUDE_CONFIG_DIR`
-        // or `~/.claude`, `$CODEX_HOME` or `~/.codex`, …), created when
-        // missing, even beside recorded files elsewhere.
         let has_default = |file: &Path| {
             mine.iter()
                 .any(|r| r.file.as_deref().is_some_and(|f| same_path(f, file)))
@@ -1039,7 +901,6 @@ fn install_with(
     if opts.agents.is_empty() {
         record.off_since = None;
     }
-    // Claude Code's failed excluded-profile cleanups count too.
     claude_failed |= failures.iter().any(|f| {
         rows.iter()
             .any(|r| r.agent == RowAgent::ClaudeCode && r.file.as_ref() == Some(&f.file))
@@ -1092,11 +953,6 @@ fn install_with(
     Ok(report)
 }
 
-/// Removes cyber's `hook` entries for every profile and agent `opts`
-/// covers, never the guard's, and records each row `off`: with
-/// `by: agent` when `opts` names agents, else keeping an existing `by` and
-/// setting `off_since`. OpenCode and dsh rows are recorded alone. A dry
-/// run writes nothing.
 pub fn uninstall_all(
     home: &Path,
     dirs: &AgentDirs,
@@ -1192,8 +1048,6 @@ fn uninstall_with(
     if !narrowed {
         record.off_since = Some(now);
     }
-    // An uninstall never removes a project copy; it lists the ones it
-    // leaves.
     if opts.covers(RowAgent::ClaudeCode) {
         let bin = chosen_binary(home).map(|(b, _)| b).unwrap_or_default();
         let copies =

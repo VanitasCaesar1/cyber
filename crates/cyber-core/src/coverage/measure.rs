@@ -1,7 +1,3 @@
-//! What `cyber doctor` and `cyber doctor --coverage` read, by one path so
-//! the row and the command can't disagree: the report when there is a
-//! rollup and an index to measure from, else the gaps that need no session.
-
 use time::{Duration, OffsetDateTime};
 
 use super::{report, Coverage};
@@ -10,17 +6,13 @@ use crate::hooks::{self, AgentDirs};
 use crate::index::Index;
 use crate::rollup::{Found, Rollup};
 
-/// Why there is nothing to measure from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Absent {
-    /// No rollup or no index (or a rollup that can't be read).
     Missing,
-    /// The rollup is of another format.
     OtherFormat,
 }
 
 impl Absent {
-    /// What to say, as the text form's first line and the row's detail.
     pub fn text(self) -> &'static str {
         match self {
             Absent::Missing => "not measured yet (run cyber ingest)",
@@ -31,22 +23,12 @@ impl Absent {
     }
 }
 
-/// The coverage of a home.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Measure {
     Measured(Coverage),
-    /// Nothing to measure from: `coverage` is empty but for the rows
-    /// `status_all` gave and the gaps that need no session
-    /// ([`hooks::fallback_gaps`]).
-    NotMeasured {
-        why: Absent,
-        coverage: Coverage,
-    },
+    NotMeasured { why: Absent, coverage: Coverage },
 }
 
-/// The report over the last `window` before `now`, or, with no rollup or
-/// index, what can be said without one. Opens the rollup read-only and
-/// writes nothing.
 pub fn measure(
     cfg: &Config,
     index: Option<&Index>,
@@ -59,8 +41,6 @@ pub fn measure(
     measure_with(cfg, index, dirs, &rows, &installed, window, now)
 }
 
-/// [`measure`] over the rows and the installed record the caller already
-/// read, so a caller that has them reads them once.
 pub fn measure_with(
     cfg: &Config,
     index: Option<&Index>,
@@ -87,9 +67,6 @@ pub fn measure_with(
     Measure::NotMeasured { why, coverage }
 }
 
-/// While chips are on, the Claude Code profiles that run only cyber's
-/// plugin or its `--rules-only` hook: a named chip does nothing there, and
-/// asking still works.
 fn chips_ask_only(cfg: &Config, rows: &[hooks::StatusRow]) -> Vec<String> {
     if !crate::chips::on(&cfg.home) {
         return Vec::new();

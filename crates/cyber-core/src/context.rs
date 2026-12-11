@@ -1,17 +1,3 @@
-//! The context compiler: the budgeted block an agent sees when a session
-//! starts.
-//!
-//! [`Compiled::add_rules`] adds the kept rules after the required parts,
-//! shrunk to what the budget leaves (`docs/designs/remember.md`).
-//!
-//! Six parts, in this order: 1. warning lines, 2. the entry note's opening
-//! section, 3. the required notes, 4. the session line, 5. relevant notes
-//! (only with a task) and 6. linter counts. Parts 1 to 4 are required: when
-//! they exceed the budget, compiling fails with [`Error::OverBudget`].
-//! Parts 5 and 6 are optional: each is kept only if it fits whole, and is
-//! otherwise listed in [`Compiled::omitted`]. Parts are separated by one
-//! blank line, and an empty part is left out.
-
 pub mod rank;
 pub mod topic;
 
@@ -29,23 +15,19 @@ use crate::index::Index;
 use crate::notes::{normalise, LintFinding, Note, Notes};
 use crate::records::{DreamState, Session};
 
-/// A part of the context block, in output order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Part {
     Warning,
     Entry,
     Required,
     Session,
-    /// The kept rules: never fails a compile, shrinks to fit.
     Rules,
-    /// Pending rules to ask the person about, in a hook's start block.
     Ask,
     Relevant,
     Linter,
 }
 
 impl Part {
-    /// The part's name in `omitted:` lines.
     pub fn as_str(self) -> &'static str {
         match self {
             Part::Warning => "warning",
@@ -66,58 +48,30 @@ impl fmt::Display for Part {
     }
 }
 
-/// Which parts to compile: `--parts required|optional|all`. `cyber hook
-/// session-start` compiles the required parts and `cyber hook prompt` the
-/// optional ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PartSelection {
-    /// Parts 1 to 4.
     Required,
-    /// Parts 5 and 6.
     Optional,
-    /// All six.
     #[default]
     All,
 }
 
-/// A compiled context block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Compiled {
-    /// The parts kept, in order, without trailing newlines.
     pub parts: Vec<(Part, String)>,
-    /// The size of [`Compiled::text`] in bytes.
     pub bytes: usize,
-    /// Optional parts left out because they did not fit whole, with their
-    /// own size in bytes. These do not count against the budget.
     pub omitted: Vec<(Part, usize)>,
-    /// The notes the kept `relevant` part lists, in its order, as paths
-    /// relative to the workspace. Empty when that part was not compiled or
-    /// was omitted for the budget.
     pub relevant: Vec<PathBuf>,
-    /// Why each note in [`Compiled::relevant`] was picked, in its order
-    /// ([`rank::Pick::reason`]).
     pub why: Vec<String>,
-    /// Whether each note in [`Compiled::relevant`] is a weak pick, in its
-    /// order: it does not name the repository and matched
-    /// no word of the task or scored under half the top pick's score.
     pub weak: Vec<bool>,
-    /// The notes the `required:` part names, in its order, as normalised
-    /// paths relative to the workspace. Empty when that part was not
-    /// compiled.
     pub required: Vec<PathBuf>,
 }
 
 impl Compiled {
-    /// The block: the parts separated by one blank line, ending with a
-    /// newline; empty when no part was kept.
     pub fn text(&self) -> String {
         render(&self.parts)
     }
 
-    /// Adds the Rules part after the required parts: `rules` in their
-    /// order (machine rules only when `in_workspace` is false), as many as
-    /// fit in `cap` bytes and in what `budget` leaves. Returns the ids of
-    /// the rules it carries.
     pub fn add_rules(
         &mut self,
         rules: &[crate::lessons::Rule],
@@ -130,8 +84,6 @@ impl Compiled {
         if wanted.is_empty() {
             return Vec::new();
         }
-        // Rules come before the optional parts: drop those, last first,
-        // while the rules' share of the cap does not fit.
         let want = rules_text(&wanted, cap).0.len();
         while self.bytes + 2 + want > budget
             && self
@@ -165,9 +117,6 @@ impl Compiled {
 }
 
 impl Compiled {
-    /// Adds the ask (pending rules for the person, [`crate::lessons::ask`])
-    /// after the rules, when it fits in what `budget` leaves; whether it
-    /// did.
     pub fn add_ask(&mut self, text: &str, budget: usize) -> bool {
         if text.is_empty() || self.bytes + 2 + text.len() + 1 > budget {
             return false;
@@ -183,12 +132,8 @@ impl Compiled {
     }
 }
 
-/// The heading of the Rules part.
 pub const RULES_HEADING: &str = "rules (kept from your corrections; follow them):";
 
-/// The Rules part for `rules`, best first, in at most `budget` bytes: the
-/// heading and one line per rule, `- <rule>`, and when some do not fit,
-/// `(+N more: cyber lessons --all)`. Empty when not even one rule fits.
 pub fn rules_text(rules: &[&crate::lessons::Rule], budget: usize) -> (String, Vec<ulid::Ulid>) {
     let mut text = String::from(RULES_HEADING);
     let mut ids = Vec::new();
@@ -219,8 +164,6 @@ pub fn rules_text(rules: &[&crate::lessons::Rule], budget: usize) -> (String, Ve
     (text, ids)
 }
 
-/// The relevant part's lines for the notes in `paths` not in `given`,
-/// from [`Compiled`]'s `relevant` part, under `heading`.
 pub fn new_relevant_lines(compiled: &Compiled, given: &[PathBuf]) -> Vec<(PathBuf, String)> {
     let Some((_, text)) = compiled.parts.iter().find(|(p, _)| *p == Part::Relevant) else {
         return Vec::new();
@@ -234,7 +177,6 @@ pub fn new_relevant_lines(compiled: &Compiled, given: &[PathBuf]) -> Vec<(PathBu
 }
 
 impl Compiled {
-    /// One `omitted: <part> (<bytes>)` line per dropped part, for stderr.
     pub fn omitted_lines(&self) -> Vec<String> {
         self.omitted
             .iter()
@@ -243,10 +185,6 @@ impl Compiled {
     }
 }
 
-/// Compiles the context block for `ws`. `session` adds the session line;
-/// `task` enables the relevant notes, and `repo`, the name of the
-/// repository the session works in ([`rank::repo_name`]), lifts the notes
-/// that name it. Notes are scanned now; the index is not read.
 pub fn compile(
     ws: &Workspace,
     _index: Option<&Index>,
@@ -347,7 +285,6 @@ fn compile_at(
     })
 }
 
-/// The parts separated by one blank line, with a final newline.
 fn render(parts: &[(Part, String)]) -> String {
     if parts.is_empty() {
         return String::new();
@@ -358,9 +295,6 @@ fn render(parts: &[(Part, String)]) -> String {
     out
 }
 
-/// Part 1, failure first. Only dreaming reports (`*-dream.md`) count, and
-/// before the first one exists there is no warning. A `dream-state.json`
-/// that cannot be read counts as absent.
 pub fn warnings(ws: &Workspace, now: OffsetDateTime) -> Result<Vec<String>> {
     let Some(newest) = report::newest(ws)? else {
         return Ok(Vec::new());
@@ -381,8 +315,6 @@ pub fn warnings(ws: &Workspace, now: OffsetDateTime) -> Result<Vec<String>> {
     Ok(lines)
 }
 
-/// Part 2: the entry note's body before its first `## ` heading, without
-/// leading blank lines or trailing whitespace.
 fn entry_section(ws: &Workspace) -> Result<String> {
     let note = Note::read(&ws.root.join(&ws.entry_note))?;
     let body = String::from_utf8_lossy(&note.body);
@@ -399,7 +331,6 @@ fn entry_section(ws: &Workspace) -> Result<String> {
         .to_owned())
 }
 
-/// Part 4: `session: <id> <tool> <started>`.
 fn session_line(session: &Session) -> String {
     format!(
         "session: {} {} {}",
@@ -409,12 +340,6 @@ fn session_line(session: &Session) -> String {
     )
 }
 
-/// Part 5: `relevant:` and up to five `- <title>: <first body line>` lines,
-/// the notes [`rank::rank`] picks for the task; empty when it picks none.
-/// The entry note, the required notes and the log notes are never picked:
-/// the block names them already, or they say nothing about a task.
-/// Also returns the picked notes' paths (the notes directory joined to each
-/// note's path below it) and why each was picked.
 fn relevant(
     ws: &Workspace,
     notes: &Notes,
@@ -452,9 +377,6 @@ fn relevant(
     (text, paths, why, weak)
 }
 
-/// The notes the relevant part never picks, relative to the notes
-/// directory: the entry note, the required notes and the log notes,
-/// `log_path` among them.
 pub fn skipped(ws: &Workspace, notes: &Notes) -> Vec<PathBuf> {
     let notes_dir = normalise(&ws.notes_dir);
     let mut out: Vec<PathBuf> = std::iter::once(&ws.entry_note)
@@ -470,7 +392,6 @@ pub fn skipped(ws: &Workspace, notes: &Notes) -> Vec<PathBuf> {
     out
 }
 
-/// Most recent `updated` first; notes without one last.
 fn newest_first(a: Option<Date>, b: Option<Date>) -> Ordering {
     match (a, b) {
         (Some(a), Some(b)) => b.cmp(&a),
@@ -480,7 +401,6 @@ fn newest_first(a: Option<Date>, b: Option<Date>) -> Ordering {
     }
 }
 
-/// Part 6: `linter: overdue=<n> dangling=<m>`.
 fn linter_counts(findings: &[LintFinding]) -> String {
     let overdue = findings
         .iter()
@@ -510,8 +430,6 @@ mod tests {
     const ENTRY: &str = "---\ntype: policy\n---\n# Start\n\nRead the protocol first.\n\
                          Then the open questions.\n\n## Later\n\nNot in the entry section.\n";
 
-    /// A workspace in a temporary directory whose notes are `notes` (path,
-    /// text) under `brain/`, the first being the entry note.
     fn workspace(notes: &[(&str, &str)]) -> (tempfile::TempDir, Workspace) {
         let dir = tempfile::tempdir().unwrap();
         for (path, text) in notes {
@@ -538,7 +456,6 @@ mod tests {
         (dir, ws)
     }
 
-    /// The fixture notes, read in place.
     fn fixture_workspace() -> Workspace {
         Workspace {
             root: PathBuf::from(FIXTURES),
@@ -616,7 +533,6 @@ mod tests {
         )
         .unwrap();
         let order: Vec<Part> = compiled.parts.iter().map(|(part, _)| *part).collect();
-        // No reports exist, so there is no warning part.
         assert_eq!(
             order,
             [
@@ -639,10 +555,6 @@ mod tests {
             part(&compiled, Part::Session),
             Some("session: ab12cd34 claude-code 2026-11-08T03:00:00Z")
         );
-        // "dup" (and "notes", in most bodies, too common to count): the two
-        // Dup notes match in title and path and tie, the more recently
-        // updated first. The required notes and the entry note are never
-        // picked; "find" and "the" are stop words.
         assert_eq!(
             part(&compiled, Part::Relevant),
             Some(
@@ -686,8 +598,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(compiled.relevant, [Path::new("brain/Webhook retry.md")]);
-        // Named as a log note by setting, a topic note is skipped too; the
-        // journal, no longer matched by a rule, comes back.
         let ws = Workspace {
             log_notes: Some(vec!["webhook*".into()]),
             ..ws
@@ -707,7 +617,6 @@ mod tests {
     fn relevant_paths_match_the_rendered_lines() {
         let ws = fixture_workspace();
         let compiled = compile_now(&ws, Some("dup"), None, 25_600, PartSelection::All).unwrap();
-        // Paths are workspace-relative, in the order of the rendered lines.
         assert_eq!(
             compiled.relevant,
             [
@@ -715,7 +624,6 @@ mod tests {
                 Path::new("notes/Other/Dup.md")
             ]
         );
-        // Why each was picked, in the same order (Brief shows it).
         assert_eq!(compiled.why, ["matches dup", "matches dup"]);
         let notes = Notes::scan(&ws.notes_root()).unwrap();
         let titles: Vec<String> = compiled
@@ -736,7 +644,6 @@ mod tests {
             assert!(line.starts_with(title), "{line} vs {title}");
         }
 
-        // Not compiled without a task, nor when the part is omitted.
         let none = compile_now(&ws, None, None, 25_600, PartSelection::All).unwrap();
         assert!(none.relevant.is_empty());
         assert!(none.why.is_empty());
@@ -760,11 +667,9 @@ mod tests {
     #[test]
     fn relevant_keeps_five_ties_by_date_then_path() {
         let mut notes = vec![("Entry.md".to_owned(), "# Entry\n\nStart.\n".to_owned())];
-        // Notes without the word, so that it is not in every note.
         for i in 0..20 {
             notes.push((format!("x{i}.md"), format!("# Other {i}\n")));
         }
-        // Seven notes match "webhook" once; dates decide, then paths.
         for (name, updated) in [
             ("g.md", None),
             ("f.md", Some("2026-01-01")),
@@ -803,12 +708,10 @@ mod tests {
             let compiled = compile_now(ws, None, None, 25_600, PartSelection::Required).unwrap();
             part(&compiled, Part::Warning).map(str::to_owned)
         };
-        // Before any dreaming report exists: no warning, even without state.
         assert_eq!(warning(&ws), None);
         write_cyber(&ws, "reports/2026-11-01-eval.md", "an eval report\n");
         assert_eq!(warning(&ws), None);
 
-        // A report exists but no state, or state without last_success.
         write_cyber(&ws, "reports/2026-11-06-dream.md", "status: ok\n");
         assert_eq!(
             warning(&ws).as_deref(),
@@ -820,7 +723,6 @@ mod tests {
             Some("warning: no dreaming run recorded")
         );
 
-        // last_success 36 hours old or less is fine; older is stale.
         let state = |at: &str| format!("{{\"protocol\":\"CYBER_V1\",\"last_success\":\"{at}\"}}\n");
         write_cyber(&ws, "dream-state.json", &state("2026-11-07T00:00:00Z"));
         assert_eq!(warning(&ws), None);
@@ -830,7 +732,6 @@ mod tests {
             Some("warning: last dreaming success 2026-11-06T23:59:59Z")
         );
 
-        // The newest dream report failed: that line comes first.
         write_cyber(
             &ws,
             "reports/2026-11-08-dream.md",
@@ -860,8 +761,6 @@ mod tests {
         let relevant = part(&all, Part::Relevant).unwrap().len();
         let linter = part(&all, Part::Linter).unwrap().len();
 
-        // A budget that fits the required parts and the linter line but not
-        // the relevant notes as well: relevant is omitted, linter still fits.
         let required = compile_now(&ws, None, None, 25_600, PartSelection::Required).unwrap();
         let budget = required.bytes + 2 + linter + 1;
         let tight = compile_now(&ws, Some("webhooks"), None, budget, PartSelection::All).unwrap();
@@ -883,7 +782,6 @@ mod tests {
             entry,
             "# Start\n\nRead the protocol first.\nThen the open questions."
         );
-        // The entry section alone is over a budget one byte short of it.
         let budget = required.bytes - 1;
         match compile_now(&ws, None, None, budget, PartSelection::All) {
             Err(Error::OverBudget {
@@ -895,7 +793,6 @@ mod tests {
             }
             other => panic!("expected OverBudget, got {other:?}"),
         }
-        // The optional parts alone never fail.
         let (_dir, ws) = workspace(&[("Entry.md", ENTRY), ("Launch.md", "# Launch\n")]);
         let optional = compile_now(&ws, Some("launch"), None, 10, PartSelection::Optional).unwrap();
         assert!(optional.parts.is_empty());
@@ -920,7 +817,6 @@ mod tests {
     #[test]
     fn relevant_paths_are_normalised_for_a_dot_notes_directory() {
         let (dir, mut ws) = workspace(&[("Entry.md", ENTRY), ("Webhook.md", "# Webhook\n")]);
-        // Move the notes up one level so that the notes directory is `.`.
         let root = dir.path();
         fs::rename(root.join("brain/Entry.md"), root.join("Entry.md")).unwrap();
         fs::rename(root.join("brain/Webhook.md"), root.join("Webhook.md")).unwrap();

@@ -1,22 +1,3 @@
-//! Project copies (`docs/designs/coverage.md`, Installing everywhere):
-//! cyber's hooks in a project's `.claude/settings.local.json` or
-//! `.claude/settings.json`, where cyber wrote them before the user-level
-//! hook.
-//!
-//! [`project_copies`] finds them and writes nothing. It looks in the
-//! configured workspace, in the folders sessions ran in (the index's
-//! `session_scopes`) and, for sessions indexed before that table, in one
-//! transcript's folder per transcript directory. Only an exact copy in the
-//! workspace's own `settings.local.json` is ever removable, and only while
-//! no Claude Code profile is `off` or `excluded`; every other copy is kept
-//! and listed with why ([`KeptWhy`]). [`remove_copies`] removes exactly
-//! the copies it is given, and nothing else in the file. No step runs
-//! `git`.
-//!
-//! The filesystem work runs on a worker thread under one deadline
-//! ([`crate::scope::within`]): a project on a stalled volume makes the scan
-//! `unfinished`, never slow, and an unfinished scan removes nothing.
-
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -36,32 +17,18 @@ use crate::index::Index;
 use crate::names;
 use crate::rollup::Rollup;
 
-/// How long the scan may take before it stops and says so.
 pub const SCAN_LIMIT: Duration = Duration::from_secs(2);
 
-/// What the scan found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CopyReport {
-    /// Exact copies in the workspace's `settings.local.json`, which an
-    /// install that covers Claude Code removes. After
-    /// [`remove_project_copies`] removed them, the ones it removed.
     pub removable: Vec<ProjectCopy>,
-    /// Every other copy, with why it stays.
     pub kept: Vec<KeptCopy>,
-    /// Project settings files the scan refused: a FIFO, a device, a file
-    /// over 64 KiB.
     pub unreadable: Vec<PathBuf>,
-    /// The scan stopped at its deadline; what it lists is what it reached.
     pub unfinished: bool,
-    /// For each of `removable`, whether it names a binary other than the
-    /// chosen one.
     other_binary: Vec<bool>,
 }
 
 impl CopyReport {
-    /// Every copy, as `status --all --json` and the app list them: the
-    /// removable ones first (`removable: true`, `why` `other-binary` when
-    /// one names a binary other than the chosen one), then the kept ones.
     pub fn listed(&self) -> Vec<KeptCopy> {
         let mut out: Vec<KeptCopy> = self
             .removable
@@ -79,9 +46,6 @@ impl CopyReport {
         out
     }
 
-    /// The removable copies as kept ones, for a run that leaves them (not
-    /// confirmed, or an uninstall): still `removable`, since a confirmed
-    /// install removes them.
     pub(crate) fn removable_as_kept(&self) -> Vec<KeptCopy> {
         self.listed()
             .into_iter()
@@ -90,8 +54,6 @@ impl CopyReport {
     }
 }
 
-/// A place the scan looks: a folder, or a transcript whose folder the
-/// worker reads head-only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Candidate {
     Folder(PathBuf),
@@ -102,32 +64,21 @@ pub(crate) enum Candidate {
     },
 }
 
-/// What the worker needs, owned.
 #[derive(Debug, Clone)]
 pub(crate) struct ScanCtx {
     pub dirs: AgentDirs,
-    /// The installing cyber home.
     pub home: PathBuf,
     pub chosen_bin: PathBuf,
-    /// The configured workspace's canonical folder.
     pub workspace: Option<PathBuf>,
-    /// A Claude Code profile is `off` or `excluded`: the workspace's exact
-    /// copy then stays (`profile-off`).
     pub profile_off: bool,
 }
 
 impl ScanCtx {
-    /// The home an unprefixed hook serves when no variable is set: the home
-    /// rule's `~/.cyber`.
     fn default_home(&self) -> Option<PathBuf> {
         names::home(None, self.dirs.user_home.as_deref())
     }
 }
 
-/// Finds the project copies, writing nothing. `rows` are
-/// [`super::status_all`]'s; `chosen_bin` is the binary an install would
-/// write ([`super::chosen_binary`]), which each copy's is compared with by
-/// canonical path.
 pub fn project_copies(
     home: &Path,
     dirs: &AgentDirs,
@@ -154,9 +105,6 @@ pub fn project_copies(
     )
 }
 
-/// [`project_copies`], then, unless `dry_run`, without `yes` or when the
-/// scan is unfinished, the removable copies removed. When it removed them,
-/// the report's `removable` holds the copies removed.
 #[allow(clippy::too_many_arguments)]
 pub fn remove_project_copies(
     home: &Path,
@@ -173,8 +121,6 @@ pub fn remove_project_copies(
     remove_found(report, yes, dry_run)
 }
 
-/// Removes `report`'s removable copies unless `dry_run`, without `yes`, or
-/// when the scan is unfinished.
 fn remove_found(mut report: CopyReport, yes: bool, dry_run: bool) -> Result<CopyReport> {
     if dry_run || !yes || report.unfinished {
         return Ok(report);
@@ -202,11 +148,6 @@ fn remove_found(mut report: CopyReport, yes: bool, dry_run: bool) -> Result<Copy
     Ok(report)
 }
 
-/// Removes from `file` each of `copies` that is still there as an exact
-/// copy (the same event and command, the shape cyber writes), dropping a
-/// group left with no hooks and an event left with no groups. Every other
-/// key and entry stays; nothing is written when nothing matched. Returns
-/// the copies removed.
 pub fn remove_copies(file: &Path, copies: &[ProjectCopy]) -> Result<Vec<ProjectCopy>> {
     let mut removed: Vec<ProjectCopy> = Vec::new();
     let plan = plan_with(file, |tree| {
@@ -265,10 +206,6 @@ pub fn remove_copies(file: &Path, copies: &[ProjectCopy]) -> Result<Vec<ProjectC
     Ok(removed)
 }
 
-/// The places to scan, read on the calling thread: the workspace, the
-/// folders sessions ran in, and one transcript per transcript directory
-/// for sessions with no scope row, skipping sub-agent and automated ones
-/// and transcripts under `exclude_roots`.
 fn candidates(cfg: &Config, rollup: Option<&Rollup>, index: Option<&Index>) -> Vec<Candidate> {
     let mut out = Vec::new();
     if let Some(ws) = &cfg.workspace {
@@ -313,9 +250,6 @@ fn candidates(cfg: &Config, rollup: Option<&Rollup>, index: Option<&Index>) -> V
     out
 }
 
-/// Scans `candidates` on a worker thread, under `limit`, reading each
-/// settings file with `read`. Past the limit it returns what the worker
-/// classified so far, marked `unfinished`.
 pub(crate) fn scan_copies(
     candidates: Vec<Candidate>,
     ctx: ScanCtx,
@@ -361,7 +295,6 @@ fn scan(
                 cwd
             }
         };
-        // A folder that no longer exists is skipped, and so is $HOME.
         let Ok(folder) = fs::canonicalize(&folder) else {
             continue;
         };
@@ -406,9 +339,6 @@ enum Verdict {
     Kept(KeptWhy),
 }
 
-/// Each cyber hook in one settings file's text, with its verdict.
-/// `workspace_local` is true for the workspace's own
-/// `settings.local.json`, the one file a copy is removed from.
 fn classify(
     text: &str,
     file: &Path,
@@ -458,10 +388,6 @@ fn classify(
     out
 }
 
-/// The verdict on one cyber hook: the first reason that applies, in the
-/// order `other-home`, `pinned-home`, `other-binary`, `edited`, then, for
-/// an exact copy, removable in the workspace's `settings.local.json`
-/// unless a profile is off (`profile-off`), else `elsewhere`.
 fn judge(command: &str, sub: &str, plain: bool, workspace_local: bool, ctx: &ScanCtx) -> Verdict {
     let (pinned, rest) = split_home(command);
     if let Some(pinned) = &pinned {
@@ -496,10 +422,6 @@ fn judge(command: &str, sub: &str, plain: bool, workspace_local: bool, ctx: &Sca
     })
 }
 
-/// Whether `command` is pinned with a `CYBER_HOME=<path>` prefix that an
-/// exported `CYBER_HOME` (`cyber_home`, as set and not empty) overrides: the
-/// home rule reads `CYBER_HOME` first, so a hook run where it is exported
-/// serves that folder, not the pinned one. False when both name one folder.
 pub fn pin_overridden(command: &str, cyber_home: Option<&OsStr>) -> bool {
     let Some(cyber) = cyber_home.filter(|c| !c.is_empty()) else {
         return false;
@@ -509,7 +431,6 @@ pub fn pin_overridden(command: &str, cyber_home: Option<&OsStr>) -> bool {
         .is_some_and(|pinned| !same(&pinned, Path::new(cyber)))
 }
 
-/// A command's `CYBER_HOME=<path> ` prefix, if any, and the rest.
 fn split_home(command: &str) -> (Option<PathBuf>, &str) {
     let command = command.trim_start();
     let Some(rest) = command.strip_prefix("CYBER_HOME=") else {
@@ -528,8 +449,6 @@ fn split_home(command: &str) -> (Option<PathBuf>, &str) {
     (Some(PathBuf::from(value)), after.trim_start())
 }
 
-/// The program, when `command` is exactly what cyber writes for `sub`: a
-/// `cyber` binary, shell-quoted as cyber quotes it, running `hook <sub>`.
 fn command_shape(command: &str, sub: &str) -> Option<String> {
     let (_, rest) = split_home(command);
     let program = command_program(rest)?;
@@ -544,12 +463,10 @@ fn command_of(h: &J) -> Option<&str> {
     }
 }
 
-/// A group with no key but `hooks`, as cyber writes it.
 fn group_is_plain(group: &J) -> bool {
     matches!(group, J::Object(keys) if keys.iter().all(|(k, _)| k == "hooks"))
 }
 
-/// A hook with exactly `type: command` and its `command`.
 fn hook_is_plain(h: &J) -> bool {
     match h {
         J::Object(keys) => {
@@ -564,8 +481,6 @@ fn hook_is_plain(h: &J) -> bool {
     }
 }
 
-/// The same file or folder: by canonical path when both resolve, else by
-/// the paths as given.
 fn same(a: &Path, b: &Path) -> bool {
     match (fs::canonicalize(a), fs::canonicalize(b)) {
         (Ok(x), Ok(y)) => x == y,

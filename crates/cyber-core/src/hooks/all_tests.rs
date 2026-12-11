@@ -1,14 +1,8 @@
-//! Tests of installing everywhere. Every folder is synthetic, under a
-//! temporary folder, and passed in through `AgentDirs`; no test reads or
-//! sets the process's environment.
-
 use std::os::unix::fs::{symlink, PermissionsExt};
 
 use super::*;
 use crate::hooks::{install_file, status_file};
 
-/// A machine: a user's home with agents' folders, a cyber home, and the
-/// binary the hooks name.
 struct World {
     _tmp: tempfile::TempDir,
     base: PathBuf,
@@ -53,7 +47,6 @@ fn at(ts: &str) -> OffsetDateTime {
 }
 
 impl World {
-    /// A Claude Code profile folder with a `projects` folder.
     fn profile(&self, name: &str) -> PathBuf {
         let dir = self.user.join(name);
         fs::create_dir_all(dir.join("projects")).unwrap();
@@ -122,8 +115,6 @@ fn full(file: &Path) -> bool {
         .all(|(_, has)| *has)
 }
 
-// ---------------------------------------------------------------- binary
-
 #[test]
 fn a_stable_link_is_found_on_path_then_in_the_usual_folders() {
     let w = world();
@@ -139,7 +130,6 @@ fn a_stable_link_is_found_on_path_then_in_the_usual_folders() {
         Some(on_path.join("cyber"))
     );
 
-    // No PATH entry: ~/.local/bin before ~/.cargo/bin.
     for dir in [".local/bin", ".cargo/bin"] {
         fs::create_dir_all(w.user.join(dir)).unwrap();
         symlink(&real, w.user.join(dir).join("cyber")).unwrap();
@@ -148,7 +138,6 @@ fn a_stable_link_is_found_on_path_then_in_the_usual_folders() {
         linked_binary_for(&real, None, Some(&w.user)),
         Some(w.user.join(".local/bin/cyber"))
     );
-    // A link to another binary is not this one.
     let other = w.base.join("other");
     fs::write(&other, "").unwrap();
     assert_eq!(linked_binary_for(&other, path_var, Some(&w.user)), None);
@@ -157,7 +146,6 @@ fn a_stable_link_is_found_on_path_then_in_the_usual_folders() {
 #[test]
 fn the_real_file_itself_counts_as_found() {
     let w = world();
-    // `cargo install` and install.sh put the real file in a searched folder.
     let real = w.user.join(".cargo/bin/cyber");
     fs::create_dir_all(real.parent().unwrap()).unwrap();
     fs::write(&real, "").unwrap();
@@ -182,9 +170,7 @@ fn a_recorded_link_is_kept_and_anything_else_warns() {
         real.clone(),
         Some(Warning::UnlinkedBinary { path: real.clone() }),
     );
-    // The real path itself, as `init` records it: warned every time.
     assert_eq!(chosen_from(&real, Some(real.clone())), warned);
-    // A link to another binary, a missing path, a relative one, none.
     let other = w.base.join("other");
     fs::write(&other, "").unwrap();
     let to_other = w.base.join("to-other");
@@ -194,8 +180,6 @@ fn a_recorded_link_is_kept_and_anything_else_warns() {
     assert_eq!(chosen_from(&real, Some(PathBuf::from("cyber"))), warned);
     assert_eq!(chosen_from(&real, None), warned);
 }
-
-// ---------------------------------------------------------------- record
 
 #[test]
 fn the_record_keeps_what_a_newer_engine_wrote() {
@@ -220,13 +204,10 @@ fn the_record_keeps_what_a_newer_engine_wrote() {
     assert_eq!(raw["rows"][0]["source"], "app");
     assert!(raw["rows"][0].get("by").is_none());
 
-    // Missing or unreadable: nothing recorded.
     fs::write(w.home.join(RECORD_FILE), "not json").unwrap();
     assert_eq!(read_installed(&w.home), HookRecord::default());
     assert_eq!(read_installed(&w.base.join("none")), HookRecord::default());
 }
-
-// ---------------------------------------------------------------- status
 
 #[test]
 fn each_profile_reads_the_first_state_that_fits() {
@@ -282,14 +263,11 @@ fn each_profile_reads_the_first_state_that_fits() {
     assert_eq!(backup.state, RowState::NotAProfile);
     assert_eq!(backup.file, None);
     assert_eq!(backup.dir.as_deref(), Some(empty.as_path()));
-    // Each row's folder is canonical, and only Claude Code rows have a
-    // profile.
     assert!(rows.iter().all(|r| r.agent == RowAgent::ClaudeCode));
     assert_eq!(
         by_profile("default").dir.as_deref(),
         Some(installed.as_path())
     );
-    // Rows come in folder order.
     let dirs: Vec<_> = rows.iter().map(|r| r.dir.clone()).collect();
     let mut sorted = dirs.clone();
     sorted.sort();
@@ -320,11 +298,8 @@ fn an_excluded_profile_is_one_whose_projects_folder_is_excluded() {
     assert_eq!(of(&work).state, RowState::Excluded);
     assert_eq!(of(&work).notes, [RowNote::HookStillInstalled]);
     assert_eq!(of(&other).state, RowState::Missing);
-    // One project inside a profile changes nothing.
     assert_eq!(of(&deeper).state, RowState::Missing);
 
-    // install --all removes the excluded profile's entries and writes the
-    // rest; the record keeps the excluded row as it was.
     let report = w.install(&[]);
     assert_eq!(report.removed, [claude_settings_path(&work)]);
     assert!(report.written.contains(&claude_settings_path(&other)));
@@ -332,15 +307,12 @@ fn an_excluded_profile_is_one_whose_projects_folder_is_excluded() {
     assert!(read_installed(&w.home)
         .row(RowAgent::ClaudeCode, Some(&claude_settings_path(&work)))
         .is_none());
-    // A second run finds nothing to remove there.
     let again = w.install(&[]);
     assert!(again.skipped.contains(&Skipped {
         file: claude_settings_path(&work),
         why: SkipWhy::Excluded
     }));
 }
-
-// ---------------------------------------------------------------- install
 
 #[test]
 fn install_all_writes_replaces_and_then_changes_nothing() {
@@ -371,7 +343,6 @@ fn install_all_writes_replaces_and_then_changes_nothing() {
         }]
     );
     assert!(full(&claude_settings_path(&rules)));
-    // The rules-only entry is gone, not kept beside the full hook.
     assert!(
         status_file(&claude_settings_path(&rules), Agent::ClaudeCodeUser)
             .unwrap()
@@ -394,7 +365,6 @@ fn install_all_writes_replaces_and_then_changes_nothing() {
         Some("client")
     );
 
-    // Again, later: nothing changes, and each `on` keeps its time.
     let again = w.install_at(&[], LATER);
     assert!(again.written.is_empty() && again.replaced.is_empty());
     assert_eq!(again.unchanged.len(), 3);
@@ -446,7 +416,6 @@ fn with_no_profile_claude_code_is_skipped_unless_named() {
         }]
     );
     assert!(!w.user.join(".claude").exists());
-    // Codex's folder is missing too: --all alone leaves it.
     assert!(!w.user.join(".codex").exists());
 
     let report = w.install(&[RowAgent::ClaudeCode, RowAgent::Codex]);
@@ -518,7 +487,6 @@ fn a_linked_settings_file_is_written_through_and_named_when_in_a_repository() {
         repository: dotfiles.clone()
     }));
 
-    // A link outside any repository warns of nothing.
     let w2 = world();
     let p2 = w2.profile(".claude");
     let plain = w2.base.join("plain/settings.json");
@@ -535,7 +503,6 @@ fn a_linked_settings_file_is_written_through_and_named_when_in_a_repository() {
 #[test]
 fn a_home_other_than_the_default_is_warned_of() {
     let mut w = world();
-    // A set-up `~/.cyber` is the default home (the home rule), not `~/.cyber`.
     fs::create_dir_all(&w.home).unwrap();
     fs::write(w.home.join("config.toml"), "").unwrap();
     w.profile(".claude");
@@ -548,8 +515,6 @@ fn a_home_other_than_the_default_is_warned_of() {
         }]
     );
 }
-
-// ---------------------------------------------------------------- uninstall
 
 #[test]
 fn uninstall_removes_hook_entries_and_leaves_the_guard() {
@@ -597,8 +562,6 @@ fn uninstall_removes_hook_entries_and_leaves_the_guard() {
         .all(|r| r.state == RecordState::Off && r.by.is_none()));
     assert_eq!(w.state_of(&settings), RowState::Off);
 
-    // A plain install turns every row without `by` back on, the plugins'
-    // too, and clears `off_since`.
     let back = w.install(&[]);
     assert_eq!(back.written, std::slice::from_ref(&settings));
     assert_eq!(back.turned_on.len(), 2);
@@ -627,7 +590,6 @@ fn no_to_one_agent_holds_until_that_agent_is_named() {
     );
     assert_eq!(read_installed(&w.home).off_since, None);
 
-    // A plain install keeps it off.
     let plain = w.install(&[]);
     assert_eq!(
         plain.kept_off,
@@ -638,13 +600,10 @@ fn no_to_one_agent_holds_until_that_agent_is_named() {
         }]
     );
     assert_eq!(w.state_of(&codex), RowState::Off);
-    // Naming it turns it on.
     let named = w.install(&[RowAgent::Codex]);
     assert_eq!(named.written, std::slice::from_ref(&codex));
     assert_eq!(w.state_of(&codex), RowState::Installed);
 
-    // OpenCode: no file; the no is recorded and listed, and naming it
-    // clears it.
     let off = w.uninstall(&[RowAgent::OpenCode]);
     assert_eq!(off.off.len(), 1);
     assert!(off.removed.is_empty() && off.unchanged.is_empty());
@@ -682,18 +641,15 @@ fn new_profiles_after_a_no_read_off_until_their_agent_is_on() {
     w.install(&[]);
     w.uninstall(&[]);
     w.install(&[RowAgent::ClaudeCode]);
-    // Claude Code has an `on` row again: a new profile reads missing.
     let client = w.profile(".claude-client");
     assert_eq!(
         w.state_of(&claude_settings_path(&client)),
         RowState::Missing
     );
-    // Gemini has no `on` row while `off_since` holds: a new one reads off.
     fs::create_dir_all(w.user.join(".gemini")).unwrap();
     let gemini = w.user.join(".gemini/settings.json");
     assert_eq!(w.state_of(&gemini), RowState::Off);
 
-    // After a no to Claude Code alone, a new profile reads off.
     w.uninstall(&[RowAgent::ClaudeCode]);
     let x = w.profile(".claude-x");
     assert_eq!(w.state_of(&claude_settings_path(&x)), RowState::Off);
@@ -707,7 +663,6 @@ fn an_off_profile_that_still_has_the_hook_and_the_plugin_says_both() {
     fs::write(&settings, r#"{"enabledPlugins": {"cyber@cyber": true}}"#).unwrap();
     w.install(&[]);
     w.uninstall(&[]);
-    // Put back by hand.
     install_file(&settings, Agent::ClaudeCode, &w.bin_text()).unwrap();
     let row = w
         .status()
@@ -762,7 +717,6 @@ fn plugin_profiles_are_those_that_enable_cybers_plugin() {
 #[test]
 fn recorded_files_outside_todays_folders_are_still_found() {
     let mut w = world();
-    // Installed while CLAUDE_CONFIG_DIR and CODEX_HOME named other folders.
     let work = w.base.join("work/claude");
     fs::create_dir_all(&work).unwrap();
     let codex_elsewhere = w.base.join("codex");
@@ -781,7 +735,6 @@ fn recorded_files_outside_todays_folders_are_still_found() {
     w.install(&[RowAgent::ClaudeCode, RowAgent::Codex]);
     assert!(full(&claude_settings_path(&work)));
 
-    // Now with neither variable set, and the default Codex home present.
     w.dirs.claude_config_dir = None;
     w.dirs.codex_home = Some(w.user.join(".codex"));
     fs::create_dir_all(w.user.join(".codex")).unwrap();
@@ -823,11 +776,9 @@ fn a_named_agent_gets_its_default_file_beside_recorded_ones() {
     w.dirs.codex_home = Some(w.user.join(".codex"));
     assert!(!w.user.join(".codex").exists());
 
-    // Not named: only the recorded file, and no ~/.codex.
     w.install(&[]);
     assert!(!w.user.join(".codex").exists());
 
-    // Named: ~/.codex is created and hooked, the recorded file kept.
     let report = w.install(&[RowAgent::Codex]);
     let default = codex_hooks_path(&w.user.join(".codex"));
     assert!(report.written.contains(&default), "{report:#?}");
@@ -918,8 +869,6 @@ fn every_row_agent_names_its_files_and_every_guard_agent_its_row() {
     }
 }
 
-// ---------------------------------------------------------------- copies
-
 impl World {
     fn run(&self, agents: &[RowAgent], yes: bool, dry_run: bool) -> AllReport {
         let opts = AllOptions {
@@ -940,8 +889,6 @@ impl World {
         .unwrap()
     }
 
-    /// A workspace whose `settings.local.json` holds cyber's three hooks as
-    /// cyber wrote them before the user-level hook; returns that file.
     fn workspace_with_copy(&mut self) -> PathBuf {
         let ws = self.base.join("ws");
         fs::create_dir_all(&ws).unwrap();
@@ -964,12 +911,10 @@ fn only_a_confirmed_install_covering_claude_code_removes_the_workspace_copy() {
     w.profile(".claude");
     let copy = w.workspace_with_copy();
 
-    // Narrowed to another agent: left, and not listed.
     let codex = w.run(&[RowAgent::Codex], true, false);
     assert!(codex.removed_copies.is_empty() && codex.kept_copies.is_empty());
     assert!(holds_cyber(&copy));
 
-    // Not confirmed: listed with no reason, and left.
     let asked = w.run(&[], false, false);
     assert!(asked.removed_copies.is_empty());
     assert_eq!(asked.kept_copies.len(), 3, "{asked:#?}");
@@ -979,13 +924,11 @@ fn only_a_confirmed_install_covering_claude_code_removes_the_workspace_copy() {
         .all(|c| c.file == copy && c.why.is_none() && c.removable));
     assert!(holds_cyber(&copy));
 
-    // A dry run lists what it would remove and writes nothing.
     let before = fs::read_to_string(&copy).unwrap();
     let dry = w.run(&[], false, true);
     assert_eq!(dry.removed_copies.len(), 3);
     assert_eq!(fs::read_to_string(&copy).unwrap(), before);
 
-    // Confirmed: removed, and the profile has the full hook.
     let done = w.run(&[], true, false);
     let events: Vec<&str> = done
         .removed_copies
@@ -1022,7 +965,6 @@ fn the_workspace_copy_stays_while_a_profile_is_excluded() {
 #[test]
 fn a_failed_claude_code_write_removes_no_copy() {
     let mut w = world();
-    // One profile is written, the other can't be: a copy serves both.
     let written = w.profile(".claude-work");
     let profile = w.profile(".claude");
     let copy = w.workspace_with_copy();

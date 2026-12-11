@@ -1,17 +1,3 @@
-//! What a correction is about.
-//!
-//! Four kinds, tried in this order, by rule only:
-//!
-//! 1. [`SubjectKind::Step`]: a call of the request the correction answers
-//!    that the correction names, with the working minutes since it.
-//! 2. [`SubjectKind::Earlier`]: earlier work of the same project the
-//!    correction's words name: up to three [`Candidate`]s, from the
-//!    correction's own session, its sub-agents and delegated sessions, and
-//!    the project's other sessions of the last [`EARLIER_DAYS`] days.
-//! 3. [`SubjectKind::Said`]: the agent's last message, when the correction
-//!    came within [`SAID_WITHIN`] of it.
-//! 4. [`SubjectKind::None`]: none of these.
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -26,34 +12,22 @@ use crate::lessons::detect;
 use crate::rollup::{is_usage_limit, parse_ts, profile_of};
 use crate::session_meta::{classify, TurnKind};
 
-/// A gap between two turns no longer than this is work.
 pub const IDLE_GAP: Duration = Duration::minutes(5);
-/// The longest gap after a tool call counted as the call running.
 pub const RUN_CAP: Duration = Duration::minutes(60);
-/// How far back a request is looked for.
 const WINDOW_CAP: Duration = Duration::days(3);
-/// A word held by fewer than this share of the index's turns is rare.
 pub const RARE_SHARE: u64 = 100;
-/// ... and the count under which a word is rare however small the home.
 const RARE_FLOOR: usize = 20;
-/// The fewest letters a term may have.
 const MIN_TERM: usize = 4;
-/// How far back other sessions' work is searched.
 pub const EARLIER_DAYS: i64 = 7;
-/// A correction this soon after the agent's message answers it.
 pub const SAID_WITHIN: Duration = Duration::hours(2);
-/// The most candidates kept.
 pub const CANDIDATES: usize = 3;
-/// The most characters of the agent's message kept.
 pub const SAID_CHARS: usize = 2000;
 
-/// Frustration words the lessons pass keeps but that name nothing.
 const FILLER: &[&str] = &[
     "wtf", "dude", "idiot", "damn", "god", "gods", "sake", "isnt", "lot", "place", "places", "tho",
     "though", "ever", "even", "sure", "stuff",
 ];
 
-/// Words of ordinary work that name no particular thing.
 const GENERIC: &[&str] = &[
     "add",
     "update",
@@ -128,7 +102,6 @@ const GENERIC: &[&str] = &[
     "please",
 ];
 
-/// Which of the four kinds a correction's subject is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SubjectKind {
@@ -149,18 +122,13 @@ impl SubjectKind {
     }
 }
 
-/// What a candidate unit of earlier work is to the correction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Relation {
-    /// The correction's own top-level session.
     #[serde(rename = "self")]
     Own,
-    /// A Claude Code sub-agent (or workflow agent) below it.
     SubAgent,
-    /// A delegated task's session below it.
     Delegated,
-    /// Another top-level session of the project, or one below it.
     Other,
 }
 
@@ -175,59 +143,42 @@ impl Relation {
     }
 }
 
-/// A pull request a candidate opened.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullRef {
     pub url: String,
     pub title: Option<String>,
 }
 
-/// One unit of earlier work the correction's words name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Candidate {
     pub session: String,
-    /// A sub-agent's or delegated task's title, else the session's.
     pub title: Option<String>,
     pub relation: Relation,
     pub profile: Option<String>,
-    /// The matched terms, and the correction's words as typed.
     pub terms: Vec<String>,
     pub words: Vec<String>,
-    /// The names that matched (a title, a path, a pull request's title),
-    /// at most three.
     pub names: Vec<String>,
-    /// Its first matching item: the edit, the pull request's call, or its
-    /// first turn for a title.
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
     pub ordinal: Option<u32>,
-    /// How many files it changed under the matched path.
     pub files: usize,
-    /// The matched path: a folder, or the file the term named.
     pub under: Option<String>,
     pub pull: Option<PullRef>,
 }
 
-/// What a correction is about.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Subject {
     pub kind: SubjectKind,
-    /// The step (kind `step`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<Step>,
-    /// The title of the sub-agent or delegated session the step ran in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sub: Option<String>,
-    /// The words that tied the correction to the step.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub matched: Vec<String>,
-    /// Working minutes from the step to the correction.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minutes: Option<i64>,
-    /// Earlier work it may be about (kind `earlier`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub candidates: Vec<Candidate>,
-    /// The agent's last message (kind `said`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub said: Option<Step>,
 }
@@ -246,11 +197,8 @@ impl Subject {
     }
 }
 
-/// Which words are rare in this home, asked of the index once each.
 pub struct Rarity<'a> {
     index: &'a Index,
-    /// The count a word must stay under to be rare; read on the first
-    /// question, so a run with no correction never counts the index.
     cap: Option<usize>,
     seen: HashMap<String, bool>,
 }
@@ -264,8 +212,6 @@ impl<'a> Rarity<'a> {
         }
     }
 
-    /// Whether fewer than the cap of the index's turns hold a word starting
-    /// with `term`.
     pub fn rare(&mut self, term: &str) -> bool {
         if let Some(r) = self.seen.get(term) {
             return *r;
@@ -284,10 +230,6 @@ impl<'a> Rarity<'a> {
     }
 }
 
-/// `text`'s terms as this module compares them: words split at
-/// punctuation and at a lower-to-upper case change, a plural or `-ing` /
-/// `-ed` ending cut, then the lessons detector's key terms (stop words out, six
-/// letters).
 pub fn stems(text: &str) -> Vec<String> {
     let mut words = String::new();
     let mut word = String::new();
@@ -326,8 +268,6 @@ fn cut_ending(w: &str) -> String {
     w.to_owned()
 }
 
-/// A shell command's first words: its first line, without leading `cd`,
-/// `source`, `export` and assignments, at most eight words.
 pub fn command_head(cmd: &str) -> String {
     let line = cmd.lines().next().unwrap_or("");
     let mut out: Vec<&str> = Vec::new();
@@ -356,21 +296,16 @@ fn ts(t: &TurnMark) -> Option<OffsetDateTime> {
     parse_ts(&t.ts)
 }
 
-/// A person's own request (not an injection, a notification or relayed
-/// text).
 pub fn is_request(t: &TurnMark) -> bool {
     is_request_text(&t.role, &t.head)
 }
 
-/// [`is_request`] for a turn's role and first characters.
 fn is_request_text(role: &str, head: &str) -> bool {
     role == "user"
         && classify("user", None, head) == TurnKind::Request
         && !detect::relayed(head.trim_start())
 }
 
-/// The words a call is known by: the file an edit changed, its
-/// description or title, and a command's first words.
 fn names(t: &TurnMark) -> BTreeSet<String> {
     let mut text = String::new();
     let edits = matches!(
@@ -397,7 +332,6 @@ fn word_lists() -> (BTreeSet<String>, BTreeSet<String>) {
     (filler, generic)
 }
 
-/// The correction's terms that can name a step.
 pub fn terms(correction: &str, project: Option<&str>) -> Vec<String> {
     let project: BTreeSet<String> = project.map(stems).unwrap_or_default().into_iter().collect();
     let (filler, generic) = word_lists();
@@ -408,10 +342,6 @@ pub fn terms(correction: &str, project: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-/// The correction's terms for earlier work, each with the word as typed:
-/// the four-letter floor is on the word as typed and a
-/// stop word is dropped before its ending is cut (`labs` gives `lab`,
-/// `this` gives nothing).
 pub fn typed_terms(correction: &str, project: Option<&str>) -> Vec<(String, String)> {
     let project: BTreeSet<String> = project.map(stems).unwrap_or_default().into_iter().collect();
     let (filler, generic) = word_lists();
@@ -433,10 +363,6 @@ pub fn typed_terms(correction: &str, project: Option<&str>) -> Vec<(String, Stri
     out
 }
 
-/// The call among `calls` (newest first) that `terms` name, with the
-/// terms it holds: a term must name at most a third of the calls (at
-/// least two) and be rare; the call holding the most such terms wins,
-/// then the newest.
 pub fn choose<'t>(
     terms: &[String],
     calls: &[&'t TurnMark],
@@ -473,9 +399,6 @@ pub fn choose<'t>(
     Some((calls[k], held))
 }
 
-/// Working time over `turns` (sorted by time) from `from` to the last of
-/// them: a gap counts when it is at most [`IDLE_GAP`], or, after a tool
-/// call, at most [`RUN_CAP`] (the call was running).
 pub fn working(turns: &[(OffsetDateTime, bool)], from: OffsetDateTime) -> Duration {
     let mut total = Duration::ZERO;
     let mut prev: Option<(OffsetDateTime, bool)> = None;
@@ -495,8 +418,6 @@ fn fmt(t: OffsetDateTime) -> String {
     t.format(&Rfc3339).unwrap_or_default()
 }
 
-/// The sessions session `id` started: its sub-agents (`parent`) and the
-/// sessions its delegated tasks ran as, with whether each was delegated.
 fn children(conn: &Connection, id: &str) -> Result<Vec<(String, bool)>> {
     let mut stmt = conn.prepare_cached(
         "SELECT id, 0 FROM sessions WHERE parent = ?1 UNION SELECT s.id, 1 FROM tasks t JOIN sessions s ON s.id = t.child WHERE t.session_id = ?1 AND t.kind = 'delegate'",
@@ -505,7 +426,6 @@ fn children(conn: &Connection, id: &str) -> Result<Vec<(String, bool)>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Every session below `id`, each once, with whether it was delegated.
 fn descendants(conn: &Connection, id: &str) -> Result<Vec<(String, bool)>> {
     let mut out = Vec::new();
     let mut seen: HashSet<String> = HashSet::from([id.to_owned()]);
@@ -521,8 +441,6 @@ fn descendants(conn: &Connection, id: &str) -> Result<Vec<(String, bool)>> {
     Ok(out)
 }
 
-/// What a session's row holds that no time cut changes: its first and last
-/// turn, its title as a unit and its profile; `None` when it has no row.
 type Base = Option<(
     Option<String>,
     Option<String>,
@@ -530,10 +448,6 @@ type Base = Option<(
     Option<String>,
 )>;
 
-/// What [`subject`] reads with: the index, the rollup being rebuilt and
-/// the rare-word cache. The rollup does not change while a rebuild reads
-/// it, so the sessions below a session and each session's [`Base`] are
-/// read once per `Reader`, not once per correction.
 pub struct Reader<'a> {
     pub index: &'a Index,
     pub conn: &'a Connection,
@@ -553,7 +467,6 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// [`descendants`] of `id`, read once.
     fn below(&mut self, id: &str) -> Result<&[(String, bool)]> {
         if !self.below.contains_key(id) {
             let list = descendants(self.conn, id)?;
@@ -562,7 +475,6 @@ impl<'a> Reader<'a> {
         Ok(&self.below[id])
     }
 
-    /// The [`Base`] of session `id`, read once.
     fn base(&mut self, id: &str) -> Result<&Base> {
         if !self.bases.contains_key(id) {
             let conn = self.conn;
@@ -587,14 +499,11 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// What the reading of the request found.
 struct Request {
     step: Option<(Step, Option<String>, Vec<String>, i64)>,
     said: Option<Step>,
 }
 
-/// Kind 1 and the agent's last message: the request the correction
-/// answers, read from the index.
 fn request(r: &mut Reader<'_>, c: &Step, project: Option<&str>) -> Option<Request> {
     let index = r.index;
     let s = c.session.as_str();
@@ -602,10 +511,6 @@ fn request(r: &mut Reader<'_>, c: &Step, project: Option<&str>) -> Option<Reques
         format_ts(c.at - WINDOW_CAP).ok()?,
         format_ts(c.at + Duration::seconds(1)).ok()?,
     );
-    // Find the newest request by stepping back from the correction, then
-    // read only the turns after it, not the whole window. With no request
-    // in the window the walk goes back to ordinal 0 and the read after it
-    // covers the session again: two scans, as before plus one.
     let req = index
         .newest_turn_before(s, c.ordinal, 0, MARK_HEAD, |t| {
             t.ts.as_str() >= from.as_str()
@@ -646,8 +551,6 @@ fn request(r: &mut Reader<'_>, c: &Step, project: Option<&str>) -> Option<Reques
                 text: text.trim().chars().take(SAID_CHARS).collect(),
             })
         });
-    // The request's turns: the session's after its request, and those of
-    // every session below it in that time.
     let mut window: Vec<(String, TurnMark)> = before
         .iter()
         .map(|t| (s.to_owned(), (*t).clone()))
@@ -709,8 +612,6 @@ fn request(r: &mut Reader<'_>, c: &Step, project: Option<&str>) -> Option<Reques
     })
 }
 
-/// A session's title as a unit: its task's title when a task started it,
-/// else its own.
 fn title_of(conn: &Connection, id: &str) -> Option<String> {
     let task: Option<String> = conn
         .query_row(
@@ -732,7 +633,6 @@ fn title_of(conn: &Connection, id: &str) -> Option<String> {
     })
 }
 
-/// Where a name came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NameKind {
     Title,
@@ -740,8 +640,6 @@ enum NameKind {
     Pull,
 }
 
-/// One name of a unit: a title, a changed file's path, a pull request's
-/// title.
 #[derive(Debug, Clone)]
 struct Name {
     kind: NameKind,
@@ -752,7 +650,6 @@ struct Name {
     url: Option<String>,
 }
 
-/// One session searched for earlier work.
 #[derive(Debug, Clone)]
 struct Unit {
     session: String,
@@ -762,8 +659,6 @@ struct Unit {
     names: Vec<Name>,
 }
 
-/// The path inside its repository of an `edits.file` (`<repository>:<path>`),
-/// `None` for a file outside a known repository.
 fn repo_path(file: &str) -> Option<&str> {
     if file.starts_with('/') {
         return None;
@@ -773,11 +668,8 @@ fn repo_path(file: &str) -> Option<&str> {
         .filter(|p| !p.is_empty())
 }
 
-/// A session's first and last turn, tool and transcript.
 type UnitFacts = (Option<String>, Option<String>, String, String);
 
-/// A unit's names before `before` (and, for another session's work, at or
-/// after `since`); `None` when it had none then.
 fn unit(
     r: &mut Reader<'_>,
     id: &str,
@@ -870,10 +762,6 @@ fn unit(
     }))
 }
 
-/// The units searched for a correction in `root`'s session at `at`: the
-/// session, everything below it, then the project's other person-started
-/// top-level sessions with work in the [`EARLIER_DAYS`] days before, each
-/// with everything below it.
 fn units(
     r: &mut Reader<'_>,
     root: &str,
@@ -926,8 +814,6 @@ fn units(
     Ok(out)
 }
 
-/// The folder (or file) of `path` whose own name holds one of `terms`,
-/// the shallowest first.
 fn matched_dir(path: &str, terms: &[String]) -> Option<String> {
     let parts: Vec<&str> = path.split('/').collect();
     for k in 0..parts.len() {
@@ -944,7 +830,6 @@ fn matched_dir(path: &str, terms: &[String]) -> Option<String> {
     None
 }
 
-/// Kind 2: the candidates of earlier work `terms` name among `units`.
 fn earlier(units: &[Unit], typed: &[(String, String)]) -> Vec<Candidate> {
     if units.is_empty() || typed.is_empty() {
         return Vec::new();
@@ -1005,8 +890,6 @@ fn earlier(units: &[Unit], typed: &[(String, String)]) -> Vec<Candidate> {
                 })
                 .count()
         });
-        // The matching pull request with the most matched words, else the
-        // first it opened after the match.
         let pull = matching
             .iter()
             .filter(|(n, _)| n.kind == NameKind::Pull)
@@ -1069,8 +952,6 @@ fn earlier(units: &[Unit], typed: &[(String, String)]) -> Vec<Candidate> {
     found.into_iter().take(CANDIDATES).map(|f| f.4).collect()
 }
 
-/// The ordinal of the call at `at` in `session` that opened a pull request
-/// (a `gh pr create` or an MCP call), for Open.
 fn pull_call(index: &Index, session: &str, at: OffsetDateTime) -> Option<u32> {
     let marks = index
         .turn_marks(
@@ -1086,8 +967,6 @@ fn pull_call(index: &Index, session: &str, at: OffsetDateTime) -> Option<u32> {
         .map(|t| t.ordinal)
 }
 
-/// What the correction `c` (its words, session, turn and time) is about.
-/// `root` is its top-level session; `project` the project it worked in.
 pub fn subject(r: &mut Reader<'_>, c: &Step, root: &str, project: Option<&str>) -> Subject {
     let req = request(r, c, project);
     if let Some(Request {
@@ -1345,14 +1224,11 @@ mod tests {
 
     #[test]
     fn another_session_needs_two_words_in_one_name() {
-        // Two words in one title of another session: a candidate, with the
-        // pull request it opened after.
         let typed = typed_terms("the sign-in asks for an authenticator code now", None);
         let got = earlier(&pool(), &typed);
         assert_eq!(got.len(), 1, "{got:?}");
         assert_eq!(got[0].session, "other-1");
         assert!(got[0].pull.is_some());
-        // One word in another session's title is not.
         assert!(earlier(&pool(), &typed_terms("the header looks lifeless", None)).is_empty());
         assert!(earlier(&pool(), &typed_terms("there is no proper home page", None)).is_empty());
     }

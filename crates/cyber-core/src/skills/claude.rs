@@ -1,13 +1,3 @@
-//! Which `claude` is installed and which version it is
-//! (`docs/designs/skill-toggles.md`, "The version check").
-//!
-//! A macOS app started from Finder gets launchd's `PATH`, which holds no
-//! `claude`, so the lookup tries fixed install paths first and the person's
-//! login shell last. Every program it runs has a timeout. cyber sends
-//! nothing: the only thing it does is run `<claude> --version` and read one
-//! line. A `claude` it can't find, can't run in time or can't read is a
-//! reason to leave the skills read-only, never a guess.
-
 use std::fmt;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -17,7 +7,6 @@ use std::time::Duration;
 
 use wait_timeout::ChildExt as _;
 
-/// A Claude Code version, `X.Y.Z`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version {
     pub major: u32,
@@ -25,8 +14,6 @@ pub struct Version {
     pub patch: u32,
 }
 
-/// The release whose changelog says "`skillOverrides` setting now works".
-/// Below it cyber never writes the key.
 pub const MIN_VERSION: Version = Version {
     major: 2,
     minor: 1,
@@ -40,7 +27,6 @@ impl fmt::Display for Version {
 }
 
 impl Version {
-    /// The version in `X.Y.Z (Claude Code)`; `None` for any other text.
     pub(super) fn parse_line(line: &str) -> Option<Version> {
         let (number, rest) = line.trim().split_once(' ')?;
         if rest.trim() != "(Claude Code)" {
@@ -62,25 +48,15 @@ impl Version {
     }
 }
 
-/// Where to look for `claude`, and how long to wait. [`Lookup::system`] is
-/// this machine's; tests give their own, so nothing reads the real install.
 #[derive(Debug, Clone)]
 pub struct Lookup {
-    /// The user's home folder: `~/.local/bin/claude` and
-    /// `~/.claude/local/claude` are under it.
     pub user_home: Option<PathBuf>,
-    /// Homebrew's and npm's usual global folders, tried after
-    /// `~/.local/bin`.
     pub fixed: Vec<PathBuf>,
-    /// The person's login shell, asked last.
     pub shell: Option<PathBuf>,
-    /// The longest any one program may run.
     pub timeout: Duration,
 }
 
 impl Lookup {
-    /// The lookup for this machine: `$SHELL`, the two fixed folders and a
-    /// 2-second timeout.
     pub fn system() -> Lookup {
         Lookup {
             user_home: crate::config::user_home(),
@@ -96,39 +72,26 @@ impl Lookup {
     }
 }
 
-/// Why the version of a `claude` that was found couldn't be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
-    /// It didn't answer within the timeout.
     Timeout,
-    /// It didn't run, or ran and failed.
     Run(String),
-    /// Its output has no `X.Y.Z (Claude Code)` line.
     Unreadable,
 }
 
-/// What looking for Claude Code found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Check {
-    /// A `claude` at `path` that says it is `version`, 2.1.129 or later.
     Ready { path: PathBuf, version: Version },
-    /// No `claude` at any of the places looked.
     NotFound,
-    /// A `claude` that is older than [`MIN_VERSION`].
     TooOld { path: PathBuf, version: Version },
-    /// A `claude` whose version couldn't be read.
     Failed { path: PathBuf, why: Failure },
 }
 
 impl Check {
-    /// Whether the switch may be offered and written.
     pub fn ready(&self) -> bool {
         matches!(self, Check::Ready { .. })
     }
 
-    /// The binary checked and its version, as the page names them:
-    /// `Claude Code 2.1.340 at ~/.local/bin/claude`. `None` when nothing was
-    /// found or read.
     pub fn found(&self, user_home: Option<&Path>) -> Option<String> {
         match self {
             Check::Ready { path, version } | Check::TooOld { path, version } => Some(format!(
@@ -139,9 +102,6 @@ impl Check {
         }
     }
 
-    /// Why the skills are read-only, in a sentence; `None` when [`ready`].
-    ///
-    /// [`ready`]: Check::ready
     pub fn why_read_only(&self, user_home: Option<&Path>) -> Option<String> {
         let at = |p: &Path| crate::packs::escape(&tilde(p, user_home));
         match self {
@@ -169,7 +129,6 @@ impl Check {
     }
 }
 
-/// `path` with the user's home folder written `~`.
 pub(crate) fn tilde(path: &Path, user_home: Option<&Path>) -> String {
     match user_home.and_then(|h| path.strip_prefix(h).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
@@ -178,7 +137,6 @@ pub(crate) fn tilde(path: &Path, user_home: Option<&Path>) -> String {
     }
 }
 
-/// Whether `path` is a file (a link is followed) with an execute bit.
 fn is_executable(path: &Path) -> bool {
     let Ok(meta) = std::fs::metadata(path) else {
         return false;
@@ -194,9 +152,6 @@ fn is_executable(path: &Path) -> bool {
     }
 }
 
-/// The first `claude` that is an executable file, looked for in this order:
-/// `~/.local/bin/claude`, the fixed folders, `~/.claude/local/claude`, then
-/// the login shell's answer to `command -v claude`.
 pub fn claude_binary(lookup: &Lookup) -> Option<PathBuf> {
     let home = lookup.user_home.as_deref();
     let mut candidates = Vec::new();
@@ -208,9 +163,6 @@ pub fn claude_binary(lookup: &Lookup) -> Option<PathBuf> {
     }
     let shell = lookup.shell.as_deref()?;
     let out = run(shell, &["-lc", "command -v claude"], lookup.timeout).ok()?;
-    // The shell's startup files may print before the answer; the answer is
-    // the last line, and only an absolute path to an executable counts (an
-    // alias or a function prints a word or a definition).
     String::from_utf8_lossy(&out)
         .lines()
         .rev()
@@ -220,8 +172,6 @@ pub fn claude_binary(lookup: &Lookup) -> Option<PathBuf> {
         .filter(|p| p.is_absolute() && is_executable(p))
 }
 
-/// The version `claude` at `path` says it is: runs `<path> --version` with
-/// the lookup's timeout and reads its `X.Y.Z (Claude Code)` line.
 pub fn claude_version(path: &Path, lookup: &Lookup) -> Result<Version, Failure> {
     let out = run(path, &["--version"], lookup.timeout)?;
     String::from_utf8_lossy(&out)
@@ -230,8 +180,6 @@ pub fn claude_version(path: &Path, lookup: &Lookup) -> Result<Version, Failure> 
         .ok_or(Failure::Unreadable)
 }
 
-/// Finds `claude` and reads its version: the one check the switch's every
-/// offer and write begins with.
 pub fn check(lookup: &Lookup) -> Check {
     let Some(path) = claude_binary(lookup) else {
         return Check::NotFound;
@@ -243,14 +191,8 @@ pub fn check(lookup: &Lookup) -> Check {
     }
 }
 
-/// The most output read from a program: a version line, or a path.
 const OUTPUT_MAX: usize = 64 * 1024;
 
-/// Runs `program args` with no input, and returns what it wrote to its
-/// standard output when it exited 0 within `timeout`. A program still
-/// running at the timeout is killed. The output is read on a thread and
-/// collected for a moment after the exit, so a program that leaves a
-/// background process holding the pipe can't hold this call.
 fn run(program: &Path, args: &[&str], timeout: Duration) -> Result<Vec<u8>, Failure> {
     let mut child = Command::new(program)
         .args(args)

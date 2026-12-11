@@ -1,15 +1,7 @@
-//! What a session changed and what it handed off, read from its own calls:
-//! lines added and removed per edit call, the branch it worked on, and its
-//! sub-tasks (sub-agents and background commands).
-//!
-//! Everything here reads the call text the index holds (`<tool> <input>`)
-//! and the results after it. Nothing runs `git` or reads a repository.
-
 use serde_json::Value;
 
 use crate::index::StoredTurn;
 
-/// Lines added and removed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Lines {
     pub added: u64,
@@ -23,20 +15,14 @@ impl Lines {
     }
 }
 
-/// One file an edit call named, with its lines when they are known.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileLines {
     pub path: String,
-    /// `None`: the call changed the file by an amount its input does not
-    /// say (a `Write` that replaced a file, a deleted file).
     pub lines: Option<Lines>,
 }
 
-/// The most cells the line diff fills before it gives up and counts every
-/// old line removed and every new line added.
 const DIFF_CELLS: usize = 4_000_000;
 
-/// The lines of `text` as a diff counts them: none for an empty text.
 fn lines_of(text: &str) -> Vec<&str> {
     if text.is_empty() {
         Vec::new()
@@ -45,8 +31,6 @@ fn lines_of(text: &str) -> Vec<&str> {
     }
 }
 
-/// Lines added and removed from `old` to `new`: a longest common
-/// subsequence of their lines after the common head and tail are cut.
 pub fn line_diff(old: &str, new: &str) -> Lines {
     let a = lines_of(old);
     let b = lines_of(new);
@@ -65,7 +49,6 @@ pub fn line_diff(old: &str, new: &str) -> Lines {
             removed: a.len() as u64,
         };
     }
-    // One row of the LCS table at a time.
     let mut prev = vec![0u32; b.len() + 1];
     let mut row = vec![0u32; b.len() + 1];
     for x in a {
@@ -85,8 +68,6 @@ pub fn line_diff(old: &str, new: &str) -> Lines {
     }
 }
 
-/// The lines of a Claude Code `toolUseResult.structuredPatch`: its hunks'
-/// `+` and `-` lines. `None` when `v` is not a list of hunks.
 pub fn of_structured_patch(v: &Value) -> Option<Lines> {
     let hunks = v.as_array()?;
     let mut out = Lines::default();
@@ -102,8 +83,6 @@ pub fn of_structured_patch(v: &Value) -> Option<Lines> {
     Some(out)
 }
 
-/// The files a Codex patch (`*** Begin Patch` … `*** End Patch`) changes,
-/// with their `+` and `-` lines; a deleted file is uncounted.
 pub fn patch_lines(patch: &str) -> Vec<FileLines> {
     let mut out: Vec<FileLines> = Vec::new();
     for line in patch.lines() {
@@ -139,8 +118,6 @@ pub fn patch_lines(patch: &str) -> Vec<FileLines> {
     out
 }
 
-/// The patch text of a Codex `apply_patch` call's input: a raw string (a
-/// custom call), a JSON object's `input` or `patch`, or a JSON string.
 fn patch_text(input: &str) -> String {
     match serde_json::from_str::<Value>(input) {
         Ok(Value::String(s)) => s,
@@ -154,9 +131,6 @@ fn patch_text(input: &str) -> String {
     }
 }
 
-/// The files an edit call changed and by how many lines, from its input
-/// and, for `Write`, its result. `name` is the tool, `input` the call's text
-/// after the tool's name.
 pub fn of_call(name: &str, input: &str, result: Option<&str>) -> Vec<FileLines> {
     if name == "apply_patch" {
         return patch_lines(&patch_text(input));
@@ -203,12 +177,10 @@ pub fn of_call(name: &str, input: &str, result: Option<&str>) -> Vec<FileLines> 
     vec![FileLines { path, lines }]
 }
 
-/// Whether a shell command carries a Codex patch.
 pub fn has_patch(command: &str) -> bool {
     command.contains("*** Begin Patch")
 }
 
-/// The longest branch name kept.
 const BRANCH_CHARS: usize = 120;
 
 fn branch_name(b: &str) -> Option<String> {
@@ -221,7 +193,6 @@ fn branch_name(b: &str) -> Option<String> {
     ok.then(|| b.to_owned())
 }
 
-/// The value after one of `names` in `words` (`-b x` or `--head=x`).
 fn value_of(words: &[String], names: &[&str]) -> Option<String> {
     let mut it = words.iter();
     while let Some(w) = it.next() {
@@ -237,10 +208,7 @@ fn value_of(words: &[String], names: &[&str]) -> Option<String> {
     None
 }
 
-/// The branch a `git` command (its words, `git` first) creates, switches to
-/// with `-c`, or pushes with an upstream or an explicit refspec.
 pub fn branch_of_git(words: &[String]) -> Option<String> {
-    // Skip `git`'s own options and their values.
     let mut i = 1;
     while i < words.len() && words[i].starts_with('-') {
         i += if matches!(words[i].as_str(), "-C" | "-c") {
@@ -270,7 +238,6 @@ pub fn branch_of_git(words: &[String]) -> Option<String> {
                 .filter(|w| !w.starts_with('-'))
                 .filter(|w| !w.starts_with('+') || w.len() > 1)
                 .collect();
-            // `<remote> <refspec>`: the branch is the refspec's destination.
             let refspec = positionals.get(1)?;
             let dst = refspec.rsplit(':').next().unwrap_or(refspec);
             let dst = dst
@@ -282,8 +249,6 @@ pub fn branch_of_git(words: &[String]) -> Option<String> {
     }
 }
 
-/// The branch a `gh` command (its words, `gh` first) names: `gh pr create
-/// --head <b>`.
 pub fn branch_of_gh(words: &[String]) -> Option<String> {
     let pos: Vec<&str> = words
         .iter()
@@ -297,15 +262,10 @@ pub fn branch_of_gh(words: &[String]) -> Option<String> {
     None
 }
 
-/// What kind of sub-task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskKind {
-    /// A sub-agent: `Agent`, `Task`, `spawn_agent`.
     Agent,
-    /// A background shell command.
     Bash,
-    /// A T3 Code delegated task (`delegate_task`): a child thread with its
-    /// own transcript.
     Delegate,
 }
 
@@ -328,42 +288,24 @@ impl TaskKind {
     }
 }
 
-/// One sub-task a session started.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Task {
     pub kind: TaskKind,
     pub title: String,
-    /// RFC 3339, the call's time.
     pub started: String,
-    /// When it ended, if the transcript says.
     pub ended: Option<String>,
-    /// `completed`, `failed`, `killed` or `stopped`, when it ended.
     pub status: Option<String>,
-    /// The id its result gave it: a sub-agent's `agentId`, a background
-    /// command's id, a delegated task's `taskId`.
     pub id: Option<String>,
-    /// A delegated task's child thread (`childThreadId`).
     pub thread: Option<String>,
-    /// What it was given: a sub-agent's prompt, the command, the delegated
-    /// task; at most [`INPUT_CHARS`].
     pub input: Option<String>,
-    /// What it gave back to the session: a sub-agent's answer or its
-    /// notification's result, a delegated task's completion; at most
-    /// [`REPORT_CHARS`], without the client's trailer.
     pub report: Option<String>,
-    /// Tokens and tool calls its result's `<usage>` counts.
     pub tokens: Option<u64>,
     pub tools: Option<u64>,
-    /// A background command's exit code, from its notification.
     pub exit: Option<i64>,
-    /// The session of its own transcript, when the rollup knows it: set by
-    /// the rollup, not by [`tasks`].
     pub child: Option<String>,
 }
 
-/// The longest task title kept.
 pub const TITLE_CHARS: usize = 80;
-/// The longest input and report kept, in characters.
 pub const INPUT_CHARS: usize = 2000;
 pub const REPORT_CHARS: usize = 2000;
 
@@ -376,7 +318,6 @@ fn cut(s: &str, n: usize) -> String {
     out
 }
 
-/// A tag's text in a `<task-notification>`.
 fn tag<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     let open = format!("<{name}>");
     let close = format!("</{name}>");
@@ -385,29 +326,22 @@ fn tag<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     Some(text[start..end].trim())
 }
 
-/// A task notification: its task id, kind, the title its summary quotes,
-/// and its status.
 struct Notice {
     id: Option<String>,
     kind: TaskKind,
     quoted: Option<String>,
     status: String,
-    /// A sub-agent's `<result>`.
     result: Option<String>,
     usage: Usage,
-    /// A command's exit code, from its summary.
     exit: Option<i64>,
 }
 
-/// What a `<usage>` block counts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Usage {
     tokens: Option<u64>,
     tools: Option<u64>,
 }
 
-/// The `<usage>` block of a sub-agent's result: `subagent_tokens` (or
-/// `total_tokens`) and `tool_uses`.
 fn usage_of(text: &str) -> Usage {
     let Some(block) = tag(text, "usage") else {
         return Usage::default();
@@ -426,8 +360,6 @@ fn usage_of(text: &str) -> Usage {
     }
 }
 
-/// A sub-agent's answer without the client's trailer: the `agentId: …`
-/// line and the `<usage>` block.
 fn report_of(text: &str) -> Option<String> {
     let mut body = text.to_owned();
     if let Some(a) = body.find("<usage>") {
@@ -442,7 +374,6 @@ fn report_of(text: &str) -> Option<String> {
     (!out.is_empty()).then(|| cut(&out, REPORT_CHARS))
 }
 
-/// `exit code 1` in a command's summary.
 fn exit_of(summary: &str) -> Option<i64> {
     let at = summary.find("exit code")? + "exit code".len();
     let digits: String = summary[at..]
@@ -465,7 +396,6 @@ fn notification(text: &str) -> Option<Notice> {
     } else if summary.starts_with("Background command") || summary.contains("shell command") {
         TaskKind::Bash
     } else {
-        // `Monitor …` and anything else is not a task.
         return None;
     };
     let quoted = summary
@@ -490,15 +420,10 @@ fn notification(text: &str) -> Option<Notice> {
     })
 }
 
-/// A title as compared: whitespace runs as one space, trimmed.
 fn normal(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// A sub-task call's kind, title, whether it asked for the background, and
-/// what it was given.
-/// Every shell call is a candidate: one counts when it asked for the
-/// background or its result says it went there.
 fn task_call(name: &str, input: &str) -> Option<(TaskKind, String, bool, Option<String>)> {
     let v: Value = serde_json::from_str(input).ok()?;
     let s = |k: &str| {
@@ -540,8 +465,6 @@ fn task_call(name: &str, input: &str) -> Option<(TaskKind, String, bool, Option<
     }
 }
 
-/// The id a result gives its task: `agentId: <id>` (a sub-agent, in the
-/// foreground or not) or `running in background with ID: <id>`.
 fn result_id(result: &str) -> Option<String> {
     let after = |key: &str| {
         let at = result.find(key)? + key.len();
@@ -555,20 +478,15 @@ fn result_id(result: &str) -> Option<String> {
     after("agentId:").or_else(|| after("with ID:"))
 }
 
-/// A result that only says a background task started.
 fn launched(result: &str) -> bool {
     let r = result.trim_start();
     r.starts_with("Async agent launched") || r.starts_with("Command running in background")
 }
 
-/// T3 Code's `delegate_task` tool, as Claude Code names an MCP tool.
 fn is_delegate(name: &str) -> bool {
     name == "mcp__t3-code__delegate_task"
 }
 
-/// A `delegate_task` result that started a child thread: its `taskId` and
-/// `childThreadId`. Any other result (a hook that refused the call, an
-/// error) started nothing.
 fn delegated(result: &str) -> Option<(Option<String>, String)> {
     let v: Value = serde_json::from_str(result.trim()).ok()?;
     let thread = v.get("childThreadId")?.as_str()?.to_owned();
@@ -576,8 +494,6 @@ fn delegated(result: &str) -> Option<(Option<String>, String)> {
     Some((id, thread))
 }
 
-/// T3 Code's message when a delegated task ends: `Delegated task <taskId>
-/// (<title>) [<status>]:` and its report on the lines after.
 fn delegate_end(text: &str) -> Option<(&str, String, Option<String>)> {
     let rest = text.trim_start().strip_prefix("Delegated task ")?;
     let (head, report) = rest.split_once('\n').unwrap_or((rest, ""));
@@ -599,28 +515,18 @@ fn delegate_end(text: &str) -> Option<(&str, String, Option<String>)> {
 
 struct Entry {
     task: Task,
-    /// The full title, normalised, for matching.
     key: String,
-    /// Runs in the background: ends with a notification.
     detached: bool,
-    /// The id its launch result gave it.
     id: Option<String>,
-    /// Its call's turn.
     call: usize,
 }
 
-/// The sub-tasks of a session, from its turns and its `(call, result)`
-/// pairs (indexes into `turns`, in call order). `describe` gives a Claude
-/// Code sub-agent's description by its id, so that the results of agents
-/// run side by side, which come back in the order they finish, end the
-/// right task.
 pub fn tasks(
     turns: &[StoredTurn],
     pairs: &[(usize, Option<usize>)],
     describe: &dyn Fn(&str) -> Option<String>,
 ) -> Vec<Task> {
     let mut out: Vec<Entry> = Vec::new();
-    // (entry, result turn) for results to place.
     let mut answers: Vec<(usize, usize)> = Vec::new();
     for &(call, result) in pairs {
         let t = &turns[call];
@@ -649,8 +555,6 @@ pub fn tasks(
             child: None,
         };
         if kind == TaskKind::Delegate {
-            // A delegated task exists once its result names the child
-            // thread; a refused or failed call started nothing.
             let Some((id, thread)) = result.and_then(|r| delegated(&turns[r].text)) else {
                 continue;
             };
@@ -676,9 +580,6 @@ pub fn tasks(
             answers.push((out.len() - 1, r));
         }
     }
-    // Results: a launch gives its task an id, an answer ends a foreground
-    // sub-agent. A result naming a sub-agent whose description is known
-    // goes to the open task of that title.
     answers.sort_by_key(|(_, r)| *r);
     for (own, r) in answers {
         let text = &turns[r].text;
@@ -712,9 +613,6 @@ pub fn tasks(
             e.id = id;
         }
     }
-    // Notifications end the background ones, in turn order: by the task
-    // id, else by the title the summary quotes, else the one open task of
-    // that kind when the summary quotes none.
     for (i, t) in turns.iter().enumerate() {
         if t.role != "user" {
             continue;
@@ -806,7 +704,6 @@ mod tests {
                 removed: 0
             }
         );
-        // Lines that move count as a removal and an addition.
         assert_eq!(
             line_diff("a\nb\nc", "c\na\nb"),
             Lines {
@@ -899,7 +796,6 @@ mod tests {
                 lines: None,
             },
         ];
-        // A custom call's raw input, a function call's JSON, an escaped string.
         assert_eq!(of_call("apply_patch", patch, None), want);
         let json = serde_json::json!({ "input": patch }).to_string();
         assert_eq!(of_call("apply_patch", &json, None), want);
@@ -962,11 +858,9 @@ mod tests {
         let none = |_: &str| None;
         let turns = vec![
             st("user", "2026-11-08T08:00:00Z", None, "go"),
-            // 1: a foreground agent, answered at 08:05.
             st("tool", "2026-11-08T08:01:00Z", Some("Agent"), r#"Agent {"description":"Read the docs","prompt":"…","subagent_type":"Explore"}"#),
             st("tool", "2026-11-08T08:05:00Z", Some("Agent"), "The docs say …\nagentId: f1 (use SendMessage)"),
             st("assistant", "2026-11-08T08:05:10Z", None, "ok"),
-            // 4–9: two background agents and a background command.
             st("tool", "2026-11-08T08:06:00Z", Some("Agent"), r#"Agent {"description":"Audit A","prompt":"x","run_in_background":true}"#),
             st("tool", "2026-11-08T08:06:00Z", Some("Agent"), r#"Agent {"description":"Audit B","prompt":"y","run_in_background":true}"#),
             st("tool", "2026-11-08T08:06:01Z", Some("Agent"), "Async agent launched successfully. agentId: a1"),
@@ -974,12 +868,9 @@ mod tests {
             st("tool", "2026-11-08T08:07:00Z", Some("Bash"), r#"Bash {"command":"cargo test","description":"Run the tests","run_in_background":true}"#),
             st("tool", "2026-11-08T08:07:00Z", Some("Bash"), "Command running in background with ID: b1"),
             st("assistant", "2026-11-08T08:07:05Z", None, "waiting"),
-            // B finishes first, by its task id; a monitor's notification is
-            // not a task; the command is killed, named by its title.
             st("user", "2026-11-08T08:20:00Z", None, "<task-notification>\n<task-id>a2</task-id>\n<status>completed</status>\n<summary>Agent \"Audit B\" finished</summary>\n</task-notification>"),
             st("user", "2026-11-08T08:21:00Z", None, "<task-notification>\n<status>completed</status>\n<summary>Monitor \"watch\" stream ended</summary>\n</task-notification>"),
             st("user", "2026-11-08T08:22:00Z", None, "<task-notification>\n<status>killed</status>\n<summary>Background command \"Run the tests\" was stopped</summary>\n</task-notification>"),
-            // A title no open task has ends nothing; A's own id ends A.
             st("user", "2026-11-08T08:25:00Z", None, "<task-notification>\n<status>completed</status>\n<summary>Agent \"Someone else\" finished</summary>\n</task-notification>"),
             st("user", "2026-11-08T08:30:00Z", None, "<task-notification>\n<task-id>a1</task-id>\n<status>failed</status>\n<summary>Agent \"Audit A\" failed</summary>\n</task-notification>"),
         ];
@@ -1025,7 +916,6 @@ mod tests {
                 ),
             ]
         );
-        // Still running: no end.
         let open = tasks(&turns[..8], &pairs[..3], &none);
         assert_eq!(open[1].ended, None);
         assert_eq!(open[1].status, None);
@@ -1046,7 +936,6 @@ mod tests {
                 Some("Agent"),
                 r#"Agent {"description":"Review Y","prompt":"y"}"#,
             ),
-            // Y finishes first.
             st(
                 "tool",
                 "2026-11-08T08:03:00Z",
@@ -1068,7 +957,6 @@ mod tests {
         let got = tasks(&turns, &[(0, Some(2)), (1, Some(3))], &describe);
         assert_eq!(got[0].ended.as_deref(), Some("2026-11-08T08:09:00Z"));
         assert_eq!(got[1].ended.as_deref(), Some("2026-11-08T08:03:00Z"));
-        // Without descriptions, results go to their own calls.
         let got = tasks(&turns, &[(0, Some(2)), (1, Some(3))], &|_| None);
         assert_eq!(got[0].ended.as_deref(), Some("2026-11-08T08:03:00Z"));
     }
@@ -1137,7 +1025,6 @@ mod tests {
                 Some("mcp__t3-code__delegate_task"),
                 &call("Lane A"),
             ),
-            // A hook refused this one: it started nothing.
             st(
                 "tool",
                 "2026-11-08T08:01:01Z",
@@ -1172,7 +1059,6 @@ mod tests {
         assert_eq!(t.ended.as_deref(), Some("2026-11-08T09:00:00Z"));
         assert_eq!(t.status.as_deref(), Some("completed"));
         assert_eq!(t.report.as_deref(), Some("Lane B is built.\nTests pass."));
-        // Still running: no end.
         let open = tasks(&turns[..4], &[(0, Some(1)), (2, Some(3))], &|_| None);
         assert_eq!(
             (open[0].ended.as_deref(), open[0].status.as_deref()),

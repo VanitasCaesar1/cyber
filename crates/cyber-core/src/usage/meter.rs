@@ -1,12 +1,3 @@
-//! The client's own usage meter.
-//!
-//! Claude Code caches each account's 5-hour and 7-day utilisation in its
-//! profile's `.claude.json`, under `cachedUsageUtilization`. Only that key
-//! is deserialised: every other key in the file is skipped by the parser
-//! and never held. The format is undocumented, so every field is optional
-//! and a value of the wrong shape reads as missing. Nothing here writes or
-//! caches anything.
-
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -16,41 +7,30 @@ use serde_json::Value;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
-/// A settings file larger than this is not read.
 pub const MAX_BYTES: u64 = 4 * 1024 * 1024;
 
-/// A meter fetched longer ago than this, with turns since, is stale.
 pub const FRESH_FOR_SECS: i64 = 60 * 60;
 
-/// One window's figure.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Window {
-    /// Percent used, 0 to 100.
     pub used_percent: f64,
-    /// When the window resets, Unix seconds.
     pub resets_at: Option<i64>,
 }
 
-/// A profile's cached meter.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Meter {
-    /// When the client fetched it, Unix seconds.
     pub fetched_at: i64,
     pub five_hour: Option<Window>,
     pub seven_day: Option<Window>,
 }
 
 impl Meter {
-    /// Whether the meter can be trusted at `now`: fetched in the last hour,
-    /// or nothing used since (`last_used`, the profile's newest message).
     pub fn current(&self, now: i64, last_used: Option<i64>) -> bool {
         now - self.fetched_at <= FRESH_FOR_SECS || last_used.is_none_or(|t| t <= self.fetched_at)
     }
 }
 
 impl Window {
-    /// The fraction left at `now`; a window whose reset has passed has
-    /// reset (all of it left).
     pub fn left(&self, now: i64) -> f64 {
         if self.reset_passed(now) {
             1.0
@@ -59,14 +39,11 @@ impl Window {
         }
     }
 
-    /// Whether its reset is at or before `now`.
     pub fn reset_passed(&self, now: i64) -> bool {
         self.resets_at.is_some_and(|r| r <= now)
     }
 }
 
-/// The client settings file of a Claude config dir: `~/.claude.json` for
-/// `~/.claude`, else `<dir>/.claude.json`.
 pub fn settings_file(dir: &Path) -> PathBuf {
     if dir.file_name().is_some_and(|n| n == ".claude") {
         if let Some(parent) = dir.parent() {
@@ -76,16 +53,12 @@ pub fn settings_file(dir: &Path) -> PathBuf {
     dir.join(".claude.json")
 }
 
-/// Only the one key: serde skips every other key as it parses (unknown
-/// fields are ignored without being buffered), so none is held.
 #[derive(Deserialize)]
 struct OnlyMeter {
     #[serde(rename = "cachedUsageUtilization", default)]
     meter: Option<Value>,
 }
 
-/// Reads the meter from the settings file at `path`; `None` when the file
-/// is missing, too large or unreadable, or holds no usable meter.
 pub fn read(path: &Path) -> Option<Meter> {
     let file = File::open(path).ok()?;
     if file.metadata().ok()?.len() > MAX_BYTES {
@@ -96,7 +69,6 @@ pub fn read(path: &Path) -> Option<Meter> {
     parse(&text)
 }
 
-/// [`read`] on a file's text.
 pub fn parse(text: &str) -> Option<Meter> {
     let only: OnlyMeter = serde_json::from_str(text).ok()?;
     let meter = only.meter?;
@@ -183,7 +155,6 @@ mod tests {
         })))
         .unwrap();
         assert_eq!(one.five_hour, None);
-        // Clamped; a reset that is not a timestamp string reads as unknown.
         assert_eq!(
             one.seven_day,
             Some(Window {
@@ -208,7 +179,6 @@ mod tests {
         };
         assert!(m.current(10_000 + FRESH_FOR_SECS, Some(12_000)));
         assert!(!m.current(10_001 + FRESH_FOR_SECS, Some(12_000)));
-        // Nothing used since it was fetched: still current, days later.
         assert!(m.current(10_000 + 3 * 86_400, Some(9_000)));
         assert!(m.current(10_000 + 3 * 86_400, None));
     }

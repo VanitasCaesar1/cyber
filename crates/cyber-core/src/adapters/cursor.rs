@@ -1,27 +1,3 @@
-//! Cursor agent transcripts: `~/.cursor/projects/<slug>/agent-transcripts/`
-//! ([`DEFAULT_ROOT`]), written by Cursor's agent in the editor and by the
-//! `cursor-agent` CLI (see `docs/designs/cursor-adapter.md`).
-//!
-//! A session is `<id>/<id>.jsonl` (an older layout: `<id>.jsonl` directly in
-//! `agent-transcripts/`), and each of its sub-agents is
-//! `<id>/subagents/<sub>.jsonl`. Every line is one message, `{"role":
-//! "user"|"assistant", "message": {"content": [blocks]}}`, or a turn marker
-//! `{"type": "turn_ended", "status"}`, which is skipped. A `text` block
-//! makes a user or assistant turn by the message's role; a `tool_use` block
-//! makes a tool turn `<name> <input>`. Cursor writes no tool results.
-//!
-//! The file has no timestamps of its own. Cursor puts the time of each
-//! prompt in the person's message, `<timestamp>Friday, Nov 6, 2026, 9:58
-//! PM (UTC-7:00)</timestamp>`; each turn takes the time of the prompt it
-//! follows, and turns before the first prompt with a time take that first
-//! time, or the file's modification time when no prompt has one. Of a
-//! person's message only the prompt inside `<user_query>` is indexed when
-//! there is one: the rest is context Cursor added.
-//!
-//! The session is `cursor-<id>`, a sub-agent `cursor-<id>-agent-<sub>`. Its
-//! directory is the project folder's `<slug>` read back against the file
-//! system ([`resolve_slug`]).
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -36,13 +12,10 @@ use super::{
 use crate::config::Config;
 use crate::error::{Error, Result};
 
-/// Where Cursor keeps its projects' agent transcripts.
 pub const DEFAULT_ROOT: &str = "~/.cursor/projects";
 
-/// The folder of one project's transcripts.
 const TRANSCRIPTS: &str = "agent-transcripts";
 
-/// The Cursor adapter.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Cursor;
 
@@ -110,14 +83,11 @@ impl Adapter for Cursor {
     }
 }
 
-/// One content block cyber indexes.
 enum Block {
     Text(String),
-    /// A tool call: the tool's name and `<name> <input>`.
     Call(String, String),
 }
 
-/// A message's blocks, and the time a person's message carries.
 fn blocks(role: Role, content: Option<&Value>) -> (Vec<Block>, Option<OffsetDateTime>) {
     let mut out = Vec::new();
     let mut at = None;
@@ -163,8 +133,6 @@ fn blocks(role: Role, content: Option<&Value>) -> (Vec<Block>, Option<OffsetDate
     (out, at)
 }
 
-/// What the person typed: the text inside `<user_query>` when there is
-/// one, else the message without its `<timestamp>` element.
 pub fn person_text(text: &str) -> String {
     if let Some(query) = between(text, "<user_query>", "</user_query>") {
         return query.trim().to_owned();
@@ -179,16 +147,12 @@ pub fn person_text(text: &str) -> String {
     rest.trim().to_owned()
 }
 
-/// The text between the first `open` and the next `close`.
 fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
     let start = text.find(open)? + open.len();
     let end = text[start..].find(close)? + start;
     Some(&text[start..end])
 }
 
-/// The time in a person's message, `<timestamp>Friday, Nov 6, 2026, 9:58 PM
-/// (UTC-7:00)</timestamp>`, as UTC. The weekday is not checked; the offset
-/// may be left out (UTC) or written `UTC+5:30`, `UTC-07:00` or `UTC`.
 pub fn prompt_time(text: &str) -> Option<OffsetDateTime> {
     let inner = between(text, "<timestamp>", "</timestamp>")?.trim();
     let (when, zone) = match inner.find('(') {
@@ -198,7 +162,6 @@ pub fn prompt_time(text: &str) -> Option<OffsetDateTime> {
         ),
         None => (inner, None),
     };
-    // `Friday, Nov 6, 2026, 9:58 PM`: drop the weekday.
     let parts: Vec<&str> = when.split(',').map(str::trim).collect();
     let [_, month_day, year, clock] = parts.as_slice() else {
         return None;
@@ -250,7 +213,6 @@ fn month_of(name: &str) -> Option<Month> {
     })
 }
 
-/// `UTC`, `UTC+5:30`, `UTC-07:00` or `UTC+9`.
 fn offset_of(zone: &str) -> Option<UtcOffset> {
     let rest = zone
         .strip_prefix("UTC")
@@ -269,7 +231,6 @@ fn offset_of(zone: &str) -> Option<UtcOffset> {
     UtcOffset::from_hms(sign * h, sign * m, 0).ok()
 }
 
-/// The file's modification time, or the Unix epoch when it cannot be read.
 fn modified(path: &Path) -> OffsetDateTime {
     std::fs::metadata(path)
         .and_then(|m| m.modified())
@@ -281,20 +242,14 @@ fn name(path: &Path) -> Option<&str> {
     path.file_name()?.to_str()
 }
 
-/// Whether `path` is a Cursor transcript: a `.jsonl` file named like its
-/// folder under `agent-transcripts/` (or directly in it), or a sub-agent's
-/// file in `agent-transcripts/<id>/subagents/`.
 pub fn is_transcript(path: &Path) -> bool {
     session_id(path).is_some()
 }
 
-/// Whether `path` lies under a Cursor `agent-transcripts` folder: none of
-/// its files is a Claude Code transcript.
 pub fn is_under_transcripts(path: &Path) -> bool {
     path.components().any(|c| c.as_os_str() == TRANSCRIPTS)
 }
 
-/// The cyber session id of the transcript at `path`, when it is one.
 pub fn session_id(path: &Path) -> Option<String> {
     if !has_extension_jsonl(path) {
         return None;
@@ -317,8 +272,6 @@ pub fn session_id(path: &Path) -> Option<String> {
     None
 }
 
-/// The project folder name (`<slug>`) of the transcript at `path`: the
-/// folder that holds its `agent-transcripts`.
 pub fn slug_of(path: &Path) -> Option<&str> {
     let mut parts = path.components().rev().peekable();
     while let Some(c) = parts.next() {
@@ -329,7 +282,6 @@ pub fn slug_of(path: &Path) -> Option<&str> {
     None
 }
 
-/// The directory the session at `path` ran in, from its project's slug.
 pub fn cwd_of(path: &Path) -> Option<PathBuf> {
     let slug = slug_of(path)?;
     static CACHE: OnceLock<Mutex<HashMap<String, Option<PathBuf>>>> = OnceLock::new();
@@ -346,9 +298,6 @@ pub fn cwd_of(path: &Path) -> Option<PathBuf> {
     found
 }
 
-/// `text` as Cursor's project slugs write a path's parts: every run of
-/// characters other than ASCII letters and digits as one `-`, with none at
-/// either end.
 pub fn slug(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -361,12 +310,6 @@ pub fn slug(text: &str) -> String {
     out.trim_matches('-').to_owned()
 }
 
-/// The existing directory under `base` whose path, as a slug, is `name`
-/// (Cursor names a project folder after its absolute path, `/` and other
-/// punctuation as `-`, so the name alone cannot be read back): found by
-/// walking down from `base`, at most 40 levels, following each child whose
-/// slug matches the next parts of `name`. `None` when no directory matches,
-/// as for a project that was moved or deleted, or a window with no folder.
 pub fn resolve_slug(base: &Path, name: &str) -> Option<PathBuf> {
     let want = slug(name);
     if want.is_empty() {
@@ -394,7 +337,6 @@ fn walk(dir: &Path, rest: &str, depth: usize) -> Option<PathBuf> {
             fits.push((entry.path(), child));
         }
     }
-    // The longest name first: `my-app` before `my`.
     fits.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.cmp(&b.0)));
     for (path, child) in fits {
         if rest == child {
