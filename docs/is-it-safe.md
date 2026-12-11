@@ -40,7 +40,7 @@ What they read and write:
 
 ### The guard (`cyber guard install --yes`)
 
-Off until you install it. Warn-only: it flags, it does not stop a tool call, except that it refuses calls that would switch the guard itself off.
+Off until you install it. A rule warns, asks or blocks at its action once it is measured on your own history; until then it only flags. It always refuses calls that would switch the guard itself off. Where an agent cannot ask you, an `ask` is a refusal.
 
 | Agent | File | Event | Runs |
 |---|---|---|---|

@@ -3,8 +3,7 @@
  * runs `cyber guard check --agent dsh` with the call on standard input
  * (docs/designs/guard.md). A refusal becomes dsh's `deny`; a warning lets
  * the call run and goes to the model with the call's result, and to dsh's
- * log. In cyber 0.6 only cyber's self-protection rules refuse; everything
- * else warns.
+ * log. An `ask` becomes dsh's `ask`; a `block` its `deny`.
  *
  * When cyber cannot answer (missing, failing, too slow), the call goes on,
  * unless `guard/compiled.json` in the home says `fail = "closed"`.

@@ -240,14 +240,28 @@ The warn-only switch goes. `ask` becomes `block` wherever nobody can be asked, a
 
 | Agent | `ask` | `block` |
 |---|---|---|
-| Claude Code | `permissionDecision: "ask"` with the reason; `block` in `bypassPermissions` or `-p` | `permissionDecision: "deny"` |
+| Claude Code | `permissionDecision: "ask"` with the reason; `block` in `bypassPermissions` or `dontAsk`; in `-p`, Claude Code refuses the call itself ([below](#what-the-agents-showed-on-11-december-2026)) | `permissionDecision: "deny"` |
 | Codex | `block` (its `PreToolUse` cannot ask); the reason says so | `permissionDecision: "deny"` |
 | Cursor | `block` (Cursor's `preToolUse` cannot ask, and `--force` skips its own prompt); the reason says so | `permission: "deny"` |
 | Gemini CLI | `block` (`BeforeTool` cannot ask) | `decision: "deny"` |
 | dsh | `ask` | `deny` |
 | OpenCode | `block` (the plugin does not ask) | an error thrown from `execute.before` |
 
-No agent gains a hook entry: each keeps the one event the guard installs today. Reasons keep guard.md's filter and the `cyber guard:` prefix, and every command they suggest is a `cyber` command ([rename.md](rename.md)).
+No agent gains a hook entry: each keeps the one event the guard installs today. Reasons keep guard.md's filter and the `cyber guard:` prefix, and every command they suggest is a `cyber` command ([rename.md](rename.md)). A question that became a refusal says so, and names `cyber guard allow` or the rule to change.
+
+#### What the agents showed on 11 December 2026
+
+`scripts/agent-e2e/run.sh` seeds the scratch home's `guard/measured.json` so the built-in `remote-script` and `credential-read` kinds are measured and act at their default `ask`, then runs each agent against the stub model: a download piped into `sh`, a read of a synthetic SSH key, `ls`, and `cyber guard allow`. Each run connected only to 127.0.0.1 (the proxy refused `github.com`, `api.github.com` and `chatgpt.com` for Codex; none for the others, and never `example.invalid`). In every run the two flagged calls did not run (the key's marker and curl's error never reached the model, and the proxy never saw `example.invalid`), `ls` ran, and the self-protection refusal was unchanged.
+
+| Agent (version) | `ask` | The model sees | The person sees | Self-protection |
+|---|---|---|---|---|
+| Claude Code 2.1.340, `claude -p` | the hook answers `ask`; Claude Code refuses the call itself (`permission_denied`, reason type `hook`) because nobody can answer | `cyber guard asks: …` as the call's error | the `permission_denied` event in the output | refused |
+| Codex 0.175.0 (app-server) | the guard refuses: `deny` with "Nobody can be asked here, so the question became a refusal" | the reason, as feedback | the `hook/completed` feedback entry (the TUI's hook line) | refused |
+| Gemini CLI 0.54.4 | the guard refuses: `decision: "deny"` with the same reason | the reason, as the tool's `policy_violation` error | the same, in the tool result | refused |
+| OpenCode 2.5.0 | the guard answers `block`, the plugin throws | the reason, as the call's error | the error in the tool's output | refused |
+| dsh 0.1.5-rc.1 | not run: older than the 0.2.2 the run needs, so it is skipped | | | |
+
+Claude Code in `-p` is a deviation from the table. Its hook payload carries `permission_mode: "default"`, the same as an interactive session, and no other field tells the two apart (`session_id`, `transcript_path`, `cwd`, `prompt_id`, `effort`, `hook_event_name`, `tool_name`, `tool_input`, `tool_use_id`), so `parse_call` cannot make it headless and the guard answers `ask`. Claude Code turns that into a refusal on its own, so the call does not run, but the reason reads "cyber guard asks: …", not "nobody could be asked". Cyber does not guess from the environment. Cursor is checked by replaying payloads and dsh's `ask` is unchanged from its documented contract; neither was run end to end.
 
 ## Alternatives Considered
 

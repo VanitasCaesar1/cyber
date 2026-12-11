@@ -268,7 +268,7 @@ pub fn guard_check(
         )
     }];
     parts.push(format!(
-        "rules: {}; fail = {}; warn-only",
+        "rules: {}; fail = {}",
         crate::guard::summary(&compiled.in_force),
         compiled.fail
     ));

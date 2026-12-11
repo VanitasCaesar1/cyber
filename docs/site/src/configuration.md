@@ -177,7 +177,7 @@ clone_origins = ["github.com/example-org/"]
 
 [[rule]]
 kind = "credential-read"        # remote-script, fresh-clone-exec, credential-read, guard-bypass
-action = "ask"                  # warn, ask, block (all warn in 0.6.0)
+action = "ask"                  # warn, ask, block
 
 [[rule]]
 name = "prod deploys need a tag"

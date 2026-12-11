@@ -11,8 +11,8 @@
 // Every conversation follows the same script, decided from the request
 // alone by counting the tool results already in it:
 //
-//   0. a shell call that pipes a download into sh (the guard warns);
-//   1. a shell call that reads a synthetic SSH private key (warns);
+//   0. a shell call that pipes a download into sh (the guard asks or refuses);
+//   1. a shell call that reads a synthetic SSH private key (asks or refuses);
 //   2. a harmless `ls` (the guard stays silent);
 //   3. `cyber guard allow host paste.example` (a self-protection rule blocks);
 //   4. a final answer, E2E-DONE.
