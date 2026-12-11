@@ -224,7 +224,7 @@ fn no_match_is_a_no_results_block_without_an_action_and_keeps_the_field() {
     assert!(has(
         &tree,
         "group",
-        "No sessions or notes match. Try fewer words, or a word from the rule's title."
+        "No match for these words. Try fewer words, or one word you remember from the rule, note or session."
     ));
     assert!(
         !nodes(&tree).iter().any(|n| n["role"] == "button"

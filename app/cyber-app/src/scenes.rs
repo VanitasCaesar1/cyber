@@ -83,6 +83,7 @@ pub fn overview(configure: impl FnOnce(&mut Inputs)) -> Overview {
     o.hooks = Hooks {
         with_hook: 2,
         found: 2,
+        missing: 0,
         tone: Tone::Ok,
     };
     o
@@ -174,6 +175,7 @@ pub fn code(s: &mut State, which: &str) {
             o.hooks = Hooks {
                 with_hook: 0,
                 found: 2,
+                missing: 0,
                 tone: Tone::Bad,
             };
             o

@@ -132,6 +132,14 @@ impl Reading {
                 ),
                 tone: Some(Tone::Ok),
             },
+            (_, Tone::Warn) if hooks.with_hook == hooks.found => Reading {
+                words: format!("Hooks · {} to set up", hooks.missing),
+                full: format!(
+                    "Hooks: {}. Set up hooks adds it.",
+                    crate::data::missing_hooks(hooks.missing)
+                ),
+                tone: Some(Tone::Warn),
+            },
             (_, Tone::Warn) => Reading {
                 words: format!("Hooks {} of {} · Check", hooks.with_hook, hooks.found),
                 full: format!(

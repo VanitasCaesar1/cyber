@@ -97,8 +97,8 @@ fn empty(t: &Tokens, kind: EmptyKind) -> El {
         "search/empty",
         kind,
         Some(Preview::Results),
-        "No sessions or notes match",
-        Some("Try fewer words, or a word from the rule's title."),
+        "No match for these words",
+        Some("Try fewer words, or one word you remember from the rule, note or session."),
         None,
         BlockSize::Full,
     )

@@ -781,16 +781,31 @@ fn empty_state(t: &Tokens, s: &State) -> El {
     el().key("home/empty")
         .absolute(c[0] - EMPTY_W / 2.0 - EMPTY_SHIFT, c[1] - EMPTY_UP)
         .w(EMPTY_W)
-        .child(crate::ui::state::block(
-            t,
-            "home/map",
-            crate::ui::state::EmptyKind::FirstUse,
-            Some(crate::ui::state::Preview::Blocks),
-            "Your repositories appear here",
-            Some("Each block is a repository your agents work in."),
-            action,
-            crate::ui::state::BlockSize::Full,
-        ))
+        .child(match s.overview().map_or(0, |d| d.other_folders) {
+            0 => crate::ui::state::block(
+                t,
+                "home/map",
+                crate::ui::state::EmptyKind::FirstUse,
+                Some(crate::ui::state::Preview::Blocks),
+                "Your repositories appear here",
+                Some("Each block is a repository your agents work in."),
+                action,
+                crate::ui::state::BlockSize::Full,
+            ),
+            n => crate::ui::state::block(
+                t,
+                "home/map",
+                crate::ui::state::EmptyKind::NotHereYet,
+                Some(crate::ui::state::Preview::Blocks),
+                "Sessions ran outside repositories",
+                Some(&format!(
+                    "{n} session{} ran in folders without git; a repository your agent works in shows up here as a block.",
+                    plural(n)
+                )),
+                action,
+                crate::ui::state::BlockSize::Full,
+            ),
+        })
 }
 
 const EMPTY_W: f32 = 340.0;

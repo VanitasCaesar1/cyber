@@ -185,6 +185,7 @@ pub enum Tone {
 pub struct Hooks {
     pub with_hook: usize,
     pub found: usize,
+    pub missing: usize,
     pub tone: Tone,
 }
 
@@ -913,11 +914,11 @@ impl Inputs<'_> {
                     .or_else(|| Some(Action::of("Show checks", ActionKind::ShowChecks))),
             );
         }
-        let _ = hooks;
         if cov.eligible == 0 && self.lessons.is_empty() && cov.outside_target.is_empty() {
             return self.empty();
         }
         let second = match (cov.share().percent(), cov.measured()) {
+            (Some(_), true) if hooks.missing > 0 => missing_hooks(hooks.missing),
             (Some(_), true) => format!("Next nightly run at {}", self.dream_at),
             (Some(_), false) => format!(
                 "Measuring: {} of {} sessions so far",
@@ -1053,6 +1054,14 @@ pub fn field_name(cov: &Coverage) -> String {
     }
 }
 
+pub fn missing_hooks(n: usize) -> String {
+    if n == 1 {
+        "1 profile has no hook yet".to_owned()
+    } else {
+        format!("{n} profiles have no hook yet")
+    }
+}
+
 pub fn agent_name(raw: &str) -> String {
     match raw {
         "claude-code" => "Claude Code",
@@ -1097,11 +1106,12 @@ pub fn hooks_chip(cov: &Coverage) -> Hooks {
             with.push(row.agent);
         }
     }
+    let missing = cov.open.iter().filter(|o| o.command.is_some()).count();
     let problem = cov.eligible >= NOT_WORKING_FROM
         && cov.covered * 100 < cov.eligible * NOT_WORKING_BELOW_PERCENT;
     let tone = if problem {
         Tone::Bad
-    } else if with.len() < all.len() {
+    } else if with.len() < all.len() || missing > 0 {
         Tone::Warn
     } else {
         Tone::Ok
@@ -1109,6 +1119,7 @@ pub fn hooks_chip(cov: &Coverage) -> Hooks {
     Hooks {
         with_hook: with.len(),
         found: all.len(),
+        missing,
         tone,
     }
 }
