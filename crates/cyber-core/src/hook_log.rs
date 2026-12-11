@@ -220,6 +220,8 @@ pub struct HookRun {
     /// The ids of the rules given.
     #[serde(default)]
     pub rules: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held: Vec<String>,
     /// The paths of the notes given, relative to the notes folder.
     #[serde(default)]
     pub notes: Vec<PathBuf>,
@@ -264,6 +266,7 @@ impl HookRun {
             outcome: Outcome::Delivered,
             why: None,
             rules: Vec::new(),
+            held: Vec::new(),
             notes: Vec::new(),
             cut: false,
             bytes: 0,
@@ -320,7 +323,7 @@ pub fn legacy_path(home: &Path) -> PathBuf {
 }
 
 /// The line `run` is written as, newline included: within [`MAX_LINE`],
-/// dropping the last rules and notes (and setting `cut`) until it fits.
+/// dropping the last rules, held ids and notes (and setting `cut`) until it fits.
 /// `None` when even an empty list doesn't fit.
 fn line(run: &HookRun) -> Option<Vec<u8>> {
     let mut run = run.clone();
@@ -330,7 +333,9 @@ fn line(run: &HookRun) -> Option<Vec<u8>> {
         if text.len() <= MAX_LINE {
             return Some(text);
         }
-        let dropped = if run.notes.len() >= run.rules.len() {
+        let dropped = if run.held.len() > run.rules.len().max(run.notes.len()) {
+            run.held.pop().is_some()
+        } else if run.notes.len() >= run.rules.len() {
             run.notes.pop().is_some()
         } else {
             run.rules.pop().is_some()

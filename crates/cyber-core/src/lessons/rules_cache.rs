@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use super::*;
 
 /// The file's layout; a change to it makes every old cache a miss.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 /// The folder's mtime must be older than this before the stamp was taken to
 /// be trusted, because a file system with coarse timestamps (FAT rounds to
@@ -53,6 +53,8 @@ struct Candidate {
     replaces_shared: bool,
     /// Titles of the lessons it replaces, any status.
     replaces: Vec<String>,
+    #[serde(default)]
+    guard: bool,
 }
 
 /// The part of [`kept_rules`] and [`ask`] that depends only on
@@ -101,6 +103,8 @@ impl RulesView {
                 } else {
                     l.terms.clone()
                 },
+                route: l.route.clone(),
+                applied_rule: l.applied.as_ref().map(|a| a.rule.clone()),
             };
             kept.push((CachedRule { rule, in_note }, at));
         }
@@ -128,6 +132,8 @@ impl RulesView {
                     .filter_map(|id| all.iter().find(|o| o.id == *id))
                     .map(|o| o.title.clone())
                     .collect(),
+                guard: l.route == Some(Route::Guard)
+                    && l.proposal.as_ref().is_some_and(|p| p.guard.is_some()),
             })
             .collect();
         RulesView {
@@ -195,6 +201,12 @@ impl RulesView {
                 c.rule,
                 c.sessions
             ));
+            if c.guard {
+                text.push_str(&format!(
+                    "\n     route: guard; the person can add it with `cyber guard add --lesson {}`",
+                    c.id
+                ));
+            }
         }
         text.push_str("\n  Keep? y / n / edit\nRecord each answer: `cyber lessons keep <id>`, `cyber lessons dismiss <id>`, or `cyber lessons keep <id> --text \"…\"`.\nids:");
         for (k, c) in offer.iter().enumerate() {

@@ -788,6 +788,8 @@ pub struct Rule {
     pub sessions: usize,
     /// Its key terms, to match a prompt's.
     pub terms: Vec<String>,
+    pub route: Option<Route>,
+    pub applied_rule: Option<String>,
 }
 
 /// The kept rules in force, best first (most sessions, then newest kept).

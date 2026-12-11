@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use ulid::Ulid;
 
 use crate::error::{Error, Result};
+use crate::hooks::GuardAgent;
 use crate::util::write_atomic_relaxed;
 
 /// The fewest key terms a prompt needs to be a new topic.
@@ -122,11 +123,24 @@ pub fn sweep(home: &Path, now: std::time::SystemTime) {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Guard<'a> {
+    pub installed: Option<(&'a Path, GuardAgent)>,
+    pub folder: Option<&'a Path>,
+}
+
+impl Guard<'_> {
+    pub fn held(&self, home: &Path, rules: &[crate::lessons::Rule]) -> BTreeSet<Ulid> {
+        crate::lessons::route::held_by_guard(home, self.installed, self.folder, rules)
+    }
+}
+
 /// What a later prompt on a new topic gets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Topical {
     pub text: String,
     pub rules: Vec<Ulid>,
+    pub held: Vec<Ulid>,
     pub notes: Vec<PathBuf>,
 }
 
@@ -142,6 +156,7 @@ pub fn next(
     session: &str,
     prompt: &str,
     budget: usize,
+    guard: &Guard<'_>,
 ) -> Result<Option<Topical>> {
     let Some(mut state) = Topic::load(&cfg.home, session) else {
         return Ok(None);
@@ -161,11 +176,16 @@ pub fn next(
         super::PartSelection::Optional,
     )?;
     let notes = super::new_relevant_lines(&compiled, &state.notes);
-    let rules: Vec<crate::lessons::Rule> = crate::lessons::rules_view(&cfg.home, false)
+    let matching: Vec<crate::lessons::Rule> = crate::lessons::rules_view(&cfg.home, false)
         .rules(Some(ws))
         .into_iter()
         .filter(|r| !state.rules.contains(&r.id))
         .filter(|r| r.terms.iter().any(|t| terms.contains(t)))
+        .collect();
+    let held = guard.held(&cfg.home, &matching);
+    let rules: Vec<crate::lessons::Rule> = matching
+        .into_iter()
+        .filter(|r| !held.contains(&r.id))
         .take(3)
         .collect();
     if notes.is_empty() && rules.is_empty() {
@@ -199,6 +219,7 @@ pub fn next(
     Ok(Some(Topical {
         text,
         rules: given_rules,
+        held: held.into_iter().collect(),
         notes: given_notes,
     }))
 }

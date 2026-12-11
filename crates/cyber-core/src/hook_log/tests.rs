@@ -469,3 +469,31 @@ fn a_line_without_chips_is_written_as_it_was_and_the_chip_fields_round_trip() {
     assert_eq!(back.chip_via, Some(ChipVia::Unknown("quarantined".into())));
     assert_eq!(serde_json::to_string(&back).unwrap(), newer.trim_end());
 }
+
+#[test]
+fn held_ids_are_logged_left_out_when_empty_and_cut_with_the_rules() {
+    let home = tempfile::tempdir().unwrap();
+    let mut r = run("2026-11-02T00:00:00Z", "s", Event::Start);
+    append(home.path(), &r, true);
+    let text = fs::read_to_string(month_path(home.path(), r.at)).unwrap();
+    assert!(!text.contains("held"), "{text}");
+
+    r.held = vec![ulid::Ulid::nil().to_string()];
+    let other = tempfile::tempdir().unwrap();
+    append(other.path(), &r, true);
+    let text = fs::read_to_string(month_path(other.path(), r.at)).unwrap();
+    assert!(
+        text.contains("\"held\":[\"00000000000000000000000000\"]"),
+        "{text}"
+    );
+    let back: HookRun = serde_json::from_str(text.trim_end()).unwrap();
+    assert_eq!(back, r);
+
+    let third = tempfile::tempdir().unwrap();
+    r.held = (0..300).map(|_| ulid::Ulid::nil().to_string()).collect();
+    append(third.path(), &r, true);
+    let text = fs::read_to_string(month_path(third.path(), r.at)).unwrap();
+    assert!(text.len() <= MAX_LINE, "{}", text.len());
+    let back: HookRun = serde_json::from_str(text.trim_end()).unwrap();
+    assert!(back.cut && !back.held.is_empty() && back.held.len() < 300);
+}

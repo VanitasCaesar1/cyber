@@ -310,3 +310,89 @@ fn kept_rules_read_each_target_note_once() {
     assert_eq!(kept_rules(home, Some(&s.ws)).len(), 4);
     assert_eq!(reads().1, 1, "four rules, one note, one read");
 }
+
+#[test]
+fn a_cache_of_the_old_format_is_rebuilt_and_carries_the_route_and_applied_rule() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    lesson(
+        "kept",
+        "Targeted tests",
+        "Run only the tests you touched.",
+        json!({
+            "route": "guard",
+            "applied": {
+                "at": "2026-11-11T10:00:00Z", "by": "person",
+                "receipt": Ulid::generate().to_string(), "where": "machine",
+                "rule": "abc123", "name": "Targeted tests"
+            }
+        }),
+    )
+    .save(home)
+    .unwrap();
+    lesson("kept", "Plain", "A plain rule.", json!({}))
+        .save(home)
+        .unwrap();
+    age(home);
+    let built = view_with(home, "b", true);
+    let rules = built.rules(None);
+    assert_eq!(rules.len(), 2);
+    let routed = rules
+        .iter()
+        .find(|r| r.applied_rule.is_some())
+        .expect("the applied lesson");
+    assert_eq!(routed.applied_rule.as_deref(), Some("abc123"));
+    assert_eq!(routed.route, Some(Route::Guard));
+    assert!(rules
+        .iter()
+        .any(|r| r.applied_rule.is_none() && r.route.is_none()));
+
+    let mut file: Value = serde_json::from_slice(&fs::read(cache_path(home)).unwrap()).unwrap();
+    assert_eq!(file["stamp"]["format"], FORMAT);
+    file["stamp"]["format"] = json!(FORMAT - 1);
+    fs::write(cache_path(home), serde_json::to_vec(&file).unwrap()).unwrap();
+    reset();
+    let again = view_with(home, "b", true);
+    assert_eq!(reads().0, 2, "an old format is a miss");
+    assert_eq!(again, built);
+    let file: Value = serde_json::from_slice(&fs::read(cache_path(home)).unwrap()).unwrap();
+    assert_eq!(file["stamp"]["format"], FORMAT);
+}
+
+#[test]
+fn the_ask_names_a_guard_route_and_how_the_person_adds_it() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let proposal = json!({"guard": {"command": ["go"], "args": "^test\\b", "action": "block"}});
+    let routed = lesson(
+        "pending",
+        "Targeted tests",
+        "Run only the tests you touched.",
+        json!({"route": "guard", "proposal": proposal}),
+    );
+    let prose = lesson(
+        "pending",
+        "Brief",
+        "Answer briefly.",
+        json!({"route": "prose"}),
+    );
+    let no_proposal = lesson(
+        "pending",
+        "Bare",
+        "A bare guard route.",
+        json!({"route": "guard"}),
+    );
+    for l in [&routed, &prose, &no_proposal] {
+        l.save(home).unwrap();
+    }
+    age(home);
+    let (text, _) = view_with(home, "b", true)
+        .ask(home, OffsetDateTime::now_utc())
+        .unwrap();
+    let want = format!(
+        "route: guard; the person can add it with `cyber guard add --lesson {}`",
+        routed.id
+    );
+    assert!(text.contains(&want), "{text}");
+    assert_eq!(text.matches("route: guard").count(), 1, "{text}");
+}

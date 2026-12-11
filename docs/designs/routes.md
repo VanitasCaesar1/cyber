@@ -227,11 +227,11 @@ The numbers are stored in `proposal.replay`, shown, and recomputed by `cyber gua
 The start hook (and the prompt hook when the topic changes) leaves a kept lesson out of the Rules section only when the guard holds it for this session:
 
 *   the lesson has `applied`, and `guard::holding(compiled, folder)` ([guard-rules.md](guard-rules.md#target-files-to-createmodify), file 1) includes `applied.rule`: the rule Cyber wrote is in force as `ask` or `block`, in its layer, and its `repo` covers the session's folder;
-*   the guard is installed for the hook's agent and profile (`installed-hooks.json` and `hooks::guard_installed`).
+*   the guard is installed for the hook's agent and profile (`installed-hooks.json` and `hooks::guard_installed`). OpenCode's guard is its plugin, which `guard_installed` cannot see, so an OpenCode session keeps the line.
 
 Every agent the guard installs in refuses on `ask` or `block` (guard-rules.md's table: `ask` refuses as `block` where nobody can be asked), so no agent is excluded beyond install. A rule a note, a pack or a teammate adds never holds a lesson, whatever its name: only the rule `applied.rule` names.
 
-Otherwise the line stays. A `warn` rule never moves a line: a warning comes after the agent chose the call. The hook reads `compiled.json` at read time; the rules cache ([rules-cache.md](rules-cache.md)) still holds the kept rules, and this filter joins the read-time decisions it lists. The hook logs the ids it left out as `held` on its hook-log line, beside `rules`.
+Otherwise the line stays. A `warn` rule never moves a line: a warning comes after the agent chose the call. The hook reads `compiled.json` at read time and trusts it as the guard does: as it is while fresh, and when stale only if the accepted hash vouches for its set in force, since the guard would otherwise start again from its built-in rules; the rules cache ([rules-cache.md](rules-cache.md)) still holds the kept rules, and this filter joins the read-time decisions it lists. The hook logs the ids it left out as `held` on its hook-log line, beside `rules`.
 
 The in-session ask shows a pending lesson's route and, for a guard route, says the person can add it with `cyber guard add --lesson <id>`.
 
