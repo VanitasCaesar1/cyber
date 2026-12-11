@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::{
     active_layer, default_action, kind_key, measure_key, Action, Compiled, Measure, Measured, Rule,
-    RuleSet, DAYS, KINDS, WARN_ONLY,
+    RuleSet, DAYS, KINDS,
 };
 use crate::incidents::guard as kinds;
 use crate::index::StoredTurn;
@@ -37,9 +37,9 @@ pub struct Call {
 
 /// Reads a hook payload. Claude Code, Codex, Gemini CLI and the plugins
 /// all send `tool_name`, `tool_input` and `cwd`; Claude Code's
-/// `permission_mode` says whether anyone can be asked, the plugins say
-/// `headless`. Codex's `PreToolUse` cannot ask (it refuses an `ask`
-/// answer), so nobody can be asked there.
+/// `permission_mode` says whether anyone can be asked, dsh says
+/// `headless`. Codex, Cursor, Gemini CLI and OpenCode cannot ask from
+/// their pre-tool hook, so nobody can be asked there.
 pub fn parse_call(agent: &str, payload: &Value) -> Option<Call> {
     let tool = payload.get("tool_name")?.as_str()?.to_owned();
     let input = match payload.get("tool_input").cloned().unwrap_or(Value::Null) {
@@ -69,9 +69,9 @@ pub fn parse_call(agent: &str, payload: &Value) -> Option<Call> {
             payload.get("permission_mode").and_then(Value::as_str),
             Some("bypassPermissions" | "dontAsk")
         ),
-        // Neither can ask from its pre-tool hook: Codex refuses an `ask`
-        // answer, cursor-agent ignores one.
-        "codex" | "cursor" => true,
+        // Codex refuses an `ask` answer, cursor-agent ignores one, Gemini
+        // CLI's BeforeTool has none and the OpenCode plugin only throws.
+        "codex" | "cursor" | "gemini" | "opencode" => true,
         _ => payload
             .get("headless")
             .and_then(Value::as_bool)
@@ -125,12 +125,11 @@ pub struct Decision {
     pub hits: Vec<Hit>,
 }
 
-/// The action that takes effect for a configured one: in this release
-/// everything warns; later, `ask` where nobody can be asked becomes
-/// `block` (`docs/designs/guard.md`, When nobody can be asked).
-pub fn effective(configured: Action, headless: bool, warn_only: bool) -> Action {
-    match configured {
-        _ if warn_only => Action::Warn,
+/// The action that takes effect for one in force: `ask` where nobody can
+/// be asked becomes `block` (`docs/designs/guard.md`, When nobody can be
+/// asked).
+pub fn effective(action: Action, headless: bool) -> Action {
+    match action {
         Action::Ask if headless => Action::Block,
         a => a,
     }
@@ -159,20 +158,27 @@ pub fn decide(hits: Vec<Hit>, headless: bool) -> Decision {
             ),
         ),
         None => {
-            let action = effective(acting.unwrap_or_default(), headless, WARN_ONLY);
+            let action = effective(acting.unwrap_or_default(), headless);
             let reasons: Vec<&str> = hits.iter().map(|h| h.reason.as_str()).collect();
+            let reasons_text = reasons.join(" ");
+            let stop = if reasons_text.ends_with(['.', '!', '?']) {
+                ""
+            } else {
+                "."
+            };
             let message = match action {
-                Action::Warn => format!("cyber guard: {} Tell the person.", reasons.join(" ")),
-                Action::Ask => format!("cyber guard asks: {}", reasons.join(" ")),
-                Action::Block => format!(
-                    "cyber guard blocked this: {}{} Stop, and tell the person; they can run it themselves if they want it.",
-                    reasons.join(" "),
-                    if headless && acting == Some(Action::Ask) {
-                        " Nobody can be asked in this mode, so the question became a refusal."
+                Action::Warn => format!("cyber guard: {reasons_text} Tell the person."),
+                Action::Ask => format!("cyber guard asks: {reasons_text}"),
+                Action::Block => {
+                    let note = if headless && acting == Some(Action::Ask) {
+                        " Nobody can be asked here, so the question became a refusal; the person can run `cyber guard allow` for it or change the rule."
                     } else {
                         ""
-                    }
-                ),
+                    };
+                    format!(
+                        "cyber guard blocked this: {reasons_text}{stop}{note} Stop, and tell the person; they can run it themselves if they want it."
+                    )
+                }
             };
             (action, message)
         }
@@ -227,6 +233,7 @@ pub fn respond(agent: &str, decision: &Decision) -> String {
         ("gemini", Action::Warn) => json!({"systemMessage": m}),
         ("gemini", _) => json!({"decision": "deny", "reason": m}),
         (_, Action::Warn) => json!({"decision": "warn", "reason": m}),
+        ("opencode", _) => json!({"decision": "block", "reason": m}),
         (_, Action::Ask) => json!({"decision": "ask", "reason": m}),
         (_, Action::Block) => json!({"decision": "block", "reason": m}),
     };
@@ -921,8 +928,7 @@ pub fn log(home: &Path, agent: &str, call: &Call, decision: &Decision) {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct TestCount {
     pub rule: String,
-    /// Calls it would warn on, ask about and block once `ask` and `block`
-    /// act (in this release every one of them warns).
+    /// Calls it would warn on, ask about and block at its written action.
     pub warn: usize,
     pub ask: usize,
     pub block: usize,

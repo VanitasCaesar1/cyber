@@ -17,7 +17,7 @@ The text lives in `ROADMAP.md` at the root of the repository, and the docs site 
 - Notes, context, and hooks for Claude Code, Codex and Gemini CLI, and a start hook for Cursor, each running cyber by its absolute path from per-person files.
 - Runners: which CLI, model, effort and account cyber's own model calls use, per role, with fallback inside a data domain, each call in an OS sandbox with a limited environment ([design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/runners.md)).
 - The guard's incidents after the fact: remote scripts, a fresh clone's code run, credential reads and changes to cyber's hooks, read from every agent's transcripts ([design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/guard.md)).
-- A guard before the fact, warn-only and machine-wide: `cyber guard check` in Claude Code's, Gemini CLI's, dsh's and OpenCode's pre-tool hooks, team rules in a note, machine rules, self-protection, `guard test` over your own history ([design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/guard.md#part-b-before-the-fact-a-guard-in-the-agent)).
+- A guard before the fact, machine-wide: `cyber guard check` in Claude Code's, Gemini CLI's, dsh's and OpenCode's pre-tool hooks, team rules in a note, machine rules, self-protection, `guard test` over your own history, and `ask` and `block` that act once measured on your own history, an `ask` refusing where nobody can be asked ([design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/guard.md#part-b-before-the-fact-a-guard-in-the-agent)).
 - The accept rule: a shared security setting that makes cyber stricter applies at once, one that loosens it waits for `cyber accept` on each machine ([design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/common.md#rule-3-tightening-takes-effect-at-once-loosening-needs-a-local-accept-on-each-machine)).
 - A shared Inbox for teams: lesson identities and decisions through git, per-person opt-in, no quotes, markers on kept bullets ([design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/team-brain.md)).
 - Secrets that reached a model, from redaction rows that name the kind and the turn, never the value ([design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/secrets.md)).
@@ -65,7 +65,7 @@ The cuts are done: the community feed, the first desktop app and the card comman
 
 ## Planned
 
-- **The guard's `ask` and `block`.** Once `cyber guard test` counts on real history show which defaults are quiet enough; then `unknown-egress` and `command-from-fetched` ([design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/guard.md#rollout)).
+- **The guard's `unknown-egress` and `command-from-fetched` kinds** ([design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/guard.md#rollout)).
 - **The shared Inbox in a desktop app,** with who saw and who decided, and the Share dialog. Sharing comes back with teams in 1.x.
 - **`[secrets]` references** and the guard's secrets rules ([design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/secrets.md#rollout)).
 - **More runner presets.** Codex, Muse and OpenCode as checked `command` recipes, then presets; a reviewer on another vendor ([design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/runners.md#rollout)).

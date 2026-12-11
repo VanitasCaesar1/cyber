@@ -1,5 +1,5 @@
 //! The guard, Part B (`docs/designs/guard.md`): a check each agent's
-//! pre-tool hook runs before a tool call, warn-only in this release.
+//! pre-tool hook runs before a tool call.
 //!
 //! Rules come from four layers, compiled into one rule set in
 //! `$CYBER_HOME/guard/compiled.json`:
@@ -22,8 +22,9 @@
 //! holds the hash of the set in force, so a `compiled.json` changed by
 //! anything but cyber is noticed and set aside.
 //!
-//! In this release every kind and `match` rule acts as `warn`, whatever
-//! its configured action; only the self-protection rules block.
+//! A rule acts at its action once it is measured under the bar, or the
+//! person accepts it (`merge`); until then it warns. An `ask` where nobody
+//! can be asked is a `block`.
 
 mod check;
 pub mod install;
@@ -43,9 +44,6 @@ pub use check::{
     decide, effective, evaluate, log, measure, parse_call, payload_agent, replay_rule, respond,
     test_history, Call, CallResult, Decision, Hit, TestCount, AGENTS,
 };
-
-/// The release where `ask` and `block` act; until then they warn.
-pub const WARN_ONLY: bool = true;
 
 /// The kinds a rule can name that the guard checks in this release.
 pub const KINDS: [&str; 4] = [

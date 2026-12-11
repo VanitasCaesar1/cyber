@@ -11,7 +11,7 @@ export interface Config {
   timeoutMs: number
   /** Register the cyber_ask and cyber_day tools; their results reach the session's model. */
   tools: boolean
-  /** Run `cyber guard check` before every tool call (warn-only in cyber 0.6). */
+  /** Run `cyber guard check` before every tool call. */
   guard: boolean
 }
 

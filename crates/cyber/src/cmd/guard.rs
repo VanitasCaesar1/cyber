@@ -1,7 +1,5 @@
 //! `cyber guard check|test|install|uninstall|allow|add|status|accept`: the guard
 //! in each agent's pre-tool hook (`docs/designs/guard.md`, Part B).
-//! Warn-only in this release: every rule warns, and only the
-//! self-protection rules block.
 //!
 //! `check` is what the hooks run, on every tool call: it reads the
 //! compiled rules (compiling them again only when a source changed), the
@@ -299,7 +297,7 @@ fn test(days: i64, json: bool) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     println!(
-        "{calls} tool calls in the last {days} days; nothing was blocked or changed. Counts are what each rule would do once ask and block act; in this release every one of them warns, and only self-protection blocks."
+        "{calls} tool calls in the last {days} days; nothing was blocked or changed. Counts are what each rule does at its written action; a rule still measuring or over the bar warns until it is measured under it or accepted."
     );
     if counts.is_empty() {
         println!("no rule would have fired");
@@ -528,8 +526,6 @@ fn add(lesson: &str, action: Option<&str>, yes: bool) -> Result<ExitCode> {
             plan.replay.other_calls,
             guard::MIN_CALLS
         );
-    } else if guard::WARN_ONLY {
-        println!("it is under the {}% bar, so it acts as soon as ask and block act; in this release every rule warns", guard::BAR_WRITTEN * 100.0);
     } else {
         println!(
             "it is under the {}% bar, so it acts at once",
@@ -560,7 +556,7 @@ fn status() -> Result<ExitCode> {
     }
     println!("dsh and OpenCode: the plugin's guard: true option");
     println!(
-        "rules in force: {}; fail = {}, timeout {} ms; warn-only in this release",
+        "rules in force: {}; fail = {}, timeout {} ms",
         guard::summary(&compiled.in_force),
         compiled.fail,
         compiled.timeout_ms

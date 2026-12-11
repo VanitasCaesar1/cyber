@@ -1,6 +1,6 @@
 # Guard: noticing, and sometimes stopping, risky agent actions
 
-Status: accepted; Part A shipped in v0.5.0, Part B (warn-only) in v0.6.0, the guard in Codex and Cursor and its precision fixes in v0.6.1 ([rollout](#rollout)). Revised 20 November 2026. Shared rules (version floor, local accept, hardening gate, release plan) are in [common.md](common.md).
+Status: accepted; Part A shipped in v0.5.0, Part B (warn-only) in v0.6.0, the guard in Codex and Cursor and its precision fixes in v0.6.1, `ask` and `block` acting in [guard-rules.md](guard-rules.md#ask-and-block-in-each-agent) ([rollout](#rollout)). Revised 11 December 2026. Shared rules (version floor, local accept, hardening gate, release plan) are in [common.md](common.md).
 
 ## The problem
 
@@ -84,7 +84,7 @@ In v0.5.0 Part A uses cyber's built-in allow list only (`ALLOWED_HOSTS` in `crat
 |---|---|---|---|
 | Claude Code | `PreToolUse`, matcher `Bash\|Read\|Write\|Edit\|MultiEdit\|WebFetch\|mcp__.*` | yes (`permissionDecision: "ask"`) | `cyber guard install` adds one entry to each Claude account's user settings (`<account>/settings.json`, for every account folder cyber finds, each listed and confirmed with `--yes`). Never a workspace's committed `.claude/settings.json`: that would push the guard, `fail = "closed"` and an absolute path onto every teammate. |
 | Codex | `PreToolUse` in `$CODEX_HOME/hooks.json`, beside the hooks of [codex-hooks.md](codex-hooks.md); contract read from Codex's source at `rust-v0.170.0` ([below](#codexs-pretooluse-contract)) and checked end to end in v0.6.1 | no: an `ask` answer is refused as unsupported, so a question becomes a refusal, as in a headless mode | `cyber guard install --agent codex` (v0.6.1) |
-| Cursor | `preToolUse` in `~/.cursor/hooks.json`; contract read from the shipped JavaScript of `cursor-agent` 2026.11.19 ([below](#cursors-pretooluse-contract)); no end-to-end run | no from `preToolUse` (it ignores `ask`); `beforeShellExecution`'s `ask` forces Cursor's approval prompt for shell commands | `cyber guard install --agent cursor` (v0.6.1) |
+| Cursor | `preToolUse` in `~/.cursor/hooks.json`; contract read from the shipped JavaScript of `cursor-agent` 2026.11.19 ([below](#cursors-pretooluse-contract)); no end-to-end run | no from `preToolUse` (it ignores `ask`), so an `ask` acts as `block`; `beforeShellExecution`'s `ask` would force Cursor's approval prompt for shell commands | `cyber guard install --agent cursor` (v0.6.1) |
 | dsh | `tools/pre-execute`, a waterfall whose listeners return `allow`, `deny` or `ask`, with the parsed arguments (read from dsh's source, `packages/core/tools/src/index.ts`) | yes (`ask`, which becomes a denial where approvals are not supported) | the dsh plugin's `guard: true` option, in the user-level plugin configuration |
 | OpenCode 2 | `ctx.tool.hook("execute.before")` sees the tool and input, and an error thrown refuses the call; `execute.after` may replace the result (OpenCode's source at v2.3.2: `packages/plugin/src/promise/tool.ts`, `packages/core/src/tool.ts`; checked end to end in v0.6.1) | not from the plugin: `ctx.permission.hook("evaluate")` could, and is not used | the OpenCode plugin's `guard: true` option, in the user-level configuration |
 
@@ -96,7 +96,7 @@ The plugins call `cyber guard check` as a child process, as they already call `c
 - `ask`: the person is asked, in the agent's own approval prompt, with the rule's reason.
 - `block`: the call is refused, and the reason tells the agent to stop and have the person run the command themselves if they want it.
 
-**When nobody can be asked.** An agent running headless (`claude -p`, `codex exec`, a dsh headless profile) or in a mode that skips approvals (Claude Code's `bypassPermissions`, read from the hook payload's permission mode) cannot show a question. There `ask` becomes `block`, and the reason says so. A person who runs agents that way and wants the call through adds an allow entry.
+**When nobody can be asked.** An agent running headless (`claude -p`, `codex exec`, a dsh headless profile) or in a mode that skips approvals (Claude Code's `bypassPermissions`, read from the hook payload's permission mode) cannot show a question. There `ask` becomes `block`, and the reason says so. A person who runs agents that way and wants the call through adds an allow entry. `claude -p` is not among the modes the hook can see: its payload says `permission_mode: "default"`, so the guard answers `ask` and Claude Code refuses the call itself ([guard-rules.md](guard-rules.md#what-the-agents-showed-on-11-december-2026)).
 
 **Precedence.** For one call, every matching rule from every layer is evaluated, and the strictest action wins: `block` over `ask` over `warn`. A rule never lowers another rule's action. Allow entries are not rules: they only stop the built-in kinds that consult them (`remote-script`'s host, `fresh-clone-exec`'s origin, `unknown-egress`'s host). A `match` rule is never silenced by an allow entry.
 
@@ -336,7 +336,7 @@ Part of the joint plan in [common.md](common.md#release-plan). Every step needs 
 
 1. **v0.5.0, Part A:** `remote-script`, `fresh-clone-exec`, `credential-read`, `guard-bypass` for every adapter, with the built-in allow list. Nothing installed, nothing blocked.
 2. **v0.6.0, Part B warn-only, machine-wide:** `guard check`, `guard test`, machine rules, the rules note and the accept path; the self-protection rules; `guard install` for every Claude Code account; then the dsh and OpenCode plugin options; Codex if its hook contract has been checked by then, otherwise in a later release.
-3. **Later:** `ask` and `block` take effect, once `guard test` counts on real history show which defaults are quiet enough.
+3. **Done in [guard-rules.md](guard-rules.md#rollout) step 6:** `ask` and `block` take effect, each rule measured on the person's own history first.
 4. **Later:** `unknown-egress` and `command-from-fetched`: they need the most tuning.
 
 ## Alternatives

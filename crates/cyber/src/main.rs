@@ -140,7 +140,7 @@ enum Command {
     /// Show or change one setting in config.toml or cyber.toml; prints the change, writes it with --yes
     #[command(subcommand)]
     Config(cmd::settings::Command),
-    /// The guard in each agent's pre-tool hook: check, test, install, allow, status (warn-only)
+    /// The guard in each agent's pre-tool hook: check, test, install, allow, status
     #[command(subcommand)]
     Guard(cmd::guard::Command),
     /// Accept, on this machine, a loosened security setting that waits (needs you at a terminal)

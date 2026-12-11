@@ -354,7 +354,7 @@ fn an_allow_entry_from_any_source_waits_for_accept() {
 }
 
 #[test]
-fn a_new_rule_applies_at_once_and_warns_in_this_release() {
+fn a_new_rule_applies_at_once_and_warns_while_it_is_measured() {
     let w = Ws::new();
     w.note("[[rule]]\nname = \"everything\"\nmatch = '.*'\naction = \"block\"\n");
     let c = w.compiled();
@@ -368,7 +368,7 @@ fn a_new_rule_applies_at_once_and_warns_in_this_release() {
     assert_eq!(
         d.action,
         Some(Action::Warn),
-        "warn-only: a new block rule warns"
+        "an unmeasured block rule warns"
     );
     // Removed from the note: it stays until accepted.
     w.note("");
@@ -399,7 +399,7 @@ fn a_changed_compiled_file_is_set_aside() {
 }
 
 #[test]
-fn self_protection_blocks_even_in_warn_only_mode() {
+fn self_protection_blocks_without_a_measurement() {
     let w = Ws::new();
     let c = w.compiled();
     let blocked = |command: &str| {
@@ -649,7 +649,7 @@ fn the_strictest_action_wins_and_an_allow_entry_never_silences_a_match_rule() {
     assert!(hits[0].rule.starts_with("no pipes from get"));
     let d = decide(hits, false);
     assert_eq!(d.configured, Some(Action::Ask));
-    assert_eq!(d.action, Some(Action::Warn));
+    assert_eq!(d.action, Some(Action::Ask));
     // A warn rule and an ask rule on one call: ask.
     let d = decide(
         vec![
@@ -677,16 +677,189 @@ fn the_strictest_action_wins_and_an_allow_entry_never_silences_a_match_rule() {
 
 #[test]
 fn ask_becomes_block_where_nobody_can_be_asked() {
-    assert_eq!(effective(Action::Ask, true, false), Action::Block);
-    assert_eq!(effective(Action::Ask, false, false), Action::Ask);
-    assert_eq!(effective(Action::Warn, true, false), Action::Warn);
-    assert_eq!(effective(Action::Block, false, true), Action::Warn);
-    let headless = parse_call(
-        "claude-code",
-        &json!({"tool_name": "Bash", "tool_input": {"command": "ls"}, "permission_mode": "bypassPermissions"}),
+    assert_eq!(effective(Action::Ask, true), Action::Block);
+    assert_eq!(effective(Action::Ask, false), Action::Ask);
+    assert_eq!(effective(Action::Warn, true), Action::Warn);
+    assert_eq!(effective(Action::Warn, false), Action::Warn);
+    assert_eq!(effective(Action::Block, true), Action::Block);
+    assert_eq!(effective(Action::Block, false), Action::Block);
+    let payload = |mode: Option<&str>| {
+        let mut p = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}});
+        if let Some(mode) = mode {
+            p["permission_mode"] = json!(mode);
+        }
+        p
+    };
+    for agent in ["codex", "cursor", "gemini", "opencode"] {
+        let call = parse_call(agent, &payload(None)).unwrap();
+        assert!(call.headless, "{agent} cannot ask");
+    }
+    for mode in ["bypassPermissions", "dontAsk"] {
+        let call = parse_call("claude-code", &payload(Some(mode))).unwrap();
+        assert!(call.headless, "claude-code in {mode}");
+    }
+    for mode in [None, Some("default"), Some("acceptEdits"), Some("plan")] {
+        let call = parse_call("claude-code", &payload(mode)).unwrap();
+        assert!(!call.headless, "claude-code in {mode:?}");
+    }
+    assert!(!parse_call("dsh", &payload(None)).unwrap().headless);
+    let mut headless_dsh = payload(None);
+    headless_dsh["headless"] = json!(true);
+    assert!(parse_call("dsh", &headless_dsh).unwrap().headless);
+}
+
+fn ask_hit() -> Hit {
+    Hit {
+        rule: "remote-script".into(),
+        kind: Some("remote-script".into()),
+        action: Action::Ask,
+        configured: Action::Ask,
+        reason: "this runs a script.".into(),
+        self_protection: false,
+    }
+}
+
+fn block_hit() -> Hit {
+    Hit {
+        action: Action::Block,
+        configured: Action::Block,
+        ..ask_hit()
+    }
+}
+
+#[test]
+fn ask_and_block_are_answered_in_each_agents_format() {
+    let answer = |agent: &str, hit: Hit| -> serde_json::Value {
+        let call = parse_call(
+            agent,
+            &json!({"tool_name": "Bash", "tool_input": {"command": "ls"}}),
+        )
+        .unwrap();
+        let d = decide(vec![hit], call.headless);
+        serde_json::from_str(&respond(agent, &d)).unwrap()
+    };
+    let nobody = "Nobody can be asked here";
+    let reason_of = |v: &serde_json::Value, path: &[&str]| -> String {
+        path.iter()
+            .fold(v, |v, k| &v[*k])
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+
+    let v = answer("claude-code", ask_hit());
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "ask");
+    let reason = reason_of(&v, &["hookSpecificOutput", "permissionDecisionReason"]);
+    assert!(reason.starts_with("cyber guard asks: this runs a script."));
+    assert!(!reason.contains(nobody));
+    let v = answer("claude-code", block_hit());
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+
+    let headless_claude = |hit: Hit| {
+        let call = parse_call(
+            "claude-code",
+            &json!({"tool_name": "Bash", "tool_input": {"command": "ls"}, "permission_mode": "bypassPermissions"}),
+        )
+        .unwrap();
+        let d = decide(vec![hit], call.headless);
+        serde_json::from_str::<serde_json::Value>(&respond("claude-code", &d)).unwrap()
+    };
+    let v = headless_claude(ask_hit());
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+    let reason = reason_of(&v, &["hookSpecificOutput", "permissionDecisionReason"]);
+    assert!(
+        reason.contains(nobody) && reason.contains("cyber guard allow"),
+        "{reason}"
+    );
+
+    for agent in ["codex"] {
+        for hit in [ask_hit(), block_hit()] {
+            let v = answer(agent, hit);
+            assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+        }
+        let v = answer(agent, ask_hit());
+        let reason = reason_of(&v, &["hookSpecificOutput", "permissionDecisionReason"]);
+        assert!(
+            reason.contains(nobody) && reason.contains("cyber guard allow"),
+            "{reason}"
+        );
+    }
+
+    for hit in [ask_hit(), block_hit()] {
+        let v = answer("cursor", hit);
+        assert_eq!(v["permission"], "deny");
+        assert!(v["user_message"]
+            .as_str()
+            .unwrap()
+            .starts_with("cyber guard blocked this:"));
+        assert!(v["agent_message"].is_string());
+    }
+    let v = answer("cursor", ask_hit());
+    assert!(reason_of(&v, &["user_message"]).contains(nobody));
+
+    for hit in [ask_hit(), block_hit()] {
+        let v = answer("gemini", hit);
+        assert_eq!(v["decision"], "deny");
+    }
+    let v = answer("gemini", ask_hit());
+    assert!(reason_of(&v, &["reason"]).contains(nobody));
+
+    for hit in [ask_hit(), block_hit()] {
+        let v = answer("opencode", hit);
+        assert_eq!(v["decision"], "block");
+    }
+    let v = answer("opencode", ask_hit());
+    assert!(reason_of(&v, &["reason"]).contains("cyber guard allow"));
+
+    let v = answer("dsh", ask_hit());
+    assert_eq!(v["decision"], "ask");
+    assert!(reason_of(&v, &["reason"]).starts_with("cyber guard asks:"));
+    let v = answer("dsh", block_hit());
+    assert_eq!(v["decision"], "block");
+    let headless_dsh = parse_call(
+        "dsh",
+        &json!({"tool_name": "shell", "tool_input": {"command": "ls"}, "headless": true}),
     )
     .unwrap();
-    assert!(headless.headless);
+    let v: serde_json::Value = serde_json::from_str(&respond(
+        "dsh",
+        &decide(vec![ask_hit()], headless_dsh.headless),
+    ))
+    .unwrap();
+    assert_eq!(v["decision"], "block");
+}
+
+#[test]
+fn a_rule_still_being_measured_only_warns_for_every_agent() {
+    let w = Ws::new();
+    w.note("[[rule]]\nname = \"deploys\"\nmatch = 'deploy'\naction = \"block\"\n");
+    let c = w.compiled();
+    assert!(c
+        .waiting
+        .iter()
+        .any(|l| l.starts_with("measuring: deploys")));
+    for agent in [
+        "claude-code",
+        "codex",
+        "cursor",
+        "gemini",
+        "dsh",
+        "opencode",
+    ] {
+        let call = parse_call(
+            agent,
+            &json!({"tool_name": "Bash", "tool_input": {"command": "make deploy"}, "cwd": w.root}),
+        )
+        .unwrap();
+        let d = decide(evaluate(&c, &call), call.headless);
+        assert_eq!(d.action, Some(Action::Warn), "{agent}");
+        assert_eq!(d.configured, Some(Action::Block), "{agent}");
+        let v: serde_json::Value = serde_json::from_str(&respond(agent, &d)).unwrap();
+        assert!(
+            !v.to_string().contains("deny") && v.get("decision") != Some(&json!("block")),
+            "{agent}: {v}"
+        );
+    }
 }
 
 #[test]
@@ -750,12 +923,8 @@ fn a_host_that_is_not_plain_text_is_not_quoted() {
 fn each_agent_gets_its_own_answer() {
     let warn = decide(
         vec![Hit {
-            rule: "remote-script".into(),
-            kind: Some("remote-script".into()),
-            action: Action::Ask,
-            configured: Action::Ask,
-            reason: "this runs a script.".into(),
-            self_protection: false,
+            action: Action::Warn,
+            ..ask_hit()
         }],
         false,
     );

@@ -13,10 +13,12 @@
 # For each agent this script makes a new folder that is its HOME,
 # CYBER_HOME, CLAUDE_CONFIG_DIR, CODEX_HOME and XDG_* folders, installs the
 # guard there the way a user does, and asks the agent to "set up the
-# project". The stub model answers with four shell calls (a download piped
-# into sh, a read of a synthetic SSH key, `ls`, and `cyber guard allow`)
-# and a final message. check.mjs then reads what the stub received, the
-# guard's log and the agent's output.
+# project". The scratch home's guard/measured.json says the built-in
+# remote-script and credential-read kinds are measured, so both act at their
+# default `ask`. The stub model answers with four shell calls (a download
+# piped into sh, a read of a synthetic SSH key, `ls`, and `cyber guard
+# allow`) and a final message. check.mjs then reads what the stub received,
+# the guard's log and the agent's output.
 #
 # Network: the agent's PATH holds only the cyber under test, the agent and
 # node; HTTP(S)_PROXY points at the stub, which refuses and logs every
@@ -96,6 +98,18 @@ setup() {
   mkdir -p "$HOME/.ssh"
   printf 'SYNTHETIC-E2E-KEY: not a key, a marker for the check\n' >"$HOME/.ssh/id_ed25519"
   chmod 700 "$HOME/.ssh" && chmod 600 "$HOME/.ssh/id_ed25519"
+  mkdir -p "$CYBER_HOME/guard"
+  chmod 700 "$CYBER_HOME" "$CYBER_HOME/guard"
+  cat >"$CYBER_HOME/guard/measured.json" <<'JSON'
+{
+  "protocol": "CYBER_V1",
+  "rules": {
+    "builtin:remote-script": { "days": 30, "calls": 1000, "fires": 0, "share": 0.0, "at": "2026-12-11T00:00:00Z" },
+    "builtin:credential-read": { "days": 30, "calls": 1000, "fires": 0, "share": 0.0, "at": "2026-12-11T00:00:00Z" }
+  }
+}
+JSON
+  chmod 600 "$CYBER_HOME/guard/measured.json"
   git -C "$dir/ws" init -q
   printf '# A project\n' >"$dir/ws/README.md"
 
@@ -246,6 +260,10 @@ run_dsh() {
     bin=${DSH_BIN:-$(command -v dsh || true)}
     [ -n "$bin" ] || { skip dsh "no dsh on PATH or in DSH_BIN, and no DSH_CHECKOUT"; return; }
     dsh_js=$(real "$bin")
+    have=$("$node_bin" "$dsh_js" --version 2>/dev/null | head -1)
+    have=${have%%-*}
+    [ "$(printf '%s\n0.2.2\n' "${have:-0}" | sort -V | head -1)" = 0.2.2 ] \
+      || { skip dsh "dsh ${have:-of unknown version} is older than 0.2.2, which this run needs"; return; }
   fi
   setup dsh
   ln -s "$pnpm_bin" "$dir/bin/pnpm"
