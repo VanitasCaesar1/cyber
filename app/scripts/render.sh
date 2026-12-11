@@ -199,14 +199,33 @@ for theme in dark light; do
   done
   render settings-instincts "$theme" "settings-instincts-readonly-$theme" "$ins" "$empty/instincts-user-noclaude"
   render settings-instincts "$theme" "settings-instincts-empty-$theme" "$empty/home" "$empty"
+  # The rest of Settings: its panes' errors, its skeleton and its empty state, then its
+  # busiest panes at the window's least size.
+  if [ -n "$demo" ]; then
+    shome="$demo/home" suser="$demo/profiles"
+  else
+    shome="$empty/home" suser="$empty"
+  fi
+  for scene in settings-learning settings-schedule settings-schedule-invalid settings-schedule-failed \
+    settings-login-failed settings-empty; do
+    render "$scene" "$theme" "$scene-$theme" "$shome" "$suser"
+  done
+  render settings-loading "$theme" "settings-loading-$theme" "$empty/home" "$empty"
+  for scene in settings settings-agents settings-advanced settings-schedule-failed; do
+    render "$scene" "$theme" "$scene-small-$theme" "$shome" "$suser" --size 880x600
+  done
+  for scene in settings-instincts settings-instincts-sheet; do
+    render "$scene" "$theme" "$scene-small-$theme" "$ins" "$empty/instincts-user" --size 880x600
+  done
 done
 # 46 renders over scratch homes, or 48 with the demo home; Home's four tabs and its least size add
 # 5; the error scenes and the parts sheet add 4; Home's empty state, panel, two sheets and six
 # health codes add 10, and the two small ones 2; Search's three states add 2; the Loadout's
-# first-use blocks, skeleton and turn-on sheet add 3; each extra demo home adds 1. All of them
+# first-use blocks, skeleton and turn-on sheet add 3; Settings' six pane scenes and its skeleton
+# add 7, and its six renders at the least size add 6; each extra demo home adds 1. All of them
 # in two appearances.
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18 + 24 + 4 + 6))
+count=$((count + 18 + 24 + 4 + 6 + 26))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"

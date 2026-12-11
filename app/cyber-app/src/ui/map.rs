@@ -24,7 +24,7 @@ pub const STRIP: f32 = 156.0;
 pub const GUTTER: f32 = 64.0;
 pub const ZOOM_BUTTON: f32 = 28.0;
 const GAP_LEFT: f32 = 20.0;
-const GAP_STRIP: f32 = space::GAP;
+const GAP_STRIP: f32 = 14.0;
 pub const FULL_FROM: [f32; 2] = [1040.0, 700.0];
 pub const FIT_PAD: f32 = 24.0;
 pub const LABEL_REACH: f32 = 120.0;
@@ -191,29 +191,29 @@ pub fn taken(section: [f32; 2], collapsed: bool) -> Vec<[f32; 4]> {
         COVERAGE_FULL_H
     };
     let zoom_h = 3.0 * ZOOM_BUTTON + 2.0 * space::S;
-    let zoom_bottom = h - space::MARGIN - STRIP - GAP_STRIP;
-    let key_top = space::MARGIN + coverage_h;
+    let zoom_bottom = h - space::PAGE - STRIP - GAP_STRIP;
+    let key_top = space::PAGE + coverage_h;
     vec![
-        [0.0, 0.0, space::MARGIN + left_width(section), h],
+        [0.0, 0.0, space::PAGE + left_width(section), h],
         [
-            w - space::MARGIN - COVERAGE_W,
+            w - space::PAGE - COVERAGE_W,
             0.0,
             w,
-            space::MARGIN + coverage_h,
+            space::PAGE + coverage_h,
         ],
         [
-            w - space::MARGIN - KEY_LINE_W,
+            w - space::PAGE - KEY_LINE_W,
             key_top,
             w,
             key_top + KEY_LINE_H,
         ],
         [
-            w - space::MARGIN - ZOOM_BUTTON,
+            w - space::PAGE - ZOOM_BUTTON,
             zoom_bottom - zoom_h,
             w,
             zoom_bottom,
         ],
-        [0.0, h - space::MARGIN - STRIP, w, h],
+        [0.0, h - space::PAGE - STRIP, w, h],
     ]
 }
 
@@ -420,12 +420,12 @@ pub fn left_width(section: [f32; 2]) -> f32 {
 }
 
 pub fn clear_area(section: [f32; 2]) -> Rect {
-    let x = space::MARGIN + left_width(section) + GAP_LEFT;
+    let x = space::PAGE + left_width(section) + GAP_LEFT;
     Rect {
         x,
         y: 0.0,
         w: (section[0] - x - GUTTER).max(0.0),
-        h: (section[1] - space::MARGIN - STRIP - GAP_STRIP).max(0.0),
+        h: (section[1] - space::PAGE - STRIP - GAP_STRIP).max(0.0),
     }
 }
 

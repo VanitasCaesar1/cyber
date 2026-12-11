@@ -2,6 +2,8 @@ use rune::Color;
 use rune::color::hex;
 use rune_kit::{Kit, PaletteFocus, PaletteSeed, Radius};
 
+use crate::ui::state::Marks;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Tokens {
     pub dark: bool,
@@ -20,9 +22,7 @@ pub struct Tokens {
     pub block: [Color; 3],
     pub bright: Color,
     pub bright_ink: Color,
-    pub ok: Color,
-    pub warn: Color,
-    pub bad: Color,
+    pub marks: crate::ui::state::Marks,
     pub shadow: (f32, f32, Color),
 }
 
@@ -55,9 +55,7 @@ impl Tokens {
             block: [c("#333333"), c("#222222"), c("#151515")],
             bright: c("#F4F4F4"),
             bright_ink: c("#080808"),
-            ok: c("#5FB346"),
-            warn: c("#D9A845"),
-            bad: c("#E0524F"),
+            marks: Marks::new(c("#5FB346"), c("#D9A845"), c("#E0524F")),
             shadow: (18.0, 40.0, Color::BLACK.alpha(0.70)),
         }
     }
@@ -80,9 +78,7 @@ impl Tokens {
             block: [c("#FFFFFF"), c("#D4D4D4"), c("#C4C4C4")],
             bright: c("#0B0B0B"),
             bright_ink: c("#F4F4F4"),
-            ok: c("#2E7D1F"),
-            warn: c("#8A6100"),
-            bad: c("#C42B2A"),
+            marks: Marks::new(c("#2E7D1F"), c("#8A6100"), c("#C42B2A")),
             shadow: (12.0, 28.0, Color::BLACK.alpha(0.12)),
         }
     }
@@ -118,6 +114,30 @@ impl Tokens {
 
 pub mod space {
     pub const HAIRLINE: f32 = 1.0;
+    pub const TIGHT: f32 = 2.0;
+    pub const SNUG: f32 = 6.0;
+    pub const COZY: f32 = 10.0;
+    pub const KNOB_PX: f32 = 3.0;
+    pub const TAB_PX: f32 = 14.0;
+    pub const FOOTER_PAD: f32 = 14.0;
+    pub const TITLE_ROW: f32 = 36.0;
+    pub const SHEET_TITLE_ROW: f32 = 40.0;
+    pub const SWITCH_ROW: f32 = 28.0;
+    pub const PILL_H: f32 = 20.0;
+    pub const COUNT_H: f32 = 16.0;
+    pub const COUNT_SMALL_H: f32 = 14.0;
+    pub const BAR_H: f32 = 6.0;
+    pub const PARTS_CELL: (f32, f32) = (250.0, 280.0);
+    pub const PARTS_COLUMN: f32 = 500.0;
+    pub const SETTINGS_LIST: f32 = 252.0;
+    pub const TIME_FIELD: f32 = 96.0;
+    pub const MODEL_FIELD: f32 = 320.0;
+    pub const SWITCH_COLUMN: f32 = 152.0;
+    pub const SKILL_SWITCH: f32 = 80.0;
+    pub const CHEVRON: f32 = 14.0;
+    pub const SKELETON_TITLE: f32 = 120.0;
+    pub const SKELETON_LABEL: f32 = 180.0;
+    pub const SKELETON_VALUE: f32 = 96.0;
     pub const XS: f32 = 4.0;
     pub const S: f32 = 8.0;
     pub const M: f32 = 12.0;
@@ -135,8 +155,6 @@ pub mod space {
     pub const CONTROL_COMPACT_PX: f32 = 8.0;
     pub const ICON_BUTTON: f32 = 32.0;
 
-    pub const MARGIN: f32 = 20.0;
-    pub const GAP: f32 = 14.0;
     pub const CORNER: f32 = 0.0;
     pub const BRACKET_LEN: f32 = 10.0;
     pub const BRACKET_WEIGHT: f32 = 1.5;
@@ -159,6 +177,7 @@ pub mod motion {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::state::mark_colors;
 
     fn both() -> [Tokens; 2] {
         [Tokens::dark(), Tokens::light()]
@@ -218,9 +237,9 @@ mod tests {
                 ("skeleton", t.skeleton),
                 ("block left", t.block[1]),
                 ("block right", t.block[2]),
-                ("ok", t.ok),
-                ("warn", t.warn),
-                ("bad", t.bad),
+                mark_colors(&t)[0],
+                mark_colors(&t)[1],
+                mark_colors(&t)[2],
             ] {
                 assert_ne!(col, Color::WHITE, "{what} is white in {}", name(&t));
             }
@@ -287,7 +306,7 @@ mod tests {
                 name(&t)
             );
             for (i, face) in t.block.into_iter().enumerate() {
-                let r = contrast(t.bad, face);
+                let r = contrast(mark_colors(&t)[2].1, face);
                 assert!(
                     r >= 3.2,
                     "bad on face {i} in {} is {r:.2}:1, under 3.2:1",
@@ -303,7 +322,7 @@ mod tests {
     fn state_dots_and_rings_are_at_least_3_to_1_on_every_surface() {
         for t in both() {
             for (surface, bg) in surfaces(&t) {
-                for (state, fg) in [("ok", t.ok), ("warn", t.warn), ("bad", t.bad)] {
+                for (state, fg) in mark_colors(&t) {
                     let r = contrast(fg, bg);
                     assert!(
                         r >= 3.0,
@@ -315,9 +334,9 @@ mod tests {
         }
         let l = Tokens::light();
         assert!(
-            contrast(l.ok, l.raised) >= 3.55,
+            contrast(mark_colors(&l)[0].1, l.raised) >= 3.55,
             "{}",
-            contrast(l.ok, l.raised)
+            contrast(mark_colors(&l)[0].1, l.raised)
         );
     }
 

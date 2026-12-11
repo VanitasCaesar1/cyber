@@ -1,748 +1,452 @@
-use rune::{El, Tx, col, el, row, text};
+use crate::ui::error::Tone;
+use std::path::Path;
+
+use rune::{El, col, row, text, text_input};
 
 use crate::State;
-use crate::data::Fix;
-use crate::home::copier;
-use crate::instincts::{
-    ADD_DEFAULT_COMMAND, BaseRow, Control, DefaultRow, HOLDOUT_WARNING, HoldoutRow, LAUNCHER_LINE,
-    SkillRow, holdout_command,
-};
-use crate::loadout::{CAP_BYTES, ChipRow, Health, State as ChipState, grouped, health};
+use crate::instincts::{Control, SkillRow, holdout_command};
+use crate::loadout::{ChipRow, LoadoutData, default_words};
+use crate::loadout_view::{mark_of, words_of};
 use crate::settings::SettingsData;
-use crate::settings_view::{copied, empty};
+use crate::settings_view::input_box;
 use crate::shell::Section;
-use crate::tokens::Tokens;
-use crate::ui::{console, rows, skill_switch, ty};
+use crate::tokens::{Tokens, space};
+use crate::ui::button::{Button, Size, Tier};
+use crate::ui::console::Label;
+use crate::ui::error::{AppError, ErrorCode, field_error};
+use crate::ui::rows::{
+    Cell, SettingsRow, TableRow, button_width, group, needs_filter, table, trailing_width,
+};
+use crate::ui::state::{self, BlockSize, EmptyKind, Preview, notice};
+use crate::ui::toast::Toast;
+use crate::ui::{skill_switch, ty};
 
-pub const CHIPS_DOC_URL: &str =
-    "https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/chips.md";
-pub const DEFAULTS_DOC_URL: &str =
-    "https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/chips.md#the-default-chip";
+pub const SKILLS_NOTE: &str =
+    "Only Claude Code's personal skills have a switch. Codex's and a plugin's are read-only here.";
 
-pub const SKILLS_MENU: &str = "/skills";
+fn page() -> El {
+    col().key("instincts").w_full().gap(space::XL)
+}
 
 pub fn pane(t: &Tokens, s: &State, d: &SettingsData) -> El {
-    let Some(loadout) = s.home_data().and_then(|h| h.loadout()) else {
-        return col();
-    };
-    col()
-        .key("instincts")
-        .w_full()
-        .gap(26.0)
-        .child(instincts(t, s, d, loadout))
-        .child(chips(t, s, d, loadout))
+    let loadout = s.home_data().map(|h| &h.loadout);
+    page()
+        .child(instructions(t, d))
+        .child(chips(t, d, loadout))
         .child(skills(t, s, d))
 }
 
-fn part_head(t: &Tokens, name: &str, count: Option<usize>, after: Option<String>) -> El {
-    let mut r = row()
-        .gap(10.0)
-        .center_y()
-        .role("heading")
-        .level(3)
-        .label(match count {
-            Some(n) => format!("{name}, {n}"),
-            None => name.to_owned(),
+fn heading(t: &Tokens, key: &str, title: &str) -> El {
+    group(t, key, title, Vec::new(), None)
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+fn open_failure(s: &mut State, what: &str, detail: String) {
+    let error = AppError::new(
+        ErrorCode::CommandFailed {
+            args: what.to_owned(),
+            code: None,
+        },
+        detail,
+    );
+    s.toast(Toast::failure(error, None));
+}
+
+fn open_base(s: &mut State, target: &Path) {
+    match crate::instincts::openable(target) {
+        Some(path) => {
+            if let Err(e) = rune::open_path(&path) {
+                open_failure(s, "open file", e.to_string());
+            }
+        }
+        None => open_failure(
+            s,
+            "open file",
+            format!("{} is not a Markdown file.", target.display()),
+        ),
+    }
+}
+
+fn instructions(t: &Tokens, d: &SettingsData) -> El {
+    let key = "instincts/base";
+    let title = "Instructions every session gets";
+    if d.instincts.bases.is_empty() {
+        return col()
+            .key("instincts/instructions")
+            .w_full()
+            .child(heading(t, key, title))
+            .child(state::block(
+                t,
+                "instincts/base/empty",
+                EmptyKind::Waiting,
+                None,
+                "Instruction files appear here",
+                Some("An agent's own file, like CLAUDE.md, shows here."),
+                None,
+                BlockSize::Compact,
+            ));
+    }
+    let rows = d
+        .instincts
+        .bases
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            let size = b.size.map_or_else(|| Cell::number("None"), Cell::size);
+            let mut r = TableRow::new(
+                format!("instincts/base/{i}"),
+                vec![
+                    Cell::path(b.shown.clone()),
+                    Cell::name(b.name.clone()),
+                    size,
+                ],
+            );
+            if let Some(target) = b.open.clone() {
+                r = r.on_press(move |s: &mut State| open_base(s, &target));
+            }
+            r
         })
-        .child(text(name.to_uppercase()).font(ty::TITLE).color(t.muted));
-    if let Some(n) = count {
-        r = r.child(text(n.to_string()).font(ty::NUMBER).color(t.faint));
-    }
-    if let Some(a) = after {
-        r = r.child(text(a).font(ty::BODY).color(t.faint).truncate());
-    }
-    r
+        .collect();
+    col()
+        .key("instincts/instructions")
+        .w_full()
+        .child(heading(t, key, title))
+        .child(table(
+            t,
+            "instincts/base/table",
+            &["File", "Agent", "Size"],
+            &[0.0, 190.0, 90.0],
+            &[2],
+            rows,
+        ))
 }
 
-fn copy_command(t: &Tokens, s: &State, key: &str, idle: &str, command: &str) -> El {
-    let label = if copied(s, key) { "Copied" } else { idle };
-    console::button(t, key, label)
-        .label(format!("{label}: {command}"))
-        .help(command.to_owned())
-        .on_press(copier(key, command.to_owned()))
+fn open_loadout(t: &Tokens, key: &str) -> El {
+    Button::new(t, key, "Open Loadout", Tier::Secondary)
+        .build()
+        .on_press(|s: &mut State| s.section = Section::Loadout)
 }
 
-fn link_button(t: &Tokens, key: &str, label: &str, url: &'static str) -> El {
-    console::button(t, key, label).on_press(move |s: &mut State, tx: &mut Tx| {
-        s.problem = tx
-            .open_url(url)
-            .err()
-            .map(|e| format!("Can't open the link: {e}"));
+fn chips(t: &Tokens, d: &SettingsData, loadout: Option<&Result<LoadoutData, AppError>>) -> El {
+    let title = "Chips";
+    let out = col().key("instincts/chips").w_full().gap(space::XL);
+    let data = match loadout {
+        Some(Ok(l)) => l,
+        Some(Err(e)) => {
+            let p = crate::ui::error::presentation(e);
+            return out.child(heading(t, "instincts/chips/title", title)).child(
+                state::error_block(t, "instincts/chips/error", &p, None, BlockSize::Compact),
+            );
+        }
+        None => return out,
+    };
+    if !data.on || data.chips.is_empty() {
+        let (headline, sentence) = if data.on {
+            (
+                "Your chips appear here",
+                "A chip holds the instructions for one kind of work.",
+            )
+        } else {
+            (
+                "Chips are off",
+                "Turn them on in the Loadout to give sessions a chip.",
+            )
+        };
+        return out
+            .child(heading(t, "instincts/chips/title", title))
+            .child(state::block(
+                t,
+                "instincts/chips/empty",
+                EmptyKind::FirstUse,
+                Some(Preview::Chips),
+                headline,
+                Some(sentence),
+                Some(open_loadout(t, "instincts/chips/open")),
+                BlockSize::Compact,
+            ));
+    }
+    let rows = data.chips.iter().map(chip_row).collect();
+    let mut out = col().key("instincts/chips").w_full().gap(space::XL).child(
+        col()
+            .w_full()
+            .child(heading(
+                t,
+                "instincts/chips/title",
+                &plural(data.chips.len(), "chip", "chips"),
+            ))
+            .child(table(
+                t,
+                "instincts/chips/table",
+                &["Chip", "Size", "About"],
+                &[190.0, 90.0, 0.0],
+                &[1],
+                rows,
+            )),
+    );
+    out = out.child(holdout(t, d));
+    let broken = broken_defaults(d);
+    if !broken.is_empty() {
+        out = out.child(group(
+            t,
+            "instincts/defaults",
+            "Defaults to fix",
+            broken,
+            None,
+        ));
+    }
+    out
+}
+
+fn chip_row(c: &ChipRow) -> TableRow {
+    let name = c.name.clone();
+    TableRow::new(
+        format!("instincts/chip/{}", c.name),
+        vec![
+            Cell::chip(c.name.clone(), c.letter, mark_of(&c.state)),
+            Cell::size(c.bytes),
+            Cell::plain(about(c)),
+        ],
+    )
+    .on_press(move |s: &mut State| {
+        s.section = Section::Loadout;
+        s.select_chip(&name);
     })
 }
 
-fn dot(color: rune::Color) -> El {
-    el().size(7.0, 7.0).radius(3.5).fill(color)
-}
-
-fn problem_line(t: &Tokens, key: &str, problem: &str) -> El {
-    text(problem.to_owned())
-        .key(key.to_owned())
-        .role("alert")
-        .font(ty::BODY)
-        .color(t.bad)
-        .wrap()
-        .w_full()
-}
-
-fn table(t: &Tokens, key: &str, rows: Vec<El>) -> El {
-    let mut card = console::inset(t)
-        .key(key.to_owned())
-        .role("list")
-        .w_full()
-        .padding(6.0)
-        .gap(0.0);
-    let last = rows.len().saturating_sub(1);
-    for (i, r) in rows.into_iter().enumerate() {
-        card = card.child(r);
-        if i != last {
-            card = card.child(el().w_full().h(1.0).fill(t.edge));
-        }
+fn about(c: &ChipRow) -> String {
+    match default_words(&c.defaults) {
+        Some(words) if c.state.line().is_none() => words,
+        _ => words_of(c, &c.state),
     }
-    card
 }
 
-fn table_row(t: &Tokens, key: String, label: String) -> El {
-    row()
-        .key(key)
-        .role("group")
-        .label(label)
-        .w_full()
-        .px(10.0)
-        .py(8.0)
-        .center_y()
-        .gap(12.0)
-        .hover_fill(t.raised.alpha(0.35))
-}
-
-fn instincts(t: &Tokens, s: &State, d: &SettingsData, loadout: &crate::loadout::LoadoutData) -> El {
-    let user_home = s.dirs.user_home.as_deref();
-    let folder = cyber_core::hooks::shorten(&loadout.folder, user_home);
-    let mut out = col()
-        .key("instincts/part")
-        .w_full()
-        .gap(10.0)
-        .child(part_head(
-            t,
-            "Instincts",
-            None,
-            Some(if loadout.on {
-                format!("Chips on \u{b7} {folder}")
-            } else {
-                "Chips off".to_owned()
-            }),
-        ));
-    if !loadout.on {
-        out = out.child(chips_off(t, s, &folder, loadout.create.as_ref()));
-    }
-    if d.instincts.bases.is_empty() {
-        out = out.child(
-            text("No agent with a base file found.")
-                .key("instincts/base/none")
-                .font(ty::BODY)
-                .color(t.muted),
-        );
-    }
-    for (i, b) in d.instincts.bases.iter().enumerate() {
-        out = out.child(base_line(t, i, b));
-    }
-    if let Some(p) = &s.problem {
-        out = out.child(problem_line(t, "instincts/problem", p));
-    }
-    out.child(holdout_line(t, s, &d.instincts.holdout))
-}
-
-fn chips_off(t: &Tokens, s: &State, folder: &str, create: Option<&Fix>) -> El {
-    let mut actions = row().gap(8.0).center_y();
-    if let Some(fix) = create {
-        actions = actions.child(
-            crate::ui::button::screen_primary(
-                t,
-                "instincts/chips-off/copy",
-                if copied(s, "instincts/chips-off/copy") {
-                    "Copied"
-                } else {
-                    "Copy command"
-                },
-            )
-            .build()
-            .label(format!("Copy command: {}", fix.label))
-            .help(fix.command.clone())
-            .on_press(copier("instincts/chips-off/copy", fix.command.clone())),
-        );
-    }
-    actions = actions.child(link_button(
-        t,
-        "instincts/chips-off/read",
-        "Read how chips work",
-        CHIPS_DOC_URL,
-    ));
-    console::inset(t)
-        .key("instincts/chips-off")
-        .role("group")
-        .label(format!("Chips are off. Create {folder} to turn chips on."))
-        .w_full()
-        .gap(8.0)
-        .child(
-            text("Create this folder to turn chips on")
-                .font(ty::LEAD)
-                .color(t.text),
-        )
-        .child(text(folder.to_owned()).font(ty::MONO).color(t.muted))
-        .child(actions)
-}
-
-fn base_line(t: &Tokens, index: usize, b: &BaseRow) -> El {
-    let size = match b.size {
-        Some(n) => format!("{} B", grouped(n)),
-        None => "none".to_owned(),
-    };
-    let key = format!("instincts/base/{index}");
-    let mut line = row()
-        .key(key.clone())
-        .role("group")
-        .label(format!("Base, {}: {}, {size}", b.name, b.shown))
-        .w_full()
-        .center_y()
-        .gap(12.0)
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(
-                    row()
-                        .gap(8.0)
-                        .center_y()
-                        .child(text("BASE").font(ty::TITLE).color(t.faint))
-                        .child(text(b.name.clone()).font(ty::LEAD).color(t.text).truncate()),
-                )
-                .child(
-                    text(b.shown.clone())
-                        .font(ty::MONO)
-                        .color(t.muted)
-                        .truncate()
-                        .help(b.path.display().to_string()),
-                ),
-        )
-        .child(text(size).font(ty::NUMBER).color(t.muted));
-    if let Some(target) = b.open.clone() {
-        line = line.child(
-            console::button(t, &format!("{key}/open"), "Open")
-                .label(format!("Open {} for {}", file_name(&target), b.name))
-                .on_press(move |s: &mut State, tx: &mut Tx| {
-                    s.problem = match crate::instincts::openable(&target) {
-                        Some(path) => tx
-                            .open_path(&path)
-                            .err()
-                            .map(|e| format!("Can't open the base: {e}")),
-                        None => Some("Not opened: the base is not a Markdown file.".to_owned()),
-                    };
-                }),
-        );
-    }
-    line
-}
-
-fn file_name(p: &std::path::Path) -> String {
-    p.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
-fn holdout_line(t: &Tokens, s: &State, h: &HoldoutRow) -> El {
-    let word = if h.on { "Holdout on" } else { "Holdout off" };
+fn holdout(t: &Tokens, d: &SettingsData) -> El {
+    let h = &d.instincts.holdout;
     let under = if h.on {
         "1 default pick in 2 goes without its chip, so the Scorecard can compare."
     } else {
         "Every session with a default chip gets it."
     };
-    let hover = match (&h.since, h.on) {
-        (Some(day), true) => format!("The first arm was logged on {day}."),
-        (None, true) => "No arm has been logged yet.".to_owned(),
-        _ => "The Scorecard's holdout is off.".to_owned(),
-    };
-    let command = holdout_command(h.on);
-    let idle = if h.on {
-        "Copy off command"
-    } else {
-        "Copy on command"
-    };
-    row()
-        .key("instincts/holdout")
-        .role("group")
-        .label(format!("{word}: {under}"))
-        .w_full()
-        .center_y()
-        .gap(12.0)
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(
-                    row()
-                        .key("instincts/holdout/state")
-                        .gap(8.0)
-                        .center_y()
-                        .help(hover)
-                        .child(dot(if h.on { t.bright } else { t.faint }))
-                        .child(text(word).font(ty::LEAD).color(t.text)),
-                )
-                .child(text(under).font(ty::BODY).color(t.muted).wrap().w_full()),
-        )
-        .child(copy_command(t, s, "instincts/holdout/copy", idle, &command))
+    let row = SettingsRow::new("instincts/holdout", "Compare with and without chips")
+        .secondary(under)
+        .value(if h.on { "On" } else { "Off" })
+        .tip(holdout_command(h.on));
+    group(t, "instincts/holdout/group", "Scorecard", vec![row], None)
 }
 
-fn chips(t: &Tokens, s: &State, d: &SettingsData, loadout: &crate::loadout::LoadoutData) -> El {
-    if !loadout.on {
-        return col().key("instincts/chips/off");
-    }
-    let mut out = col()
-        .key("instincts/chips")
-        .w_full()
-        .gap(10.0)
-        .child(part_head(t, "Chips", Some(loadout.chips.len()), None));
-    if loadout.chips.is_empty() {
-        out = out.child(
-            empty(
-                t,
-                s,
-                "instincts/chips/empty",
-                "Write your first chip",
-                "A chip holds the instructions for one kind of work; each session gets one.",
-                None,
+fn broken_defaults(d: &SettingsData) -> Vec<SettingsRow> {
+    d.instincts
+        .defaults
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| {
+            let problem = r.problem.clone()?;
+            Some(
+                SettingsRow::new(format!("instincts/default/{i}"), r.scope.clone())
+                    .secondary(without_command(&problem))
+                    .tip(problem),
             )
-            .child(
-                crate::ui::button::screen_primary(
-                    t,
-                    "instincts/chips/empty/open",
-                    "Open in Loadout",
-                )
-                .build()
-                .on_press(|s: &mut State| s.section = Section::Loadout),
-            ),
-        );
-    }
-    if !loadout.chips.is_empty() {
-        out = out.child(table(
-            t,
-            "instincts/chips/list",
-            loadout.chips.iter().map(|c| chip_line(t, c)).collect(),
-        ));
-    }
-    out.child(defaults(t, s, d))
+        })
+        .collect()
 }
 
-fn chip_line(t: &Tokens, c: &ChipRow) -> El {
-    let fraction = format!("{} / {} B", grouped(c.bytes), grouped(CAP_BYTES));
-    let dot_color = match (&c.state, health(c.bytes, CAP_BYTES)) {
-        (ChipState::Fits, Health::Near) => t.warn,
-        (ChipState::Fits, _) => t.ok,
-        _ => t.bad,
-    };
-    let name = c.name.clone();
-    let words = c.state.words();
-    table_row(
+pub fn without_command(sentence: &str) -> String {
+    match sentence.rfind(" (cyber ") {
+        Some(at) if sentence.trim_end_matches('.').ends_with(')') => {
+            format!("{}.", sentence[..at].trim_end_matches('.'))
+        }
+        _ => sentence.to_owned(),
+    }
+}
+
+fn filter_field(t: &Tokens, s: &State) -> El {
+    input_box(
         t,
-        format!("instincts/chip/{}", c.name),
-        format!("{}: {fraction}, {words}", c.name),
-    )
-    .child(rows::chip_token(t, &c.name, c.letter, None))
-    .child(
-        text(c.name.clone())
-            .font(ty::LEAD)
+        space::MODEL_FIELD,
+        text_input(&s.skill_filter, ty::BODY)
+            .key("instincts/skills/filter/input")
+            .label("Filter skills")
             .color(t.text)
-            .truncate()
-            .w(120.0),
+            .placeholder("Filter skills", t.faint)
+            .single_line()
+            .on_edit(|s: &mut State| &mut s.skill_filter),
     )
-    .child(
-        console::meter_row(
-            t,
-            &format!("instincts/chip/{}/size", c.name),
-            &format!("Size, {fraction}"),
-            &format!("{} B", grouped(c.bytes)),
-            console::Ticks::of(c.bytes as f64, CAP_BYTES as f64),
-        )
-        .w(210.0),
-    )
-    .child(
-        row()
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(6.0)
-            .center_y()
-            .child(dot(dot_color))
-            .child(text(words.to_uppercase()).font(ty::TITLE).color(t.muted)),
-    )
-    .child(
-        console::button(
-            t,
-            &format!("instincts/chip/{}/open", c.name),
-            "Open in Loadout",
-        )
-        .label(format!("Open {} in Loadout", c.name))
-        .on_press(move |s: &mut State| {
-            s.section = Section::Loadout;
-            s.select_chip(&name);
-        }),
-    )
+    .key("instincts/skills/filter")
 }
 
-fn defaults(t: &Tokens, s: &State, d: &SettingsData) -> El {
+fn matches(r: &SkillRow, needle: &str) -> bool {
+    needle.is_empty()
+        || r.name.to_lowercase().contains(needle)
+        || r.description
+            .as_ref()
+            .is_some_and(|d| d.to_lowercase().contains(needle))
+}
+
+fn skills(t: &Tokens, s: &State, d: &SettingsData) -> El {
     let i = &d.instincts;
-    let mut out = col()
-        .key("instincts/defaults")
-        .w_full()
-        .gap(8.0)
-        .child(part_head(t, "Default chips", Some(i.defaults.len()), None));
-    if i.defaults.is_empty() {
-        out = out.child(
-            text("No default chip is set.")
-                .key("instincts/defaults/none")
-                .font(ty::BODY)
-                .color(t.muted),
-        );
+    let mut out = col().key("instincts/skills").w_full().gap(space::L);
+    if i.skills.is_empty() {
+        return out
+            .child(heading(t, "instincts/skills/title", "Skills"))
+            .child(state::block(
+                t,
+                "instincts/skills/empty",
+                EmptyKind::FirstUse,
+                Some(Preview::Rows(2)),
+                "Skills appear here",
+                Some("A skill is a folder with a SKILL.md that an agent loads when it needs it."),
+                None,
+                BlockSize::Compact,
+            ));
     }
-    if !i.defaults.is_empty() {
-        out = out.child(table(
+    if needs_filter(i.skills.len()) {
+        out = out.child(filter_field(t, s));
+    }
+    for (n, why) in i.unusable.iter().enumerate() {
+        out = out.child(notice(
             t,
-            "instincts/defaults/list",
-            i.defaults
-                .iter()
-                .enumerate()
-                .map(|(n, r)| default_line(t, s, n, r))
-                .collect(),
+            &format!("instincts/skills/unusable/{n}"),
+            Tone::Warn,
+            &format!("{why}. Its skills are read-only."),
+            None,
         ));
     }
-    out = out
-        .child(
-            row()
-                .key("instincts/defaults/add")
-                .role("group")
-                .label(format!("Set a default: {ADD_DEFAULT_COMMAND}"))
-                .w_full()
-                .center_y()
-                .gap(12.0)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(2.0)
-                        .child(text("Set a default").font(ty::LEAD).color(t.text))
-                        .child(
-                            text(ADD_DEFAULT_COMMAND)
-                                .font(ty::MONO)
-                                .color(t.muted)
-                                .wrap()
-                                .w_full(),
-                        ),
-                )
-                .child(copy_command(
-                    t,
-                    s,
-                    "instincts/defaults/add/copy",
-                    "Copy command",
-                    ADD_DEFAULT_COMMAND,
-                )),
-        )
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .gap(12.0)
-                .child(
-                    text(LAUNCHER_LINE)
-                        .key("instincts/defaults/launcher")
-                        .font(ty::BODY)
-                        .color(t.muted)
-                        .wrap()
-                        .grow(1.0)
-                        .min_w(0.0),
-                )
-                .child(link_button(
-                    t,
-                    "instincts/defaults/read",
-                    "Read about defaults",
-                    DEFAULTS_DOC_URL,
-                )),
-        );
-    if i.holdout.on {
+    let user_home = s.dirs.user_home.as_deref();
+    if let Some(found) = &s.claude
+        && let Some(why) = found.check.why_read_only(user_home)
+    {
+        let why = crate::words::plain(&why);
+        out = out.child(notice(
+            t,
+            "instincts/skills/check",
+            Tone::Warn,
+            &format!("{why}. Change skills in Claude Code's own menu."),
+            None,
+        ));
+    }
+    if let Some(p) = &s.skill_problem {
+        out = out.child(field_error(t, "instincts/skills/problem", p));
+    }
+    let needle = s.skill_filter.text.trim().to_lowercase();
+    let shown: Vec<&SkillRow> = i.skills.iter().filter(|r| matches(r, &needle)).collect();
+    if shown.is_empty() {
+        return out.child(state::block(
+            t,
+            "instincts/skills/none",
+            EmptyKind::NoResults,
+            None,
+            "No skill matches",
+            Some("Try a word from its name or description."),
+            None,
+            BlockSize::Compact,
+        ));
+    }
+    let offered = s.switch_offered();
+    let mut seen: Vec<&str> = Vec::new();
+    for r in &shown {
+        if !seen.contains(&r.seen_by.as_str()) {
+            seen.push(&r.seen_by);
+        }
+    }
+    for who in seen {
+        let rows: Vec<SettingsRow> = shown
+            .iter()
+            .filter(|r| r.seen_by == who)
+            .map(|r| skill_row(t, s, d, r, offered))
+            .collect();
+        let title = format!("{} for {who}", plural(rows.len(), "skill", "skills"));
+        out = out.child(group(
+            t,
+            &format!("instincts/skills/group/{who}"),
+            &title,
+            rows,
+            None,
+        ));
+    }
+    let tail = match &s.claude {
+        None => Some("Checking Claude Code\u{2026}".to_owned()),
+        Some(f) => f.check.found(user_home),
+    };
+    out = out.child(
+        text(SKILLS_NOTE)
+            .key("instincts/skills/note")
+            .font(ty::BODY)
+            .color(t.muted)
+            .wrap()
+            .w_full(),
+    );
+    if let Some(found) = tail {
         out = out.child(
-            row()
-                .key("instincts/defaults/holdout")
-                .role("group")
-                .label(HOLDOUT_WARNING)
-                .gap(8.0)
-                .center_y()
-                .child(dot(t.warn))
-                .child(
-                    text(HOLDOUT_WARNING)
-                        .font(ty::BODY)
-                        .color(t.text)
-                        .wrap()
-                        .grow(1.0)
-                        .min_w(0.0),
-                ),
+            text(found)
+                .key("instincts/skills/check/version")
+                .font(ty::MONO)
+                .color(t.muted),
         );
     }
     out
 }
 
-fn default_line(t: &Tokens, s: &State, index: usize, r: &DefaultRow) -> El {
-    let key = format!("instincts/default/{index}");
-    let mut who = row().gap(8.0).center_y();
-    if let (Some(chip), Some(letter)) = (&r.chip, r.letter) {
-        who = who
-            .child(rows::chip_token(t, chip, letter, None))
-            .child(text(chip.clone()).font(ty::LEAD).color(t.text));
-    }
-    let mut left = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(2.0)
-        .child(
-            text(r.scope.clone())
-                .font(ty::BODY)
-                .color(t.muted)
-                .truncate(),
-        )
-        .child(who);
-    if let Some(p) = &r.problem {
-        left = left.child(
-            row().gap(6.0).center_y().child(dot(t.warn)).child(
-                text(p.clone())
-                    .font(ty::BODY)
-                    .color(t.text)
-                    .wrap()
-                    .grow(1.0)
-                    .min_w(0.0),
-            ),
-        );
-    }
-    let sentence = match (&r.chip, &r.problem) {
-        (Some(c), None) => format!("{}: {c}", r.scope),
-        (Some(c), Some(p)) => format!("{}: {c}. {p}", r.scope),
-        (None, Some(p)) => format!("{}: {p}", r.scope),
-        (None, None) => r.scope.clone(),
-    };
-    table_row(t, key.clone(), format!("Default, {sentence}"))
-        .child(left)
-        .child(copy_command(
-            t,
-            s,
-            &format!("{key}/copy"),
-            "Copy remove command",
-            &r.remove.command,
-        ))
-}
-
-fn skills(t: &Tokens, s: &State, d: &SettingsData) -> El {
-    let i = &d.instincts;
-    let mut out = col()
-        .key("instincts/skills")
-        .w_full()
-        .gap(10.0)
-        .child(part_head(t, "Skills", Some(i.skills.len()), None))
-        .child(check_line(t, s));
-    for (n, why) in i.unusable.iter().enumerate() {
-        out = out.child(problem_line(
-            t,
-            &format!("instincts/skills/unusable/{n}"),
-            &format!("{why}. Its skills are read-only."),
-        ));
-    }
-    if let Some(p) = &s.skill_problem {
-        out = out.child(problem_line(t, "instincts/skills/problem", p));
-    }
-    if i.skills.is_empty() {
-        return out.child(empty(
-            t,
-            s,
-            "instincts/skills/empty",
-            "No skills yet",
-            "A skill is a folder with a SKILL.md that an agent loads when it needs it.",
-            Some(Fix {
-                label: "Create the skills folder".to_owned(),
-                command: "mkdir -p ~/.claude/skills".to_owned(),
-            }),
-        ));
-    }
-    let offered = s.switch_offered();
-    out = out.child(table(
-        t,
-        "instincts/skills/list",
-        i.skills
-            .iter()
-            .map(|r| skill_line(t, s, d, r, offered))
-            .collect(),
-    ));
-    out.child(
-        text("Only Claude Code's personal skills have a switch. Codex's and a plugin's are read-only here.")
-            .key("instincts/skills/note")
-            .font(ty::BODY)
-            .color(t.faint)
-            .wrap()
-            .w_full(),
-    )
-}
-
-fn check_line(t: &Tokens, s: &State) -> El {
-    let user_home = s.dirs.user_home.as_deref();
-    let Some(found) = &s.claude else {
-        return text("Checking Claude Code\u{2026}")
-            .key("instincts/skills/check")
-            .font(ty::BODY)
-            .color(t.muted);
-    };
-    match found.check.why_read_only(user_home) {
-        None => text(found.check.found(user_home).unwrap_or_default())
-            .key("instincts/skills/check")
-            .role("status")
-            .font(ty::MONO)
-            .color(t.muted),
-        Some(why) => {
-            let why = crate::words::plain(&why);
-            row()
-                .key("instincts/skills/check")
-                .role("group")
-                .label(format!("{why}. Use /skills in Claude Code."))
-                .w_full()
-                .center_y()
-                .gap(12.0)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(2.0)
-                        .child(
-                            row().gap(8.0).center_y().child(dot(t.warn)).child(
-                                text(why)
-                                    .font(ty::BODY)
-                                    .color(t.text)
-                                    .wrap()
-                                    .grow(1.0)
-                                    .min_w(0.0),
-                            ),
-                        )
-                        .child(
-                            text("Skills are read-only. Use /skills in Claude Code.")
-                                .font(ty::BODY)
-                                .color(t.muted),
-                        ),
-                )
-                .child(copy_command(
-                    t,
-                    s,
-                    "instincts/skills/check/copy",
-                    "Copy /skills",
-                    SKILLS_MENU,
-                ))
-        }
-    }
-}
-
-fn skill_line(t: &Tokens, s: &State, d: &SettingsData, r: &SkillRow, offered: bool) -> El {
+fn skill_row(t: &Tokens, s: &State, d: &SettingsData, r: &SkillRow, offered: bool) -> SettingsRow {
     let key = format!("instincts/skill/{}", r.key);
     let mut source = format!("{} \u{b7} {}", r.from, r.seen_by);
     if let Some(to) = &r.comes_from {
         source = format!("{source} \u{b7} linked to {to}");
     }
-    let mut first = row()
-        .gap(10.0)
-        .center_y()
-        .child(text(r.name.clone()).font(ty::LEAD).color(t.text).truncate());
-    if let Some(desc) = &r.description {
-        first = first.child(
-            text(desc.clone())
-                .font(ty::BODY)
-                .color(t.muted)
-                .truncate()
-                .grow(1.0)
-                .min_w(0.0)
-                .help_when_truncated(desc.clone()),
-        );
-    }
-    let mut right = row().gap(10.0).center_y();
-    let state_words: String;
-    let mut why_line: Option<String> = None;
-    let mut mono_line: Option<String> = None;
+    let base = SettingsRow::new(key.clone(), r.name.clone()).one_line();
+    let described = |row: SettingsRow| match &r.description {
+        Some(desc) => row.secondary(desc.clone()),
+        None => row.secondary(r.from.clone()),
+    };
     match &r.control {
-        Control::Switch { on } => {
-            state_words = if *on { "On" } else { "Off" }.to_owned();
+        Control::Switch { on } if offered => {
             let person = s.person.why_not_to("Changing a skill");
-            if offered {
-                let profile = r.profile.clone().unwrap_or_default();
-                if person.is_none() && d.instincts.undo_for(&profile, &r.name, *on) {
-                    let undo_profile = profile.clone();
-                    right = right.child(
-                        console::button(t, &format!("{key}/undo"), "Undo")
-                            .label(format!("Undo the last switch of {}", r.name))
-                            .on_press(move |s: &mut State| s.open_skill_undo_sheet(&undo_profile)),
-                    );
-                }
-                let (name, on) = (r.name.clone(), *on);
-                let mut sw = skill_switch::skill_switch(
-                    t,
-                    &format!("{key}/switch"),
-                    &format!("{} for {}", r.name, r.seen_by),
-                    on,
-                    person.is_none(),
+            let profile = r.profile.clone().unwrap_or_default();
+            let mut widths = vec![space::SKILL_SWITCH];
+            let mut control = row().gap(space::S).center_y();
+            if person.is_none() && d.instincts.undo_for(&profile, &r.name, *on) {
+                let undo_profile = profile.clone();
+                control = control.child(
+                    Button::new(t, format!("{key}/undo"), Label::words("Undo"), Tier::Quiet)
+                        .compact()
+                        .build()
+                        .label(format!("Undo the last switch of {}", r.name))
+                        .on_press(move |s: &mut State| s.open_skill_undo_sheet(&undo_profile)),
                 );
-                if let Some(why) = person {
-                    sw = sw.help(why);
-                } else {
-                    sw = sw.on_press(move |s: &mut State| s.open_skill_sheet(&profile, &name, on));
-                }
-                right = right.child(sw);
-            } else {
-                right = right.child(
-                    console::pill(t, &state_words, Some(if *on { t.ok } else { t.faint }))
-                        .help("Read-only until Claude Code 2.1.129 or later is found".to_owned()),
-                );
+                widths.push(button_width("Undo", Size::Compact) + space::S);
             }
-        }
-        Control::Words { words, why } => {
-            state_words = words.clone();
-            why_line = Some(why.clone());
-            right = right.child(console::pill(t, words, None).help(why.clone()));
-        }
-        Control::Plugin { command } => {
-            state_words = "Plugin".to_owned();
-            mono_line = Some(command.clone());
-            right = right.child(copy_command(
+            let (name, on) = (r.name.clone(), *on);
+            let mut sw = skill_switch::skill_switch(
                 t,
-                s,
-                &format!("{key}/copy"),
-                "Copy command",
-                command,
-            ));
+                &format!("{key}/switch"),
+                &format!("{} for {}", r.name, r.seen_by),
+                on,
+                person.is_none(),
+            );
+            match person {
+                Some(why) => sw = sw.help(why),
+                None => {
+                    sw = sw.on_press(move |s: &mut State| s.open_skill_sheet(&profile, &name, on))
+                }
+            }
+            let width = widths.iter().sum::<f32>();
+            described(base)
+                .tip(source)
+                .control(control.child(sw), trailing_width(&[width]))
         }
-        Control::ReadOnly { why } => {
-            state_words = "Read only".to_owned();
-            why_line = Some(why.clone());
-            right = right.child(console::pill(t, "Read only", None).help(why.clone()));
+        Control::Switch { on } => described(base)
+            .tip(format!(
+                "{source}. Read-only until Claude Code 2.1.129 or later is found."
+            ))
+            .value(if *on { "On" } else { "Off" }),
+        Control::Words { words, why } => {
+            base.secondary(why.clone()).tip(source).value(words.clone())
         }
+        Control::Plugin { command } => described(base)
+            .tip(format!("{source}. In Claude Code: {command}"))
+            .value("Plugin"),
+        Control::ReadOnly { why } => base.secondary(why.clone()).tip(source).value("Read only"),
     }
-    let mut left = col().grow(1.0).min_w(0.0).gap(2.0).child(first).child(
-        text(match &why_line {
-            Some(why) => format!("{source} \u{b7} {why}"),
-            None => source.clone(),
-        })
-        .font(ty::BODY)
-        .color(t.faint)
-        .truncate(),
-    );
-    if let Some(command) = mono_line {
-        left = left.child(
-            text(command.clone())
-                .font(ty::MONO)
-                .color(t.muted)
-                .truncate()
-                .help_when_truncated(command),
-        );
-    }
-    table_row(t, key, format!("{}: {state_words}. {source}", r.name))
-        .child(left)
-        .child(right)
 }

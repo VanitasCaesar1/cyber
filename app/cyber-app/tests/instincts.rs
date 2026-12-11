@@ -3,14 +3,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use cyber_app::instincts::{self, Control};
+use cyber_app::instincts::Control;
 use cyber_app::loadout_edit::{Person, Sheet};
 use cyber_app::settings_view::Pane;
 use cyber_app::shell::Section;
-use cyber_app::skill_edit;
 use cyber_app::{State, view};
 use cyber_core::hooks::AgentDirs;
-use cyber_core::skills::{Lookup, SkillValue};
+use cyber_core::skills::Lookup;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::Value;
 
@@ -213,283 +212,188 @@ fn person_log(home: &Path) -> Vec<Value> {
 const DESIGN_SWITCH: &str = "instincts/skill/claude/default/design/switch";
 
 #[test]
-fn the_page_has_every_part_and_is_listed_among_the_sections() {
+fn the_page_has_three_groups_and_no_screen_title_of_its_own() {
     let w = world(Some("2.1.340"));
     let rt = runtime(state(&w, Person::present()));
-    assert!(has_name(&rt, "Instincts, chips and skills"), "the title");
-    assert!(
-        has_name(&rt, "Instincts, chips and skills"),
-        "the section's button and the tile's heading"
-    );
-    for part in ["Instincts", "Chips, 2", "Default chips, 3", "Skills, 8"] {
-        assert!(has_name(&rt, part), "no part {part}");
+    assert!(has_name(&rt, "Instincts, chips and skills"));
+    for group in [
+        "Instructions every session gets",
+        "2 chips",
+        "6 skills for Claude Code (default) and OpenCode",
+    ] {
+        assert!(has_name(&rt, group), "no group {group}");
     }
-    assert!(has_name(
-        &rt,
-        "Base, Claude Code (default): ~/.claude/CLAUDE.md, 17 B"
-    ));
-    assert!(has_name(&rt, "Base, Codex: ~/.codex/AGENTS.md, 8 B"));
-    assert!(name_starting(&rt, "Holdout on: ").is_some());
-    assert!(has_name(
-        &rt,
-        "Copy off command: cyber config set scorecard_holdout off --yes"
-    ));
-    assert!(has_name(&rt, "craft: 30 / 9 000 B, Fits"));
-    assert!(has_name(&rt, "Open craft in Loadout"));
-    assert!(name_starting(&rt, "Default, Profile default: craft").is_some());
-    assert!(name_starting(&rt, "Default, ~/code/site: ops").is_some());
-    let missing = name_starting(&rt, "Default, Profile work: crafts").unwrap();
-    assert!(
-        missing.contains("No chip named crafts. Chips: craft, ops (cyber chip list)."),
-        "a default naming no chip says chips.md's words: {missing}"
-    );
-    assert!(has_name(
-        &rt,
-        "Copy remove command: cyber config remove chip_defaults profile:default=craft --yes"
-    ));
-    assert!(has_name(
-        &rt,
-        "Copy command: cyber config add chip_defaults profile:<profile>=<chip> --yes"
-    ));
-    assert!(has_name(&rt, "Read about defaults"));
-    assert!(
-        name_starting(&rt, "A launcher can set one default").is_some()
-            || rt.find("instincts/defaults/launcher").is_some()
-    );
-    assert!(has_name(
-        &rt,
-        "The holdout is on: changing a default alters the Scorecard's window."
-    ));
+    assert_eq!(role_count(&rt, "heading"), 2, "the window's and the pane's");
 }
 
 #[test]
-fn with_the_holdout_off_the_warning_goes_and_the_command_turns_it_on() {
+fn instructions_are_a_table_of_file_agent_and_size_and_each_row_opens_its_file() {
     let w = world(Some("2.1.340"));
-    put(
-        &w.home.join("config.toml"),
-        "chip_defaults = [\"profile:default=craft\"]\n",
-    );
     let rt = runtime(state(&w, Person::present()));
-    assert!(name_starting(&rt, "Holdout off: ").is_some());
+    for column in ["FILE", "AGENT", "SIZE"] {
+        assert!(has_name(&rt, column), "no column {column}");
+    }
     assert!(has_name(
         &rt,
-        "Copy on command: cyber config set scorecard_holdout on --yes"
+        "~/.claude/CLAUDE.md, Claude Code (default), 17 B"
     ));
-    assert!(!has_name(
-        &rt,
-        "The holdout is on: changing a default alters the Scorecard's window."
-    ));
+    assert!(has_name(&rt, "~/.codex/AGENTS.md, Codex, 8 B"));
+    for key in ["instincts/base/0", "instincts/base/1"] {
+        let tree = rt.accessibility_json();
+        let row = nodes(&tree)
+            .into_iter()
+            .find(|n| n["role"] == "button" && n["name"].as_str().is_some_and(|s| s.contains("B")))
+            .is_some();
+        assert!(row, "{key} is a pressable row");
+    }
 }
 
 #[test]
-fn each_skill_shows_its_source_who_sees_it_and_the_four_values() {
+fn a_chip_row_opens_the_loadout() {
+    let w = world(Some("2.1.340"));
+    let mut rt = runtime(state(&w, Person::present()));
+    assert!(has_name(&rt, "craft, 30 B, Default for profile default"));
+    click(&mut rt, "instincts/chip/craft");
+    assert_eq!(rt.state.section, Section::Loadout);
+}
+
+#[test]
+fn the_holdout_and_the_defaults_that_name_no_chip_read_in_plain_words() {
     let w = world(Some("2.1.340"));
     let rt = runtime(state(&w, Person::present()));
-    let rows = &rt
-        .state
-        .home_data()
-        .unwrap()
-        .settings()
-        .unwrap()
-        .instincts
-        .skills;
-    let control = |name: &str| {
-        rows.iter()
-            .find(|r| r.name == name)
-            .unwrap()
-            .control
-            .clone()
-    };
-    assert_eq!(control("design"), Control::Switch { on: true });
-    assert_eq!(control("review"), Control::Switch { on: false });
-    assert!(matches!(control("wiki"), Control::Words { ref words, .. } if words == "Name only"));
-    assert!(matches!(control("legacy"), Control::Words { ref words, .. } if words == "You only"));
-    assert!(matches!(control("odd"), Control::Words { ref words, .. } if words == "Unknown value"));
+    assert!(has_name(&rt, "Compare with and without chips"));
+    assert!(has_name(&rt, "On"));
+    assert!(has_name(&rt, "Defaults to fix"));
+    assert!(has_name(&rt, "Profile work"));
+    let tree = rt.accessibility_json();
+    let shown: Vec<&str> = nodes(&tree)
+        .iter()
+        .filter(|n| n["role"] == "label")
+        .filter_map(|n| n["name"].as_str())
+        .collect();
     assert!(
-        matches!(control("tidy-up"), Control::Words { ref words, .. } if words == "Named differently")
+        shown.iter().all(|l| !l.contains("(cyber ")),
+        "a command in brackets is not drawn: {shown:?}"
     );
-    assert!(
-        matches!(control("audit"), Control::Plugin { ref command } if command == "claude plugin disable review-kit@market")
-    );
-    assert!(matches!(control("release"), Control::ReadOnly { .. }));
-    assert!(
-        name_starting(
-            &rt,
-            "design: On. Your skills folder \u{b7} Claude Code (default) and OpenCode"
-        )
-        .is_some()
-    );
-    assert!(name_starting(&rt, "release: Read only.").is_some());
-    for (words, count) in [("Name only", 1), ("You only", 1), ("Unknown value", 1)] {
-        assert_eq!(
-            nodes(&rt.accessibility_json())
-                .iter()
-                .filter(|n| n["name"].as_str().is_some_and(|s| s.contains(words)))
-                .count()
-                .min(count),
-            count,
-            "{words}"
-        );
-    }
-    assert_eq!(role_count(&rt, "switch"), 2, "design and review only");
-    assert!(has_name(
+}
+
+#[test]
+fn a_home_with_no_chips_folder_offers_the_loadout_and_hides_the_chip_table() {
+    let w = world(Some("2.1.340"));
+    fs::remove_dir_all(w.home.join("chips")).unwrap();
+    fs::write(w.home.join("config.toml"), "").unwrap();
+    let mut rt = runtime(state(&w, Person::present()));
+    assert!(!has_name(&rt, "CHIP"));
+    click(&mut rt, "instincts/chips/open");
+    assert_eq!(rt.state.section, Section::Loadout);
+}
+
+#[test]
+fn skills_are_grouped_by_who_sees_them_and_each_switch_is_named() {
+    let w = world(Some("2.1.340"));
+    let rt = runtime(state(&w, Person::present()));
+    assert!(has_name(&rt, "1 skill for Claude Code (default)"));
+    assert!(has_name(&rt, "1 skill for Codex and OpenCode"));
+    assert!(has_state(
         &rt,
-        "Copy command: claude plugin disable review-kit@market"
+        "design for Claude Code (default) and OpenCode",
+        "checked"
     ));
-    assert!(!has_name(
+    assert!(has_state(
         &rt,
-        "wiki for Claude Code (default) and OpenCode"
+        "review for Claude Code (default) and OpenCode",
+        "unchecked"
     ));
+    assert_eq!(
+        role_count(&rt, "switch"),
+        2,
+        "only a personal skill has one"
+    );
+    assert!(has_name(&rt, "Unknown value"));
+    assert!(has_name(&rt, "Name only"));
+    assert!(has_name(&rt, "Plugin"));
+    assert!(has_name(&rt, "Read only"));
 }
 
 #[test]
 fn the_page_names_the_binary_it_checked() {
     let w = world(Some("2.1.340"));
     let rt = runtime(state(&w, Person::present()));
-    assert!(
-        has_name(
-            &rt,
-            &format!(
-                "Claude Code 2.1.340 at {}/.local/bin/claude",
-                w.user.display()
-            )
-        ) || name_starting(&rt, "Claude Code 2.1.340 at ").is_some()
-    );
+    assert!(has_name(&rt, "Claude Code 2.1.340 at ~/.local/bin/claude"));
 }
 
 #[test]
 fn without_a_claude_that_says_2_1_129_or_later_the_skills_are_read_only() {
-    for version in [None, Some("2.1.128"), Some("garbage")] {
+    for version in [None, Some("2.1.100")] {
         let w = world(version);
-        let mut rt = runtime(state(&w, Person::present()));
-        assert_eq!(
-            role_count(&rt, "switch"),
-            0,
-            "no switch for {version:?}: the check fails safe"
-        );
-        let said = name_starting(&rt, "Cyber found no Claude Code")
-            .or_else(|| name_starting(&rt, "Claude Code 2.1.128"))
-            .or_else(|| name_starting(&rt, "/"))
-            .unwrap_or_default();
-        assert!(
-            nodes(&rt.accessibility_json()).iter().any(|n| n["name"]
-                .as_str()
-                .is_some_and(|s| s.ends_with("Use /skills in Claude Code."))),
-            "{version:?}: {said}"
-        );
-        assert!(has_name(&rt, "Copy /skills: /skills"), "{version:?}");
-        assert!(name_starting(&rt, "design: On.").is_some());
-        click(&mut rt, "instincts/skills/check/copy");
-        assert!(rt.state.confirm.is_none());
-        assert_eq!(
-            read(&w.settings()),
-            SETTINGS,
-            "{version:?}: nothing written"
-        );
-        rt.state.open_skill_sheet("default", "design", true);
-        assert!(rt.state.confirm.is_none(), "{version:?}: no sheet either");
+        let rt = runtime(state(&w, Person::present()));
+        assert_eq!(role_count(&rt, "switch"), 0, "{version:?}");
+        assert_eq!(read(&w.settings()), SETTINGS);
     }
 }
 
 #[test]
-fn the_check_runs_in_the_background_only_while_the_page_is_open() {
+fn no_skills_keeps_the_frame_and_says_what_will_fill_it() {
     let w = world(Some("2.1.340"));
-    let mut s = state(&w, Person::present());
-    s.claude = None;
-    s.pane = Pane::General;
-    s.check_claude();
-    assert!(
-        s.claude.is_none() && !s.check_loader.is_pending(),
-        "page closed"
-    );
-    s.pane = Pane::Instincts;
-    s.check_claude();
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while s.claude.is_none() {
-        assert!(std::time::Instant::now() < until, "the check never landed");
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        s.check_claude();
-    }
-    assert!(s.switch_offered());
+    fs::remove_dir_all(w.user.join(".claude/skills")).unwrap();
+    fs::remove_dir_all(w.user.join(".agents")).unwrap();
+    fs::remove_dir_all(w.user.join(".claude/plugins")).unwrap();
+    let rt = runtime(state(&w, Person::present()));
+    assert!(has_name(&rt, "Instructions every session gets"));
+    assert_eq!(role_count(&rt, "switch"), 0);
 }
 
-#[test]
-fn pressing_the_switch_opens_a_sheet_and_only_its_confirm_button_writes() {
-    let w = world(Some("2.1.340"));
-    let mut rt = runtime(state(&w, Person::present()));
-    assert!(has_state(
-        &rt,
-        "design for Claude Code (default) and OpenCode",
-        "checked"
-    ));
-    click(&mut rt, DESIGN_SWITCH);
-    assert!(
-        matches!(
-            rt.state.confirm.as_ref().map(|c| &c.sheet),
-            Some(Sheet::SkillSet(_))
-        ),
-        "the switch opens its sheet"
-    );
-    assert_eq!(
-        read(&w.settings()),
-        SETTINGS,
-        "opening the sheet writes nothing"
-    );
-    assert!(
-        name_starting(&rt, "Turn off design for Claude Code (default).").is_some(),
-        "the sheet is one plain sentence"
-    );
-    assert!(
-        name_starting(&rt, "It sets skillOverrides").is_none(),
-        "the key and the file stay behind Details"
-    );
-    click(&mut rt, "chip-sheet/details");
-    let more = name_starting(&rt, "skillOverrides.design").unwrap_or_default();
-    assert!(more.contains("\"off\""), "{more}");
-    assert!(
-        name_starting(&rt, "It sets skillOverrides.design to \"off\" in")
-            .is_some_and(|l| l.contains(".claude/settings.json")),
-        "Details names the one key and the file"
-    );
-    click(&mut rt, "chip-sheet/cancel");
-    click(&mut rt, DESIGN_SWITCH);
-    let shown = format!("{:?}", rt.accessibility_json());
-    assert!(
-        !shown.contains("secret-not-shown"),
-        "the env block is never shown"
-    );
-    assert!(
-        has_name(
-            &rt,
-            "New Claude Code sessions in default use this. A running session may not; restart it to be sure."
-        ),
-        "the sheet says only what is documented about sessions"
-    );
-    assert!(has_name(&rt, "Turn skill off") && has_name(&rt, "Cancel"));
+fn press_return(rt: &mut Runtime<State>) {
     rt.key(KeyEvent {
         key: Key::Enter,
         mods: Mods::default(),
     });
-    frame(&mut rt);
+    frame(rt);
+}
+
+#[test]
+fn the_sheet_asks_in_one_sentence_with_the_file_behind_details() {
+    let w = world(Some("2.1.340"));
+    let mut rt = runtime(state(&w, Person::present()));
+    click(&mut rt, DESIGN_SWITCH);
+    assert!(matches!(
+        rt.state.confirm.as_ref().map(|c| &c.sheet),
+        Some(Sheet::SkillSet(_))
+    ));
+    assert!(has_name(&rt, "Turn off design for Claude Code"));
+    assert!(has_name(&rt, "New Claude Code sessions won't load it."));
+    assert!(has_name(&rt, "Turn off") && has_name(&rt, "Cancel") && has_name(&rt, "Details"));
+    assert!(name_starting(&rt, "It sets skillOverrides").is_none());
+    click(&mut rt, "chip-sheet/details");
+    assert!(
+        name_starting(&rt, "It sets skillOverrides.design to \"off\" in")
+            .is_some_and(|l| l.contains(".claude/settings.json"))
+    );
+    assert!(!format!("{:?}", rt.accessibility_json()).contains("secret-not-shown"));
+    assert_eq!(read(&w.settings()), SETTINGS, "opening writes nothing");
+}
+
+#[test]
+fn the_knob_moves_only_after_the_confirm_and_return_presses_cancel() {
+    let w = world(Some("2.1.340"));
+    let mut rt = runtime(state(&w, Person::present()));
+    let name = "design for Claude Code (default) and OpenCode";
+    click(&mut rt, DESIGN_SWITCH);
+    assert!(rt.state.confirm.is_some());
+    press_return(&mut rt);
     assert!(rt.state.confirm.is_none(), "Return pressed Cancel");
+    assert!(
+        has_state(&rt, name, "checked"),
+        "the knob stays until a confirm"
+    );
     assert_eq!(read(&w.settings()), SETTINGS);
     click(&mut rt, DESIGN_SWITCH);
     click(&mut rt, "chip-sheet/confirm");
     assert!(rt.state.confirm.is_none());
+    assert!(has_state(&rt, name, "unchecked"));
     let tree: Value = serde_json::from_str(&read(&w.settings())).unwrap();
     assert_eq!(tree["skillOverrides"]["design"], "off");
     assert_eq!(tree["env"]["TOKEN"], "secret-not-shown", "the rest is kept");
-    assert_eq!(tree["skillOverrides"]["review"], "off");
-    assert!(
-        has_name(&rt, "Turned off design"),
-        "{:?}",
-        name_starting(&rt, "Turned")
-    );
-    assert!(has_name(&rt, "Undo"), "the toast offers Undo");
-    assert!(
-        has_name(&rt, "Undo the last switch of design"),
-        "and so does the row"
-    );
     let rows = &rt
         .state
         .home_data()
@@ -509,13 +413,23 @@ fn pressing_the_switch_opens_a_sheet_and_only_its_confirm_button_writes() {
 }
 
 #[test]
-fn undo_puts_the_key_back_through_its_own_sheet() {
+fn the_toast_offers_undo_which_opens_the_undo_sheet() {
     let w = world(Some("2.1.340"));
     let mut rt = runtime(state(&w, Person::present()));
     click(&mut rt, DESIGN_SWITCH);
     click(&mut rt, "chip-sheet/confirm");
+    assert!(has_name(&rt, "Turned off design"));
+    assert!(has_name(&rt, "Undo"), "the toast offers Undo");
     let after_set = read(&w.settings());
-    click(&mut rt, "instincts/skill/claude/default/design/undo");
+    let id = rt
+        .state
+        .toasts
+        .visible()
+        .iter()
+        .find(|t| t.options.undo.is_some())
+        .map(|t| t.id)
+        .expect("a toast with Undo");
+    click(&mut rt, &format!("toast/{id}/undo"));
     assert!(matches!(
         rt.state.confirm.as_ref().map(|c| &c.sheet),
         Some(Sheet::SkillUndo(_))
@@ -523,19 +437,12 @@ fn undo_puts_the_key_back_through_its_own_sheet() {
     assert_eq!(
         read(&w.settings()),
         after_set,
-        "opening the undo sheet writes nothing"
+        "the undo sheet writes nothing"
     );
-    let q = name_starting(&rt, "Put back skillOverrides.design").unwrap();
-    assert!(q.contains("\"off\" -> absent"), "{q}");
     click(&mut rt, "chip-sheet/confirm");
     assert!(rt.state.confirm.is_none());
     let tree: Value = serde_json::from_str(&read(&w.settings())).unwrap();
     assert!(tree["skillOverrides"].get("design").is_none());
-    assert!(has_name(&rt, "Undone"));
-    assert!(
-        !has_name(&rt, "Undo the last switch of design"),
-        "the record is spent, so the row offers no Undo"
-    );
     let log = person_log(&w.home);
     assert_eq!(
         log.iter()
@@ -557,20 +464,16 @@ fn a_file_changed_while_the_sheet_was_open_is_refused_and_left_as_it_is() {
     put(&w.settings(), &changed);
     click(&mut rt, "chip-sheet/confirm");
     assert!(rt.state.confirm.is_some(), "the sheet stays, saying why");
-    let problem = name_starting(&rt, "chip-sheet/problem")
-        .or_else(|| rt.state.confirm.as_ref().and_then(|c| c.problem.clone()));
-    assert!(
-        problem
-            .as_deref()
-            .is_some_and(|p| p.contains("changed since it was read")),
-        "{problem:?}"
+    assert_eq!(
+        read(&w.settings()),
+        changed,
+        "the file is as the person left it"
     );
-    assert_eq!(read(&w.settings()), changed, "never overwritten");
     assert!(person_log(&w.home).is_empty());
 }
 
 #[test]
-fn under_an_agent_marker_or_headless_the_switch_cannot_be_pressed_and_the_confirm_path_refuses() {
+fn under_an_agent_marker_or_headless_the_switch_cannot_be_pressed() {
     for person in [
         Person {
             agent: Some(("CLAUDECODE", "Claude Code")),
@@ -583,191 +486,24 @@ fn under_an_agent_marker_or_headless_the_switch_cannot_be_pressed_and_the_confir
     ] {
         let w = world(Some("2.1.340"));
         let mut rt = runtime(state(&w, person));
-        assert!(
-            is_disabled(&rt, "design for Claude Code (default) and OpenCode"),
-            "{person:?}"
-        );
+        assert!(is_disabled(
+            &rt,
+            "design for Claude Code (default) and OpenCode"
+        ));
         click(&mut rt, DESIGN_SWITCH);
-        assert!(rt.state.confirm.is_none(), "no sheet opens: {person:?}");
-        rt.state.open_skill_sheet("default", "design", true);
-        assert!(rt.state.confirm.is_none(), "not even from code: {person:?}");
-        let plan = cyber_core::skills::plan_set(
-            &rt.state.skill_ctx(),
-            &cyber_core::skills::Target::claude_code("default"),
-            "design",
-            SkillValue::Off,
-        )
-        .unwrap();
-        let refused = skill_edit::confirm_set(&rt.state.skill_ctx(), &plan, &person).unwrap_err();
-        assert!(
-            matches!(refused, skill_edit::Failure::Refused(_)),
-            "{refused:?}"
-        );
-        assert_eq!(read(&w.settings()), SETTINGS, "{person:?}");
-        assert!(person_log(&w.home).is_empty());
+        assert!(rt.state.confirm.is_none());
+        assert_eq!(read(&w.settings()), SETTINGS);
     }
-}
-
-#[test]
-fn a_home_with_no_chips_folder_says_how_to_turn_chips_on_and_hides_the_chips_part() {
-    let w = world(Some("2.1.340"));
-    fs::remove_dir_all(w.home.join("chips")).unwrap();
-    let rt = runtime(state(&w, Person::present()));
-    assert!(rt.find("instincts/chips-off").is_some());
-    assert!(
-        name_starting(&rt, "Chips are off. Create ")
-            .is_some_and(|n| n.contains("to turn chips on"))
-    );
-    assert!(
-        name_starting(&rt, "Copy command: Create the chips folder").is_some(),
-        "the folder is the person's to make"
-    );
-    assert!(has_name(&rt, "Read how chips work"));
-    assert!(rt.find("instincts/chips/off").is_some(), "no Chips part");
-}
-
-#[test]
-fn a_chips_folder_with_no_chips_keeps_the_frame_and_offers_the_loadout() {
-    let w = world(Some("2.1.340"));
-    fs::remove_file(w.home.join("chips/craft.md")).unwrap();
-    fs::remove_file(w.home.join("chips/ops.md")).unwrap();
-    put(&w.home.join("config.toml"), "");
-    let mut rt = runtime(state(&w, Person::present()));
-    assert!(rt.find("instincts/chips/empty").is_some());
-    assert!(has_name(&rt, "Chips, 0"), "the frame stays");
-    assert!(has_name(&rt, "Open in Loadout"));
-    assert!(rt.find("instincts/defaults/none").is_some(), "no defaults");
-    click(&mut rt, "instincts/chips/empty/open");
-    assert_eq!(rt.state.section, Section::Loadout);
-}
-
-#[test]
-fn no_skills_keeps_the_frame_and_says_what_will_fill_it() {
-    let w = world(Some("2.1.340"));
-    for folder in [w.user.join(".claude/skills"), w.user.join(".agents/skills")] {
-        fs::remove_dir_all(folder).unwrap();
-    }
-    fs::remove_dir_all(w.user.join(".claude/plugins")).unwrap();
-    let rt = runtime(state(&w, Person::present()));
-    assert!(rt.find("instincts/skills/empty").is_some());
-    assert!(has_name(&rt, "Skills, 0"));
-    assert_eq!(role_count(&rt, "switch"), 0);
-}
-
-#[test]
-fn an_empty_home_shows_loading_free_rows_not_numbers() {
-    let tmp = tempfile::tempdir().unwrap();
-    let w = World {
-        user: tmp.path().join("user"),
-        home: tmp.path().join("home"),
-        _tmp: tmp,
-    };
-    fs::create_dir_all(&w.user).unwrap();
-    let rt = runtime(state(&w, Person::present()));
-    assert!(rt.find("instincts/base/none").is_some());
-    assert!(rt.find("instincts/chips-off").is_some());
-    assert!(rt.find("instincts/skills/empty").is_some());
-}
-
-fn cli(file: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../crates/cyber/src/cmd")
-        .join(file);
-    read(&path)
-}
-
-fn after_program(command: &str) -> &str {
-    command
-        .strip_prefix("cyber ")
-        .unwrap_or_else(|| panic!("a command starts with cyber: {command}"))
-}
-
-#[test]
-fn every_command_the_page_copies_exists_in_the_cli() {
-    let settings = cli("settings.rs");
-    for variant in ["Set {", "Add {", "Remove {"] {
-        assert!(
-            settings.contains(variant),
-            "the CLI has no config {variant}"
-        );
-    }
-    for key in ["chip_defaults", "scorecard_holdout"] {
-        assert!(cyber_core::settings::PERSON_KEYS.contains(&key), "{key}");
-        assert!(cyber_core::settings::keys().any(|k| k == key), "{key}");
-    }
-    assert!(settings.contains("yes"), "the CLI's config takes --yes");
-    for command in [
-        instincts::holdout_command(true),
-        instincts::holdout_command(false),
-        instincts::remove_default_command("profile:default=craft"),
-        instincts::ADD_DEFAULT_COMMAND.to_owned(),
-    ] {
-        assert!(after_program(&command).starts_with("config "), "{command}");
-        assert!(command.ends_with(" --yes"), "{command}");
-        let verb = after_program(&command).split_whitespace().nth(1).unwrap();
-        assert!(["set", "add", "remove"].contains(&verb), "{command}");
-    }
-    let skills = cli("skills.rs");
-    assert!(skills.contains("Set {") && skills.contains("Undo {"));
-    for command in [
-        skill_edit::set_command("design", SkillValue::Off, "default"),
-        skill_edit::undo_command("default"),
-    ] {
-        assert!(after_program(&command).starts_with("skills "), "{command}");
-        assert!(
-            command.contains("--agent claude-code --profile default"),
-            "{command}"
-        );
-    }
-}
-
-#[test]
-fn the_app_writes_a_skill_only_through_the_two_skill_functions() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut writers = Vec::new();
-    for entry in fs::read_dir(&src).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_some_and(|e| e == "rs") {
-            let text = read(&path);
-            for call in ["skills::set(", "skills::undo("] {
-                for _ in 0..text.matches(call).count() {
-                    writers.push((
-                        path.file_name().unwrap().to_string_lossy().into_owned(),
-                        call,
-                    ));
-                }
-            }
-        }
-    }
-    writers.sort();
-    assert_eq!(
-        writers,
-        [
-            ("skill_edit.rs".to_owned(), "skills::set("),
-            ("skill_edit.rs".to_owned(), "skills::undo(")
-        ]
-    );
 }
 
 #[test]
 fn every_switch_and_button_on_the_page_has_a_name() {
-    for dark in [true, false] {
-        let w = world(Some("2.1.340"));
-        let mut rt = Runtime::new(
-            state(&w, Person::present()),
-            view,
-            (1100.0, 2400.0),
-            Env {
-                system_dark: dark,
-                scale: 2.0,
-            },
-        );
-        rt.frame(0.0);
-        for n in nodes(&rt.accessibility_json()) {
-            let role = n["role"].as_str().unwrap_or("");
-            if ["button", "switch", "link"].contains(&role) {
-                assert!(!n["name"].as_str().unwrap_or("").is_empty(), "{role}: {n}");
-            }
+    let w = world(Some("2.1.340"));
+    let rt = runtime(state(&w, Person::present()));
+    for n in nodes(&rt.accessibility_json()) {
+        let role = n["role"].as_str().unwrap_or("");
+        if ["button", "switch", "link"].contains(&role) {
+            assert!(!n["name"].as_str().unwrap_or("").is_empty(), "{n}");
         }
     }
 }

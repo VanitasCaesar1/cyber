@@ -36,7 +36,7 @@ fn section(t: &Tokens, title: &str, body: El) -> El {
         .w_full()
         .gap(space::M)
         .child(heading(t, title))
-        .child(el().w_full().h(1.0).fill(t.edge).a11y_hidden())
+        .child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden())
         .child(body)
 }
 
@@ -135,8 +135,8 @@ fn switches(t: &Tokens) -> El {
 
 fn state_cell(t: &Tokens, e: El) -> El {
     col()
-        .w(250.0)
-        .h(280.0)
+        .w(space::PARTS_CELL.0)
+        .h(space::PARTS_CELL.1)
         .fill(t.frame)
         .border(1.0, t.edge)
         .child(e)
@@ -342,7 +342,7 @@ fn tables(t: &Tokens) -> El {
 pub fn screen(t: &Tokens, _s: &State) -> El {
     let left = col()
         .gap(space::XL)
-        .w(500.0)
+        .w(space::PARTS_COLUMN)
         .child(section(t, "Buttons", tiers(t)))
         .child(section(t, "Switches", switches(t)))
         .child(section(t, "Notices", notices(t)))

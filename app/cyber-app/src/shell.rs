@@ -38,7 +38,7 @@ impl Section {
 }
 
 pub fn window(s: &State, cx: &mut Cx<State>) -> El {
-    let t = Tokens::for_appearance(cx.system_dark());
+    let t = Tokens::for_appearance(s.appearance.dark(cx.system_dark()));
     let insets = cx.chrome_insets();
     s.home_view.reduce_motion.set(cx.is_reduced_motion());
     crate::ui::button::set_reduced_motion(cx.is_reduced_motion());
@@ -100,7 +100,7 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
                         .padding(if s.section == Section::Home {
                             0.0
                         } else {
-                            space::MARGIN
+                            space::PAGE
                         })
                         .child(body),
                 ),
@@ -211,7 +211,7 @@ fn top_bar(
         .fill(t.frame)
         .border_sides([0.0, 0.0, 1.0, 0.0], t.edge)
         .window_drag()
-        .child(el().w(inset.max(TRAFFIC_LIGHTS) + space::MARGIN))
+        .child(el().w(inset.max(TRAFFIC_LIGHTS) + space::PAGE))
         .child(
             row()
                 .key("name")

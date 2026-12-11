@@ -7,11 +7,14 @@ pub mod loadout;
 pub mod loadout_edit;
 pub mod loadout_sheet;
 pub mod loadout_view;
+pub mod login;
 pub mod parts;
+pub mod prefs;
 pub mod run;
 pub mod scenes;
 pub mod search;
 pub mod settings;
+pub mod settings_edit;
 pub mod settings_view;
 pub mod sheet;
 pub mod shell;
@@ -23,6 +26,7 @@ pub mod words;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use crate::prefs::Preferences as _;
 use cyber_core::hooks::AgentDirs;
 use rune::{App, AppSpec, Cx, El, Key, KeyEvent, Latest, TextEdit, Titlebar, Tx, Waker};
 use time::OffsetDateTime;
@@ -97,6 +101,15 @@ pub struct State {
     pub home_view: home::HomeView,
     pub parts: bool,
     pub acts: actions::Actions,
+    pub appearance: prefs::Appearance,
+    pub prefs: std::sync::Arc<dyn prefs::Preferences>,
+    pub login_item: std::sync::Arc<dyn login::LoginItem>,
+    pub login: settings_edit::LoginRow,
+    pub login_loader: settings_edit::LoginLoader,
+    pub login_status: Latest<login::Status>,
+    pub fields: settings_edit::Fields,
+    pub schedule: settings_edit::Schedule,
+    pub skill_filter: rune::TextEdit,
 }
 
 impl Default for State {
@@ -134,7 +147,24 @@ impl Default for State {
             home_view: home::HomeView::default(),
             parts: false,
             acts: actions::Actions::default(),
+            appearance: prefs::Appearance::default(),
+            prefs: std::sync::Arc::new(prefs::Memory::default()),
+            login_item: std::sync::Arc::new(login::Memory::new(login::Status::Off)),
+            login: settings_edit::LoginRow::default(),
+            login_loader: Latest::default(),
+            login_status: Latest::default(),
+            fields: settings_edit::Fields::default(),
+            schedule: settings_edit::Schedule::default(),
+            skill_filter: rune::TextEdit::default(),
         }
+    }
+}
+
+impl State {
+    pub fn on_this_mac() -> State {
+        let mut s = State::default();
+        s.take_mac(settings_edit::Mac::this());
+        s
     }
 }
 
@@ -223,11 +253,13 @@ impl State {
             (Err(e), Loadable::Ready(old) | Loadable::Stale(old, _)) => Loadable::Stale(old, e),
             (Err(e), _) => Loadable::Failed(e),
         };
+        self.sync_fields();
     }
 
     pub fn load_now(&mut self) {
         let read = data::load(&self.home, &self.dirs, OffsetDateTime::now_utc());
         self.land_read(read);
+        self.read_login_now();
         self.read_at = Some(shell::local_now());
         self.size = Some((Instant::now(), settings::dir_size(&self.home)));
         self.sync_editors();
@@ -417,8 +449,11 @@ impl State {
         self.size_loader.set_waker(waker.clone());
         self.check_loader.set_waker(waker.clone());
         self.chips_loader.set_waker(waker.clone());
+        self.login_loader.set_waker(waker.clone());
+        self.login_status.set_waker(waker.clone());
         self.runner.set_waker(waker.clone());
         self.set_up_actions(&waker);
+        self.read_login();
         self.reload();
         let _ = std::thread::Builder::new()
             .name("cyber-tick".to_owned())
@@ -451,6 +486,7 @@ impl State {
         }
         if let Some(read) = self.loader.take() {
             self.land_read(read);
+            self.read_login();
             self.read_at = Some(shell::local_now());
             self.sync_map();
             self.skeleton = false;
@@ -462,6 +498,8 @@ impl State {
         changed |= self.land_runs();
         changed |= self.land_actions();
         changed |= self.land_turn_on();
+        changed |= self.land_login();
+        changed |= self.land_login_status();
         changed |= self.measure_size();
         changed |= self.check_claude();
         if matches!(self.data, Loadable::Loading { .. }) && !self.skeleton {
@@ -566,16 +604,16 @@ impl State {
         }
     }
 
-    fn land_runs(&mut self) -> bool {
+    pub fn land_runs(&mut self) -> bool {
         let done = self.runner.finished();
         let changed = !done.is_empty();
         for outcome in done {
+            if outcome.job == run::Job::ScheduleInstall {
+                self.land_schedule(&outcome);
+                continue;
+            }
             if outcome.succeeded {
-                let what = match outcome.job {
-                    run::Job::Dream => "The nightly run finished",
-                    run::Job::ScheduleInstall => "The schedule is installed",
-                };
-                self.toast(ui::toast::Toast::info(what));
+                self.toast(ui::toast::Toast::info("The nightly run finished"));
             } else {
                 let error = ui::error::AppError::new(
                     ui::error::ErrorCode::CommandFailed {
@@ -747,13 +785,51 @@ pub fn spec() -> AppSpec<State> {
                 }
             }),
             ("settings", |s| {
-                s.section = Section::Settings;
-                s.load_now();
+                settings_scene(s, settings_view::Pane::General)
             }),
             ("settings-agents", |s| {
+                settings_scene(s, settings_view::Pane::Agents)
+            }),
+            ("settings-learning", |s| {
+                settings_scene(s, settings_view::Pane::Learning);
+                s.fields.model.error = Some(settings_edit::MODEL_SENTENCE.to_owned());
+            }),
+            ("settings-schedule", |s| {
+                settings_scene(s, settings_view::Pane::Schedule)
+            }),
+            ("settings-schedule-invalid", |s| {
+                settings_scene(s, settings_view::Pane::Schedule);
+                s.fields.dream.edit = TextEdit::new("2am".to_owned());
+                s.fields.dream.error = Some(settings_edit::CLOCK_SENTENCE.to_owned());
+            }),
+            ("settings-schedule-failed", |s| {
+                settings_scene(s, settings_view::Pane::Schedule);
+                s.schedule.failed = Some("Exit code 1".to_owned());
+            }),
+            ("settings-login-failed", |s| {
+                settings_scene(s, settings_view::Pane::General);
+                s.login.sw.press();
+                s.login.sw.fail(
+                    ui::error::AppError::new(
+                        ui::error::ErrorCode::WriteFailed,
+                        "Operation not permitted.",
+                    ),
+                    |_| {},
+                );
+            }),
+            ("settings-loading", |s| {
                 s.section = Section::Settings;
-                s.pane = settings_view::Pane::Agents;
-                s.load_now();
+                s.paused = true;
+                s.skeleton = true;
+                s.data = Loadable::Loading {
+                    since: Instant::now() - Duration::from_secs(1),
+                };
+            }),
+            ("settings-empty", |s| {
+                settings_scene(s, settings_view::Pane::Agents);
+                if let Some(Ok(d)) = s.data.data_mut().map(|d| &mut d.settings) {
+                    d.agents.clear();
+                }
             }),
             ("settings-instincts", instincts_scene),
             ("settings-instincts-sheet", |s| {
@@ -765,9 +841,7 @@ pub fn spec() -> AppSpec<State> {
                 s.open_skill_undo_sheet("default");
             }),
             ("settings-advanced", |s| {
-                s.section = Section::Settings;
-                s.pane = settings_view::Pane::Advanced;
-                s.load_now();
+                settings_scene(s, settings_view::Pane::Advanced)
             }),
         ],
         setup: Some(|s: &mut State, waker| s.start(waker)),
@@ -775,6 +849,13 @@ pub fn spec() -> AppSpec<State> {
         poll: Some(|s: &mut State, now, tx: &mut Tx| s.tick(now, tx)),
         ..AppSpec::new("Cyber", tokens::space::WINDOW, State::default, view)
     }
+}
+
+fn settings_scene(s: &mut State, pane: settings_view::Pane) {
+    s.section = Section::Settings;
+    s.pane = pane;
+    s.person = loadout_edit::Person::present();
+    s.load_now();
 }
 
 fn home_tab_scene(s: &mut State, tab: home::Tab) {
@@ -819,8 +900,12 @@ fn cut_to_lines(s: &mut State, chip: &str, n: usize) {
 
 pub fn run() {
     rune::set_app_id("dev.cyber.app");
-    App::new(spec())
+    let mut spec = spec();
+    spec.init = State::on_this_mac;
+    let scheme = prefs::Defaults.appearance().scheme();
+    App::new(spec)
         .titlebar(Titlebar::new(shell::TOP_BAR))
+        .color_scheme(scheme)
         .run();
 }
 

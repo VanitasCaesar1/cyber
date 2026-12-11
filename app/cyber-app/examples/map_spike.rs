@@ -257,7 +257,7 @@ pub fn map_view(t: &Tokens, s: &Spike) -> El {
     row()
         .w_full()
         .h_full()
-        .gap(space::GAP)
+        .gap(space::L)
         .child(stage.grow(1.0))
         .child(console::panel(t).w(200.0).child(list))
 }
@@ -350,7 +350,7 @@ pub fn view(s: &Spike, cx: &mut Cx<Spike>) -> El {
             .w_full()
             .h_full()
             .fill(t.canvas)
-            .padding(space::MARGIN)
+            .padding(space::PAGE)
             .child(body),
         layer,
     )

@@ -140,7 +140,7 @@ pub fn preview(t: &Tokens, which: Preview) -> El {
 }
 
 fn bar(c: Color, w: f32) -> El {
-    el().w(w).h(6.0).fill(c)
+    el().w(w).h(space::BAR_H).fill(c)
 }
 
 fn blocks(t: &Tokens) -> El {
@@ -197,7 +197,7 @@ fn rows(t: &Tokens, n: usize) -> El {
         out = out.child(
             row()
                 .w_full()
-                .h(36.0)
+                .h(space::TITLE_ROW)
                 .center_y()
                 .border_sides([0.0, 0.0, 1.0, 0.0], t.edge_strong)
                 .child(
@@ -218,7 +218,7 @@ fn results(t: &Tokens) -> El {
     for i in 0..3 {
         let mut r = row()
             .w_full()
-            .h(40.0)
+            .h(space::SHEET_TITLE_ROW)
             .px(space::M)
             .gap(space::M)
             .center_y()
@@ -244,12 +244,12 @@ fn sheet(t: &Tokens) -> El {
         .child(
             row()
                 .w_full()
-                .h(28.0)
+                .h(space::SWITCH_ROW)
                 .px(space::M)
                 .center_y()
                 .child(bar(t.muted, 80.0)),
         )
-        .child(el().w_full().h(1.0).fill(t.edge_strong))
+        .child(el().w_full().h(space::HAIRLINE).fill(t.edge_strong))
         .child(
             col()
                 .padding(space::M)
@@ -442,12 +442,34 @@ pub fn notice(t: &Tokens, key: &str, tone: Tone, sentence: &str, action: Option<
     r
 }
 
-pub fn tone_color(t: &Tokens, tone: Tone) -> Color {
-    match tone {
-        Tone::Ok => t.ok,
-        Tone::Warn => t.warn,
-        Tone::Bad => t.bad,
+#[derive(Clone, Copy, Debug)]
+pub struct Marks {
+    ok: Color,
+    warn: Color,
+    bad: Color,
+}
+
+impl Marks {
+    pub const fn new(ok: Color, warn: Color, bad: Color) -> Marks {
+        Marks { ok, warn, bad }
     }
+}
+
+pub(in crate::ui) fn tone_color(t: &Tokens, tone: Tone) -> Color {
+    match tone {
+        Tone::Ok => t.marks.ok,
+        Tone::Warn => t.marks.warn,
+        Tone::Bad => t.marks.bad,
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn mark_colors(t: &Tokens) -> [(&'static str, Color); 3] {
+    [
+        ("ok", t.marks.ok),
+        ("warn", t.marks.warn),
+        ("bad", t.marks.bad),
+    ]
 }
 
 pub fn dot(t: &Tokens, tone: Tone) -> El {
@@ -629,9 +651,9 @@ mod tests {
     #[test]
     fn state_colours_are_the_tokens_by_tone() {
         for t in [Tokens::dark(), Tokens::light()] {
-            assert_eq!(tone_color(&t, Tone::Ok), t.ok);
-            assert_eq!(tone_color(&t, Tone::Warn), t.warn);
-            assert_eq!(tone_color(&t, Tone::Bad), t.bad);
+            assert_eq!(tone_color(&t, Tone::Ok), t.marks.ok);
+            assert_eq!(tone_color(&t, Tone::Warn), t.marks.warn);
+            assert_eq!(tone_color(&t, Tone::Bad), t.marks.bad);
         }
     }
 

@@ -1,28 +1,27 @@
-# The app writes nothing of its own except its preferences file (appearance and
-# the menu-bar switch), from a prefs.rs that arrives with the settings. Every
-# other write goes through a cyber-core function the CLI also calls
-# (docs/designs/desktop.md, "What the app reads and writes"). Each entry below
-# is a std call that writes. prefs.rs opts out with
-# `#![allow(clippy::disallowed_methods)]`; test code opts out the same way, with
-# a comment saying why (tests build temporary homes). `tests/read_only.rs`,
-# which arrives with the first screen that reads a home, checks that loading each
-# screen's data leaves a scratch home as it was: it guards what clippy cannot
-# see, such as a write made by a function in cyber-core.
+# The app writes no file of its own. Its one preference, the appearance, goes through
+# NSUserDefaults in prefs.rs, and the login item through SMAppService in login.rs; neither is a
+# file write that clippy sees. Every other write goes through a cyber-core function the CLI also
+# calls (docs/designs/desktop.md, "What the app reads and writes"). Each entry below is a std
+# call that writes. Test code opts out with `#![allow(clippy::disallowed_methods)]` and a comment
+# saying why (tests build temporary homes). `tests/read_only.rs` checks that loading each
+# screen's data leaves a scratch home as it was, and names the two places the app touches the
+# Mac's own stores: it guards what clippy cannot see, such as a write made by a function in
+# cyber-core.
 disallowed-methods = [
-    { path = "std::fs::write", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
-    { path = "std::fs::copy", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
-    { path = "std::fs::rename", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
-    { path = "std::fs::hard_link", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
-    { path = "std::fs::create_dir", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
-    { path = "std::fs::create_dir_all", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
-    { path = "std::fs::remove_file", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
-    { path = "std::fs::remove_dir", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
-    { path = "std::fs::remove_dir_all", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
-    { path = "std::fs::set_permissions", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
-    { path = "std::fs::File::create", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
-    { path = "std::fs::File::create_new", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
-    { path = "std::fs::File::options", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
-    { path = "std::fs::OpenOptions::new", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
-    { path = "std::os::unix::fs::symlink", reason = "the app writes only its preferences file, in prefs.rs (added with the preferences)" },
+    { path = "std::fs::write", reason = "the app writes no file of its own; its preferences go through NSUserDefaults in prefs.rs" },
+    { path = "std::fs::copy", reason = "the app writes no file of its own; its preferences go through NSUserDefaults in prefs.rs" },
+    { path = "std::fs::rename", reason = "the app writes no file of its own; its preferences go through NSUserDefaults in prefs.rs" },
+    { path = "std::fs::hard_link", reason = "the app writes no file of its own; its preferences go through NSUserDefaults in prefs.rs" },
+    { path = "std::fs::create_dir", reason = "the app writes no file of its own; its preferences go through NSUserDefaults in prefs.rs" },
+    { path = "std::fs::create_dir_all", reason = "the app writes no file of its own; its preferences go through NSUserDefaults in prefs.rs" },
+    { path = "std::fs::remove_file", reason = "the app writes no file of its own; its preferences go through NSUserDefaults in prefs.rs" },
+    { path = "std::fs::remove_dir", reason = "the app writes no file of its own; its preferences go through NSUserDefaults in prefs.rs" },
+    { path = "std::fs::remove_dir_all", reason = "the app writes no file of its own; its preferences go through NSUserDefaults in prefs.rs" },
+    { path = "std::fs::set_permissions", reason = "the app writes no file of its own; its preferences go through NSUserDefaults in prefs.rs" },
+    { path = "std::fs::File::create", reason = "the app writes no file of its own; its preferences go through NSUserDefaults in prefs.rs" },
+    { path = "std::fs::File::create_new", reason = "the app writes no file of its own; its preferences go through NSUserDefaults in prefs.rs" },
+    { path = "std::fs::File::options", reason = "the app writes no file of its own; its preferences go through NSUserDefaults in prefs.rs" },
+    { path = "std::fs::OpenOptions::new", reason = "the app writes no file of its own; its preferences go through NSUserDefaults in prefs.rs" },
+    { path = "std::os::unix::fs::symlink", reason = "the app writes no file of its own; its preferences go through NSUserDefaults in prefs.rs" },
     { path = "std::process::Command::new", reason = "run.rs is the only place the app starts a process" },
 ]

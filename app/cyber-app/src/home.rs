@@ -8,7 +8,7 @@ use rune::{
 use rune_kit::Skeleton;
 
 use crate::State;
-use crate::data::{Fix, Headline, MissRow, Need, NeedAction, Overview, Repository, RuleRow, Tone};
+use crate::data::{Headline, MissRow, Need, NeedAction, Overview, Repository, RuleRow, Tone};
 use crate::settings::AgentRow;
 use crate::tokens::{Tokens, space};
 use crate::ui::button::{Button, Tier};
@@ -365,24 +365,6 @@ pub fn screen(t: &Tokens, s: &State) -> El {
     )
 }
 
-fn copied(s: &State, key: &str) -> bool {
-    s.copied
-        .as_ref()
-        .is_some_and(|(k, at)| k == key && at.elapsed().as_secs_f64() < COPIED_FOR)
-}
-
-pub(crate) fn copy_button(t: &Tokens, s: &State, key: &str, fix: &Fix, primary: bool) -> El {
-    let label = if copied(s, key) { "Copied" } else { "Copy" };
-    let button = if primary {
-        crate::ui::button::screen_primary(t, key, label).build()
-    } else {
-        console::button(t, key, label)
-    };
-    button
-        .label(format!("{label}: {}", fix.label))
-        .on_press(copier(key, fix.command.clone()))
-}
-
 fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
@@ -436,7 +418,7 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
         .child(stage(t, s, &blocks, cam, selected, empty));
 
     let left_w = map::left_width(section);
-    let room = section[1] - space::MARGIN - map::STRIP - space::GAP - space::GAP;
+    let room = section[1] - space::PAGE - map::STRIP - space::L - space::L;
     let status = (d.status.headline != Headline::Empty).then(|| status_card(t, s, d));
     let panel = selected.map(|i| repository_panel(t, s, &blocks[i], d));
     let panel_body = |(fixed, rest): (El, El)| {
@@ -477,7 +459,7 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
         };
         col()
             .key("home/left")
-            .absolute(space::MARGIN, space::MARGIN)
+            .absolute(space::PAGE, space::PAGE)
             .w(left_w)
             .max_h(room)
             .child(
@@ -490,10 +472,10 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
     } else {
         let mut c = col()
             .key("home/left")
-            .absolute(space::MARGIN, space::MARGIN)
+            .absolute(space::PAGE, space::PAGE)
             .w(left_w)
             .max_h(room)
-            .gap(space::GAP);
+            .gap(space::L);
         if let Some(panel) = panel {
             c = c.child(
                 console::floating_card(t)
@@ -825,8 +807,8 @@ fn leader(
     collapsed: bool,
 ) -> El {
     let from = map::faces(b, &cam).marker;
-    let to_x = space::MARGIN + map::left_width(section) + LEADER_OUT;
-    let to_y = space::MARGIN
+    let to_x = space::PAGE + map::left_width(section) + LEADER_OUT;
+    let to_y = space::PAGE
         + if collapsed {
             LEADER_COLLAPSED_Y
         } else {
@@ -888,8 +870,8 @@ fn zoom_buttons(t: &Tokens) -> El {
         .pin(
             None,
             None,
-            Some(space::MARGIN),
-            Some(space::MARGIN + map::STRIP + space::GAP),
+            Some(space::PAGE),
+            Some(space::PAGE + map::STRIP + space::L),
         )
         .gap(space::S)
         .child(button(
@@ -1393,7 +1375,7 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: b
         .wrap();
     let stack = col()
         .key("home/coverage-stack")
-        .pin(None, Some(space::MARGIN), Some(space::MARGIN), None)
+        .pin(None, Some(space::PAGE), Some(space::PAGE), None)
         .items_end()
         .gap(space::S);
     if !collapsed {
@@ -1533,10 +1515,10 @@ fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
     col()
         .key("home/strip")
         .pin(
-            Some(space::MARGIN),
+            Some(space::PAGE),
             None,
-            Some(space::MARGIN),
-            Some(space::MARGIN),
+            Some(space::PAGE),
+            Some(space::PAGE),
         )
         .h(map::STRIP)
         .child(row().pl(STRIP_PX).child(tabs))
@@ -1743,8 +1725,8 @@ fn hooks_cards(t: &Tokens, agents: &[AgentRow]) -> Vec<El> {
 
 fn hook_card(t: &Tokens, i: usize, a: &AgentRow) -> El {
     let last = a
-        .last
-        .clone()
+        .last_words()
+        .map(|day| format!("Last delivered {day}"))
         .unwrap_or_else(|| "Nothing delivered yet".to_owned());
     let key = format!("hook/{i}");
     let mut r = row()
@@ -1810,9 +1792,9 @@ fn skeleton(t: &Tokens, s: &State) -> El {
         .a11y_hidden();
     let left_w = map::left_width(section);
     let mut left = col()
-        .absolute(space::MARGIN, space::MARGIN)
+        .absolute(space::PAGE, space::PAGE)
         .w(left_w)
-        .gap(space::GAP);
+        .gap(space::L);
     left = left.child(fill(
         console::panel(t)
             .key("skeleton/detail")
@@ -1840,7 +1822,7 @@ fn skeleton(t: &Tokens, s: &State) -> El {
     let coverage = fill(
         console::panel(t)
             .key("skeleton/coverage")
-            .pin(None, Some(space::MARGIN), Some(space::MARGIN), None)
+            .pin(None, Some(space::PAGE), Some(space::PAGE), None)
             .w(map::COVERAGE_W)
             .h(if collapsed {
                 BAR_H
@@ -1857,10 +1839,10 @@ fn skeleton(t: &Tokens, s: &State) -> El {
         console::panel(t)
             .key("skeleton/strip")
             .pin(
-                Some(space::MARGIN),
+                Some(space::PAGE),
                 None,
-                Some(space::MARGIN),
-                Some(space::MARGIN),
+                Some(space::PAGE),
+                Some(space::PAGE),
             )
             .h(map::STRIP),
         vec![

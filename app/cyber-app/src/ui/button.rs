@@ -196,7 +196,7 @@ impl<'a> Button<'a> {
             b = b.hover_group().child(
                 row().center_y().child(words).child(
                     el().pin(Some(0.0), None, Some(0.0), Some(-1.0))
-                        .h(1.0)
+                        .h(space::HAIRLINE)
                         .fill(t.text)
                         .group_opacity(0.0, 1.0)
                         .a11y_hidden(),
@@ -352,6 +352,12 @@ pub struct Switch {
     writing: Option<bool>,
     queued: Option<bool>,
     error: Option<AppError>,
+}
+
+impl Default for Switch {
+    fn default() -> Switch {
+        Switch::new(false)
+    }
 }
 
 impl Switch {
