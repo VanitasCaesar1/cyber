@@ -98,7 +98,7 @@ themes.md is a versioned contract between Cyber's web pages and the theme packs 
 | `plugins/codex/assets/icon.png` | 256 px, from the cyber icon; also the composer icon | 256 px, from the app icon: the plugin's `logo` |
 | `plugins/codex/assets/composer-icon.png` | new | 64 px, flat, from `brand/icons/app-icon-32.svg`: the plugin's `composerIcon`, which Codex draws small |
 | `plugins/codex/.codex-plugin/plugin.json`, `plugins/codex/skills/cyber/agents/openai.yaml` | brand colour ink blue `#1E2A4A`, the old icon's ground | brand colour `#5FB346`, the app's "live" green, which reads on light and dark |
-| `brand/share-card.html`, `docs/assets/card-site.png` | a lime grid of tiles with the cyber | graphite, the mark, "Say it twice. Never again.", the app icon, and a corner bracket at each corner to frame the card |
+| `brand/share-card.html`, `docs/assets/card-site.png` | a lime grid of tiles with the cyber | graphite, the mark, "One brain, many agents.", the app icon, and a corner bracket at each corner to frame the card |
 | `docs/site/landing.html` | the cyber, inline, four times: the top bar, the seal, the comparison table's head and the footer; share-image descriptions of the old card | the mark, inline, four times, each sized as a square; the share-image descriptions describe the new card |
 | `docs/site/landing.css` | widths for the footer, seal and table marks at the cyber's 1.54:1 | widths for a square mark: footer 56 and 64 px, seal 30%, table 24 px |
 | `docs/site/theme/index.hbs`, `docs/site/demo/demo.js` | the cyber's path, inline | the mark's path, inline |

@@ -57,12 +57,12 @@ The page's words, though, are mostly right. Earlier pull requests checked its cl
 *   **Commands are shown as `cyber …`**, because the install script and the release zip make the `cyber` link. The Claude Code and Codex plugins run the script. Two places say the rest:
     *   In Install, the details: either command runs the same program, notes and hooks keep working, and the plugins keep their `cyber` names. The from-source tab adds the `ln -s` line, because Cargo installs only `cyber`.
 *   **Names that stay `cyber`** are printed exactly as the README prints them. The MCP line says `cyber mcp`, as the README does. It is a command a person runs, and the `mcp install` entry it writes names the binary.
-*   **The headline is the README's:** **Say it twice. Never again.**
+*   **The headline is the README's:** **One brain, many agents.**
 *   **The line under it** is the README's opening sentence: "Cyber reads every session your coding agents leave on your machine, turns what you had to correct into rules a second model checks, and starts each new session with the notes its task needs."
 *   **Type follows app-console.md's rules.** Labels are short uppercase Geist Mono ("INSTALL", "03:30 · NIGHT PASS"). They are written in sentence case in the HTML and uppercased by CSS, so screen readers read words, not letters. Sentences are in Geist, in sentence case. Anything quoted from a session, or a name from the person's files, keeps its case.
 *   **The copy uses plain words:** no "seamless", "supercharge" or "unlock", and no exclamation marks. Sections have no eyebrow label or number above their heading, and the features have no numbers: the heading says what the section is (the `unslop-ui` check, U1 and U2). The footer says "v1.0.0, MIT licence".
 *   **The title and meta text are literal:**
-    *   **`<title>`, `og:title` and `twitter:title`:** "Cyber: say it twice, never again".
+    *   **`<title>`, `og:title` and `twitter:title`:** "Cyber: one brain, many agents".
     *   **The description** (meta, `og:` and `twitter:`): "Cyber reads your coding agents' sessions, drafts rules from what you had to correct, has a second model check each one, and starts every new session with the notes its task needs. Local, MIT."
     *   **`og:site_name`:** "Cyber".
     *   **The share image** is #257's card, unchanged.
@@ -229,7 +229,7 @@ The heading is "Memory that is checked, not just kept." The line under it: "Four
 
 ### The footer
 
-*   **The brand block:** the mark and "CYBER", "Say it twice. Never again.", "v1.0.0, MIT licence", and the eight agents' marks (each with its name for screen readers).
+*   **The brand block:** the mark and "CYBER", "One brain, many agents.", "v1.0.0, MIT licence", and the eight agents' marks (each with its name for screen readers).
 *   **Three columns of links:** Product (Install, How it works, Compare, Packs, Cyber.app ↗), Docs (Introduction, Quick start, Install, Commands, Architecture, Security) and Project (GitHub ↗, Releases ↗, Issues ↗, Roadmap, Limits, Contributing). Every link is a page of the site or of the repository on GitHub.
 *   **A bottom line:** "Local by design: Cyber's own code has no HTTP client." and the repository's name with the GitHub mark.
 *   **The wordmark:** "CYBER" in Geist Mono, `aria-hidden`, drawn in the tick meter's mark: vertical 1 px lines, about 0.017 em apart, clipped to the letters. Its ink, not its advance, is fitted to the content's width, so the C starts where the page's text starts and the R's leg ends where the columns end; the script measures the ink in the face and sets the size and a negative left margin. The word sits whole above the page's end, with twice the gutter under it. The unlit word is drawn in `edge strong`; a copy in `tick` over it is uncovered left to right as the page's end comes up (a `clip-path` driven by the scroll), and is whole a little before the end. With reduced motion, or without JavaScript, the lit word shows whole. (The second pass drew it outlined and cut by the page's bottom edge, with letters that rose in turn; the founder read the cut letters as bad execution.)
@@ -424,7 +424,7 @@ Fifth pass. The wheel and trackpad ease the page to where they send it instead o
 | `docs/site/check-tokens.mjs` | Also compares `landing.css` with the `console` group. |
 | `brand/icons/check.mjs` | Expects the mark 2 times in `landing.html`, where it expected 4. |
 | `docs/site/check-agent-marks.py` | Also fails unless all eight known agents appear on the landing page. |
-| `crates/cyber-registry/tests/registry.rs` | `the_landing_page_is_the_index_and_links_inside_the_site`: the new `<title>`, and the `<h1>` as `<h1 id="hero-h"><span class="l1">Say it twice.</span> <span class="l2">Never again.</span></h1>` (each line its own span, so each rises on its own). `no_page_runs_script_or_reaches_another_host`: the one script, `<script src="landing.js"></script>`, and no `glass.js`. The links it requires (`packs.html`, `docs/index.html`, `docs/install.html`, GitHub) and `aria-current="page"` are all kept. |
+| `crates/cyber-registry/tests/registry.rs` | `the_landing_page_is_the_index_and_links_inside_the_site`: the new `<title>`, and the `<h1>` as `<h1 id="hero-h"><span class="l1">One brain,</span> <span class="l2">many agents.</span></h1>` (each line its own span, so each rises on its own). `no_page_runs_script_or_reaches_another_host`: the one script, `<script src="landing.js"></script>`, and no `glass.js`. The links it requires (`packs.html`, `docs/index.html`, `docs/install.html`, GitHub) and `aria-current="page"` are all kept. |
 | `docs/designs/README.md` | Lists this design. |
 
 The page names the current version in the top bar, the FAQ, the footer and the plugin install lines, from `Cargo.toml` by way of `gen.json` ([The third pass](#the-third-pass)). `scripts/bump-version.sh` drops `docs/site/landing.html` from its list; a bump leaves `gen.json` stale, and `build.sh` fails until the page is rebuilt.

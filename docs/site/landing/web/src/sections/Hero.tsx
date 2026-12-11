@@ -173,7 +173,7 @@ export function Hero() {
     <section className="hero" aria-labelledby="hero-h">
       <div className="wrap hi">
         <div className="hero-c">
-          <h1 id="hero-h"><span className="l1">Say it twice.</span> <span className="l2">Never again.</span></h1>
+          <h1 id="hero-h"><span className="l1">One brain,</span> <span className="l2">many agents.</span></h1>
           <p className="lede">Cyber reads every session your coding agents leave on your machine, turns what you had to correct into <b>rules a second model checks</b>, and starts each new session with the notes its task needs.</p>
           <Cmd id="cmd-hero" lines={[<><P />curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/cyber/main/install.sh | sh</>]} />
           <div className="acts">

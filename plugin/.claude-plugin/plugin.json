@@ -1,7 +1,7 @@
 {
   "name": "cyber",
   "version": "1.0.0",
-  "description": "One brain for all your coding agents. Gives a session Cyber's start block when Cyber is set up with a notes folder, and adds /cyber:setup, /cyber:ask and /cyber:day.",
+  "description": "One brain, many agents. Gives a session Cyber's start block when Cyber is set up with a notes folder, and adds /cyber:setup, /cyber:ask and /cyber:day.",
   "author": {
     "name": "VanitasCaesar1",
     "url": "https://github.com/VanitasCaesar1"

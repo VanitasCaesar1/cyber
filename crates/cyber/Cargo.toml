@@ -1,6 +1,6 @@
 [package]
 name = "cyber"
-description = "One brain for all your coding agents. cyber reads everything they did, keeps your notes true, and briefs every new session."
+description = "One brain, many agents. cyber reads everything they did, keeps your notes true, and briefs every new session."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

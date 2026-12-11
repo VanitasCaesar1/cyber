@@ -484,7 +484,7 @@ pub fn pages(
         } else {
             page(
                 &Frame {
-                    title: "One brain for all your coding agents",
+                    title: "One brain, many agents",
                     body_class: "hp-page-about",
                     current: Current::Home,
                     prefix: "",
