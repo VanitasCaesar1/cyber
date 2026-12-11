@@ -38,7 +38,39 @@ pub fn build(t: &Tokens, s: &State, layer: &mut Vec<El>) {
     } else {
         modal.without_body()
     };
+    let verb = s
+        .shown_rows()
+        .get(s.search.selected)
+        .map(|item| match item.action {
+            crate::search::Action::Copy(_) => "Copy",
+            crate::search::Action::Open(_) => "Open in editor",
+            crate::search::Action::Go(_) => "Go",
+        });
+    let modal = match verb {
+        Some(verb) => modal.footer(return_hint(t, verb)),
+        None => modal,
+    };
     modal.build(t, layer, |s: &mut State| s.search.open = false);
+}
+
+fn return_hint(t: &Tokens, verb: &str) -> El {
+    row()
+        .key("search/hint")
+        .gap(space::S)
+        .center_y()
+        .a11y_hidden()
+        .child(text(verb.to_owned()).font(ty::CAPTION).color(t.muted))
+        .child(
+            text("↩")
+                .font(ty::PILL)
+                .color(t.muted)
+                .h(space::COUNT_H)
+                .px(space::XS)
+                .center()
+                .radius(space::XS)
+                .continuous_corners()
+                .border(space::HAIRLINE, t.edge_strong),
+        )
 }
 
 fn has_body(results: &Loadable<Results>, now: Instant) -> bool {
@@ -59,7 +91,13 @@ fn field(t: &Tokens, s: &State) -> El {
         .w_full()
         .on_edit(|s: &mut State| &mut s.search.query)
         .on_input_change(|s: &mut State, _| s.ask())
-        .on_key_preview(|s: &mut State, ev: &rune::KeyEvent, _: &mut rune::Tx| s.arrows(ev))
+        .on_key_preview(|s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx| {
+            let moved = s.arrows(ev);
+            if moved {
+                s.reveal(tx);
+            }
+            moved
+        })
         .on_submit(|s: &mut State, tx| s.activate_selected(tx));
     row()
         .key("search/field")
@@ -154,6 +192,25 @@ fn skeleton(t: &Tokens) -> El {
 fn ready(t: &Tokens, s: &State, r: &Results) -> El {
     let mut out = col().key("search/found").w_full().gap(space::L);
     let mut index = 0;
+    if r.go.total > 0 {
+        let mut list = col().key("search/go").role("list").label("Go to");
+        for item in &r.go.items {
+            list = list.child(place_row(t, s, item, index));
+            index += 1;
+        }
+        out = out.child(
+            col()
+                .gap(space::S)
+                .child(
+                    text("Go to")
+                        .font(ty::HEADING)
+                        .color(t.text)
+                        .role("heading")
+                        .level(3),
+                )
+                .child(list),
+        );
+    }
     for (n, (label, group)) in [
         ("Memory", &r.memory),
         ("Notes", &r.notes),
@@ -259,11 +316,11 @@ fn marked(t: &Tokens, item: &Item) -> El {
         .w_full()
 }
 
-fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
+fn result_row(t: &Tokens, s: &State, item: &Item, index: usize, base: El) -> El {
     let selected = s.search.selected == index;
     let action = item.action.clone();
     let key = item.key.clone();
-    let mut r = col()
+    let r = base
         .key(format!("search/row/{index}"))
         .role("button")
         .label(format!("{}: {}", item.title, item.detail))
@@ -271,16 +328,50 @@ fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
         .focusable(true)
         .hit()
         .w_full()
-        .h(space::ROW_TALL)
         .px(space::M)
-        .justify_center()
-        .gap(space::XS)
         .radius(space::CORNER)
         .continuous_corners()
         .hover_fill(t.raised)
         .press_fill(t.edge)
         .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
-        .on_press(move |s: &mut State, tx: &mut rune::Tx| s.activate(tx, &key, &action))
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| s.activate(tx, &key, &action));
+    console::quick(if selected { r.fill(t.edge) } else { r })
+}
+
+fn place_row(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
+    let keys = match item.action {
+        crate::search::Action::Go(place) => place.keys(),
+        _ => None,
+    };
+    let mut line = row()
+        .h(space::ROW_COMPACT)
+        .gap(space::S)
+        .center_y()
+        .child(
+            text(item.title.clone())
+                .font(ty::ROW)
+                .color(t.text)
+                .truncate()
+                .a11y_hidden(),
+        )
+        .child(
+            text(item.detail.clone())
+                .font(ty::BODY)
+                .color(t.muted)
+                .a11y_hidden(),
+        )
+        .child(el().grow(1.0));
+    if let Some(keys) = keys {
+        line = line.child(text(keys).font(ty::PILL).color(t.faint).a11y_hidden());
+    }
+    result_row(t, s, item, index, line)
+}
+
+fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
+    let r = col()
+        .h(space::ROW_TALL)
+        .justify_center()
+        .gap(space::XS)
         .child(
             text(item.title.clone())
                 .font(ty::ROW)
@@ -288,8 +379,5 @@ fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
                 .truncate(),
         )
         .child(marked(t, item).key(format!("search/row/{index}/detail")));
-    if selected {
-        r = r.fill(t.edge);
-    }
-    console::quick(r)
+    result_row(t, s, item, index, r)
 }

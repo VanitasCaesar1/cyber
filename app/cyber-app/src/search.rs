@@ -12,6 +12,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use crate::data::agent_name;
+use crate::settings_view::Pane;
 use crate::ui::error::{AppError, ErrorCode};
 use crate::ui::state::{EmptyKind, Loadable};
 
@@ -26,6 +27,96 @@ const OPENING_CHARS: usize = 80;
 pub enum Action {
     Copy(String),
     Open(PathBuf),
+    Go(Place),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Home,
+    Loadout,
+    Settings,
+    Pane(Pane),
+    NewChip,
+    ReadAgain,
+    ToggleSidebar,
+}
+
+impl Place {
+    pub fn all() -> Vec<Place> {
+        let mut out = vec![Place::Home, Place::Loadout, Place::Settings];
+        out.extend(Pane::ALL.into_iter().map(Place::Pane));
+        out.extend([Place::NewChip, Place::ReadAgain, Place::ToggleSidebar]);
+        out
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Place::Home => "Home",
+            Place::Loadout => "Loadout",
+            Place::Settings => "Settings",
+            Place::Pane(p) => p.label(),
+            Place::NewChip => "New chip",
+            Place::ReadAgain => "Read again",
+            Place::ToggleSidebar => "Toggle sidebar",
+        }
+    }
+
+    pub fn within(self) -> &'static str {
+        match self {
+            Place::Home | Place::Loadout | Place::Settings => "Page",
+            Place::Pane(_) => "Settings",
+            Place::NewChip => "Loadout",
+            Place::ReadAgain | Place::ToggleSidebar => "View",
+        }
+    }
+
+    pub fn keys(self) -> Option<&'static str> {
+        match self {
+            Place::Home => Some("⌘1"),
+            Place::Loadout => Some("⌘3"),
+            Place::Settings => Some("⌘,"),
+            Place::Pane(_) => None,
+            Place::NewChip => Some("⌘N"),
+            Place::ReadAgain => Some("⌘R"),
+            Place::ToggleSidebar => Some("⌃⌘S"),
+        }
+    }
+
+    fn matches(self, query: &str) -> bool {
+        let asked: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        if asked.is_empty() {
+            return false;
+        }
+        let words = |text: &str| -> Vec<String> {
+            text.split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .map(str::to_lowercase)
+                .collect()
+        };
+        let mut have = words(self.title());
+        if asked.len() > 1 {
+            have.extend(words(self.within()));
+        }
+        asked
+            .iter()
+            .all(|a| have.iter().any(|w| w.starts_with(a.as_str())))
+    }
+}
+
+pub fn places(query: &str) -> Group {
+    group(
+        Place::all()
+            .into_iter()
+            .filter(|p| p.matches(query))
+            .map(|p| Item {
+                key: format!("go/{}", p.title().to_lowercase().replace([' ', ','], "-")),
+                title: p.title().to_owned(),
+                detail: p.within().to_owned(),
+                marks: Vec::new(),
+                action: Action::Go(p),
+            })
+            .collect(),
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,6 +153,7 @@ pub type Expanded = [bool; 3];
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Results {
     pub query: String,
+    pub go: Group,
     pub memory: Group,
     pub notes: Group,
     pub sessions: Group,
@@ -70,13 +162,14 @@ pub struct Results {
 
 impl Results {
     pub fn is_empty(&self) -> bool {
-        self.memory.total + self.notes.total + self.sessions.total == 0
+        self.go.total + self.memory.total + self.notes.total + self.sessions.total == 0
     }
 
     pub fn rows(&self, expanded: Expanded) -> Vec<&Item> {
-        self.memory
-            .shown(expanded[0])
+        self.go
+            .items
             .iter()
+            .chain(self.memory.shown(expanded[0]))
             .chain(self.notes.shown(expanded[1]))
             .chain(self.sessions.shown(expanded[2]))
             .collect()
@@ -101,6 +194,7 @@ pub fn search(home: &Path, query: &str) -> Results {
     if query.is_empty() {
         return out;
     }
+    out.go = places(query);
     let cfg = Config::load_quiet_in(home).ok();
     let lessons = lessons::list(home).unwrap_or_default();
     out.memory = group(memory_matches(

@@ -63,6 +63,7 @@ fn item(key: &str, title: &str, action: Action) -> Item {
 fn found() -> Results {
     Results {
         query: "migrations".into(),
+        go: Group::default(),
         memory: Group {
             total: 1,
             items: vec![item(
@@ -629,4 +630,54 @@ fn a_long_highlighted_word_stays_inside_its_row() {
             e.rect
         );
     }
+}
+
+#[test]
+fn a_word_finds_the_place_it_names_and_only_two_words_reach_into_settings() {
+    let titles = |q: &str| -> Vec<String> {
+        search::places(q)
+            .items
+            .into_iter()
+            .map(|i| i.title)
+            .collect()
+    };
+    assert_eq!(titles("sched"), ["Schedule"]);
+    assert_eq!(titles("settings"), ["Settings"]);
+    assert_eq!(titles("settings sch"), ["Schedule"]);
+    assert_eq!(titles("chip"), ["Instincts, chips and skills", "New chip"]);
+    assert!(
+        titles("e").is_empty(),
+        "a letter inside a word finds nothing"
+    );
+    assert!(titles("zebra").is_empty());
+}
+
+#[test]
+fn a_place_found_by_search_opens_it_and_closes_the_sheet() {
+    let mut rt = runtime();
+    rt.state.search.open = true;
+    rt.state.ask_now("sched");
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    assert!(has(&tree, "button", "Schedule: Settings"));
+    rt.click("search/row/0");
+    rt.frame(1.0 / 60.0);
+    assert!(!rt.state.search.open);
+    assert_eq!(rt.state.section, Section::Settings);
+    assert_eq!(rt.state.pane, cyber_app::settings_view::Pane::Schedule);
+
+    rt.state.search.open = true;
+    rt.state.ask_now("new");
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    rt.frame(0.0);
+    rt.click("search/row/0");
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.section, Section::Loadout);
+    assert!(
+        rt.state.new_chip.is_some(),
+        "the new chip's name field is open"
+    );
 }

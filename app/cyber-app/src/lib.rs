@@ -405,6 +405,29 @@ impl State {
                     self.toast(ui::toast::Toast::failure(error, None));
                 }
             }
+            search::Action::Go(place) => self.go_to(*place),
+        }
+    }
+
+    pub fn go_to(&mut self, place: search::Place) {
+        self.search.open = false;
+        match place {
+            search::Place::Home => self.go(Section::Home),
+            search::Place::Loadout => self.go(Section::Loadout),
+            search::Place::Settings => self.go(Section::Settings),
+            search::Place::Pane(pane) => {
+                self.go(Section::Settings);
+                self.pane = pane;
+            }
+            search::Place::NewChip => {
+                self.go(Section::Loadout);
+                self.start_new_chip();
+            }
+            search::Place::ReadAgain => {
+                self.asked_read = true;
+                self.reload();
+            }
+            search::Place::ToggleSidebar => self.toggle_sidebar(),
         }
     }
 
@@ -502,6 +525,17 @@ impl State {
             }
         }
         self.arrows(ev)
+    }
+
+    pub fn reveal(&self, tx: &mut Tx) {
+        if self.search.open {
+            tx.scroll_into_view(format!("search/row/{}", self.search.selected));
+        } else if self.section == Section::Loadout {
+            let rows = self.board();
+            if let Some(c) = rows.get(loadout_view::selected(self, &rows)) {
+                tx.scroll_into_view(format!("loadout/socket/{}", c.name));
+            }
+        }
     }
 
     pub fn arrows(&mut self, ev: &KeyEvent) -> bool {
@@ -1000,7 +1034,13 @@ pub fn spec() -> AppSpec<State> {
             }),
         ],
         setup: Some(|s: &mut State, waker| s.start(waker)),
-        on_key: Some(|s: &mut State, ev: &KeyEvent, _: &mut Tx| s.key(ev)),
+        on_key: Some(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            let used = s.key(ev);
+            if used {
+                s.reveal(tx);
+            }
+            used
+        }),
         poll: Some(|s: &mut State, now, tx: &mut Tx| s.tick(now, tx)),
         ..AppSpec::new("Cyber", tokens::space::WINDOW, State::default, view)
     }
