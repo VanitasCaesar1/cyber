@@ -238,6 +238,7 @@ pub struct ProfileRate {
 pub struct RepositoryRate {
     pub name: String,
     pub key: Option<String>,
+    pub repository: bool,
     #[serde(flatten)]
     pub rate: Rate,
 }

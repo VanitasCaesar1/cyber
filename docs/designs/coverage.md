@@ -537,7 +537,7 @@ So a fixed gap stops warning at once, and the rate recovers in the detail.
 **Output.** `--json` prints one object. It holds the parent design's keys and adds the rest:
 
 *   `window_days`, `window_start` (RFC 3339, null before the window opens), `eligible`, `covered`, `rate` (0 to 1, null with no eligible session);
-*   `by_agent`: a list of `{name, eligible, covered, rate}`; `by_profile`: a list of `{name, dir, eligible, covered, rate}`; `by_repository`: a list of `{name, key, eligible, covered, rate}`; `automated`: `{eligible, covered, rate}`;
+*   `by_agent`: a list of `{name, eligible, covered, rate}`; `by_profile`: a list of `{name, dir, eligible, covered, rate}`; `by_repository`: a list of `{name, key, repository, eligible, covered, rate}`, `repository` true for a git repository (a remote's or a repository path's scope) and false for a plain folder or no scope; `automated`: `{eligible, covered, rate}`;
 *   `outside_target`: a list of `{agent, sessions, id_match}`, with `id_match` set for Cursor only; `unmatched_profiles`: a list of `{profile, hooked, indexed}`;
 *   `rows`: a list of `{agent, profile, dir, file, state, notes, on_at, eligible, covered, last_covered}`, `dir` being the canonical folder holding the row's file (a Claude Code profile's folder or the Codex home; null for the other agents), `file` and `notes` as `status --all` gives them (null for OpenCode, dsh and the unknown-profile row), and the counts null for Cursor;
 *   `open`: a list of `{agent, profile, dir, row, kind, reason, sentence, menu, fix, command}`, with `command` an argument list, null when the fix is a thing to check, and `fix` always set; `misses`: a list of `{session, agent, profile, dir, client, folder, started, reason, why, source}`;

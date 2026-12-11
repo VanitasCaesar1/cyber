@@ -771,11 +771,13 @@ mod tests {
             RepositoryRate {
                 name: "acme/api".to_owned(),
                 key: None,
+                repository: true,
                 rate: Rate::of(3, 3),
             },
             RepositoryRate {
                 name: "idle".to_owned(),
                 key: None,
+                repository: true,
                 rate: Rate::of(0, 0),
             },
         ];
@@ -792,11 +794,13 @@ mod tests {
             RepositoryRate {
                 name: "web".to_owned(),
                 key: Some("/code/a/web".to_owned()),
+                repository: true,
                 rate: Rate::of(3, 3),
             },
             RepositoryRate {
                 name: "web".to_owned(),
                 key: Some("/code/b/web".to_owned()),
+                repository: true,
                 rate: Rate::of(2, 2),
             },
         ];

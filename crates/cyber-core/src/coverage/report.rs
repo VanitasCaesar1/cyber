@@ -22,20 +22,20 @@ impl Tally {
     }
 }
 
-fn repository_of(scope: Option<&StoredScope>) -> (String, Option<String>) {
+fn repository_of(scope: Option<&StoredScope>) -> (String, Option<String>, bool) {
     let Some(scope) = scope else {
-        return ("unknown".to_owned(), None);
+        return ("unknown".to_owned(), None, false);
     };
     match (scope.kind.as_str(), &scope.key) {
-        ("repository-remote", Some(key)) => (key.clone(), Some(key.clone())),
-        ("repository-path" | "folder", Some(key)) => {
+        ("repository-remote", Some(key)) => (key.clone(), Some(key.clone()), true),
+        (kind @ ("repository-path" | "folder"), Some(key)) => {
             let name = Path::new(key)
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| key.clone());
-            (name, Some(key.clone()))
+            (name, Some(key.clone()), kind == "repository-path")
         }
-        _ => ("unknown".to_owned(), None),
+        _ => ("unknown".to_owned(), None, false),
     }
 }
 
@@ -66,7 +66,7 @@ pub fn report(
     let mut automated = Tally::default();
     let mut by_agent: BTreeMap<&str, Tally> = BTreeMap::new();
     let mut by_profile: BTreeMap<(String, Option<PathBuf>), Tally> = BTreeMap::new();
-    let mut by_repository: BTreeMap<(String, Option<String>), Tally> = BTreeMap::new();
+    let mut by_repository: BTreeMap<(String, Option<String>, bool), Tally> = BTreeMap::new();
     let mut by_day: BTreeMap<Date, Tally> = BTreeMap::new();
     let mut outside: BTreeMap<&str, usize> = BTreeMap::new();
     let mut counts: HashMap<String, (Tally, Option<OffsetDateTime>)> = HashMap::new();
@@ -109,9 +109,9 @@ pub fn report(
             .entry(agent_name(&session.tool))
             .or_default()
             .add(covered);
-        let (name, repo_key) = repository_of(ctx.scope_of(&session.id));
+        let (name, repo_key, repository) = repository_of(ctx.scope_of(&session.id));
         by_repository
-            .entry((name, repo_key))
+            .entry((name, repo_key, repository))
             .or_default()
             .add(covered);
         if let Some(started) = session.first_turn {
@@ -211,9 +211,10 @@ pub fn report(
     by_profile.sort_by(|a, b| (b.rate.eligible, &a.name).cmp(&(a.rate.eligible, &b.name)));
     let mut by_repository: Vec<RepositoryRate> = by_repository
         .into_iter()
-        .map(|((name, key), t)| RepositoryRate {
+        .map(|((name, key, repository), t)| RepositoryRate {
             name,
             key,
+            repository,
             rate: t.rate(),
         })
         .collect();
