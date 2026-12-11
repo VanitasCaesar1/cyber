@@ -32,6 +32,46 @@ pub fn elevate(t: &Tokens, e: El, far: f32) -> El {
         })
 }
 
+pub fn help_look(t: &Tokens, reduced: bool) -> rune::HelpLook {
+    let drop = |y: f32, blur: f32, color: Color| rune::Shadow {
+        y,
+        blur,
+        color,
+        ..rune::Shadow::default()
+    };
+    let look = rune::HelpLook::system(t.dark)
+        .fill(t.button)
+        .ink(t.text)
+        .ring(space::HAIRLINE, t.ring)
+        .radius(space::CORNER)
+        .padding(space::S, space::XS + space::HAIRLINE)
+        .font(ty::CAPTION)
+        .max_width(Some(space::TIP_W))
+        .gap(space::XS)
+        .margin(space::S)
+        .delay(motion::TIP_DELAY)
+        .skip_delay(motion::TIP_SKIP)
+        .on_focus(true)
+        .shadows([
+            drop(space::XS, space::S, t.drop_far),
+            drop(space::HAIRLINE, space::XS, t.drop_near),
+        ])
+        .keycaps(t.edge, t.muted, ty::PILL, true)
+        .keycap_shape(
+            space::KEYCAP,
+            space::XS,
+            space::XS,
+            space::HAIRLINE * 2.0,
+            space::S,
+        )
+        .keycap_icon(rune::HelpKey::modifier_icon);
+    if reduced {
+        look
+    } else {
+        look.fade(motion::TIP_IN, motion::TIP_OUT, motion::TIP_SCALE)
+    }
+}
+
 pub fn appear(e: El, from: rune::Edge, reduced: bool) -> El {
     let shift = 8.0;
     let way = match from {
@@ -195,19 +235,19 @@ pub fn pill_with(t: &Tokens, label: impl Into<Label>, dot: Option<El>) -> El {
     .label(label.name())
 }
 
-pub fn count_pill(t: &Tokens, n: usize) -> El {
+pub fn count_pill(t: &Tokens, n: usize, on_selection: bool) -> El {
     row()
         .key("count")
         .min_w(space::COUNT_H)
         .h(space::COUNT_H)
         .radius(space::COUNT_H / 2.0)
-        .px(space::XS)
+        .px(space::SNUG)
         .center()
-        .fill(t.bright)
+        .fill(if on_selection { t.button } else { t.edge })
         .child(
             text(n.to_string())
-                .font(ty::PILL)
-                .color(t.bright_ink)
+                .font(ty::READING)
+                .color(t.text)
                 .a11y_hidden(),
         )
         .label(format!("{n} waiting"))
@@ -252,30 +292,33 @@ pub fn rail_button(t: &Tokens, key: &str, name: &str, tip: &str, glyph: El, coun
     b
 }
 
-pub fn cyber_mark(t: &Tokens, size: f32) -> El {
-    const PIXELS: [[f32; 4]; 12] = [
-        [5.0, 3.0, 9.0, 1.0],
-        [4.0, 4.0, 10.0, 1.0],
-        [4.0, 5.0, 2.0, 6.0],
-        [4.0, 11.0, 10.0, 1.0],
-        [5.0, 12.0, 9.0, 1.0],
-        [8.0, 6.0, 4.0, 4.0],
-        [6.0, 1.0, 1.0, 2.0],
-        [11.0, 1.0, 1.0, 2.0],
-        [6.0, 13.0, 1.0, 2.0],
-        [11.0, 13.0, 1.0, 2.0],
-        [2.0, 5.0, 2.0, 1.0],
-        [2.0, 10.0, 2.0, 1.0],
-    ];
-    let ink = t.text;
-    canvas_with(move |[w, h], _| {
-        let k = w.min(h) / 16.0;
-        PIXELS.iter().fold(Shape::new(), |s, [x, y, rw, rh]| {
-            s.rect([x * k, y * k, rw * k, rh * k], ink)
-        })
+pub const APP_MARK: &str = "M24 14H54V22H26V42H54V50H24L18 44V20Z M26 6h4v8h-4Z M26 50h4v8h-4Z M34 6h4v8h-4Z M34 50h4v8h-4Z M42 6h4v8h-4Z M42 50h4v8h-4Z M10 22h8v4h-8Z M10 30h8v4h-8Z M10 38h8v4h-8Z";
+pub const APP_DIE: &str = "M34 26H44V38H32V28Z";
+
+pub fn app_icon(t: &Tokens, size: f32) -> El {
+    let c = crate::tokens::app_icon();
+    let (mark, die) = (c.mark, c.die);
+    let art = canvas_with(move |_, _| {
+        Shape::new()
+            .fill_svg(APP_MARK, mark)
+            .fill_svg(APP_DIE, die)
+            .view_box(64.0, 64.0)
     })
     .size(size, size)
-    .a11y_hidden()
+    .a11y_hidden();
+    let tile = el()
+        .size(size, size)
+        .radius(size * 14.0 / 64.0)
+        .continuous_corners()
+        .fill(c.bottom)
+        .linear_gradient(std::f32::consts::PI, [(0.0, c.top), (1.0, c.bottom)])
+        .a11y_hidden()
+        .child(art);
+    if t.dark {
+        tile.border(space::HAIRLINE, t.edge)
+    } else {
+        tile
+    }
 }
 
 pub const METER_W: f32 = 110.0;
@@ -376,7 +419,7 @@ pub fn meter_row(t: &Tokens, key: &str, name: &str, number: &str, m: Meter) -> E
                 .a11y_hidden(),
         );
     if m.over {
-        r = r.child(super::state::dot(t, crate::data::Tone::Warn));
+        r = r.child(super::state::mark(t, crate::data::Tone::Warn));
     }
     r
 }
@@ -420,6 +463,34 @@ pub fn segment_pill(t: &Tokens, group: &str, index: usize) -> El {
             .a11y_hidden(),
     )
 }
+fn sliding(group: &str, corner: f32, secs: f32) -> El {
+    el().key("selected")
+        .matched(format!("{group}/selection"))
+        .matched_in_place()
+        .matched_motion(rune::Spring::new(secs, 0.0))
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(corner)
+        .continuous_corners()
+        .a11y_hidden()
+}
+
+pub fn selection_plate(t: &Tokens, group: &str, corner: f32) -> El {
+    lift(
+        t,
+        sliding(group, corner, motion::SLIDE)
+            .fill(t.button)
+            .border(space::HAIRLINE, t.ring),
+    )
+}
+
+pub fn selection_fill(t: &Tokens, group: &str) -> El {
+    sliding(group, space::CORNER, motion::SLIDE).fill(t.edge)
+}
+
+pub fn selection_fill_quick(t: &Tokens, group: &str) -> El {
+    sliding(group, space::CORNER, motion::SLIDE_QUICK).fill(t.edge)
+}
+
 pub const SEGMENT_CORNER: f32 = space::CORNER - SEGMENT_PAD;
 
 fn underline(t: &Tokens) -> El {
@@ -434,6 +505,7 @@ fn underline(t: &Tokens) -> El {
 pub enum TabStyle {
     Bar { height: f32 },
     Segmented { height: f32 },
+    Header { height: f32 },
 }
 
 pub fn tab_list<S: 'static>(
@@ -450,11 +522,15 @@ pub fn tab_list<S: 'static>(
         .role("tablist")
         .label(name.to_owned())
         .focus_group();
-    if matches!(style, TabStyle::Segmented { .. }) {
+    let segmented = matches!(style, TabStyle::Segmented { .. } | TabStyle::Header { .. });
+    if segmented {
         list = rounded(list)
             .fill(t.track)
             .padding(SEGMENT_PAD)
             .gap(SEGMENT_PAD);
+    }
+    if matches!(style, TabStyle::Header { .. }) {
+        list = list.w_full();
     }
     for (i, it) in items.iter().enumerate() {
         let sel = i == chosen;
@@ -464,7 +540,6 @@ pub fn tab_list<S: 'static>(
             .font(ty::TITLE)
             .color(ink)
             .a11y_hidden();
-        let segmented = matches!(style, TabStyle::Segmented { .. });
         let mut tab = row()
             .key(it.key.clone())
             .role("tab")
@@ -478,13 +553,16 @@ pub fn tab_list<S: 'static>(
             .on_press(move |s: &mut S| pick(s, i));
         tab = match style {
             TabStyle::Bar { height } => tab.h(height).hover_fill(t.raised).press_border(t.text),
-            TabStyle::Segmented { height } => {
-                let tab = tab
+            TabStyle::Segmented { height } | TabStyle::Header { height } => {
+                let mut tab = tab
                     .h(height - 2.0 * SEGMENT_PAD)
                     .px(space::M)
                     .radius(SEGMENT_CORNER)
                     .continuous_corners()
                     .press_fill(t.edge);
+                if matches!(style, TabStyle::Header { .. }) {
+                    tab = tab.grow(1.0).min_w(0.0);
+                }
                 if sel { tab } else { tab.hover_fill(t.raised) }
             }
         };

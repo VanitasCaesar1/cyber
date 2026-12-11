@@ -242,7 +242,7 @@ fn blocks(t: &Tokens) -> El {
         ));
     let mut grid = col().gap(space::M);
     while !cards.is_empty() {
-        let rest = cards.split_off(cards.len().min(3));
+        let rest = cards.split_off(cards.len().min(2));
         let line = std::mem::replace(&mut cards, rest);
         grid = grid.child(row().gap(space::M).children(line));
     }

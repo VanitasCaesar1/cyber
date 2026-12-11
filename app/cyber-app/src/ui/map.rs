@@ -48,7 +48,15 @@ impl Id {
 }
 
 pub fn cell_order(a: (i32, i32), b: (i32, i32)) -> Ordering {
-    let key = |(x, y): (i32, i32)| (x.abs().max(y.abs()), x.abs() + y.abs(), y, x);
+    let key = |(x, y): (i32, i32)| {
+        (
+            x.abs().max(y.abs()),
+            x < 0 && y < 0,
+            x.abs() + y.abs(),
+            y,
+            x,
+        )
+    };
     key(a).cmp(&key(b))
 }
 
@@ -196,7 +204,6 @@ pub fn taken(section: [f32; 2], collapsed: bool) -> Vec<[f32; 4]> {
     };
     let zoom_h = 3.0 * ZOOM_BUTTON + 2.0 * space::S;
     let zoom_bottom = h - space::PAGE - STRIP - GAP_STRIP;
-    let key_top = space::PAGE + coverage_h;
     vec![
         [0.0, 0.0, space::PAGE + left_width(section), h],
         [
@@ -204,12 +211,6 @@ pub fn taken(section: [f32; 2], collapsed: bool) -> Vec<[f32; 4]> {
             0.0,
             w,
             space::PAGE + coverage_h,
-        ],
-        [
-            w - space::PAGE - KEY_LINE_W,
-            key_top,
-            w,
-            key_top + KEY_LINE_H,
         ],
         [
             w - space::PAGE - ZOOM_BUTTON,
@@ -223,8 +224,6 @@ pub fn taken(section: [f32; 2], collapsed: bool) -> Vec<[f32; 4]> {
 
 const COVERAGE_FULL_H: f32 = 290.0;
 const COVERAGE_BAR_H: f32 = 40.0;
-const KEY_LINE_H: f32 = 40.0;
-pub const KEY_LINE_W: f32 = 420.0;
 
 pub fn without_focus_ring(stage: rune::El) -> rune::El {
     stage.focus_ring(0.0, 0.0, rune::Color::TRANSPARENT)
@@ -627,13 +626,13 @@ pub struct Look {
     pub focused: bool,
 }
 
-fn square(c: [f32; 2], half: f32) -> Vec<[f32; 2]> {
-    vec![
-        [c[0] - half, c[1] - half],
-        [c[0] + half, c[1] - half],
-        [c[0] + half, c[1] + half],
-        [c[0] - half, c[1] + half],
-    ]
+fn circle(c: [f32; 2], r: f32) -> Vec<[f32; 2]> {
+    (0..32)
+        .map(|i| {
+            let a = i as f32 / 32.0 * std::f32::consts::TAU;
+            [c[0] + r * a.cos(), c[1] + r * a.sin()]
+        })
+        .collect()
 }
 
 pub fn clip_segment(a: [f32; 2], b: [f32; 2], size: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
@@ -726,30 +725,31 @@ pub fn blocks_shape(
         if look.selected == Some(i) {
             shape = shape.stroke_with(f.silhouette.to_vec(), true, 1.5, LineCap::Butt, t.bright);
         }
-        shape = shape.rect(
+        shape = shape.rounded_rect(
             [
                 f.marker[0] - MARKER / 2.0,
                 f.marker[1] - MARKER / 2.0,
                 MARKER,
                 MARKER,
             ],
+            MARKER / 2.0,
             t.bright,
         );
         if b.missed() > 0 {
             shape = shape.stroke_with(
-                square(f.marker, MARKER / 2.0 + RING_GAP),
+                circle(f.marker, MARKER / 2.0 + RING_GAP),
                 true,
                 1.5,
-                LineCap::Butt,
+                LineCap::Round,
                 crate::ui::state::tone_color(t, crate::data::Tone::Bad),
             );
         }
         if look.selected == Some(i) && look.focused {
             shape = shape.stroke_with(
-                square(f.marker, MARKER / 2.0 + RING_GAP + 4.0),
+                circle(f.marker, MARKER / 2.0 + RING_GAP + 4.0),
                 true,
                 space::FOCUS_WEIGHT,
-                LineCap::Butt,
+                LineCap::Round,
                 t.text,
             );
         }
@@ -828,7 +828,7 @@ mod tests {
     #[test]
     fn the_floating_panels_are_taken() {
         let full = taken([1052.0, 664.0], false);
-        assert_eq!(full.len(), 5);
+        assert_eq!(full.len(), 4);
         assert!(full[0][2] > 280.0, "the left column");
         let collapsed = taken([832.0, 544.0], true);
         assert!(
@@ -868,7 +868,7 @@ mod tests {
     }
 
     #[test]
-    fn cells_go_by_ring_then_distance_then_y_then_x() {
+    fn cells_go_by_ring_then_the_back_last_then_distance_then_y_then_x() {
         let c = cells(9);
         assert_eq!(c[0], (0, 0));
         assert_eq!(
@@ -879,16 +879,25 @@ mod tests {
                 (-1, 0),
                 (1, 0),
                 (0, 1),
-                (-1, -1),
                 (1, -1),
                 (-1, 1),
-                (1, 1)
+                (1, 1),
+                (-1, -1)
             ]
         );
         let many = cells(60);
         assert_eq!(many.iter().collect::<HashSet<_>>().len(), 60);
         let rings: Vec<i32> = many.iter().map(|&(x, y)| x.abs().max(y.abs())).collect();
         assert!(rings.windows(2).all(|w| w[0] <= w[1]), "{rings:?}");
+    }
+
+    #[test]
+    fn no_block_of_the_first_eight_stands_straight_behind_an_earlier_one() {
+        let c = cells(8);
+        for (i, &(x, y)) in c.iter().enumerate() {
+            let ahead = c.iter().take(i).any(|&(fx, fy)| fx - x == fy - y && fx > x);
+            assert!(!ahead, "{:?} is behind an earlier cell", (x, y));
+        }
     }
 
     #[test]

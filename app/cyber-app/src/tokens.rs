@@ -45,6 +45,22 @@ fn c(s: &str) -> Color {
     hex(s).unwrap_or(Color::WHITE)
 }
 
+pub struct AppIcon {
+    pub top: Color,
+    pub bottom: Color,
+    pub mark: Color,
+    pub die: Color,
+}
+
+pub fn app_icon() -> AppIcon {
+    AppIcon {
+        top: c("#202020"),
+        bottom: c("#060606"),
+        mark: c("#F4F4F4"),
+        die: c("#79DC62"),
+    }
+}
+
 pub const CLEAR: Color = Color::TRANSPARENT;
 
 pub fn faded(c: Color, alpha: f32) -> Color {
@@ -174,7 +190,7 @@ pub mod space {
     pub const BAR_H: f32 = 6.0;
     pub const PARTS_CELL: (f32, f32) = (250.0, 280.0);
     pub const PARTS_COLUMN: f32 = 500.0;
-    pub const SETTINGS_LIST: f32 = 200.0;
+    pub const SETTINGS_LIST: f32 = 224.0;
     pub const SETTINGS_PANE: f32 = 640.0;
     pub const TIME_FIELD: f32 = 96.0;
     pub const MODEL_FIELD: f32 = 320.0;
@@ -183,6 +199,15 @@ pub mod space {
     pub const SKILL_SWITCH: f32 = 80.0;
     pub const CHEVRON: f32 = 14.0;
     pub const DISCLOSURE: f32 = 10.0;
+    pub const ZOOM_GLYPH: f32 = 16.0;
+    pub const LIST_ICON: f32 = 16.0;
+    pub const MARK: f32 = 14.0;
+    pub const MARK_LINE: f32 = 18.0;
+    pub const TIP_W: f32 = 280.0;
+    pub const KEYCAP: f32 = 16.0;
+    pub const SPINNER: f32 = 14.0;
+    pub const COPY_BUTTON: f32 = 24.0;
+    pub const SPINNER_COMPACT: f32 = 12.0;
     pub const SKELETON_TITLE: f32 = 120.0;
     pub const SKELETON_LABEL: f32 = 180.0;
     pub const SKELETON_VALUE: f32 = 96.0;
@@ -220,6 +245,13 @@ pub mod motion {
     pub const SHEET_OUT: f32 = 0.150;
     pub const PRESS: f32 = 0.080;
     pub const SKELETON_AFTER: f32 = 0.200;
+    pub const SLIDE: f32 = 0.28;
+    pub const SLIDE_QUICK: f32 = 0.12;
+    pub const TIP_DELAY: f64 = 0.6;
+    pub const TIP_SKIP: f64 = 0.3;
+    pub const TIP_IN: f64 = 0.12;
+    pub const TIP_OUT: f64 = 0.08;
+    pub const TIP_SCALE: f32 = 0.96;
 }
 
 #[cfg(test)]

@@ -1,8 +1,7 @@
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use rune::{Color, Curve, Easing, El, canvas_with, el, row, text};
+use rune::{Color, Curve, Easing, El, el, row, text};
 
 use super::console::{self, Label, focusable, quick};
 use super::error::{self, AppError};
@@ -178,7 +177,7 @@ impl<'a> Button<'a> {
 
         let mut words = row().center_y().gap(space::XS);
         if self.running {
-            words = words.child(spinner(ink, size, self.still));
+            words = words.child(spinner(t, ink, size, self.still));
         }
         let word = text(face.shown.clone())
             .font(ty::TITLE)
@@ -289,8 +288,6 @@ pub fn screen_primary<'a>(t: &'a Tokens, key: &str, label: impl Into<Label>) -> 
     Button::primary(t, key, label)
 }
 
-pub const SPIN_MS: u128 = 250;
-
 thread_local! {
     static PRIMARIES: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
@@ -326,48 +323,17 @@ pub fn set_reduced_motion(on: bool) {
     REDUCED.store(on, Ordering::Relaxed);
 }
 
-pub fn spinner_alphas(millis: u128, reduced: bool) -> [f32; 3] {
-    let lit = 1.0;
-    let dim = 0.33;
-    if !reduced {
-        let phase = spinner_phase(millis);
-        return std::array::from_fn(|i| if i == phase { lit } else { dim });
-    }
-    let cycle = (SPIN_MS * 3) as f32;
-    let at = (millis as f32 % cycle) / SPIN_MS as f32;
-    std::array::from_fn(|i| {
-        let d = (at - i as f32).abs();
-        let d = d.min(3.0 - d);
-        dim + (lit - dim) * (1.0 - d).max(0.0)
-    })
-}
-
-pub fn spinner_phase(millis: u128) -> usize {
-    ((millis / SPIN_MS) % 3) as usize
-}
-
-pub fn spinner(ink: Color, size: Size, still: bool) -> El {
-    let now = if still {
-        0
-    } else {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis())
+pub fn spinner(t: &Tokens, ink: Color, size: Size, still: bool) -> El {
+    let side = match size {
+        Size::Regular => space::SPINNER,
+        Size::Compact => space::SPINNER_COMPACT,
     };
-    let alphas = spinner_alphas(now, REDUCED.load(Ordering::Relaxed));
-    let h = match size {
-        Size::Regular => 10.0,
-        Size::Compact => 8.0,
-    };
-    canvas_with(move |[w, h], _| {
-        let tick = (w - 4.0) / 3.0;
-        (0..3).fold(rune::Shape::new(), |s, i| {
-            let x = i as f32 * (tick + 2.0);
-            s.rect([x, 0.0, tick, h], crate::tokens::faded(ink, alphas[i]))
-        })
-    })
-    .size(10.0, h)
-    .a11y_hidden()
+    rune_kit::Loader::new()
+        .size(side)
+        .color(ink)
+        .paused(still || REDUCED.load(Ordering::Relaxed))
+        .build(&t.kit())
+        .a11y_hidden()
 }
 
 pub fn icon_button(t: &Tokens, key: &str, name: &str, tip: &str, glyph: El) -> El {
@@ -474,7 +440,7 @@ pub fn switch(t: &Tokens, key: &str, label: &str, sw: &Switch, enabled: bool, st
                 .key(format!("{key}/running"))
                 .gap(space::XS)
                 .center_y()
-                .child(spinner(t.muted, Size::Regular, still))
+                .child(spinner(t, t.muted, Size::Regular, still))
                 .child(text("Running").font(ty::TITLE).color(t.muted))
                 .a11y_hidden(),
         );
@@ -556,27 +522,6 @@ mod tests {
             (Size::Compact.height(), Size::Compact.padding()),
             (24.0, 8.0)
         );
-    }
-
-    #[test]
-    fn the_spinner_lights_one_of_three_ticks_and_walks_round() {
-        assert_eq!(spinner_phase(0), 0);
-        assert_eq!(spinner_phase(249), 0);
-        assert_eq!(spinner_phase(250), 1);
-        assert_eq!(spinner_phase(500), 2);
-        assert_eq!(spinner_phase(750), 0);
-    }
-
-    #[test]
-    fn under_reduce_motion_the_ticks_cross_fade_instead_of_stepping() {
-        assert_eq!(spinner_alphas(0, true), [1.0, 0.33, 0.33]);
-        let mid = spinner_alphas(125, true);
-        assert!(mid[0] < 1.0 && mid[0] > 0.33, "{mid:?}");
-        assert!(mid[1] > 0.33 && mid[1] < 1.0, "{mid:?}");
-        assert_eq!(mid[2], 0.33);
-        assert_eq!(spinner_alphas(250, true), [0.33, 1.0, 0.33]);
-        assert_eq!(spinner_alphas(250, false), [0.33, 1.0, 0.33]);
-        assert_eq!(spinner_alphas(125, false), [1.0, 0.33, 0.33]);
     }
 
     fn failure() -> AppError {

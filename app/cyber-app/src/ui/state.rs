@@ -82,14 +82,15 @@ impl EmptyKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preview {
     Blocks,
+    Cards,
     Chips,
     Rows(usize),
     Results,
     Sheet,
+    Notes,
 }
 
-pub const TILT_DEGREES: f32 = 4.0;
-pub const PREVIEW_INK: f32 = 0.4;
+pub const PREVIEW_INK: f32 = 0.45;
 
 impl Preview {
     pub fn row_count(self) -> usize {
@@ -102,10 +103,12 @@ impl Preview {
     pub fn size(self) -> (f32, f32) {
         match self {
             Preview::Blocks => (224.0, 84.0),
+            Preview::Cards => (200.0, 64.0),
             Preview::Chips => (200.0, 64.0),
             Preview::Rows(_) => (210.0, self.row_count() as f32 * 36.0),
             Preview::Results => (210.0, 3.0 * 40.0),
             Preview::Sheet => (210.0, 128.0),
+            Preview::Notes => (200.0, 76.0),
         }
     }
 }
@@ -114,15 +117,16 @@ pub fn preview(t: &Tokens, which: Preview) -> El {
     let (w, h) = which.size();
     let body = match which {
         Preview::Blocks => blocks(t),
+        Preview::Cards => cards(t),
         Preview::Chips => chips(t),
         Preview::Rows(_) => rows(t, which.row_count()),
         Preview::Results => results(t),
         Preview::Sheet => sheet(t),
+        Preview::Notes => notes(t),
     };
     body.size(w, h)
         .opacity(PREVIEW_INK)
-        .rotate(TILT_DEGREES.to_radians())
-        .mask_fade_y(0.0, 0.5)
+        .mask_fade_y(0.0, 0.55)
         .a11y_hidden()
 }
 
@@ -191,6 +195,55 @@ fn chips(t: &Tokens) -> El {
 }
 
 const CHIP_W: f32 = 61.0;
+
+fn cards(t: &Tokens) -> El {
+    let card = |label: f32, number: f32| {
+        col()
+            .w(CHIP_W)
+            .h_full()
+            .padding(space::S)
+            .radius(space::CORNER)
+            .continuous_corners()
+            .fill(t.raised)
+            .child(bar(t.muted, label))
+            .child(el().grow(1.0))
+            .child(el().w(number).h(space::M).radius(space::XS).fill(t.text))
+    };
+    row()
+        .w_full()
+        .h_full()
+        .gap(space::S)
+        .child(card(36.0, 14.0))
+        .child(card(28.0, 22.0))
+        .child(card(40.0, 10.0))
+}
+
+fn notes(t: &Tokens) -> El {
+    let page = |title: f32, lines: [f32; 3]| {
+        let mut body = col()
+            .w(CHIP_W)
+            .h_full()
+            .padding(space::S)
+            .gap(space::SNUG)
+            .radius(space::CORNER)
+            .continuous_corners()
+            .fill(t.raised)
+            .border(1.0, t.edge)
+            .child(bar(t.muted, title))
+            .child(el().h(space::XS));
+        for w in lines {
+            body = body.child(bar(t.edge_strong, w));
+        }
+        body
+    };
+    row()
+        .w_full()
+        .h_full()
+        .gap(space::S)
+        .child(page(30.0, [44.0, 36.0, 40.0]))
+        .child(page(38.0, [40.0, 44.0, 24.0]))
+        .child(page(26.0, [36.0, 42.0, 30.0]))
+}
 
 fn rows(t: &Tokens, n: usize) -> El {
     let mut out = col().w_full();
@@ -340,37 +393,45 @@ fn block_marked(
     let role = if kind.is_error() { "alert" } else { "group" };
     let key = format!("state/{key}");
     let mut head = row().gap(space::S).center_y();
-    if let Some(tone) = mark {
-        head = head.child(dot(t, tone));
+    if let (Some(tone), BlockSize::Compact) = (mark, size) {
+        head = head.child(mark_on_line(t, tone));
     }
     match size {
         BlockSize::Compact => {
-            let mut out = col()
-                .key(key.clone())
-                .role(role)
-                .label(match sentence {
-                    Some(s) => format!("{headline}. {s}"),
-                    None => headline.to_owned(),
-                })
-                .w_full()
-                .h_full()
-                .center()
-                .gap(space::XS)
-                .py(space::S)
-                .child(
-                    head.child(
-                        text(headline.to_owned())
-                            .font(ty::TITLE)
-                            .color(t.text)
-                            .a11y_hidden(),
-                    ),
-                );
+            let name = match sentence {
+                Some(s) => format!("{headline}. {s}"),
+                None => headline.to_owned(),
+            };
+            let mut out = match picture {
+                Some(_) => col().items_start().gap(space::XS).max_w(SENTENCE_W),
+                None => col()
+                    .key(key.clone())
+                    .role(role)
+                    .label(name.clone())
+                    .w_full()
+                    .h_full()
+                    .center()
+                    .gap(space::XS)
+                    .py(space::S),
+            }
+            .child(
+                head.child(
+                    text(headline.to_owned())
+                        .font(ty::TITLE)
+                        .color(t.text)
+                        .a11y_hidden(),
+                ),
+            );
             if let Some(s) = sentence {
                 out = out.child(
                     text(s.to_owned())
                         .font(ty::BODY)
                         .color(t.muted)
-                        .align(rune::Align::Center)
+                        .align(if picture.is_some() {
+                            rune::Align::Start
+                        } else {
+                            rune::Align::Center
+                        })
                         .wrap()
                         .max_w(SENTENCE_W)
                         .a11y_hidden(),
@@ -379,7 +440,19 @@ fn block_marked(
             if let Some(a) = action {
                 out = out.child(el().h(space::XS)).child(a);
             }
-            out
+            match picture {
+                Some(p) => row()
+                    .key(key.clone())
+                    .role(role)
+                    .label(name)
+                    .w_full()
+                    .h_full()
+                    .center()
+                    .gap(space::XL)
+                    .child(preview(t, p))
+                    .child(out),
+                None => out,
+            }
         }
         BlockSize::Full => {
             let mut out = col()
@@ -393,21 +466,31 @@ fn block_marked(
                 .h_full()
                 .center()
                 .gap(space::L);
-            out = out.child(match picture {
-                Some(p) => {
+            out = out.child(match (picture, mark) {
+                (Some(p), _) => {
                     let (_, h) = p.size();
                     col().h(h + space::XL).center().child(preview(t, p))
                 }
-                None => el().h(0.0),
+                (None, Some(tone)) => mark_sized(t, tone, space::XL),
+                (None, None) => el().h(0.0),
             });
-            let mut words = col().items_center().px(space::L).gap(space::S).child(
-                head.child(
-                    text(headline.to_owned())
-                        .font(ty::ITEM)
-                        .color(t.text)
-                        .a11y_hidden(),
-                ),
-            );
+            let mut words = col()
+                .items_center()
+                .w_full()
+                .px(space::L)
+                .gap(space::S)
+                .child(
+                    head.max_w(SENTENCE_W).child(
+                        text(headline.to_owned())
+                            .font(ty::ITEM)
+                            .color(t.text)
+                            .align(rune::Align::Center)
+                            .wrap()
+                            .min_w(0.0)
+                            .shrink()
+                            .a11y_hidden(),
+                    ),
+                );
             if let Some(s) = sentence {
                 words = words.child(
                     text(s.to_owned())
@@ -437,9 +520,8 @@ pub fn notice(t: &Tokens, key: &str, tone: Tone, sentence: &str, action: Option<
         .gap(space::M)
         .px(space::L)
         .py(space::S)
-        .center_y()
         .border_sides([1.0, 0.0, 1.0, 0.0], t.edge)
-        .child(dot(t, tone))
+        .child(mark_on_line(t, tone))
         .child(
             text(sentence.to_owned())
                 .font(ty::BODY)
@@ -450,7 +532,7 @@ pub fn notice(t: &Tokens, key: &str, tone: Tone, sentence: &str, action: Option<
                 .a11y_hidden(),
         );
     if let Some(a) = action {
-        r = r.child(a);
+        r = r.center_y().child(a);
     }
     r
 }
@@ -490,6 +572,23 @@ pub fn dot(t: &Tokens, tone: Tone) -> El {
         .radius(3.0)
         .fill(tone_color(t, tone))
         .a11y_hidden()
+}
+
+pub fn mark(t: &Tokens, tone: Tone) -> El {
+    mark_sized(t, tone, space::MARK)
+}
+
+pub fn mark_sized(t: &Tokens, tone: Tone, size: f32) -> El {
+    let glyph = match tone {
+        Tone::Ok => super::icons::Icon::Done,
+        Tone::Warn => super::icons::Icon::Warning,
+        Tone::Bad => super::icons::Icon::Failed,
+    };
+    super::icons::icon(glyph, tone_color(t, tone), size)
+}
+
+pub fn mark_on_line(t: &Tokens, tone: Tone) -> El {
+    el().h(space::MARK_LINE).center_y().child(mark(t, tone))
 }
 
 pub fn dot_of(t: &Tokens, tone: Option<Tone>) -> El {
@@ -675,9 +774,8 @@ mod tests {
     }
 
     #[test]
-    fn a_preview_is_tilted_four_degrees_at_forty_percent() {
-        assert_eq!(TILT_DEGREES, 4.0);
-        assert_eq!(PREVIEW_INK, 0.4);
+    fn a_preview_sits_level_in_faint_ink() {
+        assert_eq!(PREVIEW_INK, 0.45);
     }
 
     #[test]

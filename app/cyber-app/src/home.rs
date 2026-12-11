@@ -129,6 +129,7 @@ pub struct HomeView {
     pub section: [f32; 2],
     pub origin_y: f32,
     pub detail_y: Option<f32>,
+    pub coverage_bottom: Option<f32>,
     pub coverage_open: bool,
     pub details_open: bool,
     pub leader: Option<Tween<[f32; 2]>>,
@@ -155,6 +156,7 @@ impl Default for HomeView {
             ],
             origin_y: 0.0,
             detail_y: None,
+            coverage_bottom: None,
             coverage_open: false,
             details_open: false,
             leader: None,
@@ -516,6 +518,18 @@ fn keep_detail(s: &mut State, r: [f32; 4], tx: &mut Tx) {
     }
 }
 
+fn keep_coverage(s: &mut State, r: [f32; 4], tx: &mut Tx) {
+    let bottom = r[1] + r[3] - s.home_view.origin_y;
+    if s.home_view
+        .coverage_bottom
+        .is_some_and(|b| (b - bottom).abs() <= 0.5)
+    {
+        tx.live_only();
+    } else {
+        s.home_view.coverage_bottom = Some(bottom);
+    }
+}
+
 fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
@@ -762,6 +776,7 @@ fn stage(
         v.hover,
         v.focused,
         v.section.map(f32::to_bits),
+        v.coverage_bottom.map(f32::to_bits),
         t.dark,
     );
     let layer = rune::memo("map/label-layer", version, || {
@@ -782,6 +797,9 @@ fn label_layer(
     selected: Option<usize>,
 ) -> El {
     let mut placed: Vec<[f32; 4]> = map::taken(v.section, map::collapsed(v.section));
+    if let (Some(bottom), Some(corner)) = (v.coverage_bottom, placed.get_mut(1)) {
+        corner[3] = bottom;
+    }
     let markers: Vec<(usize, [f32; 2])> = blocks
         .iter()
         .map(|b| (b.index, map::faces(b, &cam).marker))
@@ -836,10 +854,23 @@ fn label_layer(
             m[0] + w / 2.0,
             m[1] + PLATE_OFFSET + ph,
         ];
-        let chosen = [right, left, above, below]
-            .into_iter()
-            .find(|r| !clashes(*r))
-            .or(must.then_some(right));
+        let below_right = [right[0], below[1], right[2], below[3]];
+        let below_left = [left[0], below[1], left[2], below[3]];
+        let above_right = [right[0], above[1], right[2], above[3]];
+        let above_left = [left[0], above[1], left[2], above[3]];
+        let chosen = [
+            right,
+            left,
+            above,
+            below,
+            below_right,
+            below_left,
+            above_right,
+            above_left,
+        ]
+        .into_iter()
+        .find(|r| !clashes(*r))
+        .or(must.then_some(right));
         if let Some(r) = chosen {
             placed.push(r);
             plates.insert(b.index, [r[0], r[1]]);
@@ -890,7 +921,7 @@ const PLATE_PAD: f32 = 14.0;
 const PLATE_MAX: f32 = 240.0;
 const PLATE_OFFSET: f32 = 12.0;
 const PLATE_PX: f32 = 6.0;
-const PLATE_RADIUS: f32 = 4.0;
+const PLATE_RADIUS: f32 = space::CORNER;
 
 fn hover_line(b: &Block) -> String {
     format!("{} sessions · {} got their memory", b.sessions, b.covered)
@@ -953,7 +984,7 @@ fn plate(t: &Tokens, b: &Block, at: [f32; 2], selected: bool, ring: bool, hovere
                 .a11y_hidden(),
         );
     }
-    row()
+    console::lift(t, row())
         .key(format!("map/label/{index}"))
         .absolute(at[0], at[1])
         .min_h(PLATE_H)
@@ -961,15 +992,19 @@ fn plate(t: &Tokens, b: &Block, at: [f32; 2], selected: bool, ring: bool, hovere
         .center_y()
         .radius(PLATE_RADIUS)
         .continuous_corners()
-        .fill(t.frame)
+        .fill(t.button)
         .border(
-            if ring { space::FOCUS_WEIGHT } else { 1.0 },
+            if ring {
+                space::FOCUS_WEIGHT
+            } else {
+                space::HAIRLINE
+            },
             if ring {
                 t.text
             } else if selected {
                 t.edge_strong
             } else {
-                t.edge
+                t.ring
             },
         )
         .hit()
@@ -1061,34 +1096,29 @@ const LEADER_COLLAPSED_Y: f32 = 40.0;
 const LEADER_FULL_Y: f32 = 28.0;
 
 fn zoom_buttons(t: &Tokens) -> El {
-    let button = |key: &str, glyph: &str, name: &str, tip: &str, keys: &str, on: fn(&mut State)| {
-        let face = ty::TITLE;
-        console::quick(console::focusable(
-            console::lift(t, row())
-                .key(key.to_owned())
-                .role("button")
-                .label(name.to_owned())
-                .help(tip.to_owned())
-                .help_keys([rune::HelpKey::cmd(), rune::HelpKey::text(keys)])
-                .hit()
-                .size(map::ZOOM_BUTTON, map::ZOOM_BUTTON)
-                .radius(space::CORNER)
-                .continuous_corners()
-                .center()
-                .fill(t.button)
-                .border(space::HAIRLINE, t.ring)
-                .hover_fill(t.button_hover)
-                .press_fill(t.button_press)
-                .child(
-                    text(glyph.to_owned())
-                        .font(face)
-                        .color(t.text)
-                        .a11y_hidden(),
-                )
-                .on_press(on),
-            t,
-        ))
-    };
+    let button =
+        |key: &str, glyph: icons::Icon, name: &str, tip: &str, keys: &str, on: fn(&mut State)| {
+            console::quick(console::focusable(
+                console::lift(t, row())
+                    .key(key.to_owned())
+                    .role("button")
+                    .label(name.to_owned())
+                    .help(tip.to_owned())
+                    .help_keys([rune::HelpKey::cmd(), rune::HelpKey::text(keys)])
+                    .hit()
+                    .size(map::ZOOM_BUTTON, map::ZOOM_BUTTON)
+                    .radius(space::CORNER)
+                    .continuous_corners()
+                    .center()
+                    .fill(t.button)
+                    .border(space::HAIRLINE, t.ring)
+                    .hover_fill(t.button_hover)
+                    .press_fill(t.button_press)
+                    .child(icons::icon(glyph, t.text, space::ZOOM_GLYPH))
+                    .on_press(on),
+                t,
+            ))
+        };
     col()
         .key("map/zoom")
         .pin(
@@ -1100,7 +1130,7 @@ fn zoom_buttons(t: &Tokens) -> El {
         .gap(space::S)
         .child(button(
             "map/zoom-in",
-            "+",
+            icons::Icon::Plus,
             "Zoom in",
             "Zoom in, or ⌘ and scroll",
             "+",
@@ -1108,15 +1138,20 @@ fn zoom_buttons(t: &Tokens) -> El {
         ))
         .child(button(
             "map/zoom-out",
-            "\u{2212}",
+            icons::Icon::Minus,
             "Zoom out",
             "Zoom out, or ⌘ and scroll",
             "\u{2212}",
             |s| s.zoom_map(-1),
         ))
-        .child(button("map/fit", "Fit", "Fit the map", "Fit", "0", |s| {
-            s.fit_map()
-        }))
+        .child(button(
+            "map/fit",
+            icons::Icon::Fit,
+            "Fit the map",
+            "Fit the map",
+            "0",
+            |s| s.fit_map(),
+        ))
 }
 
 fn label(t: &Tokens, words: &str) -> El {
@@ -1216,7 +1251,9 @@ fn repository_panel(t: &Tokens, s: &State, b: &Block, d: &Overview) -> (El, El) 
                 .child(crate::ui::state::ring(
                     t,
                     Tone::Bad,
-                    el().size(RING_SIZE, RING_SIZE).a11y_hidden(),
+                    el().size(RING_SIZE, RING_SIZE)
+                        .radius(RING_SIZE / 2.0)
+                        .a11y_hidden(),
                 ))
                 .child(
                     text(format!("{} missed their memory", b.missed()))
@@ -1579,6 +1616,7 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, has_map:
                 height,
                 &d.field_name,
             ))
+            .child(field_caption(t, d))
     };
     let mut details = col().w_full().gap(space::S);
     if !d.not_measured.is_empty() {
@@ -1616,6 +1654,7 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, has_map:
 
     let stack = col()
         .key("home/coverage-stack")
+        .on_layout_tx(keep_coverage)
         .pin(None, Some(space::PAGE), Some(space::PAGE), None)
         .items_end()
         .gap(space::S);
@@ -1645,6 +1684,34 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, has_map:
     }
     stack
 }
+
+fn field_caption(t: &Tokens, d: &Overview) -> El {
+    let caption = |words: String| text(words).font(ty::CAPTION).color(t.muted);
+    let mut r = row()
+        .key("home/field/caption")
+        .w_full()
+        .gap(space::M)
+        .center_y()
+        .a11y_hidden()
+        .child(caption(format!("Last {WINDOW} days")));
+    if d.days.iter().any(|day| day.misses() > 0) {
+        r = r.child(
+            row()
+                .key("key")
+                .gap(space::XS)
+                .center_y()
+                .child(crate::ui::state::ring(
+                    t,
+                    Tone::Bad,
+                    el().size(KEY_RING, KEY_RING).radius(KEY_RING / 2.0),
+                ))
+                .child(caption("Missed their memory".to_owned())),
+        );
+    }
+    r.child(el().grow(1.0)).child(caption("Today".to_owned()))
+}
+
+const KEY_RING: f32 = 8.0;
 
 fn coverage_meter(t: &Tokens, d: &Overview, open: bool) -> El {
     let (number, words, name) = match d.percent {
@@ -1730,7 +1797,8 @@ const CARD_TIGHT: f32 = 6.0;
 const NEED_W: f32 = 280.0;
 const COUNT_W: f32 = 120.0;
 const REPEATS_W: f32 = 190.0;
-const TAB_H: f32 = 24.0;
+const TAB_H: f32 = space::CONTROL;
+const TAB_INSET: f32 = space::CORNER_PANEL - space::CORNER;
 const BAR_W: f32 = 150.0;
 
 fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
@@ -1762,7 +1830,7 @@ fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
         "Home",
         &items,
         chosen.index(),
-        TabStyle::Segmented { height: TAB_H },
+        TabStyle::Header { height: TAB_H },
         |s: &mut State, i: usize| s.home_view.tab = Some(Tab::ALL[i]),
     );
     let cards = match chosen {
@@ -1801,10 +1869,18 @@ fn tab_strip(t: &Tokens, s: &State, d: &Overview) -> El {
             shadowed(t)
                 .w_full()
                 .h_full()
-                .padding(space::L)
-                .gap(space::S)
-                .child(row().child(tabs))
-                .child(strip),
+                .padding(TAB_INSET)
+                .gap(space::M)
+                .child(tabs)
+                .child(
+                    col()
+                        .w_full()
+                        .grow(1.0)
+                        .min_h(0.0)
+                        .px(space::L - TAB_INSET)
+                        .pb(space::L - TAB_INSET)
+                        .child(strip),
+                ),
         )
 }
 
@@ -1875,7 +1951,7 @@ fn strip_block(
         t,
         key,
         kind,
-        None,
+        Some(crate::ui::state::Preview::Cards),
         headline,
         sentence,
         None,
@@ -2045,8 +2121,6 @@ const SKELETON_BAR: f32 = 14.0;
 const SKELETON_BAR_WIDE: f32 = 28.0;
 const SKELETON_NAME_W: f32 = 120.0;
 const SKELETON_HEAD_W: f32 = 140.0;
-const SKELETON_TAB_W: f32 = 300.0;
-const SKELETON_TAB_H: f32 = 24.0;
 const SKELETON_CARD_H: f32 = 80.0;
 const SKELETON_WIRE: f32 = 112.0;
 const SKELETON_LINE: f32 = 12.0;
@@ -2127,10 +2201,7 @@ fn skeleton(t: &Tokens, s: &State) -> El {
                 Some(space::PAGE),
             )
             .h(map::STRIP),
-        vec![
-            bar(Some(SKELETON_TAB_W), SKELETON_TAB_H),
-            bar(None, SKELETON_CARD_H),
-        ],
+        vec![bar(None, TAB_H), bar(None, SKELETON_CARD_H)],
     );
     el().key("home/loading")
         .w_full()

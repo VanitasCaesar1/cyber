@@ -5,8 +5,11 @@ use rune_kit::headless::{Toast as HeadlessToast, ToastEntry, ToastEvent, ToastRe
 
 use super::button::{Button, Tier};
 use super::error::{self, AppError};
+use super::icons::Icon;
+use super::state::tone_color;
 use super::ty;
 use crate::State;
+use crate::data::Tone;
 use crate::tokens::{Tokens, motion, space};
 
 pub const UNDO_SECS: f64 = 8.0;
@@ -255,6 +258,19 @@ fn toast_transition(reduced: bool) -> Transition {
     }
 }
 
+const ACTIONS_LIFT: f32 = -(space::CONTROL_COMPACT - TITLE_LINE) / 2.0;
+const TITLE_LINE: f32 = 18.0;
+
+fn kind_icon(t: &Tokens, kind: Kind) -> El {
+    let (glyph, ink) = match kind {
+        Kind::Info | Kind::Undo => (Icon::Done, tone_color(t, Tone::Ok)),
+        Kind::Failure => (Icon::Failed, tone_color(t, Tone::Bad)),
+    };
+    super::icons::icon(glyph, ink, space::LIST_ICON)
+        .key("kind")
+        .mt(space::HAIRLINE)
+}
+
 fn toast_view(t: &Tokens, e: &ToastEntry<View>, reduced: bool) -> El {
     let (id, v) = (e.id, &e.options);
     let mut words = col().gap(space::XS).grow(1.0).min_w(0.0).child(
@@ -306,11 +322,21 @@ fn toast_view(t: &Tokens, e: &ToastEntry<View>, reduced: bool) -> El {
             .build()
             .on_press(move |s: &mut State| s.toasts.dismiss(id, s.clock)),
     );
-    let mut card = super::console::elevate(t, col(), super::console::FLOATING)
+    if let (Some(err), true) = (&v.error, v.kind == Kind::Failure) {
+        let copy = err.detail.clone();
+        words = words.child(error::details(
+            t,
+            &format!("toast/{id}/details"),
+            err,
+            v.details_open,
+            move |s: &mut State| s.toasts.toggle_details(id),
+            move |_: &mut State, tx: &mut Tx| tx.copy(copy.clone()),
+        ));
+    }
+    let card = super::console::elevate(t, col(), super::console::FLOATING)
         .key(format!("toast/{id}"))
         .w(WIDTH)
         .padding(space::M)
-        .gap(space::S)
         .radius(space::CORNER_PANEL)
         .continuous_corners()
         .fill(t.frame)
@@ -323,22 +349,12 @@ fn toast_view(t: &Tokens, e: &ToastEntry<View>, reduced: bool) -> El {
         .child(
             row()
                 .w_full()
-                .gap(space::M)
-                .center_y()
+                .gap(space::S)
+                .items_start()
+                .child(kind_icon(t, v.kind))
                 .child(words)
-                .child(actions),
+                .child(actions.ml(space::XS).mt(ACTIONS_LIFT)),
         );
-    if let (Some(err), true) = (&v.error, v.kind == Kind::Failure) {
-        let copy = err.detail.clone();
-        card = card.child(error::details(
-            t,
-            &format!("toast/{id}/details"),
-            err,
-            v.details_open,
-            move |s: &mut State| s.toasts.toggle_details(id),
-            move |_: &mut State, tx: &mut Tx| tx.copy(copy.clone()),
-        ));
-    }
     let sentence = match &v.detail {
         Some(d) => format!("{}. {d}", v.title),
         None => v.title.clone(),
