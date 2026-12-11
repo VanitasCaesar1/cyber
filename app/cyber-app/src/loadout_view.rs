@@ -1,12 +1,3 @@
-//! The Loadout: the person's chips on a socket board, and the chosen chip's editor
-//! (`docs/designs/chips.md`, `docs/designs/desktop.md`, Loadout). The editor is Rune's multi-line
-//! text input; a chip it can't hold (over 64 KiB, not a plain file) shows the read-only view with
-//! **Open in editor**, which is also what the Loadout falls back to if the editor were not there.
-//! Nothing in this file writes: Save and Undo open the confirmation sheets (`loadout_sheet.rs`).
-//!
-//! Chips are told apart by name, glyph and letter, never by colour, and the bright accent is not used here
-//! except on the screen's one primary button.
-
 use rune::{El, TextEdit, Tx, col, el, row, text, text_input};
 
 use crate::State;
@@ -17,18 +8,13 @@ use crate::tokens::{Tokens, space};
 use crate::ui::chip_mark;
 use crate::ui::{console, ty};
 
-/// A socket's width: two or three across as the board allows.
 const SOCKET_W: f32 = 210.0;
-/// The editor's width: room for a chip's lines and its three buttons.
 const DETAIL_W: f32 = 460.0;
 
-/// Pins the closure type `El::on_edit_opt` needs, so Rust ties the returned borrow to the state.
 fn edit_access<F: for<'a> Fn(&'a mut State) -> Option<&'a mut TextEdit> + 'static>(f: F) -> F {
     f
 }
 
-/// The Loadout's content: the board and the detail, the empty state, or the shape while the
-/// first read is on its way.
 pub fn screen(t: &Tokens, s: &State) -> El {
     let Some(data) = s.data.as_ref().map(|d| &d.loadout) else {
         return skeleton(t, s.skeleton);
@@ -52,15 +38,12 @@ pub fn screen(t: &Tokens, s: &State) -> El {
         .child(detail)
 }
 
-/// The index of the chip on show: the one the person chose, else the first.
 pub fn selected(s: &State, rows: &[ChipRow]) -> usize {
     s.chip
         .as_ref()
         .and_then(|name| rows.iter().position(|c| &c.name == name))
         .unwrap_or(0)
 }
-
-// ------------------------------------------------------------------- board
 
 fn board(t: &Tokens, s: &State, rows: &[ChipRow], selected: usize) -> El {
     let n = rows.len();
@@ -82,8 +65,6 @@ fn board(t: &Tokens, s: &State, rows: &[ChipRow], selected: usize) -> El {
             false,
         ))
         .child(
-            // The sockets wrap inside a scrolling column, so a wrapped line is as tall as its
-            // sockets and a long board scrolls.
             col()
                 .key("loadout/scroll")
                 .w_full()
@@ -105,7 +86,6 @@ fn board(t: &Tokens, s: &State, rows: &[ChipRow], selected: usize) -> El {
         )
 }
 
-/// The empty socket that makes a new chip: a dashed edge, nothing written until Save.
 fn new_socket(t: &Tokens, naming: bool) -> El {
     let mut e = row()
         .key("loadout/new")
@@ -173,7 +153,6 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
         .child(size_meter(t, c))
         .child(state_line(t, c, &state));
     if selected {
-        // Selection is never a fill alone: the bar on the leading edge says it.
         e = e
             .fill(t.raised)
             .border(1.0, t.edge_strong)
@@ -182,9 +161,6 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
     e
 }
 
-/// A socket's size against the cap: a tick meter with its number beside it ("8 963 B"), and a warn
-/// dot after the number when the chip is past the cap, where the scale becomes the size
-/// (`console::Ticks::of`). The full "8 963 / 9 000 B" is the socket's accessible name.
 fn size_meter(t: &Tokens, c: &ChipRow) -> El {
     let ticks = console::Ticks::of(c.bytes as f64, crate::loadout::CAP_BYTES as f64);
     console::meter_row(
@@ -199,8 +175,6 @@ fn size_meter(t: &Tokens, c: &ChipRow) -> El {
     )
 }
 
-/// The state in words, with its dot: ok for a chip that fits, warn near the cap or when the file
-/// changed under unsaved text, none for unsaved, bad for one no agent is given.
 fn state_line(t: &Tokens, c: &ChipRow, state: &ChipState) -> El {
     let dot = match (state, c.cap_health()) {
         (ChipState::Fits, Health::Near) => Some(t.warn),
@@ -220,9 +194,6 @@ fn state_line(t: &Tokens, c: &ChipRow, state: &ChipState) -> El {
     )
 }
 
-// ------------------------------------------------------------------ detail
-
-/// The chosen chip: its editor, or the read-only view when the editor can't hold it.
 fn detail(t: &Tokens, s: &State, c: &ChipRow) -> El {
     match s.editor(&c.name) {
         Some(ed) if ed.is_edit() => editor(t, s, c, ed),
@@ -237,7 +208,6 @@ fn why_read_only(e: &Editor) -> Option<&str> {
     }
 }
 
-/// The tile's top row: the mark, the name, and what is unsaved.
 fn title_row(t: &Tokens, c: &ChipRow, status: Option<&ChipState>) -> El {
     let mut head = row()
         .w_full()
@@ -272,7 +242,6 @@ fn detail_tile(t: &Tokens, c: &ChipRow) -> El {
         .gap(12.0)
 }
 
-/// The links under the buttons: the file in the person's editor, the folder in Finder.
 fn file_links(t: &Tokens, c: &ChipRow, folder: &std::path::Path) -> El {
     let mut links = row().w_full().gap(8.0);
     if c.can_open {
@@ -280,7 +249,6 @@ fn file_links(t: &Tokens, c: &ChipRow, folder: &std::path::Path) -> El {
         links = links.child(
             console::button(t, "loadout/open", "Open in editor", false).on_press(
                 move |s: &mut State, tx: &mut Tx| {
-                    // Looked at again now: the file may have been swapped for a link since the read.
                     s.loadout_problem = if crate::loadout::is_regular_file(&open_path) {
                         tx.open_path(&open_path)
                             .err()
@@ -314,15 +282,12 @@ fn problem_line(t: &Tokens, s: &State) -> Option<El> {
     })
 }
 
-/// The editor: the text's own size against the cap, the text, and the buttons.
 fn editor(t: &Tokens, s: &State, c: &ChipRow, ed: &Editor) -> El {
     let name = c.name.clone();
     let state = socket_state(&c.state, Some(ed));
     let size = ed.size();
     let verdict = ed.verdict();
     let refused = s.person.why_not();
-    // What stops Save, in a sentence: an agent or no window, a text that can't be written (over
-    // the cap, with or without a change), or nothing yet to save in a new chip.
     let why = refused
         .clone()
         .or_else(|| ed.fit().why())
@@ -461,7 +426,6 @@ fn editor(t: &Tokens, s: &State, c: &ChipRow, ed: &Editor) -> El {
     tile
 }
 
-/// The chips folder: the one a chip's file is in.
 fn folder_of(c: &ChipRow) -> std::path::PathBuf {
     c.path
         .parent()
@@ -469,9 +433,6 @@ fn folder_of(c: &ChipRow) -> std::path::PathBuf {
         .unwrap_or_default()
 }
 
-/// The read-only view: the chip's size and state, with **Open in editor**. What a chip the editor
-/// can't hold shows (over 64 KiB, not a plain file, a bad name), and what the Loadout falls back
-/// to when the editor is not there.
 fn read_only(t: &Tokens, s: &State, c: &ChipRow, why: Option<&str>) -> El {
     let limits = col().key("loadout/limits").w_full().gap(10.0).child(limit(
         t,
@@ -515,10 +476,6 @@ fn read_only(t: &Tokens, s: &State, c: &ChipRow, why: Option<&str>) -> El {
     tile
 }
 
-// --------------------------------------------------------------- new chip
-
-/// The name of a new chip, checked against chips.md's pattern as the person types. Nothing is
-/// written until Save.
 fn new_chip_form(t: &Tokens, s: &State, new: &NewChip) -> El {
     let taken: Vec<String> = s.board().iter().map(|r| r.name.clone()).collect();
     let typed = new.name.text.trim().to_owned();
@@ -586,7 +543,6 @@ fn new_chip_form(t: &Tokens, s: &State, new: &NewChip) -> El {
         )
 }
 
-/// One line on what to do about a chip no agent is given, naming the file to fix.
 fn state_help(state: &ChipState) -> Option<&'static str> {
     match state {
         ChipState::Fits | ChipState::Unsaved | ChipState::ChangedOnDisk => None,
@@ -599,7 +555,6 @@ fn state_help(state: &ChipState) -> Option<&'static str> {
     }
 }
 
-/// `used / limit unit` with a dot for how full it is; the words say it too.
 fn limit(
     t: &Tokens,
     key: &str,
@@ -620,7 +575,6 @@ fn limit(
     } else {
         format!("{name}: {fraction}, {word}")
     };
-    // The meter's own warn dot says "past the cap"; a chip near the cap has the dot with no cursor.
     let ticks = console::Ticks::of(used as f64, limit as f64);
     let mut value = row()
         .gap(10.0)
@@ -642,15 +596,10 @@ fn limit(
         .child(value)
 }
 
-/// `3 412 / 9 000 B`.
 pub fn fraction_text(used: u64, limit: u64, unit: &str) -> String {
     format!("{} / {} {unit}", grouped(used), grouped(limit))
 }
 
-// ------------------------------------------------------------- empty, loading
-
-/// No chips folder, or no chip in it: the board keeps its frame and shows three faint sockets,
-/// a headline that invites, one sentence and the one action that does the job.
 fn empty(t: &Tokens, s: &State, data: &LoadoutData) -> El {
     let faint = |name: &str, letter: char, key: &str| {
         row()
@@ -708,14 +657,11 @@ fn empty(t: &Tokens, s: &State, data: &LoadoutData) -> El {
         .child(body)
 }
 
-/// The folder exists and holds no chip: the action is **New chip**, which asks for a name.
-/// Nothing is written until Save.
 fn new_chip_button(t: &Tokens) -> El {
     console::button(t, "loadout/empty/new", "New chip", true)
         .on_press(|s: &mut State| s.start_new_chip())
 }
 
-/// The board's frame while the home is read; bars only after the delay.
 fn skeleton(t: &Tokens, show: bool) -> El {
     let kit = t.kit();
     let mut tile = console::panel(t)

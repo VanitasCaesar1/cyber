@@ -1,5 +1,3 @@
-//! Tests of the plain text the CLI's night views and the editions share.
-
 use super::*;
 
 #[test]

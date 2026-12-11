@@ -29,6 +29,7 @@ time.workspace = true
 tempfile.workspace = true
 cyber-theme.workspace = true
 regex.workspace = true
+ra-ap-rustc_lexer.workspace = true
 
 [lints]
 workspace = true

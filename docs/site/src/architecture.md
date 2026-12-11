@@ -30,7 +30,7 @@ Reading goes up the layers: an agent starts from the injected context, which is 
 |---|---|
 | `crates/cyber-core` | The engine: adapters, redaction, the index, records, notes and links, context, dreaming, packs, lessons, incidents, the rollup |
 | `crates/cyber` | The command-line program and its tests, including the end-to-end runs on synthetic history |
-| `crates/cyber-view` | What `cyber view` and the night's briefing show, computed from the engine, with no window code |
+| `crates/cyber-view` | What `cyber view` and the night's briefing show, computed from the engine, with no window code; it writes no file and starts no thread, so CI builds and tests it on Linux as well as macOS |
 | `crates/cyber-registry` | Checks the pack registry's entries, reviews a pack and builds the registry index |
 | `crates/cyber-theme` | The web theme contract: the base stylesheet, built-in themes and the checks for custom CSS |
 | `crates/cyber-bench` | Not shipped: a generator of synthetic transcript history at three sizes, for benchmarks and guards |

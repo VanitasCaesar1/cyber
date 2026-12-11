@@ -1,6 +1,3 @@
-//! `cyber-registry check`: the six steps of the check, run per
-//! entry. `build` runs the same steps through [`assess`].
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -18,22 +15,20 @@ use cyber_core::packs::validate::{self, Validation};
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// Skip the owner check and the entries outside this repository
+    #[arg(help = "Skip the owner check and the entries outside this repository")]
     #[arg(long)]
     pub offline: bool,
-    /// Check only this entry
+    #[arg(help = "Check only this entry")]
     #[arg(long)]
     pub name: Option<String>,
 }
 
-/// How serious a line is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
     Error,
     Warning,
 }
 
-/// An entry that passed every check, with what the index needs.
 pub struct Listed {
     pub entry: Entry,
     pub manifest: Manifest,
@@ -43,13 +38,10 @@ pub struct Listed {
     pub review: PackReview,
 }
 
-/// What the checks found for one entry.
 pub struct Assessed {
     pub name: String,
     pub lines: Vec<(Level, String)>,
-    /// Not fetched because of `--offline`.
     pub skipped: bool,
-    /// `Some` when the entry has no error and is listable.
     pub listed: Option<Listed>,
 }
 
@@ -59,17 +51,13 @@ impl Assessed {
     }
 }
 
-/// The result of checking a registry.
 pub struct Assessment {
     pub settings: Settings,
-    /// Problems with files that are not an entry, such as a review that
-    /// does not parse. Each is an error.
     pub problems: Vec<String>,
     pub results: Vec<Assessed>,
 }
 
 impl Assessment {
-    /// The listed packs, in entry order (the entries' file names).
     pub fn listed(&self) -> impl Iterator<Item = &Listed> {
         self.results.iter().filter_map(|r| r.listed.as_ref())
     }
@@ -83,20 +71,16 @@ impl Assessment {
     }
 }
 
-/// A file of `registry/` that is not an entry or a review.
 fn is_placeholder(name: &str) -> bool {
     name == ".gitkeep"
 }
 
-/// Reads `registry/registry.toml`.
 pub fn load_settings(root: &Path) -> anyhow::Result<Settings> {
     let path = root.join("registry/registry.toml");
     let text = fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
     Settings::parse(&text).map_err(|why| anyhow::anyhow!("registry/registry.toml: {why}"))
 }
 
-/// The entries of `registry/packs/`, in file-name order: each parsed, or
-/// the stem and the reason it does not.
 pub fn load_entries(root: &Path) -> anyhow::Result<Vec<(String, Result<Entry, String>)>> {
     let dir = root.join("registry/packs");
     let mut names = Vec::new();
@@ -124,8 +108,6 @@ pub fn load_entries(root: &Path) -> anyhow::Result<Vec<(String, Result<Entry, St
     Ok(out)
 }
 
-/// Every review of `registry/reviews/`, in file-name order, and the
-/// problems with files that do not read.
 fn load_reviews(root: &Path) -> anyhow::Result<(Vec<PackReview>, Vec<String>)> {
     let dir = root.join("registry/reviews");
     let mut names = Vec::new();
@@ -146,9 +128,6 @@ fn load_reviews(root: &Path) -> anyhow::Result<(Vec<PackReview>, Vec<String>)> {
     Ok((reviews, problems))
 }
 
-/// Fetches the pinned content of `entry`: from the local clone when `repo`
-/// is the settings' `repo` (the commit must be on `origin/main`), else
-/// from git. `Ok(None)` when `offline` and the entry is outside the clone.
 pub fn fetch_pin(
     root: &Path,
     settings: &Settings,
@@ -185,9 +164,6 @@ pub fn fetch_pin(
     Ok(Some(fetched))
 }
 
-/// An error for a different `id`, `owner.id` or `full_name` (ASCII case
-/// ignored) in `gh api repos/<owner>/<repo>`'s answer, and a warning for a
-/// private repository.
 pub fn compare_owner(entry: &Entry, repo: &serde_json::Value) -> Vec<(Level, String)> {
     let mut lines = Vec::new();
     let id = repo.get("id").and_then(serde_json::Value::as_u64);
@@ -235,7 +211,6 @@ pub fn compare_owner(entry: &Entry, repo: &serde_json::Value) -> Vec<(Level, Str
     lines
 }
 
-/// Step 6: `gh api repos/<owner>/<repo>`.
 fn check_owner(entry: &Entry) -> Vec<(Level, String)> {
     let path = format!(
         "repos/{}",
@@ -262,14 +237,11 @@ fn check_owner(entry: &Entry) -> Vec<(Level, String)> {
     }
 }
 
-/// What step 2 found in the fetched pack.
 struct Examined {
     files: PackFiles,
     validation: Validation,
 }
 
-/// Step 2: validation, the manifest's name and licence, a `LICENSE` file,
-/// and, for a pass pack, the fixture tests.
 fn examine(
     settings: &Settings,
     entry: &Entry,
@@ -299,7 +271,6 @@ fn examine(
     if files.get("LICENSE").is_none() && files.get("LICENSE.md").is_none() {
         error("LICENSE: missing (LICENSE or LICENSE.md)".to_owned());
     }
-    // A theme pack has no passes and needs no test case.
     let theme = validation
         .manifest
         .as_ref()
@@ -331,7 +302,6 @@ fn examine(
     Examined { files, validation }
 }
 
-/// Runs the steps of `cyber-registry check` for the entries (or `only`).
 pub fn assess(root: &Path, offline: bool, only: Option<&str>) -> anyhow::Result<Assessment> {
     let settings = load_settings(root)?;
     let entries = load_entries(root)?;
@@ -363,8 +333,6 @@ pub fn assess(root: &Path, offline: bool, only: Option<&str>) -> anyhow::Result<
             }
         };
         parsed.push(entry);
-        // Steps 2, 3 and 6. An entry that is not selected is read only to
-        // compare its pass names, and only from this clone.
         if !selected(name) {
             if entry.repo == settings.repo {
                 if let Ok(Some(read)) = fetch_pin(root, &settings, entry, true) {
@@ -413,7 +381,6 @@ pub fn assess(root: &Path, offline: bool, only: Option<&str>) -> anyhow::Result<
         });
     }
 
-    // Step 4: no other entry's name is confusable with it.
     let mut extra: BTreeMap<String, Vec<(Level, String)>> = BTreeMap::new();
     for a in &parsed {
         for b in &parsed {
@@ -428,7 +395,6 @@ pub fn assess(root: &Path, offline: bool, only: Option<&str>) -> anyhow::Result<
             }
         }
     }
-    // Step 5: no pass name appears in two entries.
     let mut pass_owner: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (name, examined) in &fetched {
         for (pass, _) in &examined.validation.passes {
@@ -554,7 +520,6 @@ mod tests {
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0].0, Level::Error);
         assert!(lines[0].1.contains("owner id"), "{lines:?}");
-        // A missing field is a mismatch, not a pass.
         let lines = compare_owner(&entry(), &json!({}));
         assert_eq!(lines.len(), 3);
         assert!(lines.iter().all(|(level, _)| *level == Level::Error));

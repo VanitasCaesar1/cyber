@@ -1,6 +1,3 @@
-//! Home, headless: the same view the window draws, run in Rune's headless runtime over
-//! `HomeData` made by hand, with assertions on its accessibility tree and its handlers.
-
 use cyber_app::data::{Fix, HomeData, Inputs, Need};
 use cyber_app::home::Tab;
 use cyber_app::{State, view};
@@ -13,7 +10,6 @@ use std::path::Path;
 use time::Duration;
 use time::macros::datetime;
 
-/// A report of a home with nothing to measure from, to fill in.
 fn base() -> Coverage {
     let Measure::NotMeasured { coverage, .. } = coverage::measure(
         &Config::defaults_in(Path::new("/nonexistent-cyber-home")),
@@ -133,7 +129,6 @@ fn a_working_home_reads_as_sentences_in_both_appearances() {
         ));
         assert!(named(&tree, "heading", "Learning from: 1 agent · 2 repositories").is_some());
         assert!(has_name(&tree, "Repositories"));
-        // The bottom tabs each have their words.
         rt.click("home/tab/start-block");
         rt.frame(1.0 / 60.0);
         assert!(
@@ -190,7 +185,6 @@ fn the_bell_has_its_count_only_when_something_needs_the_person() {
 #[test]
 fn a_clear_needs_you_says_so_and_keeps_its_frame() {
     let mut rt = runtime(Some(data(&working(), true)), true);
-    // With nothing waiting, Home opens on THIS WEEK; the tab is still there to open.
     assert_eq!(rt.state.home_tab(), Tab::ThisWeek);
     rt.click("home/tab/needs-you");
     rt.frame(1.0 / 60.0);
@@ -225,7 +219,6 @@ fn a_new_install_says_nothing_learned_and_when_the_first_run_is() {
 
 #[test]
 fn the_fix_button_copies_its_command_and_then_says_so() {
-    // A hook that is missing is the lead tile's button.
     let mut d = data(&working(), true);
     d.status.fix = Some(Fix {
         label: "Install hook in work2".into(),
@@ -264,7 +257,6 @@ fn the_switch_shows_the_setting_and_copies_the_command_that_changes_it() {
         rt.state.copied.as_ref().map(|c| c.0.as_str()),
         Some("auto-keep")
     );
-    // `cyber config set` only prints a change without `--yes`, so the copy has it.
     assert_eq!(
         clipboard.text().as_deref().map(String::as_str),
         Some("cyber config set auto_keep off --yes")
@@ -311,9 +303,6 @@ fn a_home_that_is_not_there_loads_as_a_new_install() {
     assert_eq!(d.days.len(), 14);
 }
 
-// ------------------------------------------------------------------------ the map and its strip
-
-/// `n` repositories, the busiest first, each missing one session but the last.
 fn repositories(n: usize) -> Coverage {
     let mut c = working();
     c.by_repository = (0..n)
@@ -341,10 +330,8 @@ fn runtime_at(data: Option<HomeData>, size: (f32, f32)) -> Runtime<State> {
         scale: 2.0,
     };
     let mut rt = Runtime::new(state, view, size, env);
-    // The window's key handler, which a bare runtime does not carry.
     rt.on_key = cyber_app::spec().on_key;
     rt.frame(0.0);
-    // The section's size reaches the state after the first layout; the next frame uses it.
     rt.frame(1.0 / 60.0);
     rt.frame(2.0 / 60.0);
     rt
@@ -369,10 +356,8 @@ fn press_cmd(rt: &mut Runtime<State>, c: char) {
     rt.frame(1.0 / 60.0);
 }
 
-/// Time passes: the glides and the leader line run out.
 fn let_time_pass(rt: &mut Runtime<State>, from: f64) {
     for i in 1..=30 {
-        // The window's clock is its poll; a bare runtime has none, so the test keeps it.
         rt.state.advance_map(from + f64::from(i) * 0.05);
         rt.frame(from + f64::from(i) * 0.05);
     }
@@ -407,7 +392,6 @@ fn the_map_has_one_block_per_repository_and_nothing_else() {
             rt.find("home/empty").is_none(),
             "no ghosts beside real blocks"
         );
-        // The first is chosen, and each says what its block says.
         assert!(is_selected(options[0]));
         assert!(options.iter().skip(1).all(|o| !is_selected(o)));
         assert!(
@@ -446,7 +430,6 @@ fn the_empty_state_is_there_only_under_working_or_empty() {
             "no block is made up"
         );
     }
-    // A repository ends the empty state, whatever the status says.
     let mut d = data(&repositories(1), true);
     d.status.headline = Headline::Empty;
     assert!(runtime(Some(d), true).find("home/empty").is_none());
@@ -538,7 +521,6 @@ fn each_bottom_tab_opens_its_cards() {
         }),
     });
     let mut rt = runtime(Some(d), true);
-    // Something needs the person, so Home opens on NEEDS YOU.
     assert_eq!(rt.state.home_tab(), Tab::NeedsYou);
     let tree = rt.accessibility_json();
     assert!(named(&tree, "tab", "Needs you, 1 waiting").is_some());
@@ -589,7 +571,6 @@ fn each_bottom_tab_opens_its_cards() {
             assert!(rt.find(key).is_some(), "{name}: {key}");
         }
     }
-    // There is no SCORECARD tab.
     assert!(!has_name(&rt.accessibility_json(), "Scorecard"));
 }
 
@@ -600,7 +581,6 @@ fn this_week_has_repeats_avoided_and_the_square_auto_keep_switch() {
     let tree = rt.accessibility_json();
     assert!(named(&tree, "group", "Repeats avoided: not measured yet").is_some());
     assert!(named(&tree, "switch", "Automatic keeping").is_some());
-    // Pressing the switch copies the command, as before.
     let clipboard = rune::clipboard::memory();
     rt.use_clipboard(&clipboard);
     rt.click("auto-keep");
@@ -679,9 +659,7 @@ fn below_1040_by_700_the_left_column_is_one_card_and_the_coverage_folds_to_its_l
     );
     press(&mut rt, Key::Escape);
     assert!(rt.find("home/field").is_none(), "Escape closes it");
-    // The map and its option list are the same at either size.
     assert_eq!(options(&rt.accessibility_json()).len(), 4);
-    // The full layout has the two cards, and no SHOW.
     let full = runtime_at(Some(data(&repositories(4), true)), (1100.0, 720.0));
     assert!(full.find("home/detail").is_some() && full.find("home/status").is_some());
     assert!(full.find("home/coverage/show").is_none());
@@ -691,7 +669,6 @@ fn below_1040_by_700_the_left_column_is_one_card_and_the_coverage_folds_to_its_l
 fn the_zoom_keys_work_on_home_and_zoom_the_map() {
     let mut rt = runtime_at(Some(data(&repositories(6), true)), (1100.0, 720.0));
     let fit = zoom(&rt);
-    // ⌘− zooms out; ⌘= (⌘+ with Shift) zooms back in; ⌘0 is Fit.
     press_cmd(&mut rt, '-');
     let_time_pass(&mut rt, 1.0);
     let out = zoom(&rt);

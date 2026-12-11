@@ -1,6 +1,3 @@
-//! Settings, headless: the section list, each pane's words and names, and that every button
-//! copies a command instead of writing.
-
 use cyber_app::data::{Fix, HomeData, Inputs, Tone};
 use cyber_app::settings::{AgentRow, SettingsData, SourceRow};
 use cyber_app::settings_view::Pane;
@@ -91,11 +88,9 @@ fn filled() -> SettingsData {
 }
 
 fn runtime(settings: Option<SettingsData>, pane: Pane, dark: bool) -> Runtime<State> {
-    // Measured, as the window does once the Advanced pane has been open a moment.
     runtime_sized(settings, pane, dark, Some(Some(12_345_678)))
 }
 
-/// `size`: none when not measured yet, or what the walk found (none inside for too many files).
 fn runtime_sized(
     settings: Option<SettingsData>,
     pane: Pane,
@@ -329,8 +324,6 @@ fn a_size_not_yet_measured_says_so_and_a_huge_home_says_more_than_the_walk_looks
 
 #[test]
 fn the_chosen_section_has_the_bar_on_its_leading_edge_and_the_others_have_none() {
-    // Selection is never a fill alone (app-console.md, Colour): a column's chosen row carries a
-    // 1.5-point bar in the text colour.
     let mut rt = runtime(Some(filled()), Pane::General, true);
     assert!(rt.find("settings/section/general/selected-bar").is_some());
     for p in Pane::ALL.into_iter().filter(|p| *p != Pane::General) {
@@ -346,7 +339,6 @@ fn the_chosen_section_has_the_bar_on_its_leading_edge_and_the_others_have_none()
 #[test]
 fn the_section_list_reads_in_capitals_and_is_named_in_sentence_case() {
     let tree = runtime(Some(filled()), Pane::General, true).accessibility_json();
-    // The words are drawn uppercase by the part; the accessible name stays as written.
     assert!(named(&tree, "button", "Instincts, chips and skills").is_some());
     assert!(!has_name(&tree, "INSTINCTS, CHIPS AND SKILLS"));
 }
@@ -355,7 +347,6 @@ fn the_section_list_reads_in_capitals_and_is_named_in_sentence_case() {
 fn an_agent_row_keeps_its_state_words_and_shows_its_tone_as_a_dot() {
     let rt = runtime(Some(filled()), Pane::Agents, true);
     let tree = rt.accessibility_json();
-    // The words are in the row's name and in the pill's, never replaced by a colour.
     assert!(
         named(
             &tree,
