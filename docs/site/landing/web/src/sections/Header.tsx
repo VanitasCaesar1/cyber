@@ -9,10 +9,10 @@ import { AnimatePresence, motion, motionValue, useReducedMotion, useScroll } fro
 import { Mark, V, useMounted } from '../lib';
 
 const SECTIONS = [
-  ['story', 'How it works'],
   ['agents', 'Agents'],
   ['safety', 'Safety'],
   ['compare', 'Compare'],
+  ['install', 'Install'],
   ['faq', 'FAQ'],
 ] as const;
 
@@ -103,7 +103,7 @@ export function Header() {
   return (
     <header className={`top${scrolled ? ' scrolled' : ''}${open ? ' open' : ''}`}>
       <div className="wrap">
-        <a className="brand" href="index.html" aria-current="page" aria-label="Cyber, home"><Mark /><span aria-hidden="true">CYBER</span></a>
+        <a className="brand" href="index.html" aria-current="page" aria-label="Cyber, home"><Mark /><span aria-hidden="true">Cyber</span><span className="rel" aria-hidden="true">v{V}</span></a>
         <nav className="secs" aria-label="Sections" onPointerLeave={() => setHover('')}>
           {SECTIONS.map(([id, name], k) => (
             <a key={id} className={`lk${at === id ? ' at' : ''}`} href={`#${id}`} aria-current={at === id ? 'location' : undefined} onPointerEnter={() => setHover(id)} onFocus={() => setHover(id)} onBlur={() => setHover('')}>
@@ -116,8 +116,8 @@ export function Header() {
         <nav className="ends" aria-label="Site">
           <a className="lk" href="docs/index.html">Docs</a>
           <a className="lk" href="packs.html">Packs</a>
-          <a className="lk gh" href="https://github.com/VanitasCaesar1/cyber" aria-label={`GitHub, v${V}`}><GitHubIcon /><span className="num" aria-hidden="true">v{V}</span></a>
-          <a className="btn primary" href="#install">Install</a>
+          <a className="lk gh" href="https://github.com/VanitasCaesar1/cyber" aria-label="Cyber on GitHub"><GitHubIcon /><span>GitHub</span></a>
+          <a className="btn primary get" href="#install">Get Cyber <span className="arr" aria-hidden="true">↓</span></a>
           <button ref={menuBtn} type="button" className="btn menu" hidden={!mounted} aria-expanded={open} aria-controls="menu-sheet" onClick={() => setOpen((o) => !o)}>
             <span className="vh">{open ? 'Close the menu' : 'Menu'}</span>
             <svg className="mb" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><line className="l1" x1="2" y1="4" x2="14" y2="4" /><line className="l2" x1="2" y1="8" x2="14" y2="8" /><line className="l3" x1="2" y1="12" x2="14" y2="12" /></svg>
@@ -133,7 +133,7 @@ export function Header() {
             transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
           >
             <ul>
-              {[...SECTIONS, ['install', 'Install'] as const].map(([id, name], i) => (
+              {SECTIONS.map(([id, name], i) => (
                 <motion.li key={id} initial={reduce ? false : { opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: reduce ? 0 : 0.03 * i, duration: 0.2 }}>
                   <a href={`#${id}`} onClick={close}>{name}</a>
                 </motion.li>

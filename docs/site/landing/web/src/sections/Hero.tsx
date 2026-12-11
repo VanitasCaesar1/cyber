@@ -3,9 +3,10 @@
 // would (docs/designs/landing.md, The command console). Every line in the
 // console is in docs/site/landing/capture.txt.
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { useInView } from 'motion/react';
+import { AnimatePresence, motion, useInView } from 'motion/react';
 import panelsJson from '../panels.json';
-import { Bk, Cmd, P, useHero, useMounted, useStill } from '../lib';
+import { Field } from './Field';
+import { Ag, Bk, Cmd, P, V, useHero, useMounted, useStill } from '../lib';
 
 type Line = { cls: string; text?: string; cmd?: string };
 const PANELS: { id: string; name: string; lines: Line[] }[] = [
@@ -168,21 +169,75 @@ function Console() {
   );
 }
 
+const WORDS = ['Every agent', 'Codex', 'Gemini CLI', 'Cursor', 'OpenCode', 'Every agent'];
+
+function Rot() {
+  const mounted = useMounted();
+  const still = useStill();
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    if (!mounted || still) return;
+    let k = 0;
+    let t = 0;
+    const next = () => {
+      k += 1;
+      setI(k);
+      if (k < WORDS.length - 1) t = window.setTimeout(next, 1050);
+    };
+    t = window.setTimeout(next, 1900);
+    return () => clearTimeout(t);
+  }, [mounted, still]);
+  const w = WORDS[i];
+  if (!mounted || still) return <><span className="rot all" aria-hidden="true"><span className="rw">Every agent</span></span><span className="vh">Every agent</span></>;
+  return (
+    <>
+      <motion.span className={`rot${i === 0 || i === WORDS.length - 1 ? ' all' : ''}`} aria-hidden="true" layout transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.span key={`${i}-${w}`} className="rw" initial={{ y: '0.3em', opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: '-0.25em', opacity: 0, transition: { duration: 0.14, ease: [0.4, 0, 1, 1] } }} transition={{ duration: 0.26, ease: [0.2, 0.8, 0.2, 1] }}>{w}</motion.span>
+        </AnimatePresence>
+      </motion.span>
+      <span className="vh">Every agent</span>
+    </>
+  );
+}
+
+const WITH: [string, string][] = [['claude-code', 'Claude Code'], ['codex', 'Codex'], ['gemini-cli', 'Gemini CLI'], ['cursor', 'Cursor'], ['opencode', 'OpenCode'], ['deepseek', 'DeepSeek Harness']];
+
+const FACTS: [string, string][] = [
+  ['8', 'agents whose history it reads'],
+  ['6', 'agents that start with your rules'],
+  ['2', 'models: one drafts, one checks'],
+  ['0', 'HTTP clients in its own code'],
+];
+
 export function Hero() {
   return (
     <section className="hero" aria-labelledby="hero-h">
+      <Field />
       <div className="wrap hi">
+        <div className="hero-h">
+          <a className="kick" href="#install"><span className="lab">Cyber {V}</span><span>One memory for every coding agent you use</span><span className="arr" aria-hidden="true">→</span></a>
+          <h1 id="hero-h"><span className="l1">Correct an agent once.</span> <span className="l2"><Rot /> remembers.</span></h1>
+        </div>
         <div className="hero-c">
-          <h1 id="hero-h"><span className="l1">One brain,</span> <span className="l2">many agents.</span></h1>
-          <p className="lede">Cyber reads every session your coding agents leave on your machine, turns what you had to correct into <b>rules a second model checks</b>, and starts each new session with the notes its task needs.</p>
+          <p className="lede">Cyber reads the sessions your coding agents leave on your machine. Each night it turns what you corrected into rules, a second model checks each one, and every new session starts with the rules you keep.</p>
           <Cmd id="cmd-hero" lines={[<><P />curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/cyber/main/install.sh | sh</>]} />
           <div className="acts">
-            <a className="btn lg primary" href="#install">Install <span className="arr" aria-hidden="true">↓</span></a>
-            <a className="btn lg" href="docs/index.html">Read the docs <span className="arr" aria-hidden="true">→</span></a>
+            <a className="btn lg primary" href="#install">Get Cyber <span className="arr" aria-hidden="true">↓</span></a>
+            <a className="btn lg" href="docs/quick-start.html">Quick start <span className="arr" aria-hidden="true">→</span></a>
           </div>
           <p className="hero-note">macOS or Linux, no sudo. Then <code>cyber setup --yes</code> in your project.</p>
+          <div className="works">
+            <span className="lab">Works with</span>
+            <ul>{WITH.map(([id, n]) => <li key={id}><Ag id={id} title={n} /><span>{n}</span></li>)}</ul>
+          </div>
         </div>
         <Console />
+      </div>
+      <div className="wrap">
+        <dl className="facts">
+          {FACTS.map(([n, t]) => <div key={t}><dt className="num">{n}</dt><dd>{t}</dd></div>)}
+        </dl>
       </div>
     </section>
   );

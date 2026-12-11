@@ -64,7 +64,7 @@ function ToTop() {
 }
 
 const COLS: [string, [string, string][]][] = [
-  ['Product', [['Install', '#install'], ['How it works', '#story'], ['Compare', '#compare'], ['Packs', 'packs.html'], ['Cyber.app', 'https://github.com/VanitasCaesar1/cyber/releases']]],
+  ['Product', [['Install', '#install'], ['Safety', '#safety'], ['Compare', '#compare'], ['Packs', 'packs.html'], ['Cyber.app', '#install-app']]],
   ['Docs', [['Introduction', 'docs/index.html'], ['Quick start', 'docs/quick-start.html'], ['Install', 'docs/install.html'], ['Commands', 'docs/commands.html'], ['Architecture', 'docs/architecture.html'], ['Security', 'docs/security.html']]],
   ['Project', [['GitHub', 'https://github.com/VanitasCaesar1/cyber'], ['Releases', 'https://github.com/VanitasCaesar1/cyber/releases'], ['Issues', 'https://github.com/VanitasCaesar1/cyber/issues'], ['Roadmap', 'docs/roadmap.html'], ['Limits', 'docs/limits.html'], ['Contributing', 'docs/contributing.html']]],
 ];
