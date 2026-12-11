@@ -7,8 +7,8 @@
  * the top of its result in `execute.after`, so the model reads it and the
  * person sees it in the tool's output; it also goes where the plugin
  * reports problems. Checked against a running OpenCode 2.3.2 by
- * scripts/agent-e2e. In cyber 0.6 only cyber's self-protection rules
- * refuse; everything else warns.
+ * scripts/agent-e2e. OpenCode cannot be asked from here, so `cyber guard
+ * check` answers `block` for a question and the plugin refuses it.
  *
  * When cyber cannot answer, the call goes on, unless
  * `guard/compiled.json` in the home says `fail = "closed"`.
