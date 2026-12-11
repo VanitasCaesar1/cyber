@@ -137,6 +137,16 @@ pub fn kind(name: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.name == name)
 }
 
+pub fn page(kind: &str) -> Option<String> {
+    self::kind(kind).map(|k| {
+        format!(
+            "{}/blob/main/docs/checks/{}.md",
+            env!("CARGO_PKG_REPOSITORY"),
+            k.name
+        )
+    })
+}
+
 pub const ECOSYSTEMS: &[&str] = &["typescript", "javascript", "rust", "python", "go", "any"];
 
 pub fn template(kind: &str, ecosystem: &str) -> Option<(&'static str, &'static str)> {

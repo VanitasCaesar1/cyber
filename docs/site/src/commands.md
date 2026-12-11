@@ -788,10 +788,10 @@ Corrections and repeated failures, proposed as rules. With no subcommand it list
 Each lesson the pass drafts has a **route**, and the list shows it under the rule:
 
 - `guard`: a [guard rule](#cyber-guard) can catch the mistake before an agent makes it. The list shows the rule and how it did on your last 30 days of calls, `guard · caught 2 of 2 corrected calls · fires on 0.01% of other calls`: the share of the corrected calls the rule would have caught, and the share of other calls in its scope that it fires on. A rule is offered only when it catches the corrected call in at least two of the sessions you corrected it in, and fires on at most 1% of other calls. When every one of those sessions ran in one repository, the rule is limited to it. Nothing adds the rule yet; the numbers are replayed on your own history and change nothing.
-- `check`: a lint rule, a test, a hook or a CI step in the repository can catch it. The list shows the check Cyber built from its catalogue (`ban-import`, `ban-pattern`, `banned-phrase`, `no-comments`, `pre-push`, `commit-message`) and the file it goes in. Cyber never writes it; you apply it. The line stays.
+- `check`: a lint rule, a test, a hook or a CI step in the repository can catch it. The list shows the check Cyber built from its catalogue (`ban-import`, `ban-pattern`, `banned-phrase`, `no-comments`, `pre-push`, `commit-message`) the file it goes in, and a link to the kind's page in the [check catalogue](https://github.com/VanitasCaesar1/cyber/blob/main/docs/checks/README.md), which shows every template. Cyber never writes it; you apply it. The line stays.
 - `prose`: nothing else can hold it, so it stays a line, as before. When a guard rule would have fired on too many of your calls the list says why: `a guard rule would fire on 11% of your calls; kept as a line`.
 
-`--json` carries the same: `route`, `proposal`, its replay numbers, `why`, and for a check `built_check` with its text and file. A route changes nothing about what sessions are given.
+`--json` carries the same: `route`, `proposal`, its replay numbers, `why`, and for a check `built_check` with its text, file and catalogue page. A route changes nothing about what sessions are given.
 
 | Subcommand | Does |
 |---|---|
