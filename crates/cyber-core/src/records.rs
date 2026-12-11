@@ -1104,13 +1104,14 @@ mod tests {
         callers.sort();
         assert_eq!(
             callers,
-            // util.rs twice: its own tests of the relaxed write.
+            // util.rs three times: its own tests of the relaxed write.
             [
                 "chips.rs",
                 "context/topic.rs",
                 "lessons.rs",
                 "lessons/rules_cache.rs",
                 "records.rs",
+                "util.rs",
                 "util.rs",
                 "util.rs"
             ],

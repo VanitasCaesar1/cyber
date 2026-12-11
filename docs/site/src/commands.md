@@ -801,12 +801,15 @@ Corrections and repeated failures, proposed as rules. With no subcommand it list
 
 ```text
 cyber stats repeats [--weeks <n>] [--json]
+cyber stats repeats --sample <n> --out <path> [--seed <n>] [--weeks <n>] [--json]
 cyber stats chips [--days <n>] [--json]
 ```
 
 How often you repeat a rule you already gave your agents, by ISO week (UTC): the sessions you typed in (top-level, started by you, with at least one turn you typed), your corrections, the repeats, and both per 100 sessions. A repeat is a session in which you corrected something you had already corrected in an earlier session (or that a memory you turned on already said), counted once per rule and session. Then each repeat of the last 30 days by cause: not learned (no rule drafted, or it was declined or dismissed), pending (a rule waited for you), learned but not delivered (the rule was kept and the session was not given it), delivered and ignored.
 
 Every week is computed from today's groups, so past weeks change when grouping gets better. Weeks before the groups reach back are left out until you run [`cyber lessons backfill`](#cyber-lessons). `--weeks` is 1 to 104 (default 12); `--json` prints the same counts and no quotes. It is a number to check Cyber by on your own history, not a claim.
+
+**`--sample <n>`** instead draws `n` repeats (1 to 1000) for you to label by hand, to check that the count counts real repeats ([the method](https://github.com/VanitasCaesar1/cyber/blob/main/docs/eval/repeats-2026-12-10.md)). It needs `--out <path>`, and `--out` and `--seed` need `--sample`. The repeats in the `--weeks` window are put in an order fixed by `--seed` (an integer, default 20261210; the same seed and groups give the same sample) and the first `n` are taken, or all of them when there are `n` or fewer. Two files are written, each 0600 and new: the sample at `<path>`, and the key beside it, named `<name>.key.json` (`repeats.json` gives `repeats.key.json`). The sample holds, for each numbered item, your correction (redacted, at most 160 characters) and the agent action before it, the first and the three most recent earlier corrections or memory lines of its group, with `label` and `note` empty for you to fill in; it holds no session, group or lesson id, no cause, and not the rule Cyber drafted from the group, so your label doesn't lean on Cyber's reading. The key maps each number to its group, session, time, cause and rule: don't open it until every label is done. The command refuses an existing file, a folder inside a git work tree or inside your workspace, and a folder that doesn't exist (it creates none), and it prints a summary (or, with `--json`, the same summary as JSON) rather than the report. The files hold your own words, so they are written only where you point `--out`.
 
 ### cyber stats chips
 

@@ -120,6 +120,7 @@ Hosts that appear in Cyber's code: `github.com` (release downloads and pack and 
 - `~/Library/LaunchAgents/dev.cyber.ingest.plist` and `dev.cyber.dream.plist`, by `cyber schedule install` only.
 - MCP client files, by `cyber mcp install --write` only, with a backup.
 - `~/.local/bin/cyber`, by `install.sh`.
+- `cyber stats repeats --sample <n> --out <path>` writes two new files, 0600, and only where you point `--out`: the sample at `<path>` and the key beside it as `<name>.key.json`. The sample holds redacted quotes of your own corrections; the key holds ids, times, causes and the group's rule, no quotes of yours. It never replaces a file, creates no folder, and refuses a folder inside a git work tree or your workspace.
 - In your project, by `cyber init` (and `cyber setup`): the notes folder and a starter entry note if missing, `.cyber/` with its own `.gitignore`, one line in `.gitignore` and one in `.gitattributes`.
 
 ## Checksums

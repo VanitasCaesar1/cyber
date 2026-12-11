@@ -357,6 +357,13 @@ fn run_with(
         Err(err) => tracing::warn!("cannot refresh the usage cache: {err}"),
     }
 
+    if full || counts.indexed > 0 || counts.removed > 0 {
+        match crate::guard::measure_pending(cfg, ws) {
+            Ok(done) => tracing::debug!(measured = done, "guard rules measured"),
+            Err(err) => tracing::warn!("cannot measure the guard rules: {err}"),
+        }
+    }
+
     let state = IngestState {
         last_ingest: OffsetDateTime::now_utc(),
         files_seen: counts.indexed + counts.skipped,
