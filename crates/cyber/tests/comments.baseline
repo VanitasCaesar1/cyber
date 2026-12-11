@@ -36,16 +36,6 @@
 3 app/cyber-app/tests/search_problems.rs
 8 app/cyber-app/tests/settings.rs
 11 app/cyber-app/tests/shell.rs
-3 crates/cyber-bench/src/gen/claude.rs
-3 crates/cyber-bench/src/gen/codex.rs
-43 crates/cyber-bench/src/gen/mod.rs
-6 crates/cyber-bench/src/gen/opencode.rs
-10 crates/cyber-bench/src/gen/rng.rs
-15 crates/cyber-bench/src/gen/script.rs
-20 crates/cyber-bench/src/gen/text.rs
-2 crates/cyber-bench/src/lib.rs
-6 crates/cyber-bench/src/main.rs
-13 crates/cyber-bench/tests/ingest.rs
 202 crates/cyber-core/src/accept.rs
 75 crates/cyber-core/src/adapters/claude_code.rs
 45 crates/cyber-core/src/adapters/codex.rs
