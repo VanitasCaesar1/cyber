@@ -81,8 +81,9 @@ pub fn parse_guard(value: &Value) -> std::result::Result<GuardProposal, String> 
     let text = |key: &str| -> std::result::Result<Option<String>, String> {
         match object.get(key) {
             None | Some(Value::Null) => Ok(None),
-            Some(Value::String(s)) if !s.trim().is_empty() => Ok(Some(s.clone())),
-            Some(_) => Err(format!("{key} is not a non-empty string")),
+            Some(Value::String(s)) if s.trim().is_empty() => Ok(None),
+            Some(Value::String(s)) => Ok(Some(s.clone())),
+            Some(_) => Err(format!("{key} is not a string")),
         }
     };
     let command = match object.get("command") {
