@@ -1821,8 +1821,7 @@ fn ids(rules: &[ulid::Ulid]) -> Vec<String> {
     rules.iter().map(ToString::to_string).collect()
 }
 
-/// Adds the kept rules the guard does not hold to a workspace start block;
-/// the ids it carries and the ids it left out.
+/// Adds the kept rules the guard does not hold to a start block.
 fn add_rules(
     cfg: &Config,
     view: &lessons::RulesView,

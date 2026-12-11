@@ -1,7 +1,3 @@
-//! The start block leaves out a kept lesson only while the guard holds its
-//! rule (`docs/designs/routes.md`, "The start block"), in scratch homes with
-//! no agent running.
-
 use std::fs;
 use std::io::Write as _;
 use std::path::PathBuf;
