@@ -81,7 +81,7 @@ def main():
             else:
                 needs = ('"Sections"', '"Search"', '"Repositories"')
             if png.name.startswith("loadout-empty-off"):
-                needs += ('"Make your first chip.', '"Turn on chips"')
+                needs += ('"Chips are off.', '"Turn on chips"')
             elif png.name.startswith("loadout-empty-on"):
                 needs += ('"Make your first chip.', '"New chip"')
         for need in needs:

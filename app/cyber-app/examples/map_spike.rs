@@ -249,7 +249,7 @@ pub fn map_view(t: &Tokens, s: &Spike) -> El {
                     .w(200.0)
                     .child(
                         text(PLACES[picked.unwrap_or(0)].0)
-                            .font(ty::LEAD)
+                            .font(ty::HEADING)
                             .color(t.text),
                     ),
             );

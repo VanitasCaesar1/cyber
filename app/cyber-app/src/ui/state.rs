@@ -1,9 +1,8 @@
 use std::time::Instant;
 
-use rune::{Color, El, LineCap, Shape, canvas_with, col, el, row, text};
+use rune::{Color, El, Shape, canvas_with, col, el, row, text};
 
 use super::error::{self, AppError, Level, Presentation, Tone};
-use super::icons::{self, Icon};
 use super::ty;
 use crate::tokens::{Tokens, motion, space};
 
@@ -75,18 +74,6 @@ pub enum EmptyKind {
 }
 
 impl EmptyKind {
-    pub fn glyph(self) -> Option<Icon> {
-        match self {
-            EmptyKind::FirstUse => Some(Icon::Plus),
-            EmptyKind::Cleared => Some(Icon::Minus),
-            EmptyKind::NoResults => Some(Icon::Search),
-            EmptyKind::Waiting => Some(Icon::Bell),
-            EmptyKind::NotAllowed => Some(Icon::Close),
-            EmptyKind::NotHereYet => Some(Icon::Open),
-            EmptyKind::Error(_) => None,
-        }
-    }
-
     pub fn is_error(self) -> bool {
         matches!(self, EmptyKind::Error(_))
     }
@@ -175,21 +162,33 @@ fn blocks(t: &Tokens) -> El {
 }
 
 fn chips(t: &Tokens) -> El {
-    let (edge, die) = (t.edge_strong, t.muted);
-    canvas_with(move |_, _| {
-        let mut s = Shape::new();
-        for i in 0..3 {
-            let x = i as f32 * 72.0 + 4.0;
-            let socket = vec![[x, 6.0], [x + 52.0, 6.0], [x + 52.0, 58.0], [x, 58.0]];
-            s = s
-                .stroke_with(socket, true, 1.0, LineCap::Butt, edge)
-                .rect([x + 16.0, 22.0, 20.0, 20.0], die)
-                .rect([x + 24.0, 0.0, 4.0, 6.0], edge)
-                .rect([x + 24.0, 58.0, 4.0, 6.0], edge);
-        }
-        s
-    })
+    let socket = |name: f32, meter: f32| {
+        col()
+            .w(CHIP_W)
+            .h_full()
+            .padding(space::S)
+            .gap(space::SNUG)
+            .fill(t.raised)
+            .child(
+                row()
+                    .gap(space::SNUG)
+                    .center_y()
+                    .child(el().size(10.0, 10.0).border(1.0, t.edge_strong))
+                    .child(bar(t.muted, name)),
+            )
+            .child(el().grow(1.0))
+            .child(bar(t.edge_strong, meter))
+    };
+    row()
+        .w_full()
+        .h_full()
+        .gap(space::S)
+        .child(socket(28.0, 44.0))
+        .child(socket(36.0, 20.0))
+        .child(socket(24.0, 32.0))
 }
+
+const CHIP_W: f32 = 61.0;
 
 fn rows(t: &Tokens, n: usize) -> El {
     let mut out = col().w_full();
@@ -222,7 +221,6 @@ fn results(t: &Tokens) -> El {
             .px(space::M)
             .gap(space::M)
             .center_y()
-            .child(el().size(14.0, 14.0).border(1.0, t.edge_strong))
             .child(
                 col()
                     .gap(space::XS)
@@ -317,6 +315,8 @@ pub fn error_block(
     )
 }
 
+const SENTENCE_W: f32 = 360.0;
+
 #[allow(clippy::too_many_arguments)]
 fn block_marked(
     t: &Tokens,
@@ -337,34 +337,41 @@ fn block_marked(
     }
     match size {
         BlockSize::Compact => {
-            let words = match sentence {
-                Some(s) => format!("{headline}. {s}"),
-                None => headline.to_owned(),
-            };
-            let mut line = row()
+            let mut out = col()
                 .key(key.clone())
                 .role(role)
-                .label(words)
+                .label(match sentence {
+                    Some(s) => format!("{headline}. {s}"),
+                    None => headline.to_owned(),
+                })
                 .w_full()
-                .gap(space::M)
-                .center_y()
-                .py(space::S);
-            if let Some(g) = kind.glyph() {
-                line = line.child(icons::icon(g, t.muted, 24.0));
-            }
-            line = line.child(
-                head.child(
-                    text(headline.to_owned())
+                .h_full()
+                .center()
+                .gap(space::XS)
+                .py(space::S)
+                .child(
+                    head.child(
+                        text(headline.to_owned())
+                            .font(ty::TITLE)
+                            .color(t.text)
+                            .a11y_hidden(),
+                    ),
+                );
+            if let Some(s) = sentence {
+                out = out.child(
+                    text(s.to_owned())
                         .font(ty::BODY)
                         .color(t.muted)
+                        .align(rune::Align::Center)
+                        .wrap()
+                        .max_w(SENTENCE_W)
                         .a11y_hidden(),
-                ),
-            );
-            line = line.child(el().grow(1.0));
-            if let Some(a) = action {
-                line = line.child(a);
+                );
             }
-            line
+            if let Some(a) = action {
+                out = out.child(el().h(space::XS)).child(a);
+            }
+            out
         }
         BlockSize::Full => {
             let mut out = col()
@@ -383,15 +390,12 @@ fn block_marked(
                     let (_, h) = p.size();
                     col().h(h + space::XL).center().child(preview(t, p))
                 }
-                None => match kind.glyph() {
-                    Some(g) => icons::icon(g, t.muted, 32.0),
-                    None => el().h(0.0),
-                },
+                None => el().h(0.0),
             });
             let mut words = col().items_center().px(space::L).gap(space::S).child(
                 head.child(
                     text(headline.to_owned())
-                        .font(ty::LEAD)
+                        .font(ty::ITEM)
                         .color(t.text)
                         .a11y_hidden(),
                 ),
@@ -401,8 +405,9 @@ fn block_marked(
                     text(s.to_owned())
                         .font(ty::BODY)
                         .color(t.muted)
+                        .align(rune::Align::Center)
                         .wrap()
-                        .max_w(360.0)
+                        .max_w(SENTENCE_W)
                         .a11y_hidden(),
                 );
             }
@@ -602,7 +607,7 @@ mod tests {
     }
 
     #[test]
-    fn every_kind_has_a_glyph_and_only_errors_are_errors() {
+    fn only_errors_are_errors() {
         let kinds = [
             EmptyKind::FirstUse,
             EmptyKind::Cleared,
@@ -614,11 +619,6 @@ mod tests {
         ];
         let errors = kinds.iter().filter(|k| k.is_error()).count();
         assert_eq!(errors, 1);
-        assert_eq!(EmptyKind::Error(Level::Blocking).glyph(), None);
-        assert_eq!(EmptyKind::NoResults.glyph(), Some(Icon::Search));
-        for k in kinds.iter().filter(|k| !k.is_error()) {
-            assert!(k.glyph().is_some());
-        }
     }
 
     #[test]

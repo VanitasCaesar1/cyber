@@ -209,6 +209,10 @@ pub fn path_text(t: &Tokens, path: &str) -> El {
         .help(path.to_owned())
 }
 
+pub fn box_fill(t: &Tokens) -> rune::Color {
+    if t.dark { t.frame } else { t.well }
+}
+
 pub fn group(
     t: &Tokens,
     key: &str,
@@ -246,7 +250,7 @@ pub fn group(
         let mut boxed = col()
             .w_full()
             .px(space::M)
-            .fill(if t.dark { t.frame } else { t.well })
+            .fill(box_fill(t))
             .border(space::HAIRLINE, t.edge);
         for (i, r) in rows.into_iter().enumerate() {
             boxed = boxed.child(r.build(t, column, i == last));
@@ -336,6 +340,8 @@ pub struct TableRow {
     pub cells: Vec<Cell>,
     pub on_press: Option<Press>,
     pub actions: Vec<El>,
+    pub trailing: Option<(El, f32)>,
+    pub external: bool,
     pub selected: bool,
 }
 
@@ -346,6 +352,8 @@ impl TableRow {
             cells,
             on_press: None,
             actions: Vec::new(),
+            trailing: None,
+            external: false,
             selected: false,
         }
     }
@@ -360,6 +368,16 @@ impl TableRow {
         self
     }
 
+    pub fn external(mut self) -> TableRow {
+        self.external = true;
+        self
+    }
+
+    pub fn trailing(mut self, control: El, width: f32) -> TableRow {
+        self.trailing = Some((control, width));
+        self
+    }
+
     pub fn selected(mut self, selected: bool) -> TableRow {
         self.selected = selected;
         self
@@ -369,9 +387,9 @@ impl TableRow {
 pub fn segmented_width(labels: &[&str]) -> f32 {
     labels
         .iter()
-        .map(|l| button_width(l, Size::Compact))
+        .map(|l| l.chars().count() as f32 * 7.3 + 2.0 * space::M + space::HAIRLINE)
         .sum::<f32>()
-        + space::XS * labels.len().saturating_sub(1) as f32
+        + space::HAIRLINE
 }
 
 pub fn segmented<S: 'static>(
@@ -385,10 +403,12 @@ pub fn segmented<S: 'static>(
         .key(key.to_owned())
         .role("radio-group")
         .label(label.to_owned())
-        .gap(space::XS)
+        .focus_group()
+        .border(space::HAIRLINE, t.edge_strong)
         .center_y();
     for (i, (name, selected)) in options.iter().enumerate() {
         let pick = pick.clone();
+        let divider = if i == 0 { 0.0 } else { space::HAIRLINE };
         let mut one = row()
             .key(format!("{key}/{}", name.to_lowercase()))
             .role("radio-button")
@@ -397,15 +417,10 @@ pub fn segmented<S: 'static>(
             .focusable(true)
             .hit()
             .h(space::CONTROL_COMPACT)
-            .px(space::CONTROL_COMPACT_PX)
+            .px(space::M)
             .center()
-            .border(
-                space::HAIRLINE,
-                if *selected { t.text } else { t.edge_strong },
-            )
-            .hover_fill(if *selected { t.edge } else { t.raised })
+            .border_sides([0.0, 0.0, 0.0, divider], t.edge)
             .press_fill(t.edge)
-            .press_border(t.text)
             .child(
                 text((*name).to_owned())
                     .font(ty::TITLE)
@@ -413,9 +428,11 @@ pub fn segmented<S: 'static>(
                     .a11y_hidden(),
             )
             .on_press(move |s: &mut S, tx: &mut Tx| pick(s, tx, i));
-        if *selected {
-            one = one.fill(t.raised);
-        }
+        one = if *selected {
+            one.fill(t.edge)
+        } else {
+            one.hover_fill(t.raised)
+        };
         out = out.child(super::console::quick(super::console::focusable(one, t)));
     }
     out
@@ -443,14 +460,25 @@ pub fn table(
             b
         }
     };
-    let mut out = col().key(key.to_owned()).w_full();
+    let mut out = col()
+        .key(key.to_owned())
+        .w_full()
+        .fill(box_fill(t))
+        .border(space::HAIRLINE, t.edge);
     let any_press = rows.iter().any(|r| r.on_press.is_some());
+    let trailing_w = trailing_width(
+        &rows
+            .iter()
+            .filter_map(|r| r.trailing.as_ref().map(|(_, w)| *w))
+            .collect::<Vec<_>>(),
+    );
+    let last = rows.len().saturating_sub(1);
     if has_header(headers.len()) {
         let mut h = row()
             .w_full()
             .h(space::ROW_COMPACT)
             .gap(space::L)
-            .px(space::S)
+            .px(space::M)
             .center_y()
             .border_sides([0.0, 0.0, 1.0, 0.0], t.edge);
         for (i, name) in headers.iter().enumerate() {
@@ -463,12 +491,15 @@ pub fn table(
                 cell_box(i, kind).child(text((*name).to_owned()).font(ty::CAPTION).color(t.muted)),
             );
         }
+        if trailing_w > 0.0 {
+            h = h.child(el().w(trailing_w).a11y_hidden());
+        }
         if any_press {
             h = h.child(el().w(space::CHEVRON).a11y_hidden());
         }
         out = out.child(h);
     }
-    for r in rows {
+    for (n, r) in rows.into_iter().enumerate() {
         let pressable = r.on_press.is_some();
         let words = r
             .cells
@@ -481,9 +512,9 @@ pub fn table(
             .w_full()
             .h(space::ROW_COMPACT)
             .gap(space::L)
-            .px(space::S)
+            .px(space::M)
             .center_y()
-            .border_sides([0.0, 0.0, 1.0, 0.0], t.edge)
+            .border_sides([0.0, 0.0, if n == last { 0.0 } else { 1.0 }, 0.0], t.edge)
             .hover_group();
         for (i, c) in r.cells.iter().enumerate() {
             let content = match c.kind {
@@ -535,8 +566,20 @@ pub fn table(
             }
             line = line.child(acts.group_opacity(0.0, 1.0));
         }
+        if trailing_w > 0.0 {
+            let slot = row().w(trailing_w).justify_end().center_y();
+            line = line.child(match r.trailing {
+                Some((c, _)) => slot.child(c),
+                None => slot,
+            });
+        }
         if pressable {
-            line = line.child(icon(Icon::Chevron, t.muted, space::CHEVRON));
+            let glyph = if r.external {
+                Icon::Open
+            } else {
+                Icon::Chevron
+            };
+            line = line.child(icon(glyph, t.muted, space::CHEVRON));
         } else if any_press {
             line = line.child(el().w(space::CHEVRON).a11y_hidden());
         }

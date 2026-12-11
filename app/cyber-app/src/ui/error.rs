@@ -1,6 +1,6 @@
 use cyber_core::doctor::{FAILED_HOURS, LATE_HOURS, UNSCHEDULED_HOURS};
 use cyber_core::dream::report::{self, FailureKind};
-use rune::{El, IntoPressHandler, col, text};
+use rune::{El, IntoPressHandler, col, el, row, text};
 use time::{Duration, OffsetDateTime};
 
 use super::button::{Button, Tier};
@@ -446,14 +446,29 @@ pub fn failure_action<'a>(
     }
 }
 
+const LINE_H: f32 = 18.0;
+
 pub fn field_error(t: &Tokens, key: &str, sentence: &str) -> El {
-    text(sentence.to_owned())
+    row()
         .key(key.to_owned())
         .role("alert")
-        .font(ty::BODY)
-        .color(t.text)
-        .wrap()
+        .label(sentence.to_owned())
         .w_full()
+        .gap(space::S)
+        .child(
+            el().h(LINE_H)
+                .center_y()
+                .child(super::state::dot(t, Tone::Warn)),
+        )
+        .child(
+            text(sentence.to_owned())
+                .font(ty::BODY)
+                .color(t.text)
+                .wrap()
+                .grow(1.0)
+                .min_w(0.0)
+                .a11y_hidden(),
+        )
 }
 
 pub fn details<A, B>(
@@ -472,6 +487,7 @@ pub fn details<A, B>(
         .child(
             Button::new(t, format!("{key}/toggle"), "Details", Tier::Quiet)
                 .compact()
+                .flush()
                 .disclosure(open)
                 .build()
                 .expanded(open)

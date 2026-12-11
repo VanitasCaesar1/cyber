@@ -219,8 +219,8 @@ fn the_page_has_its_title_and_three_groups() {
     assert!(has_name(&rt, "Instincts, chips and skills"));
     for group in [
         "Instructions every session gets",
-        "2 chips",
-        "6 skills for Claude Code (default) and OpenCode",
+        "Chips",
+        "Skills for Claude Code (default) and OpenCode",
     ] {
         assert!(has_name(&rt, group), "no group {group}");
     }
@@ -259,7 +259,7 @@ fn a_chip_row_opens_the_loadout() {
     let mut rt = runtime(state(&w, Person::present()));
     assert!(has_name(
         &rt,
-        "craft, 30 B, Default for the default profile"
+        "craft, Default for the default profile, 30 B"
     ));
     click(&mut rt, "instincts/chip/craft");
     assert_eq!(rt.state.section, Section::Loadout);
@@ -300,8 +300,8 @@ fn a_home_with_no_chips_folder_offers_the_loadout_and_hides_the_chip_table() {
 fn skills_are_grouped_by_who_sees_them_and_each_switch_is_named() {
     let w = world(Some("2.1.340"));
     let rt = runtime(state(&w, Person::present()));
-    assert!(has_name(&rt, "1 skill for Claude Code (default)"));
-    assert!(has_name(&rt, "1 skill for Codex and OpenCode"));
+    assert!(has_name(&rt, "Skills for Claude Code (default)"));
+    assert!(has_name(&rt, "Skills for Codex and OpenCode"));
     assert!(has_state(
         &rt,
         "design for Claude Code (default) and OpenCode",

@@ -52,6 +52,7 @@ pub struct Button<'a> {
     reason: Option<String>,
     out: bool,
     disclosed: Option<bool>,
+    flush: bool,
 }
 
 impl<'a> Button<'a> {
@@ -69,6 +70,7 @@ impl<'a> Button<'a> {
             reason: None,
             out: false,
             disclosed: None,
+            flush: false,
         }
     }
 
@@ -84,6 +86,11 @@ impl<'a> Button<'a> {
 
     pub fn disclosure(mut self, open: bool) -> Self {
         self.disclosed = Some(open);
+        self
+    }
+
+    pub fn flush(mut self) -> Self {
+        self.flush = true;
         self
     }
 
@@ -170,9 +177,6 @@ impl<'a> Button<'a> {
         };
 
         let mut words = row().center_y().gap(space::XS);
-        if tier == Tier::Destructive {
-            words = words.child(super::state::dot(t, crate::data::Tone::Bad));
-        }
         if self.running {
             words = words.child(spinner(ink, size, self.still));
         }
@@ -220,6 +224,9 @@ impl<'a> Button<'a> {
             .h(size.height())
             .px(size.padding())
             .center();
+        if self.flush && tier == Tier::Quiet {
+            b = b.ml(-size.padding());
+        }
         if let Some(reason) = &self.reason {
             b = b.help(reason.clone());
         }
@@ -312,6 +319,10 @@ fn note_primary(key: &str) {
 }
 
 static REDUCED: AtomicBool = AtomicBool::new(false);
+
+pub fn reduced_motion() -> bool {
+    REDUCED.load(Ordering::Relaxed)
+}
 
 pub fn set_reduced_motion(on: bool) {
     REDUCED.store(on, Ordering::Relaxed);

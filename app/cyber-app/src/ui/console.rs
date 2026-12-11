@@ -26,7 +26,7 @@ pub fn appear(e: El, from: rune::Edge, reduced: bool) -> El {
     };
     e.transition(t).transition_motion(
         Curve::tween(motion::SHEET_IN, Easing::EASE_OUT),
-        Curve::tween(motion::SHEET_OUT, Easing::EASE_OUT),
+        Curve::tween(motion::SHEET_OUT, Easing::EASE_IN),
     )
 }
 
@@ -109,8 +109,7 @@ pub fn inset(t: &Tokens) -> El {
     col()
         .padding(space::M)
         .gap(space::SNUG)
-        .fill(t.well)
-        .border(1.0, t.edge)
+        .fill(if t.dark { t.well } else { t.canvas })
 }
 
 pub fn floating_card(t: &Tokens) -> El {
@@ -132,7 +131,7 @@ pub fn panel_title(t: &Tokens, first: &str, second: Option<&str>) -> El {
     lines.role("heading").level(2).label(sentence_case(&name))
 }
 
-fn sentence_case(s: &str) -> String {
+pub fn sentence_case(s: &str) -> String {
     let mut chars = s.chars();
     match chars.next() {
         Some(c) => c.to_uppercase().chain(chars).collect(),
@@ -150,12 +149,7 @@ pub fn pill(t: &Tokens, label: impl Into<Label>, dot: Option<Color>) -> El {
 
 pub fn pill_with(t: &Tokens, label: impl Into<Label>, dot: Option<El>) -> El {
     let label = label.into();
-    let mut r = row()
-        .h(space::PILL_H)
-        .px(space::S)
-        .gap(space::SNUG)
-        .center_y()
-        .border(1.0, t.edge_strong);
+    let mut r = row().h(space::PILL_H).gap(space::SNUG).center_y();
     if let Some(d) = dot {
         r = r.child(d);
     }
@@ -423,7 +417,7 @@ pub fn tab_list<S: 'static>(
                     .h(height)
                     .px(space::M)
                     .press_fill(t.edge)
-                    .border_sides([0.0, 0.0, 0.0, divider], t.edge_strong);
+                    .border_sides([0.0, 0.0, 0.0, divider], t.edge);
                 if sel {
                     tab.fill(t.edge)
                 } else {
@@ -534,9 +528,11 @@ pub struct Modal<'a> {
     primary: Option<El>,
 }
 
-pub const SCRIM_ALPHA: f32 = 0.78;
+pub const SCRIM_ALPHA: f32 = 0.6;
 
 pub const TOP_SHEET_Y: f32 = 96.0;
+
+const SHEET_SCALE: f32 = 0.96;
 
 impl<'a> Modal<'a> {
     pub fn new(key: &'a str, name: impl Into<String>, body: El) -> Modal<'a> {
@@ -592,15 +588,9 @@ impl<'a> Modal<'a> {
         self
     }
 
-    pub fn person_only(mut self, cancel: El, confirm: Option<El>, tier: Tier) -> Modal<'a> {
+    pub fn person_only(mut self, cancel: El, confirm: Option<El>) -> Modal<'a> {
         let cancel = cancel.autofocus().press_on_return();
         let footer = match confirm {
-            Some(confirm) if tier == Tier::Destructive => row()
-                .w_full()
-                .gap(space::S)
-                .child(confirm)
-                .child(el().grow(1.0))
-                .child(cancel),
             Some(confirm) => row().gap(space::S).child(cancel).child(confirm),
             None => row().gap(space::S).child(cancel),
         };
@@ -633,26 +623,25 @@ impl<'a> Modal<'a> {
             .shrink()
             .min_h(0.0);
         if let Some(title) = &self.title {
-            card = card
-                .child(
-                    row()
-                        .key(format!("{}-title", self.key))
-                        .w_full()
-                        .h(space::SHEET_TITLE_ROW)
-                        .px(space::L)
-                        .center_y()
-                        .child(
-                            text(title.shown())
-                                .font(ty::HEADING)
-                                .color(t.text)
-                                .truncate()
-                                .role("heading")
-                                .level(2)
-                                .label(title.name()),
-                        ),
-                )
-                .child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden());
+            card = card.child(
+                row()
+                    .key(format!("{}-title", self.key))
+                    .w_full()
+                    .h(space::SHEET_TITLE_ROW)
+                    .px(space::L)
+                    .center_y()
+                    .child(
+                        text(title.shown())
+                            .font(ty::HEADING)
+                            .color(t.text)
+                            .truncate()
+                            .role("heading")
+                            .level(2)
+                            .label(title.name()),
+                    ),
+            );
         }
+        let titled = self.title.is_some();
         if let Some(header) = self.header {
             card = card.child(header);
             if !self.no_body {
@@ -665,30 +654,39 @@ impl<'a> Modal<'a> {
             .shrink()
             .min_h(0.0)
             .scroll(ScrollSpec::default())
-            .child(col().w_full().padding(space::L).child(self.body));
+            .child(
+                col()
+                    .w_full()
+                    .px(space::L)
+                    .pt(if titled { 0.0 } else { space::L })
+                    .pb(space::L)
+                    .child(self.body),
+            );
         if !self.no_body {
             card = match self.height {
                 ModalHeight::Fit => card.child(body),
                 ModalHeight::Fixed(h) => card.h(h).child(body.grow(1.0)),
             };
         }
+        let scrolls = matches!(self.height, ModalHeight::Fixed(_));
         let footer = match (self.footer, self.primary) {
             (Some(rest), Some(primary)) => Some(row().gap(space::S).child(rest).child(primary)),
             (None, Some(primary)) => Some(primary),
             (rest, None) => rest,
         };
         if let Some(footer) = footer {
-            card = card
-                .child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden())
-                .child(
-                    row()
-                        .key(format!("{}-footer", self.key))
-                        .w_full()
-                        .padding(space::FOOTER_PAD)
-                        .center_y()
-                        .child(el().grow(1.0))
-                        .child(footer),
-                );
+            if scrolls {
+                card = card.child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden());
+            }
+            card = card.child(
+                row()
+                    .key(format!("{}-footer", self.key))
+                    .w_full()
+                    .padding(space::FOOTER_PAD)
+                    .center_y()
+                    .child(el().grow(1.0))
+                    .child(footer),
+            );
         }
         card
     }
@@ -712,7 +710,17 @@ impl<'a> Modal<'a> {
         if let Some(trigger) = self.focus_return.clone() {
             dialog = dialog.focus_return(trigger);
         }
-        dialog.content(self.card(t)).build(layer);
+        let reduced = super::button::reduced_motion();
+        let enter = if reduced {
+            rune::Transition::opacity()
+        } else {
+            rune::Transition::scale(SHEET_SCALE).combined(rune::Transition::opacity())
+        };
+        let card = self.card(t).transition(enter).transition_motion(
+            Curve::tween(motion::SHEET_IN, Easing::EASE_OUT),
+            Curve::tween(motion::SHEET_OUT, Easing::EASE_IN),
+        );
+        dialog.content(card).build(layer);
     }
 }
 

@@ -64,7 +64,7 @@ impl Pane {
 
 static COMPACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub const COMPACT_BELOW: f32 = 820.0;
+pub const COMPACT_BELOW: f32 = 900.0;
 
 pub fn set_compact(on: bool) {
     COMPACT.store(on, std::sync::atomic::Ordering::Relaxed);
@@ -87,24 +87,11 @@ pub fn model_w() -> f32 {
 }
 
 pub fn screen(t: &Tokens, s: &State) -> El {
-    let content = state::view(
-        t,
-        "settings/content",
-        &s.data,
-        std::time::Instant::now(),
-        || skeleton(t, s.skeleton),
-        |_| el(),
-        crate::ui::error::failure_action(t, "settings/failure"),
-        |d| {
-            state::part(
-                t,
-                "settings/data",
-                &d.settings,
-                crate::ui::error::failure_action(t, "settings/data/failure"),
-                |data| pane(t, s, data),
-            )
-        },
-    );
+    let content = if s.pane == Pane::General {
+        general(t, s)
+    } else {
+        indexed(t, s)
+    };
     row()
         .key("settings")
         .w_full()
@@ -141,10 +128,32 @@ pub fn screen(t: &Tokens, s: &State) -> El {
                         .child(
                             el().key(format!("settings/pane/{}", s.pane.slug()))
                                 .w_full()
+                                .max_w(space::SETTINGS_PANE)
                                 .child(content),
                         ),
                 ),
         )
+}
+
+fn indexed(t: &Tokens, s: &State) -> El {
+    state::view(
+        t,
+        "settings/content",
+        &s.data,
+        std::time::Instant::now(),
+        || skeleton(t, s.skeleton),
+        |_| el(),
+        crate::ui::error::failure_action(t, "settings/failure"),
+        |d| {
+            state::part(
+                t,
+                "settings/data",
+                &d.settings,
+                crate::ui::error::failure_action(t, "settings/data/failure"),
+                |data| pane(t, s, data),
+            )
+        },
+    )
 }
 
 fn list(t: &Tokens, chosen: Pane) -> El {
@@ -182,11 +191,7 @@ fn list(t: &Tokens, chosen: Pane) -> El {
         .role("list")
         .label("Settings sections")
         .focus_group()
-        .w(if compact() {
-            space::SETTINGS_LIST_COMPACT
-        } else {
-            space::SETTINGS_LIST
-        })
+        .w(space::SETTINGS_LIST)
         .h_full()
         .gap(space::XS)
         .children(rows)
@@ -195,30 +200,27 @@ fn list(t: &Tokens, chosen: Pane) -> El {
 fn skeleton(t: &Tokens, show: bool) -> El {
     let kit = t.kit();
     let bar = |w: f32| console::skeleton_bar(t, &kit, w, space::BAR_H);
-    let mut c = col().key("settings/skeleton").w_full();
+    let mut c = col().key("settings/skeleton").w_full().gap(space::S);
     if show {
-        c = c
-            .child(
-                row()
-                    .w_full()
-                    .h(space::ROW_COMPACT)
-                    .center_y()
-                    .child(bar(space::SKELETON_TITLE)),
-            )
-            .child(el().w_full().h(space::HAIRLINE).fill(t.edge));
-        for _ in 0..3 {
-            c = c.child(
+        let mut boxed = col()
+            .w_full()
+            .px(space::M)
+            .fill(crate::ui::rows::box_fill(t))
+            .border(space::HAIRLINE, t.edge);
+        for i in 0..3 {
+            boxed = boxed.child(
                 row()
                     .w_full()
                     .h(space::ROW_REGULAR)
                     .gap(space::L)
                     .center_y()
-                    .border_sides([0.0, 0.0, 1.0, 0.0], t.edge)
+                    .border_sides([0.0, 0.0, if i == 2 { 0.0 } else { 1.0 }, 0.0], t.edge)
                     .child(bar(space::SKELETON_LABEL))
                     .child(el().grow(1.0))
                     .child(bar(space::SKELETON_VALUE)),
             );
         }
+        c = c.child(bar(space::SKELETON_TITLE)).child(boxed);
     }
     c
 }
@@ -254,7 +256,6 @@ fn general(t: &Tokens, s: &State) -> El {
         },
     );
     let appearance = SettingsRow::new("settings/appearance", "Appearance")
-        .secondary("System follows your Mac.")
         .control(appearance, segmented_width(&labels));
     page()
         .child(group(
@@ -343,58 +344,20 @@ fn agents(t: &Tokens, d: &SettingsData) -> El {
     let rows = summary
         .iter()
         .enumerate()
-        .map(|(i, a)| agent_row(i, a))
+        .map(|(i, a)| agent_row(t, i, a))
         .collect();
-    let mut out = page().child(
-        col()
-            .w_full()
-            .child(group(
-                t,
-                "settings/agents/count",
-                &agents_words(&summary, d.agents.len()),
-                Vec::new(),
-                None,
-            ))
-            .child(table(
-                t,
-                "settings/agents/table",
-                &["Agent", "Profiles", "Hook", "Last session"],
-                widths(&[0.0, 90.0, 170.0, 100.0], &[0.0, 76.0, 120.0, 84.0]),
-                &[],
-                rows,
-            )),
-    );
-    if summary.iter().any(|a| a.fixable) {
-        out = out.child(
-            row().w_full().child(
-                action_button(
-                    t,
-                    "settings/agents/hooks",
-                    &Action::of("Set up hooks", ActionKind::SetUpHooks),
-                    Tier::Secondary,
-                )
-                .unwrap_or_else(el),
-            ),
-        );
-    }
-    out
+    page().child(table(
+        t,
+        "settings/agents/table",
+        &["Agent", "Profiles", "Hook", "Last session"],
+        widths(&[0.0, 90.0, 150.0, 100.0], &[0.0, 76.0, 110.0, 84.0]),
+        &[],
+        rows,
+    ))
 }
 
-fn agents_words(summary: &[AgentSummary], profiles: usize) -> String {
-    let n = summary.len();
-    let agents = format!("{n} agent{}", if n == 1 { "" } else { "s" });
-    if profiles == n {
-        agents
-    } else {
-        format!(
-            "{agents} in {profiles} profile{}",
-            if profiles == 1 { "" } else { "s" }
-        )
-    }
-}
-
-fn agent_row(i: usize, a: &AgentSummary) -> TableRow {
-    TableRow::new(
+fn agent_row(t: &Tokens, i: usize, a: &AgentSummary) -> TableRow {
+    let r = TableRow::new(
         format!("settings/agent/{i}"),
         vec![
             Cell::name(a.name.clone()),
@@ -402,7 +365,20 @@ fn agent_row(i: usize, a: &AgentSummary) -> TableRow {
             Cell::marked(a.hook.clone(), a.mark()),
             Cell::plain(a.last_words()),
         ],
+    );
+    if !a.fixable {
+        return r;
+    }
+    let fix = Button::new(
+        t,
+        format!("settings/agent/{i}/fix"),
+        "Set up hooks",
+        Tier::Secondary,
     )
+    .compact()
+    .build()
+    .on_press(|s: &mut State, tx: &mut Tx| s.run_action(ActionKind::SetUpHooks, tx));
+    r.trailing(fix, button_width("Set up hooks", Size::Compact))
 }
 
 pub(crate) fn input_box(t: &Tokens, width: f32, input: El) -> El {
@@ -421,7 +397,7 @@ fn model_input(t: &Tokens, f: &Field) -> El {
     input_box(
         t,
         model_w(),
-        text_input(&f.edit, ty::BODY)
+        text_input(&f.edit, ty::MONO)
             .key("settings/model/input")
             .label("Model command")
             .color(t.text)
@@ -475,7 +451,7 @@ fn learning(t: &Tokens, s: &State) -> El {
         "settings/learning/model",
         "Model",
         vec![model],
-        Some("Press Return to save."),
+        None,
     ))
 }
 
@@ -528,7 +504,7 @@ fn schedule(t: &Tokens, s: &State, d: &SettingsData) -> El {
             1 => "Every minute".to_owned(),
             n => format!("Every {n} minutes"),
         });
-    let now = SettingsRow::new("settings/run", "Run now")
+    let now = SettingsRow::new("settings/run", "Nightly job")
         .control(run, button_width("Running", Size::Regular));
     page().child(group(
         t,
@@ -552,7 +528,7 @@ fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
             t,
             "settings/open-config",
             &Action::of("Open config", ActionKind::OpenConfig),
-            Tier::Quiet,
+            Tier::Secondary,
         )
         .unwrap_or_else(el);
         let wide = value_width(&crate::ui::rows::middle_truncate(
@@ -590,9 +566,9 @@ fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
         .child(group(
             t,
             "settings/advanced/checks",
-            "Checks",
+            "Troubleshooting",
             vec![
-                SettingsRow::new("settings/diagnostics", "Run every check")
+                SettingsRow::new("settings/diagnostics", "Checks")
                     .control(checks, button_width("Run checks", Size::Regular)),
             ],
             None,

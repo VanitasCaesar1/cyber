@@ -394,7 +394,6 @@ fn the_panel_lists_needs_here_learned_here_and_the_default_chip() {
         "miss/01SAMPLEMISS0000000000001/act",
         "here/rule/01SAMPLERULE000000000000A/keep",
         "here/rule/01SAMPLERULE000000000000A/dismiss",
-        "map/key",
     ] {
         assert!(has_key(&tree, key), "{key}");
     }
@@ -602,16 +601,6 @@ fn an_empty_home_keeps_the_repositories_title_and_says_what_fills_it() {
     let tree = tree_of(scenes::empty, (1280.0, 760.0));
     assert!(has_key(&tree, "sidebar/repos/empty"));
     assert!(has_name(&tree, "Repositories"));
-}
-
-#[test]
-fn a_repository_bar_marks_its_misses_and_never_hides_one() {
-    use cyber_app::sidebar::bar_split;
-    assert_eq!(bar_split(0, 0), (0.0, 0.0));
-    assert_eq!(bar_split(10, 10), (22.0, 0.0));
-    let (lit, missed) = bar_split(100, 99);
-    assert!(missed >= 3.0, "one miss in a hundred still shows");
-    assert_eq!(lit + missed, 22.0);
 }
 
 #[test]

@@ -108,12 +108,16 @@ pub fn set_label(plan: &SetPlan) -> Label {
     }
 }
 
-pub fn set_lead(plan: &SetPlan) -> String {
-    let who = if plan.target.profile == "default" {
+fn sessions_in(profile: &str) -> String {
+    if profile == "default" {
         "New Claude Code sessions".to_owned()
     } else {
-        format!("New Claude Code sessions in {}", plan.target.profile)
-    };
+        format!("New Claude Code sessions in {profile}")
+    }
+}
+
+pub fn set_lead(plan: &SetPlan) -> String {
+    let who = sessions_in(&plan.target.profile);
     match plan.value {
         SkillValue::Off => format!("{who} won't load it."),
         SkillValue::On => format!("{who} will load it."),
@@ -128,22 +132,30 @@ pub fn set_detail(plan: &SetPlan, shown_file: &str) -> String {
     format!("It {after} in {shown_file}.")
 }
 
-pub fn undo_title(plan: &UndoPlan) -> String {
-    format!(
-        "Put back {} for Claude Code ({})",
-        plan.record.skill, plan.target.profile
-    )
-}
-
 pub fn undo_label(plan: &UndoPlan) -> Label {
-    Label::words("Put back ")
+    let label = Label::words("Put back ")
         .then_verbatim(plan.record.skill.clone())
-        .then(" for Claude Code (")
-        .then_verbatim(plan.target.profile.clone())
-        .then(")")
+        .then(" for Claude Code");
+    if plan.target.profile == "default" {
+        label
+    } else {
+        label
+            .then(" (")
+            .then_verbatim(plan.target.profile.clone())
+            .then(")")
+    }
 }
 
 pub fn undo_lead(plan: &UndoPlan) -> String {
+    let who = sessions_in(&plan.target.profile);
+    let skill = &plan.record.skill;
+    match plan.record.before {
+        Some(SkillValue::Off) => format!("{who} won't load {skill}, as before."),
+        _ => format!("{who} will load {skill} again."),
+    }
+}
+
+pub fn undo_question(plan: &UndoPlan) -> String {
     let asked = plan
         .question
         .trim_end()

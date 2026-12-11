@@ -17,7 +17,6 @@ pub mod ty {
     use super::TextStyle;
 
     pub const ITEM: TextStyle = TextStyle::new(20.0, 600.0);
-    pub const LEAD: TextStyle = TextStyle::new(15.0, 500.0);
     pub const BODY: TextStyle = TextStyle::new(13.0, 400.0);
     pub const ROW: TextStyle = TextStyle::new(13.0, 500.0);
     pub const FIELD: TextStyle = TextStyle::new(18.0, 400.0);
@@ -40,7 +39,7 @@ pub mod ty {
     };
     pub const READING: TextStyle = TextStyle {
         features: "'tnum' 1",
-        ..TextStyle::new(12.0, 500.0)
+        ..TextStyle::new(11.0, 500.0)
     };
     pub const MONO: TextStyle = TextStyle::new(12.0, 400.0).mono();
 }

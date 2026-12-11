@@ -126,7 +126,7 @@ fn press(rt: &mut Runtime<State>, key: Key) {
 #[test]
 fn each_chip_is_a_socket_that_reads_its_size_and_state_in_words() {
     let tree = runtime(Some(filled()), true).accessibility_json();
-    assert!(named(&tree, "heading", "4 chips").is_some());
+    assert!(named(&tree, "heading", "Chips").is_some());
     assert!(named(&tree, "button", "craft: 3 412 / 9 000 B, Fits").is_some());
     assert!(named(&tree, "button", "architect: 9 001 / 9 000 B, Over the cap").is_some());
     assert!(named(&tree, "button", "notes: 0 / 9 000 B, Unreadable: empty").is_some());
@@ -212,12 +212,12 @@ fn no_chips_folder_is_a_first_use_block_that_offers_to_turn_chips_on() {
     assert!(rt.find("state/loadout/empty").is_some());
     let tree = rt.accessibility_json();
     assert!(
-        named(&tree, "heading", "0 chips").is_some(),
+        named(&tree, "heading", "Chips").is_some(),
         "the frame stays"
     );
     assert!(has_name(
         &tree,
-        "Make your first chip. A chip holds the instructions for one kind of work; each session gets one."
+        "Chips are off. Turn them on to give each session the chip for its work."
     ));
     assert!(
         !has_name(&tree, "craft"),
@@ -250,7 +250,7 @@ fn an_empty_folder_offers_a_new_chip_and_nothing_is_created() {
     assert!(named(&tree, "button", "Turn on chips").is_none());
     assert!(has_name(
         &tree,
-        "Make your first chip. A chip holds the instructions for one kind of work; each session gets one."
+        "Make your first chip. A chip holds the instructions for one kind of work."
     ));
 }
 
@@ -595,7 +595,7 @@ fn turning_chips_on_needs_a_person() {
 }
 
 #[test]
-fn a_save_over_a_chip_over_the_cap_has_a_destructive_confirm_apart_on_the_left() {
+fn a_save_over_a_chip_over_the_cap_keeps_cancel_then_confirm() {
     let long: String = "x\n".repeat(4_560);
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
@@ -617,7 +617,7 @@ fn a_save_over_a_chip_over_the_cap_has_a_destructive_confirm_apart_on_the_left()
         rt.find("chip-sheet/confirm").unwrap(),
         rt.find("chip-sheet/cancel").unwrap(),
     );
-    assert!(confirm.0 < cancel.0, "Destructive sits apart on the left");
+    assert!(cancel.0 < confirm.0, "the confirm stays trailing");
     assert!(is_focused(&tree, "Cancel"));
     click(&mut rt, "chip-sheet/cancel");
 
@@ -722,9 +722,9 @@ fn every_disabled_button_says_why_in_one_sentence() {
         description(&tree, "Save chip").as_deref(),
         Some("Nothing changed")
     );
-    assert_eq!(
-        description(&tree, "Undo save").as_deref(),
-        Some("No save to undo")
+    assert!(
+        description(&tree, "Undo save").is_none(),
+        "no record, no Undo save"
     );
 
     rt.state
@@ -806,7 +806,11 @@ fn one_mark_per_chip_by_its_state_and_a_default_says_where() {
     use cyber_app::loadout_view::{mark_of, words_of};
     let mut craft = chip("craft", 'C', "Craft", 3_412, ChipState::Fits);
     assert_eq!(mark_of(&craft.state), None);
-    assert_eq!(words_of(&craft, &craft.state), "Craft");
+    assert_eq!(
+        words_of(&craft, &craft.state),
+        "",
+        "a heading that repeats the name is not shown twice"
+    );
     craft.defaults = vec!["acme/api".to_owned()];
     assert_eq!(mark_of(&craft.state), None);
     assert_eq!(words_of(&craft, &craft.state), "Default for acme/api");
@@ -866,6 +870,9 @@ fn the_toast_sits_above_save_chip_and_undo_save() {
     let tree = tree_of(&rt);
     let toast = bounds_of(&tree, "toast/1/live");
     for key in ["loadout/editor/save", "loadout/editor/undo"] {
+        if !nodes(&tree).into_iter().any(|n| n["key"] == key) {
+            continue;
+        }
         let button = bounds_of(&tree, key);
         assert!(!overlap(toast, button), "{key}: {button:?} under {toast:?}");
         assert!(toast[1] + toast[3] <= button[1], "{key} is below the toast");

@@ -70,7 +70,6 @@ fn field(t: &Tokens, s: &State) -> El {
         .center_y()
         .child(console::search_glyph(t))
         .child(input.grow(1.0).min_w(0.0))
-        .child(console::pill(t, "esc", None).a11y_hidden())
 }
 
 fn body(t: &Tokens, s: &State, now: Instant) -> El {
@@ -80,7 +79,7 @@ fn body(t: &Tokens, s: &State, now: Instant) -> El {
         &s.search.results,
         now,
         || skeleton(t),
-        |kind| empty(t, kind),
+        |kind| empty(t, kind, s.search.query.text.trim()),
         |p| try_again(t, p),
         |r| ready(t, s, r),
     );
@@ -91,18 +90,28 @@ fn body(t: &Tokens, s: &State, now: Instant) -> El {
     }
 }
 
-fn empty(t: &Tokens, kind: EmptyKind) -> El {
+fn empty(t: &Tokens, kind: EmptyKind, query: &str) -> El {
+    let headline = if query.is_empty() {
+        "No match for these words".to_owned()
+    } else {
+        format!(
+            "No match for \u{201c}{}\u{201d}",
+            crate::ui::rows::middle_truncate(query, QUERY_SHOWN)
+        )
+    };
     state::block(
         t,
         "search/empty",
         kind,
         Some(Preview::Results),
-        "No match for these words",
+        &headline,
         Some("Try fewer words, or one word you remember from the rule, note or session."),
         None,
         BlockSize::Full,
     )
 }
+
+const QUERY_SHOWN: usize = 32;
 
 fn try_again(t: &Tokens, p: &crate::ui::error::Presentation) -> Option<El> {
     let action = p.action.as_ref()?;

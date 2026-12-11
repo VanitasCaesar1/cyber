@@ -63,8 +63,8 @@ impl Tokens {
     pub fn light() -> Tokens {
         Tokens {
             dark: false,
-            canvas: c("#F4F4F4"),
-            frame: c("#E4E4E4"),
+            canvas: c("#EBEBEB"),
+            frame: c("#FAFAFA"),
             well: c("#FFFFFF"),
             raised: c("#D8D8D8"),
             edge: c("#CFCFCF"),
@@ -129,8 +129,8 @@ pub mod space {
     pub const BAR_H: f32 = 6.0;
     pub const PARTS_CELL: (f32, f32) = (250.0, 280.0);
     pub const PARTS_COLUMN: f32 = 500.0;
-    pub const SETTINGS_LIST: f32 = 252.0;
-    pub const SETTINGS_LIST_COMPACT: f32 = 200.0;
+    pub const SETTINGS_LIST: f32 = 200.0;
+    pub const SETTINGS_PANE: f32 = 640.0;
     pub const TIME_FIELD: f32 = 96.0;
     pub const MODEL_FIELD: f32 = 320.0;
     pub const MODEL_FIELD_COMPACT: f32 = 220.0;

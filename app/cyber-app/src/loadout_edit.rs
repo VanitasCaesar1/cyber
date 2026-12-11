@@ -379,9 +379,9 @@ pub struct UndoPlan {
 
 pub fn when(at: &OffsetDateTime) -> String {
     const FORMAT: &[time::format_description::BorrowedFormatItem<'static>] = time::macros::format_description!(
-        "[day padding:none] [month repr:short] at [hour]:[minute] UTC"
+        "[day padding:none] [month repr:short] at [hour]:[minute]"
     );
-    at.to_offset(time::UtcOffset::UTC)
+    at.to_offset(cyber_core::usage::local_offset_at(*at))
         .format(FORMAT)
         .unwrap_or_else(|_| at.to_string())
 }
@@ -918,7 +918,9 @@ impl State {
 
     pub fn start_new_chip(&mut self) {
         if self.new_chip.is_none() {
-            self.new_chip = Some(NewChip::default());
+            let mut name = TextEdit::default();
+            name.focused = true;
+            self.new_chip = Some(NewChip { name });
         }
     }
 

@@ -15,9 +15,6 @@ pub const WIDTH: f32 = 232.0;
 pub const FITS_FROM: f32 = 900.0;
 const ROW_H: f32 = 30.0;
 const REPO_H: f32 = 28.0;
-const BAR_W: f32 = 22.0;
-const BAR_H: f32 = 4.0;
-const BAR_MIN_MISS: f32 = 3.0;
 const SEARCH_H: f32 = 28.0;
 const ICON: f32 = 16.0;
 const HEADING_H: f32 = 24.0;
@@ -79,19 +76,6 @@ pub fn is_toggle(ev: &KeyEvent) -> bool {
     }
 }
 
-pub fn bar_split(sessions: usize, covered: usize) -> (f32, f32) {
-    if sessions == 0 {
-        return (0.0, 0.0);
-    }
-    let missed = sessions.saturating_sub(covered);
-    let red = if missed == 0 {
-        0.0
-    } else {
-        (BAR_W * missed as f32 / sessions as f32).max(BAR_MIN_MISS)
-    };
-    (BAR_W - red, red)
-}
-
 pub fn busiest_first(blocks: &[Block]) -> Vec<&Block> {
     let mut blocks: Vec<&Block> = blocks.iter().collect();
     blocks.sort_by(|a, b| {
@@ -130,7 +114,7 @@ fn masthead(t: &Tokens, inset: f32) -> El {
                 .gap(space::S)
                 .center_y()
                 .child(console::cyber_mark(t, 16.0))
-                .child(text("CYBER").font(ty::TITLE).color(t.text).a11y_hidden())
+                .child(text("Cyber").font(ty::HEADING).color(t.text).a11y_hidden())
                 .role("heading")
                 .level(1)
                 .label("Cyber"),
@@ -159,7 +143,7 @@ fn search(t: &Tokens) -> El {
         .child(text("⌘K").font(ty::PILL).color(t.faint).a11y_hidden())
         .on_press(|s: &mut State| s.toggle_search());
     el().w_full()
-        .px(space::M)
+        .px(space::S)
         .pb(space::M)
         .child(console::quick(console::focusable(field, t)))
 }
@@ -192,28 +176,41 @@ fn sections(t: &Tokens, s: &State) -> El {
         .pb(space::M);
     for section in Section::ALL {
         let chosen = s.section == section && !s.parts;
-        list = list.child(section_row(t, section, chosen));
-        if section == Section::Home && needs > 0 {
-            list = list.child(needs_row(t, needs));
-        }
+        let count = if section == Section::Home { needs } else { 0 };
+        list = list.child(section_row(t, section, chosen, count));
     }
     list
 }
 
-fn section_row(t: &Tokens, section: Section, chosen: bool) -> El {
+fn section_row(t: &Tokens, section: Section, chosen: bool, needs: usize) -> El {
     let ink = if chosen { t.text } else { t.muted };
     let name = section.label();
+    let trailing = if needs > 0 {
+        console::count_pill(t, needs).a11y_hidden()
+    } else {
+        text(shortcut(section))
+            .font(ty::PILL)
+            .color(t.faint)
+            .a11y_hidden()
+    };
     let mut r = row()
         .key(format!("sidebar/section/{}", name.to_lowercase()))
         .role("tab")
-        .label(name)
+        .label(if needs > 0 {
+            format!(
+                "{name}, {needs} need{} you",
+                if needs == 1 { "s" } else { "" }
+            )
+        } else {
+            name.to_owned()
+        })
         .help(format!("{name} {}", shortcut(section)))
         .a11y_selected(chosen)
         .hit()
         .w_full()
         .h(ROW_H)
         .px(space::S)
-        .gap(space::COZY)
+        .gap(space::S)
         .center_y()
         .hover_fill(t.raised)
         .press_fill(t.edge)
@@ -225,12 +222,7 @@ fn section_row(t: &Tokens, section: Section, chosen: bool) -> El {
                 .a11y_hidden(),
         )
         .child(el().grow(1.0))
-        .child(
-            text(shortcut(section))
-                .font(ty::PILL)
-                .color(t.faint)
-                .a11y_hidden(),
-        )
+        .child(trailing)
         .on_press(move |s: &mut State| {
             s.go(section);
             s.parts = false;
@@ -239,28 +231,6 @@ fn section_row(t: &Tokens, section: Section, chosen: bool) -> El {
     if chosen {
         r = r.fill(t.edge);
     }
-    console::quick(console::focusable(r, t))
-}
-
-fn needs_row(t: &Tokens, needs: usize) -> El {
-    let r = row()
-        .key("sidebar/needs")
-        .role("button")
-        .label(format!("Needs you, {needs} waiting"))
-        .help("Open Home on Needs you")
-        .hit()
-        .w_full()
-        .h(ROW_H - 4.0)
-        .pl(space::S + ICON + space::COZY)
-        .pr(space::S)
-        .gap(space::S)
-        .center_y()
-        .hover_fill(t.raised)
-        .press_fill(t.edge)
-        .child(text("Needs you").font(ty::PILL).color(t.text).a11y_hidden())
-        .child(el().grow(1.0))
-        .child(console::count_pill(t, needs).a11y_hidden())
-        .on_press(|s: &mut State, tx: &mut Tx| s.open_home(Tab::NeedsYou, tx));
     console::quick(console::focusable(r, t))
 }
 
@@ -435,24 +405,6 @@ fn repo_list(
     )
 }
 
-fn coverage_bar(t: &Tokens, b: &Block) -> El {
-    let (lit, missed) = bar_split(b.sessions, b.covered);
-    el().w(BAR_W)
-        .h(BAR_H)
-        .fill(t.tick_unlit)
-        .child(
-            el().pin(Some(0.0), Some(0.0), None, Some(0.0))
-                .w(lit)
-                .fill(t.tick_lit),
-        )
-        .child(
-            el().pin(None, Some(0.0), Some(0.0), Some(0.0))
-                .w(missed)
-                .fill(crate::ui::state::tone_color(t, Tone::Bad)),
-        )
-        .a11y_hidden()
-}
-
 fn repo_row(t: &Tokens, b: &Block, chosen: bool, hovered: bool) -> El {
     let index = b.index;
     let missed = b.missed();
@@ -490,7 +442,6 @@ fn repo_row(t: &Tokens, b: &Block, chosen: bool, hovered: bool) -> El {
         .center_y()
         .hover_fill(t.raised)
         .press_fill(t.edge)
-        .child(coverage_bar(t, b))
         .child(
             text(b.label.clone())
                 .font(ty::BODY)
@@ -500,13 +451,13 @@ fn repo_row(t: &Tokens, b: &Block, chosen: bool, hovered: bool) -> El {
                 .min_w(0.0)
                 .a11y_hidden(),
         )
+        .child(mark.a11y_hidden())
         .child(
             text(b.sessions.to_string())
                 .font(ty::NUMBER)
                 .color(t.faint)
                 .a11y_hidden(),
         )
-        .child(mark.a11y_hidden())
         .on_hover_change(move |s: &mut State, inside: bool, tx: &mut Tx| {
             s.hover_block(index, inside, tx)
         })
@@ -527,7 +478,8 @@ fn foot(t: &Tokens, s: &State) -> El {
     let mut foot = col()
         .key("sidebar/foot")
         .w_full()
-        .padding(space::M)
+        .px(space::L)
+        .py(space::M)
         .gap(space::S)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.edge);
     if let Some(d) = s.overview() {
@@ -540,7 +492,7 @@ fn foot(t: &Tokens, s: &State) -> El {
                 .label(format!("Next nightly run at {}", d.dream_at))
                 .child(
                     text("Nightly run")
-                        .font(ty::SECTION)
+                        .font(ty::BODY)
                         .color(t.muted)
                         .a11y_hidden(),
                 )
@@ -556,6 +508,8 @@ fn foot(t: &Tokens, s: &State) -> El {
         let pill = console::pill_with(t, reading.words.as_str(), Some(reading.dot(t)))
             .key("sidebar/hooks")
             .w_full()
+            .px(space::S)
+            .mx(-space::S)
             .role("button")
             .label(reading.full.clone())
             .help(reading.full)
@@ -574,7 +528,7 @@ fn foot(t: &Tokens, s: &State) -> El {
             .center_y()
             .child(
                 text(when)
-                    .font(ty::PILL)
+                    .font(ty::READING)
                     .color(t.faint)
                     .nowrap()
                     .a11y_hidden(),

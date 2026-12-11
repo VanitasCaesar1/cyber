@@ -43,8 +43,8 @@ pub fn toast_lift(s: &State) -> f32 {
         .is_some_and(Editor::is_edit);
     if editing { ACTIONS_H + space::L } else { 0.0 }
 }
-const EMPTY_SENTENCE: &str =
-    "A chip holds the instructions for one kind of work; each session gets one.";
+const EMPTY_SENTENCE: &str = "A chip holds the instructions for one kind of work.";
+const OFF_SENTENCE: &str = "Turn them on to give each session the chip for its work.";
 
 fn edit_access<F: for<'a> Fn(&'a mut State) -> Option<&'a mut TextEdit> + 'static>(f: F) -> F {
     f
@@ -99,7 +99,6 @@ pub fn selected(s: &State, rows: &[ChipRow]) -> usize {
 }
 
 fn board(t: &Tokens, s: &State, rows: &[ChipRow], selected: usize) -> El {
-    let n = rows.len();
     let naming = s.new_chip.is_some();
     let sockets = rows
         .iter()
@@ -111,11 +110,7 @@ fn board(t: &Tokens, s: &State, rows: &[ChipRow], selected: usize) -> El {
         .min_w(0.0)
         .min_h(0.0)
         .gap(space::M)
-        .child(console::panel_title(
-            t,
-            &format!("{n} chip{}", if n == 1 { "" } else { "s" }),
-            None,
-        ))
+        .child(console::panel_title(t, "Chips", None))
         .child(
             col()
                 .key("loadout/scroll")
@@ -183,7 +178,11 @@ pub fn words_of(c: &ChipRow, state: &ChipState) -> String {
         .line()
         .or_else(|| (*state == ChipState::Unsaved).then(|| state.words()))
         .or_else(|| default_words(&c.defaults))
-        .or_else(|| c.heading.clone())
+        .or_else(|| {
+            c.heading
+                .clone()
+                .filter(|h| !h.eq_ignore_ascii_case(&c.name))
+        })
         .unwrap_or_default()
 }
 
@@ -200,9 +199,10 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
             .focusable(true)
             .hit()
             .w(SOCKET_W)
+            .h(SOCKET_H)
             .padding(space::L)
             .gap(space::S)
-            .border(1.0, t.edge)
+            .fill(if t.dark { t.well } else { t.canvas })
             .hover_fill(t.raised)
             .press_fill(t.edge)
             .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
@@ -213,24 +213,29 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
                     .gap(space::M)
                     .center_y()
                     .child(chip_token(t, &c.name, c.letter, mark_of(&state)))
-                    .child(text(c.name.clone()).font(ty::LEAD).color(t.text).truncate()),
+                    .child(
+                        text(c.name.clone())
+                            .font(ty::HEADING)
+                            .color(t.text)
+                            .truncate(),
+                    ),
             )
-            .child(
-                text(words_of(c, &state))
+            .child({
+                let words = words_of(c, &state);
+                text(words.clone())
                     .key(format!("loadout/socket/{}/words", c.name))
                     .font(ty::BODY)
                     .color(t.muted)
-                    .wrap()
+                    .truncate()
+                    .help_when_truncated(words)
                     .w_full()
-                    .a11y_hidden(),
-            )
+                    .a11y_hidden()
+            })
+            .child(el().grow(1.0))
             .child(size_meter(t, c)),
     );
     if selected {
-        e = e
-            .fill(t.raised)
-            .border(1.0, t.edge_strong)
-            .child(console::leading_bar(t));
+        e = e.fill(t.raised).child(console::leading_bar(t));
     }
     e
 }
@@ -317,6 +322,7 @@ fn file_links(t: &Tokens, c: &ChipRow, folder: &std::path::Path) -> El {
         links = links.child(
             Button::new(t, "loadout/open", "Open in editor", Tier::Quiet)
                 .compact()
+                .flush()
                 .build()
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     s.loadout_problem = if crate::loadout::is_regular_file(&open_path) {
@@ -330,17 +336,14 @@ fn file_links(t: &Tokens, c: &ChipRow, folder: &std::path::Path) -> El {
         );
     }
     let folder = folder.to_path_buf();
-    links.child(
-        Button::new(t, "loadout/finder", "Show in Finder", Tier::Quiet)
-            .compact()
-            .build()
-            .on_press(move |s: &mut State, tx: &mut Tx| {
-                s.loadout_problem = tx
-                    .open_path(&folder)
-                    .err()
-                    .map(|e| format!("Can't open the folder: {e}"));
-            }),
-    )
+    let finder = Button::new(t, "loadout/finder", "Show in Finder", Tier::Quiet).compact();
+    let finder = if c.can_open { finder } else { finder.flush() };
+    links.child(finder.build().on_press(move |s: &mut State, tx: &mut Tx| {
+        s.loadout_problem = tx
+            .open_path(&folder)
+            .err()
+            .map(|e| format!("Can't open the folder: {e}"));
+    }))
 }
 
 fn problem_line(t: &Tokens, s: &State) -> Option<El> {
@@ -397,6 +400,7 @@ fn editor(t: &Tokens, s: &State, c: &ChipRow, ed: &Editor) -> El {
     let status = matches!(state, ChipState::Unsaved | ChipState::ChangedOnDisk).then_some(&state);
     let mut tile = detail_tile(t, c)
         .child(title_row(t, c, mark_of(&state), status))
+        .child(file_links(t, c, &folder_of(c)))
         .child(limit(
             t,
             "loadout/limit/cap",
@@ -483,8 +487,10 @@ fn editor(t: &Tokens, s: &State, c: &ChipRow, ed: &Editor) -> El {
         tile = tile.child(field_error(t, "loadout/editor/note", note));
     }
 
-    let mut buttons = row().key("loadout/editor/buttons").w_full().gap(space::S);
-    buttons = buttons.child(undo_button(t, ed, refused.clone()));
+    let mut buttons = row().key("loadout/editor/buttons").gap(space::S);
+    if ed.undo.is_some() {
+        buttons = buttons.child(undo_button(t, ed, refused.clone()));
+    }
     if ed.dirty() || ed.is_new() {
         buttons = buttons.child(
             Button::new(t, "loadout/editor/revert", "Revert", Tier::Quiet)
@@ -501,14 +507,12 @@ fn editor(t: &Tokens, s: &State, c: &ChipRow, ed: &Editor) -> El {
     if can_save {
         save = save.on_press(|s: &mut State| s.open_save_sheet());
     }
-    tile = tile
-        .child(
-            row()
-                .w_full()
-                .child(el().grow(1.0))
-                .child(buttons.child(save)),
-        )
-        .child(file_links(t, c, &folder_of(c)));
+    tile = tile.child(
+        row()
+            .w_full()
+            .child(el().grow(1.0))
+            .child(buttons.child(save)),
+    );
     if let Some(p) = problem_line(t, s) {
         tile = tile.child(p);
     }
@@ -536,7 +540,9 @@ fn read_only(t: &Tokens, s: &State, c: &ChipRow, why: Option<&str>) -> El {
             "B",
             c.cap_health(),
         ));
-    let mut tile = detail_tile(t, c).child(title_row(t, c, mark_of(&c.state), None));
+    let mut tile = detail_tile(t, c)
+        .child(title_row(t, c, mark_of(&c.state), None))
+        .child(file_links(t, c, &folder_of(c)));
     if let Some(h) = &c.heading {
         tile = tile.child(text(h.clone()).font(ty::BODY).color(t.muted));
     }
@@ -546,7 +552,7 @@ fn read_only(t: &Tokens, s: &State, c: &ChipRow, why: Option<&str>) -> El {
             .role("status")
             .label(c.state.words())
             .gap(space::S)
-            .child(text(c.state.words()).font(ty::LEAD).color(t.text)),
+            .child(text(c.state.words()).font(ty::HEADING).color(t.text)),
     );
     if let Some(why) = why {
         tile = tile.child(
@@ -561,8 +567,6 @@ fn read_only(t: &Tokens, s: &State, c: &ChipRow, why: Option<&str>) -> El {
     if let Some(help) = state_help(&c.state) {
         tile = tile.child(text(help).font(ty::BODY).color(t.muted));
     }
-    tile = tile.child(el().grow(1.0));
-    tile = tile.child(file_links(t, c, &folder_of(c)));
     if let Some(p) = problem_line(t, s) {
         tile = tile.child(p);
     }
@@ -575,13 +579,12 @@ fn new_chip_form(t: &Tokens, new: &NewChip, rows: &[ChipRow]) -> El {
     let problem = loadout_edit::name_problem(&typed, &taken);
     let ready = problem.is_none();
     let rule = "Lower case letters, digits and hyphens, starting with a letter, at most 32.";
-    let field = text_input(&new.name, ty::LEAD)
+    let field = text_input(&new.name, ty::BODY)
         .key("loadout/new/name")
         .label("Chip name")
         .color(t.text)
         .placeholder("craft", t.faint)
         .single_line()
-        .autofocus()
         .w_full()
         .on_edit_opt(edit_access(|s: &mut State| {
             s.new_chip.as_mut().map(|n| &mut n.name)
@@ -597,11 +600,17 @@ fn new_chip_form(t: &Tokens, new: &NewChip, rows: &[ChipRow]) -> El {
     }
     let mut form = console::panel(t)
         .key("tile/loadout/new")
+        .on_escape(|s: &mut State, _: &mut Tx| s.cancel_new_chip())
         .w(DETAIL_W)
         .h_full()
         .gap(space::M)
-        .child(console::panel_title(t, "New chip", None))
-        .child(text(rule).font(ty::BODY).color(t.muted).wrap().w_full())
+        .child(
+            text("New chip")
+                .font(ty::ITEM)
+                .color(t.text)
+                .role("heading")
+                .level(2),
+        )
         .child(
             col()
                 .w_full()
@@ -611,22 +620,17 @@ fn new_chip_form(t: &Tokens, new: &NewChip, rows: &[ChipRow]) -> El {
                 .focus_within_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
                 .child(field),
         );
-    if let Some(p) = problem.filter(|_| !typed.is_empty()) {
-        form = form.child(field_error(t, "loadout/new/check", &p));
-    }
+    form = match problem.filter(|_| !typed.is_empty()) {
+        Some(p) => form.child(field_error(t, "loadout/new/check", &p)),
+        None => form.child(text(rule).font(ty::BODY).color(t.muted).wrap().w_full()),
+    };
     form.child(
-        text("Nothing is written until you save.")
-            .font(ty::BODY)
-            .color(t.muted),
-    )
-    .child(el().grow(1.0))
-    .child(
         row()
             .w_full()
             .gap(space::S)
             .child(el().grow(1.0))
             .child(
-                Button::new(t, "loadout/new/cancel", "Cancel", Tier::Quiet)
+                Button::new(t, "loadout/new/cancel", "Cancel", Tier::Secondary)
                     .build()
                     .on_press(|s: &mut State| s.cancel_new_chip()),
             )
@@ -655,10 +659,10 @@ fn limit(
     unit: &str,
     health: Health,
 ) -> El {
-    let word = match health {
-        Health::Ok => "",
-        Health::Near => "near",
-        Health::Over => "over",
+    let (word, shown, tone) = match health {
+        Health::Ok => ("", "", None),
+        Health::Near => ("near", "Near the cap", Some(Tone::Warn)),
+        Health::Over => ("over", "Over the cap", Some(Tone::Bad)),
     };
     let fraction = fraction_text(used, limit, unit);
     let label = if word.is_empty() {
@@ -668,20 +672,23 @@ fn limit(
     };
     let ticks = console::Ticks::of(used as f64, limit as f64);
     let mut value = row()
-        .gap(space::M)
-        .center_y()
-        .child(console::tick_meter(t, ticks))
-        .child(text(fraction).font(ty::NUMBER).color(t.text));
-    if !word.is_empty() {
-        value = value.child(text(word.to_owned()).font(ty::ROW).color(t.muted));
-    }
-    col()
         .key(key.to_owned())
         .role("group")
         .label(label)
-        .gap(space::XS)
-        .child(text(name.to_owned()).font(ty::BODY).color(t.muted))
-        .child(value)
+        .gap(space::M)
+        .center_y()
+        .child(console::tick_meter(t, ticks).a11y_hidden())
+        .child(text(fraction).font(ty::NUMBER).color(t.text).a11y_hidden());
+    if let Some(tone) = tone {
+        value = value.child(
+            row()
+                .gap(space::SNUG)
+                .center_y()
+                .child(state::dot(t, tone))
+                .child(text(shown).font(ty::BODY).color(t.text).a11y_hidden()),
+        );
+    }
+    value
 }
 
 pub fn fraction_text(used: u64, limit: u64, unit: &str) -> String {
@@ -694,13 +701,18 @@ fn empty(t: &Tokens, s: &State, data: &LoadoutData) -> El {
     } else {
         turn_on_button(t, s)
     };
+    let (headline, sentence) = if data.on {
+        ("Make your first chip", EMPTY_SENTENCE)
+    } else {
+        ("Chips are off", OFF_SENTENCE)
+    };
     let block = state::block(
         t,
         "loadout/empty",
         EmptyKind::FirstUse,
         Some(Preview::Chips),
-        "Make your first chip",
-        Some(EMPTY_SENTENCE),
+        headline,
+        Some(sentence),
         Some(action),
         BlockSize::Full,
     );
@@ -709,7 +721,7 @@ fn empty(t: &Tokens, s: &State, data: &LoadoutData) -> El {
         .w_full()
         .h_full()
         .gap(space::M)
-        .child(console::panel_title(t, "0 chips", None))
+        .child(console::panel_title(t, "Chips", None))
         .child(block)
 }
 

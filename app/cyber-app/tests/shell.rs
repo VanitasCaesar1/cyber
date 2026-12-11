@@ -260,11 +260,11 @@ fn the_hooks_reading_says_check_or_problem_in_words_and_gives_the_reason_in_full
     };
 
     let ok = read(4, 4, Tone::Ok);
-    assert_eq!(ok.words, "Hooks 4 agents");
+    assert_eq!(ok.words, "Hooks set up for 4 agents");
     assert_eq!(ok.tone, Some(Tone::Ok));
 
     let warn = read(3, 4, Tone::Warn);
-    assert_eq!(warn.words, "Hooks 3 of 4 · Check");
+    assert_eq!(warn.words, "1 agent needs its hook");
 
     let gap = Reading::of(&Hooks {
         with_hook: 1,
@@ -272,16 +272,16 @@ fn the_hooks_reading_says_check_or_problem_in_words_and_gives_the_reason_in_full
         missing: 1,
         tone: Tone::Warn,
     });
-    assert_eq!(gap.words, "Hooks · 1 to set up");
+    assert_eq!(gap.words, "1 hook to set up");
     assert_eq!(gap.tone, Some(Tone::Warn));
     assert!(gap.full.contains("1 profile has no hook yet"));
     assert!(warn.full.contains("3 of 4 agents found have their hook"));
     let bad = read(2, 4, Tone::Bad);
-    assert_eq!(bad.words, "Hooks 2 of 4 · Problem");
+    assert_eq!(bad.words, "Sessions start without memory");
     assert!(bad.full.contains("without memory"), "{}", bad.full);
 
     let none = read(0, 0, Tone::Ok);
-    assert_eq!(none.words, "Hooks: no agent found");
+    assert_eq!(none.words, "No agent found");
     assert_eq!(none.tone, None);
 }
 

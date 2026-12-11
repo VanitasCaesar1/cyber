@@ -174,11 +174,11 @@ fn a_sheet_is_a_card_over_a_scrim_that_closes_on_escape_and_gives_focus_back() {
 }
 
 #[test]
-fn the_scrim_is_the_canvas_at_78_percent_with_no_blur() {
+fn the_scrim_is_the_canvas_at_60_percent_with_no_blur() {
     for t in [Tokens::dark(), Tokens::light()] {
-        assert_eq!(console::SCRIM_ALPHA, 0.78);
+        assert_eq!(console::SCRIM_ALPHA, 0.6);
         let scrim = t.canvas.alpha(console::SCRIM_ALPHA).hex();
-        assert!(scrim.to_lowercase().ends_with("c7"), "{scrim}");
+        assert!(scrim.to_lowercase().ends_with("99"), "{scrim}");
     }
 }
 
@@ -194,11 +194,8 @@ fn a_person_only_sheet_is_flagged_and_its_footer_holds_cancel_then_the_action() 
     let t = Tokens::dark();
     let cancel = console::button(&t, "sheet/cancel", "Cancel").autofocus();
     let confirm = cyber_app::ui::button::screen_primary(&t, "sheet/confirm", "Write chip").build();
-    let modal = console::Modal::new("sheet", "Save chip", rune::el()).person_only(
-        cancel,
-        Some(confirm),
-        cyber_app::ui::button::Tier::Secondary,
-    );
+    let modal =
+        console::Modal::new("sheet", "Save chip", rune::el()).person_only(cancel, Some(confirm));
     assert!(modal.is_person_only());
     assert!(!console::Modal::new("plain", "Plain", rune::el()).is_person_only());
 }

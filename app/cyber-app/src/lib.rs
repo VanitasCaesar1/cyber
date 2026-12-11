@@ -883,7 +883,10 @@ pub fn spec() -> AppSpec<State> {
                 s.load_now();
             }),
             ("loadout-error", |s| failed_scene(s, Section::Loadout)),
-            ("settings-error", |s| failed_scene(s, Section::Settings)),
+            ("settings-error", |s| {
+                failed_scene(s, Section::Settings);
+                s.pane = crate::settings_view::Pane::Agents;
+            }),
             ("memory", |s| {
                 s.section = Section::Memory;
                 s.load_now();

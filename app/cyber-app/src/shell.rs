@@ -123,12 +123,12 @@ impl Reading {
         let agents = |n: usize| format!("{n} agent{}", if n == 1 { "" } else { "s" });
         match (hooks.found, hooks.tone) {
             (0, _) => Reading {
-                words: "Hooks: no agent found".to_owned(),
+                words: "No agent found".to_owned(),
                 full: "Hooks: no agent found. Cyber looks for the agents it supports in their usual folders.".to_owned(),
                 tone: None,
             },
             (_, Tone::Ok) => Reading {
-                words: format!("Hooks {}", agents(hooks.with_hook)),
+                words: format!("Hooks set up for {}", agents(hooks.with_hook)),
                 full: format!(
                     "Hooks: every agent found has its hook, {}.",
                     agents(hooks.with_hook)
@@ -136,7 +136,14 @@ impl Reading {
                 tone: Some(Tone::Ok),
             },
             (_, Tone::Warn) if hooks.with_hook == hooks.found => Reading {
-                words: format!("Hooks · {} to set up", hooks.missing),
+                words: format!(
+                    "{} to set up",
+                    if hooks.missing == 1 {
+                        "1 hook".to_owned()
+                    } else {
+                        format!("{} hooks", hooks.missing)
+                    }
+                ),
                 full: format!(
                     "Hooks: {}. Set up hooks adds it.",
                     crate::data::missing_hooks(hooks.missing)
@@ -144,7 +151,7 @@ impl Reading {
                 tone: Some(Tone::Warn),
             },
             (_, Tone::Warn) => Reading {
-                words: format!("Hooks {} of {} · Check", hooks.with_hook, hooks.found),
+                words: needs_hook(hooks.found - hooks.with_hook),
                 full: format!(
                     "Hooks: {} of {} agents found have their hook. Check which in Settings, Agents.",
                     hooks.with_hook, hooks.found
@@ -152,7 +159,7 @@ impl Reading {
                 tone: Some(Tone::Warn),
             },
             (_, Tone::Bad) => Reading {
-                words: format!("Hooks {} of {} · Problem", hooks.with_hook, hooks.found),
+                words: "Sessions start without memory".to_owned(),
                 full: format!(
                     "Hooks: {} of {} agents found have their hook, and sessions are starting without memory. See Settings, Agents.",
                     hooks.with_hook, hooks.found
@@ -164,6 +171,14 @@ impl Reading {
 
     pub fn dot(&self, t: &Tokens) -> El {
         crate::ui::state::dot_of(t, self.tone)
+    }
+}
+
+fn needs_hook(n: usize) -> String {
+    if n == 1 {
+        "1 agent needs its hook".to_owned()
+    } else {
+        format!("{n} agents need their hook")
     }
 }
 
@@ -256,14 +271,26 @@ fn toolbar(t: &Tokens, s: &State, inset: f32, next: Option<crate::ui::error::Act
 }
 
 fn placeholder(t: &Tokens, section: Section) -> El {
-    console::panel(t)
-        .key(format!("placeholder/{}", section.label().to_lowercase()))
+    el().key(format!("placeholder/{}", section.label().to_lowercase()))
         .w_full()
         .h_full()
-        .center()
-        .child(
-            text(format!("{} is not built yet", section.label()))
-                .font(ty::LEAD)
-                .color(t.muted),
-        )
+        .child(crate::ui::state::block(
+            t,
+            &format!("placeholder/{}", section.label().to_lowercase()),
+            crate::ui::state::EmptyKind::NotHereYet,
+            None,
+            &format!("{} comes in a later version", section.label()),
+            Some("Until then, Home shows what Cyber learned."),
+            Some(
+                crate::ui::button::Button::new(
+                    t,
+                    "placeholder/home",
+                    "Open Home",
+                    crate::ui::button::Tier::Secondary,
+                )
+                .build()
+                .on_press(|s: &mut State| s.go(Section::Home)),
+            ),
+            crate::ui::state::BlockSize::Full,
+        ))
 }
