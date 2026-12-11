@@ -21,10 +21,16 @@ pub enum Icon {
     Loadout,
     Settings,
     Sidebar,
+    General,
+    Agents,
+    Learning,
+    Schedule,
+    Chips,
+    Advanced,
 }
 
 impl Icon {
-    pub const ALL: [Icon; 13] = [
+    pub const ALL: [Icon; 19] = [
         Icon::Search,
         Icon::Bell,
         Icon::Plus,
@@ -38,6 +44,12 @@ impl Icon {
         Icon::Loadout,
         Icon::Settings,
         Icon::Sidebar,
+        Icon::General,
+        Icon::Agents,
+        Icon::Learning,
+        Icon::Schedule,
+        Icon::Chips,
+        Icon::Advanced,
     ];
 
     pub fn name(self) -> &'static str {
@@ -55,6 +67,12 @@ impl Icon {
             Icon::Loadout => "Loadout",
             Icon::Settings => "Settings",
             Icon::Sidebar => "Sidebar",
+            Icon::General => "General",
+            Icon::Agents => "Agents",
+            Icon::Learning => "Learning",
+            Icon::Schedule => "Schedule",
+            Icon::Chips => "Chips",
+            Icon::Advanced => "Advanced",
         }
     }
 
@@ -73,6 +91,12 @@ impl Icon {
             Icon::Loadout => &LOADOUT,
             Icon::Settings => &SETTINGS,
             Icon::Sidebar => &SIDEBAR,
+            Icon::General => &GENERAL,
+            Icon::Agents => &AGENTS,
+            Icon::Learning => &LEARNING,
+            Icon::Schedule => &SCHEDULE,
+            Icon::Chips => &CHIPS,
+            Icon::Advanced => &ADVANCED,
         }
     }
 }
@@ -100,6 +124,12 @@ hugeicons! {
     LOADOUT = "layers-01";
     SETTINGS = "sliders-horizontal";
     SIDEBAR = "sidebar-left";
+    GENERAL = "settings-02";
+    AGENTS = "bot";
+    LEARNING = "mortarboard-02";
+    SCHEDULE = "calendar-clock";
+    CHIPS = "cpu";
+    ADVANCED = "wrench-01";
 }
 
 pub fn stroke_scale(size: f32) -> f32 {
@@ -130,12 +160,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_set_is_the_designs_twelve_with_distinct_names() {
-        assert_eq!(Icon::ALL.len(), 13);
+    fn every_icon_has_a_distinct_name() {
+        assert_eq!(Icon::ALL.len(), 19);
         let mut names: Vec<&str> = Icon::ALL.iter().map(|i| i.name()).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 13);
+        assert_eq!(names.len(), 19);
     }
 
     #[test]

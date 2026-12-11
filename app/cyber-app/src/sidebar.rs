@@ -207,7 +207,7 @@ fn section_row(t: &Tokens, section: Section, chosen: bool, needs: usize) -> El {
             .color(t.faint)
             .a11y_hidden()
     };
-    let mut r = row()
+    let r = row()
         .key(format!("sidebar/section/{}", name.to_lowercase()))
         .role("tab")
         .label(if needs > 0 {
@@ -231,23 +231,22 @@ fn section_row(t: &Tokens, section: Section, chosen: bool, needs: usize) -> El {
         .continuous_corners()
         .hover_fill(t.raised)
         .press_fill(t.edge)
-        .child(icons::icon(section_icon(section), ink, ICON).a11y_hidden())
+        .children(chosen.then(|| console::selection_fill(t, "sidebar/sections")))
+        .child(icons::icon(section_icon(section), ink, ICON).key("icon"))
         .child(
             text(name.to_owned())
+                .key("name")
                 .font(ty::TITLE)
                 .color(ink)
                 .a11y_hidden(),
         )
-        .child(el().grow(1.0))
-        .child(trailing)
+        .child(el().key("gap").grow(1.0))
+        .child(trailing.key("trailing"))
         .on_press(move |s: &mut State| {
             s.go(section);
             s.parts = false;
             s.search.open = false;
         });
-    if chosen {
-        r = r.fill(t.edge);
-    }
     console::quick(console::focusable(r, t))
 }
 
@@ -488,8 +487,10 @@ fn repo_row(
         .continuous_corners()
         .hover_fill(t.raised)
         .press_fill(t.edge)
+        .children(chosen.then(|| console::selection_fill(t, "sidebar/repos")))
         .child(
             text(b.label.clone())
+                .key("name")
                 .font(ty::BODY)
                 .color(if chosen || hovered { t.text } else { t.muted })
                 .truncate()
@@ -497,9 +498,10 @@ fn repo_row(
                 .min_w(0.0)
                 .a11y_hidden(),
         )
-        .child(mark.a11y_hidden())
+        .child(mark.key("mark").a11y_hidden())
         .child(
             text(b.sessions.to_string())
+                .key("sessions")
                 .font(ty::NUMBER)
                 .color(t.faint)
                 .a11y_hidden(),
@@ -524,9 +526,7 @@ fn repo_row(
                 },
             );
         });
-    if chosen {
-        r = r.fill(t.edge);
-    } else if hovered {
+    if hovered && !chosen {
         r = r.fill(t.raised);
     }
     console::quick(console::focusable(r, t))

@@ -174,7 +174,7 @@ pub mod space {
     pub const BAR_H: f32 = 6.0;
     pub const PARTS_CELL: (f32, f32) = (250.0, 280.0);
     pub const PARTS_COLUMN: f32 = 500.0;
-    pub const SETTINGS_LIST: f32 = 200.0;
+    pub const SETTINGS_LIST: f32 = 224.0;
     pub const SETTINGS_PANE: f32 = 640.0;
     pub const TIME_FIELD: f32 = 96.0;
     pub const MODEL_FIELD: f32 = 320.0;
@@ -184,6 +184,7 @@ pub mod space {
     pub const CHEVRON: f32 = 14.0;
     pub const DISCLOSURE: f32 = 10.0;
     pub const ZOOM_GLYPH: f32 = 16.0;
+    pub const LIST_ICON: f32 = 16.0;
     pub const SKELETON_TITLE: f32 = 120.0;
     pub const SKELETON_LABEL: f32 = 180.0;
     pub const SKELETON_VALUE: f32 = 96.0;

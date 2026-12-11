@@ -6,6 +6,7 @@ use crate::settings_edit::{Field, SAVED_NOT_MOVED};
 use crate::tokens::{Tokens, space};
 use crate::ui::button::{Button, Size, Tier, spinner, switch};
 use crate::ui::error::{Action, ActionKind, action_button, field_error};
+use crate::ui::icons::{self, Icon};
 use crate::ui::rows::{
     Cell, SettingsRow, TableRow, button_width, bytes_text, group, path_text, segmented,
     segmented_width, table, value_width,
@@ -33,6 +34,17 @@ impl Pane {
         Pane::Instincts,
         Pane::Advanced,
     ];
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Pane::General => Icon::General,
+            Pane::Agents => Icon::Agents,
+            Pane::Learning => Icon::Learning,
+            Pane::Schedule => Icon::Schedule,
+            Pane::Instincts => Icon::Chips,
+            Pane::Advanced => Icon::Advanced,
+        }
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -161,7 +173,7 @@ fn list(t: &Tokens, chosen: Pane) -> El {
     let rows = Pane::ALL.iter().map(|p| {
         let selected = *p == chosen;
         let target = *p;
-        let mut r = row()
+        let r = row()
             .key(format!("settings/section/{}", p.slug()))
             .role("button")
             .label(p.label())
@@ -175,8 +187,19 @@ fn list(t: &Tokens, chosen: Pane) -> El {
             .continuous_corners()
             .hover_fill(t.raised)
             .press_fill(t.edge)
+            .gap(space::S)
+            .children(selected.then(|| console::selection_fill(t, "settings/sections")))
+            .child(
+                icons::icon(
+                    p.icon(),
+                    if selected { t.text } else { t.muted },
+                    space::LIST_ICON,
+                )
+                .key("icon"),
+            )
             .child(
                 text(p.label())
+                    .key("name")
                     .font(ty::TITLE)
                     .color(if selected { t.text } else { t.muted })
                     .truncate()
@@ -184,9 +207,6 @@ fn list(t: &Tokens, chosen: Pane) -> El {
             )
             .help(p.label())
             .on_press(move |s: &mut State| s.pane = target);
-        if selected {
-            r = r.fill(t.edge);
-        }
         console::quick(console::focusable(r, t))
     });
     col()

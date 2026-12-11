@@ -420,20 +420,28 @@ pub fn segment_pill(t: &Tokens, group: &str, index: usize) -> El {
             .a11y_hidden(),
     )
 }
+fn sliding(group: &str, corner: f32) -> El {
+    el().key("selected")
+        .matched(format!("{group}/selection"))
+        .matched_in_place()
+        .matched_motion(rune::Spring::new(0.28, 0.0))
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(corner)
+        .continuous_corners()
+        .a11y_hidden()
+}
+
 pub fn selection_plate(t: &Tokens, group: &str, corner: f32) -> El {
     lift(
         t,
-        el().key("selected")
-            .matched(format!("{group}/selection"))
-            .matched_in_place()
-            .matched_motion(rune::Spring::new(0.28, 0.0))
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .radius(corner)
-            .continuous_corners()
+        sliding(group, corner)
             .fill(t.button)
-            .border(space::HAIRLINE, t.ring)
-            .a11y_hidden(),
+            .border(space::HAIRLINE, t.ring),
     )
+}
+
+pub fn selection_fill(t: &Tokens, group: &str) -> El {
+    sliding(group, space::CORNER).fill(t.edge)
 }
 
 pub const SEGMENT_CORNER: f32 = space::CORNER - SEGMENT_PAD;
