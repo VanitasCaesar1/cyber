@@ -1,5 +1,3 @@
-//! The console's shared parts, headless: the square switch and the modal.
-
 use cyber_app::tokens::Tokens;
 use cyber_app::ui::console;
 use cyber_app::{State, view};
@@ -7,7 +5,6 @@ use cyber_core::hooks::AgentDirs;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::Value;
 
-/// A window with one square switch the test presses.
 struct Toggle {
     on: bool,
     enabled: bool,
@@ -91,7 +88,6 @@ fn the_square_switch_toggles_when_pressed_and_says_so_in_its_state() {
 #[test]
 fn the_square_switch_presses_with_the_keyboard_and_takes_focus() {
     let mut rt = toggle(false, true, true);
-    // One focus stop: Tab reaches it, Space presses it.
     rt.key(KeyEvent {
         key: Key::Tab,
         mods: Mods::default(),
@@ -121,8 +117,6 @@ fn a_switch_that_cannot_be_pressed_reads_disabled_and_does_nothing() {
 
 #[test]
 fn the_square_switch_has_square_corners_and_no_round_knob() {
-    // The kit's switch is a round pill; the console's track and knob take no corner radius. The
-    // parts exist at the sizes the design gives.
     assert_eq!(console::SWITCH_TRACK, (36.0, 20.0));
     assert!(console::SWITCH_KNOB < console::SWITCH_TRACK.1);
     let rt = toggle(true, true, true);
@@ -184,8 +178,6 @@ fn a_sheet_is_a_card_over_a_scrim_that_closes_on_escape_and_gives_focus_back() {
 fn the_scrim_is_the_canvas_at_60_percent_with_no_blur() {
     for t in [Tokens::dark(), Tokens::light()] {
         assert_eq!(console::SCRIM_ALPHA, 0.60);
-        // The colour the modal paints is the token's canvas with that alpha: opaque tokens, so
-        // the hex ends in 99.
         let scrim = t.canvas.alpha(console::SCRIM_ALPHA).hex();
         assert!(scrim.to_lowercase().ends_with("99"), "{scrim}");
     }

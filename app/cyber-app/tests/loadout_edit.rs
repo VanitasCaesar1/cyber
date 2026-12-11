@@ -1,9 +1,3 @@
-//! The Loadout's editor and its writes, headless, over a scratch home: typing shows the text's
-//! own size, Save opens the sheet and only the confirm button writes, Undo and an undone new
-//! chip, a chip over the cap, a file changed under unsaved text, and the refusals (an agent's
-//! marker, no window, no chips folder).
-
-// A test builds a temporary home and reads back what the app wrote, which writes.
 #![allow(clippy::disallowed_methods)]
 
 use std::fs;
@@ -17,7 +11,6 @@ use cyber_core::hooks::AgentDirs;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::Value;
 
-/// A cyber home with a chips folder holding `chips`, as (name, text).
 fn home_with(chips: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
@@ -58,7 +51,6 @@ fn runtime(s: State) -> Runtime<State> {
     rt
 }
 
-/// One frame, rebuilding the view first: a test changes the state directly as well as by clicks.
 fn frame(rt: &mut Runtime<State>) {
     rt.invalidate();
     rt.frame(1.0 / 60.0);
@@ -158,8 +150,6 @@ fn log_lines(home: &Path) -> Vec<Value> {
 
 const CRAFT: &str = "# Craft\nUI work: native feel.\n";
 
-// ------------------------------------------------------------------ the editor
-
 #[test]
 fn the_chip_on_show_opens_in_an_editor_that_holds_its_text() {
     let (_t, home) = home_with(&[("craft", CRAFT), ("ops", "# Ops\n")]);
@@ -172,7 +162,6 @@ fn the_chip_on_show_opens_in_an_editor_that_holds_its_text() {
     assert_eq!(ed.edit.text, CRAFT);
     assert!(!ed.dirty());
     assert!(has_name(&rt, "Cap: 30 / 9 000 B"));
-    // Save is there and says why it is off: there is nothing to save yet.
     assert!(is_disabled(&rt, "Save"));
     assert!(has_name(&rt, "craft: 30 / 9 000 B, Fits"));
     click(&mut rt, "loadout/socket/ops");
@@ -199,7 +188,6 @@ fn typing_changes_the_texts_own_size_but_the_socket_judges_the_file() {
     assert!(ed.dirty());
     let size = ed.size();
     assert_eq!(size, 30 + 19);
-    // The editor's fraction moves as the person types; the socket still says what is on disk.
     assert!(
         has_name(&rt, "Cap: 49 / 9 000 B"),
         "{:?}",
@@ -240,8 +228,6 @@ fn the_editor_keeps_the_systems_own_text_undo() {
     );
 }
 
-// ------------------------------------------------------------------ saving
-
 #[test]
 fn save_opens_a_sheet_that_shows_the_change_and_only_its_confirm_button_writes() {
     let (_t, home) = home_with(&[("craft", CRAFT)]);
@@ -259,7 +245,6 @@ fn save_opens_a_sheet_that_shows_the_change_and_only_its_confirm_button_writes()
         has_name(&rt, "Write chip") && has_name(&rt, "Not now"),
         "{lead}"
     );
-    // The sheet's summary, as the CLI prints it.
     let summary = match &rt.state.confirm.as_ref().unwrap().sheet {
         loadout_edit::Sheet::Save(p) => p.summary.clone(),
         _ => panic!("a save sheet"),
@@ -268,7 +253,6 @@ fn save_opens_a_sheet_that_shows_the_change_and_only_its_confirm_button_writes()
         summary,
         "Write chip craft: 30 → 54 bytes of 9 000, 1 line changed"
     );
-    // Return and Space press Not now, never the button that writes.
     assert!(is_focused(&rt, "Not now"), "the sheet focuses Not now");
     press(&mut rt, Key::Enter);
     assert_eq!(on_disk(&home, "craft"), CRAFT, "Return did not write");
@@ -276,7 +260,6 @@ fn save_opens_a_sheet_that_shows_the_change_and_only_its_confirm_button_writes()
         rt.state.confirm.is_none(),
         "Return pressed Not now, which closes the sheet"
     );
-    // Open it again and confirm with a click.
     click(&mut rt, "loadout/editor/save");
     click(&mut rt, "chip-sheet/confirm");
     assert!(rt.state.confirm.is_none());
@@ -284,7 +267,6 @@ fn save_opens_a_sheet_that_shows_the_change_and_only_its_confirm_button_writes()
         on_disk(&home, "craft"),
         format!("{CRAFT}Sheets leave in 150 ms.\n")
     );
-    // A toast with Undo, the editor clean, the record there.
     assert!(has_name(
         &rt,
         "Saved craft. Same as `cyber chip write craft --from <file>`."
@@ -298,7 +280,6 @@ fn save_opens_a_sheet_that_shows_the_change_and_only_its_confirm_button_writes()
             .unwrap()
             .undoable
     );
-    // The write log says the app made it.
     let log = log_lines(&home);
     assert_eq!(log.len(), 1, "{log:?}");
     assert_eq!(log[0]["action"], "chip-write");
@@ -325,7 +306,6 @@ fn command_s_opens_the_save_sheet_only_with_something_to_save() {
 
 #[test]
 fn the_sheet_shows_hidden_characters_escaped_never_raw() {
-    // Another editor left an escape in the chip on disk; the diff shows it as \u{1b}.
     let (_t, home) = home_with(&[("craft", "# Craft\nred \u{1b}[31m text\n")]);
     let mut rt = runtime(state(&home, Person::present()));
     rt.state.editor_mut("craft").unwrap().edit.text = "# Craft\nplain text\n".to_owned();
@@ -333,7 +313,6 @@ fn the_sheet_shows_hidden_characters_escaped_never_raw() {
     let plan = plan_save(rt.state.editor("craft").unwrap()).unwrap();
     assert!(plan.diff.contains("\\u{1b}"), "{}", plan.diff);
     assert!(!plan.diff.contains('\u{1b}'));
-    // The save can't be undone, and the sheet says so.
     assert!(
         plan.notes
             .iter()
@@ -349,12 +328,10 @@ fn a_new_chip_is_named_checked_as_typed_and_written_only_on_save() {
     let mut rt = runtime(state(&home, Person::present()));
     click(&mut rt, "loadout/new");
     assert!(rt.state.new_chip.is_some());
-    // A bad name is said so, and Start is off.
     rt.state.new_chip.as_mut().unwrap().name.text = "Bad_Name".to_owned();
     frame(&mut rt);
     assert!(has_name(&rt, "Start chip"));
     assert!(is_disabled(&rt, "Start chip"));
-    // A name that exists is refused too.
     rt.state.new_chip.as_mut().unwrap().name.text = "craft".to_owned();
     frame(&mut rt);
     assert!(is_disabled(&rt, "Start chip"));
@@ -433,7 +410,6 @@ fn undo_puts_the_chip_back_and_is_offered_only_while_the_record_can_be_undone() 
     click(&mut rt, "loadout/editor/save");
     click(&mut rt, "chip-sheet/confirm");
     assert!(has_name(&rt, "Undo last save"));
-    // Another editor changes the chip: the record no longer matches, so Undo goes.
     fs::write(home.join("chips/craft.md"), "# Craft\nedited elsewhere\n").unwrap();
     rt.state.reload_loadout();
     frame(&mut rt);
@@ -441,7 +417,6 @@ fn undo_puts_the_chip_back_and_is_offered_only_while_the_record_can_be_undone() 
         !has_name(&rt, "Undo last save"),
         "undoable is false after a later edit"
     );
-    // A fresh save and its undo work, and the sheet's diff goes back to the text before.
     let (_t2, home2) = home_with(&[("craft", CRAFT)]);
     let mut rt2 = runtime(state(&home2, Person::present()));
     type_at_end(&mut rt2, "craft", "more\n");
@@ -469,7 +444,6 @@ fn an_undo_record_replaced_while_the_sheet_was_open_is_refused() {
     click(&mut rt, "chip-sheet/confirm");
     click(&mut rt, "loadout/editor/undo");
     assert!(rt.state.confirm.is_some());
-    // Another process replaces the record while the sheet is open.
     let record = home.join("chips-undo/craft.json");
     let mut json: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
     json["at"] = "2026-12-10T15:00:00Z".into();
@@ -492,11 +466,9 @@ fn an_undo_record_replaced_while_the_sheet_was_open_is_refused() {
     );
 }
 
-// ------------------------------------------------------- over the cap, and fitting it
-
 #[test]
 fn a_chip_over_the_cap_opens_for_editing_with_save_off_and_a_save_that_fits_cannot_be_undone() {
-    let long: String = "x\n".repeat(4_560); // 9 120 bytes: another editor saved it over the cap
+    let long: String = "x\n".repeat(4_560);
     let (_t, home) = home_with(&[("architect", &long)]);
     let mut rt = runtime(state(&home, Person::present()));
     let ed = rt.state.editor("architect").unwrap();
@@ -504,7 +476,6 @@ fn a_chip_over_the_cap_opens_for_editing_with_save_off_and_a_save_that_fits_cann
     assert_eq!(ed.size(), 9_120);
     assert!(has_name(&rt, "Cap: 9 120 / 9 000 B, over"));
     assert!(has_name(&rt, "architect: 9 120 / 9 000 B, Over the cap"));
-    // Nothing to save yet; type to change, still over: Save stays off and says why.
     type_at_end(&mut rt, "architect", "y\n");
     assert!(is_disabled(&rt, "Save"));
     let why = rt
@@ -519,8 +490,7 @@ fn a_chip_over_the_cap_opens_for_editing_with_save_off_and_a_save_that_fits_cann
         plan_save(rt.state.editor("architect").unwrap()).is_err(),
         "never reaches the sheet"
     );
-    // Cut it to fit.
-    rt.state.editor_mut("architect").unwrap().edit.text = "x\n".repeat(4_365); // 8 730
+    rt.state.editor_mut("architect").unwrap().edit.text = "x\n".repeat(4_365);
     frame(&mut rt);
     assert!(!is_disabled(&rt, "Save"));
     click(&mut rt, "loadout/editor/save");
@@ -562,8 +532,6 @@ fn a_chip_too_large_to_edit_shows_the_read_only_view_with_open_in_editor() {
     assert!(note.is_some() || rt.find("loadout/readonly").is_some());
 }
 
-// ------------------------------------------------------------ changed on disk
-
 #[test]
 fn a_file_changed_under_unsaved_text_is_flagged_and_never_merged() {
     let (_t, home) = home_with(&[("craft", CRAFT)]);
@@ -581,7 +549,6 @@ fn a_file_changed_under_unsaved_text_is_flagged_and_never_merged() {
         "Save is refused until the person reloads"
     );
     assert!(has_name(&rt, "Reload") && has_name(&rt, "Copy my text"));
-    // Reload loses the edits and shows the file.
     click(&mut rt, "loadout/editor/reload");
     assert_eq!(
         rt.state.editor("craft").unwrap().edit.text,
@@ -608,7 +575,6 @@ fn a_file_changed_after_the_sheet_opened_is_refused_not_overwritten() {
     let mut rt = runtime(state(&home, Person::present()));
     type_at_end(&mut rt, "craft", "mine\n");
     click(&mut rt, "loadout/editor/save");
-    // Another editor saves while the sheet is open.
     fs::write(home.join("chips/craft.md"), "# Craft\nsomeone else\n").unwrap();
     click(&mut rt, "chip-sheet/confirm");
     assert_eq!(
@@ -625,8 +591,6 @@ fn a_file_changed_after_the_sheet_opened_is_refused_not_overwritten() {
     );
     assert!(log_lines(&home).is_empty(), "a refusal writes no line");
 }
-
-// ------------------------------------------------------------------- refusals
 
 #[test]
 fn under_an_agent_marker_or_headless_no_person_only_action_is_enabled() {
@@ -650,13 +614,11 @@ fn under_an_agent_marker_or_headless_no_person_only_action_is_enabled() {
         click(&mut rt, "loadout/editor/save");
         assert!(rt.state.confirm.is_none(), "no sheet opens: {person:?}");
         assert_eq!(on_disk(&home, "craft"), CRAFT);
-        // The reason is a sentence on the screen.
         let said = name_starting(&rt, "Saving ");
         assert!(
             said.is_some() || rt.find("loadout/editor/why").is_some(),
             "{person:?}"
         );
-        // And the confirm path refuses on its own, if a sheet were somehow open.
         let plan = plan_save(rt.state.editor("craft").unwrap()).unwrap();
         let refused = loadout_edit::confirm_save(&home, &plan, &person).unwrap_err();
         assert!(matches!(refused, Failure::Refused(_)), "{refused:?}");
@@ -687,7 +649,6 @@ fn an_undo_is_refused_the_same_way() {
         on_disk(&home, "craft").ends_with("more\n"),
         "nothing undone"
     );
-    // With the agent marker the Undo button is gone from the editor, too.
     let mut agent_rt = runtime(state(&home, agent));
     frame(&mut agent_rt);
     assert!(!has_name(&agent_rt, "Undo last save"));
@@ -704,7 +665,6 @@ fn with_no_chips_folder_nothing_is_written_and_no_folder_is_made() {
         rt.find("loadout/new").is_none(),
         "no board, no New chip socket"
     );
-    // Even a save built by hand is refused by the write path, and makes no folder.
     let mut editor = Editor::new_chip("ci");
     editor.edit.text = "# CI\n".to_owned();
     let plan = plan_save(&editor).unwrap();
@@ -735,8 +695,6 @@ fn a_text_over_the_cap_never_reaches_the_write() {
     assert!(plan_save(&editor).is_ok(), "exactly the cap fits");
 }
 
-// ------------------------------------------------------------------ the marks
-
 #[test]
 fn every_chip_shown_has_its_letter_glyph_and_an_accessible_name() {
     let (_t, home) = home_with(&[("craft", CRAFT), ("architect", "# A\n"), ("ops", "# O\n")]);
@@ -751,7 +709,6 @@ fn every_chip_shown_has_its_letter_glyph_and_an_accessible_name() {
             "the mark is drawn"
         );
     }
-    // Every cap fraction has both numbers.
     for n in nodes(&tree(&rt)) {
         if let Some(name) = n["name"].as_str().filter(|n| n.starts_with("Cap: ")) {
             assert!(name.contains(" / 9 000 B"), "{name}");
@@ -761,8 +718,6 @@ fn every_chip_shown_has_its_letter_glyph_and_an_accessible_name() {
 
 #[test]
 fn the_app_writes_only_through_the_two_chip_functions() {
-    // The app's own sources call exactly `chips::write` and `chips::undo` to change a chip, each
-    // from loadout_edit.rs, the two functions `cyber chip write` and `cyber chip undo` call.
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut writers = Vec::new();
     for entry in fs::read_dir(&src).unwrap() {
@@ -789,8 +744,6 @@ fn the_app_writes_only_through_the_two_chip_functions() {
     );
 }
 
-// ------------------------------------------------------------------- keys
-
 #[test]
 fn n_starts_a_new_chip_from_the_board_and_return_never_presses_the_confirm_button() {
     let (_t, home) = home_with(&[("craft", CRAFT)]);
@@ -799,8 +752,6 @@ fn n_starts_a_new_chip_from_the_board_and_return_never_presses_the_confirm_butto
     assert!(rt.state.new_chip.is_some(), "N makes a new chip");
     click(&mut rt, "loadout/new/cancel");
     assert!(rt.state.new_chip.is_none());
-    // With the sheet open, Tab moves off Not now onto the confirm button, and Return still
-    // writes nothing: Return goes to a default button, and the sheet has none.
     type_at_end(&mut rt, "craft", "more\n");
     click(&mut rt, "loadout/editor/save");
     assert!(is_focused(&rt, "Not now"));

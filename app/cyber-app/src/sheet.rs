@@ -1,6 +1,3 @@
-//! The search sheet (desktop.md, Search): a field over three groups of results, opened by ⌘K
-//! or the top bar's search button and closed by Esc.
-
 use rune::{El, col, el, row, text, text_input};
 
 use crate::State;
@@ -8,14 +5,10 @@ use crate::search::{Group, Item, PER_GROUP, Results};
 use crate::tokens::Tokens;
 use crate::ui::{console, ty};
 
-/// Adds the sheet to `layer` when it is open: a floating card with brackets over the canvas at
-/// 60%, Escape and a press outside closing it and the focus going back to the rail's search
-/// button.
 pub fn build(t: &Tokens, s: &State, layer: &mut Vec<El>) {
     if !s.search.open {
         return;
     }
-    // A short list takes the room it needs; a long one scrolls inside a fixed height.
     let height = if row_count(&s.search.results) > 6 {
         console::ModalHeight::Fixed(560.0)
     } else {
@@ -40,7 +33,6 @@ fn body(t: &Tokens, s: &State) -> El {
         .on_input_change(|s: &mut State, _| s.ask())
         .on_key_preview(|s: &mut State, ev: &rune::KeyEvent, _: &mut rune::Tx| s.arrows(ev))
         .on_submit(|s: &mut State, tx| s.activate_selected(tx));
-    // The field is square: the well with an edge-strong edge.
     let field = col()
         .key("search/field")
         .w_full()
@@ -176,7 +168,6 @@ fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
     r
 }
 
-/// The sheet's rows, flattened, for the arrow keys.
 pub fn row_count(r: &Results) -> usize {
     r.rows().len()
 }

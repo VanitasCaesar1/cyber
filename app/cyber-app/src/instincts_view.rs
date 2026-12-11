@@ -1,11 +1,3 @@
-//! Settings › Instincts, chips and skills (`docs/designs/desktop.md`, "Instincts, chips and
-//! skills"): the base each agent starts with, the holdout, the chips and their defaults, and the
-//! skills each agent has installed, with a switch on Claude Code's personal ones.
-//!
-//! The page shows what is on disk. A change either copies a real CLI command (the holdout, the
-//! default chips, a plugin's switch) or goes through the person-only write path behind the
-//! confirmation sheet (a skill's switch, `skill_edit.rs`). Nothing on it writes silently.
-
 use rune::{El, Tx, col, el, row, text};
 
 use crate::State;
@@ -22,16 +14,13 @@ use crate::shell::Section;
 use crate::tokens::Tokens;
 use crate::ui::{chip_mark, console, skill_switch, ty};
 
-/// The design of chips and defaults, which the page links to.
 pub const CHIPS_DOC_URL: &str =
     "https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/chips.md";
 pub const DEFAULTS_DOC_URL: &str =
     "https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/chips.md#the-default-chip";
 
-/// What to copy so Claude Code's own menu does what the switch can't.
 pub const SKILLS_MENU: &str = "/skills";
 
-/// The page's content.
 pub fn pane(t: &Tokens, s: &State, d: &SettingsData) -> El {
     let Some(home) = s.data.as_ref() else {
         return col();
@@ -45,9 +34,6 @@ pub fn pane(t: &Tokens, s: &State, d: &SettingsData) -> El {
         .child(skills(t, s, d))
 }
 
-// ------------------------------------------------------------------- pieces
-
-/// A part's heading: the name in small capitals, its count when it has one, and a line after.
 fn part_head(t: &Tokens, name: &str, count: Option<usize>, after: Option<String>) -> El {
     let mut r = row()
         .gap(10.0)
@@ -68,8 +54,6 @@ fn part_head(t: &Tokens, name: &str, count: Option<usize>, after: Option<String>
     r
 }
 
-/// A copy button that says what it copies: "Copy off command", then "Copied". The command is
-/// in the hover text, and it is the CLI's own.
 fn copy_command(t: &Tokens, s: &State, key: &str, idle: &str, command: &str) -> El {
     let label = if copied(s, key) { "Copied" } else { idle };
     console::button(t, key, label, false)
@@ -78,7 +62,6 @@ fn copy_command(t: &Tokens, s: &State, key: &str, idle: &str, command: &str) -> 
         .on_press(copier(key, command.to_owned()))
 }
 
-/// A link that opens in the person's browser: the app opens no connection of its own.
 fn link_button(t: &Tokens, key: &str, label: &str, url: &'static str) -> El {
     console::button(t, key, label, false).on_press(move |s: &mut State, tx: &mut Tx| {
         s.problem = tx
@@ -102,8 +85,6 @@ fn problem_line(t: &Tokens, key: &str, problem: &str) -> El {
         .w_full()
 }
 
-/// Rows in one raised card, a hairline between each: a list of chips, defaults or skills reads
-/// as a table, not as a stack of cards.
 fn table(t: &Tokens, key: &str, rows: Vec<El>) -> El {
     let mut card = console::inset(t)
         .key(key.to_owned())
@@ -121,7 +102,6 @@ fn table(t: &Tokens, key: &str, rows: Vec<El>) -> El {
     card
 }
 
-/// One row of a [`table`]: padded, and lit under the pointer.
 fn table_row(t: &Tokens, key: String, label: String) -> El {
     row()
         .key(key)
@@ -134,8 +114,6 @@ fn table_row(t: &Tokens, key: String, label: String) -> El {
         .gap(12.0)
         .hover_fill(t.raised.alpha(0.35))
 }
-
-// ---------------------------------------------------------------- instincts
 
 fn instincts(t: &Tokens, s: &State, d: &SettingsData, loadout: &crate::loadout::LoadoutData) -> El {
     let user_home = s.dirs.user_home.as_deref();
@@ -174,8 +152,6 @@ fn instincts(t: &Tokens, s: &State, d: &SettingsData, loadout: &crate::loadout::
     out.child(holdout_line(t, s, &d.instincts.holdout))
 }
 
-/// The chips folder is not there: the sentence, the path with Copy, and the link. cyber never
-/// creates the folder (chips.md), so the command is the person's to run.
 fn chips_off(t: &Tokens, s: &State, folder: &str, create: Option<&Fix>) -> El {
     let mut actions = row().gap(8.0).center_y();
     if let Some(fix) = create {
@@ -255,7 +231,6 @@ fn base_line(t: &Tokens, index: usize, b: &BaseRow) -> El {
             console::button(t, &format!("{key}/open"), "Open", false)
                 .label(format!("Open {} for {}", file_name(&target), b.name))
                 .on_press(move |s: &mut State, tx: &mut Tx| {
-                    // Looked at again now: the file may have been swapped for another since the read.
                     s.problem = match crate::instincts::openable(&target) {
                         Some(path) => tx
                             .open_path(&path)
@@ -275,8 +250,6 @@ fn file_name(p: &std::path::Path) -> String {
         .unwrap_or_default()
 }
 
-/// The holdout, as `config.toml` has it, with the command that turns it the other way. The
-/// counts come with `cyber stats scorecard` (scorecard.md's PR 4), which has not merged.
 fn holdout_line(t: &Tokens, s: &State, h: &HoldoutRow) -> El {
     let word = if h.on { "Holdout on" } else { "Holdout off" };
     let under = if h.on {
@@ -320,8 +293,6 @@ fn holdout_line(t: &Tokens, s: &State, h: &HoldoutRow) -> El {
         )
         .child(copy_command(t, s, "instincts/holdout/copy", idle, &command))
 }
-
-// -------------------------------------------------------------------- chips
 
 fn chips(t: &Tokens, s: &State, d: &SettingsData, loadout: &crate::loadout::LoadoutData) -> El {
     if !loadout.on {
@@ -381,8 +352,6 @@ fn chip_line(t: &Tokens, c: &ChipRow) -> El {
             .w(120.0),
     )
     .child(
-        // The size against the cap as a tick meter with its number beside it; the row's
-        // accessible name has the full "118 / 9 000 B".
         console::meter_row(
             t,
             &format!("instincts/chip/{}/size", c.name),
@@ -416,7 +385,6 @@ fn chip_line(t: &Tokens, c: &ChipRow) -> El {
     )
 }
 
-/// The `chip_defaults` entries, the commands that change them, and the launcher's variable.
 fn defaults(t: &Tokens, s: &State, d: &SettingsData) -> El {
     let i = &d.instincts;
     let mut out = col()
@@ -565,8 +533,6 @@ fn default_line(t: &Tokens, s: &State, index: usize, r: &DefaultRow) -> El {
         ))
 }
 
-// ------------------------------------------------------------------- skills
-
 fn skills(t: &Tokens, s: &State, d: &SettingsData) -> El {
     let i = &d.instincts;
     let mut out = col()
@@ -617,8 +583,6 @@ fn skills(t: &Tokens, s: &State, d: &SettingsData) -> El {
     )
 }
 
-/// The version check's answer: the binary and its version, or why the skills are read-only and
-/// what to do instead.
 fn check_line(t: &Tokens, s: &State) -> El {
     let user_home = s.dirs.user_home.as_deref();
     let Some(found) = &s.claude else {
@@ -697,7 +661,6 @@ fn skill_line(t: &Tokens, s: &State, d: &SettingsData, r: &SkillRow, offered: bo
     }
     let mut right = row().gap(10.0).center_y();
     let state_words: String;
-    // What the row says under its source: why it has no switch, when it has none.
     let mut why_line: Option<String> = None;
     let mut mono_line: Option<String> = None;
     match &r.control {
@@ -729,7 +692,6 @@ fn skill_line(t: &Tokens, s: &State, d: &SettingsData, r: &SkillRow, offered: bo
                 }
                 right = right.child(sw);
             } else {
-                // No confirmed Claude Code: the state in words, no switch.
                 right = right.child(
                     console::pill(t, &state_words, Some(if *on { t.ok } else { t.faint }))
                         .help("Read-only until Claude Code 2.1.129 or later is found".to_owned()),

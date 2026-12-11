@@ -1,7 +1,3 @@
-//! "Open in editor" is offered for a regular file only: the system opens what a link points
-//! to, which could be an app or a script, and cyber itself refuses a chip that is a link.
-
-// A test builds a temporary home with links, which writes.
 #![allow(clippy::disallowed_methods)]
 
 use std::os::unix::fs::symlink;
@@ -55,7 +51,6 @@ fn has_button(tree: &Value, name: &str) -> bool {
     false
 }
 
-/// A home whose chips folder has a plain chip and a link to a file outside it.
 fn home_with_a_link() -> (tempfile::TempDir, std::path::PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
@@ -74,7 +69,6 @@ fn a_chip_that_is_a_link_is_not_offered_for_opening() {
     assert!(row("craft").can_open);
     assert!(!row("linked").can_open, "a link is not a regular file");
 
-    // The detail of the plain chip has the button; the detail of the link does not.
     let mut rt = runtime(data);
     rt.click("loadout/socket/craft");
     rt.frame(1.0 / 60.0);
@@ -94,7 +88,6 @@ fn a_chip_swapped_for_a_link_after_the_read_is_not_opened() {
     let mut rt = runtime(data);
     rt.click("loadout/socket/craft");
     rt.frame(1.0 / 60.0);
-    // The file becomes a link after the board was read.
     std::fs::remove_file(home.join("chips/craft.md")).unwrap();
     symlink(tmp.path().join("run.command"), home.join("chips/craft.md")).unwrap();
     rt.click("loadout/open");

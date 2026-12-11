@@ -1,11 +1,3 @@
-//! The Loadout's confirmation sheets and its toasts (`docs/designs/desktop.md`, "Saving and
-//! undoing a chip", Components: Confirmation sheet, Toast with undo).
-//!
-//! A sheet comes before every write: it shows the change in full, and its confirm button is
-//! never the default one: the sheet focuses **Not now**, so Return and Space press that, never
-//! the button that writes. Only the confirm button's handler (`State::confirm_save`,
-//! `State::confirm_undo`) builds the proof of the person.
-
 use rune::{Curve, Easing, Edge, El, LiveRegion, Transition, col, el, row, text};
 
 use crate::State;
@@ -15,11 +7,8 @@ use crate::tokens::{Tokens, motion};
 use crate::ui::console::{self, Label};
 use crate::ui::ty;
 
-/// A diff of at most this many lines sizes the sheet to fit; a longer one scrolls in a fixed
-/// height.
 const FIT_LINES: usize = 16;
 
-/// Adds the confirmation sheet and the toasts to `layer`.
 pub fn build(t: &Tokens, s: &State, layer: &mut Vec<El>) {
     if let Some(c) = &s.confirm {
         sheet(t, s, c, layer);
@@ -30,7 +19,6 @@ pub fn build(t: &Tokens, s: &State, layer: &mut Vec<El>) {
 }
 
 fn sheet(t: &Tokens, s: &State, c: &Confirm, layer: &mut Vec<El>) {
-    // The title row's words in capitals, the chip's or skill's name as the person wrote it.
     let (key, title, diff, back) = match &c.sheet {
         Sheet::Save(p) => (
             "chip-save",
@@ -74,13 +62,11 @@ fn sheet(t: &Tokens, s: &State, c: &Confirm, layer: &mut Vec<El>) {
     modal.build(t, layer, |s: &mut State| s.close_sheet());
 }
 
-/// What the sheet says: the summary or the question, anything else to read, the diff.
 fn body(t: &Tokens, c: &Confirm) -> El {
     let skill_lead;
     let (lead, notes, diff): (&str, &[String], &str) = match &c.sheet {
         Sheet::Save(p) => (&p.summary, &p.notes, &p.diff),
         Sheet::Undo(p) => (&p.question, &[], &p.diff),
-        // A switch's sheet says the one key and the file it lands in, never the rest of the file.
         Sheet::SkillSet(p) => {
             skill_lead = skill_edit::set_lead(p, &p.file.display().to_string());
             (&skill_lead, &[], &p.shown)
@@ -125,8 +111,6 @@ fn body(t: &Tokens, c: &Confirm) -> El {
     out
 }
 
-/// The lines above a switch's question: the file, the one key's change, whether the file is
-/// reformatted, and what is documented about sessions. Geist Mono, as the CLI prints them.
 fn key_block(t: &Tokens, lines: &str) -> El {
     let mut out = col()
         .key("chip-sheet/diff")
@@ -154,8 +138,6 @@ fn key_block(t: &Tokens, lines: &str) -> El {
     out
 }
 
-/// The unified diff, in Geist Mono, with hidden characters already escaped. Added lines sit on
-/// raised and removed lines are muted: the `+` and `-` say it, never a colour.
 fn diff_block(t: &Tokens, diff: &str) -> El {
     let mut lines = col()
         .key("chip-sheet/diff")
@@ -167,7 +149,6 @@ fn diff_block(t: &Tokens, diff: &str) -> El {
         .border(1.0, t.edge)
         .fill(t.well);
     if diff.is_empty() {
-        // A deletion of nothing, or a text equal to the file: there is nothing to show.
         return lines.child(text("Nothing differs.").font(ty::MONO).color(t.muted));
     }
     for (i, line) in diff.lines().enumerate() {
@@ -178,7 +159,6 @@ fn diff_block(t: &Tokens, diff: &str) -> El {
             _ if line.starts_with("---") || line.starts_with("+++") => (t.faint, None),
             _ => (t.muted, None),
         };
-        // An empty line still takes its height.
         let shown = if line.is_empty() { " " } else { line };
         let mut r = row()
             .key(format!("chip-sheet/diff/{i}"))
@@ -199,8 +179,6 @@ fn diff_block(t: &Tokens, diff: &str) -> El {
     lines
 }
 
-/// **Not now** first, focused; the confirm button second, never the default. A sheet that can't
-/// go on only closes.
 fn footer(t: &Tokens, s: &State, c: &Confirm) -> El {
     let close = |label: &str| {
         console::button(t, "chip-sheet/cancel", label, false)
@@ -223,7 +201,6 @@ fn footer(t: &Tokens, s: &State, c: &Confirm) -> El {
         ),
         Sheet::SkillUndo(_) => ("Put back skill", "chip-sheet/confirm"),
     };
-    // The one primary action of the sheet is bright, but never the one Return presses.
     let can = s.person.why_not().is_none();
     let mut confirm = console::button_enabled(t, key, label, true, can);
     if can {
@@ -237,9 +214,6 @@ fn footer(t: &Tokens, s: &State, c: &Confirm) -> El {
     row().gap(10.0).child(close("Not now")).child(confirm)
 }
 
-// ------------------------------------------------------------------- toasts
-
-/// The toasts, bottom right, newest last, in a status region that announces each one.
 fn toasts(t: &Tokens, s: &State) -> El {
     let mut stack = col()
         .key("toasts")
@@ -292,9 +266,6 @@ fn toast_view(t: &Tokens, toast: &Toast) -> El {
         Some(d) => format!("{}. {d}", toast.title),
         None => toast.title.clone(),
     };
-    // It comes in from the bottom edge and leaves the same way, on the app's sheet timings;
-    // Reduce Motion and a change nobody caused play none of it. A floating card: the frame fill,
-    // square corners, brackets and the shadow.
     console::floating_card(t)
         .key(format!("toast/{id}"))
         .role("status")

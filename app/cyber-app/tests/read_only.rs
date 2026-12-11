@@ -1,17 +1,3 @@
-//! The app only reads: loading what each screen draws leaves a home as it was.
-//!
-//! Every screen's data is read over a scratch home that has what the reads would write if
-//! they could: a workspace whose `cyber.toml` tightens a security setting (`[guard] fail =
-//! "closed"` on a machine that has accepted nothing, which `Workspace::load` records under
-//! `accepted/`), an index, sessions, a lesson, a note, chips, and a hook log. The files are
-//! listed with their sizes and modification times before and after, and the two lists must be
-//! the same. SQLite's own `-wal` and `-shm` scratch beside a WAL index, which any reader may
-//! leave, is the one thing left out of the list.
-//!
-//! This is the test `app/clippy.toml` names for what clippy cannot see: a write made inside a
-//! `cyber-core` function.
-
-// A test builds a temporary home, which writes.
 #![allow(clippy::disallowed_methods)]
 
 use std::path::{Path, PathBuf};
@@ -23,8 +9,6 @@ use time::macros::datetime;
 
 type Listing = Vec<(PathBuf, u64, SystemTime)>;
 
-/// Every file under `dir`, with size and modification time; empty folders too, so a created
-/// folder shows. SQLite's `-wal` and `-shm` are left out.
 fn snapshot(dir: &Path) -> Listing {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -48,10 +32,6 @@ fn snapshot(dir: &Path) -> Listing {
     out
 }
 
-/// A home with a workspace whose file tightens a setting, an index with a session, a lesson,
-/// a note and chips.
-///
-/// The workspace is the case that wrote: its file sets `[guard] fail = "closed"`, a tightening.
 fn scratch() -> (tempfile::TempDir, PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
@@ -78,7 +58,6 @@ fn scratch() -> (tempfile::TempDir, PathBuf) {
         ),
     )
     .unwrap();
-    // An index with a session, written by the engine, then closed.
     {
         use cyber_core::adapters::Role;
         use cyber_core::index::{Index, SessionSource, Turn};
@@ -118,20 +97,16 @@ fn loading_each_screen_leaves_the_home_as_it_was() {
         "nothing is recorded yet"
     );
 
-    // Home's data.
     let loaded = data::load(&home, &dirs, datetime!(2026-12-09 12:00 UTC));
     assert!(loaded.eligible <= 1, "the scratch home was read");
 
-    // Settings: its own parts come with Home's data; the size walk and the free space are reads.
     assert!(!loaded.settings.dream_at.is_empty());
     assert!(cyber_app::settings::dir_size(&home).is_some());
     assert!(cyber_app::settings::free_bytes(&home).is_some());
 
-    // The Loadout's chips, with the size of each.
     let chips = cyber_app::loadout::load(&home);
     assert!(chips.on && chips.chips.len() == 1, "the chip was read");
 
-    // Search: rules, notes and the index.
     let found = cyber_app::search::search(&home, "migrations");
     assert_eq!(found.problem, None);
     assert_eq!(found.notes.total, 1, "the note was searched");

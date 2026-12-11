@@ -1,16 +1,8 @@
-//! The chip mark (desktop.md, "Telling chips apart"): a glyph and the name's letter, both in
-//! the text colour and both from the chip's name alone, so they never change when another chip
-//! is added or removed. Colour never tells chips apart: the bright accent stays the one accent.
-//!
-//! The glyph is one of eight outline shapes, chosen by the first byte of the SHA-256 of the
-//! name modulo 8. Two chips can share a glyph, or a letter, or both; the name tells them apart.
-
 use rune::{El, LineCap, Shape, canvas_with, row, text};
 
 use super::ty;
 use crate::tokens::Tokens;
 
-/// The eight outline shapes, in the order the hash picks them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Glyph {
     Circle,
@@ -35,10 +27,7 @@ impl Glyph {
         Glyph::Chevron,
     ];
 
-    /// The glyph of `name`: the first byte of its SHA-256, modulo 8. Nothing but the name goes
-    /// in, so adding or removing another chip never changes it.
     pub fn of(name: &str) -> Glyph {
-        // `chips::digest` is the SHA-256 as lowercase hex; its first two digits are the first byte.
         let hex = cyber_core::chips::digest(name.as_bytes());
         let first = hex
             .get(..2)
@@ -47,7 +36,6 @@ impl Glyph {
         Glyph::ALL[usize::from(first % 8)]
     }
 
-    /// The shape's name, for a screen reader and a test.
     pub fn word(self) -> &'static str {
         match self {
             Glyph::Circle => "circle",
@@ -62,7 +50,6 @@ impl Glyph {
     }
 }
 
-/// A regular polygon with `n` corners in a 24-point box, one corner up.
 fn polygon(n: usize, r: f32) -> Vec<[f32; 2]> {
     (0..n)
         .map(|i| {
@@ -72,7 +59,6 @@ fn polygon(n: usize, r: f32) -> Vec<[f32; 2]> {
         .collect()
 }
 
-/// The outline's points in a 24-point box, and whether it closes.
 fn outline(glyph: Glyph) -> (Vec<[f32; 2]>, bool) {
     match glyph {
         Glyph::Circle => (polygon(48, 8.5), true),
@@ -108,7 +94,6 @@ fn outline(glyph: Glyph) -> (Vec<[f32; 2]>, bool) {
     }
 }
 
-/// The glyph alone, `size` points square, drawn in `ink`.
 pub fn glyph(glyph: Glyph, ink: rune::Color, size: f32) -> El {
     let (points, closed) = outline(glyph);
     canvas_with(move |[w, h], _| {
@@ -119,8 +104,6 @@ pub fn glyph(glyph: Glyph, ink: rune::Color, size: f32) -> El {
     .size(size, size)
 }
 
-/// The mark: glyph and letter side by side, in the text colour. It hides from the accessibility
-/// tree, because the chip's name always comes with it (a socket's label, the editor's heading).
 pub fn mark(t: &Tokens, name: &str, letter: char) -> El {
     row()
         .key(format!("mark/{name}"))
@@ -137,7 +120,6 @@ mod tests {
 
     #[test]
     fn the_glyph_is_the_first_byte_of_the_names_sha256_modulo_eight() {
-        // sha256("craft")[0] % 8 = 5, "architect" 2, "ops" 1, "notes" 3 (from `sha256sum`).
         assert_eq!(Glyph::of("craft"), Glyph::Hexagon);
         assert_eq!(Glyph::of("architect"), Glyph::Square);
         assert_eq!(Glyph::of("ops"), Glyph::Triangle);
@@ -158,7 +140,6 @@ mod tests {
 
     #[test]
     fn a_name_alone_decides_its_glyph() {
-        // Two chips can share a glyph; neither depends on what else exists.
         assert_eq!(Glyph::of("craft"), Glyph::of("craft"));
         assert_eq!(Glyph::of("migrations"), Glyph::of("craft"));
     }

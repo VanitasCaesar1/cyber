@@ -1,6 +1,3 @@
-//! A part of a search that cannot be read is said, not shown as nothing found.
-
-// A test builds a temporary home, which writes.
 #![allow(clippy::disallowed_methods)]
 
 use cyber_app::search::search;
@@ -12,7 +9,6 @@ fn a_workspace_that_cannot_be_read_says_the_notes_were_not_searched() {
     let ws = tmp.path().join("ws");
     std::fs::create_dir_all(ws.join(".cyber")).unwrap();
     std::fs::create_dir_all(&home).unwrap();
-    // A workspace file that is not TOML.
     std::fs::write(ws.join(".cyber/cyber.toml"), "notes_dir = [[[\n").unwrap();
     std::fs::write(
         home.join("config.toml"),
