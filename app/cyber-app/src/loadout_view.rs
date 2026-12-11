@@ -101,12 +101,23 @@ pub fn selected(s: &State, rows: &[ChipRow]) -> usize {
         .unwrap_or(0)
 }
 
+pub fn socket_width(row_w: f32) -> f32 {
+    if row_w < SOCKET_W {
+        return SOCKET_W;
+    }
+    let across = ((row_w + space::M) / (SOCKET_W + space::M))
+        .floor()
+        .max(1.0);
+    ((row_w - space::M * (across - 1.0)) / across * 2.0).floor() / 2.0
+}
+
 fn board(t: &Tokens, s: &State, rows: &[ChipRow], selected: usize) -> El {
     let naming = s.new_chip.is_some();
+    let w = socket_width(s.sockets_w.get());
     let sockets = rows
         .iter()
         .enumerate()
-        .map(|(i, c)| socket(t, c, s.editor(&c.name), i == selected && !naming));
+        .map(|(i, c)| socket(t, c, s.editor(&c.name), i == selected && !naming, w));
     console::panel(t)
         .key("tile/loadout/board")
         .grow(1.0)
@@ -132,12 +143,12 @@ fn board(t: &Tokens, s: &State, rows: &[ChipRow], selected: usize) -> El {
                         .items_start()
                         .flex_wrap()
                         .children(sockets)
-                        .child(new_socket(t, naming)),
+                        .child(new_socket(t, naming, w)),
                 ),
         )
 }
 
-fn new_socket(t: &Tokens, naming: bool) -> El {
+fn new_socket(t: &Tokens, naming: bool, w: f32) -> El {
     let mut e = console::quick(
         row()
             .key("loadout/new")
@@ -145,7 +156,7 @@ fn new_socket(t: &Tokens, naming: bool) -> El {
             .label("New chip")
             .focusable(true)
             .hit()
-            .w(SOCKET_W)
+            .w(w)
             .h(SOCKET_H)
             .center()
             .gap(space::M)
@@ -194,12 +205,18 @@ pub fn words_of(c: &ChipRow, state: &ChipState) -> String {
         .line()
         .or_else(|| (*state == ChipState::Unsaved).then(|| state.words()))
         .or_else(|| default_words(&c.defaults))
-        .or_else(|| {
-            c.heading
-                .clone()
-                .filter(|h| !h.eq_ignore_ascii_case(&c.name))
-        })
+        .or_else(|| c.heading.clone().filter(|h| !same_words(h, &c.name)))
         .unwrap_or_default()
+}
+
+fn same_words(heading: &str, name: &str) -> bool {
+    let words = |s: &str| {
+        s.split(|ch: char| !ch.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect::<Vec<_>>()
+    };
+    words(heading) == words(name)
 }
 
 fn socket_menu(can_open: bool) -> PopupMenu {
@@ -243,7 +260,7 @@ fn socket_menu_press(c: &ChipRow) -> impl Fn(&mut State, PointerPress, &mut Tx) 
     }
 }
 
-fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> El {
+fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool, w: f32) -> El {
     let name = c.name.clone();
     let state = socket_state(&c.state, editor);
     let fraction = fraction_text(c.bytes, crate::loadout::CAP_BYTES, "B");
@@ -254,7 +271,7 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
         .a11y_selected(selected)
         .focusable(true)
         .hit()
-        .w(SOCKET_W)
+        .w(w)
         .h(SOCKET_H)
         .padding(space::M)
         .gap(space::S)
@@ -898,4 +915,30 @@ fn skeleton(t: &Tokens, show: bool) -> El {
         .gap(space::L)
         .child(board)
         .child(detail)
+}
+
+#[cfg(test)]
+mod socket_width_tests {
+    use super::*;
+
+    #[test]
+    fn a_heading_that_only_spells_the_name_is_not_repeated() {
+        assert!(same_words("On call", "on-call"));
+        assert!(same_words("Rust style", "rust_style"));
+        assert!(!same_words("Release checklist", "release"));
+    }
+
+    #[test]
+    fn sockets_stretch_to_fill_their_row() {
+        for row_w in [0.0, 200.0, 228.0, 460.0, 500.0, 700.0, 980.0] {
+            let w = socket_width(row_w);
+            assert!(w >= SOCKET_W, "{row_w}: {w}");
+            if row_w >= SOCKET_W {
+                let across = ((row_w + space::M) / (w + space::M)).floor();
+                let used = across * w + (across - 1.0) * space::M;
+                assert!(used <= row_w + 0.01, "{row_w}: {used}");
+                assert!(row_w - used < 1.0, "{row_w}: leaves {}", row_w - used);
+            }
+        }
+    }
 }
