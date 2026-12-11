@@ -12,9 +12,17 @@ use crate::data::Tone;
 use crate::tokens::{Tokens, space};
 
 pub const CHIP_TOKEN: f32 = 28.0;
+pub const TABLE_GLYPH: f32 = 14.0;
 
 pub fn chip_token(t: &Tokens, name: &str, letter: char, ring: Option<Tone>) -> El {
-    super::chip::die(t, name, letter, ring, CHIP_TOKEN)
+    super::chip::die(
+        t,
+        name,
+        letter,
+        super::glyph::for_name(name),
+        ring,
+        CHIP_TOKEN,
+    )
 }
 
 pub fn bytes_text(bytes: u64) -> String {
@@ -552,7 +560,12 @@ pub fn table(
                             .color(t.text)
                             .truncate()
                             .help(c.text.clone()),
-                    ),
+                    )
+                    .child(super::glyph::glyph(
+                        super::glyph::for_name(&c.text),
+                        t.muted,
+                        TABLE_GLYPH,
+                    )),
                 CellKind::Number => text(c.text.clone()).font(ty::NUMBER).color(t.muted),
                 CellKind::Path => text(middle_truncate(&c.text, PATH_CHARS))
                     .font(ty::MONO)

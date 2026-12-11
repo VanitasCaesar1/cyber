@@ -60,6 +60,9 @@ pub struct Package {
     pub engrave: Color,
     pub pin: Color,
     pub pin_shade: Color,
+    pub sheen: Color,
+    pub sheen_fade: Color,
+    pub etch: Color,
 }
 
 pub fn package(dark: bool) -> Package {
@@ -72,6 +75,9 @@ pub fn package(dark: bool) -> Package {
             engrave: c("#575757"),
             pin: c("#A8A8A8"),
             pin_shade: c("#6E6E6E"),
+            sheen: Color::WHITE.alpha(0.09),
+            sheen_fade: Color::WHITE.alpha(0.0),
+            etch: c("#F2F2F2").alpha(0.72),
         }
     } else {
         Package {
@@ -82,7 +88,28 @@ pub fn package(dark: bool) -> Package {
             engrave: c("#4C4C4C"),
             pin: c("#C4C4C4"),
             pin_shade: c("#8C8C8C"),
+            sheen: Color::WHITE.alpha(0.09),
+            sheen_fade: Color::WHITE.alpha(0.0),
+            etch: c("#F4F4F4").alpha(0.72),
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Led {
+    pub fill: Color,
+    pub shine: Color,
+    pub fade: Color,
+    pub glow: Color,
+}
+
+pub fn led(t: &Tokens) -> Led {
+    let fill = crate::ui::state::tone_color(t, crate::data::Tone::Ok);
+    Led {
+        fill,
+        shine: Color::WHITE.alpha(0.65),
+        fade: fill.alpha(0.0),
+        glow: fill.alpha(if t.dark { 0.7 } else { 0.35 }),
     }
 }
 

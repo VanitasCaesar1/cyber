@@ -3,6 +3,7 @@ pub mod chip;
 pub mod console;
 pub mod coverage;
 pub mod error;
+pub mod glyph;
 pub mod icons;
 pub mod map;
 pub mod power;

@@ -1,11 +1,14 @@
-use rune::{Color, El, Shape, TextStyle, canvas_with, el, row, text};
+use rune::{Color, El, LineCap, Path, Shape, TextStyle, canvas_with, el, row, text};
 
 use super::error::Tone;
+use super::glyph::{self, Glyph};
 use super::state;
 use crate::tokens::{Tokens, package};
 
 pub const PINS: usize = 3;
-pub const ENGRAVED_FROM: f32 = 56.0;
+pub const GLYPH_FROM: f32 = 40.0;
+pub const LETTER_RISE: f32 = 0.17;
+pub const LIFT: f32 = 1.06;
 pub const FOOTPRINT: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -13,6 +16,7 @@ pub struct Body {
     pub body: [f32; 4],
     pub radius: f32,
     pub die: [f32; 4],
+    pub mark: [f32; 4],
     pub pins: [[f32; 4]; 2 * PINS],
     pub dot: [f32; 3],
 }
@@ -34,10 +38,13 @@ pub fn body(size: f32) -> Body {
     let side = w.min(h) * 0.6;
     let die = [x + (w - side) / 2.0, y + (h - side) / 2.0, side, side];
     let r = (size * 0.035).max(1.0);
+    let g = (size * 0.2).round();
+    let mark = [x + (w - g) / 2.0, y + h * 0.79 - g / 2.0, g, g];
     Body {
         body: [x, y, w, h],
         radius,
         die,
+        mark,
         pins,
         dot: [x + radius * 0.75, y + radius * 0.75, r],
     }
@@ -47,18 +54,20 @@ fn letter_style(size: f32) -> TextStyle {
     TextStyle::new((size * 0.34).round().clamp(10.0, 30.0), 600.0).mono()
 }
 
-pub fn die(t: &Tokens, key: &str, letter: char, ring: Option<Tone>, size: f32) -> El {
+pub fn die(t: &Tokens, key: &str, letter: char, g: Glyph, ring: Option<Tone>, size: f32) -> El {
     let b = body(size);
     let p = package(t.dark);
     let (pin, shade, engrave) = (p.pin, p.pin_shade, p.engrave);
+    let glyph_ink = p.etch;
+    let weight = (size * 0.02).clamp(1.0, 1.75);
+    let marked = size >= GLYPH_FROM;
     let pins = canvas_with(move |_, _| draw_pins(&b, pin, shade))
         .absolute(0.0, 0.0)
         .size(size, size)
         .a11y_hidden();
     let [x, y, w, h] = b.body;
-    let [dx, dy, dw, dh] = b.die;
+    let [mx, my, mw, mh] = b.mark;
     let [cx, cy, r] = b.dot;
-    let engraved = size >= ENGRAVED_FROM;
     let mut package_body = el()
         .absolute(x, y)
         .size(w, h)
@@ -80,11 +89,11 @@ pub fn die(t: &Tokens, key: &str, letter: char, ring: Option<Tone>, size: f32) -
         .child(pins)
         .child(package_body)
         .child(
-            el().absolute(dx, dy)
-                .size(dw, dh)
-                .radius(b.radius * 0.6)
+            el().absolute(x, y)
+                .size(w, h)
+                .radius(b.radius)
                 .continuous_corners()
-                .border(1.0, engrave)
+                .linear_gradient(std::f32::consts::PI, [(0.0, p.sheen), (0.45, p.sheen_fade)])
                 .a11y_hidden(),
         )
         .child(
@@ -99,23 +108,18 @@ pub fn die(t: &Tokens, key: &str, letter: char, ring: Option<Tone>, size: f32) -
                 .font(letter_style(size))
                 .color(p.ink),
         );
-    if engraved {
-        out = out.pb(dh * 0.16);
-        for (i, share) in [0.5_f32, 0.32].into_iter().enumerate() {
-            let line = (dw * share).round();
-            out = out.child(
-                el().absolute(dx + (dw - line) / 2.0, dy + dh * (0.74 + 0.1 * i as f32))
-                    .size(line, 1.5)
-                    .radius(0.75)
-                    .fill(engrave)
-                    .a11y_hidden(),
-            );
-        }
+    if marked {
+        out = out.pb(h * LETTER_RISE).child(
+            canvas_with(move |_, _| glyph::shape(g, weight, glyph_ink))
+                .absolute(mx, my)
+                .size(mw, mh)
+                .a11y_hidden(),
+        );
     }
     out
 }
 
-pub fn seated(t: &Tokens, key: &str, letter: char, ring: Option<Tone>, size: f32) -> El {
+pub fn seated(t: &Tokens, key: &str, letter: char, g: Glyph, ring: Option<Tone>, size: f32) -> El {
     let b = body(size);
     let (well, pad) = (t.edge, t.edge_strong);
     let footprint = canvas_with(move |_, _| draw_footprint(&b, well, pad))
@@ -127,7 +131,14 @@ pub fn seated(t: &Tokens, key: &str, letter: char, ring: Option<Tone>, size: f32
         .size(size, size)
         .a11y_hidden()
         .child(footprint)
-        .child(die(t, key, letter, ring, size))
+        .child(
+            die(t, key, letter, g, ring, size)
+                .group_scale(LIFT)
+                .group_motion(
+                    rune::Curve::tween(crate::tokens::motion::PRESS, rune::Easing::EASE_OUT),
+                    rune::Curve::tween(crate::tokens::motion::PRESS, rune::Easing::EASE_OUT),
+                ),
+        )
 }
 
 fn draw_footprint(b: &Body, well: Color, pad: Color) -> Shape {
@@ -157,34 +168,26 @@ fn draw_pins(b: &Body, pin: Color, shade: Color) -> Shape {
     })
 }
 
-pub fn socket(t: &Tokens, size: f32) -> El {
+pub fn empty_seat(t: &Tokens, size: f32) -> El {
     let b = body(size);
-    let (line, hole) = (t.edge_strong, t.edge);
+    let (well, pad, silk) = (t.edge, t.edge_strong, t.faint);
     canvas_with(move |_, _| {
         let [x, y, w, h] = b.body;
-        let mut s = Shape::new();
-        for p in b.pins {
-            s = s.rounded_rect(p, p[3] / 3.0, hole);
-        }
-        let dash = 3.0;
-        let r = b.radius;
-        let mut edge = Vec::new();
-        let mut at = x + r;
-        while at < x + w - r {
-            edge.push(([at, y], [(at + dash).min(x + w - r), y]));
-            edge.push(([at, y + h], [(at + dash).min(x + w - r), y + h]));
-            at += 2.0 * dash;
-        }
-        let mut at = y + r;
-        while at < y + h - r {
-            edge.push(([x, at], [x, (at + dash).min(y + h - r)]));
-            edge.push(([x + w, at], [x + w, (at + dash).min(y + h - r)]));
-            at += 2.0 * dash;
-        }
-        for (a, z) in edge {
-            s = s.line(a, z, 1.0, rune::LineCap::Round, line);
-        }
-        s
+        let [cx, cy, r] = b.dot;
+        let outline = Path::new()
+            .move_to([x + b.radius, y])
+            .line_to([x + w - b.radius, y])
+            .quad_to([x + w, y], [x + w, y + b.radius])
+            .line_to([x + w, y + h - b.radius])
+            .quad_to([x + w, y + h], [x + w - b.radius, y + h])
+            .line_to([x + b.radius, y + h])
+            .quad_to([x, y + h], [x, y + h - b.radius])
+            .line_to([x, y + b.radius])
+            .quad_to([x, y], [x + b.radius, y])
+            .close();
+        draw_footprint(&b, well, pad)
+            .stroke_path(&outline, 1.0, LineCap::Round, silk)
+            .rounded_rect([cx - r, cy - r, 2.0 * r, 2.0 * r], r, silk)
     })
     .size(size, size)
     .a11y_hidden()
@@ -225,14 +228,17 @@ mod tests {
     }
 
     #[test]
-    fn the_footprint_and_marks_stay_inside_the_chip_s_box() {
-        for size in [ENGRAVED_FROM, 64.0, 88.0] {
+    fn the_footprint_and_glyph_stay_inside_the_chip_s_box() {
+        for size in [GLYPH_FROM, 56.0, 64.0, 88.0] {
             let b = body(size);
             let [x, y, w, h] = b.body;
             assert!(x - FOOTPRINT >= 0.0 && x + w + FOOTPRINT <= size);
             assert!(y - FOOTPRINT >= 0.0 && y + h + FOOTPRINT <= size);
-            let [_, dy, _, dh] = b.die;
-            assert!(dy + dh * 0.84 + 1.5 < dy + dh);
+            let [mx, my, mw, mh] = b.mark;
+            assert!(mx > x && mx + mw < x + w && my > y && my + mh < y + h);
+            let letter_bottom =
+                y + h / 2.0 - h * LETTER_RISE / 2.0 + letter_style(size).size * 0.36;
+            assert!(my > letter_bottom, "{size}: {my} {letter_bottom}");
         }
     }
 

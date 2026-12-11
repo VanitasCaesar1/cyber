@@ -8,9 +8,9 @@ use crate::loadout::{
 use crate::loadout_edit::{self, Editor, Mode, NewChip};
 use crate::tokens::{Tokens, space};
 use crate::ui::button::{Button, Tier};
-use crate::ui::chip;
 use crate::ui::error::field_error;
 use crate::ui::state::{self, BlockSize, EmptyKind, Preview};
+use crate::ui::{chip, glyph};
 use crate::ui::{console, ty};
 
 const SOCKET_W: f32 = 228.0;
@@ -19,6 +19,10 @@ const SOCKET_H: f32 = 112.0;
 const SOCKET_CHIP: f32 = 64.0;
 const TITLE_CHIP: f32 = 56.0;
 const PREVIEW_CHIP: f32 = 88.0;
+const LAMP: f32 = 7.0;
+const LED_GLOW: f32 = 6.0;
+const NAME_LINE: f32 = 18.0;
+const PRESS_SINK: f32 = 1.0;
 const ACTIONS_H: f32 = space::L + space::CONTROL_COMPACT + space::M + space::CONTROL;
 
 pub fn toast_lift(s: &State) -> f32 {
@@ -124,7 +128,15 @@ fn board(t: &Tokens, s: &State, rows: &[ChipRow], selected: usize) -> El {
         .min_w(0.0)
         .min_h(0.0)
         .gap(space::M)
-        .child(console::panel_title(t, "Chips", None))
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(space::M)
+                .child(console::panel_title(t, "Chips", None))
+                .child(el().grow(1.0))
+                .child(lamp_legend(t, rows)),
+        )
         .child(
             col()
                 .key("loadout/scroll")
@@ -149,47 +161,81 @@ fn board(t: &Tokens, s: &State, rows: &[ChipRow], selected: usize) -> El {
 }
 
 fn new_socket(t: &Tokens, naming: bool, w: f32) -> El {
-    let mut e = console::quick(
-        row()
-            .key("loadout/new")
-            .role("button")
-            .label("New chip")
-            .focusable(true)
-            .hit()
-            .w(w)
-            .h(SOCKET_H)
-            .center()
-            .gap(space::M)
-            .radius(space::CORNER_PANEL)
-            .continuous_corners()
-            .border(1.0, t.edge_strong)
-            .border_dash(5.0, 4.0)
-            .hover_fill(t.raised)
-            .press_fill(t.edge)
-            .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
-            .on_press(|s: &mut State| s.start_new_chip())
-            .child(
-                row()
-                    .size(SOCKET_CHIP, SOCKET_CHIP)
-                    .center()
-                    .child(chip::socket(t, SOCKET_CHIP).absolute(0.0, 0.0))
-                    .child(crate::ui::icons::icon(
-                        crate::ui::icons::Icon::Plus,
-                        t.muted,
-                        space::MARK,
-                    )),
-            )
-            .child(
-                text("New chip")
-                    .font(ty::TITLE)
-                    .color(t.muted)
+    let e = col()
+        .key("loadout/new")
+        .role("button")
+        .label("New chip")
+        .focusable(true)
+        .hit()
+        .w(w)
+        .h(SOCKET_H)
+        .padding(space::M)
+        .gap(space::S)
+        .radius(space::CORNER_PANEL)
+        .continuous_corners()
+        .border(1.0, if naming { t.text } else { t.edge_strong })
+        .border_dash(5.0, 4.0)
+        .hover_fill(t.raised)
+        .press_fill(t.edge)
+        .hover_group()
+        .press_offset(0.0, PRESS_SINK)
+        .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
+        .on_press(|s: &mut State| s.start_new_chip());
+    let e = if naming { e.fill(t.raised) } else { e };
+    let e = e
+        .child(
+            row()
+                .w_full()
+                .gap(space::M)
+                .items_start()
+                .child(
+                    row()
+                        .size(SOCKET_CHIP, SOCKET_CHIP)
+                        .center()
+                        .child(chip::empty_seat(t, SOCKET_CHIP).absolute(0.0, 0.0))
+                        .child(
+                            crate::ui::icons::icon(
+                                crate::ui::icons::Icon::Plus,
+                                if naming { t.text } else { t.muted },
+                                space::MARK,
+                            )
+                            .group_color(t.text)
+                            .group_scale(chip::LIFT),
+                        ),
+                )
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .pt(space::S)
+                        .gap(space::XS)
+                        .child(
+                            text("New chip")
+                                .font(ty::HEADING)
+                                .color(t.text)
+                                .a11y_hidden(),
+                        )
+                        .child(
+                            text("Instructions for one kind of work")
+                                .font(ty::BODY)
+                                .color(t.muted)
+                                .wrap()
+                                .max_lines(2)
+                                .w_full()
+                                .a11y_hidden(),
+                        ),
+                ),
+        )
+        .child(el().grow(1.0))
+        .child(
+            row().w_full().child(el().grow(1.0)).child(
+                text("\u{2318}N")
+                    .font(ty::CAPTION)
+                    .color(t.faint)
                     .a11y_hidden(),
             ),
-    );
-    if naming {
-        e = e.border(1.0, t.text).border_dash(5.0, 4.0).fill(t.raised);
-    }
-    e
+        );
+    console::quick(e)
 }
 
 pub fn mark_of(state: &ChipState) -> Option<Tone> {
@@ -267,7 +313,14 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool, w: f
     let e = col()
         .key(format!("loadout/socket/{}", c.name))
         .role("button")
-        .label(format!("{}: {fraction}, {}", c.name, state.words()))
+        .label(match Lamp::of(c) {
+            Lamp::Default => format!(
+                "{}: {fraction}, {}, delivered by default",
+                c.name,
+                state.words()
+            ),
+            _ => format!("{}: {fraction}, {}", c.name, state.words()),
+        })
         .a11y_selected(selected)
         .focusable(true)
         .hit()
@@ -281,10 +334,20 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool, w: f
         .hover_fill(t.raised)
         .press_fill(t.edge)
         .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
+        .hover_group()
+        .press_offset(0.0, PRESS_SINK)
         .on_press(move |s: &mut State| s.select_chip(&name))
         .on_secondary_press(socket_menu_press(c));
     let e = if selected {
         e.child(console::selection_plate(t, "loadout", space::CORNER_PANEL))
+    } else {
+        e
+    };
+    let e = if Lamp::of(c) == Lamp::Default {
+        e.child(led(t).absolute(
+            w - space::M - LAMP,
+            space::M + space::S + (NAME_LINE - LAMP) / 2.0,
+        ))
     } else {
         e
     };
@@ -298,6 +361,7 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool, w: f
                     t,
                     &c.name,
                     c.letter,
+                    glyph::for_name(&c.name),
                     mark_of(&state),
                     SOCKET_CHIP,
                 ))
@@ -306,6 +370,7 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool, w: f
                         .grow(1.0)
                         .min_w(0.0)
                         .pt(space::S)
+                        .pr(LAMP + space::S)
                         .gap(space::XS)
                         .child(
                             text(c.name.clone())
@@ -331,6 +396,78 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool, w: f
         .child(el().grow(1.0))
         .child(size_meter(t, c)),
     )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lamp {
+    Default,
+    OnRequest,
+    NotDelivered,
+}
+
+impl Lamp {
+    pub fn of(c: &ChipRow) -> Lamp {
+        if c.state.is_problem() {
+            Lamp::NotDelivered
+        } else if c.defaults.is_empty() {
+            Lamp::OnRequest
+        } else {
+            Lamp::Default
+        }
+    }
+
+    fn words(self, n: usize) -> String {
+        match self {
+            Lamp::Default => format!("{n} default"),
+            Lamp::OnRequest => format!("{n} on request"),
+            Lamp::NotDelivered => format!("{n} not delivered"),
+        }
+    }
+}
+
+fn led(t: &Tokens) -> El {
+    let l = crate::tokens::led(t);
+    el().size(LAMP, LAMP)
+        .radius(LAMP / 2.0)
+        .fill(l.fill)
+        .radial_gradient([0.36, 0.3], LAMP * 0.6, [(0.0, l.shine), (1.0, l.fade)])
+        .shadow(0.0, LED_GLOW, l.glow)
+        .a11y_hidden()
+}
+
+fn lamp_legend(t: &Tokens, rows: &[ChipRow]) -> El {
+    let count = |l: Lamp| rows.iter().filter(|c| Lamp::of(c) == l).count();
+    let mut out = row()
+        .key("loadout/legend")
+        .role("group")
+        .label("Delivery")
+        .gap(space::L)
+        .center_y();
+    let defaults = count(Lamp::Default);
+    if defaults > 0 {
+        out = out.child(
+            row().gap(space::S).center_y().child(led(t)).child(
+                text(Lamp::Default.words(defaults))
+                    .font(ty::CAPTION)
+                    .color(t.muted),
+            ),
+        );
+    }
+    let missing = count(Lamp::NotDelivered);
+    if missing > 0 {
+        out = out.child(
+            row()
+                .gap(space::S)
+                .center_y()
+                .child(state::dot(t, Tone::Bad))
+                .child(
+                    text(Lamp::NotDelivered.words(missing))
+                        .font(ty::CAPTION)
+                        .color(t.muted),
+                ),
+        );
+    }
+    out
 }
 
 fn size_meter(t: &Tokens, c: &ChipRow) -> El {
@@ -379,7 +516,14 @@ fn title_row(t: &Tokens, c: &ChipRow, mark: Option<Tone>, status: Option<&ChipSt
         .w_full()
         .gap(space::M)
         .center_y()
-        .child(chip::seated(t, &c.name, c.letter, mark, TITLE_CHIP))
+        .child(chip::seated(
+            t,
+            &c.name,
+            c.letter,
+            glyph::for_name(&c.name),
+            mark,
+            TITLE_CHIP,
+        ))
         .child(
             text(c.name.clone())
                 .font(ty::ITEM)
@@ -745,14 +889,16 @@ fn new_chip_form(t: &Tokens, new: &NewChip, rows: &[ChipRow]) -> El {
 fn new_chip_preview(t: &Tokens, typed: &str, ready: bool) -> El {
     let shown = if typed.is_empty() { "craft" } else { typed };
     let letter = crate::loadout::letter_for(shown);
+    let g = glyph::for_name(shown);
     let ink = if typed.is_empty() { t.faint } else { t.text };
     let pic = if ready || typed.is_empty() {
-        chip::seated(t, "loadout/new/preview", letter, None, PREVIEW_CHIP)
+        chip::seated(t, "loadout/new/preview", letter, g, None, PREVIEW_CHIP)
     } else {
         chip::seated(
             t,
             "loadout/new/preview",
             letter,
+            g,
             Some(Tone::Bad),
             PREVIEW_CHIP,
         )
@@ -920,6 +1066,34 @@ fn skeleton(t: &Tokens, show: bool) -> El {
 #[cfg(test)]
 mod socket_width_tests {
     use super::*;
+
+    fn chip(state: ChipState, defaults: &[&str]) -> ChipRow {
+        ChipRow {
+            name: "ops".to_owned(),
+            letter: 'O',
+            heading: None,
+            bytes: 10,
+            state,
+            path: std::path::PathBuf::from("/chips/ops.md"),
+            defaults: defaults.iter().map(|d| d.to_string()).collect(),
+            can_open: true,
+        }
+    }
+
+    #[test]
+    fn a_socket_s_lamp_says_how_its_chip_is_delivered() {
+        assert_eq!(
+            Lamp::of(&chip(ChipState::Fits, &["the work profile"])),
+            Lamp::Default
+        );
+        assert_eq!(Lamp::of(&chip(ChipState::Fits, &[])), Lamp::OnRequest);
+        assert_eq!(
+            Lamp::of(&chip(ChipState::OverCap, &["the work profile"])),
+            Lamp::NotDelivered
+        );
+        assert_eq!(Lamp::of(&chip(ChipState::Empty, &[])), Lamp::NotDelivered);
+        assert_eq!(Lamp::OnRequest.words(3), "3 on request");
+    }
 
     #[test]
     fn a_heading_that_only_spells_the_name_is_not_repeated() {
