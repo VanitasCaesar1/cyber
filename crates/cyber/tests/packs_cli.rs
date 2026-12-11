@@ -1,7 +1,3 @@
-//! Drives `cyber packs check` over pack directories made in temporary
-//! directories. The command reads no configuration, so `CYBER_HOME` and
-//! `HOME` point at empty temporary directories.
-
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -131,8 +127,6 @@ fn control_characters_in_names_cannot_start_a_line() {
     assert!(text.lines().all(|line| !line.starts_with("ok ")), "{text}");
 }
 
-/// A pack with one note filter and one case: the session touches the
-/// glossary and an unrelated note, and the stub model proposes one entry.
 fn case_pack(dir: &Path, expect: &str) {
     minimal_pack(dir);
     write(
@@ -299,16 +293,11 @@ fn the_stub_model_logs_the_prompt_and_replies_with_the_file() {
     );
 }
 
-// ---------------------------------------------------------------------
-// cyber add and cyber packs list, diff, update and remove
-// ---------------------------------------------------------------------
-
 const STUB: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../fixtures/stub-model/model.sh"
 );
 
-/// A cyber home, a workspace and a directory to run in, each temporary.
 struct Setup {
     home: tempfile::TempDir,
     user: tempfile::TempDir,
@@ -328,7 +317,6 @@ fn stub(verdict: &str) -> Vec<String> {
 }
 
 impl Setup {
-    /// `cyber init` over a new workspace, with `model` as `model_command`.
     fn new(model: &[String]) -> Setup {
         let s = Setup {
             home: tempfile::tempdir().unwrap(),
@@ -352,7 +340,6 @@ impl Setup {
         s
     }
 
-    /// Sets `model_command` in `config.toml`.
     fn model(&self, model: &[String]) {
         let workspace = fs::canonicalize(self.workspace.path()).unwrap();
         let argv: Vec<String> = model.iter().map(|a| format!("{a:?}")).collect();
@@ -375,7 +362,6 @@ impl Setup {
             .unwrap()
     }
 
-    /// The pack at `<work>/pack`, a minimal valid one.
     fn source(&self) -> std::path::PathBuf {
         let dir = self.work.path().join("pack");
         minimal_pack(&dir);
@@ -404,7 +390,6 @@ fn stderr(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
-/// A `model_command` that records that it ran and fails.
 fn marker_model(marker: &Path) -> Vec<String> {
     vec![
         "sh".into(),
@@ -631,7 +616,6 @@ fn diff_prints_the_plan_and_changes_nothing() {
     let s = Setup::new(&stub("confirm"));
     let source = s.source();
     add_ok(&s);
-    // From here on a model call would leave the marker.
     let marker_dir = tempfile::tempdir().unwrap();
     let marker = marker_dir.path().join("ran");
     s.model(&marker_model(&marker));
@@ -724,7 +708,6 @@ fn hostile_packs_are_refused_before_any_model_call() {
     assert!(!marker.exists());
 }
 
-/// An index.json that lists `name` at a repository the CLI never reaches.
 fn write_index(path: &Path, name: &str) {
     let index = serde_json::json!({
         "protocol": "CYBER_V1",
@@ -776,7 +759,6 @@ fn a_hostile_index_entry_is_refused_before_git_runs_and_its_text_is_escaped() {
     let s = Setup::new(&marker_model(&marker));
     let index = s.work.path().join("index.json");
 
-    // A commit that is a refspec, not 40 hex characters.
     write_index(&index, "glossary-terms");
     let mut value: serde_json::Value = serde_json::from_slice(&fs::read(&index).unwrap()).unwrap();
     value["packs"][0]["commit"] = serde_json::json!("refs/heads/a:refs/heads/b");
@@ -789,7 +771,6 @@ fn a_hostile_index_entry_is_refused_before_git_runs_and_its_text_is_escaped() {
         "{text}"
     );
 
-    // A repository that is not a GitHub repository, with a terminal escape.
     value["packs"][0]["commit"] = serde_json::json!("3f2c1a9e0b4d7c6e5f8a9b0c1d2e3f4a5b6c7d8e");
     value["packs"][0]["repo"] = serde_json::json!("https://evil.example/\u{1b}]0;pwned\u{7}");
     fs::write(&index, serde_json::to_vec(&value).unwrap()).unwrap();

@@ -1,24 +1,14 @@
-//! `cyber eval fixtures/eval` through the built binary, with `CYBER_HOME`
-//! in an empty temporary directory. The pinned lines are measurements of
-//! the set, not targets: a change that moves them updates them here and
-//! says why in its pull request.
-
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
 const SET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/eval");
 
-/// Context retrieval over the set's 20 tasks.
 const CONTEXT_LINE: &str = "context: found 15/18, precision 15/25, complete 13/16, quiet 4/4";
-/// Phrase search over the set's 20 queries.
 const RECALL_LINE: &str = "recall: hit@1 16/20, hit@5 16/20, hit@20 16/20, mrr 0.80 \
      (verbatim 10/10, tool 4/4, codex 2/2, paraphrase 0/4)";
-/// One confirmed correction of the planted error in Backups, nothing damaged.
 const DREAMING_STUB_LINE: &str = "dreaming: corrected 1/7, damaged 0/8, lines lost 0, clean notes changed 0/2; proposals 1, validation failures 0, confirmed 1, rejected 0, applied 1";
 const DREAMING_LINE: &str = "dreaming: skipped: needs --with-model";
-/// The remember suite, offline with its oracle: 0.7.2 reproduced, then
-/// this release.
 const REMEMBER_LINES: [&str; 4] = [
     "| capture | 2/4 (50 %) | 3/4 (75 %) |",
     "| delivery | 1/6 (17 %) | 4/6 (67 %) |",
@@ -55,11 +45,9 @@ fn eval_without_a_model_prints_the_pinned_summary_and_writes_nothing() {
         );
     }
 
-    // Eval built its own home and workspace; the given one is untouched.
     assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
 }
 
-/// The summary line starting `prefix`, or a panic showing the output.
 fn line(out: &Output, prefix: &str) -> String {
     let stdout = String::from_utf8_lossy(&out.stdout);
     stdout
@@ -69,8 +57,6 @@ fn line(out: &Output, prefix: &str) -> String {
         .to_owned()
 }
 
-/// Writes `config.toml` in `home` naming `workspace`, which `--with-model`
-/// loads but eval never touches.
 fn config_toml(home: &Path, workspace: &Path, model: &str, extra: &str) {
     let text = format!("workspace = {workspace:?}\nmodel_command = {model}\n{extra}");
     fs::write(home.join("config.toml"), text).unwrap();
@@ -106,7 +92,6 @@ fn eval_with_the_stub_model_scores_one_correction() {
     let home = tempfile::tempdir().unwrap();
     let model = Path::new(SET).join("../stub-model/model.sh");
     let model = fs::canonicalize(model).unwrap().display().to_string();
-    // The configured workspace is never touched: it keeps its one file.
     let workspace = tempfile::tempdir().unwrap();
     fs::write(workspace.path().join("sentinel.md"), "# Sentinel\n").unwrap();
     config_toml(
@@ -135,10 +120,8 @@ fn eval_with_the_stub_model_scores_one_correction() {
     assert_eq!(line(&out, "context:"), CONTEXT_LINE);
     assert_eq!(line(&out, "recall:"), RECALL_LINE);
     assert_eq!(line(&out, "dreaming:"), DREAMING_STUB_LINE, "{stdout}");
-    // The run used the set's clock: its last window ends at `now`.
     assert!(stdout.contains("to 2026-11-08T00:00:00Z: done"), "{stdout}");
 
-    // Only the configuration the test wrote is there.
     let left: Vec<_> = fs::read_dir(home.path())
         .unwrap()
         .map(|e| e.unwrap().file_name())
@@ -159,7 +142,6 @@ fn eval_with_the_stub_model_scores_one_correction() {
 fn a_failed_dreaming_run_prints_its_own_report_and_exits_1() {
     let home = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();
-    // A model that prints no result: the verify pass fails the run.
     config_toml(
         home.path(),
         workspace.path(),
@@ -188,8 +170,6 @@ fn a_failed_dreaming_run_prints_its_own_report_and_exits_1() {
 
 #[test]
 fn a_recall_answer_that_does_not_quote_its_query_fails_the_set() {
-    // Question 1 quotes turn eval-01 7; turn 6 is a real turn without
-    // that text, the kind of slip check 8 exists to catch.
     let dir = tempfile::tempdir().unwrap();
     let set = dir.path().join("eval");
     copy_dir(Path::new(SET), &set);
@@ -219,7 +199,6 @@ fn a_recall_answer_that_does_not_quote_its_query_fails_the_set() {
     assert!(out.stdout.is_empty());
 }
 
-/// Runs `cyber eval` on `set` and returns the exit code and stderr.
 fn eval_fails(set: &Path) -> String {
     let home = tempfile::tempdir().unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_cyber"))
@@ -237,7 +216,6 @@ fn eval_fails(set: &Path) -> String {
 
 #[test]
 fn a_query_that_is_only_part_of_a_word_in_its_turn_fails_the_set() {
-    // "kept for 30 day" is inside "kept for 30 days" but ends mid-word.
     let dir = tempfile::tempdir().unwrap();
     let set = dir.path().join("eval");
     copy_dir(Path::new(SET), &set);
@@ -263,7 +241,6 @@ fn a_transcript_turn_that_redacts_fails_the_set() {
     copy_dir(Path::new(SET), &set);
     let path = set.join("transcripts/claude-code/eval-01.jsonl");
     let text = fs::read_to_string(&path).unwrap();
-    // A made-up key in the shape of a GitHub token, in turn 0.
     let key = format!("ghp_{}", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8");
     let marked = text.replacen("the cron job", &format!("the key {key}"), 1);
     assert_ne!(marked, text);
@@ -280,7 +257,6 @@ fn a_transcript_that_does_not_parse_fails_the_set() {
     let dir = tempfile::tempdir().unwrap();
     let set = dir.path().join("eval");
     copy_dir(Path::new(SET), &set);
-    // Without its session id the file cannot be indexed.
     let path = set.join("transcripts/claude-code/eval-01.jsonl");
     let text = fs::read_to_string(&path).unwrap();
     fs::write(
@@ -314,7 +290,6 @@ fn eval_without_the_flag_ignores_a_broken_config() {
 
 #[test]
 fn a_planted_error_verify_would_never_take_fails_the_set() {
-    // With the window starting after every session, no note is a candidate.
     let dir = tempfile::tempdir().unwrap();
     let set = dir.path().join("eval");
     copy_dir(Path::new(SET), &set);
@@ -335,8 +310,6 @@ fn a_planted_error_verify_would_never_take_fails_the_set() {
     );
 }
 
-/// Copies the set, lets `edit` change it, and returns the error `cyber
-/// eval` exits with.
 fn edited_set_fails(edit: impl FnOnce(&Path)) -> String {
     let dir = tempfile::tempdir().unwrap();
     let set = dir.path().join("eval");
@@ -345,7 +318,6 @@ fn edited_set_fails(edit: impl FnOnce(&Path)) -> String {
     eval_fails(&set)
 }
 
-/// Replaces `from` by `to` once in `file` of the set, which must change.
 fn replace_in(set: &Path, file: &str, from: &str, to: &str) {
     let path = set.join(file);
     let text = fs::read_to_string(&path).unwrap();
@@ -356,8 +328,6 @@ fn replace_in(set: &Path, file: &str, from: &str, to: &str) {
 
 #[test]
 fn a_planted_error_note_that_is_a_candidate_on_two_days_fails_the_set() {
-    // eval-02 (2 November) also touches Backups, which eval-01 (1 November)
-    // touches: two chunks.
     let stderr = edited_set_fails(|set| {
         replace_in(
             set,
@@ -376,8 +346,6 @@ fn a_planted_error_note_that_is_a_candidate_on_two_days_fails_the_set() {
 
 #[test]
 fn a_kept_claim_note_no_record_touches_in_the_window_fails_the_set() {
-    // Sharing links is touched only by eval-07 (6 November); end the window
-    // before it.
     let stderr = edited_set_fails(|set| {
         replace_in(
             set,
@@ -409,7 +377,6 @@ fn a_planted_error_nobody_corrects_in_a_transcript_fails_the_set() {
 
 #[test]
 fn an_error_kind_that_does_not_match_what_verify_gathers_fails_the_set() {
-    // Backups' evidence is findable, not unfindable.
     let stderr = edited_set_fails(|set| {
         replace_in(
             set,
@@ -425,7 +392,6 @@ fn an_error_kind_that_does_not_match_what_verify_gathers_fails_the_set() {
         ),
         "{stderr}"
     );
-    // Database migrations' evidence is not gathered at all, so not findable.
     let stderr = edited_set_fails(|set| {
         replace_in(
             set,
@@ -443,7 +409,6 @@ fn an_error_kind_that_does_not_match_what_verify_gathers_fails_the_set() {
     );
 }
 
-/// Copies the directory `from` to `to`, byte for byte.
 fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {

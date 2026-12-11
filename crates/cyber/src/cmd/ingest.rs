@@ -1,8 +1,3 @@
-//! `cyber ingest [--full [--drop-missing]] [--progress]`: prints `indexed <n> files, skipped
-//! <m>, derived <k> sessions`, or `ingest already running` and exits 0.
-//! With `--progress`, one JSON object per file goes to stderr as it is read
-//! (`cyber_core::ingest::Progress`).
-
 use std::io::Write as _;
 use std::process::ExitCode;
 
@@ -11,13 +6,13 @@ use cyber_core::ingest;
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// Build a new index from every transcript and swap it in
+    #[arg(help = "Build a new index from every transcript and swap it in")]
     #[arg(long)]
     full: bool,
-    /// With --full, drop the indexed sessions whose transcript no longer exists
+    #[arg(help = "With --full, drop the indexed sessions whose transcript no longer exists")]
     #[arg(long, requires = "full")]
     drop_missing: bool,
-    /// Write one JSON line per file to stderr as it is read
+    #[arg(help = "Write one JSON line per file to stderr as it is read")]
     #[arg(long)]
     progress: bool,
 }
@@ -43,7 +38,6 @@ pub fn run(args: Args) -> Result<ExitCode> {
         ..
     } = summary
     {
-        // Nothing found is not silent.
         println!(
             "no transcript found under the transcript roots; cyber detect shows where cyber looks"
         );

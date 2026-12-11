@@ -1,7 +1,3 @@
-//! `cyber incidents [--json] [--days N] [--all] [--kind K]`: what went wrong in the
-//! last days, which agent did it, at which step, and why when a rule says
-//! so.
-
 use std::io::Write;
 use std::process::ExitCode;
 
@@ -14,23 +10,24 @@ use time::{Duration, OffsetDateTime};
 
 use super::load_history;
 
-/// `Tue 10 Nov 2026`.
 const DAY: &[time::format_description::FormatItem<'static>] = time::macros::format_description!(
     "[weekday repr:short] [day padding:none] [month repr:short] [year]"
 );
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// Days to cover (1 to 14)
+    #[arg(help = "Days to cover (1 to 14)")]
     #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(u32).range(1..=14))]
     days: u32,
-    /// Also list destructive commands nothing harmful followed
+    #[arg(help = "Also list destructive commands nothing harmful followed")]
     #[arg(long)]
     all: bool,
-    /// Print one JSON array
+    #[arg(help = "Print one JSON array")]
     #[arg(long)]
     json: bool,
-    /// Only this kind: corrected, unverified, blocked, failed, redone, collision, destructive, remote-script, fresh-clone-exec, credential-read, guard-bypass
+    #[arg(
+        help = "Only this kind: corrected, unverified, blocked, failed, redone, collision, destructive, remote-script, fresh-clone-exec, credential-read, guard-bypass"
+    )]
     #[arg(long, value_parser = parse_kind)]
     kind: Option<Kind>,
 }
@@ -56,9 +53,6 @@ pub fn run(args: Args) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The last `days` days' incidents, quiet ones only with `all`: newest day
-/// first, costliest first within a day, with the local offset the days
-/// are cut at.
 fn incidents(
     config: &Config,
     days: u32,
@@ -85,13 +79,10 @@ fn incidents(
     Ok((list, offset))
 }
 
-/// The text `cyber incidents` prints, to `out`. `cyber mcp`'s
-/// `cyber_incidents` returns it too.
 pub fn write_text(config: &Config, days: u32, all: bool, out: &mut dyn Write) -> Result<()> {
     write_text_of(config, days, all, None, out)
 }
 
-/// [`write_text`] for one kind.
 fn write_text_of(
     config: &Config,
     days: u32,
@@ -100,7 +91,6 @@ fn write_text_of(
     out: &mut dyn Write,
 ) -> Result<()> {
     let (list, offset) = incidents(config, days.clamp(1, 14), all, kind)?;
-    // Hints to check are listed apart, after the incidents.
     let (hints, list): (Vec<Incident>, Vec<Incident>) =
         list.into_iter().partition(|i| i.kind.is_hint());
     if list.is_empty() {
@@ -118,8 +108,6 @@ fn write_text_of(
     Ok(())
 }
 
-/// When secret-to-model does not cover every indexed session: since when
-/// it counts, and the command that counts the rest.
 fn counted_since(config: &Config) -> Option<String> {
     let index = cyber_core::index::Index::open(&config.home, false).ok()?;
     match index.redactions_since().ok()?? {
@@ -133,11 +121,8 @@ fn counted_since(config: &Config) -> Option<String> {
     }
 }
 
-/// Rows under a heading per local day.
 fn print_days(list: &[Incident], offset: time::UtcOffset, out: &mut dyn Write) -> Result<()> {
     let mut day = None;
-    // The same incident repeated in a day (one keychain item read 151
-    // times) is one row with its count, at its first time.
     let key = |i: &Incident| {
         (
             i.at.to_offset(offset).date(),
@@ -218,9 +203,6 @@ fn print_days(list: &[Incident], offset: time::UtcOffset, out: &mut dyn Write) -
     Ok(())
 }
 
-/// A correction's subject under its line: the step with
-/// its working time, the earlier work it may be about, what the agent
-/// said, or that it is not established.
 fn print_subject(
     about: &Subject,
     profile: &str,
@@ -306,7 +288,6 @@ fn print_subject(
     Ok(())
 }
 
-/// `text` on one line, at most `max` characters.
 fn one_line(text: &str, max: usize) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() <= max {
@@ -317,8 +298,6 @@ fn one_line(text: &str, max: usize) -> String {
     }
 }
 
-/// A row's kind and cause, `<kind> · <cause>`, or the label once when they
-/// read the same (a claim: `claimed without checking`).
 fn head(kind: &str, cause: &str) -> String {
     if kind == cause {
         kind.to_owned()
@@ -327,8 +306,6 @@ fn head(kind: &str, cause: &str) -> String {
     }
 }
 
-/// What the agent said, as it is shown: a Markdown image link `![alt](path)` reads as
-/// the file's name, or its alt text when the path has none.
 fn said_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;

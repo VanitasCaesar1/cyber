@@ -1,17 +1,7 @@
-//! No document describes a removed part as present. This lists the
-//! repository's tracked Markdown and HTML files with `git ls-files`, run in
-//! the repository root, and fails on any removed name, listing the file and
-//! line (docs/designs/cuts.md, "The docs check"). Untracked and ignored files
-//! (`.egm/`, `.cyber/`, `target/`, a local site build) are never read. It
-//! skips with a note when `git` is missing or the root is not a checkout.
-
 use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-/// Names of removed parts: exact, case-sensitive substrings of a line. One
-/// per line with a trailing comma, so that a pull request that adds or
-/// reverts a name touches no other pull request's lines.
 #[rustfmt::skip]
 const REMOVED: [&str; 7] = [
     "cyber-feed",
@@ -23,17 +13,10 @@ const REMOVED: [&str; 7] = [
     "LICENSE-DejaVu",
 ];
 
-/// Folders whose files are not read, relative to the root, with a trailing
-/// slash. Decisions keep their words (`docs/designs/`), and a pack's files
-/// are recorded by hash in registry reviews (`packs/`).
 const SKIPPED_DIRS: [&str; 2] = ["packs/", "docs/designs/"];
 
-/// Files that are not read, relative to the root. History keeps its words,
-/// and notes that say a part was removed live here.
 const SKIPPED_FILES: [&str; 1] = ["CHANGELOG.md"];
 
-/// The tracked Markdown and HTML files under `root`, as paths relative to it
-/// and without the skipped ones. `None` when `git` cannot list them.
 fn documents(root: &Path) -> Option<Vec<String>> {
     let out = Command::new("git")
         .arg("-C")
@@ -57,9 +40,6 @@ fn documents(root: &Path) -> Option<Vec<String>> {
     Some(found)
 }
 
-/// One `path:line: name` entry for every removed name in a listed document.
-/// A listed file that is gone from the working tree (a deletion not yet
-/// committed) is not read.
 fn mentions(root: &Path, files: &[String], names: &[&str]) -> Vec<String> {
     let mut hits = Vec::new();
     for rel in files {
@@ -132,8 +112,6 @@ fn a_planted_mention_is_found_and_the_skipped_places_are_not() {
         write(skipped, "cyber-feed cyber_feed feed-local\n");
         tracked.push(skipped);
     }
-    // Present on disk but never added: `.egm/`, `.cyber/` and local build
-    // output are not tracked, so they are not read.
     for untracked in [
         ".egm/brief.md",
         ".cyber/reports/dream.md",

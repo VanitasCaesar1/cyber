@@ -1,7 +1,3 @@
-//! Drives the `cyber` binary with `CYBER_HOME` in a temporary directory:
-//! init, sessions, context, the hooks, ingest and recall over `fixtures/`,
-//! the log and doctor.
-
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -14,10 +10,6 @@ const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures");
 const ENTRY: &str = "---\ntype: policy\n---\n# Start here\n\nRead the protocol first.\n\n\
                      ## Later\n\nNot part of the entry section.\n";
 
-/// A cyber home and an initialised workspace, in temporary directories.
-/// `HOME` is a temporary directory too, where both launchd jobs look
-/// installed, so `cyber doctor` never reads the real user's
-/// `~/Library/LaunchAgents`.
 struct Cyber {
     home: tempfile::TempDir,
     _dir: tempfile::TempDir,
@@ -36,7 +28,6 @@ impl Cyber {
         let agents = user_home.path().join("Library/LaunchAgents");
         fs::create_dir_all(&agents).unwrap();
         for label in ["dev.cyber.ingest", "dev.cyber.dream"] {
-            // Current job files carry ProcessType; doctor warns on one without.
             fs::write(
                 agents.join(format!("{label}.plist")),
                 "<plist><key>ProcessType</key></plist>",
@@ -74,17 +65,14 @@ impl Cyber {
         cyber
     }
 
-    /// Runs `cyber` with `args`, writing `stdin` to it.
     fn run(&self, args: &[&str], stdin: Option<&str>) -> Output {
         self.run_env(args, stdin, &[])
     }
 
-    /// [`Cyber::run`] with no agent marker but those in `env`.
     fn run_env(&self, args: &[&str], stdin: Option<&str>, env: &[(&str, &str)]) -> Output {
         self.spawn(args, stdin, env).wait_with_output().unwrap()
     }
 
-    /// [`Cyber::run_env`], without waiting for it to end.
     fn spawn(
         &self,
         args: &[&str],
@@ -103,8 +91,6 @@ impl Cyber {
             .env_remove("CODEX_HOME")
             .env_remove("CLAUDE_CONFIG_DIR")
             .env_remove("RUST_LOG")
-            // A hook with no `cwd` resolves this folder: the workspace, not
-            // cargo's, which is inside the cyber checkout.
             .env_remove("CLAUDE_PROJECT_DIR")
             .current_dir(&self.workspace)
             .stdin(Stdio::piped())
@@ -134,7 +120,6 @@ fn stderr(out: &Output) -> String {
     String::from_utf8(out.stderr.clone()).unwrap()
 }
 
-/// Every line of the hook log under `home`, oldest month first.
 fn hook_lines(home: &Path) -> Vec<Value> {
     let Ok(entries) = fs::read_dir(home.join("logs")) else {
         return Vec::new();
@@ -160,7 +145,6 @@ fn hook_lines(home: &Path) -> Vec<Value> {
         .collect()
 }
 
-/// The last line of the hook log under `home`.
 fn last_line(home: &Path) -> Value {
     hook_lines(home).pop().expect("a hook-log line")
 }
@@ -190,7 +174,6 @@ fn init_then_session_start_then_context_prints_the_parts() {
         )
     );
 
-    // Required parts over the budget fail; optional ones are omitted.
     let out = cyber.run(&["context", "--budget", "10"], None);
     assert_eq!(out.status.code(), Some(1));
     assert!(
@@ -219,7 +202,6 @@ fn init_then_session_start_then_context_prints_the_parts() {
     let omitted = stderr(&out);
     assert!(omitted.contains("omitted: relevant (") && omitted.contains("omitted: linter ("));
 
-    // A session that does not exist, or an id that cannot be one, is an error.
     assert_eq!(
         cyber
             .run(&["context", "--session", "nobody"], None)
@@ -230,7 +212,6 @@ fn init_then_session_start_then_context_prints_the_parts() {
     let bad = ["session", "start", "--tool", "codex", "--session", "../x"];
     assert_eq!(cyber.run(&bad, None).status.code(), Some(1));
 
-    // Ending with a handoff from stdin.
     let end = [
         "session",
         "end",
@@ -266,9 +247,6 @@ fn hooks_print_context_and_never_fail_the_session() {
     assert_eq!(record["context_bytes_at_start"], printed.len());
     assert_eq!(record["derived"], false);
 
-    // The first prompt gets the relevant notes (never the entry note,
-    // which the block already has) and the linter counts and becomes the
-    // task; later prompts get nothing.
     fs::write(
         cyber.workspace.join("notes/Retry policy.md"),
         "# Retry policy\n\nRetries back off.\n",
@@ -297,7 +275,6 @@ fn hooks_print_context_and_never_fail_the_session() {
     assert!(record["ended"].is_string());
     assert_eq!(record["no_change_reason"], "unspecified");
 
-    // A prompt of a session the hooks did not start is passed over.
     let out = cyber.run(
         &["hook", "prompt"],
         Some(r#"{"session_id":"nobody","prompt":"hi"}"#),
@@ -314,8 +291,6 @@ fn hooks_print_context_and_never_fail_the_session() {
         )
     );
 
-    // A session end with no session id gets a generated one, and ends
-    // nothing.
     let out = cyber.run(
         &["hook", "session-end"],
         Some(r#"{"hook_event_name":"SessionEnd"}"#),
@@ -327,7 +302,6 @@ fn hooks_print_context_and_never_fail_the_session() {
     assert_eq!(line["outcome"], "empty");
     assert_eq!(line["id_source"], "generated");
 
-    // Errors print nothing anywhere, exit 0, and log their reason.
     for (hook, input) in [
         ("session-start", "not json"),
         ("session-start", r#"{"session_id":"../escape"}"#),
@@ -353,8 +327,6 @@ fn a_session_start_whose_compile_fails_still_leaves_the_started_record() {
     fs::create_dir(&app).unwrap();
     let cwd = Value::from(app.display().to_string());
 
-    // Claude Code: nothing printed, exit 0, a `budget` line, and the
-    // record as `session start` writes it.
     let start = r#"{"session_id":"f1","hook_event_name":"SessionStart","source":"startup"}"#;
     let out = cyber.run(&["hook", "session-start"], Some(start));
     assert!(out.status.success(), "{}", stderr(&out));
@@ -366,7 +338,6 @@ fn a_session_start_whose_compile_fails_still_leaves_the_started_record() {
     assert_eq!(record["context_bytes_at_start"], 0);
     assert!(record.get("context_start").is_none_or(Value::is_null));
 
-    // Codex and Gemini go through the second compile site.
     let start = format!(
         r#"{{"session_id":"f2","cwd":{cwd},"hook_event_name":"SessionStart","source":"startup"}}"#
     );
@@ -403,7 +374,6 @@ fn codex_hooks_act_only_in_the_workspace_and_answer_in_json() {
         out
     };
 
-    // Install, idempotent, then status, in the scratch ~/.codex.
     let out = cyber.run(&["hooks", "install", "--agent", "codex"], None);
     assert!(
         stdout(&out).contains("installed   ~/.codex/hooks.json\n"),
@@ -412,7 +382,6 @@ fn codex_hooks_act_only_in_the_workspace_and_answer_in_json() {
     );
     let file = cyber.user_home.path().join(".codex/hooks.json");
     let hooks: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
-    // Run by this binary's absolute path, never through PATH.
     let command = hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         .as_str()
         .unwrap();
@@ -444,7 +413,6 @@ fn codex_hooks_act_only_in_the_workspace_and_answer_in_json() {
     );
     assert!(!out.status.success());
 
-    // Session start: JSON with the block, a declared codex record.
     let start = format!(
         r#"{{"session_id":"019a","cwd":{cwd},"hook_event_name":"SessionStart","source":"startup","transcript_path":null}}"#
     );
@@ -466,8 +434,6 @@ fn codex_hooks_act_only_in_the_workspace_and_answer_in_json() {
     assert_eq!(record["derived"], false);
     assert_eq!(record["context_start"], block);
 
-    // A sub-agent's prompt is passed over; the first prompt gets the
-    // relevant notes; a later one gets nothing.
     let prompt = |extra: &str| {
         format!(r#"{{"session_id":"019a","cwd":{cwd},"prompt":"the retry policy, please"{extra}}}"#)
     };
@@ -488,8 +454,6 @@ fn codex_hooks_act_only_in_the_workspace_and_answer_in_json() {
     );
     assert_eq!(stdout(&run("prompt", &prompt(""))), "");
 
-    // Session end with a transcript: the last assistant message, redacted,
-    // is a derived handoff.
     let transcript = cyber.user_home.path().join("rollout-x.jsonl");
     fs::write(
         &transcript,
@@ -515,7 +479,6 @@ fn codex_hooks_act_only_in_the_workspace_and_answer_in_json() {
     assert!(record["no_change_reason"].is_null());
     assert!(record["ended"].is_string());
 
-    // Without a readable transcript the end is unspecified.
     let start2 = start.replace("019a", "019b");
     run("session-start", &start2);
     run(
@@ -527,7 +490,6 @@ fn codex_hooks_act_only_in_the_workspace_and_answer_in_json() {
         "unspecified"
     );
 
-    // Outside the workspace: nothing printed, nothing written.
     let outside = cyber.user_home.path().display().to_string();
     for hook in ["session-start", "prompt", "session-end"] {
         let out = run(
@@ -545,7 +507,6 @@ fn codex_hooks_act_only_in_the_workspace_and_answer_in_json() {
         .join(".cyber/sessions/codex-019c.json")
         .exists());
 
-    // Uninstall leaves an empty hooks object.
     let out = cyber.run(&["hooks", "uninstall", "--agent", "codex"], None);
     assert!(
         stdout(&out).contains("removed     ~/.codex/hooks.json\n"),
@@ -575,7 +536,6 @@ fn gemini_hooks_act_only_in_the_workspace_and_answer_in_json() {
         out
     };
 
-    // Install beside the other settings, in the scratch ~/.gemini.
     let file = cyber.user_home.path().join(".gemini/settings.json");
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(&file, r#"{"mcpServers": {"x": {"command": "x"}}}"#).unwrap();
@@ -623,7 +583,6 @@ fn gemini_hooks_act_only_in_the_workspace_and_answer_in_json() {
         .contains("- Retry policy: Retries back off."));
     assert_eq!(stdout(&run("prompt", &prompt)), "");
 
-    // Session end: the last answer of the session file is the handoff.
     let transcript = cyber
         .user_home
         .path()
@@ -645,7 +604,6 @@ fn gemini_hooks_act_only_in_the_workspace_and_answer_in_json() {
     let record = cyber.session("gemini-g1");
     assert_eq!(record["handoff"], "done, see retry.ts");
 
-    // Outside the workspace: nothing.
     let elsewhere = r#"{"session_id":"g2","cwd":"/","hook_event_name":"SessionStart"}"#;
     assert_eq!(stdout(&run("session-start", elsewhere)), "");
 }
@@ -678,8 +636,6 @@ fn codex_hooks_without_a_set_up_cyber_say_nothing() {
 #[test]
 fn ingest_recall_log_and_doctor() {
     let cyber = Cyber::init();
-    // Index the synthetic transcripts only (not the eval set's under
-    // `eval/`), run in the workspace, and never run a model.
     let copies = cyber.home.path().join("transcripts");
     fixtures_in(&copies, &cyber.workspace);
     let config = format!(
@@ -735,8 +691,6 @@ fn ingest_recall_log_and_doctor() {
         assert!(hit["ordinal"].is_u64(), "{line}");
         assert!(!hit["snippet"].as_str().unwrap().contains('\n'));
     }
-    // The key is redacted, so nothing matches: the empty result names the
-    // next step, and JSON stays empty.
     let out = cyber.run(&["recall", "AKIAFAKEFAKEFAKE0000"], None);
     assert!(
         stdout(&out).starts_with("no turn matches \"AKIAFAKEFAKEFAKE0000\"\n"),
@@ -759,7 +713,6 @@ fn ingest_recall_log_and_doctor() {
     let out = cyber.run(&["log", "--stdout"], None);
     assert!(stdout(&out).contains(&format!("codex {codex} — (no task)")));
 
-    // Nothing is wrong yet; a snapshot without a receipt is a problem.
     let out = cyber.run(&["doctor"], None);
     assert!(out.status.success(), "{}", stdout(&out));
     assert!(stdout(&out).starts_with("check | status | detail\n"));
@@ -776,8 +729,6 @@ fn ingest_recall_log_and_doctor() {
     );
 }
 
-// `cyber show` and `cyber context --json`.
-
 use cyber_core::adapters::Role;
 use cyber_core::index::{Index, SessionSource, Turn};
 use cyber_core::records::{
@@ -792,7 +743,6 @@ const REJECT: &str = "01JC9X4Q3A8M2K7N5P6R8S9T1B";
 const OTHER: &str = "01JC9X4Q3A8M2K7N5P6R8S9T0W";
 
 impl Cyber {
-    /// Writes the index turns of session `id`: user, then a tool turn.
     fn index_turns(&self, id: &str) {
         let mut index = Index::open(self.home.path(), true).unwrap();
         let ts = datetime!(2026-11-08 03:00:00 UTC);
@@ -939,7 +889,6 @@ fn show_day_prints_the_rollup_of_a_day() {
         "2026-11-08: 1 sessions, 0 agents, 2 turns, 0 edits, 0 pull requests opened, 0 merged\n\
          fix the · - · 2 turns · 0 edits · interrupted · s1\n"
     );
-    // 03:00 UTC is the day before at -05:00.
     let text = cyber.ok(&["show", "day", "2026-11-08", "--offset", "-05:00"]);
     assert!(text.starts_with("2026-11-08: 0 sessions"), "{text}");
     let value: Value =
@@ -953,7 +902,6 @@ fn show_day_prints_the_rollup_of_a_day() {
 fn show_session_prints_the_log_line_and_the_turns() {
     let cyber = Cyber::init();
     cyber.write_session("s1");
-    // No index yet.
     assert_eq!(
         cyber.fail(&["show", "session", "s1"]),
         "no index; run cyber ingest\n"
@@ -983,14 +931,12 @@ fn show_session_prints_the_log_line_and_the_turns() {
         .lines()
         .all(|l| !l.contains('\n')));
 
-    // Turns without a record.
     let text = cyber.ok(&["show", "session", "orphan"]);
     assert!(text.starts_with("(no session record)\ntitle: "), "{text}");
     let lines = json_lines(&cyber.ok(&["show", "session", "orphan", "--json"]));
     assert_eq!(lines[0], Value::Null);
     assert_eq!(lines.len(), 3);
 
-    // A record without turns.
     cyber.write_session("quiet");
     let text = cyber.ok(&["show", "session", "quiet"]);
     assert!(text.ends_with("\nno indexed turns\n"), "{text}");
@@ -1054,7 +1000,6 @@ fn show_proposal_prints_receipts_and_evidence() {
         serde_json::json!({"session": "s2", "ordinal": 7, "missing": true})
     );
 
-    // A receipt whose proposal is missing.
     assert_eq!(
         cyber.fail(&["show", "proposal", OTHER]),
         format!("no proposal {OTHER}\n")
@@ -1096,7 +1041,6 @@ fn show_note_prints_lint_findings_and_receipts() {
     assert_eq!(value[0]["receipts"].as_array().unwrap().len(), 1);
     assert_eq!(value[0]["receipts"][0]["id"], CONFIRM);
 
-    // A clean note prints nothing.
     assert_eq!(
         cyber.ok(&["show", "note", "notes/START HERE.md"]),
         format!("receipt {REJECT} reject {OTHER} no\n")
@@ -1139,8 +1083,6 @@ fn context_json_matches_the_text_and_the_omitted_lines() {
     assert!(value["budget"].as_u64().unwrap() > 0);
     assert_eq!(value["omitted"], serde_json::json!([]));
 
-    // A budget that fits only the required parts omits the rest, as the
-    // text form reports on stderr.
     let plain = cyber.run(&["context", "--task", "protocol", "--budget", "100"], None);
     let json = cyber.run(
         &["context", "--task", "protocol", "--budget", "100", "--json"],
@@ -1158,7 +1100,6 @@ fn context_json_matches_the_text_and_the_omitted_lines() {
     assert_eq!(omitted.join("\n"), stderr(&plain).trim_end());
     assert_eq!(value["text"], stdout(&plain));
 
-    // Errors are as without --json.
     let err = cyber.fail(&["context", "--budget", "10", "--json"]);
     assert!(err.starts_with("context over budget: "), "{err}");
     assert_eq!(
@@ -1167,9 +1108,6 @@ fn context_json_matches_the_text_and_the_omitted_lines() {
     );
 }
 
-/// Runs `cyber hook session-start --plugin` with `input` on stdin, the
-/// user's Claude settings in `claude_dir`, in `cwd`, with `CYBER_HOME`
-/// `home`.
 fn plugin_hook(
     home: &std::path::Path,
     user_home: &std::path::Path,
@@ -1201,8 +1139,6 @@ fn the_plugin_hook_is_silent_unless_it_has_notes_to_give_and_nobody_gave_them() 
     let claude = tempfile::tempdir().unwrap();
     let elsewhere = tempfile::tempdir().unwrap();
     let elsewhere = fs::canonicalize(elsewhere.path()).unwrap();
-    // Each start is a session of its own: a second answer to one start
-    // within seconds is claimed.
     let n = std::cell::Cell::new(0);
     let with_id = |id: &str, cwd: &std::path::Path| {
         format!(
@@ -1220,7 +1156,6 @@ fn the_plugin_hook_is_silent_unless_it_has_notes_to_give_and_nobody_gave_them() 
         assert_eq!(stderr(out), "", "{what}");
     };
 
-    // Not set up: nothing, not even the not-set-up line.
     let empty = tempfile::tempdir().unwrap();
     let out = plugin_hook(
         empty.path(),
@@ -1231,7 +1166,6 @@ fn the_plugin_hook_is_silent_unless_it_has_notes_to_give_and_nobody_gave_them() 
     );
     silent(&out, "not set up");
 
-    // History only: no notes to give.
     let history = tempfile::tempdir().unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_cyber"))
         .arg("init")
@@ -1250,8 +1184,6 @@ fn the_plugin_hook_is_silent_unless_it_has_notes_to_give_and_nobody_gave_them() 
     );
     silent(&out, "history only");
 
-    // A workspace: outside it nothing, inside it the required parts, with
-    // no session line and no session record.
     let cyber = Cyber::init();
     let run = |cwd: &std::path::Path, stdin: &str| {
         plugin_hook(
@@ -1297,21 +1229,17 @@ fn the_plugin_hook_is_silent_unless_it_has_notes_to_give_and_nobody_gave_them() 
             &Value::from("delivered")
         )
     );
-    // A second copy answering the same start within seconds stays quiet.
     let again = format!("p{}", n.get());
     silent(
         &run(&elsewhere, &with_id(&again, &sub)),
         "the same start again",
     );
     assert_eq!(last_line(cyber.home.path())["why"], "claimed");
-    // Without a cwd in the input, the process's directory counts.
     let out = run(&ws, r#"{"session_id":"p-no-cwd"}"#);
     assert_eq!(stdout(&out).trim_end(), block.trim_end());
-    // Input that is not JSON prints nothing and logs an input error.
     silent(&run(&elsewhere, "not json"), "not json, outside");
     assert_eq!(last_line(cyber.home.path())["why"], "input");
 
-    // A settings file that already runs the workspace hook silences it.
     let hook = r#"{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "cyber hook session-start"}]}]}}"#;
     for file in [
         ws.join(".claude/settings.json"),
@@ -1322,7 +1250,6 @@ fn the_plugin_hook_is_silent_unless_it_has_notes_to_give_and_nobody_gave_them() 
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, hook).unwrap();
         silent(&run(&elsewhere, &input(&sub)), &file.display().to_string());
-        // An unreadable file is the same as no hook.
         fs::write(&file, "not json").unwrap();
         let out = run(&elsewhere, &input(&sub));
         assert_eq!(
@@ -1333,7 +1260,6 @@ fn the_plugin_hook_is_silent_unless_it_has_notes_to_give_and_nobody_gave_them() 
         );
         fs::remove_file(&file).unwrap();
     }
-    // `cyber hooks install` writes what the check looks for.
     let out = cyber.run(
         &["hooks", "install", "--workspace", &ws.display().to_string()],
         None,
@@ -1342,9 +1268,6 @@ fn the_plugin_hook_is_silent_unless_it_has_notes_to_give_and_nobody_gave_them() 
     silent(&run(&elsewhere, &input(&ws)), "after hooks install");
 }
 
-/// Copies the fixtures' Claude Code and Codex transcripts under `to`,
-/// moving their working directory (`/work/example`) to `cwd`, so that their
-/// sessions ran in that workspace and get records there.
 fn fixtures_in(to: &Path, cwd: &Path) {
     fn copy(from: &Path, to: &Path, cwd: &str) {
         fs::create_dir_all(to).unwrap();
@@ -1365,7 +1288,6 @@ fn fixtures_in(to: &Path, cwd: &Path) {
     }
 }
 
-/// A kept rule's record in `$CYBER_HOME/lessons/`.
 fn kept_rule(
     cyber: &Cyber,
     id: &str,
@@ -1451,7 +1373,6 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
         "workspace",
         Some("notes/Agent rules.md"),
     );
-    // A workspace rule whose bullet was reverted is not given.
     kept_rule(
         &cyber,
         "01JE0000000000000000000004",
@@ -1462,7 +1383,6 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
         Some("notes/Agent rules.md"),
     );
 
-    // In the workspace: every rule in force, best first.
     let start = r#"{"session_id":"r1","hook_event_name":"SessionStart","source":"startup"}"#;
     let out = cyber.run(&["hook", "session-start"], Some(start));
     assert!(out.status.success(), "{}", stderr(&out));
@@ -1477,14 +1397,12 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
     );
     assert!(!printed.contains("Tuesdays"), "{printed}");
     assert!(printed.ends_with("\n"));
-    // The start left its rules cache, and a second start prints the same.
     assert!(cyber.home.path().join("cache/rules.json").is_file());
     let again = r#"{"session_id":"r1b","hook_event_name":"SessionStart","source":"startup"}"#;
     let second = stdout(&cyber.run(&["hook", "session-start"], Some(again)));
     let rules = |text: &str| text[text.find("rules (kept").unwrap()..].to_owned();
     assert_eq!(rules(&second), rules(&printed));
 
-    // Outside it, a Codex session gets the machine rules only.
     let elsewhere = tempfile::tempdir().unwrap();
     let input = serde_json::json!({"session_id": "c9", "cwd": elsewhere.path(), "hook_event_name": "SessionStart"}).to_string();
     let out = cyber.run(&["hook", "session-start", "--agent", "codex"], Some(&input));
@@ -1499,8 +1417,6 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
     );
     assert!(!text.contains("linter"), "{text}");
 
-    // The rules-only hook, with no profile settings file yet: machine rules
-    // outside the workspace, everything inside.
     let u = std::cell::Cell::new(0);
     let at = |dir: &Path| {
         u.set(u.get() + 1);
@@ -1521,8 +1437,6 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
     );
     assert!(stdout(&out).contains("linter"), "{}", stdout(&out));
 
-    // `--user` installs the full hook in the profile, ~/.claude, so the
-    // rules-only hook stands aside inside the workspace and out.
     let out = cyber.run(&["hooks", "install", "--user"], None);
     assert!(out.status.success(), "{}", stderr(&out));
     let settings =
@@ -1538,8 +1452,6 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
         assert_eq!(line["why"], "hooked-elsewhere", "{line}");
     }
 
-    // A long session: with a small Rules budget the Android rule is cut at
-    // the start, and a prompt on Android later brings it.
     let out = cyber.run(
         &["config", "set", "rules_budget_bytes", "140", "--yes"],
         None,
@@ -1557,7 +1469,6 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
         stdout(&cyber.run(&["hook", "prompt"], Some(&input)))
     };
     prompt("fix the checkout page totals");
-    // Distinct texts: the same text twice within seconds is one prompt.
     for i in 0..5 {
         assert_eq!(
             prompt(&format!("the checkout page totals are still wrong {i}")),
@@ -1569,7 +1480,6 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
         topic.starts_with("For the new topic:\n- Build the Android app with the gradle wrapper"),
         "{topic}"
     );
-    // The hook log names each output, never the prompt.
     let logs = cyber.home.path().join("logs");
     let log: String = fs::read_dir(&logs)
         .unwrap()
@@ -1600,7 +1510,6 @@ fn kept_rules_reach_every_start_block_outside_the_workspace_and_on_a_new_topic()
     assert!(!logs.join("injections.jsonl").exists());
 }
 
-/// A pending lesson's record, kept into `notes/Agent rules.md`.
 fn pending_rule(cyber: &Cyber, id: &str, rule: &str, sessions: usize) {
     let record = serde_json::json!({
         "protocol": "CYBER_V1",
@@ -1663,7 +1572,6 @@ fn the_start_block_asks_once_and_an_agent_records_only_that_answer() {
         "{first}"
     );
     assert!(!first.contains("400 lines"));
-    // The next session the same day asks only about the rule left.
     let second = start("k2");
     assert!(
         second.contains("cyber drafted 1 rule from") && second.contains(d),
@@ -1685,8 +1593,6 @@ fn the_start_block_asks_once_and_an_agent_records_only_that_answer() {
     let out = cyber.run_env(&["lessons", "dismiss", b], None, &claude);
     assert!(out.status.success(), "{}", stderr(&out));
 
-    // A rule cyber did not ask about: refused for an agent, fine for the
-    // person.
     pending_rule(&cyber, "01JF0000000000000000000005", "Never force-push.", 2);
     let out = cyber.run_env(
         &["lessons", "keep", "01JF0000000000000000000005"],
@@ -1702,7 +1608,6 @@ fn the_start_block_asks_once_and_an_agent_records_only_that_answer() {
     let out = cyber.run(&["lessons", "keep", "01JF0000000000000000000005"], None);
     assert!(out.status.success(), "{}", stderr(&out));
 
-    // Undo takes a kept rule back out of its note.
     let out = cyber.run(&["lessons", "undo", a], None);
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(!note().contains("Run the linter before every commit."));
@@ -1896,9 +1801,6 @@ fn the_list_shows_each_lessons_route_and_scan_routes_prints_its_estimate_first()
     assert!(record.get("route").is_none());
 }
 
-// ---------------------------------------------------------------------------
-// The hook's checks, claims and scopes (docs/designs/coverage.md, PR 5)
-
 const FULL_HOOK: &str = r#"{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "cyber hook session-start"}]}]}}"#;
 const BLOCK: &str = "# Start here\n\nRead the protocol first.\n";
 const PNPM: &str = "Use pnpm in every repository, never npm.";
@@ -1912,8 +1814,6 @@ impl Cyber {
         last_line(self.home.path())
     }
 
-    /// Runs a hook with `input` (JSON) on stdin and the extra `env`; its
-    /// stdout, after checking it exited 0 and wrote nothing on stderr.
     fn hook(&self, args: &[&str], input: &Value, env: &[(&str, &str)]) -> String {
         let mut all = vec!["hook"];
         all.extend_from_slice(args);
@@ -1923,7 +1823,6 @@ impl Cyber {
         stdout(&out)
     }
 
-    /// A machine rule, given in every session.
     fn machine_rule(&self) {
         kept_rule(
             self,
@@ -1936,14 +1835,12 @@ impl Cyber {
         );
     }
 
-    /// Puts `line` first in `config.toml`, where a top-level key belongs.
     fn config_line(&self, line: &str) {
         let path = self.home.path().join("config.toml");
         let text = fs::read_to_string(&path).unwrap();
         fs::write(&path, format!("{line}\n{text}")).unwrap();
     }
 
-    /// The claim files of `session`.
     fn claims(&self, session: &str) -> Vec<String> {
         let dir = self.home.path().join("hook-state/claims");
         let Ok(entries) = fs::read_dir(dir) else {
@@ -1955,7 +1852,6 @@ impl Cyber {
             .collect()
     }
 
-    /// The session records in the workspace.
     fn records(&self) -> usize {
         fs::read_dir(self.workspace.join(".cyber/sessions"))
             .map(|d| d.count())
@@ -1963,7 +1859,6 @@ impl Cyber {
     }
 }
 
-/// A git repository at `at` whose `origin` is on GitHub.
 fn git_repo(at: &Path) {
     fs::create_dir_all(at.join(".git")).unwrap();
     fs::write(
@@ -1973,7 +1868,6 @@ fn git_repo(at: &Path) {
     .unwrap();
 }
 
-/// A worktree of `main` at `wt`, linked as git links one.
 fn git_worktree(wt: &Path, main: &Path, name: &str) {
     let git = main.join(".git/worktrees").join(name);
     fs::create_dir_all(&git).unwrap();
@@ -1997,7 +1891,6 @@ fn start(id: &str, cwd: &Path) -> Value {
     serde_json::json!({"session_id": id, "cwd": cwd, "hook_event_name": "SessionStart", "source": "startup"})
 }
 
-/// A Claude Code transcript path in `profile`.
 fn transcript(profile: &Path, id: &str) -> PathBuf {
     profile.join(format!("projects/-work/{id}.jsonl"))
 }
@@ -2055,8 +1948,6 @@ fn the_opencode_and_dsh_starts_are_read_only_and_answer_a_retry() {
             [agent, id.as_str(), "start", "delivered"]
         );
         assert_eq!(line["source"], Value::Null);
-        // The plugin asking again within seconds (a cancelled call sent
-        // again, a quick restart) still gets the block: no claim.
         let before = cyber.lines().len();
         let again = cyber.hook(&["session-start", "--agent", agent], &input, &[]);
         assert_eq!(again, out);
@@ -2070,7 +1961,6 @@ fn the_opencode_and_dsh_starts_are_read_only_and_answer_a_retry() {
             .map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>())
             .unwrap_or_default();
         assert!(claims.is_empty(), "{claims:?}");
-        // Outside the workspace: person rules.
         let input = serde_json::json!({"session_id": format!("ses_{agent}2"), "cwd": elsewhere});
         let out = cyber.hook(&["session-start", "--agent", agent], &input, &[]);
         assert!(
@@ -2083,7 +1973,6 @@ fn the_opencode_and_dsh_starts_are_read_only_and_answer_a_retry() {
             ["start", "delivered"]
         );
         assert_eq!(line["scope"]["kind"], "person");
-        // Only their start goes through the hook.
         let before = cyber.lines().len();
         assert_eq!(cyber.hook(&["prompt", "--agent", agent], &input, &[]), "");
         assert_eq!(
@@ -2142,7 +2031,6 @@ fn claude_code_outside_any_served_folder_gets_person_rules_and_no_record() {
         ["start", "delivered"]
     );
     assert_eq!(line["scope"]["kind"], "person");
-    // A repository outside the workspace is not served either.
     let repo = elsewhere.join("tool");
     git_repo(&repo);
     let out = cyber.hook(&["session-start"], &start("x2", &repo), &[]);
@@ -2151,7 +2039,6 @@ fn claude_code_outside_any_served_folder_gets_person_rules_and_no_record() {
         "{out}"
     );
     assert_eq!(cyber.last()["scope"]["kind"], "repository");
-    // A prompt and an end there cost a resolve and a line, and no claim.
     let prompt = serde_json::json!({"session_id": "x1", "cwd": elsewhere, "prompt": "hello"});
     assert_eq!(cyber.hook(&["prompt"], &prompt, &[]), "");
     let line = cyber.last();
@@ -2174,27 +2061,22 @@ fn each_start_of_a_session_gets_its_block_and_two_copies_of_one_start_give_one()
     assert!(cyber
         .hook(&["session-start"], &with("s1", "startup"), &[])
         .starts_with(BLOCK));
-    // A resume within seconds of the startup is a start of its own.
     assert!(cyber
         .hook(&["session-start"], &with("s1", "resume"), &[])
         .starts_with(BLOCK));
     assert!(cyber
         .hook(&["session-start"], &with("s1", "compact"), &[])
         .starts_with(BLOCK));
-    // The same compact answered twice within seconds: once.
     assert_eq!(
         cyber.hook(&["session-start"], &with("s1", "compact"), &[]),
         ""
     );
     assert_eq!(cyber.last()["why"], "claimed");
-    // A later compact, past the window, gets the block again: the claim
-    // holds the time it was taken.
     let claim = cyber.home.path().join("hook-state/claims/s1.start-compact");
     fs::write(&claim, "1000").unwrap();
     assert!(cyber
         .hook(&["session-start"], &with("s1", "compact"), &[])
         .starts_with(BLOCK));
-    // Two copies racing on one start, and on a later compact: one block each.
     for source in ["startup", "compact"] {
         let input = with("s2", source).to_string();
         let children: Vec<_> = (0..2)
@@ -2219,7 +2101,6 @@ fn rules_only_stands_down_for_the_full_hook_and_the_plugin_in_its_own_profile() 
     cyber.machine_rule();
     let home = cyber.user_home.path();
     let (_keep, elsewhere) = tmp();
-    // The default profile runs the full hook.
     fs::create_dir_all(home.join(".claude")).unwrap();
     fs::write(home.join(".claude/settings.json"), FULL_HOOK).unwrap();
     let out = cyber.hook(
@@ -2237,7 +2118,6 @@ fn rules_only_stands_down_for_the_full_hook_and_the_plugin_in_its_own_profile() 
         cyber.claims("ro1").is_empty(),
         "a stand-down takes no claim"
     );
-    // Another profile, without it: the rules.
     let client = home.join(".claude-client");
     fs::create_dir_all(&client).unwrap();
     fs::write(client.join("settings.json"), "{}").unwrap();
@@ -2246,7 +2126,6 @@ fn rules_only_stands_down_for_the_full_hook_and_the_plugin_in_its_own_profile() 
     let out = cyber.hook(&["session-start", "--rules-only"], &input, &[]);
     assert!(out.contains(PNPM), "{out}");
     assert_eq!(cyber.last()["profile"], "client");
-    // A profile that enables cyber's plugin: the plugin gives the block.
     let plugged = home.join(".claude-pl");
     fs::create_dir_all(&plugged).unwrap();
     fs::write(
@@ -2268,7 +2147,6 @@ fn rules_only_stands_down_for_the_full_hook_and_the_plugin_in_its_own_profile() 
         line_of(&line, &["agent", "event", "outcome", "profile"]),
         ["claude-code", "start", "delivered", "pl"]
     );
-    // A project settings file on the way up holds the full hook.
     let (_keep2, project) = tmp();
     fs::create_dir_all(project.join(".claude")).unwrap();
     fs::write(project.join(".claude/settings.local.json"), FULL_HOOK).unwrap();
@@ -2295,7 +2173,6 @@ fn the_stand_down_walk_stays_in_the_checkout_and_below_home() {
         r#"{"enabledPlugins": {"cyber@cyber": true}}"#,
     )
     .unwrap();
-    // A T3-style worktree outside the workspace, of a repository it serves.
     let main = cyber.workspace.join("app");
     git_repo(&main);
     let (_keep, outside) = tmp();
@@ -2306,8 +2183,6 @@ fn the_stand_down_walk_stays_in_the_checkout_and_below_home() {
     let out = cyber.hook(&["session-start", "--plugin"], &input, &[]);
     assert!(out.starts_with(BLOCK), "{out}");
     assert_eq!(cyber.last()["scope"]["kind"], "repository");
-    // A session in $HOME: ~/.claude/settings.json is a profile's file, not
-    // a project's.
     let mut input = start("t2", home);
     input["transcript_path"] = Value::from(transcript(&client, "t2").display().to_string());
     let out = cyber.hook(&["session-start", "--plugin"], &input, &[]);
@@ -2385,7 +2260,6 @@ fn a_served_folder_whose_git_is_a_fifo_still_gets_its_first_prompt() {
         ["prompt", "delivered"]
     );
     assert_eq!(line["scope"]["kind"], "workspace");
-    // The same prompt from a second copy of the hook: once.
     assert_eq!(cyber.hook(&["prompt"], &prompt, &[]), "");
     assert_eq!(cyber.last()["why"], "claimed");
 }
@@ -2443,7 +2317,6 @@ fn an_excluded_transcript_folder_stops_the_hook_before_it_claims() {
         line_of(&cyber.last(), &["agent", "why"]),
         ["dsh", "excluded"]
     );
-    // An entry for one project inside a profile's projects excludes nothing.
     let mut input = start("e4", &ws);
     input["transcript_path"] = Value::from(
         transcript(&home.join(".claude"), "e4")
@@ -2469,7 +2342,6 @@ fn a_hook_never_writes_to_stderr_even_with_debug_logging() {
     let out = codex(&["session-start"], &start("dbg1", &ws));
     assert!(out.status.success());
     assert_eq!(stderr(&out), "");
-    // A rollout whose response_item has no timestamp makes the adapter warn.
     let rollout = ws.join("rollout-2026-11-01T09-00-00-dbg1.jsonl");
     fs::write(
         &rollout,
@@ -2505,7 +2377,6 @@ fn a_model_run_a_newer_home_and_no_home_leave_the_session_alone() {
     assert_eq!(cyber.hook(&["session-start"], &start("m2", &ws), &[]), "");
     assert_eq!(cyber.last()["outcome"], "engine-too-old");
     assert_eq!(cyber.records(), 0);
-    // No config at all: nothing printed, and no home made.
     let (_keep, nowhere) = tmp();
     let home = nowhere.join("cyber-home");
     let out = Command::new(env!("CARGO_BIN_EXE_cyber"))
@@ -2535,7 +2406,6 @@ fn a_broken_config_or_home_logs_its_reason_and_prints_nothing() {
         ["error", "config"]
     );
     fs::write(&config, good).unwrap();
-    // hook-state can't be written, logs/ can.
     let state = cyber.home.path().join("hook-state");
     fs::create_dir_all(&state).unwrap();
     fs::set_permissions(&state, fs::Permissions::from_mode(0o500)).unwrap();
@@ -2546,7 +2416,6 @@ fn a_broken_config_or_home_logs_its_reason_and_prints_nothing() {
         line_of(&cyber.last(), &["outcome", "why"]),
         ["error", "home"]
     );
-    // A home that can't be read at all: nothing anywhere.
     fs::set_permissions(cyber.home.path(), fs::Permissions::from_mode(0o000)).unwrap();
     let out = cyber.run(
         &["hook", "session-start"],
@@ -2566,14 +2435,12 @@ fn a_missing_workspace_folder_is_no_workspace_and_a_symlinked_one_still_serves()
     let text = fs::read_to_string(&config).unwrap();
     let ws = cyber.workspace.display().to_string();
     let (_keep, other) = tmp();
-    // A symlink to the workspace, as the configured path.
     let link = other.join("ws-link");
     std::os::unix::fs::symlink(&cyber.workspace, &link).unwrap();
     fs::write(&config, text.replace(&ws, &link.display().to_string())).unwrap();
     let out = cyber.hook(&["session-start"], &start("l1", &cyber.workspace), &[]);
     assert!(out.starts_with(BLOCK), "{out}");
     assert_eq!(cyber.last()["scope"]["kind"], "workspace");
-    // A configured folder that is gone: person rules, not an error.
     let gone = other.join("gone");
     fs::write(&config, text.replace(&ws, &gone.display().to_string())).unwrap();
     let out = cyber.hook(&["session-start"], &start("l2", &other), &[]);
@@ -2584,8 +2451,6 @@ fn a_missing_workspace_folder_is_no_workspace_and_a_symlinked_one_still_serves()
     );
 }
 
-/// `cyber chip <args>` with `CYBER_HOME` at `home`, which needs no setup:
-/// its stdout, after checking it exits 0.
 fn chip(home: &Path, args: &[&str]) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_cyber"))
         .arg("chip")

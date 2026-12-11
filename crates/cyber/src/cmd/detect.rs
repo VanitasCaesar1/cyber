@@ -1,8 +1,3 @@
-//! `cyber detect [--json]`: what agent history this machine holds, before
-//! anything is indexed. Read-only: it lists directories and reads file
-//! metadata, and needs no `config.toml` (without one it looks where `cyber
-//! init` would).
-
 use std::process::ExitCode;
 
 use anyhow::Result;
@@ -11,7 +6,7 @@ use cyber_core::detect;
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// Print one JSON object
+    #[arg(help = "Print one JSON object")]
     #[arg(long)]
     json: bool,
 }
@@ -33,9 +28,6 @@ pub fn run(args: Args) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// What [`detect::detect`] found, as `cyber detect` and `cyber start`
-/// print it: each pattern with its folders, the agents cyber cannot read
-/// yet, and the total.
 pub fn print_found(found: &detect::Detected) {
     for root in &found.roots {
         println!("{}", root.pattern);
@@ -46,7 +38,6 @@ pub fn print_found(found: &detect::Detected) {
             let latest = dir
                 .newest
                 .map_or_else(|| "-".to_owned(), |t| t.date().to_string());
-            // OpenCode's database counts sessions, not files.
             let unit = if dir.tool == "opencode" {
                 "sessions"
             } else {
@@ -78,7 +69,6 @@ pub fn print_found(found: &detect::Detected) {
     );
 }
 
-/// What a root pattern holds when its folder exists.
 fn expected(pattern: &str) -> &'static str {
     if pattern.contains(".claude") {
         "Claude Code keeps its sessions in ~/.claude/projects, or ~/.claude-<profile>/projects"
@@ -101,7 +91,6 @@ fn expected(pattern: &str) -> &'static str {
     }
 }
 
-/// `1.2 GB`, `340 MB`, `12 KB`, `9 B`, in powers of 1,000.
 pub fn human_bytes(bytes: u64) -> String {
     const UNITS: [(&str, u64); 3] = [("GB", 1_000_000_000), ("MB", 1_000_000), ("KB", 1_000)];
     for (unit, size) in UNITS {

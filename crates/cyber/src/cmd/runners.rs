@@ -1,8 +1,3 @@
-//! `cyber runners [--json]`, `runners add|remove|migrate`: the CLIs
-//! cyber's own model calls use (`cyber_core::runners`). As with every
-//! `cyber config` change, a change is printed and written only with
-//! `--yes`.
-
 use std::process::ExitCode;
 
 use anyhow::Result;
@@ -13,51 +8,55 @@ use cyber_core::runners::{self, edit, Role};
 pub struct Args {
     #[command(subcommand)]
     command: Option<Command>,
-    /// Print one JSON object
+    #[arg(help = "Print one JSON object")]
     #[arg(long)]
     json: bool,
 }
 
 #[derive(clap::Subcommand)]
 pub enum Command {
-    /// Add a runner: a claude account, model and effort, or any CLI by its argv
+    #[command(about = "Add a runner: a claude account, model and effort, or any CLI by its argv")]
     Add {
         name: String,
-        /// claude or command
+        #[arg(help = "claude or command")]
         #[arg(long)]
         preset: String,
-        /// claude: the model id, passed as --model
+        #[arg(help = "claude: the model id, passed as --model")]
         #[arg(long)]
         model: Option<String>,
-        /// claude: low, medium, high, xhigh or max, passed as --effort
+        #[arg(help = "claude: low, medium, high, xhigh or max, passed as --effort")]
         #[arg(long)]
         effort: Option<String>,
-        /// claude: the account folder, passed as CLAUDE_CONFIG_DIR
+        #[arg(help = "claude: the account folder, passed as CLAUDE_CONFIG_DIR")]
         #[arg(long)]
         account: Option<String>,
-        /// Where this runner's prompts may go; fallback stays inside it
+        #[arg(help = "Where this runner's prompts may go; fallback stays inside it")]
         #[arg(long)]
         domain: Option<String>,
-        /// command: the argv as a JSON array, with {system_prompt}, {system_prompt_file}, {reply_file}, {run_dir}
+        #[arg(
+            help = "command: the argv as a JSON array, with {system_prompt}, {system_prompt_file}, {reply_file}, {run_dir}"
+        )]
         #[arg(long)]
         argv: Option<String>,
-        /// command: json-result, stdout or file
+        #[arg(help = "command: json-result, stdout or file")]
         #[arg(long)]
         reply: Option<String>,
-        /// command: allow it to serve propose, review and lessons although it may have tools
+        #[arg(
+            help = "command: allow it to serve propose, review and lessons although it may have tools"
+        )]
         #[arg(long)]
         allow_tools: bool,
-        /// Write the change; without it, only print it
+        #[arg(help = "Write the change; without it, only print it")]
         #[arg(long)]
         yes: bool,
     },
-    /// Remove a runner no role uses
+    #[command(about = "Remove a runner no role uses")]
     Remove {
         name: String,
         #[arg(long)]
         yes: bool,
     },
-    /// Move model_command and reviewer_command_override into [runners]
+    #[command(about = "Move model_command and reviewer_command_override into [runners]")]
     Migrate {
         #[arg(long)]
         yes: bool,
@@ -109,7 +108,6 @@ pub fn run(args: Args) -> Result<ExitCode> {
     write(&home, &change, yes)
 }
 
-/// Prints `change` and writes it with `yes`.
 pub fn write(home: &std::path::Path, change: &edit::Change, yes: bool) -> Result<ExitCode> {
     let planned = edit::plan_change(home, change)?;
     print!("{}", planned.diff());

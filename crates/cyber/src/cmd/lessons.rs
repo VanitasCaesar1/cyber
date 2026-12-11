@@ -1,8 +1,3 @@
-//! `cyber lessons`: corrections and repeated failures proposed as rules.
-//! `cyber lessons [--json] [--all]` lists them;
-//! `scan` runs the pass; `keep` and `dismiss` decide one; `propose` makes
-//! one from an Ask answer.
-
 use std::io::{self, Write};
 use std::process::ExitCode;
 
@@ -21,122 +16,137 @@ use super::{load, load_for_write};
 pub struct Args {
     #[command(subcommand)]
     command: Option<Command>,
-    /// Print one JSON object
+    #[arg(help = "Print one JSON object")]
     #[arg(long)]
     json: bool,
-    /// Every lesson, not only those waiting in the Inbox
+    #[arg(help = "Every lesson, not only those waiting in the Inbox")]
     #[arg(long)]
     all: bool,
 }
 
 #[derive(clap::Subcommand)]
 pub enum Command {
-    /// Run the lessons pass: find candidates, draft rules, review them
+    #[command(about = "Run the lessons pass: find candidates, draft rules, review them")]
     Scan {
-        /// Days to look back (1 to 30)
+        #[arg(help = "Days to look back (1 to 30)")]
         #[arg(long, default_value_t = 7)]
         days: u32,
-        /// Draft and review, but write no record
+        #[arg(help = "Draft and review, but write no record")]
         #[arg(long)]
         dry_run: bool,
-        /// Only list what the pass would draft: no model call, no write
+        #[arg(help = "Only list what the pass would draft: no model call, no write")]
         #[arg(long)]
         candidates: bool,
-        /// Draft a route (guard, check or prose) for each kept lesson that has none: prints the estimate, runs with --yes
+        #[arg(
+            help = "Draft a route (guard, check or prose) for each kept lesson that has none: prints the estimate, runs with --yes"
+        )]
         #[arg(long, conflicts_with_all = ["candidates", "dry_run"])]
         routes: bool,
-        /// With --routes: the most model calls this run makes; run it again to go on
+        #[arg(help = "With --routes: the most model calls this run makes; run it again to go on")]
         #[arg(long, default_value_t = 200, requires = "routes")]
         max_calls: usize,
-        /// With --routes: run it (without, only the estimate is printed)
+        #[arg(help = "With --routes: run it (without, only the estimate is printed)")]
         #[arg(long, requires = "routes")]
         yes: bool,
-        /// Print one JSON object
+        #[arg(help = "Print one JSON object")]
         #[arg(long)]
         json: bool,
     },
-    /// Place every correction in your history into groups once: prints the estimate, runs with --yes
+    #[command(
+        about = "Place every correction in your history into groups once: prints the estimate, runs with --yes"
+    )]
     Backfill {
-        /// The most match calls this run makes; run it again to go on
+        #[arg(help = "The most match calls this run makes; run it again to go on")]
         #[arg(long, default_value_t = 200)]
         max_calls: usize,
-        /// Run it (without, only the estimate is printed)
+        #[arg(help = "Run it (without, only the estimate is printed)")]
         #[arg(long)]
         yes: bool,
-        /// Print one JSON object
+        #[arg(help = "Print one JSON object")]
         #[arg(long)]
         json: bool,
     },
-    /// Keep a pending rule: a workspace rule goes into its note (a receipt; cyber revert undoes it), a machine rule stays in cyber's home
+    #[command(
+        about = "Keep a pending rule: a workspace rule goes into its note (a receipt; cyber revert undoes it), a machine rule stays in cyber's home"
+    )]
     Keep {
         id: String,
-        /// The rule's text, edited
+        #[arg(help = "The rule's text, edited")]
         #[arg(long)]
         text: Option<String>,
-        /// The rule's title, edited
+        #[arg(help = "The rule's title, edited")]
         #[arg(long)]
         title: Option<String>,
-        /// Write a machine rule into its target note too, as a workspace rule
+        #[arg(help = "Write a machine rule into its target note too, as a workspace rule")]
         #[arg(long)]
         note: bool,
     },
-    /// Take back a kept rule: a rule in a note is reverted out of it, a machine rule stops being given; a guard rule added from it leaves machine.toml (once accepted, removing it waits for cyber accept)
+    #[command(
+        about = "Take back a kept rule: a rule in a note is reverted out of it, a machine rule stops being given; a guard rule added from it leaves machine.toml (once accepted, removing it waits for cyber accept)"
+    )]
     Undo { id: String },
-    /// The agent memories cyber can read rules from, and whether each is on
+    #[command(about = "The agent memories cyber can read rules from, and whether each is on")]
     Sources {
-        /// Turn a source on: cyber reads its rule lines at each scan and sends them to your lessons runner
+        #[arg(
+            help = "Turn a source on: cyber reads its rule lines at each scan and sends them to your lessons runner"
+        )]
         #[arg(long, value_name = "ID")]
         on: Option<String>,
-        /// Turn a source off
+        #[arg(help = "Turn a source off")]
         #[arg(long, value_name = "ID", conflicts_with = "on")]
         off: Option<String>,
-        /// Print one JSON object
+        #[arg(help = "Print one JSON object")]
         #[arg(long)]
         json: bool,
     },
-    /// Dismiss a pending lesson; it returns only if it recurs in 3 more sessions
+    #[command(about = "Dismiss a pending lesson; it returns only if it recurs in 3 more sessions")]
     Dismiss {
         id: String,
-        /// For a shared lesson: wrong, duplicate (with --of) or not-for-us
+        #[arg(help = "For a shared lesson: wrong, duplicate (with --of) or not-for-us")]
         #[arg(long)]
         reason: Option<String>,
-        /// With --reason duplicate: the shared lesson this one repeats (L-…)
+        #[arg(help = "With --reason duplicate: the shared lesson this one repeats (L-…)")]
         #[arg(long)]
         of: Option<String>,
     },
-    /// Share your lessons with the team's Inbox: shows each file first and asks (you, at a terminal)
+    #[command(
+        about = "Share your lessons with the team's Inbox: shows each file first and asks (you, at a terminal)"
+    )]
     Share,
-    /// Retire the pending lessons read from agents' memory files: lists them, retires them with --yes (you, at a terminal)
+    #[command(
+        about = "Retire the pending lessons read from agents' memory files: lists them, retires them with --yes (you, at a terminal)"
+    )]
     RetireSources {
         #[arg(long)]
         yes: bool,
     },
-    /// Add the lesson marker to bullets kept before 0.6.0; prints each, writes with --yes (cyber revert undoes it)
+    #[command(
+        about = "Add the lesson marker to bullets kept before 0.6.0; prints each, writes with --yes (cyber revert undoes it)"
+    )]
     Markers {
         #[arg(long)]
         yes: bool,
     },
-    /// Propose a rule (or with --note, a new note) from an Ask answer
+    #[command(about = "Propose a rule (or with --note, a new note) from an Ask answer")]
     Propose {
         #[arg(long, required_unless_present = "miss")]
         question: Option<String>,
         #[arg(long, required_unless_present = "miss")]
         answer: Option<String>,
-        /// A search of the notes that found nothing, as `<session>:<turn>`
-        /// (from `cyber xray`): a rule saying where it is found
+        #[arg(
+            help = "A search of the notes that found nothing, as `<session>:<turn>` (from `cyber xray`): a rule saying where it is found"
+        )]
         #[arg(long, conflicts_with_all = ["question", "answer", "note"])]
         miss: Option<String>,
-        /// A new note instead of a rule
+        #[arg(help = "A new note instead of a rule")]
         #[arg(long)]
         note: bool,
-        /// Print one JSON object
+        #[arg(help = "Print one JSON object")]
         #[arg(long)]
         json: bool,
     },
 }
 
-/// An agent may keep or dismiss only a rule cyber asked the person about
-/// in the last 24 hours: it records their answer, never its own choice.
 fn agent_may_decide(cfg: &cyber_core::config::Config, id: &str) -> Result<()> {
     if lessons::keeper() != lessons::Keeper::Agent {
         return Ok(());
@@ -524,7 +534,6 @@ fn retire_sources(yes: bool) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// `cyber lessons share`: the person's consent, at a terminal.
 fn share() -> Result<ExitCode> {
     use cyber_core::lessons::team;
     let (mut cfg, ws) = load_for_write()?;
@@ -614,8 +623,6 @@ fn markers(yes: bool) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The shared Inbox, as `cyber lessons` lists it: one entry per group,
-/// who saw it, and the decisions as written, beside each file's committer.
 fn list_shared(out: &mut impl Write, ws: &cyber_core::config::Workspace) -> Result<()> {
     use cyber_core::lessons::team;
     for e in team::entries(ws) {
@@ -975,8 +982,6 @@ fn scan(days: u32, dry_run: bool, as_json: bool) -> Result<ExitCode> {
     for n in &scanned.notes {
         println!("  ! {n}");
     }
-    // Every drafting call failed: a failure, not
-    // an empty Inbox.
     let failed = scanned
         .notes
         .iter()

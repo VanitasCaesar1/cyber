@@ -1,10 +1,3 @@
-//! `cyber init [--workspace <path>] [--notes-dir <rel>] [--entry-note <rel>]
-//! [--add-root <path>]... [--force]`.
-//!
-//! With no flags, outside a workspace, it writes a history-only
-//! `config.toml`: cyber reads the agents' transcripts and has no notes
-//! folder yet.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -15,25 +8,26 @@ use time::{Duration, OffsetDateTime};
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// The workspace; the current directory when it holds .cyber/ or the notes flags are given
+    #[arg(
+        help = "The workspace; the current directory when it holds .cyber/ or the notes flags are given"
+    )]
     #[arg(long)]
     workspace: Option<PathBuf>,
-    /// The notes directory, relative to the workspace (needed to create .cyber/)
+    #[arg(help = "The notes directory, relative to the workspace (needed to create .cyber/)")]
     #[arg(long)]
     notes_dir: Option<String>,
-    /// The entry note, relative to the workspace (needed to create .cyber/)
+    #[arg(help = "The entry note, relative to the workspace (needed to create .cyber/)")]
     #[arg(long)]
     entry_note: Option<String>,
-    /// Another folder of transcripts to read, absolute or under ~/ (repeatable)
+    #[arg(help = "Another folder of transcripts to read, absolute or under ~/ (repeatable)")]
     #[arg(long = "add-root", value_name = "PATH")]
     add_roots: Vec<String>,
-    /// Overwrite config.toml and the files init writes under .cyber/
+    #[arg(help = "Overwrite config.toml and the files init writes under .cyber/")]
     #[arg(long)]
     force: bool,
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
-    // Whether this adds a notes folder to a history-only setup.
     let was_history_only = config::Config::load().is_ok_and(|c| c.workspace.is_none());
     let names = args.notes_dir.clone().zip(args.entry_note.clone());
     let report = config::init(InitOptions {
@@ -72,9 +66,6 @@ pub fn run(args: Args) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Creates the notes folder when it is missing and writes a starter entry
-/// note when the entry note is missing, saying so.
-/// Never overwrites a file.
 fn starter(root: &Path, notes_dir: &str, entry_note: &str) -> Result<()> {
     let dir = root.join(notes_dir);
     if !dir.is_dir() {
@@ -97,7 +88,6 @@ fn starter(root: &Path, notes_dir: &str, entry_note: &str) -> Result<()> {
     Ok(())
 }
 
-/// The starter entry note, with the frontmatter the linter wants.
 fn starter_note(now: OffsetDateTime) -> String {
     let today = now.date();
     let review = (now + Duration::days(90)).date();
@@ -111,8 +101,6 @@ fn starter_note(now: OffsetDateTime) -> String {
     )
 }
 
-/// When a history-only setup gains a notes folder, the sessions already
-/// indexed have no record: name the command that derives them.
 fn records_hint(_root: &Path) {
     let Ok(config) = config::Config::load() else {
         return;

@@ -1,6 +1,3 @@
-//! `cyber log [--stdout]`: writes the session log to `log_path` and prints
-//! the path, or prints the log.
-
 use std::process::ExitCode;
 
 use anyhow::Result;
@@ -10,7 +7,7 @@ use cyber_core::sessions;
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// Print the log instead of writing it
+    #[arg(help = "Print the log instead of writing it")]
     #[arg(long)]
     stdout: bool,
 }

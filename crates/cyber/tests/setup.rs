@@ -1,9 +1,3 @@
-//! `cyber setup`, the first run the plugins drive, in a scratch home with
-//! synthetic history. After `--yes`, a stub agent starts a session the way
-//! Claude Code and Codex do: it reads the hooks file setup wrote and runs
-//! the session-start command with the hook's JSON on stdin. The session
-//! must get the start block, with nothing else run by hand.
-
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -20,8 +14,6 @@ struct Machine {
     project: PathBuf,
 }
 
-/// A home with one synthetic Claude Code project and a Git project with no
-/// notes yet.
 fn machine() -> Machine {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().canonicalize().unwrap();
@@ -54,7 +46,6 @@ fn env(cmd: &mut Command, home: &Path) {
         .env("TZ", "UTC");
 }
 
-/// `cyber <args>` from `dir`.
 fn cyber(m: &Machine, dir: &Path, args: &[&str]) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_cyber"));
     env(&mut cmd, &m.home);
@@ -73,8 +64,6 @@ fn text(out: &Output) -> String {
     )
 }
 
-/// The stub agent: runs `command` as the agent runs a hook (`sh -c`), in
-/// `dir`, with `input` on stdin, and returns what it printed.
 fn run_hook(m: &Machine, dir: &Path, command: &str, input: &Value) -> String {
     let mut cmd = Command::new("/bin/sh");
     env(&mut cmd, &m.home);
@@ -99,7 +88,6 @@ fn run_hook(m: &Machine, dir: &Path, command: &str, input: &Value) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// The session-start commands in a hooks file (`hooks.SessionStart[].hooks[].command`).
 fn session_start(file: &Path) -> Vec<String> {
     let v: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
     v["hooks"]["SessionStart"]
@@ -148,7 +136,6 @@ fn codex_a_new_session_starts_with_the_block() {
     assert!(said.contains("cyber schedule install"), "{said}");
     assert!(m.project.join("notes/START HERE.md").is_file());
     assert!(m.home.join(".cyber/index.sqlite").is_file(), "ingest ran");
-    // Nothing was scheduled.
     assert!(!m.home.join("Library/LaunchAgents").exists());
 
     let commands = session_start(&m.home.join(".codex/hooks.json"));
@@ -163,7 +150,6 @@ fn codex_a_new_session_starts_with_the_block() {
     let printed = run_hook(&m, &m.project.join("src"), &commands[0], &input);
     assert!(printed.contains(ENTRY), "{printed}");
 
-    // A second run changes nothing and says cyber is set up.
     let again = cyber(&m, &m.project, &["setup", "--agent", "codex", "--yes"]);
     assert_eq!(again.status.code(), Some(0), "{}", text(&again));
     assert!(!text(&again).contains("cyber init"), "{}", text(&again));
@@ -180,7 +166,6 @@ fn claude_code_a_new_session_starts_with_the_block() {
         said.contains("Ready. Start a new Claude Code session"),
         "{said}"
     );
-    // The hook is user-level: the profile's settings, not the project's.
     assert!(!m.project.join(".claude/settings.local.json").exists());
     let settings = m.home.join(".claude/settings.json");
     let commands = session_start(&settings);
@@ -194,7 +179,6 @@ fn claude_code_a_new_session_starts_with_the_block() {
     let printed = run_hook(&m, &m.project, &commands[0], &input);
     assert!(printed.contains(ENTRY), "{printed}");
 
-    // The plugin's own hook stays silent: the workspace's hook gives it.
     let plugin = session_start(&Path::new(ROOT).join("plugin/hooks/hooks.json"));
     let quiet = run_hook(&m, &m.project, &plugin[0], &input);
     assert!(quiet.trim().is_empty(), "{quiet}");
@@ -215,9 +199,6 @@ fn another_workspace_is_named_not_replaced() {
     assert!(!m.home.join(".codex/hooks.json").exists());
 }
 
-// ---------------------------------------------------------------- every profile
-
-/// `cyber <args>` from `dir`, with `CYBER_HOME` at `cyber_home`.
 fn cyber_in(m: &Machine, dir: &Path, args: &[&str], cyber_home: &Path) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_cyber"));
     env(&mut cmd, &m.home);
@@ -229,8 +210,6 @@ fn cyber_in(m: &Machine, dir: &Path, args: &[&str], cyber_home: &Path) -> Output
         .unwrap()
 }
 
-/// The path hooks name in this environment: no `cyber` on `PATH` or in
-/// the usual folders, so the real binary.
 fn bin() -> String {
     fs::canonicalize(env!("CARGO_BIN_EXE_cyber"))
         .unwrap()
@@ -238,8 +217,6 @@ fn bin() -> String {
         .to_string()
 }
 
-/// A plain SessionStart group running `command`, or with a `matcher` (an
-/// edit) when `edited`.
 fn group(command: &str, edited: bool) -> Value {
     let hook = serde_json::json!({"type": "command", "command": command});
     if edited {
@@ -255,7 +232,6 @@ fn write_groups(file: &Path, groups: &[Value]) {
     fs::write(file, serde_json::to_string_pretty(&v).unwrap()).unwrap();
 }
 
-/// The `(command, why)` of each copy `hooks status --all --json` lists.
 fn copies(m: &Machine, cyber_home: &Path) -> Vec<(String, Value)> {
     let out = cyber_in(
         m,
@@ -273,7 +249,6 @@ fn copies(m: &Machine, cyber_home: &Path) -> Vec<(String, Value)> {
         .collect()
 }
 
-/// A history-only `config.toml`, written before setup, with no workspace.
 fn history_only(m: &Machine, extra: &str) {
     let home = m.home.join(".cyber");
     fs::create_dir_all(&home).unwrap();
@@ -335,7 +310,6 @@ fn setup_hooks_every_profile_and_removes_only_the_exact_workspace_copy() {
     }
     assert!(!m.home.join(".claude-backup/settings.json").exists());
 
-    // The two exact copies went; the rest stayed, each with its reason.
     let left = session_start(&local);
     assert_eq!(
         left,
@@ -349,8 +323,6 @@ fn setup_hooks_every_profile_and_removes_only_the_exact_workspace_copy() {
             .map(|(_, w)| w.as_str().unwrap_or("none").to_owned())
             .collect::<Vec<_>>()
     };
-    // `start` is both the edited copy here and the exact one in
-    // settings.json.
     let mut start_whys = why(&start);
     start_whys.sort();
     assert_eq!(start_whys, ["edited", "elsewhere"], "{listed:?}");
@@ -375,7 +347,6 @@ fn setup_keeps_the_workspace_copy_while_a_profile_is_excluded() {
     let listed = copies(&m, &m.home.join(".cyber"));
     assert_eq!(listed, [(start.clone(), Value::from("profile-off"))]);
 
-    // Lift the exclusion: the next setup removes it.
     let config = m.home.join(".cyber/config.toml");
     let lifted: String = fs::read_to_string(&config)
         .unwrap()

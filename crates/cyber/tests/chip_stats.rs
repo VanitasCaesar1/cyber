@@ -1,7 +1,3 @@
-//! `cyber stats chips` and the chip line of `cyber xray`
-//! (`docs/designs/chips.md`, PR 6), over a synthetic hook log and index in
-//! a temporary home. The real `~/.cyber` is never read or written.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -14,11 +10,9 @@ use cyber_core::redact::redact;
 use serde_json::{json, Value};
 use time::{Duration, OffsetDateTime};
 
-/// A cyber home with a history-only configuration, and a `HOME` of its own.
 struct Fixture {
     home: tempfile::TempDir,
     user_home: tempfile::TempDir,
-    /// The moment every fixture time is counted back from.
     now: OffsetDateTime,
 }
 
@@ -76,8 +70,6 @@ impl Fixture {
         hook_log::append(self.home.path(), &run, true);
     }
 
-    /// A transcript of `session` from `hours_ago`: `(tool, input, result)`
-    /// calls, a minute apart.
     fn transcript(&self, session: &str, hours_ago: i64, calls: &[(&str, Value, &str)]) {
         let mut turns = vec![Turn {
             ordinal: 0,
@@ -126,10 +118,8 @@ fn bash(command: &str) -> Value {
     json!({ "command": command })
 }
 
-/// Every case the design lists, in one home.
 fn seeded() -> Fixture {
     let f = Fixture::new();
-    // An absolute-path `cyber` call after `cd … &&`.
     f.transcript(
         "shell",
         30,
@@ -139,15 +129,12 @@ fn seeded() -> Fixture {
             CRAFT,
         )],
     );
-    // An `mcp__cyber__cyber_chip` turn.
     f.transcript("mcp", 29, &[("mcp__cyber__cyber_chip", mcp("ops"), OPS)]);
-    // A Codex session: its id starts `codex-`, which the hook log shares.
     f.transcript(
         "codex-0190-aaaa",
         28,
         &[("mcp__cyber__cyber_chip", mcp("craft"), CRAFT)],
     );
-    // A `show` that printed a miss, and an MCP call that missed.
     f.transcript(
         "miss",
         27,
@@ -156,11 +143,8 @@ fn seeded() -> Fixture {
             ("mcp__cyber__cyber_chip", mcp("crafts"), MISS),
         ],
     );
-    // Stacked: the agent asked for ops, a prompt then named craft.
     f.transcript("stacked", 26, &[("cyber_chip", mcp("ops"), OPS)]);
     f.log("stacked", 25, Event::Prompt, Some(("craft", "named")), None);
-    // Asked twice (a compaction logged before both: not a re-ask here;
-    // that case has its own test).
     f.transcript(
         "reask",
         24,
@@ -170,7 +154,6 @@ fn seeded() -> Fixture {
         ],
     );
     f.log("reask", 24, Event::Start, None, Some("compact"));
-    // Two refusals in one session, which was named a chip first.
     f.log("refused", 23, Event::Prompt, Some(("craft", "named")), None);
     f.log(
         "refused",
@@ -187,7 +170,6 @@ fn seeded() -> Fixture {
         None,
     );
     f.log("big", 20, Event::Prompt, Some(("huge", "over-cap")), None);
-    // A session older than the default window of 7 days.
     f.log("old", 24 * 10, Event::Prompt, Some(("ops", "named")), None);
     f
 }
@@ -198,7 +180,6 @@ fn stats_chips_counts_each_case_in_json_and_text() {
     let json: Value = serde_json::from_str(&f.ok(&["stats", "chips", "--json"])).unwrap();
     assert_eq!(json["sessions"], json!({ "craft": 4, "ops": 2 }));
     assert_eq!(json["sessions_total"], 6);
-    // shell, mcp, codex, stacked, reask x2.
     assert_eq!(json["asked"], 6);
     assert_eq!(json["stacked"], 1);
     assert_eq!(json["refused"], 2);
@@ -218,7 +199,6 @@ fn stats_chips_counts_each_case_in_json_and_text() {
     let lines: Vec<&str> = text.lines().collect();
     assert!(lines[0].starts_with("chips over the last 7 days"), "{text}");
     assert_eq!(lines[1], "sessions with a chip  6");
-    // Sorted by sessions.
     assert!(
         lines[2].starts_with("  craft") && lines[2].ends_with(" 4"),
         "{text}"
@@ -235,7 +215,6 @@ fn stats_chips_counts_each_case_in_json_and_text() {
 #[test]
 fn a_re_ask_after_compaction_is_counted_and_an_early_compaction_is_not() {
     let f = Fixture::new();
-    // Asked at -3h (turn 1), compacted at -3h + 2 min, asked again at +3 min.
     f.transcript(
         "reask",
         3,
@@ -252,7 +231,6 @@ fn a_re_ask_after_compaction_is_counted_and_an_early_compaction_is_not() {
     );
     run.source = Some("compact".into());
     hook_log::append(f.home.path(), &run, true);
-    // Compacted before it ever had a chip: not a re-ask.
     f.transcript("early", 2, &[("cyber_chip", mcp("ops"), OPS)]);
     f.log("early", 3, Event::Start, None, Some("resume"));
 
@@ -273,7 +251,6 @@ fn stats_chips_rejects_days_outside_1_to_91_and_writes_nothing() {
     assert_eq!(listing(f.home.path()), before);
 }
 
-/// Each file under `dir` with its size, without SQLite's scratch files.
 fn listing(dir: &Path) -> Vec<(PathBuf, u64)> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_owned()];
@@ -331,7 +308,6 @@ fn xray_prints_a_sessions_chip_and_how_it_came() {
             text.lines().any(|l| l == line),
             "{id}: wanted `{line}` in\n{text}"
         );
-        // After the session's summary line, before the sections.
         let at = text.lines().position(|l| l == line).unwrap();
         assert_eq!(at, 1, "{text}");
 

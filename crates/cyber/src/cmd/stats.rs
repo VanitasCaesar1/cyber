@@ -1,20 +1,3 @@
-//! `cyber stats repeats [--weeks N] [--json]`: corrections and repeats per
-//! 100 person-typed sessions, by week, and why each repeat of the last 30
-//! days happened (`docs/designs/remember.md`, "The metric"). Read-only;
-//! `--json` carries counts only, never a quote.
-//!
-//! `cyber stats repeats --sample N --out PATH [--seed S]` draws the repeats
-//! audit's sample instead (`docs/eval/repeats-2026-12-10.md`) and prints no
-//! report. The sample file holds the person's redacted quotes, so it, and
-//! the key beside it, go only to `--out`: a new file, never inside a git
-//! work tree or the workspace, in a folder that already exists. The
-//! checks run before anything is read.
-//!
-//! `cyber stats chips [--days N] [--json]`: the chips sessions had and how
-//! they came (`docs/designs/chips.md`). The counting is
-//! `cyber_core::chips::stats`; this file turns `--days` into a window and
-//! prints.
-
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -27,21 +10,27 @@ use time::{Duration, OffsetDateTime};
 
 #[derive(clap::Subcommand)]
 pub enum Command {
-    /// Repeats of a rule you already gave, per 100 sessions you typed in, by week
+    #[command(
+        about = "Repeats of a rule you already gave, per 100 sessions you typed in, by week"
+    )]
     Repeats {
-        /// Weeks to show, ending with this one
+        #[arg(help = "Weeks to show, ending with this one")]
         #[arg(long, default_value_t = 12, value_parser = clap::value_parser!(u32).range(1..=104))]
         weeks: u32,
-        /// Print one JSON object
+        #[arg(help = "Print one JSON object")]
         #[arg(long)]
         json: bool,
-        /// Draw this many repeats (1 to 1000) for you to label by hand, instead of the report
+        #[arg(
+            help = "Draw this many repeats (1 to 1000) for you to label by hand, instead of the report"
+        )]
         #[arg(long, value_name = "N", requires = "out", value_parser = clap::value_parser!(u32).range(1..=1000))]
         sample: Option<u32>,
-        /// Seed of the draw; the same seed and groups give the same sample [default: 20261210]
+        #[arg(
+            help = "Seed of the draw; the same seed and groups give the same sample [default: 20261210]"
+        )]
         #[arg(long, requires = "sample")]
         seed: Option<u64>,
-        /// Where to write the sample; the key goes beside it as <name>.key.json
+        #[arg(help = "Where to write the sample; the key goes beside it as <name>.key.json")]
         #[arg(long, value_name = "PATH", requires = "sample")]
         out: Option<PathBuf>,
         #[arg(
@@ -51,12 +40,12 @@ pub enum Command {
         )]
         rules: bool,
     },
-    /// Chips sessions had, and how they came: named, default, asked, restored
+    #[command(about = "Chips sessions had, and how they came: named, default, asked, restored")]
     Chips {
-        /// Days to count, ending now
+        #[arg(help = "Days to count, ending now")]
         #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(u32).range(1..=91))]
         days: u32,
-        /// Print one JSON object
+        #[arg(help = "Print one JSON object")]
         #[arg(long)]
         json: bool,
     },
@@ -112,10 +101,8 @@ fn chips_command(days: u32, json: bool) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The seed in `docs/eval/repeats-2026-12-10.md`.
 const DEFAULT_SEED: u64 = 20_261_210;
 
-/// The key's path: `repeats.json` gives `repeats.key.json`.
 fn key_path(out: &Path) -> PathBuf {
     let stem = out
         .file_stem()
@@ -124,15 +111,11 @@ fn key_path(out: &Path) -> PathBuf {
     out.with_file_name(format!("{stem}.key.json"))
 }
 
-/// Whether `dir` or a folder above it holds `.git` (a folder, or a file in a
-/// worktree or submodule).
 fn in_git_work_tree(dir: &Path) -> bool {
     dir.ancestors()
         .any(|d| std::fs::symlink_metadata(d.join(".git")).is_ok())
 }
 
-/// Checks where the sample may go before anything is read, and returns the
-/// sample's and the key's paths under the folder's real name.
 fn destination(out: &Path, workspace: Option<&Path>) -> Result<(PathBuf, PathBuf)> {
     let Some(name) = out.file_name() else {
         bail!(

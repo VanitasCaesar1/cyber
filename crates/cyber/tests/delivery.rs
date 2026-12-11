@@ -1,10 +1,4 @@
-//! `cyber_view::delivery::load` on a fake `AgentDirs` gives the rows and
-//! project copies `cyber hooks status --all --json` prints, for the same
-//! scratch `HOME`: the view model and the CLI read hooks through the same
-//! engine functions, and this keeps them from drifting.
-//!
-//! Design: docs/designs/coverage.md, item 24.
-#![allow(clippy::disallowed_methods)] // tests build temporary homes
+#![allow(clippy::disallowed_methods)]
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -61,8 +55,6 @@ fn load_equals_hooks_status_all_json() {
     )
     .unwrap();
 
-    // Hooked profiles and Codex, the workspace's own copy and a shared one,
-    // and one profile with the rules-only entry in place of the hook.
     cyber(&home, &["hooks", "install", "--all"]);
     cyber(
         &home,
@@ -70,8 +62,6 @@ fn load_equals_hooks_status_all_json() {
     );
     let shared = ws.join(".claude/settings.json");
     fs::copy(ws.join(".claude/settings.local.json"), &shared).unwrap();
-    // Profiles that appear after the install: one with the rules-only entry
-    // and one with nothing.
     fs::create_dir_all(home.join(".claude-new/projects")).unwrap();
     let rules = home.join(".claude-rules");
     fs::create_dir_all(rules.join("projects")).unwrap();
@@ -95,9 +85,6 @@ fn load_equals_hooks_status_all_json() {
         OffsetDateTime::now_utc(),
     );
 
-    // The rows, key for key: `on_at` is the record's, which a row of the
-    // view leaves out, and `reader_dir` and the counts the view's (the
-    // home has no rollup, so the report isn't read and no count is set).
     let mut want = cli["rows"].clone();
     for row in want.as_array_mut().unwrap() {
         row.as_object_mut().unwrap().remove("on_at");
@@ -127,8 +114,6 @@ fn load_equals_hooks_status_all_json() {
     assert!(d.copies.iter().any(|c| c.file == shared));
 }
 
-/// `cyber brief --json` writes each reach's `rate` and `last_covered`, null
-/// while there is no rollup to measure from, beside its `profiles`.
 #[test]
 fn brief_json_writes_rate_and_last_covered_as_null_without_a_rollup() {
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();

@@ -27,7 +27,7 @@ Add `--allow-write` to configure `cyber mcp --allow-write`, which also offers `c
 | `cyber_chip` | Only while the `chips/` folder in your home exists when the server starts. One of your [chips](https://vanitascaesar1.github.io/cyber/docs/concepts.html#chips), by `name`: the text of `cyber chip show <name>`, or the line saying why it can't be loaded. This is the one tool whose answer is instructions to follow; it is your own file, so it is not redacted. The server's instructions to the client say so only while the tool is listed. |
 | `cyber_note_correction` | Only with `--allow-write`. Takes the person's words (`said`) and a `rule`; Cyber's lesson reviewer checks the rule in a fresh context, and a confirmed rule waits in the Inbox (`cyber lessons`) until you keep or dismiss it. It never writes a note. |
 
-Everything a tool returns is redacted first, with the patterns ingest uses (keys, tokens, `key=value` secrets, emails, phone numbers), because the client sends it on to a model. A note's email address therefore arrives as `[redacted:email]`.
+Everything a tool returns is redacted first, with the patterns ingest uses (keys, tokens, `key=value` secrets, emails, phone numbers), because the client sends it on to a model. A note's email address therefore arrives as `[redacted:email]`. After redaction, every control character, zero-width character and direction mark except line feed and tab is escaped as `\u{..}`. The text of `cyber_chip` is escaped but not redacted, because a chip is your own instructions.
 
 ## Client files
 

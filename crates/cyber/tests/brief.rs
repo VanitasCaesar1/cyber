@@ -1,6 +1,3 @@
-//! `cyber brief --json` and `cyber fleet --json` on the synthetic demo home
-//! (`scripts/demo-home.sh`), and the night models `cyber-view` keeps, loaded
-//! in process from the same home. macOS only: the script uses BSD `date`.
 #![cfg(target_os = "macos")]
 
 use std::fs;
@@ -14,10 +11,6 @@ use cyber_view::night::note;
 use serde_json::{to_value, Value};
 use time::{OffsetDateTime, UtcOffset};
 
-/// A time zone where it is about noon now. The demo home stamps its
-/// sessions minutes and hours before now, and cyber groups corrections by
-/// local day: run where midnight is far from now, so the counts never
-/// depend on the hour the test runs at.
 fn midday_tz() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -26,13 +19,11 @@ fn midday_tz() -> String {
     let off = 12 - (secs / 3600 % 24) as i64;
     match off {
         0 => "UTC".into(),
-        // The Etc zones' sign is the other way round: Etc/GMT-5 is UTC+5.
         o if o > 0 => format!("Etc/GMT-{o}"),
         o => format!("Etc/GMT+{}", -o),
     }
 }
 
-/// The whole-hour offset `midday_tz` names.
 fn midday_offset() -> UtcOffset {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -69,8 +60,6 @@ fn cyber(home: &Path, user_home: &Path, args: &[&str]) -> Value {
 
 #[test]
 fn the_demo_home_fills_brief_fleet_and_the_night_models() {
-    // Not under /var/folders, whose sessions the lessons pass counts as a
-    // program's.
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let user = tempfile::tempdir().unwrap();
     let demo = fs::canonicalize(dir.path()).unwrap().join("demo");
@@ -106,14 +95,11 @@ fn the_demo_home_fills_brief_fleet_and_the_night_models() {
     );
     assert!(!b["parts"]["required"].as_array().unwrap().is_empty());
     assert_eq!(b["parts"]["waiting"].as_array().unwrap().len(), 4);
-    // Nothing in the demo's agent folders holds cyber's hook, so no agent
-    // is reached, as before `reaches` read the profiles.
     assert_eq!(b["reaches"], serde_json::json!([]));
 
     let f = cyber(&home, user.path(), &["fleet", "--json"]);
     assert!(!f["recent"].as_array().unwrap().is_empty());
 
-    // The models, in process.
     let cfg = Config::load_in(&home).unwrap();
     let ws = Workspace::load(&cfg).unwrap();
     let now = OffsetDateTime::now_utc();

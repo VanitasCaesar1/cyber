@@ -1,8 +1,3 @@
-//! `cyber recall <query> [--limit N] [--json] [--raw]`: one line per turn,
-//! `<session> <tool> <ts> <role> [<tool_name>] <snippet>`, or with `--json`
-//! one object per line, which also carries the turn's `ordinal`. The text
-//! output does not print it.
-
 use std::io::{self, Write};
 use std::process::ExitCode;
 
@@ -15,15 +10,15 @@ use super::one_line;
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// What to search for, as a phrase (or FTS5 syntax with --raw)
+    #[arg(help = "What to search for, as a phrase (or FTS5 syntax with --raw)")]
     query: String,
-    /// The most turns to print, at most 200
+    #[arg(help = "The most turns to print, at most 200")]
     #[arg(long, default_value_t = 20)]
     limit: usize,
-    /// Print one JSON object per line
+    #[arg(help = "Print one JSON object per line")]
     #[arg(long)]
     json: bool,
-    /// Pass the query to the index as written
+    #[arg(help = "Pass the query to the index as written")]
     #[arg(long)]
     raw: bool,
 }
@@ -52,8 +47,6 @@ pub fn run(args: Args) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The text `cyber recall` prints, to `out`: one line per turn, or what to
-/// try when nothing matches. `cyber mcp`'s `cyber_recall` returns it too.
 pub fn write_text(
     config: &Config,
     query: &str,
@@ -64,7 +57,6 @@ pub fn write_text(
     let index = Index::open(&config.home, false)?;
     let hits = index.recall(query, limit.min(MAX_LIMIT), raw)?;
     if hits.is_empty() {
-        // An empty result names the next step.
         writeln!(out, "no turn matches \"{}\"", one_line(query))?;
         writeln!(
             out,
