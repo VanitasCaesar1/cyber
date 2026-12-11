@@ -45,7 +45,7 @@ Shared settings have many writers: every teammate with push access, and every ag
 
 | Setting | Tighter (applies at once) | Looser (waits for accept) |
 |---|---|---|
-| Guard rule set, compiled from every source (built-ins, machine rules, the note, packs) | a rule added; an action raised; an allow entry removed | an allow entry added; an action lowered; a rule removed; any edit to a `match` rule (counted as remove + add) |
+| Guard rule set, compiled from every source (built-ins, machine rules, the note, packs) | a rule added; an action raised; an allow entry removed | an allow entry added; an action lowered; a rule removed; any edit to a rule's `match`, `command`, `args`, `unless` or `repo` (counted as remove + add) |
 | `guard_note` | — | any change |
 | `[guard] fail` | `open` → `closed` | `closed` → `open` |
 | `[guard] timeout_ms` | — | any change |

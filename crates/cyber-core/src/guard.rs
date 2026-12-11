@@ -17,7 +17,8 @@
 //! changed (`docs/designs/common.md`, rule 3): a rule added, an action
 //! raised or an allow entry removed applies at once; a rule removed, an
 //! action lowered or an allow entry added waits for `cyber accept`. An
-//! edited `match` rule is a removal and an addition. The accepted file
+//! edit to a rule's `match`, `command`, `args`, `unless` or `repo` is a
+//! removal and an addition. The accepted file
 //! holds the hash of the set in force, so a `compiled.json` changed by
 //! anything but cyber is noticed and set aside.
 //!
@@ -101,6 +102,14 @@ pub struct Rule {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unless: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     pub action: Action,
 }
@@ -112,6 +121,10 @@ type RuleId = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<Vec<String>>,
+    Option<String>,
+    Option<String>,
+    Option<Vec<String>>,
 );
 
 impl Rule {
@@ -124,6 +137,10 @@ impl Rule {
             self.pattern.clone(),
             self.path.clone(),
             self.reason.clone(),
+            self.command.clone(),
+            self.args.clone(),
+            self.unless.clone(),
+            self.repo.clone(),
         )
     }
 
@@ -136,6 +153,11 @@ impl Rule {
             .or_else(|| self.kind.clone())
             .or_else(|| self.pattern.as_ref().map(|p| format!("match {p}")))
             .or_else(|| self.path.as_ref().map(|p| format!("path {p}")))
+            .or_else(|| {
+                self.command
+                    .as_ref()
+                    .map(|c| format!("command {}", c.join(", ")))
+            })
             .unwrap_or_default();
         format!("{what} ({})", self.layer)
     }
@@ -432,6 +454,10 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
             name: r.name,
             pattern: r.pattern,
             path: r.path,
+            command: None,
+            args: None,
+            unless: None,
+            repo: None,
             reason: r.reason,
             action: r.action,
         });

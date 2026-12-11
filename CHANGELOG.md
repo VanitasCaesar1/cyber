@@ -7,7 +7,6 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Added
 
 - **`cyber stats repeats --sample`.** `--sample <n> --out <path> [--seed <n>]` draws a seeded sample of the counted repeats for you to label by hand, and writes it with its key (`<name>.key.json`) as two new 0600 files, only where you point `--out`: never inside a git work tree or your workspace. The sample holds your redacted quotes and no ids, causes or drafted rules; the key is not opened until the labels are done ([method](docs/eval/repeats-2026-12-10.md)).
-
 ### Changed
 
 - **A guard rule Cyber cannot read is skipped on its own.** Before, one unknown key in a `cyber-guard` block (in the team's guard note, `guard/machine.toml` or a pack) dropped every rule in that block. Now only that rule, `[allow]` key or table is skipped, the rest apply, and `cyber doctor` says what was skipped and why (`rule "No EAS" uses unless, which this Cyber does not know; skipped`). When the guard note uses a key added in a later release, `doctor` names the `min_cyber_version` to set. This is so a team note can gain a rule from 1.2 without leaving older teammates with no rules ([design](docs/designs/guard-rules.md#reading-rules-skip-one-keep-the-rest)).

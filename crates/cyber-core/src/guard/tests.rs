@@ -13,6 +13,10 @@ fn rule(layer: &str, kind: Option<&str>, pattern: Option<&str>, action: Action) 
         name: None,
         pattern: pattern.map(Into::into),
         path: None,
+        command: None,
+        args: None,
+        unless: None,
+        repo: None,
         reason: None,
         action,
     }
@@ -1177,4 +1181,51 @@ fn self_protection_covers_skill_switches_and_their_records() {
         decide(evaluate(&c, &write), false).action,
         Some(Action::Block)
     );
+}
+
+#[test]
+fn a_set_without_the_new_keys_hashes_as_before() {
+    let mut named = rule("machine", None, Some("kubectl .*prod"), Action::Ask);
+    named.name = Some("prod".into());
+    named.reason = Some("Ask first.".into());
+    let mut path = rule("workspace", None, None, Action::Block);
+    path.path = Some("~/.ssh/*".into());
+    let s = set(
+        vec![
+            rule("builtin", Some("remote-script"), None, Action::Warn),
+            named,
+            path,
+        ],
+        vec![allow("workspace", "sh.example.org/")],
+    );
+    assert_eq!(
+        s.hash(),
+        "cf2e14018961066ddbffcf571e74c9f445d87d9e3d034562e2a3fb219450bdcf"
+    );
+}
+
+#[test]
+fn an_edit_to_a_new_key_is_a_removal_and_an_addition() {
+    let mut base = rule("machine", None, None, Action::Block);
+    base.name = Some("No EAS".into());
+    base.command = Some(vec!["eas".into(), "eas-cli".into()]);
+    assert_eq!(base.label(), "No EAS (machine)");
+    base.name = None;
+    assert_eq!(base.label(), "command eas, eas-cli (machine)");
+    let edits: [fn(&mut Rule); 4] = [
+        |r| r.command = Some(vec!["eas".into()]),
+        |r| r.args = Some("build".into()),
+        |r| r.unless = Some(".*".into()),
+        |r| r.repo = Some(vec!["github.com/acme/shop".into()]),
+    ];
+    let accepted = set(vec![base.clone()], vec![]);
+    for edit in edits {
+        let mut edited = base.clone();
+        edit(&mut edited);
+        assert_ne!(edited.id(), base.id());
+        let (in_force, waiting) = merge(&accepted, &set(vec![edited.clone()], vec![]));
+        assert_eq!(in_force.rules.len(), 2, "{in_force:?}");
+        assert!(in_force.rules.contains(&base) && in_force.rules.contains(&edited));
+        assert_eq!(waiting, ["rule removed: command eas, eas-cli (machine)"]);
+    }
 }
