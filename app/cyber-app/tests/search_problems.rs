@@ -21,7 +21,11 @@ fn a_workspace_that_cannot_be_read_says_the_notes_were_not_searched() {
 
     let r = search(&home, "migrations");
     let problem = r.problem.expect("the failure is said");
-    assert!(problem.starts_with("Notes can't be searched"), "{problem}");
+    assert!(
+        problem.detail.starts_with("Notes can't be searched"),
+        "{}",
+        problem.detail
+    );
     assert!(r.notes.items.is_empty());
     assert!(
         !home.join("index.sqlite").exists(),

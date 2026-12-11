@@ -1,17 +1,26 @@
 use std::path::{Path, PathBuf};
 
 use cyber_core::config::{Config, Workspace};
+use std::collections::HashMap;
+
 use cyber_core::index::{Hit, Index};
 use cyber_core::lessons::{self, Status};
 use cyber_core::notes::Notes;
+use cyber_core::scope::StoredScope;
 use cyber_core::usage::local_offset_at;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use crate::data::agent_name;
+use crate::ui::error::{AppError, ErrorCode};
+use crate::ui::state::{EmptyKind, Loadable};
 
 pub const PER_GROUP: usize = 5;
+pub const MOST: usize = 50;
+pub const SNIPPET_CHARS: usize = 120;
+const LEAD_CHARS: usize = 40;
 const TURNS: usize = 60;
+const OPENING_CHARS: usize = 80;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -24,6 +33,7 @@ pub struct Item {
     pub key: String,
     pub title: String,
     pub detail: String,
+    pub marks: Vec<(usize, usize)>,
     pub action: Action,
 }
 
@@ -33,13 +43,29 @@ pub struct Group {
     pub items: Vec<Item>,
 }
 
+impl Group {
+    pub fn shown(&self, expanded: bool) -> &[Item] {
+        if expanded {
+            &self.items
+        } else {
+            &self.items[..self.items.len().min(PER_GROUP)]
+        }
+    }
+
+    pub fn more(&self, expanded: bool) -> usize {
+        self.total - self.shown(expanded).len().min(self.total)
+    }
+}
+
+pub type Expanded = [bool; 3];
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Results {
     pub query: String,
     pub memory: Group,
     pub notes: Group,
     pub sessions: Group,
-    pub problem: Option<String>,
+    pub problem: Option<AppError>,
 }
 
 impl Results {
@@ -47,13 +73,22 @@ impl Results {
         self.memory.total + self.notes.total + self.sessions.total == 0
     }
 
-    pub fn rows(&self) -> Vec<&Item> {
+    pub fn rows(&self, expanded: Expanded) -> Vec<&Item> {
         self.memory
-            .items
+            .shown(expanded[0])
             .iter()
-            .chain(&self.notes.items)
-            .chain(&self.sessions.items)
+            .chain(self.notes.shown(expanded[1]))
+            .chain(self.sessions.shown(expanded[2]))
             .collect()
+    }
+}
+
+pub fn landed(r: Results) -> Loadable<Results> {
+    match (r.problem.clone(), r.is_empty()) {
+        (Some(e), true) => Loadable::Failed(e),
+        (Some(e), false) => Loadable::Stale(r, e),
+        (None, true) if !r.query.is_empty() => Loadable::Empty(EmptyKind::NoResults),
+        (None, _) => Loadable::Ready(r),
     }
 }
 
@@ -96,14 +131,18 @@ pub fn search(home: &Path, query: &str) -> Results {
     }
     match Index::open_read_only(home) {
         Ok(index) => match index.recall(query, TURNS, false) {
-            Ok(hits) => out.sessions = group(session_rows(&hits)),
+            Ok(hits) => {
+                let scopes = index.scopes().unwrap_or_default();
+                let openings = index.openings(1, OPENING_CHARS).unwrap_or_default();
+                out.sessions = group(session_rows(&hits, &scopes, &openings, query));
+            }
             Err(e) => problems.push(format!("Sessions can't be searched: {e}")),
         },
         Err(cyber_core::error::Error::MissingIndex) => {}
         Err(e) => problems.push(format!("Sessions can't be searched: {e}")),
     }
     if !problems.is_empty() {
-        out.problem = Some(problems.join(" "));
+        out.problem = Some(AppError::new(ErrorCode::SearchFailed, problems.join(" ")));
     }
     out
 }
@@ -111,7 +150,7 @@ pub fn search(home: &Path, query: &str) -> Results {
 fn group(items: Vec<Item>) -> Group {
     Group {
         total: items.len(),
-        items: items.into_iter().take(PER_GROUP).collect(),
+        items: items.into_iter().take(MOST).collect(),
     }
 }
 
@@ -126,11 +165,15 @@ pub fn memory_matches(
     let q = query.to_lowercase();
     rules
         .filter(|(_, title, rule)| contains(title, &q) || contains(rule, &q))
-        .map(|(id, title, rule)| Item {
-            key: format!("memory/{id}"),
-            title,
-            detail: one_line(&rule),
-            action: Action::Copy(rule),
+        .map(|(id, title, rule)| {
+            let (detail, marks) = snippet(&rule, query);
+            Item {
+                key: format!("memory/{id}"),
+                title,
+                detail,
+                marks,
+                action: Action::Copy(rule),
+            }
         })
         .collect()
 }
@@ -151,12 +194,18 @@ pub fn note_matches(
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
                 .map_or_else(|| "Notes".to_owned(), |p| p.display().to_string()),
+            marks: Vec::new(),
             action: Action::Open(full),
         })
         .collect()
 }
 
-pub fn session_rows(hits: &[Hit]) -> Vec<Item> {
+pub fn session_rows(
+    hits: &[Hit],
+    scopes: &HashMap<String, StoredScope>,
+    openings: &HashMap<String, Vec<String>>,
+    query: &str,
+) -> Vec<Item> {
     let mut seen: Vec<&str> = Vec::new();
     let mut out = Vec::new();
     for hit in hits {
@@ -164,14 +213,73 @@ pub fn session_rows(hits: &[Hit]) -> Vec<Item> {
             continue;
         }
         seen.push(&hit.session);
+        let day = day_label(&hit.ts);
+        let place = scopes
+            .get(&hit.session)
+            .and_then(repository)
+            .unwrap_or_else(|| format!("{}, {day}", agent_name(&hit.tool)));
+        let prompt = openings
+            .get(&hit.session)
+            .and_then(|turns| turns.first())
+            .map(|p| one_line(&strip_marks(p)))
+            .filter(|p| !p.is_empty());
+        let (mut detail, mut marks) = snippet(&hit.snippet, query);
+        if prompt.as_deref().is_some_and(|p| said_by(&detail, p)) {
+            detail = format!("{} · {}", agent_name(&hit.tool), stamp_label(&hit.ts));
+            marks = Vec::new();
+        }
+        let title = match prompt {
+            Some(p) => format!("{place} · {p}"),
+            None => place,
+        };
         out.push(Item {
             key: format!("session/{}", hit.session),
-            title: format!("{}, {}", agent_name(&hit.tool), day_label(&hit.ts)),
-            detail: one_line(&hit.snippet),
+            title,
+            detail,
+            marks,
             action: Action::Copy(format!("cyber show session {}", hit.session)),
         });
     }
     out
+}
+
+fn plain(text: &str) -> String {
+    one_line(&text.to_lowercase())
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .to_owned()
+}
+
+fn said_by(snippet: &str, prompt: &str) -> bool {
+    let snippet = plain(snippet);
+    !snippet.is_empty() && plain(prompt).contains(&snippet)
+}
+
+pub fn repository(scope: &StoredScope) -> Option<String> {
+    let key = scope.key.as_deref().filter(|k| !k.is_empty())?;
+    if scope.kind == "repository-remote" {
+        let rest = key.split_once("://").map_or(key, |(_, rest)| rest);
+        let rest = rest.rsplit_once('@').map_or(rest, |(_, rest)| rest);
+        let rest = rest.trim_end_matches('/');
+        let rest = rest.strip_suffix(".git").unwrap_or(rest);
+        let mut parts: Vec<&str> = rest.split(['/', ':']).filter(|p| !p.is_empty()).collect();
+        if parts.len() > 1 {
+            parts.remove(0);
+        }
+        let from = parts.len().saturating_sub(2);
+        return Some(parts[from..].join("/")).filter(|r| !r.is_empty());
+    }
+    let name = key.trim_end_matches('/').rsplit('/').next()?;
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+pub fn stamp_label(ts: &str) -> String {
+    match OffsetDateTime::parse(ts, &Rfc3339) {
+        Ok(t) => {
+            let t = t.to_offset(local_offset_at(t));
+            format!("{}, {:02}:{:02}", day_label(ts), t.hour(), t.minute())
+        }
+        Err(_) => ts.to_owned(),
+    }
 }
 
 pub fn day_label(ts: &str) -> String {
@@ -189,6 +297,153 @@ pub fn day_label(ts: &str) -> String {
 
 pub fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn strip_marks(text: &str) -> String {
+    let text = text
+        .replace("\\r\\n", "\n")
+        .replace("\\n", "\n")
+        .replace("\\r", "\n")
+        .replace("\\t", " ");
+    let mut lines: Vec<String> = Vec::new();
+    for raw in text.lines() {
+        let mut line = raw.trim();
+        if let Some(rest) = line.strip_prefix("```") {
+            if !rest.trim().contains(' ') {
+                continue;
+            }
+            line = rest.trim();
+        }
+        line = line.trim_start_matches('#').trim_start();
+        line = line.trim_start_matches('>').trim_start();
+        for bullet in ["- ", "* ", "+ "] {
+            if let Some(rest) = line.strip_prefix(bullet) {
+                line = rest;
+            }
+        }
+        lines.push(
+            unlink(line)
+                .replace(['`'], "")
+                .replace("**", "")
+                .replace("__", "")
+                .replace("~~", ""),
+        );
+    }
+    lines.join(" ")
+}
+
+fn unlink(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(open) = rest.find('[') {
+        let after = &rest[open + 1..];
+        match after
+            .find("](")
+            .and_then(|mid| after[mid + 2..].find(')').map(|end| (mid, mid + 2 + end)))
+        {
+            Some((mid, end)) => {
+                out.push_str(&rest[..open]);
+                out.push_str(&after[..mid]);
+                rest = &after[end + 1..];
+            }
+            None => {
+                out.push_str(&rest[..=open]);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+pub fn snippet(text: &str, query: &str) -> (String, Vec<(usize, usize)>) {
+    let clean = one_line(&strip_marks(text));
+    let words = words_of(query);
+    let total = clean.chars().count();
+    if total <= SNIPPET_CHARS {
+        let marks = find_marks(&clean, &words);
+        return (clean, marks);
+    }
+    let first = find_marks(&clean, &words)
+        .first()
+        .map_or(0, |(at, _)| clean[..*at].chars().count());
+    let mut from = first.saturating_sub(LEAD_CHARS);
+    let chars: Vec<char> = clean.chars().collect();
+    if from > 0
+        && let Some(space) = chars[from..first].iter().position(|c| *c == ' ')
+    {
+        from += space + 1;
+    }
+    let to = (from + SNIPPET_CHARS).min(total);
+    let mut cut: String = chars[from..to].iter().collect();
+    if let Some(space) = cut.rfind(' ').filter(|_| to < total) {
+        cut.truncate(space);
+    }
+    let cut = cut.trim_end().to_owned();
+    let mut out = String::new();
+    if from > 0 {
+        out.push('…');
+    }
+    out.push_str(&cut);
+    if to < total {
+        out.push('…');
+    }
+    let marks = find_marks(&out, &words);
+    (out, marks)
+}
+
+fn words_of(query: &str) -> Vec<String> {
+    query
+        .split_whitespace()
+        .map(|w| {
+            w.trim_matches(|c: char| !c.is_alphanumeric())
+                .to_lowercase()
+        })
+        .filter(|w| !w.is_empty() && !["and", "or", "not", "near"].contains(&w.as_str()))
+        .collect()
+}
+
+fn find_marks(text: &str, words: &[String]) -> Vec<(usize, usize)> {
+    let lower = text.to_lowercase();
+    if lower.len() != text.len() {
+        return Vec::new();
+    }
+    let mut marks: Vec<(usize, usize)> = Vec::new();
+    for word in words {
+        let mut found = occurrences(&lower, word, false);
+        if found.is_empty() && word.chars().count() > 4 {
+            let keep = word.chars().count().saturating_sub(3).max(4);
+            let stem: String = word.chars().take(keep).collect();
+            found = occurrences(&lower, &stem, true);
+        }
+        marks.extend(found);
+    }
+    marks.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = Vec::new();
+    for (start, end) in marks {
+        match merged.last_mut() {
+            Some(last) if start <= last.1 => last.1 = last.1.max(end),
+            _ => merged.push((start, end)),
+        }
+    }
+    merged
+}
+
+fn occurrences(lower: &str, needle: &str, whole_word: bool) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(at) = lower[from..].find(needle) {
+        let start = from + at;
+        let mut end = start + needle.len();
+        if whole_word {
+            end += lower[end..]
+                .find(|c: char| !c.is_alphanumeric())
+                .unwrap_or(lower.len() - end);
+        }
+        out.push((start, end));
+        from = end;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -274,7 +529,7 @@ mod tests {
             hit("b", "codex", "migrations again"),
             hit("a", "claude-code", "a second turn of a"),
         ];
-        let rows = session_rows(&hits);
+        let rows = session_rows(&hits, &HashMap::new(), &HashMap::new(), "migrations");
         assert_eq!(rows.len(), 2);
         assert_eq!(
             rows[0].detail, "ran the migrations",
@@ -288,17 +543,22 @@ mod tests {
     }
 
     #[test]
-    fn a_group_counts_all_and_shows_five() {
+    fn a_group_counts_all_and_shows_five_until_it_is_expanded() {
         let items: Vec<Item> = (0..8)
             .map(|i| Item {
                 key: i.to_string(),
                 title: String::new(),
                 detail: String::new(),
+                marks: Vec::new(),
                 action: Action::Copy(String::new()),
             })
             .collect();
         let g = group(items);
-        assert_eq!((g.total, g.items.len()), (8, PER_GROUP));
+        assert_eq!(
+            (g.total, g.items.len(), g.shown(false).len()),
+            (8, 8, PER_GROUP)
+        );
+        assert_eq!((g.more(false), g.more(true)), (3, 0));
     }
 
     #[test]

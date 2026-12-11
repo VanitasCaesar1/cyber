@@ -43,7 +43,8 @@ fn size_due(shown: bool, running: bool, last: Option<Instant>, now: Instant) -> 
 pub struct SearchState {
     pub open: bool,
     pub query: TextEdit,
-    pub results: search::Results,
+    pub results: Loadable<search::Results>,
+    pub expanded: search::Expanded,
     pub loader: Latest<search::Results>,
     pub selected: usize,
 }
@@ -53,7 +54,8 @@ impl Default for SearchState {
         SearchState {
             open: false,
             query: TextEdit::default(),
-            results: search::Results::default(),
+            results: Loadable::Ready(search::Results::default()),
+            expanded: [false; 3],
             loader: Latest::default().debounce(Duration::from_millis(60)),
             selected: 0,
         }
@@ -234,9 +236,18 @@ impl State {
         let query = self.search.query.text.trim().to_owned();
         if query.is_empty() {
             self.search.loader.cancel();
-            self.search.results = search::Results::default();
+            self.search.results = Loadable::Ready(search::Results::default());
             self.search.selected = 0;
+            self.search.expanded = [false; 3];
             return;
+        }
+        let nothing_shown = match &self.search.results {
+            Loadable::Ready(r) => r.query.is_empty(),
+            Loadable::Failed(_) => true,
+            _ => false,
+        };
+        if nothing_shown {
+            self.search.results = Loadable::loading();
         }
         let home = self.home.clone();
         self.search
@@ -252,7 +263,14 @@ impl State {
             }
             search::Action::Open(path) => {
                 if let Err(e) = rune::open_path(path) {
-                    self.search.results.problem = Some(format!("Can't open {key}: {e}"));
+                    let error = ui::error::AppError::new(
+                        ui::error::ErrorCode::CommandFailed {
+                            args: "open note".to_owned(),
+                            code: None,
+                        },
+                        format!("{key}: {e}"),
+                    );
+                    self.toast(ui::toast::Toast::failure(error, None));
                 }
             }
         }
@@ -260,7 +278,7 @@ impl State {
 
     pub fn activate_selected(&mut self, tx: &mut Tx) {
         let found = {
-            let rows = self.search.results.rows();
+            let rows = self.shown_rows();
             rows.get(self.search.selected)
                 .or(rows.first())
                 .map(|i| (i.key.clone(), i.action.clone()))
@@ -272,8 +290,21 @@ impl State {
 
     pub fn ask_now(&mut self, query: &str) {
         self.search.query.text = query.to_owned();
-        self.search.results = search::search(&self.home, query);
+        self.search.results = search::landed(search::search(&self.home, query));
         self.search.selected = 0;
+        self.search.expanded = [false; 3];
+    }
+
+    pub fn shown_rows(&self) -> Vec<&search::Item> {
+        self.search
+            .results
+            .data()
+            .map(|r| r.rows(self.search.expanded))
+            .unwrap_or_default()
+    }
+
+    pub fn show_more(&mut self, group: usize) {
+        self.search.expanded[group] = true;
     }
 
     pub fn toggle_search(&mut self) {
@@ -341,7 +372,7 @@ impl State {
             return self.move_chip(ev);
         }
         if self.search.open {
-            let rows = sheet::row_count(&self.search.results);
+            let rows = self.shown_rows().len();
             match ev.key {
                 Key::Down if rows > 0 => {
                     self.search.selected = (self.search.selected + 1).min(rows - 1);
@@ -407,8 +438,12 @@ impl State {
         if let Some(found) = self.search.loader.take()
             && found.query == self.search.query.text.trim()
         {
-            self.search.results = found;
+            self.search.results = search::landed(found);
             self.search.selected = 0;
+            self.search.expanded = [false; 3];
+            changed = true;
+        }
+        if matches!(self.search.results, Loadable::Loading { .. }) {
             changed = true;
         }
         if let Some(read) = self.loader.take() {
@@ -613,6 +648,25 @@ pub fn spec() -> AppSpec<State> {
                 s.load_now();
                 s.search.open = true;
                 s.ask_now("zebra crossing");
+            }),
+            ("search-loading", |s| {
+                s.section = Section::Home;
+                s.load_now();
+                s.search.open = true;
+                s.search.query.text = "hook".to_owned();
+                s.search.results = Loadable::Loading {
+                    since: Instant::now() - Duration::from_secs(1),
+                };
+            }),
+            ("search-error", |s| {
+                s.section = Section::Home;
+                s.load_now();
+                s.search.open = true;
+                s.search.query.text = "hook".to_owned();
+                s.search.results = Loadable::Failed(ui::error::AppError::new(
+                    ui::error::ErrorCode::SearchFailed,
+                    "Sessions can't be searched: the index is locked",
+                ));
             }),
             ("home-loading", |s| {
                 s.section = Section::Home;
