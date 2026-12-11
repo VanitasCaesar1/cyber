@@ -87,7 +87,7 @@ Tags and releases are made by the owner. To prepare one, branch `release/<versio
 
 Cyber's desktop app ([1.0](docs/designs/desktop.md)) should behave the way macOS already taught people, and say only what a person needs to act. A change to what its window shows follows these rules.
 
-The system the screens are built from (colour roles, space, buttons, states, errors, toasts, rows, icons and copy) is [app-system.md](docs/designs/app-system.md). `app/cyber-app/tests/ui_rules.rs` checks what a machine can, with known violations in `app/cyber-app/ui-debt.toml`, which may only shrink. The look itself, type included, is [app-console.md](docs/designs/app-console.md).
+The system the screens are built from (colour roles, space, buttons, states, errors, toasts, rows, icons and copy) is [app-system.md](docs/designs/app-system.md). The app crate's `tests/ui_rules.rs` checks what a machine can, with known violations in its `ui-debt.toml`, which may only shrink. The look itself, type included, is [app-console.md](docs/designs/app-console.md).
 
 Copy (the subtractive rules of [unslop-ui](https://github.com/felipebasurto/unslop-ui), MIT, cut to what the app has):
 
