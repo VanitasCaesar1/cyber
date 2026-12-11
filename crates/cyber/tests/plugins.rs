@@ -1,10 +1,3 @@
-//! The agent plugins this repository ships, checked as their hosts read
-//! them: the Codex plugin (`.agents/plugins/marketplace.json` and
-//! `plugins/codex/`) against the rules in Codex's plugin loader, and the
-//! Claude Code plugin (`.claude-plugin/marketplace.json` and `plugin/`).
-//! Every path a manifest names must exist inside its plugin's folder, and
-//! every version must be the workspace's.
-
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -22,8 +15,6 @@ fn json(path: &Path) -> Value {
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-/// A manifest path as Codex accepts it: `./`, relative, no `..`, inside
-/// `base`, and existing.
 fn codex_path(base: &Path, field: &str, path: &str) -> PathBuf {
     let rel = path
         .strip_prefix("./")
@@ -40,7 +31,6 @@ fn codex_path(base: &Path, field: &str, path: &str) -> PathBuf {
     full
 }
 
-/// `name` and `description` from a SKILL.md's frontmatter.
 fn frontmatter(path: &Path) -> (String, String) {
     let text = fs::read_to_string(path).unwrap();
     let body = text
@@ -102,7 +92,6 @@ fn the_codex_manifest_is_valid_and_its_paths_exist() {
         let bytes = fs::read(&icon).unwrap();
         assert!(bytes.starts_with(b"\x89PNG"), "{key} is a PNG");
     }
-    // Codex keeps at most three prompts of at most 512 characters.
     let prompts = i["defaultPrompt"].as_array().unwrap();
     assert!((1..=3).contains(&prompts.len()));
     for p in prompts {
@@ -112,9 +101,6 @@ fn the_codex_manifest_is_valid_and_its_paths_exist() {
     for key in ["websiteURL", "privacyPolicyURL"] {
         assert!(i[key].as_str().unwrap().starts_with("https://"), "{key}");
     }
-    // No hooks or MCP servers: Codex would load hooks/hooks.json from the
-    // plugin's folder by default, and cyber's Codex hooks come from
-    // `cyber hooks install --agent codex` instead.
     assert!(m.get("hooks").is_none() && m.get("mcpServers").is_none());
     assert!(!base.join("hooks/hooks.json").exists());
     assert!(!base.join(".mcp.json").exists());
@@ -133,7 +119,6 @@ fn the_codex_skill_is_named_cyber() {
         yaml.contains("$cyber"),
         "the default prompt names the skill"
     );
-    // Every command the skill tells Codex to run exists.
     let text = fs::read_to_string(skill.join("SKILL.md")).unwrap();
     for command in [
         "cyber setup --agent codex",
@@ -173,9 +158,6 @@ fn the_claude_code_plugin_is_valid_and_its_paths_exist() {
     }
 }
 
-/// `scripts/release.sh` bumps the OpenCode plugin with the workspace and
-/// refuses a release whose versions differ; a pull request that moves one
-/// must not leave the others behind.
 #[test]
 fn the_opencode_plugins_version_is_the_workspaces() {
     let dir = root().join("plugins/opencode");

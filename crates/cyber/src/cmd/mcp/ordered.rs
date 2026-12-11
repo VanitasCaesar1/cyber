@@ -1,7 +1,3 @@
-//! A JSON value that keeps its object keys in the order they were read, so
-//! that `cyber mcp install --write` changes a client's file only where it
-//! adds cyber. `serde_json::Value` sorts keys in this build.
-
 use std::fmt;
 
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
@@ -14,18 +10,14 @@ pub enum Json {
     Number(serde_json::Number),
     String(String),
     Array(Vec<Json>),
-    /// Keys in file order; a repeated key keeps its first place and its
-    /// last value, as JSON parsers usually read it.
     Object(Vec<(String, Json)>),
 }
 
 impl Json {
-    /// `text` as JSON, refusing comments and trailing commas (a JSONC file).
     pub fn parse(text: &str) -> serde_json::Result<Json> {
         serde_json::from_str(text)
     }
 
-    /// The value under `key` of an object.
     pub fn get(&self, key: &str) -> Option<&Json> {
         match self {
             Json::Object(fields) => fields.iter().find(|(k, _)| k == key).map(|(_, v)| v),
@@ -33,8 +25,6 @@ impl Json {
         }
     }
 
-    /// The value under `key` of an object, inserted at the end as `default`
-    /// when missing; `None` when `self` is not an object.
     pub fn entry(&mut self, key: &str, default: Json) -> Option<&mut Json> {
         let Json::Object(fields) = self else {
             return None;
@@ -49,8 +39,6 @@ impl Json {
         Some(&mut fields[at].1)
     }
 
-    /// Sets `key` of an object to `value`, in place when present, at the end
-    /// otherwise. Returns false when `self` is not an object.
     pub fn set(&mut self, key: &str, value: Json) -> bool {
         match self.entry(key, Json::Null) {
             Some(slot) => {
@@ -61,7 +49,6 @@ impl Json {
         }
     }
 
-    /// An object of the given fields.
     pub fn object(fields: Vec<(&str, Json)>) -> Json {
         Json::Object(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
     }
@@ -70,7 +57,6 @@ impl Json {
         Json::String(s.into())
     }
 
-    /// Two-space indented, with a final line feed.
     pub fn pretty(&self) -> String {
         let mut text = serde_json::to_string_pretty(self).unwrap_or_default();
         text.push('\n');

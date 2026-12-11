@@ -1,19 +1,3 @@
-//! `cyber chip list`, `show`, `write` and `undo`: the chips in
-//! `$CYBER_HOME/chips/` (`docs/designs/chips.md`).
-//!
-//! `list` and `show` are read-only. `show` prints what the `cyber_chip` MCP
-//! tool returns, and exits 0 on a miss too: the miss line is the answer, and
-//! an agent's shell tool would otherwise report a failure instead of reading
-//! it.
-//!
-//! `write` and `undo` are for the person: they refuse an agent's marker and
-//! a missing terminal before anything is read or shown, print the whole
-//! change as a diff with every hidden character escaped, ask `[y/N]` on
-//! the terminal, and only after the `y` build the
-//! `accept::PersonConfirmed` that `chips::write` and `chips::undo` need.
-//! The text comes from a file, never stdin: stdin is the terminal the
-//! question is asked on.
-
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -28,28 +12,38 @@ use serde_json::{json, Value};
 
 #[derive(clap::Subcommand)]
 pub enum Command {
-    /// One line per chip: its name and first `# ` heading, or what is wrong with it
+    #[command(
+        about = "One line per chip: its name and first `# ` heading, or what is wrong with it"
+    )]
     List {
-        /// Print one JSON array
+        #[arg(help = "Print one JSON array")]
         #[arg(long)]
         json: bool,
     },
-    /// Print a chip under its header, or the line that says why it can't be loaded (exits 0 either way)
+    #[command(
+        about = "Print a chip under its header, or the line that says why it can't be loaded (exits 0 either way)"
+    )]
     Show {
-        /// The chip's name: its file name without `.md`
+        #[arg(help = "The chip's name: its file name without `.md`")]
         name: String,
     },
-    /// Make or replace a chip with the text of a file. For you, at a terminal: it shows the change and asks
+    #[command(
+        about = "Make or replace a chip with the text of a file. For you, at a terminal: it shows the change and asks"
+    )]
     Write {
-        /// The chip's name: its file name without `.md`
+        #[arg(help = "The chip's name: its file name without `.md`")]
         name: String,
-        /// The file holding the new text, at most 9 000 bytes (read once, never from stdin)
+        #[arg(
+            help = "The file holding the new text, at most 9 000 bytes (read once, never from stdin)"
+        )]
         #[arg(long)]
         from: PathBuf,
     },
-    /// Put back what the last `cyber chip write` replaced, or delete the chip it created. For you, at a terminal: it shows the change and asks
+    #[command(
+        about = "Put back what the last `cyber chip write` replaced, or delete the chip it created. For you, at a terminal: it shows the change and asks"
+    )]
     Undo {
-        /// The chip's name
+        #[arg(help = "The chip's name")]
         name: String,
     },
 }
@@ -73,8 +67,6 @@ pub fn run(command: Command) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Exit 0 when the command did what was asked; else the line on stderr and
-/// exit 1: a refusal, or a `n`.
 fn refuse_or(result: std::result::Result<(), String>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -85,21 +77,15 @@ fn refuse_or(result: std::result::Result<(), String>) -> ExitCode {
     }
 }
 
-/// What `cyber chip write` shows before its question, and what it asks.
 #[derive(Debug)]
 pub struct WritePlan {
     pub name: String,
-    /// The bytes shown, and the only bytes written.
     pub bytes: Vec<u8>,
-    /// What the person read from the chip, for the write to compare.
     pub expected: Expected,
-    /// The diff, the summary line and any warning, escaped for a terminal.
     pub shown: String,
     pub question: String,
 }
 
-/// Checks 1 to 4, then reads the chip once and builds what is shown
-/// (`docs/designs/chips.md`, "Writing a chip", steps 2 and 3).
 pub fn plan_write(
     home: &Path,
     name: &str,
@@ -169,16 +155,12 @@ fn lines(n: usize) -> String {
     format!("{n} line{} changed", if n == 1 { "" } else { "s" })
 }
 
-/// `cyber chip write <name> --from <file>`.
 fn write(home: &Path, name: &str, from: &Path) -> std::result::Result<(), String> {
-    // 1. The person check, before anything is read or shown.
     if let Some(why) = cyber_core::accept::person_refusal("cyber chip write") {
         return Err(why);
     }
-    // 2 and 3. One read of the file and of the chip; the diff and the line.
     let plan = plan_write(home, name, from).map_err(|e| e.to_string())?;
     print!("{}{}", plan.shown, plan.question);
-    // 4. Only `y` goes on; it writes the bytes it showed.
     if !said_yes() {
         return Err("nothing written".to_owned());
     }
@@ -204,17 +186,14 @@ fn write(home: &Path, name: &str, from: &Path) -> std::result::Result<(), String
     Ok(())
 }
 
-/// What `cyber chip undo` shows before its question, and what it asks.
 #[derive(Debug)]
 pub struct UndoPlan {
     pub name: String,
-    /// The SHA-256 of the record whose diff is shown: what the yes binds to.
     pub record_sha256: String,
     pub shown: String,
     pub question: String,
 }
 
-/// Reads the undo record once and builds what is shown.
 pub fn plan_undo(home: &Path, name: &str) -> std::result::Result<UndoPlan, WriteError> {
     chips::check_on(home)?;
     let name = chips::check_name(name)?;
@@ -248,7 +227,6 @@ pub fn plan_undo(home: &Path, name: &str) -> std::result::Result<UndoPlan, Write
     })
 }
 
-/// `10 Dec 2026 at 14:02 UTC`.
 fn when(at: &time::OffsetDateTime) -> String {
     const FORMAT: &[time::format_description::BorrowedFormatItem<'static>] = time::macros::format_description!(
         "[day padding:none] [month repr:short] [year] at [hour]:[minute] UTC"
@@ -258,7 +236,6 @@ fn when(at: &time::OffsetDateTime) -> String {
         .unwrap_or_else(|_| at.to_string())
 }
 
-/// `cyber chip undo <name>`.
 fn undo(home: &Path, name: &str) -> std::result::Result<(), String> {
     if let Some(why) = cyber_core::accept::person_refusal("cyber chip undo") {
         return Err(why);
@@ -284,8 +261,6 @@ fn undo(home: &Path, name: &str) -> std::result::Result<(), String> {
     Ok(())
 }
 
-/// Reads the person's answer from the terminal: `y`, `Y` or `yes`, as
-/// `cyber accept` takes it. Anything else, and the end of input, is no.
 fn said_yes() -> bool {
     let _ = io::stdout().flush();
     let mut answer = String::new();
@@ -295,8 +270,6 @@ fn said_yes() -> bool {
     matches!(answer.trim(), "y" | "Y" | "yes")
 }
 
-/// What `cyber chip show <name>` prints and `cyber_chip` returns: the chip
-/// under its header, or one line saying why not, ending in a line feed.
 pub fn show(home: &Path, name: &str) -> String {
     if !chips::on(home) {
         return off(home);
@@ -311,7 +284,6 @@ pub fn show(home: &Path, name: &str) -> String {
     text
 }
 
-/// What `cyber chip list` prints.
 fn list(home: &Path, json: bool) -> String {
     let Some(listed) = chips::list(home) else {
         return if json { "[]\n".to_owned() } else { off(home) };
@@ -421,7 +393,6 @@ mod tests {
     #[test]
     fn what_is_already_on_disk_is_escaped_never_sent_to_the_terminal_raw() {
         let h = home();
-        // Another editor left control and direction characters in the chip.
         fs::write(
             chips::dir(h.path()).join("craft.md"),
             "# Craft\n\u{1b}[31mred\u{1b}[0m\nab\u{202e}cd\n",
@@ -437,7 +408,6 @@ mod tests {
             plan.shown
         );
         assert!(plan.shown.contains("-ab\\u{202e}cd\n"));
-        // The save can't be undone, and the question says so.
         assert!(plan.shown.contains(
             "This save can't be undone: the chip on disk has a control or direction character.\n"
         ));
@@ -490,7 +460,6 @@ mod tests {
                 .to_string(),
             "cyber: craft already holds that text; nothing written."
         );
-        // A symlink as --from, a missing file, a bad name, no folder.
         let target = file(h.path(), "target.md", b"# t\n");
         let link = h.path().join("link.md");
         std::os::unix::fs::symlink(&target, &link).unwrap();

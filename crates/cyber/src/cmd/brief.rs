@@ -1,6 +1,3 @@
-//! `cyber brief --task <text> [--json] [--off <id>]…`: the start block for a
-//! new agent (`cyber_core::brief`). Read-only.
-
 use std::process::ExitCode;
 
 use anyhow::Result;
@@ -8,13 +5,13 @@ use cyber_core::brief;
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// The task the agent will be given
+    #[arg(help = "The task the agent will be given")]
     #[arg(long)]
     task: String,
-    /// Leave out the part with this id (repeat); --json lists the ids
+    #[arg(help = "Leave out the part with this id (repeat); --json lists the ids")]
     #[arg(long = "off", value_name = "ID")]
     off: Vec<String>,
-    /// Print the parts and the block as one JSON object
+    #[arg(help = "Print the parts and the block as one JSON object")]
     #[arg(long)]
     json: bool,
 }
@@ -38,8 +35,6 @@ pub fn run(args: Args) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The hooks and the coverage `reaches` reads, from this machine's agent
-/// folders; `brief` reads no project copy, so none is scanned.
 fn delivery(config: &cyber_core::config::Config) -> cyber_view::delivery::Delivery {
     cyber_view::delivery::load_rows(
         &config.home,
@@ -49,8 +44,6 @@ fn delivery(config: &cyber_core::config::Config) -> cyber_view::delivery::Delive
     )
 }
 
-/// The parts by group, as the app's "Your agents now start with" panel
-/// lists them, with the bytes of each group and the rules still waiting.
 fn parts(
     b: &brief::Brief,
     off: &[String],

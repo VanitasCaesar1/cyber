@@ -1,10 +1,3 @@
-//! `cyber fleet [--json]`: today's sessions by state (live, stopped at a
-//! usage limit, interrupted, finished, waiting on you) and headroom per
-//! profile, from the client's cached meter or an estimate from the
-//! profile's own transcripts. `cyber resume <id> [--on
-//! <profile>] [--json]`: the command that resumes a session, with a short
-//! handoff.
-
 use std::io::{self, Write};
 use std::process::ExitCode;
 
@@ -21,20 +14,23 @@ use super::load_history;
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// Print one JSON object
+    #[arg(help = "Print one JSON object")]
     #[arg(long)]
     json: bool,
 }
 
 #[derive(clap::Args)]
 pub struct ResumeArgs {
-    /// The session id or a unique prefix of it (from `cyber fleet`, `cyber ask` or `cyber show day`)
+    #[arg(
+        help = "The session id or a unique prefix of it (from `cyber fleet`, `cyber ask` or `cyber show day`)"
+    )]
     id: String,
-    /// Resume on this Claude profile instead (`default`, `work`, …); the
-    /// command copies the transcript there first, never over a file
+    #[arg(
+        help = "Resume on this Claude profile instead (`default`, `work`, …); the command copies the transcript there first, never over a file"
+    )]
     #[arg(long)]
     on: Option<String>,
-    /// Print one JSON object
+    #[arg(help = "Print one JSON object")]
     #[arg(long)]
     json: bool,
 }
@@ -163,7 +159,6 @@ pub fn run(args: Args) -> Result<ExitCode> {
     }
     writeln!(out)?;
     if fleet.rows.is_empty() {
-        // Name the last day that had work.
         writeln!(out, "No session today.")?;
         if let Some(day) = last_active_day(&config, offset) {
             writeln!(
@@ -198,7 +193,6 @@ pub fn run(args: Args) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The newest local day with a person-started top-level session.
 fn last_active_day(config: &cyber_core::config::Config, offset: UtcOffset) -> Option<time::Date> {
     let rollup = Rollup::open(&config.home).ok().flatten()?;
     let days = rollup.days(offset).ok()?;
@@ -220,8 +214,6 @@ fn window_json(l: &usage::Left) -> serde_json::Value {
 pub fn resume(args: ResumeArgs) -> Result<ExitCode> {
     let (fleet, _, config) = load()?;
     let index = Index::open(&config.home, false).ok();
-    // An id or a unique prefix: today's fleet row
-    // first, else any indexed session.
     let id = match (fleet.row(&args.id), &index) {
         (Some(_), _) => args.id.clone(),
         (None, Some(index)) => super::resolve_session(index, &args.id)?,
@@ -251,10 +243,6 @@ pub fn resume(args: ResumeArgs) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// How to resume an indexed session that is not in today's fleet: the
-/// command from the index's tool and transcript and the transcript's
-/// working directory (as `cyber ask` builds it), the handoff from the
-/// rollup's title, first request and final report, and the open items.
 fn resume_indexed(
     config: &cyber_core::config::Config,
     index: &Index,

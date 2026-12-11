@@ -1,17 +1,3 @@
-//! `cyber skills [--json]`, `cyber skills set <name> on|off --agent
-//! claude-code [--profile <name>]` and `cyber skills undo --agent claude-code
-//! [--profile <name>]` (`docs/designs/skill-toggles.md`).
-//!
-//! The list is read-only: the skills each agent has installed and the state
-//! of Claude Code's per-skill switch, with the `claude` binary and version it
-//! was checked against.
-//!
-//! `set` and `undo` are for the person: they refuse an agent's marker and a
-//! missing terminal before anything is read or shown, print the one key that
-//! changes and the file it lands in (never the rest of the file, which can
-//! hold tokens), ask `[y/N]` on the terminal, and only after the `y` build
-//! the `accept::PersonConfirmed` that `skills::set` and `skills::undo` need.
-
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 use std::process::ExitCode;
@@ -28,7 +14,7 @@ use serde_json::{json, Value};
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// Print one JSON object
+    #[arg(help = "Print one JSON object")]
     #[arg(long)]
     json: bool,
     #[command(subcommand)]
@@ -37,26 +23,30 @@ pub struct Args {
 
 #[derive(clap::Subcommand)]
 pub enum Command {
-    /// Turn a Claude Code personal skill on or off for a profile. For you, at a terminal: it shows the change and asks
+    #[command(
+        about = "Turn a Claude Code personal skill on or off for a profile. For you, at a terminal: it shows the change and asks"
+    )]
     Set {
-        /// The skill's name: its folder's name
+        #[arg(help = "The skill's name: its folder's name")]
         name: String,
-        /// `on` removes the override; `off` writes `skillOverrides.<name>: "off"`
+        #[arg(help = "`on` removes the override; `off` writes `skillOverrides.<name>: \"off\"`")]
         #[arg(value_enum)]
         state: State,
-        /// The agent: claude-code
+        #[arg(help = "The agent: claude-code")]
         #[arg(long)]
         agent: String,
-        /// The profile, as `cyber hooks status` names it (`default` is ~/.claude)
+        #[arg(help = "The profile, as `cyber hooks status` names it (`default` is ~/.claude)")]
         #[arg(long, default_value = "default")]
         profile: String,
     },
-    /// Put back the value the last `cyber skills set` replaced in a profile. For you, at a terminal: it shows the change and asks
+    #[command(
+        about = "Put back the value the last `cyber skills set` replaced in a profile. For you, at a terminal: it shows the change and asks"
+    )]
     Undo {
-        /// The agent: claude-code
+        #[arg(help = "The agent: claude-code")]
         #[arg(long)]
         agent: String,
-        /// The profile, as `cyber hooks status` names it (`default` is ~/.claude)
+        #[arg(help = "The profile, as `cyber hooks status` names it (`default` is ~/.claude)")]
         #[arg(long, default_value = "default")]
         profile: String,
     },
@@ -103,8 +93,6 @@ pub fn run(args: Args) -> Result<ExitCode> {
     }
 }
 
-/// Exit 0 when the command did what was asked; else the line on stderr and
-/// exit 1: a refusal, or a `n`.
 fn refuse_or(result: std::result::Result<(), String>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -115,8 +103,6 @@ fn refuse_or(result: std::result::Result<(), String>) -> ExitCode {
     }
 }
 
-/// The agent named by `--agent`, as a target for `profile`. Only Claude
-/// Code's switch is written; the others get their reason.
 fn target(agent: &str, profile: &str) -> std::result::Result<Target, String> {
     let row = RowAgent::ALL
         .iter()
@@ -134,23 +120,19 @@ fn target(agent: &str, profile: &str) -> std::result::Result<Target, String> {
     Ok(Target::claude_code(profile))
 }
 
-/// `cyber skills set <name> on|off --agent claude-code`.
 fn set(
     name: &str,
     value: SkillValue,
     agent: &str,
     profile: &str,
 ) -> std::result::Result<(), String> {
-    // 1. The person check, before anything is read or shown.
     if let Some(why) = cyber_core::accept::person_refusal("cyber skills set") {
         return Err(why);
     }
     let target = target(agent, profile)?;
     let ctx = Ctx::from_env();
-    // 2. One read of the file, the checks, and what is shown.
     let plan = match skills::plan_set(&ctx, &target, name, value) {
         Ok(plan) => plan,
-        // Already as asked: nothing to write, nothing to ask.
         Err(e @ SkillError::Already { .. }) => {
             println!("{e}");
             return Ok(());
@@ -158,7 +140,6 @@ fn set(
         Err(e) => return Err(e.to_string()),
     };
     print!("{}{}", plan.shown, plan.question);
-    // 3. Only `y` goes on; it writes the change it showed.
     if !said_yes() {
         return Err("nothing written".to_owned());
     }
@@ -187,7 +168,6 @@ fn set(
     Ok(())
 }
 
-/// `cyber skills undo --agent claude-code`.
 fn undo(agent: &str, profile: &str) -> std::result::Result<(), String> {
     if let Some(why) = cyber_core::accept::person_refusal("cyber skills undo") {
         return Err(why);
@@ -224,8 +204,6 @@ fn sessions_line(profile: &str) -> String {
     skills::SESSIONS_LINE.replace("{profile}", &escape(profile))
 }
 
-/// Reads the person's answer from the terminal: `y`, `Y` or `yes`, as
-/// `cyber accept` takes it. Anything else, and the end of input, is no.
 fn said_yes() -> bool {
     let _ = io::stdout().flush();
     let mut answer = String::new();
@@ -235,13 +213,7 @@ fn said_yes() -> bool {
     matches!(answer.trim(), "y" | "Y" | "yes")
 }
 
-// ---------------------------------------------------------------------------
-// The list
-
-/// What the list says about the switch of `skill` under `check`: the state,
-/// and the reason it can't be changed here, when it can't.
 struct Shown {
-    /// `on`, `off`, `name-only`, `user-invocable-only`, `unknown` or `None`.
     state: Option<&'static str>,
     switch: bool,
     note: Option<String>,
@@ -337,8 +309,6 @@ fn skill_json(skill: &Skill, check: &Check, home: Option<&Path>) -> Value {
     })
 }
 
-/// `cyber skills --json`: the `claude` that was checked, each Claude Code
-/// profile with its skills, and Codex's.
 fn list_json(installed: &Installed, check: &Check, ctx: &Ctx) -> Value {
     let home = ctx.dirs.user_home.as_deref();
     let (kind, version, path, why) = match check {
@@ -381,7 +351,6 @@ fn list_json(installed: &Installed, check: &Check, ctx: &Ctx) -> Value {
     })
 }
 
-/// `cyber skills`: one block per Claude Code profile, then Codex's.
 fn list_text(installed: &Installed, check: &Check, ctx: &Ctx) -> String {
     let home = ctx.dirs.user_home.as_deref();
     let mut out = String::new();

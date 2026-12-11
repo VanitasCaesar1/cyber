@@ -1,10 +1,3 @@
-//! `cyber show session|proposal|note|day`: read-only. Prints what the
-//! desktop app shows for a session's turns, a dreaming proposal with its
-//! receipts and evidence, a note's lint findings and change receipts, and a
-//! day's edition facts from the rollup. Text
-//! output flattens each text to one line; `--json` prints compact JSON,
-//! each record as its file holds it.
-
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -25,47 +18,46 @@ use super::one_line;
 
 #[derive(clap::Subcommand)]
 pub enum Command {
-    /// A session's log line and its indexed turns
+    #[command(about = "A session's log line and its indexed turns")]
     Session {
-        /// The session id
+        #[arg(help = "The session id")]
         id: String,
-        /// Print the record and one object per turn
+        #[arg(help = "Print the record and one object per turn")]
         #[arg(long)]
         json: bool,
     },
-    /// A dreaming proposal with its receipts and evidence turns
+    #[command(about = "A dreaming proposal with its receipts and evidence turns")]
     Proposal {
-        /// The proposal id
+        #[arg(help = "The proposal id")]
         id: String,
-        /// Print one object
+        #[arg(help = "Print one object")]
         #[arg(long)]
         json: bool,
     },
-    /// A day's sessions, how each ended, and its pull requests, from the
-    /// rollup `cyber ingest` keeps
+    #[command(
+        about = "A day's sessions, how each ended, and its pull requests, from the rollup `cyber ingest` keeps"
+    )]
     Day {
-        /// The day, `YYYY-MM-DD`; today when left out
+        #[arg(help = "The day, `YYYY-MM-DD`; today when left out")]
         date: Option<String>,
-        /// The day's UTC offset, `+09:30`; UTC when left out
+        #[arg(help = "The day's UTC offset, `+09:30`; UTC when left out")]
         #[arg(long, default_value = "+00:00", allow_hyphen_values = true)]
         offset: String,
-        /// Print one object
+        #[arg(help = "Print one object")]
         #[arg(long)]
         json: bool,
     },
-    /// A note's lint findings and change receipts
+    #[command(about = "A note's lint findings and change receipts")]
     Note {
-        /// The note's path relative to the workspace
+        #[arg(help = "The note's path relative to the workspace")]
         path: PathBuf,
-        /// Print one object
+        #[arg(help = "Print one object")]
         #[arg(long)]
         json: bool,
     },
 }
 
 pub fn run(command: Command) -> Result<ExitCode> {
-    // A session's turns and a day need only the history; a proposal and a
-    // note need the notes folder.
     let (config, workspace) = super::load_history()?;
     let needs = || workspace.as_ref().ok_or(Error::NoWorkspace);
     match command {
@@ -83,7 +75,6 @@ pub fn run(command: Command) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// A file's JSON as it is on disk.
 fn read_json(path: &Path) -> Result<Value> {
     let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     serde_json::from_slice(&bytes).with_context(|| format!("parsing {}", path.display()))
@@ -112,8 +103,6 @@ fn session(config: &Config, ws: Option<&Workspace>, id: &str, as_json: bool) -> 
         return Err(Error::InvalidSessionId(id.to_owned()).into());
     }
     let index = open_index(config)?;
-    // An id or a unique prefix; a declared record
-    // whose session is not indexed keeps its own id.
     let id = &match super::resolve_session(&index, id) {
         Ok(full) => full,
         Err(err) => match ws {
@@ -156,7 +145,6 @@ fn session(config: &Config, ws: Option<&Workspace>, id: &str, as_json: bool) -> 
         (Some(row), Some(ws)) => println!("{}", sessions::log_line(ws, row)),
         _ => println!("(no session record)"),
     }
-    // What the desktop app shows for the session besides its record.
     let origin = index
         .sources()?
         .get(id)
@@ -345,9 +333,6 @@ fn note(ws: &Workspace, path: &Path, as_json: bool) -> Result<()> {
     Ok(())
 }
 
-/// `cyber show day`: the day's totals, then one line per session with a
-/// turn that day, most turns first, to `out`. `cyber mcp`'s `cyber_day`
-/// returns the text.
 pub fn day(
     config: &Config,
     date: Option<&str>,

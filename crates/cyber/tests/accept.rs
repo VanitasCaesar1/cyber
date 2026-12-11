@@ -1,8 +1,3 @@
-//! `cyber config set` of a security setting and `cyber accept`, in scratch
-//! homes (`docs/designs/common.md`, rule 3): a tightening applies at once,
-//! a loosening waits and `doctor` names it, and `accept` refuses an agent
-//! and a missing terminal.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -61,8 +56,6 @@ impl Setup {
         self.ws.join(".cyber/cyber.toml")
     }
 
-    /// Runs cyber with every home in the scratch folder and no agent
-    /// marker but those in `env`.
     fn run(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_cyber"));
         cmd.args(args)
@@ -128,7 +121,6 @@ fn a_tightening_applies_at_once_and_raises_the_floor() {
     assert!(toml.contains("[guard]\nfail = \"closed\"\n"), "{toml}");
     assert!(toml.contains("min_cyber_version = \"0.6.0\""), "{toml}");
     assert!(s.doctor_row("accept").contains("| ok |"));
-    // Hand-edited back to open: closed stays in force and waits.
     fs::write(
         s.cyber_toml(),
         toml.replace("fail = \"closed\"", "fail = \"open\""),
@@ -158,7 +150,6 @@ fn a_loosening_waits_and_accept_needs_the_person() {
     let list = s.run(&["accept", "--list"], &[]);
     assert!(list.status.success());
     assert!(text(&list.stdout).contains("[team] inbox"));
-    // No terminal: refused, nothing accepted.
     let out = s.run(&["accept"], &[]);
     assert!(!out.status.success());
     assert!(
@@ -166,7 +157,6 @@ fn a_loosening_waits_and_accept_needs_the_person() {
         "{}",
         text(&out.stderr)
     );
-    // Each agent's marker: refused, naming the agent.
     for (var, agent) in [
         ("CLAUDECODE", "Claude Code"),
         ("CODEX_THREAD_ID", "Codex"),
@@ -179,7 +169,6 @@ fn a_loosening_waits_and_accept_needs_the_person() {
         let err = text(&out.stderr);
         assert!(err.contains(var) && err.contains(agent), "{err}");
     }
-    // There is no --yes.
     assert!(!s.run(&["accept", "--yes"], &[]).status.success());
     assert!(s.doctor_row("accept").contains("[team] inbox"));
 }
@@ -203,15 +192,12 @@ fn an_unknown_setting_in_a_known_table_refuses_writes() {
 #[test]
 fn the_shared_inbox_waits_for_accept_and_sharing_needs_the_person() {
     let s = Setup::new();
-    // By hand, so the floor stays: this test binary may be older than the
-    // release that `config set` would require.
     let toml = read(&s.cyber_toml());
     fs::write(
         s.cyber_toml(),
         format!("{toml}\n[team]\ninbox = \"shared\"\n"),
     )
     .unwrap();
-    // Waiting: not on yet on this machine.
     let out = s.run(&["lessons", "share"], &[]);
     assert!(!out.status.success());
     assert!(
@@ -219,7 +205,6 @@ fn the_shared_inbox_waits_for_accept_and_sharing_needs_the_person() {
         "{}",
         text(&out.stderr)
     );
-    // As if accepted on this machine.
     let id = toml
         .lines()
         .find_map(|l| l.strip_prefix("workspace_id = \""))
@@ -248,8 +233,6 @@ fn the_shared_inbox_waits_for_accept_and_sharing_needs_the_person() {
     let out = s.run(&["config", "set", "share_lessons", "rules", "--yes"], &[]);
     assert!(!out.status.success());
     assert!(text(&out.stderr).contains("needs a terminal"));
-    // chip_defaults is the person's choice too, in both directions; a plan
-    // without --yes is only printed.
     for op in ["add", "remove"] {
         let out = s.run(
             &["config", op, "chip_defaults", "profile:x=craft", "--yes"],

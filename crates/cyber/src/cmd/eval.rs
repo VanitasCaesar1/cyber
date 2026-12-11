@@ -1,15 +1,3 @@
-//! `cyber eval <set> [--with-model]`: runs the eval suites over a set
-//! directory and prints the Markdown report. Exits 1 after printing when a
-//! suite failed. Without `--with-model` eval reads no configuration and
-//! runs no model; with it, the dreaming suite runs with the `model_command`
-//! and `reviewer_command_override` of `$CYBER_HOME/config.toml`.
-//!
-//! `cyber eval relevant [--days N] [--holdout F] [--subagents] [--json]`
-//! scores the relevant notes against the notes the user's own recent
-//! sessions used. Read-only. The plain output holds
-//! aggregate numbers only; `--json` adds every case, with its request text,
-//! for the user's own inspection.
-
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -26,42 +14,44 @@ use time::OffsetDateTime;
 pub struct Args {
     #[command(subcommand)]
     command: Option<Sub>,
-    /// The eval set directory, fixtures/eval in this repository
+    #[arg(help = "The eval set directory, fixtures/eval in this repository")]
     set: Option<PathBuf>,
-    /// Run the dreaming suite with the configured model
+    #[arg(help = "Run the dreaming suite with the configured model")]
     #[arg(long)]
     with_model: bool,
 }
 
 #[derive(clap::Subcommand)]
 enum Sub {
-    /// Score the relevant notes against what recent sessions used
+    #[command(about = "Score the relevant notes against what recent sessions used")]
     Relevant(RelevantArgs),
-    /// The remember suite's oracle model: reads a prompt on stdin, answers from the set's answer key
+    #[command(
+        about = "The remember suite's oracle model: reads a prompt on stdin, answers from the set's answer key"
+    )]
     #[command(hide = true)]
     Oracle {
         #[arg(long)]
         key: PathBuf,
-        /// The system prompt
+        #[arg(help = "The system prompt")]
         system: String,
     },
 }
 
 #[derive(clap::Args)]
 struct RelevantArgs {
-    /// Sessions that started in the last N days
+    #[arg(help = "Sessions that started in the last N days")]
     #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(i64).range(1..=365))]
     days: i64,
-    /// The most recent share of sessions reported apart, 0 to 1
+    #[arg(help = "The most recent share of sessions reported apart, 0 to 1")]
     #[arg(long, default_value_t = 0.3)]
     holdout: f64,
-    /// Count sub-agent sessions too, each with its own first request
+    #[arg(help = "Count sub-agent sessions too, each with its own first request")]
     #[arg(long)]
     subagents: bool,
-    /// Print every case (with its request text) as JSON
+    #[arg(help = "Print every case (with its request text) as JSON")]
     #[arg(long)]
     json: bool,
-    /// Ranking parameters to try, as JSON; unnamed ones keep their default
+    #[arg(help = "Ranking parameters to try, as JSON; unnamed ones keep their default")]
     #[arg(long, hide = true)]
     params: Option<String>,
 }
@@ -93,7 +83,6 @@ pub fn run(args: Args) -> Result<ExitCode> {
     };
     let report = eval::run(&set, models.as_ref())?;
     print!("{}", report.render());
-    // The remember suite, when the set has one: offline, with its oracle.
     let key = set.join("remember.toml");
     if key.is_file() {
         let key = std::fs::canonicalize(&key)?;

@@ -1,8 +1,3 @@
-//! `cyber add <source> [--registry <path>] [--dry-run]`: copies a pack into
-//! the workspace from a path, an https git repository or a registry index, after validation and a pack review.
-//! Exits 1 on a refusal (an invalid pack, an existing pack or pass name, a
-//! `reject`) and on an error (a model that could not run).
-
 use std::process::ExitCode;
 
 use anyhow::Result;
@@ -14,14 +9,14 @@ use super::print_schedule_warning;
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// A path (./dir, ../dir, /dir, ~/dir), an https git URL
-    /// (https://host/repo[//dir][@ref]) or a pack name listed in the index
-    /// given with --registry
+    #[arg(
+        help = "A path (./dir, ../dir, /dir, ~/dir), an https git URL (https://host/repo[//dir][@ref]) or a pack name listed in the index given with --registry"
+    )]
     source: String,
-    /// The index.json file to look a registry name up in
+    #[arg(help = "The index.json file to look a registry name up in")]
     #[arg(long)]
     registry: Option<std::path::PathBuf>,
-    /// Validate and print the summary; write nothing and make no model call
+    #[arg(help = "Validate and print the summary; write nothing and make no model call")]
     #[arg(long)]
     dry_run: bool,
 }

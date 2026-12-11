@@ -1,20 +1,3 @@
-//! `cyber schedule install|uninstall|status`: the two launchd jobs.
-//!
-//! `dev.cyber.ingest` runs `cyber ingest` every `ingest_interval_minutes`
-//! and once at load; `dev.cyber.dream` runs `cyber dream` at `dream_at`.
-//! Both are background jobs (`Nice` 10, `ProcessType` `Background`) and run
-//! the absolute path of this `cyber` binary with the installing shell's
-//! `PATH` and `HOME`, and `CYBER_HOME` when it is set, and write their
-//! output to `$CYBER_HOME/logs/<label>.log`.
-//! `install` writes `~/Library/LaunchAgents/<label>.plist` and reloads each
-//! job with `launchctl bootout` (its failure ignored) and `launchctl
-//! bootstrap`; `uninstall` boots both out and removes the files; `status`
-//! prints `launchctl print`'s exit status for each. `--job ingest|dream`
-//! makes `install` and `uninstall` touch that job only. Off macOS nothing is written: `install`
-//! prints a crontab block and a systemd user timer pair for the same jobs,
-//! and `status` and `uninstall` print the commands that check and remove
-//! them.
-
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -25,30 +8,29 @@ use cyber_core::config::Config;
 use cyber_core::names;
 use cyber_core::resume::quote;
 
-/// The ingest job's label.
 const INGEST: &str = "dev.cyber.ingest";
-/// The dreaming job's label.
 const DREAM: &str = "dev.cyber.dream";
 
 #[derive(clap::Subcommand)]
 pub enum Command {
-    /// Write both jobs (or one, with --job) to ~/Library/LaunchAgents and load them; elsewhere print cron and systemd lines
+    #[command(
+        about = "Write both jobs (or one, with --job) to ~/Library/LaunchAgents and load them; elsewhere print cron and systemd lines"
+    )]
     Install {
-        /// Only this job; the other is left as it is
+        #[arg(help = "Only this job; the other is left as it is")]
         #[arg(long, value_enum)]
         job: Option<JobName>,
     },
-    /// Unload both jobs (or one, with --job) and remove their files
+    #[command(about = "Unload both jobs (or one, with --job) and remove their files")]
     Uninstall {
-        /// Only this job; the other is left as it is
+        #[arg(help = "Only this job; the other is left as it is")]
         #[arg(long, value_enum)]
         job: Option<JobName>,
     },
-    /// Print launchctl print's exit status for each job
+    #[command(about = "Print launchctl print's exit status for each job")]
     Status,
 }
 
-/// One of the two jobs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum JobName {
     Ingest,
@@ -64,7 +46,6 @@ impl JobName {
     }
 }
 
-/// The labels `--job` picks: both without it.
 fn labels(job: Option<JobName>) -> Vec<&'static str> {
     match job {
         Some(j) => vec![j.label()],
@@ -83,9 +64,6 @@ pub fn run(command: Command) -> Result<ExitCode> {
     }
 }
 
-/// The program a job runs: the stable path hooks name
-/// ([`cyber_core::hooks::binary_path`]), never the path this process was
-/// started as.
 fn job_binary() -> Result<PathBuf> {
     cyber_core::hooks::binary_path().context("cannot find the running cyber binary")
 }
@@ -100,8 +78,6 @@ fn install(only: Option<JobName>) -> Result<ExitCode> {
     }
     let uid = uid()?;
     let [ingest, dream] = jobs(&config, &exe, &environment(&config.home)?)?;
-    // Without a notes folder there is nothing to dream over: the ingest job
-    // alone keeps the history read.
     let chosen = match (only, config.workspace.is_some()) {
         (Some(JobName::Ingest), _) => vec![ingest],
         (Some(JobName::Dream), true) => vec![dream],
@@ -116,8 +92,6 @@ fn install(only: Option<JobName>) -> Result<ExitCode> {
         let path = agents.join(format!("{}.plist", job.label));
         fs::write(&path, job.plist())
             .with_context(|| format!("cannot write {}", path.display()))?;
-        // A job loaded from an earlier file is unloaded first; when none
-        // was loaded this fails, which is fine.
         launchctl(&["bootout", &format!("gui/{uid}/{}", job.label)], true)?;
         let status = launchctl(&["bootstrap", &format!("gui/{uid}"), &utf8(&path)?], false)?;
         if !status.success() {
@@ -157,8 +131,6 @@ fn status() -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Off macOS: cyber cannot install a cron job or a systemd timer for the
-/// person, so it prints both, ready to copy.
 fn elsewhere(command: Command) -> Result<ExitCode> {
     match command {
         Command::Install { job } => {
@@ -178,7 +150,6 @@ fn elsewhere(command: Command) -> Result<ExitCode> {
             println!(
                 "cyber does not install jobs on this system; it prints them. Use one of the two.\n"
             );
-            // The jobs are file contents to copy, not a message.
             ::std::print!("{}", cron_text(&chosen, cfg!(target_os = "linux")));
             println!();
             ::std::print!("{}", systemd_text(&chosen));
@@ -186,7 +157,6 @@ fn elsewhere(command: Command) -> Result<ExitCode> {
         }
         Command::Status => {
             println!("cyber cannot see cron or systemd here. Check them with:");
-            // The jobs are named `cyber-…`, so these search for that name.
             ::std::println!("  crontab -l | grep cyber");
             ::std::println!("  systemctl --user list-timers 'cyber-*'");
         }
@@ -202,7 +172,6 @@ fn elsewhere(command: Command) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The cron schedule of a job: `*/10 * * * *`, `0 */2 * * *`, `5 4 * * *`.
 fn cron_when(when: When) -> String {
     match when {
         When::Every { seconds } => {
@@ -218,9 +187,6 @@ fn cron_when(when: When) -> String {
     }
 }
 
-/// What a cron line runs the job under: `nice -n 10`, and on Linux
-/// `ionice -c2 -n7` (best-effort IO, lowest priority). Other systems may
-/// have no `ionice`.
 fn cron_priority(linux: bool) -> &'static str {
     if linux {
         "nice -n 10 ionice -c2 -n7 "
@@ -229,8 +195,6 @@ fn cron_priority(linux: bool) -> &'static str {
     }
 }
 
-/// A crontab block: one line per job, the environment inline, output
-/// appended to the job's log. `%` is special to cron, so it is escaped.
 fn cron_text(jobs: &[&Job], linux: bool) -> String {
     let mut out = String::from("# cron: add these lines with  crontab -e\n");
     for job in jobs {
@@ -254,8 +218,6 @@ fn cron_text(jobs: &[&Job], linux: bool) -> String {
     out
 }
 
-/// A value for a systemd unit file: in double quotes, `\` and `"`
-/// escaped, `%` doubled.
 fn unit_quote(s: &str) -> String {
     format!(
         "\"{}\"",
@@ -265,14 +227,9 @@ fn unit_quote(s: &str) -> String {
     )
 }
 
-/// The `[Service]` lines that put a job in the background. Best-effort IO
-/// at its lowest priority, not the `idle` class, which can starve a job
-/// on a busy disk.
 const SYSTEMD_PRIORITY: &str =
     "Nice=10\nIOSchedulingClass=best-effort\nIOSchedulingPriority=7\nCPUWeight=20\n";
 
-/// A systemd user service and timer per job, and the commands that load
-/// them.
 fn systemd_text(jobs: &[&Job]) -> String {
     let mut out = String::from("# systemd: write these files, then run the commands at the end\n");
     let mut timers = Vec::new();
@@ -316,30 +273,21 @@ fn systemd_text(jobs: &[&Job]) -> String {
     out
 }
 
-/// One job's property list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Job {
     label: &'static str,
-    /// The argv: this binary's absolute path and the subcommand.
     arguments: Vec<String>,
     when: When,
-    /// `EnvironmentVariables`, in order.
     environment: Vec<(String, String)>,
-    /// Both `StandardOutPath` and `StandardErrorPath`.
     log: String,
 }
 
-/// When launchd runs a job.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum When {
-    /// Every so many seconds and once at load.
     Every { seconds: u64 },
-    /// Daily at a time on the 24-hour clock.
     At { hour: u8, minute: u8 },
 }
 
-/// The ingest job and the dreaming job for `config`, running `exe` with
-/// `environment`.
 fn jobs(config: &Config, exe: &Path, environment: &[(String, String)]) -> Result<[Job; 2]> {
     let exe = utf8(exe)?;
     let log = |label: &str| utf8(&config.home.join("logs").join(format!("{label}.log")));
@@ -369,7 +317,6 @@ fn jobs(config: &Config, exe: &Path, environment: &[(String, String)]) -> Result
 }
 
 impl Job {
-    /// The job as an XML property list.
     fn plist(&self) -> String {
         let mut out = String::from(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
@@ -401,8 +348,6 @@ impl Job {
                 ));
             }
         }
-        // Both jobs run at background priority: launchd also throttles
-        // their disk use and keeps them off the performance cores.
         key(&mut out, "Nice");
         out.push_str("\t<integer>10</integer>\n");
         key(&mut out, "ProcessType");
@@ -426,12 +371,6 @@ impl Job {
     }
 }
 
-/// The installing shell's `PATH` and `HOME`, `CLAUDE_CONFIG_DIR` when it is
-/// set and not empty, and, when `CYBER_HOME` is set and not empty, it, set to
-/// the `home` the rule chose. It is not written for a home the rule found
-/// without the variable. launchd starts a job with
-/// almost no environment; without `CLAUDE_CONFIG_DIR` the dreaming job's
-/// `claude` would use the default profile, which may not be signed in.
 fn environment(home: &Path) -> Result<Vec<(String, String)>> {
     environment_from(|name| std::env::var(name).ok(), home)
 }
@@ -455,13 +394,11 @@ fn environment_from(
     Ok(environment)
 }
 
-/// `~/Library/LaunchAgents`.
 fn launch_agents() -> Result<PathBuf> {
     let home = std::env::var_os("HOME").context("HOME is not set")?;
     Ok(PathBuf::from(home).join("Library").join("LaunchAgents"))
 }
 
-/// The user's id, from `id -u`.
 fn uid() -> Result<u32> {
     let out = Process::new("id")
         .arg("-u")
@@ -473,7 +410,6 @@ fn uid() -> Result<u32> {
         .context("id -u printed no user id")
 }
 
-/// Runs `launchctl` with `args`, its output discarded when `quiet`.
 fn launchctl(args: &[&str], quiet: bool) -> Result<ExitStatus> {
     let mut command = Process::new("launchctl");
     command.args(args);
@@ -489,7 +425,6 @@ fn utf8(path: &Path) -> Result<String> {
         .ok_or_else(|| anyhow!("not a UTF-8 path: {}", path.display()))
 }
 
-/// `text` with the five XML special characters escaped.
 fn xml(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -553,7 +488,6 @@ mod tests {
         assert!(environment_from(|_| None, home).is_err());
     }
 
-    /// The names and values `environment_from` records, with `vars` set.
     fn recorded(vars: &[(&str, &str)], home: &str) -> Vec<(String, String)> {
         let set = |name: &str| match name {
             "PATH" => Some("/bin".to_owned()),
@@ -577,16 +511,12 @@ mod tests {
                 ("CYBER_HOME".to_owned(), home.to_owned()),
             ]
         );
-        // No variable: a home found by the rule is not written.
         assert_eq!(recorded(&[], "/Users/me/.cyber").len(), 2);
         assert_eq!(recorded(&[("CYBER_HOME", "")], "/Users/me/.cyber").len(), 2);
     }
 
     #[test]
     fn cyber_home_and_the_binary_path_are_in_the_ingest_plist() {
-        // A desktop app finds cyber by `ProgramArguments[0]` and
-        // `EnvironmentVariables.CYBER_HOME` of this file, so both are an
-        // interface.
         let environment = recorded(
             &[("CYBER_HOME", "/Users/me/cyber-home")],
             "/Users/me/cyber-home",
@@ -655,7 +585,6 @@ mod tests {
         ));
         assert!(!plist.contains("RunAtLoad") && !plist.contains("StartInterval</key>"));
         assert!(plist.contains("logs/dev.cyber.dream.log"));
-        // The nightly pass is a background job like ingest.
         assert!(
             plist.contains("\t<key>Nice</key>\n\t<integer>10</integer>\n\t<key>ProcessType</key>\n\t<string>Background</string>\n"),
             "{plist}"
@@ -717,7 +646,6 @@ mod tests {
             text.contains(" nice -n 10 ionice -c2 -n7 /Users/me/.cargo/bin/cyber dream >> "),
             "the nightly job is in the background too: {text}"
         );
-        // Not every system has ionice.
         let other = cron_text(&[&dream], false);
         assert!(
             other.contains(" nice -n 10 /Users/me/.cargo/bin/cyber dream"),
@@ -725,7 +653,6 @@ mod tests {
         );
         assert!(!other.contains("ionice"), "{other}");
         assert_eq!(cron_when(When::Every { seconds: 7200 }), "0 */2 * * *");
-        // cron reads % as a line break; a value with spaces is quoted.
         let mut odd = ingest.clone();
         odd.environment = vec![("HOME".into(), "/home/a b%c".into())];
         assert!(cron_text(&[&odd], true).contains("HOME='/home/a b\\%c'"));
@@ -746,7 +673,6 @@ mod tests {
         ] {
             assert!(text.contains(line), "{line}\n{text}");
         }
-        // Both services run in the background, in the [Service] section.
         let priority = "Type=oneshot\nNice=10\nIOSchedulingClass=best-effort\nIOSchedulingPriority=7\nCPUWeight=20\n";
         assert_eq!(text.matches(priority).count(), 2, "{text}");
         assert!(!text.contains("IOSchedulingClass=idle"), "{text}");

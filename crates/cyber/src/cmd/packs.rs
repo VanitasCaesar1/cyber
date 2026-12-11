@@ -1,13 +1,3 @@
-//! `cyber packs check <dir>`: validates a pack directory. It reads only
-//! that directory: no configuration, no workspace, no recovery, no model.
-//! Prints `skipped <path>`, `error <text>` and `warning <text>` lines, then
-//! `ok <name> <version>` when there is no error; exits 1 on any error.
-//!
-//! `list`, `diff`, `update` and `remove` load the configuration and the
-//! workspace, finish an interrupted update first, and work on
-//! `.cyber/packs/`. `diff` makes no model call and writes nothing; `update`
-//! and `remove` exit 1 on a refusal.
-
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -21,70 +11,70 @@ use super::{load_recovered, print_schedule_warning};
 
 #[derive(clap::Subcommand)]
 pub enum Command {
-    /// Validate a pack directory; exits 1 on any error
+    #[command(about = "Validate a pack directory; exits 1 on any error")]
     Check {
-        /// The pack directory
+        #[arg(help = "The pack directory")]
         dir: PathBuf,
     },
-    /// Run a pack's fixture tests against a stub model; exits 1 on any failure
+    #[command(about = "Run a pack's fixture tests against a stub model; exits 1 on any failure")]
     Test {
-        /// The pack directory
+        #[arg(help = "The pack directory")]
         dir: PathBuf,
-        /// Run only this case
+        #[arg(help = "Run only this case")]
         #[arg(long)]
         case: Option<String>,
     },
-    /// The stub model of `packs test`: replies with a file's text
+    #[command(about = "The stub model of `packs test`: replies with a file's text")]
     #[command(hide = true)]
     StubModel {
-        /// The file whose text is the reply
+        #[arg(help = "The file whose text is the reply")]
         #[arg(long)]
         reply: PathBuf,
-        /// The file the prompt is appended to, as one JSON line
+        #[arg(help = "The file the prompt is appended to, as one JSON line")]
         #[arg(long)]
         log: PathBuf,
-        /// The system prompt the caller passed
+        #[arg(help = "The system prompt the caller passed")]
         #[arg(long, default_value = "")]
         system_prompt: String,
     },
-    /// List the installed packs: name, version, state and source
+    #[command(about = "List the installed packs: name, version, state and source")]
     List,
-    /// Print what an update of a pack would change; writes nothing
+    #[command(about = "Print what an update of a pack would change; writes nothing")]
     Diff {
-        /// The pack's name
+        #[arg(help = "The pack's name")]
         name: String,
-        /// Read this branch, tag or commit of a git source
+        #[arg(help = "Read this branch, tag or commit of a git source")]
         #[arg(long = "ref")]
         git_ref: Option<String>,
-        /// The index.json file of a registry pack, in place of the recorded one
+        #[arg(help = "The index.json file of a registry pack, in place of the recorded one")]
         #[arg(long)]
         registry: Option<PathBuf>,
     },
-    /// Update a pack from its source, after a review
+    #[command(about = "Update a pack from its source, after a review")]
     Update {
-        /// The pack's name
+        #[arg(help = "The pack's name")]
         name: String,
-        /// Read this branch, tag or commit of a git source
+        #[arg(help = "Read this branch, tag or commit of a git source")]
         #[arg(long = "ref")]
         git_ref: Option<String>,
-        /// The index.json file of a registry pack, in place of the recorded one
+        #[arg(help = "The index.json file of a registry pack, in place of the recorded one")]
         #[arg(long)]
         registry: Option<PathBuf>,
-        /// Keep this workspace's version of files changed on both sides
+        #[arg(help = "Keep this workspace's version of files changed on both sides")]
         #[arg(long)]
         keep_local: bool,
-        /// Accept an update that widens what a pass reads or works on
+        #[arg(help = "Accept an update that widens what a pass reads or works on")]
         #[arg(long)]
         accept_reads: bool,
-        /// Accept a registry entry that now names another repository or owner
+        #[arg(help = "Accept a registry entry that now names another repository or owner")]
         #[arg(long)]
         accept_origin: bool,
     },
-    /// Delete an installed pack
+    #[command(about = "Delete an installed pack")]
     Remove {
-        /// The pack's name
+        #[arg(help = "The pack's name")]
         name: String,
-        /// Remove a pack that has no origin.json
+        #[arg(help = "Remove a pack that has no origin.json")]
         #[arg(long)]
         force: bool,
     },
@@ -238,7 +228,6 @@ fn list() -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The plan's lines, then its diff.
 fn print_plan(plan: &UpdatePlan) {
     for line in plan.lines() {
         println!("{line}");
