@@ -42,6 +42,31 @@ pub enum Cause {
     NotDelivered,
     /// The rule was in what the session was given.
     DeliveredIgnored,
+    HeldByGuard,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RepeatRoute {
+    Guard,
+    Prose,
+    Unrouted,
+}
+
+impl RepeatRoute {
+    pub const ALL: [RepeatRoute; 3] = [
+        RepeatRoute::Prose,
+        RepeatRoute::Guard,
+        RepeatRoute::Unrouted,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RepeatRoute::Guard => "guard",
+            RepeatRoute::Prose => "prose",
+            RepeatRoute::Unrouted => "unrouted",
+        }
+    }
 }
 
 impl Cause {
@@ -51,6 +76,7 @@ impl Cause {
             Cause::Pending => "pending",
             Cause::NotDelivered => "learned, not delivered",
             Cause::DeliveredIgnored => "delivered and ignored",
+            Cause::HeldByGuard => "held by guard",
         }
     }
 }
@@ -63,6 +89,7 @@ pub struct Repeat {
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
     pub cause: Cause,
+    pub route: RepeatRoute,
 }
 
 /// One ISO week (UTC).
@@ -76,6 +103,14 @@ pub struct Week {
     pub corrections: usize,
     pub repeats: usize,
     pub corrections_per_100: Option<f64>,
+    pub repeats_per_100: Option<f64>,
+    pub by_route: Vec<RouteWeek>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RouteWeek {
+    pub route: RepeatRoute,
+    pub repeats: usize,
     pub repeats_per_100: Option<f64>,
 }
 
@@ -115,10 +150,49 @@ fn week_name(d: Date) -> String {
 }
 
 /// What a session was given: kept rules by id, from the delivery log, and,
-/// for sessions before it, the text of its recorded start block.
+/// for sessions before it, the text of its recorded start block; and the
+/// kept rules the guard held for it instead.
 pub struct Delivered<'a> {
     pub log: &'a BTreeMap<String, BTreeSet<Ulid>>,
+    pub held: &'a BTreeMap<String, BTreeSet<Ulid>>,
     pub text: &'a dyn Fn(&str) -> Option<String>,
+}
+
+fn given(l: &Lesson, session: &str, d: &Delivered) -> bool {
+    let logged = d.log.get(session).is_some_and(|ids| ids.contains(&l.id));
+    logged
+        || (d.text)(session).is_some_and(|t| {
+            let rule = l.rule.split_whitespace().collect::<Vec<_>>().join(" ");
+            !rule.is_empty()
+                && t.split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .contains(&rule)
+        })
+}
+
+fn held(l: &Lesson, session: &str, d: &Delivered) -> bool {
+    d.held.get(session).is_some_and(|ids| ids.contains(&l.id))
+}
+
+pub fn route(
+    lesson: Option<&Lesson>,
+    session: &str,
+    at: OffsetDateTime,
+    d: &Delivered,
+) -> RepeatRoute {
+    let Some(l) = lesson.filter(|l| l.created <= at) else {
+        return RepeatRoute::Unrouted;
+    };
+    if given(l, session, d) {
+        RepeatRoute::Prose
+    } else if held(l, session, d) {
+        RepeatRoute::Guard
+    } else if l.route.is_some() {
+        RepeatRoute::Prose
+    } else {
+        RepeatRoute::Unrouted
+    }
 }
 
 /// The cause of a repeat in `session` at `at`, by the state of `lesson`
@@ -133,17 +207,10 @@ pub fn cause(lesson: Option<&Lesson>, session: &str, at: OffsetDateTime, d: &Del
         if undone {
             return Cause::NotLearned;
         }
-        let logged = d.log.get(session).is_some_and(|ids| ids.contains(&l.id));
-        let in_text = (d.text)(session).is_some_and(|t| {
-            let rule = l.rule.split_whitespace().collect::<Vec<_>>().join(" ");
-            !rule.is_empty()
-                && t.split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ")
-                    .contains(&rule)
-        });
-        return if logged || in_text {
+        return if given(l, session, d) {
             Cause::DeliveredIgnored
+        } else if held(l, session, d) {
+            Cause::HeldByGuard
         } else {
             Cause::NotDelivered
         };
@@ -209,6 +276,7 @@ fn group_repeats(g: &Group, lessons: &[Lesson], d: &Delivered) -> Vec<Repeat> {
                 session: (*session).to_owned(),
                 at: *at,
                 cause: cause(lesson, session, *at, d),
+                route: route(lesson, session, *at, d),
             });
         }
     }
@@ -261,6 +329,20 @@ pub fn report(
             .count();
         let repeats = all.iter().filter(|r| in_week(r.at)).count();
         let per = |n: usize| (sessions > 0).then(|| (n as f64) * 100.0 / sessions as f64);
+        let by_route = RepeatRoute::ALL
+            .into_iter()
+            .map(|route| {
+                let n = all
+                    .iter()
+                    .filter(|r| r.route == route && in_week(r.at))
+                    .count();
+                RouteWeek {
+                    route,
+                    repeats: n,
+                    repeats_per_100: per(n),
+                }
+            })
+            .collect();
         out.push(Week {
             week: week_name(start),
             start,
@@ -269,6 +351,7 @@ pub fn report(
             repeats,
             corrections_per_100: per(corrections),
             repeats_per_100: per(repeats),
+            by_route,
         });
     }
     let since = now - Duration::days(30);
@@ -277,6 +360,7 @@ pub fn report(
         Cause::Pending,
         Cause::NotDelivered,
         Cause::DeliveredIgnored,
+        Cause::HeldByGuard,
     ]
     .into_iter()
     .map(|c| (c, 0))
@@ -292,21 +376,58 @@ pub fn report(
     }
 }
 
-/// The rules each session was given, from the hook log's runs that carry
-/// rules (`start`, `rules-only` and `topic`; a `prompt` line holds notes
-/// only) and that delivered.
-fn delivered(home: &std::path::Path, since: OffsetDateTime) -> BTreeMap<String, BTreeSet<Ulid>> {
+type BySession = BTreeMap<String, BTreeSet<Ulid>>;
+
+/// The rules each session was given and the rules the guard held for it,
+/// from the hook log's runs that carry rules (`start`, `rules-only` and
+/// `topic`; a `prompt` line holds notes only) and that delivered.
+fn delivered(home: &std::path::Path, since: OffsetDateTime) -> (BySession, BySession) {
     use crate::hook_log::{self, Event, Outcome};
-    let mut log: BTreeMap<String, BTreeSet<Ulid>> = BTreeMap::new();
+    let mut log: BySession = BTreeMap::new();
+    let mut held: BySession = BTreeMap::new();
     let carrying = [Event::Start, Event::RulesOnly, Event::Topic];
     for r in hook_log::read(home, since, &carrying) {
         if r.outcome != Outcome::Delivered {
             continue;
         }
         let ids = r.rules.iter().filter_map(|id| id.parse::<Ulid>().ok());
+        held.entry(r.session.clone())
+            .or_default()
+            .extend(r.held.iter().filter_map(|id| id.parse::<Ulid>().ok()));
         log.entry(r.session).or_default().extend(ids);
     }
-    log
+    (log, held)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuleFires {
+    pub lesson: Ulid,
+    pub name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub since: OffsetDateTime,
+    pub fires: usize,
+    pub asked: usize,
+    pub refused: usize,
+}
+
+pub fn rule_fires(home: &std::path::Path, lessons: &[Lesson]) -> Vec<RuleFires> {
+    let mut out: Vec<RuleFires> = lessons
+        .iter()
+        .filter_map(|l| {
+            let a = l.applied.as_ref()?;
+            let f = crate::guard::fires(home, &a.name, a.at);
+            Some(RuleFires {
+                lesson: l.id,
+                name: a.name.clone(),
+                since: a.at,
+                fires: f.total,
+                asked: f.asked,
+                refused: f.blocked,
+            })
+        })
+        .collect();
+    out.sort_by_key(|r| r.since);
+    out
 }
 
 /// Reads what the report and the sample both need from disk and hands it
@@ -326,7 +447,7 @@ fn with_home<T>(
     let people = super::detect::person_sessions(&index, &rollup, since)?;
     let store = Store::load(&cfg.home)?;
     let lessons = super::list(&cfg.home)?;
-    let log = delivered(&cfg.home, since);
+    let (log, held) = delivered(&cfg.home, since);
     let text = |session: &str| -> Option<String> {
         let ws = ws?;
         let s = crate::sessions::get(ws, session).ok()??;
@@ -338,6 +459,7 @@ fn with_home<T>(
     };
     let d = Delivered {
         log: &log,
+        held: &held,
         text: &text,
     };
     Ok(f(&store, &lessons, &people, &d))
@@ -411,7 +533,7 @@ mod tests {
             &line("s4", Event::Prompt, Outcome::Delivered, 5),
             true,
         );
-        let log = delivered(home.path(), at(-7));
+        let (log, _) = delivered(home.path(), at(-7));
         assert_eq!(log["s1"], BTreeSet::from([rule(1), rule(2)]));
         assert_eq!(log["s2"], BTreeSet::from([rule(3)]));
         assert!(!log.contains_key("s3") && !log.contains_key("s4"));
@@ -469,6 +591,7 @@ mod tests {
         let none = |_: &str| None;
         let d = Delivered {
             log: &log,
+            held: &log,
             text: &none,
         };
         let r = report(&store, &[], &people, &d, 2, at(9));
@@ -501,10 +624,13 @@ mod tests {
         let mut log = BTreeMap::new();
         log.insert("s9".to_owned(), BTreeSet::from([Ulid::nil()]));
         let text = |s: &str| (s == "s8").then(|| "rules:\n- Use pnpm, never   npm.".to_owned());
+        let held = BTreeMap::from([("s6".to_owned(), BTreeSet::from([Ulid::nil()]))]);
         let d = Delivered {
             log: &log,
+            held: &held,
             text: &text,
         };
+        assert_eq!(cause(Some(&lesson), "s6", at(5), &d), Cause::HeldByGuard);
         assert_eq!(
             cause(Some(&lesson), "s9", at(5), &d),
             Cause::DeliveredIgnored
@@ -516,5 +642,129 @@ mod tests {
         assert_eq!(cause(Some(&lesson), "s7", at(5), &d), Cause::NotDelivered);
         assert_eq!(cause(Some(&lesson), "s7", at(-5), &d), Cause::NotLearned);
         assert_eq!(cause(None, "s7", at(5), &d), Cause::NotLearned);
+    }
+
+    fn kept_lesson(id: u128, route: Option<&str>, applied: bool) -> Lesson {
+        let id = Ulid::from(id);
+        let mut v = serde_json::json!({
+            "id": id.to_string(), "kind": "correction", "key": "k", "title": "t",
+            "rule": "Use pnpm, never npm.", "target": null, "evidence": [],
+            "seen": {"sessions": 2, "profiles": [], "first": "2026-11-01T00:00:00Z", "last": "2026-11-01T00:00:00Z"},
+            "status": "kept", "created": "2026-11-01T00:00:00Z", "updated": "2026-11-01T00:00:00Z",
+            "kept": {"receipt": Ulid::nil().to_string(), "at": "2026-11-01T00:00:00Z", "edited": false},
+            "review": {"reviewer": "r", "invocation": "i", "verdict": "confirm", "notes": "", "at": "2026-11-01T00:00:00Z"}
+        });
+        if let Some(r) = route {
+            v["route"] = serde_json::json!(r);
+        }
+        if applied {
+            v["applied"] = serde_json::json!({
+                "at": "2026-11-05T00:00:00Z", "by": "person", "receipt": Ulid::nil().to_string(),
+                "where": "machine.toml", "rule": "go test", "name": format!("t [L-{id}]")
+            });
+        }
+        serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn a_repeat_is_guard_prose_or_unrouted_by_what_the_session_was_given() {
+        let guard = kept_lesson(1, Some("guard"), true);
+        let plain = kept_lesson(2, Some("prose"), false);
+        let bare = kept_lesson(3, None, false);
+        let log = BTreeMap::from([(
+            "given".to_owned(),
+            BTreeSet::from([guard.id, plain.id, bare.id]),
+        )]);
+        let held = BTreeMap::from([("held".to_owned(), BTreeSet::from([guard.id]))]);
+        let none = |_: &str| None;
+        let d = Delivered {
+            log: &log,
+            held: &held,
+            text: &none,
+        };
+        let t = at(5);
+        assert_eq!(route(Some(&guard), "held", t, &d), RepeatRoute::Guard);
+        assert_eq!(cause(Some(&guard), "held", t, &d), Cause::HeldByGuard);
+        assert_eq!(route(Some(&guard), "given", t, &d), RepeatRoute::Prose);
+        assert_eq!(cause(Some(&guard), "given", t, &d), Cause::DeliveredIgnored);
+        assert_eq!(route(Some(&bare), "given", t, &d), RepeatRoute::Prose);
+        assert_eq!(route(Some(&bare), "other", t, &d), RepeatRoute::Unrouted);
+        assert_eq!(route(Some(&plain), "other", t, &d), RepeatRoute::Prose);
+        assert_eq!(cause(Some(&plain), "other", t, &d), Cause::NotDelivered);
+        assert_eq!(route(None, "other", t, &d), RepeatRoute::Unrouted);
+        assert_eq!(cause(Some(&guard), "other", at(-5), &d), Cause::NotLearned);
+    }
+
+    #[test]
+    fn the_weekly_table_splits_repeats_by_route() {
+        let guard = kept_lesson(1, Some("guard"), true);
+        let bare = kept_lesson(2, None, false);
+        let mut store = Store {
+            covered_from: Some(OffsetDateTime::UNIX_EPOCH),
+            ..Store::default()
+        };
+        for (n, l) in [(1u128, &guard), (2, &bare)] {
+            store.groups.push(Group {
+                id: Ulid::from(n),
+                reverses: None,
+                lesson: Some(l.id),
+                members: vec![member("a", 0), member("b", 1), member("c", 2)],
+                created: at(0),
+            });
+        }
+        let people: BTreeMap<String, OffsetDateTime> =
+            (1..=4).map(|k| (format!("s{k}"), at(0))).collect();
+        let log = BTreeMap::new();
+        let held = BTreeMap::from([
+            ("b".to_owned(), BTreeSet::from([guard.id])),
+            ("c".to_owned(), BTreeSet::from([guard.id])),
+        ]);
+        let none = |_: &str| None;
+        let d = Delivered {
+            log: &log,
+            held: &held,
+            text: &none,
+        };
+        let r = report(&store, &[guard, bare], &people, &d, 1, at(3));
+        let by: Vec<(RepeatRoute, usize, Option<f64>)> = r.weeks[0]
+            .by_route
+            .iter()
+            .map(|b| (b.route, b.repeats, b.repeats_per_100))
+            .collect();
+        assert_eq!(
+            by,
+            vec![
+                (RepeatRoute::Prose, 0, Some(0.0)),
+                (RepeatRoute::Guard, 2, Some(50.0)),
+                (RepeatRoute::Unrouted, 2, Some(50.0)),
+            ]
+        );
+        assert!(r.breakdown.contains(&(Cause::HeldByGuard, 2)));
+    }
+
+    #[test]
+    fn rule_fires_count_by_name_since_the_rule_was_applied() {
+        let home = tempfile::tempdir().unwrap();
+        let guard = kept_lesson(1, Some("guard"), true);
+        let name = guard.applied.as_ref().unwrap().name.clone();
+        let line = |at: &str, rule: &str, decision: &str| {
+            serde_json::json!({"at": at, "rules": [rule], "decision": decision}).to_string()
+        };
+        let text = [
+            line("2026-11-04T23:00:00Z", &name, "block"),
+            line("2026-11-05T01:00:00Z", &name, "block"),
+            line("2026-11-06T01:00:00Z", &name, "ask"),
+            line("2026-11-07T01:00:00Z", &name, "warn"),
+            line("2026-11-07T02:00:00Z", "another rule", "block"),
+            "not json".to_owned(),
+        ]
+        .join("\n");
+        let path = crate::guard::log_path(home.path());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+        let other = kept_lesson(2, Some("guard"), false);
+        let got = rule_fires(home.path(), &[guard, other]);
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].fires, got[0].asked, got[0].refused), (3, 1, 1));
     }
 }

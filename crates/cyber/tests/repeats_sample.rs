@@ -108,7 +108,7 @@ fn a_sample_writes_the_file_and_the_key_and_prints_a_summary() {
     assert_eq!(sample["items"].as_array().unwrap().len(), 3);
     assert_eq!(keyed["items"][0]["number"], 1);
     let raw = fs::read_to_string(&path).unwrap();
-    assert!(!raw.contains("session-") && !raw.contains("cause"));
+    assert!(!raw.contains("session-") && !raw.contains("cause") && !raw.contains("route"));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -230,4 +230,25 @@ fn the_flags_need_each_other() {
         assert!(!out.status.success(), "{args:?}");
     }
     assert!(!path.exists());
+}
+
+#[test]
+fn the_report_shows_a_route_table_and_rules_lists_nothing_without_added_rules() {
+    let f = Fixture::new(None);
+    f.seed(4);
+    let out = f.run(&[]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("repeats/100 by route"), "{text}");
+    assert!(text.contains("held by guard"), "{text}");
+    let out = f.run(&["--json"]);
+    let json: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let routes = &json["weeks"].as_array().unwrap().last().unwrap()["by_route"];
+    assert_eq!(routes[2]["route"], "unrouted");
+    assert_eq!(routes[2]["repeats"], 3);
+    let out = f.run(&["--rules"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(String::from_utf8(out.stdout)
+        .unwrap()
+        .contains("no guard rule"));
 }

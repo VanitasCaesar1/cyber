@@ -363,6 +363,7 @@ mod tests {
         let none = |_: &str| None;
         let d = Delivered {
             log: &log,
+            held: &log,
             text: &none,
         };
         draw(store, lessons, &d, 4, at(10), seed, n)
@@ -431,6 +432,7 @@ mod tests {
             let none = |_: &str| None;
             let d = Delivered {
                 log: &log,
+                held: &log,
                 text: &none,
             };
             draw(&s, &[], &d, 1, at(10), 1, 100)
