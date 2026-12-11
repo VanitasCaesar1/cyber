@@ -243,10 +243,40 @@ fn test(days: i64, json: bool) -> Result<ExitCode> {
     let (cfg, ws) = load()?;
     let compiled = guard::current(&cfg, ws.as_ref())?;
     let (counts, calls) = guard::test_history(&cfg.home, &compiled, days)?;
+    let index = cyber_core::index::Index::open(&cfg.home, false)?;
+    let scopes = index.scopes()?;
+    drop(index);
+    let fresh = guard::measure(&cfg.home, &compiled, &guard::measurable(&compiled), &scopes)?;
+    let mut measured = guard::Measured::load(&cfg.home);
+    measured.rules.extend(fresh.rules.clone());
+    measured.save(&cfg.home)?;
+    let share_of = |c: &cyber_core::guard::TestCount| -> Option<(String, guard::Measure)> {
+        let rule = compiled.candidate.rules.iter().find(|r| {
+            r.label() == c.rule || (r.kind.is_some() && r.kind.as_deref() == Some(c.rule.as_str()))
+        });
+        let own = rule.map(guard::measure_key);
+        let key = match own {
+            Some(k) if fresh.rules.contains_key(&k) => k,
+            _ => guard::kind_key(&c.rule),
+        };
+        fresh.rules.get(&key).map(|m| (key, m.clone()))
+    };
     if json {
+        let rules: Vec<serde_json::Value> = counts
+            .iter()
+            .map(|c| {
+                let mut v = serde_json::to_value(c).unwrap_or_default();
+                if let (Some((_, m)), Some(o)) = (share_of(c), v.as_object_mut()) {
+                    o.insert("share".into(), serde_json::json!(m.share));
+                    o.insert("calls".into(), serde_json::json!(m.calls));
+                    o.insert("fires".into(), serde_json::json!(m.fires));
+                }
+                v
+            })
+            .collect();
         println!(
             "{}",
-            serde_json::json!({"days": days, "calls": calls, "rules": counts})
+            serde_json::json!({"days": days, "calls": calls, "rules": rules})
         );
         return Ok(ExitCode::SUCCESS);
     }
@@ -257,8 +287,16 @@ fn test(days: i64, json: bool) -> Result<ExitCode> {
         println!("no rule would have fired");
     }
     for c in &counts {
+        let share = match share_of(c) {
+            Some((_, m)) => format!(
+                " ({:.2}% of {} calls in its scope)",
+                m.share * 100.0,
+                m.calls
+            ),
+            None => String::new(),
+        };
         println!(
-            "{}: {} warn, {} ask, {} block",
+            "{}: {} warn, {} ask, {} block{share}",
             c.rule, c.warn, c.ask, c.block
         );
         for r in c.repeats.iter().filter(|r| r.calls > 1) {
@@ -460,7 +498,11 @@ fn status() -> Result<ExitCode> {
         compiled.timeout_ms
     );
     for w in &compiled.waiting {
-        println!("loosening waiting: {w}");
+        if guard::is_holding(w) {
+            println!("{w}");
+        } else {
+            println!("loosening waiting: {w}");
+        }
     }
     for p in &compiled.problems {
         println!("problem: {p}");

@@ -278,6 +278,17 @@ pub fn guard_check(
             activity.checked_today, activity.matched_day
         ));
     }
+    let held = compiled
+        .waiting
+        .iter()
+        .filter(|w| crate::guard::is_holding(w))
+        .count();
+    if held > 0 {
+        parts.push(format!(
+            "{held} {} measuring or running as warn (cyber guard status)",
+            if held == 1 { "rule is" } else { "rules are" }
+        ));
+    }
     let mut status = Status::Ok;
     if activity.failures_day > 0 {
         status = Status::Warn;
