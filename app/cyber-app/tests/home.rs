@@ -573,7 +573,7 @@ fn the_sidebar_lists_repositories_busiest_first_and_a_press_selects_its_block() 
     rt.frame(0.0);
     let blocks = rt.state.map_blocks();
     assert!(!blocks.is_empty());
-    let order = cyber_app::sidebar::busiest_first(blocks.clone());
+    let order = cyber_app::sidebar::busiest_first(&blocks);
     assert!(
         order.windows(2).all(|w| w[0].sessions >= w[1].sessions),
         "busiest first"
@@ -612,4 +612,44 @@ fn a_repository_bar_marks_its_misses_and_never_hides_one() {
     let (lit, missed) = bar_split(100, 99);
     assert!(missed >= 3.0, "one miss in a hundred still shows");
     assert_eq!(lit + missed, 22.0);
+}
+
+#[test]
+fn the_fitted_map_stays_clear_of_the_coverage_card_and_its_key() {
+    use cyber_app::ui::map;
+    for size in [(1280.0, 760.0), (1440.0, 900.0), (1100.0, 720.0)] {
+        let mut state = State {
+            home: "/nonexistent-cyber-home".into(),
+            dirs: AgentDirs::default(),
+            ..State::default()
+        };
+        scenes::repository_panel(&mut state);
+        let mut rt = Runtime::new(
+            state,
+            view,
+            size,
+            Env {
+                system_dark: true,
+                scale: 1.0,
+            },
+        );
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+        let blocks = rt.state.map_blocks();
+        let cam = rt.state.camera(&blocks);
+        let b = map::bounds(&blocks).unwrap();
+        let section = rt.state.home_view.section;
+        let corner = map::corner(section);
+        let drawn = [
+            cam.pan[0] + b[0] * cam.zoom,
+            cam.pan[1] + b[1] * cam.zoom,
+            cam.pan[0] + b[2] * cam.zoom,
+            cam.pan[1] + b[3] * cam.zoom,
+        ];
+        let overlap = drawn[0] < corner[2]
+            && corner[0] < drawn[2]
+            && drawn[1] < corner[3]
+            && corner[1] < drawn[3];
+        assert!(!overlap, "{size:?}: blocks {drawn:?} under {corner:?}");
+    }
 }

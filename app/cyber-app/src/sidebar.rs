@@ -8,25 +8,41 @@ use crate::tokens::{Tokens, space};
 use crate::ui::console;
 use crate::ui::icons::{self, Icon};
 use crate::ui::map::Block;
+use crate::ui::state::Loadable;
 use crate::ui::ty;
 
 pub const WIDTH: f32 = 232.0;
+pub const FITS_FROM: f32 = 900.0;
 const ROW_H: f32 = 30.0;
 const REPO_H: f32 = 28.0;
 const BAR_W: f32 = 22.0;
 const BAR_H: f32 = 4.0;
 const BAR_MIN_MISS: f32 = 3.0;
 const SEARCH_H: f32 = 28.0;
+const ICON: f32 = 16.0;
 const HEADING_H: f32 = 24.0;
 const SKELETON_ROWS: [f32; 4] = [132.0, 104.0, 148.0, 88.0];
 
 impl State {
+    pub fn sidebar_shown(&self) -> bool {
+        if self.narrow.get() {
+            self.sidebar_peek
+        } else {
+            self.sidebar
+        }
+    }
+
     pub fn sidebar_width(&self) -> f32 {
-        if self.sidebar { WIDTH } else { 0.0 }
+        if self.sidebar_shown() { WIDTH } else { 0.0 }
     }
 
     pub fn toggle_sidebar(&mut self) {
+        if self.narrow.get() {
+            self.sidebar_peek = !self.sidebar_peek;
+            return;
+        }
         self.sidebar = !self.sidebar;
+        self.sidebar_peek = false;
         self.prefs.set_sidebar_hidden(!self.sidebar);
     }
 
@@ -76,7 +92,8 @@ pub fn bar_split(sessions: usize, covered: usize) -> (f32, f32) {
     (BAR_W - red, red)
 }
 
-pub fn busiest_first(mut blocks: Vec<Block>) -> Vec<Block> {
+pub fn busiest_first(blocks: &[Block]) -> Vec<&Block> {
+    let mut blocks: Vec<&Block> = blocks.iter().collect();
     blocks.sort_by(|a, b| {
         b.sessions
             .cmp(&a.sessions)
@@ -164,7 +181,7 @@ fn shortcut(section: Section) -> &'static str {
 }
 
 fn sections(t: &Tokens, s: &State) -> El {
-    let needs = s.overview().map_or(0, |d| d.needs().len());
+    let needs = s.overview().map_or(0, |d| d.needs_count());
     let mut list = col()
         .key("sidebar/sections")
         .role("tablist")
@@ -200,7 +217,7 @@ fn section_row(t: &Tokens, section: Section, chosen: bool) -> El {
         .center_y()
         .hover_fill(t.raised)
         .press_fill(t.edge)
-        .child(icons::icon(section_icon(section), ink, 16.0).a11y_hidden())
+        .child(icons::icon(section_icon(section), ink, ICON).a11y_hidden())
         .child(
             text(name.to_uppercase())
                 .font(ty::TITLE)
@@ -234,7 +251,7 @@ fn needs_row(t: &Tokens, needs: usize) -> El {
         .hit()
         .w_full()
         .h(ROW_H - 4.0)
-        .pl(space::S + 16.0 + space::COZY)
+        .pl(space::S + ICON + space::COZY)
         .pr(space::S)
         .gap(space::S)
         .center_y()
@@ -276,15 +293,49 @@ fn heading(t: &Tokens, words: &str, count: Option<usize>) -> El {
     r
 }
 
-fn repositories(t: &Tokens, s: &State) -> El {
-    let section = col()
+fn overview_error(s: &State) -> Option<&crate::ui::error::AppError> {
+    match &s.data {
+        Loadable::Failed(e) => Some(e),
+        Loadable::Ready(h) | Loadable::Stale(h, _) => h.overview.as_ref().err(),
+        _ => None,
+    }
+}
+
+fn repos_frame(t: &Tokens) -> El {
+    col()
         .key("sidebar/repos")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.edge)
-        .pt(space::S);
+        .pt(space::S)
+}
+
+fn repositories(t: &Tokens, s: &State) -> El {
+    let section = repos_frame(t);
     let Some(d) = s.overview() else {
+        let section = section.child(heading(t, "Repositories", None));
+        if let Some(e) = overview_error(s) {
+            let words = crate::ui::error::presentation(e).headline;
+            return section.child(
+                row()
+                    .key("sidebar/repos/failed")
+                    .w_full()
+                    .px(space::M + space::XS)
+                    .pt(space::XS)
+                    .gap(space::S)
+                    .center_y()
+                    .child(crate::ui::state::dot(t, Tone::Bad))
+                    .child(
+                        text(words)
+                            .font(ty::BODY)
+                            .color(t.muted)
+                            .wrap()
+                            .grow(1.0)
+                            .min_w(0.0),
+                    ),
+            );
+        }
         let kit = t.kit();
         let mut rows = col()
             .key("sidebar/repos/loading")
@@ -297,20 +348,38 @@ fn repositories(t: &Tokens, s: &State) -> El {
                 rows = rows.child(console::skeleton_bar(t, &kit, w, 10.0));
             }
         }
-        return section.child(heading(t, "Repositories", None)).child(rows);
+        return section.child(rows);
     };
-    let blocks = busiest_first(s.map_blocks());
-    let selected = if s.section == Section::Home {
+    let (print, all) = s.map_blocks_versioned();
+    let on_home = s.section == Section::Home;
+    let selected = if on_home {
         s.home_view.selected.clone()
     } else {
         None
     };
-    let section = section.child(heading(t, "Repositories", Some(blocks.len())));
+    let hover = if on_home { s.home_view.hover } else { None };
+    let other = d.other_folders;
+    rune::memo(
+        "sidebar/repositories",
+        (print, other, selected.clone(), hover, t.dark),
+        move || repo_list(t, &all, selected, hover, other),
+    )
+}
+
+fn repo_list(
+    t: &Tokens,
+    all: &[Block],
+    selected: Option<crate::ui::map::Id>,
+    hover: Option<usize>,
+    other: usize,
+) -> El {
+    let blocks = busiest_first(all);
+    let section = repos_frame(t).child(heading(t, "Repositories", Some(blocks.len())));
     if blocks.is_empty() {
-        let words = match d.other_folders {
+        let words = match other {
             0 => "Repositories appear as your agents work in them".to_owned(),
             n => format!(
-                "Repositories appear as your agents work in them. {n} session{} ran in other folders.",
+                "Repositories appear as your agents work in them. {n} session{} in other folders so far.",
                 if n == 1 { "" } else { "s" }
             ),
         };
@@ -319,7 +388,7 @@ fn repositories(t: &Tokens, s: &State) -> El {
                 .w_full()
                 .px(space::M + space::XS)
                 .pt(space::XS)
-                .child(text(words).font(ty::BODY).color(t.muted).wrap()),
+                .child(text(words).font(ty::BODY).color(t.muted).wrap().w_full()),
         );
     }
     let mut list = col()
@@ -330,12 +399,12 @@ fn repositories(t: &Tokens, s: &State) -> El {
         .w_full()
         .px(space::S)
         .pb(space::S);
-    for b in &blocks {
+    for b in blocks.iter().copied() {
         let chosen = selected.as_ref() == Some(&b.id);
-        let hovered = s.section == Section::Home && s.home_view.hover == Some(b.index);
+        let hovered = hover == Some(b.index);
         list = list.child(repo_row(t, b, chosen, hovered));
     }
-    if d.other_folders > 0 {
+    if other > 0 {
         list = list.child(
             row()
                 .key("sidebar/repos/other")
@@ -346,8 +415,8 @@ fn repositories(t: &Tokens, s: &State) -> El {
                 .child(
                     text(format!(
                         "{} session{} in other folders",
-                        d.other_folders,
-                        if d.other_folders == 1 { "" } else { "s" }
+                        other,
+                        if other == 1 { "" } else { "s" }
                     ))
                     .font(ty::BODY)
                     .color(t.faint)
@@ -409,7 +478,7 @@ fn repo_row(t: &Tokens, b: &Block, chosen: bool, hovered: bool) -> El {
     };
     let mut r = row()
         .key(format!("sidebar/repo/{index}"))
-        .role("listitem")
+        .role("button")
         .label(name)
         .help(b.label.clone())
         .a11y_selected(chosen)
@@ -469,7 +538,12 @@ fn foot(t: &Tokens, s: &State) -> El {
                 .gap(space::S)
                 .center_y()
                 .label(format!("Next nightly run at {}", d.dream_at))
-                .child(text("NIGHTLY").font(ty::PILL).color(t.faint).a11y_hidden())
+                .child(
+                    text("NIGHTLY RUN")
+                        .font(ty::PILL)
+                        .color(t.faint)
+                        .a11y_hidden(),
+                )
                 .child(el().grow(1.0))
                 .child(
                     text(d.dream_at.clone())

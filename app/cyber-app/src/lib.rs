@@ -24,7 +24,9 @@ pub mod tokens;
 pub mod ui;
 pub mod words;
 
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::prefs::Preferences as _;
@@ -81,10 +83,41 @@ impl Default for SearchState {
 
 pub type Read = Result<HomeData, AppError>;
 
+pub struct Landed {
+    pub read: Read,
+    pub same: bool,
+    pub editors: Vec<loadout_edit::EditorRead>,
+    pub writes: u64,
+}
+
+type LastRead = Arc<Mutex<Option<HomeData>>>;
+
+impl Landed {
+    fn of(read: Read, wants: &loadout_edit::EditorWants, last: &LastRead) -> Landed {
+        let mut last = last.lock().unwrap_or_else(|p| p.into_inner());
+        let same = matches!(&read, Ok(new) if last.as_ref() == Some(new));
+        *last = read.as_ref().ok().cloned();
+        let editors = match &read {
+            Ok(d) if !same => d.loadout().filter(|l| l.on).map_or_else(Vec::new, |l| {
+                loadout_edit::read_editors(&wants.home, &wants.open, wants.chosen.as_deref(), l)
+            }),
+            _ => Vec::new(),
+        };
+        Landed {
+            read,
+            same,
+            editors,
+            writes: wants.writes,
+        }
+    }
+}
+
 pub struct State {
     pub section: Section,
     pub data: Loadable<HomeData>,
-    pub loader: Latest<Read>,
+    pub loader: Latest<Landed>,
+    pub last_read: LastRead,
+    pub writes: u64,
     pub home: PathBuf,
     pub dirs: AgentDirs,
     pub search: SearchState,
@@ -95,6 +128,10 @@ pub struct State {
     pub new_chip: Option<loadout_edit::NewChip>,
     pub confirm: Option<loadout_edit::Confirm>,
     pub chips_loader: Latest<Result<PathBuf, loadout_edit::Failure>>,
+    pub loadout_loader: Latest<loadout_edit::LoadoutRead>,
+    pub open_loader: Latest<loadout_edit::EditorRead>,
+    pub opening: Option<String>,
+    pub skills_loader: Latest<instincts::Skills>,
     pub toasts: ui::toast::Toasts,
     pub clock: f64,
     pub runner: run::Runner,
@@ -125,6 +162,8 @@ pub struct State {
     pub schedule: settings_edit::Schedule,
     pub skill_filter: rune::TextEdit,
     pub sidebar: bool,
+    pub sidebar_peek: bool,
+    pub narrow: Cell<bool>,
 }
 
 impl Default for State {
@@ -133,6 +172,8 @@ impl Default for State {
             section: Section::Home,
             data: Loadable::loading(),
             loader: Latest::default(),
+            last_read: LastRead::default(),
+            writes: 0,
             home: data::home(),
             dirs: AgentDirs::from_env(),
             search: SearchState::default(),
@@ -143,6 +184,10 @@ impl Default for State {
             new_chip: None,
             confirm: None,
             chips_loader: Latest::default(),
+            loadout_loader: Latest::default(),
+            open_loader: Latest::default(),
+            opening: None,
+            skills_loader: Latest::default(),
             toasts: ui::toast::Toasts::default(),
             clock: 0.0,
             runner: run::Runner::default(),
@@ -173,6 +218,8 @@ impl Default for State {
             schedule: settings_edit::Schedule::default(),
             skill_filter: rune::TextEdit::default(),
             sidebar: true,
+            sidebar_peek: false,
+            narrow: Cell::new(false),
         }
     }
 }
@@ -198,7 +245,10 @@ impl State {
     }
 
     fn read_with(&self, read: impl FnOnce() -> Read + Send + 'static) {
-        self.loader.request((), move |()| read());
+        let wants = self.editor_wants();
+        let last = self.last_read.clone();
+        self.loader
+            .request((), move |()| Landed::of(read(), &wants, &last));
     }
 
     pub fn measure_size(&mut self) -> bool {
@@ -217,8 +267,34 @@ impl State {
         changed
     }
 
+    pub fn io_pending(&self) -> bool {
+        self.loadout_loader.is_pending()
+            || self.open_loader.is_pending()
+            || self.skills_loader.is_pending()
+    }
+
+    pub fn settle_io(&mut self) {
+        let until = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < until {
+            while self.io_pending() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            self.land_loadout();
+            self.land_editor();
+            self.land_skills();
+            if !self.io_pending() {
+                return;
+            }
+        }
+    }
+
     pub fn home_data(&self) -> Option<&HomeData> {
         self.data.data()
+    }
+
+    pub fn home_data_mut(&mut self) -> Option<&mut HomeData> {
+        *self.last_read.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        self.data.data_mut()
     }
 
     pub fn overview(&self) -> Option<&Overview> {
@@ -474,6 +550,9 @@ impl State {
         self.size_loader.set_waker(waker.clone());
         self.check_loader.set_waker(waker.clone());
         self.chips_loader.set_waker(waker.clone());
+        self.loadout_loader.set_waker(waker.clone());
+        self.open_loader.set_waker(waker.clone());
+        self.skills_loader.set_waker(waker.clone());
         self.login_loader.set_waker(waker.clone());
         self.login_status.set_waker(waker.clone());
         self.runner.set_waker(waker.clone());
@@ -502,6 +581,9 @@ impl State {
         changed |= self.land_runs();
         changed |= self.land_actions();
         changed |= self.land_turn_on();
+        changed |= self.land_loadout();
+        changed |= self.land_editor();
+        changed |= self.land_skills();
         changed |= self.land_login();
         changed |= self.land_login_status();
         changed |= self.measure_size();
@@ -533,19 +615,25 @@ impl State {
         changed
     }
 
-    fn take_read(&mut self, read: Read) -> bool {
+    fn take_read(&mut self, landed: Landed) -> bool {
+        let Landed {
+            read,
+            same,
+            editors,
+            writes,
+        } = landed;
         let minute = |at: Option<OffsetDateTime>| at.map(|at| (at.hour(), at.minute()));
         let before = minute(self.read_at);
         self.read_at = Some(shell::local_now());
         let asked = std::mem::take(&mut self.asked_read);
-        let same = matches!((&read, &self.data), (Ok(new), Loadable::Ready(old)) if new == old);
+        let same = same && matches!(self.data, Loadable::Ready(_));
         if same {
             return asked || minute(self.read_at) != before;
         }
         self.land_read(read);
         self.sync_map();
         self.skeleton = false;
-        self.sync_editors();
+        self.sync_editors_with(editors, writes);
         true
     }
 
@@ -889,7 +977,7 @@ pub fn spec() -> AppSpec<State> {
             }),
             ("settings-empty", |s| {
                 settings_scene(s, settings_view::Pane::Agents);
-                if let Some(Ok(d)) = s.data.data_mut().map(|d| &mut d.settings) {
+                if let Some(Ok(d)) = s.home_data_mut().map(|d| &mut d.settings) {
                     d.agents.clear();
                 }
             }),
@@ -931,6 +1019,7 @@ fn loadout_scene(s: &mut State, chip: &str) {
     s.person = loadout_edit::Person::present();
     s.load_now();
     s.select_chip(chip);
+    s.ensure_editor_now();
 }
 
 fn instincts_scene(s: &mut State) {
@@ -996,6 +1085,30 @@ mod tests {
     }
 
     #[test]
+    fn a_read_the_same_as_the_last_still_lands_after_the_app_changed_its_copy() {
+        let disk = data::load(
+            std::path::Path::new("/nonexistent-cyber-home"),
+            &AgentDirs::default(),
+            OffsetDateTime::now_utc(),
+        )
+        .unwrap();
+        let mut s = State {
+            home: "/nonexistent-cyber-home".into(),
+            dirs: AgentDirs::default(),
+            ..State::default()
+        };
+        s.data = Loadable::Ready(disk.clone());
+        *s.last_read.lock().unwrap() = Some(disk.clone());
+        if let Some(o) = s.home_data_mut().and_then(|d| d.overview_mut()) {
+            o.dream_at = "changed here".to_owned();
+        }
+        let landed = Landed::of(Ok(disk.clone()), &s.editor_wants(), &s.last_read);
+        assert!(!landed.same);
+        s.take_read(landed);
+        assert_eq!(s.home_data(), Some(&disk));
+    }
+
+    #[test]
     fn a_read_slower_than_the_interval_still_lands() {
         let s = State {
             home: "/nonexistent-cyber-home".into(),
@@ -1010,7 +1123,7 @@ mod tests {
         let until = Instant::now() + Duration::from_secs(5);
         let landed = loop {
             if let Some(d) = s.loader.take() {
-                break d;
+                break d.read;
             }
             assert!(Instant::now() < until, "the slow read never landed");
             std::thread::sleep(Duration::from_millis(20));

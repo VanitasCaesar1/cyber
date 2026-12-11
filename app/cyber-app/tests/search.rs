@@ -595,3 +595,38 @@ fn escape_closes_the_sheet_and_focus_goes_back_to_the_button_that_opened_it() {
     assert!(!rt.state.search.open);
     assert_eq!(rt.presented_focus_key(), Some("search"));
 }
+
+#[test]
+fn a_long_highlighted_word_stays_inside_its_row() {
+    let mut rt = runtime();
+    let mut results = found();
+    let word = "migrations".repeat(30);
+    let detail = format!("before {word} after");
+    let start = detail.find(&word).expect("the word");
+    results.memory.items[0].detail = detail.clone();
+    results.memory.items[0].marks = vec![(start, start + word.len())];
+    rt.state.search.open = true;
+    rt.state.search.query.text = "migrations".into();
+    rt.state.search.results = Loadable::Ready(results);
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    rt.frame(0.0);
+    let (row, _) = rt.presented("search/row/0").expect("the row");
+    let all = rt.elements();
+    let snippet = all
+        .iter()
+        .find(|e| e.key.as_deref() == Some("search/row/0/detail"))
+        .expect("the snippet");
+    let inside: Vec<_> = all
+        .iter()
+        .filter(|e| e.path.starts_with(&snippet.path))
+        .collect();
+    for e in inside {
+        assert!(
+            e.rect[0] + e.rect[2] <= row[0] + row[2] + 0.5,
+            "{} at {:?} runs past its row {row:?}",
+            e.path,
+            e.rect
+        );
+    }
+}

@@ -1,4 +1,6 @@
 use cyber_app::shell::Section;
+use cyber_app::ui::error::{AppError, ErrorCode};
+use cyber_app::ui::state::Loadable;
 use cyber_app::{State, view};
 use cyber_core::hooks::AgentDirs;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
@@ -281,4 +283,43 @@ fn the_hooks_reading_says_check_or_problem_in_words_and_gives_the_reason_in_full
     let none = read(0, 0, Tone::Ok);
     assert_eq!(none.words, "Hooks: no agent found");
     assert_eq!(none.tone, None);
+}
+
+#[test]
+fn a_narrow_window_puts_the_sidebar_away_and_the_button_shows_it_without_saving() {
+    let env = Env {
+        system_dark: true,
+        scale: 2.0,
+    };
+    let state = State {
+        home: "/nonexistent-cyber-home".into(),
+        dirs: AgentDirs::default(),
+        ..State::default()
+    };
+    let mut rt = Runtime::new(state, view, (880.0, 600.0), env);
+    rt.on_key = cyber_app::spec().on_key;
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    assert!(
+        rt.find("sidebar").is_none(),
+        "880 points leave no room for it"
+    );
+    assert!(rt.state.sidebar, "the saved choice is unchanged");
+    rt.click("toolbar/sidebar");
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("sidebar").is_some(), "the button shows it for now");
+    assert!(!rt.state.prefs.sidebar_hidden());
+}
+
+#[test]
+fn when_the_index_cannot_be_read_the_sidebar_says_so_instead_of_loading_for_ever() {
+    let mut rt = runtime(true);
+    rt.state.data = Loadable::Failed(AppError::new(ErrorCode::IndexUnreadable, "locked"));
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    rt.frame(0.0);
+    assert!(rt.find("sidebar/repos/failed").is_some());
+    assert!(rt.find("sidebar/repos/loading").is_none());
+    let tree = rt.accessibility_json();
+    assert!(named(&tree, "heading", "Repositories").is_some());
 }

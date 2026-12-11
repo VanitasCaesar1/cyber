@@ -62,6 +62,30 @@ impl Pane {
     }
 }
 
+static COMPACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub const COMPACT_BELOW: f32 = 820.0;
+
+pub fn set_compact(on: bool) {
+    COMPACT.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn compact() -> bool {
+    COMPACT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn widths<'a>(wide: &'a [f32], narrow: &'a [f32]) -> &'a [f32] {
+    if compact() { narrow } else { wide }
+}
+
+pub fn model_w() -> f32 {
+    if compact() {
+        space::MODEL_FIELD_COMPACT
+    } else {
+        space::MODEL_FIELD
+    }
+}
+
 pub fn screen(t: &Tokens, s: &State) -> El {
     let content = state::view(
         t,
@@ -93,6 +117,7 @@ pub fn screen(t: &Tokens, s: &State) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .min_h(0.0)
+                .px(0.0)
                 .gap(space::L)
                 .role("group")
                 .label(s.pane.label())
@@ -102,9 +127,25 @@ pub fn screen(t: &Tokens, s: &State) -> El {
                         .w_full()
                         .grow(1.0)
                         .min_h(0.0)
+                        .px(space::L)
                         .gap(space::COZY)
                         .scroll(ScrollSpec::default())
-                        .child(content),
+                        .child(
+                            el().key(format!("settings/pane/{}", s.pane.slug()))
+                                .w_full()
+                                .transition(rune::Transition::asymmetric(
+                                    rune::Transition::opacity(),
+                                    rune::Transition::none(),
+                                ))
+                                .transition_motion(
+                                    rune::Curve::tween(
+                                        crate::tokens::motion::SWITCH,
+                                        rune::Easing::EASE_OUT,
+                                    ),
+                                    rune::Curve::tween(0.0, rune::Easing::EASE_OUT),
+                                )
+                                .child(content),
+                        ),
                 ),
         )
 }
@@ -124,27 +165,31 @@ fn list(t: &Tokens, chosen: Pane) -> El {
             .px(space::M)
             .center_y()
             .hover_fill(t.raised)
+            .press_fill(t.edge)
             .child(
                 text(p.label().to_uppercase())
                     .font(ty::TITLE)
                     .color(if selected { t.text } else { t.muted })
+                    .truncate()
                     .a11y_hidden(),
             )
+            .help(p.label())
             .on_press(move |s: &mut State| s.pane = target);
-        r = console::focusable(r, t);
         if selected {
-            r = r
-                .fill(t.raised)
-                .border(space::HAIRLINE, t.edge_strong)
-                .child(console::leading_bar(t));
+            r = r.fill(t.raised).child(console::leading_bar(t));
         }
-        r
+        console::quick(console::focusable(r, t))
     });
     console::panel(t)
         .key("settings/list")
         .role("list")
         .label("Settings sections")
-        .w(space::SETTINGS_LIST)
+        .focus_group()
+        .w(if compact() {
+            space::SETTINGS_LIST_COMPACT
+        } else {
+            space::SETTINGS_LIST
+        })
         .h_full()
         .gap(space::XS)
         .children(rows)
@@ -317,7 +362,7 @@ fn agents(t: &Tokens, d: &SettingsData) -> El {
                 t,
                 "settings/agents/table",
                 &["Agent", "Profiles", "Hook", "Last session"],
-                &[0.0, 110.0, 220.0, 130.0],
+                widths(&[0.0, 90.0, 170.0, 100.0], &[0.0, 76.0, 120.0, 84.0]),
                 &[],
                 rows,
             )),
@@ -371,13 +416,14 @@ pub(crate) fn input_box(t: &Tokens, width: f32, input: El) -> El {
         .center_y()
         .fill(t.well)
         .border(space::HAIRLINE, t.edge_strong)
+        .focus_within_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
         .child(input.w_full())
 }
 
 fn model_input(t: &Tokens, f: &Field) -> El {
     input_box(
         t,
-        space::MODEL_FIELD,
+        model_w(),
         text_input(&f.edit, ty::BODY)
             .key("settings/model/input")
             .label("Model command")
@@ -423,7 +469,7 @@ fn dream_input(t: &Tokens, f: &Field) -> El {
 fn learning(t: &Tokens, s: &State) -> El {
     let mut model = SettingsRow::new("settings/model", "Model command")
         .secondary("The command the nightly run asks to read your sessions.")
-        .control(model_input(t, &s.fields.model), space::MODEL_FIELD);
+        .control(model_input(t, &s.fields.model), model_w());
     if let Some(e) = &s.fields.model.error {
         model = model.below(field_error(t, "settings/model/error", e));
     }
@@ -480,8 +526,11 @@ fn schedule(t: &Tokens, s: &State, d: &SettingsData) -> El {
         .on_press(|s: &mut State| {
             s.start_dream();
         });
-    let reads = SettingsRow::new("settings/ingest", "Reads new sessions")
-        .value(format!("Every {} minutes", d.ingest_minutes));
+    let reads =
+        SettingsRow::new("settings/ingest", "Reads new sessions").value(match d.ingest_minutes {
+            1 => "Every minute".to_owned(),
+            n => format!("Every {n} minutes"),
+        });
     let now = SettingsRow::new("settings/run", "Run now")
         .control(run, button_width("Running", Size::Regular));
     page().child(group(

@@ -137,6 +137,7 @@ fn runtime(s: State) -> Runtime<State> {
 }
 
 fn frame(rt: &mut Runtime<State>) {
+    rt.state.settle_io();
     rt.invalidate();
     rt.frame(1.0 / 60.0);
 }
@@ -225,8 +226,8 @@ fn the_page_has_three_groups_and_no_screen_title_of_its_own() {
     }
     assert_eq!(
         role_count(&rt, "heading"),
-        3,
-        "the window's own: Cyber, the section and Repositories"
+        10,
+        "the window's own (Cyber, the section and Repositories) and one per group, none for the screen"
     );
 }
 

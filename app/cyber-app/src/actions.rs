@@ -284,7 +284,7 @@ impl State {
     }
 
     fn patch_rules(&mut self, change: impl FnOnce(&mut crate::data::Rules)) {
-        if let Some(o) = self.data.data_mut().and_then(|d| d.overview_mut()) {
+        if let Some(o) = self.home_data_mut().and_then(|d| d.overview_mut()) {
             change(&mut o.rules);
         }
     }

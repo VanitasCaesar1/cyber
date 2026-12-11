@@ -19,13 +19,28 @@ const SOCKET_H: f32 = 112.0;
 const ACTIONS_H: f32 = space::L + space::CONTROL_COMPACT + space::M + space::CONTROL;
 
 pub fn toast_lift(s: &State) -> f32 {
-    let rows = s.board();
-    let at = selected(s, &rows);
-    let editing = s.new_chip.is_none()
-        && rows
-            .get(at)
-            .and_then(|c| s.editor(&c.name))
-            .is_some_and(Editor::is_edit);
+    if s.new_chip.is_some() {
+        return 0.0;
+    }
+    let Some(data) = s.home_data().and_then(|d| d.loadout()) else {
+        return 0.0;
+    };
+    let names = || {
+        data.chips.iter().map(|r| r.name.as_str()).chain(
+            s.editors
+                .iter()
+                .filter(|e| e.is_new())
+                .map(|e| e.name.as_str()),
+        )
+    };
+    let chosen = s
+        .chip
+        .as_deref()
+        .filter(|c| names().any(|n| n == *c))
+        .or_else(|| names().min());
+    let editing = chosen
+        .and_then(|name| s.editor(name))
+        .is_some_and(Editor::is_edit);
     if editing { ACTIONS_H + space::L } else { 0.0 }
 }
 const EMPTY_SENTENCE: &str =
@@ -63,7 +78,7 @@ fn loaded(t: &Tokens, s: &State, data: &LoadoutData) -> El {
     }
     let at = selected(s, &rows);
     let detail = match (&s.new_chip, rows.get(at)) {
-        (Some(new), _) => new_chip_form(t, s, new),
+        (Some(new), _) => new_chip_form(t, new, &rows),
         (None, Some(chip)) => detail(t, s, chip),
         (None, None) => skeleton(t, false),
     };
@@ -125,29 +140,31 @@ fn board(t: &Tokens, s: &State, rows: &[ChipRow], selected: usize) -> El {
 }
 
 fn new_socket(t: &Tokens, naming: bool) -> El {
-    let mut e = row()
-        .key("loadout/new")
-        .role("button")
-        .label("New chip")
-        .focusable(true)
-        .hit()
-        .w(SOCKET_W)
-        .h(SOCKET_H)
-        .center()
-        .gap(space::S)
-        .border(1.0, t.edge_strong)
-        .border_dash(5.0, 4.0)
-        .hover_fill(t.raised)
-        .press_scale(0.99)
-        .focus_ring(2.0, 0.0, t.bright)
-        .on_press(|s: &mut State| s.start_new_chip())
-        .child(text("+").font(ty::ITEM).color(t.muted).a11y_hidden())
-        .child(
-            text("NEW CHIP")
-                .font(ty::TITLE)
-                .color(t.muted)
-                .a11y_hidden(),
-        );
+    let mut e = console::quick(
+        row()
+            .key("loadout/new")
+            .role("button")
+            .label("New chip")
+            .focusable(true)
+            .hit()
+            .w(SOCKET_W)
+            .h(SOCKET_H)
+            .center()
+            .gap(space::S)
+            .border(1.0, t.edge_strong)
+            .border_dash(5.0, 4.0)
+            .hover_fill(t.raised)
+            .press_fill(t.edge)
+            .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
+            .on_press(|s: &mut State| s.start_new_chip())
+            .child(text("+").font(ty::ITEM).color(t.muted).a11y_hidden())
+            .child(
+                text("NEW CHIP")
+                    .font(ty::TITLE)
+                    .color(t.muted)
+                    .a11y_hidden(),
+            ),
+    );
     if naming {
         e = e.fill(t.raised);
     }
@@ -175,39 +192,41 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
     let name = c.name.clone();
     let state = socket_state(&c.state, editor);
     let fraction = fraction_text(c.bytes, crate::loadout::CAP_BYTES, "B");
-    let mut e = col()
-        .key(format!("loadout/socket/{}", c.name))
-        .role("button")
-        .label(format!("{}: {fraction}, {}", c.name, state.words()))
-        .a11y_selected(selected)
-        .focusable(true)
-        .hit()
-        .w(SOCKET_W)
-        .padding(space::L)
-        .gap(space::S)
-        .border(1.0, t.edge)
-        .hover_fill(t.raised)
-        .press_scale(0.99)
-        .focus_ring(2.0, 0.0, t.bright)
-        .on_press(move |s: &mut State| s.select_chip(&name))
-        .child(
-            row()
-                .w_full()
-                .gap(space::M)
-                .center_y()
-                .child(chip_token(t, &c.name, c.letter, mark_of(&state)))
-                .child(text(c.name.clone()).font(ty::LEAD).color(t.text).truncate()),
-        )
-        .child(
-            text(words_of(c, &state))
-                .key(format!("loadout/socket/{}/words", c.name))
-                .font(ty::BODY)
-                .color(t.muted)
-                .wrap()
-                .w_full()
-                .a11y_hidden(),
-        )
-        .child(size_meter(t, c));
+    let mut e = console::quick(
+        col()
+            .key(format!("loadout/socket/{}", c.name))
+            .role("button")
+            .label(format!("{}: {fraction}, {}", c.name, state.words()))
+            .a11y_selected(selected)
+            .focusable(true)
+            .hit()
+            .w(SOCKET_W)
+            .padding(space::L)
+            .gap(space::S)
+            .border(1.0, t.edge)
+            .hover_fill(t.raised)
+            .press_fill(t.edge)
+            .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
+            .on_press(move |s: &mut State| s.select_chip(&name))
+            .child(
+                row()
+                    .w_full()
+                    .gap(space::M)
+                    .center_y()
+                    .child(chip_token(t, &c.name, c.letter, mark_of(&state)))
+                    .child(text(c.name.clone()).font(ty::LEAD).color(t.text).truncate()),
+            )
+            .child(
+                text(words_of(c, &state))
+                    .key(format!("loadout/socket/{}/words", c.name))
+                    .font(ty::BODY)
+                    .color(t.muted)
+                    .wrap()
+                    .w_full()
+                    .a11y_hidden(),
+            )
+            .child(size_meter(t, c)),
+    );
     if selected {
         e = e
             .fill(t.raised)
@@ -238,6 +257,13 @@ fn size_meter(t: &Tokens, c: &ChipRow) -> El {
 }
 
 fn detail(t: &Tokens, s: &State, c: &ChipRow) -> El {
+    let reading = s.opening.as_deref() == Some(c.name.as_str()) && s.open_loader.is_pending();
+    if reading && s.editor(&c.name).is_none() {
+        return console::panel(t)
+            .key("loadout/detail/loading")
+            .w(DETAIL_W)
+            .h_full();
+    }
     match s.editor(&c.name) {
         Some(ed) if ed.is_edit() => editor(t, s, c, ed),
         other => read_only(t, s, c, other.and_then(|e| why_read_only(e))),
@@ -439,6 +465,7 @@ fn editor(t: &Tokens, s: &State, c: &ChipRow, ed: &Editor) -> El {
             .padding(space::M)
             .border(1.0, t.edge)
             .fill(t.well)
+            .focus_within_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
             .scroll(rune::ScrollSpec::default())
             .child(field),
     );
@@ -543,8 +570,8 @@ fn read_only(t: &Tokens, s: &State, c: &ChipRow, why: Option<&str>) -> El {
     tile
 }
 
-fn new_chip_form(t: &Tokens, s: &State, new: &NewChip) -> El {
-    let taken: Vec<String> = s.board().iter().map(|r| r.name.clone()).collect();
+fn new_chip_form(t: &Tokens, new: &NewChip, rows: &[ChipRow]) -> El {
+    let taken: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
     let typed = new.name.text.trim().to_owned();
     let problem = loadout_edit::name_problem(&typed, &taken);
     let ready = problem.is_none();
@@ -582,6 +609,7 @@ fn new_chip_form(t: &Tokens, s: &State, new: &NewChip) -> El {
                 .padding(space::M)
                 .border(1.0, t.edge)
                 .fill(t.well)
+                .focus_within_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
                 .child(field),
         );
     if let Some(p) = problem.filter(|_| !typed.is_empty()) {

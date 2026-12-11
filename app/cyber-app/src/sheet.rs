@@ -125,8 +125,18 @@ fn skeleton(t: &Tokens) -> El {
                 .px(space::M)
                 .gap(space::S)
                 .justify_center()
-                .child(console::skeleton_bar(t, &kit, 220.0 - step, 13.0))
-                .child(console::skeleton_bar(t, &kit, 420.0 - step, 11.0)),
+                .child(console::skeleton_bar(
+                    t,
+                    &kit,
+                    space::SKELETON_HIT - step,
+                    13.0,
+                ))
+                .child(console::skeleton_bar(
+                    t,
+                    &kit,
+                    space::SKELETON_SNIPPET - step,
+                    11.0,
+                )),
         );
     }
     out
@@ -160,13 +170,18 @@ fn copied_line(t: &Tokens, s: &State) -> Option<El> {
         .as_ref()
         .filter(|(k, _)| k.starts_with("search/"))?;
     (at.elapsed().as_secs_f64() < crate::home::COPIED_FOR).then(|| {
-        text(format!(
-            "Copied: {}",
-            what.strip_prefix("search/copy/").unwrap_or("")
-        ))
-        .key("search/copied")
-        .font(ty::MONO)
-        .color(t.muted)
+        let path = what.strip_prefix("search/copy/").unwrap_or("").to_owned();
+        console::appear(
+            text(format!("Copied: {path}"))
+                .key("search/copied")
+                .font(ty::MONO)
+                .color(t.muted)
+                .truncate_middle()
+                .help(path)
+                .w_full(),
+            rune::Edge::Bottom,
+            s.home_view.reduce_motion.get(),
+        )
     })
 }
 
@@ -218,32 +233,21 @@ fn group_view(
 }
 
 fn marked(t: &Tokens, item: &Item) -> El {
-    let mut line = row().w_full().min_w(0.0);
-    let mut at = 0;
-    let part = |from: usize, to: usize, hit: bool| {
-        let words = item.detail[from..to].to_owned();
-        if hit {
-            text(words).font(ty::ROW).color(t.text)
-        } else {
-            let words = text(words).font(ty::BODY).color(t.muted);
-            if to == item.detail.len() {
-                words.truncate()
-            } else {
-                words
-            }
-        }
-    };
-    for (start, end) in &item.marks {
-        if *start > at {
-            line = line.child(part(at, *start, false));
-        }
-        line = line.child(part(*start, *end, true));
-        at = *end;
-    }
-    if at < item.detail.len() {
-        line = line.child(part(at, item.detail.len(), false));
-    }
-    line
+    let spans = item
+        .marks
+        .iter()
+        .filter(|(start, end)| start < end && *end <= item.detail.len())
+        .map(|(start, end)| {
+            rune::Span::new(*start, *end)
+                .weight(ty::ROW.weight)
+                .color(t.text)
+        })
+        .collect();
+    rune::rich(item.detail.clone(), spans)
+        .font(ty::BODY)
+        .color(t.muted)
+        .truncate()
+        .w_full()
 }
 
 fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
@@ -263,8 +267,8 @@ fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
         .justify_center()
         .gap(space::XS)
         .hover_fill(t.raised)
-        .press_scale(0.99)
-        .focus_ring(2.0, 0.0, t.bright)
+        .press_fill(t.edge)
+        .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
         .on_press(move |s: &mut State, tx: &mut rune::Tx| s.activate(tx, &key, &action))
         .child(
             text(item.title.clone())
@@ -272,9 +276,9 @@ fn row_view(t: &Tokens, s: &State, item: &Item, index: usize) -> El {
                 .color(t.text)
                 .truncate(),
         )
-        .child(marked(t, item));
+        .child(marked(t, item).key(format!("search/row/{index}/detail")));
     if selected {
         r = r.fill(t.raised).child(console::leading_bar(t));
     }
-    r
+    console::quick(r)
 }

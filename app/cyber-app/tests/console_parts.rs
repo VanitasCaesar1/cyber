@@ -203,3 +203,22 @@ fn a_person_only_sheet_is_flagged_and_its_footer_holds_cancel_then_the_action() 
     assert!(modal.is_person_only());
     assert!(!console::Modal::new("plain", "Plain", rune::el()).is_person_only());
 }
+
+#[test]
+fn the_knob_slides_to_its_end_instead_of_jumping() {
+    let mut rt = toggle(false, true, true);
+    rt.frame(1.0 / 60.0);
+    let (off, _) = rt.presented("sw/knob").expect("the knob");
+    rt.click("sw");
+    rt.frame(1.0 / 60.0);
+    let (mid, _) = rt.presented("sw/knob").expect("the knob");
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
+    let (on, _) = rt.presented("sw/knob").expect("the knob");
+    assert!(on[0] > off[0], "it ends at the far end: {off:?} {on:?}");
+    assert!(
+        mid[0] > off[0] && mid[0] < on[0],
+        "one frame in, it is on its way: {off:?} {mid:?} {on:?}"
+    );
+}

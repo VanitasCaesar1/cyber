@@ -33,6 +33,10 @@ pub mod ty {
         tracking: 0.6,
         ..TextStyle::new(10.0, 500.0).mono()
     };
+    pub const BODY_NUMBER: TextStyle = TextStyle {
+        features: "'tnum' 1",
+        ..TextStyle::new(13.0, 400.0)
+    };
     pub const NUMBER: TextStyle = TextStyle {
         features: "'tnum' 1",
         ..TextStyle::new(13.0, 500.0)

@@ -140,6 +140,8 @@ fn the_first_chip_is_on_show_and_a_press_chooses_another() {
     assert!(is_selected(first));
     assert!(named(&tree, "heading", "architect").is_some());
     rt.click("loadout/socket/craft");
+    rt.state.settle_io();
+    rt.invalidate();
     rt.frame(1.0 / 60.0);
     let tree = rt.accessibility_json();
     assert!(is_selected(
@@ -152,6 +154,8 @@ fn the_first_chip_is_on_show_and_a_press_chooses_another() {
 fn the_detail_shows_the_cap_as_its_one_limit() {
     let mut rt = runtime(Some(filled()), true);
     rt.click("loadout/socket/craft");
+    rt.state.settle_io();
+    rt.invalidate();
     rt.frame(1.0 / 60.0);
     let tree = rt.accessibility_json();
     assert!(has_name(&tree, "Cap: 3 412 / 9 000 B"));
@@ -164,6 +168,8 @@ fn the_detail_shows_the_cap_as_its_one_limit() {
         "desktop.md: the cap is the one limit the Loadout shows"
     );
     rt.click("loadout/socket/ops");
+    rt.state.settle_io();
+    rt.invalidate();
     rt.frame(1.0 / 60.0);
     let tree = rt.accessibility_json();
     assert!(
@@ -326,6 +332,7 @@ fn a_chips_ticks_come_from_the_cap_with_the_past_the_cap_rule() {
 }
 
 fn frame(rt: &mut Runtime<State>) {
+    rt.state.settle_io();
     rt.invalidate();
     rt.frame(1.0 / 60.0);
 }
@@ -615,7 +622,7 @@ fn a_save_over_a_chip_over_the_cap_has_a_destructive_confirm_apart_on_the_left()
     click(&mut rt, "chip-sheet/cancel");
 
     rt.state.chip = Some("craft".to_owned());
-    rt.state.ensure_editor();
+    rt.state.ensure_editor_now();
     rt.state
         .editor_mut("craft")
         .unwrap()
@@ -647,7 +654,7 @@ fn the_over_cap_save_plan_is_the_one_that_cannot_be_undone() {
     let over = cyber_app::loadout_edit::plan_save(s.editor("architect").unwrap()).unwrap();
     assert!(over.cannot_undo.is_some());
     s.chip = Some("craft".to_owned());
-    s.ensure_editor();
+    s.ensure_editor_now();
     s.editor_mut("craft").unwrap().edit.text.push_str("more\n");
     let fine = cyber_app::loadout_edit::plan_save(s.editor("craft").unwrap()).unwrap();
     assert_eq!(fine.cannot_undo, None);

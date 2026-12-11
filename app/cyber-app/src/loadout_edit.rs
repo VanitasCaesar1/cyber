@@ -96,9 +96,55 @@ pub fn say(e: &WriteError) -> String {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct EditorRead {
+    pub name: String,
+    pub file: Result<Option<Editable>, WriteError>,
+    pub undo: Option<UndoView>,
+}
+
+fn undoable(home: &Path, name: &str) -> Option<UndoView> {
+    match chips::undo_record(home, name) {
+        Ok(Some(view)) if view.undoable => Some(view),
+        _ => None,
+    }
+}
+
+pub fn read_editor(home: &Path, name: &str) -> EditorRead {
+    EditorRead {
+        name: name.to_owned(),
+        file: chips::read_for_edit(home, name),
+        undo: undoable(home, name),
+    }
+}
+
+pub fn read_editors(
+    home: &Path,
+    open: &[String],
+    chosen: Option<&str>,
+    data: &loadout::LoadoutData,
+) -> Vec<EditorRead> {
+    let mut names: Vec<&str> = open.iter().map(String::as_str).collect();
+    let first = data.chips.iter().map(|c| c.name.as_str()).min();
+    let shown = chosen
+        .filter(|n| data.chips.iter().any(|c| c.name == *n))
+        .into_iter()
+        .chain(first);
+    for name in shown {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names.into_iter().map(|n| read_editor(home, n)).collect()
+}
+
 impl Editor {
     pub fn open(home: &Path, name: &str) -> Editor {
-        let (mode, opened, text) = match chips::read_for_edit(home, name) {
+        Editor::from_read(read_editor(home, name))
+    }
+
+    pub fn from_read(read: EditorRead) -> Editor {
+        let (mode, opened, text) = match read.file {
             Ok(Some(c)) => {
                 let text = lossy(&c);
                 (Mode::Edit, Opened::Disk(c), text)
@@ -110,18 +156,16 @@ impl Editor {
             ),
             Err(e) => (Mode::ReadOnly(say(&e)), Opened::New, String::new()),
         };
-        let mut editor = Editor {
-            name: name.to_owned(),
+        Editor {
+            name: read.name,
             mode,
             opened,
             edit: TextEdit::new(text.clone()),
             opened_text: text,
             changed_on_disk: false,
-            undo: None,
+            undo: read.undo,
             note: None,
-        };
-        editor.refresh_undo(home);
-        editor
+        }
     }
 
     pub fn new_chip(name: &str) -> Editor {
@@ -177,18 +221,18 @@ impl Editor {
     }
 
     pub fn refresh_undo(&mut self, home: &Path) {
-        self.undo = match chips::undo_record(home, &self.name) {
-            Ok(Some(view)) if view.undoable => Some(view),
-            _ => None,
-        };
+        self.undo = undoable(home, &self.name);
     }
 
     pub fn refresh(&mut self, home: &Path) {
+        self.apply_read(read_editor(home, &self.name));
+    }
+
+    pub fn apply_read(&mut self, read: EditorRead) {
         if !self.is_edit() {
             return;
         }
-        let now = chips::read_for_edit(home, &self.name);
-        let differs = match (&self.opened, &now) {
+        let differs = match (&self.opened, &read.file) {
             (Opened::New, Ok(None)) => false,
             (Opened::Disk(was), Ok(Some(c))) => was.bytes != c.bytes,
             _ => true,
@@ -196,11 +240,11 @@ impl Editor {
         if differs {
             if self.dirty() {
                 self.changed_on_disk = true;
-            } else if let Ok(c) = now {
+            } else if let Ok(c) = read.file {
                 self.reopen(c);
             }
         }
-        self.refresh_undo(home);
+        self.undo = read.undo;
     }
 
     pub fn reopen(&mut self, file: Option<Editable>) {
@@ -384,6 +428,19 @@ pub fn plan_undo(home: &Path, name: &str) -> Result<UndoPlan, String> {
     })
 }
 
+pub struct EditorWants {
+    pub home: PathBuf,
+    pub open: Vec<String>,
+    pub chosen: Option<String>,
+    pub writes: u64,
+}
+
+pub struct LoadoutRead {
+    pub data: loadout::LoadoutData,
+    pub editors: Vec<EditorRead>,
+    pub writes: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
     Refused(String),
@@ -505,20 +562,67 @@ impl State {
     }
 
     pub fn ensure_editor(&mut self) {
-        let Some(name) = self.shown_chip() else {
-            return;
-        };
-        if self.new_chip.is_some() || self.editor(&name).is_some() {
-            return;
-        }
-        if !self.board().iter().any(|r| r.name == name) {
-            return;
-        }
-        let editor = Editor::open(&self.home, &name);
-        self.editors.push(editor);
+        self.ensure_editor_with(&mut Vec::new());
     }
 
-    pub fn sync_editors(&mut self) {
+    fn ensure_editor_with(&mut self, reads: &mut Vec<EditorRead>) {
+        let Some(name) = self.editor_wanted() else {
+            return;
+        };
+        if let Some(at) = reads.iter().position(|r| r.name == name) {
+            self.editors.push(Editor::from_read(reads.swap_remove(at)));
+            return;
+        }
+        if self.opening.as_deref() == Some(name.as_str()) && self.open_loader.is_pending() {
+            return;
+        }
+        let home = self.home.clone();
+        self.opening = Some(name.clone());
+        self.open_loader
+            .request((home, name), |(home, name)| read_editor(&home, &name));
+    }
+
+    fn editor_wanted(&self) -> Option<String> {
+        let name = self.shown_chip()?;
+        if self.new_chip.is_some() || self.editor(&name).is_some() {
+            return None;
+        }
+        self.board().iter().any(|r| r.name == name).then_some(name)
+    }
+
+    pub fn ensure_editor_now(&mut self) {
+        if let Some(name) = self.editor_wanted() {
+            self.editors.push(Editor::open(&self.home, &name));
+        }
+    }
+
+    pub fn land_editor(&mut self) -> bool {
+        let Some(read) = self.open_loader.take() else {
+            return false;
+        };
+        self.opening = None;
+        if self.editor(&read.name).is_some() || !self.board().iter().any(|r| r.name == read.name) {
+            return false;
+        }
+        self.editors.push(Editor::from_read(read));
+        true
+    }
+
+    pub fn editor_wants(&self) -> EditorWants {
+        EditorWants {
+            home: self.home.clone(),
+            open: self
+                .editors
+                .iter()
+                .filter(|e| !e.is_new())
+                .map(|e| e.name.clone())
+                .collect(),
+            chosen: self.chip.clone(),
+            writes: self.writes,
+        }
+    }
+
+    pub fn sync_editors_with(&mut self, mut reads: Vec<EditorRead>, writes: u64) {
         let Some(data) = self.home_data().and_then(|d| d.loadout()) else {
             return;
         };
@@ -526,8 +630,10 @@ impl State {
             self.editors.clear();
             return;
         }
+        if writes != self.writes {
+            reads.clear();
+        }
         let present: Vec<String> = data.chips.iter().map(|c| c.name.clone()).collect();
-        let home = self.home.clone();
         self.editors.retain_mut(|e| {
             if e.is_new() || present.contains(&e.name) {
                 return true;
@@ -540,16 +646,55 @@ impl State {
             }
         });
         for e in &mut self.editors {
-            e.refresh(&home);
+            if let Some(at) = reads.iter().position(|r| r.name == e.name) {
+                e.apply_read(reads.swap_remove(at));
+            }
         }
-        self.ensure_editor();
+        self.ensure_editor_with(&mut reads);
+    }
+
+    pub fn sync_editors(&mut self) {
+        let Some(data) = self.home_data().and_then(|d| d.loadout()) else {
+            return;
+        };
+        let wants = self.editor_wants();
+        let reads = read_editors(&wants.home, &wants.open, wants.chosen.as_deref(), data);
+        self.sync_editors_with(reads, wants.writes);
     }
 
     pub fn reload_loadout(&mut self) {
-        if let Some(d) = self.data.data_mut() {
-            d.loadout = Ok(loadout::load(&self.home));
+        self.writes += 1;
+        let wants = self.editor_wants();
+        self.loadout_loader.request(wants, |wants| {
+            let data = loadout::load(&wants.home);
+            let editors = read_editors(&wants.home, &wants.open, wants.chosen.as_deref(), &data);
+            LoadoutRead {
+                data,
+                editors,
+                writes: wants.writes,
+            }
+        });
+    }
+
+    pub fn reload_loadout_now(&mut self) {
+        self.writes += 1;
+        let fresh = loadout::load(&self.home);
+        if let Some(d) = self.home_data_mut() {
+            d.loadout = Ok(fresh);
         }
         self.sync_editors();
+    }
+
+    pub fn land_loadout(&mut self) -> bool {
+        let Some(read) = self.loadout_loader.take() else {
+            return false;
+        };
+        let Some(d) = self.home_data_mut() else {
+            return false;
+        };
+        d.loadout = Ok(read.data);
+        self.sync_editors_with(read.editors, read.writes);
+        true
     }
 
     pub fn open_turn_on_sheet(&mut self) {
@@ -722,7 +867,6 @@ impl State {
                     if self.chip.as_deref() == Some(plan.name.as_str()) {
                         self.chip = None;
                     }
-                    self.ensure_editor();
                 } else if let Some(e) = self.editor_mut(&plan.name) {
                     let file = chips::read_for_edit(&home, &plan.name).ok().flatten();
                     e.reopen(file);

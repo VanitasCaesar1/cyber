@@ -310,7 +310,16 @@ impl Overview {
     }
 
     pub fn needs_you(&self) -> bool {
-        !self.needs().is_empty()
+        self.needs_count() > 0
+    }
+
+    pub fn needs_count(&self) -> usize {
+        usize::from(!self.rules.waiting.is_empty())
+            + usize::from(
+                self.health
+                    .iter()
+                    .any(|e| matches!(e.code, ErrorCode::HookFailing { .. })),
+            )
     }
 
     pub fn repository(&self, name: &str, key: Option<&str>) -> Option<&Repository> {
