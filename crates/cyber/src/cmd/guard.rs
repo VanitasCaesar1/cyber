@@ -1,4 +1,4 @@
-//! `cyber guard check|test|install|uninstall|allow|status|accept`: the guard
+//! `cyber guard check|test|install|uninstall|allow|add|status|accept`: the guard
 //! in each agent's pre-tool hook (`docs/designs/guard.md`, Part B).
 //! Warn-only in this release: every rule warns, and only the
 //! self-protection rules block.
@@ -21,6 +21,8 @@ use cyber_core::accept::Fail;
 use cyber_core::config::{self, Config, Workspace};
 use cyber_core::guard::{self, Action, Decision};
 use cyber_core::hooks::{self, GuardAgent};
+use cyber_core::lessons;
+use time::OffsetDateTime;
 
 /// The agents `install` and `uninstall` mean.
 #[derive(clap::ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -91,6 +93,17 @@ pub enum Command {
         #[arg(long)]
         yes: bool,
     },
+    /// Add the guard rule of a lesson to your machine rules (you, at a terminal): replays it first, prints it, and writes with --yes
+    Add {
+        /// The lesson whose guard rule to add
+        #[arg(long)]
+        lesson: String,
+        /// Use this action instead of the proposal's
+        #[arg(long, value_parser = ["warn", "ask", "block"])]
+        action: Option<String>,
+        #[arg(long)]
+        yes: bool,
+    },
     /// Where the guard is installed, the rules in force, what waits, and the last day's failures
     Status,
     /// The same as cyber accept
@@ -109,6 +122,11 @@ pub fn run(command: Command) -> Result<ExitCode> {
             note,
             yes,
         } => allow(&what, &value, note, yes),
+        Command::Add {
+            lesson,
+            action,
+            yes,
+        } => add(&lesson, action.as_deref(), yes),
         Command::Status => status(),
         Command::Accept(args) => super::accept::run(args),
     }
@@ -471,6 +489,56 @@ fn allow(what: &str, value: &str, note: bool, yes: bool) -> Result<ExitCode> {
         } else {
             ""
         }
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn add(lesson: &str, action: Option<&str>, yes: bool) -> Result<ExitCode> {
+    if let Some(why) = cyber_core::accept::person_refusal("cyber guard add") {
+        bail!(why);
+    }
+    let id: ulid::Ulid = lesson
+        .parse()
+        .map_err(|_| anyhow::anyhow!("not a lesson id: {lesson}"))?;
+    let action = match action {
+        Some("warn") => Some(Action::Warn),
+        Some("ask") => Some(Action::Ask),
+        Some("block") => Some(Action::Block),
+        _ => None,
+    };
+    let (cfg, ws) = load()?;
+    if let Some(ws) = &ws {
+        ws.check_can_write()?;
+    }
+    let plan = lessons::route::plan_add(&cfg.home, id, action)?;
+    println!("{}", guard::machine_path(&cfg.home).display());
+    println!("name: {}", plan.name);
+    println!("reason: {}", plan.reason);
+    println!("replay: {}", lessons::route::replay_line(&plan.replay));
+    print!("{}", plan.text()?);
+    if !yes {
+        println!("nothing written; add --yes to write it");
+        return Ok(ExitCode::SUCCESS);
+    }
+    lessons::route::apply_add(&cfg, ws.as_ref(), plan.clone(), OffsetDateTime::now_utc())?;
+    println!("written: lesson {id} is kept and its guard rule is in machine.toml (cyber lessons undo {id} takes it out)");
+    if !plan.measured() {
+        println!(
+            "measured on {} calls; the guard needs {} before an ask or block rule acts, so it warns until then",
+            plan.replay.other_calls,
+            guard::MIN_CALLS
+        );
+    } else if guard::WARN_ONLY {
+        println!("it is under the {}% bar, so it acts as soon as ask and block act; in this release every rule warns", guard::BAR_WRITTEN * 100.0);
+    } else {
+        println!(
+            "it is under the {}% bar, so it acts at once",
+            guard::BAR_WRITTEN * 100.0
+        );
+    }
+    println!(
+        "for a team's guard note, the same rule without repo:\n{}",
+        plan.team_text()?
     );
     Ok(ExitCode::SUCCESS)
 }

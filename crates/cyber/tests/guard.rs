@@ -557,3 +557,114 @@ fn cursor_gets_context_a_neutral_answer_or_a_denial() {
     assert!(v["hooks"].get("preToolUse").is_none(), "{v}");
     assert_eq!(v["hooks"]["sessionStart"][0]["command"], "other");
 }
+
+#[test]
+fn guard_add_is_refused_under_an_agent_marker_and_without_a_terminal() {
+    let s = Setup::new();
+    let id = "01JFZZZZZZZZZZZZZZZZZZZZZZ";
+    for extra in [&[][..], &["--yes"][..]] {
+        let mut args = vec!["guard", "add", "--lesson", id];
+        args.extend_from_slice(extra);
+        for marker in MARKERS {
+            let out = s
+                .command(&args)
+                .env(marker, "1")
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(1), "{marker} {args:?}");
+            let err = text(&out.stderr);
+            assert!(
+                err.contains("cyber guard add is for the person, not an agent")
+                    && err.contains(&format!("{marker} is set")),
+                "{marker} {args:?}: {err}"
+            );
+            assert_eq!(text(&out.stdout), "");
+        }
+        let out = s.run(&args, None);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(
+            text(&out.stderr).contains("needs a terminal on stdin and stdout"),
+            "{}",
+            text(&out.stderr)
+        );
+        assert_eq!(text(&out.stdout), "");
+    }
+    assert!(!s.cyber_home().join("guard/machine.toml").exists());
+    assert!(!s.cyber_home().join("guard/measured.json").exists());
+}
+
+#[test]
+fn an_agents_guard_add_and_lesson_writes_are_blocked_before_they_run() {
+    let s = Setup::new();
+    let home = s.cyber_home();
+    let compiled = s.run(&["guard", "status"], None);
+    assert!(compiled.status.success(), "{}", text(&compiled.stderr));
+    let blocked = |payload: Value| {
+        let out = s.check("claude-code", &payload);
+        let shown = text(&out.stdout);
+        assert!(shown.contains("deny") || shown.contains("block"), "{shown}");
+        shown
+    };
+    let shown = blocked(s.bash("cyber guard add --lesson 01JFZZZZZZZZZZZZZZZZZZZZZZ --yes"));
+    assert!(shown.contains("cyber guard add"), "{shown}");
+    for target in ["lessons/x.json", "groups.json"] {
+        let shown = blocked(
+            json!({"session_id": "s1", "transcript_path": "/t", "cwd": s.ws,
+            "permission_mode": "default", "hook_event_name": "PreToolUse", "tool_name": "Write",
+            "tool_input": {"file_path": home.join(target), "content": "{}"}}),
+        );
+        assert!(
+            shown.contains("self-protection") || shown.contains("$CYBER_HOME"),
+            "{shown}"
+        );
+    }
+}
+
+#[test]
+fn an_agent_cannot_undo_a_lesson_whose_guard_rule_was_added() {
+    let s = Setup::new();
+    let id = "01JF0000000000000000000021";
+    let name = format!("Run only targeted go tests [L-{id}]");
+    let record = json!({
+        "protocol": "CYBER_V1",
+        "id": id,
+        "kind": "correction",
+        "key": "k",
+        "terms": ["k"],
+        "title": "Run only targeted go tests",
+        "rule": "Run only the tests you touched.",
+        "evidence": [],
+        "seen": {"sessions": 2, "profiles": [], "first": "2026-11-01T00:00:00Z", "last": "2026-11-02T00:00:00Z"},
+        "status": "kept",
+        "created": "2026-11-01T00:00:00Z",
+        "updated": "2026-11-02T00:00:00Z",
+        "scope": "machine",
+        "route": "guard",
+        "applied": {"at": "2026-11-03T00:00:00Z", "by": "person", "receipt": "01JF0000000000000000000022",
+                    "where": "machine", "rule": "k", "name": name},
+    });
+    let lessons = s.cyber_home().join("lessons");
+    fs::create_dir_all(&lessons).unwrap();
+    fs::write(lessons.join(format!("{id}.json")), record.to_string()).unwrap();
+    let machine = s.cyber_home().join("guard/machine.toml");
+    fs::create_dir_all(machine.parent().unwrap()).unwrap();
+    let rule = format!(
+        "[[rule]]\nname = \"{name}\"\ncommand = [\"go\"]\nargs = '^test\\b'\naction = \"block\"\n"
+    );
+    fs::write(&machine, &rule).unwrap();
+
+    let out = s
+        .command(&["lessons", "undo", id])
+        .env("CLAUDECODE", "1")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        text(&out.stderr).contains("is for the person, not an agent"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert_eq!(fs::read_to_string(&machine).unwrap(), rule);
+}

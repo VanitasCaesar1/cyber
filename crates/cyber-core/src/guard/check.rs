@@ -675,6 +675,12 @@ fn protected(home: &Path, path: &Path) -> Option<&'static str> {
         if path.starts_with(h.join("guard")) {
             return Some("$CYBER_HOME/guard/");
         }
+        if path == h.join("groups.json") {
+            return Some("$CYBER_HOME/groups.json");
+        }
+        if path.starts_with(h.join("lessons")) {
+            return Some("$CYBER_HOME/lessons/");
+        }
         if path.starts_with(h.join("accepted")) {
             return Some("$CYBER_HOME/accepted/");
         }
@@ -763,7 +769,8 @@ fn names_a_home_dir(value: &str, script: &str) -> bool {
 /// The self-protection rules (`docs/designs/guard.md`, Self-protection):
 /// an agent's call to the commands only the person may run, and an
 /// agent's write under `$CYBER_HOME/guard/`, `accepted/`, `chips-undo/`,
-/// `skills-undo/` or to `config.toml` or `logs/person-*.jsonl`.
+/// `skills-undo/` or `lessons/`, or to `groups.json`, `config.toml` or
+/// `logs/person-*.jsonl`.
 fn self_protection(
     compiled: &Compiled,
     call: &Call,
@@ -819,7 +826,7 @@ fn self_protection(
                         Some(format!("cyber {first} under another home"))
                     }
                     ["accept", ..] if !listing => Some("cyber accept".to_owned()),
-                    ["guard", w @ ("accept" | "allow" | "uninstall"), ..] => {
+                    ["guard", w @ ("accept" | "add" | "allow" | "uninstall"), ..] => {
                         Some(format!("cyber guard {w}"))
                     }
                     ["hooks", "uninstall", ..] => Some("cyber hooks uninstall".to_owned()),
