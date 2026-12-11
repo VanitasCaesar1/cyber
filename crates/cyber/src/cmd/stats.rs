@@ -44,6 +44,12 @@ pub enum Command {
         /// Where to write the sample; the key goes beside it as <name>.key.json
         #[arg(long, value_name = "PATH", requires = "sample")]
         out: Option<PathBuf>,
+        #[arg(
+            long,
+            conflicts_with = "sample",
+            help = "Print each rule you added with `cyber guard add`: its fires, asks and refusals since, from the guard's log, instead of the report"
+        )]
+        rules: bool,
     },
     /// Chips sessions had, and how they came: named, default, asked, restored
     Chips {
@@ -64,7 +70,11 @@ pub fn run(command: Command) -> Result<ExitCode> {
             sample: Some(n),
             seed,
             out: Some(out),
+            ..
         } => sample_command(weeks, json, n, seed.unwrap_or(DEFAULT_SEED), &out),
+        Command::Repeats {
+            json, rules: true, ..
+        } => rules_command(json),
         Command::Repeats { weeks, json, .. } => repeats_command(weeks, json),
         Command::Chips { days, json } => chips_command(days, json),
     }
@@ -213,6 +223,31 @@ fn sample_command(weeks: u32, json: bool, n: u32, seed: u64, out: &Path) -> Resu
     Ok(ExitCode::SUCCESS)
 }
 
+fn rules_command(json: bool) -> Result<ExitCode> {
+    let cfg = Config::load()?;
+    let lessons = cyber_core::lessons::list(&cfg.home)?;
+    let rules = repeats::rule_fires(&cfg.home, &lessons);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&rules)?);
+        return Ok(ExitCode::SUCCESS);
+    }
+    if rules.is_empty() {
+        println!("no guard rule has been added from a lesson (cyber guard add --lesson <id>)");
+        return Ok(ExitCode::SUCCESS);
+    }
+    for r in &rules {
+        println!(
+            "{}  since {}: {} fires, {} asked, {} refused",
+            r.name,
+            r.since.date(),
+            r.fires,
+            r.asked,
+            r.refused
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn repeats_command(weeks: u32, json: bool) -> Result<ExitCode> {
     let cfg = Config::load()?;
     let ws = match cfg.workspace {
@@ -242,6 +277,26 @@ fn repeats_command(weeks: u32, json: bool) -> Result<ExitCode> {
             w.repeats,
             fmt(w.corrections_per_100),
             fmt(w.repeats_per_100)
+        );
+    }
+    println!();
+    println!(
+        "week       {:>8}  {:>8}  {:>8}   repeats/100 by route",
+        "prose", "guard", "unrouted"
+    );
+    for w in &report.weeks {
+        let cell = |route: repeats::RepeatRoute| {
+            w.by_route
+                .iter()
+                .find(|b| b.route == route)
+                .map_or_else(|| "–".to_owned(), |b| fmt(b.repeats_per_100))
+        };
+        println!(
+            "{:<10} {:>8}  {:>8}  {:>8}",
+            w.week,
+            cell(repeats::RepeatRoute::Prose),
+            cell(repeats::RepeatRoute::Guard),
+            cell(repeats::RepeatRoute::Unrouted)
         );
     }
     println!();

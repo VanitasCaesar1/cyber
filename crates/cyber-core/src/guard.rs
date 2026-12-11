@@ -1372,6 +1372,46 @@ pub fn log_failure(home: &Path, agent: &str, what: &str, fail: Fail) {
     let _ = append(&failures_path(home), format!("{line}\n").as_bytes());
 }
 
+fn read_lines(path: &Path) -> Vec<serde_json::Value> {
+    fs::read_to_string(path)
+        .map(|text| {
+            text.lines()
+                .filter_map(|l| serde_json::from_str(l).ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Fires {
+    pub total: usize,
+    pub asked: usize,
+    pub blocked: usize,
+}
+
+pub fn fires(home: &Path, name: &str, since: time::OffsetDateTime) -> Fires {
+    let mut out = Fires::default();
+    for v in read_lines(&log_path(home)) {
+        let at = v.get("at").and_then(|a| a.as_str()).and_then(|a| {
+            time::OffsetDateTime::parse(a, &time::format_description::well_known::Rfc3339).ok()
+        });
+        let named = v
+            .get("rules")
+            .and_then(|r| r.as_array())
+            .is_some_and(|r| r.iter().any(|n| n.as_str() == Some(name)));
+        if !named || at.is_none_or(|at| at < since) {
+            continue;
+        }
+        out.total += 1;
+        match v.get("decision").and_then(|d| d.as_str()) {
+            Some("ask") => out.asked += 1,
+            Some("block") => out.blocked += 1,
+            _ => {}
+        }
+    }
+    out
+}
+
 /// What the log and the counts say.
 pub fn activity(home: &Path) -> Activity {
     let since = time::OffsetDateTime::now_utc() - time::Duration::days(1);
@@ -1379,18 +1419,14 @@ pub fn activity(home: &Path) -> Activity {
         .format(&time::format_description::well_known::Rfc3339)
         .unwrap_or_default();
     let recent = |path: PathBuf| {
-        fs::read_to_string(path)
-            .map(|text| {
-                text.lines()
-                    .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-                    .filter(|v| {
-                        v.get("at")
-                            .and_then(|a| a.as_str())
-                            .is_some_and(|a| a >= since.as_str())
-                    })
-                    .count()
+        read_lines(&path)
+            .iter()
+            .filter(|v| {
+                v.get("at")
+                    .and_then(|a| a.as_str())
+                    .is_some_and(|a| a >= since.as_str())
             })
-            .unwrap_or(0)
+            .count()
     };
     Activity {
         checked_today: fs::metadata(calls_path(home, &today())).map_or(0, |m| m.len()),
