@@ -12,8 +12,8 @@ The parent is [cyber 1.0](cyber-1.0.md). [The 1.0 plan](../plan-1.0.md) gives th
 *   [Removing what nobody uses](cuts.md): the community feed, the first desktop app and the commands only they used.
 *   [Rules cache](rules-cache.md): the kept rules served from one file, so a hook run reads no lesson files.
 *   [The desktop app](desktop.md): its screens, look and feel, on Rune.
-*   [The app's console look](app-console.md): greys, tick meters and a type scale, and Home as a map of the person's repositories.
-*   [The app's interface system](app-system.md): one set of rules for colour, type, space, buttons, states and errors, the components that carry them and a test that enforces them; the map does triage by place.
+*   [The app's console look](app-console.md): the Mac look the app ships (type, corners, buttons, icons and chips), and Home as a map of the person's repositories.
+*   [The app's interface system](app-system.md): one set of rules for colour, space, buttons, states and errors, the components that carry them and a test that enforces them; the map does triage by place.
 *   [Chips](chips.md): one instruction file per kind of work, one per session.
 *   [The Scorecard](scorecard.md): whether chips cut corrections, with a holdout and a kill rule fixed before the start.
 *   [Rule checks](rule-replay.md): whether a kept rule stops its mistake: a per-rule count of repeats, then a replay on corrections the rule never saw, with nothing withheld from a live session.

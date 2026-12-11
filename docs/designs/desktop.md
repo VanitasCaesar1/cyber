@@ -59,7 +59,7 @@ Joining a team comes in 1.x, with the hub. 1.0 has no screen for it.
 
 ## What 1.0 ships
 
-> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): AUTO-KEEP is hidden until automatic keeping ships, and the 1.0 tag waits for that document's seven pull requests and an empty debt file, not two days.
+> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): AUTO-KEEP is hidden until automatic keeping ships, and the 1.0 tag waits for that document's app pull requests and an empty debt file, not two days.
 
 1.0 ships only the parts whose engine work is in 1.0, built and checked by the tag: coverage and delivery, rules as the lessons store keeps them today, chips with the Loadout, and the Scorecard's counts. A part that depends on work moved to 1.x (the first run, the lesson gates' digest, one memory, backup, memory beyond corrections, automatic keeping) moves with it. Each row below that names a 1.x item overrides the sections after it. The last column says what a 1.0 part shows if the pull request it reads hasn't merged by the tag: less, never a guess.
 
@@ -335,7 +335,7 @@ Three tiles: filters, the list, the selected item.
 
 ### Loadout
 
-> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): first use is a `FirstUse` block with TURN ON CHIPS, not faint sockets.
+> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): with chips off, first use is a `FirstUse` block, "Chips are off", with Turn on chips, not faint sockets.
 
 Where the person sees their chips and edits them under the cap. Two tiles: the socket board on the left, the selected chip's editor on the right. "Loadout" and "socket" are the app's own words (Principle 4); the board's title shows `cyber chip list` on hover, and the editor's title `cyber chip show <name>`.
 
@@ -396,8 +396,6 @@ A chip is an instruction to every session that loads it, so writing one is perso
 *   **Known limit.** An agent with its own file tools can write `$CYBER_HOME/chips/*.md` directly, past the app and the CLI. chips.md names this limit and leaves it open; a socket then shows the file's new state, and nothing records who wrote it. Every write through cyber, the app's included, is recorded in `logs/person-<yyyy-mm>.jsonl` ([chips.md](chips.md#the-log-of-writes)), a record of honest use, not proof against tampering.
 
 #### Telling chips apart
-
-> Amended by [app-system.md](app-system.md#what-changes-and-what-stays): the drawn chip glyph is retired for a letter in a square, beside the name.
 
 Chips are told apart by **name, glyph and letter**, never by colour. Both marks come from the chip's name alone, so they never change when another chip is added or removed.
 

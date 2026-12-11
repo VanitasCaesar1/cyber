@@ -9,7 +9,7 @@
     *   "Components": the rows named below.
     *   "Information architecture": the top bar, and a new rail.
     *   "Home": its arrangement, and the changes listed under [What it amends on Home](#what-it-amends-on-home).
-*   **Amended by:** [app-system.md](app-system.md), which changes this document's look, its components and the map, as its [What changes and what stays](app-system.md#what-changes-and-what-stays) lists.
+*   **Amended by:** [app-system.md](app-system.md), which owns the system (colour roles, space, states, errors, toasts, undo, the check and the map's triage) and changes this document's components and the map, as its [What changes and what stays](app-system.md#what-changes-and-what-stays) lists. This document owns the look: type, shape, corners, buttons, icons and chips.
 
     It also amends [CONTRIBUTING.md](../../CONTRIBUTING.md), "The app's interface": the uppercase exception widens to the labels named under [Type](#type), and the same pull request lists them there.
 *   **Amended 2026-12-11** by the founder, who found the uppercase mono labels and the corner brackets read as generated rather than designed. Three rules change, and the sections below say the new ones:
