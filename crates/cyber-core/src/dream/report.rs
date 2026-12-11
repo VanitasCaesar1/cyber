@@ -2,7 +2,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use time::{Date, Month};
+use time::{Date, Month, OffsetDateTime, UtcOffset};
 use ulid::Ulid;
 
 use crate::config::Workspace;
@@ -168,6 +168,32 @@ pub(crate) fn any_real_run(ws: &Workspace) -> bool {
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailureKind {
+    UsageLimit,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Failure {
+    pub kind: FailureKind,
+    pub resets_at: Option<OffsetDateTime>,
+}
+
+pub fn classify(error: &str, at: OffsetDateTime, offset: UtcOffset) -> Failure {
+    if crate::usage::is_limit_message(error) {
+        Failure {
+            kind: FailureKind::UsageLimit,
+            resets_at: crate::usage::parse_reset(error, at, offset),
+        }
+    } else {
+        Failure {
+            kind: FailureKind::Other,
+            resets_at: None,
+        }
+    }
+}
+
 pub fn newest(ws: &Workspace) -> Result<Option<ReportStatus>> {
     let Some(path) = newest_path(ws) else {
         return Ok(None);
@@ -265,7 +291,24 @@ fn parse(path: &Path, date: Date, seq: u32, text: &str) -> std::result::Result<R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use time::macros::date;
+    use time::macros::{date, datetime, offset};
+
+    #[test]
+    fn a_usage_limit_is_told_from_other_failures_with_its_reset() {
+        let at = datetime!(2026-12-10 02:10 UTC);
+        let limit = classify(
+            "You've hit your session limit · resets 5am",
+            at,
+            offset!(UTC),
+        );
+        assert_eq!(limit.kind, FailureKind::UsageLimit);
+        assert_eq!(limit.resets_at, Some(datetime!(2026-12-10 05:00 UTC)));
+        let no_time = classify("Claude AI usage limit reached", at, offset!(UTC));
+        assert_eq!(no_time.kind, FailureKind::UsageLimit);
+        assert_eq!(no_time.resets_at, None);
+        let other = classify("model unreachable", at, offset!(UTC));
+        assert_eq!(other.kind, FailureKind::Other);
+    }
 
     #[test]
     fn an_ok_report_has_every_section_in_order() {

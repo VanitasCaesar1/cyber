@@ -37,7 +37,7 @@ Status is `ok`, `warn` or `problem`. `doctor` exits 1 if any row is a `problem`,
 | `parse failures` | | a transcript did not parse; it is named |
 | `unindexed files` | | transcript files exist that the index does not hold: new since the last ingest, or sharing a session id with another file |
 | `sample tasks` | a task in `sample_tasks` needs more than `budget_bytes` | |
-| `last report` | the newest dreaming report starts with `status: failed` | |
+| `last report` | the newest dreaming report starts with `status: failed`, for any reason but a usage limit | the run stopped at the model's usage limit; the detail gives the reset time when the message names one, and the next run tries again |
 | `last success` | no success is recorded once a report exists, or `last_success` is older than 50 hours while the dream job is installed (a night missed) | `last_success` is older than 26 hours while the dream job is installed (last night's pass has not succeeded), or older than 36 hours without it. No dreaming run yet, or only dry runs, is `ok` (`not set up yet:`) |
 | `receipts` | a dreamed note matches neither hash of its newest applied receipt, within 24 hours of the change | the same mismatch found later than 24 hours after the change |
 | `snapshots` | a snapshot directory has no receipt (reports its total size) | |

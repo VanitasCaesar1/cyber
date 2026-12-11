@@ -1025,15 +1025,36 @@ fn report_check(ws: &Workspace) -> Check {
         Ok(Some(status)) => {
             let name = file_name(&status.path);
             if status.failed {
-                let error = status
-                    .error
-                    .map(|error| format!("error: {error}"))
-                    .unwrap_or_default();
-                row(
-                    "last report",
-                    Status::Problem,
-                    format!("{name} failed; {error}"),
-                )
+                let error = status.error.unwrap_or_default();
+                let at = fs::metadata(&status.path)
+                    .and_then(|m| m.modified())
+                    .map(OffsetDateTime::from)
+                    .unwrap_or_else(|_| OffsetDateTime::now_utc());
+                let offset = crate::usage::local_offset_at(at);
+                let failure = report::classify(&error, at, offset);
+                match failure.kind {
+                    report::FailureKind::UsageLimit => {
+                        let resets = failure
+                            .resets_at
+                            .map(|r| {
+                                let r = r.to_offset(offset);
+                                format!("; it resets at {:02}:{:02}", r.hour(), r.minute())
+                            })
+                            .unwrap_or_default();
+                        row(
+                            "last report",
+                            Status::Warn,
+                            format!(
+                                "{name} stopped at the model's usage limit{resets}; the next run tries again"
+                            ),
+                        )
+                    }
+                    report::FailureKind::Other => row(
+                        "last report",
+                        Status::Problem,
+                        format!("{name} failed; error: {error}"),
+                    ),
+                }
             } else {
                 let big = fs::read_to_string(&status.path)
                     .map(|text| too_big(&text))
@@ -1111,38 +1132,59 @@ fn file_name(path: &Path) -> String {
 
 pub const LATE_HOURS: i64 = 26;
 pub const FAILED_HOURS: i64 = 50;
+pub const UNSCHEDULED_HOURS: i64 = 36;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lateness {
+    OnTime,
+    Late,
+    Missed,
+    Overdue,
+}
+
+pub fn lateness(last_success: OffsetDateTime, now: OffsetDateTime, scheduled: bool) -> Lateness {
+    let since = now - last_success;
+    match scheduled {
+        true if since > Duration::hours(FAILED_HOURS) => Lateness::Missed,
+        true if since > Duration::hours(LATE_HOURS) => Lateness::Late,
+        false if since > Duration::hours(UNSCHEDULED_HOURS) => Lateness::Overdue,
+        _ => Lateness::OnTime,
+    }
+}
 
 fn last_success_check(ws: &Workspace, env: &Env, any_real_run: bool) -> Check {
     let state = DreamState::load(&ws.cyber_dir().join("dream-state.json")).ok();
     let scheduled = env.job_installed("dev.cyber.dream") == Some(true);
     match state.and_then(|state| state.last_success) {
-        Some(at) if scheduled && env.now - at > Duration::hours(FAILED_HOURS) => row(
-            "last success",
-            Status::Problem,
-            format!(
-                "{}, over {FAILED_HOURS} hours ago: the scheduled night pass has missed a night; \
-                 the launchd row and $CYBER_HOME/logs/dev.cyber.dream.log say why",
-                rfc3339(at)
+        Some(at) => match lateness(at, env.now, scheduled) {
+            Lateness::Missed => row(
+                "last success",
+                Status::Problem,
+                format!(
+                    "{}, over {FAILED_HOURS} hours ago: the scheduled night pass has missed a night; \
+                     the launchd row and $CYBER_HOME/logs/dev.cyber.dream.log say why",
+                    rfc3339(at)
+                ),
             ),
-        ),
-        Some(at) if scheduled && env.now - at > Duration::hours(LATE_HOURS) => row(
-            "last success",
-            Status::Warn,
-            format!(
-                "{}, over {LATE_HOURS} hours ago: last night's scheduled pass has not succeeded; \
-                 the launchd row and $CYBER_HOME/logs/dev.cyber.dream.log say why",
-                rfc3339(at)
+            Lateness::Late => row(
+                "last success",
+                Status::Warn,
+                format!(
+                    "{}, over {LATE_HOURS} hours ago: last night's scheduled pass has not succeeded; \
+                     the launchd row and $CYBER_HOME/logs/dev.cyber.dream.log say why",
+                    rfc3339(at)
+                ),
             ),
-        ),
-        Some(at) if !scheduled && env.now - at > Duration::hours(36) => row(
-            "last success",
-            Status::Warn,
-            format!(
-                "{}, over 36 hours ago; no dream job runs it: run cyber dream, or cyber schedule install",
-                rfc3339(at)
+            Lateness::Overdue => row(
+                "last success",
+                Status::Warn,
+                format!(
+                    "{}, over {UNSCHEDULED_HOURS} hours ago; no dream job runs it: run cyber dream, or cyber schedule install",
+                    rfc3339(at)
+                ),
             ),
-        ),
-        Some(at) => row("last success", Status::Ok, rfc3339(at)),
+            Lateness::OnTime => row("last success", Status::Ok, rfc3339(at)),
+        },
         None if any_real_run => row(
             "last success",
             Status::Problem,
@@ -2372,6 +2414,34 @@ mod tests {
             detail(&r, "last report").contains("model unreachable"),
             "{r}"
         );
+    }
+
+    #[test]
+    fn a_run_stopped_at_the_usage_limit_is_a_warning_that_names_the_reset() {
+        let s = setup();
+        let reports = s.ws.cyber_dir().join("reports");
+        write(
+            &reports.join("2026-11-09-dream.md"),
+            "status: failed\nerror: You've hit your session limit · resets 5am\n",
+        );
+        let r = report(&s);
+        assert_eq!(status(&r, "last report"), Status::Warn);
+        let d = detail(&r, "last report");
+        assert!(
+            d.contains("usage limit") && d.contains("resets at 05:00"),
+            "{r}"
+        );
+    }
+
+    #[test]
+    fn lateness_follows_the_schedule() {
+        let now = OffsetDateTime::UNIX_EPOCH + Duration::days(30);
+        let ago = |h: i64| now - Duration::hours(h);
+        assert_eq!(lateness(ago(20), now, true), Lateness::OnTime);
+        assert_eq!(lateness(ago(27), now, true), Lateness::Late);
+        assert_eq!(lateness(ago(51), now, true), Lateness::Missed);
+        assert_eq!(lateness(ago(30), now, false), Lateness::OnTime);
+        assert_eq!(lateness(ago(37), now, false), Lateness::Overdue);
     }
 
     #[test]
