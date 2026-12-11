@@ -37,6 +37,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - **Search in the desktop app.** A session is titled by its repository and first prompt, a snippet is one line around the match, a group's other results open on request, and no match or a failure shows in the results' place.
 - **Settings in the desktop app.** Appearance, Open at login, the model command and the nightly time change in place, and a new nightly time reinstalls the schedule. The window no longer freezes for about a second at launch and every 20 seconds while it reads the login item.
 - **The desktop app says what is true.** A Claude Code profile still missing its hook is named on Home and in the hooks reading, a home whose sessions all ran outside git says so on the map, and the coverage card opens to a bar per day with misses in red.
+- **The desktop app rests when idle.** It no longer wakes four times a second, and panning, zooming and moving the pointer over the map no longer rebuild the window.
 
 ## [1.0.0] - 2026-12-11
 

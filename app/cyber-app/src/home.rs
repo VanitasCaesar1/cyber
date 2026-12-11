@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use rune::{
     Curve, Drag, Easing, El, Key, KeyEvent, MagnifyEvent, Phase, PointerEvent, ScrollSpec, Shape,
-    TextStyle, Tween, Tx, WheelEvent, canvas_with, col, el, row, text,
+    TextStyle, Tween, Tx, WheelEvent, canvas_with, canvas_with_live, col, el, row, text,
 };
 use rune_kit::Skeleton;
 
@@ -68,6 +68,51 @@ pub struct Glide {
     pub fitted_after: bool,
 }
 
+#[derive(Clone)]
+pub struct MapLive {
+    pub cam: std::sync::Arc<std::sync::Mutex<Camera>>,
+    pub rev: rune::LiveRev,
+    pub shift: rune::Live<[f32; 2]>,
+    pub labels: rune::Live<f32>,
+    pub steady: rune::Live<f32>,
+}
+
+impl Default for MapLive {
+    fn default() -> MapLive {
+        MapLive {
+            cam: std::sync::Arc::new(std::sync::Mutex::new(Camera::default())),
+            rev: rune::LiveRev::new(),
+            shift: rune::Live::new([0.0, 0.0]),
+            labels: rune::Live::new(1.0),
+            steady: rune::Live::new(1.0),
+        }
+    }
+}
+
+impl MapLive {
+    pub fn get(&self) -> Camera {
+        *self.cam.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn put(&self, cam: Camera) -> bool {
+        let mut held = self.cam.lock().unwrap_or_else(|e| e.into_inner());
+        if *held == cam {
+            return false;
+        }
+        *held = cam;
+        drop(held);
+        self.rev.bump();
+        true
+    }
+}
+
+pub struct Moving {
+    pub last: f64,
+    pub glide: Option<Glide>,
+}
+
+pub const SETTLE_SECS: f64 = 0.12;
+
 pub struct HomeView {
     pub tab: Option<Tab>,
     pub placement: map::Placement,
@@ -75,8 +120,8 @@ pub struct HomeView {
     pub fitted: bool,
     pub camera: Camera,
     pub grab: Camera,
-    pub glide: Option<Glide>,
-    pub now: f64,
+    pub live: MapLive,
+    pub moving: Option<Moving>,
     pub hover: Option<usize>,
     pub focused: bool,
     pub section: [f32; 2],
@@ -95,8 +140,8 @@ impl Default for HomeView {
             fitted: true,
             camera: Camera::default(),
             grab: Camera::default(),
-            glide: None,
-            now: 0.0,
+            live: MapLive::default(),
+            moving: None,
             hover: None,
             focused: false,
             section: [1100.0 - space::RAIL, 720.0 - crate::shell::TOP_BAR],
@@ -110,7 +155,7 @@ impl Default for HomeView {
 
 impl HomeView {
     pub fn gliding(&self) -> bool {
-        self.glide.is_some()
+        self.moving.as_ref().is_some_and(|m| m.glide.is_some())
     }
 }
 
@@ -161,48 +206,87 @@ impl State {
 
     pub fn camera(&self, blocks: &[Block]) -> Camera {
         let v = &self.home_view;
-        if let Some(g) = &v.glide {
-            let t = g.start.map_or(0.0, |s| (v.now - s) / map::GLIDE_SECS);
-            return map::glide(g.from, g.to, t);
-        }
         if v.fitted {
             return self.fit_camera(blocks);
         }
         v.camera
     }
 
+    pub fn live_camera(&self, blocks: &[Block]) -> Camera {
+        match self.home_view.moving {
+            Some(_) => self.home_view.live.get(),
+            None => self.camera(blocks),
+        }
+    }
+
     fn fit_camera(&self, blocks: &[Block]) -> Camera {
         map::fit(blocks, self.clear_area())
     }
 
+    fn show_live(&mut self, cam: Camera) {
+        let blocks = self.map_blocks();
+        let base = self.camera(&blocks);
+        let live = &self.home_view.live;
+        live.put(cam);
+        live.steady.snap(0.0);
+        if (cam.zoom - base.zoom).abs() <= f32::EPSILON * base.zoom.max(1.0) {
+            live.shift
+                .snap([cam.pan[0] - base.pan[0], cam.pan[1] - base.pan[1]]);
+            live.labels.set(1.0);
+        } else {
+            live.labels.set(0.0);
+        }
+    }
+
+    fn settle(&mut self, cam: Camera, fitted: bool) {
+        let v = &mut self.home_view;
+        v.camera = cam;
+        v.fitted = fitted;
+        v.moving = None;
+        v.live.shift.snap([0.0, 0.0]);
+        v.live.labels.set(1.0);
+        v.live.steady.set(1.0);
+        let blocks = self.map_blocks();
+        let now = self.camera(&blocks);
+        self.home_view.live.put(now);
+    }
+
+    pub fn nudge_camera(&mut self, cam: Camera, tx: &mut Tx) {
+        let clock = self.clock;
+        match self.home_view.moving.as_mut() {
+            Some(m) => {
+                m.last = clock;
+                m.glide = None;
+            }
+            None => {
+                self.home_view.moving = Some(Moving {
+                    last: clock,
+                    glide: None,
+                });
+            }
+        }
+        self.show_live(cam);
+        tx.live_only();
+        tx.wake_after_key(crate::WAKE_MAP, Duration::from_secs_f64(SETTLE_SECS));
+    }
+
     fn move_camera(&mut self, to: Camera, fitted_after: bool) {
         let blocks = self.map_blocks();
-        let from = self.camera(&blocks);
-        let v = &mut self.home_view;
-        if v.reduce_motion.get() || from == to {
-            v.camera = to;
-            v.fitted = fitted_after;
-            v.glide = None;
-        } else {
-            v.camera = from;
-            v.fitted = false;
-            v.glide = Some(Glide {
+        let from = self.live_camera(&blocks);
+        if self.home_view.reduce_motion.get() || from == to {
+            self.settle(to, fitted_after);
+            return;
+        }
+        self.home_view.moving = Some(Moving {
+            last: self.clock,
+            glide: Some(Glide {
                 from,
                 to,
                 start: None,
                 fitted_after,
-            });
-        }
-    }
-
-    fn take_camera(&mut self) -> Camera {
-        let blocks = self.map_blocks();
-        let now = self.camera(&blocks);
-        let v = &mut self.home_view;
-        v.camera = now;
-        v.fitted = false;
-        v.glide = None;
-        now
+            }),
+        });
+        self.show_live(from);
     }
 
     pub fn fit_map(&mut self) {
@@ -212,7 +296,8 @@ impl State {
     }
 
     pub fn zoom_map(&mut self, dir: i32) {
-        let cam = self.take_camera();
+        let blocks = self.map_blocks();
+        let cam = self.live_camera(&blocks);
         let to = map::zoom_step(cam, dir, self.clear_area());
         self.move_camera(to, false);
     }
@@ -223,11 +308,9 @@ impl State {
             return;
         };
         self.set_selected(&b.id);
-        let cam = self.camera(&blocks);
+        let cam = self.live_camera(&blocks);
         let to = map::into_view(cam, map::marker_point(b), self.clear_area(), 16.0);
         if to != cam {
-            let cam = self.take_camera();
-            let to = map::into_view(cam, map::marker_point(b), self.clear_area(), 16.0);
             self.move_camera(to, false);
         }
     }
@@ -269,20 +352,30 @@ impl State {
         }
     }
 
-    pub fn advance_map(&mut self, now: f64) -> (bool, bool) {
-        let v = &mut self.home_view;
-        v.now = now;
-        let Some(g) = v.glide.as_mut() else {
-            return (false, false);
+    pub fn advance_map(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let Some(m) = self.home_view.moving.as_mut() else {
+            return false;
         };
-        let start = *g.start.get_or_insert(now);
-        if now - start >= map::GLIDE_SECS {
-            v.camera = g.to;
-            v.fitted = g.fitted_after;
-            v.glide = None;
-            return (true, false);
+        if let Some(g) = m.glide.as_mut() {
+            let start = *g.start.get_or_insert(now);
+            let t = (now - start) / map::GLIDE_SECS;
+            let (from, to, fitted) = (g.from, g.to, g.fitted_after);
+            if t < 1.0 {
+                self.show_live(map::glide(from, to, t));
+                tx.wake_after(Duration::ZERO);
+                return false;
+            }
+            self.settle(to, fitted);
+            return true;
         }
-        (true, true)
+        let idle = now - m.last;
+        if idle < SETTLE_SECS {
+            tx.wake_after_key(crate::WAKE_MAP, Duration::from_secs_f64(SETTLE_SECS - idle));
+            return false;
+        }
+        let cam = self.home_view.live.get();
+        self.settle(cam, false);
+        true
     }
 
     pub fn open_home(&mut self, tab: Tab, tx: &mut Tx) {
@@ -365,6 +458,15 @@ pub fn screen(t: &Tokens, s: &State) -> El {
     )
 }
 
+fn keep_section(s: &mut State, r: [f32; 4], tx: &mut Tx) {
+    let was = s.home_view.section;
+    if (was[0] - r[2]).abs() > 0.01 || (was[1] - r[3]).abs() > 0.01 {
+        s.home_view.section = [r[2], r[3]];
+    } else {
+        tx.live_only();
+    }
+}
+
 fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
@@ -408,13 +510,7 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
         .w_full()
         .h_full()
         .fill(t.canvas)
-        .on_layout(|s: &mut State, r: [f32; 4]| {
-            if (s.home_view.section[0] - r[2]).abs() > 0.01
-                || (s.home_view.section[1] - r[3]).abs() > 0.01
-            {
-                s.home_view.section = [r[2], r[3]];
-            }
-        })
+        .on_layout_tx(keep_section)
         .child(stage(t, s, &blocks, cam, selected, empty));
 
     let left_w = map::left_width(section);
@@ -494,7 +590,15 @@ fn loaded(t: &Tokens, s: &State, d: &Overview) -> El {
     root = root.child(left);
 
     if let (Some(i), Some(tween)) = (selected, v.leader.as_ref()) {
-        root = root.child(leader(t, &blocks[i], cam, tween, i, section, collapsed));
+        root = root.child(leader(
+            t,
+            &blocks[i],
+            cam,
+            tween,
+            i,
+            section,
+            &v.live.steady,
+        ));
     }
 
     root.child(coverage_stack(t, s, d, collapsed, !s.map_is_empty()))
@@ -516,59 +620,80 @@ fn stage(
         hover: v.hover,
         focused: v.focused,
     };
-    let (tt, bs) = (*t, blocks.to_vec());
-    let canvas = canvas_with(move |size, _| {
+    let tt = *t;
+    let bs = blocks.to_vec();
+    let live = v.live.clone();
+    if v.moving.is_none() {
+        live.put(cam);
+    }
+    live.rev.bump();
+    let drawn = live.clone();
+    let canvas = canvas_with_live(&live.rev, move |size, _, _| {
+        let cam = drawn.get();
         let ground = map::ground_shape(&tt, &cam, size);
         map::blocks_shape(ground, &tt, &bs, &cam, look)
     })
     .key("map/canvas")
     .w_full()
     .h_full()
-    .on_drag(|s: &mut State, d: &mut Drag, _tx: &mut Tx| match d.phase {
+    .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| match d.phase {
         Phase::Down => {
-            s.home_view.grab = s.take_camera();
+            let blocks = s.map_blocks();
+            s.home_view.grab = s.live_camera(&blocks);
+            tx.live_only();
         }
         Phase::Move => {
-            let g = s.home_view.grab;
-            s.home_view.camera = g.panned([d.dx, d.dy]);
-            s.home_view.fitted = false;
-            s.home_view.glide = None;
+            let cam = s.home_view.grab.panned([d.dx, d.dy]);
+            s.nudge_camera(cam, tx);
         }
         Phase::Up => {
             if !d.cancelled() && d.dx.hypot(d.dy) < map::CLICK_SLOP {
                 let blocks = s.map_blocks();
-                let cam = s.camera(&blocks);
+                let cam = s.live_camera(&blocks);
                 match map::hit(&blocks, &cam, [d.start_x, d.start_y]) {
                     Some(i) => s.select_block(i),
                     None => s.deselect_block(),
                 }
+            } else {
+                tx.live_only();
             }
         }
     })
-    .on_pointer_move_local(|s: &mut State, e: PointerEvent, _tx: &mut Tx| {
+    .on_pointer_move_local(|s: &mut State, e: PointerEvent, tx: &mut Tx| {
+        if s.home_view.moving.is_some() {
+            tx.live_only();
+            return;
+        }
         let blocks = s.map_blocks();
         let cam = s.camera(&blocks);
         let h = map::hit(&blocks, &cam, [e.x, e.y]);
-        if s.home_view.hover != h {
+        if s.home_view.hover == h {
+            tx.live_only();
+        } else {
             s.home_view.hover = h;
         }
     })
-    .on_hover_change(|s: &mut State, inside: bool, _tx: &mut Tx| {
-        if !inside {
+    .on_hover_change(|s: &mut State, inside: bool, tx: &mut Tx| {
+        if inside || s.home_view.hover.is_none() {
+            tx.live_only();
+        } else {
             s.home_view.hover = None;
         }
     })
-    .on_wheel(|s: &mut State, e: WheelEvent, _tx: &mut Tx| {
-        let cam = s.take_camera();
-        s.home_view.camera = match map::wheel_zoom(e.dy, e.mods.cmd, e.precise) {
+    .on_wheel(|s: &mut State, e: WheelEvent, tx: &mut Tx| {
+        let blocks = s.map_blocks();
+        let cam = s.live_camera(&blocks);
+        let to = match map::wheel_zoom(e.dy, e.mods.cmd, e.precise) {
             Some(factor) => map::zoom_about(cam, factor, [e.x, e.y]),
             None => cam.panned([e.dx, e.dy]),
         };
+        s.nudge_camera(to, tx);
         true
     })
-    .on_magnify(|s: &mut State, e: MagnifyEvent, _tx: &mut Tx| {
-        let cam = s.take_camera();
-        s.home_view.camera = map::zoom_about(cam, 1.0 + e.delta, [e.x, e.y]);
+    .on_magnify(|s: &mut State, e: MagnifyEvent, tx: &mut Tx| {
+        let blocks = s.map_blocks();
+        let cam = s.live_camera(&blocks);
+        s.nudge_camera(map::zoom_about(cam, 1.0 + e.delta, [e.x, e.y]), tx);
         true
     })
     .a11y_hidden();
@@ -648,11 +773,18 @@ fn stage(
             plates.insert(b.index, [r[0], r[1]]);
         }
     }
+    let mut layer = el()
+        .key("map/labels")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .live_offset(&v.live.shift)
+        .live_opacity(v.live.labels.smooth(LABEL_FADE));
     for b in blocks {
         let f = map::faces(b, &cam);
         let on = selected == Some(b.index);
         let index = b.index;
-        stage = stage.child(
+        layer = layer.child(
             el().key(format!("map/option/{index}"))
                 .role("option")
                 .label(b.name())
@@ -662,7 +794,7 @@ fn stage(
                 .on_press(move |s: &mut State| s.select_block(index)),
         );
         if let Some(&at) = plates.get(&b.index) {
-            stage = stage.child(plate(
+            layer = layer.child(plate(
                 t,
                 b,
                 at,
@@ -672,11 +804,14 @@ fn stage(
             ));
         }
     }
+    stage = stage.child(layer);
     if empty {
         stage = stage.child(empty_state(t, s));
     }
     stage
 }
+
+const LABEL_FADE: rune::Spring = rune::Spring::smooth(0.14, 0.0);
 
 const PLATE_GAP: f32 = 4.0;
 const MARKER_CLEAR: f32 = 10.0;
@@ -819,8 +954,9 @@ fn leader(
     tween: &Tween<[f32; 2]>,
     index: usize,
     section: [f32; 2],
-    collapsed: bool,
+    steady: &rune::Live<f32>,
 ) -> El {
+    let collapsed = map::collapsed(section);
     let from = map::faces(b, &cam).marker;
     let to_x = space::PAGE + map::left_width(section) + LEADER_OUT;
     let to_y = space::PAGE
@@ -845,6 +981,7 @@ fn leader(
     .w_full()
     .h_full()
     .live_trim(tween)
+    .live_opacity(steady)
     .a11y_hidden()
 }
 
@@ -1914,13 +2051,7 @@ fn skeleton(t: &Tokens, s: &State) -> El {
         .w_full()
         .h_full()
         .fill(t.canvas)
-        .on_layout(|s: &mut State, r: [f32; 4]| {
-            if (s.home_view.section[0] - r[2]).abs() > 0.01
-                || (s.home_view.section[1] - r[3]).abs() > 0.01
-            {
-                s.home_view.section = [r[2], r[3]];
-            }
-        })
+        .on_layout_tx(keep_section)
         .child(ground)
         .child(left)
         .child(coverage)
