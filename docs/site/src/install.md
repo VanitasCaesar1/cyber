@@ -84,7 +84,7 @@ OpenCode and dsh have plugins that ask Cyber for the start block at each session
 
 ## The desktop app
 
-Cyber 1.0 has a new desktop app (Home, Search, Settings and the Loadout, where a chip is edited; [design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/desktop.md)). It is a download on the release page, `Cyber-<version>-aarch64-apple-darwin-unsigned.zip` (holding `Cyber.app`) with a `.sha256`, for macOS on Apple silicon only. It is signed ad hoc and not notarised, so macOS stops it: open it once, then allow it in System Settings › Privacy & Security › Open Anyway. It needs the CLI installed as above, and `install.sh` and `cyber app` do not fetch or update it.
+Cyber 1.0 has a new desktop app (Home, Search, Settings and the Loadout, where a chip is edited; [design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/desktop.md)). It is a download on the release page, `Cyber-<version>-aarch64-apple-darwin-unsigned.zip` (holding `Cyber.app`) with a `.sha256`, for macOS on Apple silicon only. It is signed ad hoc and not notarised, so macOS stops it: open it once, then allow it in System Settings › Privacy & Security › Open Anyway. It needs the CLI installed as above, and `install.sh` does not fetch or update it.
 
 ## macOS notes
 
