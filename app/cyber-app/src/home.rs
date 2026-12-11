@@ -1061,34 +1061,29 @@ const LEADER_COLLAPSED_Y: f32 = 40.0;
 const LEADER_FULL_Y: f32 = 28.0;
 
 fn zoom_buttons(t: &Tokens) -> El {
-    let button = |key: &str, glyph: &str, name: &str, tip: &str, keys: &str, on: fn(&mut State)| {
-        let face = ty::TITLE;
-        console::quick(console::focusable(
-            console::lift(t, row())
-                .key(key.to_owned())
-                .role("button")
-                .label(name.to_owned())
-                .help(tip.to_owned())
-                .help_keys([rune::HelpKey::cmd(), rune::HelpKey::text(keys)])
-                .hit()
-                .size(map::ZOOM_BUTTON, map::ZOOM_BUTTON)
-                .radius(space::CORNER)
-                .continuous_corners()
-                .center()
-                .fill(t.button)
-                .border(space::HAIRLINE, t.ring)
-                .hover_fill(t.button_hover)
-                .press_fill(t.button_press)
-                .child(
-                    text(glyph.to_owned())
-                        .font(face)
-                        .color(t.text)
-                        .a11y_hidden(),
-                )
-                .on_press(on),
-            t,
-        ))
-    };
+    let button =
+        |key: &str, glyph: icons::Icon, name: &str, tip: &str, keys: &str, on: fn(&mut State)| {
+            console::quick(console::focusable(
+                console::lift(t, row())
+                    .key(key.to_owned())
+                    .role("button")
+                    .label(name.to_owned())
+                    .help(tip.to_owned())
+                    .help_keys([rune::HelpKey::cmd(), rune::HelpKey::text(keys)])
+                    .hit()
+                    .size(map::ZOOM_BUTTON, map::ZOOM_BUTTON)
+                    .radius(space::CORNER)
+                    .continuous_corners()
+                    .center()
+                    .fill(t.button)
+                    .border(space::HAIRLINE, t.ring)
+                    .hover_fill(t.button_hover)
+                    .press_fill(t.button_press)
+                    .child(icons::icon(glyph, t.text, space::ZOOM_GLYPH))
+                    .on_press(on),
+                t,
+            ))
+        };
     col()
         .key("map/zoom")
         .pin(
@@ -1100,7 +1095,7 @@ fn zoom_buttons(t: &Tokens) -> El {
         .gap(space::S)
         .child(button(
             "map/zoom-in",
-            "+",
+            icons::Icon::Plus,
             "Zoom in",
             "Zoom in, or ⌘ and scroll",
             "+",
@@ -1108,15 +1103,20 @@ fn zoom_buttons(t: &Tokens) -> El {
         ))
         .child(button(
             "map/zoom-out",
-            "\u{2212}",
+            icons::Icon::Minus,
             "Zoom out",
             "Zoom out, or ⌘ and scroll",
             "\u{2212}",
             |s| s.zoom_map(-1),
         ))
-        .child(button("map/fit", "Fit", "Fit the map", "Fit", "0", |s| {
-            s.fit_map()
-        }))
+        .child(button(
+            "map/fit",
+            icons::Icon::Fit,
+            "Fit the map",
+            "Fit the map",
+            "0",
+            |s| s.fit_map(),
+        ))
 }
 
 fn label(t: &Tokens, words: &str) -> El {

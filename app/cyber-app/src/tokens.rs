@@ -183,6 +183,7 @@ pub mod space {
     pub const SKILL_SWITCH: f32 = 80.0;
     pub const CHEVRON: f32 = 14.0;
     pub const DISCLOSURE: f32 = 10.0;
+    pub const ZOOM_GLYPH: f32 = 16.0;
     pub const SKELETON_TITLE: f32 = 120.0;
     pub const SKELETON_LABEL: f32 = 180.0;
     pub const SKELETON_VALUE: f32 = 96.0;
