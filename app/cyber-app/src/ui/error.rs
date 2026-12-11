@@ -472,6 +472,7 @@ pub fn details<A, B>(
         .child(
             Button::new(t, format!("{key}/toggle"), "Details", Tier::Quiet)
                 .compact()
+                .disclosure(open)
                 .build()
                 .expanded(open)
                 .on_press(on_toggle),
@@ -491,7 +492,7 @@ pub fn details<A, B>(
                     text(error.detail.clone())
                         .font(ty::MONO)
                         .color(t.muted)
-                        .wrap()
+                        .wrap_anywhere()
                         .selectable(true)
                         .w_full(),
                 )

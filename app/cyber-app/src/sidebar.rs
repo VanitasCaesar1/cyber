@@ -8,6 +8,7 @@ use crate::tokens::{Tokens, space};
 use crate::ui::console;
 use crate::ui::icons::{self, Icon};
 use crate::ui::map::Block;
+use crate::ui::state::Loadable;
 use crate::ui::ty;
 
 pub const WIDTH: f32 = 232.0;
@@ -292,15 +293,49 @@ fn heading(t: &Tokens, words: &str, count: Option<usize>) -> El {
     r
 }
 
-fn repositories(t: &Tokens, s: &State) -> El {
-    let section = col()
+fn overview_error(s: &State) -> Option<&crate::ui::error::AppError> {
+    match &s.data {
+        Loadable::Failed(e) => Some(e),
+        Loadable::Ready(h) | Loadable::Stale(h, _) => h.overview.as_ref().err(),
+        _ => None,
+    }
+}
+
+fn repos_frame(t: &Tokens) -> El {
+    col()
         .key("sidebar/repos")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.edge)
-        .pt(space::S);
+        .pt(space::S)
+}
+
+fn repositories(t: &Tokens, s: &State) -> El {
+    let section = repos_frame(t);
     let Some(d) = s.overview() else {
+        let section = section.child(heading(t, "Repositories", None));
+        if let Some(e) = overview_error(s) {
+            let words = crate::ui::error::presentation(e).headline;
+            return section.child(
+                row()
+                    .key("sidebar/repos/failed")
+                    .w_full()
+                    .px(space::M + space::XS)
+                    .pt(space::XS)
+                    .gap(space::S)
+                    .center_y()
+                    .child(crate::ui::state::dot(t, Tone::Bad))
+                    .child(
+                        text(words)
+                            .font(ty::BODY)
+                            .color(t.muted)
+                            .wrap()
+                            .grow(1.0)
+                            .min_w(0.0),
+                    ),
+            );
+        }
         let kit = t.kit();
         let mut rows = col()
             .key("sidebar/repos/loading")
@@ -313,18 +348,35 @@ fn repositories(t: &Tokens, s: &State) -> El {
                 rows = rows.child(console::skeleton_bar(t, &kit, w, 10.0));
             }
         }
-        return section.child(heading(t, "Repositories", None)).child(rows);
+        return section.child(rows);
     };
-    let all = s.map_blocks();
-    let blocks = busiest_first(&all);
-    let selected = if s.section == Section::Home {
+    let (print, all) = s.map_blocks_versioned();
+    let on_home = s.section == Section::Home;
+    let selected = if on_home {
         s.home_view.selected.clone()
     } else {
         None
     };
-    let section = section.child(heading(t, "Repositories", Some(blocks.len())));
+    let hover = if on_home { s.home_view.hover } else { None };
+    let other = d.other_folders;
+    rune::memo(
+        "sidebar/repositories",
+        (print, other, selected.clone(), hover, t.dark),
+        move || repo_list(t, &all, selected, hover, other),
+    )
+}
+
+fn repo_list(
+    t: &Tokens,
+    all: &[Block],
+    selected: Option<crate::ui::map::Id>,
+    hover: Option<usize>,
+    other: usize,
+) -> El {
+    let blocks = busiest_first(all);
+    let section = repos_frame(t).child(heading(t, "Repositories", Some(blocks.len())));
     if blocks.is_empty() {
-        let words = match d.other_folders {
+        let words = match other {
             0 => "Repositories appear as your agents work in them".to_owned(),
             n => format!(
                 "Repositories appear as your agents work in them. {n} session{} in other folders so far.",
@@ -349,10 +401,10 @@ fn repositories(t: &Tokens, s: &State) -> El {
         .pb(space::S);
     for b in blocks.iter().copied() {
         let chosen = selected.as_ref() == Some(&b.id);
-        let hovered = s.section == Section::Home && s.home_view.hover == Some(b.index);
+        let hovered = hover == Some(b.index);
         list = list.child(repo_row(t, b, chosen, hovered));
     }
-    if d.other_folders > 0 {
+    if other > 0 {
         list = list.child(
             row()
                 .key("sidebar/repos/other")
@@ -363,8 +415,8 @@ fn repositories(t: &Tokens, s: &State) -> El {
                 .child(
                     text(format!(
                         "{} session{} in other folders",
-                        d.other_folders,
-                        if d.other_folders == 1 { "" } else { "s" }
+                        other,
+                        if other == 1 { "" } else { "s" }
                     ))
                     .font(ty::BODY)
                     .color(t.faint)

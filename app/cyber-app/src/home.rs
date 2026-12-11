@@ -183,19 +183,23 @@ impl HomeView {
 
 impl State {
     pub fn map_blocks(&self) -> Rc<[Block]> {
+        self.map_blocks_versioned().1
+    }
+
+    pub fn map_blocks_versioned(&self) -> (u64, Rc<[Block]>) {
         let Some(d) = self.overview() else {
-            return Rc::from(Vec::new());
+            return (0, Rc::from(Vec::new()));
         };
         let print = blocks_print(&self.home_view.placement, &d.repositories);
         if let Some((p, b)) = self.home_view.blocks.borrow().as_ref()
             && *p == print
         {
-            return b.clone();
+            return (print, b.clone());
         }
         let placement = self.home_view.placement.reconciled(&d.repositories);
         let blocks: Rc<[Block]> = Rc::from(map::blocks(&placement, &d.repositories));
         *self.home_view.blocks.borrow_mut() = Some((print, blocks.clone()));
-        blocks
+        (print, blocks)
     }
 
     pub fn selected_index(&self, blocks: &[Block]) -> Option<usize> {
@@ -742,6 +746,34 @@ fn stage(
     .child(canvas)
     .child(map::vignette(t, v.section));
 
+    let (print, _) = s.map_blocks_versioned();
+    let version = (
+        print,
+        cam.pan.map(f32::to_bits),
+        cam.zoom.to_bits(),
+        selected,
+        v.hover,
+        v.focused,
+        v.section.map(f32::to_bits),
+        t.dark,
+    );
+    let layer = rune::memo("map/label-layer", version, || {
+        label_layer(t, v, blocks, cam, selected)
+    });
+    stage = stage.child(layer);
+    if empty {
+        stage = stage.child(empty_state(t, s));
+    }
+    stage
+}
+
+fn label_layer(
+    t: &Tokens,
+    v: &HomeView,
+    blocks: &[Block],
+    cam: Camera,
+    selected: Option<usize>,
+) -> El {
     let mut placed: Vec<[f32; 4]> = map::taken(v.section, map::collapsed(v.section));
     let markers: Vec<(usize, [f32; 2])> = blocks
         .iter()
@@ -834,11 +866,7 @@ fn stage(
             ));
         }
     }
-    stage = stage.child(layer);
-    if empty {
-        stage = stage.child(empty_state(t, s));
-    }
-    stage
+    layer
 }
 
 const LABEL_FADE: rune::Spring = rune::Spring::smooth(0.14, 0.0);
@@ -1638,7 +1666,14 @@ fn coverage_meter(t: &Tokens, d: &Overview, open: bool) -> El {
                 .w(space::CHEVRON)
                 .h(space::CHEVRON)
                 .rotate(turn)
-                .rotate_motion(Curve::tween(motion::SHEET_OUT, Easing::EASE_OUT))
+                .rotate_motion(Curve::tween(
+                    if open {
+                        motion::SHEET_IN
+                    } else {
+                        motion::SHEET_OUT
+                    },
+                    Easing::EASE_OUT,
+                ))
                 .a11y_hidden(),
         );
     let card = shadowed(t)

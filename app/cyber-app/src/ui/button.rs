@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rune::{Color, El, canvas_with, el, row, text};
+use rune::{Color, Curve, Easing, El, canvas_with, el, row, text};
 
 use super::console::{self, Label, focusable, quick};
 use super::error::{self, AppError};
@@ -51,6 +51,7 @@ pub struct Button<'a> {
     enabled: bool,
     reason: Option<String>,
     out: bool,
+    disclosed: Option<bool>,
 }
 
 impl<'a> Button<'a> {
@@ -67,6 +68,7 @@ impl<'a> Button<'a> {
             enabled: true,
             reason: None,
             out: false,
+            disclosed: None,
         }
     }
 
@@ -78,6 +80,11 @@ impl<'a> Button<'a> {
         let mut b = Button::new(t, key, label, Tier::Secondary);
         b.primary = true;
         b
+    }
+
+    pub fn disclosure(mut self, open: bool) -> Self {
+        self.disclosed = Some(open);
+        self
     }
 
     pub fn compact(mut self) -> Self {
@@ -181,6 +188,29 @@ impl<'a> Button<'a> {
             word
         };
         words = words.child(word);
+        if let Some(open) = self.disclosed {
+            let turn = if open {
+                std::f32::consts::FRAC_PI_2
+            } else {
+                0.0
+            };
+            let reduced = REDUCED.load(Ordering::Relaxed);
+            let speed = if reduced {
+                0.0
+            } else if open {
+                crate::tokens::motion::SHEET_IN
+            } else {
+                crate::tokens::motion::SHEET_OUT
+            };
+            words = words.child(
+                icons::icon(icons::Icon::Chevron, ink, space::DISCLOSURE)
+                    .w(space::DISCLOSURE)
+                    .h(space::DISCLOSURE)
+                    .rotate(turn)
+                    .rotate_motion(Curve::tween(speed, Easing::EASE_OUT))
+                    .a11y_hidden(),
+            );
+        }
 
         let mut b = row()
             .key(self.key)

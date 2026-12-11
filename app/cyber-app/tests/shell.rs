@@ -1,4 +1,6 @@
 use cyber_app::shell::Section;
+use cyber_app::ui::error::{AppError, ErrorCode};
+use cyber_app::ui::state::Loadable;
 use cyber_app::{State, view};
 use cyber_core::hooks::AgentDirs;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
@@ -307,4 +309,17 @@ fn a_narrow_window_puts_the_sidebar_away_and_the_button_shows_it_without_saving(
     rt.frame(1.0 / 60.0);
     assert!(rt.find("sidebar").is_some(), "the button shows it for now");
     assert!(!rt.state.prefs.sidebar_hidden());
+}
+
+#[test]
+fn when_the_index_cannot_be_read_the_sidebar_says_so_instead_of_loading_for_ever() {
+    let mut rt = runtime(true);
+    rt.state.data = Loadable::Failed(AppError::new(ErrorCode::IndexUnreadable, "locked"));
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    rt.frame(0.0);
+    assert!(rt.find("sidebar/repos/failed").is_some());
+    assert!(rt.find("sidebar/repos/loading").is_none());
+    let tree = rt.accessibility_json();
+    assert!(named(&tree, "heading", "Repositories").is_some());
 }

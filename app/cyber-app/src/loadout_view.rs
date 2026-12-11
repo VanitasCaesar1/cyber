@@ -19,13 +19,28 @@ const SOCKET_H: f32 = 112.0;
 const ACTIONS_H: f32 = space::L + space::CONTROL_COMPACT + space::M + space::CONTROL;
 
 pub fn toast_lift(s: &State) -> f32 {
-    let rows = s.board();
-    let at = selected(s, &rows);
-    let editing = s.new_chip.is_none()
-        && rows
-            .get(at)
-            .and_then(|c| s.editor(&c.name))
-            .is_some_and(Editor::is_edit);
+    if s.new_chip.is_some() {
+        return 0.0;
+    }
+    let Some(data) = s.home_data().and_then(|d| d.loadout()) else {
+        return 0.0;
+    };
+    let names = || {
+        data.chips.iter().map(|r| r.name.as_str()).chain(
+            s.editors
+                .iter()
+                .filter(|e| e.is_new())
+                .map(|e| e.name.as_str()),
+        )
+    };
+    let chosen = s
+        .chip
+        .as_deref()
+        .filter(|c| names().any(|n| n == *c))
+        .or_else(|| names().min());
+    let editing = chosen
+        .and_then(|name| s.editor(name))
+        .is_some_and(Editor::is_edit);
     if editing { ACTIONS_H + space::L } else { 0.0 }
 }
 const EMPTY_SENTENCE: &str =
@@ -63,7 +78,7 @@ fn loaded(t: &Tokens, s: &State, data: &LoadoutData) -> El {
     }
     let at = selected(s, &rows);
     let detail = match (&s.new_chip, rows.get(at)) {
-        (Some(new), _) => new_chip_form(t, s, new),
+        (Some(new), _) => new_chip_form(t, new, &rows),
         (None, Some(chip)) => detail(t, s, chip),
         (None, None) => skeleton(t, false),
     };
@@ -443,6 +458,7 @@ fn editor(t: &Tokens, s: &State, c: &ChipRow, ed: &Editor) -> El {
             .padding(space::M)
             .border(1.0, t.edge)
             .fill(t.well)
+            .focus_within_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
             .scroll(rune::ScrollSpec::default())
             .child(field),
     );
@@ -547,8 +563,8 @@ fn read_only(t: &Tokens, s: &State, c: &ChipRow, why: Option<&str>) -> El {
     tile
 }
 
-fn new_chip_form(t: &Tokens, s: &State, new: &NewChip) -> El {
-    let taken: Vec<String> = s.board().iter().map(|r| r.name.clone()).collect();
+fn new_chip_form(t: &Tokens, new: &NewChip, rows: &[ChipRow]) -> El {
+    let taken: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
     let typed = new.name.text.trim().to_owned();
     let problem = loadout_edit::name_problem(&typed, &taken);
     let ready = problem.is_none();
@@ -586,6 +602,7 @@ fn new_chip_form(t: &Tokens, s: &State, new: &NewChip) -> El {
                 .padding(space::M)
                 .border(1.0, t.edge)
                 .fill(t.well)
+                .focus_within_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
                 .child(field),
         );
     if let Some(p) = problem.filter(|_| !typed.is_empty()) {

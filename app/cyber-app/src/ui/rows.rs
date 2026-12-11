@@ -237,7 +237,9 @@ pub fn group(
                 text(title.to_uppercase())
                     .font(ty::TITLE)
                     .color(t.muted)
-                    .a11y_hidden(),
+                    .role("heading")
+                    .level(3)
+                    .label(title.to_owned()),
             ),
         )
         .child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden());

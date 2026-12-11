@@ -414,6 +414,7 @@ pub(crate) fn input_box(t: &Tokens, width: f32, input: El) -> El {
         .center_y()
         .fill(t.well)
         .border(space::HAIRLINE, t.edge_strong)
+        .focus_within_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
         .child(input.w_full())
 }
 

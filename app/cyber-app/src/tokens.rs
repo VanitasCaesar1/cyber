@@ -137,9 +137,12 @@ pub mod space {
     pub const SWITCH_COLUMN: f32 = 152.0;
     pub const SKILL_SWITCH: f32 = 80.0;
     pub const CHEVRON: f32 = 14.0;
+    pub const DISCLOSURE: f32 = 10.0;
     pub const SKELETON_TITLE: f32 = 120.0;
     pub const SKELETON_LABEL: f32 = 180.0;
     pub const SKELETON_VALUE: f32 = 96.0;
+    pub const SKELETON_HIT: f32 = 220.0;
+    pub const SKELETON_SNIPPET: f32 = 420.0;
     pub const XS: f32 = 4.0;
     pub const S: f32 = 8.0;
     pub const M: f32 = 12.0;
