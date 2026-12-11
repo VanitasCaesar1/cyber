@@ -17,7 +17,13 @@ Cyber's own code makes no network calls: it has no HTTP client among its depende
 - `cyber doctor --model`, which sends one word through each runner a role uses (`--canary`: a request to print two planted files);
 - the scheduled nightly dream.
 
-**B. Git over HTTPS, for packs.** `cyber add <url>`, `cyber add` with `--registry`, `cyber packs update`, and `cyber packs diff` for a git-sourced pack fetch the pack with `git`.
+**B. Git over HTTPS, for packs.** `cyber add <url>`, `cyber add` with `--registry`, `cyber packs update`, and `cyber packs diff` for a git-sourced pack fetch the pack with `git`. The fetch is hardened:
+
+- only `https` is allowed, and every `GIT_*` environment variable is removed;
+- hooks, templates and `fsmonitor` are off;
+- one commit is fetched, without files over 64 KiB, into a bare repository in a temporary directory, and the remote is then cut off;
+- the files are read with `ls-tree` and `cat-file`, so nothing is checked out;
+- git is killed after 120 seconds, after 8 MiB of output, or when the repository passes 16 MiB.
 
 Everything else is local: `cyber` and `cyber start`, `detect`, `init`, `ingest`, `recall`, `ask --sources-only`, `fleet`, `resume`, `xray`, `incidents`, `context`, `brief`, `show`, `session`, `hook`, `hooks`, `guard`, `accept`, `config`, `log`, `review`, `revert`, `packs list` and `packs check`, `doctor` without `--model`, and `schedule`.
 
@@ -37,16 +43,18 @@ Before any transcript text is indexed, Cyber replaces matches of these patterns 
 | `provider` | Anthropic, OpenAI, Stripe, Slack and Google API key prefixes |
 | `jwt` | JSON Web Tokens |
 | `auth` | `Authorization:` headers: the word and the two words after it |
-| `kv` | A value of 16 or more characters after a key whose name contains `secret`, `token`, `password`, `passwd`, `api_key` or `apikey`, including quoted JSON keys and values |
+| `kv` | A value of 16 or more characters that holds both a letter and a digit, after a key whose name contains `secret`, `token`, `password`, `passwd`, `api_key` or `apikey`, including quoted JSON keys and values |
 | `email` | Email addresses. A package specifier such as `@scope/pkg@1.2.3` or `react@18.3.1` is not an email |
 | `aadhaar` | 12-digit Indian Aadhaar numbers. Digits inside a UUID are never matched |
 | `phone` | Indian mobile numbers, with or without `+91`. Digits inside a UUID are never matched |
 
-Reasoning blocks of the model are never indexed. Tool calls and tool results are indexed, as text, after redaction. Every adapter ships with a test that plants a fake secret of each kind in a transcript and checks that none reaches the index.
+Reasoning blocks of the model are never indexed. Tool calls and tool results are indexed, as text, after redaction. Every adapter ships with a test that plants a fake secret of each kind in a transcript and checks that none reaches the index. A transcript line that is not valid JSON, such as a partly written last line, is skipped with a warning that names the file and the line number and quotes none of its content.
 
 Redaction is best-effort pattern matching. It will miss secrets that do not look like these patterns, and it will redact some harmless text: the `aadhaar` and `phone` patterns can still match some numeric ids. Text already in an index keeps the redaction it had when it was indexed. Do not rely on it as your only protection. The index is local and is never uploaded by Cyber.
 
 A derived Codex, dsh or OpenCode handoff is redacted in the same way, because it is transcript text written into a record you may commit. So is the handoff the Codex `session-end` hook takes from a Codex transcript.
+
+The live view in Fleet is not ingest. For a dsh or OpenCode session it reads the session's log or database directly and shows what its recent lines say (an activity, a question, a plan) as written, unredacted. It stores none of it. The one text it redacts is the reason in a dsh approval request.
 
 The Codex hooks put the start block and the relevant notes into the Codex session, which Codex sends to the model provider it is set up with, as it does with every file the agent reads. They give the same text a Claude Code session gets from its hooks, and nothing from other projects. Because the hooks are user-level, they run in every Codex session; where the workspace does not serve the session's folder they give only your machine-wide rules.
 
@@ -58,6 +66,8 @@ The commands in list A above run a model. A dreaming prompt contains:
 - session records (ids, times, notes touched, handoffs);
 - transcript turns found in the index, already redacted;
 - text from reverted changes that a human confirmed.
+
+An ask prompt holds the question and excerpts of the top sources: redacted index text for a session, and a note's text as written.
 
 The prompt marks each of these as untrusted data with `<<<UNTRUSTED name>>>` and `<<<END name>>>` lines, and the shipped prompts and personas tell the model to ignore instructions inside. That reduces prompt injection through transcript text; it does not make it impossible.
 
@@ -146,6 +156,7 @@ Pass and persona files are text, and Cyber never executes anything a pack contai
 | `index.sqlite` in your home, table `file_stats` | Per transcript path: its size, modification time, inode, the hash ingest stored for it and the parser revisions it was judged with. Lets a tick skip a file that has not changed without reading it. No transcript text. |
 | `index.sqlite` in your home, table `session_scopes` | Per indexed session: the scope ingest resolved for its folder when it first indexed it (a repository's normalised remote or main checkout path, or the folder), the folder, the repository's main checkout and when it was resolved. Paths and a remote's address, read from the folder's own git files; no transcript text. Removed with its session. |
 | `index.sqlite` in your home, table `redactions` | One row per match redaction replaced in an indexed turn: the session, the turn, its role (your message, the agent's reply, a tool call or result), the kind, whether it is a published example key, and for a tool result the call that produced it. Never the value, a hash of it or its length. `secret-to-model` is built from it. Written for text ingested by Cyber 0.5.0 or later. |
+| `usage.sqlite` in your home | For the last 8 days: weighted token counts per Claude Code profile, the clients' limit messages with the reset times they name, and Codex's rate-limit figure when a rollout carries one, as numbers, with the transcript paths and how far each was read. No transcript text. Derived: safe to delete. Cyber also reads one key, `cachedUsageUtilization`, from each Claude Code profile's `.claude.json` to show the client's own usage meter; it skips every other key and never writes that file. |
 | `bin-path` in your home | The absolute path of the `cyber` binary, written by `cyber init`, `cyber hooks install` and `install.sh`. The Claude Code, dsh and OpenCode plugins run that path, and look on `PATH` only when the file is missing |
 | `install.json` in your home | Written by `install.sh` after it checked the release against its published checksum: the version, the binary's path and its sha256. `cyber doctor` compares the binary, and the ones the hooks run, against it |
 | `<account>/settings.json` (`~/.claude`, `~/.claude-*`, `$CLAUDE_CONFIG_DIR`), `~/.codex/hooks.json` (`$CODEX_HOME`), `~/.gemini/settings.json`, `~/.cursor/hooks.json` | Cyber's session hooks (three for Claude Code, Codex and Gemini CLI, one for Cursor), running Cyber by its absolute path, after `cyber hooks install`. Everything else in the file is kept. Cyber writes nothing to a project's shared `.claude/settings.json` |

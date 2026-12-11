@@ -31,7 +31,7 @@ For each entry, `check`:
 - validates the pack, as [`cyber packs check`](writing-packs.md) does;
 - checks the pack's name, its licence against the settings, and that a `LICENSE` file is present;
 - runs the pack's fixture tests against a stand-in model;
-- looks for a confirming review of exactly that content;
+- looks for a confirming review of exactly that content: a `pack-reviewer` review whose persona hash is listed in `registry.toml` and that names the pack's name, its pack hash and its repository id. A rejecting review of the same pack, hash and repository id blocks the listing, and of several confirming reviews the newest counts;
 - rejects a name that is confusable with another entry's, and a pass name used by two packs;
 - unless you pass `--offline`, asks GitHub that the repository and its owner are still the ones the entry names.
 

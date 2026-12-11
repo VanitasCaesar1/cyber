@@ -23,6 +23,8 @@ If a pass has both, a note must match both. Pattern matching ignores case. `*` d
 
 A `per_note` pass makes one model call for each remaining note. A pass with `per_note = false` makes one call for the whole chunk.
 
+A note larger than half the pass's input budget is read in parts of whole sections, not whole. Each part is at most a quarter of the budget; a section larger than that is cut at line ends. A `per_note` pass reads at most two parts of such a note, one call each: first the parts that hold text a session's observed edit wrote into the note, then the last part. A pass that is not `per_note` and whose prompt is over budget has its largest note cut to its last sections, up to 16 KiB. For a note shown in part, a `replace` must have its `old` text inside the part the pass read, and an `append` is valid only when that part reaches the end of the note. The report lists each cut under `Omissions`.
+
 ## What changes for a pass outside core
 
 A core pass is reviewed by the persona file in the core pack, as before. For a pass in any other pack, Cyber does not hand the review to the pack's text. Reviewing works like this:

@@ -111,7 +111,7 @@ relevant:
 linter: overdue=1 dangling=2
 ```
 
-The block starts with the part of your entry note before its first `## ` heading, then lists up to five notes whose title or headings match the task, then counts overdue notes and dangling links. [The context budget](concepts.md#the-context-budget) explains the limit.
+The block starts with the part of your entry note before its first `## ` heading, then lists up to five notes that match the task by title, headings, path or the start of the body, then counts overdue notes and dangling links. [The context budget](concepts.md#the-context-budget) explains the limit.
 
 ## 6. Add the hooks
 

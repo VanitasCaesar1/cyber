@@ -42,6 +42,25 @@ It prints, for 0.7.2's behaviour reproduced in the same harness (7-day windows g
 
 then the model calls this release's backfill made, delivery with a Rules budget that holds one rule, and one line per rule and session.
 
+## On your own sessions: `eval relevant`
+
+```sh
+cyber eval relevant [--days N] [--holdout F] [--subagents] [--json]
+```
+
+This one uses no eval set. It scores the relevant notes against your own recent sessions, in the workspace you run it in. It is read-only, runs no model and sends nothing anywhere. It needs a rollup, so run `cyber ingest` first.
+
+For each session that started in the last `--days` days (1 to 365, default 30) and that you started yourself, the answer is the set of notes the session opened, discussed or edited, less the notes the relevant part never offers (the entry note, the required notes and log notes) and notes that no longer exist. A session with no such note is left out. The session's task is its first request. Eval ranks that task with the current ranking and with the earlier one, lists five notes, and reports recall, precision, mean reciprocal rank and the share of sessions with at least one used note listed.
+
+| Flag | Meaning |
+|---|---|
+| `--days <n>` | Count sessions that started in the last `n` days. |
+| `--holdout <f>` | The most recent share of sessions, 0 to 1 (default 0.3), reported apart, so that tuning on the rest can be checked on sessions it did not see. |
+| `--subagents` | Count sub-agent sessions too, each with its own first request. |
+| `--json` | Print every case, with its request text, as JSON. The plain output holds aggregate numbers only. |
+
+The answer is a proxy. An agent may open a note for a reason that has nothing to do with its first request, and the block it was given may have steered what it opened.
+
 ## Reading the report
 
 The report is Markdown on standard output. It opens with the set's hash, the Cyber version, a hash of the core pack, the model and the start time, then a summary:

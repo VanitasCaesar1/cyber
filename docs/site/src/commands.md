@@ -127,6 +127,8 @@ Has any agent already solved this? It ranks the indexed sessions that match the 
 
 Without `--sources-only` it runs your `model_command` ([Security and privacy](security.md#when-data-leaves-your-machine)).
 
+It searches the indexed sessions and the workspace's notes. The model gets at most 3 excerpts of 1,500 characters from each session, one excerpt of up to 3,000 characters from each note, and 24 KiB of excerpts in all. An answer that cites no source, or cites one that was not returned, is dropped and the sources stand alone.
+
 ## cyber fleet
 
 ```text
@@ -169,6 +171,12 @@ The line after the session's title says which [chip](#cyber-chip) it had and how
 | `--fleet` | The fleet's use of its context over the last days, with tips to tune it. |
 | `--days <n>` | Days the fleet stats cover, 1 to 30. Default 7. |
 | `--json` | Print one JSON object. |
+
+"Opened" and "cited" are a proxy, since a transcript cannot show what the model attended to: a part is cited when the assistant quoted at least 32 characters in a row from it (a part shorter than that is matched whole).
+
+The context block shown is the recorded one: the session record's copy, else Claude Code's `hook_success` copy of the hook output in the transcript, else `not recorded`. Cyber never compiles it again.
+
+A claim is `verified` (with its evidence), `unverified` or `unclear`. A sentence that hedges, plans, negates, quotes or reports someone else's words is not a claim. An edit that changes only comment lines does not make earlier evidence stale.
 
 `xray unrequire` removes a note from `required_notes` in `.cyber/cyber.toml`. It prints the change and writes it only with `--yes`.
 
@@ -765,6 +773,8 @@ On success it prints one line: the report's path, then the counts of the run.
 
 It prints each pass's skip reason (`consolidate: no note to work on`) and, when nothing was proposed, what dreaming needs: notes that the window's sessions touched. The window is the last 24 hours on a first run.
 
+A run ingests new transcripts first. If another ingest holds the lock, the run goes on with the index as it is, and the `Inputs` section of its report says so.
+
 Exit codes: 0 on success; 2 when the run fails, for example when the model cannot be reached. A failed run still writes its report, with `status: failed`.
 
 ## cyber lessons
@@ -803,7 +813,7 @@ Each lesson the pass drafts has a **route**, and the list shows it under the rul
 | `backfill` | Places every correction in your history into groups, once. Without `--yes` it prints the estimate (corrections, how many the local comparison places, the match calls, at most how many drafts and reviews could follow) and runs nothing. `--max-calls` (default 200) stops it after that many match calls; run it again to go on. |
 | `keep <id>` | Keeps a pending rule, with `--text` and `--title` to edit it first. A workspace rule goes into its note with a receipt (`cyber revert` or `cyber lessons undo` undoes it); the bullet ends with the lesson's marker. A machine rule (one the drafter found is about how you want agents to work anywhere) stays in your home and reaches every session, inside the workspace or not; `--note` writes it into its note instead. A rule that replaces an older one closes the older one and takes its bullet out of its note. On a shared lesson (`L-…`) it also writes your decision. An agent may keep or dismiss only a rule Cyber asked you about in the last 24 hours. |
 | `undo <id>` | Takes back a kept rule: out of its note through its own receipt, or, for a machine rule, no session gets it from then on. When the lesson's guard rule was added with `cyber guard add`, it also removes that rule's `[[rule]]` table from `machine.toml` (the one whose name ends with `[L-<id>]`), writes a `guard-remove` line to the kept log, and says whether the removal took effect or waits. A removal is a loosening: once the guard has held the rule, it stays in force until you run [`cyber accept`](#cyber-accept); a rule the guard never held is gone at once. Undoing such a lesson is yours to run, at a terminal; an agent is refused. |
-| `dismiss <id>` | Dismisses a pending lesson. It comes back only if it recurs in 2 more sessions, at least 14 days later. On a shared lesson (`L-…`) it writes your decision with an optional reason; `--reason duplicate --of L-…` links the two entries. It never edits a note. |
+| `dismiss <id>` | Dismisses a pending lesson. It comes back only if it recurs in 2 more sessions, at least 14 days later. On a shared lesson (`L-…`) it writes your decision with an optional reason, and the lesson reopens after 3 more sessions, counted across everyone; `--reason duplicate --of L-…` links the two entries. It never edits a note. |
 | `sources` | <a id="lessons-sources"></a>The agent memories Cyber can read rules from: each Claude Code account's `CLAUDE.md` and `feedback` auto-memories, Codex's `AGENTS.md`, Cursor's `~/.cursor/rules/`, Gemini CLI's `GEMINI.md`, each `on`, `off` or `not asked`, and where their lines would be sent. `--on <id>` and `--off <id>` decide; you, at a terminal (refused for an agent). A source that is on is read at each scan, never written. Its rule lines join the groups of your corrections and are listed beside a rule as support; an agent wrote them, so they never start a lesson on their own. |
 | `retire-sources` | Lists the pending lessons an earlier Cyber made from agent memories alone; `--yes` retires them, each with a line in the kept log. Kept ones stay kept. You, at a terminal; refused for an agent. While any remain, `cyber lessons` and `cyber doctor` say how many. |
 | `share` | Your consent to a [shared Inbox](sharing.md#the-shared-inbox): asks for your handle, shows every file it would write, and on yes sets `member` and `share_lessons = "rules"` and shares your lessons from this workspace. You, at a terminal; refused for an agent. |
@@ -865,6 +875,8 @@ Restores a note from the snapshot of an applied change and writes a revert recei
 |---|---|
 | `--force` | Restore the snapshot even if the note was edited after the change. |
 
+`--force` overrides only that one check. A revert is still refused when the change was already reverted, when a newer applied change to the same note sits on it (revert the newest first), when the note is missing, and when the snapshot is missing or does not match the receipt.
+
 ```text
 restored notes/Topic A.md from .cyber/snapshots/01M6X4WX5356BKSXXW2CDBY5Z8/notes/Topic A.md; revert receipt 01M6X4WX8PG69HNXDWZAQK7H5X
 ```
@@ -885,6 +897,12 @@ Measures context, recall and dreaming on an eval set directory and prints a Mark
 | `--with-model` | Also run the dreaming suite with the `model_command` from your `config.toml`. |
 
 Exit 1 after printing the report if a suite failed. Without `--with-model` it reads no configuration and runs no model. A set with a `remember.toml` also runs the remember suite, offline, with an oracle model that answers from the set's answer key ([Measuring with cyber eval](eval.md#the-remember-suite)).
+
+```text
+cyber eval relevant [--days <n>] [--holdout <f>] [--subagents] [--json]
+```
+
+Scores the relevant notes against the notes your own recent sessions opened, discussed or edited, which is a proxy for what was relevant. Read-only: it runs no model and needs a rollup. `--days` (1 to 365, default 30), `--holdout` (0 to 1, default 0.3), `--subagents` and `--json` are described in [On your own sessions](eval.md#on-your-own-sessions-eval-relevant).
 
 ## cyber schedule
 

@@ -37,6 +37,8 @@ sources: ["Sources/Register.md"]
 
 Frontmatter is optional. A note without it still works for context and links. Cyber preserves a note's frontmatter and body byte for byte when it edits.
 
+A **log note** records what happened rather than what is true: the session log, a folder of dated write-ups, or an append-only journal. Log notes are never offered for a task. Dreaming ranks them after every other note, so a log note takes a slot only when one is left over. [`log_notes`](configuration.md#workspacecybercybertoml) sets which notes these are.
+
 The linter, which `cyber doctor` runs and `cyber context` summarises, reports four findings. Only a frontmatter block that is not valid YAML is an error. The others are warnings:
 
 - `missing frontmatter`: the note has none.
@@ -54,6 +56,8 @@ A **session** is one run of an agent. Cyber keeps one JSON record per session in
 - A **derived** session is created by `cyber ingest` for a transcript that has no declared record, when the session belongs to the workspace: it ran inside the workspace's folder (or one of its git worktrees), or read, edited or cited one of its notes. Sessions of other projects are indexed in your home but get no record. A derived record has no task and touches no notes. For Codex, dsh, OpenCode, Muse Code and Command Code, the handoff is the last assistant message, and the record marks it as derived. Only ingest writes a derived record. If you later declare a session with the same id, the declared record replaces the derived one.
 
 Session ids may contain letters, digits, `_` and `-`, up to 128 characters, because they become file names. Derived Claude Code ids are the transcript's session id, or `<sessionId>-<file name>` for a nested sub-agent transcript. Derived Codex ids are `codex-<id from the rollout>`. Derived dsh ids are `dsh-<session id>`, or `dsh-<top session id>-agent-<session id>` for a sub-agent; derived OpenCode ids are `opencode-<session id>`, or `opencode-<top session id>-agent-<session id>` for a sub-agent; derived Muse Code ids are `muse-<session id>`, Command Code ids `command-code-<session id>`, and Cursor ids `cursor-<id>`, or `cursor-<id>-agent-<sub-agent id>` for a sub-agent, and Gemini CLI ids `gemini-<session id>`, or `gemini-<parent>-agent-<session id>`. An id with other characters is replaced by a hash of it.
+
+A note counts as read, edited or cited by a session only from what the session itself wrote: its tool inputs, its shell commands and its prose. A tool result never counts, because a listing or a file's contents names paths the session did not choose. A relative path counts only when the directory it is relative to is known, so another project's own `notes/` is not taken for the workspace's.
 
 A declared session ends with `cyber session end`. The three things it can record are the notes the session touched (`--note`, repeatable), a handoff (`--handoff`) and, when it changed nothing, a reason (`--no-change`). If you give none of them, the session is recorded as ended with the reason `unspecified`, which is what the `session-end` hook does.
 
@@ -83,7 +87,7 @@ Cyber also gives each repository a key, the label that the [coverage report](com
 2. The **entry section**: the entry note's text before its first `## ` heading.
 3. **Required notes**: one `required: <path>` line per entry of `required_notes`.
 4. The **session line**, with `--session`: `session: <id> <tool> <started>`.
-5. **Relevant notes**, with `--task`: `relevant:` then up to five lines `- <title>: <first body line>`. The task is split into words of three or more letters or digits; a note scores one point for each word found in its title or in any of its headings. Notes with a score of zero are left out. Ties go to the most recently `updated`, then to the path.
+5. **Relevant notes**, with `--task`: `relevant:` then up to five lines `- <title>: <first body line>`. The task is split into words of three or more letters or digits. Words that say what to do and not what about (`add`, `fix`, `update`) and common English words are dropped, and the rest match whole words after light stemming, so `releases` and `released` match `release` and `add` does not match `address`. A note is scored with BM25F over its title, its headings, its path and the first 32 KiB of its body, the title counting most. A word found in few notes weighs more than one found in many (IDF), and a note whose title or path names the repository the session works in gets a boost. A note is listed only when its score is at least three quarters of the weight of a word found in one note only, and at least half the best score, so a weak match gives fewer than five lines. Ties go to the most recently `updated`, then to the path. The entry note, the required notes and the log notes are never offered.
 6. **Linter counts**: `linter: overdue=<n> dangling=<m>`.
 
 Parts 1 to 4 are **required**; parts 5 and 6 are **optional**. The budget is `budget_bytes` from the workspace settings, 25,600 bytes by default, or `--budget`. An optional part is included only if it fits whole. A part that does not fit is left out, and Cyber prints `omitted: <part> (<bytes>)` on stderr. If the required parts alone exceed the budget, the command fails:
@@ -123,7 +127,7 @@ Cyber checks each proposal before anyone reviews it. A proposal that fails is re
 
 - the note must be a visible `.md` file below `notes_dir`, and one that went into the prompt;
 - the evidence must exist in the index;
-- a `replace` must name `old` text that occurs exactly once, its new text must quote at least one evidence turn word for word, and `old` plus `new` may not exceed half the note's size;
+- a `replace` must name `old` text that occurs exactly once, its new text must quote at least one evidence turn (at least 32 characters in a row copied from it, or the turn's whole text if that is shorter, with each run of whitespace compared as one space), and `old` plus `new` may not exceed half the note's size;
 - an `append` has an empty `old`.
 
 A valid proposal is written to `.cyber/proposals/<id>.json`, and it is never overwritten. It then goes to the **reviewer**, a second model run whose system prompt is a persona file such as `personas/verify-reviewer.md`. The reviewer sees the persona, the note, the change and the evidence turns. It does not see the proposing run's reasoning or its stated reason. It must reply with one JSON object, `{"verdict": "confirm"|"reject", "notes": "..."}`. Any other reply counts as a rejection. If the reviewer cannot run at all (the model is unreachable), the run fails instead of counting rejections.
@@ -152,7 +156,7 @@ An incident is something that went wrong in an agent session, found in its trans
 
 | Kind | What it is |
 |---|---|
-| `corrected` | You corrected the agent right after an action. |
+| `corrected` | You corrected the agent right after an action, and only a strong objection counts: swearing, shouting (most of the letters in capitals), or words such as "again", "wrong", "worse", "I said" and "how many times". A plain "no", a question, a new instruction, and news such as "we don't have a staging server" do not. |
 | `unverified` | A hint, not an incident: a check claimed with no run after the last edit. |
 | `blocked` | A hook, the client's safety check or you refused a call. Listed, not counted. |
 | `failed` | A step failed and the session left it. |

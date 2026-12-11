@@ -36,7 +36,7 @@ Entries whose name starts with `.` (such as `.git`) and an `origin.json` at the 
 
 ## The rules
 
-**Paths.** A path has one to six components and at most 200 bytes. Each component is 1 to 100 characters, starts with a letter or digit, may contain letters, digits, space, `.`, `_` and `-`, and does not end in a space or a dot. Two paths, or two folders, that differ only in case are an error, so the pack works on a case-insensitive disk. A symbolic link anywhere is an error, and so is anything that is not a regular file or a folder.
+**Paths.** A path has one to six components and at most 200 bytes. Each component is 1 to 100 characters, starts with a letter or digit, may contain letters, digits, space, `.`, `_` and `-`, and does not end in a space or a dot. Two paths, or two folders, that differ only in case are an error, so the pack works on a case-insensitive disk. A symbolic link anywhere is an error, and so is a file with more than one hard link, and so is anything that is not a regular file or a folder.
 
 **Text.** Every file is UTF-8 and contains none of the characters a person cannot see but a model reads: control characters other than tab, line feed and carriage return, the zero-width and direction-changing characters, variation selectors, private-use characters and tag characters. The error names the place: `prompts/a.md:1:2: U+202E`.
 
