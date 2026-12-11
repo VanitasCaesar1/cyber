@@ -455,7 +455,7 @@ fn build_writes_the_site_and_a_pack_page_holds_every_file() {
     assert!(index.contains("cyber add gotchas --registry &lt;path to index.json&gt;"));
     assert!(index.contains("fixture test"));
     assert!(index.contains(
-        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src &#39;none&#39;; style-src &#39;self&#39;; img-src &#39;self&#39; data:\">"
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src &#39;none&#39;; style-src &#39;self&#39;; img-src &#39;self&#39; data:; font-src &#39;self&#39;\">"
     ));
     assert!(index
         .contains("href=\"https://github.com/VanitasCaesar1/cyber/blob/main/registry/README.md\""));

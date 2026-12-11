@@ -125,6 +125,21 @@ pub const CLASSES: &[&str] = &[
     "hp-sr",
     "hp-table",
     "hp-code",
+    "hp-acts",
+    "hp-star",
+    "hp-get",
+    "hp-gh",
+    "hp-foot-top",
+    "hp-foot-brand",
+    "hp-foot-home",
+    "hp-foot-mark",
+    "hp-foot-line",
+    "hp-foot-note",
+    "hp-foot-cols",
+    "hp-foot-col",
+    "hp-foot-head",
+    "hp-away",
+    "hp-foot-bot",
 ];
 
 pub const PAGES: &[&str] = &[

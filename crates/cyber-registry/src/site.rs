@@ -7,7 +7,7 @@ use time::format_description::well_known::Rfc3339;
 
 use crate::check::Listed;
 
-const CSP: &str = "default-src 'none'; style-src 'self'; img-src 'self' data:";
+const CSP: &str = "default-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'";
 
 pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -80,6 +80,71 @@ fn input_words(input: &str) -> &'static str {
     }
 }
 
+const GH_SVG: &str = "<svg class=\"hp-gh\" viewBox=\"0 0 16 16\" fill=\"currentColor\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z\"/></svg>";
+
+pub const TAGLINE: &str = "Correct an agent once. Every agent remembers.";
+
+type FootLink = (&'static str, String, bool);
+
+fn foot_cols(p: &str, repo: &str, submit: &str) -> String {
+    let cols: [(&str, Vec<FootLink>); 3] = [
+        (
+            "Product",
+            vec![
+                ("Install", format!("{p}index.html#install"), false),
+                ("Safety", format!("{p}index.html#safety"), false),
+                ("Packs", format!("{p}packs.html"), false),
+                ("Themes", format!("{p}themes.html"), false),
+                ("Submit a pack", submit.to_owned(), true),
+                ("Cyber.app", format!("{p}index.html#install-app"), false),
+            ],
+        ),
+        (
+            "Docs",
+            vec![
+                ("Introduction", format!("{p}docs/index.html"), false),
+                ("Quick start", format!("{p}docs/quick-start.html"), false),
+                ("Commands", format!("{p}docs/commands.html"), false),
+                ("Architecture", format!("{p}docs/architecture.html"), false),
+                ("Security", format!("{p}docs/security.html"), false),
+                ("Limits", format!("{p}docs/limits.html"), false),
+            ],
+        ),
+        (
+            "Project",
+            vec![
+                ("Star on GitHub", repo.to_owned(), true),
+                ("Releases", format!("{repo}/releases"), true),
+                ("Changelog", format!("{repo}/blob/main/CHANGELOG.md"), true),
+                ("Issues", format!("{repo}/issues"), true),
+                ("Roadmap", format!("{p}docs/roadmap.html"), false),
+                ("Contributing", format!("{p}docs/contributing.html"), false),
+            ],
+        ),
+    ];
+    let mut out = String::new();
+    for (head, links) in cols {
+        let _ = write!(
+            out,
+            "<nav class=\"hp-foot-col\" aria-label=\"{head}\"><p class=\"hp-foot-head\">{head}</p><ul>"
+        );
+        for (name, href, away) in links {
+            let arrow = if away {
+                "<span class=\"hp-away\" aria-hidden=\"true\"> \u{2197}</span>"
+            } else {
+                ""
+            };
+            let _ = write!(
+                out,
+                "<li><a href=\"{}\">{name}{arrow}</a></li>",
+                escape(&href)
+            );
+        }
+        out.push_str("</ul></nav>");
+    }
+    out
+}
+
 fn page(frame: &Frame, settings: &Settings, generated: &str, main: &str) -> String {
     let p = frame.prefix;
     let current = |which: Current| {
@@ -90,6 +155,18 @@ fn page(frame: &Frame, settings: &Settings, generated: &str, main: &str) -> Stri
         }
     };
     let submit = format!("{}/blob/main/registry/README.md", settings.repo);
+    let stamp = if frame.current == Current::Home {
+        format!(
+            "<a href=\"{}\">Source</a>, MIT licence",
+            escape(&settings.repo)
+        )
+    } else {
+        format!(
+            "<a href=\"{p}index.json\">index.json</a>, generated {}",
+            escape(generated),
+            p = escape(p)
+        )
+    };
     let mut out = String::new();
     let _ = write!(
         out,
@@ -104,20 +181,32 @@ fn page(frame: &Frame, settings: &Settings, generated: &str, main: &str) -> Stri
          <a class=\"hp-skip\" href=\"#main\">Skip to the content</a>\n\
          <div class=\"hp-content\">\n\
          <header class=\"hp-topbar\">\
-         <a class=\"hp-home\" href=\"{p}index.html\"{home}>{mark}<span class=\"hp-name\">cyber</span></a>\
+         <a class=\"hp-home\" href=\"{p}index.html\"{home}>{mark}<span class=\"hp-name\">Cyber</span></a>\
          <nav class=\"hp-nav\" aria-label=\"Site\">\
-         <a href=\"{p}docs/index.html\">docs</a><span class=\"hp-sep\"> | </span>\
-         <a href=\"{p}packs.html\"{packs}>packs</a><span class=\"hp-sep\"> | </span>\
-         <a href=\"{p}themes.html\"{themes}>themes</a><span class=\"hp-sep\"> | </span>\
-         <a href=\"{submit}\">submit</a><span class=\"hp-sep\"> | </span>\
-         <a href=\"{repo}\">github</a></nav></header>\n\
+         <a href=\"{p}docs/index.html\">Docs</a><span class=\"hp-sep\"> | </span>\
+         <a href=\"{p}packs.html\"{packs}>Packs</a><span class=\"hp-sep\"> | </span>\
+         <a href=\"{p}themes.html\"{themes}>Themes</a><span class=\"hp-sep\"> | </span>\
+         <a href=\"{submit}\">Submit</a></nav>\
+         <div class=\"hp-acts\">\
+         <a class=\"hp-star\" href=\"{repo}\" aria-label=\"Star Cyber on GitHub\">{gh}<span>Star</span></a>\
+         <a class=\"hp-get\" href=\"{p}index.html#install\">Get Cyber <span aria-hidden=\"true\">\u{2193}</span></a>\
+         </div></header>\n\
          <main class=\"hp-main\" id=\"main\">\n{main}</main>\n\
-         <footer class=\"hp-footer\">{footer}</footer>\n\
+         <footer class=\"hp-footer\">\
+         <div class=\"hp-foot-top\"><div class=\"hp-foot-brand\">\
+         <a class=\"hp-foot-home\" href=\"{p}index.html\" aria-label=\"Cyber, home\">{foot_mark}<span aria-hidden=\"true\">Cyber</span></a>\
+         <p class=\"hp-foot-line\">{tagline}</p>\
+         <p class=\"hp-foot-note\">Local by design: Cyber\u{2019}s own code has no HTTP client.</p></div>\
+         <div class=\"hp-foot-cols\">{cols}</div></div>\
+         <div class=\"hp-foot-bot\"><p>{stamp}</p>\
+         <a class=\"hp-star\" href=\"{repo}\">{gh}<span>Star on GitHub</span></a></div>\
+         </footer>\n\
          </div>\n</body>\n</html>\n",
         csp = escape(CSP),
         title = escape(frame.title),
         body = escape(frame.body_class),
         mark = cyber_theme::mark_svg("hp-mark"),
+        foot_mark = cyber_theme::mark_svg("hp-foot-mark"),
         home = if frame.current == Current::Home {
             " aria-current=\"page\""
         } else {
@@ -126,18 +215,9 @@ fn page(frame: &Frame, settings: &Settings, generated: &str, main: &str) -> Stri
         packs = current(Current::Packs),
         themes = current(Current::Themes),
         repo = escape(&settings.repo),
-        footer = if frame.current == Current::Home {
-            format!(
-                "cyber | <a href=\"{}\">source</a> | MIT licence",
-                escape(&settings.repo)
-            )
-        } else {
-            format!(
-                "<a href=\"{p}index.json\">index.json</a> | generated {}",
-                escape(generated),
-                p = escape(p)
-            )
-        },
+        gh = GH_SVG,
+        tagline = TAGLINE,
+        cols = foot_cols(p, &settings.repo, &submit),
         submit = escape(&submit),
         p = escape(p),
     );
@@ -502,7 +582,27 @@ pub fn pages(
             pack_page(settings, &generated, pack, listed),
         ));
     }
+    if landing.is_some() {
+        for (_, html) in &mut out {
+            *html = with_fonts(html);
+        }
+    }
     out
+}
+
+fn with_fonts(html: &str) -> String {
+    let tail = "registry.css\">";
+    let Some(end) = html.find(tail) else {
+        return html.to_owned();
+    };
+    let start = html[..end].rfind("href=\"").map_or(end, |i| i + 6);
+    let prefix = &html[start..end];
+    let at = end + tail.len();
+    format!(
+        "{}\n<link rel=\"stylesheet\" href=\"{prefix}fonts/fonts.css\">{}",
+        &html[..at],
+        &html[at..]
+    )
 }
 
 fn is_whole_page(text: &str) -> bool {

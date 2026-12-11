@@ -158,8 +158,6 @@ p { text-wrap: pretty; }
 .top .lk .fill > i { display: block; height: 100%; background: var(--edge-strong); transform-origin: 0 50%; transition: background-color 200ms ease-out; }
 .top .lk.at .fill > i { background: var(--bright); }
 html:not(.ready) .top .lk:hover { background: var(--raised); }
-.top .gh .gh-i { width: 16px; height: 16px; }
-.top .gh .num { color: var(--faint); letter-spacing: 0; text-transform: none; }
 .top .ends .btn { min-height: 32px; padding: 0 14px; margin-left: 6px; }
 /* The menu button: a square with three centred lines that turn into a
    cross; the lines turn about their own centres. */
@@ -382,9 +380,6 @@ h2 { font: 600 clamp(30px, 3.8vw, 48px)/1.04 var(--sans); letter-spacing: -0.03e
 .foot-col a .arr { font-size: 12px; color: var(--faint); }
 .foot-bot { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0; border-top: 1px solid var(--edge); }
 .foot-bot .lab { color: var(--faint); }
-.foot-bot .gh { display: inline-flex; align-items: center; gap: 8px; font: 500 12px/1 var(--mono); color: var(--muted); }
-.foot-bot .gh:hover { color: var(--text); }
-.foot-bot .gh-i { width: 16px; height: 16px; }
 .foot-end { display: flex; align-items: center; gap: 20px; }
 .foot-bot .up { min-height: 32px; padding: 0 12px; font-size: 11px; }
 .foot-bot .up .arr { display: inline-block; transition: transform 160ms cubic-bezier(.2,.8,.2,1); }
@@ -470,7 +465,9 @@ html { scroll-padding-top: 72px; }
 .brand:hover .rel { border-color: var(--edge-strong); color: var(--text); }
 .top .lk { height: 34px; padding: 0 12px; font: 500 14px/1 var(--sans); letter-spacing: -0.005em; text-transform: none; }
 .top .lk .fill { left: 12px; right: 12px; bottom: -15px; }
-.top .gh { gap: 8px; }
+.btn.star .gh-i { width: 15px; height: 15px; }
+.foot-bot .btn.star { min-height: 32px; }
+@media (max-width: 520px) { .top .btn.star { display: none; } }
 .top .ends .btn.get { min-height: 38px; padding: 0 16px; margin-left: 8px; font-size: 11.5px; }
 
 .kick { display: inline-flex; align-items: center; gap: 12px; margin-bottom: 28px; padding: 5px 14px 5px 5px; border: 1px solid var(--edge); background: var(--card); font-size: 14px; color: var(--muted); transition: border-color var(--release) ease-out, color var(--release) ease-out; }

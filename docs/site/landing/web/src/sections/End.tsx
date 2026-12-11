@@ -63,10 +63,11 @@ function ToTop() {
   );
 }
 
+const SUBMIT = 'https://github.com/VanitasCaesar1/cyber/blob/main/registry/README.md';
 const COLS: [string, [string, string][]][] = [
-  ['Product', [['Install', '#install'], ['Safety', '#safety'], ['Compare', '#compare'], ['Packs', 'packs.html'], ['Cyber.app', '#install-app']]],
-  ['Docs', [['Introduction', 'docs/index.html'], ['Quick start', 'docs/quick-start.html'], ['Install', 'docs/install.html'], ['Commands', 'docs/commands.html'], ['Architecture', 'docs/architecture.html'], ['Security', 'docs/security.html']]],
-  ['Project', [['GitHub', 'https://github.com/VanitasCaesar1/cyber'], ['Releases', 'https://github.com/VanitasCaesar1/cyber/releases'], ['Issues', 'https://github.com/VanitasCaesar1/cyber/issues'], ['Roadmap', 'docs/roadmap.html'], ['Limits', 'docs/limits.html'], ['Contributing', 'docs/contributing.html']]],
+  ['Product', [['Install', '#install'], ['Safety', '#safety'], ['Packs', 'packs.html'], ['Themes', 'themes.html'], ['Submit a pack', SUBMIT], ['Cyber.app', '#install-app']]],
+  ['Docs', [['Introduction', 'docs/index.html'], ['Quick start', 'docs/quick-start.html'], ['Commands', 'docs/commands.html'], ['Architecture', 'docs/architecture.html'], ['Security', 'docs/security.html'], ['Limits', 'docs/limits.html']]],
+  ['Project', [['Star on GitHub', 'https://github.com/VanitasCaesar1/cyber'], ['Releases', 'https://github.com/VanitasCaesar1/cyber/releases'], ['Changelog', 'https://github.com/VanitasCaesar1/cyber/blob/main/CHANGELOG.md'], ['Issues', 'https://github.com/VanitasCaesar1/cyber/issues'], ['Roadmap', 'docs/roadmap.html'], ['Contributing', 'docs/contributing.html']]],
 ];
 const MARKS: [string, string][] = [['claude-code', 'Claude Code'], ['codex', 'Codex'], ['gemini-cli', 'Gemini CLI'], ['deepseek', 'DeepSeek Harness'], ['cursor', 'Cursor'], ['opencode', 'OpenCode'], ['muse', 'Muse Code'], ['command-code', 'Command Code']];
 
@@ -138,7 +139,7 @@ export function Footer() {
         <div className="foot-top">
           <div className="foot-brand">
             <a className="brand" href="index.html" aria-label="Cyber, home"><Mark /><span aria-hidden="true">CYBER</span></a>
-            <p className="foot-line">One brain, many agents.</p>
+            <p className="foot-line">Correct an agent once. Every agent remembers.</p>
             <p className="lab"><span className="keep">v{V}</span>, MIT licence</p>
             <ul className="foot-ags" aria-label="Agents Cyber reads">
               {MARKS.map(([id, n]) => <li key={id}><Ag id={id} title={n} /><span className="vh">{n}</span></li>)}
@@ -156,7 +157,7 @@ export function Footer() {
         <div className="foot-bot">
           <p className="lab">Local by design: Cyber’s own code has no HTTP client.</p>
           <div className="foot-end">
-            <a className="lk gh" href="https://github.com/VanitasCaesar1/cyber"><GitHubIcon /><span>VanitasCaesar1/cyber</span></a>
+            <a className="btn star" href="https://github.com/VanitasCaesar1/cyber"><GitHubIcon /><span>Star on GitHub</span></a>
             <ToTop />
           </div>
         </div>

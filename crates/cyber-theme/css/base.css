@@ -194,6 +194,78 @@ a {
   color: var(--hp-bar-text);
 }
 
+.hp-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+  margin-left: auto;
+}
+.hp-star,
+.hp-get {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  color: var(--hp-bar-text);
+  text-decoration: none;
+}
+.hp-gh {
+  width: 1em;
+  height: 1em;
+  fill: currentColor;
+}
+
+/* Footer columns */
+.hp-foot-top {
+  display: grid;
+  gap: 12px;
+}
+.hp-foot-brand,
+.hp-foot-col {
+  min-width: 0;
+}
+.hp-foot-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.hp-foot-mark {
+  height: var(--hp-mark-size);
+  width: auto;
+  fill: currentColor;
+}
+.hp-foot-line,
+.hp-foot-note,
+.hp-foot-head {
+  margin: 4px 0;
+}
+.hp-foot-line {
+  color: var(--hp-text);
+}
+.hp-foot-cols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+.hp-foot-col ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hp-away {
+  color: var(--hp-muted);
+}
+.hp-foot-bot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 /* Rows */
 .hp-items {
   margin: 0;
