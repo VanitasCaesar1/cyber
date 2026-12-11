@@ -1,7 +1,3 @@
-//! `cyber revert <receipt> [--force]`: restores a note from the snapshot of
-//! an applied change and writes a revert receipt. A note edited since the
-//! change is refused, exit 1, unless `--force`.
-
 use std::process::ExitCode;
 
 use anyhow::{anyhow, Context as _, Result};
@@ -12,9 +8,9 @@ use ulid::Ulid;
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// The id of the confirm receipt whose change to undo
+    #[arg(help = "The id of the confirm receipt whose change to undo")]
     receipt: String,
-    /// Restore the snapshot even if the note was edited after the change
+    #[arg(help = "Restore the snapshot even if the note was edited after the change")]
     #[arg(long)]
     force: bool,
 }

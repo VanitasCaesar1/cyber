@@ -1,9 +1,3 @@
-//! `cyber context [--task <text>] [--session <id>] [--budget <bytes>]
-//! [--parts required|optional|all]`: prints the block; each optional part
-//! that did not fit goes to stderr as `omitted: <part> (<bytes>)`. With
-//! `--json`: one line, `text`, `bytes`, `budget`, `omitted`, `required` and
-//! `relevant`.
-
 use std::process::ExitCode;
 
 use anyhow::{anyhow, Result};
@@ -12,19 +6,19 @@ use cyber_core::sessions;
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// The task, for the relevant notes
+    #[arg(help = "The task, for the relevant notes")]
     #[arg(long)]
     task: Option<String>,
-    /// A session id, for the session line
+    #[arg(help = "A session id, for the session line")]
     #[arg(long)]
     session: Option<String>,
-    /// The budget in bytes; the workspace's budget_bytes when not given
+    #[arg(help = "The budget in bytes; the workspace's budget_bytes when not given")]
     #[arg(long)]
     budget: Option<usize>,
-    /// Which parts to compile
+    #[arg(help = "Which parts to compile")]
     #[arg(long, value_enum, default_value_t = Parts::All)]
     parts: Parts,
-    /// Print one JSON line instead of the block
+    #[arg(help = "Print one JSON line instead of the block")]
     #[arg(long)]
     json: bool,
 }
@@ -48,7 +42,6 @@ pub fn run(args: Args) -> Result<ExitCode> {
         Parts::All => PartSelection::All,
     };
     let budget = args.budget.unwrap_or(workspace.budget_bytes);
-    // The repository this command runs in lifts the notes that name it.
     let repo = std::env::current_dir()
         .ok()
         .and_then(|dir| context::rank::repo_name(&dir, &workspace.root));
@@ -61,8 +54,6 @@ pub fn run(args: Args) -> Result<ExitCode> {
         budget,
         selection,
     )?;
-    // The kept rules go with the required parts (the dsh and OpenCode
-    // plugins print `--parts required`).
     if selection != PartSelection::Optional {
         let rules = cyber_core::lessons::kept_rules(&config.home, Some(&workspace));
         compiled.add_rules(&rules, true, config.remember.rules_budget(), budget);

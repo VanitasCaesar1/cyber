@@ -1,16 +1,9 @@
-//! The first run: `cyber` alone before and
-//! after setup, `cyber start --yes`, the grouped help and the not-set-up
-//! error, with `HOME` and `CYBER_HOME` in temporary directories and the
-//! synthetic transcripts of `fixtures/`.
-
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures");
 
-/// Runs `cyber` with `HOME` = `home`, `CYBER_HOME` = `home/.cyber`, the
-/// working directory `home` and no terminal on stdin.
 fn cyber(home: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_cyber"))
         .args(args)
@@ -32,7 +25,6 @@ fn text(out: &Output) -> String {
     )
 }
 
-/// A home with one synthetic Claude Code project.
 fn home_with_history() -> tempfile::TempDir {
     let home = tempfile::tempdir().unwrap();
     let project = home.path().join(".claude/projects/-work-example");
@@ -105,7 +97,6 @@ fn start_yes_indexes_the_history_and_ends_on_the_overview() {
     assert!(said.contains("cyber ask --sources-only"), "{said}");
     assert!(!said.to_lowercase().contains("unverified"), "{said}");
 
-    // Set up: `cyber` alone shows the same overview, and `start` says so.
     let out = cyber(home.path(), &[]);
     let said = text(&out);
     assert_eq!(out.status.code(), Some(0), "{said}");
@@ -114,7 +105,6 @@ fn start_yes_indexes_the_history_and_ends_on_the_overview() {
     assert!(text(&out).contains("cyber is already set up"));
 }
 
-/// Every file `hooks install` and the record it keeps, as they are now.
 fn hook_state(home: &Path) -> Vec<Option<String>> {
     [".claude/settings.json", ".cyber/installed-hooks.json"]
         .iter()
@@ -129,8 +119,6 @@ fn start_on_a_set_up_home_writes_bin_path_and_changes_no_hook() {
     let out = cyber(home.path(), &["hooks", "install", "--agent", "claude-code"]);
     assert!(out.status.success(), "{}", text(&out));
     let bin_path = home.path().join(".cyber/bin-path");
-    // Point the hook at a binary that is gone, so an install run by
-    // `start` would rewrite the file and fail the check below.
     let settings = home.path().join(".claude/settings.json");
     let bin = fs::read_to_string(&bin_path).unwrap();
     let was = fs::read_to_string(&settings).unwrap();
@@ -139,7 +127,6 @@ fn start_on_a_set_up_home_writes_bin_path_and_changes_no_hook() {
     let hooks = hook_state(home.path());
     assert!(hooks.iter().all(Option::is_some), "{hooks:?}");
 
-    // Missing, then naming something that is not a file.
     for stale in [None, Some("/nowhere/cyber\n")] {
         match stale {
             Some(text) => fs::write(&bin_path, text).unwrap(),
@@ -214,7 +201,6 @@ fn init_creates_a_missing_notes_folder_with_a_starter_entry_note() {
     assert!(said.contains("run cyber ingest --full"), "{said}");
     let entry = fs::read_to_string(ws.join("notes/START HERE.md")).unwrap();
     assert!(entry.starts_with("---\ntype: policy\n"), "{entry}");
-    // The context compiles from the starter note.
     let out = cyber(home.path(), &["context"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
 }
@@ -251,7 +237,6 @@ fn a_session_prefix_works_everywhere_and_any_indexed_session_resumes() {
         let out = cyber(home.path(), args);
         assert_eq!(out.status.code(), Some(0), "{args:?}: {}", text(&out));
     }
-    // Not one of today's sessions, and still resumable.
     let out = cyber(home.path(), &["resume", "stub"]);
     let said = text(&out);
     assert_eq!(out.status.code(), Some(0), "{said}");
@@ -264,7 +249,6 @@ fn a_session_prefix_works_everywhere_and_any_indexed_session_resumes() {
 #[test]
 fn empty_results_name_the_next_step() {
     let home = home_with_history();
-    // The copy is new; give it the fixture's own day, so today is empty.
     let copy = home
         .path()
         .join(".claude/projects/-work-example/synthetic.jsonl");
@@ -277,7 +261,6 @@ fn empty_results_name_the_next_step() {
     assert!(cyber(home.path(), &["start", "--yes"]).status.success());
     let said = text(&cyber(home.path(), &["recall", "zebra quantum"]));
     assert!(said.contains("cyber ask --sources-only"), "{said}");
-    // The fixture's day is not today.
     let said = text(&cyber(home.path(), &["fleet"]));
     assert!(said.contains("No session today."), "{said}");
     assert!(said.contains("cyber show day 2026-"), "{said}");

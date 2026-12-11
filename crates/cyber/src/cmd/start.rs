@@ -1,12 +1,3 @@
-//! `cyber` alone and `cyber start [--yes] [--add-root <path>]…`: one command from a new install to a useful screen.
-//!
-//! Without `config.toml` it prints what `cyber detect` finds and offers to
-//! index it, history only; a yes writes a history-only `config.toml`,
-//! ingests with visible progress and ends on the overview. With
-//! `config.toml` it brings the index up to date when it is older than one
-//! ingest interval, then prints the overview: the last active day, read from
-//! the rollup and the index, no model call.
-
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -25,30 +16,26 @@ use time::{Date, Duration, OffsetDateTime, UtcOffset};
 
 use super::detect::print_found;
 
-/// `Tue 10 Nov 2026`.
 const DAY: &[time::format_description::FormatItem<'static>] = time::macros::format_description!(
     "[weekday repr:short] [day padding:none] [month repr:short] [year]"
 );
 
-/// How many sessions the overview lists.
 const SESSIONS: usize = 5;
 
 #[derive(clap::Args, Default)]
 pub struct Args {
-    /// Index the history without asking
+    #[arg(help = "Index the history without asking")]
     #[arg(long)]
     yes: bool,
-    /// Another folder of transcripts to read, absolute or under ~/ (repeatable)
+    #[arg(help = "Another folder of transcripts to read, absolute or under ~/ (repeatable)")]
     #[arg(long = "add-root", value_name = "PATH")]
     add_roots: Vec<String>,
 }
 
-/// `cyber start`.
 pub fn run(args: Args) -> Result<ExitCode> {
     first_run(&args, true)
 }
 
-/// `cyber` with no arguments.
 pub fn bare() -> Result<ExitCode> {
     first_run(&Args::default(), false)
 }
@@ -65,9 +52,6 @@ fn first_run(args: &Args, asked_for_start: bool) -> Result<ExitCode> {
             );
         }
         if asked_for_start {
-            // The one thing `doctor` tells you to run `cyber start` for;
-            // it changes no hook. Only when asked by name, so a bare
-            // `cyber` doesn't repeat the unlinked-binary warning.
             super::write_bin_path();
         }
         let (config, ws) = super::load_history()?;
@@ -121,8 +105,6 @@ fn first_run(args: &Args, asked_for_start: bool) -> Result<ExitCode> {
     }
     println!();
 
-    // History only: never adopt a workspace from the current directory,
-    // which `init` does when it holds `.cyber/cyber.toml`.
     std::fs::create_dir_all(&home)?;
     std::env::set_current_dir(&home)?;
     let report = config::init(InitOptions {
@@ -161,7 +143,6 @@ fn first_run(args: &Args, asked_for_start: bool) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Ingests, showing `reading <n> of <m> files` in place on a terminal.
 fn ingest_with_progress(config: &Config, ws: Option<&Workspace>) -> Result<IngestSummary> {
     let tty = io::stderr().is_terminal();
     let mut last = 0u64;
@@ -180,8 +161,6 @@ fn ingest_with_progress(config: &Config, ws: Option<&Workspace>) -> Result<Inges
     Ok(summary)
 }
 
-/// Brings the index up to date when its last ingest is older than one
-/// ingest interval, printing one line when it read anything.
 fn refresh(config: &Config, ws: Option<&Workspace>) -> Result<()> {
     let state = IngestState::load(&config.home.join("ingest-state.json")).ok();
     let interval = Duration::minutes(i64::try_from(config.ingest_interval_minutes).unwrap_or(10));
@@ -208,7 +187,6 @@ fn plural(n: u64, one: &'static str, many: &'static str) -> &'static str {
     }
 }
 
-/// `3h 05m`, or `42m`.
 fn hm(d: Duration) -> String {
     let minutes = d.whole_minutes().max(0);
     if minutes >= 60 {
@@ -218,7 +196,6 @@ fn hm(d: Duration) -> String {
     }
 }
 
-/// At most `max` characters of `text` on one line, `…` when cut.
 fn cut(text: &str, max: usize) -> String {
     let text = super::one_line(text);
     if text.chars().count() <= max {
@@ -229,8 +206,6 @@ fn cut(text: &str, max: usize) -> String {
     s
 }
 
-/// The day the overview shows: today when it has a person-started
-/// top-level session, else the newest day that has one.
 pub(crate) fn pick_day(rollup: &Rollup, today: Date, offset: UtcOffset) -> Result<Option<Date>> {
     let days = rollup.days(offset)?;
     if days.iter().any(|d| d.date == Some(today) && d.sessions > 0) {
@@ -239,8 +214,6 @@ pub(crate) fn pick_day(rollup: &Rollup, today: Date, offset: UtcOffset) -> Resul
     Ok(days.iter().filter(|d| d.sessions > 0).find_map(|d| d.date))
 }
 
-/// `All history: 33 sessions and 120 sub-agents on 12 days, Fri 2 Oct
-/// 2026 to Tue 10 Nov 2026`, then a blank line.
 fn history_line(rollup: &Rollup, offset: UtcOffset, now: OffsetDateTime) -> Result<()> {
     let active: Vec<Date> = rollup
         .days(offset)?
@@ -273,9 +246,6 @@ fn history_line(rollup: &Rollup, offset: UtcOffset, now: OffsetDateTime) -> Resu
     Ok(())
 }
 
-/// The overview of the last active day. Claims
-/// the rollup marks unverified are left out on purpose: that rule is not
-/// precise enough yet to show a newcomer.
 pub fn overview(config: &Config, ws: Option<&Workspace>) -> Result<()> {
     let rollup = Rollup::open(&config.home)?;
     let index = Index::open(&config.home, false).ok();
@@ -446,8 +416,6 @@ pub fn overview(config: &Config, ws: Option<&Workspace>) -> Result<()> {
     Ok(())
 }
 
-/// The `cyber incidents` command that lists what happened since
-/// `start`, or `None` when `start` is older than the days it can cover.
 fn incidents_since(start: OffsetDateTime, now: OffsetDateTime) -> Option<String> {
     let seconds = (now - start).whole_seconds().max(0);
     let days = ((seconds + 86_399) / 86_400).max(1);

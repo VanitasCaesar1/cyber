@@ -1,7 +1,3 @@
-//! `cyber session start --tool <t> --session <id> [--task <text>]` and
-//! `cyber session end --session <id> [--note <path>]… [--handoff <file>|-]
-//! [--no-change <reason>]`.
-
 use std::fs;
 use std::io::{self, Read};
 use std::path::PathBuf;
@@ -13,29 +9,29 @@ use cyber_core::sessions;
 
 #[derive(clap::Subcommand)]
 pub enum Command {
-    /// Write a declared session record, or reopen one
+    #[command(about = "Write a declared session record, or reopen one")]
     Start {
-        /// The tool the session runs in
+        #[arg(help = "The tool the session runs in")]
         #[arg(long, value_enum)]
         tool: ToolName,
-        /// The tool's session id
+        #[arg(help = "The tool's session id")]
         #[arg(long)]
         session: String,
-        /// What the session is for
+        #[arg(help = "What the session is for")]
         #[arg(long)]
         task: Option<String>,
     },
-    /// End a declared session
+    #[command(about = "End a declared session")]
     End {
         #[arg(long)]
         session: String,
-        /// A note the session touched, relative to the workspace (repeatable)
+        #[arg(help = "A note the session touched, relative to the workspace (repeatable)")]
         #[arg(long = "note")]
         notes: Vec<PathBuf>,
-        /// A Markdown handoff naming notes with [[...]] links: a file, or - for stdin
+        #[arg(help = "A Markdown handoff naming notes with [[...]] links: a file, or - for stdin")]
         #[arg(long)]
         handoff: Option<String>,
-        /// Why the session changed no note
+        #[arg(help = "Why the session changed no note")]
         #[arg(long)]
         no_change: Option<String>,
     },

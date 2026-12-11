@@ -1,12 +1,3 @@
-//! `cyber guard check|test|install|uninstall|allow|add|status|accept`: the guard
-//! in each agent's pre-tool hook (`docs/designs/guard.md`, Part B).
-//!
-//! `check` is what the hooks run, on every tool call: it reads the
-//! compiled rules (compiling them again only when a source changed), the
-//! pending call on stdin, and prints the agent's answer. It answers within
-//! `[guard] timeout_ms` itself; when it cannot, the call proceeds, or with
-//! `fail = "closed"` is refused, and the failure is logged.
-
 use std::io::{self, Read as _, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -22,17 +13,16 @@ use cyber_core::hooks::{self, GuardAgent};
 use cyber_core::lessons;
 use time::OffsetDateTime;
 
-/// The agents `install` and `uninstall` mean.
 #[derive(clap::ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum InstallAgent {
-    /// Every Claude Code account's settings.json
+    #[value(help = "Every Claude Code account's settings.json")]
     #[default]
     Claude,
-    /// Gemini CLI's ~/.gemini/settings.json
+    #[value(help = "Gemini CLI's ~/.gemini/settings.json")]
     Gemini,
-    /// Codex's $CODEX_HOME/hooks.json
+    #[value(help = "Codex's $CODEX_HOME/hooks.json")]
     Codex,
-    /// Cursor's ~/.cursor/hooks.json
+    #[value(help = "Cursor's ~/.cursor/hooks.json")]
     Cursor,
 }
 
@@ -49,62 +39,82 @@ impl InstallAgent {
 
 #[derive(clap::Subcommand)]
 pub enum Command {
-    /// Run as an agent's pre-tool hook: read one pending call as JSON on stdin and print the answer
+    #[command(
+        about = "Run as an agent's pre-tool hook: read one pending call as JSON on stdin and print the answer"
+    )]
     Check {
-        /// The agent whose payload and answer format to use
+        #[arg(help = "The agent whose payload and answer format to use")]
         #[arg(long, value_parser = guard::AGENTS)]
         agent: String,
     },
-    /// Count what the rules would have flagged in your indexed history, without acting
+    #[command(
+        about = "Count what the rules would have flagged in your indexed history, without acting"
+    )]
     Test {
-        /// How many days back
+        #[arg(help = "How many days back")]
         #[arg(long, default_value_t = 30)]
         days: i64,
-        /// Print one JSON object
+        #[arg(help = "Print one JSON object")]
         #[arg(long)]
         json: bool,
     },
-    /// Add the guard to every Claude Code account (or Gemini CLI, Codex or Cursor); lists each file, writes with --yes
+    #[command(
+        about = "Add the guard to every Claude Code account (or Gemini CLI, Codex or Cursor); lists each file, writes with --yes"
+    )]
     Install {
         #[arg(long, value_enum, default_value_t)]
         agent: InstallAgent,
         #[arg(long)]
         yes: bool,
     },
-    /// Remove the guard from every Claude Code account (or Gemini CLI, Codex or Cursor); writes with --yes
+    #[command(
+        about = "Remove the guard from every Claude Code account (or Gemini CLI, Codex or Cursor); writes with --yes"
+    )]
     Uninstall {
         #[arg(long, value_enum, default_value_t)]
         agent: InstallAgent,
         #[arg(long)]
         yes: bool,
     },
-    /// Add an allow entry (host, origin, keychain service or credential path) to your machine rules, or the team's note with --note; writes with --yes, and waits for cyber accept
+    #[command(
+        about = "Add an allow entry (host, origin, keychain service or credential path) to your machine rules, or the team's note with --note; writes with --yes, and waits for cyber accept"
+    )]
     Allow {
-        /// host (for remote-script), origin (for fresh-clone-exec), keychain or path (for credential-read)
+        #[arg(
+            help = "host (for remote-script), origin (for fresh-clone-exec), keychain or path (for credential-read)"
+        )]
         #[arg(value_parser = ["host", "origin", "keychain", "path"])]
         what: String,
-        /// The host with an optional path prefix, the clone origin, the keychain service, or a path glob (~ for home)
+        #[arg(
+            help = "The host with an optional path prefix, the clone origin, the keychain service, or a path glob (~ for home)"
+        )]
         value: String,
-        /// Write to the workspace's guard note instead of $CYBER_HOME/guard/machine.toml
+        #[arg(
+            help = "Write to the workspace's guard note instead of $CYBER_HOME/guard/machine.toml"
+        )]
         #[arg(long)]
         note: bool,
         #[arg(long)]
         yes: bool,
     },
-    /// Add the guard rule of a lesson to your machine rules (you, at a terminal): replays it first, prints it, and writes with --yes
+    #[command(
+        about = "Add the guard rule of a lesson to your machine rules (you, at a terminal): replays it first, prints it, and writes with --yes"
+    )]
     Add {
-        /// The lesson whose guard rule to add
+        #[arg(help = "The lesson whose guard rule to add")]
         #[arg(long)]
         lesson: String,
-        /// Use this action instead of the proposal's
+        #[arg(help = "Use this action instead of the proposal's")]
         #[arg(long, value_parser = ["warn", "ask", "block"])]
         action: Option<String>,
         #[arg(long)]
         yes: bool,
     },
-    /// Where the guard is installed, the rules in force, what waits, and the last day's failures
+    #[command(
+        about = "Where the guard is installed, the rules in force, what waits, and the last day's failures"
+    )]
     Status,
-    /// The same as cyber accept
+    #[command(about = "The same as cyber accept")]
     Accept(super::accept::Args),
 }
 
@@ -130,8 +140,6 @@ pub fn run(command: Command) -> Result<ExitCode> {
     }
 }
 
-/// Prints `text` once, whichever of the check and the watchdog gets there
-/// first, and exits.
 fn answer_once(answered: &AtomicBool, text: &str) -> bool {
     if answered.swap(true, Ordering::SeqCst) {
         return false;
@@ -144,8 +152,6 @@ fn answer_once(answered: &AtomicBool, text: &str) -> bool {
     true
 }
 
-/// The answer when the guard could not decide: nothing (the call goes
-/// on), or with `fail = "closed"` a refusal.
 fn failed(agent: &str, fail: Fail, why: &str) -> String {
     match fail {
         Fail::Open => guard::respond(agent, &guard::decide(Vec::new(), false)),
@@ -197,8 +203,6 @@ fn check(agent: &str) -> ExitCode {
         let mut input = String::new();
         io::stdin().read_to_string(&mut input)?;
         let payload: serde_json::Value = serde_json::from_str(&input)?;
-        // cursor-agent runs Claude Code's user hooks too. Its own entry,
-        // when there is one, checks the call; this one stays quiet.
         let from = guard::payload_agent(agent, &payload);
         if from != agent {
             if cursor_guard_installed() {
@@ -207,7 +211,6 @@ fn check(agent: &str) -> ExitCode {
             agent = from;
         }
         let Some(call) = guard::parse_call(agent, &payload) else {
-            // Not a tool call this guard reads: nothing to say.
             return Ok((
                 guard::respond(agent, &guard::decide(Vec::new(), false)),
                 None,
@@ -235,7 +238,6 @@ fn check(agent: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Whether `~/.cursor/hooks.json` has cyber's guard.
 fn cursor_guard_installed() -> bool {
     config::user_home()
         .map(|h| h.join(".cursor").join("hooks.json"))
@@ -449,7 +451,6 @@ fn allow(what: &str, value: &str, note: bool, yes: bool) -> Result<ExitCode> {
     } else if text.trim().is_empty() {
         block.clone()
     } else {
-        // A second [allow] table would not parse: add to the file's own.
         let mut parsed: toml::Table = toml::from_str(&text)?;
         let allow = parsed
             .entry("allow")

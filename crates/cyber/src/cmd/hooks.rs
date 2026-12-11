@@ -1,26 +1,3 @@
-//! `cyber hooks install|uninstall|status [--all] [--agent <agent>] [--user]
-//! [--dry-run] [--json]`, and `--workspace <dir>` for a project copy.
-//!
-//! Anything but `--workspace` means `--all`: cyber's hooks in every agent's
-//! user-level settings, narrowed by `--agent` when one is named. For Claude
-//! Code that is each profile's `settings.json` (`~/.claude`,
-//! `$CLAUDE_CONFIG_DIR`, each `~/.claude-*` profile); for Codex,
-//! `$CODEX_HOME/hooks.json`; for Cursor, `~/.cursor/hooks.json`; for Gemini
-//! CLI, `~/.gemini/settings.json`. OpenCode and dsh have no file: their
-//! plugins install themselves, and only the person's no is recorded.
-//! `--user` is `--all --agent claude-code`. The work is
-//! `cyber_core::hooks::{install_all, uninstall_all, status_all}`; this
-//! module prints it, and asks before removing a project copy.
-//!
-//! `--workspace <dir>` keeps the project copy in
-//! `<dir>/.claude/settings.local.json`, for Claude Code only, as before.
-//!
-//! Every hook runs cyber by a stable absolute path
-//! ([`hooks::chosen_binary`]), which `install` also writes to
-//! `$CYBER_HOME/bin-path` for the plugins.
-//!
-//! Design: docs/designs/coverage.md, "Installing everywhere".
-
 use std::collections::BTreeMap;
 use std::io::{self, BufRead as _, IsTerminal as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -36,21 +13,20 @@ use cyber_core::index::Index;
 use cyber_core::rollup::Rollup;
 use serde::Serialize;
 
-/// The agent whose hooks a command means.
 #[derive(clap::ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AgentArg {
-    /// Claude Code: every profile's settings.json (~/.claude, ~/.claude-*)
+    #[value(help = "Claude Code: every profile's settings.json (~/.claude, ~/.claude-*)")]
     #[default]
     ClaudeCode,
-    /// Codex: $CODEX_HOME/hooks.json (~/.codex/hooks.json)
+    #[value(help = "Codex: $CODEX_HOME/hooks.json (~/.codex/hooks.json)")]
     Codex,
-    /// Cursor: ~/.cursor/hooks.json, the session-start hook only
+    #[value(help = "Cursor: ~/.cursor/hooks.json, the session-start hook only")]
     Cursor,
-    /// Gemini CLI: ~/.gemini/settings.json
+    #[value(help = "Gemini CLI: ~/.gemini/settings.json")]
     Gemini,
-    /// OpenCode: its plugin runs `cyber hook session-start --agent opencode`
+    #[value(help = "OpenCode: its plugin runs `cyber hook session-start --agent opencode`")]
     Opencode,
-    /// dsh: its plugin runs `cyber hook session-start --agent dsh`
+    #[value(help = "dsh: its plugin runs `cyber hook session-start --agent dsh`")]
     Dsh,
 }
 
@@ -69,19 +45,20 @@ impl From<AgentArg> for hooks::RowAgent {
 
 #[derive(clap::Args)]
 pub struct Target {
-    /// Every profile and agent: what any form but --workspace means
+    #[arg(help = "Every profile and agent: what any form but --workspace means")]
     #[arg(long, conflicts_with = "workspace")]
     all: bool,
-    /// Only this agent: claude-code (every profile), codex, cursor, gemini,
-    /// opencode or dsh (whose plugins install themselves; only your no is
-    /// recorded)
+    #[arg(
+        help = "Only this agent: claude-code (every profile), codex, cursor, gemini, opencode or dsh (whose plugins install themselves; only your no is recorded)"
+    )]
     #[arg(long, value_enum)]
     agent: Option<AgentArg>,
-    /// Claude Code only, every profile: the same as --all --agent claude-code
+    #[arg(help = "Claude Code only, every profile: the same as --all --agent claude-code")]
     #[arg(long, conflicts_with = "workspace")]
     user: bool,
-    /// A project copy in <dir>/.claude/settings.local.json, for Claude Code
-    /// only, instead of the user-level hooks
+    #[arg(
+        help = "A project copy in <dir>/.claude/settings.local.json, for Claude Code only, instead of the user-level hooks"
+    )]
     #[arg(long, value_name = "DIR")]
     workspace: Option<PathBuf>,
 }
@@ -90,14 +67,15 @@ pub struct Target {
 pub struct InstallArgs {
     #[command(flatten)]
     target: Target,
-    /// Remove the workspace's project copy without asking; with
-    /// --workspace, move cyber's hooks out of a shared .claude/settings.json
+    #[arg(
+        help = "Remove the workspace's project copy without asking; with --workspace, move cyber's hooks out of a shared .claude/settings.json"
+    )]
     #[arg(long)]
     yes: bool,
-    /// Print what would change and write nothing
+    #[arg(help = "Print what would change and write nothing")]
     #[arg(long, conflicts_with = "workspace")]
     dry_run: bool,
-    /// Print what changed (or, with --dry-run, would) as JSON
+    #[arg(help = "Print what changed (or, with --dry-run, would) as JSON")]
     #[arg(long, conflicts_with = "workspace")]
     json: bool,
 }
@@ -106,10 +84,10 @@ pub struct InstallArgs {
 pub struct UninstallArgs {
     #[command(flatten)]
     target: Target,
-    /// Print what would change and write nothing
+    #[arg(help = "Print what would change and write nothing")]
     #[arg(long, conflicts_with = "workspace")]
     dry_run: bool,
-    /// Print what changed (or, with --dry-run, would) as JSON
+    #[arg(help = "Print what changed (or, with --dry-run, would) as JSON")]
     #[arg(long, conflicts_with = "workspace")]
     json: bool,
 }
@@ -118,23 +96,25 @@ pub struct UninstallArgs {
 pub struct StatusArgs {
     #[command(flatten)]
     target: Target,
-    /// Print the rows, project copies and warnings as JSON
+    #[arg(help = "Print the rows, project copies and warnings as JSON")]
     #[arg(long, conflicts_with = "workspace")]
     json: bool,
 }
 
 #[derive(clap::Subcommand)]
 pub enum Command {
-    /// Add the session-start, prompt and session-end hooks to every agent's user-level settings, running cyber by a stable path
+    #[command(
+        about = "Add the session-start, prompt and session-end hooks to every agent's user-level settings, running cyber by a stable path"
+    )]
     Install(InstallArgs),
-    /// Remove cyber's hooks from every agent's user-level settings and record your no; the guard's entries stay
+    #[command(
+        about = "Remove cyber's hooks from every agent's user-level settings and record your no; the guard's entries stay"
+    )]
     Uninstall(UninstallArgs),
-    /// One row per profile and agent, with its state, then the project copies
+    #[command(about = "One row per profile and agent, with its state, then the project copies")]
     Status(StatusArgs),
 }
 
-/// What a target means: the user-level hooks of some agents (none named:
-/// every agent), or a project copy.
 enum Mode {
     All(Vec<RowAgent>),
     Workspace(PathBuf),
@@ -161,9 +141,6 @@ fn mode(target: &Target) -> Result<Mode> {
     ))
 }
 
-/// What the user-level forms read: the home, the agents' folders, the
-/// configuration (its defaults before `cyber init`), and the rollup and
-/// index when they exist, for the project-copy scan.
 struct Ctx {
     home: PathBuf,
     dirs: AgentDirs,
@@ -217,8 +194,6 @@ pub fn run(command: Command) -> Result<ExitCode> {
     }
 }
 
-// ---------------------------------------------------------------- --all
-
 fn install_all(agents: Vec<RowAgent>, yes: bool, dry_run: bool, json: bool) -> Result<ExitCode> {
     let ctx = Ctx::load()?;
     let opts = ctx.opts(agents.clone(), yes, dry_run);
@@ -231,8 +206,6 @@ fn install_all(agents: Vec<RowAgent>, yes: bool, dry_run: bool, json: bool) -> R
         ctx.index.as_ref(),
         &opts,
     )?;
-    // The workspace's exact copies the run would remove, unconfirmed: on
-    // a terminal, ask; elsewhere, list them and leave them.
     let asked = !yes && !dry_run && !json && waiting(&report);
     if asked && io::stdin().is_terminal() && io::stdout().is_terminal() {
         print_install(&report, dry_run, &bin);
@@ -267,12 +240,10 @@ fn install_all(agents: Vec<RowAgent>, yes: bool, dry_run: bool, json: bool) -> R
     Ok(ExitCode::SUCCESS)
 }
 
-/// Whether the report lists an exact copy the run removes once confirmed.
 fn waiting(report: &AllReport) -> bool {
     report.kept_copies.iter().any(|c| c.removable)
 }
 
-/// Asks y/N about the copies the run would remove.
 fn confirm(kept: &[KeptCopy]) -> Result<bool> {
     let files: Vec<&Path> = dedup(
         kept.iter()
@@ -312,7 +283,6 @@ fn uninstall_all(agents: Vec<RowAgent>, dry_run: bool, json: bool) -> Result<Exi
     Ok(ExitCode::SUCCESS)
 }
 
-/// `status --all --json`.
 #[derive(Serialize)]
 struct StatusReport {
     v: u32,
@@ -426,9 +396,6 @@ fn note_text(note: &RowNote) -> String {
     }
 }
 
-// ---------------------------------------------------------------- text
-
-/// The text lines of an install's report.
 fn print_install(report: &AllReport, dry_run: bool, bin: &Path) {
     if dry_run {
         println!("A dry run: nothing was written. This is what cyber hooks install would do.");
@@ -483,7 +450,6 @@ fn print_install(report: &AllReport, dry_run: bool, bin: &Path) {
     }
 }
 
-/// The text lines of an uninstall's report.
 fn print_uninstall(report: &AllReport, dry_run: bool) {
     if dry_run {
         println!("A dry run: nothing was written. This is what cyber hooks uninstall would do.");
@@ -513,7 +479,6 @@ fn print_uninstall(report: &AllReport, dry_run: bool) {
             tilde(dir)
         );
     }
-    // Uninstall never removes a project copy: each is left, and named.
     for (file, copies) in by_file(report.kept_copies.iter().map(|c| (&c.file, &c.event))) {
         let dir = project_of(file);
         println!(
@@ -530,7 +495,6 @@ fn print_uninstall(report: &AllReport, dry_run: bool) {
     }
 }
 
-/// The lines for removed and kept project copies, one per file and reason.
 fn print_copies(removed: &[ProjectCopy], kept: &[KeptCopy], bin: &Path) {
     for (file, events) in by_file(removed.iter().map(|c| (&c.file, &c.event))) {
         println!("{:<11} {}: {}", "removed", tilde(file), events.join(", "));
@@ -560,7 +524,6 @@ fn print_copies(removed: &[ProjectCopy], kept: &[KeptCopy], bin: &Path) {
     }
 }
 
-/// The kept copies in the report's order, one group per file and reason.
 type KeptKey<'a> = (&'a Path, Option<KeptWhy>, bool);
 
 fn kept_groups(kept: &[KeptCopy]) -> Vec<(KeptKey<'_>, Vec<&str>)> {
@@ -599,8 +562,6 @@ fn why_word(why: KeptWhy) -> &'static str {
     }
 }
 
-/// Why a project copy is left, as the install and status lines say it;
-/// `bin` is the binary the user-level hooks name.
 fn copy_why(why: Option<KeptWhy>, removable: bool, bin: &Path) -> String {
     let second = || {
         format!(
@@ -622,8 +583,6 @@ fn copy_why(why: Option<KeptWhy>, removable: bool, bin: &Path) -> String {
     }
 }
 
-/// The folder a project copy's settings file serves: the parent of its
-/// `.claude` folder.
 fn project_of(file: &Path) -> PathBuf {
     file.parent()
         .and_then(Path::parent)
@@ -677,8 +636,6 @@ fn warning_text(warning: &Warning) -> String {
     }
 }
 
-/// What an agent needs after its hook is written: Codex asks to trust new
-/// hooks, and Cursor's start hook gives no notes per task.
 fn notes_after_install(report: &AllReport, agents: &[RowAgent], dirs: &AgentDirs) {
     let written = |agent: RowAgent| {
         let file = match agent {
@@ -733,8 +690,6 @@ fn same(a: &Path, b: &Path) -> bool {
     c(a) == c(b)
 }
 
-/// `path` with the user's home folder written `~`, as `$HOME` names it or
-/// as its links resolve.
 fn tilde(path: &Path) -> String {
     let Some(home) = cyber_core::config::user_home() else {
         return path.display().to_string();
@@ -750,8 +705,6 @@ fn tilde(path: &Path) -> String {
     }
     path.display().to_string()
 }
-
-// ---------------------------------------------------------------- --workspace
 
 fn bin_text(bin: &Path) -> Result<String> {
     bin.to_str()

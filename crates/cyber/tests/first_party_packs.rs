@@ -1,9 +1,3 @@
-//! Checks every first-party pack under `packs/`: it passes `cyber packs
-//! check` with no warning and has a licence; a pass pack's fixture tests
-//! pass, it has listable cases, and its template belongs to it alone; a
-//! theme pack has no cases or templates, and `high-contrast` really is
-//! 7:1.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -12,17 +6,13 @@ use cyber_core::notes::Note;
 use cyber_core::packs::testing::Case;
 use cyber_core::records::Pass;
 
-/// The fewest pass packs `packs/` may hold: 3 in pull request (d), 20 from
-/// pull request (e).
 const MIN_PASS_PACKS: usize = 20;
-/// The fewest theme packs `packs/` may hold.
 const MIN_THEME_PACKS: usize = 3;
 
 fn packs_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs")
 }
 
-/// Runs `cyber packs <sub> <dir>` with empty cyber and user homes.
 fn cyber(sub: &str, dir: &Path) -> (bool, String) {
     let home = tempfile::tempdir().unwrap();
     let user = tempfile::tempdir().unwrap();
@@ -50,7 +40,6 @@ fn sorted_entries(dir: &Path) -> Vec<PathBuf> {
     paths
 }
 
-/// The files below `dir`, as `/`-separated paths relative to it.
 fn files_below(dir: &Path) -> Vec<String> {
     fn walk(dir: &Path, prefix: &str, out: &mut Vec<String>) {
         for path in sorted_entries(dir) {
@@ -74,7 +63,6 @@ struct Pack {
     dir: PathBuf,
     theme: bool,
     passes: Vec<Pass>,
-    /// Template paths below `templates/`, each with its frontmatter type.
     templates: Vec<(String, Option<String>)>,
 }
 
@@ -107,12 +95,10 @@ fn load(dir: PathBuf) -> Pack {
     }
 }
 
-/// The failures of the template rules for `pack` against all `packs`.
 fn template_failures(pack: &Pack, packs: &[Pack]) -> Vec<String> {
     let mut failures = Vec::new();
     for (n, pass) in pack.passes.iter().enumerate() {
         if let Some(patterns) = &pass.note_paths {
-            // Only the patterns count here, whatever `note_types` says.
             let by_path = Pass {
                 note_types: None,
                 ..pass.clone()
@@ -177,8 +163,6 @@ fn every_first_party_pack_checks_tests_and_owns_its_template() {
             .collect::<Vec<_>>();
         if pack.theme {
             theme_packs += 1;
-            // A theme pack has no passes, templates or cases, and no test
-            // to run: it is exempt from the template and test-case rules.
             if !cases.is_empty() || !pack.passes.is_empty() || !pack.templates.is_empty() {
                 failures.push(format!(
                     "{}: a theme pack has no cases, passes or templates",
@@ -222,7 +206,6 @@ fn every_first_party_pack_checks_tests_and_owns_its_template() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// The custom properties a block sets, in file order: `--hp-x: value;`.
 fn declarations(block: &str) -> Vec<(String, String)> {
     block
         .split([';', '{', '}'])

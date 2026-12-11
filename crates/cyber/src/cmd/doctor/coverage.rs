@@ -1,7 +1,3 @@
-//! `cyber doctor --coverage [--days N] [--json]`: the coverage report
-//! alone (`docs/designs/coverage.md`, "The coverage report"), as JSON or as
-//! the plain text the design shows. Dates and times in the text are local.
-
 use std::path::Path;
 
 use cyber_core::config::Config;
@@ -18,10 +14,6 @@ const DAY_TIME: &[FormatItem<'static>] =
     format_description!("[day padding:none] [month repr:short] [hour]:[minute]");
 const MID_DOT: &str = " · ";
 
-/// Runs the report over the last `days` days and prints it; whether it
-/// reads below the target (the command then exits 1). With no rollup or
-/// index to measure from it prints what `cyber doctor`'s row says, and
-/// passes.
 pub fn print(cfg: &Config, days: i64, json: bool) -> anyhow::Result<bool> {
     let dirs = AgentDirs::from_env();
     let index = Index::open(&cfg.home, false).ok();
@@ -51,7 +43,6 @@ fn day_time(t: OffsetDateTime) -> String {
         .unwrap_or_default()
 }
 
-/// `name 93% of 184`, or `name 0` with no session.
 fn share(name: &str, rate: &Rate) -> String {
     match rate.percent() {
         Some(p) => format!("{name} {p}% of {}", rate.eligible),
@@ -59,8 +50,6 @@ fn share(name: &str, rate: &Rate) -> String {
     }
 }
 
-/// `name`, with the folder beside it when `clash` (another entry has the
-/// same name).
 fn named(name: &str, dir: Option<&Path>, clash: bool, home: Option<&Path>) -> String {
     match dir {
         Some(dir) if clash => format!("{name} ({})", hooks::shorten(dir, home)),
@@ -68,16 +57,12 @@ fn named(name: &str, dir: Option<&Path>, clash: bool, home: Option<&Path>) -> St
     }
 }
 
-/// One line: `label` padded to the column, then `value`; none when `value`
-/// is empty.
 fn line(out: &mut String, label: &str, value: &str) {
     if !value.is_empty() {
         out.push_str(&format!("{label:<11}{value}\n"));
     }
 }
 
-/// The report as the plain text form, in the design's order. `absent` is
-/// why nothing could be measured, when that is so.
 fn text(
     cov: &Coverage,
     absent: Option<Absent>,
@@ -143,8 +128,6 @@ fn text(
                     "{} {} (id match {}%)",
                     o.agent,
                     o.sessions,
-                    // Floored, as every share is; the epsilon keeps 29 of 50
-                    // from reading 57.99999999999999.
                     (m * 100.0 + 1e-6).floor()
                 ),
                 None => format!("{} {}", o.agent, o.sessions),
@@ -197,7 +180,6 @@ fn text(
     out
 }
 
-/// The `row` lines, their first three columns lined up.
 fn rows(out: &mut String, cov: &Coverage, home: Option<&Path>) {
     let cells: Vec<[String; 4]> = cov
         .rows

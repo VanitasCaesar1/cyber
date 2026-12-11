@@ -1,11 +1,3 @@
-//! The Claude Code plugin's session-start hook (`plugin/hooks/hooks.json`),
-//! run through `sh` as Claude Code runs it, under a scratch `$HOME` so the
-//! real `~/.cyber` is never read. It finds the home by the rule
-//! (`fixtures/home-rule.json`, the table every resolver runs), runs the path
-//! in that home's `bin-path`, and otherwise looks for `cyber` on `PATH` and
-//! in `~/.local/bin` and `~/.cargo/bin`. Each binary here is a stub that
-//! prints which one ran and what it was asked.
-
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -22,7 +14,6 @@ fn read_json(rel: &str) -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
-/// The shell command of the plugin's one SessionStart hook.
 fn hook_command() -> String {
     let hooks = read_json("plugin/hooks/hooks.json");
     let list = hooks["hooks"]["SessionStart"].as_array().unwrap();
@@ -33,7 +24,6 @@ fn hook_command() -> String {
     inner[0]["command"].as_str().unwrap().to_owned()
 }
 
-/// A stub binary that prints `label|<its arguments>`.
 fn stub(path: &Path, label: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, format!("#!/bin/sh\necho '{label}|'\"$*\"\n")).unwrap();
@@ -46,7 +36,6 @@ struct Run {
     stderr: String,
 }
 
-/// Runs the hook with only what a case names in its environment.
 fn run_hook(home: &Path, vars: &[(&str, String)], path: &str) -> Run {
     let out = Command::new("sh")
         .arg("-c")
@@ -64,7 +53,6 @@ fn run_hook(home: &Path, vars: &[(&str, String)], path: &str) -> Run {
     }
 }
 
-/// Builds `folder` in the state a case of the table names.
 fn build(folder: &Path, state: &str) {
     let touch = |rel: &str| {
         let path = folder.join(rel);
@@ -100,8 +88,6 @@ fn the_hook_finds_the_home_by_the_table() {
         let cyber = user.join(".cyber");
         build(&cyber, case["cyber"].as_str().unwrap());
 
-        // A stub in every folder the table can name, each saying which
-        // folder's `bin-path` named it.
         for dir in [&cyber, &user.join("vars/one")] {
             fs::create_dir_all(dir).unwrap();
             let real = dir.canonicalize().unwrap();
@@ -135,7 +121,6 @@ fn the_hook_finds_the_home_by_the_table() {
     }
 }
 
-/// A scratch `$HOME` with each place a binary can be looked for.
 struct Scratch {
     _dir: tempfile::TempDir,
     home: PathBuf,
@@ -198,7 +183,6 @@ fn without_a_bin_path_it_looks_for_cyber() {
 fn a_usable_bin_path_beats_the_search_and_an_unusable_one_falls_through() {
     let s = Scratch::new();
     stub(&s.bin("on-path/cyber"), "path-cyber");
-    // A new install: the home is ~/.cyber.
     let home_dir = s.bin(".cyber");
     fs::create_dir_all(&home_dir).unwrap();
     let write = |text: &str| fs::write(home_dir.join("bin-path"), text).unwrap();

@@ -1,5 +1,3 @@
-//! One module per command.
-
 pub mod accept;
 pub mod add;
 pub mod ask;
@@ -40,22 +38,16 @@ use anyhow::{bail, Result};
 use cyber_core::config::{self, Config, Workspace};
 use cyber_core::packs::install;
 
-/// The configuration in `$CYBER_HOME` and the workspace it names: every
-/// command finds the workspace this way, never from the current directory.
 pub fn load() -> Result<(Config, Workspace)> {
     let config = Config::load()?;
     let workspace = Workspace::load(&config)?;
     Ok((config, workspace))
 }
 
-/// `text` with every run of whitespace, line breaks included, as one space.
 pub fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The shortest prefix of session `id`, at least 8 characters, that no
-/// other top-level session in `ids` starts with: what `cyber xray`, `cyber
-/// show session` and `cyber resume` accept.
 pub fn short_id(id: &str, ids: &[String]) -> String {
     let chars: Vec<(usize, char)> = id.char_indices().collect();
     for n in 8..chars.len() {
@@ -70,9 +62,6 @@ pub fn short_id(id: &str, ids: &[String]) -> String {
     id.to_owned()
 }
 
-/// A full session id, from an id or a unique prefix of an indexed
-/// top-level session's id: the one rule of `cyber show session`, `cyber
-/// xray` and `cyber resume`.
 pub fn resolve_session(index: &cyber_core::index::Index, id: &str) -> Result<String> {
     if index.source(id)?.is_some() {
         return Ok(id.to_owned());
@@ -92,35 +81,24 @@ pub fn resolve_session(index: &cyber_core::index::Index, id: &str) -> Result<Str
     }
 }
 
-/// The configuration and its workspace when it names one: for the commands
-/// that work on the agents' history alone (`ingest`, `show session`, `show
-/// day`), which a history-only configuration supports.
 pub fn load_history() -> Result<(Config, Option<Workspace>)> {
     let config = Config::load()?;
     let workspace = Workspace::load_optional(&config)?;
     Ok((config, workspace))
 }
 
-/// [`load`] for a command that writes a note or a shared record, or calls
-/// a model: refused when the workspace's `cyber.toml` asks for a newer
-/// cyber (`min_cyber_version`, or keys this one does not know).
 pub fn load_for_write() -> Result<(Config, Workspace)> {
     let (config, workspace) = load()?;
     workspace.check_can_write()?;
     Ok((config, workspace))
 }
 
-/// [`load_recovered`] for a command that writes: refused as
-/// [`load_for_write`] is, before any recovery runs.
 pub fn load_recovered_for_write() -> Result<(Config, Workspace)> {
     let (_, workspace) = load()?;
     workspace.check_can_write()?;
     load_recovered()
 }
 
-/// [`load`], then finishes an interrupted pack update and prints what it
-/// did: the first step of `cyber add` and of every `cyber packs` command
-/// that works on installed packs.
 pub fn load_recovered() -> Result<(Config, Workspace)> {
     let (config, workspace) = load()?;
     for line in install::recover(&workspace)? {
@@ -129,8 +107,6 @@ pub fn load_recovered() -> Result<(Config, Workspace)> {
     Ok((config, workspace))
 }
 
-/// Prints `warning: <text>` when the dream job runs another binary than
-/// this one (macOS only).
 pub fn print_schedule_warning() {
     if !cfg!(target_os = "macos") {
         return;
@@ -138,8 +114,6 @@ pub fn print_schedule_warning() {
     let (Some(home), Ok(exe)) = (config::user_home(), std::env::current_exe()) else {
         return;
     };
-    // Run through the `cyber` link, `exe` is the link on macOS: compare, and
-    // name, the real file.
     let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
     let agents = home.join("Library").join("LaunchAgents");
     if let Some(text) = install::schedule_warning(&agents, &exe) {
@@ -147,11 +121,6 @@ pub fn print_schedule_warning() {
     }
 }
 
-/// Writes the path hooks name (`hooks::chosen_binary`: a stable link to
-/// this binary, else its real path) to `$CYBER_HOME/bin-path` for the
-/// plugins, saying so when it changed, and warning when no stable link
-/// was found. A failure is a warning: the plugins then find cyber through
-/// `PATH`, and `doctor` says so.
 pub fn write_bin_path() {
     let home = cyber_core::config::home();
     match cyber_core::hooks::chosen_binary(&home) {

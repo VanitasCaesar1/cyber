@@ -1,17 +1,3 @@
-//! `cyber doctor --coverage` and the doctor's `coverage` row through the
-//! binary, on synthetic homes: sessions in the index and the rollup, hook-log
-//! lines, and hooks installed by `cyber hooks install`, with their record
-//! backdated so the sessions fall after the install.
-//!
-//! The report's own rules are `cyber_core::coverage`'s unit tests; these
-//! check what a person sees: the JSON keys, the text form, the exit code and
-//! the row. Every folder is under `CARGO_TARGET_TMPDIR`, never under
-//! `/var/folders`, where a session would count as automated. Every fake
-//! binary is named `.../cyber`, since a hook entry is cyber's only when its
-//! command says so.
-//!
-//! Design: docs/designs/coverage.md, "The coverage report" and item 22.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -36,8 +22,6 @@ fn days(n: i64) -> i64 {
     n * 24
 }
 
-/// A user's home, a cyber home with a history-only configuration and an
-/// index, in one temporary folder.
 struct World {
     _dir: tempfile::TempDir,
     user: PathBuf,
@@ -61,7 +45,6 @@ impl World {
         }
     }
 
-    /// `config.toml` with `extra` lines under the history-only line.
     fn config(&self, extra: &str) {
         fs::write(
             self.home.join("config.toml"),
@@ -93,15 +76,12 @@ impl World {
         String::from_utf8(out.stdout).unwrap()
     }
 
-    /// A Claude Code profile: a folder holding `projects/`.
     fn profile(&self, name: &str) -> PathBuf {
         let dir = self.user.join(name);
         fs::create_dir_all(dir.join("projects")).unwrap();
         dir
     }
 
-    /// `cyber hooks install --agent <agent>`, then every recorded `on` time
-    /// set `hours` ago.
     fn install(&self, agent: &str, hours: i64) {
         self.ok(&["hooks", "install", "--agent", agent]);
         self.backdate(hours);
@@ -119,13 +99,11 @@ impl World {
         fs::write(path, record.to_string()).unwrap();
     }
 
-    /// Replaces the binary every hook entry in `file` names with `new`.
     fn repoint(&self, file: &Path, new: &Path) {
         let text = fs::read_to_string(file).unwrap();
         fs::write(file, text.replace(CYBER, &new.display().to_string())).unwrap();
     }
 
-    /// A session of `tool` with its transcript at `path`, first turn at `ts`.
     fn session(&mut self, id: &str, tool: Tool, path: &Path, ts: OffsetDateTime) {
         let turn = |ordinal: u32, role: Role, ts: OffsetDateTime| Turn {
             ordinal,
@@ -156,7 +134,6 @@ impl World {
         self.session(id, Tool::ClaudeCode, &path, ts);
     }
 
-    /// A Codex session whose head says how it started (`source` is JSON).
     fn codex(&mut self, name: &str, source: &str, ts: OffsetDateTime) {
         let path = self
             .user
@@ -172,7 +149,6 @@ impl World {
         self.session(&format!("codex-{name}"), Tool::Codex, &path, ts);
     }
 
-    /// A start line for `id` at `at`.
     fn log(
         &self,
         agent: &str,
@@ -190,7 +166,6 @@ impl World {
         hook_log::append(&self.home, &run, true);
     }
 
-    /// The session's start delivered a minute after `ts`.
     fn deliver(&self, id: &str, ts: OffsetDateTime) {
         self.log(
             "claude-code",
@@ -202,7 +177,6 @@ impl World {
         );
     }
 
-    /// A log line that opens the window `hours` ago.
     fn open_window(&self, hours: i64) {
         self.log(
             "claude-code",
@@ -214,7 +188,6 @@ impl World {
         );
     }
 
-    /// `n` sessions in `profile`, the first `delivered` of them delivered.
     fn sessions(&mut self, prefix: &str, profile: &Path, n: usize, delivered: usize) {
         for i in 0..n {
             let id = format!("{prefix}{i}");
@@ -230,7 +203,6 @@ impl World {
         rollup::refresh(&self.home, None, &self.index).unwrap();
     }
 
-    /// The report as `doctor --coverage --json` prints it.
     fn report(&self, extra: &[&str]) -> Value {
         self.report_with(extra, &[])
     }
@@ -240,7 +212,6 @@ impl World {
         let mut args = vec!["doctor", "--coverage", "--json"];
         args.extend(extra);
         let out = self.cmd(&args, env);
-        // 1 is below the target, still with the report on stdout.
         assert!(
             matches!(out.status.code(), Some(0 | 1)),
             "{args:?}: {}",
@@ -249,7 +220,6 @@ impl World {
         serde_json::from_slice(&out.stdout).unwrap()
     }
 
-    /// `doctor --coverage` with its exit code.
     fn coverage(&self, extra: &[&str]) -> (Option<i32>, String) {
         self.coverage_with(extra, &[])
     }
@@ -259,7 +229,6 @@ impl World {
         self.coverage_no_ingest(extra, env)
     }
 
-    /// `doctor --coverage` on the rollup as it is, or with none.
     fn coverage_no_ingest(&self, extra: &[&str], env: &[(&str, &str)]) -> (Option<i32>, String) {
         let mut args = vec!["doctor", "--coverage"];
         args.extend(extra);
@@ -267,7 +236,6 @@ impl World {
         (out.status.code(), said(&out))
     }
 
-    /// The doctor's `coverage` row: its status and detail.
     fn row(&self) -> (String, String) {
         let out = self.cmd(&["doctor"], &[]);
         let table = said(&out);
@@ -279,7 +247,6 @@ impl World {
         (status.to_owned(), detail.to_owned())
     }
 
-    /// The row after the rollup has been brought up to date.
     fn row_after_ingest(&self) -> (String, String) {
         self.refresh();
         self.row()
@@ -303,7 +270,6 @@ fn miss<'a>(v: &'a Value, id: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no miss for {id} in {}", v["misses"]))
 }
 
-/// Every key of the Output section is in the report.
 fn assert_has_every_key(v: &Value) {
     for key in [
         "window_days",
@@ -345,15 +311,12 @@ fn row_of<'a>(v: &'a Value, agent: &str, profile: Option<&str>) -> &'a Value {
         .unwrap_or_else(|| panic!("no {agent} row in {}", v["rows"]))
 }
 
-// ----------------------------------------------------------------- numbers
-
 #[test]
 fn ten_sessions_with_one_missing_run_plus_subagents_and_an_automated_one() {
     let mut w = World::new();
     let claude = w.profile(".claude");
     w.install("claude-code", days(10));
     w.open_window(days(9));
-    // The third of ten ran no hook.
     for i in 0..10 {
         let id = format!("s{i}");
         let ts = ago(days(1) + i);
@@ -362,7 +325,6 @@ fn ten_sessions_with_one_missing_run_plus_subagents_and_an_automated_one() {
             w.deliver(&id, ts);
         }
     }
-    // Two sub-agent threads and one `codex exec` run: none of them hooked.
     w.codex("sub-a", r#"{"subagent":"review"}"#, ago(30));
     w.codex(
         "sub-b",
@@ -378,17 +340,14 @@ fn ten_sessions_with_one_missing_run_plus_subagents_and_an_automated_one() {
     );
     assert_eq!(v["rate"], 0.9);
     assert_eq!(v["window_days"], 14);
-    // Sub-agents are left out; the automated run is rated apart.
     assert_eq!(v["automated"]["eligible"], 1);
     assert_eq!(v["automated"]["covered"], 0);
     let agents = v["by_agent"].as_array().unwrap();
     assert_eq!(agents.len(), 1);
     assert_eq!(agents[0]["name"], "claude-code");
-    // The miss is named.
     assert_eq!(v["misses"].as_array().unwrap().len(), 1);
     assert_eq!(miss(&v, "s3")["reason"], "no-hook-run");
 
-    // Under 20 sessions the command doesn't fail, and the text says so.
     let (code, text) = w.coverage(&[]);
     assert_eq!(code, Some(0), "{text}");
     assert!(
@@ -414,7 +373,6 @@ fn a_session_whose_only_line_is_an_error_and_a_compact_that_failed_after_a_deliv
         Some(Why::Io),
         "startup",
     );
-    // A startup that delivered, then a compact that failed.
     w.claude("then-compact", &claude, t);
     w.log(
         "claude-code",
@@ -432,7 +390,6 @@ fn a_session_whose_only_line_is_an_error_and_a_compact_that_failed_after_a_deliv
         Some(Why::Budget),
         "compact",
     );
-    // A plugin run's error beside a full start's delivery a second apart.
     w.claude("forgiven", &claude, t);
     w.log(
         "claude-code",
@@ -467,7 +424,6 @@ fn a_session_whose_only_line_is_an_error_and_a_compact_that_failed_after_a_deliv
         .unwrap()
         .iter()
         .all(|m| m["session"] != "forgiven"));
-    // The text names why and source as the design does.
     let (_, text) = w.coverage(&[]);
     assert!(text.contains("hook error (budget, on compact)"), "{text}");
 }
@@ -476,7 +432,6 @@ fn a_session_whose_only_line_is_an_error_and_a_compact_that_failed_after_a_deliv
 fn with_no_hook_log_line_and_no_record_the_window_has_not_opened() {
     let mut w = World::new();
     let claude = w.profile(".claude");
-    // Hooked, but no record and no log line: a hand-kept hook.
     w.ok(&["hooks", "install", "--agent", "claude-code"]);
     fs::remove_file(w.home.join("installed-hooks.json")).unwrap();
     w.config(&format!(
@@ -490,8 +445,6 @@ fn with_no_hook_log_line_and_no_record_the_window_has_not_opened() {
     assert!(v["rate"].is_null());
     assert_eq!(v["eligible"], 0);
     assert!(v["days"].as_array().unwrap().is_empty());
-    // The hook is there and no root reads its folder: that gap needs no
-    // sessions and no window.
     assert_eq!(kinds(&v), ["hooked-not-read"]);
     assert!(v["open"][0]["command"].is_null());
     assert!(v["open"][0]["fix"]
@@ -514,7 +467,6 @@ fn the_shown_percentage_is_floored_and_the_command_fails_below_the_target() {
     let claude = w.profile(".claude");
     w.install("claude-code", days(10));
     w.open_window(days(9));
-    // 89 of 90 is 98.9%: it shows 98% and is below 99%.
     w.sessions("s", &claude, 90, 89);
     let (code, text) = w.coverage(&[]);
     assert_eq!(code, Some(1), "{text}");
@@ -522,7 +474,6 @@ fn the_shown_percentage_is_floored_and_the_command_fails_below_the_target() {
     let v = w.report(&[]);
     assert!(v["rate"].as_f64().unwrap() < 0.99);
 
-    // 99 of 100 is exactly 99%: it passes.
     w.sessions("t", &claude, 10, 10);
     let (code, text) = w.coverage(&[]);
     assert_eq!(code, Some(0), "{text}");
@@ -535,7 +486,6 @@ fn under_twenty_sessions_the_row_is_ok_and_the_command_passes_whatever_the_rate(
     let claude = w.profile(".claude");
     w.install("claude-code", days(10));
     w.open_window(days(9));
-    // Nine of ten covered: a rate of 90%, and no gap.
     w.sessions("s", &claude, 10, 9);
     let (code, text) = w.coverage(&[]);
     assert_eq!(code, Some(0), "{text}");
@@ -552,15 +502,12 @@ fn nineteen_sessions_are_measuring_and_twenty_with_one_miss_are_below_the_target
     let claude = w.profile(".claude");
     w.install("claude-code", days(10));
     w.open_window(days(9));
-    // 18 of 19 is 94%: too few sessions to say.
     w.sessions("s", &claude, 19, 18);
     let (code, text) = w.coverage(&[]);
     assert_eq!(code, Some(0), "{text}");
     assert!(text.starts_with("coverage   94% of 19 sessions"), "{text}");
     assert_eq!(w.row(), ("ok".to_owned(), "coverage: measuring".to_owned()));
 
-    // One more covered session would make 19 of 20; a miss makes 18 of 20.
-    // 20 sessions with one miss: 95%, below the target.
     let mut w = World::new();
     let claude = w.profile(".claude");
     w.install("claude-code", days(10));
@@ -595,7 +542,6 @@ fn a_profile_hooked_but_not_ingested_and_one_ingested_but_not_hooked() {
     let mut w = World::new();
     w.profile(".claude");
     w.install("claude-code", days(10));
-    // A second profile appears after the install, with sessions and no hook.
     let other = w.profile(".claude-other");
     w.open_window(days(9));
     w.sessions("o", &other, 3, 0);
@@ -625,8 +571,6 @@ fn cursor_is_outside_the_target_with_its_id_match_share() {
     w.install("claude-code", days(10));
     w.open_window(days(9));
     let dir = w.user.join(".cursor/projects/p");
-    // 29 of the 50 ids Cursor's hook logged match an indexed session: 58%,
-    // floored, though 0.58 * 100 is 57.99999999999999 in floating point.
     for i in 0..50 {
         let id = format!("cursor-{i}");
         if i < 29 {
@@ -646,8 +590,6 @@ fn cursor_is_outside_the_target_with_its_id_match_share() {
         "{text}"
     );
 }
-
-// -------------------------------------------------------------- open gaps
 
 #[test]
 fn a_missing_hook_opens_a_gap_and_installing_closes_it_with_the_rate_unchanged() {
@@ -702,7 +644,6 @@ fn the_row_reads_the_rate_then_one_gap_with_its_command() {
         (status.as_str(), detail.as_str()),
         ("ok", "coverage 100% of 21 sessions")
     );
-    // One more profile, with a session and no hook: 21 of 22 is 95%.
     let a = w.profile(".claude-a");
     w.sessions("a", &a, 1, 0);
     w.refresh();
@@ -721,8 +662,6 @@ fn the_row_names_the_first_of_three_gaps_of_three_agents_and_its_command() {
     w.install("claude-code", days(10));
     w.open_window(days(9));
     w.sessions("s", &claude, 21, 21);
-    // Three agents, each with two sessions and no hook: Claude Code and
-    // Codex gain a command each (different ones), OpenCode has none.
     let a = w.profile(".claude-a");
     w.sessions("a", &a, 2, 0);
     w.codex("x", r#""cli""#, ago(30));
@@ -744,12 +683,10 @@ fn the_row_names_the_first_of_three_gaps_of_three_agents_and_its_command() {
     assert!(v["open"][2]["command"].is_null());
     let (status, detail) = w.row_after_ingest();
     assert_eq!(status, "warn");
-    // The first gap's command ends it, not the second's or the third's fix.
     assert_eq!(
         detail,
         "coverage 77% of 27 sessions; 3 open: a profile: sessions start without memory and 2 more; fix: cyber hooks install --agent claude-code"
     );
-    // The text form lists all three, each with its own ending.
     let (_, text) = w.coverage(&[]);
     assert_eq!(text.matches("\nopen ").count(), 3, "{text}");
     assert!(text.contains("cyber hooks install --agent codex"), "{text}");
@@ -763,12 +700,10 @@ fn the_row_names_the_first_of_three_gaps_of_three_agents_and_its_command() {
 fn with_no_rollup_the_row_is_not_measured_and_a_broken_hook_warns() {
     let w = World::new();
     let claude = w.profile(".claude");
-    // No rollup yet, and no gap.
     let (status, detail) = w.row();
     assert_eq!(status, "ok");
     assert_eq!(detail, "coverage: not measured yet (run cyber ingest)");
 
-    // A hook that names a cyber that is gone.
     w.install("claude-code", days(2));
     w.repoint(&claude.join("settings.json"), &w.user.join("gone/cyber"));
     let (status, detail) = w.row();
@@ -785,7 +720,6 @@ fn with_no_rollup_the_command_passes_and_names_the_same_gap_as_the_row() {
     let claude = w.profile(".claude");
     w.install("claude-code", days(2));
     w.repoint(&claude.join("settings.json"), &w.user.join("gone/cyber"));
-    // No `refresh`: there is no rollup.
     assert!(!w.home.join("rollup.sqlite").exists());
 
     let (code, text) = w.coverage_no_ingest(&[], &[]);
@@ -835,7 +769,6 @@ fn with_no_rollup_the_command_passes_and_names_the_same_gap_as_the_row() {
     assert_eq!(row["state"], "broken");
     assert_eq!(row["eligible"], 0);
 
-    // The plain row says the same gap.
     let (status, detail) = w.row();
     assert_eq!(status, "warn");
     assert_eq!(
@@ -855,7 +788,6 @@ fn a_rollup_of_another_format_is_named_as_such_by_the_command_and_the_row() {
     w.open_window(days(9));
     w.sessions("s", &claude, 3, 3);
     w.refresh();
-    // `user_version` is the four bytes at offset 60 of the file's header.
     let path = w.home.join("rollup.sqlite");
     let mut bytes = fs::read(&path).unwrap();
     bytes[60..64].copy_from_slice(&1u32.to_be_bytes());
@@ -885,8 +817,6 @@ fn the_row_and_the_command_leave_the_rollup_file_as_it_was() {
     w.open_window(days(9));
     w.sessions("s", &claude, 5, 5);
     w.refresh();
-    // The main file only: a read-only connection to a WAL database may leave
-    // empty `-wal` and `-shm` files, which it can't remove.
     let path = w.home.join("rollup.sqlite");
     let state = || {
         (
@@ -948,7 +878,6 @@ fn a_broken_row_and_a_missing_one_the_record_holds_open_gaps_with_no_sessions() 
         "broken"
     );
 
-    // The hook is deleted by hand; the record still holds it `on`.
     fs::remove_file(claude.join("settings.json")).unwrap();
     let v = w.report(&[]);
     assert_eq!(
@@ -958,7 +887,6 @@ fn a_broken_row_and_a_missing_one_the_record_holds_open_gaps_with_no_sessions() 
     assert_eq!(kinds(&v), ["hook-missing"]);
     assert_eq!(v["open"][0]["sentence"], "default profile: no hook");
 
-    // A never-hooked folder with no sessions opens none.
     let w = World::new();
     w.profile(".claude");
     w.open_window(days(4));
@@ -971,13 +899,11 @@ fn misses_before_the_install_open_no_gap_and_two_after_it_do() {
     let claude = w.profile(".claude");
     w.open_window(days(8));
     w.install("claude-code", days(5));
-    // Two sessions before the install.
     w.claude("b1", &claude, ago(days(6)));
     w.claude("b2", &claude, ago(days(6) + 1));
     let v = w.report(&[]);
     assert_eq!(miss(&v, "b1")["reason"], "no-hook-installed");
     assert!(v["open"].as_array().unwrap().is_empty());
-    // Two after it, with no run.
     w.claude("a1", &claude, ago(days(2)));
     w.claude("a2", &claude, ago(days(1)));
     let v = w.report(&[]);
@@ -988,7 +914,6 @@ fn misses_before_the_install_open_no_gap_and_two_after_it_do() {
         v["open"][0]["sentence"],
         "default profile: 4 sessions missed, no hook run"
     );
-    // A covered session closes it.
     w.claude("a3", &claude, ago(3));
     w.deliver("a3", ago(3));
     assert!(w.report(&[])["open"].as_array().unwrap().is_empty());
@@ -1013,7 +938,6 @@ fn a_hook_that_never_ran_still_opens_a_window_from_its_on_time() {
     let mut w = World::new();
     let claude = w.profile(".claude");
     w.install("claude-code", days(3));
-    // No hook-log line at all.
     w.claude("quiet", &claude, ago(days(1)));
     let v = w.report(&[]);
     assert!(!v["window_start"].is_null());
@@ -1027,7 +951,6 @@ fn sessions_that_keep_missing_open_a_gap_a_run_of_covered_ones_closes() {
     let claude = w.profile(".claude");
     w.install("claude-code", days(10));
     w.open_window(days(9));
-    // Oldest first: covered, missed (hook error), covered, missed (timeout)…
     for i in 0..10i64 {
         let id = format!("k{i}");
         let ts = ago(days(6) - i * 4);
@@ -1042,7 +965,6 @@ fn sessions_that_keep_missing_open_a_gap_a_run_of_covered_ones_closes() {
     let v = w.report(&[]);
     assert_eq!(kinds(&v), ["keep-missing"]);
     assert_eq!(v["open"][0]["reason"], "hook-error");
-    // Eight covered sessions after them leave 1 miss among the last 10.
     for i in 0..8i64 {
         let id = format!("r{i}");
         let ts = ago(days(1) - i);
@@ -1059,7 +981,6 @@ fn narrowed_installs_keep_each_agents_gap_and_its_no() {
     w.ok(&["hooks", "uninstall", "--all"]);
     w.ok(&["hooks", "install", "--agent", "claude-code"]);
     w.backdate(days(10));
-    // A new profile after the install, with two eligible sessions.
     let fresh = w.profile(".claude-fresh");
     w.open_window(days(9));
     w.sessions("f", &fresh, 2, 0);
@@ -1069,7 +990,6 @@ fn narrowed_installs_keep_each_agents_gap_and_its_no() {
         v["open"][0]["command"],
         serde_json::json!(["hooks", "install", "--agent", "claude-code"])
     );
-    // After `uninstall --agent claude-code` the same profile reads off.
     w.ok(&["hooks", "uninstall", "--agent", "claude-code"]);
     let v = w.report(&[]);
     assert_eq!(row_of(&v, "claude-code", Some("fresh"))["state"], "off");
@@ -1091,7 +1011,6 @@ fn a_profile_folder_named_through_claude_config_dir_joins_its_sessions_with_the_
     w.backdate(days(10));
     w.open_window(days(9));
     w.sessions("w", &work, 3, 3);
-    // The report runs with the variable unset: the recorded folder is a row.
     let v = w.report(&[]);
     assert_eq!(v["eligible"], 3);
     let row = row_of(&v, "claude-code", Some("claude"));
@@ -1100,8 +1019,6 @@ fn a_profile_folder_named_through_claude_config_dir_joins_its_sessions_with_the_
     assert!(v["open"].as_array().unwrap().is_empty());
     assert_eq!(v["by_profile"][0]["name"], "claude");
 }
-
-// ------------------------------------------------------------ plugin rows
 
 #[test]
 fn opencode_and_dsh_rows_come_from_indexed_sessions_alone() {
@@ -1117,8 +1034,6 @@ fn opencode_and_dsh_rows_come_from_indexed_sessions_alone() {
     assert!(oc["file"].is_null());
     assert_eq!(miss(&v, "oc-a")["reason"], "plugin-not-updated");
     assert_eq!(row_of(&v, "dsh", None)["state"], "no-plugin-hook");
-    // Two misses open a gap whose fix says to update the plugin; dsh's one
-    // miss opens none.
     assert_eq!(kinds(&v), ["missed-since-install"]);
     let gap = &v["open"][0];
     assert_eq!(gap["row"], "opencode");
@@ -1131,7 +1046,6 @@ fn opencode_and_dsh_rows_come_from_indexed_sessions_alone() {
         gap["sentence"],
         "opencode: 2 sessions missed, the plugin doesn't call cyber"
     );
-    // The text form shows the fix where the command would be.
     let (_, text) = w.coverage(&[]);
     assert!(
         text.contains("the plugin doesn't call cyber    install or update the cyber plugin"),
@@ -1167,8 +1081,6 @@ fn an_opencode_row_recorded_off_shows_hooks_off_and_opens_no_gap() {
     assert_eq!(miss(&v, "x")["reason"], "hooks-off");
     assert!(v["open"].as_array().unwrap().is_empty());
 }
-
-// ----------------------------------------------------------------- reasons
 
 #[test]
 fn excluded_sessions_are_neither_eligible_nor_misses_and_open_no_gap() {
@@ -1239,11 +1151,9 @@ fn the_other_reasons_come_from_their_lines() {
     );
     let v = w.report(&[]);
     assert_eq!(miss(&v, "no-config")["reason"], "not-configured");
-    // Only `hooked-elsewhere` lines: nothing ran.
     assert_eq!(miss(&v, "elsewhere")["reason"], "no-hook-run");
     assert_eq!(miss(&v, "claimed")["reason"], "claimed-not-delivered");
     assert_eq!(miss(&v, "engine-old")["reason"], "engine-too-old");
-    // A not-configured miss gets no command, so no Fix button.
     assert!(v["open"]
         .as_array()
         .unwrap()
@@ -1274,8 +1184,6 @@ fn an_excluded_profile_and_a_not_a_profile_folder_open_no_gap() {
         .iter()
         .all(|r| r["profile"] != "backup" || r["state"] == "not-a-profile"));
 }
-
-// ------------------------------------------------------------ the command
 
 #[test]
 fn json_holds_every_key_and_the_text_rows_come_in_the_designs_order() {
@@ -1360,7 +1268,6 @@ fn json_holds_every_key_and_the_text_rows_come_in_the_designs_order() {
     for k in ["eligible", "covered", "rate"] {
         assert!(v["automated"].get(k).is_some(), "no {k} in automated");
     }
-    // `notes` is `[]` for a row `status --all` has, null for one it hasn't.
     assert_eq!(
         row_of(&v, "claude-code", Some("default"))["notes"],
         serde_json::json!([])
@@ -1420,17 +1327,13 @@ fn days_runs_one_to_ninety_one_and_json_and_days_need_coverage() {
         let out = w.cmd(&args, &[]);
         assert_eq!(out.status.code(), Some(2), "{args:?}: {}", said(&out));
     }
-    // The coverage view prints only the report: no table.
     let (_, text) = w.coverage(&[]);
     assert!(!text.contains("check | status | detail"), "{text}");
 }
 
-/// A POSIX `TZ` whose daylight time ends three days ago and begins no
-/// sooner than 150 days from then, so a window holds one change.
 fn zone_that_changed_three_days_ago() -> String {
     let day = |t: OffsetDateTime| {
         let n = i64::from(t.ordinal());
-        // `J<n>` counts 1 to 365 and never February 29th.
         if time::util::is_leap_year(t.year()) && n > 59 {
             n - 1
         } else {
@@ -1447,8 +1350,6 @@ fn a_sessions_day_is_its_local_date_on_both_sides_of_a_daylight_saving_change() 
     let mut w = World::new();
     let claude = w.profile(".claude");
     w.open_window(days(10));
-    // Two days either side of the change, at 23:30 UTC: an hour ahead of UTC
-    // before it, and on UTC after.
     let change = OffsetDateTime::now_utc() - Duration::days(3);
     let at = |d: OffsetDateTime| d.replace_time(time::macros::time!(23:30));
     let before = at(change - Duration::days(2));
@@ -1465,8 +1366,6 @@ fn a_sessions_day_is_its_local_date_on_both_sides_of_a_daylight_saving_change() 
             .find(|d| d["date"] == date.to_string())
             .map(|d| d["eligible"].as_u64().unwrap())
     };
-    // 23:30 UTC is 00:30 the next day in daylight time, and still the same
-    // day on UTC.
     assert_eq!(
         count(before.date() + Duration::days(1)),
         Some(1),
@@ -1490,8 +1389,6 @@ fn the_text_form_shows_local_times_under_another_time_zone() {
     w.claude("late", &claude, late);
     w.claude("early", &claude, early);
     w.deliver("early", early);
-    // UTC+5: the miss began at 01:30 the next day, and the delivery a minute
-    // after 21:15 UTC at 02:16.
     let shown = |t: OffsetDateTime| {
         let format = time::macros::format_description!(
             "[day padding:none] [month repr:short] [hour]:[minute]"
@@ -1513,7 +1410,6 @@ fn the_text_form_shows_local_times_under_another_time_zone() {
         )),
         "{text}"
     );
-    // The JSON stays in UTC whatever the zone.
     let v = w.report_with(&[], &[("TZ", "Etc/GMT-5")]);
     assert!(v["misses"][0]["started"].as_str().unwrap().ends_with('Z'));
 }
@@ -1526,18 +1422,12 @@ fn coverage_conflicts_with_the_model_check() {
     assert!(said(&out).contains("cannot be used with"), "{}", said(&out));
 }
 
-/// While `$CYBER_HOME/chips/` exists, the report names the Claude Code
-/// profiles whose only hook is the rules-only user hook: a named chip does
-/// nothing there, and asking works. Without the folder the JSON has no such
-/// key (`docs/designs/chips.md`).
 #[test]
 fn profiles_with_only_the_rules_only_hook_are_named_while_chips_are_on() {
     let w = World::new();
     let rules = w.profile(".claude-rules");
     w.profile(".claude-full");
     w.install("claude-code", 24);
-    // The first install wrote the full hook into every profile; swap the
-    // rules profile's for the rules-only entry.
     let settings = rules.join("settings.json");
     fs::write(&settings, "{}").unwrap();
     cyber_core::hooks::install_file(&settings, cyber_core::hooks::Agent::ClaudeCodeUser, CYBER)
