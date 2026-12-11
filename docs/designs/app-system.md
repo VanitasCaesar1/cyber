@@ -664,13 +664,21 @@ CONTRIBUTING's "The app's interface" links here and names the test.
 
 What changes on each screen besides Home, so each screen's pull request has a definition of done.
 
-*   **Search.**
+*   **The window: a sidebar and a toolbar.** This replaces app-console.md's rail and its section tabs in the top bar.
+    *   Today: a 48-point rail with two icons, Search (which ⌘K already opens) and a bell (which only switches Home's tab). Neither is something the window lacks without it. The top bar carries the section tabs, the hooks reading and READ, so the state of the machine sits in a row of pills far from the work.
+    *   Then: the macOS split view people know from Finder, Notes and Xcode. A sidebar 232 points wide runs the window's full height, with the traffic lights at its top. ⌃⌘S and a toolbar button hide and show it, as in every Mac app with a sidebar; the app remembers the choice in its preferences domain. Hidden, the toolbar starts after the traffic lights.
+    *   **Search** is a field-shaped button at the sidebar's top, "Search" with ⌘K at its right. It opens the same sheet.
+    *   **Sections** are rows with an icon, the name and the shortcut: HOME ⌘1, LOADOUT ⌘3, SETTINGS ⌘,. They are one tab list, moved with ↑ and ↓. Under HOME, NEEDS YOU with its count opens Home on that tab; it is not drawn when nothing needs the person.
+    *   **Repositories** is the map as a list: every repository the map draws, busiest first, each row with the coverage of its sessions as a short bar, its name and its session count, and a bad ring when a session missed its memory. Pressing a row opens Home with that block selected, its leader line and its panel; the selected block's row carries the selection bar. Hovering a row lights its block. Folders outside any repository are one line at the end, "N sessions in other folders". With no repository the section keeps its title and says "Repositories appear as your agents work in them".
+    *   **The status** is the sidebar's foot: the nightly run (next or last, from the status rules), the hooks reading (pressing it opens Home on HOOKS) and the time of the last read with READ AGAIN (⌘R). They leave the top bar.
+    *   **The toolbar** over the section holds the sidebar button, the section's name as its heading, and on Home the next step's Primary.
+*   **Search.***   **Search.**
     *   Today: a bordered field in a bracketed card; session results that repeat one title ("Claude Code, 10 Dec" three times); snippets of raw transcript with literal `\n` escapes and no marked match; "Nothing found"; a search error in red text.
     *   Then: the field is the sheet's header, hung from the top.
     *   **A session row** is titled by its repository (the stored scope's name, shortened as on the map) and its first prompt, from `Index::openings(1, 80)`. With no stored scope, the agent and the day stand in for the repository.
     *   **A snippet** is cleaned to one line: escaped `\n` and real line breaks become spaces, runs of spaces collapse, code fences and Markdown marks go, and it is cut to about 120 characters around the match. The match is marked by weight and ink, not colour: `ROW` in the text colour, inside `BODY` muted.
     *   **More results** are a Quiet "N MORE".
-    *   **No results** is a `NoResults` block: "No sessions or notes match", and the sentence "Try fewer words, or a word from the rule's title." It has no action; there is no wider search to offer.
+    *   **No results** is a `NoResults` block: "No match for these words", and the sentence "Try fewer words, or one word you remember from the rule, note or session." It has no action; there is no wider search to offer.
     *   **A failure** is `SearchFailed`, an `Error(Section)` in the results' place.
 *   **Loadout.**
     *   Today: a first-use page with preview chips that look real. A chip has a size cap (the bytes a session can take), and its row carries up to two contradicting dots. Saving opens a sheet with a raw unified diff, although the save can be undone. A save over the cap, which can't be undone, uses the same sheet and the same Primary. The undo sheet's diff marks the restored text as added.
