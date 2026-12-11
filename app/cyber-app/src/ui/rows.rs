@@ -11,19 +11,10 @@ use crate::State;
 use crate::data::Tone;
 use crate::tokens::{Tokens, space};
 
+pub const CHIP_TOKEN: f32 = 28.0;
+
 pub fn chip_token(t: &Tokens, name: &str, letter: char, ring: Option<Tone>) -> El {
-    let square = row()
-        .key(format!("mark/{name}"))
-        .size(space::CONTROL_COMPACT, space::CONTROL_COMPACT)
-        .radius(space::CORNER)
-        .continuous_corners()
-        .center()
-        .a11y_hidden()
-        .child(text(letter.to_string()).font(ty::ROW).color(t.text));
-    match ring {
-        Some(tone) => state::ring(t, tone, square),
-        None => square.border(1.0, t.edge_strong),
-    }
+    super::chip::die(t, name, letter, ring, CHIP_TOKEN)
 }
 
 pub fn bytes_text(bytes: u64) -> String {

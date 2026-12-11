@@ -52,6 +52,40 @@ pub struct AppIcon {
     pub die: Color,
 }
 
+pub struct Package {
+    pub top: Color,
+    pub bottom: Color,
+    pub rim: Color,
+    pub ink: Color,
+    pub engrave: Color,
+    pub pin: Color,
+    pub pin_shade: Color,
+}
+
+pub fn package(dark: bool) -> Package {
+    if dark {
+        Package {
+            top: c("#3E3E3E"),
+            bottom: c("#1C1C1C"),
+            rim: c("#5A5A5A"),
+            ink: c("#F2F2F2"),
+            engrave: c("#575757"),
+            pin: c("#A8A8A8"),
+            pin_shade: c("#6E6E6E"),
+        }
+    } else {
+        Package {
+            top: c("#3A3A3A"),
+            bottom: c("#151515"),
+            rim: c("#0C0C0C"),
+            ink: c("#F4F4F4"),
+            engrave: c("#4C4C4C"),
+            pin: c("#C4C4C4"),
+            pin_shade: c("#8C8C8C"),
+        }
+    }
+}
+
 pub fn app_icon() -> AppIcon {
     AppIcon {
         top: c("#202020"),

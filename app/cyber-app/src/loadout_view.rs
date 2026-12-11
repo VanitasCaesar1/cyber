@@ -8,14 +8,17 @@ use crate::loadout::{
 use crate::loadout_edit::{self, Editor, Mode, NewChip};
 use crate::tokens::{Tokens, space};
 use crate::ui::button::{Button, Tier};
+use crate::ui::chip;
 use crate::ui::error::field_error;
-use crate::ui::rows::chip_token;
 use crate::ui::state::{self, BlockSize, EmptyKind, Preview};
 use crate::ui::{console, ty};
 
 const SOCKET_W: f32 = 210.0;
 const DETAIL_W: f32 = 460.0;
 const SOCKET_H: f32 = 112.0;
+const SOCKET_CHIP: f32 = 40.0;
+const TITLE_CHIP: f32 = 36.0;
+const PREVIEW_CHIP: f32 = 88.0;
 const ACTIONS_H: f32 = space::L + space::CONTROL_COMPACT + space::M + space::CONTROL;
 
 pub fn toast_lift(s: &State) -> f32 {
@@ -145,7 +148,7 @@ fn new_socket(t: &Tokens, naming: bool) -> El {
             .w(SOCKET_W)
             .h(SOCKET_H)
             .center()
-            .gap(space::S)
+            .gap(space::M)
             .radius(space::CORNER_PANEL)
             .continuous_corners()
             .border(1.0, t.edge_strong)
@@ -154,7 +157,17 @@ fn new_socket(t: &Tokens, naming: bool) -> El {
             .press_fill(t.edge)
             .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
             .on_press(|s: &mut State| s.start_new_chip())
-            .child(text("+").font(ty::ITEM).color(t.muted).a11y_hidden())
+            .child(
+                row()
+                    .size(SOCKET_CHIP, SOCKET_CHIP)
+                    .center()
+                    .child(chip::socket(t, SOCKET_CHIP).absolute(0.0, 0.0))
+                    .child(crate::ui::icons::icon(
+                        crate::ui::icons::Icon::Plus,
+                        t.muted,
+                        space::MARK,
+                    )),
+            )
             .child(
                 text("New chip")
                     .font(ty::TITLE)
@@ -163,7 +176,7 @@ fn new_socket(t: &Tokens, naming: bool) -> El {
             ),
     );
     if naming {
-        e = e.fill(t.raised);
+        e = e.border(1.0, t.text).border_dash(5.0, 4.0).fill(t.raised);
     }
     e
 }
@@ -244,7 +257,7 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
         .w(SOCKET_W)
         .h(SOCKET_H)
         .padding(space::L)
-        .gap(space::S)
+        .gap(space::XS)
         .radius(space::CORNER_PANEL)
         .continuous_corners()
         .fill(if t.dark { t.well } else { t.canvas })
@@ -264,7 +277,13 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
                 .w_full()
                 .gap(space::M)
                 .center_y()
-                .child(chip_token(t, &c.name, c.letter, mark_of(&state)))
+                .child(chip::die(
+                    t,
+                    &c.name,
+                    c.letter,
+                    mark_of(&state),
+                    SOCKET_CHIP,
+                ))
                 .child(
                     text(c.name.clone())
                         .font(ty::HEADING)
@@ -334,7 +353,7 @@ fn title_row(t: &Tokens, c: &ChipRow, mark: Option<Tone>, status: Option<&ChipSt
         .w_full()
         .gap(space::M)
         .center_y()
-        .child(chip_token(t, &c.name, c.letter, mark))
+        .child(chip::die(t, &c.name, c.letter, mark, TITLE_CHIP))
         .child(
             text(c.name.clone())
                 .font(ty::ITEM)
@@ -667,6 +686,7 @@ fn new_chip_form(t: &Tokens, new: &NewChip, rows: &[ChipRow]) -> El {
                 .role("heading")
                 .level(2),
         )
+        .child(new_chip_preview(t, &typed, ready))
         .child(
             col()
                 .w_full()
@@ -694,6 +714,44 @@ fn new_chip_form(t: &Tokens, new: &NewChip, rows: &[ChipRow]) -> El {
             )
             .child(start),
     )
+}
+
+fn new_chip_preview(t: &Tokens, typed: &str, ready: bool) -> El {
+    let shown = if typed.is_empty() { "craft" } else { typed };
+    let letter = crate::loadout::letter_for(shown);
+    let ink = if typed.is_empty() { t.faint } else { t.text };
+    let pic = if ready || typed.is_empty() {
+        chip::die(t, "loadout/new/preview", letter, None, PREVIEW_CHIP)
+    } else {
+        chip::die(
+            t,
+            "loadout/new/preview",
+            letter,
+            Some(Tone::Bad),
+            PREVIEW_CHIP,
+        )
+    };
+    col()
+        .key("loadout/new/preview")
+        .a11y_hidden()
+        .w_full()
+        .py(space::XL)
+        .gap(space::M)
+        .center()
+        .radius(space::CORNER)
+        .continuous_corners()
+        .fill(if t.dark { t.well } else { t.canvas })
+        .child(if typed.is_empty() {
+            pic.opacity(state::PREVIEW_INK)
+        } else {
+            pic
+        })
+        .child(
+            text(format!("{shown}.md"))
+                .font(ty::MONO)
+                .color(ink)
+                .truncate(),
+        )
 }
 
 fn state_help(state: &ChipState) -> Option<&'static str> {

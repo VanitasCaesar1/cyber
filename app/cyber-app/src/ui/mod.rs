@@ -1,4 +1,5 @@
 pub mod button;
+pub mod chip;
 pub mod console;
 pub mod coverage;
 pub mod error;
