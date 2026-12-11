@@ -27,10 +27,12 @@ pub enum Icon {
     Schedule,
     Chips,
     Advanced,
+    Done,
+    Warning,
 }
 
 impl Icon {
-    pub const ALL: [Icon; 19] = [
+    pub const ALL: [Icon; 21] = [
         Icon::Search,
         Icon::Bell,
         Icon::Plus,
@@ -50,6 +52,8 @@ impl Icon {
         Icon::Schedule,
         Icon::Chips,
         Icon::Advanced,
+        Icon::Done,
+        Icon::Warning,
     ];
 
     pub fn name(self) -> &'static str {
@@ -73,6 +77,8 @@ impl Icon {
             Icon::Schedule => "Schedule",
             Icon::Chips => "Chips",
             Icon::Advanced => "Advanced",
+            Icon::Done => "Done",
+            Icon::Warning => "Warning",
         }
     }
 
@@ -97,6 +103,8 @@ impl Icon {
             Icon::Schedule => &SCHEDULE,
             Icon::Chips => &CHIPS,
             Icon::Advanced => &ADVANCED,
+            Icon::Done => &DONE,
+            Icon::Warning => &WARNING,
         }
     }
 }
@@ -130,6 +138,8 @@ hugeicons! {
     SCHEDULE = "calendar-clock";
     CHIPS = "cpu";
     ADVANCED = "wrench-01";
+    DONE = "checkmark-circle-02";
+    WARNING = "alert-02";
 }
 
 pub fn stroke_scale(size: f32) -> f32 {
@@ -161,11 +171,11 @@ mod tests {
 
     #[test]
     fn every_icon_has_a_distinct_name() {
-        assert_eq!(Icon::ALL.len(), 19);
+        assert_eq!(Icon::ALL.len(), 21);
         let mut names: Vec<&str> = Icon::ALL.iter().map(|i| i.name()).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 19);
+        assert_eq!(names.len(), 21);
     }
 
     #[test]

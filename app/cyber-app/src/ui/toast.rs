@@ -5,8 +5,11 @@ use rune_kit::headless::{Toast as HeadlessToast, ToastEntry, ToastEvent, ToastRe
 
 use super::button::{Button, Tier};
 use super::error::{self, AppError};
+use super::icons::Icon;
+use super::state::tone_color;
 use super::ty;
 use crate::State;
+use crate::data::Tone;
 use crate::tokens::{Tokens, motion, space};
 
 pub const UNDO_SECS: f64 = 8.0;
@@ -255,6 +258,16 @@ fn toast_transition(reduced: bool) -> Transition {
     }
 }
 
+fn kind_icon(t: &Tokens, kind: Kind) -> El {
+    let (glyph, ink) = match kind {
+        Kind::Info | Kind::Undo => (Icon::Done, tone_color(t, Tone::Ok)),
+        Kind::Failure => (Icon::Warning, tone_color(t, Tone::Bad)),
+    };
+    super::icons::icon(glyph, ink, space::LIST_ICON)
+        .key("kind")
+        .mt(space::HAIRLINE)
+}
+
 fn toast_view(t: &Tokens, e: &ToastEntry<View>, reduced: bool) -> El {
     let (id, v) = (e.id, &e.options);
     let mut words = col().gap(space::XS).grow(1.0).min_w(0.0).child(
@@ -325,7 +338,15 @@ fn toast_view(t: &Tokens, e: &ToastEntry<View>, reduced: bool) -> El {
                 .w_full()
                 .gap(space::M)
                 .center_y()
-                .child(words)
+                .child(
+                    row()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(space::S)
+                        .items_start()
+                        .child(kind_icon(t, v.kind))
+                        .child(words),
+                )
                 .child(actions),
         );
     if let (Some(err), true) = (&v.error, v.kind == Kind::Failure) {
