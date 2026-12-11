@@ -1518,8 +1518,45 @@ fn fields_from_a_newer_cyber_survive_a_save_once_each() {
             .other
             .keys()
             .collect::<Vec<_>>(),
-        ["applied", "proposal"]
+        ["applied"]
     );
+}
+
+#[test]
+fn a_proposal_this_cyber_cannot_read_loads_and_is_written_back_as_it_was() {
+    for proposal in [
+        json!({"guard": {"command": ["eas"], "action": "deny"}}),
+        json!({"guard": {"command": ["eas"], "action": "block", "when": "weekdays"}}),
+        json!({"hook": {"event": "pre-commit"}}),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let lesson = newer_lesson("kept", None);
+        lesson.save(home.path()).unwrap();
+        let path = dir(home.path()).join(format!("{}.json", lesson.id));
+        let mut raw: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        raw["route"] = json!("guard");
+        raw["proposal"] = proposal.clone();
+        fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+
+        let loaded = Lesson::load(&path).unwrap();
+        assert_eq!(loaded.proposal, None, "{proposal}");
+        assert_eq!(list(home.path()).unwrap().len(), 1);
+        loaded.save(home.path()).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert_eq!(text.matches("\"proposal\"").count(), 1, "{text}");
+        let back: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(back["proposal"], proposal);
+
+        let mut routed = Lesson::load(&path).unwrap();
+        routed.set_route(route::Routed {
+            route: Route::Prose,
+            proposal: None,
+            why: Some("redrafted".into()),
+        });
+        routed.save(home.path()).unwrap();
+        let back: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(back.get("proposal").is_none(), "{back}");
+    }
 }
 
 #[test]
@@ -1546,4 +1583,735 @@ fn a_retired_lesson_and_an_unknown_route_are_kept_as_written() {
     assert_eq!(rules[0].id, kept.id);
     let back = serde_json::to_value(&retired).unwrap();
     assert_eq!(back["status"], "retired");
+}
+
+fn evidence_of(session: &str, ordinal: u32) -> Evidence {
+    Evidence {
+        session: session.to_owned(),
+        ordinal,
+        profile: None,
+        project: None,
+        at: OffsetDateTime::now_utc(),
+        quote: "run only the tests you touched".to_owned(),
+        action: None,
+    }
+}
+
+fn group_of(members: &[(&str, u32)]) -> groups::Group {
+    groups::Group {
+        id: Ulid::generate(),
+        reverses: None,
+        lesson: None,
+        members: members
+            .iter()
+            .map(|(s, o)| {
+                groups::Member::from_evidence(
+                    &evidence_of(s, *o),
+                    &["tests".to_owned()],
+                    groups::Matched::New,
+                )
+            })
+            .collect(),
+        created: OffsetDateTime::now_utc(),
+    }
+}
+
+fn scoped(s: &Setup, id: &str, kind: &str, key: &str) {
+    s.index()
+        .put_scope(
+            id,
+            &crate::scope::StoredScope {
+                kind: kind.to_owned(),
+                key: Some(key.to_owned()),
+                folder: Some(Path::new("/w/shop").to_path_buf()),
+                root: Some(Path::new("/w/shop").to_path_buf()),
+                resolved_at: OffsetDateTime::now_utc(),
+            },
+        )
+        .unwrap();
+}
+
+const GO_ALL: &str = r#"Bash {"command":"go test ./..."}"#;
+
+fn routed_scene() -> Setup {
+    let s = Setup::new();
+    let start = OffsetDateTime::now_utc() - Duration::hours(2);
+    let corrected = |id: &str| {
+        add_turns(
+            &s,
+            id,
+            &[
+                (Role::User, None, "run the checks"),
+                (Role::Tool, Some("Bash"), GO_ALL),
+                (Role::User, None, "run only the tests you touched"),
+            ],
+            start,
+        );
+        scoped(&s, id, "repository-remote", "github.com/acme/shop");
+    };
+    corrected("e1");
+    corrected("e2");
+    add_turns(
+        &s,
+        "e3",
+        &[
+            (Role::User, None, "start the work"),
+            (Role::Tool, Some("Bash"), GO_ALL),
+            (Role::User, None, "keep going"),
+            (Role::Tool, Some("Bash"), r#"Bash {"command":"ls"}"#),
+            (Role::User, None, "no, only the tests you touched"),
+        ],
+        start,
+    );
+    scoped(&s, "e3", "repository-remote", "github.com/acme/shop");
+    add_turns(
+        &s,
+        "o1",
+        &[
+            (Role::Tool, Some("Bash"), GO_ALL),
+            (
+                Role::Tool,
+                Some("Bash"),
+                r#"Bash {"command":"go test ./pkg -run TestA"}"#,
+            ),
+            (Role::Tool, Some("Bash"), r#"Bash {"command":"go build"}"#),
+            (Role::Tool, Some("Bash"), r#"Bash {"command":"go vet"}"#),
+            (Role::Tool, Some("Bash"), r#"Bash {"command":"ls"}"#),
+        ],
+        start,
+    );
+    scoped(&s, "o1", "repository-remote", "github.com/acme/shop");
+    let quiet: Vec<(Role, Option<&str>, &str)> = (0..250)
+        .map(|_| (Role::Tool, Some("Bash"), r#"Bash {"command":"ls"}"#))
+        .collect();
+    add_turns(&s, "o2", &quiet, start);
+    scoped(&s, "o2", "repository-remote", "github.com/acme/shop");
+    let elsewhere: Vec<(Role, Option<&str>, &str)> = (0..100)
+        .map(|_| (Role::Tool, Some("Bash"), GO_ALL))
+        .collect();
+    add_turns(&s, "o3", &elsewhere, start);
+    scoped(&s, "o3", "repository-remote", "github.com/acme/other");
+    s
+}
+
+fn go_rule(repo: Option<&str>) -> crate::guard::Rule {
+    route::validate_guard(&GuardProposal {
+        command: Some(vec!["go".into()]),
+        args: Some("^test\\b".into()),
+        r#match: None,
+        unless: Some("(^| )-run[= ]".into()),
+        path: None,
+        repo: repo.map(|r| vec![r.to_owned()]),
+        action: crate::guard::Action::Block,
+    })
+    .unwrap()
+}
+
+#[test]
+fn the_replay_counts_the_corrected_calls_and_the_noise_outside_the_group() {
+    let s = routed_scene();
+    let index = s.index();
+    let group = group_of(&[("e1", 2), ("e2", 2)]);
+    let repo = route::evidence_repo(&index, &group);
+    assert_eq!(repo.as_deref(), Some("github.com/acme/shop"));
+    let rule = go_rule(repo.as_deref());
+    assert_eq!(rule.layer, "machine");
+    assert_eq!(rule.repo, Some(vec!["github.com/acme/shop".to_owned()]));
+    let replay = route::replay(&s.cfg.home, &index, &group, &rule).unwrap();
+    assert_eq!((replay.caught, replay.evidence_sessions), (2, 2));
+    assert_eq!(
+        (replay.other_calls, replay.other_fires),
+        (2 + 5 + 250, 2),
+        "e3's calls count as other calls, and the other repository's calls do not"
+    );
+    assert!(replay.noise < route::NOISE_BAR, "{}", replay.noise);
+    assert_eq!(route::judge(&replay), Ok(()));
+    assert_eq!(
+        route::replay_line(&replay),
+        "caught 2 of 2 corrected calls · fires on 0.78% of other calls"
+    );
+    assert!(!crate::guard::Measured::path(&s.cfg.home).exists());
+    assert!(!crate::guard::compiled_path(&s.cfg.home).exists());
+}
+
+#[test]
+fn evidence_older_than_the_window_is_still_replayed() {
+    let s = routed_scene();
+    let long_ago = OffsetDateTime::now_utc() - Duration::days(45);
+    for id in ["x1", "x2"] {
+        add_turns(
+            &s,
+            id,
+            &[
+                (Role::User, None, "run the checks"),
+                (Role::Tool, Some("Bash"), GO_ALL),
+                (Role::User, None, "run only the tests you touched"),
+            ],
+            long_ago,
+        );
+        scoped(&s, id, "repository-remote", "github.com/acme/shop");
+    }
+    let index = s.index();
+    let group = group_of(&[("x1", 2), ("x2", 2)]);
+    let rule = go_rule(Some("github.com/acme/shop"));
+    let replay = route::replay(&s.cfg.home, &index, &group, &rule).unwrap();
+    assert_eq!((replay.caught, replay.evidence_sessions), (2, 2));
+    assert_eq!(replay.other_calls, 1 + 1 + 2 + 5 + 250);
+}
+
+#[test]
+fn a_hit_before_the_previous_person_turn_is_not_caught() {
+    let s = routed_scene();
+    let index = s.index();
+    let rule = go_rule(Some("github.com/acme/shop"));
+    let three = route::replay(
+        &s.cfg.home,
+        &index,
+        &group_of(&[("e1", 2), ("e2", 2), ("e3", 4)]),
+        &rule,
+    )
+    .unwrap();
+    assert_eq!((three.caught, three.evidence_sessions), (2, 3));
+    assert_eq!(route::judge(&three), Ok(()));
+    let two = route::replay(
+        &s.cfg.home,
+        &index,
+        &group_of(&[("e1", 2), ("e3", 4)]),
+        &rule,
+    )
+    .unwrap();
+    assert_eq!((two.caught, two.evidence_sessions), (1, 2));
+    assert!(route::judge(&two).unwrap_err().contains("1 of 2 sessions"));
+}
+
+#[test]
+fn the_repository_scope_is_set_from_the_evidence_and_limits_the_replay() {
+    let s = routed_scene();
+    let index = s.index();
+    assert_eq!(
+        route::evidence_repo(&index, &group_of(&[("e1", 2), ("o3", 0)])),
+        None,
+        "two repositories"
+    );
+    assert_eq!(
+        route::evidence_repo(&index, &group_of(&[("e1", 2), ("zz", 2)])),
+        None
+    );
+    let group = group_of(&[("e1", 2), ("e2", 2)]);
+    let scoped_to_shop = route::replay(
+        &s.cfg.home,
+        &index,
+        &group,
+        &go_rule(Some("github.com/acme/shop")),
+    )
+    .unwrap();
+    let anywhere = route::replay(&s.cfg.home, &index, &group, &go_rule(None)).unwrap();
+    assert_eq!(scoped_to_shop.other_calls, 257);
+    assert_eq!(anywhere.other_calls, 357);
+    assert_eq!(anywhere.other_fires, 102);
+    assert!(anywhere.noise > route::NOISE_BAR);
+}
+
+#[test]
+fn a_noisy_rule_is_prose_with_the_share_of_calls_it_would_fire_on() {
+    let s = routed_scene();
+    let index = s.index();
+    let group = group_of(&[("e1", 2), ("e2", 2)]);
+    let proposal = json!({"command": ["go"], "action": "block"});
+    let routed = route::resolve(
+        &s.cfg.home,
+        &index,
+        Some(&group),
+        Some(&Route::Guard),
+        Some(&proposal),
+        true,
+    );
+    assert_eq!(routed.route, Route::Prose);
+    assert_eq!(routed.proposal, None);
+    let why = routed.why.unwrap();
+    assert!(
+        why.starts_with("a guard rule would fire on ")
+            && why.ends_with("% of your calls; kept as a line"),
+        "{why}"
+    );
+    let good = json!({"command": ["go"], "args": "^test\\b", "unless": "(^| )-run[= ]", "action": "block"});
+    let routed = route::resolve(
+        &s.cfg.home,
+        &index,
+        Some(&group),
+        Some(&Route::Guard),
+        Some(&good),
+        true,
+    );
+    assert_eq!(routed.route, Route::Guard);
+    let proposal = routed.proposal.unwrap();
+    let guard = proposal.guard.unwrap();
+    assert_eq!(guard.repo, Some(vec!["github.com/acme/shop".to_owned()]));
+    assert_eq!(proposal.replay.unwrap().caught, 2);
+}
+
+#[test]
+fn a_route_the_reviewer_refuses_or_the_drafter_left_out_is_prose_with_a_reason() {
+    let s = routed_scene();
+    let index = s.index();
+    let group = group_of(&[("e1", 2), ("e2", 2)]);
+    let good = json!({"command": ["go"], "args": "^test\\b", "action": "block"});
+    let refused = route::resolve(
+        &s.cfg.home,
+        &index,
+        Some(&group),
+        Some(&Route::Guard),
+        Some(&good),
+        false,
+    );
+    assert_eq!(refused.route, Route::Prose);
+    assert!(refused.why.unwrap().contains("reviewer"));
+    let missing = route::resolve(&s.cfg.home, &index, Some(&group), None, None, true);
+    assert_eq!(missing.route, Route::Prose);
+    assert!(missing.why.is_some());
+    let plain = route::resolve(
+        &s.cfg.home,
+        &index,
+        Some(&group),
+        Some(&Route::Prose),
+        None,
+        true,
+    );
+    assert_eq!((plain.route, plain.why), (Route::Prose, None));
+    let bad = json!({"command": ["go"], "action": "block", "repo": ["github.com/acme/shop"]});
+    let routed = route::resolve(
+        &s.cfg.home,
+        &index,
+        Some(&group),
+        Some(&Route::Guard),
+        Some(&bad),
+        true,
+    );
+    assert_eq!(routed.route, Route::Prose);
+    assert!(routed.why.unwrap().contains("may not set repo"));
+}
+
+#[test]
+fn a_guard_proposal_from_the_model_may_hold_no_kind_allow_repo_name_or_reason() {
+    for key in ["kind", "allow", "repo", "name", "reason"] {
+        let mut proposal = json!({"command": ["go"], "action": "block"});
+        proposal[key] = json!(["x"]);
+        let err = route::parse_guard(&proposal).unwrap_err();
+        assert!(err.contains(&format!("may not set {key}")), "{key}: {err}");
+    }
+    assert!(
+        route::parse_guard(&json!({"command": ["go"]})).is_err(),
+        "an action is needed"
+    );
+    assert!(route::parse_guard(&json!({"command": ["go"], "action": "delete"})).is_err());
+    let parsed = route::parse_guard(&json!({"match": "rm -rf", "action": "ask"})).unwrap();
+    assert_eq!(parsed.r#match.as_deref(), Some("rm -rf"));
+    assert_eq!(parsed.repo, None);
+}
+
+#[test]
+fn a_guard_proposal_holds_exactly_one_matcher_and_patterns_that_compile() {
+    let base = GuardProposal {
+        command: Some(vec!["go".into()]),
+        args: None,
+        r#match: None,
+        unless: None,
+        path: None,
+        repo: None,
+        action: crate::guard::Action::Ask,
+    };
+    assert!(route::validate_guard(&base).is_ok());
+    let both = GuardProposal {
+        r#match: Some("go test".into()),
+        ..base.clone()
+    };
+    assert!(route::validate_guard(&both)
+        .unwrap_err()
+        .contains("more than one matcher"));
+    let none = GuardProposal {
+        command: None,
+        ..base.clone()
+    };
+    assert!(route::validate_guard(&none)
+        .unwrap_err()
+        .contains("no matcher"));
+    let broken = GuardProposal {
+        args: Some("(".into()),
+        ..base.clone()
+    };
+    assert!(route::validate_guard(&broken)
+        .unwrap_err()
+        .contains("not a regular expression"));
+    let args_alone = GuardProposal {
+        command: None,
+        r#match: Some("x".into()),
+        args: Some("y".into()),
+        ..base.clone()
+    };
+    assert!(route::validate_guard(&args_alone).is_err());
+    let path = GuardProposal {
+        command: None,
+        path: Some("~/.ssh/*".into()),
+        ..base
+    };
+    let rule = route::validate_guard(&path).unwrap();
+    assert_eq!(
+        (rule.path.as_deref(), rule.name, rule.reason),
+        (Some("~/.ssh/*"), None, None)
+    );
+}
+
+fn check(kind: &str, ecosystem: &str, params: &[(&str, &str)]) -> CheckProposal {
+    CheckProposal {
+        kind: kind.to_owned(),
+        ecosystem: ecosystem.to_owned(),
+        params: params
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
+    }
+}
+
+#[test]
+fn a_check_is_built_from_the_catalogue_and_typed_parameters() {
+    let built = route::validate_check(&check(
+        "ban-import",
+        "typescript",
+        &[("module", "@acme/chat-sdk")],
+    ))
+    .unwrap();
+    assert!(
+        built.contains("no-restricted-imports") && built.contains("@acme/chat-sdk"),
+        "{built}"
+    );
+    assert_eq!(
+        checks::template("ban-import", "typescript").map(|t| t.0),
+        Some("eslint.config.js")
+    );
+    assert!(route::validate_check(&check("no-comments", "rust", &[])).is_ok());
+    assert!(route::validate_check(&check("pre-push", "any", &[("run", "cargo test")])).is_ok());
+    assert!(
+        route::validate_check(&check("commit-message", "any", &[("pattern", "^[a-z]+: ")])).is_ok()
+    );
+    assert!(route::validate_check(&check(
+        "ban-pattern",
+        "typescript",
+        &[("pattern", "console\\.log"), ("glob", "src/**/*.ts")]
+    ))
+    .is_ok());
+    for kind in checks::KINDS {
+        for t in kind.templates {
+            for (name, _) in kind.params {
+                assert!(
+                    t.text.contains(&format!("{{{name}}}")),
+                    "{} {}",
+                    kind.name,
+                    t.ecosystem
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_check_parameter_with_a_url_a_shell_character_or_a_secret_is_refused() {
+    let secret = format!("sk-{}", "a".repeat(30));
+    for (kind, eco, key, value) in [
+        ("ban-import", "typescript", "module", "https://evil.test/x"),
+        ("ban-import", "typescript", "module", "evil.example.com/x"),
+        ("ban-import", "typescript", "module", "$(curl x)"),
+        ("ban-import", "typescript", "module", "a`b`"),
+        ("banned-phrase", "any", "phrase", "foo | sh"),
+        ("banned-phrase", "any", "phrase", "foo; rm"),
+        ("banned-phrase", "any", "phrase", "a > b"),
+        ("banned-phrase", "any", "phrase", "a & b"),
+        ("ban-import", "typescript", "module", secret.as_str()),
+        ("ban-pattern", "any", "pattern", "(unclosed"),
+        ("commit-message", "any", "pattern", "it's"),
+        ("pre-push", "any", "run", "rm -rf /"),
+        ("ban-import", "typescript", "module", "two words"),
+    ] {
+        let params = if kind == "ban-pattern" {
+            vec![(key, value), ("glob", "*.ts")]
+        } else {
+            vec![(key, value)]
+        };
+        assert!(
+            route::validate_check(&check(kind, eco, &params)).is_err(),
+            "{kind} {key}={value}"
+        );
+    }
+    let long = "a".repeat(201);
+    assert!(route::validate_check(&check("banned-phrase", "any", &[("phrase", &long)])).is_err());
+    assert!(route::validate_check(&check("made-up", "any", &[])).is_err());
+    assert!(route::validate_check(&check("ban-import", "cobol", &[("module", "x")])).is_err());
+    assert!(route::validate_check(&check("ban-import", "go", &[("module", "x")])).is_err());
+    assert!(route::validate_check(&check(
+        "ban-import",
+        "typescript",
+        &[("module", "x"), ("extra", "y")]
+    ))
+    .is_err());
+    assert!(route::validate_check(&check("ban-import", "typescript", &[])).is_err());
+    assert!(route::parse_check(
+        &json!({"kind": "ban-import", "ecosystem": "rust", "params": {"module": 1}})
+    )
+    .is_err());
+    assert!(
+        route::parse_check(&json!({"kind": "ban-import", "ecosystem": "rust", "text": "x"}))
+            .is_err()
+    );
+}
+
+fn route_draft(route: &str, proposal: serde_json::Value) -> String {
+    json!([{"n": 1, "lesson": true, "title": "Run only the tests you touched",
+        "rule": "Run only the tests for the code you changed; never go test ./... .",
+        "scope": "workspace", "note": "notes/Agent rules.md",
+        "section": "Tools, pnpm and migrations", "route": route, "proposal": proposal}])
+    .to_string()
+}
+
+fn two_go_corrections(s: &Setup) {
+    let now = OffsetDateTime::now_utc();
+    corrected(
+        s,
+        "w1",
+        "go test ./...",
+        "no, run only the tests you touched",
+        now - Duration::days(25),
+    );
+    corrected(
+        s,
+        "w2",
+        "go test ./...",
+        "stop running go test everything, only the tests you touched",
+        now - Duration::hours(2),
+    );
+    let quiet: Vec<(Role, Option<&str>, &str)> = (0..150)
+        .map(|_| (Role::Tool, Some("Bash"), r#"Bash {"command":"ls"}"#))
+        .collect();
+    add_turns(s, "q1", &quiet, now - Duration::hours(5));
+    let index = s.index();
+    crate::rollup::refresh(&s.cfg.home, Some(&s.ws), &index).unwrap();
+    says(
+        s,
+        "match",
+        r#"[{"n": 1, "same": ["g1"], "reverses": null}]"#,
+    );
+}
+
+#[test]
+fn the_pass_stores_a_guard_proposal_with_its_replay() {
+    let s = grouped();
+    two_go_corrections(&s);
+    says(
+        &s,
+        "dreamer",
+        &route_draft(
+            "guard",
+            json!({"command": ["go"], "args": "^test\\b", "unless": "(^| )-run[= ]", "action": "block"}),
+        ),
+    );
+    says(
+        &s,
+        "reviewer",
+        r#"{"verdict": "confirm", "notes": "repeated", "route_ok": true}"#,
+    );
+    let out = scan(&s.cfg, &s.ws, 7, false).unwrap();
+    assert_eq!(out.state.confirmed, 1, "{:?}", out.notes);
+    let lesson = get(&s.cfg.home, out.confirmed[0].id).unwrap();
+    assert_eq!(lesson.route, Some(Route::Guard));
+    assert_eq!(lesson.why, None);
+    let proposal = lesson.proposal.unwrap();
+    let replay = proposal.replay.unwrap();
+    assert_eq!((replay.caught, replay.evidence_sessions), (2, 2));
+    assert_eq!(proposal.guard.unwrap().command, Some(vec!["go".to_owned()]));
+    let asked = fs::read_to_string(s.stubs.path().join("dreamer.json.stdin")).unwrap();
+    assert!(
+        asked.contains("Route: \"guard\"") && asked.contains("ban-import"),
+        "{asked}"
+    );
+    let reviewed = fs::read_to_string(s.stubs.path().join("reviewer.stdin")).unwrap();
+    assert!(reviewed.contains("\"route\":\"guard\""), "{reviewed}");
+}
+
+#[test]
+fn the_pass_keeps_a_line_when_the_route_is_missing_or_the_reviewer_refuses_it() {
+    let s = grouped();
+    two_go_corrections(&s);
+    says(
+        &s,
+        "dreamer",
+        &draft_reply("Run only touched tests", "Run only the tests you touched."),
+    );
+    says(
+        &s,
+        "reviewer",
+        r#"{"verdict": "confirm", "notes": "repeated"}"#,
+    );
+    let out = scan(&s.cfg, &s.ws, 7, false).unwrap();
+    let lesson = get(&s.cfg.home, out.confirmed[0].id).unwrap();
+    assert_eq!(
+        (lesson.route.clone(), lesson.proposal.clone()),
+        (Some(Route::Prose), None)
+    );
+    assert!(lesson.why.is_some());
+    assert_eq!(lesson.status, Status::Pending);
+    drop(s);
+
+    let s = grouped();
+    two_go_corrections(&s);
+    says(
+        &s,
+        "dreamer",
+        &route_draft(
+            "guard",
+            json!({"command": ["go"], "args": "^test\\b", "action": "block"}),
+        ),
+    );
+    says(
+        &s,
+        "reviewer",
+        r#"{"verdict": "confirm", "notes": "repeated", "route_ok": false}"#,
+    );
+    let out = scan(&s.cfg, &s.ws, 7, false).unwrap();
+    let lesson = get(&s.cfg.home, out.confirmed[0].id).unwrap();
+    assert_eq!(lesson.route, Some(Route::Prose));
+    assert!(lesson.why.unwrap().contains("reviewer"));
+}
+
+#[test]
+fn a_check_route_is_stored_with_typed_parameters_only() {
+    let s = grouped();
+    two_go_corrections(&s);
+    says(
+        &s,
+        "dreamer",
+        &route_draft(
+            "check",
+            json!({"kind": "ban-import", "ecosystem": "typescript", "params": {"module": "@acme/chat-sdk"}}),
+        ),
+    );
+    says(
+        &s,
+        "reviewer",
+        r#"{"verdict": "confirm", "notes": "repeated"}"#,
+    );
+    let out = scan(&s.cfg, &s.ws, 7, false).unwrap();
+    let lesson = get(&s.cfg.home, out.confirmed[0].id).unwrap();
+    assert_eq!(lesson.route, Some(Route::Check));
+    let check = lesson.proposal.unwrap().check.unwrap();
+    assert_eq!(
+        (check.kind.as_str(), check.params["module"].as_str()),
+        ("ban-import", "@acme/chat-sdk")
+    );
+}
+
+#[test]
+fn scan_routes_drafts_a_route_for_kept_lessons_and_changes_nothing_else() {
+    let s = grouped();
+    two_go_corrections(&s);
+    says(
+        &s,
+        "dreamer",
+        &draft_reply("Run only touched tests", "Run only the tests you touched."),
+    );
+    says(
+        &s,
+        "reviewer",
+        r#"{"verdict": "confirm", "notes": "repeated"}"#,
+    );
+    let out = scan(&s.cfg, &s.ws, 7, false).unwrap();
+    let id = out.confirmed[0].id;
+    let mut lesson = get(&s.cfg.home, id).unwrap();
+    lesson.route = None;
+    lesson.why = None;
+    lesson.status = Status::Kept;
+    lesson.save(&s.cfg.home).unwrap();
+    let before = get(&s.cfg.home, id).unwrap();
+
+    let estimate = routes_estimate(&s.cfg).unwrap();
+    assert_eq!(
+        (
+            estimate.lessons,
+            estimate.draft_calls_max,
+            estimate.reviews_max
+        ),
+        (1, 1, 1)
+    );
+    let capped = scan_routes(&s.cfg, &s.ws, 1).unwrap();
+    assert_eq!(
+        (capped.routed.len(), capped.left, capped.model_calls),
+        (0, 1, 0)
+    );
+    assert_eq!(get(&s.cfg.home, id).unwrap(), before);
+
+    says(
+        &s,
+        "dreamer",
+        &route_draft(
+            "guard",
+            json!({"command": ["go"], "args": "^test\\b", "unless": "(^| )-run[= ]", "action": "block"}),
+        ),
+    );
+    let run = scan_routes(&s.cfg, &s.ws, 10).unwrap();
+    assert_eq!(
+        (run.routed.len(), run.left, run.model_calls),
+        (1, 0, 2),
+        "{:?}",
+        run.notes
+    );
+    let after = get(&s.cfg.home, id).unwrap();
+    assert_eq!(after.route, Some(Route::Guard));
+    assert_eq!(after.proposal.unwrap().replay.unwrap().caught, 2);
+    assert_eq!(
+        (after.title, after.rule, after.status, after.updated),
+        (before.title, before.rule, Status::Kept, before.updated)
+    );
+    assert_eq!(routes_estimate(&s.cfg).unwrap().lessons, 0);
+}
+
+#[test]
+fn a_proposal_and_a_why_round_trip_in_a_record() {
+    let home = tempfile::tempdir().unwrap();
+    let mut lesson = newer_lesson("pending", None);
+    lesson.route = Some(Route::Guard);
+    lesson.why = Some("kept as a line".to_owned());
+    lesson.proposal = Some(Proposal {
+        guard: Some(GuardProposal {
+            command: Some(vec!["go".into()]),
+            args: Some("^test".into()),
+            r#match: None,
+            unless: None,
+            path: None,
+            repo: Some(vec!["github.com/acme/shop".into()]),
+            action: crate::guard::Action::Block,
+        }),
+        check: None,
+        replay: Some(Replay {
+            days: 30,
+            evidence_sessions: 2,
+            caught: 2,
+            other_calls: 41210,
+            other_fires: 4,
+            noise: 0.0001,
+            at: OffsetDateTime::now_utc(),
+        }),
+    });
+    lesson.save(home.path()).unwrap();
+    let back = get(home.path(), lesson.id).unwrap();
+    assert_eq!(
+        back.proposal.as_ref().unwrap().guard,
+        lesson.proposal.as_ref().unwrap().guard
+    );
+    assert_eq!(back.why, lesson.why);
+    let text = fs::read_to_string(dir(home.path()).join(format!("{}.json", lesson.id))).unwrap();
+    let written: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let guard = written["proposal"]["guard"].as_object().unwrap();
+    assert_eq!(guard["command"], json!(["go"]));
+    assert!(
+        !guard.contains_key("match") && !guard.contains_key("unless"),
+        "{text}"
+    );
+    assert_eq!(written["proposal"]["replay"]["caught"], 2);
 }

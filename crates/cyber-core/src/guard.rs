@@ -40,8 +40,8 @@ use crate::error::{Error, Result};
 use crate::util::flatten;
 
 pub use check::{
-    decide, effective, evaluate, log, measure, parse_call, payload_agent, respond, test_history,
-    Call, Decision, Hit, TestCount, AGENTS,
+    decide, effective, evaluate, log, measure, parse_call, payload_agent, replay_rule, respond,
+    test_history, Call, CallResult, Decision, Hit, TestCount, AGENTS,
 };
 
 /// The release where `ask` and `block` act; until then they warn.
@@ -738,6 +738,23 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
             action: r.action,
             configured: None,
         });
+    }
+}
+
+pub fn machine_rule_from(spec: toml::Table) -> std::result::Result<Rule, String> {
+    let mut wrapper = toml::Table::new();
+    wrapper.insert(
+        "rule".to_owned(),
+        toml::Value::Array(vec![toml::Value::Table(spec)]),
+    );
+    let text = toml::to_string(&wrapper).map_err(|e| e.to_string())?;
+    let mut set = RuleSet::default();
+    let mut problems = Vec::new();
+    read_block(&text, "machine", "the proposal", &mut set, &mut problems);
+    match (set.rules.pop(), problems.into_iter().next()) {
+        (_, Some(problem)) => Err(problem),
+        (Some(rule), None) => Ok(rule),
+        (None, None) => Err("the proposal is not a rule".to_owned()),
     }
 }
 

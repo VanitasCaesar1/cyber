@@ -769,6 +769,7 @@ Exit codes: 0 on success; 2 when the run fails, for example when the model canno
 ```text
 cyber lessons [--all] [--json]
 cyber lessons scan [--days <n>] [--dry-run] [--candidates] [--json]
+cyber lessons scan --routes [--max-calls <n>] [--yes] [--json]
 cyber lessons backfill [--max-calls <n>] [--yes] [--json]
 cyber lessons keep <id | L-id> [--text <text>] [--title <title>] [--note]
 cyber lessons undo <id>
@@ -784,9 +785,18 @@ cyber lessons propose --miss <session>:<turn> [--json]
 
 Corrections and repeated failures, proposed as rules. With no subcommand it lists the lessons waiting in the Inbox; `--all` lists every lesson and `--json` prints one JSON object.
 
+Each lesson the pass drafts has a **route**, and the list shows it under the rule:
+
+- `guard`: a [guard rule](#cyber-guard) can catch the mistake before an agent makes it. The list shows the rule and how it did on your last 30 days of calls, `guard · caught 2 of 2 corrected calls · fires on 0.01% of other calls`: the share of the corrected calls the rule would have caught, and the share of other calls in its scope that it fires on. A rule is offered only when it catches the corrected call in at least two of the sessions you corrected it in, and fires on at most 1% of other calls. When every one of those sessions ran in one repository, the rule is limited to it. Nothing adds the rule yet; the numbers are replayed on your own history and change nothing.
+- `check`: a lint rule, a test, a hook or a CI step in the repository can catch it. The list shows the check Cyber built from its catalogue (`ban-import`, `ban-pattern`, `banned-phrase`, `no-comments`, `pre-push`, `commit-message`) and the file it goes in. Cyber never writes it; you apply it. The line stays.
+- `prose`: nothing else can hold it, so it stays a line, as before. When a guard rule would have fired on too many of your calls the list says why: `a guard rule would fire on 11% of your calls; kept as a line`.
+
+`--json` carries the same: `route`, `proposal`, its replay numbers, `why`, and for a check `built_check` with its text and file. A route changes nothing about what sessions are given.
+
 | Subcommand | Does |
 |---|---|
 | `scan` | Runs the lessons pass. Your corrections of the last 30 days that are not in a group yet join the groups of `groups.json` in your home by meaning (most by a local comparison, the rest by one model call per 20); a group is drafted as soon as it spans two sessions, and the draft is reviewed. Repeated failures keep the `--days` window (1 to 30, default 7). Reads the [agent memories you turned on](#lessons-sources), whose lines join groups as support but never start a lesson. Calls the model, except with `--candidates`, which only lists the failures and clusters the pass would draft; `--dry-run` writes no record. Exits 1 when it tried to draft a lesson and every draft failed. `cyber dream` runs this pass afterwards unless you pass `--no-lessons`. |
+| `scan --routes` | Drafts a route and a proposal for each kept lesson that has none, with the same draft and review calls as `scan`, and prints the estimate first, as `backfill` does. Without `--yes` it runs nothing. `--max-calls` (default 200) stops it after that many model calls; run it again to go on. A lesson's wording, status and delivery stay as they are. |
 | `backfill` | Places every correction in your history into groups, once. Without `--yes` it prints the estimate (corrections, how many the local comparison places, the match calls, at most how many drafts and reviews could follow) and runs nothing. `--max-calls` (default 200) stops it after that many match calls; run it again to go on. |
 | `keep <id>` | Keeps a pending rule, with `--text` and `--title` to edit it first. A workspace rule goes into its note with a receipt (`cyber revert` or `cyber lessons undo` undoes it); the bullet ends with the lesson's marker. A machine rule (one the drafter found is about how you want agents to work anywhere) stays in your home and reaches every session, inside the workspace or not; `--note` writes it into its note instead. A rule that replaces an older one closes the older one and takes its bullet out of its note. On a shared lesson (`L-…`) it also writes your decision. An agent may keep or dismiss only a rule Cyber asked you about in the last 24 hours. |
 | `undo <id>` | Takes back a kept rule: out of its note through its own receipt, or, for a machine rule, no session gets it from then on. |
