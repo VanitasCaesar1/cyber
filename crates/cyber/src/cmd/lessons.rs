@@ -42,6 +42,15 @@ pub enum Command {
         /// Only list what the pass would draft: no model call, no write
         #[arg(long)]
         candidates: bool,
+        /// Draft a route (guard, check or prose) for each kept lesson that has none: prints the estimate, runs with --yes
+        #[arg(long, conflicts_with_all = ["candidates", "dry_run"])]
+        routes: bool,
+        /// With --routes: the most model calls this run makes; run it again to go on
+        #[arg(long, default_value_t = 200, requires = "routes")]
+        max_calls: usize,
+        /// With --routes: run it (without, only the estimate is printed)
+        #[arg(long, requires = "routes")]
+        yes: bool,
         /// Print one JSON object
         #[arg(long)]
         json: bool,
@@ -153,8 +162,14 @@ pub fn run(args: Args) -> Result<ExitCode> {
             days,
             dry_run,
             candidates,
+            routes,
+            max_calls,
+            yes,
             json,
         }) => {
+            if routes {
+                return scan_routes(max_calls, yes, json);
+            }
             if candidates {
                 return list_candidates(days, json);
             }
@@ -309,6 +324,147 @@ pub fn run(args: Args) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
     }
+}
+
+fn scan_routes(max_calls: usize, yes: bool, as_json: bool) -> Result<ExitCode> {
+    let (cfg, ws) = if yes { load_for_write()? } else { load()? };
+    let estimate = lessons::routes_estimate(&cfg)?;
+    if !yes {
+        if as_json {
+            println!(
+                "{}",
+                serde_json::to_string(&json!({ "estimate": estimate }))?
+            );
+        } else if estimate.lessons == 0 {
+            println!("every kept lesson has a route");
+        } else {
+            println!(
+                "{} kept lessons have no route yet. That is at most {} drafting calls and {} reviews (at most {} model calls this run).",
+                estimate.lessons,
+                estimate.draft_calls_max,
+                estimate.reviews_max,
+                max_calls
+            );
+            println!("Run `cyber lessons scan --routes --yes` to draft them. Nothing about what sessions are given changes.");
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    let run = lessons::scan_routes(&cfg, &ws, max_calls)?;
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string(&json!({
+                "estimate": estimate,
+                "routed": run.routed.iter().map(lesson_json).collect::<Vec<_>>(),
+                "left": run.left,
+                "model_calls": run.model_calls,
+                "notes": run.notes,
+            }))?
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!(
+        "routed {} lessons with {} model calls",
+        run.routed.len(),
+        run.model_calls
+    );
+    for l in &run.routed {
+        println!("  {} {}", l.id, l.title);
+        for line in route_lines(l) {
+            println!("    {line}");
+        }
+    }
+    if run.left > 0 {
+        println!(
+            "{} lessons are left: run `cyber lessons scan --routes --yes` again to go on",
+            run.left
+        );
+    }
+    for note in &run.notes {
+        println!("  ! {note}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn guard_words(g: &lessons::GuardProposal) -> String {
+    let mut parts = Vec::new();
+    if let Some(c) = &g.command {
+        parts.push(format!("command = {}", json!(c)));
+    }
+    for (key, value) in [
+        ("args", &g.args),
+        ("match", &g.r#match),
+        ("unless", &g.unless),
+        ("path", &g.path),
+    ] {
+        if let Some(v) = value {
+            parts.push(format!("{key} = '{v}'"));
+        }
+    }
+    if let Some(r) = &g.repo {
+        parts.push(format!("repo = {}", json!(r)));
+    }
+    parts.push(format!("action = \"{}\"", g.action));
+    parts.join(", ")
+}
+
+fn built_check(l: &Lesson) -> Option<(&'static str, String)> {
+    let check = l.proposal.as_ref()?.check.as_ref()?;
+    let (file, _) = lessons::checks::template(&check.kind, &check.ecosystem)?;
+    let text = lessons::route::validate_check(check).ok()?;
+    Some((file, text))
+}
+
+fn route_lines(l: &Lesson) -> Vec<String> {
+    let mut out = Vec::new();
+    let Some(route) = &l.route else {
+        return out;
+    };
+    let proposal = l.proposal.as_ref();
+    match route {
+        lessons::Route::Guard => {
+            let replay = proposal
+                .and_then(|p| p.replay.as_ref())
+                .map(|r| format!(" · {}", lessons::route::replay_line(r)))
+                .unwrap_or_default();
+            out.push(format!("route: guard{replay}"));
+            if let Some(g) = proposal.and_then(|p| p.guard.as_ref()) {
+                out.push(format!("guard rule: {}", guard_words(g)));
+            }
+        }
+        lessons::Route::Check => {
+            let check = proposal.and_then(|p| p.check.as_ref());
+            match (check, built_check(l)) {
+                (Some(c), Some((file, text))) => {
+                    out.push(format!(
+                        "route: check · {} ({}) → {file}; the line stays",
+                        c.kind, c.ecosystem
+                    ));
+                    out.extend(text.lines().map(|t| format!("  {t}")));
+                }
+                _ => out.push("route: check".to_owned()),
+            }
+        }
+        lessons::Route::Prose => {
+            out.push("route: prose".to_owned());
+            if let Some(why) = &l.why {
+                out.push(format!("why: {why}"));
+            }
+        }
+        lessons::Route::Unknown(raw) => out.push(format!("route: {raw}")),
+    }
+    out
+}
+
+fn lesson_json(l: &Lesson) -> serde_json::Value {
+    let mut value = serde_json::to_value(l).unwrap_or_default();
+    if let Some((file, text)) = built_check(l) {
+        value["built_check"] = json!({ "file": file, "text": text });
+    }
+    if let Some(r) = l.proposal.as_ref().and_then(|p| p.replay.as_ref()) {
+        value["replay_line"] = json!(lessons::route::replay_line(r));
+    }
+    value
 }
 
 fn retire_sources(yes: bool) -> Result<ExitCode> {
@@ -521,7 +677,10 @@ fn list(as_json: bool, all: bool) -> Result<ExitCode> {
         writeln!(
             out,
             "{}",
-            serde_json::to_string(&json!({ "lessons": items, "last_scan": state }))?
+            serde_json::to_string(&json!({
+                "lessons": items.iter().map(lesson_json).collect::<Vec<_>>(),
+                "last_scan": state,
+            }))?
         )?;
         return Ok(ExitCode::SUCCESS);
     }
@@ -558,6 +717,9 @@ fn list(as_json: bool, all: bool) -> Result<ExitCode> {
             l.title
         )?;
         writeln!(out, "    {}", l.rule)?;
+        for line in route_lines(l) {
+            writeln!(out, "    {line}")?;
+        }
         let support: std::collections::BTreeSet<&str> = l
             .links
             .group

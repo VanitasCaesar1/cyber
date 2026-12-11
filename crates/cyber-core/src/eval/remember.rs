@@ -216,6 +216,7 @@ fn oracle_draft(key: &Key, prompt: &str) -> String {
             Some(r) if sessions >= 2 => out.push(json!({
                 "n": n, "lesson": true, "title": detect::one_line(&r.rule, 80),
                 "rule": r.rule, "scope": r.scope, "note": null, "section": null,
+                "route": "prose", "proposal": null,
             })),
             _ => out.push(json!({"n": n, "lesson": false})),
         }

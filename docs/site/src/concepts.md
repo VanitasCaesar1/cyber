@@ -96,6 +96,8 @@ and exits 1. This is deliberate: a context block that silently grows is worse th
 
 The hooks split the block: `session-start` prints parts 1 to 4 and the kept rules and records their size; `prompt` prints parts 5 and 6 on the first prompt, within what is left of the budget. The kept rules come right after the required parts and never make a compile fail: they shrink, rule by rule, to what the budget leaves (`rules_budget_bytes`, 2000 bytes at most). On a later prompt `prompt` prints something only when the session's topic changed: the notes and kept rules for the new topic that the session was not given yet.
 
+A rule Cyber learns from your corrections also gets a **route**: `guard` when a guard rule can catch the mistake before an agent makes it, `check` when a lint rule, a test, a hook or a CI step in the repository can, `prose` when nothing else can. A guard route is shown only after Cyber replays the rule on your last 30 days of calls and finds it catches the corrected calls without firing on more than 1% of the others. Cyber shows the rule or the check and the file it belongs in; it writes neither. Every kept rule is still given to sessions as a line ([`cyber lessons`](commands.md#cyber-lessons), [design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/routes.md)).
+
 ## Dreaming
 
 Dreaming is `cyber dream`: one run over a window of time. It is meant to run on a schedule, and you can run it by hand.

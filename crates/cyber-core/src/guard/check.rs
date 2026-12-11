@@ -936,9 +936,22 @@ pub struct Repeat {
 struct Replayed<'a> {
     served: bool,
     repo: &'a Option<(PathBuf, RepoKey)>,
+    session: &'a str,
+    ordinal: u32,
     name: &'a str,
     raw: &'a str,
     hits: Vec<Hit>,
+}
+
+fn in_scope(layer: Option<&str>, repo: &Option<Vec<String>>, r: &Replayed) -> bool {
+    layer.is_none_or(|l| l != "workspace" || r.served)
+        && repo.as_ref().is_none_or(|entries| {
+            r.repo.as_ref().is_some_and(|(root, key)| {
+                entries
+                    .iter()
+                    .any(|e| crate::scope::repo_matches(e, root, key))
+            })
+        })
 }
 
 fn replay(
@@ -946,14 +959,22 @@ fn replay(
     scopes: &HashMap<String, StoredScope>,
     compiled: &Compiled,
     days: i64,
+    also: &BTreeSet<String>,
     mut each: impl FnMut(&Replayed),
 ) -> crate::error::Result<usize> {
     let since = time::OffsetDateTime::now_utc() - time::Duration::days(days);
     let since_text = since
         .format(&time::format_description::well_known::Rfc3339)
         .unwrap_or_default();
+    let mut sessions = index.sessions_active_since(since)?;
+    for session in also {
+        if !sessions.contains(session) {
+            sessions.push(session.clone());
+        }
+    }
     let mut calls = 0;
-    for session in index.sessions_active_since(since)? {
+    for session in sessions {
+        let whole = also.contains(&session);
         let resolved = scopes
             .get(&session)
             .map(|s| crate::scope::from_stored(compiled.workspace.as_deref(), s));
@@ -971,7 +992,8 @@ fn replay(
             folder
         };
         for turn in index.turns_for_session(&session)? {
-            if turn.ts.as_str() < since_text.as_str() || !crate::rollup::is_call(&turn) {
+            if (!whole && turn.ts.as_str() < since_text.as_str()) || !crate::rollup::is_call(&turn)
+            {
                 continue;
             }
             let Some((name, raw)) = crate::dream::observed::call(&turn) else {
@@ -990,6 +1012,8 @@ fn replay(
             each(&Replayed {
                 served,
                 repo: &repo,
+                session: &session,
+                ordinal: turn.ordinal,
                 name,
                 raw,
                 hits: evaluate(compiled, &call),
@@ -1012,7 +1036,7 @@ pub fn test_history(
     let index = crate::index::Index::open(home, false)?;
     let scopes = index.scopes()?;
     let mut counts: Vec<TestCount> = Vec::new();
-    let calls = replay(&index, &scopes, compiled, days, |r| {
+    let calls = replay(&index, &scopes, compiled, days, &BTreeSet::new(), |r| {
         for hit in &r.hits {
             let i = match counts.iter().position(|c| c.rule == hit.rule) {
                 Some(i) => i,
@@ -1130,39 +1154,35 @@ pub fn measure(
         acting_kinds: compiled.candidate.acting_kinds.clone(),
     };
     let index = crate::index::Index::open(home, false)?;
-    replay(&index, scopes, &replayed, i64::from(DAYS), |r| {
-        for t in tallies.values_mut() {
-            let in_scope = t
-                .layer
-                .as_deref()
-                .is_none_or(|l| l != "workspace" || r.served)
-                && t.repo.as_ref().is_none_or(|entries| {
-                    r.repo.as_ref().is_some_and(|(root, key)| {
-                        entries
-                            .iter()
-                            .any(|e| crate::scope::repo_matches(e, root, key))
-                    })
-                });
-            if !in_scope {
-                continue;
+    replay(
+        &index,
+        scopes,
+        &replayed,
+        i64::from(DAYS),
+        &BTreeSet::new(),
+        |r| {
+            for t in tallies.values_mut() {
+                if !in_scope(t.layer.as_deref(), &t.repo, r) {
+                    continue;
+                }
+                t.calls += 1;
+                let fired = r
+                    .hits
+                    .iter()
+                    .filter(|h| !h.self_protection)
+                    .any(|h| match &t.target {
+                        Target::Rule { label } => &h.rule == label,
+                        Target::KindRule { kind } => h.kind.as_deref() == Some(kind),
+                        Target::Builtin { kind } => {
+                            h.kind.as_deref() == Some(kind) && h.action != Action::Warn
+                        }
+                    });
+                if fired {
+                    t.fires += 1;
+                }
             }
-            t.calls += 1;
-            let fired = r
-                .hits
-                .iter()
-                .filter(|h| !h.self_protection)
-                .any(|h| match &t.target {
-                    Target::Rule { label } => &h.rule == label,
-                    Target::KindRule { kind } => h.kind.as_deref() == Some(kind),
-                    Target::Builtin { kind } => {
-                        h.kind.as_deref() == Some(kind) && h.action != Action::Warn
-                    }
-                });
-            if fired {
-                t.fires += 1;
-            }
-        }
-    })?;
+        },
+    )?;
     let at = time::OffsetDateTime::now_utc();
     Ok(Measured {
         rules: tallies
@@ -1186,4 +1206,56 @@ pub fn measure(
             })
             .collect(),
     })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallResult {
+    pub session: String,
+    pub ordinal: u32,
+    pub in_scope: bool,
+    pub fired: bool,
+}
+
+pub fn replay_rule(
+    home: &Path,
+    index: &crate::index::Index,
+    scopes: &HashMap<String, StoredScope>,
+    rule: &Rule,
+    days: i64,
+    also: &BTreeSet<String>,
+) -> crate::error::Result<Vec<CallResult>> {
+    let rule = Rule {
+        configured: None,
+        ..rule.clone()
+    };
+    let label = rule.label();
+    let (layer, repo) = (rule.layer.clone(), rule.repo.clone());
+    let compiled = Compiled {
+        cyber_version: crate::config::CYBER_VERSION.to_owned(),
+        key: String::new(),
+        in_force: RuleSet {
+            rules: vec![rule],
+            ..RuleSet::default()
+        },
+        candidate: RuleSet::default(),
+        waiting: Vec::new(),
+        problems: Vec::new(),
+        workspace: None,
+        worktrees: Vec::new(),
+        fail: Default::default(),
+        timeout_ms: 0,
+        home: home.to_path_buf(),
+        sources: Vec::new(),
+        gated: true,
+    };
+    let mut out = Vec::new();
+    replay(index, scopes, &compiled, days, also, |r| {
+        out.push(CallResult {
+            session: r.session.to_owned(),
+            ordinal: r.ordinal,
+            in_scope: in_scope(Some(&layer), &repo, r),
+            fired: r.hits.iter().any(|h| !h.self_protection && h.rule == label),
+        });
+    })?;
+    Ok(out)
 }

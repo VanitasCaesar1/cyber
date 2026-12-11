@@ -9,11 +9,13 @@
 //! proposal and a confirm receipt whose reviewer is `human`, so `cyber
 //! revert` undoes it.
 
+pub mod checks;
 pub mod detect;
 pub mod draft;
 pub mod groups;
 pub mod memory;
 pub mod repeats;
+pub mod route;
 mod rules_cache;
 pub mod team;
 
@@ -162,6 +164,55 @@ impl<'de> Deserialize<'de> for Route {
             _ => Route::Unknown(raw),
         })
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuardProposal {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<String>,
+    #[serde(rename = "match", default, skip_serializing_if = "Option::is_none")]
+    pub r#match: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unless: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<Vec<String>>,
+    pub action: crate::guard::Action,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckProposal {
+    pub kind: String,
+    pub ecosystem: String,
+    #[serde(default)]
+    pub params: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Replay {
+    pub days: u32,
+    pub evidence_sessions: u32,
+    pub caught: u32,
+    pub other_calls: u64,
+    pub other_fires: u64,
+    pub noise: f64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+}
+
+impl Eq for Replay {}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Proposal {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guard: Option<GuardProposal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<CheckProposal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replay: Option<Replay>,
 }
 
 /// How many more sessions reopen a closed lesson.
@@ -350,6 +401,10 @@ pub struct Lesson {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route: Option<Route>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal: Option<Proposal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retired_reason: Option<String>,
     #[serde(flatten)]
     pub links: Links,
@@ -375,11 +430,30 @@ impl Lesson {
     pub fn load(path: &Path) -> Result<Lesson> {
         #[cfg(test)]
         rules_cache::READS.with(|r| r.set((r.get().0 + 1, r.get().1)));
-        let mut lesson: Lesson =
+        let mut value: serde_json::Value =
             records::decode(&fs::read(path).map_err(|e| Error::io_at(path, e))?)?;
+        let raw = value.as_object_mut().and_then(|o| o.remove("proposal"));
+        let mut lesson: Lesson = serde_json::from_value(value)?;
         lesson.other.remove("protocol");
         lesson.other.remove("cyber_version");
+        if let Some(raw) = raw {
+            match serde_json::from_value::<Proposal>(raw.clone()) {
+                Ok(p) if serde_json::to_value(&p).ok().as_ref() == Some(&raw) => {
+                    lesson.proposal = Some(p);
+                }
+                _ => {
+                    lesson.other.insert("proposal".to_owned(), raw);
+                }
+            }
+        }
         Ok(lesson)
+    }
+
+    pub fn set_route(&mut self, routed: route::Routed) {
+        self.route = Some(routed.route);
+        self.proposal = routed.proposal;
+        self.why = routed.why;
+        self.other.remove("proposal");
     }
 }
 
@@ -1744,6 +1818,9 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
                 target,
                 scope,
                 review,
+                route,
+                proposal,
+                route_ok,
             } => {
                 lesson.title = title;
                 lesson.rule = rule;
@@ -1752,6 +1829,15 @@ pub fn scan_with(cfg: &Config, ws: &Workspace, opts: &ScanOptions) -> Result<Sca
                 let confirmed = review.verdict == Verdict::Confirm;
                 lesson.review = Some(review);
                 if confirmed {
+                    let routed = route::resolve(
+                        &cfg.home,
+                        &index,
+                        gid.and_then(|id| store.get(id)),
+                        route.as_ref(),
+                        proposal.as_ref(),
+                        route_ok,
+                    );
+                    lesson.set_route(routed);
                     lesson.status = Status::Pending;
                     lesson.closed_sessions = None;
                     out.state.confirmed += 1;
@@ -1827,6 +1913,143 @@ pub fn backfill_estimate(cfg: &Config) -> Result<groups::Estimate> {
             .count()
     };
     Ok(groups::estimate(&store, items, &draftable, now))
+}
+
+fn needs_route(l: &Lesson) -> bool {
+    l.status == Status::Kept
+        && l.route.is_none()
+        && l.links.source.is_none()
+        && matches!(l.kind, Kind::Correction | Kind::Failure)
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct RoutesEstimate {
+    pub lessons: usize,
+    pub draft_calls_max: usize,
+    pub reviews_max: usize,
+}
+
+pub fn routes_estimate(cfg: &Config) -> Result<RoutesEstimate> {
+    let wanted: Vec<Lesson> = list(&cfg.home)?.into_iter().filter(needs_route).collect();
+    let drafts = [Kind::Correction, Kind::Failure]
+        .iter()
+        .map(|k| {
+            wanted
+                .iter()
+                .filter(|l| l.kind == *k)
+                .count()
+                .div_ceil(draft::BATCH)
+        })
+        .sum();
+    Ok(RoutesEstimate {
+        lessons: wanted.len(),
+        draft_calls_max: drafts,
+        reviews_max: wanted.len(),
+    })
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct RoutesRun {
+    pub routed: Vec<Lesson>,
+    pub left: usize,
+    pub model_calls: usize,
+    pub notes: Vec<String>,
+}
+
+pub fn scan_routes(cfg: &Config, ws: &Workspace, max_calls: usize) -> Result<RoutesRun> {
+    let now = OffsetDateTime::now_utc();
+    let offset = crate::usage::local_offset_at(now);
+    let index = Index::open(&cfg.home, false)?;
+    let notes = Notes::scan(&ws.notes_root())?;
+    let store = groups::Store::load(&cfg.home)?;
+    let wanted: Vec<Lesson> = list(&cfg.home)?.into_iter().filter(needs_route).collect();
+    let mut run = RoutesRun::default();
+    let mut budget = max_calls;
+    let mut chosen: Vec<Lesson> = Vec::new();
+    for kind in [Kind::Correction, Kind::Failure] {
+        let of_kind: Vec<&Lesson> = wanted.iter().filter(|l| l.kind == kind).collect();
+        for chunk in of_kind.chunks(draft::BATCH) {
+            let cost = 1 + chunk.len();
+            if cost > budget {
+                break;
+            }
+            budget -= cost;
+            chosen.extend(chunk.iter().map(|l| (*l).clone()));
+        }
+    }
+    run.left = wanted.len() - chosen.len();
+    let mut groups_of: Vec<Option<groups::Group>> = Vec::new();
+    let mut clusters: Vec<detect::Cluster> = Vec::new();
+    for l in &chosen {
+        let group = match (l.kind, l.links.group.and_then(|g| store.get(g))) {
+            (_, Some(g)) => Some(g.clone()),
+            (Kind::Correction, None) => Some(groups::Group {
+                id: Ulid::generate(),
+                reverses: None,
+                lesson: Some(l.id),
+                members: l
+                    .evidence
+                    .iter()
+                    .map(|e| groups::Member::from_evidence(e, &l.terms, groups::Matched::New))
+                    .collect(),
+                created: now,
+            }),
+            _ => None,
+        };
+        let cluster = group
+            .as_ref()
+            .and_then(|g| g.cluster(offset))
+            .unwrap_or_else(|| {
+                detect::make_cluster(
+                    l.kind,
+                    l.key.clone(),
+                    l.terms.iter().cloned().collect(),
+                    l.evidence.clone(),
+                    offset,
+                )
+            });
+        groups_of.push(group);
+        clusters.push(cluster);
+    }
+    let mut scanned = Scanned::default();
+    let drafted = draft::draft_clusters(cfg, ws, &notes, &clusters, &mut scanned)?;
+    run.model_calls = scanned.state.model_calls;
+    run.notes = scanned.notes;
+    for ((mut lesson, group), outcome) in chosen.into_iter().zip(groups_of).zip(drafted) {
+        let Some(draft::Outcome::Reviewed {
+            review,
+            route,
+            proposal,
+            route_ok,
+            ..
+        }) = outcome
+        else {
+            run.notes.push(format!(
+                "no route for {}: the drafter found no rule",
+                lesson.id
+            ));
+            continue;
+        };
+        if review.verdict != Verdict::Confirm {
+            run.notes.push(format!(
+                "no route for {}: the reviewer did not confirm the draft",
+                lesson.id
+            ));
+            continue;
+        }
+        let routed = route::resolve(
+            &cfg.home,
+            &index,
+            group.as_ref(),
+            route.as_ref(),
+            proposal.as_ref(),
+            route_ok,
+        );
+        lesson.set_route(routed);
+        lesson.save(&cfg.home)?;
+        run.routed.push(lesson);
+    }
+    Ok(run)
 }
 
 /// Whether record `l` is the lesson of the cluster from group `gid` (by
@@ -2055,6 +2278,8 @@ fn record_for_shared(cfg: &Config, ws: &Workspace, dir: &str) -> Result<Lesson> 
         ask: None,
         shared: Some(dir.to_owned()),
         route: None,
+        proposal: None,
+        why: None,
         retired_reason: None,
         links: Links::default(),
         other: BTreeMap::new(),
@@ -2288,6 +2513,8 @@ fn new_record(cluster: &detect::Cluster, now: OffsetDateTime) -> Lesson {
         ask: None,
         shared: None,
         route: None,
+        proposal: None,
+        why: None,
         retired_reason: None,
         links: Links::default(),
         other: BTreeMap::new(),

@@ -1787,6 +1787,105 @@ fn memory_lines_show_as_support_and_pending_memory_lessons_retire() {
     assert_eq!(status(rule), "pending");
 }
 
+#[test]
+fn the_list_shows_each_lessons_route_and_scan_routes_prints_its_estimate_first() {
+    let cyber = Cyber::init();
+    let (guard, check, prose) = (
+        "01JF0000000000000000000021",
+        "01JF0000000000000000000022",
+        "01JF0000000000000000000023",
+    );
+    for (id, rule) in [
+        (guard, "Run only the tests you touched."),
+        (check, "Never import the retired chat SDK."),
+        (prose, "Ask before you run git."),
+    ] {
+        pending_rule(&cyber, id, rule, 2);
+    }
+    let edit = |id: &str, extra: Value| {
+        let path = cyber.home.path().join(format!("lessons/{id}.json"));
+        let mut record: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        for (k, v) in extra.as_object().unwrap() {
+            record[k] = v.clone();
+        }
+        fs::write(&path, record.to_string()).unwrap();
+    };
+    edit(
+        guard,
+        serde_json::json!({"route": "guard", "proposal": {
+            "guard": {"command": ["go"], "args": "^test\\b", "action": "block", "repo": ["github.com/acme/shop"]},
+            "replay": {"days": 30, "evidence_sessions": 2, "caught": 2, "other_calls": 41210,
+                "other_fires": 4, "noise": 0.0001, "at": "2026-12-20T03:31:00Z"}}}),
+    );
+    edit(
+        check,
+        serde_json::json!({"route": "check", "proposal": {"check": {
+            "kind": "ban-import", "ecosystem": "typescript", "params": {"module": "@acme/chat-sdk"}}}}),
+    );
+    edit(
+        prose,
+        serde_json::json!({"route": "prose", "why": "a guard rule would fire on 11% of your calls; kept as a line"}),
+    );
+
+    let listed = stdout(&cyber.run(&["lessons"], None));
+    assert!(
+        listed.contains(
+            "route: guard · caught 2 of 2 corrected calls · fires on 0.01% of other calls"
+        ),
+        "{listed}"
+    );
+    assert!(
+        listed.contains("guard rule: command = [\"go\"]"),
+        "{listed}"
+    );
+    assert!(
+        listed.contains("route: check · ban-import (typescript) → eslint.config.js"),
+        "{listed}"
+    );
+    assert!(listed.contains("no-restricted-imports"), "{listed}");
+    assert!(listed.contains("route: prose"), "{listed}");
+    assert!(
+        listed.contains("why: a guard rule would fire on 11% of your calls; kept as a line"),
+        "{listed}"
+    );
+
+    let json: Value =
+        serde_json::from_str(&stdout(&cyber.run(&["lessons", "--json"], None))).unwrap();
+    let by = |id: &str| {
+        json["lessons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(by(guard)["route"], "guard");
+    assert_eq!(by(guard)["proposal"]["replay"]["caught"], 2);
+    assert_eq!(by(check)["built_check"]["file"], "eslint.config.js");
+    assert_eq!(
+        by(prose)["why"],
+        "a guard rule would fire on 11% of your calls; kept as a line"
+    );
+
+    let kept = "01JF0000000000000000000024";
+    pending_rule(&cyber, kept, "Use pnpm, never npm.", 2);
+    edit(kept, serde_json::json!({"status": "kept"}));
+    let out = cyber.run(&["lessons", "scan", "--routes"], None);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let printed = stdout(&out);
+    assert!(
+        printed.contains("1 kept lessons have no route yet"),
+        "{printed}"
+    );
+    assert!(printed.contains("scan --routes --yes"), "{printed}");
+    let record: Value = serde_json::from_str(
+        &fs::read_to_string(cyber.home.path().join(format!("lessons/{kept}.json"))).unwrap(),
+    )
+    .unwrap();
+    assert!(record.get("route").is_none());
+}
+
 // ---------------------------------------------------------------------------
 // The hook's checks, claims and scopes (docs/designs/coverage.md, PR 5)
 
