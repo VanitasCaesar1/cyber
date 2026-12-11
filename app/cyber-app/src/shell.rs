@@ -49,6 +49,11 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     crate::ui::button::set_reduced_motion(cx.is_reduced_motion());
     cx.help_look(crate::ui::console::help_look(&t, cx.is_reduced_motion()));
     cx.tab_into_view();
+    if s.section == Section::Loadout
+        && let Some(w) = cx.layout_with("loadout/sockets", |r| r[2])
+    {
+        s.sockets_w.set(w);
+    }
     let body = match s.section {
         _ if s.parts => crate::parts::screen(&t, s),
         Section::Home => crate::home::screen(&t, s),

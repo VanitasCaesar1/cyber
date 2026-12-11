@@ -52,6 +52,67 @@ pub struct AppIcon {
     pub die: Color,
 }
 
+pub struct Package {
+    pub top: Color,
+    pub bottom: Color,
+    pub rim: Color,
+    pub ink: Color,
+    pub engrave: Color,
+    pub pin: Color,
+    pub pin_shade: Color,
+    pub sheen: Color,
+    pub sheen_fade: Color,
+    pub etch: Color,
+}
+
+pub fn package(dark: bool) -> Package {
+    if dark {
+        Package {
+            top: c("#3E3E3E"),
+            bottom: c("#1C1C1C"),
+            rim: c("#5A5A5A"),
+            ink: c("#F2F2F2"),
+            engrave: c("#575757"),
+            pin: c("#A8A8A8"),
+            pin_shade: c("#6E6E6E"),
+            sheen: Color::WHITE.alpha(0.09),
+            sheen_fade: Color::WHITE.alpha(0.0),
+            etch: c("#F2F2F2").alpha(0.72),
+        }
+    } else {
+        Package {
+            top: c("#3A3A3A"),
+            bottom: c("#151515"),
+            rim: c("#0C0C0C"),
+            ink: c("#F4F4F4"),
+            engrave: c("#4C4C4C"),
+            pin: c("#C4C4C4"),
+            pin_shade: c("#8C8C8C"),
+            sheen: Color::WHITE.alpha(0.09),
+            sheen_fade: Color::WHITE.alpha(0.0),
+            etch: c("#F4F4F4").alpha(0.72),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Led {
+    pub fill: Color,
+    pub shine: Color,
+    pub fade: Color,
+    pub glow: Color,
+}
+
+pub fn led(t: &Tokens) -> Led {
+    let fill = crate::ui::state::tone_color(t, crate::data::Tone::Ok);
+    Led {
+        fill,
+        shine: Color::WHITE.alpha(0.65),
+        fade: fill.alpha(0.0),
+        glow: fill.alpha(if t.dark { 0.7 } else { 0.35 }),
+    }
+}
+
 pub fn app_icon() -> AppIcon {
     AppIcon {
         top: c("#202020"),

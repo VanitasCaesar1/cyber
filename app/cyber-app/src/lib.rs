@@ -167,6 +167,7 @@ pub struct State {
     pub sidebar: bool,
     pub sidebar_peek: bool,
     pub narrow: Cell<bool>,
+    pub sockets_w: Cell<f32>,
 }
 
 impl Default for State {
@@ -224,6 +225,7 @@ impl Default for State {
             sidebar: true,
             sidebar_peek: false,
             narrow: Cell::new(false),
+            sockets_w: Cell::new(0.0),
         }
     }
 }
