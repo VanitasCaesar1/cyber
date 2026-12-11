@@ -223,9 +223,28 @@ impl State {
     pub fn reload_skills(&mut self) {
         let dirs = self.dirs.clone();
         let home = self.home.clone();
+        self.skills_loader.request((home, dirs), |(home, dirs)| {
+            crate::instincts::read_skills(&home, &dirs)
+        });
+    }
+
+    pub fn reload_skills_now(&mut self) {
+        let dirs = self.dirs.clone();
+        let home = self.home.clone();
         if let Some(Ok(settings)) = self.data.data_mut().map(|d| &mut d.settings) {
             settings.instincts.refresh_skills(&home, &dirs);
         }
+    }
+
+    pub fn land_skills(&mut self) -> bool {
+        let Some(fresh) = self.skills_loader.take() else {
+            return false;
+        };
+        let Some(Ok(settings)) = self.data.data_mut().map(|d| &mut d.settings) else {
+            return false;
+        };
+        settings.instincts.apply_skills(fresh);
+        true
     }
 
     pub fn open_skill_sheet(&mut self, profile: &str, name: &str, on: bool) {

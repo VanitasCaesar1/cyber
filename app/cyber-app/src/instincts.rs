@@ -77,7 +77,10 @@ pub struct InstinctsData {
 
 impl InstinctsData {
     pub fn refresh_skills(&mut self, home: &Path, dirs: &AgentDirs) {
-        let fresh = read_skills(home, dirs);
+        self.apply_skills(read_skills(home, dirs));
+    }
+
+    pub fn apply_skills(&mut self, fresh: Skills) {
         self.bases.retain(|b| !b.name.starts_with("Claude Code"));
         let codex: Vec<BaseRow> = std::mem::take(&mut self.bases);
         self.bases = fresh.bases;
@@ -95,7 +98,7 @@ impl InstinctsData {
     }
 }
 
-struct Skills {
+pub struct Skills {
     bases: Vec<BaseRow>,
     skills: Vec<SkillRow>,
     unusable: Vec<String>,
@@ -103,7 +106,7 @@ struct Skills {
     undo: Vec<Record>,
 }
 
-fn read_skills(home: &Path, dirs: &AgentDirs) -> Skills {
+pub fn read_skills(home: &Path, dirs: &AgentDirs) -> Skills {
     let installed = skills::installed(dirs);
     let user_home = dirs.user_home.as_deref();
     let bases = installed

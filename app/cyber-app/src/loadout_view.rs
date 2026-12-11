@@ -257,6 +257,13 @@ fn size_meter(t: &Tokens, c: &ChipRow) -> El {
 }
 
 fn detail(t: &Tokens, s: &State, c: &ChipRow) -> El {
+    let reading = s.opening.as_deref() == Some(c.name.as_str()) && s.open_loader.is_pending();
+    if reading && s.editor(&c.name).is_none() {
+        return console::panel(t)
+            .key("loadout/detail/loading")
+            .w(DETAIL_W)
+            .h_full();
+    }
     match s.editor(&c.name) {
         Some(ed) if ed.is_edit() => editor(t, s, c, ed),
         other => read_only(t, s, c, other.and_then(|e| why_read_only(e))),

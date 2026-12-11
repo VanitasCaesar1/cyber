@@ -53,6 +53,7 @@ fn runtime(s: State) -> Runtime<State> {
 }
 
 fn frame(rt: &mut Runtime<State>) {
+    rt.state.settle_io();
     rt.invalidate();
     rt.frame(1.0 / 60.0);
 }
@@ -403,7 +404,7 @@ fn undo_puts_the_chip_back_and_is_offered_only_while_the_record_can_be_undone() 
     click(&mut rt, "chip-sheet/confirm");
     assert!(!is_disabled(&rt, "Undo save"));
     fs::write(home.join("chips/craft.md"), "# Craft\nedited elsewhere\n").unwrap();
-    rt.state.reload_loadout();
+    rt.state.reload_loadout_now();
     frame(&mut rt);
     assert!(
         is_disabled(&rt, "Undo save"),
@@ -526,7 +527,7 @@ fn a_file_changed_under_unsaved_text_is_flagged_and_never_merged() {
     let mut rt = runtime(state(&home, Person::present()));
     type_at_end(&mut rt, "craft", "mine\n");
     fs::write(home.join("chips/craft.md"), "# Craft\nsomeone else\n").unwrap();
-    rt.state.reload_loadout();
+    rt.state.reload_loadout_now();
     frame(&mut rt);
     let ed = rt.state.editor("craft").unwrap();
     assert!(ed.changed_on_disk);
@@ -550,7 +551,7 @@ fn a_clean_editor_reloads_when_the_file_changes_elsewhere() {
     let (_t, home) = home_with(&[("craft", CRAFT)]);
     let mut rt = runtime(state(&home, Person::present()));
     fs::write(home.join("chips/craft.md"), "# Craft\nnew words\n").unwrap();
-    rt.state.reload_loadout();
+    rt.state.reload_loadout_now();
     assert_eq!(
         rt.state.editor("craft").unwrap().edit.text,
         "# Craft\nnew words\n"
@@ -750,4 +751,65 @@ fn n_starts_a_new_chip_from_the_board_and_return_never_presses_the_confirm_butto
         CRAFT,
         "Return on the confirm button wrote nothing"
     );
+}
+
+fn read_of(home: &Path, name: &str) -> loadout_edit::EditorRead {
+    loadout_edit::read_editor(home, name)
+}
+
+#[test]
+fn applying_a_read_replaces_a_clean_editors_text_and_flags_a_dirty_one() {
+    let (_t, home) = home_with(&[("craft", CRAFT)]);
+    let mut clean = Editor::open(&home, "craft");
+    let mut dirty = Editor::open(&home, "craft");
+    dirty.edit.text.push_str("mine\n");
+    fs::write(home.join("chips/craft.md"), "# Craft\nelsewhere\n").unwrap();
+    let read = read_of(&home, "craft");
+
+    clean.apply_read(read.clone());
+    assert_eq!(clean.edit.text, "# Craft\nelsewhere\n");
+    assert!(!clean.changed_on_disk);
+
+    dirty.apply_read(read);
+    assert!(
+        dirty.changed_on_disk,
+        "unsaved text is flagged, never merged"
+    );
+    assert!(dirty.edit.text.ends_with("mine\n"));
+}
+
+#[test]
+fn picking_a_chip_opens_its_editor_when_the_background_read_lands() {
+    let (_t, home) = home_with(&[("craft", CRAFT), ("ops", "# Ops\n")]);
+    let mut s = state(&home, Person::present());
+    s.select_chip("ops");
+    assert!(s.editor("ops").is_none(), "nothing is read on this thread");
+    s.settle_io();
+    assert_eq!(s.editor("ops").unwrap().edit.text, "# Ops\n");
+}
+
+#[test]
+fn a_reload_keeps_the_old_board_until_the_new_one_lands() {
+    let (_t, home) = home_with(&[("craft", CRAFT)]);
+    let mut s = state(&home, Person::present());
+    fs::write(home.join("chips/ops.md"), "# Ops\n").unwrap();
+    s.reload_loadout();
+    assert_eq!(s.board().len(), 1, "the board still shows what it had");
+    s.settle_io();
+    assert_eq!(s.board().len(), 2);
+}
+
+#[test]
+fn a_read_that_started_before_a_write_does_not_undo_the_write_in_the_editor() {
+    let (_t, home) = home_with(&[("craft", CRAFT)]);
+    let mut s = state(&home, Person::present());
+    let stale = vec![read_of(&home, "craft")];
+    let before = s.writes;
+    s.reload_loadout();
+    s.settle_io();
+    fs::write(home.join("chips/craft.md"), "# Craft\nsaved\n").unwrap();
+    s.reload_loadout_now();
+    let saved = s.editor("craft").unwrap().edit.text.clone();
+    s.sync_editors_with(stale, before);
+    assert_eq!(s.editor("craft").unwrap().edit.text, saved);
 }

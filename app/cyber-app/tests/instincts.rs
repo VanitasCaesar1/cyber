@@ -137,6 +137,7 @@ fn runtime(s: State) -> Runtime<State> {
 }
 
 fn frame(rt: &mut Runtime<State>) {
+    rt.state.settle_io();
     rt.invalidate();
     rt.frame(1.0 / 60.0);
 }

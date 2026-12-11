@@ -72,9 +72,13 @@ fn a_chip_that_is_a_link_is_not_offered_for_opening() {
 
     let mut rt = runtime(data);
     rt.click("loadout/socket/craft");
+    rt.state.settle_io();
+    rt.invalidate();
     rt.frame(1.0 / 60.0);
     assert!(has_button(&rt.accessibility_json(), "Open in editor"));
     rt.click("loadout/socket/linked");
+    rt.state.settle_io();
+    rt.invalidate();
     rt.frame(2.0 / 60.0);
     assert!(
         !has_button(&rt.accessibility_json(), "Open in editor"),
@@ -88,6 +92,8 @@ fn a_chip_swapped_for_a_link_after_the_read_is_not_opened() {
     let data = loadout::load(&home);
     let mut rt = runtime(data);
     rt.click("loadout/socket/craft");
+    rt.state.settle_io();
+    rt.invalidate();
     rt.frame(1.0 / 60.0);
     std::fs::remove_file(home.join("chips/craft.md")).unwrap();
     symlink(tmp.path().join("run.command"), home.join("chips/craft.md")).unwrap();
@@ -102,6 +108,8 @@ fn open_in_editor_is_a_named_button_that_asks_the_system_to_open_a_plain_chip() 
     let (_tmp, home) = home_with_a_link();
     let mut rt = runtime(loadout::load(&home));
     rt.click("loadout/socket/craft");
+    rt.state.settle_io();
+    rt.invalidate();
     rt.frame(1.0 / 60.0);
     assert!(has_button(&rt.accessibility_json(), "Open in editor"));
     rt.click("loadout/open");
