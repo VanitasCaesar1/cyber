@@ -890,7 +890,7 @@ const PLATE_PAD: f32 = 14.0;
 const PLATE_MAX: f32 = 240.0;
 const PLATE_OFFSET: f32 = 12.0;
 const PLATE_PX: f32 = 6.0;
-const PLATE_RADIUS: f32 = 4.0;
+const PLATE_RADIUS: f32 = space::CORNER;
 
 fn hover_line(b: &Block) -> String {
     format!("{} sessions · {} got their memory", b.sessions, b.covered)
@@ -953,7 +953,7 @@ fn plate(t: &Tokens, b: &Block, at: [f32; 2], selected: bool, ring: bool, hovere
                 .a11y_hidden(),
         );
     }
-    row()
+    console::lift(t, row())
         .key(format!("map/label/{index}"))
         .absolute(at[0], at[1])
         .min_h(PLATE_H)
@@ -961,15 +961,19 @@ fn plate(t: &Tokens, b: &Block, at: [f32; 2], selected: bool, ring: bool, hovere
         .center_y()
         .radius(PLATE_RADIUS)
         .continuous_corners()
-        .fill(t.frame)
+        .fill(t.button)
         .border(
-            if ring { space::FOCUS_WEIGHT } else { 1.0 },
+            if ring {
+                space::FOCUS_WEIGHT
+            } else {
+                space::HAIRLINE
+            },
             if ring {
                 t.text
             } else if selected {
                 t.edge_strong
             } else {
-                t.edge
+                t.ring
             },
         )
         .hit()

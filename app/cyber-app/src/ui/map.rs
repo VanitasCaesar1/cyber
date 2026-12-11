@@ -627,13 +627,13 @@ pub struct Look {
     pub focused: bool,
 }
 
-fn square(c: [f32; 2], half: f32) -> Vec<[f32; 2]> {
-    vec![
-        [c[0] - half, c[1] - half],
-        [c[0] + half, c[1] - half],
-        [c[0] + half, c[1] + half],
-        [c[0] - half, c[1] + half],
-    ]
+fn circle(c: [f32; 2], r: f32) -> Vec<[f32; 2]> {
+    (0..32)
+        .map(|i| {
+            let a = i as f32 / 32.0 * std::f32::consts::TAU;
+            [c[0] + r * a.cos(), c[1] + r * a.sin()]
+        })
+        .collect()
 }
 
 pub fn clip_segment(a: [f32; 2], b: [f32; 2], size: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
@@ -726,30 +726,31 @@ pub fn blocks_shape(
         if look.selected == Some(i) {
             shape = shape.stroke_with(f.silhouette.to_vec(), true, 1.5, LineCap::Butt, t.bright);
         }
-        shape = shape.rect(
+        shape = shape.rounded_rect(
             [
                 f.marker[0] - MARKER / 2.0,
                 f.marker[1] - MARKER / 2.0,
                 MARKER,
                 MARKER,
             ],
+            MARKER / 2.0,
             t.bright,
         );
         if b.missed() > 0 {
             shape = shape.stroke_with(
-                square(f.marker, MARKER / 2.0 + RING_GAP),
+                circle(f.marker, MARKER / 2.0 + RING_GAP),
                 true,
                 1.5,
-                LineCap::Butt,
+                LineCap::Round,
                 crate::ui::state::tone_color(t, crate::data::Tone::Bad),
             );
         }
         if look.selected == Some(i) && look.focused {
             shape = shape.stroke_with(
-                square(f.marker, MARKER / 2.0 + RING_GAP + 4.0),
+                circle(f.marker, MARKER / 2.0 + RING_GAP + 4.0),
                 true,
                 space::FOCUS_WEIGHT,
-                LineCap::Butt,
+                LineCap::Round,
                 t.text,
             );
         }
