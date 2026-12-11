@@ -58,7 +58,7 @@
 97 crates/cyber-core/src/eval/set.rs
 52 crates/cyber-core/src/full_guard.rs
 122 crates/cyber-core/src/guard.rs
-121 crates/cyber-core/src/guard/check.rs
+120 crates/cyber-core/src/guard/check.rs
 18 crates/cyber-core/src/guard/install.rs
 72 crates/cyber-core/src/guard/tests.rs
 129 crates/cyber-core/src/hook_log.rs
@@ -169,7 +169,7 @@
 14 crates/cyber/src/cmd/dream.rs
 22 crates/cyber/src/cmd/eval.rs
 19 crates/cyber/src/cmd/fleet.rs
-40 crates/cyber/src/cmd/guard.rs
+38 crates/cyber/src/cmd/guard.rs
 376 crates/cyber/src/cmd/hook.rs
 72 crates/cyber/src/cmd/hooks.rs
 28 crates/cyber/src/cmd/incidents.rs
