@@ -1,7 +1,3 @@
-//! When a stopped session's work carried on: the one rule the editions,
-//! `brief` and `start` share ([`carried_on`], [`continues`]), with the
-//! session titles and pull requests it reads. It writes nothing.
-
 use std::collections::{BTreeSet, HashMap};
 
 use cyber_core::rollup::{self, Rollup, SessionFacts};
@@ -9,16 +5,9 @@ use time::{Duration, OffsetDateTime};
 
 use crate::text::visible;
 
-/// A stop older than this leaves Resume once anything later worked in its
-/// project.
 const STALE_HOURS: i64 = 24;
 
-// ---------------------------------------------------------------------------
-// Stops and failures, kept only while they are true
-
-/// A session's title: the rollup's, else its request's first line.
 pub(crate) fn title(f: &SessionFacts) -> String {
-    // A slash command (`/compact`) names no work: the last reply does.
     let asked = f
         .asked
         .as_deref()
@@ -32,15 +21,12 @@ pub(crate) fn title(f: &SessionFacts) -> String {
         .unwrap_or_else(|| f.id.chars().take(8).collect())
 }
 
-/// Words too common in titles to say two are about the same work.
 const COMMON: &[&str] = &[
     "a", "an", "the", "and", "or", "of", "to", "for", "in", "on", "at", "with", "by", "from",
     "into", "is", "it", "its", "this", "that", "do", "make", "fix", "fixes", "fixed", "add",
     "update", "new", "work", "task", "finish", "continue", "resume", "review",
 ];
 
-/// A title's words that say what the work is: lower case, plural `s`
-/// dropped, common words and the project's own name left out.
 fn title_words(title: &str, project: Option<&str>) -> BTreeSet<String> {
     let project: Vec<String> = project
         .map(|p| {
@@ -61,8 +47,6 @@ fn title_words(title: &str, project: Option<&str>) -> BTreeSet<String> {
         .collect()
 }
 
-/// Whether two titles name the same work: at least two telling words in
-/// common, and at least half of the shorter title's.
 fn same_work(a: &str, b: &str, project: Option<&str>) -> bool {
     let (a, b) = (title_words(a, project), title_words(b, project));
     let shared = a.intersection(&b).count();
@@ -70,7 +54,6 @@ fn same_work(a: &str, b: &str, project: Option<&str>) -> bool {
     shorter >= 2 && shared >= 2 && shared * 2 >= shorter
 }
 
-/// A request that says it carries on stopped work.
 fn says_it_resumes(asked: &str) -> bool {
     let lower = asked.to_lowercase();
     [
@@ -89,8 +72,6 @@ fn says_it_resumes(asked: &str) -> bool {
     .any(|w| lower.contains(w))
 }
 
-/// Why `later` carries on the work of `stop`, which stopped at `at`; `None`
-/// when nothing says it does. `pulls` are each session's pull requests.
 pub(crate) fn continues(
     stop: &SessionFacts,
     at: OffsetDateTime,
@@ -109,7 +90,6 @@ pub(crate) fn continues(
     if stop_title.eq_ignore_ascii_case(&later_title) {
         return Some("the same title");
     }
-    // The same request: a fork of the thread, or the same ask again.
     let words_of = |t: &str| {
         t.split_whitespace()
             .collect::<Vec<_>>()
@@ -143,8 +123,6 @@ pub(crate) fn continues(
     if same_work(&stop_title, &later_title, project) {
         return Some("a continuing title");
     }
-    // A request that says it resumes stopped work, with a title near this
-    // one's: one telling word in common in place of two.
     if later.asked.as_deref().is_some_and(says_it_resumes) {
         let (a, b) = (
             title_words(&stop_title, project),
@@ -157,7 +135,6 @@ pub(crate) fn continues(
     None
 }
 
-/// Each session's pull requests, by id.
 pub(crate) fn pulls_by_session<'a>(
     rollup: &Rollup,
     sessions: &'a [rollup::InRange],
@@ -174,14 +151,6 @@ pub(crate) fn pulls_by_session<'a>(
         .collect()
 }
 
-/// Whether the work of `stop`, stopped at `at` by a limit, carried on.
-///
-/// A stop is carried on by a later session, a sub-agent's included, that
-/// has its title or a continuing one in the same project, names it in its
-/// request, or shares a pull request with it ([`continues`]). A stop more
-/// than [`STALE_HOURS`] old also counts once any later session worked in
-/// its project. `sessions` must hold every session active since the stop's
-/// first turn; Home and the editions use this one rule, so they agree.
 pub(crate) fn carried_on(
     stop: &SessionFacts,
     at: OffsetDateTime,
@@ -206,5 +175,5 @@ pub(crate) fn carried_on(
 }
 
 #[cfg(test)]
-#[allow(clippy::disallowed_methods)] // the tests build a synthetic home
+#[allow(clippy::disallowed_methods)]
 mod tests;

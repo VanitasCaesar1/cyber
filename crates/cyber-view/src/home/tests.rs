@@ -1,7 +1,3 @@
-//! Tests of when a stopped session's work carried on. Every session here is
-//! synthetic, and as messy as real ones: a stop carried on by a thread with
-//! a new title, a stop abandoned, and old stops.
-
 use super::*;
 
 use std::path::Path;
@@ -22,8 +18,6 @@ fn turn(ordinal: u32, role: Role, ts: &str, text: &str) -> Turn {
     }
 }
 
-/// A top-level session `id` on `profile` (`""` or `-work`), named `title`
-/// by its client, started in `/synthetic/<project>`.
 fn put(
     index: &mut Index,
     root: &Path,
@@ -43,7 +37,6 @@ fn put(
         "cwd": format!("/synthetic/{project}"),
         "sessionId": id,
     });
-    // As clients write it: `type` first.
     let name = format!(
         r#"{{"type":"custom-title","customTitle":{},"sessionId":"{id}"}}"#,
         serde_json::Value::from(title)
@@ -65,15 +58,11 @@ fn put(
 const LIMIT: &str = "You've hit your 5-hour limit · resets 2:50pm (Australia/Darwin)";
 const SIGNED_OUT: &str = "Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again.";
 
-/// Four days to 4 March 2026 at +09:30, shaped like a real week.
 fn week() -> (tempfile::TempDir, Rollup) {
     use Role::{Assistant, User};
     let home = tempfile::tempdir().unwrap();
     let root = home.path();
     let mut index = Index::open(root, true).unwrap();
-    // Stopped at the limit; carried on by a thread with a continuing title
-    // whose request says it resumes. Its delegated task failed on the rate
-    // limit, and later runs worked.
     put(&mut index, root, "ledger-1", "", "widgets", "Ledger: phase 2 import + phase 3 reports", &[
         turn(0, User, "2026-03-03T18:00:00Z", "Build the ledger import, then the reports."),
         turn(1, User, "2026-03-03T20:58:00Z", "Delegated task node:delegated-task:x (Ledger: phase 3 reports) [failed]: Claude API rate limit reached. Try again later."),
@@ -101,7 +90,6 @@ fn week() -> (tempfile::TempDir, Rollup) {
             ),
         ],
     );
-    // Stopped at the limit and abandoned: nothing later in `gadgets`.
     put(
         &mut index,
         root,
@@ -119,8 +107,6 @@ fn week() -> (tempfile::TempDir, Rollup) {
             turn(1, Assistant, "2026-03-03T23:30:00Z", LIMIT),
         ],
     );
-    // Two days old: one in a project worked in since, one in a project
-    // nothing touched.
     put(
         &mut index,
         root,
@@ -145,8 +131,6 @@ fn week() -> (tempfile::TempDir, Rollup) {
             turn(1, Assistant, "2026-03-02T05:00:00Z", LIMIT),
         ],
     );
-    // Sign-in failures: on the default profile, then a run there that
-    // worked; on `work`, nothing since.
     put(
         &mut index,
         root,
@@ -171,7 +155,6 @@ fn week() -> (tempfile::TempDir, Rollup) {
             turn(1, Assistant, "2026-03-04T00:00:05Z", SIGNED_OUT),
         ],
     );
-    // A delegated task that failed for good, with nothing since that redid it.
     put(
         &mut index,
         root,
@@ -216,7 +199,6 @@ fn a_stop_is_carried_on_by_a_continuing_thread() {
         continues(stop, stop.ending_at.unwrap(), later, &pulls),
         Some("a continuing title")
     );
-    // Not the other way round, and not across projects.
     assert_eq!(
         continues(later, later.last_turn.unwrap(), stop, &pulls),
         None
@@ -226,7 +208,6 @@ fn a_stop_is_carried_on_by_a_continuing_thread() {
         continues(docs, docs.ending_at.unwrap(), later, &pulls),
         None
     );
-    // A title shares a word or two by chance; that is not the same work.
     assert!(!same_work(
         "Phase 6: packs and registry",
         "Phase 4 baseline + Phase 5 desktop app",

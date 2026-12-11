@@ -1,17 +1,5 @@
-//! Escaping for text from cyber's files.
-//!
-//! A note title, a session task or a theme name can hold characters a person
-//! cannot see but that change what they read: bidirectional controls, zero-width
-//! characters, tags. Everything from a file that the window shows goes through
-//! [`visible`].
-
 use cyber_core::packs::files::is_denied;
 
-/// `text` with every denied code point and every carriage return written as
-/// `\u{XXXX}` (four or more upper-case hex digits). Tab and line feed stay.
-///
-/// The denied set is [`cyber_core::packs::files::is_denied`], the one table
-/// that the pack check uses too.
 pub fn visible(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -24,9 +12,6 @@ pub fn visible(text: &str) -> String {
     out
 }
 
-/// `text` with every 12-hour time (`6:10pm`, `5am`, `11:30 PM`) written on
-/// the 24-hour clock (`18:10`, `05:00`, `23:30`), as cyber writes times
-/// everywhere. Anything else is kept.
 pub fn twenty_four(text: &str) -> String {
     let b = text.as_bytes();
     let mut out = String::with_capacity(text.len());
@@ -47,7 +32,6 @@ pub fn twenty_four(text: &str) -> String {
     out
 }
 
-/// A 12-hour time at the start of `s`: its length and its 24-hour form.
 fn twelve_hour_at(s: &str) -> Option<(usize, String)> {
     let b = s.as_bytes();
     let mut i = 0;

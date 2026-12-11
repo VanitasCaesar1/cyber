@@ -1,13 +1,3 @@
-//! Morning: the last nightly pass, the rules waiting for the person, and
-//! what the pass applied and what its reviewer rejected.
-//!
-//! The pass is the newest dreaming report that is not a dry run's. Its
-//! window (`## Window`) says which sessions it read; its `## Inputs` say
-//! which notes each pass checked; its proposals' receipts say what was
-//! applied and what was rejected, the reviewer's reason in the receipt's
-//! `notes`. Pending rules are the lessons waiting in the Inbox, each with
-//! the evidence it was drafted from.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -24,91 +14,57 @@ use super::{agent, count, day_hm, hm, long_date, took, Agent};
 use crate::dreaming::{Dreaming, Run};
 use crate::worddiff::{Piece, WordDiff};
 
-/// At most this many characters of a was/now pair's side.
 const SIDE_CHARS: usize = 90;
 
-/// Morning's model.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Morning {
-    /// `Friday 20 November · night pass at 03:30, 4 min 12 s`.
     pub kicker: String,
-    /// `Last night cyber read 36 sessions`.
     pub headline: String,
-    /// `It drafted 3 rules from what you told your agents and fixed 2
-    /// notes. The second model rejected 1 fix.`
     pub lead: String,
     pub pass: Option<Pass>,
-    /// The first figure: repeats of a rule the person already gave, per
-    /// 100 sessions, this week and four weeks ago (`cyber stats repeats`);
-    /// `None` until it is computed (`night::load` leaves it out: the scan
-    /// behind it is slow) and when it could not be.
     pub repeats: Option<Repeats>,
     pub figures: Figures,
-    /// Pending rules, newest evidence first.
     pub rules: Vec<RuleCard>,
-    /// Rules an agent (answering cyber's question) or `auto_keep` kept in
-    /// the last 14 days, newest first, each with an undo.
     pub kept_for_you: Vec<KeptForYou>,
-    /// The pass's applied changes.
     pub applied: Vec<Fix>,
-    /// The pass's rejected changes.
     pub rejected: Vec<Fix>,
 }
 
-/// The last pass.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Pass {
-    /// The report, relative to the workspace.
     pub report: PathBuf,
     #[serde(with = "time::serde::rfc3339::option")]
     pub started: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub ended: Option<OffsetDateTime>,
-    /// `ended - started`, when the report records its start.
     pub seconds: Option<i64>,
-    /// `03:30`, local.
     pub at: String,
-    /// `4 min 12 s`.
     pub took: Option<String>,
     pub failed: bool,
-    /// Top-level sessions with a turn in the pass's window.
     pub sessions_read: usize,
-    /// The same, by agent, most first.
     pub by_agent: Vec<(Agent, usize)>,
-    /// Distinct notes a pass checked.
     pub notes_checked: usize,
 }
 
-/// A rule kept without the person pressing Keep.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct KeptForYou {
     pub id: Ulid,
     pub rule: String,
-    /// `an agent recorded your answer` or `auto_keep`.
     pub by: String,
-    /// `day HH:MM`, local.
     pub at: String,
-    /// `cyber lessons undo <id>`.
     pub undo: String,
 }
 
-/// The weekly repeat rate, as Morning shows it first.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Repeats {
     pub this_week: Option<f64>,
     pub four_weeks_ago: Option<f64>,
-    /// `12.4`, or `–` with no sessions this week.
     pub figure: String,
-    /// `repeats per 100 sessions this week`.
     pub words: String,
-    /// `15.1 four weeks ago`, or why there is no comparison yet.
     pub then: String,
 }
 
 impl Repeats {
-    /// The shape of the figure before it is known: the words as they will
-    /// read and a figure and comparison as wide as a typical one, for a
-    /// placeholder that takes the figure's room.
     pub fn placeholder() -> Repeats {
         Repeats {
             this_week: None,
@@ -140,7 +96,6 @@ impl Repeats {
     }
 }
 
-/// B's four figures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub struct Figures {
     pub rules_waiting: usize,
@@ -149,32 +104,22 @@ pub struct Figures {
     pub notes_checked: usize,
 }
 
-/// One pending rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RuleCard {
     pub id: Ulid,
-    /// `correction`, `failure`, `ask-rule`, `ask-note`, `miss`.
     pub kind: &'static str,
-    /// `From 2 corrections`, `From 2 failed runs`, `From a question`.
     pub from: String,
     pub title: String,
     pub rule: String,
-    /// The note it goes into, relative to the workspace.
     pub note: Option<PathBuf>,
-    /// `Engineering/Preview and staging`, without `.md`.
     pub note_label: Option<String>,
-    /// The note does not exist yet.
     pub new_note: bool,
-    /// The reviewer's one line.
     pub verdict: Option<String>,
-    /// The reviewer confirmed it.
     pub agrees: bool,
     pub evidence: Vec<Said>,
-    /// Shared with the team's Inbox.
     pub shared: bool,
 }
 
-/// One thing the person said, or one failure, that a rule came from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Said {
     pub session: String,
@@ -184,53 +129,37 @@ pub struct Said {
     pub session_title: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
-    /// `Thu 10:07`.
     pub when: String,
-    /// The person's words (a correction).
     pub said: Option<String>,
-    /// A failure's signature.
     pub failed: Option<String>,
 }
 
-/// One change the pass applied or its reviewer rejected.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Fix {
     pub proposal: Ulid,
-    /// The applied confirm receipt; the reject receipt for a rejection.
     pub receipt: Option<Ulid>,
     pub note: PathBuf,
     pub title: String,
-    /// What it replaced, cut around the change; `None` for an addition.
     pub was: Option<String>,
     pub now: String,
-    /// The reviewer's notes: why it confirmed or rejected.
     pub reason: String,
-    /// `03:32`, local, when applied or reviewed.
     pub at: String,
-    /// `cyber revert` arguments for Undo; `None` when it cannot be undone
-    /// now (a newer change first, the snapshot gone) or was rejected.
     pub undo: Option<Vec<String>>,
-    /// It was reverted since.
     pub reverted: bool,
 }
 
-/// What [`build`] reads.
 pub struct Inputs<'a> {
     pub ws: &'a Workspace,
     pub history: &'a History,
     pub dreaming: &'a Dreaming,
-    /// Every lesson (`lessons::list`).
     pub lessons: &'a [Lesson],
     pub rollup: Option<&'a Rollup>,
-    /// Note titles by path relative to the workspace.
     pub titles: &'a HashMap<PathBuf, String>,
-    /// `cyber stats repeats`' report, when it could be computed.
     pub repeats: Option<&'a cyber_core::lessons::repeats::Report>,
     pub now: OffsetDateTime,
     pub offset: UtcOffset,
 }
 
-/// The newest real run: not a dry run's report, readable.
 pub fn last_run(d: &Dreaming) -> Option<&Run> {
     d.runs.iter().find(|r| {
         r.report
@@ -240,8 +169,6 @@ pub fn last_run(d: &Dreaming) -> Option<&Run> {
     })
 }
 
-/// The `from` and `to` of a report's window bullets
-/// (`<from> to <to>: done`), earliest and latest.
 fn window(run: &Run) -> Option<(OffsetDateTime, OffsetDateTime)> {
     let d = run.digest.as_ref()?;
     let fmt = &time::format_description::well_known::Rfc3339;
@@ -276,8 +203,6 @@ fn title_of(path: &Path, titles: &HashMap<PathBuf, String>) -> String {
     })
 }
 
-/// A was/now pair cut around the first change: the shared words next to
-/// it and the words each side has.
 pub fn was_now(old: &str, new: &str) -> (Option<String>, String) {
     let (old_p, new_p) = (crate::edition::plain(old), crate::edition::plain(new));
     if old.trim().is_empty() {
@@ -311,7 +236,6 @@ pub fn was_now(old: &str, new: &str) -> (Option<String>, String) {
     (Some(was).filter(|w| !w.is_empty()), join(now))
 }
 
-/// Builds Morning.
 pub fn build(inp: &Inputs<'_>) -> Morning {
     let notes_dir = cyber_core::notes::normalise(&inp.ws.notes_dir);
     let run = last_run(inp.dreaming);

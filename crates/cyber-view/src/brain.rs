@@ -1,5 +1,3 @@
-//! The Brain panel: the notes' rows, and one note's tab.
-
 use std::path::{Path, PathBuf};
 
 use cyber_core::config::Workspace;
@@ -8,30 +6,18 @@ use cyber_core::notes::{self, LintFinding, Notes};
 
 use crate::text::visible;
 
-/// Every note, scanned, with one row each.
 #[derive(Debug, Clone)]
 pub struct Brain {
-    /// The scan; empty when the notes directory could not be scanned.
     pub notes: Notes,
-    /// Sorted by path in byte order.
     pub rows: Vec<NoteRow>,
-    /// Every lint finding, with its note's workspace path, in the linter's
-    /// order.
     pub findings: Vec<(PathBuf, LintFinding)>,
 }
 
-/// One note's row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteRow {
-    /// Relative to the workspace, as proposals and sessions give notes: the
-    /// notes directory joined with the note's path below it, through
-    /// [`notes::normalise`], so `./brain` and `brain` give the same paths.
     pub path: PathBuf,
-    /// The note's title, through [`visible`].
     pub title: String,
-    /// How many lint findings the note has.
     pub lint: usize,
-    /// The kind of each finding (`LintFinding::kind`), in the linter's order.
     pub lint_kinds: Vec<&'static str>,
 }
 
@@ -39,7 +25,6 @@ fn workspace_path(ws: &Workspace, key: &Path) -> PathBuf {
     notes::normalise(&ws.notes_dir.join(key))
 }
 
-/// note's receipts are read in [`view`].
 pub fn load(ws: &Workspace, _history: &History) -> Brain {
     let scanned = match Notes::scan(&ws.notes_root()) {
         Ok(notes) => notes,
