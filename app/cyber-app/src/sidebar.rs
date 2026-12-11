@@ -476,6 +476,12 @@ fn repo_row(
         .role("button")
         .label(name)
         .help(b.label.clone())
+        .help_row(format!(
+            "{} session{} · {} got their memory",
+            b.sessions,
+            if b.sessions == 1 { "" } else { "s" },
+            b.covered
+        ))
         .a11y_selected(chosen)
         .hit()
         .w_full()
