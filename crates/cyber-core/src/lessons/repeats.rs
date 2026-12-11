@@ -149,9 +149,8 @@ fn week_name(d: Date) -> String {
     format!("{year}-W{week:02}")
 }
 
-/// What a session was given: kept rules by id, from the delivery log, and,
-/// for sessions before it, the text of its recorded start block; and the
-/// kept rules the guard held for it instead.
+/// What a session was given, by the delivery log or its recorded start
+/// block, and the kept rules the guard held for it instead.
 pub struct Delivered<'a> {
     pub log: &'a BTreeMap<String, BTreeSet<Ulid>>,
     pub held: &'a BTreeMap<String, BTreeSet<Ulid>>,

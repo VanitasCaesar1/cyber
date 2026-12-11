@@ -44,8 +44,11 @@ pub enum Command {
         /// Where to write the sample; the key goes beside it as <name>.key.json
         #[arg(long, value_name = "PATH", requires = "sample")]
         out: Option<PathBuf>,
-        /// Print each rule you added with `cyber guard add`: its fires, asks and refusals since, from the guard's log, instead of the report
-        #[arg(long, conflicts_with = "sample")]
+        #[arg(
+            long,
+            conflicts_with = "sample",
+            help = "Print each rule you added with `cyber guard add`: its fires, asks and refusals since, from the guard's log, instead of the report"
+        )]
         rules: bool,
     },
     /// Chips sessions had, and how they came: named, default, asked, restored
