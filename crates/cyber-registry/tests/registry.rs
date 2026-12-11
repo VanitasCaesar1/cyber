@@ -1,6 +1,3 @@
-//! `cyber-registry` through its binary, on a temporary git repository that
-//! holds a registry and a first-party pack. No test touches the network.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -65,9 +62,6 @@ fn entry_text(name: &str, pack: &str, commit: &str) -> String {
     )
 }
 
-/// A repository on `main` that holds the registry settings and `PACK`, with
-/// `refs/remotes/origin/main` at its head. Returns its path and the commit
-/// the pack is pinned at.
 struct Repo {
     dir: tempfile::TempDir,
     commit: String,
@@ -78,7 +72,6 @@ impl Repo {
         Repo::with_packs(&[])
     }
 
-    /// As `new`, with these first-party packs besides `PACK`.
     fn with_packs(more: &[&str]) -> Repo {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -124,8 +117,6 @@ impl Repo {
         );
     }
 
-    /// Replaces `from` with `to` in a file of `packs/<pack>/`, then commits
-    /// and moves the pin to the new commit.
     fn edit_pack(&mut self, pack: &str, file: &str, from: &str, to: &str) {
         let path = self.root().join("packs").join(pack).join(file);
         let text = fs::read_to_string(&path).unwrap();
@@ -143,7 +134,6 @@ impl Repo {
         .unwrap();
     }
 
-    /// A review of `name` at the pack's content, written as the tool would.
     fn add_review(&self, id: &str, name: &str, verdict: Verdict) {
         let (files, _) = read_dir(&self.root().join("packs").join(name)).unwrap();
         let review = PackReview {
@@ -225,7 +215,6 @@ fn build_writes_the_index_of_a_listed_pack() {
     assert_eq!(listed, on_disk);
     assert_eq!(pack["files"][0]["sha256"].as_str().unwrap().len(), 64);
 
-    // The output depends only on the inputs.
     let again = repo.root().join("again");
     let output = repo.run(&["build", "--offline", "--out", again.to_str().unwrap()]);
     assert!(output.status.success());
@@ -338,7 +327,6 @@ fn review_saves_a_confirming_review_and_exits_0() {
     assert_eq!(saved[0].persona_hash, persona_hash());
     assert!(text(&output).contains(&format!("{}.json", saved[0].id)));
 
-    // The saved review lists the pack.
     let check = repo.run(&["check", "--offline"]);
     assert!(check.status.success(), "{check:?}");
 }
@@ -362,8 +350,6 @@ fn the_repositorys_registry_lists_the_current_persona() {
     assert!(settings.personas.contains(&persona_hash()), "{settings:?}");
 }
 
-// ---- the site, and theme packs ----
-
 const SCRIPT: &str = "<script>alert(1)</script>";
 const GOTCHAS_DESCRIPTION: &str = "Appends surprising behaviour that cost a session time and is not an error to a gotchas or pitfalls note.";
 
@@ -375,7 +361,6 @@ fn html_escape(text: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-/// Every page below `out`, by its path relative to `out`.
 fn pages(out: &Path) -> Vec<(String, String)> {
     let mut found = Vec::new();
     for dir in [out.to_path_buf(), out.join("packs")] {
@@ -395,8 +380,6 @@ fn pages(out: &Path) -> Vec<(String, String)> {
     found
 }
 
-/// A registry that lists `gotchas` (with a script in its description) and
-/// the theme pack `paper`, built into `out`.
 fn site_repo() -> (Repo, PathBuf) {
     let mut repo = Repo::with_packs(&["paper"]);
     repo.edit_pack(PACK, "pack.toml", GOTCHAS_DESCRIPTION, SCRIPT);
@@ -474,12 +457,9 @@ fn build_writes_the_site_and_a_pack_page_holds_every_file() {
     assert!(index.contains(
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src &#39;none&#39;; style-src &#39;self&#39;; img-src &#39;self&#39; data:\">"
     ));
-    // The submit link is the registry README of the settings' repository.
     assert!(index
         .contains("href=\"https://github.com/VanitasCaesar1/cyber/blob/main/registry/README.md\""));
 
-    // The pack page shows every file in full, as text, with a link to the
-    // pinned directory on GitHub.
     let page = fs::read_to_string(out.join("packs/gotchas.html")).unwrap();
     assert!(page.contains("<body class=\"hp-page hp-page-registry-pack\">"));
     assert!(page.contains("href=\"../packs.html\""));
@@ -504,19 +484,16 @@ fn build_writes_the_site_and_a_pack_page_holds_every_file() {
         shown += 1;
     }
     assert!(shown > 5);
-    // README first, then the licence, the manifest and the passes.
     let at = |needle: &str| page.find(needle).unwrap_or_else(|| panic!("{needle}"));
     assert!(at("<h2>README.md (") < at("<h2>LICENSE ("));
     assert!(at("<h2>LICENSE (") < at("<h2>pack.toml ("));
     assert!(at("<h2>pack.toml (") < at("<h2>passes/gotchas.toml ("));
     assert!(at("<h2>passes/gotchas.toml (") < at("<h2>tests/"));
-    // What the pass reads, one line per input, and the review.
     assert!(page.contains("sessions: session records with their task, notes touched and handoff"));
     assert!(page.contains("turns: transcript turns that mention the note, already redacted"));
     assert!(page.contains("review 01JCA5ZB3K9V7Q2M4N6P8R0T1W: confirm, 2026-11-06"));
 }
 
-/// A pass list is plain text: no Markdown backticks around a command.
 #[test]
 fn a_pass_list_has_no_backticks() {
     let repo = Repo::with_packs(&["adr-status"]);
@@ -541,18 +518,14 @@ fn a_pass_list_has_no_backticks() {
     assert!(passes > 0, "{page}");
 }
 
-/// The landing page: a whole page copied as it is, its links relative,
-/// and no `index.html` without `--landing`.
 #[test]
 fn the_landing_page_is_the_index_and_links_inside_the_site() {
     let (repo, out) = site_repo();
     let landing = fs::read_to_string(out.join("index.html")).unwrap();
-    // The landing file is a whole page, so it is copied as it is.
     assert!(landing.contains("<title>Cyber: say it twice, never again</title>"));
     assert!(landing.contains(
         "<h1 id=\"hero-h\"><span class=\"l1\">Say it twice.</span> <span class=\"l2\">Never again.</span></h1>"
     ));
-    // The card is the page's share image.
     assert!(landing.contains("assets/card-site.png\""));
     assert!(landing.contains("href=\"landing.css\""));
     for href in [
@@ -579,8 +552,6 @@ fn no_page_runs_script_or_reaches_another_host() {
     assert_eq!(all.len(), 5);
     for (path, html) in &all {
         let mut lower = html.to_ascii_lowercase();
-        // The landing page runs one script of its own, landing.js, deferred,
-        // from the site itself; its CSP allows that and nothing else.
         if path.ends_with("index.html") {
             let own = "<script src=\"landing.js\" defer></script>";
             assert_eq!(lower.matches(own).count(), 1, "{path}: {own}");
@@ -608,7 +579,6 @@ fn no_page_runs_script_or_reaches_another_host() {
                 let value = part.split('"').next().unwrap();
                 links += 1;
                 let relative = !value.contains(':') && !value.starts_with("//");
-                // The landing page's canonical link names the site itself.
                 let own_site = value.starts_with("https://vanitascaesar1.github.io/cyber/");
                 assert!(
                     relative || own_site || value.starts_with("https://github.com/"),
@@ -630,9 +600,7 @@ fn a_description_with_a_script_renders_escaped() {
         page.contains("<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>"),
         "{page}"
     );
-    // The manifest shown as a file is escaped too.
     assert!(page.contains("description = &quot;&lt;script&gt;alert(1)&lt;/script&gt;&quot;"));
-    // The index keeps the text as data.
     let index: serde_json::Value =
         serde_json::from_slice(&fs::read(out.join("index.json")).unwrap()).unwrap();
     assert!(index["packs"]
@@ -672,7 +640,6 @@ fn a_theme_pack_is_listed_on_the_themes_page_with_its_files_and_versions() {
     assert!(!page.contains("<h2>Pass "));
     assert!(page.contains("web and desktop theme"));
 
-    // The index carries the theme fields.
     let index: serde_json::Value =
         serde_json::from_slice(&fs::read(out.join("index.json")).unwrap()).unwrap();
     let paper = index["packs"]
@@ -691,7 +658,6 @@ fn a_theme_pack_is_listed_on_the_themes_page_with_its_files_and_versions() {
         .iter()
         .any(|f| f["path"] == "theme.css" && f["bytes"] == css.len()));
 
-    // A theme pack needs no test case.
     let check = repo.run(&["check", "--offline"]);
     assert!(check.status.success(), "{check:?}");
     assert!(text(&check).contains("ok paper"), "{}", text(&check));
@@ -726,8 +692,6 @@ fn a_theme_pack_needs_a_licence_and_obeys_the_theme_rules() {
 fn the_pages_use_only_contract_classes_and_properties() {
     let (_repo, out) = site_repo();
     for (path, html) in pages(&out) {
-        // The landing page is a whole page with its own stylesheet; the
-        // contract covers the pages a theme pack restyles.
         if html.contains("href=\"landing.css\"") {
             continue;
         }
@@ -745,10 +709,8 @@ fn the_pages_use_only_contract_classes_and_properties() {
                 );
             }
         }
-        // The landing page is mostly prose: its frame alone has 15 or more.
         let least = if path == "index.html" { 15 } else { 20 };
         assert!(used > least, "{path}: {used}");
-        // The body class names the page.
         if path == "index.html" {
             assert!(
                 html.contains("<body class=\"hp-page hp-page-about\">"),
@@ -762,7 +724,6 @@ fn the_pages_use_only_contract_classes_and_properties() {
         }
     }
 
-    // registry.css: the contract's custom properties only, and no colour.
     let css = fs::read_to_string(source_root().join("registry/site/registry.css")).unwrap();
     let mut properties = 0;
     for part in css.split("--").skip(1) {
@@ -800,8 +761,6 @@ fn the_pages_use_only_contract_classes_and_properties() {
 
 #[test]
 fn the_site_theme_is_a_theme_any_member_could_share() {
-    // It sets the look of the registry and the documentation, so it is held
-    // to what a shared theme may do: values only, within the contrast floors.
     let css = fs::read_to_string(source_root().join("registry/site/theme.css")).unwrap();
     cyber_theme::check_theme_pack_css(&css).unwrap();
 }

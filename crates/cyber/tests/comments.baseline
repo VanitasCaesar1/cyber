@@ -205,12 +205,6 @@
 5 crates/cyber-core/tests/model_canary.rs
 17 crates/cyber-core/tests/names_in_one_place.rs
 38 crates/cyber-core/tests/org_contracts.rs
-14 crates/cyber-registry/src/build.rs
-36 crates/cyber-registry/src/check.rs
-10 crates/cyber-registry/src/main.rs
-7 crates/cyber-registry/src/review.rs
-34 crates/cyber-registry/src/site.rs
-39 crates/cyber-registry/tests/registry.rs
 74 crates/cyber-theme/src/lib.rs
 14 crates/cyber-view/src/brain.rs
 87 crates/cyber-view/src/delivery.rs
