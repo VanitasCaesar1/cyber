@@ -173,7 +173,7 @@ fn pressing_a_section_shows_it() {
     let mut rt = present(&w, Pane::General);
     click(&mut rt, "settings/section/learning");
     assert_eq!(rt.state.pane, Pane::Learning);
-    assert!(named(&rt.accessibility_json(), "heading", "Learning").is_some());
+    assert!(named(&rt.accessibility_json(), "group", "Learning").is_some());
 }
 
 #[test]
@@ -386,10 +386,7 @@ fn a_home_with_no_agents_keeps_the_frame_and_says_what_will_fill_it() {
     let w = world();
     let rt = present(&w, Pane::Agents);
     let tree = rt.accessibility_json();
-    assert!(
-        named(&tree, "heading", "Agents").is_some(),
-        "the frame stays"
-    );
+    assert!(named(&tree, "group", "Agents").is_some(), "the frame stays");
     assert!(has_name(
         &tree,
         "Agents appear here. Cyber adds its hook to each agent it finds."

@@ -215,6 +215,7 @@ fn the_hooks_reading_says_check_or_problem_in_words_and_gives_the_reason_in_full
         Reading::of(&Hooks {
             with_hook,
             found,
+            missing: 0,
             tone,
         })
     };
@@ -225,6 +226,16 @@ fn the_hooks_reading_says_check_or_problem_in_words_and_gives_the_reason_in_full
 
     let warn = read(3, 4, Tone::Warn);
     assert_eq!(warn.words, "Hooks 3 of 4 · Check");
+
+    let gap = Reading::of(&Hooks {
+        with_hook: 1,
+        found: 1,
+        missing: 1,
+        tone: Tone::Warn,
+    });
+    assert_eq!(gap.words, "Hooks · 1 to set up");
+    assert_eq!(gap.tone, Some(Tone::Warn));
+    assert!(gap.full.contains("1 profile has no hook yet"));
     assert!(warn.full.contains("3 of 4 agents found have their hook"));
     let bad = read(2, 4, Tone::Bad);
     assert_eq!(bad.words, "Hooks 2 of 4 · Problem");

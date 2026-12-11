@@ -185,6 +185,7 @@ pub enum Tone {
 pub struct Hooks {
     pub with_hook: usize,
     pub found: usize,
+    pub missing: usize,
     pub tone: Tone,
 }
 
@@ -913,12 +914,12 @@ impl Inputs<'_> {
                     .or_else(|| Some(Action::of("Show checks", ActionKind::ShowChecks))),
             );
         }
-        let _ = hooks;
         if cov.eligible == 0 && self.lessons.is_empty() && cov.outside_target.is_empty() {
             return self.empty();
         }
         let second = match (cov.share().percent(), cov.measured()) {
-            (Some(p), true) => format!("{p}% of sessions got their memory"),
+            (Some(_), true) if hooks.missing > 0 => missing_hooks(hooks.missing),
+            (Some(_), true) => format!("Next nightly run at {}", self.dream_at),
             (Some(_), false) => format!(
                 "Measuring: {} of {} sessions so far",
                 cov.eligible, NOT_WORKING_FROM
@@ -1053,6 +1054,14 @@ pub fn field_name(cov: &Coverage) -> String {
     }
 }
 
+pub fn missing_hooks(n: usize) -> String {
+    if n == 1 {
+        "1 profile has no hook yet".to_owned()
+    } else {
+        format!("{n} profiles have no hook yet")
+    }
+}
+
 pub fn agent_name(raw: &str) -> String {
     match raw {
         "claude-code" => "Claude Code",
@@ -1097,11 +1106,12 @@ pub fn hooks_chip(cov: &Coverage) -> Hooks {
             with.push(row.agent);
         }
     }
+    let missing = cov.open.iter().filter(|o| o.command.is_some()).count();
     let problem = cov.eligible >= NOT_WORKING_FROM
         && cov.covered * 100 < cov.eligible * NOT_WORKING_BELOW_PERCENT;
     let tone = if problem {
         Tone::Bad
-    } else if with.len() < all.len() {
+    } else if with.len() < all.len() || missing > 0 {
         Tone::Warn
     } else {
         Tone::Ok
@@ -1109,6 +1119,7 @@ pub fn hooks_chip(cov: &Coverage) -> Hooks {
     Hooks {
         with_hook: with.len(),
         found: all.len(),
+        missing,
         tone,
     }
 }
@@ -1217,12 +1228,15 @@ mod tests {
     }
 
     #[test]
-    fn a_working_home_says_so_with_the_floored_share() {
+    fn a_working_home_says_so_and_when_it_runs_next() {
         let cov = measured(214, 211);
         let d = inputs(&cov, datetime!(2026-12-09 12:00 UTC)).build();
         assert_eq!(d.status.headline, Headline::Working);
         assert_eq!(d.status.first, "Cyber is working");
-        assert_eq!(d.status.second, "98% of sessions got their memory");
+        assert_eq!(
+            d.status.second,
+            format!("Next nightly run at {DEFAULT_DREAM_AT}")
+        );
     }
 
     #[test]

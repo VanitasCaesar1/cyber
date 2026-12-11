@@ -786,7 +786,7 @@ fn one_mark_per_chip_by_its_state_and_a_default_says_where() {
     ];
     assert_eq!(
         default_scopes(&entries, "craft"),
-        ["profile work", "acme/api"]
+        ["the work profile", "acme/api"]
     );
     assert_eq!(default_scopes(&entries, "ops"), ["b/c"]);
     assert_eq!(

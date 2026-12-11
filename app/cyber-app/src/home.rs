@@ -2,21 +2,21 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use rune::{
-    Drag, El, Key, KeyEvent, MagnifyEvent, Phase, PointerEvent, ScrollSpec, Shape, TextStyle,
-    Tween, Tx, WheelEvent, canvas_with, col, el, row, text,
+    Curve, Drag, Easing, El, Key, KeyEvent, MagnifyEvent, Phase, PointerEvent, ScrollSpec, Shape,
+    TextStyle, Tween, Tx, WheelEvent, canvas_with, col, el, row, text,
 };
 use rune_kit::Skeleton;
 
 use crate::State;
 use crate::data::{Headline, MissRow, Need, NeedAction, Overview, Repository, RuleRow, Tone};
 use crate::settings::AgentRow;
-use crate::tokens::{Tokens, space};
+use crate::tokens::{Tokens, motion, space};
 use crate::ui::button::{Button, Tier};
 use crate::ui::console::{self, Item, TabStyle, Ticks};
 use crate::ui::coverage;
 use crate::ui::error::{Action, ActionKind};
 use crate::ui::map::{self, Block, Camera, Look, Rect};
-use crate::ui::{dotmatrix, ty};
+use crate::ui::{dotmatrix, icons, ty};
 
 pub const COPIED_FOR: f64 = 2.0;
 
@@ -781,16 +781,31 @@ fn empty_state(t: &Tokens, s: &State) -> El {
     el().key("home/empty")
         .absolute(c[0] - EMPTY_W / 2.0 - EMPTY_SHIFT, c[1] - EMPTY_UP)
         .w(EMPTY_W)
-        .child(crate::ui::state::block(
-            t,
-            "home/map",
-            crate::ui::state::EmptyKind::FirstUse,
-            Some(crate::ui::state::Preview::Blocks),
-            "Your repositories appear here",
-            Some("Each block is a repository your agents work in."),
-            action,
-            crate::ui::state::BlockSize::Full,
-        ))
+        .child(match s.overview().map_or(0, |d| d.other_folders) {
+            0 => crate::ui::state::block(
+                t,
+                "home/map",
+                crate::ui::state::EmptyKind::FirstUse,
+                Some(crate::ui::state::Preview::Blocks),
+                "Your repositories appear here",
+                Some("Each block is a repository your agents work in."),
+                action,
+                crate::ui::state::BlockSize::Full,
+            ),
+            n => crate::ui::state::block(
+                t,
+                "home/map",
+                crate::ui::state::EmptyKind::NotHereYet,
+                Some(crate::ui::state::Preview::Blocks),
+                "Sessions ran outside repositories",
+                Some(&format!(
+                    "{n} session{} ran in folders without git; a repository your agent works in shows up here as a block.",
+                    plural(n)
+                )),
+                action,
+                crate::ui::state::BlockSize::Full,
+            ),
+        })
 }
 
 const EMPTY_W: f32 = 340.0;
@@ -1303,7 +1318,7 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: b
             })
             .child(
                 text(words.to_owned())
-                    .font(ty::TITLE)
+                    .font(ty::BODY)
                     .color(t.muted)
                     .a11y_hidden()
                     .grow(1.0)
@@ -1385,36 +1400,14 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: b
                     .key("home/coverage")
                     .w(map::COVERAGE_W)
                     .gap(space::M)
-                    .child(lead(false, "OF SESSIONS GOT THEIR MEMORY"))
+                    .child(lead(false, "of sessions got their memory"))
                     .child(field(FIELD_H))
                     .child(details),
             )
             .children(keyed.then_some(key_line));
     }
     let open = s.home_view.coverage_open;
-    let show = console::button(t, "home/coverage/show", if open { "Hide" } else { "Show" })
-        .label(if open {
-            "Hide the coverage field"
-        } else {
-            "Show the coverage field"
-        })
-        .h(BAR_BUTTON_H)
-        .on_press(|s: &mut State| s.home_view.coverage_open = !s.home_view.coverage_open);
-    let bar = shadowed(t)
-        .key("home/coverage")
-        .w(map::COVERAGE_W)
-        .h(BAR_H)
-        .py(0.0)
-        .px(space::M)
-        .center_y()
-        .child(
-            row()
-                .w_full()
-                .gap(space::S)
-                .center_y()
-                .child(lead(true, "SESSIONS WITH MEMORY").grow(1.0).min_w(0.0))
-                .child(show),
-        );
+    let bar = coverage_meter(t, d, open);
     let mut stack = stack.child(bar);
     if open {
         stack = stack.child(
@@ -1430,11 +1423,78 @@ fn coverage_stack(t: &Tokens, s: &State, d: &Overview, collapsed: bool, keyed: b
     stack
 }
 
+fn coverage_meter(t: &Tokens, d: &Overview, open: bool) -> El {
+    let (number, words, name) = match d.percent {
+        Some(p) => (
+            Some(format!("{p}%")),
+            format!("got their memory · {WINDOW} days"),
+            format!("{p}% of sessions got their memory in {WINDOW} days"),
+        ),
+        None => (
+            None,
+            "Sessions show here as they start".to_owned(),
+            "Sessions show here as they start".to_owned(),
+        ),
+    };
+    let turn = if open {
+        -std::f32::consts::FRAC_PI_2
+    } else {
+        std::f32::consts::FRAC_PI_2
+    };
+    let head = row()
+        .w_full()
+        .gap(space::S)
+        .center_y()
+        .children(number.map(|n| text(n).font(STAT).color(t.bright).a11y_hidden()))
+        .child(
+            text(words)
+                .font(ty::BODY)
+                .color(t.text)
+                .grow(1.0)
+                .min_w(0.0)
+                .a11y_hidden(),
+        )
+        .child(
+            icons::icon(icons::Icon::Chevron, t.muted, space::CHEVRON)
+                .w(space::CHEVRON)
+                .h(space::CHEVRON)
+                .rotate(turn)
+                .rotate_motion(Curve::tween(motion::SHEET_OUT, Easing::EASE_OUT))
+                .a11y_hidden(),
+        );
+    let card = shadowed(t)
+        .key("home/coverage")
+        .w(map::COVERAGE_W)
+        .px(space::M)
+        .py(space::S)
+        .gap(space::S)
+        .role("button")
+        .label(format!(
+            "{name}. {} the days",
+            if open { "Hide" } else { "Show" }
+        ))
+        .expanded(open)
+        .child(head)
+        .child(crate::ui::coverage::strip(
+            t,
+            &d.days,
+            Some(d.today),
+            METER_H,
+        ))
+        .hit()
+        .hover_border(t.edge_strong)
+        .press_border(t.text)
+        .on_press(|s: &mut State| s.home_view.coverage_open = !s.home_view.coverage_open);
+    console::quick(console::focusable(card, t))
+}
+
+const WINDOW: i64 = crate::data::WINDOW_DAYS;
+const METER_H: f32 = 18.0;
+const METER_CARD_H: f32 = 64.0;
+
 const DOT: f32 = 4.0;
 const DOT_GAP: f32 = 2.0;
 const FIELD_H: f32 = 96.0;
-const BAR_H: f32 = 36.0;
-const BAR_BUTTON_H: f32 = 24.0;
 
 const STAT: TextStyle = TextStyle {
     features: "'tnum' 1",
@@ -1825,7 +1885,7 @@ fn skeleton(t: &Tokens, s: &State) -> El {
             .pin(None, Some(space::PAGE), Some(space::PAGE), None)
             .w(map::COVERAGE_W)
             .h(if collapsed {
-                BAR_H
+                METER_CARD_H
             } else {
                 SKELETON_COVERAGE_H
             }),

@@ -6,7 +6,7 @@ pub use super::icons::{bell_glyph, search_glyph};
 use super::ty;
 use crate::tokens::{Tokens, motion, space};
 
-pub(super) fn quick(e: El) -> El {
+pub fn quick(e: El) -> El {
     let c = || Curve::tween(motion::PRESS, Easing::EASE_OUT);
     e.hover_motion(c(), c()).press_motion(c(), c())
 }
