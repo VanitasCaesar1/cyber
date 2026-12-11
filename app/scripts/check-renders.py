@@ -13,7 +13,7 @@ import sys
 import zlib
 from pathlib import Path
 
-WINDOW = (1100, 720)
+WINDOW = (1280, 760)
 # Home's collapsed layout is rendered at the window's least size (880 by 600).
 SMALL = (880, 600)
 PARTS = (1440, 1000)
@@ -76,7 +76,7 @@ def main():
             if png.name.startswith("loadout-sheet-on"):
                 needs += ('"Turn on chips"',)
         else:
-            needs = ('"Sections"', '"Search"', '"Needs you"')
+            needs = ('"Sections"', '"Search"', '"Repositories"')
             if png.name.startswith("loadout-empty-off"):
                 needs += ('"Make your first chip.', '"Turn on chips"')
             elif png.name.startswith("loadout-empty-on"):

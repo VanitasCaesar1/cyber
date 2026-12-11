@@ -4,6 +4,7 @@ use objc2_foundation::{NSString, NSUserDefaults};
 use rune::ColorScheme;
 
 const KEY: &str = "appearance";
+const SIDEBAR_HIDDEN: &str = "sidebarHidden";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Appearance {
@@ -59,6 +60,8 @@ impl Appearance {
 pub trait Preferences: Send + Sync {
     fn appearance(&self) -> Appearance;
     fn set_appearance(&self, appearance: Appearance);
+    fn sidebar_hidden(&self) -> bool;
+    fn set_sidebar_hidden(&self, hidden: bool);
 }
 
 pub struct Defaults;
@@ -83,25 +86,49 @@ impl Preferences for Defaults {
             }
         }
     }
+
+    fn sidebar_hidden(&self) -> bool {
+        NSUserDefaults::standardUserDefaults().boolForKey(&NSString::from_str(SIDEBAR_HIDDEN))
+    }
+
+    fn set_sidebar_hidden(&self, hidden: bool) {
+        let defaults = NSUserDefaults::standardUserDefaults();
+        let key = NSString::from_str(SIDEBAR_HIDDEN);
+        if hidden {
+            defaults.setBool_forKey(true, &key);
+        } else {
+            defaults.removeObjectForKey(&key);
+        }
+    }
 }
 
 #[derive(Default)]
-pub struct Memory(Mutex<Appearance>);
+pub struct Memory(Mutex<(Appearance, bool)>);
 
 impl Memory {
     pub fn with(appearance: Appearance) -> Memory {
-        Memory(Mutex::new(appearance))
+        Memory(Mutex::new((appearance, false)))
     }
 }
 
 impl Preferences for Memory {
     fn appearance(&self) -> Appearance {
-        self.0.lock().map(|a| *a).unwrap_or_default()
+        self.0.lock().map(|a| a.0).unwrap_or_default()
     }
 
     fn set_appearance(&self, appearance: Appearance) {
         if let Ok(mut a) = self.0.lock() {
-            *a = appearance;
+            a.0 = appearance;
+        }
+    }
+
+    fn sidebar_hidden(&self) -> bool {
+        self.0.lock().map(|a| a.1).unwrap_or_default()
+    }
+
+    fn set_sidebar_hidden(&self, hidden: bool) {
+        if let Ok(mut a) = self.0.lock() {
+            a.1 = hidden;
         }
     }
 }

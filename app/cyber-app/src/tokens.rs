@@ -162,8 +162,7 @@ pub mod space {
     pub const FOCUS_WEIGHT: f32 = 1.5;
     pub const FOCUS_OFFSET: f32 = 2.0;
     pub const TAB_CUT: f32 = 10.0;
-    pub const RAIL: f32 = 48.0;
-    pub const WINDOW: (f32, f32) = (1100.0, 720.0);
+    pub const WINDOW: (f32, f32) = (1280.0, 760.0);
     pub const WINDOW_MIN: (f32, f32) = (880.0, 600.0);
 }
 

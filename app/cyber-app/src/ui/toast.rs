@@ -237,7 +237,7 @@ pub fn layer(t: &Tokens, s: &State, bottom: f32) -> Option<El> {
         .key("toasts")
         .label("Notifications")
         .pin(
-            Some(space::RAIL),
+            Some(s.sidebar_width()),
             Some(crate::shell::TOP_BAR),
             Some(0.0),
             Some(0.0),

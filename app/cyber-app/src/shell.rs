@@ -1,12 +1,12 @@
 use cyber_core::usage::local_offset_at;
-use rune::{Cx, El, Tx, col, el, row, text};
+use rune::{Cx, El, col, el, row, text};
 use time::OffsetDateTime;
 
 use crate::State;
 use crate::data::{Hooks, Tone};
-use crate::home::Tab;
 use crate::tokens::{Tokens, space};
-use crate::ui::console::{self, Item, TabStyle};
+use crate::ui::button::icon_button;
+use crate::ui::console;
 use crate::ui::ty;
 
 pub const TOP_BAR: f32 = 48.0;
@@ -64,47 +64,39 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
                 0.0
             },
     ));
-    let needs = s.overview().map_or(0, |d| d.needs().len());
-    let window = col()
-        .key("window")
-        .w_full()
-        .h_full()
-        .fill(t.canvas)
-        .child(top_bar(
-            &t,
-            s.section,
-            insets.leading,
-            s.overview().map(|d| d.hooks),
-            Read {
-                at: s.read_at,
-                reading: s.asked_read && s.loader.is_pending(),
-            },
-            if s.section == Section::Home && !s.parts {
-                s.next_step_in_top_bar()
-            } else {
-                None
-            },
-        ))
-        .child(
-            row()
-                .key("below")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .child(rail(&t, needs))
-                .child(
-                    el().key("body")
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .h_full()
-                        .padding(if s.section == Section::Home {
-                            0.0
-                        } else {
-                            space::PAGE
-                        })
-                        .child(body),
-                ),
-        );
+    let mut window = row().key("window").w_full().h_full().fill(t.canvas);
+    if s.sidebar {
+        window = window.child(crate::sidebar::build(&t, s, insets.leading));
+    }
+    let window = window.child(
+        col()
+            .key("main")
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .child(toolbar(
+                &t,
+                s,
+                insets.leading,
+                if s.section == Section::Home && !s.parts {
+                    s.next_step_in_top_bar()
+                } else {
+                    None
+                },
+            ))
+            .child(
+                el().key("body")
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .padding(if s.section == Section::Home {
+                        0.0
+                    } else {
+                        space::PAGE
+                    })
+                    .child(body),
+            ),
+    );
     rune_kit::root(window, layer)
 }
 
@@ -185,138 +177,71 @@ impl Read {
     }
 }
 
-fn top_bar(
-    t: &Tokens,
-    section: Section,
-    inset: f32,
-    hooks: Option<Hooks>,
-    read: Read,
-    next: Option<crate::ui::error::Action>,
-) -> El {
-    let items: Vec<Item> = Section::ALL
-        .iter()
-        .map(|s| {
-            Item::new(
-                format!("top-bar/tab/{}", s.label().to_lowercase()),
-                s.label(),
-            )
-        })
-        .collect();
-    let tabs = console::tab_list(
-        t,
-        "top-bar/tabs",
-        "Sections",
-        &items,
-        section.index(),
-        TabStyle::Bar { height: TOP_BAR },
-        |s: &mut State, i: usize| s.go(Section::ALL[i]),
-    );
+fn toolbar(t: &Tokens, s: &State, inset: f32, next: Option<crate::ui::error::Action>) -> El {
+    let title = if s.parts { "Parts" } else { s.section.label() };
+    let (toggle_name, toggle_tip) = if s.sidebar {
+        ("Hide sidebar", "Hide sidebar ⌃⌘S")
+    } else {
+        ("Show sidebar", "Show sidebar ⌃⌘S")
+    };
     let mut bar = row()
         .key("top-bar")
         .w_full()
         .h(TOP_BAR)
         .center_y()
+        .gap(space::XS)
         .fill(t.frame)
         .border_sides([0.0, 0.0, 1.0, 0.0], t.edge)
         .window_drag()
-        .child(el().w(inset.max(TRAFFIC_LIGHTS) + space::PAGE))
-        .child(
-            row()
-                .key("name")
-                .gap(space::S)
-                .center_y()
-                .child(console::cyber_mark(t, 16.0))
-                .child(text("CYBER").font(ty::TITLE).color(t.text).a11y_hidden())
-                .role("heading")
-                .level(1)
-                .label("Cyber"),
-        )
-        .child(el().grow(1.0))
-        .child(
-            row()
-                .key("top-bar/centre")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .center()
-                .child(tabs),
-        );
-    if let Some(action) = next {
-        bar = bar
-            .child(crate::ui::error::primary_action_button(
-                t,
-                "top-bar/next",
-                &action,
-            ))
-            .child(el().w(space::S));
-    }
-    if let Some(h) = hooks {
-        let reading = Reading::of(&h);
-        let reading = console::pill_with(t, reading.words.as_str(), Some(reading.dot(t)))
-            .key("top-bar/hooks")
-            .role("button")
-            .label(reading.full.clone())
-            .help(reading.full)
-            .hit()
-            .hover_fill(t.raised)
-            .press_border(t.text)
-            .on_press(|s: &mut State, tx: &mut Tx| s.open_home(Tab::Hooks, tx));
-        bar = bar.child(console::focusable(reading, t));
-    }
-    if let Some(words) = read.words() {
-        let name = if read.reading {
-            "Reading the home".to_owned()
+        .child(el().w(if s.sidebar {
+            space::S
         } else {
-            format!("{words}. Read again")
-        };
-        bar = bar.child(
-            crate::ui::button::Button::new(
+            inset.max(TRAFFIC_LIGHTS)
+        }))
+        .child(
+            icon_button(
                 t,
-                "top-bar/read",
-                words,
-                crate::ui::button::Tier::Quiet,
+                "toolbar/sidebar",
+                toggle_name,
+                toggle_tip,
+                crate::ui::icons::icon(
+                    crate::ui::icons::Icon::Sidebar,
+                    if s.sidebar { t.text } else { t.muted },
+                    18.0,
+                ),
             )
-            .compact()
-            .enabled(!read.reading)
-            .build()
-            .label(name)
-            .help("Read again ⌘R")
-            .on_press(|s: &mut State| s.reload()),
+            .on_press(|s: &mut State| s.toggle_sidebar()),
         );
+    if !s.sidebar {
+        bar = bar.child(
+            icon_button(t, "search", "Search", "Search ⌘K", console::search_glyph(t))
+                .on_press(|s: &mut State| s.toggle_search()),
+        );
+    }
+    bar = bar
+        .child(el().w(space::S))
+        .child(
+            row()
+                .key("toolbar/title")
+                .role("heading")
+                .level(2)
+                .label(title)
+                .child(
+                    text(title.to_uppercase())
+                        .font(ty::TITLE)
+                        .color(t.text)
+                        .a11y_hidden(),
+                ),
+        )
+        .child(el().grow(1.0));
+    if let Some(action) = next {
+        bar = bar.child(crate::ui::error::primary_action_button(
+            t,
+            "top-bar/next",
+            &action,
+        ));
     }
     bar.child(el().w(space::M))
-}
-
-fn rail(t: &Tokens, needs: usize) -> El {
-    col()
-        .key("rail")
-        .w(space::RAIL)
-        .h_full()
-        .py(space::PAGE)
-        .gap(space::S)
-        .items_center()
-        .fill(t.frame)
-        .border_sides([0.0, 1.0, 0.0, 0.0], t.edge)
-        .child(
-            console::rail_button(
-                t,
-                "search",
-                "Search",
-                "Search ⌘K",
-                console::search_glyph(t),
-                0,
-            )
-            .on_press(|s: &mut State| s.toggle_search()),
-        )
-        .child(
-            console::rail_button(
-                t,
-                "bell",
-                "Needs you",
-                "Needs you",
-                console::bell_glyph(t),
-                needs,
-            )
-            .on_press(|s: &mut State, tx: &mut Tx| s.open_home(Tab::NeedsYou, tx)),
-        )
 }
 
 fn placeholder(t: &Tokens, section: Section) -> El {

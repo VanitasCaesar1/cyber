@@ -144,7 +144,10 @@ impl Default for HomeView {
             moving: None,
             hover: None,
             focused: false,
-            section: [1100.0 - space::RAIL, 720.0 - crate::shell::TOP_BAR],
+            section: [
+                space::WINDOW.0 - crate::sidebar::WIDTH,
+                space::WINDOW.1 - crate::shell::TOP_BAR,
+            ],
             coverage_open: false,
             details_open: false,
             leader: None,

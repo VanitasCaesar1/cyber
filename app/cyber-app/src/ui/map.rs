@@ -25,7 +25,7 @@ pub const GUTTER: f32 = 64.0;
 pub const ZOOM_BUTTON: f32 = 28.0;
 const GAP_LEFT: f32 = 20.0;
 const GAP_STRIP: f32 = 14.0;
-pub const FULL_FROM: [f32; 2] = [1040.0, 700.0];
+pub const FULL_FROM: [f32; 2] = [992.0, 652.0];
 pub const FIT_PAD: f32 = 24.0;
 pub const LABEL_REACH: f32 = 120.0;
 pub const CLICK_SLOP: f32 = 4.0;
@@ -408,7 +408,7 @@ impl Rect {
 }
 
 pub fn collapsed(section: [f32; 2]) -> bool {
-    section[0] + space::RAIL < FULL_FROM[0] || section[1] + crate::shell::TOP_BAR < FULL_FROM[1]
+    section[0] < FULL_FROM[0] || section[1] < FULL_FROM[1]
 }
 
 pub fn left_width(section: [f32; 2]) -> f32 {

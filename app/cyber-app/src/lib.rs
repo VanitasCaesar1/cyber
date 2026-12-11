@@ -18,6 +18,7 @@ pub mod settings_edit;
 pub mod settings_view;
 pub mod sheet;
 pub mod shell;
+pub mod sidebar;
 pub mod skill_edit;
 pub mod tokens;
 pub mod ui;
@@ -123,6 +124,7 @@ pub struct State {
     pub fields: settings_edit::Fields,
     pub schedule: settings_edit::Schedule,
     pub skill_filter: rune::TextEdit,
+    pub sidebar: bool,
 }
 
 impl Default for State {
@@ -170,6 +172,7 @@ impl Default for State {
             fields: settings_edit::Fields::default(),
             schedule: settings_edit::Schedule::default(),
             skill_filter: rune::TextEdit::default(),
+            sidebar: true,
         }
     }
 }
@@ -180,6 +183,7 @@ impl State {
         let appearance = *FIRST_APPEARANCE.get_or_init(|| prefs::Defaults.appearance());
         s.take_mac(settings_edit::Mac::this());
         s.appearance = appearance;
+        s.sidebar = !s.prefs.sidebar_hidden();
         s
     }
 }
@@ -372,6 +376,10 @@ impl State {
     }
 
     fn key(&mut self, ev: &KeyEvent) -> bool {
+        if sidebar::is_toggle(ev) {
+            self.toggle_sidebar();
+            return true;
+        }
         if ev.is_command('k') {
             self.toggle_search();
             return true;

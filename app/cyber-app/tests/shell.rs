@@ -60,15 +60,26 @@ fn named<'a>(tree: &'a Value, role: &str, name: &str) -> Option<&'a Value> {
         .find(|n| n["role"] == role && n["name"] == name)
 }
 
+fn cmd_ctrl(c: char) -> KeyEvent {
+    KeyEvent {
+        key: Key::Command(c),
+        mods: Mods {
+            cmd: true,
+            ctrl: true,
+            ..Mods::default()
+        },
+    }
+}
+
 #[test]
-fn the_window_builds_in_both_appearances_with_the_top_bar_and_the_rail() {
+fn the_window_builds_in_both_appearances_with_the_sidebar_and_the_toolbar() {
     for dark in [true, false] {
         let rt = runtime(dark);
         let tree = rt.accessibility_json();
         let list = nodes(&tree)
             .into_iter()
             .find(|n| n["role"] == "tab-list" && n["name"] == "Sections")
-            .expect("the section tabs are a tab list");
+            .expect("the sections are a tab list");
         let tabs: Vec<&str> = list["children"]
             .as_array()
             .unwrap()
@@ -78,76 +89,108 @@ fn the_window_builds_in_both_appearances_with_the_top_bar_and_the_rail() {
         assert_eq!(tabs, ["Home", "Loadout", "Settings"], "dark={dark}");
         assert!(
             named(&tree, "tab", "Home").is_some_and(selected),
-            "the current section's tab is selected, dark={dark}"
+            "the current section's row is selected, dark={dark}"
         );
         assert!(
             named(&tree, "tab", "Loadout").is_some_and(|n| !selected(n)),
             "and no other is, dark={dark}"
         );
-        for button in ["Search", "Needs you"] {
+        for button in ["Search", "Hide sidebar"] {
             assert!(
                 named(&tree, "button", button).is_some(),
-                "the rail's {button} button has a name, dark={dark}"
+                "the {button} button has a name, dark={dark}"
             );
         }
         assert!(
             named(&tree, "heading", "Cyber").is_some(),
             "the mark and the name are one heading, dark={dark}"
         );
+        assert!(
+            named(&tree, "heading", "Home").is_some(),
+            "the toolbar names the section, dark={dark}"
+        );
     }
 }
 
 #[test]
-fn the_top_bar_is_48_points_the_rail_48_wide_and_the_bar_spans_the_window() {
+fn the_sidebar_runs_the_full_height_and_the_toolbar_spans_the_rest() {
     let rt = runtime(true);
-    let (bar, _) = rt.presented("top-bar").expect("the top bar");
-    assert_eq!(bar, [0.0, 0.0, 1100.0, 48.0]);
-    let (rail, _) = rt.presented("rail").expect("the rail");
-    assert_eq!((rail[0], rail[1], rail[2]), (0.0, 48.0, 48.0));
+    let (side, _) = rt.presented("sidebar").expect("the sidebar");
+    assert_eq!(side, [0.0, 0.0, 232.0, 720.0]);
+    let (bar, _) = rt.presented("top-bar").expect("the toolbar");
+    assert_eq!(bar, [232.0, 0.0, 868.0, 48.0]);
+    let (body, _) = rt.presented("body").expect("the section");
+    assert_eq!((body[0], body[1]), (232.0, 48.0));
 }
 
 #[test]
-fn a_section_opens_from_its_tab() {
+fn a_section_opens_from_its_row() {
     let mut rt = runtime(true);
-    rt.click("top-bar/tab/loadout");
+    rt.click("sidebar/section/loadout");
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.section, Section::Loadout);
     assert!(rt.find("home/loading").is_none(), "and Home is gone");
     let tree = rt.accessibility_json();
     assert!(named(&tree, "tab", "Loadout").is_some_and(selected));
+    assert!(named(&tree, "heading", "Loadout").is_some());
     assert!(
         named(&tree, "tab", "Memory").is_none(),
-        "Memory has no tab until it is built"
+        "Memory has no row until it is built"
     );
 }
 
 #[test]
-fn the_tabs_are_one_stop_and_left_and_right_move_between_them() {
+fn the_sections_are_one_stop_and_up_and_down_move_between_them() {
     let mut rt = runtime(true);
     press(&mut rt, Key::Tab);
-    assert_eq!(rt.presented_focus_key(), Some("top-bar/tab/home"));
-    press(&mut rt, Key::Right);
-    assert_eq!(rt.presented_focus_key(), Some("top-bar/tab/loadout"));
-    assert_eq!(rt.state.section, Section::Loadout);
-    press(&mut rt, Key::Right);
-    assert_eq!(rt.state.section, Section::Settings);
-    press(&mut rt, Key::Left);
-    assert_eq!(rt.state.section, Section::Loadout, "Left goes back");
-    press(&mut rt, Key::Enter);
-    assert_eq!(
-        rt.state.section,
-        Section::Loadout,
-        "Return opens the one focused"
-    );
-    press(&mut rt, Key::Text(" ".to_owned()));
-    assert_eq!(rt.state.section, Section::Loadout, "Space does too");
+    assert_eq!(rt.presented_focus_key(), Some("search"));
     press(&mut rt, Key::Tab);
-    assert_ne!(
-        rt.presented_focus_key(),
-        Some("top-bar/tab/loadout"),
-        "Tab leaves the tab list: it is one stop"
+    assert_eq!(rt.presented_focus_key(), Some("sidebar/section/home"));
+    press(&mut rt, Key::Down);
+    assert_eq!(rt.presented_focus_key(), Some("sidebar/section/loadout"));
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.section, Section::Loadout, "Return opens it");
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Text(" ".to_owned()));
+    assert_eq!(rt.state.section, Section::Settings, "Space does too");
+    press(&mut rt, Key::Up);
+    assert_eq!(rt.presented_focus_key(), Some("sidebar/section/loadout"));
+    press(&mut rt, Key::Tab);
+    assert!(
+        !rt.presented_focus_key()
+            .is_some_and(|k| k.starts_with("sidebar/section/")),
+        "Tab leaves the list: it is one stop"
     );
+}
+
+#[test]
+fn control_command_s_and_the_toolbar_button_hide_the_sidebar_and_it_is_remembered() {
+    let mut rt = runtime(true);
+    rt.key(cmd_ctrl('s'));
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(!rt.state.sidebar);
+    assert!(rt.state.prefs.sidebar_hidden(), "the choice is kept");
+    assert!(rt.find("sidebar").is_none());
+    let (bar, _) = rt.presented("top-bar").expect("the toolbar");
+    assert_eq!(
+        (bar[0], bar[2]),
+        (0.0, 1100.0),
+        "the toolbar takes the width"
+    );
+    let tree = rt.accessibility_json();
+    assert!(named(&tree, "button", "Show sidebar").is_some());
+    assert!(
+        named(&tree, "button", "Search").is_some(),
+        "Search moves to the toolbar"
+    );
+    rt.click("toolbar/sidebar");
+    rt.frame(1.0 / 60.0);
+    assert!(rt.state.sidebar);
+    assert!(!rt.state.prefs.sidebar_hidden());
+    assert!(rt.find("sidebar").is_some());
 }
 
 fn read_lands(rt: &mut Runtime<State>) -> bool {
@@ -162,7 +205,7 @@ fn read_lands(rt: &mut Runtime<State>) -> bool {
 }
 
 #[test]
-fn the_rails_buttons_search_open_home_and_read_again() {
+fn the_sidebars_search_opens_the_sheet_and_read_again_reads() {
     let mut rt = runtime(true);
     rt.click("search");
     rt.frame(1.0 / 60.0);
@@ -170,21 +213,15 @@ fn the_rails_buttons_search_open_home_and_read_again() {
     press(&mut rt, Key::Escape);
     assert!(!rt.state.search.open);
 
-    rt.state.section = Section::Settings;
-    rt.frame(1.0 / 60.0);
-    rt.click("bell");
-    rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.section, Section::Home, "the bell opens Home");
-
     assert!(!rt.state.loader.is_pending());
     rt.state.read_at = Some(cyber_app::shell::local_now());
     rt.frame(1.0 / 60.0);
-    rt.click("top-bar/read");
+    rt.click("sidebar/read");
     assert!(read_lands(&mut rt), "Read again starts a read");
 }
 
 #[test]
-fn command_r_reads_again_like_the_rails_button() {
+fn command_r_reads_again_like_the_sidebars_button() {
     let mut rt = runtime(true);
     assert!(!rt.state.loader.is_pending());
     rt.key(cmd('r'));
