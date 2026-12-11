@@ -493,7 +493,7 @@ fn schedule(t: &Tokens, s: &State, d: &SettingsData) -> El {
                 .key("settings/dream/updating")
                 .gap(space::S)
                 .center_y()
-                .child(spinner(t.muted, Size::Compact, false))
+                .child(spinner(t, t.muted, Size::Compact, false))
                 .child(
                     text("Moving the nightly job to the new time.")
                         .font(ty::BODY)
