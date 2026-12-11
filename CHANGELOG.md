@@ -22,6 +22,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- **Registry pages as cards, and a Submit page.** The Packs and Themes lists show each pack as a card with its description and an install line that works (`cyber add <name> --registry ~/Downloads/index.json`, after downloading `index.json` from the site). A new Submit page walks a pack author through the steps and opens GitHub's new-file page with the entry filled in.
 - **A new landing page.** A larger hero that names each agent in turn, with the install command, Get Cyber and Quick start above the fold; six Safety cards; a comparison with built-in memory files, claude-mem and Basic Memory, read from each project's README; and an install chooser for the terminal, Claude Code, Codex, Cyber.app (a direct download) and more. The hero's grid and a bracket cursor follow the mouse. The story section is gone ([design](docs/designs/landing.md#the-sixth-pass)).
 - **A cleaner app icon.** The chip now faces you, drawn on the mark's own grid as a raised plate lit from above, in place of a tilted chip whose C bent out of shape. Cyber.app's icon, the Codex plugin's logo, the landing page and the share card all use it ([design](docs/designs/cyber-mark.md#the-app-icon)).
 - **The tagline is "One brain, many agents."** The README, the site's landing page and titles, the share card, the CLI's `--help`, the crate, the Homebrew formula and the Claude Code and Codex plugins say it in place of "Say it twice. Never again."

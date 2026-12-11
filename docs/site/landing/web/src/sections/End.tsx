@@ -63,9 +63,8 @@ function ToTop() {
   );
 }
 
-const SUBMIT = 'https://github.com/VanitasCaesar1/cyber/blob/main/registry/README.md';
 const COLS: [string, [string, string][]][] = [
-  ['Product', [['Install', '#install'], ['Safety', '#safety'], ['Packs', 'packs.html'], ['Themes', 'themes.html'], ['Submit a pack', SUBMIT], ['Cyber.app', '#install-app']]],
+  ['Product', [['Install', '#install'], ['Safety', '#safety'], ['Packs', 'packs.html'], ['Themes', 'themes.html'], ['Submit a pack', 'submit.html'], ['Cyber.app', '#install-app']]],
   ['Docs', [['Introduction', 'docs/index.html'], ['Quick start', 'docs/quick-start.html'], ['Commands', 'docs/commands.html'], ['Architecture', 'docs/architecture.html'], ['Security', 'docs/security.html'], ['Limits', 'docs/limits.html']]],
   ['Project', [['Star on GitHub', 'https://github.com/VanitasCaesar1/cyber'], ['Releases', 'https://github.com/VanitasCaesar1/cyber/releases'], ['Changelog', 'https://github.com/VanitasCaesar1/cyber/blob/main/CHANGELOG.md'], ['Issues', 'https://github.com/VanitasCaesar1/cyber/issues'], ['Roadmap', 'docs/roadmap.html'], ['Contributing', 'docs/contributing.html']]],
 ];

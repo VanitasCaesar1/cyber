@@ -153,3 +153,83 @@
 @media print { .hp-topbar, .hp-footer { display: none; } }
 .hp-footer .hp-star { display: inline-flex; padding: 0 13px; border: 1px solid var(--hp-rule); }
 .hp-footer .hp-star:hover { border-color: var(--hp-muted); }
+
+/* Packs and Themes: a heading block, then one card per pack. */
+.hp-page-registry-index .hp-main > h1,
+.hp-page-registry-themes .hp-main > h1,
+.hp-page-registry-submit .hp-main > h1 {
+  margin: 0 0 14px; color: var(--hp-text);
+  font: 600 clamp(34px, 5vw, 56px)/1.02 var(--hp-font); letter-spacing: -0.035em;
+}
+.hp-page-registry-index .hp-notice,
+.hp-page-registry-themes .hp-notice,
+.hp-page-registry-submit .hp-notice { max-width: 68ch; margin: 0 0 8px; color: var(--hp-muted); font-size: 16px; text-wrap: pretty; }
+.hp-page-registry-index .hp-notice + .hp-notice,
+.hp-page-registry-themes .hp-notice + .hp-notice { font: 500 12px/1.6 var(--hp-font-mono); letter-spacing: 0.04em; text-transform: uppercase; }
+.hp-notice a { color: var(--hp-text); text-underline-offset: 3px; }
+.hp-page-registry-index .hp-items,
+.hp-page-registry-themes .hp-items {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 16px;
+  margin: 36px 0 0; padding: 0; list-style: none;
+}
+.hp-page-registry-index .hp-item,
+.hp-page-registry-themes .hp-item {
+  position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin: 0; padding: 22px;
+  border: 1px solid var(--hp-rule); background: color-mix(in srgb, var(--hp-text) 3%, var(--hp-content-bg));
+  transition: border-color 80ms ease-out, background-color 80ms ease-out;
+}
+.hp-page-registry-index .hp-item:hover,
+.hp-page-registry-themes .hp-item:hover { border-color: var(--hp-muted); background: color-mix(in srgb, var(--hp-text) 5%, var(--hp-content-bg)); }
+.hp-page-registry-index .hp-item:has(.hp-title-link:focus-visible),
+.hp-page-registry-themes .hp-item:has(.hp-title-link:focus-visible) { outline: 2px solid var(--hp-focus); outline-offset: 2px; }
+.hp-item .hp-rank { position: absolute; top: 22px; right: 22px; color: var(--hp-muted); font: 500 11px/1 var(--hp-font-mono); }
+.hp-item .hp-vote { display: none; }
+.hp-item .hp-title { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding-right: 32px; }
+.hp-item .hp-title-link { color: var(--hp-text); font: 600 19px/1.2 var(--hp-font); letter-spacing: -0.01em; text-decoration: none; }
+.hp-page-registry-index .hp-item .hp-title-link::after,
+.hp-page-registry-themes .hp-item .hp-title-link::after { content: ""; position: absolute; inset: 0; }
+.hp-item .hp-domain { color: var(--hp-muted); font: 500 11px/1.4 var(--hp-font-mono); }
+.hp-item .hp-desc { margin: 4px 0 0; color: var(--hp-text); font-size: 15px; line-height: 1.5; }
+.hp-item .hp-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--hp-rule); color: var(--hp-muted); font-size: 13px; line-height: 1.5; }
+.hp-item .hp-meta .hp-sep { display: none; }
+.hp-item .hp-meta .hp-install { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; padding: 8px 10px; background: var(--hp-code-bg); color: var(--hp-text); font-size: 12px; overflow-wrap: anywhere; }
+.hp-item .hp-meta > span:has(.hp-install) { width: 100%; }
+
+/* A pack's page: its card on top, then boxes. */
+.hp-page-registry-pack .hp-items { margin: 0; padding: 0; list-style: none; }
+.hp-page-registry-pack .hp-item { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 0 0 24px; border-bottom: 1px solid var(--hp-rule); }
+.hp-page-registry-pack .hp-item .hp-title { padding-right: 0; }
+.hp-page-registry-pack .hp-item .hp-desc { max-width: 68ch; font-size: 18px; }
+.hp-page-registry-pack .hp-item .hp-meta { margin-top: 6px; }
+.hp-page-registry-pack .hp-item .hp-meta > span:has(.hp-install) { display: none; }
+.hp-page-registry-pack .hp-item .hp-title-link { font-size: clamp(30px, 4vw, 44px); letter-spacing: -0.03em; }
+.hp-page-registry-pack .hp-item .hp-rank { display: none; }
+.hp-page-registry-pack .hp-pack-box,
+.hp-page-registry-pack .hp-install-box { margin: 24px 0 0; padding: 20px 22px; border: 1px solid var(--hp-rule); }
+.hp-pack-box h2,
+.hp-install-box h2 { margin: 0 0 10px; font: 500 11px/1 var(--hp-font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--hp-muted); }
+.hp-pack-box p,
+.hp-install-box p { margin: 0 0 6px; }
+.hp-install-box pre.hp-code { margin: 8px 0; padding: 12px 14px; background: var(--hp-code-bg); }
+
+/* Submit: numbered steps and one button. */
+.hp-page-registry-submit .hp-md { max-width: 760px; margin-top: 28px; }
+.hp-page-registry-submit .hp-md ol { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.hp-page-registry-submit .hp-md li { position: relative; margin: 0; padding: 0 0 28px 52px; counter-increment: step; }
+.hp-page-registry-submit .hp-md li::before {
+  content: counter(step); position: absolute; left: 0; top: 0;
+  display: grid; place-items: center; width: 28px; height: 28px; box-sizing: border-box;
+  border: 1px solid var(--hp-rule); color: var(--hp-text); font: 500 12px/1 var(--hp-font-mono);
+}
+.hp-page-registry-submit .hp-md li::after { content: ""; position: absolute; left: 14px; top: 36px; bottom: 8px; width: 1px; background: var(--hp-rule); }
+.hp-page-registry-submit .hp-md li:last-child::after { display: none; }
+.hp-page-registry-submit .hp-md li p { margin: 2px 0 8px; font-size: 16px; line-height: 1.6; }
+.hp-page-registry-submit .hp-md pre.hp-code { margin: 8px 0 0; padding: 12px 14px; overflow-x: auto; background: var(--hp-code-bg); font: 13px/1.6 var(--hp-font-mono); }
+.hp-page-registry-submit .hp-md a,
+.hp-page-registry-submit .hp-notice a { color: var(--hp-text); text-underline-offset: 3px; }
+.hp-main .hp-get {
+  height: 48px; padding: 0 20px; border: 1px solid var(--hp-text);
+  background: var(--hp-text); color: var(--hp-content-bg); font-size: 12px;
+}
+.hp-main .hp-get:hover { background: var(--hp-muted); border-color: var(--hp-muted); }
+.hp-page-registry-submit .hp-main > p:has(.hp-get) { margin: 8px 0 16px; }

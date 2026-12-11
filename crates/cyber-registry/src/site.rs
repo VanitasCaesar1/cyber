@@ -61,6 +61,7 @@ enum Current {
     Home,
     Packs,
     Themes,
+    Submit,
 }
 
 struct Frame<'a> {
@@ -86,7 +87,7 @@ pub const TAGLINE: &str = "Correct an agent once. Every agent remembers.";
 
 type FootLink = (&'static str, String, bool);
 
-fn foot_cols(p: &str, repo: &str, submit: &str) -> String {
+fn foot_cols(p: &str, repo: &str) -> String {
     let cols: [(&str, Vec<FootLink>); 3] = [
         (
             "Product",
@@ -95,7 +96,7 @@ fn foot_cols(p: &str, repo: &str, submit: &str) -> String {
                 ("Safety", format!("{p}index.html#safety"), false),
                 ("Packs", format!("{p}packs.html"), false),
                 ("Themes", format!("{p}themes.html"), false),
-                ("Submit a pack", submit.to_owned(), true),
+                ("Submit a pack", format!("{p}submit.html"), false),
                 ("Cyber.app", format!("{p}index.html#install-app"), false),
             ],
         ),
@@ -154,7 +155,6 @@ fn page(frame: &Frame, settings: &Settings, generated: &str, main: &str) -> Stri
             ""
         }
     };
-    let submit = format!("{}/blob/main/registry/README.md", settings.repo);
     let stamp = if frame.current == Current::Home {
         format!(
             "<a href=\"{}\">Source</a>, MIT licence",
@@ -186,7 +186,7 @@ fn page(frame: &Frame, settings: &Settings, generated: &str, main: &str) -> Stri
          <a href=\"{p}docs/index.html\">Docs</a><span class=\"hp-sep\"> | </span>\
          <a href=\"{p}packs.html\"{packs}>Packs</a><span class=\"hp-sep\"> | </span>\
          <a href=\"{p}themes.html\"{themes}>Themes</a><span class=\"hp-sep\"> | </span>\
-         <a href=\"{submit}\">Submit</a></nav>\
+         <a href=\"{p}submit.html\"{submit_current}>Submit</a></nav>\
          <div class=\"hp-acts\">\
          <a class=\"hp-star\" href=\"{repo}\" aria-label=\"Star Cyber on GitHub\">{gh}<span>Star</span></a>\
          <a class=\"hp-get\" href=\"{p}index.html#install\">Get Cyber <span aria-hidden=\"true\">\u{2193}</span></a>\
@@ -217,8 +217,8 @@ fn page(frame: &Frame, settings: &Settings, generated: &str, main: &str) -> Stri
         repo = escape(&settings.repo),
         gh = GH_SVG,
         tagline = TAGLINE,
-        cols = foot_cols(p, &settings.repo, &submit),
-        submit = escape(&submit),
+        cols = foot_cols(p, &settings.repo),
+        submit_current = current(Current::Submit),
         p = escape(p),
     );
     out
@@ -229,7 +229,7 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 }
 
 fn install_command(name: &str) -> String {
-    format!("cyber add {name} --registry <path to index.json>")
+    format!("cyber add {name} --registry ~/Downloads/index.json")
 }
 
 fn meta(pack: &IndexPack, listed: &Listed) -> String {
@@ -279,7 +279,11 @@ fn meta(pack: &IndexPack, listed: &Listed) -> String {
         "<span class=\"hp-install\">{}</span>",
         escape(&install_command(&pack.name))
     ));
-    parts.join(" | ")
+    parts
+        .iter()
+        .map(|part| format!("<span>{part}</span>"))
+        .collect::<Vec<_>>()
+        .join("<span class=\"hp-sep\"> | </span>")
 }
 
 fn row(rank: Option<usize>, pack: &IndexPack, listed: &Listed, prefix: &str) -> String {
@@ -297,12 +301,14 @@ fn row(rank: Option<usize>, pack: &IndexPack, listed: &Listed, prefix: &str) -> 
          <span class=\"hp-vote\"></span>\
          <span class=\"hp-title\"><a class=\"hp-title-link\" href=\"{prefix}packs/{href}.html\">{name}</a> \
          <span class=\"hp-domain\">({domain})</span></span>\
+         <p class=\"hp-desc\">{description}</p>\
          <div class=\"hp-meta\">{meta}</div></li>\n",
         rank = rank.map_or_else(String::new, |n| format!("{n}.")),
         prefix = escape(prefix),
         href = escape(&encode_segment(&pack.name)),
         name = escape(&pack.name),
         domain = escape(domain),
+        description = escape(&pack.description),
         meta = meta(pack, listed),
     )
 }
@@ -320,10 +326,11 @@ fn list_page(
     nothing: &str,
 ) -> String {
     let mut main = format!(
-        "<h1 class=\"hp-sr\">{}</h1>\n<p class=\"hp-notice\">{}</p>\n<p class=\"hp-notice\">{}</p>\n",
+        "<h1>{}</h1>\n<p class=\"hp-notice\">{}</p>\n<p class=\"hp-notice\">{} <a href=\"{p}index.json\">index.json</a></p>\n",
         escape(heading),
         escape(INTRO),
         escape(counts),
+        p = escape(frame.prefix),
     );
     if rows.is_empty() {
         let _ = writeln!(main, "<p class=\"hp-notice\">{}</p>", escape(nothing));
@@ -335,6 +342,63 @@ fn list_page(
         main.push_str("</ol>\n");
     }
     page(frame, settings, generated, &main)
+}
+
+const ENTRY_TEMPLATE: &str = "protocol = \"CYBER_V1\"
+name = \"my-pack\"
+repo = \"https://github.com/OWNER/REPO\"
+repo_id = 0
+owner_id = 0
+path = \"packs/my-pack\"
+commit = \"FULL-COMMIT-SHA\"
+maintainers = [\"YOUR-GITHUB-LOGIN\"]
+";
+
+fn submit_page(settings: &Settings, generated: &str) -> String {
+    let frame = Frame {
+        title: "Submit a pack",
+        body_class: "hp-page-registry-submit",
+        current: Current::Submit,
+        prefix: "",
+    };
+    let new_file = format!(
+        "{}/new/main/registry/packs?filename=my-pack.toml&value={}",
+        settings.repo,
+        encode_segment(ENTRY_TEMPLATE)
+    );
+    let licences = settings
+        .licenses
+        .iter()
+        .map(|l| escape(l))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let main = format!(
+        "<h1>Submit a pack</h1>\n\
+         <p class=\"hp-notice\">A pack is listed here once it passes the registry's checks and a fresh-context review. \
+         You open one pull request that adds one file; a maintainer runs the review.</p>\n\
+         <div class=\"hp-md\">\n<ol>\n\
+         <li><p><strong>Put the pack in a public GitHub repository,</strong> with a <code>LICENSE</code> file. \
+         The licence must be one of {licences}. A pass pack needs fixture tests. \
+         <a href=\"docs/writing-packs.html\">Writing a pack</a> says what goes in it.</p></li>\n\
+         <li><p><strong>Check it on your machine.</strong> Both must pass:</p>\n\
+         <pre class=\"hp-code\">cyber packs check ./my-pack\ncyber packs test ./my-pack</pre></li>\n\
+         <li><p><strong>Find the repository's ids,</strong> which the entry pins so a renamed or transferred repository is noticed:</p>\n\
+         <pre class=\"hp-code\">gh api repos/OWNER/REPO --jq '.id, .owner.id'</pre></li>\n\
+         <li><p><strong>Write the entry,</strong> <code>registry/packs/&lt;name&gt;.toml</code>, pinned to a full commit:</p>\n\
+         <pre class=\"hp-code\">{template}</pre></li>\n\
+         <li><p><strong>Open a pull request that adds only that file.</strong> A pull request that changes anything else fails. \
+         A maintainer runs the review from <code>main</code> and commits it; a review file you add is deleted. \
+         When the review confirms, the next build lists the pack.</p></li>\n\
+         </ol>\n</div>\n\
+         <p><a class=\"hp-get\" href=\"{new_file}\">Start the entry on GitHub <span aria-hidden=\"true\">\u{2197}</span></a></p>\n\
+         <p class=\"hp-notice\">The button opens GitHub's new file page with the template filled in; \
+         GitHub forks the repository for you and offers the pull request. \
+         The full rules are in <a href=\"{rules}\">registry/README.md</a>.</p>\n",
+        template = escape(ENTRY_TEMPLATE.trim_end()),
+        new_file = escape(&new_file),
+        rules = escape(&format!("{}/blob/main/registry/README.md", settings.repo)),
+    );
+    page(&frame, settings, generated, &main)
 }
 
 fn file_order(path: &str) -> (usize, &str) {
@@ -375,11 +439,10 @@ fn pack_page(settings: &Settings, generated: &str, pack: &IndexPack, listed: &Li
     let list = |items: &[String]| escape(&items.join(", "));
     let _ = write!(
         main,
-        "<section class=\"hp-pack-box\">\n<h2>About</h2>\n<p>{description}</p>\n\
+        "<section class=\"hp-pack-box\">\n<h2>About</h2>\n\
          <p>maintainers: <span class=\"hp-user\">{maintainers}</span></p>\n\
          <p>owner: <span class=\"hp-user\">{owner}</span>{first}</p>\n\
          <p>licence: {license}</p>\n</section>\n",
-        description = escape(&pack.description),
         maintainers = list(&pack.maintainers),
         owner = escape(&pack.owner),
         first = if pack.first_party {
@@ -409,7 +472,10 @@ fn pack_page(settings: &Settings, generated: &str, pack: &IndexPack, listed: &Li
 
     let _ = write!(
         main,
-        "<section class=\"hp-install-box\">\n<h2>Install</h2>\n<pre class=\"hp-code\">{}</pre>\n</section>\n",
+        "<section class=\"hp-install-box\">\n<h2>Install</h2>\n\
+         <p>Download <a href=\"../index.json\">index.json</a>, the registry's list with each pack's review, then run:</p>\n\
+         <pre class=\"hp-code\">{}</pre>\n\
+         <p>Cyber fetches the pack at the pinned commit, refuses it if its content differs from the listed one, and reviews it before it copies anything.</p>\n</section>\n",
         escape(&install_command(&pack.name)),
     );
 
@@ -558,6 +624,7 @@ pub fn pages(
             "No theme is listed yet.",
         ),
     ));
+    out.push(("submit.html".to_owned(), submit_page(settings, &generated)));
     if let Some(main) = landing {
         let html = if is_whole_page(main) {
             main.to_owned()

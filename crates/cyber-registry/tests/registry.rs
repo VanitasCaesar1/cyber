@@ -452,12 +452,24 @@ fn build_writes_the_site_and_a_pack_page_holds_every_file() {
     assert!(index.contains("href=\"packs/gotchas.html\""));
     assert!(index.contains("href=\"packs/paper.html\""));
     assert!(index.contains("(github.com/VanitasCaesar1/cyber)"));
-    assert!(index.contains("cyber add gotchas --registry &lt;path to index.json&gt;"));
+    assert!(index.contains("cyber add gotchas --registry ~/Downloads/index.json"));
+    assert!(index.contains("<h1>Packs</h1>"));
+    assert!(index.contains("href=\"submit.html\""));
+
+    let submit = fs::read_to_string(out.join("submit.html")).unwrap();
+    assert!(submit.contains("<body class=\"hp-page hp-page-registry-submit\">"));
+    assert!(submit.contains("cyber packs check ./my-pack"));
+    assert!(submit.contains("gh api repos/OWNER/REPO --jq"));
+    assert!(submit.contains("protocol = &quot;CYBER_V1&quot;"));
+    assert!(submit.contains(
+        "href=\"https://github.com/VanitasCaesar1/cyber/new/main/registry/packs?filename=my-pack.toml&amp;value="
+    ));
+    assert!(submit.contains("aria-current=\"page\""));
     assert!(index.contains("fixture test"));
     assert!(index.contains(
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src &#39;none&#39;; style-src &#39;self&#39;; img-src &#39;self&#39; data:; font-src &#39;self&#39;\">"
     ));
-    assert!(index
+    assert!(submit
         .contains("href=\"https://github.com/VanitasCaesar1/cyber/blob/main/registry/README.md\""));
 
     let page = fs::read_to_string(out.join("packs/gotchas.html")).unwrap();
@@ -549,7 +561,7 @@ fn the_landing_page_is_the_index_and_links_inside_the_site() {
 fn no_page_runs_script_or_reaches_another_host() {
     let (_repo, out) = site_repo();
     let all = pages(&out);
-    assert_eq!(all.len(), 5);
+    assert_eq!(all.len(), 6);
     for (path, html) in &all {
         let mut lower = html.to_ascii_lowercase();
         if path.ends_with("index.html") {
@@ -597,7 +609,7 @@ fn a_description_with_a_script_renders_escaped() {
     assert!(!page.contains(SCRIPT), "the script is raw in the page");
     assert!(!page.contains("<script>"));
     assert!(
-        page.contains("<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>"),
+        page.contains("<p class=\"hp-desc\">&lt;script&gt;alert(1)&lt;/script&gt;</p>"),
         "{page}"
     );
     assert!(page.contains("description = &quot;&lt;script&gt;alert(1)&lt;/script&gt;&quot;"));

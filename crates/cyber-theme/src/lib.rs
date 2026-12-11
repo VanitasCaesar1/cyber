@@ -140,6 +140,7 @@ pub const CLASSES: &[&str] = &[
     "hp-foot-head",
     "hp-away",
     "hp-foot-bot",
+    "hp-desc",
 ];
 
 pub const PAGES: &[&str] = &[
@@ -169,6 +170,7 @@ pub const PAGES: &[&str] = &[
     "registry-index",
     "registry-themes",
     "registry-pack",
+    "registry-submit",
     "docs",
 ];
 
@@ -1334,6 +1336,7 @@ mod tests {
             "registry-index",
             "registry-themes",
             "registry-pack",
+            "registry-submit",
             "docs",
         ];
         assert_eq!(PAGES, &table);
