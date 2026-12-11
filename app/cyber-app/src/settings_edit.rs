@@ -115,10 +115,14 @@ pub type LoginLoader = Latest<LoginWrite>;
 
 impl State {
     pub fn use_mac(&mut self, mac: Mac) {
+        self.take_mac(mac);
+        self.read_login_now();
+    }
+
+    pub fn take_mac(&mut self, mac: Mac) {
         self.appearance = mac.prefs.appearance();
         self.prefs = mac.prefs;
         self.login_item = mac.login;
-        self.read_login();
     }
 
     pub fn set_appearance(&mut self, appearance: Appearance, tx: &mut Tx) {
@@ -127,8 +131,32 @@ impl State {
         tx.set_color_scheme(appearance.scheme());
     }
 
-    pub fn read_login(&mut self) {
+    pub fn read_login(&self) {
+        if self.login_loader.is_pending() || self.login_status.is_pending() {
+            return;
+        }
+        let item = self.login_item.clone();
+        self.login_status.request(item, |item| item.status());
+    }
+
+    pub fn read_login_now(&mut self) {
         let status = self.login_item.status();
+        self.show_login(status);
+    }
+
+    pub fn land_login_status(&mut self) -> bool {
+        let Some(status) = self.login_status.take() else {
+            return false;
+        };
+        if self.login_loader.is_pending() || self.login.sw.running() {
+            return false;
+        }
+        let changed = self.login.status != Some(status);
+        self.show_login(status);
+        changed
+    }
+
+    fn show_login(&mut self, status: Status) {
         self.login.status = Some(status);
         self.login.sw.read(status.is_on());
     }

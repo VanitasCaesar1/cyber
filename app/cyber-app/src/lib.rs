@@ -106,6 +106,7 @@ pub struct State {
     pub login_item: std::sync::Arc<dyn login::LoginItem>,
     pub login: settings_edit::LoginRow,
     pub login_loader: settings_edit::LoginLoader,
+    pub login_status: Latest<login::Status>,
     pub fields: settings_edit::Fields,
     pub schedule: settings_edit::Schedule,
     pub skill_filter: rune::TextEdit,
@@ -151,6 +152,7 @@ impl Default for State {
             login_item: std::sync::Arc::new(login::Memory::new(login::Status::Off)),
             login: settings_edit::LoginRow::default(),
             login_loader: Latest::default(),
+            login_status: Latest::default(),
             fields: settings_edit::Fields::default(),
             schedule: settings_edit::Schedule::default(),
             skill_filter: rune::TextEdit::default(),
@@ -161,7 +163,7 @@ impl Default for State {
 impl State {
     pub fn on_this_mac() -> State {
         let mut s = State::default();
-        s.use_mac(settings_edit::Mac::this());
+        s.take_mac(settings_edit::Mac::this());
         s
     }
 }
@@ -252,12 +254,12 @@ impl State {
             (Err(e), _) => Loadable::Failed(e),
         };
         self.sync_fields();
-        self.read_login();
     }
 
     pub fn load_now(&mut self) {
         let read = data::load(&self.home, &self.dirs, OffsetDateTime::now_utc());
         self.land_read(read);
+        self.read_login_now();
         self.read_at = Some(shell::local_now());
         self.size = Some((Instant::now(), settings::dir_size(&self.home)));
         self.sync_editors();
@@ -448,8 +450,10 @@ impl State {
         self.check_loader.set_waker(waker.clone());
         self.chips_loader.set_waker(waker.clone());
         self.login_loader.set_waker(waker.clone());
+        self.login_status.set_waker(waker.clone());
         self.runner.set_waker(waker.clone());
         self.set_up_actions(&waker);
+        self.read_login();
         self.reload();
         let _ = std::thread::Builder::new()
             .name("cyber-tick".to_owned())
@@ -482,6 +486,7 @@ impl State {
         }
         if let Some(read) = self.loader.take() {
             self.land_read(read);
+            self.read_login();
             self.read_at = Some(shell::local_now());
             self.sync_map();
             self.skeleton = false;
@@ -494,6 +499,7 @@ impl State {
         changed |= self.land_actions();
         changed |= self.land_turn_on();
         changed |= self.land_login();
+        changed |= self.land_login_status();
         changed |= self.measure_size();
         changed |= self.check_claude();
         if matches!(self.data, Loadable::Loading { .. }) && !self.skeleton {

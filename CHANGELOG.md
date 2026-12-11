@@ -35,6 +35,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - **The desktop app's states and errors.** Every screen loads, fails and comes up empty the same way, an error names what went wrong and what to do, and a nightly run stopped at a usage limit offers Run now with its reset time. Undoing a change only you may make opens its sheet again. With Reduce Motion, toasts and the spinner cross-fade.
 - **Home in the desktop app.** The map draws real git repositories only. The status card names the worst problem and acts on it: Set up hooks installs the hook in place, and Checks runs `cyber doctor` without freezing the window. Keep and Dismiss on a rule can each be undone.
 - **Search in the desktop app.** A session is titled by its repository and first prompt, a snippet is one line around the match, a group's other results open on request, and no match or a failure shows in the results' place.
+- **Settings in the desktop app.** Appearance, Open at login, the model command and the nightly time change in place, and a new nightly time reinstalls the schedule. The window no longer freezes for about a second at launch and every 20 seconds while it reads the login item.
 
 ## [1.0.0] - 2026-12-11
 
