@@ -504,7 +504,9 @@ fn editor(t: &Tokens, s: &State, c: &ChipRow, ed: &Editor) -> El {
         .color(t.text)
         .placeholder("The instructions for this kind of work", t.faint)
         .return_inserts_newline(true)
+        .wrap_anywhere()
         .w_full()
+        .min_w(0.0)
         .min_h(240.0)
         .on_edit_opt(edit_access(move |s: &mut State| {
             s.editor_mut(&name).map(|e| &mut e.edit)
