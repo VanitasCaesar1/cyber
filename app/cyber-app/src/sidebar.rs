@@ -1,4 +1,7 @@
-use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
+use rune::{
+    El, HelpKey, Key, KeyEvent, PointerPress, PopupItem, PopupMenu, ScrollSpec, Tx, col, el, row,
+    text,
+};
 
 use crate::State;
 use crate::data::Tone;
@@ -126,7 +129,8 @@ fn search(t: &Tokens) -> El {
         .key("search")
         .role("button")
         .label("Search")
-        .help("Search ⌘K")
+        .help("Search")
+        .help_keys([HelpKey::cmd(), HelpKey::text("K")])
         .hit()
         .w_full()
         .h(SEARCH_H)
@@ -163,6 +167,14 @@ fn shortcut(section: Section) -> &'static str {
         Section::Loadout => "⌘3",
         Section::Settings => "⌘,",
         _ => "⌘1",
+    }
+}
+
+fn shortcut_key(section: Section) -> &'static str {
+    match section {
+        Section::Loadout => "3",
+        Section::Settings => ",",
+        _ => "1",
     }
 }
 
@@ -206,7 +218,8 @@ fn section_row(t: &Tokens, section: Section, chosen: bool, needs: usize) -> El {
         } else {
             name.to_owned()
         })
-        .help(format!("{name} {}", shortcut(section)))
+        .help(name.to_owned())
+        .help_keys([HelpKey::cmd(), HelpKey::text(shortcut_key(section))])
         .a11y_selected(chosen)
         .hit()
         .w_full()
@@ -333,16 +346,22 @@ fn repositories(t: &Tokens, s: &State) -> El {
     };
     let hover = if on_home { s.home_view.hover } else { None };
     let other = d.other_folders;
+    let folders: Vec<(crate::ui::map::Id, std::path::PathBuf)> = d
+        .repositories
+        .iter()
+        .filter_map(|r| Some((crate::ui::map::Id::of(r), r.folder.clone()?)))
+        .collect();
     rune::memo(
         "sidebar/repositories",
         (print, other, selected.clone(), hover, t.dark),
-        move || repo_list(t, &all, selected, hover, other),
+        move || repo_list(t, &all, &folders, selected, hover, other),
     )
 }
 
 fn repo_list(
     t: &Tokens,
     all: &[Block],
+    folders: &[(crate::ui::map::Id, std::path::PathBuf)],
     selected: Option<crate::ui::map::Id>,
     hover: Option<usize>,
     other: usize,
@@ -376,7 +395,11 @@ fn repo_list(
     for b in blocks.iter().copied() {
         let chosen = selected.as_ref() == Some(&b.id);
         let hovered = hover == Some(b.index);
-        list = list.child(repo_row(t, b, chosen, hovered));
+        let folder = folders
+            .iter()
+            .find(|(id, _)| *id == b.id)
+            .map(|(_, f)| f.clone());
+        list = list.child(repo_row(t, b, chosen, hovered, folder));
     }
     if other > 0 {
         list = list.child(
@@ -409,7 +432,23 @@ fn repo_list(
     )
 }
 
-fn repo_row(t: &Tokens, b: &Block, chosen: bool, hovered: bool) -> El {
+fn repo_menu(folder: bool) -> PopupMenu {
+    PopupMenu::new()
+        .item(PopupItem::new("show", "Show on Home").symbol("map"))
+        .item(
+            PopupItem::new("finder", "Open in Finder")
+                .symbol("folder")
+                .enabled(folder),
+        )
+}
+
+fn repo_row(
+    t: &Tokens,
+    b: &Block,
+    chosen: bool,
+    hovered: bool,
+    folder: Option<std::path::PathBuf>,
+) -> El {
     let index = b.index;
     let missed = b.missed();
     let name = if missed > 0 {
@@ -467,7 +506,23 @@ fn repo_row(t: &Tokens, b: &Block, chosen: bool, hovered: bool) -> El {
         .on_hover_change(move |s: &mut State, inside: bool, tx: &mut Tx| {
             s.hover_block(index, inside, tx)
         })
-        .on_press(move |s: &mut State| s.open_block(index));
+        .on_press(move |s: &mut State| s.open_block(index))
+        .on_secondary_press(move |_: &mut State, at: PointerPress, tx: &mut Tx| {
+            let folder = folder.clone();
+            tx.popup_menu(
+                repo_menu(folder.is_some()),
+                at,
+                move |s: &mut State, picked, tx: &mut Tx| match picked {
+                    Some("show") => s.open_block(index),
+                    Some("finder") => {
+                        if let Some(f) = &folder {
+                            let _ = tx.open_path(f);
+                        }
+                    }
+                    _ => {}
+                },
+            );
+        });
     if chosen {
         r = r.fill(t.edge);
     } else if hovered {
@@ -557,7 +612,8 @@ fn foot(t: &Tokens, s: &State) -> El {
                     Some(_) => "Reading the home".to_owned(),
                     None => "Read again".to_owned(),
                 })
-                .help("Read again ⌘R")
+                .help("Read again")
+                .help_keys([HelpKey::cmd(), HelpKey::text("R")])
                 .on_press(|s: &mut State| {
                     s.asked_read = true;
                     s.reload();

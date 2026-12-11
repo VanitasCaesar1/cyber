@@ -1,4 +1,4 @@
-use rune::{El, TextEdit, Tx, col, el, row, text, text_input};
+use rune::{El, PointerPress, PopupItem, PopupMenu, TextEdit, Tx, col, el, row, text, text_input};
 
 use crate::State;
 use crate::data::Tone;
@@ -188,6 +188,47 @@ pub fn words_of(c: &ChipRow, state: &ChipState) -> String {
         .unwrap_or_default()
 }
 
+fn socket_menu(can_open: bool) -> PopupMenu {
+    PopupMenu::new()
+        .item(
+            PopupItem::new("open", "Open in Editor")
+                .symbol("pencil")
+                .enabled(can_open),
+        )
+        .item(PopupItem::new("finder", "Show in Finder").symbol("folder"))
+        .separator()
+        .item(PopupItem::new("new", "New Chip").symbol("plus"))
+}
+
+fn socket_menu_press(c: &ChipRow) -> impl Fn(&mut State, PointerPress, &mut Tx) + 'static {
+    let (path, can_open) = (c.path.clone(), c.can_open);
+    move |_: &mut State, at: PointerPress, tx: &mut Tx| {
+        let path = path.clone();
+        tx.popup_menu(
+            socket_menu(can_open),
+            at,
+            move |s: &mut State, picked, tx: &mut Tx| match picked {
+                Some("open") if crate::loadout::is_regular_file(&path) => {
+                    s.loadout_problem = tx
+                        .open_path(&path)
+                        .err()
+                        .map(|e| format!("Can't open the chip: {e}"));
+                }
+                Some("finder") => {
+                    if let Some(folder) = path.parent() {
+                        s.loadout_problem = tx
+                            .open_path(folder)
+                            .err()
+                            .map(|e| format!("Can't open the folder: {e}"));
+                    }
+                }
+                Some("new") => s.start_new_chip(),
+                _ => {}
+            },
+        );
+    }
+}
+
 fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> El {
     let name = c.name.clone();
     let state = socket_state(&c.state, editor);
@@ -211,6 +252,7 @@ fn socket(t: &Tokens, c: &ChipRow, editor: Option<&Editor>, selected: bool) -> E
             .press_fill(t.edge)
             .focus_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
             .on_press(move |s: &mut State| s.select_chip(&name))
+            .on_secondary_press(socket_menu_press(c))
             .child(
                 row()
                     .w_full()
@@ -509,11 +551,13 @@ fn editor(t: &Tokens, s: &State, c: &ChipRow, ed: &Editor) -> El {
     let mut save = crate::ui::button::screen_primary(t, "loadout/editor/save", "Save chip");
     save = match save_why(refused, ed).filter(|_| !can_save) {
         Some(why) => save.because(why),
-        None => save.tip("Save the chip (⌘S)"),
+        None => save.tip("Save the chip"),
     };
     let mut save = save.build();
     if can_save {
-        save = save.on_press(|s: &mut State| s.open_save_sheet());
+        save = save
+            .help_keys([rune::HelpKey::cmd(), rune::HelpKey::text("S")])
+            .on_press(|s: &mut State| s.open_save_sheet());
     }
     tile = tile.child(
         row()

@@ -882,3 +882,26 @@ fn the_toast_sits_above_save_chip_and_undo_save() {
         assert!(toast[1] + toast[3] <= button[1], "{key} is below the toast");
     }
 }
+
+#[test]
+fn a_right_click_on_a_chip_offers_its_file_and_a_new_chip() {
+    let mut rt = runtime(Some(filled()), true);
+    frame(&mut rt);
+    let ([x, y, w, h], _) = rt.presented("loadout/socket/craft").expect("the socket");
+    rt.secondary_down(x + w / 2.0, y + h / 2.0);
+    rt.secondary_up(x + w / 2.0, y + h / 2.0);
+    frame(&mut rt);
+    let menu = rt.popup_menu().expect("a menu opens");
+    let titles: Vec<&str> = menu
+        .entries()
+        .iter()
+        .filter_map(|e| match e {
+            rune::PopupEntry::Item(i) => Some(i.title()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(titles, ["Open in Editor", "Show in Finder", "New Chip"]);
+    rt.resolve_popup(Some("new")).unwrap();
+    frame(&mut rt);
+    assert!(rt.state.new_chip.is_some());
+}

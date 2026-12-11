@@ -205,10 +205,10 @@ impl Read {
 
 fn toolbar(t: &Tokens, s: &State, inset: f32, next: Option<crate::ui::error::Action>) -> El {
     let title = if s.parts { "Parts" } else { s.section.label() };
-    let (toggle_name, toggle_tip) = if s.sidebar_shown() {
-        ("Hide sidebar", "Hide sidebar ⌃⌘S")
+    let toggle_name = if s.sidebar_shown() {
+        "Hide sidebar"
     } else {
-        ("Show sidebar", "Show sidebar ⌃⌘S")
+        "Show sidebar"
     };
     let mut bar = row()
         .key("top-bar")
@@ -229,18 +229,24 @@ fn toolbar(t: &Tokens, s: &State, inset: f32, next: Option<crate::ui::error::Act
                 t,
                 "toolbar/sidebar",
                 toggle_name,
-                toggle_tip,
+                toggle_name,
                 crate::ui::icons::icon(
                     crate::ui::icons::Icon::Sidebar,
                     if s.sidebar_shown() { t.text } else { t.muted },
                     18.0,
                 ),
             )
+            .help_keys([
+                rune::HelpKey::ctrl(),
+                rune::HelpKey::cmd(),
+                rune::HelpKey::text("S"),
+            ])
             .on_press(|s: &mut State| s.toggle_sidebar()),
         );
     if !s.sidebar_shown() {
         bar = bar.child(
-            icon_button(t, "search", "Search", "Search ⌘K", console::search_glyph(t))
+            icon_button(t, "search", "Search", "Search", console::search_glyph(t))
+                .help_keys([rune::HelpKey::cmd(), rune::HelpKey::text("K")])
                 .on_press(|s: &mut State| s.toggle_search()),
         );
     }

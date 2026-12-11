@@ -1062,7 +1062,7 @@ const LEADER_COLLAPSED_Y: f32 = 40.0;
 const LEADER_FULL_Y: f32 = 28.0;
 
 fn zoom_buttons(t: &Tokens) -> El {
-    let button = |key: &str, glyph: &str, name: &str, tip: &str, on: fn(&mut State)| {
+    let button = |key: &str, glyph: &str, name: &str, tip: &str, keys: &str, on: fn(&mut State)| {
         let face = ty::TITLE;
         console::quick(console::focusable(
             row()
@@ -1070,6 +1070,7 @@ fn zoom_buttons(t: &Tokens) -> El {
                 .role("button")
                 .label(name.to_owned())
                 .help(tip.to_owned())
+                .help_keys([rune::HelpKey::cmd(), rune::HelpKey::text(keys)])
                 .hit()
                 .size(map::ZOOM_BUTTON, map::ZOOM_BUTTON)
                 .radius(space::CORNER)
@@ -1103,17 +1104,19 @@ fn zoom_buttons(t: &Tokens) -> El {
             "map/zoom-in",
             "+",
             "Zoom in",
-            "Zoom in ⌘+, or ⌘ and scroll",
+            "Zoom in, or ⌘ and scroll",
+            "+",
             |s| s.zoom_map(1),
         ))
         .child(button(
             "map/zoom-out",
             "\u{2212}",
             "Zoom out",
-            "Zoom out ⌘−, or ⌘ and scroll",
+            "Zoom out, or ⌘ and scroll",
+            "\u{2212}",
             |s| s.zoom_map(-1),
         ))
-        .child(button("map/fit", "Fit", "Fit the map", "Fit ⌘0", |s| {
+        .child(button("map/fit", "Fit", "Fit the map", "Fit", "0", |s| {
             s.fit_map()
         }))
 }
