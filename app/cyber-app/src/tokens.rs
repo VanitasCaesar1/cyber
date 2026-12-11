@@ -185,6 +185,8 @@ pub mod space {
     pub const DISCLOSURE: f32 = 10.0;
     pub const ZOOM_GLYPH: f32 = 16.0;
     pub const LIST_ICON: f32 = 16.0;
+    pub const TIP_W: f32 = 280.0;
+    pub const KEYCAP: f32 = 16.0;
     pub const SKELETON_TITLE: f32 = 120.0;
     pub const SKELETON_LABEL: f32 = 180.0;
     pub const SKELETON_VALUE: f32 = 96.0;
@@ -222,6 +224,11 @@ pub mod motion {
     pub const SHEET_OUT: f32 = 0.150;
     pub const PRESS: f32 = 0.080;
     pub const SKELETON_AFTER: f32 = 0.200;
+    pub const TIP_DELAY: f64 = 0.6;
+    pub const TIP_SKIP: f64 = 0.3;
+    pub const TIP_IN: f64 = 0.12;
+    pub const TIP_OUT: f64 = 0.08;
+    pub const TIP_SCALE: f32 = 0.96;
 }
 
 #[cfg(test)]

@@ -47,6 +47,7 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     );
     s.home_view.reduce_motion.set(cx.is_reduced_motion());
     crate::ui::button::set_reduced_motion(cx.is_reduced_motion());
+    cx.help_look(crate::ui::console::help_look(&t, cx.is_reduced_motion()));
     cx.tab_into_view();
     let body = match s.section {
         _ if s.parts => crate::parts::screen(&t, s),

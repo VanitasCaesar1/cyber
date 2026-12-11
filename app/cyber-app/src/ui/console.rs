@@ -32,6 +32,46 @@ pub fn elevate(t: &Tokens, e: El, far: f32) -> El {
         })
 }
 
+pub fn help_look(t: &Tokens, reduced: bool) -> rune::HelpLook {
+    let drop = |y: f32, blur: f32, color: Color| rune::Shadow {
+        y,
+        blur,
+        color,
+        ..rune::Shadow::default()
+    };
+    let look = rune::HelpLook::system(t.dark)
+        .fill(t.button)
+        .ink(t.text)
+        .ring(space::HAIRLINE, t.ring)
+        .radius(space::CORNER)
+        .padding(space::S, space::XS + space::HAIRLINE)
+        .font(ty::CAPTION)
+        .max_width(Some(space::TIP_W))
+        .gap(space::XS)
+        .margin(space::S)
+        .delay(motion::TIP_DELAY)
+        .skip_delay(motion::TIP_SKIP)
+        .on_focus(true)
+        .shadows([
+            drop(space::XS, space::S, t.drop_far),
+            drop(space::HAIRLINE, space::XS, t.drop_near),
+        ])
+        .keycaps(t.edge, t.muted, ty::PILL, true)
+        .keycap_shape(
+            space::KEYCAP,
+            space::XS,
+            space::XS,
+            space::HAIRLINE * 2.0,
+            space::S,
+        )
+        .keycap_icon(rune::HelpKey::modifier_icon);
+    if reduced {
+        look
+    } else {
+        look.fade(motion::TIP_IN, motion::TIP_OUT, motion::TIP_SCALE)
+    }
+}
+
 pub fn appear(e: El, from: rune::Edge, reduced: bool) -> El {
     let shift = 8.0;
     let way = match from {
