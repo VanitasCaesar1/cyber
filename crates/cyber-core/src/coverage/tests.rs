@@ -1304,6 +1304,7 @@ fn repositories_come_from_the_stored_scopes() {
             "/x/api2",
         ),
         ("n1", "folder", Some("/home/u/notes"), "/home/u/notes"),
+        ("p1", "repository-path", Some("/x/site"), "/x/site"),
     ]
     .into_iter()
     .enumerate()
@@ -1314,13 +1315,14 @@ fn repositories_come_from_the_stored_scopes() {
     }
     w.claude("u1", &dir, ago(2));
     let cov = w.report();
-    let by: Vec<(&str, Option<&str>, usize, usize)> = cov
+    let by: Vec<(&str, Option<&str>, bool, usize, usize)> = cov
         .by_repository
         .iter()
         .map(|r| {
             (
                 r.name.as_str(),
                 r.key.as_deref(),
+                r.repository,
                 r.rate.eligible,
                 r.rate.covered,
             )
@@ -1329,11 +1331,20 @@ fn repositories_come_from_the_stored_scopes() {
     assert_eq!(
         by,
         [
-            ("github.com/acme/api", Some("github.com/acme/api"), 2, 2),
-            ("notes", Some("/home/u/notes"), 1, 1),
-            ("unknown", None, 1, 0),
+            (
+                "github.com/acme/api",
+                Some("github.com/acme/api"),
+                true,
+                2,
+                2
+            ),
+            ("notes", Some("/home/u/notes"), false, 1, 1),
+            ("site", Some("/x/site"), true, 1, 1),
+            ("unknown", None, false, 1, 0),
         ]
     );
+    let json = serde_json::to_value(&cov.by_repository[0]).unwrap();
+    assert_eq!(json["repository"], true);
 }
 
 #[test]

@@ -35,11 +35,13 @@ fn working() -> Coverage {
         RepositoryRate {
             name: "acme/api".into(),
             key: None,
+            repository: true,
             rate: Rate::of(120, 120),
         },
         RepositoryRate {
             name: "acme/web".into(),
             key: None,
+            repository: true,
             rate: Rate::of(94, 91),
         },
     ];
@@ -311,6 +313,7 @@ fn repositories(n: usize) -> Coverage {
             RepositoryRate {
                 name: format!("repo-{i:02}"),
                 key: None,
+                repository: true,
                 rate: Rate::of(sessions, sessions.saturating_sub(usize::from(i + 1 < n))),
             }
         })
