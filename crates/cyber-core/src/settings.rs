@@ -105,6 +105,8 @@ pub struct Plan {
     pub also: Vec<(Option<String>, Option<String>)>,
     #[serde(skip)]
     pub text: String,
+    #[serde(skip)]
+    pub read: String,
 }
 
 impl Plan {
@@ -382,6 +384,7 @@ pub fn plan_text(
         changed,
         also: Vec::new(),
         text: new_text,
+        read: text.to_owned(),
     })
 }
 
@@ -420,6 +423,17 @@ fn insert_in_table(text: &str, table: &str, line: &str) -> String {
 
 pub fn apply(plan: &Plan) -> Result<()> {
     if plan.changed {
+        let now = match std::fs::read_to_string(&plan.path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(Error::io_at(&plan.path, e)),
+        };
+        if now != plan.read {
+            return Err(bad(format!(
+                "{} changed since it was read; nothing written",
+                plan.path.display()
+            )));
+        }
         crate::util::write_atomic(&plan.path, plan.text.as_bytes())?;
     }
     Ok(())
@@ -816,6 +830,33 @@ mod tests {
         assert!(p(CFG, "exclude_roots", Op::Set("x".into())).is_err());
         let multi = "transcript_roots = [\n  \"a\",\n]\n";
         assert!(p(multi, "transcript_roots", Op::Add("b".into())).is_err());
+    }
+
+    #[test]
+    fn apply_refuses_a_file_changed_since_it_was_planned() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, CFG).unwrap();
+        let plan = plan_text(
+            File::Config,
+            &path,
+            CFG,
+            "ingest_interval_minutes",
+            &Op::Set("20".into()),
+            None,
+        )
+        .unwrap();
+        std::fs::write(&path, format!("{CFG}auto_keep = true\n")).unwrap();
+        let err = apply(&plan).unwrap_err().to_string();
+        assert!(err.contains("changed since it was read"), "{err}");
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("auto_keep"));
+        std::fs::write(&path, CFG).unwrap();
+        apply(&plan).unwrap();
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("ingest_interval_minutes = 20"));
     }
 
     #[test]
