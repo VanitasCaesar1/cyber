@@ -210,6 +210,16 @@ impl State {
         changed
     }
 
+    pub fn claude_wait(&self) -> Option<std::time::Duration> {
+        let shown = self.section == crate::shell::Section::Settings
+            && self.pane == crate::settings_view::Pane::Instincts;
+        if self.paused || !shown || self.check_loader.is_pending() {
+            return None;
+        }
+        let found = self.claude.as_ref()?;
+        Some(CHECK_EVERY.saturating_sub(found.at.elapsed()))
+    }
+
     pub fn reload_skills(&mut self) {
         let dirs = self.dirs.clone();
         let home = self.home.clone();

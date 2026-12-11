@@ -112,6 +112,10 @@ impl Toasts {
         self.stack.entries().len() != before
     }
 
+    pub fn next_due(&self) -> Option<f64> {
+        self.stack.next_due()
+    }
+
     pub fn dismiss(&mut self, id: u64, now: f64) {
         let _ = self.stack.step(ToastEvent::Dismissed { id: Some(id), now });
     }

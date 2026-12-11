@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use crate::prefs::Preferences as _;
 use cyber_core::hooks::AgentDirs;
-use rune::{App, AppSpec, Cx, El, Key, KeyEvent, Latest, TextEdit, Titlebar, Tx, Waker};
+use rune::{App, AppSpec, Cx, El, Key, KeyEvent, Latest, TextEdit, Titlebar, Tx, WakeKey, Waker};
 use time::OffsetDateTime;
 
 use crate::data::{HomeData, Overview};
@@ -36,8 +36,18 @@ use crate::shell::Section;
 use crate::ui::error::AppError;
 use crate::ui::state::Loadable;
 
-const TICK: Duration = Duration::from_millis(250);
-const RELOAD_EVERY_TICKS: u32 = 80;
+const RELOAD_SECS: f64 = 20.0;
+const WAKE_RELOAD: WakeKey = WakeKey::new(1);
+const WAKE_TOAST: WakeKey = WakeKey::new(2);
+const WAKE_COPIED: WakeKey = WakeKey::new(3);
+const WAKE_SEARCH: WakeKey = WakeKey::new(4);
+const WAKE_SIZE: WakeKey = WakeKey::new(5);
+const WAKE_CLAUDE: WakeKey = WakeKey::new(6);
+pub(crate) const WAKE_MAP: WakeKey = WakeKey::new(7);
+
+fn after(secs: f64) -> Duration {
+    Duration::from_secs_f64(secs.max(0.0))
+}
 const SIZE_EVERY: Duration = Duration::from_secs(60);
 
 fn size_due(shown: bool, running: bool, last: Option<Instant>, now: Instant) -> bool {
@@ -51,6 +61,7 @@ pub struct SearchState {
     pub expanded: search::Expanded,
     pub loader: Latest<search::Results>,
     pub selected: usize,
+    pub skeleton_shown: bool,
 }
 
 impl Default for SearchState {
@@ -62,6 +73,7 @@ impl Default for SearchState {
             expanded: [false; 3],
             loader: Latest::default().debounce(Duration::from_millis(60)),
             selected: 0,
+            skeleton_shown: false,
         }
     }
 }
@@ -97,7 +109,8 @@ pub struct State {
     pub copied: Option<(String, Instant)>,
     pub paused: bool,
     pub skeleton: bool,
-    pub ticks: u32,
+    pub next_reload: f64,
+    pub asked_read: bool,
     pub home_view: home::HomeView,
     pub parts: bool,
     pub acts: actions::Actions,
@@ -143,7 +156,8 @@ impl Default for State {
             copied: None,
             paused: false,
             skeleton: false,
-            ticks: 0,
+            next_reload: RELOAD_SECS,
+            asked_read: false,
             home_view: home::HomeView::default(),
             parts: false,
             acts: actions::Actions::default(),
@@ -163,7 +177,9 @@ impl Default for State {
 impl State {
     pub fn on_this_mac() -> State {
         let mut s = State::default();
+        let appearance = *FIRST_APPEARANCE.get_or_init(|| prefs::Defaults.appearance());
         s.take_mac(settings_edit::Mac::this());
+        s.appearance = appearance;
         s
     }
 }
@@ -361,6 +377,7 @@ impl State {
             return true;
         }
         if ev.is_command('r') {
+            self.asked_read = true;
             self.reload();
             return true;
         }
@@ -455,24 +472,11 @@ impl State {
         self.set_up_actions(&waker);
         self.read_login();
         self.reload();
-        let _ = std::thread::Builder::new()
-            .name("cyber-tick".to_owned())
-            .spawn(move || {
-                loop {
-                    std::thread::sleep(TICK);
-                    waker();
-                }
-            });
     }
 
     fn tick(&mut self, now: f64, tx: &mut Tx) -> bool {
-        let mut changed = false;
-        let (moved, wake) = self.advance_map(now);
-        changed |= moved;
-        if wake {
-            tx.wake_after(Duration::from_millis(16));
-        }
-        self.ticks = self.ticks.wrapping_add(1);
+        self.clock = now;
+        let mut changed = self.advance_map(now, tx);
         if let Some(found) = self.search.loader.take()
             && found.query == self.search.query.text.trim()
         {
@@ -481,19 +485,11 @@ impl State {
             self.search.expanded = [false; 3];
             changed = true;
         }
-        if matches!(self.search.results, Loadable::Loading { .. }) {
-            changed = true;
-        }
+        changed |= self.search_skeleton(tx);
         if let Some(read) = self.loader.take() {
-            self.land_read(read);
+            changed |= self.take_read(read);
             self.read_login();
-            self.read_at = Some(shell::local_now());
-            self.sync_map();
-            self.skeleton = false;
-            self.sync_editors();
-            changed = true;
         }
-        self.clock = now;
         changed |= self.toasts.tick(now);
         changed |= self.land_runs();
         changed |= self.land_actions();
@@ -506,21 +502,79 @@ impl State {
             self.skeleton = true;
             changed = true;
         }
-        if self
-            .copied
-            .as_ref()
-            .is_some_and(|(_, at)| at.elapsed().as_secs_f64() >= home::COPIED_FOR)
-        {
-            self.copied = None;
-            changed = true;
+        changed |= self.expire_copied(tx);
+        if !self.paused {
+            if now >= self.next_reload {
+                self.reload();
+                self.next_reload = now + RELOAD_SECS;
+            }
+            tx.wake_after_key(WAKE_RELOAD, after(self.next_reload - now));
         }
-        if self.ticks.is_multiple_of(RELOAD_EVERY_TICKS) {
-            self.reload();
+        if let Some(due) = self.toasts.next_due() {
+            tx.wake_after_key(WAKE_TOAST, after(due - now));
+        }
+        if let Some(wait) = self.size_wait() {
+            tx.wake_after_key(WAKE_SIZE, wait);
+        }
+        if let Some(wait) = self.claude_wait() {
+            tx.wake_after_key(WAKE_CLAUDE, wait);
         }
         if changed {
             tx.instant();
         }
         changed
+    }
+
+    fn take_read(&mut self, read: Read) -> bool {
+        let minute = |at: Option<OffsetDateTime>| at.map(|at| (at.hour(), at.minute()));
+        let before = minute(self.read_at);
+        self.read_at = Some(shell::local_now());
+        let asked = std::mem::take(&mut self.asked_read);
+        let same = matches!((&read, &self.data), (Ok(new), Loadable::Ready(old)) if new == old);
+        if same {
+            return asked || minute(self.read_at) != before;
+        }
+        self.land_read(read);
+        self.sync_map();
+        self.skeleton = false;
+        self.sync_editors();
+        true
+    }
+
+    fn search_skeleton(&mut self, tx: &mut Tx) -> bool {
+        let Loadable::Loading { since } = self.search.results else {
+            self.search.skeleton_shown = false;
+            return false;
+        };
+        let wait = Duration::from_secs_f32(tokens::motion::SKELETON_AFTER);
+        let waited = since.elapsed();
+        if waited < wait {
+            tx.wake_after_key(WAKE_SEARCH, wait - waited);
+            return false;
+        }
+        !std::mem::replace(&mut self.search.skeleton_shown, true)
+    }
+
+    fn expire_copied(&mut self, tx: &mut Tx) -> bool {
+        let Some((_, at)) = &self.copied else {
+            return false;
+        };
+        let left = home::COPIED_FOR - at.elapsed().as_secs_f64();
+        if left > 0.0 {
+            tx.wake_after_key(WAKE_COPIED, after(left));
+            return false;
+        }
+        self.copied = None;
+        true
+    }
+
+    fn size_wait(&self) -> Option<Duration> {
+        let shown = self.section == Section::Settings && self.pane == settings_view::Pane::Advanced;
+        if self.paused || !shown || self.size_loader.is_pending() {
+            return None;
+        }
+        let (at, _) = self.size?;
+        Some(SIZE_EVERY.saturating_sub(at.elapsed()))
     }
 }
 
@@ -898,11 +952,16 @@ fn cut_to_lines(s: &mut State, chip: &str, n: usize) {
     }
 }
 
+static FIRST_APPEARANCE: std::sync::OnceLock<prefs::Appearance> = std::sync::OnceLock::new();
+
 pub fn run() {
+    rune::prewarm_gpu();
     rune::set_app_id("dev.cyber.app");
     let mut spec = spec();
     spec.init = State::on_this_mac;
-    let scheme = prefs::Defaults.appearance().scheme();
+    let scheme = FIRST_APPEARANCE
+        .get_or_init(|| prefs::Defaults.appearance())
+        .scheme();
     App::new(spec)
         .titlebar(Titlebar::new(shell::TOP_BAR))
         .color_scheme(scheme)

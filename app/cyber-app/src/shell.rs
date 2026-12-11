@@ -77,7 +77,7 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
             s.overview().map(|d| d.hooks),
             Read {
                 at: s.read_at,
-                reading: s.loader.is_pending(),
+                reading: s.asked_read && s.loader.is_pending(),
             },
             if s.section == Section::Home && !s.parts {
                 s.next_step_in_top_bar()
