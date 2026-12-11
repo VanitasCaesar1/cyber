@@ -16,10 +16,14 @@ pub enum Icon {
     Copy,
     Close,
     Chevron,
+    Home,
+    Loadout,
+    Settings,
+    Sidebar,
 }
 
 impl Icon {
-    pub const ALL: [Icon; 9] = [
+    pub const ALL: [Icon; 13] = [
         Icon::Search,
         Icon::Bell,
         Icon::Plus,
@@ -29,6 +33,10 @@ impl Icon {
         Icon::Copy,
         Icon::Close,
         Icon::Chevron,
+        Icon::Home,
+        Icon::Loadout,
+        Icon::Settings,
+        Icon::Sidebar,
     ];
 
     pub fn name(self) -> &'static str {
@@ -42,6 +50,10 @@ impl Icon {
             Icon::Copy => "Copy",
             Icon::Close => "Close",
             Icon::Chevron => "Chevron",
+            Icon::Home => "Home",
+            Icon::Loadout => "Loadout",
+            Icon::Settings => "Settings",
+            Icon::Sidebar => "Sidebar",
         }
     }
 
@@ -60,6 +72,12 @@ impl Icon {
             Icon::Copy => &["M9 9h11v11H9z", "M15 9V4H4v11h5"],
             Icon::Close => &["M6 6l12 12", "M18 6L6 18"],
             Icon::Chevron => &["M9 6l6 6-6 6"],
+            Icon::Home => &["M4 11l8-7 8 7", "M6 9.5V20h12V9.5", "M10 20v-6h4v6"],
+            Icon::Loadout => &["M12 4l8 4-8 4-8-4z", "M4 12l8 4 8-4", "M4 16l8 4 8-4"],
+            Icon::Settings => &[
+                "M4 7h9", "M17 7h3", "M15 5v4", "M4 17h3", "M11 17h9", "M9 15v4",
+            ],
+            Icon::Sidebar => &["M4 5h16v14H4z", "M9 5v14"],
         }
     }
 }
@@ -113,11 +131,11 @@ mod tests {
 
     #[test]
     fn the_set_is_the_designs_twelve_with_distinct_names() {
-        assert_eq!(Icon::ALL.len(), 9);
+        assert_eq!(Icon::ALL.len(), 13);
         let mut names: Vec<&str> = Icon::ALL.iter().map(|i| i.name()).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 9);
+        assert_eq!(names.len(), 13);
     }
 
     #[test]

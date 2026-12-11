@@ -223,7 +223,11 @@ fn the_page_has_three_groups_and_no_screen_title_of_its_own() {
     ] {
         assert!(has_name(&rt, group), "no group {group}");
     }
-    assert_eq!(role_count(&rt, "heading"), 1, "the window's only");
+    assert_eq!(
+        role_count(&rt, "heading"),
+        3,
+        "the window's own: Cyber, the section and Repositories"
+    );
 }
 
 #[test]

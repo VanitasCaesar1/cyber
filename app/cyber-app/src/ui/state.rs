@@ -455,7 +455,7 @@ impl Marks {
     }
 }
 
-pub(in crate::ui) fn tone_color(t: &Tokens, tone: Tone) -> Color {
+pub(crate) fn tone_color(t: &Tokens, tone: Tone) -> Color {
     match tone {
         Tone::Ok => t.marks.ok,
         Tone::Warn => t.marks.warn,

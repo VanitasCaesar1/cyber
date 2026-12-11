@@ -523,9 +523,9 @@ fn no_rule_is_written_without_a_person_present() {
 }
 
 #[test]
-fn the_top_bar_shows_read_after_a_load_and_in_every_home_scene() {
+fn the_sidebar_shows_read_again_after_a_load_and_in_every_home_scene() {
     let loaded = tree_of(State::load_now, (1100.0, 720.0));
-    assert!(has_key(&loaded, "top-bar/read"), "a load shows READ");
+    assert!(has_key(&loaded, "sidebar/read"), "a load shows READ");
     let scenes: [(&str, Build); 4] = [
         ("empty", scenes::empty),
         ("repository", scenes::repository_panel),
@@ -534,7 +534,7 @@ fn the_top_bar_shows_read_after_a_load_and_in_every_home_scene() {
     ];
     for (name, build) in scenes {
         let tree = tree_of(build, (1100.0, 720.0));
-        assert!(has_key(&tree, "top-bar/read"), "{name} shows READ");
+        assert!(has_key(&tree, "sidebar/read"), "{name} shows READ");
     }
 }
 
@@ -549,4 +549,67 @@ fn an_empty_home_shows_one_waiting_block_instead_of_zero_cards() {
     );
     assert!(has_key(&tree, "state/home/week"));
     assert!(!has_key(&tree, "week/kept-by-cyber"));
+}
+
+#[test]
+fn the_sidebar_lists_repositories_busiest_first_and_a_press_selects_its_block() {
+    let mut state = State {
+        home: "/nonexistent-cyber-home".into(),
+        dirs: AgentDirs::default(),
+        ..State::default()
+    };
+    scenes::repository_panel(&mut state);
+    state.section = cyber_app::shell::Section::Settings;
+    state.deselect_block();
+    let mut rt = Runtime::new(
+        state,
+        view,
+        (1280.0, 760.0),
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
+    rt.frame(0.0);
+    let blocks = rt.state.map_blocks();
+    assert!(!blocks.is_empty());
+    let order = cyber_app::sidebar::busiest_first(blocks.clone());
+    assert!(
+        order.windows(2).all(|w| w[0].sessions >= w[1].sessions),
+        "busiest first"
+    );
+    let tree = rt.accessibility_json();
+    for b in &order {
+        assert!(
+            has_key(&tree, &format!("sidebar/repo/{}", b.index)),
+            "{} has a row",
+            b.label
+        );
+    }
+    let last = order.last().unwrap().index;
+    rt.click(&format!("sidebar/repo/{last}"));
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.section, cyber_app::shell::Section::Home);
+    assert_eq!(
+        rt.state.selected_index(&rt.state.map_blocks()),
+        Some(last),
+        "the press selects its block"
+    );
+}
+
+#[test]
+fn an_empty_home_keeps_the_repositories_title_and_says_what_fills_it() {
+    let tree = tree_of(scenes::empty, (1280.0, 760.0));
+    assert!(has_key(&tree, "sidebar/repos/empty"));
+    assert!(has_name(&tree, "Repositories"));
+}
+
+#[test]
+fn a_repository_bar_marks_its_misses_and_never_hides_one() {
+    use cyber_app::sidebar::bar_split;
+    assert_eq!(bar_split(0, 0), (0.0, 0.0));
+    assert_eq!(bar_split(10, 10), (22.0, 0.0));
+    let (lit, missed) = bar_split(100, 99);
+    assert!(missed >= 3.0, "one miss in a hundred still shows");
+    assert_eq!(lit + missed, 22.0);
 }
