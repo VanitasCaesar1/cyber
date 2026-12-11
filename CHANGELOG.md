@@ -21,6 +21,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - **`cyber chip on`.** Creates the chips folder (mode 0700, nothing in it) after you confirm at a terminal. An agent can't run it, and it refuses when the folder already exists.
 - **Turn on chips from the desktop app.** With chips off, the Loadout's Turn on chips asks in a sheet only you can confirm, then creates the chips folder as `cyber chip on` does. The save and undo sheets show the change as a diff, and a save or undo that can't be undone says so.
 - **A sidebar in the desktop app.** Search, Home, Loadout and Settings, your repositories busiest first, and the nightly time and hooks reading at its foot, in place of the rail and the top bar's tabs. ⌃⌘S hides it.
+- **Search in the desktop app goes to pages, Settings panes and commands** (New chip, Read again, Toggle sidebar), each listed with its shortcut. Return goes there.
 
 ### Changed
 
