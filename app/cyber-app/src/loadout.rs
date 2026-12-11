@@ -172,7 +172,7 @@ pub fn default_scopes(entries: &[String], chip: &str) -> Vec<String> {
             }
             let scope = scope.trim();
             Some(match scope.strip_prefix("profile:") {
-                Some(profile) => format!("profile {profile}"),
+                Some(profile) => format!("the {profile} profile"),
                 None => short_folder(scope.strip_prefix("project:").unwrap_or(scope)),
             })
         })

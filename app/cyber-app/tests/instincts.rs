@@ -223,7 +223,7 @@ fn the_page_has_three_groups_and_no_screen_title_of_its_own() {
     ] {
         assert!(has_name(&rt, group), "no group {group}");
     }
-    assert_eq!(role_count(&rt, "heading"), 2, "the window's and the pane's");
+    assert_eq!(role_count(&rt, "heading"), 1, "the window's only");
 }
 
 #[test]
@@ -252,7 +252,10 @@ fn instructions_are_a_table_of_file_agent_and_size_and_each_row_opens_its_file()
 fn a_chip_row_opens_the_loadout() {
     let w = world(Some("2.1.340"));
     let mut rt = runtime(state(&w, Person::present()));
-    assert!(has_name(&rt, "craft, 30 B, Default for profile default"));
+    assert!(has_name(
+        &rt,
+        "craft, 30 B, Default for the default profile"
+    ));
     click(&mut rt, "instincts/chip/craft");
     assert_eq!(rt.state.section, Section::Loadout);
 }

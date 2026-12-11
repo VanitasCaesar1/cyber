@@ -94,7 +94,8 @@ pub fn screen(t: &Tokens, s: &State) -> El {
                 .min_w(0.0)
                 .min_h(0.0)
                 .gap(space::L)
-                .child(console::panel_title(t, s.pane.label(), None, false))
+                .role("group")
+                .label(s.pane.label())
                 .child(
                     col()
                         .key("settings/content")
@@ -245,14 +246,11 @@ fn login_row(t: &Tokens, s: &State) -> SettingsRow {
     } else if !s.login.sw.running() {
         sw = sw.on_press(|s: &mut State| s.press_login());
     }
-    let mut r = SettingsRow::new("settings/login", "Open at login")
-        .secondary(match s.login.status {
-            Some(crate::login::Status::NeedsApproval) => {
-                "Approve Cyber in System Settings, under Login Items."
-            }
-            _ => "Cyber opens when you log in to your Mac.",
-        })
-        .control(sw, space::SWITCH_COLUMN);
+    let mut r = SettingsRow::new("settings/login", "Open at login");
+    if let Some(crate::login::Status::NeedsApproval) = s.login.status {
+        r = r.secondary("Approve Cyber in System Settings, under Login Items.");
+    }
+    r = r.control(sw, space::SWITCH_COLUMN);
     if let Some(sentence) = s.login.sw.error().map(|e| {
         format!(
             "Couldn't change Open at login: {}.",
@@ -440,7 +438,6 @@ fn learning(t: &Tokens, s: &State) -> El {
 
 fn schedule(t: &Tokens, s: &State, d: &SettingsData) -> El {
     let mut at = SettingsRow::new("settings/dream", "Runs at")
-        .secondary("The time each night, on a 24-hour clock.")
         .control(dream_input(t, &s.fields.dream), space::TIME_FIELD);
     if let Some(e) = &s.fields.dream.error {
         at = at.below(field_error(t, "settings/dream/error", e));
@@ -486,7 +483,6 @@ fn schedule(t: &Tokens, s: &State, d: &SettingsData) -> El {
     let reads = SettingsRow::new("settings/ingest", "Reads new sessions")
         .value(format!("Every {} minutes", d.ingest_minutes));
     let now = SettingsRow::new("settings/run", "Run now")
-        .secondary("Runs the nightly run once, now.")
         .control(run, button_width("Running", Size::Regular));
     page().child(group(
         t,
@@ -551,7 +547,6 @@ fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
             "Checks",
             vec![
                 SettingsRow::new("settings/diagnostics", "Run every check")
-                    .secondary("Shows what needs attention, and how to fix it.")
                     .control(checks, button_width("Run checks", Size::Regular)),
             ],
             None,
