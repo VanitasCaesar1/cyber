@@ -1,4 +1,4 @@
-#![allow(clippy::disallowed_methods)] // tests build temporary workspaces
+#![allow(clippy::disallowed_methods)]
 
 mod common;
 
@@ -9,8 +9,6 @@ use cyber_core::index::Index;
 use cyber_view::status;
 use time::macros::datetime;
 
-/// Loading the configuration, the workspace and the status, twice, changes no file under the home
-/// or the workspace: not its path, size or modification time.
 #[test]
 fn status_writes_nothing() {
     let env = common::env();
@@ -34,7 +32,6 @@ fn status_writes_nothing() {
     assert_eq!(common::snapshot(env.dir.path()), before);
 }
 
-/// The same with no index and nothing else: a missing index is not created.
 #[test]
 fn a_missing_index_is_not_created() {
     let env = common::env();
@@ -49,8 +46,6 @@ fn a_missing_index_is_not_created() {
     assert!(!env.home.join("index.sqlite").exists());
 }
 
-/// The notes' and dreaming's reads (load, reload, a note's view, a change's
-/// evidence) change no file either.
 #[test]
 fn the_panel_models_write_nothing() {
     use cyber_core::adapters::Role;
@@ -96,9 +91,6 @@ fn the_panel_models_write_nothing() {
     assert_eq!(common::snapshot(env.dir.path()), snap);
 }
 
-/// `delivery::load` reads the agents' folders, the record, the index and
-/// the workspace's settings, and changes none of them: not under the
-/// cyber home, the user's home or the workspace.
 #[test]
 fn delivery_load_writes_nothing() {
     use cyber_core::hooks::{self, Agent, AgentDirs};
@@ -124,8 +116,6 @@ fn delivery_load_writes_nothing() {
         &bin_text,
     )
     .unwrap();
-    // A hooked folder no root reads and a broken hook open gaps, and
-    // reading them still writes nothing.
     fs::create_dir_all(user.join(".claude-old/projects")).unwrap();
     hooks::install_file(
         &hooks::claude_settings_path(&user.join(".claude-old")),
@@ -157,7 +147,6 @@ fn delivery_load_writes_nothing() {
     assert_eq!(common::snapshot(env.dir.path()), before);
 }
 
-/// The same with no index and no record: nothing is created.
 #[test]
 fn delivery_load_creates_no_index_or_record() {
     use cyber_core::hooks::AgentDirs;
@@ -184,8 +173,6 @@ fn delivery_load_creates_no_index_or_record() {
     assert!(!env.home.join("installed-hooks.json").exists());
 }
 
-/// The coverage report and `of_session` read the rollup, the index and the
-/// hook log, and change none of them (a rollup is never refreshed here).
 #[test]
 fn the_coverage_report_and_of_session_write_nothing() {
     use cyber_core::adapters::Role;
@@ -195,7 +182,6 @@ fn the_coverage_report_and_of_session_write_nothing() {
     use time::{Duration, OffsetDateTime};
 
     let env = common::env();
-    // The index's session starts here (`common::index_with`).
     let at = OffsetDateTime::from_unix_timestamp(1_794_000_000).unwrap();
     let index = common::index_with(&env.home, "s1", &[(Role::User, "hello")]);
     cyber_core::rollup::refresh(&env.home, None, &index).unwrap();
@@ -215,8 +201,6 @@ fn the_coverage_report_and_of_session_write_nothing() {
         codex_home: None,
     };
 
-    // SQLite's own `-shm` and `-wal` files appear whenever a WAL database is
-    // opened for reading; they hold no data of ours, so they are left out.
     let snapshot = || {
         let mut all = common::snapshot(env.dir.path());
         all.retain(|(path, ..)| {

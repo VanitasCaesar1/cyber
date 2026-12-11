@@ -1,18 +1,3 @@
-//! The map spike for the console look (`docs/designs/app-console.md`, "The map"): the smallest
-//! window that does what Home's map needs, to learn what Rune does before the map is built.
-//! It is not part of the app and nothing reads it at run time.
-//!
-//! Two scenes. `map`: filled polygons on a canvas, a pointer that picks the polygon under it,
-//! drag to pan, two-finger scroll to pan, pinch to zoom, text laid over the canvas at projected
-//! points, a listbox of the same places for the accessibility tree, and a leader line from a
-//! place to its card that draws itself, frame by frame. `kit`: each kit control in use under the
-//! console's tokens (the seeded accent, zero radii).
-//!
-//!     cargo run --example map_spike -- --scene map --theme dark --snap map.png
-//!     cargo run --example map_spike -- --scene map --frames 12 --out frames   # the leader line
-//!
-//! `tests/map_spike.rs` includes this file and checks each behaviour headless.
-
 use cyber_app::tokens::{Tokens, space};
 use cyber_app::ui::{console, ty};
 use rune::{
@@ -23,12 +8,9 @@ use rune_kit::{
     Combobox, ComboboxOption, ComboboxState, Dialog, SegmentedControl, Skeleton, Switch, Toast,
 };
 
-/// The leader line takes this long to draw.
 pub const DRAW_SECS: f64 = 0.4;
-/// The zoom range: a map zoomed past it is a bug, not a feature.
 pub const ZOOM: (f32, f32) = (0.5, 4.0);
 
-/// Six made-up places, as polygons in map units (0..1000 by 0..600). Nothing from anyone's files.
 pub const PLACES: [(&str, [[f32; 2]; 4]); 6] = [
     (
         "Harbour",
@@ -73,21 +55,16 @@ pub const PLACES: [(&str, [[f32; 2]; 4]); 6] = [
 
 #[derive(Default)]
 pub struct Spike {
-    /// The camera: where map unit (0, 0) sits in the canvas, in points, and the zoom.
     pub pan: [f32; 2],
     pub zoom: f32,
-    /// Where the map was when the drag began.
     pub grab: [f32; 2],
     pub hover: Option<usize>,
     pub picked: Option<usize>,
-    /// When the leader line started drawing (virtual seconds), and the clock `poll` last saw.
     pub started: Option<f64>,
     pub now: f64,
-    /// Counters the tests read: how many drag moves, wheel events and pinches arrived.
     pub drags: u32,
     pub wheels: u32,
     pub pinches: u32,
-    // The kit scene.
     pub seg: usize,
     pub switch_on: bool,
     pub dialog: bool,
@@ -102,13 +79,10 @@ pub fn init() -> Spike {
     }
 }
 
-/// Where map unit `p` lands in the canvas: the projection the polygons and the text share.
 pub fn project(s: &Spike, p: [f32; 2]) -> [f32; 2] {
     [s.pan[0] + p[0] * s.zoom, s.pan[1] + p[1] * s.zoom]
 }
 
-/// The place whose polygon holds canvas point `at` (points are convex here, so a cross-product
-/// test per edge is enough).
 pub fn place_at(s: &Spike, at: [f32; 2]) -> Option<usize> {
     PLACES.iter().position(|(_, poly)| {
         let pts: Vec<[f32; 2]> = poly.iter().map(|p| project(s, *p)).collect();
@@ -122,8 +96,6 @@ pub fn place_at(s: &Spike, at: [f32; 2]) -> Option<usize> {
     })
 }
 
-/// A pinch of `delta` at canvas point `at`: the zoom changes and the point under the fingers
-/// stays under them.
 pub fn zoom_at(s: &mut Spike, delta: f32, at: [f32; 2]) {
     let next = (s.zoom * (1.0 + delta)).clamp(ZOOM.0, ZOOM.1);
     let k = next / s.zoom;
@@ -134,8 +106,6 @@ pub fn zoom_at(s: &mut Spike, delta: f32, at: [f32; 2]) {
     s.zoom = next;
 }
 
-/// How much of the leader line shows at virtual time `now`: 0 before it starts, 1 after
-/// [`DRAW_SECS`].
 pub fn drawn_at(s: &Spike) -> f32 {
     match s.started {
         None => 0.0,
@@ -143,7 +113,6 @@ pub fn drawn_at(s: &Spike) -> f32 {
     }
 }
 
-/// The map's shape at the spike's camera: places filled, edges stroked, the picked one lifted.
 pub fn map_shape(t: &Tokens, s: &Spike) -> Shape {
     let mut shape = Shape::new();
     for (i, (_, poly)) in PLACES.iter().enumerate() {
@@ -168,7 +137,6 @@ pub fn map_shape(t: &Tokens, s: &Spike) -> Shape {
     shape
 }
 
-/// The leader line from the picked place's middle to the card, as it is `drawn` at `p`.
 pub fn leader_shape(t: &Tokens, s: &Spike, to: [f32; 2], p: f32) -> Shape {
     let Some(i) = s.picked else {
         return Shape::new();
@@ -194,23 +162,18 @@ pub fn map_view(t: &Tokens, s: &Spike) -> El {
         .key("map/canvas")
         .w_full()
         .h_full()
-        .on_drag(|s: &mut Spike, d: &mut Drag, _tx: &mut Tx| {
-            // `dx` and `dy` are the travel since the press, not since the last event: the map
-            // sits where it was at the press, moved by the whole travel.
-            match d.phase {
-                Phase::Down => s.grab = s.pan,
-                Phase::Move => {
-                    s.pan = [s.grab[0] + d.dx, s.grab[1] + d.dy];
-                    s.drags += 1;
-                }
-                _ => {}
+        .on_drag(|s: &mut Spike, d: &mut Drag, _tx: &mut Tx| match d.phase {
+            Phase::Down => s.grab = s.pan,
+            Phase::Move => {
+                s.pan = [s.grab[0] + d.dx, s.grab[1] + d.dy];
+                s.drags += 1;
             }
+            _ => {}
         })
         .on_pointer_move_local(|s: &mut Spike, e: PointerEvent, _tx: &mut Tx| {
             s.hover = place_at(s, [e.x, e.y]);
         })
         .on_wheel(|s: &mut Spike, e: WheelEvent, _tx: &mut Tx| {
-            // A two-finger scroll moves the map the way the fingers moved.
             s.pan[0] += e.dx;
             s.pan[1] += e.dy;
             s.wheels += 1;
@@ -223,8 +186,6 @@ pub fn map_view(t: &Tokens, s: &Spike) -> El {
         })
         .a11y_hidden();
 
-    // The places again as text at their projected middles, and as options in a listbox: the
-    // canvas has no accessibility tree of its own, so the list is what a screen reader walks.
     let mut stage = el()
         .key("map/stage")
         .w_full()
@@ -313,8 +274,6 @@ fn snap_copy(s: &Spike) -> Spike {
     }
 }
 
-/// Every kit control the app uses, in use, on one page: a segmented control, a switch, a
-/// combobox, a skeleton, a toast and (opened by the scene) a dialog.
 pub fn kit_view(t: &Tokens, s: &Spike, layer: &mut Vec<El>) -> El {
     let kit = t.kit();
     let options = [
@@ -397,13 +356,9 @@ pub fn view(s: &Spike, cx: &mut Cx<Spike>) -> El {
 }
 
 thread_local! {
-    /// Which scene the view draws: a spike's shortcut for the scene table, which only changes
-    /// state, never the view function.
     pub static SCENE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
 }
 
-/// The clock: advances the leader line. Runs every frame headless (virtual time) and, in a
-/// window, whenever something asked for one.
 pub fn poll(s: &mut Spike, now: f64, tx: &mut Tx) -> bool {
     s.now = now;
     if s.started.is_some() && drawn_at(s) < 1.0 {
@@ -449,6 +404,5 @@ fn main() {
     rune::App::new(spec()).run();
 }
 
-// Unused here; keeps the imports honest when the file is included by a test.
 #[allow(dead_code)]
 const _: (GesturePhase, Color) = (GesturePhase::Began, Color::WHITE);

@@ -1,13 +1,3 @@
-//! What a transcript's tail says about a session right now: its newest
-//! turn, whether it stopped to ask the person something, and its newest
-//! tool call.
-//!
-//! Read from the file's last [`TAIL_BYTES`], like [`super::last_turn_at`];
-//! a dsh log from its newest [`DSH_EVENTS`] turn events, an OpenCode
-//! session from its newest [`DSH_EVENTS`] messages.
-//! Precision over recall: a tool call that is still running cannot be told
-//! from one waiting at a permission prompt, so neither is "waiting".
-
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -19,82 +9,51 @@ use serde_json::Value;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
-/// How far from its end a transcript is read.
 pub const TAIL_BYTES: u64 = 256 * 1024;
 
-/// The most characters an activity label keeps.
 pub const LABEL_CHARS: usize = 40;
 
-/// A session that stopped to ask the person.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Waiting {
     pub at: OffsetDateTime,
-    /// The question, as asked (its last sentence, or the first question of
-    /// an `AskUserQuestion` call).
     pub asked: Option<String>,
-    /// A plan waiting for approval (`ExitPlanMode`).
     pub plan: bool,
-    /// The plan's own text, for a plan ([`PLAN_CHARS`] at most).
     pub plan_text: Option<String>,
 }
 
-/// The most characters of a waiting plan's text the tail keeps.
 pub const PLAN_CHARS: usize = 8000;
 
-/// A session's newest tool call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Activity {
-    /// `cargo test`, `editing memory.rs`, …
     pub label: String,
     pub at: OffsetDateTime,
-    /// No result for it yet.
     pub running: bool,
-    /// It hands work to sub-agents (`Agent`, `Task`).
     pub delegates: bool,
-    /// The call as a tool line: `Edit`, `Write`, `Read`, `Bash`,
-    /// `Search`, `Agent`, or the tool's own name.
     pub verb: String,
-    /// The file or command it acts on, for the mono chip.
     pub target: Option<String>,
-    /// The call's own description, when it has one (a step line).
     pub step: Option<String>,
-    /// Lines it added and removed: its result's `structuredPatch` when the
-    /// tail holds it, else counted from its input.
     pub lines: Option<Lines>,
 }
 
-/// What a transcript's tail holds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Tail {
-    /// Its newest turn.
     pub last: Option<OffsetDateTime>,
     pub waiting: Option<Waiting>,
     pub activity: Option<Activity>,
 }
 
-/// The most calls a [`Turn`] keeps.
 pub const TURN_CALLS: usize = 40;
 
-/// The session's current turn: the person's newest request and
-/// the tool calls made since, for Fleet's open row and the x-ray's
-/// Activity. Main-thread records only; sub-agents' own calls are theirs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Turn {
-    /// The newest request, as typed (its first 400 characters).
     pub asked: Option<String>,
     pub asked_at: Option<OffsetDateTime>,
-    /// Its calls, newest first, at most [`TURN_CALLS`].
     pub calls: Vec<Activity>,
-    /// How many calls it made (more than `calls` holds when long).
     pub count: usize,
-    /// The context its newest reply was given, in tokens: the newest
-    /// assistant record's `usage` (input plus cache reads and writes).
     pub tokens: Option<u64>,
-    /// The request was further back than the tail reads.
     pub cut: bool,
 }
 
-/// Reads the current turn of the transcript at `path`.
 pub fn read_turn(path: &Path) -> Turn {
     let Some(lines) = tail_lines(path) else {
         return Turn::default();
@@ -102,9 +61,6 @@ pub fn read_turn(path: &Path) -> Turn {
     turn_of_lines(&lines.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
-/// A user record's text, when it is a request the person typed (not a
-/// tool result, a command's caveat or output, or a reminder).
-/// With `side`, a sub-agent's own side-chain records count.
 fn typed_request_in(v: &Value, side: bool) -> Option<String> {
     if v.get("isMeta") == Some(&Value::Bool(true))
         || (!side && v.get("isSidechain") == Some(&Value::Bool(true)))
@@ -145,13 +101,10 @@ fn typed_request_in(v: &Value, side: bool) -> Option<String> {
     Some(cut(t, 400))
 }
 
-/// [`read_turn`] on a transcript's lines, oldest first.
 pub fn turn_of_lines(lines: &[&str]) -> Turn {
     turn_of(lines, false)
 }
 
-/// With `side`, a sub-agent's own transcript: side-chain records are its
-/// own.
 fn turn_of(lines: &[&str], side: bool) -> Turn {
     let mut turn = Turn::default();
     let mut answered: HashSet<String> = HashSet::new();
@@ -253,9 +206,6 @@ fn turn_of(lines: &[&str], side: bool) -> Turn {
     turn
 }
 
-/// Reads the tail of the transcript at `path`. A dsh log is read through
-/// [`dsh::as_claude_lines`], and a call waiting for the person's approval
-/// is a wait.
 pub fn read(path: &Path) -> Tail {
     if opencode::split(path).is_some() {
         let lines = opencode::as_claude_lines(path, DSH_EVENTS);
@@ -271,7 +221,6 @@ pub fn read(path: &Path) -> Tail {
         };
         let lines = dsh::as_claude_lines(&log, DSH_EVENTS);
         let mut tail = of_lines(&lines.iter().map(String::as_str).collect::<Vec<_>>());
-        // dsh's own messages and the calls themselves are events too.
         if let Some(t) = dsh::newest_turn_at(&log) {
             tail.last = Some(tail.last.map_or(t, |l| l.max(t)));
         }
@@ -302,7 +251,6 @@ pub fn read(path: &Path) -> Tail {
     of_lines(&lines.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
-/// How many of a dsh log's newest turn events the tail reads.
 pub const DSH_EVENTS: usize = 400;
 
 fn tail_lines(path: &Path) -> Option<Vec<String>> {
@@ -333,12 +281,9 @@ fn at(v: &Value) -> Option<OffsetDateTime> {
         .and_then(|t| OffsetDateTime::parse(t, &Rfc3339).ok())
 }
 
-/// [`read`] on a transcript's lines, oldest first.
 pub fn of_lines(lines: &[&str]) -> Tail {
     let mut tail = Tail::default();
-    // Tool calls answered by a later record.
     let mut answered: HashSet<String> = HashSet::new();
-    // Lines each answered edit changed, from its `toolUseResult`.
     let mut patched: HashMap<String, Lines> = HashMap::new();
     let mut newest_seen = false;
     for line in lines.iter().rev() {
@@ -393,7 +338,6 @@ pub fn of_lines(lines: &[&str]) -> Tail {
                         answered.insert(id.to_owned());
                     }
                 }
-                // Reasoning and other bookkeeping items are not turns.
                 let is_turn = matches!(
                     ptype,
                     "message" | "function_call" | "custom_tool_call" | "local_shell_call"
@@ -431,7 +375,6 @@ pub fn of_lines(lines: &[&str]) -> Tail {
     tail
 }
 
-/// The newest assistant record's wait, if it is one.
 fn claude_waiting(v: &Value, ts: OffsetDateTime, answered: &HashSet<String>) -> Option<Waiting> {
     if v.get("isApiErrorMessage") == Some(&Value::Bool(true)) {
         return None;
@@ -451,8 +394,6 @@ fn claude_waiting(v: &Value, ts: OffsetDateTime, answered: &HashSet<String>) -> 
                         .and_then(Value::as_str)
                         .map(|q| cut(q.trim(), 120))
                         .or_else(|| {
-                            // A plan's last line, where plans say what
-                            // they ask (`Plan ready: … Approve?`).
                             let plan = block.pointer("/input/plan").and_then(Value::as_str)?;
                             let line = plan.lines().rev().find(|l| !l.trim().is_empty())?;
                             let line = line
@@ -495,8 +436,6 @@ fn claude_waiting(v: &Value, ts: OffsetDateTime, answered: &HashSet<String>) -> 
     })
 }
 
-/// The lines a Claude Code edit's `toolUseResult` says it changed: its
-/// `structuredPatch`, or a created file's content.
 fn result_lines(r: Option<&Value>) -> Option<Lines> {
     let r = r?;
     if r.get("type").and_then(Value::as_str) == Some("create") {
@@ -509,7 +448,6 @@ fn result_lines(r: Option<&Value>) -> Option<Lines> {
     changes::of_structured_patch(r.get("structuredPatch")?)
 }
 
-/// The newest tool call in one assistant record's content, if any.
 fn claude_activity(
     content: Option<&Value>,
     ts: OffsetDateTime,
@@ -524,7 +462,6 @@ fn claude_activity(
     claude_call(block, ts, answered, patched)
 }
 
-/// One Claude Code `tool_use` block as an [`Activity`].
 fn claude_call(
     block: &Value,
     ts: OffsetDateTime,
@@ -536,7 +473,6 @@ fn claude_call(
     let input = block.get("input").cloned().unwrap_or(Value::Null);
     let str_of = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("");
     let label = match name {
-        // The call's own description says what it is for.
         "Bash" => match str_of("description").trim() {
             "" => command_label(str_of("command")),
             d => d.trim_end_matches('.').to_owned(),
@@ -592,7 +528,6 @@ fn claude_call(
         "WebSearch" => ("Search".to_owned(), Some(str_of("query").to_owned()), None),
         "WebFetch" => ("Fetch".to_owned(), Some(str_of("url").to_owned()), None),
         "Agent" | "Task" => ("Agent".to_owned(), None, description),
-        // A question it asked reads as one, not as the tool's name.
         "AskUserQuestion" => (
             "Asked".to_owned(),
             None,
@@ -646,7 +581,6 @@ fn codex_activity(p: &Value, ts: OffsetDateTime, answered: &HashSet<String>) -> 
     let command = match args.get("command").or_else(|| args.get("cmd")) {
         Some(Value::Array(parts)) => {
             let words: Vec<&str> = parts.iter().filter_map(Value::as_str).collect();
-            // `bash -lc "<script>"`: the script is the command.
             match words.as_slice() {
                 [sh, flag, script] if sh.ends_with("sh") && flag.starts_with('-') => {
                     (*script).to_owned()
@@ -724,7 +658,6 @@ fn codex_text(p: &Value) -> String {
         .unwrap_or_default()
 }
 
-/// `mcp__server__name` as `name`, `snake_case` with spaces.
 fn tool_word(name: &str) -> String {
     let short = name.rsplit("__").next().unwrap_or(name);
     short.replace('_', " ")
@@ -734,8 +667,6 @@ fn file_name(path: &str) -> &str {
     path.rsplit('/').find(|p| !p.is_empty()).unwrap_or(path)
 }
 
-/// A shell command as its program and the first word after it, past `cd …
-/// &&`, `VAR=…` and wrappers such as `timeout 600`.
 pub fn command_label(command: &str) -> String {
     let first_line = command.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
     if inline_script(first_line) {
@@ -744,7 +675,6 @@ pub fn command_label(command: &str) -> String {
     let segments = first_line.split("&&").flat_map(|s| s.split(';'));
     for seg in segments {
         let mut words = seg.split_whitespace().peekable();
-        // A loop or test's head says nothing; its body's command does.
         if words
             .peek()
             .is_some_and(|w| matches!(*w, "for" | "while" | "until" | "if" | "case" | "elif"))
@@ -757,7 +687,6 @@ pub fn command_label(command: &str) -> String {
         {
             words.next();
         }
-        // Assignments and wrappers.
         while let Some(w) = words.peek() {
             let assign = w.contains('=') && !w.starts_with('-') && !w.starts_with('=');
             let wrapper = matches!(*w, "env" | "time" | "nohup" | "exec" | "command" | "(");
@@ -778,7 +707,6 @@ pub fn command_label(command: &str) -> String {
         let Some(program) = words.next() else {
             continue;
         };
-        // A function definition (`name() {`) says nothing either.
         if program.ends_with("()") || words.peek().is_some_and(|w| w.starts_with("()")) {
             continue;
         }
@@ -817,8 +745,6 @@ pub fn command_label(command: &str) -> String {
     "running a command".to_owned()
 }
 
-/// Whether a command line runs an inline script: an interpreter
-/// with `-c` or `-e`, or a heredoc, whose program name says nothing.
 fn inline_script(line: &str) -> bool {
     if line.contains("<<") {
         return true;
@@ -844,8 +770,6 @@ fn inline_script(line: &str) -> bool {
     })
 }
 
-/// Whether a reply's last paragraph ends with a question mark, Markdown
-/// marks and closing quotes and brackets trimmed.
 pub fn ends_with_question(text: &str) -> bool {
     last_paragraph(text)
         .trim_end_matches(|c: char| c.is_whitespace() || "*_`\"')]”’».".contains(c) && c != '?')
@@ -860,8 +784,6 @@ fn last_paragraph(text: &str) -> &str {
     }
 }
 
-/// The last sentence of a reply's last paragraph, Markdown marks dropped,
-/// at most 120 characters.
 pub fn last_sentence(text: &str) -> Option<String> {
     let para = last_paragraph(text);
     let line = para.lines().last().unwrap_or(para).trim();
@@ -881,7 +803,6 @@ pub fn last_sentence(text: &str) -> Option<String> {
     (!sentence.is_empty()).then(|| cut(sentence, 120))
 }
 
-/// At most `n` characters, with `…` when cut.
 pub fn cut(s: &str, n: usize) -> String {
     if s.chars().count() <= n {
         s.to_owned()
@@ -935,28 +856,24 @@ mod tests {
 
     #[test]
     fn a_question_mid_reply_or_an_unfinished_block_does_not_wait() {
-        // The question is not in the last paragraph.
         let t = tail(&[assistant(
             T1,
             json!([{"type": "text", "text": "Why did it fail? The lock file was stale.\n\nFixed and pushed."}]),
             Some("end_turn"),
         )]);
         assert_eq!(t.waiting, None);
-        // A text block still streaming (no stop reason) is not a wait.
         let t = tail(&[assistant(
             T1,
             json!([{"type": "text", "text": "Which one?"}]),
             None,
         )]);
         assert_eq!(t.waiting, None);
-        // A reply with a tool call is work, not a question.
         let t = tail(&[assistant(
             T1,
             json!([{"type": "text", "text": "Shall I look?"}, {"type": "tool_use", "id": "a", "name": "Read", "input": {"file_path": "/w/x.rs"}}]),
             Some("tool_use"),
         )]);
         assert_eq!(t.waiting, None);
-        // A sub-agent's reply never waits on the person.
         let side = json!({"type": "assistant", "timestamp": T1, "isSidechain": true,
             "message": {"role": "assistant", "content": [{"type": "text", "text": "Proceed?"}], "stop_reason": "end_turn"}})
         .to_string();
@@ -1124,7 +1041,6 @@ mod tests {
                 "input": {"command": "cargo test", "description": "Run the tests"}}]),
             None,
         );
-        // The newest reply says how much context it was given.
         let mut v: Value = serde_json::from_str(&used).unwrap();
         v["message"]["usage"] = json!({"input_tokens": 4, "cache_read_input_tokens": 180000,
             "cache_creation_input_tokens": 996, "output_tokens": 50});
@@ -1140,7 +1056,6 @@ mod tests {
                 None,
             ),
             result(T1, "a"),
-            // A sub-agent's own call is not this turn's.
             json!({"type": "assistant", "timestamp": T2, "isSidechain": true,
                 "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "s", "name": "Read", "input": {"file_path": "/x"}}]}})
             .to_string(),
@@ -1166,7 +1081,6 @@ mod tests {
         );
         assert_eq!(t.tokens, Some(181_000));
         assert!(!t.cut);
-        // With no request in the tail, the turn says it was cut.
         let t = turn_of_lines(&lines[3..].iter().map(String::as_str).collect::<Vec<_>>());
         assert!(t.cut);
         assert_eq!(t.asked, None);

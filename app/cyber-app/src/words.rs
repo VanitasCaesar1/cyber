@@ -1,15 +1,8 @@
-//! The name a person reads. The engine's messages say `cyber`; the window says Cyber.
-
-/// The subcommands a message may tell a person to run, so `cyber chip list` stays a command
-/// and a bare `cyber` becomes the product's name.
 const SUBCOMMANDS: &[&str] = &[
     "ask", "chip", "config", "context", "doctor", "dream", "hooks", "init", "lessons", "recall",
     "schedule", "setup", "show", "skills", "stats",
 ];
 
-/// `line` as a person reads it: the CLI's `cyber: ` prefix gone, a command it names run as
-/// `cyber …` and the product called Cyber. Paths and files (`.cyber`, `cyber.toml`,
-/// `$CYBER_HOME`) are the file contract and stay as they are.
 pub fn plain(line: &str) -> String {
     let old = cyber_core::names::PROGRAM;
     let line = line
@@ -46,7 +39,6 @@ fn is_name_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | '~' | '$')
 }
 
-/// After `cyber`: the word ends, and a `.` ends it only at the end of a sentence.
 fn ends_the_word(rest: &str) -> bool {
     match rest.chars().next() {
         None => true,

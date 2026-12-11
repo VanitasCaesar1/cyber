@@ -1,6 +1,3 @@
-//! The window, headless: the same view the window draws, run in Rune's headless runtime,
-//! with assertions on its accessibility tree (desktop.md, "Checked without a person").
-
 use cyber_app::shell::Section;
 use cyber_app::{State, view};
 use cyber_core::hooks::AgentDirs;
@@ -12,14 +9,12 @@ fn runtime(dark: bool) -> Runtime<State> {
         system_dark: dark,
         scale: 2.0,
     };
-    // A home that is not there: a press on Read again reads it, never the real one.
     let state = State {
         home: "/nonexistent-cyber-home".into(),
         dirs: AgentDirs::default(),
         ..State::default()
     };
     let mut rt = Runtime::new(state, view, (1100.0, 720.0), env);
-    // The window's key handler, which a bare runtime does not carry.
     rt.on_key = cyber_app::spec().on_key;
     rt.frame(0.0);
     rt
@@ -49,7 +44,6 @@ fn selected(n: &Value) -> bool {
         .is_some_and(|s| s.iter().any(|v| v == "selected"))
 }
 
-/// Every node of the accessibility tree, depth first.
 fn nodes(tree: &Value) -> Vec<&Value> {
     let mut out = vec![tree];
     if let Some(children) = tree["children"].as_array() {
@@ -135,9 +129,6 @@ fn a_section_opens_from_its_tab() {
 #[test]
 fn the_tabs_are_one_stop_and_left_and_right_move_between_them() {
     let mut rt = runtime(true);
-    // Tab lands on the chosen tab (one stop for the four), Right and Left move to the next and
-    // the previous. Rune's `tab` role opens a tab as focus reaches it, as the section capsule's
-    // radio buttons did, so the section follows; Return and Space open the focused one too.
     press(&mut rt, Key::Tab);
     assert_eq!(rt.presented_focus_key(), Some("top-bar/tab/home"));
     press(&mut rt, Key::Right);
@@ -163,7 +154,6 @@ fn the_tabs_are_one_stop_and_left_and_right_move_between_them() {
     );
 }
 
-/// Waits for the read a press started to land, as the window's tick would take it.
 fn read_lands(rt: &mut Runtime<State>) -> bool {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while std::time::Instant::now() < until {
@@ -235,7 +225,6 @@ fn the_hooks_reading_says_check_or_problem_in_words_and_gives_the_reason_in_full
     assert_eq!(ok.words, "Hooks 4 agents");
     assert_eq!(ok.tone, Some(Tone::Ok));
 
-    // A warn or bad tone adds a word, so the tone is never colour alone.
     let warn = read(3, 4, Tone::Warn);
     assert_eq!(warn.words, "Hooks 3 of 4 · Check");
     assert!(warn.full.contains("3 of 4 agents found have their hook"));
@@ -243,7 +232,6 @@ fn the_hooks_reading_says_check_or_problem_in_words_and_gives_the_reason_in_full
     assert_eq!(bad.words, "Hooks 2 of 4 · Problem");
     assert!(bad.full.contains("without memory"), "{}", bad.full);
 
-    // No agent found: no tone, and a faint dot.
     let none = read(0, 0, Tone::Ok);
     assert_eq!(none.words, "Hooks: no agent found");
     assert_eq!(none.tone, None);

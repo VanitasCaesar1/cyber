@@ -1,8 +1,3 @@
-//! Settings › Instincts, chips and skills, headless over a scratch user folder and home: the
-//! page's rows, the commands it copies, the switch and the version check that offers it, and
-//! that no write happens without the confirmation sheet's confirm button.
-
-// A test builds a scratch user folder and home, and reads back what the app wrote, which writes.
 #![allow(clippy::disallowed_methods)]
 
 use std::fs;
@@ -38,7 +33,6 @@ impl World {
             codex_home: Some(self.user.join(".codex")),
         }
     }
-    /// Looks only under the scratch user folder: no fixed path, no login shell.
     fn lookup(&self) -> Lookup {
         Lookup {
             user_home: Some(self.user.clone()),
@@ -62,10 +56,6 @@ fn skill(base: &Path, folder: &str, name: Option<&str>) {
     put(&base.join(folder).join("SKILL.md"), &front);
 }
 
-/// A user folder with Claude Code's default profile (skills of each kind, a plugin's skill, a
-/// settings file with an `env` block that must never be shown), Codex's skill and base, and a
-/// fake `claude` saying `version` when there is one; a cyber home with two chips, the holdout on
-/// and three defaults.
 fn world(version: Option<&str>) -> World {
     let tmp = tempfile::tempdir().unwrap();
     let user = tmp.path().join("user");
@@ -221,8 +211,6 @@ fn person_log(home: &Path) -> Vec<Value> {
 
 const DESIGN_SWITCH: &str = "instincts/skill/claude/default/design/switch";
 
-// ----------------------------------------------------------------------- the rows
-
 #[test]
 fn the_page_has_every_part_and_is_listed_among_the_sections() {
     let w = world(Some("2.1.340"));
@@ -235,22 +223,18 @@ fn the_page_has_every_part_and_is_listed_among_the_sections() {
     for part in ["Instincts", "Chips, 2", "Default chips, 3", "Skills, 8"] {
         assert!(has_name(&rt, part), "no part {part}");
     }
-    // The base of each agent, with its size.
     assert!(has_name(
         &rt,
         "Base, Claude Code (default): ~/.claude/CLAUDE.md, 17 B"
     ));
     assert!(has_name(&rt, "Base, Codex: ~/.codex/AGENTS.md, 8 B"));
-    // The holdout, as the config has it, and the command that turns it the other way.
     assert!(name_starting(&rt, "Holdout on: ").is_some());
     assert!(has_name(
         &rt,
         "Copy off command: cyber config set scorecard_holdout off --yes"
     ));
-    // Each chip, against the cap, with the way to its editor.
     assert!(has_name(&rt, "craft: 30 / 9 000 B, Fits"));
     assert!(has_name(&rt, "Open craft in Loadout"));
-    // Each default: its chip, and the commands that change it.
     assert!(name_starting(&rt, "Default, Profile default: craft").is_some());
     assert!(name_starting(&rt, "Default, ~/code/site: ops").is_some());
     let missing = name_starting(&rt, "Default, Profile work: crafts").unwrap();
@@ -267,7 +251,6 @@ fn the_page_has_every_part_and_is_listed_among_the_sections() {
         "Copy command: cyber config add chip_defaults profile:<profile>=<chip> --yes"
     ));
     assert!(has_name(&rt, "Read about defaults"));
-    // The launcher's variable and the holdout warning.
     assert!(
         name_starting(&rt, "A launcher can set one default").is_some()
             || rt.find("instincts/defaults/launcher").is_some()
@@ -321,7 +304,6 @@ fn each_skill_shows_its_source_who_sees_it_and_the_four_values() {
         matches!(control("audit"), Control::Plugin { ref command } if command == "claude plugin disable review-kit@market")
     );
     assert!(matches!(control("release"), Control::ReadOnly { .. }));
-    // OpenCode reads ~/.claude/skills and ~/.agents/skills, and the switch doesn't reach it.
     assert!(
         name_starting(
             &rt,
@@ -330,7 +312,6 @@ fn each_skill_shows_its_source_who_sees_it_and_the_four_values() {
         .is_some()
     );
     assert!(name_starting(&rt, "release: Read only.").is_some());
-    // A switch only where the key can be written; the others say why in words.
     for (words, count) in [("Name only", 1), ("You only", 1), ("Unknown value", 1)] {
         assert_eq!(
             nodes(&rt.accessibility_json())
@@ -347,7 +328,6 @@ fn each_skill_shows_its_source_who_sees_it_and_the_four_values() {
         &rt,
         "Copy command: claude plugin disable review-kit@market"
     ));
-    // Disabled switches never show: the page shows no switch for the other values.
     assert!(!has_name(
         &rt,
         "wiki for Claude Code (default) and OpenCode"
@@ -368,8 +348,6 @@ fn the_page_names_the_binary_it_checked() {
         ) || name_starting(&rt, "Claude Code 2.1.340 at ").is_some()
     );
 }
-
-// ------------------------------------------------------------- the version check
 
 #[test]
 fn without_a_claude_that_says_2_1_129_or_later_the_skills_are_read_only() {
@@ -392,7 +370,6 @@ fn without_a_claude_that_says_2_1_129_or_later_the_skills_are_read_only() {
             "{version:?}: {said}"
         );
         assert!(has_name(&rt, "Copy /skills: /skills"), "{version:?}");
-        // The state is still shown, in words, with nothing to press that writes.
         assert!(name_starting(&rt, "design: On.").is_some());
         click(&mut rt, "instincts/skills/check/copy");
         assert!(rt.state.confirm.is_none());
@@ -401,7 +378,6 @@ fn without_a_claude_that_says_2_1_129_or_later_the_skills_are_read_only() {
             SETTINGS,
             "{version:?}: nothing written"
         );
-        // And the state refuses on its own if a press somehow came.
         rt.state.open_skill_sheet("default", "design", true);
         assert!(rt.state.confirm.is_none(), "{version:?}: no sheet either");
     }
@@ -429,8 +405,6 @@ fn the_check_runs_in_the_background_only_while_the_page_is_open() {
     assert!(s.switch_offered());
 }
 
-// -------------------------------------------------------------- the switch's sheet
-
 #[test]
 fn pressing_the_switch_opens_a_sheet_and_only_its_confirm_button_writes() {
     let w = world(Some("2.1.340"));
@@ -453,7 +427,6 @@ fn pressing_the_switch_opens_a_sheet_and_only_its_confirm_button_writes() {
         SETTINGS,
         "opening the sheet writes nothing"
     );
-    // The sheet names the one key and the file, never the rest of the file.
     let lead = name_starting(&rt, "Turn off design for Claude Code (default) sets").unwrap();
     assert!(
         lead.contains("sets skillOverrides.design to \"off\""),
@@ -473,7 +446,6 @@ fn pressing_the_switch_opens_a_sheet_and_only_its_confirm_button_writes() {
         "the sheet says only what is documented about sessions"
     );
     assert!(has_name(&rt, "Turn skill off") && has_name(&rt, "Not now"));
-    // Return presses Not now, never the button that writes.
     rt.key(KeyEvent {
         key: Key::Enter,
         mods: Mods::default(),
@@ -481,7 +453,6 @@ fn pressing_the_switch_opens_a_sheet_and_only_its_confirm_button_writes() {
     frame(&mut rt);
     assert!(rt.state.confirm.is_none(), "Return pressed Not now");
     assert_eq!(read(&w.settings()), SETTINGS);
-    // Open again, and confirm with a click.
     click(&mut rt, DESIGN_SWITCH);
     click(&mut rt, "chip-sheet/confirm");
     assert!(rt.state.confirm.is_none());
@@ -489,7 +460,6 @@ fn pressing_the_switch_opens_a_sheet_and_only_its_confirm_button_writes() {
     assert_eq!(tree["skillOverrides"]["design"], "off");
     assert_eq!(tree["env"]["TOKEN"], "secret-not-shown", "the rest is kept");
     assert_eq!(tree["skillOverrides"]["review"], "off");
-    // The page now reads what landed, and a toast offers Undo with the sessions line.
     assert!(
         has_name(&rt, "Turned off design"),
         "{:?}",
@@ -505,7 +475,6 @@ fn pressing_the_switch_opens_a_sheet_and_only_its_confirm_button_writes() {
         rows.iter().find(|r| r.name == "design").unwrap().control,
         Control::Switch { on: false }
     );
-    // The write log says the app made it.
     let log = person_log(&w.home);
     assert_eq!(log.len(), 1, "{log:?}");
     assert_eq!(log[0]["action"], "skill-set");
@@ -554,7 +523,6 @@ fn a_file_changed_while_the_sheet_was_open_is_refused_and_left_as_it_is() {
     let w = world(Some("2.1.340"));
     let mut rt = runtime(state(&w, Person::present()));
     click(&mut rt, DESIGN_SWITCH);
-    // The person adds a rule with /permissions while the sheet waits.
     let changed = SETTINGS.replace(
         "\"env\"",
         "\"permissions\": {\"deny\": [\"Bash(rm:*)\"]},\n  \"env\"",
@@ -596,7 +564,6 @@ fn under_an_agent_marker_or_headless_the_switch_cannot_be_pressed_and_the_confir
         assert!(rt.state.confirm.is_none(), "no sheet opens: {person:?}");
         rt.state.open_skill_sheet("default", "design", true);
         assert!(rt.state.confirm.is_none(), "not even from code: {person:?}");
-        // The proof itself is refused, if a sheet were somehow open.
         let plan = cyber_core::skills::plan_set(
             &rt.state.skill_ctx(),
             &cyber_core::skills::Target::claude_code("default"),
@@ -613,8 +580,6 @@ fn under_an_agent_marker_or_headless_the_switch_cannot_be_pressed_and_the_confir
         assert!(person_log(&w.home).is_empty());
     }
 }
-
-// ------------------------------------------------------------------ the empty states
 
 #[test]
 fn a_home_with_no_chips_folder_says_how_to_turn_chips_on_and_hides_the_chips_part() {
@@ -664,7 +629,6 @@ fn no_skills_keeps_the_frame_and_says_what_will_fill_it() {
 
 #[test]
 fn an_empty_home_shows_loading_free_rows_not_numbers() {
-    // A home with nothing: no agent folders, no chips folder. The page still draws.
     let tmp = tempfile::tempdir().unwrap();
     let w = World {
         user: tmp.path().join("user"),
@@ -678,8 +642,6 @@ fn an_empty_home_shows_loading_free_rows_not_numbers() {
     assert!(rt.find("instincts/skills/empty").is_some());
 }
 
-// ----------------------------------------------------------------- the CLI's commands
-
 fn cli(file: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../crates/cyber/src/cmd")
@@ -687,7 +649,6 @@ fn cli(file: &str) -> String {
     read(&path)
 }
 
-/// What follows the program name.
 fn after_program(command: &str) -> &str {
     command
         .strip_prefix("cyber ")
@@ -703,7 +664,6 @@ fn every_command_the_page_copies_exists_in_the_cli() {
             "the CLI has no config {variant}"
         );
     }
-    // The two keys are the person's own keys, which the CLI takes with --yes.
     for key in ["chip_defaults", "scorecard_holdout"] {
         assert!(cyber_core::settings::PERSON_KEYS.contains(&key), "{key}");
         assert!(cyber_core::settings::keys().any(|k| k == key), "{key}");
@@ -720,7 +680,6 @@ fn every_command_the_page_copies_exists_in_the_cli() {
         let verb = after_program(&command).split_whitespace().nth(1).unwrap();
         assert!(["set", "add", "remove"].contains(&verb), "{command}");
     }
-    // The switch's own commands, which its toast says it is the same as.
     let skills = cli("skills.rs");
     assert!(skills.contains("Set {") && skills.contains("Undo {"));
     for command in [
@@ -734,8 +693,6 @@ fn every_command_the_page_copies_exists_in_the_cli() {
         );
     }
 }
-
-// ----------------------------------------------------------------------- the write path
 
 #[test]
 fn the_app_writes_a_skill_only_through_the_two_skill_functions() {

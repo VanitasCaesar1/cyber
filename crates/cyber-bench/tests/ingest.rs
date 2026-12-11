@@ -1,6 +1,3 @@
-//! The generator's contract: the same seed gives the same bytes, S is
-//! quick, and a real ingest indexes every session of S without a failure.
-
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -29,10 +26,6 @@ fn the_same_seed_gives_the_same_bytes_and_another_seed_does_not() {
     assert_ne!(digest, tree_digest(&c.path().join("t")).unwrap());
 }
 
-/// The bytes of S with seed 7. They depend on the generator's code and also
-/// on `fixtures/redaction/leaks.txt`, `fixtures/opencode/schema.sql` and the
-/// bundled SQLite and `serde_json`, so this fails when any of them moves,
-/// and CI on Linux and macOS checks that both write the same tree.
 const S_SEED_7_DIGEST: &str = "541f08f1720f925176dc052b88399fc6c6bf000318aead6fbb5b7b0d3ca65159";
 
 #[test]
@@ -58,7 +51,6 @@ fn a_tree_is_only_written_into_an_empty_directory() {
     );
 }
 
-/// Every transcript says it is synthetic on its first line.
 #[test]
 fn every_transcript_is_marked_synthetic() {
     let dir = tempfile::tempdir().unwrap();
@@ -117,8 +109,6 @@ fn ingest_indexes_every_session_of_s_with_no_failure() {
         runners: Default::default(),
     };
     let done = ingest(&config, None, false).unwrap();
-    // A file that did not parse is a skip, so zero skips and every session
-    // indexed is zero failures.
     assert_eq!(
         done,
         IngestSummary::Done {
@@ -130,8 +120,6 @@ fn ingest_indexes_every_session_of_s_with_no_failure() {
     );
     let index = Index::open(home.path(), false).unwrap();
     assert_eq!(index.session_count().unwrap(), summary.sessions);
-    // Every generated turn is indexed, the secrets are gone from the text and
-    // redaction has recorded its work.
     let db = rusqlite::Connection::open(home.path().join("index.sqlite")).unwrap();
     let turns: i64 = db
         .query_row("SELECT count(*) FROM turns", [], |r| r.get(0))
@@ -151,7 +139,6 @@ fn ingest_indexes_every_session_of_s_with_no_failure() {
     ))
     .unwrap();
     for line in leaks.lines().filter(|l| !l.is_empty()) {
-        // A line is a label and a value; neither form may reach the index.
         let value = line.split_once(' ').map_or(line, |(_, v)| v);
         assert!(!all.contains(line), "indexed text holds {line:?}");
         assert!(!all.contains(value), "indexed text holds {value:?}");
@@ -160,7 +147,6 @@ fn ingest_indexes_every_session_of_s_with_no_failure() {
         .query_row("SELECT count(*) FROM redactions", [], |r| r.get(0))
         .unwrap();
     assert!(redactions > 0, "redaction recorded nothing");
-    // A second ingest finds nothing new.
     let again = ingest(&config, None, false).unwrap();
     assert!(
         matches!(again, IngestSummary::Done { indexed: 0, .. }),

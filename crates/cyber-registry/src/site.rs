@@ -1,11 +1,3 @@
-//! The registry's static site: `packs.html`, `themes.html`, one page per
-//! pack, and, given one, the landing page as
-//! `index.html`. Plain HTML in the web theme contract's
-//! `hp-` classes, no script and no request to another host. Every string
-//! from a pack, an entry or a review goes through [`escape`]; links are
-//! relative, or GitHub links built from validated fields with each path
-//! segment percent-encoded.
-
 use std::fmt::Write as _;
 
 use cyber_core::packs::manifest::Kind;
@@ -15,11 +7,8 @@ use time::format_description::well_known::Rfc3339;
 
 use crate::check::Listed;
 
-/// The content security policy of every page, also set as a meta tag.
 const CSP: &str = "default-src 'none'; style-src 'self'; img-src 'self' data:";
 
-/// The text of `text` with `&`, `<`, `>`, `"` and `'` written as entities.
-/// The one function every interpolated string passes through.
 pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -35,8 +24,6 @@ pub fn escape(text: &str) -> String {
     out
 }
 
-/// One path segment, percent-encoded: everything but the unreserved
-/// characters `A-Z a-z 0-9 - . _ ~`, byte by byte in UTF-8.
 pub fn encode_segment(segment: &str) -> String {
     let mut out = String::with_capacity(segment.len());
     for byte in segment.bytes() {
@@ -49,7 +36,6 @@ pub fn encode_segment(segment: &str) -> String {
     out
 }
 
-/// `/`-separated `path` with each segment percent-encoded.
 fn encode_path(path: &str) -> String {
     path.split('/')
         .filter(|segment| !segment.is_empty())
@@ -58,8 +44,6 @@ fn encode_path(path: &str) -> String {
         .join("/")
 }
 
-/// `https://github.com/<owner>/<repo>/tree/<commit>/<path>` for a pack,
-/// from the entry's repository URL (`https://github.com/<owner>/<repo>`).
 pub fn tree_url(repo: &str, commit: &str, path: &str) -> String {
     let name = repo.strip_prefix("https://github.com/").unwrap_or(repo);
     let mut url = format!("https://github.com/{}", encode_path(name));
@@ -79,8 +63,6 @@ enum Current {
     Themes,
 }
 
-/// Where a page sits: its title, body class, which navigation link is
-/// current, and the prefix that reaches the site's root from it.
 struct Frame<'a> {
     title: &'a str,
     body_class: &'a str,
@@ -88,8 +70,6 @@ struct Frame<'a> {
     prefix: &'a str,
 }
 
-/// The plain-text words for each input a pass may read, shown in the
-/// pack page's pass list.
 fn input_words(input: &str) -> &'static str {
     match input {
         "sessions" => "session records with their task, notes touched and handoff",
@@ -168,13 +148,10 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// The install command, as text.
 fn install_command(name: &str) -> String {
     format!("cyber add {name} --registry <path to index.json>")
 }
 
-/// A pack's meta line: authors, version, kind, the evidence the registry
-/// has, what its passes read, and the install command.
 fn meta(pack: &IndexPack, listed: &Listed) -> String {
     let mut parts = Vec::new();
     let authors: Vec<String> = pack.authors.iter().map(|a| escape(a)).collect();
@@ -225,8 +202,6 @@ fn meta(pack: &IndexPack, listed: &Listed) -> String {
     parts.join(" | ")
 }
 
-/// One row: rank, an empty vote column, the name linked to its page with
-/// its source in parentheses, and the meta line.
 fn row(rank: Option<usize>, pack: &IndexPack, listed: &Listed, prefix: &str) -> String {
     let kind = if listed.manifest.kind == Kind::Theme {
         "hp-item-theme"
@@ -282,8 +257,6 @@ fn list_page(
     page(frame, settings, generated, &main)
 }
 
-/// A file's place in a pack page: README, licence, manifest, then the
-/// directories in the order of the design.
 fn file_order(path: &str) -> (usize, &str) {
     let rank = match path {
         "README.md" => 0,
@@ -439,9 +412,6 @@ fn pack_page(settings: &Settings, generated: &str, pack: &IndexPack, listed: &Li
     page(&frame, settings, generated, &main)
 }
 
-/// Every page of the site: its path below the output directory and its
-/// HTML. `listed` holds each listed pack; `index` its index, whose packs
-/// are in name order.
 pub fn pages(
     settings: &Settings,
     index: &Index,
@@ -509,8 +479,6 @@ pub fn pages(
         ),
     ));
     if let Some(main) = landing {
-        // A landing file that is a whole document is the page as it is;
-        // otherwise it is a fragment the site frame wraps.
         let html = if is_whole_page(main) {
             main.to_owned()
         } else {
@@ -537,8 +505,6 @@ pub fn pages(
     out
 }
 
-/// Whether a landing file is a whole HTML document (it starts with a
-/// doctype, after any leading comment or blank line) rather than a fragment.
 fn is_whole_page(text: &str) -> bool {
     let mut rest = text.trim_start();
     while let Some(after) = rest.strip_prefix("<!--") {
@@ -603,7 +569,6 @@ mod tests {
             tree_url("https://github.com/a/b", "abc", ""),
             "https://github.com/a/b/tree/abc"
         );
-        // A segment cannot add a query, a fragment or another directory.
         let url = tree_url("https://github.com/a/b", "abc", "x?y#z/..%2f");
         assert_eq!(url, "https://github.com/a/b/tree/abc/x%3Fy%23z/..%252f");
     }
