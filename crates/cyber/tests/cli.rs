@@ -1843,6 +1843,12 @@ fn the_list_shows_each_lessons_route_and_scan_routes_prints_its_estimate_first()
         "{listed}"
     );
     assert!(listed.contains("no-restricted-imports"), "{listed}");
+    assert!(
+        listed.contains(
+            "see https://github.com/VanitasCaesar1/cyber/blob/main/docs/checks/ban-import.md"
+        ),
+        "{listed}"
+    );
     assert!(listed.contains("route: prose"), "{listed}");
     assert!(
         listed.contains("why: a guard rule would fire on 11% of your calls; kept as a line"),
@@ -1863,6 +1869,10 @@ fn the_list_shows_each_lessons_route_and_scan_routes_prints_its_estimate_first()
     assert_eq!(by(guard)["route"], "guard");
     assert_eq!(by(guard)["proposal"]["replay"]["caught"], 2);
     assert_eq!(by(check)["built_check"]["file"], "eslint.config.js");
+    assert!(by(check)["built_check"]["page"]
+        .as_str()
+        .unwrap()
+        .ends_with("/docs/checks/ban-import.md"));
     assert_eq!(
         by(prose)["why"],
         "a guard rule would fire on 11% of your calls; kept as a line"

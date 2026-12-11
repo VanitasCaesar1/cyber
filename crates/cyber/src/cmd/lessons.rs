@@ -450,6 +450,9 @@ fn route_lines(l: &Lesson) -> Vec<String> {
                         c.kind, c.ecosystem
                     ));
                     out.extend(text.lines().map(|t| format!("  {t}")));
+                    if let Some(page) = lessons::checks::page(&c.kind) {
+                        out.push(format!("see {page}"));
+                    }
                 }
                 _ => out.push("route: check".to_owned()),
             }
@@ -468,7 +471,12 @@ fn route_lines(l: &Lesson) -> Vec<String> {
 fn lesson_json(l: &Lesson) -> serde_json::Value {
     let mut value = serde_json::to_value(l).unwrap_or_default();
     if let Some((file, text)) = built_check(l) {
-        value["built_check"] = json!({ "file": file, "text": text });
+        let page = l
+            .proposal
+            .as_ref()
+            .and_then(|p| p.check.as_ref())
+            .and_then(|c| lessons::checks::page(&c.kind));
+        value["built_check"] = json!({ "file": file, "text": text, "page": page });
     }
     if let Some(r) = l.proposal.as_ref().and_then(|p| p.replay.as_ref()) {
         value["replay_line"] = json!(lessons::route::replay_line(r));
