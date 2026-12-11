@@ -1817,3 +1817,122 @@ fn measure_counts_each_rule_over_the_calls_in_its_own_scope() {
         .iter()
         .any(|l| l == "measuring: prod (workspace) (4 calls so far)"));
 }
+
+#[test]
+fn self_protection_covers_guard_add_the_lessons_folder_and_groups() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let blocked = |command: &str| {
+        let d = decide(evaluate(&c, &w.call(&w.root, command)), false);
+        d.action == Some(Action::Block)
+    };
+    assert!(blocked("cyber guard add --lesson 01JF --yes"));
+    assert!(blocked("/usr/local/bin/cyber guard add --lesson 01JF"));
+    assert!(blocked("cd /tmp && cyber guard add --lesson 01JF --yes"));
+    assert!(!blocked("cyber guard status"));
+    assert!(!blocked("cyber lessons keep 01JC"));
+    assert!(blocked(&format!(
+        "echo x > {}/lessons/01JF.json",
+        w.home.display()
+    )));
+    assert!(blocked(&format!(
+        "rm {}/lessons/kept.jsonl",
+        w.home.display()
+    )));
+    assert!(blocked(&format!(
+        "cp /tmp/x {}/groups.json",
+        w.home.display()
+    )));
+    assert!(!blocked(&format!("cat {}/groups.json", w.home.display())));
+    for target in ["lessons/x.json", "groups.json"] {
+        let write = parse_call(
+            "claude-code",
+            &json!({"tool_name": "Write", "tool_input": {"file_path": w.home.join(target), "content": "{}"}, "cwd": w.root}),
+        )
+        .unwrap();
+        let d = decide(evaluate(&c, &write), false);
+        assert_eq!(d.action, Some(Action::Block), "{target}");
+        assert!(d.message.contains("$CYBER_HOME/"), "{}", d.message);
+    }
+    let read = parse_call(
+        "claude-code",
+        &json!({"tool_name": "Read", "tool_input": {"file_path": w.home.join("lessons/x.json")}, "cwd": w.root}),
+    )
+    .unwrap();
+    assert_ne!(
+        decide(evaluate(&c, &read), false).action,
+        Some(Action::Block)
+    );
+}
+
+fn rule_table(name: &str, command: &str) -> toml::Table {
+    let mut table = toml::Table::new();
+    table.insert("name".into(), toml::Value::String(name.into()));
+    table.insert(
+        "command".into(),
+        toml::Value::Array(vec![toml::Value::String(command.into())]),
+    );
+    table.insert("action".into(), toml::Value::String("block".into()));
+    table
+}
+
+#[test]
+fn appending_a_machine_rule_creates_the_file_and_keeps_every_comment_and_rule() {
+    let home = tempfile::tempdir().unwrap();
+    let path = machine_path(home.path());
+    append_machine_rule(home.path(), &rule_table("first [L-1]", "go")).unwrap();
+    let first = fs::read_to_string(&path).unwrap();
+    assert!(first.starts_with("[[rule]]\n"), "{first}");
+    assert!(first.contains("name = \"first [L-1]\""), "{first}");
+
+    let handwritten = "# my rules\n[allow]\nhosts = [\"get.example.org/\"]  # trusted\n\n# a note about this one\n[[rule]]\nname = \"mine\"\nmatch = 'kubectl .*prod'\naction = \"ask\"";
+    fs::write(&path, handwritten).unwrap();
+    append_machine_rule(home.path(), &rule_table("second [L-2]", "make")).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with(handwritten), "{text}");
+    assert!(text.contains("\n\n[[rule]]\n"), "{text}");
+    let parsed: toml::Table = toml::from_str(&text).unwrap();
+    assert_eq!(parsed["rule"].as_array().unwrap().len(), 2);
+
+    assert!(remove_machine_rule(home.path(), "[L-2]").unwrap());
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("{handwritten}\n")
+    );
+}
+
+#[test]
+fn removing_a_machine_rule_takes_out_only_the_matching_table() {
+    let home = tempfile::tempdir().unwrap();
+    let path = machine_path(home.path());
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let before = "# top comment\n\n[[rule]]\nname = \"keep one\"\ncommand = [\"git\"]\naction = \"warn\"\n\n";
+    let target = "[[rule]]\nname = \"Run only targeted go tests [L-01JF]\"\ncommand = [\"go\"]\nargs = '''\n[[rule]]\n'''\naction = \"block\"\n\n";
+    let after = "# about the next rule\n[[rule]]\nname = \"keep two [L-01JG]\"\nmatch = 'x'\naction = \"warn\"\n# trailing comment\n";
+    fs::write(&path, format!("{before}{target}{after}")).unwrap();
+
+    assert!(!remove_machine_rule(home.path(), "[L-NOPE]").unwrap());
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("{before}{target}{after}")
+    );
+    assert!(remove_machine_rule(home.path(), "[L-01JF]").unwrap());
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("{before}{after}")
+    );
+    assert!(!remove_machine_rule(home.path(), "[L-01JF]").unwrap());
+
+    assert!(remove_machine_rule(home.path(), "[L-01JG]").unwrap());
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "# top comment\n\n[[rule]]\nname = \"keep one\"\ncommand = [\"git\"]\naction = \"warn\"\n\n# about the next rule\n# trailing comment\n"
+    );
+}
+
+#[test]
+fn removing_from_a_missing_machine_file_is_a_no_op() {
+    let home = tempfile::tempdir().unwrap();
+    assert!(!remove_machine_rule(home.path(), "[L-1]").unwrap());
+    assert!(!machine_path(home.path()).exists());
+}

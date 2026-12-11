@@ -861,6 +861,148 @@ pub fn machine_path(home: &Path) -> PathBuf {
     dir(home).join("machine.toml")
 }
 
+pub fn rule_table_text(rule: &toml::Table) -> Result<String> {
+    let mut wrapper = toml::Table::new();
+    wrapper.insert(
+        "rule".to_owned(),
+        toml::Value::Array(vec![toml::Value::Table(rule.clone())]),
+    );
+    toml::to_string(&wrapper).map_err(|e| Error::InvalidProposal(e.to_string()))
+}
+
+pub fn append_machine_rule(home: &Path, rule: &toml::Table) -> Result<()> {
+    let table = rule_table_text(rule)?;
+    let path = machine_path(home);
+    let mut text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(Error::io_at(&path, e)),
+    };
+    if !text.is_empty() {
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push('\n');
+    }
+    text.push_str(&table);
+    crate::perms::create_private_dir(&dir(home))?;
+    crate::util::write_atomic(&path, text.as_bytes())
+}
+
+fn is_table_header(line: &str) -> bool {
+    let line = line.trim();
+    let line = line
+        .split_once('#')
+        .map_or(line, |(head, _)| head)
+        .trim_end();
+    line.starts_with('[') && line.ends_with(']') && !line.contains(['=', ','])
+}
+
+fn opens_multiline(line: &str, open: Option<&'static str>) -> Option<&'static str> {
+    let mut open = open;
+    let mut rest = line;
+    loop {
+        match open {
+            Some(delim) => match rest.find(delim) {
+                Some(at) => {
+                    rest = &rest[at + 3..];
+                    open = None;
+                }
+                None => return open,
+            },
+            None => {
+                let basic = rest.find("\"\"\"");
+                let literal = rest.find("'''");
+                let hash = rest.find('#');
+                let (at, delim) = match (basic, literal) {
+                    (Some(b), Some(l)) if b < l => (b, "\"\"\""),
+                    (Some(_), Some(l)) => (l, "'''"),
+                    (Some(b), None) => (b, "\"\"\""),
+                    (None, Some(l)) => (l, "'''"),
+                    (None, None) => return None,
+                };
+                if hash.is_some_and(|h| h < at) {
+                    return None;
+                }
+                rest = &rest[at + 3..];
+                open = Some(delim);
+            }
+        }
+    }
+}
+
+pub fn remove_machine_rule(home: &Path, name_suffix: &str) -> Result<bool> {
+    let path = machine_path(home);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(Error::io_at(&path, e)),
+    };
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut headers = Vec::new();
+    let mut open = None;
+    for (i, line) in lines.iter().enumerate() {
+        if open.is_none() && is_table_header(line) {
+            headers.push(i);
+        }
+        open = opens_multiline(line, open);
+    }
+    let blank = |line: &str| line.trim().is_empty();
+    let comment = |line: &str| line.trim_start().starts_with('#');
+    let mut drop = vec![false; lines.len()];
+    let mut removed = false;
+    for (n, &start) in headers.iter().enumerate() {
+        if !lines[start].trim_start().starts_with("[[rule]]") {
+            continue;
+        }
+        let end = headers.get(n + 1).copied().unwrap_or(lines.len());
+        let body = lines[start..end].concat();
+        let named = toml::from_str::<toml::Table>(&body)
+            .ok()
+            .and_then(|t| {
+                t.get("rule")?
+                    .as_array()?
+                    .first()?
+                    .get("name")?
+                    .as_str()
+                    .map(|name| name.ends_with(name_suffix))
+            })
+            .unwrap_or(false);
+        if !named {
+            continue;
+        }
+        let mut content_end = end;
+        while content_end > start + 1
+            && (blank(lines[content_end - 1]) || comment(lines[content_end - 1]))
+        {
+            content_end -= 1;
+        }
+        let mut cut_to = content_end;
+        while cut_to < end && blank(lines[cut_to]) {
+            cut_to += 1;
+        }
+        let mut cut_from = start;
+        if cut_to == lines.len() && start > 0 && blank(lines[start - 1]) {
+            cut_from = start - 1;
+        }
+        for flag in &mut drop[cut_from..cut_to] {
+            *flag = true;
+        }
+        removed = true;
+    }
+    if !removed {
+        return Ok(false);
+    }
+    let kept: String = lines
+        .iter()
+        .zip(&drop)
+        .filter(|(_, d)| !**d)
+        .map(|(l, _)| *l)
+        .collect();
+    crate::util::write_atomic(&path, kept.as_bytes())?;
+    Ok(true)
+}
+
 /// `$CYBER_HOME/guard/compiled.json`.
 pub fn compiled_path(home: &Path) -> PathBuf {
     dir(home).join("compiled.json")

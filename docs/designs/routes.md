@@ -220,7 +220,7 @@ The numbers are stored in `proposal.replay`, shown, and recomputed by `cyber gua
 *   **Where:** appends a `[[rule]]` table to `machine.toml` as text, so the file's comments and other rules are untouched. It also prints the same rule without `repo`, for a person who wants it in a team's guard note.
 *   **Records:** writes the replay as the rule's measurement in `measured.json` (calls and fires in the rule's scope over 30 days); keeps a pending lesson (`kept.by: person`); sets `applied`; appends a line to the kept log with action `guard-add`.
 *   **Takes effect** as a new rule does ([guard-rules.md](guard-rules.md#measuring-before-acting)): measured, at or under the bar, it acts at once.
-*   **Undo:** `cyber lessons undo <id>` removes the `[[rule]]` table whose `name` ends with `[L-<id>]` from `machine.toml`. That is a removal, which waits for `cyber accept`; the rule stays in force until then, and the line returns to the start block once it is not.
+*   **Undo:** `cyber lessons undo <id>` removes the `[[rule]]` table whose `name` ends with `[L-<id>]` from `machine.toml`. That is a removal, which waits for `cyber accept`; the rule stays in force until then, and the line returns to the start block once it is not. Undoing a lesson whose rule was added is person-only, as adding it is: before the guard has first held the rule, a removal takes effect at once, so an agent's undo is refused.
 
 ### The start block
 

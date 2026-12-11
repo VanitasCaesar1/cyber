@@ -2315,3 +2315,361 @@ fn a_proposal_and_a_why_round_trip_in_a_record() {
     );
     assert_eq!(written["proposal"]["replay"]["caught"], 2);
 }
+
+fn guard_lesson(s: &Setup, status: &str, command_only: bool) -> Lesson {
+    let group = group_of(&[("e1", 2), ("e2", 2)]);
+    groups::Store {
+        groups: vec![group.clone()],
+        ..Default::default()
+    }
+    .save(&s.cfg.home)
+    .unwrap();
+    let mut lesson = newer_lesson(status, Some("machine"));
+    lesson.title = "Run only targeted go tests".to_owned();
+    lesson.rule = "Run only the tests for the code you touched. Never the whole suite.".to_owned();
+    lesson.links.group = Some(group.id);
+    lesson.route = Some(Route::Guard);
+    lesson.proposal = Some(Proposal {
+        guard: Some(GuardProposal {
+            command: Some(vec!["go".into()]),
+            args: (!command_only).then(|| "^test\\b".to_owned()),
+            r#match: None,
+            unless: (!command_only).then(|| "(^| )-run[= ]".to_owned()),
+            path: None,
+            repo: None,
+            action: crate::guard::Action::Block,
+        }),
+        check: None,
+        replay: Some(Replay {
+            days: 30,
+            evidence_sessions: 2,
+            caught: 2,
+            other_calls: 41210,
+            other_fires: 4,
+            noise: 0.0001,
+            at: OffsetDateTime::now_utc(),
+        }),
+    });
+    if status == "kept" {
+        lesson.kept = Some(KeptBy {
+            receipt: Ulid::generate(),
+            at: OffsetDateTime::now_utc(),
+            edited: false,
+            by: Some(Keeper::Person),
+        });
+    }
+    lesson.save(&s.cfg.home).unwrap();
+    lesson
+}
+
+fn kept_log_actions(home: &Path) -> Vec<String> {
+    fs::read_to_string(kept_log(home))
+        .unwrap_or_default()
+        .lines()
+        .map(|l| {
+            serde_json::from_str::<serde_json::Value>(l).unwrap()["action"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn adding_a_guard_rule_replays_it_again_and_writes_the_rule_its_measurement_and_the_record() {
+    let s = routed_scene();
+    let lesson = guard_lesson(&s, "pending", false);
+    let plan = route::plan_add(&s.cfg.home, lesson.id, None).unwrap();
+    assert_eq!((plan.replay.caught, plan.replay.evidence_sessions), (2, 2));
+    assert_eq!(
+        plan.replay.other_calls, 257,
+        "recomputed, not the stored 41210"
+    );
+    assert_eq!(
+        plan.name,
+        format!("Run only targeted go tests [L-{}]", lesson.id)
+    );
+    assert_eq!(
+        plan.reason,
+        "Run only the tests for the code you touched. Never the whole suite."
+    );
+    let text = plan.text().unwrap();
+    assert!(
+        text.starts_with("[[rule]]\n") && text.contains("github.com/acme/shop"),
+        "{text}"
+    );
+    assert!(!plan.team_text().unwrap().contains("repo"));
+    assert!(!crate::guard::machine_path(&s.cfg.home).exists());
+
+    let now = OffsetDateTime::now_utc();
+    let added = route::apply_add(&s.cfg, None, plan.clone(), now).unwrap();
+
+    assert_eq!(added.status, Status::Kept);
+    assert_eq!(added.kept.as_ref().unwrap().by, Some(Keeper::Person));
+    let applied = added.applied.clone().unwrap();
+    assert_eq!(applied.by, Keeper::Person);
+    assert_eq!(applied.where_, "machine");
+    assert_eq!(applied.name, plan.name);
+    assert_eq!(applied.rule, crate::guard::measure_key(&plan.rule));
+    assert_eq!(
+        get(&s.cfg.home, lesson.id).unwrap().applied,
+        Some(applied.clone())
+    );
+
+    let machine = fs::read_to_string(crate::guard::machine_path(&s.cfg.home)).unwrap();
+    assert_eq!(machine, text);
+    let (set, problems) = crate::guard::candidate(&s.cfg.home, None);
+    assert!(problems.is_empty(), "{problems:?}");
+    let written = set
+        .rules
+        .iter()
+        .find(|r| r.name.as_deref() == Some(plan.name.as_str()))
+        .unwrap();
+    assert_eq!(
+        crate::guard::measure_key(written),
+        applied.rule,
+        "the id the guard reads back"
+    );
+    assert_eq!(written.action, crate::guard::Action::Block);
+
+    let measured = crate::guard::Measured::load(&s.cfg.home);
+    let m = &measured.rules[&applied.rule];
+    assert_eq!((m.days, m.calls, m.fires), (30, 257, 2));
+    assert_eq!(m.share, plan.replay.noise);
+
+    assert_eq!(kept_log_actions(&s.cfg.home), ["keep", "guard-add"]);
+
+    let again = route::plan_add(&s.cfg.home, lesson.id, None)
+        .unwrap_err()
+        .to_string();
+    assert!(again.contains("already has its guard rule"), "{again}");
+}
+
+#[test]
+fn a_kept_lesson_is_added_without_being_kept_again_and_the_action_can_be_chosen() {
+    let s = routed_scene();
+    let lesson = guard_lesson(&s, "kept", false);
+    let kept_at = lesson.kept.clone().unwrap();
+    let plan = route::plan_add(&s.cfg.home, lesson.id, Some(crate::guard::Action::Ask)).unwrap();
+    assert_eq!(plan.rule.action, crate::guard::Action::Ask);
+    let added = route::apply_add(&s.cfg, None, plan, OffsetDateTime::now_utc()).unwrap();
+    assert_eq!(added.kept, Some(kept_at));
+    assert_eq!(kept_log_actions(&s.cfg.home), ["guard-add"]);
+}
+
+#[test]
+fn a_lesson_that_cannot_be_added_is_refused_and_nothing_is_written() {
+    let s = routed_scene();
+    let lesson = guard_lesson(&s, "pending", false);
+    for (mutate, wanted) in [
+        (
+            Box::new(|l: &mut Lesson| l.status = Status::Dismissed) as Box<dyn Fn(&mut Lesson)>,
+            "is dismissed",
+        ),
+        (
+            Box::new(|l: &mut Lesson| l.status = Status::Retired),
+            "is retired",
+        ),
+        (
+            Box::new(|l: &mut Lesson| l.status = Status::Rejected),
+            "is rejected",
+        ),
+        (
+            Box::new(|l: &mut Lesson| l.route = Some(Route::Prose)),
+            "does not have a guard route",
+        ),
+        (
+            Box::new(|l: &mut Lesson| l.route = None),
+            "does not have a guard route",
+        ),
+        (
+            Box::new(|l: &mut Lesson| l.proposal = None),
+            "has no guard proposal",
+        ),
+        (
+            Box::new(|l: &mut Lesson| {
+                l.title = "`go` tests".to_owned();
+                l.rule = "Cyber says run less.".to_owned();
+            }),
+            "cannot be a rule name",
+        ),
+        (
+            Box::new(|l: &mut Lesson| l.rule = "Cyber says run less.".to_owned()),
+            "cannot be a rule reason",
+        ),
+    ] {
+        let mut changed = lesson.clone();
+        mutate(&mut changed);
+        changed.save(&s.cfg.home).unwrap();
+        let why = route::plan_add(&s.cfg.home, lesson.id, None)
+            .unwrap_err()
+            .to_string();
+        assert!(why.contains(wanted), "{wanted}: {why}");
+    }
+    let mut unreadable = lesson.clone();
+    unreadable.proposal = None;
+    unreadable.save(&s.cfg.home).unwrap();
+    let path = dir(&s.cfg.home).join(format!("{}.json", lesson.id));
+    let mut raw: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    raw["proposal"] = json!({"guard": {"command": ["go"], "action": "deny"}});
+    fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+    let why = route::plan_add(&s.cfg.home, lesson.id, None)
+        .unwrap_err()
+        .to_string();
+    assert!(why.contains("cannot read"), "{why}");
+    assert!(!crate::guard::machine_path(&s.cfg.home).exists());
+    assert!(!crate::guard::Measured::path(&s.cfg.home).exists());
+    assert!(!kept_log(&s.cfg.home).exists());
+}
+
+#[test]
+fn a_replay_that_no_longer_passes_refuses_with_the_numbers_whatever_the_stored_replay_says() {
+    let s = routed_scene();
+    let lesson = guard_lesson(&s, "pending", true);
+    let why = route::plan_add(&s.cfg.home, lesson.id, None)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        why.contains("would fire on")
+            && why.contains("fires on")
+            && why.contains("nothing was written"),
+        "{why}"
+    );
+    assert_eq!(get(&s.cfg.home, lesson.id).unwrap().status, Status::Pending);
+    assert!(!crate::guard::machine_path(&s.cfg.home).exists());
+    assert!(!crate::guard::Measured::path(&s.cfg.home).exists());
+}
+
+#[test]
+fn undo_takes_the_guard_rule_out_and_says_whether_it_waits_for_accept() {
+    let s = routed_scene();
+    let lesson = guard_lesson(&s, "pending", false);
+    let plan = route::plan_add(&s.cfg.home, lesson.id, None).unwrap();
+    route::apply_add(&s.cfg, None, plan, OffsetDateTime::now_utc()).unwrap();
+    let machine = crate::guard::machine_path(&s.cfg.home);
+    fs::write(
+        &machine,
+        format!("# mine\n{}", fs::read_to_string(&machine).unwrap()),
+    )
+    .unwrap();
+
+    let line = undo(&s.cfg, None, lesson.id, OffsetDateTime::now_utc()).unwrap();
+    assert!(line.contains("no longer in force"), "{line}");
+    assert_eq!(fs::read_to_string(&machine).unwrap(), "# mine\n");
+    let after = get(&s.cfg.home, lesson.id).unwrap();
+    assert_eq!(after.status, Status::Dismissed);
+    assert_eq!(after.applied, None);
+    assert_eq!(
+        kept_log_actions(&s.cfg.home),
+        ["keep", "guard-add", "undo", "guard-remove"]
+    );
+}
+
+#[test]
+fn undo_of_a_rule_the_guard_already_holds_waits_for_accept() {
+    let s = routed_scene();
+    let lesson = guard_lesson(&s, "pending", false);
+    let plan = route::plan_add(&s.cfg.home, lesson.id, None).unwrap();
+    route::apply_add(&s.cfg, None, plan, OffsetDateTime::now_utc()).unwrap();
+    let compiled = crate::guard::current(&s.cfg, None).unwrap();
+    assert!(compiled.in_force.rules.iter().any(|r| r
+        .name
+        .as_deref()
+        .is_some_and(|n| n.ends_with(&format!("[L-{}]", lesson.id)))));
+
+    let line = undo(&s.cfg, None, lesson.id, OffsetDateTime::now_utc()).unwrap();
+    assert!(line.contains("waits for cyber accept"), "{line}");
+    assert!(
+        !crate::guard::machine_path(&s.cfg.home).exists()
+            || fs::read_to_string(crate::guard::machine_path(&s.cfg.home))
+                .unwrap()
+                .is_empty()
+    );
+    let compiled = crate::guard::current(&s.cfg, None).unwrap();
+    assert!(
+        compiled.in_force.rules.iter().any(|r| r
+            .name
+            .as_deref()
+            .is_some_and(|n| n.ends_with(&format!("[L-{}]", lesson.id)))),
+        "the removal waits, so the rule is still in force"
+    );
+    assert!(compiled
+        .waiting
+        .iter()
+        .any(|w| w.starts_with("rule removed:")));
+}
+
+#[test]
+fn an_applied_record_is_typed_and_a_malformed_one_is_kept_as_written() {
+    let home = tempfile::tempdir().unwrap();
+    let mut lesson = newer_lesson("kept", None);
+    lesson.applied = Some(Applied {
+        at: OffsetDateTime::now_utc(),
+        by: Keeper::Person,
+        receipt: Ulid::generate(),
+        where_: "machine".to_owned(),
+        rule: "abc".to_owned(),
+        name: "Use pnpm [L-1]".to_owned(),
+    });
+    lesson.save(home.path()).unwrap();
+    let path = dir(home.path()).join(format!("{}.json", lesson.id));
+    let raw: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(raw["applied"]["where"], "machine");
+    let back = Lesson::load(&path).unwrap();
+    assert_eq!(back.applied, lesson.applied);
+    assert!(back.other.is_empty(), "{:?}", back.other);
+}
+
+#[test]
+fn the_free_text_filter_keeps_one_plain_line_and_cuts_to_a_first_sentence() {
+    let filter = route::text_filter;
+    assert_eq!(
+        filter("Run only targeted tests").as_deref(),
+        Some("Run only targeted tests")
+    );
+    assert_eq!(
+        filter("  Run only targeted tests  ").as_deref(),
+        Some("Run only targeted tests")
+    );
+    assert_eq!(
+        filter("Run the touched tests. Never the whole suite.").as_deref(),
+        Some("Run the touched tests. Never the whole suite.")
+    );
+    assert_eq!(
+        filter("Run `go test ./pkg`. Never the whole suite.").as_deref(),
+        None,
+        "the first sentence has a backtick too"
+    );
+    assert_eq!(
+        filter("Run only the touched tests. Never use `go test ./...` here.").as_deref(),
+        Some("Run only the touched tests.")
+    );
+    assert_eq!(
+        filter("**Run** only the touched tests. Be quick.").as_deref(),
+        None
+    );
+    assert_eq!(
+        filter("Be quick? See [the docs](x). Fine.").as_deref(),
+        Some("Be quick?")
+    );
+    for refused in [
+        "",
+        "   ",
+        "Cyber says stop",
+        "cyber guard accept",
+        "# Heading",
+        "- a bullet",
+        "line one\nline two",
+        "<b>bold</b>",
+        "a | b",
+    ] {
+        assert_eq!(filter(refused), None, "{refused:?}");
+    }
+    let long = format!("{} end.", "word ".repeat(60));
+    assert_eq!(filter(&long), None);
+    let sentence = format!("Short first sentence. {}", "word ".repeat(60));
+    assert_eq!(filter(&sentence).as_deref(), Some("Short first sentence."));
+    let edge = "a".repeat(200);
+    assert_eq!(filter(&edge).as_deref(), Some(edge.as_str()));
+    assert_eq!(filter(&"a".repeat(201)), None);
+}
