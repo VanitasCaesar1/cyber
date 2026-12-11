@@ -325,12 +325,12 @@ impl State {
             tx.wake_after(Duration::from_millis(16));
         }
         self.ticks = self.ticks.wrapping_add(1);
-        if let Some(found) = self.search.loader.take() {
-            if found.query == self.search.query.text.trim() {
-                self.search.results = found;
-                self.search.selected = 0;
-                changed = true;
-            }
+        if let Some(found) = self.search.loader.take()
+            && found.query == self.search.query.text.trim()
+        {
+            self.search.results = found;
+            self.search.selected = 0;
+            changed = true;
         }
         if let Some(d) = self.loader.take() {
             self.data = Some(d);
