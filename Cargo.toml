@@ -41,6 +41,7 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tempfile = "3.27.0"
 wait-timeout = "0.2.1"
 getrandom = "0.4.3"
+ra-ap-rustc_lexer = "0.186.0"
 # dsh session logs are Zstandard frames by default; a pure-Rust decoder.
 ruzstd = { version = "0.9.1", default-features = false, features = ["std", "hash"] }
 
