@@ -87,6 +87,7 @@ pub enum Preview {
     Rows(usize),
     Results,
     Sheet,
+    Notes,
 }
 
 pub const TILT_DEGREES: f32 = 4.0;
@@ -108,6 +109,7 @@ impl Preview {
             Preview::Rows(_) => (210.0, self.row_count() as f32 * 36.0),
             Preview::Results => (210.0, 3.0 * 40.0),
             Preview::Sheet => (210.0, 128.0),
+            Preview::Notes => (200.0, 76.0),
         }
     }
 }
@@ -121,6 +123,7 @@ pub fn preview(t: &Tokens, which: Preview) -> El {
         Preview::Rows(_) => rows(t, which.row_count()),
         Preview::Results => results(t),
         Preview::Sheet => sheet(t),
+        Preview::Notes => notes(t),
     };
     body.size(w, h)
         .opacity(PREVIEW_INK)
@@ -215,6 +218,33 @@ fn cards(t: &Tokens) -> El {
         .child(card(36.0, 14.0))
         .child(card(28.0, 22.0))
         .child(card(40.0, 10.0))
+}
+
+fn notes(t: &Tokens) -> El {
+    let page = |title: f32, lines: [f32; 3]| {
+        let mut body = col()
+            .w(CHIP_W)
+            .h_full()
+            .padding(space::S)
+            .gap(space::SNUG)
+            .radius(space::CORNER)
+            .continuous_corners()
+            .fill(t.raised)
+            .border(1.0, t.edge)
+            .child(bar(t.muted, title))
+            .child(el().h(space::XS));
+        for w in lines {
+            body = body.child(bar(t.edge_strong, w));
+        }
+        body
+    };
+    row()
+        .w_full()
+        .h_full()
+        .gap(space::S)
+        .child(page(30.0, [44.0, 36.0, 40.0]))
+        .child(page(38.0, [40.0, 44.0, 24.0]))
+        .child(page(26.0, [36.0, 42.0, 30.0]))
 }
 
 fn rows(t: &Tokens, n: usize) -> El {

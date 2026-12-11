@@ -285,7 +285,7 @@ fn placeholder(t: &Tokens, section: Section) -> El {
             t,
             &format!("placeholder/{}", section.label().to_lowercase()),
             crate::ui::state::EmptyKind::NotHereYet,
-            None,
+            Some(crate::ui::state::Preview::Notes),
             &format!("{} comes in a later version", section.label()),
             Some("Until then, Home shows what Cyber learned."),
             Some(
