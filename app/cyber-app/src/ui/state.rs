@@ -90,8 +90,7 @@ pub enum Preview {
     Notes,
 }
 
-pub const TILT_DEGREES: f32 = 4.0;
-pub const PREVIEW_INK: f32 = 0.4;
+pub const PREVIEW_INK: f32 = 0.45;
 
 impl Preview {
     pub fn row_count(self) -> usize {
@@ -127,8 +126,7 @@ pub fn preview(t: &Tokens, which: Preview) -> El {
     };
     body.size(w, h)
         .opacity(PREVIEW_INK)
-        .rotate(TILT_DEGREES.to_radians())
-        .mask_fade_y(0.0, 0.5)
+        .mask_fade_y(0.0, 0.55)
         .a11y_hidden()
 }
 
@@ -395,8 +393,8 @@ fn block_marked(
     let role = if kind.is_error() { "alert" } else { "group" };
     let key = format!("state/{key}");
     let mut head = row().gap(space::S).center_y();
-    if let Some(tone) = mark {
-        head = head.child(dot(t, tone));
+    if let (Some(tone), BlockSize::Compact) = (mark, size) {
+        head = head.child(mark_on_line(t, tone));
     }
     match size {
         BlockSize::Compact => {
@@ -468,21 +466,31 @@ fn block_marked(
                 .h_full()
                 .center()
                 .gap(space::L);
-            out = out.child(match picture {
-                Some(p) => {
+            out = out.child(match (picture, mark) {
+                (Some(p), _) => {
                     let (_, h) = p.size();
                     col().h(h + space::XL).center().child(preview(t, p))
                 }
-                None => el().h(0.0),
+                (None, Some(tone)) => mark_sized(t, tone, space::XL),
+                (None, None) => el().h(0.0),
             });
-            let mut words = col().items_center().px(space::L).gap(space::S).child(
-                head.child(
-                    text(headline.to_owned())
-                        .font(ty::ITEM)
-                        .color(t.text)
-                        .a11y_hidden(),
-                ),
-            );
+            let mut words = col()
+                .items_center()
+                .w_full()
+                .px(space::L)
+                .gap(space::S)
+                .child(
+                    head.max_w(SENTENCE_W).child(
+                        text(headline.to_owned())
+                            .font(ty::ITEM)
+                            .color(t.text)
+                            .align(rune::Align::Center)
+                            .wrap()
+                            .min_w(0.0)
+                            .shrink()
+                            .a11y_hidden(),
+                    ),
+                );
             if let Some(s) = sentence {
                 words = words.child(
                     text(s.to_owned())
@@ -567,12 +575,16 @@ pub fn dot(t: &Tokens, tone: Tone) -> El {
 }
 
 pub fn mark(t: &Tokens, tone: Tone) -> El {
+    mark_sized(t, tone, space::MARK)
+}
+
+pub fn mark_sized(t: &Tokens, tone: Tone, size: f32) -> El {
     let glyph = match tone {
         Tone::Ok => super::icons::Icon::Done,
         Tone::Warn => super::icons::Icon::Warning,
         Tone::Bad => super::icons::Icon::Failed,
     };
-    super::icons::icon(glyph, tone_color(t, tone), space::MARK)
+    super::icons::icon(glyph, tone_color(t, tone), size)
 }
 
 pub fn mark_on_line(t: &Tokens, tone: Tone) -> El {
@@ -762,9 +774,8 @@ mod tests {
     }
 
     #[test]
-    fn a_preview_is_tilted_four_degrees_at_forty_percent() {
-        assert_eq!(TILT_DEGREES, 4.0);
-        assert_eq!(PREVIEW_INK, 0.4);
+    fn a_preview_sits_level_in_faint_ink() {
+        assert_eq!(PREVIEW_INK, 0.45);
     }
 
     #[test]
