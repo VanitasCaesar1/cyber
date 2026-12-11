@@ -94,7 +94,7 @@ pub fn run_with_options(home: &Path, options: &ModelOptions) -> Report {
         check_model: options.model || options.canary,
         check_canary: options.canary,
         only_runner: options.runner.clone(),
-        ..Env::current()
+        ..Env::current(std::env::current_exe().ok())
     };
     match loaded {
         Ok((cfg, Some(ws))) => run_with(&cfg, &ws, &env),
@@ -205,7 +205,14 @@ pub fn fix_permissions(home: &Path) -> Result<usize> {
 }
 
 pub fn run(cfg: &Config, ws: &Workspace) -> Report {
-    run_with(cfg, ws, &Env::current())
+    match std::env::current_exe() {
+        Ok(exe) => run_for(cfg, ws, &exe),
+        Err(_) => run_with(cfg, ws, &Env::current(None)),
+    }
+}
+
+pub fn run_for(cfg: &Config, ws: &Workspace, cyber: &Path) -> Report {
+    run_with(cfg, ws, &Env::current(Some(cyber.to_path_buf())))
 }
 
 struct Env {
@@ -241,7 +248,7 @@ fn launchctl_print(label: &str) -> Option<String> {
 }
 
 impl Env {
-    fn current() -> Env {
+    fn current(exe: Option<PathBuf>) -> Env {
         let launch_agents = if cfg!(target_os = "macos") {
             crate::config::user_home().map(|home| home.join("Library").join("LaunchAgents"))
         } else {
@@ -251,7 +258,7 @@ impl Env {
         Env {
             now: OffsetDateTime::now_utc(),
             launch_agents,
-            exe: std::env::current_exe().ok(),
+            exe,
             model_timeout: std::time::Duration::from_secs(60),
             check_model: false,
             check_canary: false,
@@ -2538,6 +2545,13 @@ mod tests {
                 program.display()
             ),
         );
+    }
+
+    #[test]
+    fn the_schedule_binary_check_uses_the_given_path() {
+        let given = PathBuf::from("/apps/Cyber.app/Contents/MacOS/cyber");
+        assert_eq!(Env::current(Some(given.clone())).exe, Some(given));
+        assert_eq!(Env::current(None).exe, None);
     }
 
     #[cfg(target_os = "macos")]
