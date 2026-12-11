@@ -542,6 +542,22 @@ fn schedule(t: &Tokens, s: &State, d: &SettingsData) -> El {
     ))
 }
 
+fn copy_path(t: &Tokens, s: &State, path: &str) -> El {
+    rune_kit::CopyButton::new(path)
+        .icon(Icon::Copy.svg())
+        .copied_icon(Icon::Done.svg())
+        .copied_color(crate::ui::state::tone_color(t, crate::data::Tone::Ok))
+        .icon_variant(rune_kit::IconButtonVariant::Ghost)
+        .control_size(rune_kit::ControlSize::Small)
+        .label("Copy the location")
+        .copied_label("Copied")
+        .help("Copy the location")
+        .copied_help("Copied")
+        .bind(&s.copy_home, |s: &mut State| &mut s.copy_home)
+        .build(&t.kit())
+        .key("settings/home/copy")
+}
+
 fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
     let size = match s.size {
         None => "Measuring\u{2026}".to_owned(),
@@ -583,7 +599,18 @@ fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
             "settings/advanced/home",
             "Cyber's home",
             vec![
-                SettingsRow::new("settings/home", "Location").path(d.home.clone()),
+                SettingsRow::new("settings/home", "Location").control(
+                    row()
+                        .gap(space::XS)
+                        .center_y()
+                        .child(path_text(t, &d.home))
+                        .child(copy_path(t, s, &d.home)),
+                    value_width(&crate::ui::rows::middle_truncate(
+                        &d.home,
+                        crate::ui::rows::PATH_CHARS,
+                    )) + space::XS
+                        + space::COPY_BUTTON,
+                ),
                 SettingsRow::new("settings/size", "Size").value(size),
                 SettingsRow::new("settings/free", "Free space").value(free),
                 config,

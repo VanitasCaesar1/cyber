@@ -188,6 +188,7 @@ pub mod space {
     pub const TIP_W: f32 = 280.0;
     pub const KEYCAP: f32 = 16.0;
     pub const SPINNER: f32 = 14.0;
+    pub const COPY_BUTTON: f32 = 24.0;
     pub const SPINNER_COMPACT: f32 = 12.0;
     pub const SKELETON_TITLE: f32 = 120.0;
     pub const SKELETON_LABEL: f32 = 180.0;

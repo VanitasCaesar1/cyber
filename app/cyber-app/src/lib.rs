@@ -147,6 +147,7 @@ pub struct State {
     pub size: Option<(Instant, Option<u64>)>,
     pub size_loader: Latest<Option<u64>>,
     pub copied: Option<(String, Instant)>,
+    pub copy_home: rune_kit::CopyButtonState,
     pub paused: bool,
     pub skeleton: bool,
     pub next_reload: f64,
@@ -203,6 +204,7 @@ impl Default for State {
             size: None,
             size_loader: Latest::default(),
             copied: None,
+            copy_home: rune_kit::CopyButtonState::new(),
             paused: false,
             skeleton: false,
             next_reload: RELOAD_SECS,
@@ -629,6 +631,7 @@ impl State {
             changed = true;
         }
         changed |= self.expire_copied(tx);
+        changed |= self.copy_home.poll(now);
         if !self.paused {
             if now >= self.next_reload {
                 self.reload();
