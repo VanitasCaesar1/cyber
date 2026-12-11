@@ -369,6 +369,12 @@ Added after the sixth pass, at the founder's request ("these need an update too"
 *   **Star, not a count.** The star link goes to the repository, where GitHub asks the reader to sign in and star. The page shows no star count: reading it would make every visitor's browser ask GitHub, a host the site never contacts.
 *   **The contract grows, version 1 kept:** the new classes (`hp-acts`, `hp-star`, `hp-get`, `hp-gh` and the `hp-foot-*` set) are added to [the contract](../themes.md#class-names) with plain rules in the base stylesheet, so a web theme restyles them as it restyles the rest.
 
+### The registry's pages and Submit
+
+Added with the frame above. The packs and themes lists become cards, and each card says what the pack does: a row gains `hp-desc`, the pack's one-line description, between its title and its meta line (added to the contract, version 1 kept). A pack's page shows it once, under its name. The install line stops asking for `<path to index.json>`: it reads `cyber add <name> --registry ~/Downloads/index.json`, and a pack's page says to download `index.json` first and what Cyber checks before it copies anything.
+
+**Submit** is a page of its own (`submit.html`, page name `registry-submit`), not a form: the site runs no script and has no server. It walks an author through the steps in [`registry/README.md`](../../registry/README.md) as five numbered steps, shows the entry file with placeholders, and links to GitHub's new-file page with that entry filled in, so the pull request starts from the right path. Every Submit link (the top bar, the footers, the documentation's frame) goes there.
+
 ### JavaScript, no JavaScript, Reduce Motion
 
 *   **The HTML and CSS default is the final state.** (With the second pass, the console's three panels show one under the other.) Every station is lit, every part is visible, the plugin blocks show as three labelled blocks, and the tab list and copy buttons are `hidden`.

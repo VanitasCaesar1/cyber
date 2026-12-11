@@ -118,6 +118,7 @@ Each class sits on the element named and holds what is described; markup outside
 | `hp-rank` | `span` | the row's number |
 | `hp-vote`, `hp-vote-button` | `form` or `span`, `button` or `a` | the row's arrow column: a form holding the ▲ `button` for a member who may vote; for a visitor signed out, a `span` holding the ▲ as a link to sign-in; otherwise an empty `span` that keeps the column |
 | `hp-title`, `hp-title-link`, `hp-domain` | `span`, `a`, `span` | the title, its link, and the grey domain in parentheses |
+| `hp-desc` | `p` | a registry row's one-line description, between the title and the meta line |
 | `hp-meta` | `div` | the grey line under a title |
 | `hp-points` | `span` | a meta line's points |
 | `hp-user` | `span` | a meta line's author or owner |
@@ -150,7 +151,7 @@ The `<name>` of `hp-page-<name>`, listed in the crate's `PAGES` (not in `CLASSES
 | `settings`, `hidden`, `login` | a member's pages and sign-in |
 | `moderation`, `mod`, `admin` | the public log; the moderators' pages (`/mod/u/<login>` included); the admin pages |
 | `about`, `error` | the about page; every error page |
-| `registry-index`, `registry-themes`, `registry-pack` | the registry site's pages |
+| `registry-index`, `registry-themes`, `registry-pack`, `registry-submit` | the registry site's pages |
 | `docs` | every page of the documentation site (additive, so the contract stays version 1) |
 
 ### Every page

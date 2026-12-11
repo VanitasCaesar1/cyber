@@ -266,6 +266,11 @@ a {
   gap: 6px;
 }
 
+.hp-desc {
+  margin: 2px 0;
+  color: var(--hp-text);
+}
+
 /* Rows */
 .hp-items {
   margin: 0;
@@ -280,6 +285,7 @@ a {
   grid-template-columns: 2.5em 24px minmax(0, 1fr);
   grid-template-areas:
     "rank vote title"
+    ". . desc"
     ". . meta";
   align-items: center;
   column-gap: 2px;
@@ -294,6 +300,9 @@ a {
 }
 .hp-item > .hp-title {
   grid-area: title;
+}
+.hp-item > .hp-desc {
+  grid-area: desc;
 }
 .hp-item > .hp-meta {
   grid-area: meta;
