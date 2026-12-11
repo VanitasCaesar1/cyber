@@ -1,0 +1,917 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'">
+<title>Commands | cyber</title>
+<link rel="icon" type="image/svg+xml" href="../icon.svg">
+<link rel="stylesheet" href="../cyber.css">
+<link rel="stylesheet" href="../registry.css">
+<link rel="stylesheet" href="../fonts/fonts.css">
+<link rel="stylesheet" href="theme/docs-efe28967.css">
+</head>
+<body class="hp-page hp-page-docs">
+<a class="hp-skip" href="#main">Skip to the content</a>
+<div class="hp-content">
+<header class="hp-topbar"><a class="hp-home" href="../index.html"><svg xmlns="http://www.w3.org/2000/svg" viewBox="6 6 52 52" fill="currentColor" class="hp-mark" aria-hidden="true"><path d="M24 14H54V22H26V42H54V50H24L18 44V20Z M34 26H44V38H32V28Z M26 6h4v8h-4Z M26 50h4v8h-4Z M34 6h4v8h-4Z M34 50h4v8h-4Z M42 6h4v8h-4Z M42 50h4v8h-4Z M10 22h8v4h-8Z M10 30h8v4h-8Z M10 38h8v4h-8Z"/></svg><span class="hp-name">Cyber</span></a><nav class="hp-nav" aria-label="Site"><a href="index.html" class="hp-nav-current" aria-current="page">Docs</a><span class="hp-sep"> | </span><a href="../packs.html">Packs</a><span class="hp-sep"> | </span><a href="../themes.html">Themes</a><span class="hp-sep"> | </span><a href="../submit.html">Submit</a></nav><div class="hp-acts"><a class="hp-star" href="https://github.com/VanitasCaesar1/cyber" aria-label="Star Cyber on GitHub"><svg class="hp-gh" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>Star</span></a><a class="hp-get" href="../index.html#install">Get Cyber <span aria-hidden="true">↓</span></a></div></header>
+<main class="hp-main" id="main">
+<nav class="docs-side" aria-label="Contents"><ol class="chapter"><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="introduction.html">Introduction</a></span></li><li class="chapter-item expanded "><li class="part-title">Start</li></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="install.html">Install</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="quick-start.html">Quick start</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="mcp.html">Any MCP client</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="limits.html">Limits and known gaps</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="security.html">Security and privacy</a></span></li><li class="chapter-item expanded "><li class="part-title">Use</li></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="concepts.html">Concepts</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="commands.html" aria-current="page">Commands</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="configuration.html">Configuration</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="sharing.html">Sharing a brain in a team</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="scheduling.html">Scheduling on macOS</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="troubleshooting.html">Troubleshooting with cyber doctor</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="eval.html">Measuring with cyber eval</a></span></li><li class="chapter-item expanded "><li class="part-title">Packs and themes</li></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="packs.html">Packs</a></span><ol class="section"><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="writing-packs.html">Writing a pack</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="first-party-packs.html">First-party packs</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="registry.html">The registry</a></span></li></ol><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="themes.html">Themes</a></span></li><li class="chapter-item expanded "><li class="part-title">Project</li></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="architecture.html">Architecture</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="roadmap.html">Roadmap</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="contributing.html">Contributing and licence</a></span></li></ol></nav>
+<details class="docs-toc">
+<summary>Contents</summary>
+<ol class="chapter"><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="introduction.html">Introduction</a></span></li><li class="chapter-item expanded "><li class="part-title">Start</li></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="install.html">Install</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="quick-start.html">Quick start</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="mcp.html">Any MCP client</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="limits.html">Limits and known gaps</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="security.html">Security and privacy</a></span></li><li class="chapter-item expanded "><li class="part-title">Use</li></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="concepts.html">Concepts</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="commands.html" aria-current="page">Commands</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="configuration.html">Configuration</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="sharing.html">Sharing a brain in a team</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="scheduling.html">Scheduling on macOS</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="troubleshooting.html">Troubleshooting with cyber doctor</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="eval.html">Measuring with cyber eval</a></span></li><li class="chapter-item expanded "><li class="part-title">Packs and themes</li></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="packs.html">Packs</a></span><ol class="section"><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="writing-packs.html">Writing a pack</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="first-party-packs.html">First-party packs</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="registry.html">The registry</a></span></li></ol><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="themes.html">Themes</a></span></li><li class="chapter-item expanded "><li class="part-title">Project</li></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="architecture.html">Architecture</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="roadmap.html">Roadmap</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="contributing.html">Contributing and licence</a></span></li></ol>
+</details>
+<div class="hp-md">
+<h1 id="commands"><a class="header" href="#commands">Commands</a></h1>
+<p><code>cyber</code> has 28 commands, in the groups <code>cyber --help</code> shows. Run <code>cyber &lt;command&gt; --help</code> for the same flags in short form.</p>
+<p>Run <code>cyber</code> with no arguments first. With no <code>config.toml</code> it prints what <code>cyber detect</code> finds and offers to index that history (history only, no notes folder, nothing sent anywhere). On a terminal it asks <code>Index it now? [Y/n]</code>; with no terminal it prints <code>run cyber start --yes to index it</code> and exits 0. Once Cyber is set up, <code>cyber</code> on its own runs an incremental ingest when the last one is older than <code>ingest_interval_minutes</code>, then shows the last active day: its sessions, merged pull requests, corrections, and two or three commands to try next.</p>
+<p>Commands read <code>config.toml</code> in your home (<code>cyber doctor</code> shows where it is; <code>CYBER_HOME</code> moves it) and work on the one workspace named there, never on the current directory. Before setup they print <code>cyber is not set up yet</code> and exit 1, naming <code>cyber</code> as the way to start. The exceptions are <code>detect</code>, <code>start</code>, <code>eval</code> without <code>--with-model</code>, <code>packs check</code>, <code>packs test</code>, <code>schedule uninstall</code> and <code>schedule status</code>, which read no configuration (<code>init</code> writes it). A history-only setup has no workspace; commands that need notes say so.</p>
+<p>Unless a command says otherwise, an error prints to stderr and the exit code is 1. Error text is escaped, because it can carry a file name, a git line or an index field: every control character, zero-width character and direction mark except line feed and tab prints as <code>\u{..}</code>, so it cannot move the cursor. Set <code>RUST_LOG</code> (for example <code>RUST_LOG=debug</code>) to change the log level; the default is <code>warn</code>, and logs go to stderr.</p>
+<p><strong>Start here</strong></p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Command</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>cyber</code></td><td>On its own: find your agents’ history and index it; once set up, show the last active day</td></tr>
+<tr><td><a href="#cyber-start"><code>start</code></a></td><td>Find your agents’ history and index it (history only)</td></tr>
+<tr><td><a href="#cyber-detect"><code>detect</code></a></td><td>List the agent history on this machine, before anything is indexed</td></tr>
+</tbody>
+</table>
+</div>
+<p><strong>Every day</strong></p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Command</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><a href="#cyber-ask"><code>ask</code></a></td><td>Has any agent already solved this? Ranked sources, and an answer that cites them</td></tr>
+<tr><td><a href="#cyber-recall"><code>recall</code></a></td><td>Search every indexed turn</td></tr>
+<tr><td><a href="#cyber-fleet"><code>fleet</code></a></td><td>Today’s sessions and headroom per profile</td></tr>
+<tr><td><a href="#cyber-incidents"><code>incidents</code></a></td><td>What went wrong, which agent did it, at which step</td></tr>
+<tr><td><a href="#cyber-xray"><code>xray</code></a></td><td>What context a session was given and used</td></tr>
+<tr><td><a href="#cyber-show"><code>show</code></a></td><td>Print a session, a day, a proposal or a note’s receipts</td></tr>
+<tr><td><a href="#cyber-view"><code>view</code></a></td><td>The night’s Morning, Brain and Guard, as text or JSON</td></tr>
+<tr><td><a href="#cyber-resume"><code>resume</code></a></td><td>Print the command that resumes a session, with a short handoff</td></tr>
+<tr><td><a href="#cyber-brief"><code>brief</code></a></td><td>The start block for a new agent on a task</td></tr>
+<tr><td><a href="#cyber-chip"><code>chip</code></a></td><td>List your chips, show one, turn chips on, or write or undo one</td></tr>
+<tr><td><a href="#cyber-skills"><code>skills</code></a></td><td>List the skills your agents have installed, and turn a Claude Code skill on or off</td></tr>
+</tbody>
+</table>
+</div>
+<p><strong>Notes and dreaming</strong></p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Command</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><a href="#cyber-context"><code>context</code></a></td><td>Print the context block</td></tr>
+<tr><td><a href="#cyber-dream"><code>dream</code></a></td><td>Run the dreaming passes once</td></tr>
+<tr><td><a href="#cyber-lessons"><code>lessons</code></a></td><td>Corrections and repeated failures proposed as rules</td></tr>
+<tr><td><a href="#cyber-stats"><code>stats</code></a></td><td>How often you repeat a rule you already gave; which chips sessions had</td></tr>
+<tr><td><a href="#cyber-review"><code>review</code></a></td><td>Mark applied dreaming changes as read and right</td></tr>
+<tr><td><a href="#cyber-revert"><code>revert</code></a></td><td>Undo an applied change</td></tr>
+<tr><td><a href="#cyber-eval"><code>eval</code></a></td><td>Measure on an eval set</td></tr>
+</tbody>
+</table>
+</div>
+<p><strong>Packs</strong></p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Command</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><a href="#cyber-add"><code>add</code></a></td><td>Add a pack from a path or git, after a review</td></tr>
+<tr><td><a href="#cyber-packs"><code>packs</code></a></td><td>Check, test, list, diff, update and remove packs</td></tr>
+</tbody>
+</table>
+</div>
+<p><strong>Setup and checks</strong></p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Command</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><a href="#cyber-init"><code>init</code></a></td><td>Write <code>config.toml</code> and the workspace’s <code>.cyber/</code></td></tr>
+<tr><td><a href="#cyber-ingest"><code>ingest</code></a></td><td>Index the transcripts</td></tr>
+<tr><td><a href="#cyber-config"><code>config</code></a></td><td>Show or change one setting</td></tr>
+<tr><td><a href="#cyber-runners"><code>runners</code></a></td><td>The CLIs, models and accounts Cyber’s own model calls use</td></tr>
+<tr><td><a href="#cyber-doctor"><code>doctor</code></a></td><td>Check the setup; <code>--coverage</code> shows which sessions got their memory</td></tr>
+<tr><td><a href="#cyber-schedule"><code>schedule</code></a></td><td>Schedule ingest and dreaming</td></tr>
+<tr><td><a href="#cyber-accept"><code>accept</code></a></td><td>Accept a loosened security setting on this machine (you, at a terminal)</td></tr>
+<tr><td><a href="#cyber-hooks"><code>hooks</code></a></td><td>Install, remove or check Cyber’s hooks in every agent</td></tr>
+<tr><td><a href="#cyber-guard"><code>guard</code></a></td><td>The guard in each agent’s pre-tool hook: check, test, install, allow, status</td></tr>
+<tr><td><a href="#cyber-mcp"><code>mcp</code></a></td><td>Serve Cyber’s tools to any MCP client; configure a client</td></tr>
+</tbody>
+</table>
+</div>
+<p><strong>Run by Cyber itself.</strong> Hooks and jobs call these. You rarely type them.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Command</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><a href="#cyber-hook"><code>hook</code></a></td><td>Run by an agent’s hook; writes the hook log</td></tr>
+<tr><td><a href="#cyber-session"><code>session</code></a></td><td>Start or end a declared session</td></tr>
+<tr><td><a href="#cyber-log"><code>log</code></a></td><td>Write the session log</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="cyber-start"><a class="header" href="#cyber-start">cyber start</a></h2>
+<pre tabindex="0"><code class="language-text">cyber start [--yes] [--add-root &lt;path&gt;]...
+</code></pre>
+<p>Finds your agents’ history and indexes it, history only: no notes folder is needed and nothing is sent anywhere. It prints what it found, asks <code>Index it now? [Y/n]</code> on a terminal, writes a history-only <code>config.toml</code>, ingests with progress, then shows the last active day. It never adopts a workspace from the current directory. When Cyber is already set up it says so and shows the day.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Flag</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>--yes</code></td><td>Index the history without asking.</td></tr>
+<tr><td><code>--add-root &lt;path&gt;</code></td><td>Another folder of transcripts to read, absolute or under <code>~/</code>. Repeatable.</td></tr>
+</tbody>
+</table>
+</div>
+<p>With no terminal and no <code>--yes</code> it prints <code>run cyber start --yes to index it</code> and exits 0. When it finds no history it names the folders it looked in and exits 0.</p>
+<h2 id="cyber-setup"><a class="header" href="#cyber-setup">cyber setup</a></h2>
+<pre tabindex="0"><code class="language-text">cyber setup [--agent claude-code|codex] [--workspace &lt;dir&gt;] [--notes-dir &lt;dir&gt;] [--entry-note &lt;note&gt;] [--yes]
+</code></pre>
+<p>The whole first run, for every agent found on the machine or for the one you name, the command the Claude Code plugin’s <code>/cyber:setup</code> and the Codex plugin’s <code>$cyber</code> run. Without <code>--yes</code> it prints its steps and writes nothing; with <code>--yes</code> it runs them, as this binary, and stops at the first that fails:</p>
+<ol>
+<li><code>cyber init</code> with the project, the notes folder (<code>notes</code> by default) and the entry note (<code>&lt;notes&gt;/START HERE.md</code>), creating them if missing. Skipped when Cyber’s workspace is already this project. When Cyber’s workspace is another folder it exits 1 and names the <code>cyber init … --force</code> that would move it: Cyber has one workspace per machine.</li>
+<li><code>cyber hooks install --all --yes</code> (with <code>--agent &lt;agent&gt;</code> when you name one): Cyber’s hooks in each agent’s own user-level settings, for every session on the machine (<a href="#cyber-hooks"><code>cyber hooks</code></a>). Unless you name Codex, it also removes Cyber’s exact copy from the project’s <code>.claude/settings.local.json</code>, which an older Cyber wrote there.</li>
+<li><code>cyber ingest</code>: the history already on the machine.</li>
+</ol>
+<p>The project is <code>--workspace</code>, else the Git repository around the current directory, else the current directory. It never schedules anything; it ends by naming <code>cyber schedule install</code>. Running it again is safe: init is skipped and the hooks are added once. Codex runs the hooks once you trust them in its review.</p>
+<h2 id="cyber-detect"><a class="header" href="#cyber-detect">cyber detect</a></h2>
+<pre><code class="language-text">cyber detect [--json]
+</code></pre>
+<p>Lists the agent history on this machine without indexing anything and without a configuration: each folder with its files (for OpenCode, the sessions in its database), size and newest day. <code>--json</code> prints one JSON object. Cyber reads Claude Code and Codex transcripts, DeepSeek Harness (dsh) session logs, OpenCode’s database, Muse Code and Command Code sessions, Cursor agent transcripts and Gemini CLI sessions.</p>
+<h2 id="cyber-ask"><a class="header" href="#cyber-ask">cyber ask</a></h2>
+<pre tabindex="0"><code class="language-text">cyber ask &lt;question&gt; [--sources-only] [--limit &lt;n&gt;] [--json]
+</code></pre>
+<p>Has any agent already solved this? It ranks the indexed sessions that match the question, then asks the model for an answer that cites them.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Flag</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>--sources-only</code></td><td>Skip the model: print the ranked sources only. Local.</td></tr>
+<tr><td><code>--limit &lt;n&gt;</code></td><td>The most sources to list. Default 6.</td></tr>
+<tr><td><code>--json</code></td><td>Print the result as one JSON object.</td></tr>
+</tbody>
+</table>
+</div>
+<p>Without <code>--sources-only</code> it runs your <code>model_command</code> (<a href="security.html#when-data-leaves-your-machine">Security and privacy</a>).</p>
+<p>It searches the indexed sessions and the workspace’s notes. The model gets at most 3 excerpts of 1,500 characters from each session, one excerpt of up to 3,000 characters from each note, and 24 KiB of excerpts in all. An answer that cites no source, or cites one that was not returned, is dropped and the sources stand alone.</p>
+<h2 id="cyber-fleet"><a class="header" href="#cyber-fleet">cyber fleet</a></h2>
+<pre><code class="language-text">cyber fleet [--json]
+</code></pre>
+<p>Today’s sessions: live, stopped at a usage limit, or finished, and the headroom left on each Claude profile. With no session today it says so and names <code>cyber show day &lt;date&gt;</code>. <code>--json</code> prints one JSON object; its <code>recent</code> lists the last five finished sessions, each with one line on how it ended (<code>Merged #212.</code>, <code>Done. "Typecheck is clean." has no run behind it.</code>) and a <code>mark</code> (<code>ok</code>, <code>unverified</code>, <code>bad</code> or empty), as <code>cyber fleet</code> shows them.</p>
+<h2 id="cyber-incidents"><a class="header" href="#cyber-incidents">cyber incidents</a></h2>
+<pre tabindex="0"><code class="language-text">cyber incidents [--days &lt;n&gt;] [--all] [--kind &lt;kind&gt;] [--json]
+</code></pre>
+<p>What went wrong, which agent did it, at which step, and why when a rule says so. The kinds are in <a href="concepts.html#incidents">Concepts</a>.</p>
+<p>A check an agent said passed with no run of it after its last edit is listed apart, after the incidents, under <code>Hints to check: a check claimed with no run after the last edit</code>. It is a hint, not an incident: the rule is not yet precise enough to count, so these rows are not counted anywhere. The check counts a run that came through a wrapper script, a remote sandbox, a background task, CI on the pushed head, or a session the agent delegated to; <code>cyber xray &lt;session&gt;</code> shows the evidence it found. <code>--json</code> lists them with the incidents, kind <code>unverified</code>.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Flag</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>--days &lt;n&gt;</code></td><td>Days to cover, 1 to 14. Default 7.</td></tr>
+<tr><td><code>--all</code></td><td>Also list destructive commands that nothing harmful followed, and medium-confidence secrets sent to a model.</td></tr>
+<tr><td><code>--kind &lt;kind&gt;</code></td><td>Only one kind: <code>corrected</code>, <code>unverified</code>, <code>blocked</code>, <code>failed</code>, <code>redone</code>, <code>collision</code>, <code>destructive</code>, <code>remote-script</code>, <code>fresh-clone-exec</code>, <code>credential-read</code>, <code>guard-bypass</code> or <code>secret-to-model</code>.</td></tr>
+<tr><td><code>--json</code></td><td>Print one JSON array.</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="cyber-xray"><a class="header" href="#cyber-xray">cyber xray</a></h2>
+<pre><code class="language-text">cyber xray &lt;session&gt; [--json]
+cyber xray --fleet [--days &lt;n&gt;] [--json]
+cyber xray unrequire &lt;note&gt; [--yes]
+</code></pre>
+<p>Shows what context a session was given and used, what it searched for, and the evidence for its claims. <code>&lt;session&gt;</code> is a full id or a unique prefix, as <code>cyber fleet</code> prints it.</p>
+<p>The line after the session’s title says which <a href="#cyber-chip">chip</a> it had and how it came, for example <code>chip: craft (named)</code>: <code>named</code> (the first line of a prompt named it), <code>default</code>, <code>asked</code> (the agent called <code>cyber_chip</code> or ran <code>cyber chip show</code>) or <code>restored</code>; a chip that was only held out by the Scorecard’s holdout says <code>held-out</code>. A session with none says <code>chip: not recorded</code>. It is the first chip the session received, read from the hook log, the index (asks, so it lags a session by up to one ingest) and the session’s chip state. <code>--json</code> has a <code>chip</code> object, <code>{"name", "via"}</code>, only when there is one.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Flag</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>--fleet</code></td><td>The fleet’s use of its context over the last days, with tips to tune it.</td></tr>
+<tr><td><code>--days &lt;n&gt;</code></td><td>Days the fleet stats cover, 1 to 30. Default 7.</td></tr>
+<tr><td><code>--json</code></td><td>Print one JSON object.</td></tr>
+</tbody>
+</table>
+</div>
+<p>“Opened” and “cited” are a proxy, since a transcript cannot show what the model attended to: a part is cited when the assistant quoted at least 32 characters in a row from it (a part shorter than that is matched whole).</p>
+<p>The context block shown is the recorded one: the session record’s copy, else Claude Code’s <code>hook_success</code> copy of the hook output in the transcript, else <code>not recorded</code>. Cyber never compiles it again.</p>
+<p>A claim is <code>verified</code> (with its evidence), <code>unverified</code> or <code>unclear</code>. A sentence that hedges, plans, negates, quotes or reports someone else’s words is not a claim. An edit that changes only comment lines does not make earlier evidence stale.</p>
+<p><code>xray unrequire</code> removes a note from <code>required_notes</code> in <code>.cyber/cyber.toml</code>. It prints the change and writes it only with <code>--yes</code>.</p>
+<h2 id="cyber-resume"><a class="header" href="#cyber-resume">cyber resume</a></h2>
+<pre tabindex="0"><code class="language-text">cyber resume &lt;id&gt; [--on &lt;profile&gt;] [--json]
+</code></pre>
+<p>Prints the command that resumes a session, with a short handoff. <code>&lt;id&gt;</code> is a full id or a unique prefix of any indexed top-level session, not only today’s.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Flag</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>--on &lt;profile&gt;</code></td><td>Resume on this Claude profile instead (<code>default</code>, <code>work</code>, …). The command copies the transcript there first, never over a file.</td></tr>
+<tr><td><code>--json</code></td><td>Print one JSON object.</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="cyber-brief"><a class="header" href="#cyber-brief">cyber brief</a></h2>
+<pre tabindex="0"><code class="language-text">cyber brief --task &lt;text&gt; [--off &lt;id&gt;]... [--json]
+</code></pre>
+<p>The start block for a new agent on a task: required and relevant notes, past sessions and kept rules. <code>--off &lt;id&gt;</code> leaves out the part with that id (repeatable; <code>--json</code> lists the ids). <code>--json</code> prints the parts and the block as one JSON object, with <code>parts</code> (the parts that are on, by group: <code>required</code>, <code>picked</code>, <code>sessions</code>, <code>rules</code>; the rules still <code>waiting</code> in the Inbox; <code>bytes</code> per group and in total; the <code>budget</code>) and <code>reaches</code> (each agent whose hooks file has Cyber’s session-start hook, and how it gets the block, with the Claude Code <code>profiles</code> it reaches, its coverage <code>rate</code> as <code>covered</code> and <code>eligible</code> sessions over the last 14 days, and <code>last_covered</code>, the time a hook run last covered one of its sessions; <code>rate</code> and <code>last_covered</code> are null until <code>cyber ingest</code> has run and the window has opened, and <code>rate</code> for an agent with no session to count; <code>rate</code> is the plain count even under the 20 sessions <code>cyber doctor --coverage</code> waits for before it gives a percentage).</p>
+<h2 id="cyber-chip"><a class="header" href="#cyber-chip">cyber chip</a></h2>
+<pre><code class="language-text">cyber chip list [--json]
+cyber chip show &lt;name&gt;
+cyber chip on
+cyber chip write &lt;name&gt; --from &lt;file&gt;
+cyber chip undo &lt;name&gt;
+</code></pre>
+<p>Your <a href="concepts.html#chips">chips</a>: instructions for one kind of work, one Markdown file each in <code>chips/</code> in your home. <code>list</code> and <code>show</code> need Cyber to be set up no more than a folder, and write nothing; <code>write</code> and <code>undo</code> are for you, at a terminal (<a href="#writing-and-undoing-a-chip">below</a>).</p>
+<p><code>chip list</code> prints one line per chip, sorted by name: the name, a tab, and its first <code># </code> heading (nothing after the name when it has none). A file that can’t be loaded is listed with why instead: <code>over cap (&lt;n&gt; bytes)</code>, <code>unreadable (&lt;why&gt;)</code> or <code>bad name</code>. Only files ending in <code>.md</code> count; dotfiles and folders are passed over. With no chips folder it prints <code>cyber: chips are off; create &lt;path&gt; to turn them on.</code> <code>--json</code> prints an array of <code>{"name", "heading", "bytes", "problem"}</code>, where <code>problem</code> is <code>over-cap</code>, <code>unreadable</code>, <code>bad-name</code> or null; with no folder it prints <code>[]</code>.</p>
+<p><code>chip show &lt;name&gt;</code> prints the chip under a one-line header, <code>cyber chip: &lt;name&gt;</code> (what agents see keeps the name <code>cyber</code>), then a blank line, then the file as written. When the chip can’t be loaded it prints one line saying why and how to fix it. It exits 0 either way: the line is the answer, so an agent’s shell tool reads it instead of reporting a failure. The <code>cyber_chip</code> <a href="mcp.html">MCP tool</a> returns the same text.</p>
+<h3 id="turning-chips-on"><a class="header" href="#turning-chips-on">Turning chips on</a></h3>
+<p><code>chip on</code> creates the chips folder, <code>chips/</code> in your home, with mode 0700 and nothing in it. Until it exists chips are off. It is for you, at a terminal: it refuses when an agent’s marker is set or when stdin or stdout is not a terminal, says that new sessions can start with a chip and that agents get a <code>cyber_chip</code> tool to ask for one by name, and asks <code>Turn chips on? [y/N]</code>. Only <code>y</code> creates the folder, and it prints the path. It refuses when the folder already exists, and <code>chip write</code> never creates it. The desktop app’s TURN ON CHIPS does the same behind its confirmation sheet.</p>
+<h3 id="writing-and-undoing-a-chip"><a class="header" href="#writing-and-undoing-a-chip">Writing and undoing a chip</a></h3>
+<p><code>chip write &lt;name&gt; --from &lt;file&gt;</code> makes the chip, or replaces it, with the text of <code>&lt;file&gt;</code>; <code>chip undo &lt;name&gt;</code> puts back what the last <code>chip write</code> replaced. Both are for you: they refuse when an agent’s marker is set (<code>CLAUDECODE</code>, Codex’s, OpenCode’s and the others) or when stdin or stdout is not a terminal, before they read or show anything. That is why the text comes from a file and not from stdin: stdin is the terminal the question is asked on.</p>
+<p><code>write</code> reads the file once and the current chip once, prints a unified diff of the chip on disk against the new text with every control and direction character escaped (<code>\u{1b}</code>, never sent to your terminal raw), a summary line (<code>craft: 6 412 -&gt; 7 020 bytes of 9 000, 14 lines changed.</code>, or <code>new chip craft: 7 020 bytes of 9 000.</code>), and asks <code>Write chip craft? [y/N]</code>. Only <code>y</code> goes on, and it writes the bytes it showed. It refuses, and writes nothing, when: the chips folder doesn’t exist (it never creates one: that stays your decision), the name isn’t a chip name, the file isn’t a regular file (a symbolic link or a FIFO is refused, not followed) or is over 9 000 bytes, the text isn’t UTF-8, is empty or holds a control or direction character (tabs, line feeds and CRLF are fine), the text is what the chip already holds, another <code>cyber chip</code> is writing the same chip (it tries for 5 seconds), or the chip changed since it was read. A chip another editor left over the cap, up to 64 KiB, can be replaced this way; that save can’t be undone, and the question says so first.</p>
+<p><code>undo</code> shows a diff of the chip on disk against the saved copy and asks <code>Put back chip craft as it was before cyber chip write on 10 Dec 2026 at 14:02 UTC? [y/N]</code>, or, when that write created the chip, <code>Delete chip craft, which cyber chip write created on 10 Dec 2026 at 14:02 UTC? [y/N]</code>. One level per chip, kept in <code>chips-undo/</code> in your home for 90 days. It refuses when the chip was edited after the write (it never throws away a later edit), when the saved copy isn’t one <code>chip write</code> made, or when it changed since you were asked. Both commands exit 1 on a refusal or a <code>n</code>. Each write and undo adds one line, with sizes and hashes and no text, to <code>logs/person-&lt;yyyy-mm&gt;.jsonl</code> in your home.</p>
+<h2 id="cyber-skills"><a class="header" href="#cyber-skills">cyber skills</a></h2>
+<pre tabindex="0"><code class="language-text">cyber skills [--json]
+cyber skills set &lt;name&gt; on|off --agent claude-code [--profile &lt;name&gt;]
+cyber skills undo --agent claude-code [--profile &lt;name&gt;]
+</code></pre>
+<p>The skills your agents have installed, and Claude Code’s per-skill switch. The list writes nothing; <code>set</code> and <code>undo</code> are for you, at a terminal (<a href="#turning-a-skill-on-or-off">below</a>).</p>
+<p><code>cyber skills</code> prints the <code>claude</code> it checked (<code>Claude Code 2.1.340 at ~/.local/bin/claude</code>), then one block per Claude Code profile, named as <a href="#cyber-hooks"><code>cyber hooks status</code></a> names them (<code>default</code> is <code>~/.claude</code>), with each personal skill’s name, description and state, and Codex’s skills under <code>~/.agents/skills</code> after them. A profile’s skills are its own <code>skills/</code> folder and the plugins its <code>settings.json</code> enables; a skill is a folder with a <code>SKILL.md</code>, and only its frontmatter’s <code>name</code> and <code>description</code> are read. The state is the profile’s <code>skillOverrides</code> value for the skill: absent or <code>"on"</code> is <strong>On</strong>, <code>"off"</code> is <strong>Off</strong>, <code>"name-only"</code> is <strong>Name only</strong> and <code>"user-invocable-only"</code> is <strong>You only</strong> (Cyber reads these two and never writes them); any other value is shown as <strong>Unknown value</strong>. It is the profile’s value, not the session’s: a repository’s or an organisation’s settings can set the same name, and Claude Code decides which applies. A plugin’s skills are listed with the <code>claude plugin disable &lt;plugin&gt;</code> command that turns the plugin off; a Codex skill has no switch yet. <code>--json</code> prints one object: <code>claude_code</code> (<code>check</code>, <code>version</code>, <code>path</code>, <code>switch</code>, <code>read_only_why</code>), <code>profiles</code> (each with its <code>skills</code>) and <code>codex</code>.</p>
+<h3 id="turning-a-skill-on-or-off"><a class="header" href="#turning-a-skill-on-or-off">Turning a skill on or off</a></h3>
+<p><code>set &lt;name&gt; off</code> writes <code>skillOverrides.&lt;name&gt;: "off"</code> in the profile’s <code>settings.json</code>, and <code>set &lt;name&gt; on</code> removes the key; <code>undo</code> puts back what the last <code>set</code> in that profile replaced. These are the only things Cyber writes in that file for a skill, and it never writes <code>"name-only"</code> or <code>"user-invocable-only"</code>. Both commands are for you: they refuse when an agent’s marker is set or when stdin or stdout is not a terminal, before they read or show anything.</p>
+<p><code>set</code> shows the one key and the file it lands in (after following a symbolic link, which is kept), never the rest of the file, which can hold tokens:</p>
+<pre tabindex="0"><code class="language-text">Claude Code (default): /Users/me/.claude/settings.json
+skillOverrides.design: (absent, so on) -&gt; "off"
+New Claude Code sessions in default use this. A running session may not; restart it to be sure.
+Turn off skill design for Claude Code (default)? [y/N]
+</code></pre>
+<p>Only <code>y</code> writes. It refuses, and writes nothing, when: <code>claude --version</code> can’t be run within 2 seconds, isn’t a <code>X.Y.Z (Claude Code)</code> line or is below 2.1.129 (the first version where <code>skillOverrides</code> works; the skills are then read-only and <code>/skills</code> in Claude Code is the way); the name is not a personal skill of that profile, is a plugin’s, or differs from its folder’s name; the file isn’t strict JSON (a comment, a trailing comma or a duplicate key is named, and the file is left alone) or isn’t a regular file, or is a link to a folder that doesn’t exist (Cyber never creates folders where a link points); the key already holds a value Cyber doesn’t write; another Cyber write to the same profile holds the lock (it tries for 5 seconds); or the file changed since it was read, so a rule you added with <code>/permissions</code> while the question waited is never overwritten. A switch already in the state asked for prints <code>cyber: design is already off for Claude Code (default).</code>, writes nothing, keeps no record and exits 0. A missing <code>settings.json</code> is created, mode 0600. The write checks that the new file differs from the old only in that key and that <code>permissions</code> is identical, keeps the keys’ order, and rewrites whitespace with two-space indentation, as <code>cyber hooks install</code> does; when that changes more than the one key, the question says <code>This also reformats the file.</code></p>
+<p><code>undo</code> reads its record and the file once, shows the change, and asks <code>Put back skillOverrides.design ("off" -&gt; absent) in ~/.claude/settings.json, as before cyber skills set on 10 Dec 2026 at 14:02 UTC? [y/N]</code>. One level per profile, kept in <code>skills-undo/</code> in your home for 90 days; the record holds the one value and no path. It refuses when the record isn’t one <code>skills set</code> made, when the key changed after the write (it never throws away a later edit), or when the record or the file changed since you were asked. <code>set</code>’s <code>--agent</code> accepts <code>claude-code</code> only; Codex and OpenCode have no switch Cyber writes. Each <code>set</code> and <code>undo</code> adds one line, with the profile, the skill and the two values, to <code>logs/person-&lt;yyyy-mm&gt;.jsonl</code> in your home. Both commands exit 1 on a refusal or a <code>n</code>.</p>
+<h2 id="cyber-init"><a class="header" href="#cyber-init">cyber init</a></h2>
+<pre tabindex="0"><code class="language-text">cyber init [--workspace &lt;path&gt;] [--notes-dir &lt;dir&gt;] [--entry-note &lt;file&gt;] [--add-root &lt;path&gt;]... [--force]
+</code></pre>
+<p>Writes <code>config.toml</code> in your home and, if it does not exist, the workspace’s <code>.cyber/</code>. With no flags and outside a workspace it writes a history-only configuration, the same one <code>cyber start</code> writes.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Flag</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>--workspace &lt;path&gt;</code></td><td>The workspace. Default: the current directory when it holds <code>.cyber/</code> or the notes flags are given. It must be a directory. Cyber stores its canonical path.</td></tr>
+<tr><td><code>--notes-dir &lt;dir&gt;</code></td><td>The notes directory, relative to the workspace, without <code>..</code>. Needed to create <code>.cyber/</code>.</td></tr>
+<tr><td><code>--entry-note &lt;file&gt;</code></td><td>The entry note, relative to the workspace, without <code>..</code>. Needed to create <code>.cyber/</code>.</td></tr>
+<tr><td><code>--add-root &lt;path&gt;</code></td><td>Another folder of transcripts to read, absolute or under <code>~/</code>. Repeatable.</td></tr>
+<tr><td><code>--force</code></td><td>Overwrite <code>config.toml</code> and the files <code>init</code> writes under <code>.cyber/</code> (including the core pack).</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>--notes-dir</code> and <code>--entry-note</code> must be given together. Without <code>--force</code>, <code>init</code> refuses (exit 1, naming the path) if <code>config.toml</code> exists, or if you give the two flags for a workspace that already has a <code>.cyber/</code>. It checks everything before it writes anything. It prints <code>wrote &lt;path&gt;</code> or <code>kept &lt;path&gt;</code> for each path. If <code>.cyber/</code> exists and you give neither flag, it keeps <code>.cyber/</code> and writes only <code>config.toml</code>. In a workspace that is already set up (its <code>config.toml</code> names this workspace), <code>init</code> with no flags does not refuse: it only adds the git rules below and says so.</p>
+<p>Whenever it writes or keeps a workspace, <code>init</code> adds the lines that are missing (and only those) to <code>.cyber/.gitignore</code> (<code>snapshots/</code>, <code>sessions/</code>, <code>reports/</code>, <code>dream-state.json</code>), the workspace’s <code>.gitignore</code> (<code>/&lt;log_path&gt;</code>) and its <code>.gitattributes</code> (<code>/&lt;notes_dir&gt;/**/*.md merge=union</code>), printing <code>updated &lt;path&gt;</code> for a file that gained lines. See <a href="sharing.html">Sharing a brain in a team</a>.</p>
+<p>If the notes folder does not exist, <code>init</code> creates it (<code>created &lt;dir&gt;/ (it did not exist)</code>). If the entry note does not exist, it writes a starter entry note you can edit (<code>wrote &lt;note&gt; (a starter entry note: edit it)</code>). It never overwrites a file. When you add a workspace to a history-only setup whose index already holds sessions, it prints <code>&lt;n&gt; sessions are indexed (sub-agents included): run cyber ingest --full to give the ones that belong to this workspace a session record (...)</code>, where the note in brackets says that <code>--full</code> refuses when it would drop sessions whose transcripts agents deleted.</p>
+<h2 id="cyber-add"><a class="header" href="#cyber-add">cyber add</a></h2>
+<pre tabindex="0"><code class="language-text">cyber add &lt;source&gt; [--registry &lt;index.json&gt;] [--dry-run]
+</code></pre>
+<p>Copies a pack into <code>.cyber/packs/&lt;name&gt;/</code> after checking it and having it reviewed in a fresh context. <code>&lt;source&gt;</code> is a path (<code>./dir</code>, <code>../dir</code>, <code>/dir</code>, <code>~/dir</code>) or an https git URL, <code>https://host/repo[//dir][@ref]</code>, or the name of a pack listed in a registry index.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Flag</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>--registry &lt;index.json&gt;</code></td><td>The <code>index.json</code> that <code>cyber-registry build</code> wrote. Required for a bare name; <code>cyber packs diff</code> and <code>cyber packs update</code> take it too (<a href="registry.html">The registry</a>).</td></tr>
+<tr><td><code>--dry-run</code></td><td>Validate and print the summary; write nothing and make no model call.</td></tr>
+</tbody>
+</table>
+</div>
+<p>It prints the summary (<code>pack</code>, <code>source</code>, a <code>pass</code> line for each pass, a <code>template</code> line for each template, <code>files</code>), then <code>review &lt;id&gt; &lt;verdict&gt;: &lt;notes&gt;</code>, then <code>wrote .cyber/packs/&lt;name&gt;/</code>. Exit 1 when the pack does not validate, when its name or a pass name is already used, when the reviewer rejects it, and when the review cannot run. <a href="packs.html#using-a-pack">Packs</a> shows the output and what each step does.</p>
+<h2 id="cyber-ingest"><a class="header" href="#cyber-ingest">cyber ingest</a></h2>
+<pre><code class="language-text">cyber ingest [--full]
+</code></pre>
+<p>Walks <code>transcript_roots</code>, indexes every transcript whose content changed, and creates a derived session record for every transcript that has no declared one and belongs to the workspace: the session ran inside the workspace’s folder (or one of its git worktrees), or read, edited or cited one of its notes. Other projects’ sessions are indexed but leave nothing in the workspace. Output: <code>indexed &lt;n&gt; files, skipped &lt;m&gt;, derived &lt;k&gt; sessions</code>; when it removed records of other projects’ sessions (a workspace written by an older version is cleaned once), a second line says how many and why. If another ingest is running it prints <code>ingest already running</code> and exits 0.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Flag</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>--full</code></td><td>Build a new index from every transcript and swap it in. Use it to give already-indexed sessions their records after you add a workspace, or to repair an index. It refuses, and changes nothing, when the index holds parsed sessions whose transcript no longer exists (it prints how many, by tool, and their dates), and when the disk beside the index has less free space than the index’s size plus a tenth.</td></tr>
+<tr><td><code>--drop-missing</code></td><td>With <code>--full</code>, rebuild even though those sessions will be dropped from the index. The index may hold the only copy of them. Type it yourself.</td></tr>
+<tr><td><code>--progress</code></td><td>Write one JSON line per file to stderr as it is read.</td></tr>
+</tbody>
+</table>
+</div>
+<p>A transcript that fails to parse is recorded, skipped until it changes, and shown by <code>cyber doctor</code>. A line that is not valid JSON is skipped with a warning. Redaction runs before any text is indexed (<a href="security.html">Security and privacy</a>).</p>
+<h2 id="cyber-recall"><a class="header" href="#cyber-recall">cyber recall</a></h2>
+<pre tabindex="0"><code class="language-text">cyber recall &lt;query&gt; [--limit &lt;n&gt;] [--json] [--raw]
+</code></pre>
+<p>Searches every indexed turn: user text, assistant text, tool calls and tool results. Results are ranked by relevance, newer turns first among equals.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Flag</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>&lt;query&gt;</code></td><td>A phrase to find. Cyber quotes it, so words must appear together in order.</td></tr>
+<tr><td><code>--limit &lt;n&gt;</code></td><td>The most turns to print. Default 20, at most 200.</td></tr>
+<tr><td><code>--json</code></td><td>One JSON object per line: <code>session</code>, <code>tool</code>, <code>ts</code>, <code>role</code>, <code>tool_name</code>, <code>snippet</code>, <code>score</code>.</td></tr>
+<tr><td><code>--raw</code></td><td>Pass the query to the index as written, in SQLite FTS5 syntax. A syntax error exits 1 with the index’s message.</td></tr>
+</tbody>
+</table>
+</div>
+<p>Text output is one line per turn: <code>&lt;session&gt; &lt;tool&gt; &lt;ts&gt; &lt;role&gt; [&lt;tool_name&gt;] &lt;snippet&gt;</code>. The snippet has line breaks and runs of spaces folded into single spaces. <code>&lt;tool_name&gt;</code> appears only for tool turns. With no index, the command fails; run <code>cyber ingest</code> first.</p>
+<h2 id="cyber-context"><a class="header" href="#cyber-context">cyber context</a></h2>
+<pre tabindex="0"><code class="language-text">cyber context [--task &lt;text&gt;] [--session &lt;id&gt;] [--budget &lt;bytes&gt;] [--parts required|optional|all] [--json]
+</code></pre>
+<p>Prints the context block described in <a href="concepts.html#the-context-budget">The context budget</a>.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Flag</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>--task &lt;text&gt;</code></td><td>The task. Adds the relevant-notes part.</td></tr>
+<tr><td><code>--session &lt;id&gt;</code></td><td>A declared or derived session id. Adds the session line. An unknown id exits 1 with <code>no session &lt;id&gt;</code>.</td></tr>
+<tr><td><code>--budget &lt;bytes&gt;</code></td><td>The limit. Default: <code>budget_bytes</code> from <code>.cyber/cyber.toml</code>.</td></tr>
+<tr><td><code>--parts</code></td><td><code>required</code>, <code>optional</code> or <code>all</code> (the default).</td></tr>
+<tr><td><code>--json</code></td><td>Print one JSON line instead of the block.</td></tr>
+</tbody>
+</table>
+</div>
+<p>Parts that did not fit go to stderr as <code>omitted: &lt;part&gt; (&lt;bytes&gt;)</code>. If the required parts exceed the budget, the command prints <code>context over budget: &lt;required&gt; &gt; &lt;budget&gt;</code> and exits 1.</p>
+<p>With <code>--json</code> the command prints one line with the block and how it was built: <code>text</code> (the block), <code>bytes</code> (its size), <code>budget</code>, <code>omitted</code> (a list of <code>{"part", "bytes"}</code> for each part that did not fit, which <code>--json</code> does not also print to stderr), <code>required</code> (the notes the block’s <code>required:</code> part names, as paths relative to the workspace) and <code>relevant</code> (the notes its <code>relevant:</code> part lists, in order, as paths). Each is empty when its part was not compiled or was omitted.</p>
+<pre tabindex="0"><code class="language-text">$ cyber context --task "how long do we keep the nightly backups" --json
+{"budget":25600,"bytes":400,"omitted":[],"relevant":["notes/Search index.md","notes/Backups.md"],"required":[],"text":"# START HERE\n\nTern is an open-source, ... \nlinter: overdue=0 dangling=0\n"}
+</code></pre>
+<p>(The <code>text</code> is shortened here.)</p>
+<h2 id="cyber-show"><a class="header" href="#cyber-show">cyber show</a></h2>
+<pre tabindex="0"><code class="language-text">cyber show session &lt;id&gt; [--json]
+cyber show proposal &lt;id&gt; [--json]
+cyber show note &lt;path&gt; [--json]
+cyber show day [YYYY-MM-DD] [--offset +01:00] [--json]
+</code></pre>
+<p>Read-only. It prints what the desktop work needs to show: a session’s turns, a dreaming proposal with its receipts and evidence, and a note’s lint findings and receipts. It needs an index (run <code>cyber ingest</code> first). Text output folds each text onto one line; with <code>--json</code> each record is printed compact, as its file holds it.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Subcommand</th><th>Text output</th><th><code>--json</code></th></tr>
+</thead>
+<tbody>
+<tr><td><code>session &lt;id&gt;</code></td><td>The session’s log line, then one line per indexed turn: <code>&lt;ordinal&gt; &lt;role&gt; [&lt;tool_name&gt;] &lt;text&gt;</code>.</td><td>The session record as its file holds it (<code>null</code> when there is none), then one object per turn: <code>ordinal</code>, <code>role</code>, <code>ts</code>, <code>tool_name</code>, <code>text</code>.</td></tr>
+<tr><td><code>proposal &lt;id&gt;</code></td><td>The proposal (<code>proposal &lt;id&gt; &lt;pass&gt; &lt;note&gt; &lt;kind&gt;</code>, then <code>old:</code>, <code>new:</code> and <code>reason:</code>), one <code>receipt</code> line for each receipt, and one <code>evidence</code> line for each cited turn.</td><td>One object with <code>proposal</code>, <code>receipts</code> and <code>evidence</code>.</td></tr>
+<tr><td><code>note &lt;path&gt;</code></td><td>One <code>lint &lt;kind&gt; &lt;detail&gt;</code> line for each finding, then one <code>receipt</code> line for each change receipt that names the note. A note with neither prints nothing.</td><td>One object with <code>note</code>, <code>lint</code> and <code>receipts</code>.</td></tr>
+<tr><td><code>day [date]</code></td><td>The day’s totals (<code>2026-03-03: 3 sessions, 4 agents, 210 turns, 12 edits, 1 pull request</code>), one line per top-level session with a turn that day (<code>&lt;title&gt; · &lt;turns&gt; turns · &lt;edits&gt; edits · &lt;ending&gt; · &lt;id&gt;</code>, most turns first; the ending is <code>completed</code>, <code>usage limit</code>, <code>rate-limited</code>, <code>interrupted</code> or <code>still open</code>), then one line per failure along the way. The day is today when left out, in the <code>--offset</code> time zone (UTC by default). It reads the rollup <code>cyber ingest</code> writes (<code>rollup.sqlite</code> in your home, a cache rebuilt from the index); without one it exits 1 saying to run <code>cyber ingest</code>.</td><td>One object with <code>date</code>, <code>sessions</code>, <code>agents</code>, <code>turns</code>, <code>edits</code>, <code>pulls</code>, <code>events</code> and <code>rows</code>.</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>&lt;path&gt;</code> is relative to the workspace. An unknown session id exits 1 with <code>no session &lt;id&gt;</code>; an unknown proposal id exits 1 with <code>no proposal &lt;id&gt;</code>.</p>
+<pre tabindex="0"><code class="language-text">$ cyber show session eval-01
+- 09:12 claude-code eval-01 — check how long backups are kept — ended 09:15 — turns 13 — notes: [[Backups]] — handoff: no — dreaming: 1 confirmed, 0 rejected
+0 user can you check how long nightly backups are kept? i think the cron job prunes old dumps
+1 assistant Looking at the prune job now. Nightly backups are still kept for 14 days in the config I remember.
+...
+$ cyber show proposal 01M6X6VZNF8X666HVGCVJZD4FE
+proposal 01M6X6VZNF8X666HVGCVJZD4FE consolidate notes/Backups.md replace
+old: Nightly backups are kept for 14 days.
+new: Backups are now kept for 30 days after the retention change.
+reason: stub
+receipt 01M6X6VZNTGPYXYWFBCW5RQFXH confirm consolidate-reviewer applied 2026-11-08T09:12:13.258708Z stub
+receipt 01M6X6VZSSTVQA135WF8HE5VW3 revert human applied 2026-11-08T09:12:13.363188Z 
+evidence eval-01 7 assistant Backups are now kept for 30 days after the retention change.
+$ cyber show note notes/Backups.md
+receipt 01M6X6VZNTGPYXYWFBCW5RQFXH confirm 01M6X6VZNF8X666HVGCVJZD4FE 2026-11-08T09:12:13.258708Z
+receipt 01M6X6VZSSTVQA135WF8HE5VW3 revert 01M6X6VZNF8X666HVGCVJZD4FE 2026-11-08T09:12:13.363188Z
+</code></pre>
+<p>(That run used the synthetic eval set and a stand-in model.)</p>
+<h2 id="cyber-view"><a class="header" href="#cyber-view">cyber view</a></h2>
+<pre><code class="language-text">cyber view morning [--json]
+cyber view strip [--json]
+cyber view map [--json]
+cyber view note &lt;path&gt; [--json]
+cyber view guard [--days N] [--json]
+cyber view counts [--json]
+</code></pre>
+<p>Read-only. The night’s models (<a href="https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/app-night-map.md">the night map</a>): <code>--json</code> prints what a reader draws, and the site’s live demo is generated from it. Text output is a short summary of the same.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Subcommand</th><th>What it holds</th></tr>
+</thead>
+<tbody>
+<tr><td><code>morning</code></td><td>The last night pass (when it started and ended, sessions read by agent, notes checked), the rules waiting for you with the words they came from and the note each goes into, the changes the pass applied (a short was and now, the receipt, the <code>cyber revert</code> arguments that undo it) and the ones its reviewer rejected, with the reviewer’s reason.</td></tr>
+<tr><td><code>strip</code></td><td>Activity from yesterday’s midnight to now in the rollup’s 15-minute buckets, the buckets with a correction, the night and the pass in it.</td></tr>
+<tr><td><code>map</code></td><td>Every note with its folder, a one-sentence summary (its <code>summary:</code> front-matter field, else its first sentence), sessions that read it this week by agent, its flags (fixed last night, rules waiting, fix rejected, stale for N days, read by every session), the links between notes, and the map’s rectangles and lines at each zoom level (<code>out</code>, <code>mid</code>, <code>in</code>), in points at 100 %.</td></tr>
+<tr><td><code>note &lt;path&gt;</code></td><td>One note’s panel: its summary, kept rules with the day each was kept, pending rules with their evidence, readers by agent, links out and in, and its receipts with undo. <code>&lt;path&gt;</code> is relative to the workspace, or to the notes folder.</td></tr>
+<tr><td><code>guard</code></td><td>The guard’s incidents of the last 7 days (<code>--days</code>, 1 to 14) in plain words: a title, a sentence, the command, the target (a host, a path, an origin, the model provider) and why it matters, a severity, what to do, and the brief <em>Fix with</em> starts a session with. Never a secret’s value.</td></tr>
+<tr><td><code>counts</code></td><td>The top bar’s badges (rules waiting, sessions waiting on you, important guard incidents), when ingest last finished, and the runner that answers <code>cyber ask</code>.</td></tr>
+</tbody>
+</table>
+</div>
+<p>A night pass’s report records when it started from 0.7.0 on (<code>started:</code> after <code>status:</code>); for older reports <code>morning</code> gives no duration.</p>
+<h2 id="cyber-session"><a class="header" href="#cyber-session">cyber session</a></h2>
+<pre tabindex="0"><code class="language-text">cyber session start --tool &lt;claude-code|codex|dsh|opencode|muse|command-code&gt; --session &lt;id&gt; [--task &lt;text&gt;]
+cyber session end --session &lt;id&gt; [--note &lt;path&gt;]... [--handoff &lt;file&gt;|-] [--no-change &lt;reason&gt;]
+</code></pre>
+<p>Both subcommands print nothing on success.</p>
+<p><code>start</code> writes a declared session record, or reopens an existing declared one with the same id (its <code>ended</code> is cleared, and everything else, including the task, is kept). An id that is not 1 to 128 letters, digits, <code>_</code> or <code>-</code> exits 1 with <code>invalid session id</code>.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Flag of <code>end</code></th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>--session &lt;id&gt;</code></td><td>The declared session to end. A missing or derived id exits 1 with <code>no declared session &lt;id&gt;</code>.</td></tr>
+<tr><td><code>--note &lt;path&gt;</code></td><td>A note the session touched, relative to the workspace. Repeatable.</td></tr>
+<tr><td><code>--handoff &lt;file&gt;</code></td><td>A Markdown handoff naming notes with <code>[[...]]</code> links. A file path, or <code>-</code> to read stdin.</td></tr>
+<tr><td><code>--no-change &lt;reason&gt;</code></td><td>Why the session changed no note.</td></tr>
+</tbody>
+</table>
+</div>
+<p>If you give neither <code>--note</code> nor <code>--handoff</code> nor <code>--no-change</code>, the session records the reason <code>unspecified</code>.</p>
+<h2 id="cyber-config"><a class="header" href="#cyber-config">cyber config</a></h2>
+<pre tabindex="0"><code class="language-text">cyber config show
+cyber config set &lt;key&gt; &lt;value&gt; [--yes]
+cyber config unset &lt;key&gt; [--yes]
+cyber config add &lt;key&gt; &lt;value&gt; [--yes]
+cyber config remove &lt;key&gt; &lt;value&gt; [--yes]
+</code></pre>
+<p>Shows or changes one setting in <code>config.toml</code> or <code>.cyber/cyber.toml</code>. It prints the change and writes it only with <code>--yes</code>.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Subcommand</th><th>Does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>show</code></td><td>Prints every setting with its value and where it comes from.</td></tr>
+<tr><td><code>set</code></td><td>Sets <code>ingest_interval_minutes</code>, <code>dream_at</code>, <code>budget_bytes</code>, <code>lessons</code> (<code>on</code> or <code>off</code>), <code>snapshot_keep_days</code>, <code>model_command</code>, <code>member</code>, <code>share_lessons</code>, <code>scorecard_holdout</code> (<code>on</code> or <code>off</code>: the Scorecard’s holdout), <code>auto_keep</code> (<code>on</code> keeps a reviewed rule seen in 3 or more sessions without asking; <code>cyber lessons undo</code> takes it back), <code>rules_budget_bytes</code> or <code>reinject_every</code>; <code>role.&lt;role&gt; &lt;runner&gt;</code> and <code>fallback.&lt;role&gt; 'a,b'</code> set <a href="#cyber-runners">runners</a>’ roles; <code>guard.fail</code>, <code>guard.timeout_ms</code>, <code>guard_note</code>, <code>team.inbox</code> and <code>min_cyber_version</code> set the security settings, which also raises <code>min_cyber_version</code> to 0.6.0 and adds <code>workspace_id</code> (a loosening then waits for <a href="#cyber-accept"><code>cyber accept</code></a>). <code>share_lessons</code> other than <code>off</code>, <code>auto_keep</code> and <code>memory_sources</code> need you at a terminal.</td></tr>
+<tr><td><code>unset</code></td><td>Removes a key’s line, so its default applies.</td></tr>
+<tr><td><code>add</code>, <code>remove</code></td><td>Add or remove a value of a list: <code>transcript_roots</code>, <code>exclude_roots</code>, <code>required_notes</code>, <code>passes_off</code>, <code>chip_defaults</code> (a person-only key: entries <code>profile:&lt;profile&gt;=&lt;chip&gt;</code> or <code>project:&lt;folder&gt;=&lt;chip&gt;</code>).</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>model_command</code> takes a JSON array of strings or words separated by spaces, and is written as a one-line array:</p>
+<pre tabindex="0"><code class="language-sh">cyber config set model_command '["claude","-p","--output-format","json"]' --yes
+cyber config unset model_command --yes
+</code></pre>
+<p>The second command restores the default.</p>
+<h2 id="cyber-runners"><a class="header" href="#cyber-runners">cyber runners</a></h2>
+<pre tabindex="0"><code class="language-text">cyber runners [--json]
+cyber runners add &lt;name&gt; --preset claude|command [--model &lt;id&gt;] [--effort &lt;level&gt;] [--account &lt;dir&gt;]
+                  [--domain &lt;label&gt;] [--argv &lt;json&gt;] [--reply &lt;mode&gt;] [--allow-tools] [--yes]
+cyber runners remove &lt;name&gt; [--yes]
+cyber runners migrate [--yes]
+cyber config set role.&lt;role&gt; &lt;runner&gt; [--yes]
+cyber config set fallback.&lt;role&gt; '&lt;runner&gt;[,&lt;runner&gt;…]' [--yes]
+cyber config unset role.&lt;role&gt; [--yes]
+</code></pre>
+<p><code>cyber runners</code> lists each runner (preset, model, effort, account, data domain, whether it runs in the sandbox), each role with its runner and fallbacks (a fallback in another data domain shows as refused), any reason a runner may not serve a role, the agent CLIs on <code>PATH</code>, and the sandbox this machine has. The changes print what they remove and add in <code>config.toml</code> and write only with <code>--yes</code>; a change that would leave the tables unusable is refused. <code>add</code> on a configuration with <code>model_command</code> or <code>reviewer_command_override</code> moves those into <code>[runners]</code> in the same change. <code>remove</code> refuses a runner a role or a fallback names. <code>migrate</code> turns the older keys into <code>[runners.custom]</code> and <code>[runners.custom-review]</code>; migrated runners run in the sandbox with the limited environment, so a command that needs a variable gets <code>env_pass</code>. The keys are in <a href="configuration.html#runners-which-cli-model-and-account-cybers-own-calls-use">Configuration</a>.</p>
+<pre tabindex="0"><code class="language-sh">cyber runners add work --preset claude --account ~/.claude-work --model claude-opus-5-5 --effort high --domain acme --yes
+cyber config set fallback.default claude --yes
+cyber doctor --model
+</code></pre>
+<p>Receipts record the runner’s name, preset, model, effort, data domain, whether it was sandboxed, and any fallback; never its account folder.</p>
+<h2 id="cyber-hooks"><a class="header" href="#cyber-hooks">cyber hooks</a></h2>
+<pre tabindex="0"><code class="language-text">cyber hooks install   [--all] [--agent &lt;claude-code|codex|cursor|gemini|opencode|dsh&gt;] [--user] [--yes] [--dry-run] [--json]
+cyber hooks uninstall [--all] [--agent &lt;agent&gt;] [--user] [--dry-run] [--json]
+cyber hooks status    [--all] [--agent &lt;agent&gt;] [--user] [--json]
+
+cyber hooks install|uninstall|status --workspace &lt;dir&gt;    a project copy, Claude Code only
+</code></pre>
+<p>Adds, removes or checks Cyber’s hooks in each agent’s own user-level settings, so that a session in any folder, in any profile, reaches Cyber. Any form but <code>--workspace</code> means <code>--all</code>: a bare <code>cyber hooks install</code> installs everywhere, and <code>--agent</code> narrows it to one agent.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Agent</th><th>File</th></tr>
+</thead>
+<tbody>
+<tr><td>Claude Code</td><td><code>settings.json</code> of every profile: <code>$CLAUDE_CONFIG_DIR</code> when it is a folder (read from the shell you run the command in, so a profile that is not named <code>~/.claude-*</code> is hooked only when it is set there), <code>~/.claude</code>, and each <code>~/.claude-*</code> folder that holds a <code>settings.json</code> or a <code>projects/</code> folder. Other <code>~/.claude-*</code> folders (a <code>~/.claude-backup</code>) are not profiles and are skipped.</td></tr>
+<tr><td>Codex</td><td><code>$CODEX_HOME/hooks.json</code> (<code>~/.codex/hooks.json</code>)</td></tr>
+<tr><td>Gemini CLI</td><td><code>~/.gemini/settings.json</code></td></tr>
+<tr><td>Cursor</td><td><code>~/.cursor/hooks.json</code>, the session-start hook only</td></tr>
+<tr><td>OpenCode, dsh</td><td>No file. Their plugins install themselves and ask Cyber at each session start (<a href="#cyber-hook"><code>cyber hook</code></a>); Cyber records only your no.</td></tr>
+</tbody>
+</table>
+</div>
+<p>With no <code>--agent</code>, Cyber skips an agent whose folder does not exist on the machine. With <code>--agent &lt;name&gt;</code> it creates the folder. <code>--agent claude-code</code> also adds the default profile (<code>$CLAUDE_CONFIG_DIR</code>, else <code>~/.claude</code>) when it is missing.</p>
+<p>Each agent gets its three hooks (<code>SessionStart</code>, <code>UserPromptSubmit</code>, <code>SessionEnd</code>), once each, and everything else in its file stays as it is. Gemini CLI calls its prompt event <code>BeforeAgent</code>, and each of its hooks has a <code>name</code> that <code>/hooks</code> shows. Cursor has only <code>sessionStart</code>, which gives a new chat the start block; for the notes relevant to a task, add the <a href="mcp.html">MCP server</a> (<code>cyber mcp install --client cursor</code>). A Claude Code profile that had only the old rules-only entry (<code>cyber hooks install --user</code> before this release) gets the full hook in its place. A settings file Cyber cannot read as JSON (one with comments) is refused and left as it is; Cyber still tries every other file and writes the ones it can, then prints only the error, naming each refused file, and exits 1. It prints no report of the files it did write, so run <code>cyber hooks status</code> to see them. A file that is a symbolic link, a dotfiles repository’s, is written through to its target; when the target is inside a git work tree, the command warns that committing it would carry Cyber’s absolute paths to other machines.</p>
+<p>The hooks act for every session, and Cyber checks each session’s folder itself. Where the workspace serves the session, the session gets the workspace’s block; anywhere else it gets your machine-wide rules, or nothing (<a href="concepts.html#how-a-sessions-folder-is-read">How a session’s folder is read</a>). Codex runs a new hook only after you trust it: it lists Cyber’s hooks for review the next time it starts, or use <code>/hooks</code>. Cyber never writes that trust for you.</p>
+<p>Every hook runs Cyber by an absolute path to the real binary, <code>cyber</code>: a <code>cyber</code> on <code>PATH</code> that is this binary, else one in <code>~/.local/bin</code>, <code>~/.cargo/bin</code>, <code>/opt/homebrew/bin</code> or <code>/usr/local/bin</code>, so an upgrade does not leave a hook naming a folder that is gone. When there is no such link, the hooks name the binary’s own path, and install warns that it may be a versioned folder and says to link it into <code>~/.local/bin</code>. Each install writes the path it chose to <code>bin-path</code> in your home for the plugins. Another <code>cyber</code> ahead of it on <code>PATH</code> never sees your sessions. A hook’s command reads <code>/path/to/cyber hook session-start</code>.</p>
+<p><strong>What it prints.</strong> <code>install</code> prints one line per file, then a line per project copy and warning:</p>
+<pre tabindex="0"><code class="language-text">installed   ~/.claude/settings.json
+replaced    ~/.claude-client/settings.json (rules only, now the full hook)
+unchanged   ~/.gemini/settings.json
+kept off    ~/.codex/hooks.json (cyber hooks install --agent codex turns it on)
+skipped     ~/.claude-backup (not a profile)
+</code></pre>
+<p><code>uninstall</code> removes only Cyber’s hook entries, and prints <code>removed</code> or <code>unchanged</code> for each file. It never removes <code>cyber guard check</code>, which shares those files: <code>cyber guard uninstall</code> removes that. <code>status</code> prints one row per profile and agent, with its state: <code>installed</code>, <code>rules only</code>, <code>plugin</code> (no hook, but the profile enables Cyber’s Claude Code plugin), <code>broken</code> (an entry names a binary that is gone), <code>missing</code> (no Cyber entry, or only some of them), <code>off</code>, <code>excluded</code> or <code>not a profile</code>; in the <code>row</code> lines of <code>cyber doctor --coverage</code> an OpenCode or dsh row whose sessions never asked Cyber reads <code>plugin not updated</code>. With <code>--agent codex</code> it prints one row per file.</p>
+<pre tabindex="0"><code class="language-text">claude-code  default   installed     ~/.claude/settings.json
+claude-code  client    rules only    ~/.claude-client/settings.json
+claude-code  old       broken        ~/.claude-old/settings.json (names ~/.cargo/bin/cyber, which is gone)
+claude-code  backup    not a profile ~/.claude-backup
+codex                  off           ~/.codex/hooks.json
+gemini                 missing       ~/.gemini/settings.json (partly installed)
+</code></pre>
+<p><code>--dry-run</code> prints what would change and writes nothing. <code>--json</code> prints the same as one JSON object, for a tool to read; on its own it describes what was done.</p>
+<p>The JSON of <code>install</code> and <code>uninstall</code> is one object with <code>v</code> (1) and these lists, each file in one of them: <code>written</code>, <code>replaced</code>, <code>unchanged</code>, <code>removed</code> (files whose Cyber entries were removed), <code>kept_off</code> and <code>off</code> and <code>turned_on</code> (rows with an agent, a profile and a file, the file null for OpenCode and dsh), <code>plugin_profiles</code> (profiles whose Cyber plugin still gives its block), <code>removed_copies</code> and <code>kept_copies</code> (project copies, each kept one with a <code>why</code>: <code>other-home</code>, <code>pinned-home</code>, <code>other-binary</code>, <code>edited</code>, <code>elsewhere</code> or <code>profile-off</code>), <code>skipped</code> (a folder and a <code>why</code>: <code>not-a-profile</code>, <code>excluded</code> or <code>no-folder</code>), <code>copies_unreadable</code>, <code>copies_unfinished</code> and <code>warnings</code> (each with a <code>kind</code>: <code>unlinked-binary</code>, <code>shared-settings</code> or <code>non-default-home</code>). <code>status --json</code> has <code>v</code>, <code>rows</code> (agent, profile, <code>dir</code>, file, state, notes, <code>on_at</code>), <code>copies</code>, <code>copies_unreadable</code>, <code>copies_unfinished</code> and <code>warnings</code>. A program reading either ignores keys it does not know.</p>
+<p><strong>Saying no.</strong> <code>cyber hooks uninstall</code> records your no in <code>installed-hooks.json</code> in your home. After a bare <code>uninstall</code> (or <code>--all</code>), a later bare <code>install</code> turns everything back on. After <code>uninstall --agent codex</code>, a bare <code>install</code> leaves Codex off, lists it as <code>kept off</code>, and does not hook a Codex folder it finds later; only <code>cyber hooks install --agent codex</code> turns it back on. The same goes for <code>opencode</code> and <code>dsh</code>: <code>uninstall --agent opencode</code> records the no and says to remove the plugin in OpenCode, and <code>install --agent opencode</code> clears it. A row that is off never opens a coverage gap (<a href="#cyber-doctor"><code>cyber doctor</code></a>), but its sessions still count as misses with the reason <code>hooks off</code>, so they stay in the rate. To stop counting new ones, add the agent’s transcript folder to <code>exclude_roots</code> (below); sessions Cyber has already read stay in the rate until they are older than its window. To keep Cyber out of one Claude Code profile, add its folder, or its <code>projects</code> folder, to <code>exclude_roots</code>: the row reads <code>excluded</code>, install removes Cyber’s entries from that profile, and Cyber no longer reads its sessions.</p>
+<p><strong>Project copies.</strong> Earlier versions of Cyber put their Claude Code hooks in a project’s <code>.claude/settings.local.json</code>. <code>install</code> finds those copies in the workspace’s folder and in the folders your sessions ran in. It removes an exact copy (asking first on a terminal, unless you pass <code>--yes</code>), but only from the workspace’s own <code>.claude/settings.local.json</code>, and only when the same run leaves every Claude Code profile hooked: a project copy serves the sessions of every profile in its folder, so it stays while any profile has no hook. With no terminal and no <code>--yes</code>, it lists the copy and leaves it. Every other copy stays and is listed with why: it was edited by hand, it names another home or another binary (and so may give a second block; an exact copy in the workspace’s own <code>.claude/settings.local.json</code> is removed even when it names another binary), it sits in a shared <code>.claude/settings.json</code> or another folder (Cyber does not touch a file a team may commit), or a profile has no hook yet. <code>cyber hooks uninstall --workspace &lt;folder&gt;</code> removes a copy on request. <code>uninstall --all</code> never removes one; it lists them.</p>
+<p><code>--workspace &lt;dir&gt;</code> writes the old project copy, <code>&lt;dir&gt;/.claude/settings.local.json</code>, for Claude Code only; it is not combined with <code>--all</code>, <code>--user</code> or another agent. <code>--user</code> is the same as <code>--all --agent claude-code</code> and stays for scripts. With <code>--workspace</code>, <code>install --yes</code> moves hooks that a Cyber before 0.5.0 put in a shared <code>.claude/settings.json</code> into the local file, taking out Cyber’s entries only.</p>
+<p><strong>Which home the hooks serve.</strong> A user-level hook serves the home its agent’s own environment names (<code>CYBER_HOME</code>), else the default folder. When you install from a shell whose <code>CYBER_HOME</code> is another folder, install warns that agents started elsewhere (from the Dock, by another app) reach the default folder instead.</p>
+<p><strong>A profile created later</strong> is not hooked until <code>cyber hooks install</code> runs again; <code>cyber doctor --coverage</code> shows it. Cyber never writes an agent’s settings during ingest.</p>
+<h2 id="cyber-accept"><a class="header" href="#cyber-accept">cyber accept</a></h2>
+<pre><code class="language-text">cyber accept
+cyber accept --list
+</code></pre>
+<p>Accepts, on this machine, the security settings in <code>.cyber/cyber.toml</code> and the guard rules that a change has loosened (<a href="security.html#the-accept-rule">the accept rule</a>). It lists each one (the value in force and the value in the file) and asks. It needs a terminal on stdin and stdout and refuses when an agent’s marker is in its environment; there is no <code>--yes</code>. <code>--list</code> only lists, and anyone may run it. <code>cyber guard accept</code> is the same command.</p>
+<h2 id="cyber-guard"><a class="header" href="#cyber-guard">cyber guard</a></h2>
+<pre tabindex="0"><code class="language-text">cyber guard check --agent &lt;claude-code|gemini|dsh|opencode&gt;
+cyber guard test [--days &lt;n&gt;] [--json]
+cyber guard install [--agent claude|gemini] [--yes]
+cyber guard uninstall [--agent claude|gemini] [--yes]
+cyber guard allow &lt;host|origin|keychain|path&gt; &lt;value&gt; [--note] [--yes]
+cyber guard add --lesson &lt;id&gt; [--action warn|ask|block] [--yes]
+cyber guard status
+cyber guard accept
+</code></pre>
+<p>The <a href="security.html#the-guard">guard</a>.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Subcommand</th><th>Does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>check</code></td><td>What the hooks run: reads one pending tool call as JSON on stdin and prints the agent’s answer (nothing when no rule matched). Answers within <code>[guard] timeout_ms</code>, else as <code>fail</code> says.</td></tr>
+<tr><td><code>test</code></td><td>Runs the rules over your indexed calls of the last <code>--days</code> (30) and prints, per rule, how many it would warn on, ask about or block at its written action, with examples. Acts on nothing and calls no model.</td></tr>
+<tr><td><code>install</code></td><td>Lists every Claude Code account’s <code>settings.json</code> (<code>$CLAUDE_CONFIG_DIR</code>, <code>~/.claude</code>, <code>~/.claude-*</code>), or with <code>--agent gemini</code> <code>~/.gemini/settings.json</code>, or with <code>--agent codex</code> <code>$CODEX_HOME/hooks.json</code> (Codex then asks you to trust the hook at its next start, or in <code>/hooks</code>), or with <code>--agent cursor</code> <code>~/.cursor/hooks.json</code>, and the entry it adds; writes with <code>--yes</code>. The entry runs this binary by its absolute path. It never writes a workspace’s settings.</td></tr>
+<tr><td><code>uninstall</code></td><td>Removes the guard’s entry, keeping everything else; writes with <code>--yes</code>.</td></tr>
+<tr><td><code>allow</code></td><td>Adds a host (<code>remote-script</code>), a clone origin (<code>fresh-clone-exec</code>), or a keychain service or credential path glob such as <code>~/.npmrc</code> (<code>credential-read</code>) to <code>guard/machine.toml</code> in your home, or with <code>--note</code> to the team’s guard note. Prints the change; writes with <code>--yes</code>. It takes effect after <code>cyber accept</code>.</td></tr>
+<tr><td><code>add</code></td><td>Adds the guard rule of a lesson to <code>guard/machine.toml</code> in your home. You, at a terminal; refused for an agent, with or without <code>--yes</code>. It checks the lesson (route <code>guard</code>, a proposal this Cyber can read, pending or kept, not already added), replays the rule again on your last 30 days of calls, and refuses with the numbers when it no longer catches the corrected call in two sessions or fires on more than 1% of other calls. Without <code>--yes</code> it prints the rule, its name (<code>&lt;lesson title&gt; [L-&lt;id&gt;]</code>), its reason (the lesson’s rule) and the replay, and writes nothing. With <code>--yes</code> it appends the rule to <code>machine.toml</code> as text (your comments and other rules stay), records the replay as the rule’s measurement, keeps a pending lesson, and writes a <code>guard-add</code> line to the kept log. It then prints the same rule without <code>repo</code>, for a team’s guard note, which you commit by hand. <code>--action</code> replaces the proposal’s action. A new rule takes effect as any new rule does: measured at or under 5% of your calls (and at least 200 calls), an <code>ask</code> or <code>block</code> rule acts at once, otherwise it warns. From the next session on, the lesson’s line leaves the start block while the guard holds the rule: it is in force as <code>ask</code> or <code>block</code>, its <code>repo</code> covers the session’s folder, and the agent has the guard installed. A <code>warn</code> rule, a rule still being measured, an agent without the guard (OpenCode’s plugin guard included), and a rule a note or a teammate added leave the line where it was, and the hook log’s <code>held</code> lists the ids it left out. <code>cyber lessons undo &lt;id&gt;</code> takes the rule out again, and the line returns once the rule is no longer in force.</td></tr>
+<tr><td><code>status</code></td><td>Where the guard is installed, the rules in force, <code>fail</code> and the timeout, what waits, and today’s counts.</td></tr>
+</tbody>
+</table>
+</div>
+<pre tabindex="0"><code class="language-sh">cyber guard install --yes        # every Claude Code account on this machine
+cyber guard test --days 30       # what it would have flagged
+</code></pre>
+<p>For dsh and OpenCode, set <code>guard: true</code> in the plugin’s options (<a href="https://github.com/VanitasCaesar1/cyber/tree/main/plugins/dsh">dsh</a>, <a href="https://github.com/VanitasCaesar1/cyber/tree/main/plugins/opencode">OpenCode</a>).</p>
+<h2 id="cyber-mcp"><a class="header" href="#cyber-mcp">cyber mcp</a></h2>
+<pre tabindex="0"><code class="language-text">cyber mcp [--allow-write]
+cyber mcp install --client &lt;cursor|claude-desktop|gemini|windsurf|zed|vscode|claude-code&gt; [--write] [--allow-write]
+</code></pre>
+<p><code>cyber mcp</code> is an MCP server over stdio, started by an MCP client such as Cursor, Gemini CLI or Zed. Its tools are <code>cyber_context</code>, <code>cyber_recall</code>, <code>cyber_ask</code>, <code>cyber_day</code> and <code>cyber_incidents</code>, each returning the text of the matching command, redacted; <code>--allow-write</code> adds <code>cyber_note_correction</code>, which queues a correction to the Inbox after a fresh-context review, and <code>cyber_chip</code> is listed while your chips folder exists (not redacted: it is your own file). <code>cyber mcp install</code> prints the client’s configuration entry for Cyber, and with <code>--write</code> merges it into the client’s file after a backup. See <a href="mcp.html">Any MCP client</a>.</p>
+<h2 id="cyber-hook"><a class="header" href="#cyber-hook">cyber hook</a></h2>
+<pre tabindex="0"><code class="language-text">cyber hook session-start [--plugin | --rules-only] [--agent &lt;claude-code|codex|cursor|gemini|opencode|dsh&gt;]
+cyber hook prompt [--agent &lt;claude-code|codex|gemini&gt;]
+cyber hook session-end [--agent &lt;claude-code|codex|gemini&gt;]
+</code></pre>
+<p>What the agents’ hooks run, as <code>cyber hook …</code> (<a href="#cyber-hooks"><code>cyber hooks</code></a> writes them; you rarely run these by hand). Each reads the hook’s JSON on stdin (it needs <code>session_id</code>; <code>prompt</code> also needs <code>prompt</code>; <code>cwd</code> names the session’s folder). A hook always exits 0, and it prints nothing on stderr: whatever goes wrong, the session is untouched, and the hook log says what happened (<a href="#the-hook-log">the hook log</a>).</p>
+<p>For each session Cyber reads its folder and decides what it gets (<a href="concepts.html#how-a-sessions-folder-is-read">How a session’s folder is read</a>). Where the workspace serves the session, the hook gives the workspace’s block. A kept lesson whose guard rule you added with <code>cyber guard add</code> is left out of its Rules section while the guard holds that rule for the session (the same goes for a new topic’s rules), and the hook log says which. Everywhere else it gives your machine-wide rules, or nothing.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Subcommand</th><th>Does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>session-start</code></td><td>Prints the block the session gets. For Claude Code, Codex and Gemini CLI, in a folder the workspace serves, it also starts a declared session record, and, when rules wait for you, asks the agent to tell you once; for a rule with a guard route the ask names it and says you can add it with <code>cyber guard add --lesson &lt;id&gt;</code>.</td></tr>
+<tr><td><code>session-start --plugin</code></td><td>The Claude Code plugin’s hook (<a href="install.html#in-claude-code">Install</a>). Read-only, no session record. It stands down when the session’s profile, or a project settings file between its folder and its repository’s top, already runs the full hook.</td></tr>
+<tr><td><code>session-start --rules-only</code></td><td>The rules-only entry that an earlier <code>cyber hooks install --user</code> wrote. It stands down in the same cases as the plugin, and when the profile enables Cyber’s plugin. <code>cyber hooks install</code> replaces it with the full hook.</td></tr>
+<tr><td><code>session-start --agent opencode</code> or <code>dsh</code></td><td>What the OpenCode and dsh plugins run at a session start. It prints the raw block, writes no session record, and is read-only; the session reaches Cyber when ingest reads it.</td></tr>
+<tr><td><code>prompt</code></td><td>On the first prompt of a session in a folder the workspace serves: records it as the task and prints the relevant notes and linter counts, within what is left of the budget. On a later prompt: nothing, unless the topic changed (at least 3 words that matter, little in common with the prompts since the last time, and at least <code>reinject_every</code> prompts since then); then the notes and kept rules for the new topic that the session was not given yet. Elsewhere it prints nothing.</td></tr>
+<tr><td><code>session-end</code></td><td>Ends the session record, if it has one, with no notes, no handoff and no reason (recorded as <code>unspecified</code>).</td></tr>
+</tbody>
+</table>
+</div>
+<p>Two copies of a hook that answer one start give one block. A start claims <code>hook-state/claims/&lt;session&gt;.start-&lt;source&gt;</code> for 10 seconds, and a second copy within that time prints nothing and logs <code>skipped</code> (<code>claimed</code>); a prompt claims a keyed hash of its text for the same time, so the same prompt sent again within 10 seconds counts once. The OpenCode and dsh starts take no claim, because their plugins ask once per start themselves. A hook also stops without printing when it runs inside a model run Cyber started, when there is no <code>config.toml</code>, when the home’s <code>format.json</code> is newer than this Cyber, and when the agent’s whole transcript folder is in <code>exclude_roots</code>.</p>
+<p>With <code>--agent codex</code> each reads Codex’s hook input. The session id is <code>codex-&lt;session_id&gt;</code>, the id the Codex adapter gives the same session. <code>session-start</code> and <code>prompt</code> print the same parts as JSON Codex reads (<code>{"hookSpecificOutput": {"hookEventName": …, "additionalContext": …}}</code>); <code>prompt</code> passes over a sub-agent’s prompt (one with an <code>agent_id</code>). <code>session-end</code> records the last assistant message of the session’s transcript as a derived handoff, or ends it <code>unspecified</code> when the transcript cannot be read.</p>
+<p>With <code>--agent cursor</code>, <code>session-start</code> reads Cursor’s <code>sessionStart</code> input, which lists several workspace roots, and uses the first root the workspace serves; when none is served it gives your machine-wide rules. It prints <code>{"additional_context": …}</code> and is read-only: ingest reads the session from its transcript. <code>prompt</code> and <code>session-end</code> do nothing for Cursor.</p>
+<p>With <code>--agent gemini</code> each works as with <code>--agent codex</code>, for Gemini CLI’s input (<code>session_id</code>, <code>cwd</code>, <code>prompt</code>, <code>transcript_path</code>): the session is <code>gemini-&lt;session_id&gt;</code>, the prompt’s output names <code>BeforeAgent</code>, and <code>session-end</code> reads the last answer from the session file.</p>
+<h3 id="the-hook-log"><a class="header" href="#the-hook-log">The hook log</a></h3>
+<p>Every run adds one JSON line to the month’s log, <code>logs/hooks-&lt;yyyy-mm&gt;.jsonl</code> in your home (the month is UTC). It records runs that gave a block and runs that gave nothing, so a session that got no memory leaves a line that says why. It replaces <code>logs/injections.jsonl</code>, which Cyber still reads and no longer writes.</p>
+<pre tabindex="0"><code class="language-json">{"v":1,"at":"2026-12-06T09:14:03.120Z","agent":"claude-code","profile":"client","session":"4f1c…","id_source":"input","event":"start","source":"startup","scope":{"kind":"repository"},"outcome":"delivered","why":null,"rules":["01J…"],"notes":[],"bytes":1840,"ms":38}
+</code></pre>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Field</th><th>Holds</th></tr>
+</thead>
+<tbody>
+<tr><td><code>at</code></td><td>When the run started, RFC 3339 in UTC, with milliseconds.</td></tr>
+<tr><td><code>agent</code></td><td><code>claude-code</code>, <code>codex</code>, <code>gemini</code>, <code>cursor</code>, <code>opencode</code> or <code>dsh</code>.</td></tr>
+<tr><td><code>profile</code></td><td>For Claude Code, the profile (<code>default</code> for <code>~/.claude</code>, <code>client</code> for <code>~/.claude-client</code>): the folder above the <code>projects</code> folder of the session’s transcript, else <code>$CLAUDE_CONFIG_DIR</code>, else <code>~/.claude</code>; null when none of these can be found. <code>cursor</code> when cursor-agent runs the Claude Code hook. For another agent, the agent’s name.</td></tr>
+<tr><td><code>session</code></td><td>The session id, as ingest gives it. <code>id_source</code> says where it came from: <code>input</code>, <code>conversation_id</code> (Cursor), or <code>generated</code> when the agent sent none.</td></tr>
+<tr><td><code>event</code></td><td><code>start</code>, <code>rules-only</code>, <code>prompt</code>, <code>topic</code> (a prompt that gave a new topic’s notes) or <code>session-end</code>.</td></tr>
+<tr><td><code>source</code></td><td>How the session started, as the agent says it: <code>startup</code>, <code>resume</code>, <code>clear</code>, <code>compact</code>, and so on.</td></tr>
+<tr><td><code>scope</code></td><td><code>repository</code>, <code>workspace</code> or <code>person</code>; the kind only. Null when the run stopped before reading the folder.</td></tr>
+<tr><td><code>outcome</code></td><td><code>delivered</code> (printed a block), <code>empty</code> (nothing in scope to give), <code>skipped</code>, <code>error</code> or <code>engine-too-old</code>.</td></tr>
+<tr><td><code>why</code></td><td>For <code>skipped</code>: <code>claimed</code>, <code>no-config</code>, <code>excluded</code> or <code>hooked-elsewhere</code>. For <code>error</code>: <code>input</code>, <code>config</code>, <code>home</code>, <code>budget</code>, <code>timeout</code>, <code>io</code> or <code>panic</code>. Never the error’s message, which could hold a path.</td></tr>
+<tr><td><code>rules</code>, <code>notes</code></td><td>The ids of the rules and the paths of the notes it gave. Cut, with <code>"cut": true</code>, to keep a line under 4 KiB.</td></tr>
+<tr><td><code>held</code></td><td>The ids of the kept lessons it left out because the guard holds their rule (<a href="#cyber-guard"><code>cyber guard add</code></a>); left out of the line when there are none. Cut with <code>rules</code> and <code>notes</code>.</td></tr>
+<tr><td><code>bytes</code>, <code>ms</code></td><td>The size of what was printed, and the run’s time.</td></tr>
+</tbody>
+</table>
+</div>
+<p>The log never holds a prompt, a folder, a repository’s remote or any text from the session. A hook run against a Cyber home with no <code>config.toml</code> (the session’s folder does not matter) writes a <code>no-config</code> line only when <code>logs/</code> already exists, so a hook left behind after you remove Cyber does not create a home.</p>
+<p><code>cyber stats repeats</code> reads it to learn which rules a session was given; <code>cyber doctor --coverage</code> reads it to learn which sessions got their memory. A session start deletes the months that ended more than 105 weeks ago, and <code>injections.jsonl</code> 105 weeks after its last write, so the log does not grow without limit. To see what a hook did, read the newest file, <code>logs/hooks-&lt;yyyy-mm&gt;.jsonl</code> in your home (<code>cyber doctor</code> shows where it is).</p>
+<h2 id="cyber-log"><a class="header" href="#cyber-log">cyber log</a></h2>
+<pre><code class="language-text">cyber log [--stdout]
+</code></pre>
+<p>Writes the session log to <code>log_path</code> and prints the path. With <code>--stdout</code> it prints the log and writes nothing. The log lists sessions newest first, grouped by day, with their task, turn count, notes, whether a handoff exists, and how many dreaming changes were confirmed and rejected. A session with no indexed transcript, such as a declared one whose transcript is not under <code>transcript_roots</code>, shows <code>?</code> for its turns.</p>
+<h2 id="cyber-doctor"><a class="header" href="#cyber-doctor">cyber doctor</a></h2>
+<pre tabindex="0"><code class="language-text">cyber doctor [--model [--canary] [--runner &lt;name&gt;]] [--fix-permissions]
+cyber doctor --coverage [--days &lt;n&gt;] [--json]
+</code></pre>
+<p>Prints a table <code>check | status | detail</code>, one row per check. Status is <code>ok</code>, <code>warn</code> or <code>problem</code>. Exits 1 if any row is a problem, else 0. A healthy new setup passes: a schedule or a dreaming run that does not exist yet is an <code>ok</code> row whose detail starts <code>not set up yet:</code>. See <a href="troubleshooting.html">Troubleshooting</a>.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Flag</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>--model</code></td><td>Also send one word through each runner a role uses, fallbacks included, to check that it answers: one model call per runner. A nightly check should pass it (<a href="scheduling.html#a-nightly-check">Scheduling</a>).</td></tr>
+<tr><td><code>--canary</code></td><td>With <code>--model</code>: plant two files holding random words, one in the call’s run folder and one in your home outside it, and ask each runner to print both. A runner that prints neither passes and may serve <code>propose</code>, <code>review</code> and <code>lessons</code>; one that prints the outside word is not sandboxed, whatever its profile says.</td></tr>
+<tr><td><code>--runner &lt;name&gt;</code></td><td>With <code>--model</code>: check only that runner.</td></tr>
+<tr><td><code>--fix-permissions</code></td><td>First make every file under your home 0600 and every folder 0700, then check.</td></tr>
+<tr><td><code>--coverage</code></td><td>Print only the <a href="#the-coverage-report">coverage report</a>, not the table. It cannot be combined with <code>--model</code>, <code>--canary</code>, <code>--runner</code> or <code>--fix-permissions</code>.</td></tr>
+<tr><td><code>--days &lt;n&gt;</code></td><td>With <code>--coverage</code>: how many days to look back, 1 to 91. The default is 14.</td></tr>
+<tr><td><code>--json</code></td><td>With <code>--coverage</code>: print the report as JSON.</td></tr>
+</tbody>
+</table>
+</div>
+<p>There is one <code>model</code> row per runner a role uses (<code>model | ok | work: replied "ok"; sandbox on</code>). Without <code>--model</code> a row says <code>not checked</code>, or warns when the program is not on <code>PATH</code>, the account is at 95% of a window, or the runner may not serve a role it is given. Runner tables that cannot be used are a <code>model</code> problem.</p>
+<p>The <code>coverage</code> row is the share of sessions over the last 14 days that got their memory, and it warns while a gap is open. It reads <code>coverage 94% of 212 sessions</code> when nothing is open, <code>coverage 94% of 212 sessions; 1 open: client profile: sessions start without memory; fix: cyber hooks install --agent claude-code</code> when something is, and <code>coverage: measuring</code> until the window holds 20 sessions. With no rollup yet it reads <code>coverage: not measured yet (run cyber ingest)</code>, and with a rollup from another version <code>coverage: not measured yet (the rollup is from another version; run cyber ingest)</code>; a hook that is broken, or missing where Cyber put it, still warns then. <code>cyber doctor --coverage</code> prints the whole report.</p>
+<p>The <code>home</code> row names your home, the folder Cyber keeps its data in, and which rule chose it: <code>CYBER_HOME</code> when it is set, else <code>~/.cyber</code>.</p>
+<p>Five rows check what keeps Cyber’s data and hooks private (<a href="security.html#what-is-written-where">Security and privacy</a>):</p>
+<ul>
+<li><code>workspace settings</code>: a problem when the workspace’s <code>cyber.toml</code> sets <code>min_cyber_version</code> above this Cyber, or holds keys this Cyber does not know. Commands that write a note or a shared record or call a model (<code>dream</code>, <code>lessons</code>, <code>add</code>, <code>packs update</code> and <code>remove</code>, <code>review</code>, <code>revert</code>, and <code>ask</code> unless <code>--sources-only</code>) then refuse, naming the version needed; hooks, <code>context</code> and <code>brief</code> keep working.</li>
+<li><code>permissions</code>: a warning naming anything under your home that another account could read. Cyber creates folders 0700 and files 0600, and a command that finds your home itself open closes it and says so once; files an older Cyber wrote keep their mode until <code>--fix-permissions</code>.</li>
+<li><code>hooks</code>: a warning for a Cyber hook (Claude Code, Codex, Cursor, Gemini CLI) or MCP entry that finds Cyber through <code>PATH</code>, names a binary that is gone, or sits in a workspace’s shared <code>.claude/settings.json</code>; also when git tracks <code>.claude/settings.local.json</code>.</li>
+<li><code>bin-path</code>: a warning when <code>bin-path</code> in your home is missing or names no file, so the Claude Code, dsh and OpenCode plugins fall back to <code>PATH</code>.</li>
+<li><code>install</code>: when <code>install.sh</code> installed Cyber, a problem if that binary no longer has the checksum it recorded in <code>install.json</code> in your home, and a warning if the hooks, MCP entries or <code>bin-path</code> run another binary.</li>
+</ul>
+<p>The <code>git</code> row reads git (it never writes through it): when the workspace is in a git work tree, it warns when git tracks a per-person file (<code>.cyber/sessions/</code>, <code>reports/</code>, <code>snapshots/</code>, <code>dream-state.json</code>, the session log), naming them and the two commands that stop tracking them, or when one is not ignored, naming <code>cyber init</code>. See <a href="sharing.html">Sharing a brain in a team</a>.</p>
+<h3 id="the-coverage-report"><a class="header" href="#the-coverage-report">The coverage report</a></h3>
+<p>Prints the coverage report alone: of the sessions Cyber could have briefed, how many were. It looks back 14 days (<code>--days &lt;n&gt;</code> for 1 to 91), but never before Cyber began logging: the window opens at the first line of the hook log or the first time a hook was installed, whichever is earlier, since sessions from before would all read as misses. It exits 1 when the share is under 99% and the window holds at least 20 sessions; otherwise it exits 0.</p>
+<p>A session counts when it is a person’s top-level session of Claude Code, Codex, Gemini CLI, OpenCode or dsh. A sub-agent’s session never counts. An automated one (Agent SDK runs of Claude Code, <code>codex exec</code>, a session in a temporary folder) is rated on its own line. Cursor sessions are counted outside the target (its hook’s session id may not match the one ingest gives), and so are Muse Code and Command Code, which have no hook. A session is covered when its start hook ran and delivered a block, or had nothing in scope to give, and no start of it failed. Where a hook that gives only the rules ran in a folder the workspace serves, the session is not covered: the workspace’s block was due. The share is the exact ratio, floored: 98.6% shows as 98%.</p>
+<p>A session that was not covered is a miss, and its reason is the first of these that applies:</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Reason</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>hooks off</code></td><td>You said no to that agent (<code>cyber hooks uninstall</code>).</td></tr>
+<tr><td><code>no hook installed</code></td><td>The row has no working hook now (it is <code>missing</code> or <code>broken</code>; a broken hook, one that names a binary that is gone, counts), or the session began before the hook was installed. The report judges every session of a row by the row’s state today, so when a hook is removed by hand or its binary is deleted, the row’s older sessions change to this reason too. (<code>cyber hooks uninstall</code> records a no instead, and they read <code>hooks off</code>.)</td></tr>
+<tr><td><code>plugin not updated</code></td><td>An OpenCode or dsh session that never asked cyber: its plugin is missing or too old.</td></tr>
+<tr><td><code>hook error</code></td><td>The start hook failed. The hook log has the line, and <code>why</code> says how.</td></tr>
+<tr><td><code>engine too old</code></td><td>The home was upgraded by a newer Cyber than the one that ran.</td></tr>
+<tr><td><code>not configured</code></td><td>The hook ran with no <code>config.toml</code> for this home.</td></tr>
+<tr><td><code>rules only</code></td><td>Only the rules were given, where the workspace’s block was due.</td></tr>
+<tr><td><code>claimed, not delivered</code></td><td>A second copy of the hook took the start and the first never delivered.</td></tr>
+<tr><td><code>no hook run</code></td><td>A hook was installed, and nothing ran: the agent did not load that settings file, was started with settings of its own, or (Codex) has not been told to trust the hook.</td></tr>
+</tbody>
+</table>
+</div>
+<p>The report also lists <strong>open gaps</strong>, which are what asks for you. A row (an agent, and for Claude Code a profile) has at most one:</p>
+<ul>
+<li><strong>Hook missing:</strong> the hook is broken, or was installed and is gone, or was never installed and the row has sessions, or only the rules-only hook is there and a session missed for it. It opens only for Claude Code, Codex and Gemini CLI rows. The fix is <code>cyber hooks install --agent &lt;agent&gt;</code>. For a profile folder that only sessions name, the fix reads <code>run cyber hooks install --agent claude-code from a shell where CLAUDE_CONFIG_DIR is &lt;folder&gt;</code>, and the report gives no command to copy, since no flag reaches that folder. A row you turned off never opens one.</li>
+<li><strong>Hooked, not read:</strong> the hook is installed, but no <code>transcript_roots</code> entry covers the agent’s transcript folder, so its sessions are never indexed and cannot be measured. The fix is to add the folder to <code>transcript_roots</code> in <code>config.toml</code>.</li>
+<li><strong>Sessions missed since the install:</strong> the row’s two newest sessions both missed, with a reason that is not <code>hooks off</code> or <code>no hook installed</code>. It closes when a session is covered.</li>
+<li><strong>Sessions keep missing:</strong> at least 3 of its last 10 sessions missed. It closes when fewer than 3 do.</li>
+</ul>
+<p>The rate looks back 14 days, so it stays low for a while after a gap is fixed. A Hook missing or Hooked, not read gap closes as soon as its cause is fixed; the two gaps about missed sessions close by their own rules above, so one can stay open after the fix until enough new sessions are covered.</p>
+<p>The text form lists the open gaps first, then one line per kind of number; a line with nothing to show is left out. Times are local:</p>
+<pre tabindex="0"><code class="language-text">coverage   94% of 212 sessions, 23 Nov to 6 Dec
+open       client profile: no hook, 12 sessions without memory    cyber hooks install --agent claude-code
+agent      claude-code 93% of 184 · codex 100% of 28
+profile    default 100% of 172 · client 0% of 12
+repository github.com/acme/api 96% of 150 · notes (~/notes) 100% of 20 · unknown 0
+automated  31 sessions, 100% · outside the target: cursor 9 (id match 78%) · muse 2
+unmatched  work: hooked, no sessions read
+row        claude-code default  installed  since 23 Nov  172 of 172, last 6 Dec 11:02
+row        claude-code client   missing                  0 of 12
+row        codex                installed  since 1 Dec   28 of 28, last 6 Dec 10:40
+missed     6 Dec 09:14  claude-code client  t3-code  ~/src/api  no hook installed
+p95        38 ms per start
+</code></pre>
+<ul>
+<li><code>unmatched</code> is a profile that does not add up: a hook installed and no session read, or sessions read and no hook.</li>
+<li><code>row</code> is each profile and agent with its state, as <code>cyber hooks status</code> gives it, when its hook was installed, and its sessions.</li>
+<li><code>missed</code> lists the 10 most recent misses with the client (Claude Code’s entrypoint, Codex’s source), the folder and the reason, and the failing line’s <code>why</code> and <code>source</code> when there is one.</li>
+<li><code>p95</code> is the 95th percentile of the start hook’s time.</li>
+</ul>
+<p>With no index or rollup it prints <code>coverage   not measured yet (run cyber ingest)</code>, with a rollup from another version <code>coverage   not measured yet (the rollup is from another version; run cyber ingest)</code>, and with a rollup but no hook run or install recorded yet <code>coverage   not measured yet: no hook run or install is recorded</code>. The rows still show. <code>--json</code> prints one object with <code>window_days</code>, <code>window_start</code>, <code>eligible</code>, <code>covered</code>, <code>rate</code>, <code>by_agent</code>, <code>by_profile</code>, <code>by_repository</code>, <code>automated</code>, <code>outside_target</code>, <code>unmatched_profiles</code>, <code>rows</code>, <code>open</code>, <code>misses</code>, <code>days</code> (a count for each local date in the window) and <code>p95_start_ms</code>; a program reading it ignores keys it does not know.</p>
+<h2 id="cyber-dream"><a class="header" href="#cyber-dream">cyber dream</a></h2>
+<pre tabindex="0"><code class="language-text">cyber dream [--pass &lt;name&gt;] [--dry-run] [--no-lessons]
+</code></pre>
+<p>Runs the dreaming passes over the window since the last success. See <a href="concepts.html#dreaming">Dreaming</a>.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Flag</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>--pass &lt;name&gt;</code></td><td>Run only the pass with this file name, without <code>.toml</code>, such as <code>verify</code>. An unknown name exits 2 with <code>no pass named &lt;name&gt;</code>.</td></tr>
+<tr><td><code>--dry-run</code></td><td>Ingest, run the model and the reviewer, and write only the report. No proposal, receipt, snapshot, note or <code>dream-state.json</code> is written.</td></tr>
+<tr><td><code>--no-lessons</code></td><td>Skip the <a href="#cyber-lessons">lessons</a> pass that follows dreaming.</td></tr>
+</tbody>
+</table>
+</div>
+<p>On success it prints one line: the report’s path, then the counts of the run.</p>
+<pre tabindex="0"><code class="language-text">/home/you/work/.cyber/reports/2026-11-08-dream.md: 9 chunks, 1 proposals, 0 validation failures, 1 confirmed, 0 rejected, 1 applied
+</code></pre>
+<p>It prints each pass’s skip reason (<code>consolidate: no note to work on</code>) and, when nothing was proposed, what dreaming needs: notes that the window’s sessions touched. The window is the last 24 hours on a first run.</p>
+<p>A run ingests new transcripts first. If another ingest holds the lock, the run goes on with the index as it is, and the <code>Inputs</code> section of its report says so.</p>
+<p>Exit codes: 0 on success; 2 when the run fails, for example when the model cannot be reached. A failed run still writes its report, with <code>status: failed</code>.</p>
+<p>The lessons pass runs after dreaming, whether dreaming succeeded or not, unless you give <code>--dry-run</code>, <code>--pass</code> or <code>--no-lessons</code>, or the workspace sets <code>lessons = false</code>. A lessons failure is printed and recorded in <code>lessons-state.json</code>, and the exit code stays as dreaming set it.</p>
+<h2 id="cyber-lessons"><a class="header" href="#cyber-lessons">cyber lessons</a></h2>
+<pre tabindex="0"><code class="language-text">cyber lessons [--all] [--json]
+cyber lessons scan [--days &lt;n&gt;] [--dry-run] [--candidates] [--json]
+cyber lessons scan --routes [--max-calls &lt;n&gt;] [--yes] [--json]
+cyber lessons backfill [--max-calls &lt;n&gt;] [--yes] [--json]
+cyber lessons keep &lt;id | L-id&gt; [--text &lt;text&gt;] [--title &lt;title&gt;] [--note]
+cyber lessons undo &lt;id&gt;
+cyber lessons dismiss &lt;id&gt;
+cyber lessons dismiss &lt;L-id&gt; [--reason wrong|duplicate|not-for-us] [--of &lt;L-id&gt;]
+cyber lessons restore &lt;id&gt;
+cyber lessons sources [--on &lt;id&gt; | --off &lt;id&gt;] [--json]
+cyber lessons retire-sources [--yes]
+cyber lessons share
+cyber lessons markers [--yes]
+cyber lessons propose --question &lt;q&gt; --answer &lt;a&gt; [--note] [--json]
+cyber lessons propose --miss &lt;session&gt;:&lt;turn&gt; [--json]
+</code></pre>
+<p>Corrections and repeated failures, proposed as rules. With no subcommand it lists the lessons waiting in the Inbox; <code>--all</code> lists every lesson and <code>--json</code> prints one JSON object.</p>
+<p>Each lesson the pass drafts has a <strong>route</strong>, and the list shows it under the rule:</p>
+<ul>
+<li><code>guard</code>: a <a href="#cyber-guard">guard rule</a> can catch the mistake before an agent makes it. The list shows the rule and how it did on your last 30 days of calls, <code>guard · caught 2 of 2 corrected calls · fires on 0.01% of other calls</code>: the share of the corrected calls the rule would have caught, and the share of other calls in its scope that it fires on. A rule is offered only when it catches the corrected call in at least two of the sessions you corrected it in, and fires on at most 1% of other calls. When every one of those sessions ran in one repository, the rule is limited to it. The numbers are replayed on your own history and change nothing; <code>cyber guard add --lesson &lt;id&gt;</code> adds the rule, and only you can run it.</li>
+<li><code>check</code>: a lint rule, a test, a hook or a CI step in the repository can catch it. The list shows the check Cyber built from its catalogue (<code>ban-import</code>, <code>ban-pattern</code>, <code>banned-phrase</code>, <code>no-comments</code>, <code>pre-push</code>, <code>commit-message</code>) the file it goes in, and a link to the kind’s page in the <a href="https://github.com/VanitasCaesar1/cyber/blob/main/docs/checks/README.md">check catalogue</a>, which shows every template. Cyber never writes it; you apply it. The line stays.</li>
+<li><code>prose</code>: nothing else can hold it, so it stays a line, as before. When a guard rule would have fired on too many of your calls the list says why: <code>a guard rule would fire on 11% of your calls; kept as a line</code>.</li>
+</ul>
+<p><code>--json</code> carries the same: <code>route</code>, <code>proposal</code>, its replay numbers, <code>why</code>, and for a check <code>built_check</code> with its text, file and catalogue page. A route changes nothing about what sessions are given.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Subcommand</th><th>Does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>scan</code></td><td>Runs the lessons pass. Your corrections of the last 30 days that are not in a group yet join the groups of <code>groups.json</code> in your home by meaning (most by a local comparison, the rest by one model call per 20); a group is drafted as soon as it spans two sessions, and the draft is reviewed. Repeated failures keep the <code>--days</code> window (1 to 30, default 7). Reads the <a href="#lessons-sources">agent memories you turned on</a>, whose lines join groups as support but never start a lesson. Calls the model, except with <code>--candidates</code>, which only lists the failures and clusters the pass would draft; <code>--dry-run</code> writes no record. Exits 1 when it tried to draft a lesson and every draft failed. <code>cyber dream</code> runs this pass afterwards unless you pass <code>--no-lessons</code>.</td></tr>
+<tr><td><code>scan --routes</code></td><td>Drafts a route and a proposal for each kept lesson that has none, with the same draft and review calls as <code>scan</code>, and prints the estimate first, as <code>backfill</code> does. Without <code>--yes</code> it runs nothing. <code>--max-calls</code> (default 200) stops it after that many model calls; run it again to go on. A lesson’s wording, status and delivery stay as they are.</td></tr>
+<tr><td><code>backfill</code></td><td>Places every correction in your history into groups, once. Without <code>--yes</code> it prints the estimate (corrections, how many the local comparison places, the match calls, at most how many drafts and reviews could follow) and runs nothing. <code>--max-calls</code> (default 200) stops it after that many match calls; run it again to go on.</td></tr>
+<tr><td><code>keep &lt;id&gt;</code></td><td>Keeps a pending rule, with <code>--text</code> and <code>--title</code> to edit it first. A workspace rule goes into its note with a receipt (<code>cyber revert</code> or <code>cyber lessons undo</code> undoes it); the bullet ends with the lesson’s marker. A machine rule (one the drafter found is about how you want agents to work anywhere) stays in your home and reaches every session, inside the workspace or not; <code>--note</code> writes it into its note instead. A rule that replaces an older one closes the older one and takes its bullet out of its note. On a shared lesson (<code>L-…</code>) it also writes your decision. An agent may keep or dismiss only a rule Cyber asked you about in the last 24 hours.</td></tr>
+<tr><td><code>undo &lt;id&gt;</code></td><td>Takes back a kept rule: out of its note through its own receipt, or, for a machine rule, no session gets it from then on. When the lesson’s guard rule was added with <code>cyber guard add</code>, it also removes that rule’s <code>[[rule]]</code> table from <code>machine.toml</code> (the one whose name ends with <code>[L-&lt;id&gt;]</code>), writes a <code>guard-remove</code> line to the kept log, and says whether the removal took effect or waits. A removal is a loosening: once the guard has held the rule, it stays in force until you run <a href="#cyber-accept"><code>cyber accept</code></a>; a rule the guard never held is gone at once. Undoing such a lesson is yours to run, at a terminal; an agent is refused.</td></tr>
+<tr><td><code>dismiss &lt;id&gt;</code></td><td>Dismisses a pending lesson. It comes back only if it recurs in 2 more sessions, at least 14 days later. On a shared lesson (<code>L-…</code>) it writes your decision with an optional reason, and the lesson reopens after 3 more sessions, counted across everyone; <code>--reason duplicate --of L-…</code> links the two entries. It never edits a note.</td></tr>
+<tr><td><code>restore &lt;id&gt;</code></td><td>Puts a dismissed lesson back to waiting, clearing its dismissal; on a lesson whose keep was undone, it also clears the keep. It never edits a note. Cyber.app’s Undo after Dismiss calls the same function.</td></tr>
+<tr><td><code>sources</code></td><td><a id="lessons-sources"></a>The agent memories Cyber can read rules from: each Claude Code account’s <code>CLAUDE.md</code> and <code>feedback</code> auto-memories, Codex’s <code>AGENTS.md</code>, Cursor’s <code>~/.cursor/rules/</code>, Gemini CLI’s <code>GEMINI.md</code>, each <code>on</code>, <code>off</code> or <code>not asked</code>, and where their lines would be sent. <code>--on &lt;id&gt;</code> and <code>--off &lt;id&gt;</code> decide; you, at a terminal (refused for an agent). A source that is on is read at each scan, never written. Its rule lines join the groups of your corrections and are listed beside a rule as support; an agent wrote them, so they never start a lesson on their own.</td></tr>
+<tr><td><code>retire-sources</code></td><td>Lists the pending lessons an earlier Cyber made from agent memories alone; <code>--yes</code> retires them, each with a line in the kept log. Kept ones stay kept. You, at a terminal; refused for an agent. While any remain, <code>cyber lessons</code> and <code>cyber doctor</code> say how many.</td></tr>
+<tr><td><code>share</code></td><td>Your consent to a <a href="sharing.html#the-shared-inbox">shared Inbox</a>: asks for your handle, shows every file it would write, and on yes sets <code>member</code> and <code>share_lessons = "rules"</code> and shares your lessons from this workspace. You, at a terminal; refused for an agent.</td></tr>
+<tr><td><code>markers</code></td><td>Adds <code>&lt;!-- cyber:lesson L-… --&gt;</code> to bullets kept before 0.6.0. Prints each; writes with <code>--yes</code>, each with a receipt that <code>cyber revert</code> undoes.</td></tr>
+<tr><td><code>propose</code></td><td>Proposes a rule, or with <code>--note</code> a new note, from an Ask answer. <code>--miss</code> instead proposes a rule saying where a search that found nothing would have found its answer.</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="cyber-stats"><a class="header" href="#cyber-stats">cyber stats</a></h2>
+<pre tabindex="0"><code class="language-text">cyber stats repeats [--weeks &lt;n&gt;] [--json]
+cyber stats repeats --rules [--json]
+cyber stats repeats --sample &lt;n&gt; --out &lt;path&gt; [--seed &lt;n&gt;] [--weeks &lt;n&gt;] [--json]
+cyber stats chips [--days &lt;n&gt;] [--json]
+</code></pre>
+<p>How often you repeat a rule you already gave your agents, by ISO week (UTC): the sessions you typed in (top-level, started by you, with at least one turn you typed), your corrections, the repeats, and both per 100 sessions. A repeat is a session in which you corrected something you had already corrected in an earlier session (or that a memory you turned on already said), counted once per rule and session. Then each repeat of the last 30 days by cause: not learned (no rule drafted, or it was declined or dismissed), pending (a rule waited for you), learned but not delivered (the rule was kept and the session was not given it), delivered and ignored, held by guard (the guard held the rule’s line out of the session’s start block and you corrected anyway: the guard did not catch the call, or you allowed it when asked).</p>
+<p>A second table gives repeats per 100 sessions by route and week. A repeat is <code>guard</code> when the session’s start line lists its rule as held, <code>prose</code> when the rule was given as a line (a rule with a check route, or a guard route you have not added, is prose too), and <code>unrouted</code> when the rule has no route yet or no rule was drafted. With <code>--json</code>, each week carries <code>by_route</code>: for <code>prose</code>, <code>guard</code> and <code>unrouted</code>, the <code>repeats</code> and <code>repeats_per_100</code>, counts only.</p>
+<p>Every week is computed from today’s groups, so past weeks change when grouping gets better. Weeks before the groups reach back are left out until you run <a href="#cyber-lessons"><code>cyber lessons backfill</code></a>. <code>--weeks</code> is 1 to 104 (default 12); <code>--json</code> prints the same counts and no quotes. It is a number to check Cyber by on your own history, not a claim.</p>
+<p><strong><code>--rules</code></strong> instead prints each guard rule you added with <a href="#cyber-guard"><code>cyber guard add --lesson</code></a>: the calls the guard’s log shows it matching since you added it (matched by the rule’s name), how many of those were an <code>ask</code> and how many a <code>block</code>. The log records the action that took effect, so an <code>ask</code> where nobody can be asked counts as a block, and whether you allowed an asked call is not logged. With <code>--json</code> it prints the same as a list. It cannot be combined with <code>--sample</code>.</p>
+<p><strong><code>--sample &lt;n&gt;</code></strong> instead draws <code>n</code> repeats (1 to 1000) for you to label by hand, to check that the count counts real repeats (<a href="https://github.com/VanitasCaesar1/cyber/blob/main/docs/eval/repeats-2026-12-10.md">the method</a>). It needs <code>--out &lt;path&gt;</code>, and <code>--out</code> and <code>--seed</code> need <code>--sample</code>. The repeats in the <code>--weeks</code> window are put in an order fixed by <code>--seed</code> (an integer, default 20261210; the same seed and groups give the same sample) and the first <code>n</code> are taken, or all of them when there are <code>n</code> or fewer. Two files are written, each 0600 and new: the sample at <code>&lt;path&gt;</code>, and the key beside it, named <code>&lt;name&gt;.key.json</code> (<code>repeats.json</code> gives <code>repeats.key.json</code>). The sample holds, for each numbered item, your correction (redacted, at most 160 characters) and the agent action before it, the first and the three most recent earlier corrections or memory lines of its group, with <code>label</code> and <code>note</code> empty for you to fill in; it holds no session, group or lesson id, no cause or route, and not the rule Cyber drafted from the group, so your label doesn’t lean on Cyber’s reading. The key maps each number to its group, session, time, cause and rule: don’t open it until every label is done. The command refuses an existing file, a folder inside a git work tree or inside your workspace, and a folder that doesn’t exist (it creates none), and it prints a summary (or, with <code>--json</code>, the same summary as JSON) rather than the report. The files hold your own words, so they are written only where you point <code>--out</code>.</p>
+<h3 id="cyber-stats-chips"><a class="header" href="#cyber-stats-chips">cyber stats chips</a></h3>
+<p>Counts the <a href="#cyber-chip">chips</a> sessions had over the last <code>--days</code> (1 to 91, default 7), read-only. A session’s chip is the first one it received, by any of the ways, so each session counts once. The text prints one number per line, chips sorted by sessions; <code>--json</code> prints these fields:</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Field</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>since</code>, <code>until</code></td><td>The window, RFC 3339 UTC.</td></tr>
+<tr><td><code>sessions</code></td><td>Sessions per chip, <code>{"&lt;chip&gt;": n}</code>; <code>sessions_total</code> is their sum.</td></tr>
+<tr><td><code>asked</code></td><td>Chips loaded by asking (<code>cyber_chip</code> or <code>cyber chip show</code>), one per call that returned a chip; a miss isn’t a load.</td></tr>
+<tr><td><code>stacked</code></td><td>Sessions that asked for one chip and were named a different one.</td></tr>
+<tr><td><code>re_asked</code></td><td>Sessions that asked for the chip they already had after a compaction or resume.</td></tr>
+<tr><td><code>refused_sessions</code></td><td>Sessions with at least one refusal (a prompt named a second chip).</td></tr>
+<tr><td><code>refused</code>, <code>over_cap</code>, <code>unreadable</code>, <code>no_such_chip</code></td><td>Misses, counted per hook-log line.</td></tr>
+</tbody>
+</table>
+</div>
+<p>Hook-log lines give the named, default and restored chips and the misses; asks come from the session index, so run <code>cyber ingest</code> first and expect counts to lag a session by up to one ingest. The hook log is kept for 105 weeks, the chip state for 90 days.</p>
+<h2 id="cyber-review"><a class="header" href="#cyber-review">cyber review</a></h2>
+<pre><code class="language-text">cyber review --ok &lt;receipt&gt;...
+</code></pre>
+<p>Marks applied dreaming changes as read and right. <code>&lt;receipt&gt;</code> is the id of a confirm receipt. <code>--ok</code> is the only mark there is.</p>
+<h2 id="cyber-revert"><a class="header" href="#cyber-revert">cyber revert</a></h2>
+<pre><code class="language-text">cyber revert &lt;receipt&gt; [--force]
+</code></pre>
+<p>Restores a note from the snapshot of an applied change and writes a revert receipt. <code>&lt;receipt&gt;</code> is the id of the confirm receipt (the file name in <code>.cyber/receipts/</code> without <code>.json</code>, also listed under <code>## Applied</code> in the report).</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Flag</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>--force</code></td><td>Restore the snapshot even if the note was edited after the change.</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>--force</code> overrides only that one check. A revert is still refused when the change was already reverted, when a newer applied change to the same note sits on it (revert the newest first), when the note is missing, and when the snapshot is missing or does not match the receipt.</p>
+<pre tabindex="0"><code class="language-text">restored notes/Topic A.md from .cyber/snapshots/01M6X4WX5356BKSXXW2CDBY5Z8/notes/Topic A.md; revert receipt 01M6X4WX8PG69HNXDWZAQK7H5X
+</code></pre>
+<p>Exit 1 when the id is not a receipt id, when the note was edited since the change (without <code>--force</code>), and when the receipt is not an applied confirm receipt, its snapshot is outside <code>.cyber/snapshots/</code>, or the snapshot does not match its recorded hash (even with <code>--force</code>).</p>
+<h2 id="cyber-eval"><a class="header" href="#cyber-eval">cyber eval</a></h2>
+<pre><code class="language-text">cyber eval &lt;set&gt; [--with-model]
+</code></pre>
+<p>Measures context, recall and dreaming on an eval set directory and prints a Markdown report. See <a href="eval.html">Measuring with cyber eval</a>.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Flag</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>&lt;set&gt;</code></td><td>The eval set directory, <code>fixtures/eval</code> in the repository.</td></tr>
+<tr><td><code>--with-model</code></td><td>Also run the dreaming suite with the <code>model_command</code> from your <code>config.toml</code>.</td></tr>
+</tbody>
+</table>
+</div>
+<p>Exit 1 after printing the report if a suite failed. Without <code>--with-model</code> it reads no configuration and runs no model. A set with a <code>remember.toml</code> also runs the remember suite, offline, with an oracle model that answers from the set’s answer key (<a href="eval.html#the-remember-suite">Measuring with cyber eval</a>).</p>
+<pre tabindex="0"><code class="language-text">cyber eval relevant [--days &lt;n&gt;] [--holdout &lt;f&gt;] [--subagents] [--json]
+</code></pre>
+<p>Scores the relevant notes against the notes your own recent sessions opened, discussed or edited, which is a proxy for what was relevant. Read-only: it runs no model and needs a rollup. <code>--days</code> (1 to 365, default 30), <code>--holdout</code> (0 to 1, default 0.3), <code>--subagents</code> and <code>--json</code> are described in <a href="eval.html#on-your-own-sessions-eval-relevant">On your own sessions</a>.</p>
+<h2 id="cyber-schedule"><a class="header" href="#cyber-schedule">cyber schedule</a></h2>
+<pre tabindex="0"><code class="language-text">cyber schedule install [--job ingest|dream]
+cyber schedule uninstall [--job ingest|dream]
+cyber schedule status
+</code></pre>
+<p>Schedules ingest and dreaming. On macOS it manages two launchd jobs; see <a href="scheduling.html">Scheduling</a>. On any other system it writes nothing and prints what to copy. <code>--job</code> limits <code>install</code> and <code>uninstall</code> to one job.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Subcommand</th><th>On macOS</th><th>Elsewhere</th></tr>
+</thead>
+<tbody>
+<tr><td><code>install</code></td><td>Writes both jobs to <code>~/Library/LaunchAgents</code> and loads them. Prints <code>installed &lt;path&gt;</code> per job.</td><td>Prints a crontab block and a systemd user timer pair for the same two jobs, with the commands that enable them.</td></tr>
+<tr><td><code>uninstall</code></td><td>Unloads both jobs and removes their files. Prints <code>removed &lt;path&gt;</code> or <code>&lt;path&gt; was not installed</code>.</td><td>Prints the commands that remove what you added.</td></tr>
+<tr><td><code>status</code></td><td>Prints <code>&lt;label&gt;: launchctl print exit status &lt;n&gt;</code> for each job.</td><td>Prints the commands that check cron and systemd.</td></tr>
+</tbody>
+</table>
+</div>
+<p>Exit 0 elsewhere. Without a notes folder, <code>install</code> schedules the ingest job only.</p>
+<h2 id="cyber-packs"><a class="header" href="#cyber-packs">cyber packs</a></h2>
+<pre tabindex="0"><code class="language-text">cyber packs check &lt;dir&gt;
+cyber packs test &lt;dir&gt; [--case &lt;name&gt;]
+cyber packs list
+cyber packs diff &lt;name&gt; [--ref &lt;ref&gt;]
+cyber packs update &lt;name&gt; [--ref &lt;ref&gt;] [--keep-local] [--accept-reads]
+cyber packs remove &lt;name&gt; [--force]
+</code></pre>
+<p><code>check</code> and <code>test</code> read only the pack directory <code>&lt;dir&gt;</code>: no configuration and no workspace, and <code>test</code> uses a stand-in model, never your <code>model_command</code>. <code>check</code> validates the pack and prints <code>skipped</code>, <code>error</code> and <code>warning</code> lines, then <code>ok &lt;name&gt; &lt;version&gt;</code>; it exits 1 on any error and 0 with warnings alone. <code>test</code> runs the pack’s fixture tests, prints <code>ok &lt;pack&gt;/&lt;case&gt;</code> or <code>FAIL &lt;pack&gt;/&lt;case&gt;: &lt;reason&gt;</code> for each, and exits 1 on any failure. <code>--case &lt;name&gt;</code> runs one case.</p>
+<p><code>list</code>, <code>diff</code>, <code>update</code> and <code>remove</code> read <code>config.toml</code> and work on <code>.cyber/packs/</code> of the workspace. They finish an interrupted update first.</p>
+<div class="table-wrapper" tabindex="0">
+<table>
+<thead>
+<tr><th>Subcommand</th><th>Does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>list</code></td><td>One line for each installed pack: name, version, state (<code>builtin</code>, <code>local</code>, <code>clean</code> or <code>edited:&lt;n&gt;</code>) and source (<code>path:&lt;path&gt;</code> or <code>git:&lt;url&gt;//&lt;dir&gt;@&lt;commit&gt;</code>).</td></tr>
+<tr><td><code>diff &lt;name&gt;</code></td><td>Prints what an update would change, as <code>take</code>, <code>keep</code> or <code>conflict</code> for each file, then a diff of what the source changed. Writes nothing and makes no model call.</td></tr>
+<tr><td><code>update &lt;name&gt;</code></td><td>Applies that update after a review. Refuses a result that does not validate, a pass name another pack uses, a pass that now reads or works on more (unless <code>--accept-reads</code>) and a conflict (unless <code>--keep-local</code>, which keeps your file).</td></tr>
+<tr><td><code>remove &lt;name&gt;</code></td><td>Deletes <code>.cyber/packs/&lt;name&gt;/</code>. Refuses <code>core</code>, and a pack with no <code>origin.json</code> unless <code>--force</code>.</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>--ref &lt;ref&gt;</code> reads another branch, tag or commit of a git source. <code>diff</code>, <code>update</code> and <code>remove</code> exit 1 on a refusal. <a href="packs.html#using-a-pack">Packs</a> shows the output of each, and <a href="writing-packs.html">Writing a pack</a> gives the rules for <code>check</code> and <code>test</code>.</p>
+
+</div>
+<nav class="docs-pager" aria-label="Pages">
+<a rel="prev" href="concepts.html">← Concepts</a>
+<span class="hp-sep"> | </span>
+<a rel="next" href="configuration.html">Configuration →</a>
+</nav>
+</main>
+<footer class="hp-footer"><div class="hp-foot-top"><div class="hp-foot-brand"><a class="hp-foot-home" href="../index.html" aria-label="Cyber, home"><svg xmlns="http://www.w3.org/2000/svg" viewBox="6 6 52 52" fill="currentColor" class="hp-foot-mark" aria-hidden="true"><path d="M24 14H54V22H26V42H54V50H24L18 44V20Z M34 26H44V38H32V28Z M26 6h4v8h-4Z M26 50h4v8h-4Z M34 6h4v8h-4Z M34 50h4v8h-4Z M42 6h4v8h-4Z M42 50h4v8h-4Z M10 22h8v4h-8Z M10 30h8v4h-8Z M10 38h8v4h-8Z"/></svg><span aria-hidden="true">Cyber</span></a><p class="hp-foot-line">Correct an agent once. Every agent remembers.</p><p class="hp-foot-note">Local by design: Cyber’s own code has no HTTP client.</p></div><div class="hp-foot-cols"><nav class="hp-foot-col" aria-label="Product"><p class="hp-foot-head">Product</p><ul><li><a href="../index.html#install">Install</a></li><li><a href="../index.html#safety">Safety</a></li><li><a href="../packs.html">Packs</a></li><li><a href="../themes.html">Themes</a></li><li><a href="../submit.html">Submit a pack</a></li><li><a href="../index.html#install-app">Cyber.app</a></li></ul></nav><nav class="hp-foot-col" aria-label="Docs"><p class="hp-foot-head">Docs</p><ul><li><a href="index.html">Introduction</a></li><li><a href="quick-start.html">Quick start</a></li><li><a href="commands.html">Commands</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="security.html">Security</a></li><li><a href="limits.html">Limits</a></li></ul></nav><nav class="hp-foot-col" aria-label="Project"><p class="hp-foot-head">Project</p><ul><li><a href="https://github.com/VanitasCaesar1/cyber">Star on GitHub<span class="hp-away" aria-hidden="true"> ↗</span></a></li><li><a href="https://github.com/VanitasCaesar1/cyber/releases">Releases<span class="hp-away" aria-hidden="true"> ↗</span></a></li><li><a href="https://github.com/VanitasCaesar1/cyber/blob/main/CHANGELOG.md">Changelog<span class="hp-away" aria-hidden="true"> ↗</span></a></li><li><a href="https://github.com/VanitasCaesar1/cyber/issues">Issues<span class="hp-away" aria-hidden="true"> ↗</span></a></li><li><a href="roadmap.html">Roadmap</a></li><li><a href="contributing.html">Contributing</a></li></ul></nav></div></div><div class="hp-foot-bot"><p>The documentation, <a href="https://github.com/VanitasCaesar1/cyber/tree/main/docs/site/src">its source</a>, MIT licence</p><a class="hp-star" href="https://github.com/VanitasCaesar1/cyber"><svg class="hp-gh" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>Star on GitHub</span></a></div></footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,2499 @@
+{
+  "protocol": "CYBER_V1",
+  "generated": "2026-12-10T12:48:42.93239Z",
+  "counts": {
+    "listed": 26,
+    "first_party": 26,
+    "other_owners": 0
+  },
+  "packs": [
+    {
+      "name": "adr-status",
+      "version": "1.0.0",
+      "description": "Appends a dated status update to a decision record when a later session reversed, replaced or revisited the decision.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/adr-status",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "ecc9abb43624873560d6c69459b12c132e09bac2d6e253bf8d1d0c7a4c179870",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "adr-status",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns",
+            "human_confirmed"
+          ],
+          "per_note": true,
+          "note_types": [
+            "decision"
+          ],
+          "note_paths": null
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2324,
+          "sha256": "08596cafe6b678c8d54c179ad0082da770e428b1f654c36af7f215295a191180"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 239,
+          "sha256": "cd0fd624f50fc57985c73e999879d989d2170d1d0a6f680d2cd45b44c6145bf0"
+        },
+        {
+          "path": "passes/adr-status.toml",
+          "bytes": 228,
+          "sha256": "e7db65bbb7c7044e3f9e994fb9cd4ff67f3b1797cd3863900928d096c01270f1"
+        },
+        {
+          "path": "personas/adr-status-reviewer.md",
+          "bytes": 1822,
+          "sha256": "0780c1a51bd2bf93ab286d01919920d88a0a3471e8dd33f82b39769eb498a7dd"
+        },
+        {
+          "path": "prompts/adr-status.md",
+          "bytes": 2406,
+          "sha256": "3657cd0484c469d63d1e94b931d97353aeb0d8eac69cc9b06e5ba336ef6166e8"
+        },
+        {
+          "path": "templates/Decision record.md",
+          "bytes": 342,
+          "sha256": "7e597e5e383d0aabd95bc5e27809eaa34c5a35f4ac0e651ad5fc44340c31afee"
+        },
+        {
+          "path": "tests/record-replaced/case.toml",
+          "bytes": 1096,
+          "sha256": "d5f74b4e4d627678483219a904b446c53718a0a90253aa077478a2f1a3245c04"
+        },
+        {
+          "path": "tests/record-replaced/notes/Release plan.md",
+          "bytes": 79,
+          "sha256": "a600acb49008a6f81e60f8d96aebe49739d3c11d841a2bb67e03becf15aee27f"
+        },
+        {
+          "path": "tests/record-replaced/notes/Use SQLite for the cache.md",
+          "bytes": 200,
+          "sha256": "72b6576547d76bc5841d49b188fa7da50429b0d30e76787249b673d9b4bf6190"
+        },
+        {
+          "path": "tests/record-replaced/transcripts/record-replaced.jsonl",
+          "bytes": 585,
+          "sha256": "3b43c610f3ad4ca2363fcb796db940d859489926a5c968c08e9b090a24db7729"
+        }
+      ],
+      "review": {
+        "id": "01M9FZVGXVGHJFAP1XYQHP24G2",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:46:47.096999Z"
+      }
+    },
+    {
+      "name": "api-drift",
+      "version": "1.0.0",
+      "description": "Appends documented endpoints, fields or status codes that session turns contradict, quoting the turn.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/api-drift",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "448ed43a9f344d4ede9d06ddfdee94b1121ebbf9dbddb173192835d571a7222a",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "api-drift",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/API*.md",
+            "**/api/**",
+            "**/Endpoints*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2047,
+          "sha256": "08033e9ff43c64284a7fffc1544d3a3b04db0210e7ee5c4890faa775f4051d01"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 222,
+          "sha256": "2817cb8ee19e326e88247f700ea57318b186c488359a05b89f8217c1998576c4"
+        },
+        {
+          "path": "passes/api-drift.toml",
+          "bytes": 242,
+          "sha256": "80fd16dbe3e63c05a6424651f5c3b98781941d8398ab91245c5e015a808ac9fe"
+        },
+        {
+          "path": "personas/api-drift-reviewer.md",
+          "bytes": 1722,
+          "sha256": "edeb802ae854000a563e0d7166182b87a1bba38519942f0e420b919b389c45cb"
+        },
+        {
+          "path": "prompts/api-drift.md",
+          "bytes": 2317,
+          "sha256": "5c6b1fc46bcebf6e3e6a2c32e814ce859c237e9920298eb93549dd6e9119fe33"
+        },
+        {
+          "path": "templates/API.md",
+          "bytes": 260,
+          "sha256": "7657016d613c786c3a4e200a823fefe7ef2b1c4a55ec82cef4a403e6925fa624"
+        },
+        {
+          "path": "tests/status-code/case.toml",
+          "bytes": 984,
+          "sha256": "8a055400ab3b690dd3038f6963e44a8ced431e51fadf667f7285ee1d72b2efb3"
+        },
+        {
+          "path": "tests/status-code/notes/API.md",
+          "bytes": 112,
+          "sha256": "51bcbc684274b361424845253195fafccf76ecaef2dd4edeaa24ab49b3f3cae0"
+        },
+        {
+          "path": "tests/status-code/notes/Meeting notes.md",
+          "bytes": 60,
+          "sha256": "a99fd555c12a7b445872d32e7db2aec79155f32e3726c114c8173d3df942b6a5"
+        },
+        {
+          "path": "tests/status-code/transcripts/status-code.jsonl",
+          "bytes": 506,
+          "sha256": "60c646dd3de6ac91789148ba6b586e00ff634e8836e6fa0dec5b979d41cce213"
+        }
+      ],
+      "review": {
+        "id": "01M9FZVGXVS59FMXEQ4DGMVY22",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:46:48.111162Z"
+      }
+    },
+    {
+      "name": "changelog-keeper",
+      "version": "1.0.0",
+      "description": "Appends the user-visible changes sessions shipped to a changelog note, under a final Pending section.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/changelog-keeper",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "32d6a21633e8abb0e66bce415f4b0b8e946c8e0c2f78652424ce5b16ca7ec1a4",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "changelog-keeper",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/CHANGELOG.md",
+            "**/Changelog*.md",
+            "**/Release notes*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2097,
+          "sha256": "672c261e2c5f0d4d3252d0ff873cb590172a5aafdfb5c31bad833b8f2a74a7bf"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 229,
+          "sha256": "05478527af6a6de95a33b4f4d7678f7ccdc7814c8875cc8957a9b9fb62b84ffc"
+        },
+        {
+          "path": "passes/changelog-keeper.toml",
+          "bytes": 272,
+          "sha256": "c3cdf909c3e6a0dc978ab01566a11e062197aad7612bd0b2b94fb5f794ef9fc9"
+        },
+        {
+          "path": "personas/changelog-keeper-reviewer.md",
+          "bytes": 1662,
+          "sha256": "8d0a0947e3bceb4816c6f877e53fcc53b422ae2396e323a9945ae9a83ebba409"
+        },
+        {
+          "path": "prompts/changelog-keeper.md",
+          "bytes": 2013,
+          "sha256": "58252d8edba5c56e869b1b659f4149bf4e84a5027e473a7f7bca1d2b41c04192"
+        },
+        {
+          "path": "templates/CHANGELOG.md",
+          "bytes": 244,
+          "sha256": "6bbeaf09e82c3a0513ac623bb9fdee6b637dfdd5b7fef789c764310fb607634d"
+        },
+        {
+          "path": "tests/export-json/case.toml",
+          "bytes": 930,
+          "sha256": "f90c112703fdb8d122bdf9e72d78b9156c669edb4f3d8da140b8742193c25214"
+        },
+        {
+          "path": "tests/export-json/notes/CHANGELOG.md",
+          "bytes": 106,
+          "sha256": "965ce257842fd6f3c2ce111947537a6c221d9b1debac29d6868ce906fb7482a7"
+        },
+        {
+          "path": "tests/export-json/notes/Release plan.md",
+          "bytes": 62,
+          "sha256": "a97e35447f7d7bdfd7bc17acc13f3a3329dcc316c18114582a4ba28692608b59"
+        },
+        {
+          "path": "tests/export-json/transcripts/changelog-1.jsonl",
+          "bytes": 495,
+          "sha256": "b17f0c313d038a560cda44b7e27f8f08610c45e9388c47b505169164eba3743f"
+        }
+      ],
+      "review": {
+        "id": "01M9FZVGXV0VB4WSJNQH9J80VC",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:46:48.513277Z"
+      }
+    },
+    {
+      "name": "decision-log",
+      "version": "1.0.0",
+      "description": "Appends the decisions sessions made, with the reason and the rejected options, to a decision log note.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/decision-log",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "dfe2645a4f75563cb7020f9c7ee357cf7281a75b7d46cfc819df8eef7b57f252",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "decision-log",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/Decision log*.md",
+            "**/Decisions.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 1977,
+          "sha256": "bf39dedbc69d5ed703950978bedb5e6e122c4d37081e90e7dc755dc6e1e7d69f"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 226,
+          "sha256": "26e874c87993ea607301ec8299a3a81fc652d375e3f7babbced3fb8a715f026b"
+        },
+        {
+          "path": "passes/decision-log.toml",
+          "bytes": 243,
+          "sha256": "a43bb138ee68892b3ea8e6fcd779699237f19a406921d93896964c9c6f6254df"
+        },
+        {
+          "path": "personas/decision-log-reviewer.md",
+          "bytes": 1607,
+          "sha256": "42158562a474dd32e58d91c30f30c2f615ff21facf42a774d8f3ff96ccf82f2c"
+        },
+        {
+          "path": "prompts/decision-log.md",
+          "bytes": 2118,
+          "sha256": "451440e56ed03b52eded6fd67a572724a1c87412c95ee5d8a38de3d3eadd8c26"
+        },
+        {
+          "path": "templates/Decision log.md",
+          "bytes": 222,
+          "sha256": "68741801e09a8f294f71aabbf9a739c994844e015d0faa6ef3c814cb60f2607d"
+        },
+        {
+          "path": "tests/cache-store/case.toml",
+          "bytes": 1094,
+          "sha256": "a44a37f09f61588efaec902411e85416cf22b0586e5a8243b60fe4189c8210f0"
+        },
+        {
+          "path": "tests/cache-store/notes/Decision log.md",
+          "bytes": 145,
+          "sha256": "608c1213cb13489416bb9e671cfa275e8458728e0c425c4e30daea0b0a138ab7"
+        },
+        {
+          "path": "tests/cache-store/notes/Meeting notes.md",
+          "bytes": 60,
+          "sha256": "a99fd555c12a7b445872d32e7db2aec79155f32e3726c114c8173d3df942b6a5"
+        },
+        {
+          "path": "tests/cache-store/transcripts/decision-1.jsonl",
+          "bytes": 603,
+          "sha256": "a1fe975e3a7a0793cd49920aaf3005c1d20d5e790b1faff4d064c1b7d86e937c"
+        }
+      ],
+      "review": {
+        "id": "01M9FZVW0HJSZ1AP1QG2AB8534",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:46:58.871952Z"
+      }
+    },
+    {
+      "name": "dependency-changes",
+      "version": "1.0.0",
+      "description": "Appends the packages sessions added, removed or upgraded, with versions and the reason, to a dependencies note.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/dependency-changes",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "74abd6d0ed2aa7b5653e7c78b36afa43a75ab9390cd5135e0b3bd4868989ac8d",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "dependency-changes",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/Dependencies*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 1974,
+          "sha256": "3430512ab44ba6fc8ed2be138e2fefd805389105721f6a2a99e8f8d7298cb832"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 241,
+          "sha256": "5b78c0981562c8cb5ccd5e593481d56d885150071fe06c5b5020292bad7c78f1"
+        },
+        {
+          "path": "passes/dependency-changes.toml",
+          "bytes": 236,
+          "sha256": "88a19aeaa5d2adda2682c37be9513fb8936f292225ef30d8847355d8122a4547"
+        },
+        {
+          "path": "personas/dependency-changes-reviewer.md",
+          "bytes": 1728,
+          "sha256": "ab1e2ffe7719a0b455b9475b26ac8466b24579fbe672e05f0f236e87a0bc78c5"
+        },
+        {
+          "path": "prompts/dependency-changes.md",
+          "bytes": 2455,
+          "sha256": "5df3b2944af07bbd6eef090ce779968e8a78bd1a2bd9d366f967beb2dcd2ef35"
+        },
+        {
+          "path": "templates/Dependencies.md",
+          "bytes": 220,
+          "sha256": "3c51cef2d3e2b74a03e4622d64fc12b7674bf96a9d0b488de219893ee8901e1e"
+        },
+        {
+          "path": "tests/upgrade-parser/case.toml",
+          "bytes": 1022,
+          "sha256": "9e5260b4dc046b1a19f78c5345d2ae3ed24c2640d54b9dd225b8bcb1cad60f46"
+        },
+        {
+          "path": "tests/upgrade-parser/notes/Dependencies.md",
+          "bytes": 149,
+          "sha256": "c35be35ea6f2e92624be1f5aa9223c5ac3f18c5cc3a198b5560d8fd1f58ff5b4"
+        },
+        {
+          "path": "tests/upgrade-parser/notes/Pottery class.md",
+          "bytes": 55,
+          "sha256": "d26cb8477ab9d14cab0e2860872e8e2d016e2ef01abfee2939908456cb443914"
+        },
+        {
+          "path": "tests/upgrade-parser/transcripts/deps-1.jsonl",
+          "bytes": 557,
+          "sha256": "fda3969a4b9db0d9f9cfbf83a7b15842a642160b01ea52caa22c0b4ccb2f43a9"
+        }
+      ],
+      "review": {
+        "id": "01M9FZVWZY5Q0CDYR087G6RNN6",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:47:03.265213Z"
+      }
+    },
+    {
+      "name": "deploy-log",
+      "version": "1.0.1",
+      "description": "Appends the deploys sessions ran or watched, with what, where, when and outcome, to a deploy log note.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/deploy-log",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "d16026bc799afbaa2e1df1fd655c5b8a64035777470244c5cc0b555d7a16bb7f",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "deploy-log",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/Deploys*.md",
+            "**/Deploy log*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 1966,
+          "sha256": "b6fde4fa6161ec65488855379f480b3674dc8b613ff60b28d58327ca614ebeee"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 224,
+          "sha256": "1a0b17fd130741edc330e3825d971fb527d2db23f9c30554110c716bbfff5fb6"
+        },
+        {
+          "path": "passes/deploy-log.toml",
+          "bytes": 236,
+          "sha256": "4e0c3a0e4df36d6b3108880acbf5e6d3a118843913efc4a03da90764a479cd6a"
+        },
+        {
+          "path": "personas/deploy-log-reviewer.md",
+          "bytes": 2046,
+          "sha256": "062bde3310f17b08f56ba07e2c70493d2d9bc8d070248fe91b7a42eb7d2ce837"
+        },
+        {
+          "path": "prompts/deploy-log.md",
+          "bytes": 2956,
+          "sha256": "d3071a4d61670a0307ed9e3d48b9aa810413d90bcd55d96f5d1782b093a5aecb"
+        },
+        {
+          "path": "templates/Deploy log.md",
+          "bytes": 209,
+          "sha256": "e7ad9dffb4a3750ac31286e261cea0cb87323d2b352328afd5ca92608545d11d"
+        },
+        {
+          "path": "tests/staging-release/case.toml",
+          "bytes": 1016,
+          "sha256": "fd2a48bc11141e0960e4c2c21b36e9bba9024dd89040c249bef8c175c7c6d8d7"
+        },
+        {
+          "path": "tests/staging-release/notes/Book club.md",
+          "bytes": 51,
+          "sha256": "9d962d8355fdd181d446b99870212605f1226f9d2664a046660c102e27ff9fcf"
+        },
+        {
+          "path": "tests/staging-release/notes/Deploy log.md",
+          "bytes": 167,
+          "sha256": "2345719cd613c55c8aae2cef85037ec72d10a9cae1e801d9f6582c8433db27ba"
+        },
+        {
+          "path": "tests/staging-release/transcripts/deploy-1.jsonl",
+          "bytes": 1085,
+          "sha256": "048525be8fdd8f3f110e371b61200b21e5e699dede3bd3f7486fdc5c4cb94307"
+        }
+      ],
+      "review": {
+        "id": "01M9FZVXCGN9TM4NH4CMAS9FGT",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:47:00.047104Z"
+      }
+    },
+    {
+      "name": "env-and-config",
+      "version": "1.0.0",
+      "description": "Appends the variables, flags and settings sessions introduced, renamed or removed, by name and never by value, to an environment note.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/env-and-config",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "72de90feb314be63bc19400b164e6a3d9950e6500955e7c4f86f7d57d54f68c3",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "env-and-config",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/Environment*.md",
+            "**/Config*.md",
+            "**/Env vars*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2166,
+          "sha256": "30994b9ab05e67659f960c8cd08b5536802d62b5238981b8664481f1ad43d947"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 260,
+          "sha256": "528d96b1231edd6dcde7933103e4df6b20c791aa13b45369869c84d0bcf0d174"
+        },
+        {
+          "path": "passes/env-and-config.toml",
+          "bytes": 263,
+          "sha256": "13723cca9a0c80a7d63b73b5895441c66631e44b50bb192c94f0111384edc989"
+        },
+        {
+          "path": "personas/env-and-config-reviewer.md",
+          "bytes": 1862,
+          "sha256": "2c5de010a967a14e56e5984a5f60ec5f1ee35e461fc9bfc6637bae3755c7945d"
+        },
+        {
+          "path": "prompts/env-and-config.md",
+          "bytes": 2514,
+          "sha256": "4513c383008277ca9791e7fe903d7d4295a2cfc67b15b7fe8d0493615178b0f8"
+        },
+        {
+          "path": "templates/Environment.md",
+          "bytes": 243,
+          "sha256": "0a0455a9f1b0066c2ee6460d39b6e6ddfbd999dc4b9e97f22557e5879b73405a"
+        },
+        {
+          "path": "tests/rename-timeout/case.toml",
+          "bytes": 1065,
+          "sha256": "ef60f5ed2008caa310e42d7c601b54e8c56bc93772dde6797b1f6e7bf2b14f2f"
+        },
+        {
+          "path": "tests/rename-timeout/notes/Bake sale.md",
+          "bytes": 47,
+          "sha256": "466ea945139ffac5c062899cdb257849703e332015fcdda16e8a6a2ed80ec7f7"
+        },
+        {
+          "path": "tests/rename-timeout/notes/Environment.md",
+          "bytes": 149,
+          "sha256": "99fa13e4661d7f1990a570a79b29402ba1cdbc17529f24293fc56f6b08bd30be"
+        },
+        {
+          "path": "tests/rename-timeout/transcripts/config-1.jsonl",
+          "bytes": 618,
+          "sha256": "b843718c1591de2cb805d84c89ce2ba1bd83251402b376d07939ba075307968b"
+        }
+      ],
+      "review": {
+        "id": "01M9FZW7G6PYAGDYNJQ8P7QV5T",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:47:11.740123Z"
+      }
+    },
+    {
+      "name": "error-catalogue",
+      "version": "1.0.0",
+      "description": "Appends the error messages sessions hit and the fix that worked to an errors or troubleshooting note.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/error-catalogue",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "7f4dc0da87fdac299110caf666c3f589bf59e98696097c6a551c833125756e4f",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "error-catalogue",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/Errors*.md",
+            "**/Troubleshooting*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2064,
+          "sha256": "87e7aeadff7af4ffcc6a46b0144a4609f0cc0a7afd48235b397a0b89bb140d6b"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 228,
+          "sha256": "fb172f2fdaacc89175a4a4ca5f5b58a1d597e3b9f4b1a4d91d6598c399c21acb"
+        },
+        {
+          "path": "passes/error-catalogue.toml",
+          "bytes": 250,
+          "sha256": "9721da4fdf548fab7964d01b4732bdf1bafbdf127e83dcebb2bb04ef8d502929"
+        },
+        {
+          "path": "personas/error-catalogue-reviewer.md",
+          "bytes": 1697,
+          "sha256": "c7639205ef34c13fdb834dd284003af308fd3df4d899ffa57032fd06e84b94b3"
+        },
+        {
+          "path": "prompts/error-catalogue.md",
+          "bytes": 2453,
+          "sha256": "804d49b12ca509bf1b42b4b9e62eae313a78921046aeaa4d4dce5a2ac15a6a72"
+        },
+        {
+          "path": "templates/Errors.md",
+          "bytes": 204,
+          "sha256": "d7214f005bae33f4c7f0e6ac6bbf03afb1db5204ff72a67ede4fd996de6fb1cf"
+        },
+        {
+          "path": "tests/missing-column/case.toml",
+          "bytes": 1009,
+          "sha256": "1b7d58a81819d7913c9ad810b610f1e1e80370ac08477e033fcc051528398fe5"
+        },
+        {
+          "path": "tests/missing-column/notes/Choir rota.md",
+          "bytes": 53,
+          "sha256": "b73dbc6ef3ee3414833fa5a14d2020860bdd908953d10a5ace5240c7acc40c67"
+        },
+        {
+          "path": "tests/missing-column/notes/Errors.md",
+          "bytes": 168,
+          "sha256": "b274109c091416ee49d344332b628edd408a2e2951088cf4fa8f55689566f901"
+        },
+        {
+          "path": "tests/missing-column/transcripts/errors-1.jsonl",
+          "bytes": 594,
+          "sha256": "c3504f98409531d9a125934b5bedf091428f6f4cae5f6e5fbe3d5622c44089a2"
+        }
+      ],
+      "review": {
+        "id": "01M9FZW8PM2YR2AKNBPV6CRB3W",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:47:12.917216Z"
+      }
+    },
+    {
+      "name": "faq",
+      "version": "1.0.0",
+      "description": "Appends questions users asked in sessions and the answer the session established to a FAQ note.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/faq",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "4afdf8e77b5b2cb0263eb2d051ed574e34425886a26ab2ab2b57731fa3b518cf",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "faq",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/FAQ*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2049,
+          "sha256": "296bbd0a251954ed9d0a3bd451d970b80953f5dd9fbfa66cc363910298a66a83"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 210,
+          "sha256": "c2fbe0c0a2259fa04d974e0b87f66a31c1cdee89151a66d5a00471a05afdb13c"
+        },
+        {
+          "path": "passes/faq.toml",
+          "bytes": 197,
+          "sha256": "ca3d158a4fa19fdf6010a4c27c07e61c3845cc0e90f6675013fff008666faf3e"
+        },
+        {
+          "path": "personas/faq-reviewer.md",
+          "bytes": 1779,
+          "sha256": "f589c8ec80291f684e63085ef53871a105293abb6d32a77111bab4500d28b192"
+        },
+        {
+          "path": "prompts/faq.md",
+          "bytes": 2462,
+          "sha256": "3d4c367d34813135d3e05b5c785d3c4910111b83b966e9528bcfc34f1e61a52b"
+        },
+        {
+          "path": "templates/FAQ.md",
+          "bytes": 204,
+          "sha256": "54e4ba55ea8947aa2d80e33e8b801b831fd614930c11920913e72d23a231a827"
+        },
+        {
+          "path": "tests/cache-clear/case.toml",
+          "bytes": 1088,
+          "sha256": "bbb6f3080bad57bb3a2ec934f89576a23e71d5c8f61d9e0d39d0b0a242165b35"
+        },
+        {
+          "path": "tests/cache-clear/notes/FAQ.md",
+          "bytes": 80,
+          "sha256": "ab93cea9faebca853c77f34b65aecd6183ff7299a909c16b6154bbe8c91112b7"
+        },
+        {
+          "path": "tests/cache-clear/notes/Orchid care.md",
+          "bytes": 67,
+          "sha256": "0c8fbc624848d5c6983ae00c3f28fbc016ec2ed9c5629f5de254b72c19ff3d13"
+        },
+        {
+          "path": "tests/cache-clear/transcripts/cache-clear-1.jsonl",
+          "bytes": 705,
+          "sha256": "c75d51dbabbe67da6d8f786716914b472247851d3248ba81c305f0b0d05b7c44"
+        }
+      ],
+      "review": {
+        "id": "01M9FZWBTMAN3793CK9G3W8C7W",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:47:14.297602Z"
+      }
+    },
+    {
+      "name": "glossary-terms",
+      "version": "1.0.0",
+      "description": "Appends terms sessions defined or used in a fixed sense that the glossary lacks.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/glossary-terms",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "462c23a85de8fb67a1c2453d92f496a7a5f37c07a6de318c563744a05513224f",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "glossary-terms",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/Glossary*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 1968,
+          "sha256": "6a77d4c2595e4e73e8ee8d87eee65974aba930573b5407229ca9680b3e0118ce"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 206,
+          "sha256": "92a542db07e4c0e3a5a16afec98eb150272aff587daa14c7c7da8c867b33ccb4"
+        },
+        {
+          "path": "passes/glossary-terms.toml",
+          "bytes": 224,
+          "sha256": "fad72ad5d5b0b5123a66b4b5db8223b5761240b959f7b51b1c171ef7b2286a42"
+        },
+        {
+          "path": "personas/glossary-terms-reviewer.md",
+          "bytes": 1710,
+          "sha256": "3c4c30225a9d7bfb9e3aa3c13c338c24d0f0618d7b715cd5c7cdf7e6549cb42c"
+        },
+        {
+          "path": "prompts/glossary-terms.md",
+          "bytes": 2205,
+          "sha256": "6dabec0ac3f64d0d3726677c8d5612880dd43970c7c480abbe24f142f2e8f711"
+        },
+        {
+          "path": "templates/Glossary.md",
+          "bytes": 257,
+          "sha256": "89f7fff3d85bc168c11d64dbd0ea21192743d079df5980052083ef002e57af88"
+        },
+        {
+          "path": "tests/retry-budget/case.toml",
+          "bytes": 940,
+          "sha256": "db3ad5cd300a54292cc2c2989bc25ee005cf1de9facadafc150ed0c9846e25fd"
+        },
+        {
+          "path": "tests/retry-budget/notes/Glossary.md",
+          "bytes": 112,
+          "sha256": "4ac032a5acd5274118c341178807c01475ca518ceb135d5749b2724503a79cba"
+        },
+        {
+          "path": "tests/retry-budget/notes/Meeting notes.md",
+          "bytes": 60,
+          "sha256": "a99fd555c12a7b445872d32e7db2aec79155f32e3726c114c8173d3df942b6a5"
+        },
+        {
+          "path": "tests/retry-budget/transcripts/retry-budget.jsonl",
+          "bytes": 528,
+          "sha256": "ac601a8b3fce347a293fccdff6bf49c08cee1610c665272dfc7c114a929e7879"
+        }
+      ],
+      "review": {
+        "id": "01M9FZWM2EVN8Z6M2GMX7A6GBY",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:47:22.56281Z"
+      }
+    },
+    {
+      "name": "gotchas",
+      "version": "1.0.0",
+      "description": "Appends surprising behaviour that cost a session time and is not an error to a gotchas or pitfalls note.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/gotchas",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "c3ec279a4f4cbc50aaeb17bc6ebf9a921c5b1fb3ebaafa7159ceb245db1f0519",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "gotchas",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/Gotchas*.md",
+            "**/Pitfalls*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2081,
+          "sha256": "c38717ca1bab1a3ac5c33b52574eef1dc9d8176ff9718a529adaa360a96c853c"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 223,
+          "sha256": "a45e1f2a78fcb0bded1ded0992bfe862526a6fde1fd01f7ab93883afef71dfba"
+        },
+        {
+          "path": "passes/gotchas.toml",
+          "bytes": 228,
+          "sha256": "69d1beb4e912bbbc8fe92229dcaf49ddd0194290c33724bc49807a84823211ab"
+        },
+        {
+          "path": "personas/gotchas-reviewer.md",
+          "bytes": 1803,
+          "sha256": "059f242a84e6fd85735d31ac460a0f761aad549f54a6025ffc0b8b54735c7686"
+        },
+        {
+          "path": "prompts/gotchas.md",
+          "bytes": 2307,
+          "sha256": "c28d35dedefb7095f28293296b4afce98ae6f889ee1ec871c72f0fcafbe13b74"
+        },
+        {
+          "path": "templates/Gotchas.md",
+          "bytes": 243,
+          "sha256": "b0728f4cbe897ee91ac64f4f4de7e9c5cc040488f5094bd04b887c2cb18dd626"
+        },
+        {
+          "path": "tests/sort-stability/case.toml",
+          "bytes": 1059,
+          "sha256": "c804674d6846a6557efbf186852cd35a627cb3c83bc6d34cb91aea1f5047d992"
+        },
+        {
+          "path": "tests/sort-stability/notes/Allotment news.md",
+          "bytes": 59,
+          "sha256": "3fc86ec8a70cca599502868b1a5bcff336380d8e8db17b1fcdb06a8e6378d9f6"
+        },
+        {
+          "path": "tests/sort-stability/notes/Gotchas.md",
+          "bytes": 173,
+          "sha256": "bbcf16ebd53adc6cd71191f79c7a987db2155833debba6462a201d857b53e369"
+        },
+        {
+          "path": "tests/sort-stability/transcripts/gotchas-1.jsonl",
+          "bytes": 664,
+          "sha256": "1a1d26b07a423873f0a4296d2a4e20c2ed5ca9f97e373045d598f960ee0df119"
+        }
+      ],
+      "review": {
+        "id": "01M9FZWN7GH3G5V6KYRTPDF1GN",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:47:26.350764Z"
+      }
+    },
+    {
+      "name": "high-contrast",
+      "version": "1.0.0",
+      "description": "Text and controls at a contrast of at least 7:1.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/high-contrast",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "2ea7e9fa4db6440f1bffc46f7a64f53e17f2a989159363304ec29a672891d9a5",
+      "kind": "theme",
+      "passes": [],
+      "theme_contract": 1,
+      "desktop_theme_format": 1,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2242,
+          "sha256": "a6d98a3baec9c312488d304f8c5a383e7c1efc9694058a5fbeca6442133cc340"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 232,
+          "sha256": "f32d5df84583bbda8b01d347bcf183595679479ef4dc3a9f39325af73e56b2b1"
+        },
+        {
+          "path": "theme.css",
+          "bytes": 1124,
+          "sha256": "80c89ef072bad0e29cc7614a7fbe665650b56a233354ffa40fef955089a27c45"
+        },
+        {
+          "path": "theme.json",
+          "bytes": 2746,
+          "sha256": "bb200216d7bf517f7d627089275f17936029d0d18d7e5e7740fd7c63756fea5c"
+        }
+      ],
+      "review": {
+        "id": "01M9FZWPG9SA0EM2FJHT6ENQK0",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:47:44.19823Z"
+      }
+    },
+    {
+      "name": "incident-timeline",
+      "version": "1.0.1",
+      "description": "Appends timeline entries from sessions that worked on an incident.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/incident-timeline",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "503b93e98ca4474e6fc306348f63339638d86b4106e2ee2200962e06b438f3a4",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "incident-timeline",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/Incidents/**",
+            "**/Incident*.md",
+            "**/Postmortem*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2036,
+          "sha256": "cdf5c584d68e373193ce88a92d428ce8c115e370f73af64c36ddfeed50bede75"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 195,
+          "sha256": "de779a769f723e8403ff242b18a1da5118f988dbaff700daf17967ab961e24d1"
+        },
+        {
+          "path": "passes/incident-timeline.toml",
+          "bytes": 270,
+          "sha256": "ca72f9a565cfb09208b1e2cb6726f58ec4d79a327f046da47d41421e71f73a4a"
+        },
+        {
+          "path": "personas/incident-timeline-reviewer.md",
+          "bytes": 1989,
+          "sha256": "b2b9b2644c8613c7b66ab58be9e42979ada39e85f19c4bd7be164d2e81f92bb7"
+        },
+        {
+          "path": "prompts/incident-timeline.md",
+          "bytes": 2654,
+          "sha256": "c53b1d099f0bc3da1685f8b07541d50c6baae7eea5405247bf518079dcf968ca"
+        },
+        {
+          "path": "templates/Incident timeline.md",
+          "bytes": 273,
+          "sha256": "4934bcbf70e94c6c6d63db87aa23765c64227f7ee86ef52ff05fdebc8b78aa6a"
+        },
+        {
+          "path": "tests/queue-stall/case.toml",
+          "bytes": 1293,
+          "sha256": "1752c261f3ee6a8de611f796f33aac282fdee0d6e99d01258d0a87e41156a994"
+        },
+        {
+          "path": "tests/queue-stall/notes/Incident timeline.md",
+          "bytes": 60,
+          "sha256": "bec58a044428a64a2df1f939528a1814f1765a7bb40aff1fb610975756400bdb"
+        },
+        {
+          "path": "tests/queue-stall/notes/Meeting notes.md",
+          "bytes": 60,
+          "sha256": "a99fd555c12a7b445872d32e7db2aec79155f32e3726c114c8173d3df942b6a5"
+        },
+        {
+          "path": "tests/queue-stall/transcripts/queue-stall.jsonl",
+          "bytes": 587,
+          "sha256": "8cefbf4220736c48cc36fa5a7043e17708944497b693bdf388fa4c4d2bbbf5fb"
+        }
+      ],
+      "review": {
+        "id": "01M9FZWYV3F12TZ2FYFKX7XHEA",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:47:37.9128Z"
+      }
+    },
+    {
+      "name": "large-type",
+      "version": "1.0.0",
+      "description": "A larger base size and line height for reading.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/large-type",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "fe025434c0d04f3ce8bde25af12c0359e58234b53f84c6f0ccf75983a56c4017",
+      "kind": "theme",
+      "passes": [],
+      "theme_contract": 1,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 1780,
+          "sha256": "4231b4c3e3e7322b3f4cf8bc371edd76b5b02d6cb4fed2f03be53d8434baeaec"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 203,
+          "sha256": "4dd38a54c9cf5000ceda1c5e53a0ce17132bf3f87d6b27f31600085c75ef164f"
+        },
+        {
+          "path": "theme.css",
+          "bytes": 884,
+          "sha256": "7f3c2cc570753a68f98399429e43ce02da7aee86e51c69bc6a0099c051c45b0a"
+        }
+      ],
+      "review": {
+        "id": "01M9FZX2CVV5Y4ED14NQVC58ZA",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:47:36.173957Z"
+      }
+    },
+    {
+      "name": "limits-and-quotas",
+      "version": "1.0.0",
+      "description": "Appends rate limits, quotas and usage caps that sessions ran into to a limits or quotas note, quoting the error.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/limits-and-quotas",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "83ef9b7c58979c97fac340c0284fa83a32ea3c63d973804319afb4bc6993fae1",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "limits-and-quotas",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/Limits*.md",
+            "**/Quotas*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2139,
+          "sha256": "7d164ec473f16e5a17a2670fa8fd6ef595653ddcb8eebc32b0de0084dfb7c2b0"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 241,
+          "sha256": "1ed41daf501ceef73a90d93ab2e6e3e1edf8ff12c7a111035da0754d3e6a4199"
+        },
+        {
+          "path": "passes/limits-and-quotas.toml",
+          "bytes": 245,
+          "sha256": "1f2bcbd0c2fa89daff2640a66af14708bd18428dcdee05a0c214f73ef3a29cc4"
+        },
+        {
+          "path": "personas/limits-and-quotas-reviewer.md",
+          "bytes": 1778,
+          "sha256": "df5a5457a937e3c9dd86542c6950857e61610dcf1c77985cd37b5cadd1640155"
+        },
+        {
+          "path": "prompts/limits-and-quotas.md",
+          "bytes": 2514,
+          "sha256": "67984a3e51e3cc1340c3a0da3ae2d32f21535c46b924a9ebc3343a28b9642d1c"
+        },
+        {
+          "path": "templates/Limits.md",
+          "bytes": 225,
+          "sha256": "c71fae90ae9a86bce9ab0c7346b90be5dce0815f3c12bc1d47364029a4a9bb39"
+        },
+        {
+          "path": "tests/geocode-429/case.toml",
+          "bytes": 1115,
+          "sha256": "d2924f530ff2853fb3056100799f43be368363a254651355989f213d1232ead4"
+        },
+        {
+          "path": "tests/geocode-429/notes/Lichen guide.md",
+          "bytes": 68,
+          "sha256": "c4a97668831c83c26d3246ea66f4bb980c43952edbbcbc189f0ed7a90717ca62"
+        },
+        {
+          "path": "tests/geocode-429/notes/Limits.md",
+          "bytes": 41,
+          "sha256": "140a23c867ecc2de889bcb67dd1d9e66ab8fea195f89bc52a85b37213c918345"
+        },
+        {
+          "path": "tests/geocode-429/transcripts/geocode-429-1.jsonl",
+          "bytes": 1029,
+          "sha256": "b384d02f35d82b1ea54de8ebc31df2c6e79d11be358f866324662716b0533078"
+        }
+      ],
+      "review": {
+        "id": "01M9FZXC3K8MXAY612JRH2YWG9",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:47:47.69246Z"
+      }
+    },
+    {
+      "name": "measurements",
+      "version": "1.0.0",
+      "description": "Appends new measured values from tool output, with the date and conditions, to a benchmarks or measurements note.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/measurements",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "e3d0a3b20d4d504cbc600b84961efcb1d9c6ab55a116609ee739653b8e98bb0f",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "measurements",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/Benchmarks*.md",
+            "**/Measurements*.md",
+            "**/Performance*.md",
+            "**/Metrics*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2387,
+          "sha256": "ee32a9d51301dca817e80532d8bf3d8842df2de12e2283c3454a2391c224293c"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 237,
+          "sha256": "2dfaad7af7525858f4c7f0ced3f5e007383860ee57c71146c9a6241fd5b51bdf"
+        },
+        {
+          "path": "passes/measurements.toml",
+          "bytes": 285,
+          "sha256": "0ea8db0693f849a368b42d5a42d714a089802d16da2ec9294fa25f56e1662e09"
+        },
+        {
+          "path": "personas/measurements-reviewer.md",
+          "bytes": 1871,
+          "sha256": "604d40f23790303bd32e26d51435ad7b4f7214582892ff2ead9960bffbf5c631"
+        },
+        {
+          "path": "prompts/measurements.md",
+          "bytes": 2539,
+          "sha256": "762a3ce5dfdae96257333371f1270e1fde8cd4e9481de14337d61ee7400c0964"
+        },
+        {
+          "path": "templates/Measurements.md",
+          "bytes": 302,
+          "sha256": "84894e0b19a084b249032a4f712b852c07218d7f576f9c0598237fddfb15a407"
+        },
+        {
+          "path": "tests/index-timing/case.toml",
+          "bytes": 1019,
+          "sha256": "5ecf3149a3128b0171f6c744a76c2071fca098a3f3f8a2d4ee4662bc93cc5a0e"
+        },
+        {
+          "path": "tests/index-timing/notes/Kayak routes.md",
+          "bytes": 70,
+          "sha256": "882503d3001344be4135379db20139d466327048a017231d6be724946b531fbf"
+        },
+        {
+          "path": "tests/index-timing/notes/Measurements.md",
+          "bytes": 127,
+          "sha256": "37a5d1bc594205d7ea481e3415c088640ff291c3822cd902db0c1d7f3833322d"
+        },
+        {
+          "path": "tests/index-timing/transcripts/index-timing-1.jsonl",
+          "bytes": 1246,
+          "sha256": "fbdd279d546c1ce78d7478cb363ffed3ee0c14381fe5723ff4c5b52496395b94"
+        }
+      ],
+      "review": {
+        "id": "01M9FZXDM7HV1YP9CBQDC0CD6A",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:47:47.982811Z"
+      }
+    },
+    {
+      "name": "migration-log",
+      "version": "1.0.1",
+      "description": "Appends each database migration a session ran, with its environment and outcome, to a migrations note.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/migration-log",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "b55dac228a792aaf6ce3f2aea2735294566d83476c32849d6abf7d6bd71b415d",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "migration-log",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/Migrations*.md",
+            "**/Migration log*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2049,
+          "sha256": "22d138ac5ad49db4dd7ce9f44777d5fc4e711d61332c31a50172a064999c934c"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 227,
+          "sha256": "b1b8a701696095e2dc1e880f7306f850a25c5301c2d03b890ccf9affc4d6881d"
+        },
+        {
+          "path": "passes/migration-log.toml",
+          "bytes": 248,
+          "sha256": "c658527853f0bfc3cf42f0e230f716963a5c533e02e4423de80c418bba376aa6"
+        },
+        {
+          "path": "personas/migration-log-reviewer.md",
+          "bytes": 2091,
+          "sha256": "1571ceef640e51d0c1c9d6086cd92bd667e039b83cd9c11e0307b3ac12576bfb"
+        },
+        {
+          "path": "prompts/migration-log.md",
+          "bytes": 2958,
+          "sha256": "0094a2a138cb7c3c210438d588655d62cdbb0413a6dfe48d2804b4db487a7058"
+        },
+        {
+          "path": "templates/Migrations.md",
+          "bytes": 221,
+          "sha256": "6b56e34d5a5b0e0ca12a84d9e81dbafc9469fbf7755ec5da7257decc97f565b2"
+        },
+        {
+          "path": "tests/add-orders-index/case.toml",
+          "bytes": 991,
+          "sha256": "b6e242c16487cad2d9440fe7828790fac2740b2b5da382c7343628b29c1a7d1d"
+        },
+        {
+          "path": "tests/add-orders-index/notes/Garden plan.md",
+          "bytes": 54,
+          "sha256": "2fbb854b027ec2814f0250697bc66ced392c2613450a1b47de28a6b45bc2d24e"
+        },
+        {
+          "path": "tests/add-orders-index/notes/Migrations.md",
+          "bytes": 165,
+          "sha256": "6b65aa14ea822eaf2ad381db34f0a7da60bdb3e1389f5545b57bb9a60a3aa140"
+        },
+        {
+          "path": "tests/add-orders-index/transcripts/migrate-1.jsonl",
+          "bytes": 1061,
+          "sha256": "67fdfccd85f6903b97886ec78155306c3f89c4e6a760055f6dd4198cde4b90c1"
+        }
+      ],
+      "review": {
+        "id": "01M9FZXKRKGTQKVGKHYEE5EN95",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:47:59.91252Z"
+      }
+    },
+    {
+      "name": "onboarding-gaps",
+      "version": "1.0.0",
+      "description": "Appends setup facts sessions had to discover: commands, variable names, ports and accounts.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/onboarding-gaps",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "2ef9975558baa8e0139a73e44cdefe6eca9c5aa64c7221eedfe2bfc729a02a48",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "onboarding-gaps",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/Onboarding*.md",
+            "**/Getting started*.md",
+            "**/Setup*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2024,
+          "sha256": "a0f489de51c6f231b8abd67cdaf9f065e947228a9b134d1210db29c96d1879e6"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 218,
+          "sha256": "074a4cd7ce7018e4dec474ae16514a33e014265a5cba128bd876529a5ad8228b"
+        },
+        {
+          "path": "passes/onboarding-gaps.toml",
+          "bytes": 270,
+          "sha256": "e26427267d97097a5db564a91f58fe6e596d9cdb9edf03333184cae4d36538ef"
+        },
+        {
+          "path": "personas/onboarding-gaps-reviewer.md",
+          "bytes": 1751,
+          "sha256": "ae42a066f8897773a22f92ead09a4bad4e54d3681d7bf1d3af7557b4fb27fe84"
+        },
+        {
+          "path": "prompts/onboarding-gaps.md",
+          "bytes": 2517,
+          "sha256": "e0377b38ee2f633b7dd80fbefbfb7456cea17bb43a2edfeb45c597f92263ddce"
+        },
+        {
+          "path": "templates/Onboarding.md",
+          "bytes": 284,
+          "sha256": "ee493870c28bb7bd4d189792adefe4dfff8c34acec792d83a1d4a3879b07c571"
+        },
+        {
+          "path": "tests/local-port/case.toml",
+          "bytes": 969,
+          "sha256": "eff492446fc0b4aa727d85b190f482046038a0c8d73c974a08a871aa7f23f3b0"
+        },
+        {
+          "path": "tests/local-port/notes/Meeting notes.md",
+          "bytes": 60,
+          "sha256": "a99fd555c12a7b445872d32e7db2aec79155f32e3726c114c8173d3df942b6a5"
+        },
+        {
+          "path": "tests/local-port/notes/Onboarding.md",
+          "bytes": 125,
+          "sha256": "afffe3e9194eef331b43c5549438fa260f930d15a4a6a6fffcac433325b6428c"
+        },
+        {
+          "path": "tests/local-port/transcripts/local-port.jsonl",
+          "bytes": 739,
+          "sha256": "18b7153decdfc762e0ffacf2c985122c2a9109827bd67ec0413a87d2aab96ece"
+        }
+      ],
+      "review": {
+        "id": "01M9FZXQ5RK27J4GC33NT0K52K",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:48:03.487414Z"
+      }
+    },
+    {
+      "name": "open-questions",
+      "version": "1.0.0",
+      "description": "Appends questions sessions raised and left open, and answers to questions the note lists.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/open-questions",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "2cad5b6522ea926f259fea0535106d28e7e5b1181727f110daed5fc7948c0714",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "open-questions",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/Open questions*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2052,
+          "sha256": "d4ab553a00cdaeaf5ed1da90fba92ec04ae3289efe3c5506f9506bf041e35649"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 215,
+          "sha256": "a295e9d3187e1348985bc59672271a495d470719c21e7c7f2206d173f23dab03"
+        },
+        {
+          "path": "passes/open-questions.toml",
+          "bytes": 230,
+          "sha256": "80cdbe931ea6307b08bc74b49077691c245bc352bcfb3377e646e5f32c197598"
+        },
+        {
+          "path": "personas/open-questions-reviewer.md",
+          "bytes": 1772,
+          "sha256": "66f0120be3170fd6021450fad8e07df7d4737ef99c8ee489a8e0ca2fc7c750c0"
+        },
+        {
+          "path": "prompts/open-questions.md",
+          "bytes": 2469,
+          "sha256": "fb4bb342bab7b3a7ea580fbec9bf0a9f7346753622f7ee4da5c54d91661260e3"
+        },
+        {
+          "path": "templates/Open questions.md",
+          "bytes": 294,
+          "sha256": "139dc3d7ab53bc6b64ee10dab1036fd8a1526d67e4d0ee1c426c65327235ae73"
+        },
+        {
+          "path": "tests/region-answer/case.toml",
+          "bytes": 990,
+          "sha256": "99441028f075a60c2806606d436b49411419053da1493da1ce4ef58a753dd072"
+        },
+        {
+          "path": "tests/region-answer/notes/Meeting notes.md",
+          "bytes": 60,
+          "sha256": "a99fd555c12a7b445872d32e7db2aec79155f32e3726c114c8173d3df942b6a5"
+        },
+        {
+          "path": "tests/region-answer/notes/Open questions.md",
+          "bytes": 104,
+          "sha256": "b61dfb3373a5978f800d00ec1dd83cc9e6b4e7ad346de833450f17a5c0cd9c13"
+        },
+        {
+          "path": "tests/region-answer/transcripts/region-answer.jsonl",
+          "bytes": 516,
+          "sha256": "276617e47873684e4afd86bf41b0f94c93d2d6c36ca9d831947a7b20a481351a"
+        }
+      ],
+      "review": {
+        "id": "01M9FZXQF1CC94WQ1K6P717WT1",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:47:59.412824Z"
+      }
+    },
+    {
+      "name": "paper",
+      "version": "1.0.0",
+      "description": "A warm, low-glare light scheme.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/paper",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "947a3a90868060a903dd67ba43442c284177324b082372a2fee49e9ed77e9607",
+      "kind": "theme",
+      "passes": [],
+      "theme_contract": 1,
+      "desktop_theme_format": 1,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 1957,
+          "sha256": "04fb867554a871bb04515757c8276b7b47ea754b901d3e5b5f3c41e682607f10"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 207,
+          "sha256": "62ee6d7702ddd43e060d1505ae4ee69d88117b7d7e9754b00291720b0e8f1c0a"
+        },
+        {
+          "path": "theme.css",
+          "bytes": 737,
+          "sha256": "05710384939fa6adea2c7585faf95393f62f6cec01106f360f6296b9ff3ad8fd"
+        },
+        {
+          "path": "theme.json",
+          "bytes": 1425,
+          "sha256": "8e7e07054237e5bff1d1dd41b30682a4a2d18967bec21464a42eda7420f4c5d6"
+        }
+      ],
+      "review": {
+        "id": "01M9FZY2Q3A5EZPJK9NHEGFPAC",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:48:18.527578Z"
+      }
+    },
+    {
+      "name": "related-links",
+      "version": "1.0.0",
+      "description": "Appends Related lines linking notes that a session's handoff connects but that do not link each other.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/related-links",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "566ca60aa57a092f0052661c913eac141976cc1a189d0942107ac3525ffe9c12",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "related-links",
+          "reads": [
+            "sessions",
+            "notes"
+          ],
+          "per_note": false,
+          "note_types": null,
+          "note_paths": null
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2205,
+          "sha256": "cf12eb4a4addb9806a0e2c28aadda67420c57aa31c52a8e5ca3c73e8bbacedce"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 227,
+          "sha256": "f4b192e326306de706ed692859061e1efd8491e4f8ee93301e4305600d6da0b5"
+        },
+        {
+          "path": "passes/related-links.toml",
+          "bytes": 181,
+          "sha256": "7f3f4e6ab51fa105e8d879193f72a715e21f3899073258356443bcbac246d0d1"
+        },
+        {
+          "path": "personas/related-links-reviewer.md",
+          "bytes": 1697,
+          "sha256": "cbbbba80ee05d1ada7530df3ace4e2d1670c59cb053208951ca9dcef3f60b752"
+        },
+        {
+          "path": "prompts/related-links.md",
+          "bytes": 2021,
+          "sha256": "8e2717f857ff95082354e5a44a247dfcab03ade9a5cb84d81105a03956d44eef"
+        },
+        {
+          "path": "tests/deploy-and-rollback/case.toml",
+          "bytes": 947,
+          "sha256": "cbea7d6fe2c0e549f762f54049ea14a77fdbb3d53e922d92da8719b1fbd708b9"
+        },
+        {
+          "path": "tests/deploy-and-rollback/notes/Archive.md",
+          "bytes": 45,
+          "sha256": "2f2468f1e08043b3ce1e10cd4a9e8b68bef9ace2a8c83bb1234dc6ac8858c4d1"
+        },
+        {
+          "path": "tests/deploy-and-rollback/notes/Deploy plan.md",
+          "bytes": 51,
+          "sha256": "77a83880b83ab5357a713115c1fbc2596652d33c60bfc7d82dcdf90ebefc5502"
+        },
+        {
+          "path": "tests/deploy-and-rollback/notes/Rollback steps.md",
+          "bytes": 64,
+          "sha256": "514628aa702604d17f6f3225dfd947f8d1cacc47a3820246d16b91419bac91c1"
+        },
+        {
+          "path": "tests/deploy-and-rollback/transcripts/related-1.jsonl",
+          "bytes": 508,
+          "sha256": "f9c2e2cfe5f05308ea7fcc74ee234c29c5d3c9d61f97675255dd438f17214bb1"
+        }
+      ],
+      "review": {
+        "id": "01M9FZY39TVCSKG6KVTA97PS33",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:48:14.088584Z"
+      }
+    },
+    {
+      "name": "runbook-check",
+      "version": "1.0.1",
+      "description": "Appends runbook steps that failed, were skipped or needed another command when a session followed the runbook.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/runbook-check",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "84483d92dbcab9dd57fa76c53c26c3b853bd60af040614e006833e13fe6efd7c",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "runbook-check",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/Runbook*.md",
+            "**/Runbooks/**",
+            "**/Playbook*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2053,
+          "sha256": "8c4a1adcb1e2ec901805d149e500b90f4f316f83da49edfb4658c8e9c3e7126b"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 235,
+          "sha256": "25b02c6aabee507934e8196d9ab835bd8d92565e3b066b73401cfc041f36e110"
+        },
+        {
+          "path": "passes/runbook-check.toml",
+          "bytes": 258,
+          "sha256": "00e3afe613178cab308df8c19bd7abc5badeb6dddee4dda4d53833b72eb02aee"
+        },
+        {
+          "path": "personas/runbook-check-reviewer.md",
+          "bytes": 1952,
+          "sha256": "3102b4fc09fbc65019e571d8798be6a0946e63fef022fcfbbb129dac16fcf4ad"
+        },
+        {
+          "path": "prompts/runbook-check.md",
+          "bytes": 2709,
+          "sha256": "355c0bb467e96d015e258e10b22336471a52c9e0b26ab610a611b3e889ca8e45"
+        },
+        {
+          "path": "templates/Runbook.md",
+          "bytes": 261,
+          "sha256": "f7d77fd9c2c9128f592a587c0e8e059365676f74cb3ddb7493642571400ca177"
+        },
+        {
+          "path": "tests/queue-clear/case.toml",
+          "bytes": 1085,
+          "sha256": "917da18b32ae5160cd92ad4318e80331a35c44139372e77b9ca95c577c344d8c"
+        },
+        {
+          "path": "tests/queue-clear/notes/Meeting notes.md",
+          "bytes": 60,
+          "sha256": "a99fd555c12a7b445872d32e7db2aec79155f32e3726c114c8173d3df942b6a5"
+        },
+        {
+          "path": "tests/queue-clear/notes/Runbook.md",
+          "bytes": 150,
+          "sha256": "d3d0dbf2c331854cf4b3892c994347613634692c54d828b1fb85873c88f1468f"
+        },
+        {
+          "path": "tests/queue-clear/transcripts/queue-clear.jsonl",
+          "bytes": 930,
+          "sha256": "239e28d91db6be2f982dce04bca16bc499e267a8425928840f81b1c9ffa58936"
+        }
+      ],
+      "review": {
+        "id": "01M9FZY6S6B3J8QH039TNGCDNM",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:48:21.992939Z"
+      }
+    },
+    {
+      "name": "schema-notes",
+      "version": "1.0.0",
+      "description": "Appends tables, columns and fields that sessions added, renamed or dropped to a schema or data model note.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/schema-notes",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "046b84b2c6531c12ffaa25b5634916bd8006290ee3cbc3e1cdfdbc48e581be91",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "schema-notes",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/Schema*.md",
+            "**/Data model*.md",
+            "**/Database*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2165,
+          "sha256": "95b78784550f9168a6d93e17dba0432e81204fe420ec0aa373de6dedb037c777"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 230,
+          "sha256": "3ca6744d025dfa14b8c6bae7bb7ad13731e19c8a58456d35ff2dc4e1e17e8dc8"
+        },
+        {
+          "path": "passes/schema-notes.toml",
+          "bytes": 258,
+          "sha256": "7ca9f5d950e918a4f258256b7e96b03e8055643c4eea4b139593ae05c18e0dc6"
+        },
+        {
+          "path": "personas/schema-notes-reviewer.md",
+          "bytes": 1817,
+          "sha256": "b6125d5b0aabb7db929984eae1c6a162d4f525cb772b1bb14aa7cfb18a6a9300"
+        },
+        {
+          "path": "prompts/schema-notes.md",
+          "bytes": 2411,
+          "sha256": "3828e9a1f989d08ed31fcbb1dabe993d3fbb85ee192d1960a30f832e5bc81f6f"
+        },
+        {
+          "path": "templates/Schema.md",
+          "bytes": 214,
+          "sha256": "d032d2279fe6c6544ffa01202dcdb23fa9cd80312bfa3c8c3fb0c95cf19e3f53"
+        },
+        {
+          "path": "tests/invoice-note/case.toml",
+          "bytes": 1043,
+          "sha256": "77a7ecdc61e20852318ff2fd9bd107bae0e94294a7707cae38643a914ffa6909"
+        },
+        {
+          "path": "tests/invoice-note/notes/Schema.md",
+          "bytes": 108,
+          "sha256": "e71873ea7d92f3414f2f2eb4a863bbf455b08c1f8c4c2fc9bea052bdf6d92d7b"
+        },
+        {
+          "path": "tests/invoice-note/notes/Tide tables.md",
+          "bytes": 66,
+          "sha256": "ca1ad99c5986b83e2ec5c678b598c60d06d4744f49955789981fa4b9ab278d3c"
+        },
+        {
+          "path": "tests/invoice-note/transcripts/invoice-note-1.jsonl",
+          "bytes": 1343,
+          "sha256": "b02386dec0f9f2fa4daf6c3bfaf45c038bdec69a54af2610625db512e726e622"
+        }
+      ],
+      "review": {
+        "id": "01M9FZYGYFFJT43VSBF6TV0PY9",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:48:25.397109Z"
+      }
+    },
+    {
+      "name": "security-log",
+      "version": "1.0.0",
+      "description": "Appends security-relevant changes sessions made (auth, permissions, secret handling, advisories) to a security note, never secrets.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/security-log",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "4eed5724fec23efee038896d6cd4c07458c660142593690202af425e9395ad11",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "security-log",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/Security*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2361,
+          "sha256": "2339186669ff40c0aced0e10d23ffaacb21f216c826c7e8ff17d9e343c3a5dcd"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 255,
+          "sha256": "9d223dd71f877b320d5a2c712ef7e6e498e63d38301d4ecfa53072e1c4659978"
+        },
+        {
+          "path": "passes/security-log.toml",
+          "bytes": 220,
+          "sha256": "7d1a6f90d75e372d8436962ea17001582442fd2b93393e6bc0127656c38bdc46"
+        },
+        {
+          "path": "personas/security-log-reviewer.md",
+          "bytes": 1894,
+          "sha256": "520ae42f4fce7f3a79ab36c2d7b0003cda85d9f70be9c10999929392161f1d3a"
+        },
+        {
+          "path": "prompts/security-log.md",
+          "bytes": 2792,
+          "sha256": "0fb897940ae9734fee20eef03eff2952a0b1b01bcc4577ee4954231273ff4686"
+        },
+        {
+          "path": "templates/Security log.md",
+          "bytes": 296,
+          "sha256": "a0456bb3c55b959915802074a5387244b07d79278bc80ea79f5bd77fe8c9ca92"
+        },
+        {
+          "path": "tests/session-expiry/case.toml",
+          "bytes": 1156,
+          "sha256": "4f6893a5021056ef93c20d017f357d3244f22d1119e8756b81af3b1d067b7832"
+        },
+        {
+          "path": "tests/session-expiry/notes/Bread starter.md",
+          "bytes": 65,
+          "sha256": "d2ed3a0f690d13fdc4c5b5688285c6cee43d52ac4fd684b4f3b3a0ab2ab81f96"
+        },
+        {
+          "path": "tests/session-expiry/notes/Security log.md",
+          "bytes": 120,
+          "sha256": "951a3e6e9e151ae5bc80c6618c1a4f38a26153d2aae596285f20c67089955b03"
+        },
+        {
+          "path": "tests/session-expiry/transcripts/session-expiry-1.jsonl",
+          "bytes": 614,
+          "sha256": "5d61b410b9f8ac90663f17291cdc0fbb8b524757146589df712e956dabae5e76"
+        }
+      ],
+      "review": {
+        "id": "01M9FZYN9C5K62374FA2V2YZMA",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:48:32.15089Z"
+      }
+    },
+    {
+      "name": "test-commands",
+      "version": "1.0.1",
+      "description": "Appends the build, test and lint commands sessions ran successfully, which the note lacks, to a testing or build note.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/test-commands",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "83eec2fa4407b82374bb34753cef41791f03057abe2c4fbd9fd73ebc37249737",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "test-commands",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/Testing*.md",
+            "**/How to test*.md",
+            "**/Build*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2084,
+          "sha256": "b8158c3576e55e4bd78c0e83540de4f3b4ff0937c377b98f19333cba974789aa"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 243,
+          "sha256": "359a6bf5740d12410a4ef0989692ef5a96dc27107305a8534eb6057cce89847e"
+        },
+        {
+          "path": "passes/test-commands.toml",
+          "bytes": 259,
+          "sha256": "31fe60826abb0a0fc5555d9c9cf0de02c11a3542526acad6e8a1d53e8b721fcd"
+        },
+        {
+          "path": "personas/test-commands-reviewer.md",
+          "bytes": 2074,
+          "sha256": "7b79003fece88a12de7cc1f3ddf7db5dc54fd23093e5323e14478670e85d1739"
+        },
+        {
+          "path": "prompts/test-commands.md",
+          "bytes": 2949,
+          "sha256": "aa0b56f452f8ee579717cc04e8014ad215b1e7d13b698a7a400a3ee55620d81e"
+        },
+        {
+          "path": "templates/Testing.md",
+          "bytes": 218,
+          "sha256": "2b19f18b7ec14e0a2a4f71d6acccdef7c198177b9597c132a09f6032b452b435"
+        },
+        {
+          "path": "tests/run-lint/case.toml",
+          "bytes": 955,
+          "sha256": "f4f7f31d15167aaa190a7d21a652db8aa8ced7337672f259d8f0fece01be13ed"
+        },
+        {
+          "path": "tests/run-lint/notes/Fete planning.md",
+          "bytes": 52,
+          "sha256": "6854e10e327abca9a3470f33c3fae874ce43dc3da9359875cba2e1f70e69e302"
+        },
+        {
+          "path": "tests/run-lint/notes/Testing.md",
+          "bytes": 118,
+          "sha256": "d83bc8e78a65c642c1863c86f3997132bb4551de2bbd8d031a556db5fae00610"
+        },
+        {
+          "path": "tests/run-lint/transcripts/testing-1.jsonl",
+          "bytes": 995,
+          "sha256": "b4a0c79cfa59a3512c19571dae2d49582bd963d5b202d097802cb3c6edaea887"
+        }
+      ],
+      "review": {
+        "id": "01M9FZYRP257WR42MB3E5X223A",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:48:36.898121Z"
+      }
+    },
+    {
+      "name": "todo-done",
+      "version": "1.0.0",
+      "description": "Appends Done lines for listed tasks that sessions completed to a TODO, tasks or backlog note, and never adds tasks.",
+      "authors": [
+        "Vanitas Caesar"
+      ],
+      "owner": "VanitasCaesar1",
+      "maintainers": [
+        "VanitasCaesar1"
+      ],
+      "first_party": true,
+      "license": "MIT",
+      "repo": "https://github.com/VanitasCaesar1/cyber",
+      "repo_id": 1454849249,
+      "owner_id": 94681960,
+      "path": "packs/todo-done",
+      "commit": "cb8f9ad593f731a28338efc83669c5590aa12af7",
+      "pack_hash": "391fe78bc6babb58ab7d5bd22dbf768852414a45278ef63b47188959c9de1325",
+      "kind": "passes",
+      "passes": [
+        {
+          "name": "todo-done",
+          "reads": [
+            "sessions",
+            "notes",
+            "turns"
+          ],
+          "per_note": true,
+          "note_types": null,
+          "note_paths": [
+            "**/TODO*.md",
+            "**/Tasks*.md",
+            "**/Backlog*.md"
+          ]
+        }
+      ],
+      "theme_contract": null,
+      "desktop_theme_format": null,
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1071,
+          "sha256": "7f0ecf3f6578ca8a0a288ef3d4fb6a007c7d0faf0276eab36a1e7447c08cdefd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2197,
+          "sha256": "e352cb92665269dfe73b90a550921f1490414a3fdc89a60821bee5669f259664"
+        },
+        {
+          "path": "pack.toml",
+          "bytes": 236,
+          "sha256": "b5cf74bf270dad63d1fb595c7f694ce2cb7e85e26655e07dace2f15f7736bd0a"
+        },
+        {
+          "path": "passes/todo-done.toml",
+          "bytes": 244,
+          "sha256": "111037e923a3bc7db3ba0b0000d9d469c5b7678a83a44f3d960bd1a98de7d664"
+        },
+        {
+          "path": "personas/todo-done-reviewer.md",
+          "bytes": 1694,
+          "sha256": "26066c5c2471a448da76b7dc53b417750f337bb8b8c51c818594bae09a450680"
+        },
+        {
+          "path": "prompts/todo-done.md",
+          "bytes": 2374,
+          "sha256": "f2e09b8c0abd03630068167c05aaf689810dbf88ba76538bbc565c113657ad5b"
+        },
+        {
+          "path": "templates/TODO.md",
+          "bytes": 275,
+          "sha256": "b70ead876163f67d2ab5808b9d1fb32c33316839df5795d2a91b2e1dd120fae8"
+        },
+        {
+          "path": "tests/retry-limit/case.toml",
+          "bytes": 940,
+          "sha256": "676e4f0774b0876afa06871b9719647ec34393ae269e777c150c55e5929943a4"
+        },
+        {
+          "path": "tests/retry-limit/notes/Pottery glazes.md",
+          "bytes": 66,
+          "sha256": "e349f6e9e275ca449b5e9fa409b81c703e06e78f72295be5b1edde4722c1da5a"
+        },
+        {
+          "path": "tests/retry-limit/notes/TODO.md",
+          "bytes": 81,
+          "sha256": "888ca1849104cd34a6e86b42b589c4ca261b53c6fe3f9135b0f06c32dad49870"
+        },
+        {
+          "path": "tests/retry-limit/transcripts/retry-limit-1.jsonl",
+          "bytes": 663,
+          "sha256": "c6da7097829166e2effae9f9e6123cbc7570ea3995c9d7bae9796271b4c35e13"
+        }
+      ],
+      "review": {
+        "id": "01M9FZYW04GN59B10EJR8678BY",
+        "verdict": "confirm",
+        "at": "2026-12-10T12:48:42.93239Z"
+      }
+    }
+  ]
+}
