@@ -23,10 +23,11 @@ fn home_with(chips: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
 
 fn state(home: &Path, person: Person) -> State {
     let dirs = AgentDirs::default();
-    let data = cyber_app::data::load(home, &dirs, time::macros::datetime!(2026-12-10 12:00 UTC));
+    let data =
+        cyber_app::data::load(home, &dirs, time::macros::datetime!(2026-12-10 12:00 UTC)).unwrap();
     let mut s = State {
         section: Section::Loadout,
-        data: Some(data),
+        data: cyber_app::ui::state::Loadable::Ready(data),
         home: home.to_path_buf(),
         dirs,
         person,

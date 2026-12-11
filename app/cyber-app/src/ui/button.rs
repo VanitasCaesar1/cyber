@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rune::{Color, El, canvas_with, el, row, text};
@@ -10,7 +12,6 @@ use crate::tokens::{Tokens, space};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
-    Primary,
     Secondary,
     Quiet,
     Destructive,
@@ -43,6 +44,7 @@ pub struct Button<'a> {
     key: String,
     label: Label,
     tier: Tier,
+    primary: bool,
     size: Size,
     running: bool,
     still: bool,
@@ -58,6 +60,7 @@ impl<'a> Button<'a> {
             key: key.into(),
             label: label.into(),
             tier,
+            primary: false,
             size: Size::Regular,
             running: false,
             still: false,
@@ -65,6 +68,16 @@ impl<'a> Button<'a> {
             reason: None,
             out: false,
         }
+    }
+
+    pub(in crate::ui) fn primary(
+        t: &'a Tokens,
+        key: impl Into<String>,
+        label: impl Into<Label>,
+    ) -> Self {
+        let mut b = Button::new(t, key, label, Tier::Secondary);
+        b.primary = true;
+        b
     }
 
     pub fn compact(mut self) -> Self {
@@ -89,6 +102,11 @@ impl<'a> Button<'a> {
 
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    pub fn tip(mut self, text: impl Into<String>) -> Self {
+        self.reason = Some(text.into());
         self
     }
 
@@ -127,14 +145,18 @@ impl<'a> Button<'a> {
     pub fn build(self) -> El {
         let t = self.t;
         let face = self.face();
-        let (tier, size) = (self.tier, self.size);
+        let (tier, size, primary) = (self.tier, self.size, self.primary);
+        if primary {
+            note_primary(&self.key);
+        }
         let ink = if self.running {
             t.muted
         } else if !face.pressable {
             t.faint
+        } else if primary {
+            t.bright_ink
         } else {
             match tier {
-                Tier::Primary => t.bright_ink,
                 Tier::Quiet => t.muted,
                 Tier::Secondary | Tier::Destructive => t.text,
             }
@@ -142,7 +164,7 @@ impl<'a> Button<'a> {
 
         let mut words = row().center_y().gap(space::XS);
         if tier == Tier::Destructive {
-            words = words.child(dot(t.bad));
+            words = words.child(super::state::dot(t, crate::data::Tone::Bad));
         }
         if self.running {
             words = words.child(spinner(ink, size, self.still));
@@ -186,7 +208,7 @@ impl<'a> Button<'a> {
 
         if !face.pressable {
             let edge = match tier {
-                Tier::Quiet => Color::TRANSPARENT,
+                Tier::Quiet => crate::tokens::CLEAR,
                 _ => t.edge,
             };
             let b = b.disabled(true).border(1.0, edge);
@@ -194,7 +216,7 @@ impl<'a> Button<'a> {
         }
         let b = focusable(b, t);
         let b = match tier {
-            Tier::Primary => b
+            _ if primary => b
                 .fill(t.bright)
                 .border(1.0, t.bright)
                 .hover_fill(t.muted)
@@ -206,7 +228,7 @@ impl<'a> Button<'a> {
                 .hover_fill(t.raised)
                 .press_fill(t.raised)
                 .press_border(t.text),
-            Tier::Quiet => b.border(1.0, Color::TRANSPARENT).press_border(t.text),
+            Tier::Quiet => b.border(1.0, crate::tokens::CLEAR).press_border(t.text),
         };
         quick(b)
     }
@@ -223,25 +245,72 @@ pub fn button(t: &Tokens, key: &str, label: impl Into<Label>, tier: Tier) -> El 
     Button::new(t, key, label, tier).build()
 }
 
-fn dot(color: Color) -> El {
-    el().size(6.0, 6.0).radius(3.0).fill(color).a11y_hidden()
+pub fn screen_primary<'a>(t: &'a Tokens, key: &str, label: impl Into<Label>) -> Button<'a> {
+    Button::primary(t, key, label)
 }
 
 pub const SPIN_MS: u128 = 250;
+
+thread_local! {
+    static PRIMARIES: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+}
+
+pub fn watch_primaries() {
+    PRIMARIES.with(|p| *p.borrow_mut() = Some(Vec::new()));
+}
+
+pub fn take_primaries() -> Vec<String> {
+    PRIMARIES.with(|p| {
+        p.borrow_mut()
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    })
+}
+
+fn note_primary(key: &str) {
+    PRIMARIES.with(|p| {
+        if let Some(keys) = p.borrow_mut().as_mut() {
+            keys.push(key.to_owned());
+        }
+    });
+}
+
+static REDUCED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_reduced_motion(on: bool) {
+    REDUCED.store(on, Ordering::Relaxed);
+}
+
+pub fn spinner_alphas(millis: u128, reduced: bool) -> [f32; 3] {
+    let lit = 1.0;
+    let dim = 0.33;
+    if !reduced {
+        let phase = spinner_phase(millis);
+        return std::array::from_fn(|i| if i == phase { lit } else { dim });
+    }
+    let cycle = (SPIN_MS * 3) as f32;
+    let at = (millis as f32 % cycle) / SPIN_MS as f32;
+    std::array::from_fn(|i| {
+        let d = (at - i as f32).abs();
+        let d = d.min(3.0 - d);
+        dim + (lit - dim) * (1.0 - d).max(0.0)
+    })
+}
 
 pub fn spinner_phase(millis: u128) -> usize {
     ((millis / SPIN_MS) % 3) as usize
 }
 
 pub fn spinner(ink: Color, size: Size, still: bool) -> El {
-    let phase = if still {
+    let now = if still {
         0
     } else {
-        let now = SystemTime::now()
+        SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis());
-        spinner_phase(now)
+            .map_or(0, |d| d.as_millis())
     };
+    let alphas = spinner_alphas(now, REDUCED.load(Ordering::Relaxed));
     let h = match size {
         Size::Regular => 10.0,
         Size::Compact => 8.0,
@@ -250,8 +319,7 @@ pub fn spinner(ink: Color, size: Size, still: bool) -> El {
         let tick = (w - 4.0) / 3.0;
         (0..3).fold(rune::Shape::new(), |s, i| {
             let x = i as f32 * (tick + 2.0);
-            let c = if i == phase { ink } else { ink.alpha(0.33) };
-            s.rect([x, 0.0, tick, h], c)
+            s.rect([x, 0.0, tick, h], crate::tokens::faded(ink, alphas[i]))
         })
     })
     .size(10.0, h)
@@ -374,7 +442,7 @@ mod tests {
     #[test]
     fn a_ready_button_says_its_label_in_capitals_and_is_pressable() {
         let t = tokens();
-        let f = Button::new(&t, "k", "Run checks", Tier::Primary).face();
+        let f = Button::new(&t, "k", "Run checks", Tier::Secondary).face();
         assert_eq!(f.shown, "RUN CHECKS");
         assert_eq!(f.name, "Run checks");
         assert!(f.pressable);
@@ -394,7 +462,7 @@ mod tests {
     #[test]
     fn a_disabled_button_keeps_its_words_and_is_not_pressable() {
         let t = tokens();
-        let f = Button::new(&t, "k", "Run now", Tier::Primary)
+        let f = Button::new(&t, "k", "Run now", Tier::Secondary)
             .because("The limit resets at 05:00.")
             .face();
         assert_eq!((f.shown.as_str(), f.pressable), ("RUN NOW", false));
@@ -445,6 +513,18 @@ mod tests {
         assert_eq!(spinner_phase(250), 1);
         assert_eq!(spinner_phase(500), 2);
         assert_eq!(spinner_phase(750), 0);
+    }
+
+    #[test]
+    fn under_reduce_motion_the_ticks_cross_fade_instead_of_stepping() {
+        assert_eq!(spinner_alphas(0, true), [1.0, 0.33, 0.33]);
+        let mid = spinner_alphas(125, true);
+        assert!(mid[0] < 1.0 && mid[0] > 0.33, "{mid:?}");
+        assert!(mid[1] > 0.33 && mid[1] < 1.0, "{mid:?}");
+        assert_eq!(mid[2], 0.33);
+        assert_eq!(spinner_alphas(250, true), [0.33, 1.0, 0.33]);
+        assert_eq!(spinner_alphas(250, false), [0.33, 1.0, 0.33]);
+        assert_eq!(spinner_alphas(125, false), [1.0, 0.33, 0.33]);
     }
 
     fn failure() -> AppError {

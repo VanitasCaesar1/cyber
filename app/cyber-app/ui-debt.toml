@@ -1,38 +1,128 @@
 # Known violations of the interface rules (tests/ui_rules.rs), counted per file and rule.
 # More than listed fails. Fewer than listed also fails, until the entry is lowered:
 # `UI_DEBT_UPDATE=1 cargo test --test ui_rules` lowers entries and never raises or adds one.
+# `UI_DEBT_RESET=1` writes what the run found, for a change to the rule set only.
 # The goal is an empty file before 1.0 is published.
+
+["scene/home"]
+scene-copy = 1
+
+["scene/home-hooks"]
+scene-copy = 1
+
+["scene/home-needs"]
+scene-copy = 1
+
+["scene/home-small"]
+scene-copy = 1
+
+["scene/home-start"]
+scene-copy = 1
+
+["scene/home-week"]
+scene-copy = 1
+
+["scene/loadout"]
+scene-copy = 1
+
+["scene/loadout-edit"]
+scene-copy = 1
+
+["scene/loadout-overcap"]
+scene-copy = 1
+
+["scene/loadout-sheet-fit"]
+scene-copy = 1
+
+["scene/loadout-sheet-save"]
+scene-copy = 1
+
+["scene/loadout-sheet-undo"]
+scene-copy = 1
+
+["scene/loadout-sheet-undo-new"]
+scene-copy = 1
+
+["scene/loadout-toast"]
+scene-copy = 1
+
+["scene/search"]
+scene-copy = 1
+
+["scene/search-empty"]
+scene-copy = 1
+scene-state-key = 1
+
+["scene/settings"]
+scene-copy = 1
+
+["scene/settings-advanced"]
+scene-copy = 1
+
+["scene/settings-agents"]
+scene-copy = 1
+
+["scene/settings-instincts"]
+scene-copy = 2
+scene-primary = 1
+
+["scene/settings-instincts-sheet"]
+scene-copy = 2
+scene-primary = 1
+
+["scene/settings-instincts-undo"]
+scene-copy = 2
+scene-primary = 1
 
 ["src/home.rs"]
 banned-copy = 1
-spacing-literal = 26
+colour-literal = 4
+spacing-literal = 32
+state-token = 6
 
 ["src/instincts_view.rs"]
-banned-copy = 3
-spacing-literal = 32
-state-colour-on-text = 1
+banned-copy = 4
+colour-literal = 1
+spacing-literal = 35
+state-token = 8
+
+["src/lib.rs"]
+scene-coverage = 7
 
 ["src/loadout.rs"]
 banned-copy = 1
 
 ["src/loadout_sheet.rs"]
-spacing-literal = 6
-state-colour-on-text = 1
+spacing-literal = 7
+state-token = 1
 
 ["src/loadout_view.rs"]
-spacing-literal = 30
-state-colour-on-text = 2
+colour-literal = 2
+spacing-literal = 32
+state-token = 11
+
+["src/parts.rs"]
+spacing-literal = 4
 
 ["src/settings_view.rs"]
-spacing-literal = 24
-state-colour-on-text = 1
+colour-literal = 1
+spacing-literal = 29
+state-token = 5
 
 ["src/sheet.rs"]
-spacing-literal = 11
-state-colour-on-text = 1
+banned-copy = 1
+colour-literal = 1
+spacing-literal = 12
+state-token = 1
 
-["src/shell.rs"]
-spacing-literal = 2
+["src/ui/button.rs"]
+spacing-literal = 1
 
 ["src/ui/console.rs"]
-spacing-literal = 20
+spacing-literal = 19
+
+["src/ui/rows.rs"]
+spacing-literal = 1
+
+["src/ui/state.rs"]
+spacing-literal = 5

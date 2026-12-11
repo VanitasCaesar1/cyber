@@ -25,8 +25,10 @@ use cyber_core::hooks::AgentDirs;
 use rune::{App, AppSpec, Cx, El, Key, KeyEvent, Latest, TextEdit, Titlebar, Tx, Waker};
 use time::OffsetDateTime;
 
-use crate::data::HomeData;
+use crate::data::{HomeData, Overview};
 use crate::shell::Section;
+use crate::ui::error::AppError;
+use crate::ui::state::Loadable;
 
 const TICK: Duration = Duration::from_millis(250);
 const RELOAD_EVERY_TICKS: u32 = 80;
@@ -56,10 +58,12 @@ impl Default for SearchState {
     }
 }
 
+pub type Read = Result<HomeData, AppError>;
+
 pub struct State {
     pub section: Section,
-    pub data: Option<HomeData>,
-    pub loader: Latest<HomeData>,
+    pub data: Loadable<HomeData>,
+    pub loader: Latest<Read>,
     pub home: PathBuf,
     pub dirs: AgentDirs,
     pub search: SearchState,
@@ -93,7 +97,7 @@ impl Default for State {
     fn default() -> Self {
         State {
             section: Section::Home,
-            data: None,
+            data: Loadable::loading(),
             loader: Latest::default(),
             home: data::home(),
             dirs: AgentDirs::from_env(),
@@ -135,7 +139,7 @@ impl State {
         self.read_with(move || data::load(&home, &dirs, OffsetDateTime::now_utc()));
     }
 
-    fn read_with(&self, read: impl FnOnce() -> HomeData + Send + 'static) {
+    fn read_with(&self, read: impl FnOnce() -> Read + Send + 'static) {
         self.loader.request((), move |()| read());
     }
 
@@ -155,12 +159,60 @@ impl State {
         changed
     }
 
+    pub fn home_data(&self) -> Option<&HomeData> {
+        self.data.data()
+    }
+
+    pub fn overview(&self) -> Option<&Overview> {
+        self.home_data().and_then(HomeData::overview)
+    }
+
+    pub fn run_action(&mut self, kind: ui::error::ActionKind, tx: &mut Tx) {
+        use ui::error::ActionKind;
+        match kind {
+            ActionKind::RunNow | ActionKind::RunAgain => {
+                self.start_dream();
+            }
+            ActionKind::TryAgain => self.reload(),
+            ActionKind::OpenConfig => {
+                if let Err(e) = tx.open_path(self.home.join("config.toml")) {
+                    let error = ui::error::AppError::new(
+                        ui::error::ErrorCode::CommandFailed {
+                            args: "open config".to_owned(),
+                            code: None,
+                        },
+                        e.to_string(),
+                    );
+                    self.toast(ui::toast::Toast::failure(error, None));
+                }
+            }
+            ActionKind::UpdateApp | ActionKind::InstallCyber => {
+                if let Err(e) = tx.open_url(ui::error::INSTALL_URL) {
+                    let error = ui::error::AppError::new(
+                        ui::error::ErrorCode::CommandFailed {
+                            args: "open link".to_owned(),
+                            code: None,
+                        },
+                        e.to_string(),
+                    );
+                    self.toast(ui::toast::Toast::failure(error, None));
+                }
+            }
+            ActionKind::ShowChecks | ActionKind::SetUpHooks | ActionKind::CheckHooks => {}
+        }
+    }
+
+    fn land_read(&mut self, read: Read) {
+        self.data = match (read, std::mem::replace(&mut self.data, Loadable::loading())) {
+            (Ok(d), _) => Loadable::Ready(d),
+            (Err(e), Loadable::Ready(old) | Loadable::Stale(old, _)) => Loadable::Stale(old, e),
+            (Err(e), _) => Loadable::Failed(e),
+        };
+    }
+
     pub fn load_now(&mut self) {
-        self.data = Some(data::load(
-            &self.home,
-            &self.dirs,
-            OffsetDateTime::now_utc(),
-        ));
+        let read = data::load(&self.home, &self.dirs, OffsetDateTime::now_utc());
+        self.land_read(read);
         self.read_at = Some(shell::local_now());
         self.size = Some((Instant::now(), settings::dir_size(&self.home)));
         self.sync_editors();
@@ -347,8 +399,8 @@ impl State {
             self.search.selected = 0;
             changed = true;
         }
-        if let Some(d) = self.loader.take() {
-            self.data = Some(d);
+        if let Some(read) = self.loader.take() {
+            self.land_read(read);
             self.read_at = Some(shell::local_now());
             self.sync_map();
             self.skeleton = false;
@@ -360,7 +412,7 @@ impl State {
         changed |= self.land_runs();
         changed |= self.measure_size();
         changed |= self.check_claude();
-        if self.data.is_none() && !self.skeleton {
+        if matches!(self.data, Loadable::Loading { .. }) && !self.skeleton {
             self.skeleton = true;
             changed = true;
         }
@@ -382,6 +434,15 @@ impl State {
     }
 }
 
+fn failed_scene(s: &mut State, section: Section) {
+    s.section = section;
+    s.paused = true;
+    s.data = Loadable::Failed(AppError::new(
+        ui::error::ErrorCode::IndexUnreadable,
+        "The index can't be opened: database is locked",
+    ));
+}
+
 impl State {
     fn cyber_binary(&mut self) -> Option<std::path::PathBuf> {
         let found = run::resolve(&self.home, self.dirs.user_home.as_deref());
@@ -399,14 +460,22 @@ impl State {
     }
 
     pub fn start_dream(&mut self) -> bool {
-        if let Some(why) = self.person.why_not_to("Running the nightly run") {
+        self.start_job(run::Job::Dream)
+    }
+
+    pub fn start_schedule_install(&mut self) -> bool {
+        self.start_job(run::Job::ScheduleInstall)
+    }
+
+    fn start_job(&mut self, job: run::Job) -> bool {
+        if let Some(why) = self.person.why_not_to("Running a command") {
             self.toast(ui::toast::Toast::info(why));
             return false;
         }
         let Some(bin) = self.cyber_binary() else {
             return false;
         };
-        match self.runner.start_dream(bin, self.home.clone()) {
+        match self.runner.start(job, bin, self.home.clone()) {
             run::Started::Yes => true,
             run::Started::AlreadyRunning => {
                 self.toast(ui::toast::Toast::info(run::ALREADY_RUNNING));
@@ -449,18 +518,25 @@ impl State {
         let done = self.runner.finished();
         let changed = !done.is_empty();
         for outcome in done {
-            if outcome.ok {
-                self.toast(ui::toast::Toast::info("The nightly run finished"));
+            if outcome.succeeded {
+                let what = match outcome.job {
+                    run::Job::Dream => "The nightly run finished",
+                    run::Job::ScheduleInstall => "The schedule is installed",
+                };
+                self.toast(ui::toast::Toast::info(what));
             } else {
                 let error = ui::error::AppError::new(
                     ui::error::ErrorCode::CommandFailed {
-                        args: "dream".to_owned(),
-                        code: None,
+                        args: outcome.job.words(),
+                        code: outcome.code,
                     },
-                    outcome.problem.unwrap_or_default(),
+                    outcome.details(),
                 );
                 self.toast(ui::toast::Toast::failure(error, None));
             }
+        }
+        if changed {
+            self.reload();
         }
         changed
     }
@@ -515,11 +591,17 @@ pub fn spec() -> AppSpec<State> {
                 s.search.open = true;
                 s.ask_now("zebra crossing");
             }),
-            ("loading", |s| {
+            ("home-loading", |s| {
                 s.section = Section::Home;
                 s.paused = true;
                 s.skeleton = true;
+                s.data = Loadable::Loading {
+                    since: Instant::now() - Duration::from_secs(1),
+                };
             }),
+            ("home-error", |s| failed_scene(s, Section::Home)),
+            ("loadout-error", |s| failed_scene(s, Section::Loadout)),
+            ("settings-error", |s| failed_scene(s, Section::Settings)),
             ("memory", |s| {
                 s.section = Section::Memory;
                 s.load_now();
@@ -651,15 +733,18 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
-    fn slow_read() -> HomeData {
+    fn slow_read() -> Read {
         std::thread::sleep(Duration::from_millis(300));
         let mut d = data::load(
             std::path::Path::new("/nonexistent-cyber-home"),
             &AgentDirs::default(),
             OffsetDateTime::now_utc(),
-        );
-        d.dream_at = "slow".to_owned();
-        d
+        )
+        .unwrap();
+        if let Ok(o) = d.overview.as_mut() {
+            o.dream_at = "slow".to_owned();
+        }
+        Ok(d)
     }
 
     #[test]
@@ -682,7 +767,8 @@ mod tests {
             assert!(Instant::now() < until, "the slow read never landed");
             std::thread::sleep(Duration::from_millis(20));
         };
-        assert_eq!(landed.dream_at, "slow", "the answer is the running read's");
+        let dream_at = landed.unwrap().overview.unwrap().dream_at;
+        assert_eq!(dream_at, "slow", "the answer is the running read's");
         s.reload();
         assert!(s.loader.is_pending());
     }

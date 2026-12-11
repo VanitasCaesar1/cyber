@@ -141,8 +141,22 @@ impl Toasts {
 
 pub type Apply = Arc<dyn Fn(&mut State, &str) + Send + Sync>;
 
+pub type Open = Arc<dyn Fn(&mut State) + Send + Sync>;
+
 #[derive(Clone)]
-pub struct Undo {
+pub enum Undo {
+    Revert(Revert),
+    Sheet(Open),
+}
+
+impl Undo {
+    pub fn sheet(open: impl Fn(&mut State) + Send + Sync + 'static) -> Undo {
+        Undo::Sheet(Arc::new(open))
+    }
+}
+
+#[derive(Clone)]
+pub struct Revert {
     pub label: String,
     pub before: String,
     pub after: String,
@@ -150,7 +164,7 @@ pub struct Undo {
     pub apply: Apply,
 }
 
-impl Undo {
+impl Revert {
     pub fn applies(&self, now: &str) -> bool {
         now == self.after
     }
@@ -168,8 +182,15 @@ impl State {
         self.toast(Toast::undo(title, entry));
     }
 
-    pub fn run_undo(&mut self, id: u64, entry: &Undo) {
+    pub fn run_undo(&mut self, id: u64, undo: &Undo) {
         self.toasts.dismiss(id, self.clock);
+        let entry = match undo {
+            Undo::Sheet(open) => {
+                open(self);
+                return;
+            }
+            Undo::Revert(entry) => entry,
+        };
         let now = (entry.read)(self);
         if entry.applies(&now) {
             (entry.apply)(self, &entry.before);
@@ -196,7 +217,7 @@ pub fn layer(t: &Tokens, s: &State, bottom: f32) -> Option<El> {
     }
     let mut stack = col().items_center().justify_end().gap(space::S).pb(bottom);
     for e in s.toasts.visible() {
-        stack = stack.child(toast_view(t, e));
+        stack = stack.child(toast_view(t, e, s.home_view.reduce_motion.get()));
     }
     let region = ToastRegion::new()
         .key("toasts")
@@ -212,7 +233,15 @@ pub fn layer(t: &Tokens, s: &State, bottom: f32) -> Option<El> {
     Some(region)
 }
 
-fn toast_view(t: &Tokens, e: &ToastEntry<View>) -> El {
+fn toast_transition(reduced: bool) -> Transition {
+    if reduced {
+        Transition::opacity()
+    } else {
+        Transition::move_edge(Edge::Bottom)
+    }
+}
+
+fn toast_view(t: &Tokens, e: &ToastEntry<View>, reduced: bool) -> El {
     let (id, v) = (e.id, &e.options);
     let mut words = col().gap(space::XS).grow(1.0).min_w(0.0).child(
         text(v.title.clone())
@@ -271,7 +300,7 @@ fn toast_view(t: &Tokens, e: &ToastEntry<View>) -> El {
         .fill(t.frame)
         .border(1.0, t.edge)
         .shadow(t.shadow.0, t.shadow.1, t.shadow.2)
-        .transition(Transition::move_edge(Edge::Bottom))
+        .transition(toast_transition(reduced))
         .transition_motion(
             Curve::tween(motion::SHEET_IN, Easing::EASE_OUT),
             Curve::tween(motion::SHEET_OUT, Easing::EASE_OUT),
@@ -318,7 +347,10 @@ mod tests {
     #[test]
     fn a_toast_stays_four_seconds_eight_with_undo_and_a_failure_until_dismissed() {
         assert_eq!(Toast::info("x").secs(), Some(4.0));
-        assert_eq!(Toast::undo("x", entry("on")).secs(), Some(8.0));
+        assert_eq!(
+            Toast::undo("x", Undo::Revert(entry("on"))).secs(),
+            Some(8.0)
+        );
         let f = Toast::failure(AppError::new(ErrorCode::WriteFailed, "d"), None);
         assert_eq!(f.secs(), None);
     }
@@ -341,7 +373,7 @@ mod tests {
     fn info_toasts_expire_and_failures_stay() {
         let mut q = Toasts::default();
         q.push(0.0, Toast::info("done"));
-        q.push(0.0, Toast::undo("moved", entry("on")));
+        q.push(0.0, Toast::undo("moved", Undo::Revert(entry("on"))));
         q.push(
             0.0,
             Toast::failure(AppError::new(ErrorCode::WriteFailed, "d"), None),
@@ -394,8 +426,8 @@ mod tests {
         assert_eq!(bottom_inset(true), 66.0);
     }
 
-    fn entry(after: &str) -> Undo {
-        Undo {
+    fn entry(after: &str) -> Revert {
+        Revert {
             label: "auto-keep".to_owned(),
             before: "off".to_owned(),
             after: after.to_owned(),
@@ -439,7 +471,7 @@ mod tests {
             problem: Some("on".to_owned()),
             ..State::default()
         };
-        s.toast_undo("Turned auto-keep on", entry("on"));
+        s.toast_undo("Turned auto-keep on", Undo::Revert(entry("on")));
         press_undo(&mut s);
         assert_eq!(s.problem.as_deref(), Some("off"));
         assert_eq!(
@@ -461,7 +493,7 @@ mod tests {
             problem: Some("changed elsewhere".to_owned()),
             ..State::default()
         };
-        s.toast_undo("Turned auto-keep on", entry("on"));
+        s.toast_undo("Turned auto-keep on", Undo::Revert(entry("on")));
         press_undo(&mut s);
         assert_eq!(
             s.problem.as_deref(),
@@ -484,8 +516,8 @@ mod tests {
         other.label = "the other".to_owned();
         other.apply =
             Arc::new(|s: &mut State, _: &str| s.problem = Some("other undone".to_owned()));
-        s.toast_undo("First", entry("on"));
-        s.toast_undo("Second", other);
+        s.toast_undo("First", Undo::Revert(entry("on")));
+        s.toast_undo("Second", Undo::Revert(other));
         let first = s
             .toasts
             .visible()
@@ -495,5 +527,30 @@ mod tests {
             .unwrap();
         s.run_undo(first.0, &first.1);
         assert_eq!(s.problem.as_deref(), Some("off"));
+    }
+
+    #[test]
+    fn a_sheet_undo_opens_its_sheet_and_says_nothing_was_undone_until_the_sheet_confirms() {
+        let mut s = State::default();
+        s.toast_undo(
+            "Saved craft",
+            Undo::sheet(|s: &mut State| s.problem = Some("sheet opened".to_owned())),
+        );
+        press_undo(&mut s);
+        assert_eq!(s.problem.as_deref(), Some("sheet opened"));
+        assert!(
+            s.toasts
+                .visible()
+                .iter()
+                .all(|e| !e.options.title.starts_with("Undid")),
+            "no done toast before the sheet's confirm lands"
+        );
+        assert!(
+            s.toasts
+                .visible()
+                .iter()
+                .all(|e| e.options.kind != Kind::Undo),
+            "the UNDO toast went with the press"
+        );
     }
 }

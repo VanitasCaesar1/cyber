@@ -193,10 +193,13 @@ fn a_title_row_keeps_the_persons_names_in_their_case() {
 #[test]
 fn a_person_only_sheet_is_flagged_and_its_footer_holds_cancel_then_the_action() {
     let t = Tokens::dark();
-    let cancel = console::button(&t, "sheet/cancel", "Cancel", false).autofocus();
-    let confirm = console::button(&t, "sheet/confirm", "Write chip", true);
-    let modal =
-        console::Modal::new("sheet", "Save chip", rune::el()).person_only(cancel, Some(confirm));
+    let cancel = console::button(&t, "sheet/cancel", "Cancel").autofocus();
+    let confirm = cyber_app::ui::button::screen_primary(&t, "sheet/confirm", "Write chip").build();
+    let modal = console::Modal::new("sheet", "Save chip", rune::el()).person_only(
+        cancel,
+        Some(confirm),
+        cyber_app::ui::button::Tier::Secondary,
+    );
     assert!(modal.is_person_only());
     assert!(!console::Modal::new("plain", "Plain", rune::el()).is_person_only());
 }

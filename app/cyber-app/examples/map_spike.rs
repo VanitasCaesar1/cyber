@@ -330,7 +330,8 @@ pub fn kit_view(t: &Tokens, s: &Spike, layer: &mut Vec<El>) -> El {
         )
         .child(toast)
         .child(
-            console::button(t, "kit/open", "Open dialog", true)
+            cyber_app::ui::button::screen_primary(t, "kit/open", "Open dialog")
+                .build()
                 .on_press(|s: &mut Spike| s.dialog = true),
         )
 }

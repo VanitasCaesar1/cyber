@@ -30,6 +30,12 @@ fn c(s: &str) -> Color {
     hex(s).unwrap_or(Color::WHITE)
 }
 
+pub const CLEAR: Color = Color::TRANSPARENT;
+
+pub fn faded(c: Color, alpha: f32) -> Color {
+    c.alpha(alpha)
+}
+
 impl Tokens {
     pub fn dark() -> Tokens {
         Tokens {
