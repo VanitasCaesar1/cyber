@@ -81,6 +81,61 @@ fn rules_that_cannot_be_used_are_named() {
         .contains("cannot add allow entries"));
 }
 
+#[test]
+fn a_rule_with_a_newer_key_is_skipped_and_the_block_keeps_the_rest() {
+    let block = "[allow]\nhosts = [\"a.example\"]\nlater = [\"x\"]\n\n[[rule]]\nkind = \"remote-script\"\naction = \"block\"\n\n[[rule]]\nname = \"No EAS\"\ncommand = \"eas\"\nunless = 'local'\naction = \"block\"\n\n[[rule]]\nmatch = 'kubectl .*prod'\naction = \"ask\"\n\n[[rule]]\naction = \"warn\"\n\n[later]\nx = 1\n";
+    let mut s = RuleSet::default();
+    let mut problems = Vec::new();
+    read_block(block, "workspace", "Guard.md", &mut s, &mut problems);
+    assert_eq!(
+        problems,
+        [
+            "Guard.md: unknown table [later]; skipped",
+            "Guard.md: [allow] uses later, which this Cyber does not know; skipped",
+            "Guard.md: rule \"No EAS\" uses command, unless, which this Cyber does not know; skipped",
+            "Guard.md: rule #4 has no matcher (kind, match or path); skipped",
+        ]
+    );
+    assert_eq!(s.allow, [allow("workspace", "a.example")]);
+    let kinds: Vec<_> = s
+        .rules
+        .iter()
+        .map(|r| (r.kind.clone(), r.pattern.clone()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            (Some("remote-script".to_owned()), None),
+            (None, Some("kubectl .*prod".to_owned())),
+        ]
+    );
+}
+
+#[test]
+fn a_block_that_is_not_toml_is_still_dropped_whole() {
+    let mut s = RuleSet::default();
+    let mut problems = Vec::new();
+    read_block(
+        "[[rule]\nkind = 1",
+        "machine",
+        "machine.toml",
+        &mut s,
+        &mut problems,
+    );
+    assert_eq!(problems.len(), 1);
+    assert!(problems[0].starts_with("machine.toml: a cyber-guard block does not parse"));
+    assert!(s.rules.is_empty());
+}
+
+#[test]
+fn the_note_floor_is_the_newest_key_the_rules_use() {
+    let plain = "```cyber-guard\n[[rule]]\nkind = \"remote-script\"\naction = \"warn\"\n```\n";
+    assert_eq!(note_floor(plain), None);
+    let newer = "```cyber-guard\n[[rule]]\nname = \"x\"\ncommand = \"eas\"\naction = \"block\"\n```\n\nText with unless and repo = 1 outside a block.\n";
+    assert_eq!(note_floor(newer), Some(("command", "1.2.0")));
+    assert_eq!(note_floor("```cyber-guard\nnot toml [\n```\n"), None);
+}
+
 /// Rule 3's table row for the guard rule set, one case per direction.
 #[test]
 fn tighter_rule_changes_apply_at_once_and_looser_ones_wait() {
