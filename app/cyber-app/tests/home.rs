@@ -438,6 +438,7 @@ fn undoing_a_keep_that_half_lands_says_so_and_try_again_finishes_it() {
     };
     s.load_now();
     let id = "01J00000000000000000000C01";
+    let row = s.overview().unwrap().rules.waiting[0].clone();
     s.keep_rule(id);
     assert_eq!(status_of(&home), LessonStatus::Kept);
     let receipt = lessons::list(&home)
@@ -470,8 +471,53 @@ fn undoing_a_keep_that_half_lands_says_so_and_try_again_finishes_it() {
         "{titles:?}"
     );
 
-    s.restore_rule(id, restore_by_id);
+    let week = s.overview().unwrap().week;
+    s.restore_rule(id, Some(row), restore_by_id);
     assert_eq!(status_of(&home), LessonStatus::Pending);
+    let o = s.overview().unwrap();
+    assert!(
+        o.rules.waiting.iter().any(|r| r.id == id),
+        "Try again puts the row back at once"
+    );
+    assert_eq!(o.week.waiting, week.waiting + 1);
+    assert_eq!(o.week.dismissed, week.dismissed.saturating_sub(1));
+}
+
+#[test]
+fn keep_and_dismiss_move_the_week_counts_at_once() {
+    let (_tmp, home) = scratch_home();
+    let mut s = State {
+        home: home.clone(),
+        dirs: AgentDirs::default(),
+        person: Person::present(),
+        ..State::default()
+    };
+    s.load_now();
+    let before = s.overview().unwrap().week;
+    let id = "01J00000000000000000000C01";
+    s.keep_rule(id);
+    let week = s.overview().unwrap().week;
+    assert_eq!(week.kept_by_you, before.kept_by_you + 1);
+    assert_eq!(week.waiting, before.waiting - 1);
+    let by_an_agent = cyber_core::accept::agent_marker(|k| std::env::var(k).ok()).is_some();
+    s.load_now();
+    if !by_an_agent {
+        assert_eq!(s.overview().unwrap().week, week, "a read agrees");
+    }
+
+    let row = s.overview().unwrap().rules.kept[0].clone();
+    let receipt = row.receipt.clone().unwrap();
+    s.undo_keep(id, &receipt, None, restore_by_id);
+    assert_eq!(s.overview().unwrap().week, before);
+    s.load_now();
+    assert_eq!(s.overview().unwrap().week, before, "a read agrees");
+
+    s.dismiss_rule(id);
+    let week = s.overview().unwrap().week;
+    assert_eq!(week.dismissed, before.dismissed + 1);
+    assert_eq!(week.waiting, before.waiting - 1);
+    s.load_now();
+    assert_eq!(s.overview().unwrap().week, week, "a read agrees");
 }
 
 #[test]
