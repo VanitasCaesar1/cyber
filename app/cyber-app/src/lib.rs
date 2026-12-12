@@ -260,6 +260,12 @@ impl State {
         s.welcome = welcome::Slot::Unasked;
         s
     }
+
+    fn for_a_scene() -> State {
+        let mut s = State::on_this_mac();
+        s.welcome = welcome::Slot::None;
+        s
+    }
 }
 
 impl State {
@@ -1214,7 +1220,11 @@ pub fn run() {
     rune::prewarm_gpu();
     rune::set_app_id("dev.cyber.app");
     let mut spec = spec();
-    spec.init = State::on_this_mac;
+    spec.init = if std::env::args().any(|a| a == "--scene") {
+        State::for_a_scene
+    } else {
+        State::on_this_mac
+    };
     let scheme = FIRST_APPEARANCE
         .get_or_init(|| prefs::Defaults.appearance())
         .scheme();
