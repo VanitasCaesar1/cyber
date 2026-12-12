@@ -142,6 +142,47 @@ fn start_add_root_on_a_set_up_home_adds_the_root_only_with_yes() {
     );
 }
 
+#[test]
+fn config_show_lists_every_setting_with_where_it_comes_from() {
+    let home = home_with_history();
+    assert!(cyber(home.path(), &["start", "--yes"]).status.success());
+    let set = cyber(
+        home.path(),
+        &["config", "set", "rules_budget_bytes", "1500", "--yes"],
+    );
+    assert!(set.status.success(), "{}", text(&set));
+
+    let out = cyber(home.path(), &["config", "show"]);
+    let said = text(&out);
+    assert_eq!(out.status.code(), Some(0), "{said}");
+    assert!(said.contains("workspace: none"), "{said}");
+    let line = |key: &str| {
+        said.lines()
+            .find(|l| l.split_whitespace().next() == Some(key))
+            .unwrap_or_else(|| panic!("no {key} in {said}"))
+            .to_owned()
+    };
+    assert!(line("rules_budget_bytes").ends_with("1500  (config.toml)"));
+    assert!(line("dream_at").ends_with("03:30  (config.toml)"));
+    assert!(line("reinject_every").ends_with("5  (default)"));
+    assert!(line("model_command").contains("\"claude\""));
+    for key in ["member", "share_lessons", "auto_keep", "scorecard_holdout"] {
+        line(key);
+    }
+    assert!(!said.contains("guard.fail"), "history only: {said}");
+
+    let out = cyber(home.path(), &["config", "show", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let budget = v["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["key"] == "rules_budget_bytes")
+        .unwrap();
+    assert_eq!(budget["value"], "1500");
+    assert_eq!(budget["from"], "config");
+}
+
 fn hook_state(home: &Path) -> Vec<Option<String>> {
     [".claude/settings.json", ".cyber/installed-hooks.json"]
         .iter()

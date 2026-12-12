@@ -585,12 +585,184 @@ pub struct Shown {
     pub passes_off: Vec<String>,
     pub lessons: Option<bool>,
     pub snapshot_keep_days: Option<u32>,
+    pub workspace_file: Option<PathBuf>,
+    pub settings: Vec<Setting>,
+    pub waiting: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Setting {
+    pub key: String,
+    pub value: String,
+    pub from: Source,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    Config,
+    Workspace,
+    Default,
+}
+
+impl Source {
+    pub fn label(self) -> &'static str {
+        match self {
+            Source::Config => "config.toml",
+            Source::Workspace => ".cyber/cyber.toml",
+            Source::Default => "default",
+        }
+    }
+}
+
+fn list<T: std::fmt::Display>(items: &[T]) -> String {
+    let quoted: Vec<String> = items
+        .iter()
+        .map(|i| format!("{:?}", i.to_string()))
+        .collect();
+    format!("[{}]", quoted.join(", "))
+}
+
+fn written(table: Option<&toml::Table>, key: &str) -> bool {
+    let Some(table) = table else { return false };
+    match key.split_once('.') {
+        Some((t, k)) => table
+            .get(t)
+            .and_then(|v| v.as_table())
+            .is_some_and(|t| t.contains_key(k)),
+        None => table.contains_key(key),
+    }
+}
+
+fn read_table(path: &Path) -> Option<toml::Table> {
+    std::fs::read_to_string(path).ok()?.parse().ok()
+}
+
+fn value_of(key: &str, cfg: &Config, ws: Option<&Workspace>) -> Option<String> {
+    let r = &cfg.remember;
+    let v = match key {
+        "transcript_roots" => list(&cfg.transcript_roots),
+        "exclude_roots" => list(&cfg.exclude_roots),
+        "ingest_interval_minutes" => cfg.ingest_interval_minutes.to_string(),
+        "dream_at" => cfg.dream_at.clone(),
+        "model_command" => list(&cfg.model_command),
+        "member" => cfg.member.clone().unwrap_or_else(|| "none".to_owned()),
+        "share_lessons" => cfg
+            .share_lessons
+            .clone()
+            .unwrap_or_else(|| "off".to_owned()),
+        "auto_keep" => on_off(r.auto_keep),
+        "memory_sources" => list(&r.memory_sources),
+        "memory_sources_off" => list(&r.memory_sources_off),
+        "rules_budget_bytes" => r.rules_budget().to_string(),
+        "reinject_every" => r.reinject_every().to_string(),
+        "chip_defaults" => list(&r.chip_defaults),
+        "scorecard_holdout" => on_off(r.scorecard_holdout),
+        _ => {
+            let ws = ws?;
+            match key {
+                "required_notes" => list(
+                    &ws.required_notes
+                        .iter()
+                        .map(|p| p.display().to_string())
+                        .collect::<Vec<_>>(),
+                ),
+                "budget_bytes" => ws.budget_bytes.to_string(),
+                "passes_off" => list(&ws.passes_off),
+                "lessons" => on_off(ws.lessons),
+                "snapshot_keep_days" => ws
+                    .snapshot_keep_days
+                    .map_or_else(|| "keep all".to_owned(), |d| d.to_string()),
+                "min_cyber_version" => ws
+                    .min_cyber_version
+                    .clone()
+                    .unwrap_or_else(|| "none".to_owned()),
+                "guard_note" => ws.guard_note_path().display().to_string(),
+                "guard.fail" => ws.guard.fail.unwrap_or_default().to_string(),
+                "guard.timeout_ms" => ws
+                    .guard
+                    .timeout_ms
+                    .unwrap_or(crate::accept::DEFAULT_TIMEOUT_MS)
+                    .to_string(),
+                "team.inbox" => ws.team.inbox.unwrap_or_default().to_string(),
+                _ => return None,
+            }
+        }
+    };
+    Some(v)
+}
+
+fn on_off(on: bool) -> String {
+    if on { "on" } else { "off" }.to_owned()
+}
+
+fn settings_of(
+    cfg: &Config,
+    ws: Option<&Workspace>,
+    config_file: Option<&toml::Table>,
+    ws_file: Option<&toml::Table>,
+) -> Vec<Setting> {
+    let mut out = Vec::new();
+    for (key, file, _) in KEYS {
+        let Some(value) = value_of(key, cfg, ws) else {
+            continue;
+        };
+        let from = match file {
+            File::Config if written(config_file, key) => Source::Config,
+            File::Workspace if written(ws_file, key) => Source::Workspace,
+            _ => Source::Default,
+        };
+        out.push(Setting {
+            key: key.to_owned(),
+            value,
+            from,
+        });
+    }
+    if let Some(cmd) = &cfg.reviewer_command_override {
+        out.push(Setting {
+            key: "reviewer_command_override".to_owned(),
+            value: list(cmd),
+            from: Source::Config,
+        });
+    }
+    for (table, values) in [("role", &cfg.roles), ("fallback", &cfg.fallback)] {
+        for (name, value) in values {
+            let value = match value {
+                toml::Value::String(s) => s.clone(),
+                toml::Value::Array(a) => list(
+                    &a.iter()
+                        .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned))
+                        .collect::<Vec<_>>(),
+                ),
+                other => other.to_string(),
+            };
+            out.push(Setting {
+                key: format!("{table}.{name}"),
+                value,
+                from: Source::Config,
+            });
+        }
+    }
+    out
 }
 
 pub fn show(home: &Path) -> Result<Shown> {
     let cfg = Config::load_in(home)?;
     let ws = Workspace::load_optional(&cfg)?;
+    let config_file = read_table(&home.join("config.toml"));
+    let workspace_file = ws
+        .as_ref()
+        .map(|w| w.root.join(".cyber").join("cyber.toml"));
+    let ws_file = workspace_file.as_deref().and_then(read_table);
+    let settings = settings_of(&cfg, ws.as_ref(), config_file.as_ref(), ws_file.as_ref());
+    let waiting = ws
+        .as_ref()
+        .map(|w| w.waiting.iter().map(ToString::to_string).collect())
+        .unwrap_or_default();
     Ok(Shown {
+        workspace_file,
+        settings,
+        waiting,
         config: home.join("config.toml"),
         workspace: cfg.workspace.clone(),
         transcript_roots: cfg.transcript_roots.clone(),
