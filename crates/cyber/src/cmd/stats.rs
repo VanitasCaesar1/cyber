@@ -4,9 +4,14 @@ use std::process::ExitCode;
 use anyhow::{bail, Context, Result};
 use cyber_core::chips;
 use cyber_core::config::{Config, Workspace};
+use cyber_core::hook_log::{self, Event, HookRun};
 use cyber_core::index::Index;
-use cyber_core::lessons::repeats;
-use time::{Duration, OffsetDateTime};
+use cyber_core::lessons::{detect, repeats};
+use cyber_core::records::IngestState;
+use cyber_core::rollup::{Found, Rollup};
+use cyber_core::scorecard;
+use std::collections::{BTreeMap, BTreeSet};
+use time::{Date, Duration, OffsetDateTime};
 
 #[derive(clap::Subcommand)]
 pub enum Command {
@@ -49,6 +54,25 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    #[command(
+        about = "The Scorecard's counts by arm and by chip, and whether there are enough sessions; never a ratio"
+    )]
+    Scorecard {
+        #[arg(help = "First day to count, as YYYY-MM-DD [default: the first day with an arm]")]
+        #[arg(long, value_name = "DATE")]
+        since: Option<String>,
+        #[arg(help = "Last day to count, as YYYY-MM-DD [default: now]")]
+        #[arg(long, value_name = "DATE")]
+        until: Option<String>,
+        #[arg(
+            help = "Instead, the outcome table over every eligible Claude Code and Codex session in a past range"
+        )]
+        #[arg(long)]
+        baseline: bool,
+        #[arg(help = "Print one JSON object")]
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 pub fn run(command: Command) -> Result<ExitCode> {
@@ -66,7 +90,249 @@ pub fn run(command: Command) -> Result<ExitCode> {
         } => rules_command(json),
         Command::Repeats { weeks, json, .. } => repeats_command(weeks, json),
         Command::Chips { days, json } => chips_command(days, json),
+        Command::Scorecard {
+            since,
+            until,
+            baseline,
+            json,
+        } => scorecard_command(since.as_deref(), until.as_deref(), baseline, json),
     }
+}
+
+const DAY: &[time::format_description::FormatItem<'static>] =
+    time::macros::format_description!("[year]-[month]-[day]");
+
+fn parse_day(text: &str, flag: &str) -> Result<Date> {
+    Date::parse(text, DAY)
+        .with_context(|| format!("{flag} wants a day like 2026-12-12, not {text}"))
+}
+
+fn scorecard_command(
+    since: Option<&str>,
+    until: Option<&str>,
+    baseline: bool,
+    json: bool,
+) -> Result<ExitCode> {
+    let cfg = Config::load()?;
+    let now = OffsetDateTime::now_utc();
+    let until = match until {
+        Some(day) => parse_day(day, "--until")?.midnight().assume_utc() + Duration::days(1),
+        None => now,
+    };
+    let since_day = since.map(|d| parse_day(d, "--since")).transpose()?;
+    let all = hook_log::read(
+        &cfg.home,
+        OffsetDateTime::UNIX_EPOCH,
+        &[Event::Prompt, Event::Topic, Event::Start],
+    );
+    let first_arm = scorecard::first_arm(&all);
+    let holdout = cfg.remember.scorecard_holdout;
+
+    if baseline {
+        if let Some(open) = scorecard::open_window(holdout, first_arm, until) {
+            eprintln!(
+                "scorecard: --baseline can't read inside an open window (open since {open})."
+            );
+            return Ok(ExitCode::from(1));
+        }
+    }
+    let since = match since_day {
+        Some(day) => day.midnight().assume_utc(),
+        None if baseline => until - Duration::days(49),
+        None => first_arm.unwrap_or(now - Duration::days(7)),
+    };
+    if since >= until {
+        bail!("--since must be before --until");
+    }
+    if !baseline && first_arm.is_none() && !holdout {
+        let card = model(&cfg, &all, holdout, since, until, now)?;
+        if json {
+            println!("{}", serde_json::to_string_pretty(&card)?);
+        } else {
+            println!(
+                "scorecard: the holdout is off; cyber config set scorecard_holdout on --yes starts it."
+            );
+            println!("default picks with no arm  {}", card.no_arm);
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    if baseline {
+        return baseline_command(&cfg, since, until, json);
+    }
+    let card = model(&cfg, &all, holdout, since, until, now)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&card)?);
+        return Ok(ExitCode::SUCCESS);
+    }
+    print_scorecard(&card);
+    Ok(ExitCode::SUCCESS)
+}
+
+fn open_rollup(cfg: &Config) -> Result<Rollup> {
+    match Rollup::find_read_only(&cfg.home)? {
+        Found::Ready(rollup) => Ok(rollup),
+        Found::Missing | Found::OtherFormat => {
+            bail!("no rollup to read yet; run cyber ingest first")
+        }
+    }
+}
+
+fn model(
+    cfg: &Config,
+    all: &[HookRun],
+    holdout: bool,
+    since: OffsetDateTime,
+    until: OffsetDateTime,
+    now: OffsetDateTime,
+) -> Result<scorecard::Scorecard> {
+    let runs: Vec<HookRun> = all
+        .iter()
+        .filter(|r| r.at >= since && r.at <= until)
+        .cloned()
+        .collect();
+    let rollup = open_rollup(cfg)?;
+    let index = Index::open_read_only(&cfg.home)?;
+    let mut eligible = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    for run in &runs {
+        if !seen.insert(run.session.as_str()) {
+            continue;
+        }
+        if let Some(facts) = rollup.session(&run.session)? {
+            if detect::eligible(&facts) {
+                eligible.insert(run.session.clone());
+            }
+        }
+    }
+    let mut corrections: BTreeMap<String, u32> = BTreeMap::new();
+    let (_, found) = detect::corrections(&index, &rollup, since)?;
+    for (evidence, _) in found {
+        if eligible.contains(&evidence.session) {
+            *corrections.entry(evidence.session).or_default() += 1;
+        }
+    }
+    let asked: BTreeSet<String> = index
+        .chip_asks(since, until)?
+        .into_iter()
+        .map(|a| a.session)
+        .collect();
+    let last_ingest = IngestState::load(&cfg.home.join("ingest-state.json"))
+        .ok()
+        .map(|s| s.last_ingest);
+    Ok(scorecard::compute(&scorecard::Inputs {
+        holdout,
+        since,
+        until,
+        now,
+        last_ingest,
+        runs: &runs,
+        eligible: &eligible,
+        corrections: &corrections,
+        asked: &asked,
+        counter: scorecard::Counter::current(),
+    }))
+}
+
+fn print_scorecard(card: &scorecard::Scorecard) {
+    println!("scorecard {} to {}", card.since.date(), card.until.date());
+    println!(
+        "holdout               {}",
+        if card.holdout { "on" } else { "off" }
+    );
+    let chip = &card.arms.chip;
+    let held = &card.arms.holdout;
+    println!(
+        "chip arm              {} sessions, {} compared, {} where the chip did not arrive",
+        chip.sessions, chip.compared, chip.not_arrived
+    );
+    println!(
+        "holdout arm           {} sessions, {} compared, crossovers: {} named, {} asked",
+        held.sessions, held.compared, held.crossovers.named, held.crossovers.asked
+    );
+    println!("left out              {} (not eligible)", card.left_out);
+    println!("no arm                {}", card.no_arm);
+    println!("by chip               default chip arm, default holdout arm, named");
+    for (name, row) in &card.by_chip {
+        println!(
+            "  {name:<30} {:>5} {:>5} {:>5}",
+            row.chip, row.holdout, row.named
+        );
+    }
+    let p = &card.pooled;
+    println!("compared sessions     {}", p.sessions);
+    match (p.mean, p.se) {
+        (Some(mean), Some(se)) => println!(
+            "pooled mean {mean:.3}, pooled SE {se:.4}, enough sessions: {}",
+            if p.enough { "yes" } else { "no" }
+        ),
+        _ => println!("pooled SE             not computable yet"),
+    }
+    match p.needed_per_arm {
+        Some(n) => println!("needed per arm        {n}"),
+        None => println!("needed per arm        not computable yet"),
+    }
+    if card.pending_days.is_empty() {
+        println!("pending ingest        none");
+    } else {
+        println!("pending ingest        {}", card.pending_days.join(", "));
+    }
+    let commit = card.counter.commit.as_deref().unwrap_or("unknown");
+    println!(
+        "counter               cyber {} ({commit})",
+        card.counter.version
+    );
+}
+
+fn baseline_command(
+    cfg: &Config,
+    since: OffsetDateTime,
+    until: OffsetDateTime,
+    json: bool,
+) -> Result<ExitCode> {
+    let rollup = open_rollup(cfg)?;
+    let index = Index::open_read_only(&cfg.home)?;
+    let mut counts: BTreeMap<String, u32> = rollup
+        .sessions_in(since, until)?
+        .into_iter()
+        .filter(|r| {
+            detect::eligible(&r.facts) && matches!(r.facts.tool.as_str(), "claude-code" | "codex")
+        })
+        .map(|r| (r.facts.id, 0))
+        .collect();
+    let (_, found) = detect::corrections(&index, &rollup, since)?;
+    for (evidence, _) in found {
+        if evidence.at < until {
+            if let Some(n) = counts.get_mut(&evidence.session) {
+                *n += 1;
+            }
+        }
+    }
+    let per: Vec<u32> = counts.into_values().collect();
+    let table = scorecard::baseline(since, until, &per, scorecard::Counter::current());
+    if json {
+        println!("{}", serde_json::to_string_pretty(&table)?);
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!("baseline {} to {}", table.since.date(), table.until.date());
+    println!("eligible sessions     {}", table.sessions);
+    println!("corrections           {}", table.corrections);
+    println!();
+    println!("measure                                  mean  variance/mean  needed per arm");
+    for m in &table.measures {
+        let needed = m
+            .needed_per_arm
+            .map_or_else(|| "-".to_owned(), |n| n.to_string());
+        println!(
+            "{:<38} {:>6.3} {:>14.2} {:>15}",
+            m.measure, m.mean, m.variance_over_mean, needed
+        );
+    }
+    let commit = table.counter.commit.as_deref().unwrap_or("unknown");
+    println!(
+        "counter               cyber {} ({commit})",
+        table.counter.version
+    );
+    Ok(ExitCode::SUCCESS)
 }
 
 fn chips_command(days: u32, json: bool) -> Result<ExitCode> {

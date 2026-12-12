@@ -6,6 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- **`cyber stats scorecard`, and each session's arm in `cyber xray`.** `cyber stats scorecard [--since <date>] [--until <date>] [--baseline] [--json]` counts the Scorecard's sessions by arm and by chip: sessions with an arm and the ones compared, crossovers by a later `chip:` line or an ask, sessions where the chip did not arrive, default picks with no arm, and per chip its default picks in each arm and its named picks. It also says whether there are enough sessions (the pooled mean and standard error of corrections per session, at most 3 in one, and how many each arm needs) and which days still wait for an ingest. It never prints a mean, a correction count or a ratio for one arm. `--baseline` prints the outcome table for a past range and is refused inside an open window. `cyber xray` adds `scorecard: chip arm (craft)` or `scorecard: holdout (craft held out)`, and `"arm"` in `--json` ([design](docs/designs/scorecard.md#cyber-stats-scorecard)).
 - **A Homebrew tap.** `brew install vanitascaesar1/tap/cyber` installs the release binaries on macOS and Linux; the README and [Install](docs/site/src/install.md#with-homebrew) say so instead of asking you to make a tap of your own.
 
 ## [1.0.0] - 2026-12-12

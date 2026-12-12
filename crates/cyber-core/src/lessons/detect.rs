@@ -43,6 +43,10 @@ pub struct Found {
     pub failures: Vec<Cluster>,
 }
 
+pub fn eligible(facts: &SessionFacts) -> bool {
+    facts.parent.is_none() && !facts.automated && !facts.id.contains("-agent-")
+}
+
 fn people_sessions(
     rollup: &Rollup,
     since: OffsetDateTime,
@@ -52,7 +56,7 @@ fn people_sessions(
         .sessions_in(since, now.max(since + time::Duration::seconds(1)))?
         .into_iter()
         .map(|r| r.facts)
-        .filter(|f| f.parent.is_none() && !f.automated && !f.id.contains("-agent-"))
+        .filter(eligible)
         .map(|f| (f.id.clone(), f))
         .collect())
 }

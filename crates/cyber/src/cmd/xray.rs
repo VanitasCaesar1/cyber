@@ -4,6 +4,7 @@ use std::process::ExitCode;
 use anyhow::{anyhow, bail, Result};
 use cyber_core::index::Index;
 use cyber_core::rollup::Rollup;
+use cyber_core::scorecard::Arm;
 use cyber_core::xray::{self, human_bytes, Source, Status, Use};
 use time::OffsetDateTime;
 
@@ -129,6 +130,18 @@ pub fn run(args: Args) -> Result<ExitCode> {
     match &x.chip {
         Some(c) => println!("chip: {} ({})", c.name, c.via.as_str()),
         None => println!("chip: not recorded"),
+    }
+    let craft = x.arm_chip.as_deref();
+    match x.arm {
+        Some(Arm::Chip) => match craft {
+            Some(name) => println!("scorecard: chip arm ({name})"),
+            None => println!("scorecard: chip arm"),
+        },
+        Some(Arm::Holdout) => match craft {
+            Some(name) => println!("scorecard: holdout ({name} held out)"),
+            None => println!("scorecard: holdout"),
+        },
+        None => {}
     }
     match x.block {
         Source::NotRecorded => {
