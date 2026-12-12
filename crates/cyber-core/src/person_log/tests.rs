@@ -222,3 +222,38 @@ fn a_skill_line_with_a_target_or_value_it_cannot_read_is_skipped() {
     fs::write(month_path(home.path(), at), text).unwrap();
     assert_eq!(read(home.path()).len(), 1);
 }
+
+#[test]
+fn a_loadout_line_has_the_name_and_the_two_hashes_and_round_trips() {
+    let home = tempfile::tempdir().unwrap();
+    let at = datetime!(2026-12-12 14:02:03 UTC);
+    let install = Entry::LoadoutInstall {
+        name: "web".into(),
+        before: None,
+        after: "a".repeat(64),
+    };
+    let update = Entry::LoadoutInstall {
+        name: "web".into(),
+        before: Some("a".repeat(64)),
+        after: "b".repeat(64),
+    };
+    let remove = Entry::LoadoutRemove {
+        name: "web".into(),
+        before: "b".repeat(64),
+    };
+    for entry in [&install, &update, &remove] {
+        append(home.path(), at, Via::Cli, entry).unwrap();
+    }
+    let text = fs::read_to_string(month_path(home.path(), at)).unwrap();
+    let first: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    assert_eq!(first["action"], "loadout-install");
+    assert_eq!(first["target"], "web");
+    assert!(first["hash_before"].is_null());
+    assert_eq!(first["hash_after"], "a".repeat(64));
+    assert_eq!(first.as_object().unwrap().len(), 7, "{first}");
+    let third: Value = serde_json::from_str(text.lines().nth(2).unwrap()).unwrap();
+    assert_eq!(third["action"], "loadout-remove");
+    assert!(third["hash_after"].is_null());
+    let back: Vec<Entry> = read(home.path()).into_iter().map(|l| l.entry).collect();
+    assert_eq!(back, [install, update, remove]);
+}

@@ -99,7 +99,9 @@ enum Command {
     Setup(cmd::setup::Args),
     #[command(about = "Write $CYBER_HOME/config.toml and the workspace's .cyber/")]
     Init(cmd::init::Args),
-    #[command(about = "Copy a pack into the workspace from git or a path, after a review")]
+    #[command(
+        about = "Install a first-party loadout by name, or copy a pack into the workspace from git or a path, after a review"
+    )]
     Add(cmd::add::Args),
     #[command(about = "List the agent history on this machine, before anything is indexed")]
     Detect(cmd::detect::Args),
@@ -141,7 +143,7 @@ enum Command {
     )]
     Skills(cmd::skills::Args),
     #[command(
-        about = "Your groups of skills for a kind of work, from $CYBER_HOME/loadouts/ and instincts/: list them, or show what a loadout keeps and hides"
+        about = "Your groups of skills for a kind of work, from $CYBER_HOME/loadouts/ and instincts/, and the first-party loadouts cyber carries: list them, show what a loadout keeps and hides, or remove an installed one (remove is for you, at a terminal)"
     )]
     #[command(subcommand)]
     Loadout(cmd::loadout::Command),

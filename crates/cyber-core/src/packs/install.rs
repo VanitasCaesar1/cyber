@@ -32,15 +32,15 @@ fn packs_dir(ws: &Workspace) -> PathBuf {
     ws.cyber_dir().join("packs")
 }
 
-fn exists(path: &Path) -> bool {
+pub(crate) fn exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
-fn is_real_dir(path: &Path) -> bool {
+pub(crate) fn is_real_dir(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
 }
 
-fn file_hash(bytes: &[u8]) -> String {
+pub(crate) fn file_hash(bytes: &[u8]) -> String {
     hex(&sha256(bytes))
 }
 
@@ -95,15 +95,22 @@ pub fn schedule_warning(launch_agents: &Path, exe: &Path) -> Option<String> {
 }
 
 pub fn recover(ws: &Workspace) -> Result<Vec<String>> {
-    let packs = packs_dir(ws);
-    let entries = match fs::read_dir(&packs) {
+    recover_in(&packs_dir(ws), is_pack_name, |_| Ok(()))
+}
+
+pub(crate) fn recover_in(
+    packs: &Path,
+    is_name: impl Fn(&str) -> bool,
+    before_remove: impl Fn(&Path) -> Result<()>,
+) -> Result<Vec<String>> {
+    let entries = match fs::read_dir(packs) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(Error::io_at(&packs, e)),
+        Err(e) => return Err(Error::io_at(packs, e)),
     };
     let mut names = Vec::new();
     for entry in entries {
-        let entry = entry.map_err(|e| Error::io_at(&packs, e))?;
+        let entry = entry.map_err(|e| Error::io_at(packs, e))?;
         if let Ok(name) = entry.file_name().into_string() {
             names.push(name);
         }
@@ -123,12 +130,13 @@ pub fn recover(ws: &Workspace) -> Result<Vec<String>> {
             .and_then(|rest| rest.rsplit_once('-'))
         {
             let target = packs.join(pack);
-            if id.parse::<Ulid>().is_ok() && is_pack_name(pack) && !exists(&target) {
+            if id.parse::<Ulid>().is_ok() && is_name(pack) && !exists(&target) {
                 fs::rename(&path, &target).map_err(|e| Error::io_at(&path, e))?;
                 lines.push(format!("restored {pack} from an interrupted update"));
                 continue;
             }
         }
+        before_remove(&path)?;
         fs::remove_dir_all(&path).map_err(|e| Error::io_at(&path, e))?;
     }
     Ok(lines)
@@ -269,7 +277,7 @@ fn set_mode_0644(_path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn write_files(dir: &Path, files: &PackFiles) -> Result<()> {
+pub(crate) fn write_files(dir: &Path, files: &PackFiles) -> Result<()> {
     use std::io::Write as _;
     for (path, bytes) in files.iter() {
         let target = dir.join(path);
@@ -289,7 +297,7 @@ fn write_files(dir: &Path, files: &PackFiles) -> Result<()> {
     Ok(())
 }
 
-fn write_pack_dir(dir: &Path, files: &PackFiles, origin: &Origin) -> Result<()> {
+pub(crate) fn write_pack_dir(dir: &Path, files: &PackFiles, origin: &Origin) -> Result<()> {
     if let Some(parent) = dir.parent() {
         fs::create_dir_all(parent).map_err(|e| Error::io_at(parent, e))?;
     }
@@ -307,7 +315,7 @@ fn write_pack_dir(dir: &Path, files: &PackFiles, origin: &Origin) -> Result<()> 
     written
 }
 
-fn hashes(files: &PackFiles) -> BTreeMap<String, String> {
+pub(crate) fn hashes(files: &PackFiles) -> BTreeMap<String, String> {
     files
         .iter()
         .map(|(path, bytes)| (path.to_owned(), file_hash(bytes)))
@@ -452,7 +460,7 @@ fn summary(name: &str, validation: &Validation, incoming: &Incoming) -> Vec<Stri
     lines
 }
 
-fn review_lines(record: &PackReview) -> Vec<String> {
+pub(crate) fn review_lines(record: &PackReview) -> Vec<String> {
     let mut lines = vec![format!(
         "review {} {}: {}",
         record.id,
@@ -477,6 +485,16 @@ pub fn add(cfg: &Config, ws: &Workspace, incoming: Incoming, dry_run: bool) -> R
         .iter()
         .map(|path| format!("skipped {}", escape(path)))
         .collect();
+    if let Some(path) = files
+        .paths()
+        .find(|p| *p == "loadout.toml" || p.ends_with("/loadout.toml"))
+    {
+        lines.push(format!(
+            "refused: {} is a loadout, not a pack; cyber add <name> installs the first-party loadouts built into cyber, and none from a path or a URL",
+            escape(path)
+        ));
+        return refused(lines, None);
+    }
     let validation = validate::validate(files);
     if !validation.is_ok() {
         lines.extend(
@@ -625,6 +643,7 @@ fn source_text(origin: &Origin) -> String {
         OriginSource::Registry { name, .. } => {
             format!("registry:{name}@{}", commit.unwrap_or("-"))
         }
+        OriginSource::Builtin { release } => format!("builtin:{release}"),
     }
 }
 
@@ -920,6 +939,11 @@ pub fn plan_update(
     };
     let mut registry_old = None;
     let source = match &origin.source {
+        OriginSource::Builtin { .. } => {
+            return Err(pack_err(format!(
+                "{name} is a loadout installed by cyber; cyber add {name} updates it"
+            )));
+        }
         OriginSource::Git { url, path, git_ref } => {
             let git_ref = options.git_ref.clone().or_else(|| git_ref.clone());
             check_git_source(url, path, git_ref.as_deref(), git.allow_file).map_err(|why| {
@@ -1471,6 +1495,31 @@ mod tests {
             .iter()
             .map(|(a, p)| format!("{a} {p}"))
             .collect()
+    }
+
+    #[test]
+    fn a_tree_holding_a_loadout_is_refused_and_writes_nothing() {
+        let _guard = serial();
+        for path in ["loadout.toml", "extras/loadout.toml"] {
+            let s = setup("confirm");
+            let src = tempfile::tempdir().unwrap();
+            write_pack(src.path(), "glossary-terms", "glossary-terms", "1.0.0");
+            put(
+                src.path(),
+                path,
+                "protocol = \"CYBER_V1\"\ninstincts = []\n",
+            );
+            let report = install(&s, src.path());
+            assert_eq!(report.outcome, AddOutcome::Refused, "{path}");
+            assert_eq!(
+                report.lines,
+                [format!(
+                    "refused: {path} is a loadout, not a pack; cyber add <name> installs the first-party loadouts built into cyber, and none from a path or a URL"
+                )]
+            );
+            assert!(report.review.is_none());
+            assert!(!pack_dir(&s, "glossary-terms").exists());
+        }
     }
 
     #[test]
