@@ -1,9 +1,11 @@
 #!/bin/sh
 # Publishes the built site (docs/site/out, from docs/site/build.sh) to the
-# gh-pages branch of the remote, for https://vanitascaesar1.github.io/cyber/.
+# gh-pages branch of the remote, for https://cyber.vestapowered.in/.
 # It commits the folder as the whole branch, adds
-# .nojekyll so GitHub serves it as is, and pushes that branch only. Nothing
-# else in the repository changes.
+# .nojekyll so GitHub serves it as is and CNAME so GitHub Pages keeps the
+# custom domain (the branch is replaced whole, so a CNAME GitHub wrote
+# would be lost), and pushes that branch only. Nothing else in the
+# repository changes.
 #
 #   docs/site/build.sh && docs/site/publish.sh <remote>
 #
@@ -37,6 +39,7 @@ git worktree add --detach "$work" >/dev/null
   git rm -rfq . >/dev/null 2>&1 || true
   cp -R "$out"/. .
   touch .nojekyll
+  printf 'cyber.vestapowered.in\n' >CNAME
   git add -A
   git commit -qm "site: built from $commit"
   git push --force "$remote" HEAD:gh-pages

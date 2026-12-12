@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **The website moved to [cyber.vestapowered.in](https://cyber.vestapowered.in/).** The old address, `vanitascaesar1.github.io/cyber`, redirects page by page, so existing links keep working. `docs/site/publish.sh` now writes the `CNAME` file GitHub Pages needs to keep the domain.
+
 ### Added
 
 - **A Homebrew tap.** `brew install vanitascaesar1/tap/cyber` installs the release binaries on macOS and Linux; the README and [Install](docs/site/src/install.md#with-homebrew) say so instead of asking you to make a tap of your own.
