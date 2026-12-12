@@ -11,6 +11,8 @@
 #                            (built by npm run build in landing/web and
 #                            committed, so this build needs no npm)
 #   fonts/                   its two faces (SIL OFL), with their licences, and fonts.css
+#   llms.txt, llms-full.txt  for language models; docs/<page>.md beside
+#                            each docs page (docs/site/llms.py)
 #   cyber-app-icon.svg       the app icon the landing page shows
 #                            (brand/cyber-app-icon.svg)
 #   assets/                  the files of docs/assets/ (the card image and
@@ -128,6 +130,11 @@ mdbook build "$root/docs/site" -d "$out/docs"
     mv "$f.tmp" "$f"
   done
 )
+
+# For language models (llmstxt.org): llms.txt, llms-full.txt and each
+# docs page's Markdown beside its HTML. Written after the clean-up above,
+# which would delete the Markdown copies.
+python3 -I "$root/docs/site/llms.py" "$root/docs/site" "$out"
 
 # Check every page of the whole site: no script, nothing loaded from another
 # host, a strict Content-Security-Policy, every image described and sized,
