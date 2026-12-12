@@ -12,6 +12,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Fixed
 
 - **Text from a transcript, a note or an agent is escaped before it reaches your terminal.** `cyber recall`, `cyber ask`, `cyber show session`, `show day` and `show proposal`, `cyber xray`, `cyber incidents`, `cyber fleet`, `cyber lessons`, `cyber guard`, `cyber view`, `cyber context`, `cyber log --stdout` and the bare `cyber` overview printed a hostile turn raw, so an escape sequence in a transcript could retitle or clear your terminal. They now show control characters and invisible or direction-changing characters as `\u{001B}`, as `cyber fleet` did. `--json` output is unchanged: serde already writes control characters as `\u001b`.
+- **`cyber lessons scan --days` takes 1 to 30, as its help says.** `--days 0` and `--days 31` were accepted and scanned that many days; they are now refused, like every other `--days`.
 - **`cyber review --ok` is for the person.** It wrote a "looks right" mark, `"by": "person"` and shared through git, for any caller, so an agent could mark its own change as reviewed. It now refuses, as `cyber chip write` does, when an agent's marker (`CLAUDECODE` and the others) is set or when stdin or stdout is not a terminal, writes nothing, and exits 1; the guard's self-protection also refuses an agent's call to it.
 
 ## [1.0.0] - 2026-12-12

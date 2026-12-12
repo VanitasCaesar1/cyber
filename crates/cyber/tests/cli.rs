@@ -1693,6 +1693,30 @@ fn memory_lines_show_as_support_and_pending_memory_lessons_retire() {
 }
 
 #[test]
+fn lessons_scan_days_is_one_to_thirty() {
+    let cyber = Cyber::init();
+    for days in ["0", "31"] {
+        let out = cyber.run(&["lessons", "scan", "--candidates", "--days", days], None);
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "--days {days}: {}",
+            stdout(&out)
+        );
+        assert!(stderr(&out).contains("1..=30"), "{}", stderr(&out));
+    }
+    for days in ["1", "30"] {
+        let out = cyber.run(&["lessons", "scan", "--candidates", "--days", days], None);
+        assert_ne!(
+            out.status.code(),
+            Some(2),
+            "--days {days}: {}",
+            stderr(&out)
+        );
+    }
+}
+
+#[test]
 fn the_list_shows_each_lessons_route_and_scan_routes_prints_its_estimate_first() {
     let cyber = Cyber::init();
     let (guard, check, prose) = (
