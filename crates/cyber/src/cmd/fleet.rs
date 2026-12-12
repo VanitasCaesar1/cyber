@@ -10,7 +10,7 @@ use cyber_view::fleet::{self, Fleet, State};
 use serde_json::json;
 use time::{OffsetDateTime, UtcOffset};
 
-use super::load_history;
+use super::{load_history, visible};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -153,8 +153,8 @@ pub fn run(args: Args) -> Result<ExitCode> {
         writeln!(
             out,
             "  {:<16} {}{next}",
-            h.profile,
-            fleet::room_line(h, offset)
+            visible(&h.profile),
+            visible(&fleet::room_line(h, offset))
         )?;
     }
     writeln!(out)?;
@@ -174,17 +174,17 @@ pub fn run(args: Args) -> Result<ExitCode> {
         writeln!(
             out,
             "{:<28} {:<14} {:<12} {}  {}",
-            state,
-            r.profile.as_deref().unwrap_or("-"),
-            r.project.as_deref().unwrap_or("-"),
-            r.id,
-            r.title
+            visible(&state),
+            visible(r.profile.as_deref().unwrap_or("-")),
+            visible(r.project.as_deref().unwrap_or("-")),
+            visible(&r.id),
+            visible(&r.title)
         )?;
         if let State::Waiting { asked: Some(q), .. } = &r.state {
-            writeln!(out, "{:<28} asked: {q}", "")?;
+            writeln!(out, "{:<28} asked: {}", "", visible(q))?;
         }
         if let Some(a) = &r.activity {
-            writeln!(out, "{:<28} {a}", "")?;
+            writeln!(out, "{:<28} {}", "", visible(a))?;
         }
         if let Some(line) = r.claims.line() {
             writeln!(out, "{:<28} {line}", "")?;
@@ -238,7 +238,7 @@ pub fn resume(args: ResumeArgs) -> Result<ExitCode> {
     if args.json {
         writeln!(out, "{}", serde_json::to_string(&r)?)?;
     } else {
-        writeln!(out, "{}", r.clipboard())?;
+        writeln!(out, "{}", visible(&r.clipboard()))?;
     }
     Ok(ExitCode::SUCCESS)
 }

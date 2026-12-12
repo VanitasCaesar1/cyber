@@ -14,6 +14,8 @@ use cyber_view::dreaming::Dreaming;
 use cyber_view::night::{counts, guard, map, morning, note, strip};
 use time::{Duration, OffsetDateTime, UtcOffset};
 
+use super::visible;
+
 #[derive(clap::Subcommand)]
 pub enum Command {
     #[command(
@@ -195,9 +197,9 @@ pub fn run(command: Command) -> Result<ExitCode> {
             if json {
                 print_json(&s)?;
             } else {
-                println!("Day      {}", s.day);
-                println!("Night    {}", s.night);
-                println!("Morning  {}", s.morning);
+                println!("Day      {}", visible(&s.day));
+                println!("Night    {}", visible(&s.night));
+                println!("Morning  {}", visible(&s.morning));
                 println!("{}", sparkline(&s.beats, &s.corrections));
             }
         }
@@ -221,12 +223,17 @@ pub fn run(command: Command) -> Result<ExitCode> {
             if json {
                 print_json(&m)?;
             } else {
-                println!("{}\n{}\n{}\n", m.kicker, m.headline, m.lead);
+                println!(
+                    "{}\n{}\n{}\n",
+                    visible(&m.kicker),
+                    visible(&m.headline),
+                    visible(&m.lead)
+                );
                 for f in &m.folders {
                     let name = if f.name.is_empty() {
-                        "(top level)"
+                        "(top level)".to_owned()
                     } else {
-                        &f.name
+                        visible(&f.name)
                     };
                     println!(
                         "{name}  {}",
@@ -273,28 +280,40 @@ pub fn run(command: Command) -> Result<ExitCode> {
             if json {
                 print_json(&p)?;
             } else {
-                println!("{}\n\n{}\n", p.title, p.summary);
+                println!("{}\n\n{}\n", visible(&p.title), visible(&p.summary));
                 println!(
                     "read {}× this week, {} kept, {} changes",
                     p.reads_week, p.rules_kept, p.changes
                 );
                 for r in &p.rules {
-                    println!("  rule: {} ({})", r.rule, r.kept);
+                    println!("  rule: {} ({})", visible(&r.rule), r.kept);
                 }
                 for r in &p.pending {
                     println!(
                         "{}",
-                        &format!("  waiting: {}  (cyber lessons keep {})", r.rule, r.id)
+                        &format!(
+                            "  waiting: {}  (cyber lessons keep {})",
+                            visible(&r.rule),
+                            r.id
+                        )
                     );
                 }
                 for (path, title) in &p.links_out {
-                    println!("  links to {title}  {}", path.display());
+                    println!(
+                        "  links to {}  {}",
+                        visible(title),
+                        visible(&path.display().to_string())
+                    );
                 }
                 for (path, title) in &p.links_in {
-                    println!("  linked from {title}  {}", path.display());
+                    println!(
+                        "  linked from {}  {}",
+                        visible(title),
+                        visible(&path.display().to_string())
+                    );
                 }
                 for r in &p.receipts {
-                    println!("  {}  {}  {}", r.receipt, r.when, r.what);
+                    println!("  {}  {}  {}", r.receipt, r.when, visible(&r.what));
                 }
             }
         }
@@ -304,7 +323,12 @@ pub fn run(command: Command) -> Result<ExitCode> {
             if json {
                 print_json(&g)?;
             } else {
-                println!("{}\n{}\n{}\n", g.kicker, g.headline, g.lead);
+                println!(
+                    "{}\n{}\n{}\n",
+                    visible(&g.kicker),
+                    visible(&g.headline),
+                    visible(&g.lead)
+                );
                 for i in &g.items {
                     println!(
                         "{}  {}  {}",
@@ -313,11 +337,11 @@ pub fn run(command: Command) -> Result<ExitCode> {
                             guard::Severity::Minor => "minor    ",
                         },
                         i.when,
-                        i.title
+                        visible(&i.title)
                     );
-                    println!("    {}", i.command);
-                    println!("    {}: {}", i.target, i.target_note);
-                    println!("    what to do: {}", i.what_to_do);
+                    println!("    {}", visible(&i.command));
+                    println!("    {}: {}", visible(&i.target), visible(&i.target_note));
+                    println!("    what to do: {}", visible(&i.what_to_do));
                 }
             }
         }
@@ -331,10 +355,10 @@ pub fn run(command: Command) -> Result<ExitCode> {
                 println!("sessions waiting   {}", c.sessions_waiting);
                 println!("guard (important)  {}", c.guard_important);
                 if let Some(t) = &c.indexed {
-                    println!("indexed            {t}");
+                    println!("indexed            {}", visible(t));
                 }
                 if let Some(a) = &c.ask {
-                    println!("ask                {}", a.label);
+                    println!("ask                {}", visible(&a.label));
                 }
             }
         }
@@ -358,9 +382,9 @@ fn print_note_line(n: &map::MapNote) {
     let chip = n
         .flags
         .chip()
-        .map(|c| format!("  [{}]", c.0))
+        .map(|c| format!("  [{}]", visible(&c.0)))
         .unwrap_or_default();
-    println!("  {}  {}{chip}", n.title, n.reads_label());
+    println!("  {}  {}{chip}", visible(&n.title), n.reads_label());
 }
 
 pub fn guard_of(
@@ -434,7 +458,12 @@ pub fn counts_of(config: &Config, ws: Option<&Workspace>) -> counts::Counts {
 }
 
 fn print_morning(m: &morning::Morning) {
-    println!("{}\n{}\n{}\n", m.kicker, m.headline, m.lead);
+    println!(
+        "{}\n{}\n{}\n",
+        visible(&m.kicker),
+        visible(&m.headline),
+        visible(&m.lead)
+    );
     let f = &m.figures;
     println!(
         "{} rules waiting · {} notes fixed · {} fixes rejected · {} notes checked\n",
@@ -443,15 +472,15 @@ fn print_morning(m: &morning::Morning) {
     if !m.rules.is_empty() {
         println!("Waiting for you");
         for r in &m.rules {
-            println!("  {}  {}", r.from, r.rule);
+            println!("  {}  {}", visible(&r.from), visible(&r.rule));
             for e in &r.evidence {
                 let words = e.said.as_deref().or(e.failed.as_deref()).unwrap_or("");
-                println!("      {}  {words}", e.when);
+                println!("      {}  {}", e.when, visible(words));
             }
             if let Some(n) = &r.note_label {
                 println!(
                     "{}",
-                    &format!("      into {n}  (cyber lessons keep {})", r.id)
+                    &format!("      into {}  (cyber lessons keep {})", visible(n), r.id)
                 );
             }
         }
@@ -461,11 +490,16 @@ fn print_morning(m: &morning::Morning) {
         println!("Applied overnight");
         for x in &m.applied {
             match &x.was {
-                Some(w) => println!("  {}: “{w}” → {}", x.title, x.now),
-                None => println!("  {}: added “{}”", x.title, x.now),
+                Some(w) => println!(
+                    "  {}: “{}” → {}",
+                    visible(&x.title),
+                    visible(w),
+                    visible(&x.now)
+                ),
+                None => println!("  {}: added “{}”", visible(&x.title), visible(&x.now)),
             }
             if let Some(u) = &x.undo {
-                println!("      undo: cyber {}", u.join(" "));
+                println!("      undo: cyber {}", visible(&u.join(" ")));
             }
         }
         println!();
@@ -473,7 +507,7 @@ fn print_morning(m: &morning::Morning) {
     if !m.rejected.is_empty() {
         println!("Rejected by the second model");
         for x in &m.rejected {
-            println!("  {}: {}", x.title, x.reason);
+            println!("  {}: {}", visible(&x.title), visible(&x.reason));
         }
     }
 }

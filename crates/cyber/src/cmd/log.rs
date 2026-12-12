@@ -20,7 +20,10 @@ pub fn run(args: Args) -> Result<ExitCode> {
         Err(err) => return Err(err.into()),
     };
     if args.stdout {
-        print!("{}", sessions::render_log(&workspace, index.as_ref())?);
+        print!(
+            "{}",
+            super::visible(&sessions::render_log(&workspace, index.as_ref())?)
+        );
     } else {
         let path = sessions::write_log(&workspace, index.as_ref())?;
         println!("{}", path.display());

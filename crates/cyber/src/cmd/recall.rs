@@ -6,7 +6,7 @@ use cyber_core::config::Config;
 use cyber_core::index::{Index, MAX_LIMIT};
 use serde_json::json;
 
-use super::one_line;
+use super::{one_line, visible};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -68,12 +68,15 @@ pub fn write_text(
         let snippet = one_line(&hit.snippet);
         let tool_name = hit
             .tool_name
-            .map(|name| format!(" {name}"))
+            .map(|name| format!(" {}", visible(&name)))
             .unwrap_or_default();
         writeln!(
             out,
             "{} {} {} {}{tool_name} {snippet}",
-            hit.session, hit.tool, hit.ts, hit.role
+            visible(&hit.session),
+            hit.tool,
+            hit.ts,
+            hit.role
         )?;
     }
     Ok(())

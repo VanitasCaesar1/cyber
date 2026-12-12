@@ -9,7 +9,7 @@ use serde_json::json;
 use time::OffsetDateTime;
 use ulid::Ulid;
 
-use super::{load, load_for_write};
+use super::{load, load_for_write, visible};
 
 #[derive(clap::Args)]
 #[command(args_conflicts_with_subcommands = true)]
@@ -212,7 +212,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
                     "{}",
                     &format!(
                         "{id}: kept in {} (receipt {}; cyber revert {} undoes it)",
-                        kept.proposal.note.display(),
+                        visible(&kept.proposal.note.display().to_string()),
                         kept.receipt.id,
                         kept.receipt.id
                     )
@@ -236,7 +236,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
             )?;
             match &kept.note {
                 Some(path) => println!("{}", &format!("{id}: kept in {} (receipt {}; cyber revert {} undoes it)",
-                    path.display(),
+                    visible(&path.display().to_string()),
                     kept.receipt,
                     kept.receipt)),
                 None => println!(
@@ -245,7 +245,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
                 ),
             }
             for line in &kept.replaced {
-                println!("  {line}");
+                println!("  {}", visible(line));
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -266,7 +266,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
                 None => None,
             };
             let line = lessons::undo(&cfg, ws.as_ref(), parse_id(&id)?, OffsetDateTime::now_utc())?;
-            println!("{line}");
+            println!("{}", visible(&line));
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Dismiss { id, reason, of }) if id.starts_with("L-") => {
@@ -281,7 +281,9 @@ pub fn run(args: Args) -> Result<ExitCode> {
             )?;
             println!(
                 "{id}: dismissed{}; your decision is in .cyber/inbox/{id}/ for the team to pull",
-                reason.map(|r| format!(" as {r}")).unwrap_or_default()
+                reason
+                    .map(|r| format!(" as {}", visible(&r)))
+                    .unwrap_or_default()
             );
             Ok(ExitCode::SUCCESS)
         }
@@ -337,7 +339,8 @@ pub fn run(args: Args) -> Result<ExitCode> {
             } else if lesson.status == Status::Pending {
                 println!(
                     "Sent to the Inbox for you to keep: {} ({})",
-                    lesson.title, lesson.id
+                    visible(&lesson.title),
+                    lesson.id
                 );
             } else {
                 println!(
@@ -346,8 +349,8 @@ pub fn run(args: Args) -> Result<ExitCode> {
                     lesson
                         .review
                         .as_ref()
-                        .map(|r| r.notes.as_str())
-                        .unwrap_or("")
+                        .map(|r| visible(&r.notes))
+                        .unwrap_or_default()
                 );
             }
             Ok(ExitCode::SUCCESS)
@@ -398,9 +401,9 @@ fn scan_routes(max_calls: usize, yes: bool, as_json: bool) -> Result<ExitCode> {
         run.model_calls
     );
     for l in &run.routed {
-        println!("  {} {}", l.id, l.title);
+        println!("  {} {}", l.id, visible(&l.title));
         for line in route_lines(l) {
-            println!("    {line}");
+            println!("    {}", visible(&line));
         }
     }
     if run.left > 0 {
@@ -410,7 +413,7 @@ fn scan_routes(max_calls: usize, yes: bool, as_json: bool) -> Result<ExitCode> {
         );
     }
     for note in &run.notes {
-        println!("  ! {note}");
+        println!("  ! {}", visible(note));
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -523,8 +526,8 @@ fn retire_sources(yes: bool) -> Result<ExitCode> {
             out,
             "{} {}: {}",
             l.id,
-            l.links.source.as_deref().unwrap_or_default(),
-            l.title
+            visible(l.links.source.as_deref().unwrap_or_default()),
+            visible(&l.title)
         )?;
     }
     if yes {
@@ -590,10 +593,16 @@ fn share() -> Result<ExitCode> {
         for path in team::planned_files(&ws, &member, l) {
             println!(
                 "  {}",
-                path.strip_prefix(&ws.root).unwrap_or(&path).display()
+                visible(
+                    &path
+                        .strip_prefix(&ws.root)
+                        .unwrap_or(&path)
+                        .display()
+                        .to_string()
+                )
             );
         }
-        println!("      {}: {}", l.title, l.rule);
+        println!("      {}: {}", visible(&l.title), visible(&l.rule));
     }
     print!("{} [y/N] ", team::CONSENT_QUESTION);
     io::stdout().flush()?;
@@ -620,9 +629,9 @@ fn markers(yes: bool) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     for p in &plans {
-        println!("{}", p.note.display());
-        println!("- {}", p.old.trim_end());
-        println!("+ {}", p.new.trim_end());
+        println!("{}", visible(&p.note.display().to_string()));
+        println!("- {}", visible(p.old.trim_end()));
+        println!("+ {}", visible(p.new.trim_end()));
     }
     if !yes {
         println!("nothing written; add --yes to write these (each gets a receipt; cyber revert undoes it)");
@@ -647,21 +656,26 @@ fn list_shared(out: &mut impl Write, ws: &cyber_core::config::Workspace) -> Resu
             } else {
                 seen
             },
-            e.title
+            visible(&e.title)
         )?;
-        writeln!(out, "    {}", e.rule)?;
+        writeln!(out, "    {}", visible(&e.rule))?;
         writeln!(
             out,
             "    reviewer: {} (as written in lesson-{}.json{})",
-            e.verdict,
-            e.worded_by,
+            visible(&e.verdict),
+            visible(&e.worded_by),
             e.worded_committer
                 .as_deref()
-                .map(|c| format!(", pushed by {c}"))
+                .map(|c| format!(", pushed by {}", visible(c)))
                 .unwrap_or_default()
         )?;
         for (member, title) in &e.also {
-            writeln!(out, "    also worded by {member}: {title}")?;
+            writeln!(
+                out,
+                "    also worded by {}: {}",
+                visible(member),
+                visible(title)
+            )?;
         }
         for d in &e.decisions {
             let verdict = match d.verdict {
@@ -670,13 +684,13 @@ fn list_shared(out: &mut impl Write, ws: &cyber_core::config::Workspace) -> Resu
                     "dismissed{}",
                     d.reason
                         .as_deref()
-                        .map(|r| format!(" as {r}"))
+                        .map(|r| format!(" as {}", visible(r)))
                         .unwrap_or_default()
                 ),
             };
             let by = match &d.committer {
-                Some(c) => format!("{} (pushed by {c})", d.by),
-                None => format!("{} (not committed yet)", d.by),
+                Some(c) => format!("{} (pushed by {})", visible(&d.by), visible(c)),
+                None => format!("{} (not committed yet)", visible(&d.by)),
             };
             writeln!(out, "    {verdict} by {by} {}", d.at.date())?;
         }
@@ -733,12 +747,12 @@ fn list(as_json: bool, all: bool) -> Result<ExitCode> {
             let section = t
                 .section
                 .as_deref()
-                .map(|s| format!(" › {s}"))
+                .map(|s| format!(" › {}", visible(s)))
                 .unwrap_or_default();
             format!(
                 " → {}{}{section}",
                 if t.new { "new note " } else { "" },
-                t.note.display()
+                visible(&t.note.display().to_string())
             )
         });
         writeln!(
@@ -748,11 +762,11 @@ fn list(as_json: bool, all: bool) -> Result<ExitCode> {
             l.kind.as_str(),
             l.status.as_str(),
             l.seen.sessions,
-            l.title
+            visible(&l.title)
         )?;
-        writeln!(out, "    {}", l.rule)?;
+        writeln!(out, "    {}", visible(&l.rule))?;
         for line in route_lines(l) {
-            writeln!(out, "    {line}")?;
+            writeln!(out, "    {}", visible(&line))?;
         }
         let support: std::collections::BTreeSet<&str> = l
             .links
@@ -767,7 +781,7 @@ fn list(as_json: bool, all: bool) -> Result<ExitCode> {
             writeln!(
                 out,
                 "    also in agents' memory: {}",
-                support.into_iter().collect::<Vec<_>>().join(", ")
+                visible(&support.into_iter().collect::<Vec<_>>().join(", "))
             )?;
         }
     }
@@ -779,7 +793,7 @@ fn list(as_json: bool, all: bool) -> Result<ExitCode> {
             s.sessions,
             s.model_calls,
             s.error
-                .map(|e| format!(" · failed: {e}"))
+                .map(|e| format!(" · failed: {}", visible(&e)))
                 .unwrap_or_default()
         )?;
     }
@@ -941,7 +955,7 @@ fn backfill(max_calls: usize, yes: bool, as_json: bool) -> Result<ExitCode> {
         );
     }
     for note in &scanned.notes {
-        println!("  {note}");
+        println!("  {}", visible(note));
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -987,10 +1001,10 @@ fn scan(days: u32, dry_run: bool, as_json: bool) -> Result<ExitCode> {
         if dry_run { " (dry run: nothing written)" } else { "" }
     );
     for l in &scanned.confirmed {
-        println!("  + {} {}", l.kind.as_str(), l.title);
+        println!("  + {} {}", l.kind.as_str(), visible(&l.title));
     }
     for n in &scanned.notes {
-        println!("  ! {n}");
+        println!("  ! {}", visible(n));
     }
     let failed = scanned
         .notes
@@ -1055,8 +1069,8 @@ fn list_candidates(days: u32, as_json: bool) -> Result<ExitCode> {
             "{} ×{} [{}] {}",
             c.kind.as_str(),
             c.sessions.len(),
-            c.key,
-            c.evidence.first().map(|e| e.quote.as_str()).unwrap_or("")
+            visible(&c.key),
+            visible(c.evidence.first().map(|e| e.quote.as_str()).unwrap_or(""))
         );
     }
     Ok(ExitCode::SUCCESS)
