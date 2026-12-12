@@ -105,6 +105,43 @@ fn start_yes_indexes_the_history_and_ends_on_the_overview() {
     assert!(text(&out).contains("cyber is already set up"));
 }
 
+#[test]
+fn start_add_root_on_a_set_up_home_adds_the_root_only_with_yes() {
+    let home = home_with_history();
+    assert!(cyber(home.path(), &["start", "--yes"]).status.success());
+    let extra = home.path().join("elsewhere");
+    fs::create_dir_all(&extra).unwrap();
+    let root = extra.display().to_string();
+    let config = || fs::read_to_string(home.path().join(".cyber/config.toml")).unwrap();
+
+    let out = cyber(home.path(), &["start", "--add-root", &root]);
+    let said = text(&out);
+    assert_eq!(out.status.code(), Some(0), "{said}");
+    assert!(
+        said.contains(&format!(
+            "nothing added; run  cyber start --yes --add-root {root}"
+        )),
+        "{said}"
+    );
+    assert!(!config().contains(&root), "{}", config());
+
+    let out = cyber(home.path(), &["start", "--yes", "--add-root", &root]);
+    let said = text(&out);
+    assert_eq!(out.status.code(), Some(0), "{said}");
+    assert!(
+        said.contains(&format!("added {root} to transcript_roots")),
+        "{said}"
+    );
+    assert!(config().contains(&root), "{}", config());
+
+    let out = cyber(home.path(), &["start", "--yes", "--add-root", &root]);
+    assert!(
+        text(&out).contains(&format!("{root} is already in transcript_roots")),
+        "{}",
+        text(&out)
+    );
+}
+
 fn hook_state(home: &Path) -> Vec<Option<String>> {
     [".claude/settings.json", ".cyber/installed-hooks.json"]
         .iter()
