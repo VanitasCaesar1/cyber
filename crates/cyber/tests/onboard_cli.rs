@@ -245,6 +245,11 @@ impl Rig {
             .clone()
     }
 
+    fn state_file(&self) -> Value {
+        let text = std::fs::read_to_string(self.cyber_home().join("onboard-state.json")).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
     fn settings(&self, profile: &str) -> bool {
         self.home().join(profile).join("settings.json").exists()
     }
@@ -538,6 +543,21 @@ fn keep_leave_goes_on_with_the_rules_still_waiting() {
     assert_eq!(rig.state()["step"], "deliver");
     let queue = rig.json(&["onboard", "keep", "--list"]);
     assert_eq!(queue.last()["waiting"], 1);
+}
+
+#[test]
+fn keep_skip_drafting_goes_on_and_records_that_drafting_was_skipped() {
+    let rig = Rig::new();
+    let run = rig.json(&["onboard", "keep", "--skip-drafting"]);
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert_eq!(run.events(), ["end"]);
+    assert_eq!(rig.state()["step"], "deliver");
+    assert_eq!(rig.state_file()["drafting_skipped"], true);
+    let leave = rig.json(&["onboard", "keep", "--leave"]);
+    assert_eq!(leave.code, Some(0), "{}", leave.stdout);
+    assert_eq!(rig.state_file()["drafting_skipped"], true);
+    let both = rig.run(&["onboard", "keep", "--leave", "--skip-drafting"], "");
+    assert_eq!(both.code, Some(2));
 }
 
 #[test]

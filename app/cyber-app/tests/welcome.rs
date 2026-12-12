@@ -32,7 +32,7 @@ case "$1 $2" in
   "onboard keep")
     case "$3" in
       --list) cat "$dir/queue.json"; echo '{"event":"end"}' ;;
-      --leave) echo '{"event":"end"}' ;;
+      --leave|--skip-drafting) echo '{"event":"end"}' ;;
       *) echo '{"event":"decided","waiting":0}'; echo '{"event":"end"}' ;;
     esac
     ;;
@@ -241,6 +241,15 @@ fn key(rt: &mut Runtime<State>, key: Key) {
 
 fn names(rt: &Runtime<State>) -> String {
     rt.accessibility_json().to_string()
+}
+
+fn click(rt: &mut Runtime<State>, key: &str) {
+    rt.click(key);
+    frame(rt);
+}
+
+fn has_name(rt: &Runtime<State>, name: &str) -> bool {
+    names(rt).contains(&format!("\"{name}\""))
 }
 
 fn open_at(w: &World, rt: &mut Runtime<State>, status: &str) {
@@ -636,6 +645,7 @@ fn review_hooks_leaves_undecided_drafts_pending_and_opens_deliver() {
     key(&mut rt, Key::Enter);
     wait_for(&mut rt, "deliver", |s| step(s) == Some(Step::Deliver));
     assert!(ran(&w, "onboard keep --leave"));
+    assert!(!ran(&w, "onboard keep --skip-drafting"));
     assert!(!ran(&w, "onboard keep R1 --dismiss"));
     wait_for(
         &mut rt,
@@ -815,4 +825,93 @@ fn hello_shows_an_example_of_what_cyber_finds_and_never_a_loading_skeleton() {
     let tree = names(&rt);
     assert!(tree.contains("An example of what Cyber finds"), "{tree}");
     assert!(rt.find("welcome/hello/example").is_some());
+}
+
+#[test]
+fn skip_drafting_at_index_records_the_skip_and_opens_deliver() {
+    let w = world();
+    let mut rt = runtime(&w);
+    at_estimate(&w, &mut rt);
+    settle(&mut rt);
+    assert!(rt.state.welcome_leave());
+    wait_for(&mut rt, "deliver", |s| step(s) == Some(Step::Deliver));
+    assert!(ran(&w, "onboard keep --skip-drafting"), "{:?}", w.args());
+    assert!(!ran(&w, "onboard keep --leave"));
+}
+
+#[test]
+fn skip_drafting_with_nothing_to_draft_is_a_plain_leave() {
+    let w = world();
+    w.put("calls", "0");
+    let mut rt = runtime(&w);
+    at_estimate(&w, &mut rt);
+    settle(&mut rt);
+    assert!(rt.state.welcome_leave());
+    wait_for(&mut rt, "deliver", |s| step(s) == Some(Step::Deliver));
+    assert!(ran(&w, "onboard keep --leave"), "{:?}", w.args());
+    assert!(!ran(&w, "onboard keep --skip-drafting"));
+}
+
+fn skipped_home(w: &World, model: &str) {
+    fs::write(
+        w.home.join("config.toml"),
+        format!("transcript_roots = []\nmodel_command = [\"{model}\"]\n"),
+    )
+    .unwrap();
+    fs::write(
+        w.home.join("onboard-state.json"),
+        "{\"step\":\"schedule\",\"skipped\":false,\"done\":true,\"drafting_skipped\":true}\n",
+    )
+    .unwrap();
+}
+
+fn home_needs(rt: &mut Runtime<State>) {
+    rt.state.section = cyber_app::shell::Section::Home;
+    rt.state.load_now();
+    rt.state.home_view.tab = Some(cyber_app::home::Tab::NeedsYou);
+    frame(rt);
+}
+
+#[test]
+fn the_draft_rules_need_reopens_welcome_at_index_and_reads_the_estimate() {
+    let w = world();
+    skipped_home(&w, "sh");
+    let mut rt = runtime(&w);
+    home_needs(&mut rt);
+    assert!(has_name(&rt, "Draft rules"), "{}", names(&rt));
+    click(&mut rt, "need/draft-rules/act");
+    wait_for(&mut rt, "welcome at index", |s| {
+        step(s) == Some(Step::Index)
+    });
+    wait_for(
+        &mut rt,
+        "the estimate",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.estimate.is_some() && w.reading.ended),
+    );
+    assert!(ran(&w, "onboard draft --estimate"), "{:?}", w.args());
+    assert!(rt.state.welcome_primary());
+    settle(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Draft));
+}
+
+#[test]
+fn the_draft_rules_need_does_nothing_while_welcome_is_already_open() {
+    let w = world();
+    skipped_home(&w, "sh");
+    let mut rt = runtime(&w);
+    home_needs(&mut rt);
+    rt.state.draft_rules_again();
+    wait_for(&mut rt, "welcome at index", |s| {
+        step(s) == Some(Step::Index)
+    });
+    wait_for(
+        &mut rt,
+        "the estimate",
+        |s| matches!(&s.welcome, Slot::Open(w) if w.estimate.is_some() && w.reading.ended),
+    );
+    let before = w.args().len();
+    rt.state.draft_rules_again();
+    frame(&mut rt);
+    assert_eq!(step(&rt.state), Some(Step::Index));
+    assert_eq!(w.args().len(), before);
 }

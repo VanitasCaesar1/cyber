@@ -519,7 +519,7 @@ fn draft_step(ctx: &Ctx, io: &mut Io, opts: &Options) -> Result<Flow> {
     };
     if !wanted {
         io.say("  No rules drafted. Run cyber lessons scan later to draft them.");
-        onboard::leave(&ctx.home)?;
+        onboard::skip_drafting(&ctx.home)?;
         return Ok(Flow::Go);
     }
     let consent = Consent::to(&estimate);

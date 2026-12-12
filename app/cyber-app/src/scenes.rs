@@ -211,6 +211,16 @@ pub fn code(s: &mut State, which: &str) {
     show(s, o);
 }
 
+pub fn needs(s: &mut State, which: &str) {
+    let mut o = overview(|_| {});
+    match which {
+        "draft" => o.draft_need = Some(crate::data::DraftNeed::Draft),
+        _ => o.draft_need = Some(crate::data::DraftNeed::Model(vec!["claude".to_owned()])),
+    }
+    show(s, o);
+    s.home_view.tab = Some(crate::home::Tab::NeedsYou);
+}
+
 pub fn checks(s: &mut State) {
     healthy(s);
     actions::sample_checks(s);

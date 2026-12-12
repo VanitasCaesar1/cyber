@@ -170,7 +170,7 @@ for theme in dark light; do
   # empty state) and one scene per
   # health code. Each draws a made-up overview, so they read nothing from the home; the two
   # window sizes are the full layout and the collapsed one.
-  for scene in home-empty home-repository home-checks home-rules home-rules-empty home-rules-toast home-hooks-missing \
+  for scene in home-needs-draft home-needs-model home-empty home-repository home-checks home-rules home-rules-empty home-rules-toast home-hooks-missing \
     home-nightly-missed home-nightly-failed home-usage-limit home-hook-failing home-nightly-late; do
     render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty" --at 1
   done
@@ -244,9 +244,10 @@ done
 # add 7, and its six renders at the least size add 6; each extra demo home adds 1. All of them
 # in two appearances; the interface at 75% and 200% adds 10 renders a theme; Welcome's seven
 # scenes and Index's two at the least size add 9 a theme; the Draft, Keep, Deliver and Schedule
-# scenes and Keep's and Deliver's at the least size add 6 a theme.
+# scenes and Keep's and Deliver's at the least size add 6 a theme; the two Needs you scenes for a
+# skipped draft and a missing model add 2 a theme.
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 30))
+count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 30 + 4))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"

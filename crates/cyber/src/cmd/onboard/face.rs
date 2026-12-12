@@ -38,11 +38,11 @@ pub struct DraftArgs {
 #[command(group(
     clap::ArgGroup::new("action")
         .required(true)
-        .args(["list", "keep", "edit", "dismiss", "leave"])
+        .args(["list", "keep", "edit", "dismiss", "leave", "skip_drafting"])
 ))]
 pub struct KeepArgs {
     #[arg(help = "The rule's id, from --list")]
-    #[arg(required_unless_present_any = ["list", "leave"], conflicts_with_all = ["list", "leave"])]
+    #[arg(required_unless_present_any = ["list", "leave", "skip_drafting"], conflicts_with_all = ["list", "leave", "skip_drafting"])]
     id: Option<String>,
     #[arg(help = "Print the rules waiting for a decision")]
     #[arg(long)]
@@ -57,8 +57,13 @@ pub struct KeepArgs {
     #[arg(long)]
     dismiss: bool,
     #[arg(help = "Decide the rules still waiting later and go on to the hooks")]
-    #[arg(long)]
+    #[arg(long, conflicts_with = "skip_drafting")]
     leave: bool,
+    #[arg(
+        help = "Go on to the hooks without drafting, and record that drafting was skipped so Home can offer it later"
+    )]
+    #[arg(long)]
+    skip_drafting: bool,
 }
 
 #[derive(clap::Args)]
@@ -403,8 +408,12 @@ fn keep(ctx: &Ctx, args: &KeepArgs) -> Result<Done> {
         emit("queue", json!({ "waiting": waiting }));
         return Ok(Done::new().put("waiting", waiting.len()));
     }
-    if args.leave {
-        onboard::leave(&cfg.home)?;
+    if args.leave || args.skip_drafting {
+        if args.skip_drafting {
+            onboard::skip_drafting(&cfg.home)?;
+        } else {
+            onboard::leave(&cfg.home)?;
+        }
         return Ok(Done::new().put("waiting", onboard::queue(&cfg.home)?.len()));
     }
     let Some(text) = &args.id else {
