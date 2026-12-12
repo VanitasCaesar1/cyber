@@ -55,6 +55,9 @@ pub fn run_role(
     system_prompt: &str,
     user_prompt: &str,
 ) -> Result<ModelReply> {
+    if stopped() {
+        return Err(Error::Model(STOPPED.to_owned()));
+    }
     let plan = runners::plan(cfg)?;
     let chain = plan.chain(role);
     let Some(first) = chain.first() else {
