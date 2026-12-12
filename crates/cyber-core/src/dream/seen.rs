@@ -31,9 +31,13 @@ pub fn mark(ws: &Workspace, receipt: Ulid, now: OffsetDateTime) -> Result<PathBu
         .into_iter()
         .filter_map(|l| l.record.ok())
         .find(|r| r.id == receipt)
-        .ok_or_else(|| Error::InvalidProposal(format!("no receipt {receipt}")))?;
+        .ok_or_else(|| {
+            Error::Record(format!(
+                "no receipt {receipt}; cyber show note <path> lists a note's receipts"
+            ))
+        })?;
     if found.verdict != Verdict::Confirm || found.applied.is_none() {
-        return Err(Error::InvalidProposal(format!(
+        return Err(Error::Record(format!(
             "receipt {receipt} is not an applied change; only an applied change can be marked"
         )));
     }
@@ -123,8 +127,12 @@ mod tests {
         write(applied, "confirm", true);
         write(rejected, "reject", false);
         assert!(marked(&ws).unwrap().is_empty());
-        assert!(mark(&ws, Ulid::from_parts(3, 3), now).is_err());
-        assert!(mark(&ws, rejected, now).is_err());
+        let unknown = mark(&ws, Ulid::from_parts(3, 3), now).unwrap_err();
+        assert!(matches!(unknown, Error::Record(_)), "{unknown}");
+        assert!(unknown.to_string().starts_with("no receipt "), "{unknown}");
+        assert!(unknown.to_string().contains("cyber show note"), "{unknown}");
+        let rejected_err = mark(&ws, rejected, now).unwrap_err();
+        assert!(matches!(rejected_err, Error::Record(_)), "{rejected_err}");
         let path = mark(&ws, applied, now).unwrap();
         let first = fs::read_to_string(&path).unwrap();
         mark(&ws, applied, now + time::Duration::hours(1)).unwrap();

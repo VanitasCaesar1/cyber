@@ -44,6 +44,17 @@ pub fn load() -> Result<(Config, Workspace)> {
     Ok((config, workspace))
 }
 
+pub const RECEIPTS_LISTED: &str =
+    "cyber view morning lists the changes applied overnight with their receipts, and cyber show note <path> lists a note's";
+
+pub fn parse_id(text: &str, kind: &str, lists: &str) -> Result<ulid::Ulid> {
+    text.parse().map_err(|_| {
+        anyhow::anyhow!(
+            "not a {kind} id: {text}; a {kind} id is 26 letters and digits, such as 01M6X6VZNTGPYXYWFBCW5RQFXH, and {lists}"
+        )
+    })
+}
+
 pub fn one_line(text: &str) -> String {
     visible(&text.split_whitespace().collect::<Vec<_>>().join(" "))
 }

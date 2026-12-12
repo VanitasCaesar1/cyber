@@ -235,7 +235,15 @@ pub fn plan_text(
             }
             Some(format!("{name} = {n}"))
         }
-        (Op::Set(v), Shape::Clock) => Some(format!("{key} = \"{}\"", v.trim())),
+        (Op::Set(v), Shape::Clock) => {
+            let v = v.trim();
+            if !crate::config::is_clock_time(v) {
+                return Err(bad(format!(
+                    "{key} is a time of day as HH:MM, 24-hour with two digits each, such as 04:30; found {v:?}"
+                )));
+            }
+            Some(format!("{key} = \"{v}\""))
+        }
         (Op::Set(v), Shape::Choice(words)) => {
             let v = v.trim();
             if !words.contains(&v) {
@@ -326,6 +334,15 @@ pub fn plan_text(
                         crate::chips::normalise_entry(raw)
                             .map_err(|why| bad(format!("{raw:?} is not a chip default: {why}; write profile:<profile>=<chip> or project:<absolute folder>=<chip>")))?
                     }
+                }
+                "transcript_roots" | "exclude_roots" if matches!(op, Op::Add(_)) => {
+                    let v = v.trim();
+                    if !(v.starts_with('/') || v.starts_with("~/")) {
+                        return Err(bad(format!(
+                            "{key} entries are absolute paths or start with ~/, found {v:?}"
+                        )));
+                    }
+                    v.to_owned()
                 }
                 _ => v.trim().to_owned(),
             };
@@ -985,6 +1002,40 @@ mod tests {
         assert_eq!(off.after.as_deref(), Some("scorecard_holdout = false"));
         assert!(p(CFG, "scorecard_holdout", Op::Set("half".into())).is_err());
         assert!(p(CFG, "scorecard_holdout", Op::Add("on".into())).is_err());
+    }
+
+    #[test]
+    fn a_clock_time_is_two_digits_each_and_the_message_says_so() {
+        for bad in ["4:30", "04:5", "24:00", "04:60", "0430", ""] {
+            let err = p(CFG, "dream_at", Op::Set(bad.into()))
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("HH:MM") && err.contains("two digits each") && !err.contains("TOML"),
+                "{bad:?}: {err}"
+            );
+        }
+        let plan = p(CFG, "dream_at", Op::Set(" 04:30 ".into())).unwrap();
+        assert_eq!(plan.after.as_deref(), Some("dream_at = \"04:30\""));
+    }
+
+    #[test]
+    fn a_new_root_is_absolute_or_under_the_home_but_any_entry_can_go() {
+        for key in ["transcript_roots", "exclude_roots"] {
+            for bad in ["relative/path", "./x", "~x/y", "~"] {
+                let err = p(CFG, key, Op::Add(bad.into())).unwrap_err().to_string();
+                assert!(
+                    err.contains("absolute paths or start with ~/"),
+                    "{key} {bad}: {err}"
+                );
+            }
+            for good in ["/Volumes/Old", "~/.claude-work/projects"] {
+                assert!(p(CFG, key, Op::Add(good.into())).is_ok(), "{key} {good}");
+            }
+        }
+        let odd = "exclude_roots = [\"old/relative\"]\n";
+        let removed = p(odd, "exclude_roots", Op::Remove("old/relative".into())).unwrap();
+        assert_eq!(removed.after.as_deref(), Some("exclude_roots = []"));
     }
 
     #[test]

@@ -1,9 +1,8 @@
 use std::process::ExitCode;
 
-use anyhow::{bail, Context as _, Result};
+use anyhow::{bail, Result};
 use cyber_core::dream::seen;
 use time::OffsetDateTime;
-use ulid::Ulid;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -16,6 +15,11 @@ pub struct Args {
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
+    let ids = args
+        .receipts
+        .iter()
+        .map(|text| super::parse_id(text, "receipt", super::RECEIPTS_LISTED))
+        .collect::<Result<Vec<_>>>()?;
     if let Some(why) = cyber_core::accept::person_refusal("cyber review --ok") {
         bail!(why);
     }
@@ -26,10 +30,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
     }
     let (_, workspace) = super::load_for_write()?;
     let now = OffsetDateTime::now_utc();
-    for text in &args.receipts {
-        let id: Ulid = text
-            .parse()
-            .with_context(|| format!("not a receipt id: {text}"))?;
+    for id in ids {
         let path = seen::mark(&workspace, id, now)?;
         println!("{id}: looks right ({})", path.display());
     }

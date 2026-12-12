@@ -712,7 +712,18 @@ fn bin_text(bin: &Path) -> Result<String> {
         .ok_or_else(|| anyhow!("cyber's path is not UTF-8: {}", bin.display()))
 }
 
+fn require_folder(ws: &Path) -> Result<()> {
+    if ws.is_dir() {
+        return Ok(());
+    }
+    bail!(
+        "--workspace {}: no such folder; give the folder that holds .claude",
+        ws.display()
+    )
+}
+
 fn install_workspace(ws: &Path, yes: bool) -> Result<ExitCode> {
+    require_folder(ws)?;
     let home = cyber_core::config::home();
     let (bin, warning) = hooks::chosen_binary(&home).context("finding cyber's path")?;
     let bin_text = bin_text(&bin)?;
@@ -783,6 +794,7 @@ fn uninstall_workspace(ws: &Path) -> Result<ExitCode> {
 }
 
 fn status_workspace(ws: &Path) -> Result<ExitCode> {
+    require_folder(ws)?;
     let shared = hooks::claude_code_shared(ws)?;
     if !shared.is_empty() {
         println!(

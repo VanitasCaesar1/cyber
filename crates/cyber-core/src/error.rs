@@ -64,6 +64,9 @@ pub enum Error {
     InvalidProposal(String),
 
     #[error("{0}")]
+    Record(String),
+
+    #[error("{0}")]
     Setting(String),
 
     #[error("model error: {0}")]

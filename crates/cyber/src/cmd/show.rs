@@ -186,9 +186,11 @@ fn session(config: &Config, ws: Option<&Workspace>, id: &str, as_json: bool) -> 
 }
 
 fn proposal(config: &Config, ws: &Workspace, id: &str, as_json: bool) -> Result<()> {
-    let id: Ulid = id
-        .parse()
-        .with_context(|| format!("not a proposal id: {id}"))?;
+    let id = super::parse_id(
+        id,
+        "proposal",
+        "cyber show note <path> lists a note's receipts, each with its proposal's id",
+    )?;
     let path = validate::path(ws, id);
     if !path.exists() {
         return Err(anyhow!("no proposal {id}"));
@@ -352,7 +354,13 @@ pub fn day(
             offset,
             time::macros::format_description!("[offset_hour sign:mandatory]:[offset_minute]"),
         )
-        .map_err(|e| anyhow!("--offset {offset}: {e}; give it as +09:30"))?,
+        .ok()
+        .filter(|parsed| (-12 * 3600..=14 * 3600).contains(&parsed.whole_seconds()))
+        .ok_or_else(|| {
+            anyhow!(
+                "--offset {offset}: not a UTC offset between -12:00 and +14:00; give it as +09:30"
+            )
+        })?,
         None => cyber_core::usage::local_offset_at(now),
     };
     let date = match date {

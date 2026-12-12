@@ -3099,3 +3099,259 @@ mod scorecard {
         }
     }
 }
+
+fn fails_with(out: &Output, code: i32, says: &[&str]) {
+    let said = stderr(out);
+    assert_eq!(out.status.code(), Some(code), "{said}{}", stdout(out));
+    for text in says {
+        assert!(said.contains(text), "{said:?} lacks {text:?}");
+    }
+}
+
+#[test]
+fn recall_limit_is_one_or_more() {
+    let cyber = Cyber::init();
+    let copies = cyber.home.path().join("transcripts");
+    fixtures_in(&copies, &cyber.workspace);
+    let config = format!(
+        "workspace = \"{}\"\ntranscript_roots = [\"{}/claude-code\", \"{}/codex\"]\n\
+         model_command = []\n",
+        cyber.workspace.display(),
+        copies.display(),
+        copies.display(),
+    );
+    fs::write(cyber.home.path().join("config.toml"), config).unwrap();
+    assert!(cyber.run(&["ingest"], None).status.success());
+
+    let out = cyber.run(&["recall", "--limit", "0", "retry backoff"], None);
+    fails_with(&out, 2, &["--limit", "0 is not in 1.."]);
+    assert!(
+        !stdout(&out).contains("no turn matches"),
+        "{}",
+        stdout(&out)
+    );
+    let out = cyber.run(&["recall", "--limit", "1", "retry backoff"], None);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(stdout(&out).lines().count(), 1, "{}", stdout(&out));
+}
+
+#[test]
+fn dismiss_refuses_reason_and_of_for_a_lesson_of_yours() {
+    let cyber = Cyber::init();
+    let id = "01JF0000000000000000000001";
+    pending_rule(&cyber, id, "Run the linter before every commit.", 3);
+    for flags in [
+        &["--reason", "wrong"][..],
+        &["--of", "L-01JF0000000000000000000002"],
+    ] {
+        let mut args = vec!["lessons", "dismiss", id];
+        args.extend_from_slice(flags);
+        let out = cyber.run(&args, None);
+        fails_with(
+            &out,
+            1,
+            &["--reason and --of apply only to a shared lesson"],
+        );
+        let record = fs::read_to_string(cyber.home.path().join(format!("lessons/{id}.json")));
+        assert!(record.unwrap().contains("\"status\":\"pending\""));
+    }
+    let out = cyber.run(&["lessons", "dismiss", id], None);
+    assert!(out.status.success(), "{}", stderr(&out));
+}
+
+#[test]
+fn a_bad_id_says_what_an_id_is_and_what_lists_them() {
+    let cyber = Cyber::init();
+    for (args, lists) in [
+        (&["lessons", "keep", "nope"][..], "cyber lessons --all"),
+        (&["lessons", "undo", "nope"], "cyber lessons --all"),
+        (&["lessons", "dismiss", "nope"], "cyber lessons --all"),
+        (&["lessons", "restore", "nope"], "cyber lessons --all"),
+        (&["revert", "x"], "cyber view morning"),
+        (&["show", "proposal", "nope"], "cyber show note <path>"),
+        (&["review", "--ok", "nope"], "cyber view morning"),
+    ] {
+        let out = cyber.run(args, None);
+        fails_with(
+            &out,
+            1,
+            &["26 letters and digits", "01M6X6VZNTGPYXYWFBCW5RQFXH", lists],
+        );
+        assert!(!stderr(&out).contains("invalid length"), "{args:?}");
+    }
+}
+
+#[test]
+fn a_lesson_that_is_missing_or_in_the_wrong_state_is_not_an_invalid_proposal() {
+    let cyber = Cyber::init();
+    let id = "01JF0000000000000000000001";
+    pending_rule(&cyber, id, "Run the linter before every commit.", 3);
+    let unknown = "01JF0000000000000000000009";
+    let shared_unknown = "L-01JF0000000000000000000009";
+    for (args, says) in [
+        (vec!["lessons", "undo", id], "is not kept"),
+        (vec!["lessons", "restore", id], "is not dismissed"),
+        (vec!["lessons", "dismiss", unknown], "no lesson"),
+        (vec!["lessons", "restore", unknown], "no lesson"),
+        (vec!["lessons", "undo", unknown], "no lesson"),
+        (vec!["lessons", "keep", unknown], "no lesson"),
+        (vec!["lessons", "keep", shared_unknown], "no shared lesson"),
+        (
+            vec!["lessons", "dismiss", shared_unknown],
+            "no shared lesson",
+        ),
+        (vec!["lessons", "keep", "L-nope"], "not a shared lesson id"),
+        (vec!["lessons", "dismiss", "L-nope"], "no shared lesson"),
+    ] {
+        let out = cyber.run(&args, None);
+        fails_with(&out, 1, &[says]);
+        let said = stderr(&out);
+        assert!(!said.contains("invalid proposal"), "{args:?}: {said}");
+        assert!(!said.contains("member"), "{args:?}: {said}");
+    }
+    assert!(cyber
+        .run(&["lessons", "dismiss", id], None)
+        .status
+        .success());
+    let out = cyber.run(&["lessons", "dismiss", id], None);
+    fails_with(&out, 1, &["is not pending"]);
+    assert!(
+        !stderr(&out).contains("invalid proposal"),
+        "{}",
+        stderr(&out)
+    );
+    let out = cyber.run(&["lessons", "keep", id], None);
+    fails_with(&out, 1, &["is dismissed, not pending"]);
+    assert!(
+        !stderr(&out).contains("invalid proposal"),
+        "{}",
+        stderr(&out)
+    );
+}
+
+#[test]
+fn doctor_model_flags_need_model_and_an_unknown_runner_is_an_error() {
+    let cyber = Cyber::init();
+    for flag in [&["--canary"][..], &["--runner", "claude"]] {
+        let mut args = vec!["doctor"];
+        args.extend_from_slice(flag);
+        let out = cyber.run(&args, None);
+        fails_with(&out, 2, &["--model"]);
+        assert!(stdout(&out).is_empty(), "{}", stdout(&out));
+    }
+    let out = cyber.run(&["doctor", "--model", "--runner", "nope"], None);
+    fails_with(&out, 1, &["no runner named nope", "cyber runners"]);
+    assert!(stdout(&out).is_empty(), "{}", stdout(&out));
+}
+
+#[test]
+fn config_set_dream_at_says_hh_mm() {
+    let cyber = Cyber::init();
+    for bad in ["4:30", "24:00", "04:60", "0430", "4.30"] {
+        let out = cyber.run(&["config", "set", "dream_at", bad], None);
+        fails_with(
+            &out,
+            1,
+            &["dream_at is a time of day as HH:MM", "two digits each"],
+        );
+        assert!(!stderr(&out).contains("TOML"), "{}", stderr(&out));
+    }
+    let out = cyber.run(&["config", "set", "dream_at", "04:30", "--yes"], None);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        stdout(&out).contains("dream_at = \"04:30\""),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn config_add_roots_must_be_absolute_or_under_the_home() {
+    let cyber = Cyber::init();
+    for key in ["transcript_roots", "exclude_roots"] {
+        for bad in ["relative/path", "./here", "~other/x", "~"] {
+            let out = cyber.run(&["config", "add", key, bad], None);
+            fails_with(&out, 1, &["absolute paths or start with ~/"]);
+        }
+        for good in ["/Volumes/Old/projects", "~/.claude-work/projects"] {
+            let out = cyber.run(&["config", "add", key, good, "--yes"], None);
+            assert!(out.status.success(), "{key} {good}: {}", stderr(&out));
+        }
+        let out = cyber.run(
+            &["config", "remove", key, "/Volumes/Old/projects", "--yes"],
+            None,
+        );
+        assert!(out.status.success(), "{}", stderr(&out));
+    }
+}
+
+#[test]
+fn config_set_role_to_a_name_that_is_not_a_runner_says_so() {
+    let cyber = Cyber::init();
+    let out = cyber.run(
+        &["config", "set", "model_command", "[\"echo\"]", "--yes"],
+        None,
+    );
+    assert!(out.status.success(), "{}", stderr(&out));
+    for args in [
+        &["config", "set", "role.default", "nothere"][..],
+        &["config", "set", "fallback.default", "nothere"],
+    ] {
+        let out = cyber.run(args, None);
+        fails_with(&out, 1, &["nothere is not a runner", "cyber runners"]);
+        assert!(!stderr(&out).contains("both"), "{}", stderr(&out));
+    }
+    let out = cyber.run(&["config", "set", "role.default", "custom"], None);
+    fails_with(&out, 1, &["cyber runners migrate"]);
+
+    let out = cyber.run(&["runners", "migrate", "--yes"], None);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let out = cyber.run(&["config", "set", "role.review", "nothere"], None);
+    fails_with(&out, 1, &["nothere is not a runner", "cyber runners"]);
+    let out = cyber.run(&["config", "set", "role.review", "custom"], None);
+    assert!(out.status.success(), "{}", stderr(&out));
+}
+
+#[test]
+fn hooks_install_for_a_missing_workspace_folder_writes_nothing() {
+    let cyber = Cyber::init();
+    let missing = cyber.workspace.join("not/here");
+    let out = cyber.run(
+        &[
+            "hooks",
+            "install",
+            "--workspace",
+            &missing.display().to_string(),
+        ],
+        None,
+    );
+    fails_with(&out, 1, &["no such folder"]);
+    assert!(!cyber.workspace.join("not").exists());
+    let out = cyber.run(
+        &[
+            "hooks",
+            "status",
+            "--workspace",
+            &missing.display().to_string(),
+        ],
+        None,
+    );
+    fails_with(&out, 1, &["no such folder"]);
+}
+
+#[test]
+fn show_day_offset_is_a_real_utc_offset() {
+    let cyber = Cyber::init();
+    for bad in ["+25:00", "+14:30", "-12:30", "-13:00", "+15:00", "9", "+09"] {
+        let out = cyber.run(&["show", "day", "--offset", bad], None);
+        fails_with(&out, 1, &["--offset", "give it as +09:30"]);
+    }
+    for good in ["+14:00", "-12:00", "+09:30", "-03:30", "+00:00"] {
+        let out = cyber.run(&["show", "day", "--offset", good], None);
+        assert!(
+            !stderr(&out).contains("--offset"),
+            "{good}: {}",
+            stderr(&out)
+        );
+    }
+}

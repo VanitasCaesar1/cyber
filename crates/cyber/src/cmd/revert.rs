@@ -1,10 +1,9 @@
 use std::process::ExitCode;
 
-use anyhow::{anyhow, Context as _, Result};
+use anyhow::{anyhow, Result};
 use cyber_core::dream::{self, validate};
 use cyber_core::error::Error;
 use cyber_core::records::Proposal;
-use ulid::Ulid;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -16,10 +15,7 @@ pub struct Args {
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
-    let id: Ulid = args
-        .receipt
-        .parse()
-        .with_context(|| format!("not a receipt id: {}", args.receipt))?;
+    let id = super::parse_id(&args.receipt, "receipt", super::RECEIPTS_LISTED)?;
     let (_config, workspace) = super::load_for_write()?;
     let receipt = match dream::revert(&workspace, id, args.force) {
         Ok(receipt) => receipt,
