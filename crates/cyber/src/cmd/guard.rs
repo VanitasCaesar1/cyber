@@ -153,10 +153,21 @@ fn answer_once(answered: &AtomicBool, text: &str) -> bool {
     true
 }
 
-fn failed(agent: &str, fail: Fail, why: &str) -> String {
-    match fail {
-        Fail::Open => guard::respond(agent, &guard::decide(Vec::new(), false)),
-        Fail::Closed => guard::respond(
+fn failed(agent: &str, fail: Fail, installed: bool, why: &str) -> String {
+    match (fail, installed) {
+        (Fail::Open, false) => guard::respond(agent, &guard::decide(Vec::new(), false)),
+        (Fail::Open, true) => guard::respond(
+            agent,
+            &Decision {
+                action: Some(Action::Block),
+                configured: Some(Action::Block),
+                message: format!(
+                    "cyber guard could not check this call ({why}) and this is an installed session, so it is refused. Tell the person."
+                ),
+                hits: Vec::new(),
+            },
+        ),
+        (Fail::Closed, _) => guard::respond(
             agent,
             &Decision {
                 action: Some(Action::Block),
@@ -173,6 +184,8 @@ fn failed(agent: &str, fail: Fail, why: &str) -> String {
 fn check(agent: &str) -> ExitCode {
     let started = Instant::now();
     let home = config::home();
+    let installed = guard::installed_session();
+    let refuse = installed.is_some();
     let compiled = guard::for_check(&home);
     let (fail, timeout_ms) = match &compiled {
         Ok(c) => (c.fail, c.timeout_ms),
@@ -186,13 +199,19 @@ fn check(agent: &str) -> ExitCode {
         let left = Duration::from_millis(timeout_ms).saturating_sub(started.elapsed());
         std::thread::spawn(move || {
             std::thread::sleep(left);
-            let text = failed(&agent, fail, &format!("no answer within {timeout_ms} ms"));
+            let text = failed(
+                &agent,
+                fail,
+                refuse,
+                &format!("no answer within {timeout_ms} ms"),
+            );
             if answer_once(&answered, &text) {
                 guard::log_failure(
                     &home,
                     &agent,
                     &format!("timeout after {timeout_ms} ms"),
                     fail,
+                    refuse,
                 );
                 std::process::exit(0);
             }
@@ -211,12 +230,16 @@ fn check(agent: &str) -> ExitCode {
             }
             agent = from;
         }
-        let Some(call) = guard::parse_call(agent, &payload) else {
+        let Some(mut call) = guard::parse_call(agent, &payload) else {
+            if refuse {
+                anyhow::bail!("the payload names no tool");
+            }
             return Ok((
                 guard::respond(agent, &guard::decide(Vec::new(), false)),
                 None,
             ));
         };
+        call.installed = installed.clone();
         let decision = guard::decide(guard::evaluate(&compiled, &call), call.headless);
         Ok((guard::respond(agent, &decision), Some((call, decision))))
     })();
@@ -231,8 +254,8 @@ fn check(agent: &str) -> ExitCode {
         }
         Err(err) => {
             let why = one_line(&format!("{err:#}"));
-            if answer_once(&answered, &failed(agent, fail, &why)) {
-                guard::log_failure(&home, agent, &why, fail);
+            if answer_once(&answered, &failed(agent, fail, refuse, &why)) {
+                guard::log_failure(&home, agent, &why, fail, refuse);
             }
         }
     }
@@ -261,7 +284,8 @@ fn test(days: i64, json: bool) -> Result<ExitCode> {
     }
     let (cfg, ws) = load()?;
     let compiled = guard::current(&cfg, ws.as_ref())?;
-    let (counts, calls) = guard::test_history(&cfg.home, &compiled, days)?;
+    let installed = guard::installed_session();
+    let (counts, calls) = guard::test_history_in(&cfg.home, &compiled, days, installed.as_deref())?;
     let index = cyber_core::index::Index::open(&cfg.home, false)?;
     let scopes = index.scopes()?;
     drop(index);
@@ -302,6 +326,12 @@ fn test(days: i64, json: bool) -> Result<ExitCode> {
     println!(
         "{calls} tool calls in the last {days} days; nothing was blocked or changed. Counts are what each rule does at its written action; a rule still measuring or over the bar warns until it is measured under it or accepted."
     );
+    if installed.is_some() {
+        println!(
+            "{} is set, so every call was also read as in an installed session: the installed layer's rules are listed as installed:<kind>",
+            guard::INSTALLED_VAR
+        );
+    }
     if counts.is_empty() {
         println!("no rule would have fired");
     }
@@ -563,6 +593,20 @@ fn status() -> Result<ExitCode> {
         guard::summary(&compiled.in_force),
         compiled.fail,
         compiled.timeout_ms
+    );
+    let in_force = match guard::installed_session() {
+        Some(name) if cyber_core::loadouts::valid_name(&name) => {
+            format!("in force in this session (installed loadout {name})")
+        }
+        Some(_) => "in force in this session".to_owned(),
+        None => format!(
+            "not in force in this session ({} is not set)",
+            guard::INSTALLED_VAR
+        ),
+    };
+    println!(
+        "installed layer: {}; asks first, and every failure refuses, in a session the launcher started with an installed loadout; {in_force}",
+        guard::INSTALLED_KINDS.join(", ")
     );
     for w in &compiled.waiting {
         if guard::is_holding(w) {

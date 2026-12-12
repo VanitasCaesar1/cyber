@@ -250,11 +250,11 @@ This amends [loadouts.md](loadouts.md):
 
 *   **What makes one.** A session is installed when `CYBER_INSTALLED` is in the guard's environment, inherited from any ancestor. The launcher alone sets it. Unlike loadouts.md's labels for the log, there's no process-id test. Wrongly treating a session as installed only makes the guard stricter. An agent can remove the variable for a child process, so starting another agent is asked about in its own right (`agent-spawn`).
 *   **Asks from the first call.** [security.md](../site/src/security.md) runs a new `ask` kind as `warn` until 30 days of calls show it firing on under 1% of them. The installed layer doesn't wait. It applies only in sessions the person started with installed skills, and `unknown-egress` is expected to fire on more than 1% of calls, because every `WebFetch` and `git push` to a new host counts, so it would never act. Where nobody can be asked, `ask` is a `block`, as today.
-*   **Timeouts are refused.** `crates/cyber/src/cmd/guard.rs` reads `CYBER_INSTALLED` and passes it into the evaluation. In an installed session, every path through its `failed()` refuses: the watchdog's timeout, a rule that won't load, and a payload that won't parse. Claude Code's hook entry still allows the call if `cyber` is missing or crashes, unless the guard was installed with `fail = "closed"`. The launcher can't change that entry without writing a settings file. `cyber doctor` names a profile with installed loadouts whose entry allows calls on failure. It reads the entry's `onFailure` through a new `hooks::guard_entry`.
+*   **Timeouts are refused.** `crates/cyber/src/cmd/guard.rs` reads `CYBER_INSTALLED` and passes it into the evaluation. In an installed session, every path through its `failed()` refuses: the watchdog's timeout, a rule that won't load, and a payload that won't parse. Claude Code's hook entry still allows the call if `cyber` is missing or crashes, unless the guard was installed with `fail = "closed"`. The launcher can't change that entry without writing a settings file. `cyber doctor` names a Claude Code profile whose entry allows calls on failure, once any loadout is installed (installed loadouts live in Cyber's home, and the launcher can start any profile). It reads the entry's `onFailure` through a new `hooks::guard_entry`.
 
 ### The installed layer
 
-In an installed session, the guard raises these kinds to at least `ask`. The layer is applied during evaluation, from the variable, outside the compiled rules, so `cyber accept`'s hash of the rules doesn't change. Each hit names the rule `installed:<kind>`. The agent sees `cyber guard: <kind> in an installed session: <what matched>`. Precedence is unchanged: the strictest action wins, and a rule never lowers another.
+In an installed session, the guard raises these kinds to at least `ask`. The layer is applied during evaluation, from the variable, outside the compiled rules, so `cyber accept`'s hash of the rules doesn't change. Each hit names the rule `installed:<kind>`. The agent sees `cyber guard asks: <kind> in an installed session: <what matched>.`, or `cyber guard blocked this: …` where nobody can be asked, in the guard's usual wording for each action. Precedence is unchanged: the strictest action wins, and a rule never lowers another.
 
 | Kind | In an installed session it fires on | Change from guard.md |
 |---|---|---|
@@ -262,7 +262,7 @@ In an installed session, the guard raises these kinds to at least `ask`. The lay
 | `remote-script` | As guard.md specifies | None |
 | `fresh-clone-exec` | As guard.md specifies | None |
 | `guard-bypass` | Any write to the files guard.md lists, without its "mentions hooks or cyber" condition | Wider |
-| `unknown-egress` | `WebFetch` of a host not on the allow list; `curl` or `wget` to such a host with any method; `git push`, `git remote add` and `git remote set-url`; `gh` commands that write (`create`, `edit`, `comment`, `gist`, and `api` with `-X`, `-f`, `-F` or `--input`); `scp`, `rsync`, `sftp` and `nc` to a remote | Built here, wider than guard.md's |
+| `unknown-egress` | `WebFetch` of a host not on the allow list; `curl` or `wget` to such a host with any method; `git push`, `git remote add` and `git remote set-url`, unless the call names a URL whose host is allowed; `gh` commands that write (`create`, `edit`, `comment`, `gist`, and `api` with `-X`, `-f`, `-F` or `--input`); `scp`, `rsync`, `sftp` and `nc` to a remote | Built here, wider than guard.md's |
 | `agent-persist` | A write by a tool, or by a shell redirect, `tee`, `cp`, `mv`, `ln` or `sed -i`, to a path in the list below | New |
 | `agent-spawn` | A shell call that runs `claude`, `codex`, `gemini`, `cursor-agent`, `opencode`, or `cyber claude` or `cyber codex` | New |
 | `installed-exec` | A shell call that runs, or names as an argument, a file under `installed/` in Cyber's home, such as `node <path>/scripts/try.mjs` | New |
@@ -276,7 +276,7 @@ The paths `agent-persist` watches are:
 *   **Other places that run later:** `.git/hooks/` in any folder, `crontab`, `~/Library/LaunchAgents/` and `~/.config/systemd/user/`.
 *   **Cyber's own:** `instincts/` and `loadouts/` in Cyber's home.
 
-The detectors live in `crates/cyber-core/src/incidents/guard.rs`. The wider `credential-read` and `guard-bypass` forms apply only when the layer is on, so `cyber incidents` and every session without the variable are unchanged. `unknown-egress` stays off outside installed sessions until a change to guard.md turns it on. `agent-persist`, `agent-spawn` and `installed-exec` exist only in the layer, so a rules note can't name them in 1.2. `cyber guard allow` adds a host to the allow list, as today. It is a loosening, so it waits for `cyber accept`, and an agent's call to it is refused.
+The detectors live in `crates/cyber-core/src/incidents/guard.rs`. The wider `credential-read` and `guard-bypass` forms apply only when the layer is on, so `cyber incidents` and every session without the variable are unchanged. `unknown-egress` stays off outside installed sessions until a change to guard.md turns it on. `agent-persist`, `agent-spawn` and `installed-exec` exist only in the layer, so a rules note can't name them in 1.2. The allow list is the built-in hosts and `[allow] hosts` entries, matched as whole hosts, plus loopback addresses, which send nothing out. `cyber guard allow` adds a host to the allow list, as today. It is a loosening, so it waits for `cyber accept`, and an agent's call to it is refused.
 
 ### What the installed layer misses
 
@@ -292,7 +292,7 @@ The docs say this beside the layer, in [security.md](../site/src/security.md) an
 
 ### The log
 
-Each line of the guard's log (`guard/log.jsonl`, written by `check::log`) gains an optional `installed` field. It holds the loadout's name in an installed session and is left out otherwise. The value is checked against the name rule before it is written. `cyber guard test` lists the layer's most repeated reasons, as it does for other rules.
+Each line of the guard's log (`guard/log.jsonl`, written by `check::log`) gains an optional `installed` field. It holds the loadout's name in an installed session and is left out otherwise. The value is checked against the name rule before it is written. `cyber guard test` run with `CYBER_INSTALLED` set reads every call of the history as in an installed session, and lists the layer's most repeated reasons, as it does for other rules.
 
 ### Commands
 

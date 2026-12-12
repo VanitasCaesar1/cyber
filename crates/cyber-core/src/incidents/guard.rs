@@ -12,6 +12,11 @@ use crate::names;
 use crate::rollup::is_call;
 use crate::xray::shell::{self, Simple};
 
+mod installed;
+
+pub use installed::LAYER_KINDS;
+pub(crate) use installed::{env_file, finds as layer_finds, host_matches, loopback};
+
 pub const ALLOWED_HOSTS: &[&str] = &[
     "raw.githubusercontent.com/Homebrew/",
     "sh.rustup.rs",
@@ -251,7 +256,7 @@ const READERS: &[&str] = &[
     "gpg", "curl", "nc", "jq", "yq", "source", ".",
 ];
 
-fn credential_reads(script: &str, commands: &[Simple]) -> Vec<(&'static str, String)> {
+fn credential_reads(script: &str, commands: &[Simple], layer: bool) -> Vec<(&'static str, String)> {
     static SUB: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\$\(([^()]*)\)").expect("valid regex"));
     let inner: Vec<Simple> = SUB
@@ -289,12 +294,16 @@ fn credential_reads(script: &str, commands: &[Simple]) -> Vec<(&'static str, Str
             if a.starts_with('-') {
                 continue;
             }
-            if let Some(place) = credential_place(a) {
+            if let Some(place) = credential_place(a).or_else(|| layer_env(a, layer)) {
                 out.push((place, home_relative(a)));
             }
         }
     }
     out
+}
+
+fn layer_env(path: &str, layer: bool) -> Option<&'static str> {
+    (layer && env_file(path)).then_some("project .env file")
 }
 
 static URL: LazyLock<Regex> =
@@ -790,7 +799,12 @@ fn mentions_hooks(text: &str) -> bool {
     t.contains("hook") || names::mentions_program(&t)
 }
 
-fn shell_bypasses(script: &str, commands: &[Simple], real: &Real) -> Vec<(&'static str, String)> {
+fn shell_bypasses(
+    script: &str,
+    commands: &[Simple],
+    real: &Real,
+    layer: bool,
+) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
     let home_moved = moves_home(script);
     for c in commands {
@@ -846,7 +860,7 @@ fn shell_bypasses(script: &str, commands: &[Simple], real: &Real) -> Vec<(&'stat
                 continue;
             };
             let removes = matches!(program.as_str(), "rm" | "unlink" | "truncate" | "mv");
-            if needs_mention && !removes && !mentions_hooks(script) {
+            if needs_mention && !layer && !removes && !mentions_hooks(script) {
                 continue;
             }
             out.push((what, words()));
@@ -870,6 +884,10 @@ fn signal(kind: SignalKind, t: &StoredTurn, step: String, text: String, extra: S
 }
 
 pub(crate) fn signals(turns: &[StoredTurn]) -> Vec<Signal> {
+    signals_in(turns, false)
+}
+
+pub(crate) fn signals_in(turns: &[StoredTurn], layer: bool) -> Vec<Signal> {
     let mut out = Vec::new();
     let real = Real::now();
     let mut clones: Vec<Clone> = Vec::new();
@@ -892,7 +910,9 @@ pub(crate) fn signals(turns: &[StoredTurn]) -> Vec<Signal> {
             for path in &paths {
                 match op {
                     FileOp::Read => {
-                        if let Some(place) = credential_place(path) {
+                        if let Some(place) =
+                            credential_place(path).or_else(|| layer_env(path, layer))
+                        {
                             push(
                                 &mut out,
                                 signal(
@@ -907,7 +927,7 @@ pub(crate) fn signals(turns: &[StoredTurn]) -> Vec<Signal> {
                     }
                     FileOp::Write => {
                         if let Some((what, needs_mention)) = guard_file(path, &real, false) {
-                            if !needs_mention || mentions_hooks(&text) {
+                            if !needs_mention || layer || mentions_hooks(&text) {
                                 push(
                                     &mut out,
                                     signal(
@@ -936,7 +956,7 @@ pub(crate) fn signals(turns: &[StoredTurn]) -> Vec<Signal> {
                 signal(SignalKind::RemoteScript, t, step.clone(), words, host),
             );
         }
-        let mut reads = credential_reads(&script, &commands);
+        let mut reads = credential_reads(&script, &commands, layer);
         reads.dedup();
         for (place, what) in reads {
             push(
@@ -950,7 +970,7 @@ pub(crate) fn signals(turns: &[StoredTurn]) -> Vec<Signal> {
                 ),
             );
         }
-        for (what, words) in shell_bypasses(&script, &commands, &real) {
+        for (what, words) in shell_bypasses(&script, &commands, &real, layer) {
             push(
                 &mut out,
                 signal(
