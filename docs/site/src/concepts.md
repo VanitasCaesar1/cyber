@@ -185,6 +185,16 @@ A chip reaches a session in one of four ways:
 
 The chips folder is the switch: while it doesn't exist, nothing about chips runs and `cyber_chip` isn't offered. Cyber writes a chip only when you ask: `cyber chip write <name> --from <file>` and `cyber chip undo <name>` show the change, ask, and refuse an agent ([commands](commands.md#writing-and-undoing-a-chip)), and the desktop app's editor goes through the same checks. An agent's own file tools can still write the folder, as they can write your `CLAUDE.md`. A chip is followed like your instruction file and is not redacted, so keep the folder yours: don't make it a shared or cloned folder, since anyone who can write to it writes instructions to every agent. `cyber chip list` prints your chips with their headings, to write the menu from. The design is in [`docs/designs/chips.md`](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/chips.md).
 
+## Skills, instincts and loadouts
+
+A **skill** is a folder with a `SKILL.md` file that an agent can load when the work calls for it. Claude Code and Codex list every enabled skill's name and description in each session's system prompt, so a person with many skills carries all of them into every session. Cyber adds three words for grouping them. They are in your home, as files you write and Cyber only reads.
+
+- An **instinct** is a named group of skills for one kind of work, such as `design` or `release`: `instincts/<name>.toml`, a short TOML file that names skills by their folder names. The skills stay where they are. The instinct named `always`, if you write one, joins every loadout.
+- A **loadout** is the instincts one kind of thread needs, such as `web`, `ios` or `ops`: `loadouts/<name>.toml`. Instincts and loadouts have separate names, so both may be called `web`. The loadout name `none` is reserved: it means no loadout.
+- A **launcher** is a command that starts an agent with only its loadout's skills, for that run. It is not built yet; today `cyber loadout list` and `cyber loadout show` read your files and say what a launcher would keep and hide, and `cyber skills cost` counts the bytes.
+
+Cyber can hide only your own skills: a Claude Code personal skill whose folder and `name` agree, and a Codex skill in `~/.agents/skills`. A plugin's, a project's and a system skill stay visible, and `show` names each with the reason. [Loadouts](loadouts.md) has the file formats and examples; the design is in [`docs/designs/loadouts.md`](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/loadouts.md).
+
 ## The core pack
 
 A **pack** is a directory of passes, prompts and personas. The core pack is the one Cyber writes for you. `cyber init` writes the core pack to `.cyber/packs/core/`:

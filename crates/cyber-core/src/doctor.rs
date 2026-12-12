@@ -15,6 +15,7 @@ use ulid::Ulid;
 use walkdir::WalkDir;
 
 use crate::adapters;
+use crate::chips::Names;
 use crate::config::{Config, Workspace};
 use crate::context::{self, PartSelection};
 use crate::coverage;
@@ -126,6 +127,8 @@ fn run_history(cfg: &Config, env: &Env) -> Report {
     checks.push(unindexed_check(cfg, index.as_ref()));
     checks.push(coverage_check(cfg, index.as_ref(), env));
     checks.extend(chip_defaults_check(cfg, &env.dirs));
+    checks.extend(loadout_defaults_check(cfg, &env.dirs));
+    checks.extend(loadouts_check(cfg));
     if let Some(dir) = &env.launch_agents {
         checks.push(launchd_jobs_check(dir, &["dev.cyber.ingest"], cfg, env));
     }
@@ -378,6 +381,8 @@ fn run_with(cfg: &Config, ws: &Workspace, env: &Env) -> Report {
     checks.push(lessons_check(cfg));
     checks.push(rules_check(cfg, &env.dirs));
     checks.extend(chip_defaults_check(cfg, &env.dirs));
+    checks.extend(loadout_defaults_check(cfg, &env.dirs));
+    checks.extend(loadouts_check(cfg));
     if let Some(row) = team_check(ws) {
         checks.push(row);
     }
@@ -653,32 +658,85 @@ fn rules_check(cfg: &Config, places: &crate::hooks::AgentDirs) -> Check {
 }
 
 fn chip_defaults_check(cfg: &Config, dirs: &crate::hooks::AgentDirs) -> Option<Check> {
-    let entries = &cfg.remember.chip_defaults;
+    defaults_check(Names::Chip, &cfg.remember.chip_defaults, dirs)
+}
+
+fn loadout_defaults_check(cfg: &Config, dirs: &crate::hooks::AgentDirs) -> Option<Check> {
+    defaults_check(Names::Loadout, &cfg.remember.loadout_defaults, dirs)
+}
+
+fn defaults_check(
+    names: Names,
+    entries: &[String],
+    dirs: &crate::hooks::AgentDirs,
+) -> Option<Check> {
     if entries.is_empty() {
         return None;
     }
+    let label = match names {
+        Names::Chip => "chip defaults",
+        Names::Loadout => "loadout defaults",
+    };
     let home = dirs.user_home.as_deref();
     let bad: Vec<String> = entries
         .iter()
-        .filter(|e| crate::chips::parse_entries(std::slice::from_ref(*e), home).is_empty())
-        .map(|e| match crate::chips::entry_problem(e) {
+        .filter(|e| {
+            crate::chips::parse_entries_for(names, std::slice::from_ref(*e), home).is_empty()
+        })
+        .map(|e| match crate::chips::entry_problem_for(names, e) {
             Some(why) => format!("{e:?} is skipped: {why}"),
             None => format!("{e:?} is skipped: it needs a home folder"),
         })
         .collect();
     let used = entries.len() - bad.len();
     Some(if bad.is_empty() {
-        row("chip defaults", Status::Ok, format!("{used} in use"))
+        row(label, Status::Ok, format!("{used} in use"))
     } else {
         row(
-            "chip defaults",
+            label,
             Status::Warn,
             format!(
-                "{used} in use; {}; fix them with cyber config remove chip_defaults",
-                bad.join("; ")
+                "{used} in use; {}; fix them with cyber config remove {}_defaults",
+                bad.join("; "),
+                names.word()
             ),
         )
     })
+}
+
+fn loadouts_check(cfg: &Config) -> Option<Check> {
+    let listing = crate::loadouts::list(&cfg.home);
+    if listing.is_empty() {
+        return None;
+    }
+    let counts = format!(
+        "{} loadouts, {} instincts",
+        listing.loadouts.len(),
+        listing.instincts.len()
+    );
+    let broken = listing.problems();
+    if broken.is_empty() {
+        return Some(row("loadouts", Status::Ok, counts));
+    }
+    let named: Vec<String> = broken
+        .iter()
+        .map(|(kind, found)| {
+            format!(
+                "{} {}: {}",
+                kind.word(),
+                crate::packs::escape(&found.name),
+                found.problem.as_deref().unwrap_or_default()
+            )
+        })
+        .collect();
+    Some(row(
+        "loadouts",
+        Status::Warn,
+        format!(
+            "{counts}; {}; fix the file each line names, or delete it (a launch with a broken loadout starts the agent unchanged)",
+            named.join("; ")
+        ),
+    ))
 }
 
 fn row(name: &'static str, status: Status, detail: impl Into<String>) -> Check {

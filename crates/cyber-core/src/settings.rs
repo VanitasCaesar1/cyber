@@ -24,10 +24,10 @@ enum Shape {
     Path,
     Version,
     Handle,
-    ChipDefault,
+    Default(crate::chips::Names),
 }
 
-const KEYS: [(&str, File, Shape); 24] = [
+const KEYS: [(&str, File, Shape); 25] = [
     ("transcript_roots", File::Config, Shape::List),
     ("exclude_roots", File::Config, Shape::List),
     ("ingest_interval_minutes", File::Config, Shape::Count),
@@ -62,15 +62,25 @@ const KEYS: [(&str, File, Shape); 24] = [
     ("memory_sources_off", File::Config, Shape::List),
     ("rules_budget_bytes", File::Config, Shape::Count),
     ("reinject_every", File::Config, Shape::Count),
-    ("chip_defaults", File::Config, Shape::ChipDefault),
+    (
+        "chip_defaults",
+        File::Config,
+        Shape::Default(crate::chips::Names::Chip),
+    ),
+    (
+        "loadout_defaults",
+        File::Config,
+        Shape::Default(crate::chips::Names::Loadout),
+    ),
     ("scorecard_holdout", File::Config, Shape::Switch),
 ];
 
-pub const PERSON_KEYS: [&str; 5] = [
+pub const PERSON_KEYS: [&str; 6] = [
     "share_lessons",
     "memory_sources",
     "auto_keep",
     "chip_defaults",
+    "loadout_defaults",
     "scorecard_holdout",
 ];
 
@@ -303,12 +313,12 @@ pub fn plan_text(
                     .join(", ")
             ))
         }
-        (Op::Set(_), Shape::List | Shape::ChipDefault) => {
+        (Op::Set(_), Shape::List | Shape::Default(_)) => {
             return Err(bad(format!(
                 "{key} is a list: use cyber config add or remove"
             )))
         }
-        (Op::Add(_) | Op::Remove(_), s) if !matches!(s, Shape::List | Shape::ChipDefault) => {
+        (Op::Add(_) | Op::Remove(_), s) if !matches!(s, Shape::List | Shape::Default(_)) => {
             return Err(bad(format!("{key} is not a list: use cyber config set")))
         }
         (Op::Add(v) | Op::Remove(v), _) => {
@@ -326,13 +336,18 @@ pub fn plan_text(
                     }
                     rel.to_string_lossy().into_owned()
                 }
-                "chip_defaults" => {
+                "chip_defaults" | "loadout_defaults" => {
                     let raw = v.trim();
+                    let names = match key {
+                        "loadout_defaults" => crate::chips::Names::Loadout,
+                        _ => crate::chips::Names::Chip,
+                    };
+                    let word = names.word();
                     if matches!(op, Op::Remove(_)) && items.iter().any(|i| i == raw) {
                         raw.to_owned()
                     } else {
-                        crate::chips::normalise_entry(raw)
-                            .map_err(|why| bad(format!("{raw:?} is not a chip default: {why}; write profile:<profile>=<chip> or project:<absolute folder>=<chip>")))?
+                        crate::chips::normalise_entry_for(names, raw)
+                            .map_err(|why| bad(format!("{raw:?} is not a {word} default: {why}; write profile:<profile>=<{word}> or project:<absolute folder>=<{word}>")))?
                     }
                 }
                 "transcript_roots" | "exclude_roots" if matches!(op, Op::Add(_)) => {
@@ -674,6 +689,7 @@ fn value_of(key: &str, cfg: &Config, ws: Option<&Workspace>) -> Option<String> {
         "rules_budget_bytes" => r.rules_budget().to_string(),
         "reinject_every" => r.reinject_every().to_string(),
         "chip_defaults" => list(&r.chip_defaults),
+        "loadout_defaults" => list(&r.loadout_defaults),
         "scorecard_holdout" => on_off(r.scorecard_holdout),
         _ => {
             let ws = ws?;
@@ -982,6 +998,44 @@ mod tests {
         )
         .unwrap();
         assert_eq!(removed.after.as_deref(), Some("chip_defaults = []"));
+    }
+
+    #[test]
+    fn loadout_defaults_take_loadout_entries_the_way_chip_defaults_do() {
+        let added = p(
+            CFG,
+            "loadout_defaults",
+            Op::Add("project:/Users/me/code/site=Web".into()),
+        )
+        .unwrap();
+        assert_eq!(
+            added.after.as_deref(),
+            Some("loadout_defaults = [\"project:/Users/me/code/site=web\"]")
+        );
+        let cfg: Config = toml::from_str(&added.text).unwrap();
+        assert_eq!(cfg.remember.loadout_defaults.len(), 1);
+        assert!(cfg.remember.chip_defaults.is_empty());
+        let removed = p(
+            &added.text,
+            "loadout_defaults",
+            Op::Remove("project:/Users/me/code/site=web".into()),
+        )
+        .unwrap();
+        assert_eq!(removed.after.as_deref(), Some("loadout_defaults = []"));
+        let err = p(CFG, "loadout_defaults", Op::Set("profile:x=web".into())).unwrap_err();
+        assert!(err.to_string().contains("is a list"), "{err}");
+        let err = p(
+            CFG,
+            "loadout_defaults",
+            Op::Add("profile:x=Not A Name".into()),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("is not a loadout default"),
+            "{err}"
+        );
+        assert!(PERSON_KEYS.contains(&"loadout_defaults"));
+        assert!(keys().any(|k| k == "loadout_defaults"));
     }
 
     #[test]

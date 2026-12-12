@@ -1,3 +1,6 @@
+mod choose;
+mod command;
+mod list;
 mod resolve;
 
 use std::collections::BTreeSet;
@@ -11,6 +14,9 @@ use crate::chips;
 use crate::packs::escape;
 use crate::PROTOCOL;
 
+pub use choose::{choose, Choice, Via};
+pub use command::launch_args;
+pub use list::{list, Listed, Listing};
 pub use resolve::{hash, resolve, selected, Resolved};
 
 pub const ALWAYS: &str = "always";

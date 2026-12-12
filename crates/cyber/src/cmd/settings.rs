@@ -29,7 +29,7 @@ pub enum Command {
         yes: bool,
     },
     #[command(
-        about = "Add a value to a list: transcript_roots, exclude_roots, required_notes, passes_off, chip_defaults (profile:<profile>=<chip> or project:<folder>=<chip>)"
+        about = "Add a value to a list: transcript_roots, exclude_roots, required_notes, passes_off, chip_defaults (profile:<profile>=<chip> or project:<folder>=<chip>), loadout_defaults (the same, naming a loadout)"
     )]
     Add {
         key: String,
@@ -86,7 +86,11 @@ pub fn run(command: Command) -> Result<ExitCode> {
             anyhow::bail!(why);
         }
     }
-    if matches!(key.as_str(), "chip_defaults" | "scorecard_holdout") && yes {
+    if matches!(
+        key.as_str(),
+        "chip_defaults" | "loadout_defaults" | "scorecard_holdout"
+    ) && yes
+    {
         let what = match &op {
             Op::Set(_) => "set",
             Op::Unset => "unset",

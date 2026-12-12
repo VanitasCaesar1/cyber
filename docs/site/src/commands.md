@@ -1,6 +1,6 @@
 # Commands
 
-`cyber` has 36 commands, in the groups `cyber --help` shows. Run `cyber <command> --help` for the same flags in short form.
+`cyber` has 37 commands, in the groups `cyber --help` shows. Run `cyber <command> --help` for the same flags in short form.
 
 Run `cyber` with no arguments first. With no `config.toml` it prints what `cyber detect` finds and offers to index that history (history only, no notes folder, nothing sent anywhere). On a terminal it asks `Index it now? [Y/n]`; with no terminal it prints `run cyber start --yes to index it` and exits 0. Once Cyber is set up, `cyber` on its own runs an incremental ingest when the last one is older than `ingest_interval_minutes`, then shows the last active day: its sessions, merged pull requests, corrections, and two or three commands to try next.
 
@@ -32,6 +32,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`brief`](#cyber-brief) | The start block for a new agent on a task |
 | [`chip`](#cyber-chip) | List your chips, show one, turn chips on, or write or undo one |
 | [`skills`](#cyber-skills) | List the skills your agents have installed, measure what they cost, and turn a Claude Code skill on or off |
+| [`loadout`](#cyber-loadout) | List your loadouts and instincts, and show what a loadout keeps and hides |
 
 **Notes and dreaming**
 
@@ -299,6 +300,29 @@ The bytes are the name and the description as written in each `SKILL.md`, counte
 
 `loadout` is `null` or `{"name": "web", "bytes_after": 31}`; `agent` is `claude-code` or `codex`.
 
+## cyber loadout
+
+```text
+cyber loadout list [--json]
+cyber loadout show <name> [--agent claude|codex] [--profile <name>] [--json]
+```
+
+Your [instincts and loadouts](loadouts.md): an instinct is a named group of skills, and a loadout is the instincts one kind of thread needs. They are small TOML files you write, `instincts/<name>.toml` and `loadouts/<name>.toml` in your home. Both commands read files and write nothing, and neither starts an agent: a launcher that uses a loadout is not built yet.
+
+`loadout list` prints the loadouts, then the instincts, each as its name, its description, and the instincts it names or the skills it holds. A file that can't be used says why on the line under it (`problem: instinct "frontend" not found`, a key it shouldn't have, a `protocol` other than `CYBER_V1`, a name that isn't `[a-z][a-z0-9-]{0,31}`, or a reserved name: `loadouts/none.toml`, and `always` named in a loadout's `instincts`). A loadout also has a problem when an instinct it names, or the `always` instinct, can't be read. Only files ending in `.toml` count; dotfiles and folders are passed over. With neither folder it prints `no loadouts or instincts yet` and where to write them. `--json` prints one object, `{"v": 1, "loadouts": […], "instincts": […]}`, each an array of `{"name", "path", "problem"}` with `problem` a string or null.
+
+`loadout show <name>` resolves a loadout for one agent in the current folder and prints what a launcher would do with it. The skills it keeps are those in its instincts and in the `always` instinct, which joins every loadout. For Claude Code, `--profile` names the profile as [`cyber hooks status`](#cyber-hooks) does; without it, `show` uses the profile in `CLAUDE_CONFIG_DIR`, else `default`. For Codex there is one set of skills and no profile. The output has:
+
+- **On**: the skills the loadout keeps that the agent has.
+- **Hidden**: the skills Cyber can hide for one run that the loadout doesn't keep.
+- **Visible**: the skills Cyber can't hide, each with the reason, as in [`cyber skills cost`](#what-the-skills-cost). Naming one in an instinct changes nothing.
+- **Not on claude** (or **codex**): names an instinct lists that the agent doesn't have. That is not an error, so one instinct can serve both agents.
+- **Bytes**: the bytes of names and descriptions before and after, counted as `skills cost` counts them.
+- **Command**: the arguments a launcher would pass: `claude --settings '{"skillOverrides":{…:"off"}}'` for Claude Code, and for Codex `codex -c 'skills.config=[{path="…",enabled=false}]'` naming each hidden skill's `SKILL.md`. A loadout that hides nothing prints the bare agent. When a Codex skill's path can't be written that way, it prints `Command: none` and the reason.
+- **Hash**: the first 12 characters of a SHA-256 of the agent, the profile and the sorted lists of skills on and hidden. Two loadouts with the same hash give the same skill list.
+
+`show` stops with one line naming the file when the loadout can't be read, and `none` is refused because it means no loadout. `--json` prints `{"v": 1, "loadout", "agent", "profile", "hash", "on", "hidden", "visible", "missing", "bytes_before", "bytes_after", "command", "command_problem"}`: `visible` is an array of `{"name", "why"}`, `command` an array of arguments, and `command_problem` null or the reason `command` is empty. `agent` is `claude-code` or `codex`.
+
 ## cyber init
 
 ```text
@@ -498,7 +522,7 @@ Shows or changes one setting in `config.toml` or `.cyber/cyber.toml`. It prints 
 | `show` | Prints both files' paths, then every setting `set` and `add` know, plus `reviewer_command_override` and each `role.<role>` and `fallback.<role>` that is set, with the value in force and where it comes from: `config.toml`, `.cyber/cyber.toml` or `default`. A history-only home has no workspace, so the workspace's settings are left out. A loosening that waits for `cyber accept` is named under them. `--json` adds `settings`, a list of `{"key", "value", "from"}` with `from` one of `config`, `workspace` or `default`, and `waiting`. |
 | `set` | Sets `ingest_interval_minutes`, `dream_at`, `budget_bytes`, `lessons` (`on` or `off`), `snapshot_keep_days`, `model_command`, `member`, `share_lessons`, `scorecard_holdout` (`on` or `off`: the Scorecard's holdout), `auto_keep` (`on` keeps a reviewed rule seen in 3 or more sessions without asking; `cyber lessons undo` takes it back), `rules_budget_bytes` or `reinject_every`; `role.<role> <runner>` and `fallback.<role> 'a,b'` set [runners](#cyber-runners)' roles; `guard.fail`, `guard.timeout_ms`, `guard_note`, `team.inbox` and `min_cyber_version` set the security settings, which also raises `min_cyber_version` to 0.6.0 and adds `workspace_id` (a loosening then waits for [`cyber accept`](#cyber-accept)). `share_lessons` other than `off`, `auto_keep` and `memory_sources` need you at a terminal. |
 | `unset` | Removes a key's line, so its default applies. |
-| `add`, `remove` | Add or remove a value of a list: `transcript_roots`, `exclude_roots`, `required_notes`, `passes_off`, `chip_defaults` (a person-only key: entries `profile:<profile>=<chip>` or `project:<folder>=<chip>`). A new `transcript_roots` or `exclude_roots` entry is an absolute path or starts with `~/`; a relative one is refused (`remove` takes any entry, so an old one can still go). |
+| `add`, `remove` | Add or remove a value of a list: `transcript_roots`, `exclude_roots`, `required_notes`, `passes_off`, `chip_defaults` and `loadout_defaults` (person-only keys: entries `profile:<profile>=<chip>` or `project:<folder>=<chip>`, and the same naming a [loadout](loadouts.md)). A new `transcript_roots` or `exclude_roots` entry is an absolute path or starts with `~/`; a relative one is refused (`remove` takes any entry, so an old one can still go). |
 
 `model_command` takes a JSON array of strings or words separated by spaces, and is written as a one-line array:
 
@@ -743,6 +767,8 @@ Five rows check what keeps Cyber's data and hooks private ([Security and privacy
 - `hooks`: a warning for a Cyber hook (Claude Code, Codex, Cursor, Gemini CLI) or MCP entry that finds Cyber through `PATH`, names a binary that is gone, or sits in a workspace's shared `.claude/settings.json`; also when git tracks `.claude/settings.local.json`.
 - `bin-path`: a warning when `bin-path` in your home is missing or names no file, so the Claude Code, dsh and OpenCode plugins fall back to `PATH`.
 - `install`: when `install.sh` installed Cyber, a problem if that binary no longer has the checksum it recorded in `install.json` in your home, and a warning if the hooks, MCP entries or `bin-path` run another binary.
+
+A `loadouts` row appears once you have an instinct or a loadout file: `2 loadouts, 5 instincts` when they all read, and a warning that names each file that doesn't (an unknown key, a `protocol` other than `CYBER_V1`, an instinct a loadout names that isn't there, a reserved name), since a launch with a broken loadout starts the agent unchanged. A `loadout defaults` row appears once `loadout_defaults` has an entry: how many are in use, and each entry that doesn't parse, which is skipped. `chip defaults` does the same for `chip_defaults`.
 
 The `git` row reads git (it never writes through it): when the workspace is in a git work tree, it warns when git tracks a per-person file (`.cyber/sessions/`, `reports/`, `snapshots/`, `dream-state.json`, the session log), naming them and the two commands that stop tracking them, or when one is not ignored, naming `cyber init`. See [Sharing a brain in a team](sharing.md).
 

@@ -360,19 +360,19 @@ fn entries_parse_as_the_design_writes_them_and_the_rest_are_named() {
         [
             Entry::Profile {
                 profile: "work".into(),
-                chip: "craft".into()
+                name: "craft".into()
             },
             Entry::Profile {
                 profile: "codex".into(),
-                chip: "ops".into()
+                name: "ops".into()
             },
             Entry::Project {
                 folder: "/Users/me/code/site".into(),
-                chip: "ui".into()
+                name: "ui".into()
             },
             Entry::Project {
                 folder: "/Users/me/code/api".into(),
-                chip: "ops".into()
+                name: "ops".into()
             },
         ]
     );

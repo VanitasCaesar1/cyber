@@ -392,30 +392,68 @@ impl State {
 
 pub const ENV_VAR: &str = "CYBER_CHIP";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Names {
+    Chip,
+    Loadout,
+}
+
+impl Names {
+    pub fn word(self) -> &'static str {
+        match self {
+            Names::Chip => "chip",
+            Names::Loadout => "loadout",
+        }
+    }
+
+    fn no_separator(self) -> &'static str {
+        match self {
+            Names::Chip => "it has no `=` before the chip",
+            Names::Loadout => "it has no `=` before the loadout",
+        }
+    }
+
+    fn not_a_name(self) -> &'static str {
+        match self {
+            Names::Chip => "the chip is not a chip name",
+            Names::Loadout => "the loadout is not a loadout name",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
-    Profile { profile: String, chip: String },
-    Project { folder: PathBuf, chip: String },
+    Profile { profile: String, name: String },
+    Project { folder: PathBuf, name: String },
 }
 
 pub fn entry_problem(entry: &str) -> Option<&'static str> {
-    parse_entry(entry, Some(Path::new("/"))).err()
+    entry_problem_for(Names::Chip, entry)
+}
+
+pub fn entry_problem_for(names: Names, entry: &str) -> Option<&'static str> {
+    parse_entry(names, entry, Some(Path::new("/"))).err()
 }
 
 pub fn normalise_entry(entry: &str) -> std::result::Result<String, &'static str> {
-    let entry = entry.trim();
-    parse_entry(entry, Some(Path::new("/")))?;
-    let (scope, chip) = entry.rsplit_once('=').expect("parsed, so it has an '='");
-    let chip = name(chip.trim()).expect("parsed, so it is a chip name");
-    Ok(format!("{}={chip}", scope.trim_end()))
+    normalise_entry_for(Names::Chip, entry)
 }
 
-fn parse_entry(entry: &str, home: Option<&Path>) -> std::result::Result<Entry, &'static str> {
-    let (scope, chip) = entry
-        .trim()
-        .rsplit_once('=')
-        .ok_or("it has no `=` before the chip")?;
-    let chip = name(chip.trim()).ok_or("the chip is not a chip name")?;
+pub fn normalise_entry_for(names: Names, entry: &str) -> std::result::Result<String, &'static str> {
+    let entry = entry.trim();
+    parse_entry(names, entry, Some(Path::new("/")))?;
+    let (scope, named) = entry.rsplit_once('=').expect("parsed, so it has an '='");
+    let named = name(named.trim()).expect("parsed, so it is a name");
+    Ok(format!("{}={named}", scope.trim_end()))
+}
+
+fn parse_entry(
+    names: Names,
+    entry: &str,
+    home: Option<&Path>,
+) -> std::result::Result<Entry, &'static str> {
+    let (scope, named) = entry.trim().rsplit_once('=').ok_or(names.no_separator())?;
+    let name = name(named.trim()).ok_or(names.not_a_name())?;
     let scope = scope.trim();
     if let Some(profile) = scope.strip_prefix("profile:") {
         let ok = !profile.is_empty()
@@ -425,7 +463,7 @@ fn parse_entry(entry: &str, home: Option<&Path>) -> std::result::Result<Entry, &
         return if ok {
             Ok(Entry::Profile {
                 profile: profile.to_owned(),
-                chip,
+                name,
             })
         } else {
             Err("the profile is empty or not a profile name")
@@ -445,16 +483,20 @@ fn parse_entry(entry: &str, home: Option<&Path>) -> std::result::Result<Entry, &
         }
         return Ok(Entry::Project {
             folder: expanded,
-            chip,
+            name,
         });
     }
     Err("it starts with neither `profile:` nor `project:`")
 }
 
 pub fn parse_entries(entries: &[String], home: Option<&Path>) -> Vec<Entry> {
+    parse_entries_for(Names::Chip, entries, home)
+}
+
+pub fn parse_entries_for(names: Names, entries: &[String], home: Option<&Path>) -> Vec<Entry> {
     entries
         .iter()
-        .filter_map(|e| parse_entry(e, home).ok())
+        .filter_map(|e| parse_entry(names, e, home).ok())
         .collect()
 }
 
@@ -473,6 +515,22 @@ pub fn default_for(
     if let Some(chip) = env {
         return Some((chip.to_owned(), From::Env));
     }
+    scoped_default(entries, profile, folder).map(|(name, scope)| {
+        let from = match scope {
+            Scope::Project => From::Project,
+            Scope::Profile => From::Profile,
+        };
+        (name, from)
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    Project,
+    Profile,
+}
+
+pub fn scoped_default(entries: &[Entry], profile: &str, folder: &Path) -> Option<(String, Scope)> {
     let real = std::cell::OnceCell::new();
     let holds = |entry: &Path| {
         folder.starts_with(entry) || {
@@ -483,15 +541,15 @@ pub fn default_for(
     let project = entries
         .iter()
         .filter_map(|e| match e {
-            Entry::Project { folder: f, chip } if holds(f) => Some((f.components().count(), chip)),
+            Entry::Project { folder: f, name } if holds(f) => Some((f.components().count(), name)),
             _ => None,
         })
         .max_by_key(|(depth, _)| *depth);
-    if let Some((_, chip)) = project {
-        return Some((chip.clone(), From::Project));
+    if let Some((_, name)) = project {
+        return Some((name.clone(), Scope::Project));
     }
     entries.iter().find_map(|e| match e {
-        Entry::Profile { profile: p, chip } if p == profile => Some((chip.clone(), From::Profile)),
+        Entry::Profile { profile: p, name } if p == profile => Some((name.clone(), Scope::Profile)),
         _ => None,
     })
 }
