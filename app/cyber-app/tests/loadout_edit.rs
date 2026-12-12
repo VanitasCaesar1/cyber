@@ -549,6 +549,63 @@ fn a_chip_too_large_to_edit_shows_the_read_only_view_with_open_in_editor() {
     assert!(note.is_some() || rt.find("loadout/readonly").is_some());
 }
 
+fn toast_titles(rt: &Runtime<State>) -> Vec<String> {
+    rt.state
+        .toasts
+        .visible()
+        .iter()
+        .map(|e| e.options.title.clone())
+        .collect()
+}
+
+#[test]
+fn command_s_on_a_chip_changed_on_disk_says_why_and_opens_nothing() {
+    let (_t, home) = home_with(&[("craft", CRAFT)]);
+    let mut rt = runtime(state(&home, Person::present()));
+    type_at_end(&mut rt, "craft", "mine\n");
+    fs::write(home.join("chips/craft.md"), "# Craft\nsomeone else\n").unwrap();
+    rt.state.reload_loadout_now();
+    frame(&mut rt);
+    command(&mut rt, 's');
+    assert!(rt.state.confirm.is_none());
+    assert!(
+        toast_titles(&rt).contains(&"Can't save this chip".to_owned()),
+        "{:?}",
+        toast_titles(&rt)
+    );
+}
+
+#[test]
+fn command_s_in_an_app_an_agent_started_says_changes_are_off() {
+    let (_t, home) = home_with(&[("craft", CRAFT)]);
+    let agent = Person {
+        agent: Some(("CLAUDECODE", "Claude Code")),
+        headless: false,
+    };
+    let mut rt = runtime(state(&home, agent));
+    command(&mut rt, 's');
+    assert!(rt.state.confirm.is_none());
+    assert!(!toast_titles(&rt).is_empty(), "the refusal is shown");
+}
+
+#[test]
+fn a_new_chip_with_chips_off_asks_to_turn_them_on_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    fs::create_dir_all(&home).unwrap();
+    let mut rt = runtime(state(&home, Person::present()));
+    assert!(!rt.state.home_data().unwrap().loadout().unwrap().on);
+    press(&mut rt, Key::Text("n".into()));
+    assert!(
+        rt.state.new_chip.is_none(),
+        "no name field that the next read wipes"
+    );
+    assert!(matches!(
+        rt.state.confirm.as_ref().map(|c| &c.sheet),
+        Some(cyber_app::loadout_edit::Sheet::TurnOn(_))
+    ));
+}
+
 #[test]
 fn a_file_changed_under_unsaved_text_is_flagged_and_never_merged() {
     let (_t, home) = home_with(&[("craft", CRAFT)]);

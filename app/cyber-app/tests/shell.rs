@@ -383,3 +383,27 @@ fn an_agent_started_app_has_one_notice_between_the_toolbar_and_the_body() {
     );
     assert!(body[1] >= notice[1] + notice[3], "the body starts below it");
 }
+
+#[test]
+fn shortcuts_wait_while_a_sheet_is_open() {
+    let mut rt = runtime(true);
+    rt.state.open_checks("test", false);
+    rt.frame(1.0 / 60.0);
+    let sidebar = rt.state.sidebar;
+    for key in [cmd('3'), cmd('4'), cmd(','), cmd('k'), cmd_ctrl('s')] {
+        rt.key(key);
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(rt.state.section, Section::Home);
+    assert!(!rt.state.search.open);
+    assert_eq!(rt.state.sidebar, sidebar);
+    assert!(rt.state.acts.sheet.is_some(), "the sheet is still open");
+    rt.state.close_action_sheet();
+    rt.key(cmd('3'));
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        rt.state.section,
+        Section::Loadout,
+        "and work once it closes"
+    );
+}

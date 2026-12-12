@@ -504,6 +504,9 @@ impl State {
     }
 
     fn key(&mut self, ev: &KeyEvent) -> bool {
+        if self.modal_open() {
+            return self.rules_key(ev);
+        }
         if sidebar::is_toggle(ev) {
             self.toggle_sidebar();
             return true;
@@ -1148,12 +1151,18 @@ fn key(shortcut: &str) -> rune::Shortcut {
 pub fn menu() -> Vec<MenuItem<State>> {
     vec![
         MenuItem::new("Settings…", |s: &mut State, _| {
+            if s.modal_open() {
+                return;
+            }
             s.go(Section::Settings);
             s.search.open = false;
         })
         .id("settings")
         .key_equivalent(key("cmd+comma")),
         MenuItem::new("Home", |s: &mut State, _| {
+            if s.modal_open() {
+                return;
+            }
             s.go(Section::Home);
             s.search.open = false;
         })
@@ -1161,6 +1170,9 @@ pub fn menu() -> Vec<MenuItem<State>> {
         .menu("View")
         .key_equivalent(key("cmd+1")),
         MenuItem::new("Loadout", |s: &mut State, _| {
+            if s.modal_open() {
+                return;
+            }
             s.go(Section::Loadout);
             s.search.open = false;
         })
@@ -1168,10 +1180,14 @@ pub fn menu() -> Vec<MenuItem<State>> {
         .menu("View")
         .key_equivalent(key("cmd+3")),
         MenuItem::separator().menu("View"),
-        MenuItem::new("Search", |s: &mut State, _| s.toggle_search())
-            .id("search")
-            .menu("View")
-            .key_equivalent(key("cmd+k")),
+        MenuItem::new("Search", |s: &mut State, _| {
+            if !s.modal_open() {
+                s.toggle_search();
+            }
+        })
+        .id("search")
+        .menu("View")
+        .key_equivalent(key("cmd+k")),
         MenuItem::new("Read again", |s: &mut State, _| {
             s.asked_read = true;
             s.reload();
@@ -1180,11 +1196,18 @@ pub fn menu() -> Vec<MenuItem<State>> {
         .menu("View")
         .key_equivalent(key("cmd+r")),
         MenuItem::separator().menu("View"),
-        MenuItem::new("Toggle Sidebar", |s: &mut State, _| s.toggle_sidebar())
-            .id("toggle-sidebar")
-            .menu("View")
-            .key_equivalent(key("ctrl+cmd+s")),
+        MenuItem::new("Toggle Sidebar", |s: &mut State, _| {
+            if !s.modal_open() {
+                s.toggle_sidebar();
+            }
+        })
+        .id("toggle-sidebar")
+        .menu("View")
+        .key_equivalent(key("ctrl+cmd+s")),
         MenuItem::new("New Chip", |s: &mut State, _| {
+            if s.modal_open() {
+                return;
+            }
             s.go(Section::Loadout);
             s.search.open = false;
             s.start_new_chip();
@@ -1193,7 +1216,7 @@ pub fn menu() -> Vec<MenuItem<State>> {
         .menu("Chip")
         .key_equivalent(key("cmd+n")),
         MenuItem::new("Save Chip…", |s: &mut State, _| {
-            if s.section == Section::Loadout {
+            if s.section == Section::Loadout && !s.modal_open() {
                 s.open_save_sheet();
             }
         })
