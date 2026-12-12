@@ -180,7 +180,7 @@ pub fn guard_table(p: &GuardProposal) -> toml::Table {
 }
 
 pub fn validate_guard(p: &GuardProposal) -> std::result::Result<Rule, String> {
-    guard::machine_rule_from(guard_table(p))
+    guard::machine_rule_from(guard_table(p), "machine")
 }
 
 fn check_value(name: &str, value: &str) -> std::result::Result<(), String> {
@@ -630,7 +630,7 @@ pub fn plan_add(home: &Path, id: Ulid, action: Option<Action>) -> Result<AddPlan
     let mut table = guard_table(&guard_proposal);
     table.insert("name".to_owned(), toml::Value::String(name.clone()));
     table.insert("reason".to_owned(), toml::Value::String(reason.clone()));
-    let rule = match guard::machine_rule_from(table.clone()) {
+    let rule = match guard::machine_rule_from(table.clone(), "machine") {
         Ok(rule) => rule,
         Err(why) => return refuse(format!("lesson {id}'s guard rule is not usable: {why}")),
     };

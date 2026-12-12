@@ -240,7 +240,10 @@ fn check(agent: &str) -> ExitCode {
             ));
         };
         call.installed = installed.clone();
-        let decision = guard::decide(guard::evaluate(&compiled, &call), call.headless);
+        let decision = guard::decide(
+            guard::evaluate(&compiled, &call),
+            call.headless || compiled.unattended,
+        );
         Ok((guard::respond(agent, &decision), Some((call, decision))))
     })();
     match result {

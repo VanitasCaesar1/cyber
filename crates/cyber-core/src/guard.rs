@@ -1,4 +1,5 @@
 mod check;
+mod fleetset;
 pub mod install;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,8 +14,8 @@ use crate::error::{Error, Result};
 use crate::util::flatten;
 
 pub use check::{
-    decide, effective, evaluate, log, measure, parse_call, payload_agent, replay_rule, respond,
-    test_history, test_history_in, Call, CallResult, Decision, Hit, TestCount, AGENTS,
+    decide, effective, evaluate, evaluate_at, log, measure, parse_call, payload_agent, replay_rule,
+    respond, test_history, test_history_in, Call, CallResult, Decision, Hit, TestCount, AGENTS,
 };
 
 pub use crate::incidents::guard::LAYER_KINDS as INSTALLED_KINDS;
@@ -648,13 +649,15 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
             continue;
         }
         if let Some(entries) = &r.repo {
-            let what = if layer != "machine" {
+            let what = if layer != "machine" && layer != "fleet" {
                 Some("repo is allowed only in machine.toml, since a committed note would name a folder on one machine")
             } else if r.kind.is_some() {
                 Some("repo needs match, path or command; a kind's reach is set by its allow lists")
             } else if entries.is_empty() || !entries.iter().all(|e| crate::scope::is_repo_entry(e))
             {
                 Some("repo needs remotes (github.com/org/name) or folders (/… or ~/…)")
+            } else if layer == "fleet" && entries.iter().any(|e| e.starts_with(['/', '~'])) {
+                Some("a fleet rule names a repository by its remote URL, never a folder")
             } else {
                 None
             };
@@ -680,7 +683,7 @@ fn read_block(text: &str, layer: &str, from: &str, set: &mut RuleSet, problems: 
     }
 }
 
-pub fn machine_rule_from(spec: toml::Table) -> std::result::Result<Rule, String> {
+pub fn machine_rule_from(spec: toml::Table, layer: &str) -> std::result::Result<Rule, String> {
     let mut wrapper = toml::Table::new();
     wrapper.insert(
         "rule".to_owned(),
@@ -689,7 +692,7 @@ pub fn machine_rule_from(spec: toml::Table) -> std::result::Result<Rule, String>
     let text = toml::to_string(&wrapper).map_err(|e| e.to_string())?;
     let mut set = RuleSet::default();
     let mut problems = Vec::new();
-    read_block(&text, "machine", "the proposal", &mut set, &mut problems);
+    read_block(&text, layer, "the proposal", &mut set, &mut problems);
     match (set.rules.pop(), problems.into_iter().next()) {
         (_, Some(problem)) => Err(problem),
         (Some(rule), None) => Ok(rule),
@@ -1041,9 +1044,36 @@ pub struct Compiled {
     pub sources: Vec<Source>,
     #[serde(default)]
     pub gated: bool,
+    #[serde(default)]
+    pub fleet: RuleSet,
+    #[serde(default)]
+    pub stops: Vec<Stop>,
+    #[serde(default)]
+    pub unattended: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StopTarget {
+    Rule(String),
+    Kind(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Stop {
+    pub target: StopTarget,
+    pub ends_at: i64,
 }
 
 impl Compiled {
+    pub fn has_repo_rules(&self) -> bool {
+        self.in_force
+            .rules
+            .iter()
+            .chain(&self.fleet.rules)
+            .any(|r| r.repo.is_some())
+    }
+
     pub fn is_fresh(&self) -> bool {
         self.cyber_version == crate::config::CYBER_VERSION
             && self.sources.iter().all(|s| stamp(&s.path) == s.stamp)
@@ -1115,7 +1145,7 @@ fn compile_with(cfg: &Config, ws: Option<&Workspace>, accept_all: bool) -> Resul
         }
         _ => RuleSet::default(),
     };
-    let (in_force, waiting) = if accept_all {
+    let (in_force, mut waiting) = if accept_all {
         (candidate.clone(), Vec::new())
     } else {
         merge(
@@ -1131,6 +1161,17 @@ fn compile_with(cfg: &Config, ws: Option<&Workspace>, accept_all: bool) -> Resul
         accepted.guard_rules = Some(in_force.hash());
         accept::store(home, &key, &accepted)?;
     }
+    let fleet = fleetset::load(home);
+    problems.extend(fleet.problems);
+    if fleet.unattended {
+        waiting.retain(|w| {
+            !(is_holding(w)
+                && candidate
+                    .acting_kinds
+                    .iter()
+                    .any(|k| w.contains(&format!("{k} (built-in)"))))
+        });
+    }
     let (fail, timeout_ms) = match ws {
         Some(ws) => (
             ws.guard.fail.unwrap_or_default(),
@@ -1138,12 +1179,14 @@ fn compile_with(cfg: &Config, ws: Option<&Workspace>, accept_all: bool) -> Resul
         ),
         None => (Fail::Open, accept::DEFAULT_TIMEOUT_MS),
     };
+    let fail = if fleet.unattended { Fail::Closed } else { fail };
     let mut paths = vec![
         home.join("config.toml"),
         machine_path(home),
         accept::path(home, &key),
         Measured::path(home),
     ];
+    paths.extend(fleet.sources);
     let mut workspace = None;
     let mut trees = Vec::new();
     if let Some(ws) = ws {
@@ -1175,6 +1218,9 @@ fn compile_with(cfg: &Config, ws: Option<&Workspace>, accept_all: bool) -> Resul
             })
             .collect(),
         gated: true,
+        fleet: fleet.set,
+        stops: fleet.stops,
+        unattended: fleet.unattended,
     };
     crate::perms::create_private_dir(&dir(home))?;
     let json = serde_json::to_vec_pretty(&compiled)?;

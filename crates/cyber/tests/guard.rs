@@ -864,3 +864,31 @@ fn an_agent_cannot_undo_a_lesson_whose_guard_rule_was_added() {
     );
     assert_eq!(fs::read_to_string(&machine).unwrap(), rule);
 }
+
+#[test]
+fn an_unattended_node_refuses_what_would_ask_and_fails_closed() {
+    let s = Setup::new();
+    let call = json!({"session_id": "s1", "transcript_path": "/t", "cwd": s.ws, "permission_mode": "default",
+                      "hook_event_name": "PreToolUse", "tool_name": "Read",
+                      "tool_input": {"file_path": "/Users/someone/.ssh/id_rsa"}});
+    let out = s.check("claude-code", &call);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let attended = text(&out.stdout);
+    assert!(!attended.contains("\"deny\""), "{attended}");
+
+    let fleet = s.cyber_home().join("fleet");
+    fs::create_dir_all(&fleet).unwrap();
+    fs::write(
+        fleet.join("node.toml"),
+        "node_id = \"01J00000000000000000000N01\"\nattended = false\njoined_at = \"2026-12-12T09:00:00.000Z\"\n",
+    )
+    .unwrap();
+    let out = s.check("claude-code", &call);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let v: Value = serde_json::from_str(text(&out.stdout).trim()).unwrap();
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny", "{v}");
+    let compiled: Value =
+        serde_json::from_str(&read(&s.cyber_home().join("guard/compiled.json"))).unwrap();
+    assert_eq!(compiled["fail"], "closed");
+    assert_eq!(compiled["unattended"], true);
+}

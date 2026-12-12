@@ -233,7 +233,7 @@ fn copy_hash(set: &Set) -> Sha256 {
     Sha256::try_from(crate::hash(&bytes)).expect("a hash is a SHA-256")
 }
 
-fn rule_table(body: &RuleBody) -> toml::Table {
+pub(crate) fn rule_table(body: &RuleBody) -> toml::Table {
     let strings = |values: &[String]| {
         toml::Value::Array(values.iter().cloned().map(toml::Value::String).collect())
     };
@@ -275,7 +275,7 @@ fn rule_table(body: &RuleBody) -> toml::Table {
 fn compile(record: &AnyRecord) -> std::result::Result<(), String> {
     match record {
         AnyRecord::FleetRule(r) if !r.deleted => {
-            guard::machine_rule_from(rule_table(&r.body)).map(|_| ())
+            guard::machine_rule_from(rule_table(&r.body), "fleet").map(|_| ())
         }
         AnyRecord::FleetStop(r) if !r.deleted => match &r.body.target {
             StopTarget::Kind(k) => {
