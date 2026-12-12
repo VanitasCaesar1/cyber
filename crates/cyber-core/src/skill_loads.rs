@@ -173,7 +173,7 @@ fn claude_file(path: &Path, since: OffsetDateTime) -> Found {
                             .map(|s| s.trim().trim_start_matches('/'))
                             .filter(|s| !s.is_empty())
                         {
-                            found.agent.push(skill.to_owned());
+                            found.agent.push(plain(skill));
                         }
                     }
                 }
@@ -184,7 +184,7 @@ fn claude_file(path: &Path, since: OffsetDateTime) -> Found {
                         pending = Some(name);
                     } else if text.trim_start().starts_with(BASE_DIRECTORY) {
                         if let Some(name) = pending.take() {
-                            found.person.push(name);
+                            found.person.push(plain(&name));
                         }
                     } else {
                         pending = None;
@@ -195,6 +195,12 @@ fn claude_file(path: &Path, since: OffsetDateTime) -> Found {
         }
     });
     found
+}
+
+fn plain(skill: &str) -> String {
+    crate::loadouts::installed_skill(skill)
+        .map_or(skill, |(_, name)| name)
+        .to_owned()
 }
 
 const BASE_DIRECTORY: &str = "Base directory for this skill:";

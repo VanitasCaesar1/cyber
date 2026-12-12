@@ -325,3 +325,24 @@ fn without_a_hook_log_entry_every_load_has_no_loadout() {
     assert_eq!(got.sessions_with_loadout, 0);
     assert_eq!(got.sessions_without, 1);
 }
+
+#[test]
+fn an_installed_skill_counts_as_the_skill_without_its_loadout_prefix() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "proj/s1.jsonl",
+        &[
+            skill_call(IN, "loadout-web:feel"),
+            skill_call(IN, "feel"),
+            skill_call(IN, "cyber:status"),
+            slash(IN, "loadout-web:frontend"),
+            base_directory(IN, "frontend"),
+        ],
+    );
+    let got = read_in(&[dir.path().to_path_buf()], SINCE, &known(&[]));
+    assert_eq!(count(&got, "feel"), (2, 0));
+    assert_eq!(count(&got, "frontend"), (0, 1));
+    assert_eq!(count(&got, "cyber:status"), (1, 0));
+    assert_eq!(count(&got, "loadout-web:feel"), (0, 0));
+}

@@ -4,8 +4,11 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use cyber_core::config::Config;
-use cyber_core::hooks;
-use cyber_core::loadouts::{self, Choice, Program};
+use cyber_core::guard::INSTALLED_VAR;
+use cyber_core::hooks::{self, GuardAgent};
+use cyber_core::loadouts::first_party::{embedded, Files};
+use cyber_core::loadouts::install::{self, Health};
+use cyber_core::loadouts::{self, Choice, LoadoutSource, Program};
 use cyber_core::packs::escape;
 use cyber_core::skills::{self, Ctx, CODEX_PROFILE};
 
@@ -67,6 +70,7 @@ pub struct World {
     pub pid: u32,
     pub parent: u32,
     pub launched: Option<String>,
+    pub first_party: Files<'static>,
 }
 
 impl World {
@@ -79,6 +83,7 @@ impl World {
             pid: std::process::id(),
             parent: parent_id(),
             launched: std::env::var(loadouts::LAUNCHED_VAR).ok(),
+            first_party: embedded(),
         }
     }
 }
@@ -174,11 +179,27 @@ fn apply(
     codex_on: bool,
     plain: &Plan,
 ) -> Result<Plan, String> {
+    let installed = match loadouts::source(&world.ctx.home, &choice.name) {
+        LoadoutSource::Both => {
+            return Err(loadouts::Error::Both {
+                name: choice.name.clone(),
+            }
+            .to_string())
+        }
+        LoadoutSource::Installed => true,
+        LoadoutSource::Personal => false,
+    };
+    if installed && which == Which::Codex {
+        return Err(loadouts::CODEX_INSTALLED_REASON.to_owned());
+    }
     if which == Which::Codex && !codex_on {
         return Err(CODEX_LOADOUTS_REASON.to_owned());
     }
     if let Some(reason) = conflict(which, &args.rest) {
         return Err(reason.to_owned());
+    }
+    if installed {
+        installed_ready(world, &choice.name)?;
     }
     let measured = skills::cost(&world.ctx.dirs, &world.folder);
     let row = pick(&measured, &world.ctx, which.arg(), None)?;
@@ -187,10 +208,14 @@ fn apply(
     let launch = loadouts::launch_args(&resolved, &row)?;
     let mut all: Vec<OsString> = launch.into_iter().skip(1).map(OsString::from).collect();
     all.extend(plain.args.iter().cloned());
+    let counted = match resolved.installed.len() {
+        0 if resolved.plugin_dir.is_none() => String::new(),
+        n => format!(" ({n} installed)"),
+    };
     let notice = format!(
-        "cyber: {}: {} skills on, {} hidden, {}",
+        "cyber: {}: {} skills on{counted}, {} hidden, {}",
         escape(&resolved.loadout),
-        resolved.on.len(),
+        resolved.on.len() + resolved.installed.len(),
         resolved.hidden.len(),
         visible_summary(&resolved)
     );
@@ -199,6 +224,9 @@ fn apply(
         (loadouts::HASH_VAR, resolved.hash.clone()),
         (loadouts::VIA_VAR, choice.via.as_str().to_owned()),
     ];
+    if resolved.plugin_dir.is_some() {
+        vars.push((INSTALLED_VAR, resolved.loadout.clone()));
+    }
     vars.push((loadouts::LAUNCHED_VAR, world.pid.to_string()));
     Ok(Plan {
         program: plain.program.clone(),
@@ -206,6 +234,42 @@ fn apply(
         vars,
         notice: (!args.quiet).then_some(notice),
     })
+}
+
+fn installed_ready(world: &World, name: &str) -> Result<(), String> {
+    let guarded = hooks::default_claude_profile(&world.ctx.dirs)
+        .map(|dir| hooks::claude_settings_path(&dir))
+        .is_some_and(|settings| {
+            matches!(
+                hooks::guard_installed(&settings, GuardAgent::ClaudeCode),
+                Ok(Some(_))
+            )
+        });
+    if !guarded {
+        return Err("installed skills need the guard in this profile".to_owned());
+    }
+    let index = install::built_in_index(world.first_party).map_err(|why| {
+        format!(
+            "this build's loadout index does not read ({})",
+            escape(&why)
+        )
+    })?;
+    let changed = || {
+        format!(
+            "installed loadout {} changed on disk; cyber add {} reinstalls it",
+            escape(name),
+            escape(name)
+        )
+    };
+    let dir = install::loadout_dir(&world.ctx.home, name);
+    if !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+        return Err(changed());
+    }
+    match install::inspect(&world.ctx.home, name, &index).health {
+        health @ Health::Withdrawn { .. } => Err(health.line(name).unwrap_or_default()),
+        Health::Broken(_) => Err(changed()),
+        Health::Current | Health::Behind | Health::NotListed => Ok(()),
+    }
 }
 
 fn conflict(which: Which, rest: &[OsString]) -> Option<&'static str> {

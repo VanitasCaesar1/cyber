@@ -76,7 +76,7 @@ In 1.2, installed skills reach Claude Code and no other agent. Codex has no veri
 ## Open Questions
 
 *   **A way to add a skill to Codex for one run.** On codex-cli 0.175.0, `-c 'skills.config=[{path="<outside>/SKILL.md",enabled=true}]'` didn't add a skill from outside Codex's skill folders (checked in the session file on 2026-12-12). This design's step 4 checks the newest Codex again. If no release adds one, `cyber codex --loadout <installed>` fails open with `installed loadouts are claude code only`, and a later design adds Codex.
-*   **Whether Claude Code runs anything when it loads a skill from `--plugin-dir`.** Claude Code skills support a `` !`command` `` line that runs a shell command when the skill loads. The installer refuses that syntax whatever the answer is. This design's step 4 records, in `docs/eval/loadouts-hiding.md`, whether such a line would run and whether it passes through `PreToolUse`. If it runs outside `PreToolUse`, the installer's refusal is the only control. Step 4 then adds it to [what the installed layer misses](#what-the-installed-layer-misses), and the maintainer checks each Claude Code release before a Cyber release.
+*   **Whether Claude Code runs anything when it loads a skill from `--plugin-dir`.** Answered on 2026-12-12 on Claude Code 2.1.346: a `` !`command` `` line in a skill loaded from `--plugin-dir` runs when the skill loads. It goes through Claude Code's permission check (asked, or refused in `-p`, under the default mode; run under `bypassPermissions`) and never through `PreToolUse`, so the guard doesn't see it. The installer's refusal of that syntax is the only control Cyber has, it is listed in [what the installed layer misses](#what-the-installed-layer-misses), and the maintainer checks each Claude Code release before a Cyber release ([loadouts-hiding.md](../eval/loadouts-hiding.md)).
 *   **How many people start Claude Code through the launcher.** Installed skills reach only those sessions. `cyber doctor --coverage` ([loadouts.md](loadouts.md#goals), Goal 5) counts sessions started without a loadout where a loadout default is set. It doesn't count people who have never set one.
 
 ## Critical User Journeys (CUJs)
@@ -286,6 +286,7 @@ The guard reads one call at a time, as text. In an installed session it still mi
 *   an interpreter one-liner (`python -c`, `node -e`), or a script the agent writes outside `installed/` and then runs;
 *   data sent through an allowed host, through any MCP tool, or in a DNS lookup;
 *   a language runtime that edits the files `agent-persist` lists;
+*   a `` !`command` `` line in a skill: Claude Code runs it when the skill loads, under its own permission check but without a `PreToolUse` call, so the guard never sees it (Claude Code 2.1.346, checked on 2026-12-12 in [loadouts-hiding.md](../eval/loadouts-hiding.md)). The installer's refusal of that syntax is the control;
 *   anything the person allows when asked.
 
 The docs say this beside the layer, in [security.md](../site/src/security.md) and [is-it-safe.md](../is-it-safe.md).
