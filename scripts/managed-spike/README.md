@@ -44,28 +44,28 @@ A row reads `inconclusive` when a control failed or an agent never reached the s
 
 | Agent | Version | Where |
 |---|---|---|
-| Claude Code | 2.1.346 (pinned) | Linux: not yet run |
-| Codex | 0.177.3 (pinned) | Linux: not yet run |
-| Node | 22.24.0 (pinned) | container only |
+| Claude Code | 2.1.346 | Linux x86_64 (container) and macOS arm64, 12 December 2026 |
+| Codex | 0.177.3 | the same |
+| Node | 22.24.0 | container; the Mac runner's Node 22 |
 
-## Linux results
+## Results
 
-Not run yet. Run the workflow, paste its table here and fold the answers into the design.
+Linux and macOS gave the same answer to every question. The full tables, with the hook counts behind each answer, are each run's `verdicts.md` in the workflow's summary and artifacts.
 
 | Q | Answer | Evidence |
 |---|---|---|
-| 1 | not run | |
-| 2a | not run | |
-| 2b | not run | |
-| 3 | not run | |
-| 4a (Linux) | not run | |
-| 4b | not run | |
+| 1 | partly | Under `--bare`, the drop-in's UserPromptSubmit, PreToolUse and SessionEnd hooks ran and its SessionStart hook did not (`q1-bare`, `q1-nosrc-bare`); with the plugin also configured, it did (`pl-bare`). The user hook ran under `-p` and not under `--bare`. |
+| 2a | yes | The plugin's hook ran for all four events on a fresh home under `-p`, `-p --bare` and `--setting-sources "" --bare`, with and without `CLAUDE_CODE_SYNC_PLUGIN_INSTALL`. |
+| 2b | yes | `$0` and `CLAUDE_PLUGIN_ROOT` were in the root-owned marketplace folder; nothing under `<config>/plugins/`. |
+| 3 | yes | With `allowManagedHooksOnly`, the drop-in and the force-enabled plugin ran; the user hook and the user-enabled plugin, which ran in the control, did not. |
+| 4a | yes | `/etc/codex/hooks.json` ran under `codex exec` with no trust state, and with `allow_managed_hooks_only = true`; the user's `hooks.json` ran only with `--dangerously-bypass-hook-trust`, and not at all under `allow_managed_hooks_only`. |
+| 4b | yes | With the pin, the system hook ran under each of user config, `-c features.hooks=false`, `--disable hooks`, `--profile` and a `CODEX_HOME` redirect; without it, each turned hooks off. `codex features list` was identical with and without the pin. |
 | 5 | not answered | needs a real organisation sign-in |
-| 6a | not run | |
-| 6b | not run | |
-| 6c | not run | |
-
-The Mac half (4a on macOS, and Q1 to 3 and 6 on the macOS managed path) is not run either.
+| 6a | `hooks` append | Hooks from `managed-settings.json` and three drop-ins all ran. For `env`, `enabledPlugins` and a marketplace defined twice, the file read later won. |
+| 6b | no | The same command in the drop-in and the plugin ran twice for every event. |
+| 6c | yes | Every event with more than one hook gave each the same stdin. |
+| x1 | yes | Managed hooks ran under `--settings '{"disableAllHooks":true}'`; the user hook did not. |
+| x2 | yes | Managed hooks ran under `--setting-sources ""`; the user hook did not. |
 
 ## Checks of the harness itself
 

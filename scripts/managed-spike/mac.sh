@@ -49,6 +49,7 @@ AGENT_PATH=$(dirname "$CLAUDE_BIN"):$(dirname "$CODEX_BIN"):$(dirname "$NODE_BIN
 SPIKE_OPT=/opt/cyber-managed-spike
 CLAUDE_MANAGED_DIR="/Library/Application Support/ClaudeCode"
 CODEX_ETC=/etc/codex
+SPIKE_HERE=$here
 STUB=$here/../agent-e2e/stub-model.mjs
 CUR_HOME=
 

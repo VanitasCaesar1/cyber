@@ -196,5 +196,6 @@ spike_run_all() {
     "scn_$part"
   done
   reset_managed
-  node "$SPIKE_HERE/lib/verdict.mjs" "$OUT" | tee "$OUT/verdicts.md"
+  node "$SPIKE_HERE/lib/verdict.mjs" "$OUT" >"$OUT/verdicts.md"
+  cat "$OUT/verdicts.md"
 }
