@@ -29,7 +29,7 @@ pub enum Command {
     #[command(about = "Run the lessons pass: find candidates, draft rules, review them")]
     Scan {
         #[arg(help = "Days to look back (1 to 30)")]
-        #[arg(long, default_value_t = 7)]
+        #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(u32).range(1..=30))]
         days: u32,
         #[arg(help = "Draft and review, but write no record")]
         #[arg(long)]
