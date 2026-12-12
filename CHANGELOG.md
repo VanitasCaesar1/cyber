@@ -15,6 +15,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- **The app's text and sidebar are one step larger.** Body, labels and headings are 14 points (13 before), small text 12 (11) and pane titles 22 (20); the sidebar is 248 points wide by default (232), with taller rows and larger icons, and Settings' tables have wider text columns. Interface size (⌘+ and ⌘−) still scales all of it ([design](docs/designs/app-console.md#type)).
 - **The app's Rules waiting sheet shows one rule at a time.** Each rule is a card with its whole text, where it came from, when it was drafted, why it waited and the note it goes into, with previous and next and a position (2 of 5). Keep is the sheet's main button on the right, and Return presses it; Dismiss is a red ✕ on the left, and the toast's Undo puts the rule back. A repository's rule rows follow the same order and open the sheet at their rule. A toast's close button says Close instead of Dismiss.
 
 ### Fixed

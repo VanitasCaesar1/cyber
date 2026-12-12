@@ -57,9 +57,9 @@ fn at_one_hundred_percent_the_layout_is_what_it_was() {
     let rt = at(100, (1100.0, 720.0));
     assert_eq!(rt.zoom(), 1.0);
     let (side, _) = rt.presented("sidebar").expect("the sidebar");
-    assert_eq!(side, [0.0, 0.0, 232.0, 720.0]);
+    assert_eq!(side, [0.0, 0.0, 248.0, 720.0]);
     let (bar, _) = rt.presented("top-bar").expect("the toolbar");
-    assert_eq!(bar, [232.0, 0.0, 868.0, 48.0]);
+    assert_eq!(bar, [248.0, 0.0, 852.0, 48.0]);
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn every_level_lays_out_the_same_points_in_a_window_that_many_times_larger() {
         assert!((rt.zoom() - k).abs() < 1e-6, "{percent}: {}", rt.zoom());
         let (side, _) = rt.presented("sidebar").expect("the sidebar");
         assert!(
-            (side[2] - 232.0).abs() < 0.01,
+            (side[2] - 248.0).abs() < 0.01,
             "{percent}: width {}",
             side[2]
         );

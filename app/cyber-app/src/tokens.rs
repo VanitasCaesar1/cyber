@@ -247,11 +247,11 @@ pub mod space {
     pub const SHEET_RULES: f32 = 372.0;
     pub const SHEET_EMPTY: f32 = 260.0;
     pub const TOAST_ROOM: f32 = 280.0;
-    pub const FACT_LABEL: f32 = 104.0;
-    pub const SWITCH_ROW: f32 = 28.0;
-    pub const PILL_H: f32 = 20.0;
-    pub const COUNT_H: f32 = 16.0;
-    pub const COUNT_SMALL_H: f32 = 14.0;
+    pub const FACT_LABEL: f32 = 112.0;
+    pub const SWITCH_ROW: f32 = 30.0;
+    pub const PILL_H: f32 = 22.0;
+    pub const COUNT_H: f32 = 18.0;
+    pub const COUNT_SMALL_H: f32 = 16.0;
     pub const BAR_H: f32 = 6.0;
     pub const PARTS_CELL: (f32, f32) = (250.0, 280.0);
     pub const PARTS_COLUMN: f32 = 500.0;
@@ -265,7 +265,7 @@ pub mod space {
     pub const CHEVRON: f32 = 14.0;
     pub const DISCLOSURE: f32 = 10.0;
     pub const ZOOM_GLYPH: f32 = 16.0;
-    pub const LIST_ICON: f32 = 16.0;
+    pub const LIST_ICON: f32 = 18.0;
     pub const MARK: f32 = 14.0;
     pub const MARK_LINE: f32 = 18.0;
     pub const TIP_W: f32 = 280.0;
@@ -534,5 +534,46 @@ mod tests {
         let (d, l) = (Tokens::dark(), Tokens::light());
         assert!(luminance(d.well) < luminance(d.frame));
         assert!(luminance(l.well) > luminance(l.frame));
+    }
+
+    #[test]
+    fn the_type_scale_is_14_12_22_and_every_style_is_on_it() {
+        use crate::ui::ty;
+        let on_the_scale = |size: f32| [12.0, 13.0, 14.0, 18.0, 22.0, 28.0].contains(&size);
+        for style in [
+            ty::ITEM,
+            ty::BODY,
+            ty::ROW,
+            ty::FIELD,
+            ty::HERO,
+            ty::STAT,
+            ty::TITLE,
+            ty::HEADING,
+            ty::SECTION,
+            ty::CAPTION,
+            ty::PILL,
+            ty::BODY_NUMBER,
+            ty::NUMBER,
+            ty::READING,
+            ty::MONO,
+        ] {
+            assert!(on_the_scale(style.size), "{} is off the scale", style.size);
+        }
+        for body in [
+            ty::BODY,
+            ty::ROW,
+            ty::TITLE,
+            ty::HEADING,
+            ty::BODY_NUMBER,
+            ty::NUMBER,
+        ] {
+            assert_eq!(body.size, 14.0);
+        }
+        for small in [ty::SECTION, ty::CAPTION, ty::PILL, ty::READING] {
+            assert_eq!(small.size, 12.0);
+        }
+        assert_eq!(ty::ITEM.size, 22.0);
+        assert_eq!(ty::MONO.size, 13.0);
+        assert_eq!(crate::sidebar::WIDTH, 248.0);
     }
 }

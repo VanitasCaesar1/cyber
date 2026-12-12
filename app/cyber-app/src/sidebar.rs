@@ -14,13 +14,13 @@ use crate::ui::map::Block;
 use crate::ui::state::Loadable;
 use crate::ui::ty;
 
-pub const WIDTH: f32 = 232.0;
+pub const WIDTH: f32 = 248.0;
 pub const FITS_FROM: f32 = 900.0;
-const ROW_H: f32 = 30.0;
-const REPO_H: f32 = 28.0;
-const SEARCH_H: f32 = 28.0;
-const ICON: f32 = 16.0;
-const HEADING_H: f32 = 24.0;
+const ROW_H: f32 = 32.0;
+const REPO_H: f32 = 30.0;
+const SEARCH_H: f32 = 30.0;
+const ICON: f32 = 18.0;
+const HEADING_H: f32 = 26.0;
 const SKELETON_ROWS: [f32; 4] = [132.0, 104.0, 148.0, 88.0];
 
 impl State {
@@ -103,7 +103,7 @@ pub fn build(t: &Tokens, s: &State, inset: f32) -> El {
         .child(foot(t, s))
 }
 
-const APP_ICON: f32 = 20.0;
+const APP_ICON: f32 = 22.0;
 
 fn masthead(t: &Tokens, inset: f32) -> El {
     row()
@@ -452,7 +452,7 @@ pub fn block_height(sessions: usize, busiest: usize) -> f32 {
 
 const BLOCK_LOW: f32 = 2.0;
 const BLOCK_HIGH: f32 = 8.0;
-const BLOCK_GLYPH: f32 = 16.0;
+const BLOCK_GLYPH: f32 = 18.0;
 
 fn mini_block(t: &Tokens, height: f32, lit: bool) -> El {
     let faces = t.block;
@@ -624,7 +624,7 @@ fn repo_row(
     console::quick(console::focusable(r, t))
 }
 
-const FOOT_ROW: f32 = 28.0;
+const FOOT_ROW: f32 = 30.0;
 
 fn foot_row(t: &Tokens, key: &str, lead: El, words: El) -> El {
     row()

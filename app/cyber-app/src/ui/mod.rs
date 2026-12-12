@@ -17,9 +17,9 @@ use rune::TextStyle;
 pub mod ty {
     use super::TextStyle;
 
-    pub const ITEM: TextStyle = TextStyle::new(20.0, 600.0);
-    pub const BODY: TextStyle = TextStyle::new(13.0, 400.0);
-    pub const ROW: TextStyle = TextStyle::new(13.0, 500.0);
+    pub const ITEM: TextStyle = TextStyle::new(22.0, 600.0);
+    pub const BODY: TextStyle = TextStyle::new(14.0, 400.0);
+    pub const ROW: TextStyle = TextStyle::new(14.0, 500.0);
     pub const FIELD: TextStyle = TextStyle::new(18.0, 400.0);
     pub const HERO: TextStyle = TextStyle {
         features: "'tnum' 1",
@@ -29,22 +29,22 @@ pub mod ty {
         features: "'tnum' 1",
         ..TextStyle::new(22.0, 600.0)
     };
-    pub const TITLE: TextStyle = TextStyle::new(13.0, 500.0);
-    pub const HEADING: TextStyle = TextStyle::new(13.0, 600.0);
-    pub const SECTION: TextStyle = TextStyle::new(11.0, 600.0);
-    pub const CAPTION: TextStyle = TextStyle::new(11.0, 500.0);
-    pub const PILL: TextStyle = TextStyle::new(11.0, 500.0);
+    pub const TITLE: TextStyle = TextStyle::new(14.0, 500.0);
+    pub const HEADING: TextStyle = TextStyle::new(14.0, 600.0);
+    pub const SECTION: TextStyle = TextStyle::new(12.0, 600.0);
+    pub const CAPTION: TextStyle = TextStyle::new(12.0, 500.0);
+    pub const PILL: TextStyle = TextStyle::new(12.0, 500.0);
     pub const BODY_NUMBER: TextStyle = TextStyle {
         features: "'tnum' 1",
-        ..TextStyle::new(13.0, 400.0)
+        ..TextStyle::new(14.0, 400.0)
     };
     pub const NUMBER: TextStyle = TextStyle {
         features: "'tnum' 1",
-        ..TextStyle::new(13.0, 500.0)
+        ..TextStyle::new(14.0, 500.0)
     };
     pub const READING: TextStyle = TextStyle {
         features: "'tnum' 1",
-        ..TextStyle::new(11.0, 500.0)
+        ..TextStyle::new(12.0, 500.0)
     };
-    pub const MONO: TextStyle = TextStyle::new(12.0, 400.0).mono();
+    pub const MONO: TextStyle = TextStyle::new(13.0, 400.0).mono();
 }
