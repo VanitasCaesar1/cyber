@@ -126,24 +126,21 @@ pub fn run(command: Command) -> Result<ExitCode> {
 
 fn print_shown(s: &settings::Shown) {
     println!("config.toml: {}", s.config.display());
-    match &s.workspace {
-        Some(w) => println!("workspace = {}", w.display()),
-        None => println!("workspace = none"),
+    match (&s.workspace, &s.workspace_file) {
+        (Some(_), Some(file)) => println!(".cyber/cyber.toml: {}", file.display()),
+        _ => println!("workspace: none (history only, so the workspace settings do not apply)"),
     }
-    println!("transcript_roots = {:?}", s.transcript_roots);
-    println!("exclude_roots = {:?}", s.exclude_roots);
-    println!("ingest_interval_minutes = {}", s.ingest_interval_minutes);
-    println!("dream_at = {}", s.dream_at);
-    if s.workspace.is_some() {
-        println!("required_notes = {:?}", s.required_notes);
-        if let Some(b) = s.budget_bytes {
-            println!("budget_bytes = {b}");
-        }
-        println!("passes_off = {:?}", s.passes_off);
-        println!("lessons = {}", s.lessons.unwrap_or(true));
-        match s.snapshot_keep_days {
-            Some(d) => println!("snapshot_keep_days = {d}"),
-            None => println!("snapshot_keep_days = keep all"),
-        }
+    println!();
+    let width = s.settings.iter().map(|x| x.key.len()).max().unwrap_or(0);
+    for setting in &s.settings {
+        println!(
+            "{:width$}  {}  ({})",
+            setting.key,
+            super::one_line(&setting.value),
+            setting.from.label()
+        );
+    }
+    for waiting in &s.waiting {
+        println!("loosening waiting: {waiting}; cyber accept puts it in force");
     }
 }
