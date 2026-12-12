@@ -612,7 +612,7 @@ fn undo_button(t: &Tokens, ed: &Editor, person: Option<String>) -> El {
     }
 }
 
-fn save_why(refused: Option<String>, ed: &Editor) -> Option<String> {
+pub(crate) fn save_why(refused: Option<String>, ed: &Editor) -> Option<String> {
     refused
         .or_else(|| {
             ed.changed_on_disk

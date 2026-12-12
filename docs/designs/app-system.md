@@ -537,6 +537,8 @@ These keys add to app-console.md's, which stay: ⌘=, the arrow keys on the map,
 | ← →, ⌫ | In the Rules waiting sheet: the previous and next rule, and Dismiss |
 | ⌘+ ⌘− ⌘0, and ⌘ with scroll, or pinch | Zoom the map, about the pointer for scroll and pinch |
 
+While a sheet is open, the window's shortcuts and the menu bar's items (⌘1, ⌘3, ⌘4, ⌘,, ⌘K, ⌃⌘S, ⌘N, ⌘S, and the map's zoom) wait until it closes; only the sheet's own keys act. ⌘N with chips off opens the Turn on chips sheet instead of a name field. ⌘S when Save is off shows a warning toast with the same reason as the button's tooltip, and does nothing when nothing changed.
+
 The focus ring stays as app-console.md defines it. A sheet has at most one Primary, which Return presses. A person sheet has none: its Cancel, a Secondary, takes Return, and Esc closes the sheet. ⌘Z goes to a focused text field only.
 
 ### 12. Copy

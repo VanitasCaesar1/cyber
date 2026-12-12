@@ -239,7 +239,11 @@ impl State {
     }
 
     pub fn sheet_open(&self) -> bool {
-        self.search.open || self.confirm.is_some() || self.acts.sheet.is_some()
+        self.search.open || self.modal_open()
+    }
+
+    pub fn modal_open(&self) -> bool {
+        self.confirm.is_some() || self.acts.sheet.is_some()
     }
 }
 

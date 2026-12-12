@@ -771,12 +771,26 @@ impl State {
     }
 
     pub fn open_save_sheet(&mut self) {
-        if self.confirm.is_some() || self.person.why_not().is_some() {
+        if self.confirm.is_some() || self.refuse() {
             return;
         }
         let Some(name) = self.shown_chip() else {
             return;
         };
+        let Some(editor) = self.editor(&name) else {
+            return;
+        };
+        let why = match &editor.mode {
+            Mode::ReadOnly(why) => Some(why.clone()),
+            Mode::Edit if editor.verdict() == Verdict::Unchanged && !editor.changed_on_disk => {
+                return;
+            }
+            Mode::Edit => crate::loadout_view::save_why(None, editor),
+        };
+        if let Some(why) = why {
+            self.toast(Toast::refused("Can't save this chip").detail(why));
+            return;
+        }
         let Some(editor) = self.editor_mut(&name) else {
             return;
         };
@@ -938,6 +952,14 @@ impl State {
     }
 
     pub fn start_new_chip(&mut self) {
+        if self
+            .home_data()
+            .and_then(|d| d.loadout())
+            .is_some_and(|l| !l.on)
+        {
+            self.open_turn_on_sheet();
+            return;
+        }
         if self.new_chip.is_none() {
             let mut name = TextEdit::default();
             name.focused = true;
