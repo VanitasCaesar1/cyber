@@ -1,0 +1,3 @@
+protocol = "CYBER_V1"
+description = "Drafting and voice."
+skills = ["outline", "tone"]

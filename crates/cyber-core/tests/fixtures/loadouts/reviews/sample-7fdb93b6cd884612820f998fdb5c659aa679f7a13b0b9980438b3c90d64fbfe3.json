@@ -1,0 +1,19 @@
+{
+  "protocol": "CYBER_V1",
+  "cyber_version": "1.0.0",
+  "id": "01JCA5ZB3K9V7Q2M4N6P8R0T1W",
+  "pack": "sample",
+  "version": "1.0.0",
+  "source": "cyber:loadouts/sample",
+  "commit": null,
+  "repo_id": null,
+  "pack_hash": "7fdb93b6cd884612820f998fdb5c659aa679f7a13b0b9980438b3c90d64fbfe3",
+  "reviewer": "loadout-reviewer",
+  "persona_hash": "39e8efd26234187d9fa134e7184123ecf3a27fc8d86f486bf48b00bb7895bd39",
+  "invocation": "claude -p",
+  "warnings": [],
+  "verdict": "confirm",
+  "notes": "A synthetic fixture: the skills do what their descriptions say.",
+  "findings": [],
+  "at": "2026-12-10T12:00:00Z"
+}

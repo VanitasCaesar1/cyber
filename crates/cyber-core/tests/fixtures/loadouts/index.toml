@@ -1,0 +1,11 @@
+# A synthetic index for the loadout tests.
+personas = ["39e8efd26234187d9fa134e7184123ecf3a27fc8d86f486bf48b00bb7895bd39"]
+
+[[loadout]]
+name = "sample"
+description = "A synthetic loadout for tests."
+hash = "7fdb93b6cd884612820f998fdb5c659aa679f7a13b0b9980438b3c90d64fbfe3"
+skills = 3
+bytes = 190
+agents = ["claude-code"]
+reviewed = "2026-12-10"
