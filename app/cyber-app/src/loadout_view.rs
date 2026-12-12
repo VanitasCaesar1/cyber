@@ -53,7 +53,9 @@ pub fn toast_lift(s: &State) -> f32 {
 const EMPTY_SENTENCE: &str = "A chip holds the instructions for one kind of work.";
 const OFF_SENTENCE: &str = "Turn them on to give each session the chip for its work.";
 
-fn edit_access<F: for<'a> Fn(&'a mut State) -> Option<&'a mut TextEdit> + 'static>(f: F) -> F {
+pub(crate) fn edit_access<F: for<'a> Fn(&'a mut State) -> Option<&'a mut TextEdit> + 'static>(
+    f: F,
+) -> F {
     f
 }
 

@@ -1,15 +1,24 @@
-use rune::{AnimExt, Curve, Easing, El, ScrollSpec, Transition, Tx, col, el, row, text};
+use rune::{
+    AnimExt, Curve, Easing, El, ScrollSpec, Transition, Tx, col, el, row, text, text_input,
+};
 
 use crate::State;
 use crate::data::{Tone, agent_name};
-use crate::onboard::{self, Quote, Reading};
+use crate::loadout_view::edit_access;
+use crate::onboard::{self, AgentPlan, Drafted, Quote, Reading, Waiting};
+use crate::settings_view::input_box;
 use crate::shell::TOP_BAR;
 use crate::tokens::{Tokens, motion, space};
-use crate::ui::button::{Button, Tier, screen_primary};
+use crate::ui::button::{Button, Dismiss, Tier, screen_primary};
 use crate::ui::icons::{self, Icon};
-use crate::ui::state::{self, BlockSize, EmptyKind, Preview};
+use crate::ui::state::{self, BlockSize, EmptyKind, PREVIEW_INK, Preview};
 use crate::ui::{console, ty};
-use crate::welcome::{CAPSULE, Moving, Probe, ReadState, Step, Welcome, counting_sentence};
+use crate::welcome::{
+    CAPSULE, How, Moving, PlanState, Probe, ReadState, Step, Welcome, counting_sentence, first_line,
+};
+
+const SIDE_BY_SIDE: f32 = 1000.0;
+const CLOCK_SENTENCE: &str = crate::settings_edit::CLOCK_SENTENCE;
 
 const COLUMN_GAP: f32 = space::L;
 const QUOTE_FADE_IN: Easing = Easing::EASE_OUT;
@@ -29,7 +38,7 @@ pub fn screen(t: &Tokens, s: &State, leading: f32, window_w: f32, reduced: bool)
             .min_h(0.0)
             .padding(space::PAGE)
             .gap(COLUMN_GAP)
-            .child(evidence(t, s, w, reduced))
+            .child(evidence(t, s, w, window_w, reduced))
             .child(column(t, s, w, column_w, reduced)),
     )
 }
@@ -102,7 +111,7 @@ struct Words {
     headline: String,
     sentence: String,
     primary: &'static str,
-    leave: &'static str,
+    leave: Option<&'static str>,
     because: Option<String>,
 }
 
@@ -112,14 +121,14 @@ fn words(w: &Welcome) -> Words {
             headline: "Teach your agents.".to_owned(),
             sentence: "Cyber reads your coding agent sessions on this Mac and turns what you keep correcting into rules. Nothing leaves this Mac until you press Draft rules.".to_owned(),
             primary: "Set up Cyber",
-            leave: "Skip setup",
+            leave: Some("Skip setup"),
             because: None,
         },
         Step::Install => Words {
             headline: "Cyber is installed.".to_owned(),
             sentence: "Welcome runs the copy shown here.".to_owned(),
             primary: "Find agents",
-            leave: "Skip setup",
+            leave: Some("Skip setup"),
             because: w
                 .engine
                 .is_none()
@@ -127,6 +136,156 @@ fn words(w: &Welcome) -> Words {
         },
         Step::Detect => detect_words(w),
         Step::Index => index_words(w),
+        Step::Draft => draft_words(w),
+        Step::Keep => keep_words(w),
+        Step::Deliver => deliver_words(w),
+        Step::Schedule => schedule_words(w),
+    }
+}
+
+fn draft_words(w: &Welcome) -> Words {
+    let d = &w.drafting;
+    let about = match &w.estimate {
+        Some(e) => format!(
+            "About {} to {}, one at a time.",
+            onboard::plural(e.calls as u64, "call", "calls"),
+            e.command
+        ),
+        None => "Drafting from your repeated corrections.".to_owned(),
+    };
+    let mut out = Words {
+        headline: "Drafting rules.".to_owned(),
+        sentence: about,
+        primary: "Review drafts",
+        leave: Some("Stop drafting"),
+        because: Some("Cyber is still drafting.".to_owned()),
+    };
+    if let Some(why) = &d.failed {
+        out.headline = "Drafting stopped.".to_owned();
+        out.sentence = first_line(why);
+        out.because = Some("Try again first.".to_owned());
+        return out;
+    }
+    if let Some(end) = &d.end {
+        out.headline = "Rules drafted.".to_owned();
+        out.sentence = if end.stopped {
+            "Stopped. Cyber kept the drafts it had confirmed.".to_owned()
+        } else if end.confirmed == 0 {
+            "No draft passed review.".to_owned()
+        } else {
+            format!(
+                "{} of {} passed review.",
+                end.confirmed,
+                end.confirmed + end.rejected
+            )
+        };
+        out.because = None;
+    }
+    out
+}
+
+fn keep_words(w: &Welcome) -> Words {
+    let k = &w.keep;
+    let mut out = Words {
+        headline: "Keep these rules?".to_owned(),
+        sentence: "You decide each one. Cyber won't ask about a dismissed draft again.".to_owned(),
+        primary: "Review hooks",
+        leave: None,
+        because: None,
+    };
+    if k.failed.is_some() {
+        out.sentence = "Cyber couldn't list the drafts.".to_owned();
+        out.because = Some("Try again first.".to_owned());
+        return out;
+    }
+    let Some(waiting) = &k.waiting else {
+        out.because = Some("Cyber is listing the drafts.".to_owned());
+        return out;
+    };
+    if waiting.is_empty() {
+        let decided = k.kept + k.dismissed;
+        if decided > 0 {
+            out.headline = "All decided.".to_owned();
+            out.sentence = format!("{} kept, {} dismissed.", k.kept, k.dismissed);
+        } else if w.drafting.end.as_ref().is_some_and(|e| e.rejected > 0) {
+            out.headline = "Every draft was rejected.".to_owned();
+            out.sentence = "The reviewer found none worth keeping.".to_owned();
+        } else {
+            out.headline = "No drafts to keep.".to_owned();
+            out.sentence = "Drafts you left for later wait in Needs you.".to_owned();
+        }
+    }
+    if k.deciding.is_some() {
+        out.because = Some("Cyber is saving your choice.".to_owned());
+    }
+    out
+}
+
+fn deliver_words(w: &Welcome) -> Words {
+    let mut out = Words {
+        headline: "Start with one agent?".to_owned(),
+        sentence:
+            "Hooks add the start block to each new session. Cyber writes only the files listed."
+                .to_owned(),
+        primary: "Install hooks",
+        leave: Some("Skip hooks"),
+        because: None,
+    };
+    if let Some(d) = &w.delivered {
+        out.headline = "Hooks installed.".to_owned();
+        out.sentence = format!(
+            "Cyber took its hooks out of {} in folders you left out.",
+            onboard::plural(d.removed.len() as u64, "file", "files")
+        );
+        out.primary = "Set a schedule";
+        out.leave = None;
+        return out;
+    }
+    match &w.plan {
+        PlanState::Idle | PlanState::Loading => {
+            out.because = Some("Cyber is working out the files.".to_owned());
+        }
+        PlanState::Failed(_) => {
+            out.sentence = "Cyber couldn't work out the files.".to_owned();
+            out.because = Some("Try again first.".to_owned());
+        }
+        PlanState::Ready(agents) if agents.is_empty() => {
+            out.headline = "No agent to hook.".to_owned();
+            out.sentence = "Cyber found no agent it can add hooks to.".to_owned();
+            out.because = Some("There is no agent to install in.".to_owned());
+        }
+        PlanState::Ready(agents) => {
+            if agents.len() == 1 {
+                out.headline = format!("Hook {}?", agents[0].name);
+            }
+            if !w.agent_ticks.iter().any(|t| *t) {
+                out.because = Some("Tick one agent.".to_owned());
+            } else if w.delivering {
+                out.because = Some("Cyber is writing the files.".to_owned());
+            }
+        }
+    }
+    out
+}
+
+fn schedule_words(w: &Welcome) -> Words {
+    let valid = w.night_valid();
+    Words {
+        headline: "Run every night?".to_owned(),
+        sentence: if valid {
+            format!("At {}, while this Mac is awake.", w.night_time())
+        } else {
+            CLOCK_SENTENCE.to_owned()
+        },
+        primary: "Run nightly",
+        leave: Some("Skip schedule"),
+        because: if !valid {
+            Some(CLOCK_SENTENCE.to_owned())
+        } else if w.scheduling.is_some() {
+            Some("Cyber is setting the schedule.".to_owned())
+        } else {
+            None
+        },
     }
 }
 
@@ -135,7 +294,7 @@ fn detect_words(w: &Welcome) -> Words {
         headline: "Which agents to read?".to_owned(),
         sentence: "Looking for agents on this Mac.".to_owned(),
         primary: "Read sessions",
-        leave: "Skip setup",
+        leave: Some("Skip setup"),
         because: Some("Cyber is still looking.".to_owned()),
     };
     match &w.detect {
@@ -180,7 +339,7 @@ fn index_words(w: &Welcome) -> Words {
         headline: "Counting your corrections.".to_owned(),
         sentence: counting_sentence(r),
         primary: "Draft rules",
-        leave: "Skip drafting",
+        leave: Some("Skip drafting"),
         because: Some("Cyber is still reading.".to_owned()),
     };
     if let Some(why) = &r.failed {
@@ -220,10 +379,6 @@ fn index_words(w: &Welcome) -> Words {
         }
     };
     out
-}
-
-fn first_line(s: &str) -> String {
-    s.lines().next().unwrap_or_default().trim().to_owned()
 }
 
 fn consent(w: &Welcome) -> Option<String> {
@@ -355,13 +510,17 @@ fn column(t: &Tokens, s: &State, w: &Welcome, width: f32, reduced: bool) -> El {
 }
 
 fn foot(t: &Tokens, _s: &State, w: &Welcome, words: &Words, reduced: bool) -> El {
-    let leave = Button::new(t, "welcome/leave", words.leave, Tier::Secondary)
+    let leave = words.leave.map(|label| {
+        Button::new(t, "welcome/leave", label, Tier::Secondary)
+            .writes()
+            .build()
+            .on_press(|s: &mut State| {
+                s.welcome_leave();
+            })
+    });
+    let mut primary = screen_primary(t, "welcome/primary", words.primary)
         .writes()
-        .build()
-        .on_press(|s: &mut State| {
-            s.welcome_leave();
-        });
-    let mut primary = screen_primary(t, "welcome/primary", words.primary).writes();
+        .running(w.busy());
     if let Some(why) = &words.because {
         primary = primary.because(why.clone());
     }
@@ -373,16 +532,20 @@ fn foot(t: &Tokens, _s: &State, w: &Welcome, words: &Words, reduced: bool) -> El
         .w_full()
         .gap(space::S)
         .justify_end()
-        .child(arriving(w, 2, reduced, leave))
+        .children(leave.map(|l| arriving(w, 2, reduced, l)))
         .child(arriving(w, 2, reduced, primary))
 }
 
-fn evidence(t: &Tokens, s: &State, w: &Welcome, reduced: bool) -> El {
+fn evidence(t: &Tokens, s: &State, w: &Welcome, window_w: f32, reduced: bool) -> El {
     let body = match w.step {
-        Step::Hello => hello_evidence(t),
+        Step::Hello => hello_evidence(t, reduced),
         Step::Install => install_evidence(t, s, w),
         Step::Detect => detect_evidence(t, s, w),
         Step::Index => index_evidence(t, s, w, reduced),
+        Step::Draft => draft_evidence(t, w, reduced),
+        Step::Keep => keep_evidence(t, w, window_w, reduced),
+        Step::Deliver => deliver_evidence(t, s, w, reduced),
+        Step::Schedule => schedule_evidence(t, s, w),
     };
     let scroll = col()
         .key("welcome/evidence")
@@ -410,12 +573,45 @@ fn evidence(t: &Tokens, s: &State, w: &Welcome, reduced: bool) -> El {
         .child(scroll)
 }
 
-fn hello_evidence(t: &Tokens) -> El {
-    col()
-        .h_full()
+fn example(id: u64, text: &str, count: u64, agents: &[&str]) -> Quote {
+    Quote {
+        id,
+        quote: text.to_owned(),
+        count,
+        last: None,
+        agents: agents.iter().map(|a| (*a).to_owned()).collect(),
+    }
+}
+
+fn hello_evidence(t: &Tokens, reduced: bool) -> El {
+    let rows = [
+        example(1, "use pnpm here, never npm", 9, &["Claude Code", "Codex"]),
+        example(2, "run the migrations first", 7, &["Claude Code"]),
+        example(3, "don't push to main", 5, &["Codex"]),
+    ];
+    let mut list = col()
+        .key("welcome/hello/example")
+        .role("group")
+        .label("An example of what Cyber finds")
         .w_full()
-        .center()
-        .child(state::preview(t, Preview::Rows(3)))
+        .gap(space::TIGHT)
+        .opacity(PREVIEW_INK);
+    for q in &rows {
+        list = list.child(quote_row(t, q, reduced).key(format!("welcome/hello/quote/{}", q.id)));
+    }
+    col().h_full().w_full().center().child(
+        col()
+            .w_full()
+            .max_w(space::WELCOME_TEXT_W)
+            .gap(space::M)
+            .child(list)
+            .child(
+                text("An example, in made-up words.".to_owned())
+                    .font(ty::CAPTION)
+                    .color(t.muted)
+                    .a11y_hidden(),
+            ),
+    )
 }
 
 fn fact(t: &Tokens, key: &str, label: &str, value: El) -> El {
@@ -792,44 +988,32 @@ fn quote_list(t: &Tokens, key: &str, quotes: &[Quote], reduced: bool) -> El {
     out
 }
 
-fn per_agent(t: &Tokens, w: &Welcome) -> Option<El> {
-    let d = w.detected()?;
+fn per_agent(t: &Tokens, r: &Reading) -> Option<El> {
+    let rows = r.agent_corrections();
+    if rows.is_empty() {
+        return None;
+    }
     let mut out = row().key("welcome/per-agent").w_full().gap(space::XL);
-    let mut at = 0;
-    let mut any = false;
-    for a in &d.agents {
-        let n: u64 = a
-            .folders
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| w.ticks.get(at + i).copied().unwrap_or(false))
-            .map(|(_, f)| f.files)
-            .sum();
-        at += a.folders.len();
-        if n == 0 {
-            continue;
-        }
-        any = true;
-        let name = agent_name(&a.tool);
+    for (name, n) in rows {
         out = out.child(
             col()
-                .key(format!("welcome/agent/{}", a.tool))
+                .key(format!("welcome/agent/{name}"))
                 .role("group")
                 .label(format!(
                     "{name}, {}",
-                    onboard::plural(n, "session", "sessions")
+                    onboard::plural(n, "correction", "corrections")
                 ))
                 .gap(space::TIGHT)
                 .child(text(name).font(ty::BODY).color(t.muted).a11y_hidden())
                 .child(
-                    text(onboard::plural(n, "session", "sessions"))
+                    text(onboard::plural(n, "correction", "corrections"))
                         .font(ty::NUMBER)
                         .color(t.text)
                         .a11y_hidden(),
                 ),
         );
     }
-    any.then_some(out)
+    Some(out)
 }
 
 fn hero(t: &Tokens, s: &State, r: &Reading) -> El {
@@ -879,7 +1063,7 @@ fn index_evidence(t: &Tokens, s: &State, w: &Welcome, reduced: bool) -> El {
         ));
     }
     let mut out = col().w_full().gap(space::L).child(hero(t, s, r));
-    out = out.children(per_agent(t, w));
+    out = out.children(per_agent(t, r));
     match r.ranked() {
         Some(ranked) if ranked.top.is_empty() => out.child(state::block(
             t,
@@ -926,4 +1110,722 @@ fn index_evidence(t: &Tokens, s: &State, w: &Welcome, reduced: bool) -> El {
             out.child(appear(section, reduced))
         }
     }
+}
+
+const SHEET_W: f32 = 520.0;
+const RULE_FIELD_H: f32 = 120.0;
+
+fn verdict_of(d: &Drafted) -> (Option<Tone>, &'static str) {
+    match &d.verdict {
+        None => (None, "Reviewing"),
+        Some(v) if v.confirmed => (Some(Tone::Ok), "Confirmed"),
+        Some(_) => (Some(Tone::Bad), "Rejected"),
+    }
+}
+
+fn draft_row(t: &Tokens, d: &Drafted, reduced: bool) -> El {
+    let (tone, word) = verdict_of(d);
+    let mut body = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(space::TIGHT)
+        .child(
+            text(d.title.clone())
+                .font(ty::ROW)
+                .color(t.text)
+                .wrap()
+                .a11y_hidden(),
+        )
+        .child(
+            text(d.rule.clone())
+                .font(ty::BODY)
+                .color(t.muted)
+                .wrap()
+                .a11y_hidden(),
+        );
+    if let Some(q) = &d.quote {
+        body = body.child(
+            text(format!("From \u{201c}{q}\u{201d}"))
+                .font(ty::CAPTION)
+                .color(t.muted)
+                .wrap()
+                .a11y_hidden(),
+        );
+    }
+    if let Some(v) = d
+        .verdict
+        .as_ref()
+        .filter(|v| !v.confirmed && !v.reason.is_empty())
+    {
+        body = body.child(
+            text(format!("Reviewer: {}", v.reason))
+                .font(ty::CAPTION)
+                .color(t.text)
+                .wrap()
+                .a11y_hidden(),
+        );
+    }
+    let r = row()
+        .key(format!("welcome/draft/{}/{}", d.epoch, d.group))
+        .role("group")
+        .label(format!("{}, {word}", d.title))
+        .w_full()
+        .gap(space::M)
+        .py(space::S)
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.edge)
+        .child(body)
+        .child(
+            row()
+                .gap(space::SNUG)
+                .center_y()
+                .child(state::dot_of(t, tone))
+                .child(
+                    text(word.to_owned())
+                        .font(ty::BODY)
+                        .color(t.muted)
+                        .nowrap()
+                        .a11y_hidden(),
+                ),
+        );
+    appear(r, reduced)
+}
+
+fn waiting_row(t: &Tokens, id: usize, quote: &str) -> El {
+    row()
+        .key(format!("welcome/draft/waiting/{id}"))
+        .role("group")
+        .label(format!("\u{201c}{quote}\u{201d}, waiting"))
+        .w_full()
+        .gap(space::M)
+        .py(space::S)
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.edge)
+        .child(
+            text(format!("\u{201c}{quote}\u{201d}"))
+                .font(ty::BODY)
+                .color(t.muted)
+                .wrap()
+                .grow(1.0)
+                .min_w(0.0)
+                .a11y_hidden(),
+        )
+        .child(
+            text("Waiting".to_owned())
+                .font(ty::BODY)
+                .color(t.muted)
+                .nowrap()
+                .a11y_hidden(),
+        )
+}
+
+fn draft_evidence(t: &Tokens, w: &Welcome, reduced: bool) -> El {
+    let d = &w.drafting;
+    let mut out = col().key("welcome/draft/list").w_full().gap(space::S);
+    if let Some(why) = &d.failed {
+        out = out.child(state::notice(
+            t,
+            "welcome/draft/failed",
+            Tone::Bad,
+            &first_line(why),
+            Some(
+                Button::new(t, "welcome/draft/retry", "Try again", Tier::Quiet)
+                    .build()
+                    .on_press(|s: &mut State| {
+                        s.welcome_try_again();
+                    }),
+            ),
+        ));
+    }
+    let mut list = col().w_full();
+    for draft in &d.drafts {
+        list = list.child(draft_row(t, draft, reduced));
+    }
+    if !d.ended() {
+        if let Some(e) = &w.estimate {
+            for g in e
+                .groups
+                .iter()
+                .filter(|g| {
+                    !d.drafts
+                        .iter()
+                        .any(|x| x.epoch == d.epoch && x.group == g.id)
+                })
+                .filter(|g| !d.no_rule.contains(&g.id))
+            {
+                list = list.child(waiting_row(t, g.id, &g.quote));
+            }
+        }
+        return out.child(list);
+    }
+    if d.drafts.is_empty() && d.failed.is_none() {
+        return out.child(state::block(
+            t,
+            "welcome/draft",
+            EmptyKind::Cleared,
+            Some(Preview::Rows(2)),
+            "No rules drafted",
+            Some("Drafts that pass review wait for you in Keep."),
+            None,
+            BlockSize::Compact,
+        ));
+    }
+    out.child(list)
+}
+
+fn evidence_line(t: &Tokens, e: &onboard::Evidence) -> El {
+    let meta = match (&e.place, e.at) {
+        (Some(p), Some(a)) => format!("{p} \u{b7} {}", onboard::day(a)),
+        (Some(p), None) => p.clone(),
+        (None, Some(a)) => onboard::day(a),
+        (None, None) => String::new(),
+    };
+    col()
+        .w_full()
+        .gap(space::TIGHT)
+        .child(
+            text(format!("\u{201c}{}\u{201d}", e.quote))
+                .font(ty::BODY)
+                .color(t.text)
+                .wrap()
+                .a11y_hidden(),
+        )
+        .children((!meta.is_empty()).then(|| {
+            text(meta)
+                .font(ty::CAPTION)
+                .color(t.muted)
+                .wrap()
+                .a11y_hidden()
+        }))
+}
+
+const EVIDENCE_SHOWN: usize = 3;
+
+fn rule_card(t: &Tokens, w: &Welcome, r: &Waiting, reduced: bool) -> El {
+    let k = &w.keep;
+    let place = format!("{} of {}", k.place(), k.total.max(k.place()));
+    let busy = k.deciding.is_some();
+    let key = format!("welcome/keep/{}", r.id);
+    let mut card = console::inset(t)
+        .key(key.clone())
+        .role("group")
+        .label(format!("{}. {}", r.title, r.rule))
+        .w_full()
+        .padding(space::L)
+        .gap(space::M)
+        .child(
+            text(place.clone())
+                .key("welcome/keep/position")
+                .font(ty::BODY_NUMBER)
+                .color(t.muted)
+                .nowrap()
+                .role("status")
+                .label(format!("Rule {place}")),
+        )
+        .child(
+            text(r.title.clone())
+                .font(ty::HEADING)
+                .color(t.text)
+                .wrap()
+                .a11y_hidden(),
+        )
+        .child(
+            text(r.rule.clone())
+                .font(ty::BODY)
+                .color(t.text)
+                .wrap()
+                .a11y_hidden(),
+        );
+    if !r.evidence.is_empty() {
+        let mut from = col()
+            .key(format!("{key}/evidence"))
+            .w_full()
+            .gap(space::S)
+            .child(
+                text(format!(
+                    "You said this in {}",
+                    onboard::plural(r.sessions.max(1), "session", "sessions")
+                ))
+                .font(ty::CAPTION)
+                .color(t.muted)
+                .a11y_hidden(),
+            );
+        for e in r.evidence.iter().take(EVIDENCE_SHOWN) {
+            from = from.child(evidence_line(t, e));
+        }
+        card = card.child(from);
+    }
+    if let Some(note) = r.reviewer.as_ref().filter(|n| !n.is_empty()) {
+        card = card.child(
+            text(format!("Reviewer: {note}"))
+                .font(ty::CAPTION)
+                .color(t.muted)
+                .wrap()
+                .a11y_hidden(),
+        );
+    }
+    let dismiss = Dismiss::new(t, "welcome/keep/dismiss", "Dismiss")
+        .writes()
+        .build()
+        .on_press(|s: &mut State| {
+            s.welcome_decide(How::Dismiss);
+        });
+    let edit = Button::new(t, "welcome/keep/edit", "Edit", Tier::Quiet)
+        .enabled(!busy)
+        .writes()
+        .build()
+        .on_press(|s: &mut State| {
+            s.welcome_edit();
+        });
+    let keep = Button::new(t, "welcome/keep/keep", "Keep", Tier::Secondary)
+        .running(matches!(k.deciding, Some((_, How::Keep, _))))
+        .writes()
+        .build()
+        .on_press(|s: &mut State| {
+            s.welcome_decide(How::Keep);
+        });
+    card = card.child(
+        row()
+            .key("welcome/keep/actions")
+            .w_full()
+            .gap(space::S)
+            .center_y()
+            .child(dismiss)
+            .child(el().grow(1.0))
+            .child(edit)
+            .child(keep),
+    );
+    appear(card, reduced)
+}
+
+fn block_card(t: &Tokens, text_of: Option<&str>) -> El {
+    let shown = text_of.map(str::trim_end).filter(|b| !b.is_empty());
+    let body = match shown {
+        Some(b) => text(b.to_owned())
+            .key("welcome/block/text")
+            .font(ty::MONO)
+            .color(t.text)
+            .wrap()
+            .w_full(),
+        None => text("Rules you keep appear here.".to_owned())
+            .key("welcome/block/text")
+            .font(ty::BODY)
+            .color(t.muted)
+            .wrap()
+            .w_full(),
+    };
+    console::inset(t)
+        .key("welcome/block")
+        .role("group")
+        .label("Start block")
+        .w_full()
+        .padding(space::L)
+        .gap(space::S)
+        .child(
+            text("Start block".to_owned())
+                .font(ty::HEADING)
+                .color(t.text)
+                .a11y_hidden(),
+        )
+        .child(
+            text("What the next session starts with.".to_owned())
+                .font(ty::CAPTION)
+                .color(t.muted)
+                .a11y_hidden(),
+        )
+        .child(body)
+}
+
+fn keep_evidence(t: &Tokens, w: &Welcome, window_w: f32, reduced: bool) -> El {
+    let k = &w.keep;
+    if let Some(why) = &k.failed {
+        return state::notice(
+            t,
+            "welcome/keep/failed",
+            Tone::Bad,
+            why,
+            Some(
+                Button::new(t, "welcome/keep/retry", "Try again", Tier::Quiet)
+                    .build()
+                    .on_press(|s: &mut State| {
+                        s.welcome_retry_keep();
+                    }),
+            ),
+        );
+    }
+    let Some(waiting) = &k.waiting else {
+        return el();
+    };
+    let block = block_card(t, w.start_block.as_deref());
+    let Some(current) = waiting.first() else {
+        let words = keep_words(w);
+        return col()
+            .w_full()
+            .gap(space::L)
+            .child(state::block(
+                t,
+                "welcome/keep",
+                EmptyKind::Cleared,
+                Some(Preview::Rows(2)),
+                words.headline.trim_end_matches('.'),
+                Some(&words.sentence),
+                None,
+                BlockSize::Compact,
+            ))
+            .child(block);
+    };
+    let card = rule_card(t, w, current, reduced);
+    if window_w >= SIDE_BY_SIDE {
+        row()
+            .w_full()
+            .gap(space::L)
+            .child(card.grow(1.0).min_w(0.0))
+            .child(block.grow(1.0).min_w(0.0))
+    } else {
+        col().w_full().gap(space::L).child(card).child(block)
+    }
+}
+
+fn change_word(change: &str) -> &'static str {
+    match change {
+        "write" => "New",
+        "replace" => "Replaced",
+        _ => "Unchanged",
+    }
+}
+
+fn path_line(t: &Tokens, s: &State, key: String, path: &str, word: Option<&str>) -> El {
+    let shown = tilde(std::path::Path::new(path), s.dirs.user_home.as_deref());
+    row()
+        .key(key)
+        .role("group")
+        .label(match word {
+            Some(w) => format!("{shown}, {w}"),
+            None => shown.clone(),
+        })
+        .w_full()
+        .gap(space::M)
+        .child(
+            text(shown)
+                .font(ty::MONO)
+                .color(t.text)
+                .wrap()
+                .grow(1.0)
+                .min_w(0.0)
+                .a11y_hidden(),
+        )
+        .children(word.map(|w| {
+            text(w.to_owned())
+                .font(ty::CAPTION)
+                .color(t.muted)
+                .nowrap()
+                .a11y_hidden()
+        }))
+}
+
+fn agent_plan(t: &Tokens, s: &State, w: &Welcome, i: usize, a: &AgentPlan) -> El {
+    let on = w.agent_ticks.get(i).copied().unwrap_or(false);
+    let sessions = onboard::plural(a.sessions, "session", "sessions");
+    let head = row()
+        .key(format!("welcome/hooks/{i}"))
+        .role("checkbox")
+        .label(format!("{}, {sessions}", a.name))
+        .checked(on)
+        .hit()
+        .w_full()
+        .min_h(space::WELCOME_ROW)
+        .px(space::S)
+        .gap(space::M)
+        .center_y()
+        .radius(space::CORNER)
+        .continuous_corners()
+        .hover_fill(t.raised)
+        .child(tick_box(t, on))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(space::TIGHT)
+                .child(
+                    text(a.name.clone())
+                        .font(ty::ROW)
+                        .color(t.text)
+                        .a11y_hidden(),
+                )
+                .child(
+                    text(sessions)
+                        .font(ty::BODY_NUMBER)
+                        .color(t.muted)
+                        .a11y_hidden(),
+                ),
+        )
+        .on_press(move |s: &mut State| {
+            s.welcome_toggle_agent(i);
+        });
+    let mut files = col()
+        .key(format!("welcome/hooks/{i}/files"))
+        .w_full()
+        .px(space::XL)
+        .gap(space::XS);
+    for (n, f) in a.files.iter().enumerate() {
+        files = files.child(path_line(
+            t,
+            s,
+            format!("welcome/hooks/{i}/file/{n}"),
+            &f.path,
+            Some(change_word(&f.change)),
+        ));
+    }
+    for (n, r) in a.removes.iter().enumerate() {
+        files = files.child(path_line(
+            t,
+            s,
+            format!("welcome/hooks/{i}/removes/{n}"),
+            r,
+            Some("Cyber's hooks come out"),
+        ));
+    }
+    col()
+        .w_full()
+        .gap(space::XS)
+        .child(console::quick(console::focusable(head, t)))
+        .child(files)
+}
+
+fn delivered_card(t: &Tokens, s: &State, d: &onboard::Delivered) -> El {
+    let mut out = console::inset(t)
+        .key("welcome/delivered")
+        .w_full()
+        .padding(space::L)
+        .gap(space::S);
+    if !d.written.is_empty() {
+        out = out.child(
+            text("Written".to_owned())
+                .font(ty::HEADING)
+                .color(t.text)
+                .role("heading")
+                .level(2),
+        );
+        for (n, p) in d.written.iter().enumerate() {
+            out = out.child(path_line(
+                t,
+                s,
+                format!("welcome/delivered/file/{n}"),
+                p,
+                None,
+            ));
+        }
+    }
+    if !d.removed.is_empty() {
+        out = out.child(
+            text("Removed".to_owned())
+                .font(ty::HEADING)
+                .color(t.text)
+                .role("heading")
+                .level(2),
+        );
+        for (n, p) in d.removed.iter().enumerate() {
+            out = out.child(path_line(
+                t,
+                s,
+                format!("welcome/delivered/gone/{n}"),
+                p,
+                None,
+            ));
+        }
+    }
+    out
+}
+
+fn deliver_evidence(t: &Tokens, s: &State, w: &Welcome, _reduced: bool) -> El {
+    let block = block_card(t, w.start_block.as_deref());
+    match &w.plan {
+        PlanState::Idle | PlanState::Loading => el(),
+        PlanState::Failed(why) => state::notice(
+            t,
+            "welcome/deliver/failed",
+            Tone::Bad,
+            &first_line(why),
+            Some(
+                Button::new(t, "welcome/deliver/retry", "Try again", Tier::Quiet)
+                    .build()
+                    .on_press(|s: &mut State| {
+                        s.welcome_retry_plan();
+                    }),
+            ),
+        ),
+        PlanState::Ready(agents) if agents.is_empty() => state::block(
+            t,
+            "welcome/deliver",
+            EmptyKind::NotHereYet,
+            Some(Preview::Rows(2)),
+            "No agent to hook",
+            Some("Cyber found no agent it can add hooks to."),
+            None,
+            BlockSize::Compact,
+        ),
+        PlanState::Ready(agents) => {
+            if let Some(d) = &w.delivered {
+                return col()
+                    .w_full()
+                    .gap(space::L)
+                    .child(delivered_card(t, s, d))
+                    .child(block);
+            }
+            let mut rows = console::inset(t)
+                .key("welcome/hooks")
+                .w_full()
+                .gap(space::S);
+            for (i, a) in agents.iter().enumerate() {
+                rows = rows.child(agent_plan(t, s, w, i, a));
+            }
+            col().w_full().gap(space::L).child(rows).child(block)
+        }
+    }
+}
+
+fn command_line(t: &Tokens, key: &str, command: &str) -> El {
+    let copy = command.to_owned();
+    row()
+        .key(key.to_owned())
+        .w_full()
+        .gap(space::S)
+        .center_y()
+        .child(
+            text(command.to_owned())
+                .font(ty::MONO)
+                .color(t.text)
+                .grow(1.0)
+                .min_w(0.0)
+                .wrap(),
+        )
+        .child(
+            Button::new(t, format!("{key}/copy"), "Copy", Tier::Quiet)
+                .compact()
+                .build()
+                .on_press(move |_: &mut State, tx: &mut Tx| tx.copy(copy.clone())),
+        )
+}
+
+fn schedule_evidence(t: &Tokens, _s: &State, w: &Welcome) -> El {
+    let time = input_box(
+        t,
+        space::TIME_FIELD,
+        text_input(&w.night, ty::NUMBER)
+            .key("welcome/night/input")
+            .label("Nightly run time")
+            .color(t.text)
+            .placeholder(crate::welcome::DEFAULT_NIGHT, t.faint)
+            .single_line()
+            .on_edit_opt(edit_access(|s: &mut State| s.welcome_night())),
+    );
+    let mut details = col().key("welcome/details").w_full().gap(space::S).child(
+        row().child(
+            Button::new(t, "welcome/details/open", "Details", Tier::Quiet)
+                .compact()
+                .flush()
+                .disclosure(w.details_open)
+                .build()
+                .on_press(|s: &mut State| {
+                    s.welcome_details();
+                }),
+        ),
+    );
+    if w.details_open {
+        details = details
+            .child(
+                text("Remove Cyber with these two commands, run in a terminal.".to_owned())
+                    .font(ty::BODY)
+                    .color(t.muted)
+                    .wrap(),
+            )
+            .child(command_line(
+                t,
+                "welcome/uninstall/hooks",
+                "cyber hooks uninstall",
+            ))
+            .child(command_line(
+                t,
+                "welcome/uninstall/schedule",
+                "cyber schedule uninstall",
+            ));
+    }
+    col()
+        .w_full()
+        .gap(space::L)
+        .child(fact(t, "welcome/night", "Time", time))
+        .child(
+            text("Undo a rule from Memory.".to_owned())
+                .font(ty::BODY)
+                .color(t.muted)
+                .wrap(),
+        )
+        .child(details)
+}
+
+fn field(t: &Tokens, input: El) -> El {
+    input_box(t, 0.0, input).w_full()
+}
+
+pub fn sheet(t: &Tokens, s: &State, layer: &mut Vec<El>) {
+    let Some(e) = s.welcome_shown().and_then(|w| w.keep.edit.as_ref()) else {
+        return;
+    };
+    let title = field(
+        t,
+        text_input(&e.title, ty::BODY)
+            .key("welcome/edit/title")
+            .label("Rule title")
+            .color(t.text)
+            .placeholder("A short name", t.faint)
+            .single_line()
+            .on_edit_opt(edit_access(|s: &mut State| s.welcome_edit_title())),
+    );
+    let rule = col()
+        .w_full()
+        .min_h(RULE_FIELD_H)
+        .padding(space::M)
+        .radius(space::CORNER)
+        .continuous_corners()
+        .fill(t.well)
+        .border(space::HAIRLINE, t.edge_strong)
+        .focus_within_ring(space::FOCUS_WEIGHT, space::FOCUS_OFFSET, t.text)
+        .child(
+            text_input(&e.rule, ty::BODY)
+                .key("welcome/edit/rule")
+                .label("Rule text")
+                .color(t.text)
+                .placeholder("What the agent should do", t.faint)
+                .return_inserts_newline(true)
+                .wrap_anywhere()
+                .w_full()
+                .on_edit_opt(edit_access(|s: &mut State| s.welcome_edit_rule())),
+        );
+    let body = col()
+        .w_full()
+        .gap(space::M)
+        .child(text("Title".to_owned()).font(ty::BODY).color(t.muted))
+        .child(title)
+        .child(text("Rule".to_owned()).font(ty::BODY).color(t.muted))
+        .child(rule);
+    let cancel = Button::new(t, "welcome/edit/cancel", "Cancel", Tier::Quiet)
+        .build()
+        .on_press(|s: &mut State| {
+            s.welcome_close_edit();
+        });
+    let mut keep = screen_primary(t, "welcome/edit/keep", "Keep rule").writes();
+    if !e.ready() {
+        keep = keep.because("Give the rule a title and some text.");
+    }
+    let keep = keep.build().on_press(|s: &mut State| {
+        s.welcome_decide(How::Edit);
+    });
+    console::Modal::new("welcome-edit", "Edit rule", body)
+        .title("Edit rule")
+        .width(SHEET_W)
+        .height(console::ModalHeight::Fit)
+        .footer(cancel)
+        .primary(keep)
+        .focus_return("welcome/keep/edit")
+        .build(t, layer, |s: &mut State| {
+            s.welcome_close_edit();
+        });
 }

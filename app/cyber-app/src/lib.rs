@@ -180,6 +180,7 @@ pub struct State {
     pub welcome: welcome::Slot,
     pub feed: run::Feed,
     pub skip_after_read: Option<u64>,
+    pub skip_quiet: bool,
 }
 
 impl Default for State {
@@ -245,6 +246,7 @@ impl Default for State {
             welcome: welcome::Slot::None,
             feed: run::Feed::default(),
             skip_after_read: None,
+            skip_quiet: false,
         }
     }
 }
@@ -1093,6 +1095,10 @@ pub fn spec() -> AppSpec<State> {
             ("welcome-detect-none", scenes::welcome_detect_none),
             ("welcome-counting", scenes::welcome_counting),
             ("welcome-ranked", scenes::welcome_ranked),
+            ("welcome-draft", scenes::welcome_draft),
+            ("welcome-keep", scenes::welcome_keep),
+            ("welcome-deliver", scenes::welcome_deliver),
+            ("welcome-schedule", scenes::welcome_schedule),
             ("home-zoom-out", |s| zoomed(s, 75, scenes::repository_panel)),
             ("home-zoom-in", |s| zoomed(s, 200, scenes::repository_panel)),
             ("settings-zoom-out", |s| {
