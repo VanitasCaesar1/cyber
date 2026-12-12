@@ -40,6 +40,38 @@ pub fn bare() -> Result<ExitCode> {
     first_run(&Args::default(), false)
 }
 
+fn add_roots_later(home: &std::path::Path, args: &Args) -> Result<()> {
+    if args.add_roots.is_empty() {
+        return Ok(());
+    }
+    let mut waiting = Vec::new();
+    for root in &args.add_roots {
+        let plan = cyber_core::settings::plan(
+            home,
+            "transcript_roots",
+            &cyber_core::settings::Op::Add(root.clone()),
+        )?;
+        if !plan.changed {
+            println!("{root} is already in transcript_roots");
+        } else if args.yes {
+            cyber_core::settings::apply(&plan)?;
+            println!("added {root} to transcript_roots");
+        } else {
+            waiting.push(root.as_str());
+        }
+    }
+    if !waiting.is_empty() {
+        let flags: Vec<String> = waiting.iter().map(|r| format!("--add-root {r}")).collect();
+        println!(
+            "nothing added; run  cyber start --yes {}  to add {} to transcript_roots",
+            flags.join(" "),
+            if waiting.len() == 1 { "it" } else { "them" }
+        );
+    }
+    println!();
+    Ok(())
+}
+
 fn first_run(args: &Args, asked_for_start: bool) -> Result<ExitCode> {
     let home = config::home();
     let config_path = home.join("config.toml");
@@ -54,6 +86,7 @@ fn first_run(args: &Args, asked_for_start: bool) -> Result<ExitCode> {
         if asked_for_start {
             super::write_bin_path();
         }
+        add_roots_later(&home, args)?;
         let (config, ws) = super::load_history()?;
         refresh(&config, ws.as_ref())?;
         overview(&config, ws.as_ref())?;

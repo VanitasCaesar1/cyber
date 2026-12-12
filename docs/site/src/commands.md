@@ -85,7 +85,7 @@ Finds your agents' history and indexes it, history only: no notes folder is need
 | Flag | Meaning |
 |---|---|
 | `--yes` | Index the history without asking. |
-| `--add-root <path>` | Another folder of transcripts to read, absolute or under `~/`. Repeatable. |
+| `--add-root <path>` | Another folder of transcripts to read, absolute or under `~/`. Repeatable. Once Cyber is set up, it adds the folder to `transcript_roots` with `--yes` (as `cyber config add transcript_roots <path> --yes` does) and indexes it; without `--yes` it says what it would add and writes nothing. |
 
 With no terminal and no `--yes` it prints `run cyber start --yes to index it` and exits 0. When it finds no history it names the folders it looked in and exits 0.
 
