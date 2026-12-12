@@ -240,6 +240,12 @@ pub fn check_layout(files: &PackFiles) -> Vec<String> {
             errors.push(format!("unexpected file {path}"));
         }
     }
+    errors.extend(case_collisions(files));
+    errors
+}
+
+pub(crate) fn case_collisions(files: &PackFiles) -> Vec<String> {
+    let mut errors = Vec::new();
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     let mut reported = BTreeSet::new();
     for path in files.paths() {
@@ -360,8 +366,12 @@ pub fn check_sizes(files: &PackFiles) -> Vec<String> {
 }
 
 pub fn pack_hash(files: &PackFiles) -> String {
+    tree_hash(files.iter().filter(|(path, _)| *path != "origin.json"))
+}
+
+pub(crate) fn tree_hash<'a>(files: impl Iterator<Item = (&'a str, &'a [u8])>) -> String {
     let mut text = Vec::new();
-    for (path, bytes) in files.iter().filter(|(path, _)| *path != "origin.json") {
+    for (path, bytes) in files {
         text.extend_from_slice(path.as_bytes());
         text.push(0);
         text.extend_from_slice(hex(&sha256(bytes)).as_bytes());

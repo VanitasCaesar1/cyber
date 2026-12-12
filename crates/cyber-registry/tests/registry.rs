@@ -4,7 +4,7 @@ use std::process::{Command, Output};
 
 use cyber_core::packs::files::{pack_hash, read_dir};
 use cyber_core::packs::registry::Settings;
-use cyber_core::packs::review::{persona_hash, PackReview};
+use cyber_core::packs::review::{loadout_persona_hash, persona_hash, PackReview};
 use cyber_core::records::Verdict;
 use time::OffsetDateTime;
 
@@ -341,6 +341,164 @@ fn review_by_name_writes_a_reject_and_exits_1() {
     let saved = reviews(&repo);
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].verdict, Verdict::Reject);
+}
+
+struct LoadoutRepo {
+    dir: tempfile::TempDir,
+}
+
+impl LoadoutRepo {
+    fn new() -> LoadoutRepo {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("registry")).unwrap();
+        fs::write(
+            root.join("registry/registry.toml"),
+            settings_text().replace(
+                "licenses = [\"MIT\"]",
+                "licenses = [\"MIT\", \"Apache-2.0\"]",
+            ),
+        )
+        .unwrap();
+        copy_dir(
+            &source_root().join("crates/cyber-core/tests/fixtures/loadouts/sample"),
+            &root.join("loadouts/sample"),
+        );
+        LoadoutRepo { dir }
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_cyber-registry"))
+            .args(args)
+            .arg("--repo-root")
+            .arg(self.dir.path())
+            .output()
+            .unwrap()
+    }
+
+    fn folder(&self) -> String {
+        self.dir
+            .path()
+            .join("loadouts/sample")
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    fn reviews(&self) -> Vec<PathBuf> {
+        let dir = self.dir.path().join("loadouts/reviews");
+        match fs::read_dir(dir) {
+            Ok(items) => items.map(|item| item.unwrap().path()).collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+}
+
+#[test]
+fn review_loadout_writes_the_review_named_by_the_content_and_exits_0() {
+    let repo = LoadoutRepo::new();
+    let output = repo.run(&[
+        "review",
+        "--loadout",
+        &repo.folder(),
+        "--model-command",
+        &stub_command("confirm"),
+    ]);
+    assert!(output.status.success(), "{output:?}");
+    let saved = repo.reviews();
+    assert_eq!(saved.len(), 1);
+    let name = saved[0].file_name().unwrap().to_string_lossy().into_owned();
+    let review = PackReview::load(&saved[0]).unwrap();
+    assert_eq!(name, format!("sample-{}.json", review.pack_hash));
+    assert_eq!(review.pack, "sample");
+    assert_eq!(review.reviewer, "loadout-reviewer");
+    assert_eq!(review.source, "cyber:loadouts/sample");
+    assert_eq!(review.commit, None);
+    assert_eq!(review.repo_id, None);
+    assert_eq!(review.persona_hash, loadout_persona_hash());
+    assert_eq!(review.verdict, Verdict::Confirm);
+    assert_eq!(
+        review.pack_hash,
+        "7fdb93b6cd884612820f998fdb5c659aa679f7a13b0b9980438b3c90d64fbfe3"
+    );
+    assert!(text(&output).contains(&name));
+
+    let again = repo.run(&[
+        "review",
+        "--loadout",
+        &repo.folder(),
+        "--model-command",
+        &stub_command("confirm"),
+    ]);
+    assert!(!again.status.success());
+    assert_eq!(repo.reviews().len(), 1);
+}
+
+#[test]
+fn review_loadout_writes_a_reject_and_exits_1() {
+    let repo = LoadoutRepo::new();
+    let output = repo.run(&[
+        "review",
+        "--loadout",
+        &repo.folder(),
+        "--model-command",
+        &stub_command("reject"),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let saved = repo.reviews();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(
+        PackReview::load(&saved[0]).unwrap().verdict,
+        Verdict::Reject
+    );
+}
+
+#[test]
+fn review_loadout_conflicts_with_an_entry_and_a_name() {
+    let repo = LoadoutRepo::new();
+    let with_entry = repo.run(&["review", "--loadout", &repo.folder(), "--entry", "x.toml"]);
+    assert_eq!(with_entry.status.code(), Some(2), "{with_entry:?}");
+    let with_name = repo.run(&["review", "gotchas", "--loadout", &repo.folder()]);
+    assert_eq!(with_name.status.code(), Some(2), "{with_name:?}");
+    assert!(repo.reviews().is_empty());
+}
+
+#[test]
+fn review_loadout_refuses_a_loadout_with_errors_and_writes_nothing() {
+    let repo = LoadoutRepo::new();
+    fs::write(
+        repo.dir
+            .path()
+            .join("loadouts/sample/instincts/writing/skills/tone/SKILL.md"),
+        "no frontmatter\n",
+    )
+    .unwrap();
+    let output = repo.run(&[
+        "review",
+        "--loadout",
+        &repo.folder(),
+        "--model-command",
+        &stub_command("confirm"),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(text(&output).contains("does not start with a --- line"));
+    assert!(text(&output).contains("not reviewed"));
+    assert!(repo.reviews().is_empty());
+}
+
+#[test]
+fn review_loadout_refuses_a_dot_file() {
+    let repo = LoadoutRepo::new();
+    fs::write(repo.dir.path().join("loadouts/sample/.hidden"), "x\n").unwrap();
+    let output = repo.run(&[
+        "review",
+        "--loadout",
+        &repo.folder(),
+        "--model-command",
+        &stub_command("confirm"),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("dot-files"));
+    assert!(repo.reviews().is_empty());
 }
 
 #[test]

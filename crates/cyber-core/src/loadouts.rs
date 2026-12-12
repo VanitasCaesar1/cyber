@@ -2,6 +2,7 @@ mod agent;
 mod check;
 mod choose;
 mod command;
+pub mod first_party;
 mod launched;
 mod list;
 mod logged;
@@ -120,8 +121,12 @@ pub fn valid_name(name: &str) -> bool {
 
 pub fn read_instinct(home: &Path, name: &str) -> Result<Instinct, Error> {
     let (path, text) = read_file(home, Kind::Instinct, name)?;
-    let file: InstinctFile = parse(&path, &text)?;
-    check_protocol(&path, &file.protocol)?;
+    parse_instinct(&path, name, &text)
+}
+
+pub(crate) fn parse_instinct(path: &Path, name: &str, text: &str) -> Result<Instinct, Error> {
+    let file: InstinctFile = parse(path, text)?;
+    check_protocol(path, &file.protocol)?;
     Ok(Instinct {
         name: name.to_owned(),
         description: file.description,
@@ -137,7 +142,18 @@ pub fn read_loadout(home: &Path, name: &str) -> Result<Loadout, Error> {
         });
     }
     let (path, text) = read_file(home, Kind::Loadout, name)?;
-    let file: LoadoutFile = parse(&path, &text)?;
+    parse_loadout(&path, name, &text)
+}
+
+pub(crate) fn parse_loadout(path: &Path, name: &str, text: &str) -> Result<Loadout, Error> {
+    let path = path.to_path_buf();
+    if name == NONE {
+        return Err(Error::Bad {
+            path,
+            why: format!("\"{NONE}\" is reserved: --loadout {NONE} means no loadout"),
+        });
+    }
+    let file: LoadoutFile = parse(&path, text)?;
     check_protocol(&path, &file.protocol)?;
     for instinct in &file.instincts {
         if instinct == ALWAYS {

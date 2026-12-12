@@ -1,0 +1,24 @@
+# The first-party loadouts, in the order the list shows them. docs/designs/installed-loadouts.md
+# says what each key means; loadouts/README.md says how to add one.
+#
+# personas: SHA-256 of each loadout-reviewer persona whose reviews count for a listing.
+personas = ["244754d265e0d1d389c039a06f6f3801d0f9daf1a5bf3f88840766d4ec6dec0b"]
+
+# A withdrawn content hash, from the release that withdrew it:
+#
+# [[withdrawn]]
+# hash = "<content hash>"
+# version = "<release>"
+# reason = "<one line>"
+
+# A listed loadout. `CYBER_LOADOUTS_INDEX=1 cargo test -p cyber-core --test first_party_loadouts`
+# rewrites its hash and bytes lines from the tree.
+#
+# [[loadout]]
+# name = "<folder name>"
+# description = "<one line>"
+# hash = "<content hash>"
+# skills = <count>
+# bytes = <skill name and description bytes>
+# agents = ["claude-code"]
+# reviewed = "<date of the listing review, YYYY-MM-DD>"

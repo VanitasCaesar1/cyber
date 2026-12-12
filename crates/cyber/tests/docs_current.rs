@@ -13,7 +13,7 @@ const REMOVED: [&str; 7] = [
     "LICENSE-DejaVu",
 ];
 
-const SKIPPED_DIRS: [&str; 2] = ["packs/", "docs/designs/"];
+const SKIPPED_DIRS: [&str; 3] = ["packs/", "loadouts/", "docs/designs/"];
 
 const SKIPPED_FILES: [&str; 1] = ["CHANGELOG.md"];
 

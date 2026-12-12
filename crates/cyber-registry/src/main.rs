@@ -28,7 +28,9 @@ struct Cli {
 enum Command {
     #[command(about = "Check each entry (or one); exits 1 on any error")]
     Check(check::Args),
-    #[command(about = "Review a pack with a fresh-context model and save the review")]
+    #[command(
+        about = "Review a pack or a first-party loadout with a fresh-context model and save the review"
+    )]
     Review(review::Args),
     #[command(about = "Write the index of the entries that pass the checks")]
     Build(build::Args),
