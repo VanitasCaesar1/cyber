@@ -25,14 +25,14 @@ pub use agent::{
 };
 pub use check::{claude_names, codex_names, compare, listing, Checked, Outcome};
 pub use choose::{choose, Choice, Via};
-pub use command::launch_args;
+pub use command::{launch_args, CODEX_INSTALLED_REASON};
 pub use launched::{
     from_env as launched_from_env, parent_of, Launched, HASH_VAR, LAUNCHED_VAR, LOADOUT_VAR,
     VIA_VAR,
 };
 pub use list::{list, Listed, Listing};
 pub use logged::{loadouts_since, session_loadout};
-pub use resolve::{hash, resolve, selected, Resolved};
+pub use resolve::{hash, hash_installed, resolve, selected, source, LoadoutSource, Resolved};
 
 pub const ALWAYS: &str = "always";
 pub const NONE: &str = "none";
@@ -65,6 +65,7 @@ impl Kind {
 pub enum Error {
     NotFound { kind: Kind, name: String },
     Bad { path: PathBuf, why: String },
+    Both { name: String },
 }
 
 impl fmt::Display for Error {
@@ -76,6 +77,11 @@ impl fmt::Display for Error {
             Error::Bad { path, why } => {
                 write!(f, "{}: {}", escape(&path.display().to_string()), why)
             }
+            Error::Both { name } => write!(
+                f,
+                "two loadouts named {}: yours and an installed one",
+                escape(name)
+            ),
         }
     }
 }
@@ -118,6 +124,11 @@ pub fn path(home: &Path, kind: Kind, name: &str) -> PathBuf {
 
 pub fn valid_name(name: &str) -> bool {
     chips::name(name).as_deref() == Some(name)
+}
+
+pub fn installed_skill(listed: &str) -> Option<(&str, &str)> {
+    let (loadout, skill) = listed.strip_prefix("loadout-")?.split_once(':')?;
+    (valid_name(loadout) && !skill.is_empty()).then_some((loadout, skill))
 }
 
 pub fn read_instinct(home: &Path, name: &str) -> Result<Instinct, Error> {

@@ -672,3 +672,200 @@ fn the_launch_arguments_name_each_hidden_skill_and_escape_a_codex_path() {
     let r = resolve(home, "empty", &none_hidden).unwrap();
     assert_eq!(launch_args(&r, &none_hidden).unwrap(), ["codex"]);
 }
+
+#[cfg(unix)]
+fn writable(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(dir.join("origin.json"), fs::Permissions::from_mode(0o644)).unwrap();
+}
+
+#[cfg(not(unix))]
+fn writable(_dir: &Path) {}
+
+fn installed_sample(home: &Path) -> String {
+    crate::loadouts::install::tests::install_fixture(home);
+    crate::loadouts::install::read_origin(&crate::loadouts::install::loadout_dir(home, "sample"))
+        .unwrap()
+        .pack_hash
+}
+
+#[test]
+fn an_installed_loadout_resolves_to_its_own_skills_and_the_persons_always_instinct() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let content = installed_sample(home);
+    instinct(home, ALWAYS, &["kept"]);
+    let profile = claude(vec![
+        personal("kept"),
+        personal("swatch"),
+        personal("other"),
+    ]);
+
+    let got = resolve(home, "sample", &profile).unwrap();
+    assert_eq!(got.installed, names(&["outline", "swatch", "tone"]));
+    assert_eq!(got.on, names(&["kept"]));
+    assert_eq!(got.hidden, names(&["other", "swatch"]));
+    assert_eq!(
+        got.plugin_dir,
+        Some(home.join("installed/loadouts/sample/plugin"))
+    );
+    assert_eq!(
+        got.hash,
+        hash_installed(
+            RowAgent::ClaudeCode,
+            "default",
+            &got.on,
+            &got.hidden,
+            Some(("sample", &content))
+        )
+    );
+    assert_ne!(
+        got.hash,
+        hash(RowAgent::ClaudeCode, "default", &got.on, &got.hidden)
+    );
+}
+
+#[test]
+fn the_loadout_hash_has_one_installed_line_after_the_hidden_lines() {
+    let on = names(&["a"]);
+    let hidden = names(&["b"]);
+    let expected = crate::hash(
+        b"agent\tclaude-code\nprofile\tdefault\non\ta\nhidden\tb\ninstalled\tweb\tcafe\n",
+    );
+    assert_eq!(
+        hash_installed(
+            RowAgent::ClaudeCode,
+            "default",
+            &on,
+            &hidden,
+            Some(("web", "cafe"))
+        ),
+        expected
+    );
+    let plain = crate::hash(b"agent\tclaude-code\nprofile\tdefault\non\ta\nhidden\tb\n");
+    assert_eq!(hash(RowAgent::ClaudeCode, "default", &on, &hidden), plain);
+    assert_eq!(
+        hash_installed(RowAgent::ClaudeCode, "default", &on, &hidden, None),
+        plain
+    );
+}
+
+#[test]
+fn an_update_of_an_installed_loadout_changes_its_hash() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    installed_sample(home);
+    let profile = claude(vec![personal("kept")]);
+    let before = resolve(home, "sample", &profile).unwrap().hash;
+    let dir = home.join("installed/loadouts/sample");
+    let mut origin = crate::loadouts::install::read_origin(&dir).unwrap();
+    origin.pack_hash = "e".repeat(64);
+    writable(&dir);
+    origin.save(&dir).unwrap();
+    let after = resolve(home, "sample", &profile).unwrap().hash;
+    assert_ne!(before, after);
+}
+
+#[test]
+fn a_personal_and_an_installed_loadout_with_one_name_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    installed_sample(home);
+    instinct(home, "design", &["kept"]);
+    loadout(home, "sample", &["design"]);
+    let profile = claude(vec![personal("kept")]);
+    assert_eq!(source(home, "sample"), LoadoutSource::Both);
+    let line = resolve(home, "sample", &profile).unwrap_err().to_string();
+    assert_eq!(
+        line,
+        "two loadouts named sample: yours and an installed one"
+    );
+}
+
+#[test]
+fn the_source_is_personal_installed_or_both() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    assert_eq!(source(home, "sample"), LoadoutSource::Personal);
+    assert_eq!(source(home, "none"), LoadoutSource::Personal);
+    assert_eq!(source(home, "../x"), LoadoutSource::Personal);
+    installed_sample(home);
+    assert_eq!(source(home, "sample"), LoadoutSource::Installed);
+    assert_eq!(source(home, "other"), LoadoutSource::Personal);
+}
+
+#[test]
+fn an_installed_loadout_without_a_readable_receipt_does_not_resolve() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    installed_sample(home);
+    let origin = home.join("installed/loadouts/sample/origin.json");
+    writable(&home.join("installed/loadouts/sample"));
+    fs::write(&origin, "{").unwrap();
+    let line = resolve(home, "sample", &claude(Vec::new()))
+        .unwrap_err()
+        .to_string();
+    assert!(line.contains("origin.json"), "{line}");
+}
+
+#[test]
+fn a_listed_name_is_an_installed_skill_only_with_a_valid_loadout_prefix() {
+    assert_eq!(installed_skill("loadout-web:feel"), Some(("web", "feel")));
+    assert_eq!(installed_skill("loadout-a-b:x:y"), Some(("a-b", "x:y")));
+    for not in [
+        "cyber:feel",
+        "feel",
+        "loadout-web",
+        "loadout-web:",
+        "loadout-:feel",
+        "loadout-Web:feel",
+        "loadout-9:feel",
+        "plugin:loadout-web:feel",
+    ] {
+        assert_eq!(installed_skill(not), None, "{not}");
+    }
+}
+
+#[test]
+fn launch_args_pass_the_plugin_folder_to_claude_and_refuse_codex() {
+    let mut r = resolve_names(&Default::default(), "sample", &claude(Vec::new()));
+    r.plugin_dir = Some(PathBuf::from("/h/installed/loadouts/sample/plugin"));
+    assert_eq!(
+        launch_args(&r, &claude(Vec::new())).unwrap(),
+        [
+            "claude",
+            "--plugin-dir",
+            "/h/installed/loadouts/sample/plugin"
+        ]
+    );
+    r.hidden = names(&["gone"]);
+    let args = launch_args(&r, &claude(Vec::new())).unwrap();
+    assert_eq!(
+        args[..3],
+        [
+            "claude",
+            "--plugin-dir",
+            "/h/installed/loadouts/sample/plugin"
+        ]
+    );
+    assert_eq!(args[3], "--settings");
+    r.plugin_dir = Some(PathBuf::from("/h/line\nbreak"));
+    assert!(launch_args(&r, &claude(Vec::new()))
+        .unwrap_err()
+        .contains("can't take"));
+    let mut codex = resolve_names(
+        &Default::default(),
+        "sample",
+        &ProfileCost {
+            agent: RowAgent::Codex,
+            profile: "codex".to_owned(),
+            skills: Vec::new(),
+        },
+    );
+    codex.plugin_dir = Some(PathBuf::from("/h/plugin"));
+    assert_eq!(
+        launch_args(&codex, &claude(Vec::new())).unwrap_err(),
+        "installed loadouts are claude code only"
+    );
+}
