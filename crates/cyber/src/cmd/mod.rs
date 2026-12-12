@@ -90,8 +90,23 @@ pub fn resolve_session(index: &cyber_core::index::Index, id: &str) -> Result<Str
         0 => bail!(
             "no indexed session {id} (cyber fleet lists today's sessions, cyber show day <date> a day's)"
         ),
-        n => bail!("{n} sessions start with {id}; give more of the id"),
+        n => bail!("{n} sessions start with {id}; {}", more_of_the_id(&found)),
     }
+}
+
+const CANDIDATES_SHOWN: usize = 5;
+
+fn more_of_the_id(found: &[String]) -> String {
+    let shown: Vec<String> = found
+        .iter()
+        .take(CANDIDATES_SHOWN)
+        .map(|id| one_line(&short_id(id, found)))
+        .collect();
+    let more = match found.len().saturating_sub(CANDIDATES_SHOWN) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    format!("give more of the id, such as {}{more}", shown.join(", "))
 }
 
 pub fn load_history() -> Result<(Config, Option<Workspace>)> {
@@ -160,7 +175,25 @@ pub fn write_bin_path() {
 
 #[cfg(test)]
 mod tests {
-    use super::short_id;
+    use super::{more_of_the_id, short_id};
+
+    #[test]
+    fn an_ambiguous_prefix_lists_a_few_candidates_and_counts_the_rest() {
+        let few: Vec<String> = ["demo-aaaa1111", "demo-bbbb2222"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(
+            more_of_the_id(&few),
+            "give more of the id, such as demo-aaa, demo-bbb"
+        );
+        let many: Vec<String> = (0..8).map(|n| format!("demo-session-{n}")).collect();
+        assert_eq!(
+            more_of_the_id(&many),
+            "give more of the id, such as demo-session-0, demo-session-1, demo-session-2, demo-session-3, demo-session-4 and 3 more"
+        );
+        let hostile = vec!["demo-\u{1b}[2Jx".to_owned(), "demo-y".to_owned()];
+        assert!(!more_of_the_id(&hostile).contains('\u{1b}'));
+    }
 
     #[test]
     fn a_short_id_is_the_shortest_unique_prefix_of_eight_or_more() {

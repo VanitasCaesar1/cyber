@@ -70,6 +70,7 @@ pub enum Command {
         about = "Keep a pending rule: a workspace rule goes into its note (a receipt; cyber revert undoes it), a machine rule stays in cyber's home"
     )]
     Keep {
+        #[arg(help = "The pending lesson to keep, as `cyber lessons` lists it")]
         id: String,
         #[arg(help = "The rule's text, edited")]
         #[arg(long)]
@@ -84,7 +85,10 @@ pub enum Command {
     #[command(
         about = "Take back a kept rule: a rule in a note is reverted out of it, a machine rule stops being given; a guard rule added from it leaves machine.toml (once accepted, removing it waits for cyber accept)"
     )]
-    Undo { id: String },
+    Undo {
+        #[arg(help = "The kept lesson to take back, as `cyber lessons --all` lists it")]
+        id: String,
+    },
     #[command(about = "The agent memories cyber can read rules from, and whether each is on")]
     Sources {
         #[arg(
@@ -99,8 +103,11 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
-    #[command(about = "Dismiss a pending lesson; it returns only if it recurs in 3 more sessions")]
+    #[command(
+        about = "Dismiss a pending lesson; it comes back only if it recurs in 2 more sessions, at least 14 days later"
+    )]
     Dismiss {
+        #[arg(help = "The lesson to dismiss, as `cyber lessons` lists it")]
         id: String,
         #[arg(help = "For a shared lesson: wrong, duplicate (with --of) or not-for-us")]
         #[arg(long)]
@@ -110,7 +117,10 @@ pub enum Command {
         of: Option<String>,
     },
     #[command(about = "Put a dismissed lesson back to waiting, as Undo in the app does")]
-    Restore { id: String },
+    Restore {
+        #[arg(help = "The dismissed lesson to put back, as `cyber lessons --all` lists it")]
+        id: String,
+    },
     #[command(
         about = "Share your lessons with the team's Inbox: shows each file first and asks (you, at a terminal)"
     )]
@@ -119,6 +129,7 @@ pub enum Command {
         about = "Retire the pending lessons read from agents' memory files: lists them, retires them with --yes (you, at a terminal)"
     )]
     RetireSources {
+        #[arg(help = "Retire them (without, only lists them)")]
         #[arg(long)]
         yes: bool,
     },
@@ -126,6 +137,7 @@ pub enum Command {
         about = "Add the lesson marker to bullets kept before 0.6.0; prints each, writes with --yes (cyber revert undoes it)"
     )]
     Markers {
+        #[arg(help = "Write the markers (without, only prints each bullet)")]
         #[arg(long)]
         yes: bool,
     },
@@ -147,6 +159,19 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+}
+
+const WHEN: &[time::format_description::FormatItem<'static>] =
+    time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]");
+
+fn local_time(t: OffsetDateTime) -> String {
+    t.to_offset(cyber_core::usage::local_offset_at(t))
+        .format(WHEN)
+        .unwrap_or_default()
+}
+
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 fn agent_may_decide(cfg: &cyber_core::config::Config, id: &str) -> Result<()> {
@@ -379,11 +404,15 @@ fn scan_routes(max_calls: usize, yes: bool, as_json: bool) -> Result<ExitCode> {
             println!("every kept lesson has a route");
         } else {
             println!(
-                "{} kept lessons have no route yet. That is at most {} drafting calls and {} reviews (at most {} model calls this run).",
-                estimate.lessons,
-                estimate.draft_calls_max,
-                estimate.reviews_max,
-                max_calls
+                "{} no route yet. That is at most {} and {} (at most {} this run).",
+                if estimate.lessons == 1 {
+                    "1 kept lesson has".to_owned()
+                } else {
+                    format!("{} kept lessons have", estimate.lessons)
+                },
+                count(estimate.draft_calls_max, "drafting call", "drafting calls"),
+                count(estimate.reviews_max, "review", "reviews"),
+                count(max_calls, "model call", "model calls")
             );
             println!("Run `cyber lessons scan --routes --yes` to draft them. Nothing about what sessions are given changes.");
         }
@@ -404,9 +433,9 @@ fn scan_routes(max_calls: usize, yes: bool, as_json: bool) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     println!(
-        "routed {} lessons with {} model calls",
-        run.routed.len(),
-        run.model_calls
+        "routed {} with {}",
+        count(run.routed.len(), "lesson", "lessons"),
+        count(run.model_calls, "model call", "model calls")
     );
     for l in &run.routed {
         println!("  {} {}", l.id, visible(&l.title));
@@ -416,8 +445,8 @@ fn scan_routes(max_calls: usize, yes: bool, as_json: bool) -> Result<ExitCode> {
     }
     if run.left > 0 {
         println!(
-            "{} lessons are left: run `cyber lessons scan --routes --yes` again to go on",
-            run.left
+            "{} left: run `cyber lessons scan --routes --yes` again to go on",
+            count(run.left, "lesson is", "lessons are")
         );
     }
     for note in &run.notes {
@@ -796,10 +825,10 @@ fn list(as_json: bool, all: bool) -> Result<ExitCode> {
     if let Some(s) = state {
         writeln!(
             out,
-            "last scan: {} · {} sessions read · {} model calls{}",
-            s.at.map(|t| t.to_string()).unwrap_or_default(),
-            s.sessions,
-            s.model_calls,
+            "last scan: {} · {} read · {}{}",
+            s.at.map(local_time).unwrap_or_default(),
+            count(s.sessions, "session", "sessions"),
+            count(s.model_calls, "model call", "model calls"),
             s.error
                 .map(|e| format!(" · failed: {}", visible(&e)))
                 .unwrap_or_default()

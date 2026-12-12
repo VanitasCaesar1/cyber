@@ -5,6 +5,7 @@ use std::process::{Command as Process, ExitCode, ExitStatus, Stdio};
 
 use anyhow::{anyhow, bail, Context as _, Result};
 use cyber_core::config::Config;
+use cyber_core::doctor::JobState;
 use cyber_core::names;
 use cyber_core::resume::quote;
 
@@ -27,7 +28,7 @@ pub enum Command {
         #[arg(long, value_enum)]
         job: Option<JobName>,
     },
-    #[command(about = "Print launchctl print's exit status for each job")]
+    #[command(about = "Say whether each job is installed and loaded in launchd")]
     Status,
 }
 
@@ -121,14 +122,54 @@ fn uninstall(only: Option<JobName>) -> Result<ExitCode> {
 
 fn status() -> Result<ExitCode> {
     let uid = uid()?;
+    let agents = launch_agents()?;
     for label in [INGEST, DREAM] {
-        let status = launchctl(&["print", &format!("gui/{uid}/{label}")], true)?;
-        let code = status
-            .code()
-            .map_or_else(|| "none".to_owned(), |code| code.to_string());
-        println!("{label}: launchctl print exit status {code}");
+        let plist = agents.join(format!("{label}.plist"));
+        let printed = launchctl_print(uid, label)?;
+        println!("{}", job_line(label, &plist, printed.as_deref()));
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn launchctl_print(uid: u32, label: &str) -> Result<Option<String>> {
+    let out = Process::new("launchctl")
+        .arg("print")
+        .arg(format!("gui/{uid}/{label}"))
+        .stdin(Stdio::null())
+        .output()
+        .context("cannot run launchctl")?;
+    Ok(out
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned()))
+}
+
+fn job_line(label: &str, plist: &Path, printed: Option<&str>) -> String {
+    let job = label.strip_prefix("dev.cyber.").unwrap_or(label);
+    let file = plist.is_file();
+    let Some(text) = printed else {
+        return if file {
+            format!("{label}: installed but not loaded; run cyber schedule install --job {job}")
+        } else {
+            format!("{label}: not installed; cyber schedule install --job {job} sets it up")
+        };
+    };
+    let state = JobState::parse(text);
+    let ours = state.path.as_deref().is_some_and(|p| {
+        let p = Path::new(p);
+        p == plist || matches!((p.canonicalize(), plist.canonicalize()), (Ok(a), Ok(b)) if a == b)
+    });
+    if !file {
+        let from = state.path.as_deref().unwrap_or("another file");
+        return format!(
+            "{label}: loaded from {from}, but {} is missing; run cyber schedule install --job {job}",
+            plist.display()
+        );
+    }
+    match state.problem().filter(|_| ours) {
+        Some(why) => format!("{label}: loaded, but {why}"),
+        None => format!("{label}: loaded"),
+    }
 }
 
 fn elsewhere(command: Command) -> Result<ExitCode> {
@@ -689,5 +730,52 @@ mod tests {
         ] {
             assert!(run(command).is_ok());
         }
+    }
+
+    fn printed(path: &Path, extra: &str) -> String {
+        format!(
+            "gui/501/dev.cyber.ingest = {{\n\tpath = {}\n\tstate = waiting\n{extra}}}\n",
+            path.display()
+        )
+    }
+
+    #[test]
+    fn status_says_in_words_whether_a_job_is_installed_and_loaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let plist = dir.path().join("dev.cyber.ingest.plist");
+
+        let none = job_line(INGEST, &plist, None);
+        assert!(
+            none.starts_with("dev.cyber.ingest: not installed")
+                && none.contains("cyber schedule install --job ingest"),
+            "{none}"
+        );
+
+        fs::write(&plist, "<plist/>").unwrap();
+        let unloaded = job_line(INGEST, &plist, None);
+        assert!(
+            unloaded.starts_with("dev.cyber.ingest: installed but not loaded")
+                && unloaded.contains("cyber schedule install --job ingest"),
+            "{unloaded}"
+        );
+
+        let ok = printed(&plist, "\tlast exit code = 0\n");
+        assert_eq!(
+            job_line(INGEST, &plist, Some(&ok)),
+            "dev.cyber.ingest: loaded"
+        );
+
+        let failed = printed(&plist, "\tlast exit code = 2\n");
+        assert_eq!(
+            job_line(INGEST, &plist, Some(&failed)),
+            "dev.cyber.ingest: loaded, but its last run exited with code 2"
+        );
+
+        fs::remove_file(&plist).unwrap();
+        let orphan = job_line(INGEST, &plist, Some(&ok));
+        assert!(
+            orphan.contains("loaded from") && orphan.contains("is missing"),
+            "{orphan}"
+        );
     }
 }

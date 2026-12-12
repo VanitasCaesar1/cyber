@@ -321,6 +321,10 @@ fn list(home: &Path, json: bool) -> String {
         let rows: Vec<Value> = listed.iter().map(row_json).collect();
         return format!("{}\n", Value::Array(rows));
     }
+    if listed.is_empty() {
+        return "no chips yet; `cyber chip write <name> --from <file>` makes the first\n"
+            .to_owned();
+    }
     listed.iter().map(row_text).collect()
 }
 
