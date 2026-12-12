@@ -23,6 +23,7 @@ pub mod skill_edit;
 pub mod tokens;
 pub mod ui;
 pub mod words;
+pub mod zoom;
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -169,6 +170,9 @@ pub struct State {
     pub sidebar_peek: bool,
     pub narrow: Cell<bool>,
     pub sockets_w: Cell<f32>,
+    pub zoom: zoom::Zoom,
+    pub zoom_applied: Cell<f32>,
+    pub window_points: Cell<(f32, f32)>,
 }
 
 impl Default for State {
@@ -228,6 +232,9 @@ impl Default for State {
             sidebar_peek: false,
             narrow: Cell::new(false),
             sockets_w: Cell::new(0.0),
+            zoom: zoom::Zoom::default(),
+            zoom_applied: Cell::new(1.0),
+            window_points: Cell::new((0.0, 0.0)),
         }
     }
 }
@@ -239,6 +246,7 @@ impl State {
         s.take_mac(settings_edit::Mac::this());
         s.appearance = appearance;
         s.sidebar = !s.prefs.sidebar_hidden();
+        s.zoom = s.prefs.zoom();
         s
     }
 }
@@ -1052,6 +1060,20 @@ pub fn spec() -> AppSpec<State> {
                 }
             }),
             ("settings-instincts", instincts_scene),
+            ("home-zoom-out", |s| zoomed(s, 75, scenes::repository_panel)),
+            ("home-zoom-in", |s| zoomed(s, 200, scenes::repository_panel)),
+            ("settings-zoom-out", |s| {
+                zoomed(s, 75, settings_general_scene)
+            }),
+            ("settings-zoom-in", |s| {
+                zoomed(s, 200, settings_general_scene)
+            }),
+            ("loadout-zoom-out", |s| zoomed(s, 75, loadout_craft_scene)),
+            ("loadout-zoom-in", |s| zoomed(s, 200, loadout_craft_scene)),
+            ("search-zoom-out", |s| zoomed(s, 75, search_scene)),
+            ("search-zoom-in", |s| zoomed(s, 200, search_scene)),
+            ("sheet-zoom-out", |s| zoomed(s, 75, save_sheet_scene)),
+            ("sheet-zoom-in", |s| zoomed(s, 200, save_sheet_scene)),
             ("settings-instincts-sheet", |s| {
                 instincts_scene(s);
                 s.open_skill_sheet("default", "design", true);
@@ -1066,6 +1088,10 @@ pub fn spec() -> AppSpec<State> {
         ],
         setup: Some(|s: &mut State, waker| s.start(waker)),
         on_key: Some(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            if let Some(change) = zoom::change_of(ev) {
+                s.change_zoom(change, tx);
+                return true;
+            }
             let used = s.key(ev);
             if used {
                 s.reveal(tx);
@@ -1075,6 +1101,36 @@ pub fn spec() -> AppSpec<State> {
         poll: Some(|s: &mut State, now, tx: &mut Tx| s.tick(now, tx)),
         ..AppSpec::new("Cyber", tokens::space::WINDOW, State::default, view)
     }
+}
+
+fn zoomed(s: &mut State, percent: i64, base: fn(&mut State)) {
+    base(s);
+    s.zoom = zoom::Zoom::from_percent(percent);
+}
+
+fn home_scene(s: &mut State) {
+    s.section = Section::Home;
+    s.load_now();
+}
+
+fn settings_general_scene(s: &mut State) {
+    settings_scene(s, settings_view::Pane::General);
+}
+
+fn loadout_craft_scene(s: &mut State) {
+    loadout_scene(s, "craft");
+}
+
+fn search_scene(s: &mut State) {
+    home_scene(s);
+    s.search.open = true;
+    s.ask_now("hook");
+}
+
+fn save_sheet_scene(s: &mut State) {
+    loadout_scene(s, "craft");
+    type_into(s, "craft", "Sheets leave in 150 ms.\n");
+    s.open_save_sheet();
 }
 
 fn settings_scene(s: &mut State, pane: settings_view::Pane) {
@@ -1138,10 +1194,19 @@ pub fn run() {
     let mut app = App::new(spec)
         .titlebar(Titlebar::new(shell::TOP_BAR))
         .color_scheme(scheme);
-    for item in menu() {
+    for item in menu_for(prefs::Defaults.zoom()) {
         app = app.menu_item(item);
     }
+    let _ = MENU_HANDLE.set(app.handle());
     app.run();
+}
+
+static MENU_HANDLE: std::sync::OnceLock<rune::AppHandle<State>> = std::sync::OnceLock::new();
+
+pub(crate) fn refresh_menu(zoom: zoom::Zoom) {
+    if let Some(handle) = MENU_HANDLE.get() {
+        let _ = handle.set_menu(menu_for(zoom));
+    }
 }
 
 fn key(shortcut: &str) -> rune::Shortcut {
@@ -1149,6 +1214,10 @@ fn key(shortcut: &str) -> rune::Shortcut {
 }
 
 pub fn menu() -> Vec<MenuItem<State>> {
+    menu_for(zoom::Zoom::default())
+}
+
+pub fn menu_for(zoom: zoom::Zoom) -> Vec<MenuItem<State>> {
     vec![
         MenuItem::new("Settings…", |s: &mut State, _| {
             if s.modal_open() {
@@ -1204,6 +1273,28 @@ pub fn menu() -> Vec<MenuItem<State>> {
         .id("toggle-sidebar")
         .menu("View")
         .key_equivalent(key("ctrl+cmd+s")),
+        MenuItem::separator().menu("View"),
+        MenuItem::new("Actual Size", |s: &mut State, tx| {
+            s.change_zoom(zoom::Change::Actual, tx);
+        })
+        .id("zoom-actual")
+        .menu("View")
+        .key_equivalent(key("cmd+0"))
+        .enabled(!zoom.is_actual()),
+        MenuItem::new("Zoom In", |s: &mut State, tx| {
+            s.change_zoom(zoom::Change::In, tx);
+        })
+        .id("zoom-in")
+        .menu("View")
+        .key_equivalent(key("cmd+="))
+        .enabled(zoom.can_zoom_in()),
+        MenuItem::new("Zoom Out", |s: &mut State, tx| {
+            s.change_zoom(zoom::Change::Out, tx);
+        })
+        .id("zoom-out")
+        .menu("View")
+        .key_equivalent(key("cmd+minus"))
+        .enabled(zoom.can_zoom_out()),
         MenuItem::new("New Chip", |s: &mut State, _| {
             if s.modal_open() {
                 return;
@@ -1232,7 +1323,7 @@ mod tests {
 
     #[test]
     fn the_menu_bar_holds_every_shortcut_the_window_answers() {
-        assert_eq!(menu().len(), 10);
+        assert_eq!(menu().len(), 14);
     }
     use std::time::Instant;
 

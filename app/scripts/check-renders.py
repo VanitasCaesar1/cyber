@@ -70,13 +70,17 @@ def main():
             needs = ('"Run checks"',)
         elif png.name.startswith("home-rules"):
             needs = ('"Done"',)
-        elif png.name.startswith(("loadout-sheet", "settings-instincts-sheet", "settings-instincts-undo")):
+        elif png.name.startswith(("loadout-sheet", "sheet-zoom", "settings-instincts-sheet", "settings-instincts-undo")):
             # The chip sheets are modal too; Cancel is their first button.
             needs = ('"Cancel"',)
             if png.name.startswith("loadout-sheet-on"):
                 needs += ('"Turn on chips"',)
         else:
-            if "-small-" in png.name:
+            if "-zoom-out-small-" in png.name:
+                needs = ('"Sections"', '"Search"', '"Repositories"')
+                if png.name.startswith("settings"):
+                    needs = ('"Search"',)
+            elif "-small-" in png.name:
                 needs = ('"Show sidebar"', '"Search"')
             else:
                 needs = ('"Sections"', '"Search"', '"Repositories"')

@@ -6,7 +6,7 @@ use rune::{
 use crate::State;
 use crate::data::Tone;
 use crate::home::Tab;
-use crate::shell::{Read, Reading, Section, TOP_BAR, TRAFFIC_LIGHTS};
+use crate::shell::{Read, Reading, Section, TOP_BAR};
 use crate::tokens::{Tokens, space};
 use crate::ui::console;
 use crate::ui::icons::{self, Icon};
@@ -112,7 +112,7 @@ fn masthead(t: &Tokens, inset: f32) -> El {
         .h(TOP_BAR)
         .center_y()
         .window_drag()
-        .child(el().w(inset.max(TRAFFIC_LIGHTS) + space::S))
+        .child(el().w(inset + space::S))
         .child(
             row()
                 .key("name")
