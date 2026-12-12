@@ -152,6 +152,7 @@ pub fn plan_text(home: &Path, path: &Path, text: &str, change: &Change) -> Resul
         }
         Change::SetRole(role, runner) => {
             check_role(role)?;
+            check_runner(&before, runner)?;
             new_text = set_in_table(&new_text, "roles", role, &quote(runner));
         }
         Change::UnsetRole(role) => {
@@ -161,6 +162,11 @@ pub fn plan_text(home: &Path, path: &Path, text: &str, change: &Change) -> Resul
         Change::SetFallback(role, list) => {
             if role != "cross_domain" {
                 check_role(role)?;
+            }
+            if role != "cross_domain" {
+                for runner in list {
+                    check_runner(&before, runner)?;
+                }
             }
             let value = format!(
                 "[{}]",
@@ -184,6 +190,23 @@ pub fn plan_text(home: &Path, path: &Path, text: &str, change: &Change) -> Resul
         notes,
         text: new_text,
     })
+}
+
+fn check_runner(before: &Config, name: &str) -> Result<()> {
+    if before.runners.contains_key(name) {
+        return Ok(());
+    }
+    if before.runners.is_empty()
+        && super::has_legacy_keys(before)
+        && matches!(name, "custom" | "custom-review")
+    {
+        return Err(bad(format!(
+            "{name} is a runner from the older model_command keys, not yet in [runners]; run cyber runners migrate first"
+        )));
+    }
+    Err(bad(format!(
+        "{name} is not a runner; cyber runners lists them"
+    )))
 }
 
 fn check_role(role: &str) -> Result<()> {
@@ -579,6 +602,28 @@ mod tests {
         assert!(!e.text.contains("[fallback]"), "{}", e.text);
         assert!(edit(text, Change::SetRole("ask".into(), "zz".into())).is_err());
         assert!(edit(text, Change::SetRole("reviewer".into(), "a".into())).is_err());
+    }
+
+    #[test]
+    fn a_role_or_fallback_names_a_runner_that_exists() {
+        let legacy = "model_command = [\"echo\"]\n";
+        let err = edit(legacy, Change::SetRole("default".into(), "nothere".into()))
+            .unwrap_err()
+            .to_string();
+        assert_eq!(err, "nothere is not a runner; cyber runners lists them");
+        let err = edit(legacy, Change::SetRole("default".into(), "custom".into()))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("cyber runners migrate"), "{err}");
+        let tables = "[runners.a]\npreset = \"claude\"\n";
+        let err = edit(
+            tables,
+            Change::SetFallback("default".into(), vec!["a".into(), "zz".into()]),
+        )
+        .unwrap_err()
+        .to_string();
+        assert_eq!(err, "zz is not a runner; cyber runners lists them");
+        assert!(edit(tables, Change::SetRole("review".into(), "a".into())).is_ok());
     }
 
     #[test]

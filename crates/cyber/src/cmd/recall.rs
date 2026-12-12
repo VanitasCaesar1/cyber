@@ -13,8 +13,8 @@ pub struct Args {
     #[arg(help = "What to search for, as a phrase (or FTS5 syntax with --raw)")]
     query: String,
     #[arg(help = "The most turns to print, at most 200")]
-    #[arg(long, default_value_t = 20)]
-    limit: usize,
+    #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..))]
+    limit: u32,
     #[arg(help = "Print one JSON object per line")]
     #[arg(long)]
     json: bool,
@@ -25,10 +25,11 @@ pub struct Args {
 
 pub fn run(args: Args) -> Result<ExitCode> {
     let config = Config::load()?;
+    let limit = args.limit as usize;
     let mut out = io::stdout().lock();
     if args.json {
         let index = Index::open(&config.home, false)?;
-        for hit in index.recall(&args.query, args.limit.min(MAX_LIMIT), args.raw)? {
+        for hit in index.recall(&args.query, limit.min(MAX_LIMIT), args.raw)? {
             let line = json!({
                 "session": hit.session,
                 "tool": hit.tool,
@@ -43,7 +44,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
         }
         return Ok(ExitCode::SUCCESS);
     }
-    write_text(&config, &args.query, args.limit, args.raw, &mut out)?;
+    write_text(&config, &args.query, limit, args.raw, &mut out)?;
     Ok(ExitCode::SUCCESS)
 }
 

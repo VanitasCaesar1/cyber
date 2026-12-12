@@ -1,7 +1,6 @@
 use std::process::ExitCode;
 
-use anyhow::Result;
-use cyber_core::dream::{self, RunSummary};
+use cyber_core::dream;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -17,17 +16,25 @@ pub struct Args {
 }
 
 pub fn run(args: Args) -> ExitCode {
-    let code = match dream(&args) {
-        Ok(summary) => {
-            println!("{summary}");
-            if summary.proposals == 0 {
-                explain_nothing(&summary.report);
-            }
-            ExitCode::SUCCESS
-        }
+    let code = match super::load_for_write() {
         Err(err) => {
             eprintln!("{err:#}");
-            ExitCode::from(2)
+            ExitCode::FAILURE
+        }
+        Ok((config, workspace)) => {
+            match dream::run(&config, &workspace, args.pass.as_deref(), args.dry_run) {
+                Ok(summary) => {
+                    println!("{summary}");
+                    if summary.proposals == 0 {
+                        explain_nothing(&summary.report);
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("{err:#}");
+                    ExitCode::from(2)
+                }
+            }
         }
     };
     if !(args.dry_run || args.pass.is_some() || args.no_lessons) {
@@ -91,14 +98,4 @@ fn explain_nothing(report: &std::path::Path) {
         "dreaming works on notes that the window's sessions touched or cited (the first run's window is the last 24 hours); \
          sessions indexed before the notes folder existed get records with cyber ingest --full (which refuses when that would drop sessions whose transcripts are gone)"
     );
-}
-
-fn dream(args: &Args) -> Result<RunSummary> {
-    let (config, workspace) = super::load_for_write()?;
-    Ok(dream::run(
-        &config,
-        &workspace,
-        args.pass.as_deref(),
-        args.dry_run,
-    )?)
 }

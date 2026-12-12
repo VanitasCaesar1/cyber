@@ -438,7 +438,9 @@ pub fn pending(home: &Path) -> Result<Vec<Lesson>> {
 pub fn get(home: &Path, id: Ulid) -> Result<Lesson> {
     let path = dir(home).join(format!("{id}.json"));
     if !path.exists() {
-        return Err(Error::InvalidProposal(format!("no lesson {id}")));
+        return Err(Error::Record(format!(
+            "no lesson {id}; cyber lessons --all lists the lessons"
+        )));
     }
     Lesson::load(&path)
 }
@@ -530,13 +532,13 @@ fn keep_lesson_by(
     };
     let linked_refs: Vec<&str> = linked.iter().map(String::as_str).collect();
     if let Some((note, _)) = team::markers_in_notes(ws, &linked_refs).into_iter().next() {
-        return Err(Error::InvalidProposal(format!(
+        return Err(Error::Record(format!(
             "lesson {dir} is already kept: its marker is in {}",
             note.display()
         )));
     }
     if lesson.status != Status::Pending {
-        return Err(Error::InvalidProposal(format!(
+        return Err(Error::Record(format!(
             "lesson {id} is {}, not pending",
             serde_json::to_value(lesson.status)?
                 .as_str()
@@ -546,15 +548,13 @@ fn keep_lesson_by(
     let target = lesson
         .target
         .clone()
-        .ok_or_else(|| Error::InvalidProposal(format!("lesson {id} has no target note")))?;
+        .ok_or_else(|| Error::Record(format!("lesson {id} has no target note")))?;
     let edited = title.is_some_and(|t| t.trim() != lesson.title)
         || text.is_some_and(|t| t.trim() != lesson.rule);
     let title = title.map_or(lesson.title.clone(), |t| t.trim().to_owned());
     let rule = text.map_or(lesson.rule.clone(), |t| t.trim().to_owned());
     if title.is_empty() || rule.is_empty() {
-        return Err(Error::InvalidProposal(
-            "a rule needs a title and a text".to_owned(),
-        ));
+        return Err(Error::Record("a rule needs a title and a text".to_owned()));
     }
     let note_path = ws.root.join(&target.note);
     let exists = note_path.exists();
@@ -634,7 +634,7 @@ fn keep_lesson_by(
     let receipt = match apply::confirm(ws, &proposal, &review)? {
         apply::Applied::Written(r) => r,
         apply::Applied::NoteChanged(_) => {
-            return Err(Error::InvalidProposal(format!(
+            return Err(Error::Record(format!(
                 "{} changed while the lesson was kept; try again",
                 target.note.display()
             )))
@@ -749,9 +749,7 @@ fn keep_rule_by(
         });
     }
     if lesson.status != Status::Pending {
-        return Err(Error::InvalidProposal(format!(
-            "lesson {id} is not pending"
-        )));
+        return Err(Error::Record(format!("lesson {id} is not pending")));
     }
     let edited = title.is_some_and(|t| t.trim() != lesson.title)
         || text.is_some_and(|t| t.trim() != lesson.rule);
@@ -762,9 +760,7 @@ fn keep_rule_by(
         lesson.rule = t.trim().to_owned();
     }
     if lesson.title.is_empty() || lesson.rule.is_empty() {
-        return Err(Error::InvalidProposal(
-            "a rule needs a title and a text".to_owned(),
-        ));
+        return Err(Error::Record("a rule needs a title and a text".to_owned()));
     }
     let receipt = Ulid::generate();
     lesson.status = Status::Kept;
@@ -800,7 +796,7 @@ pub fn undo(cfg: &Config, ws: Option<&Workspace>, id: Ulid, now: OffsetDateTime)
         .clone()
         .filter(|_| lesson.status == Status::Kept)
     else {
-        return Err(Error::InvalidProposal(format!("lesson {id} is not kept")));
+        return Err(Error::Record(format!("lesson {id} is not kept")));
     };
     let in_note = lesson.target.is_some() && lesson.links.scope != Some(Scope::Machine);
     let line = if in_note {
@@ -817,7 +813,7 @@ pub fn undo(cfg: &Config, ws: Option<&Workspace>, id: Ulid, now: OffsetDateTime)
             .find(|l| l.contains(&marker))
             .map(|l| format!("{l}\n"))
         else {
-            return Err(Error::InvalidProposal(format!(
+            return Err(Error::Record(format!(
                 "lesson {id}'s bullet is no longer in {}",
                 note.display()
             )));
@@ -1100,7 +1096,7 @@ fn remove_line(
     };
     match apply::confirm(ws, &proposal, &review)? {
         apply::Applied::Written(r) => Ok(r.id),
-        apply::Applied::NoteChanged(_) => Err(Error::InvalidProposal(format!(
+        apply::Applied::NoteChanged(_) => Err(Error::Record(format!(
             "{} changed meanwhile",
             note.display()
         ))),
@@ -1139,9 +1135,7 @@ pub fn retire_sources_hint(count: usize) -> String {
 pub fn dismiss(cfg: &Config, id: Ulid, now: OffsetDateTime) -> Result<Lesson> {
     let mut lesson = get(&cfg.home, id)?;
     if lesson.status != Status::Pending {
-        return Err(Error::InvalidProposal(format!(
-            "lesson {id} is not pending"
-        )));
+        return Err(Error::Record(format!("lesson {id} is not pending")));
     }
     lesson.status = Status::Dismissed;
     lesson.closed_sessions = Some(lesson.seen.sessions);
@@ -1153,9 +1147,7 @@ pub fn dismiss(cfg: &Config, id: Ulid, now: OffsetDateTime) -> Result<Lesson> {
 pub fn restore(cfg: &Config, id: Ulid, now: OffsetDateTime) -> Result<Lesson> {
     let mut lesson = get(&cfg.home, id)?;
     if lesson.status != Status::Dismissed {
-        return Err(Error::InvalidProposal(format!(
-            "lesson {id} is not dismissed"
-        )));
+        return Err(Error::Record(format!("lesson {id} is not dismissed")));
     }
     lesson.status = Status::Pending;
     lesson.closed_sessions = None;
@@ -2037,7 +2029,7 @@ pub fn share_with_consent(
     now: OffsetDateTime,
 ) -> Result<Vec<String>> {
     if !crate::settings::valid_handle(member) {
-        return Err(Error::InvalidProposal(format!(
+        return Err(Error::Record(format!(
             "{member:?} is not a handle: letters, digits, - and _, at most 32"
         )));
     }
@@ -2055,21 +2047,25 @@ fn record_for_shared(cfg: &Config, ws: &Workspace, dir: &str) -> Result<Lesson> 
     let id: Ulid = dir
         .strip_prefix("L-")
         .and_then(|i| i.parse().ok())
-        .ok_or_else(|| Error::InvalidProposal(format!("not a shared lesson: {dir}")))?;
+        .ok_or_else(|| {
+            Error::Record(format!(
+                "{dir} is not a shared lesson id: it is L- and a lesson's 26 letters and digits, such as L-01M6X6VZNF8X666HVGCVJZD4FE; cyber lessons lists the shared ones"
+            ))
+        })?;
     if let Ok(local) = get(&cfg.home, id) {
         return Ok(local);
     }
     let shared = team::read(ws);
     let lesson = shared.iter().find(|l| l.dir == dir).ok_or_else(|| {
-        Error::InvalidProposal(format!(
-            "no shared lesson {dir} in {}",
+        Error::Record(format!(
+            "no shared lesson {dir} in {}; cyber lessons lists the shared ones",
             team::inbox_dir(ws).display()
         ))
     })?;
     let wording = lesson
         .wordings
         .first()
-        .ok_or_else(|| Error::InvalidProposal(format!("shared lesson {dir} has no wording")))?;
+        .ok_or_else(|| Error::Record(format!("shared lesson {dir} has no wording")))?;
     let now = OffsetDateTime::now_utc();
     let first = lesson
         .seen
@@ -2126,12 +2122,12 @@ pub fn keep_shared(
     text: Option<&str>,
     now: OffsetDateTime,
 ) -> Result<Kept> {
+    let lesson = record_for_shared(cfg, ws, dir)?;
     if cfg.member.is_none() {
-        return Err(Error::InvalidProposal(
+        return Err(Error::Record(
             "a shared lesson's decision is written under your handle: set it first with cyber config set member <handle> --yes".into(),
         ));
     }
-    let lesson = record_for_shared(cfg, ws, dir)?;
     keep_lesson(cfg, ws, lesson, title, text, now)
 }
 
@@ -2143,28 +2139,31 @@ pub fn dismiss_shared(
     of: Option<&str>,
     now: OffsetDateTime,
 ) -> Result<()> {
+    let shared = team::read(ws);
+    let groups = team::groups(&shared);
+    let g = team::group_of(&shared, &groups, dir).ok_or_else(|| {
+        Error::Record(format!(
+            "no shared lesson {dir}; cyber lessons lists the shared ones"
+        ))
+    })?;
     let member = cfg.member.as_deref().ok_or_else(|| {
-        Error::InvalidProposal(
+        Error::Record(
             "a shared lesson's decision is written under your handle: set it first with cyber config set member <handle> --yes".into(),
         )
     })?;
     if let Some(r) = reason {
         if !matches!(r, "wrong" | "duplicate" | "not-for-us") {
-            return Err(Error::InvalidProposal(format!(
+            return Err(Error::Record(format!(
                 "--reason is wrong, duplicate or not-for-us, found {r:?}"
             )));
         }
     }
-    let shared = team::read(ws);
-    let groups = team::groups(&shared);
-    let g = team::group_of(&shared, &groups, dir)
-        .ok_or_else(|| Error::InvalidProposal(format!("no shared lesson {dir}")))?;
     if reason == Some("duplicate") {
         let other = of.ok_or_else(|| {
-            Error::InvalidProposal("a duplicate names the lesson it repeats: --of L-…".into())
+            Error::Record("a duplicate names the lesson it repeats: --of L-…".into())
         })?;
         if team::group_of(&shared, &groups, other).is_none() {
-            return Err(Error::InvalidProposal(format!("no shared lesson {other}")));
+            return Err(Error::Record(format!("no shared lesson {other}")));
         }
         team::link(ws, member, dir, other, now)?;
     }
@@ -2284,7 +2283,7 @@ pub fn write_markers(
         match apply::confirm(ws, &proposal, &review)? {
             apply::Applied::Written(r) => receipts.push(r.id),
             apply::Applied::NoteChanged(_) => {
-                return Err(Error::InvalidProposal(format!(
+                return Err(Error::Record(format!(
                     "{} changed meanwhile; run cyber lessons markers again",
                     plan.note.display()
                 )))

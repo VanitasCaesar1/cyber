@@ -19,10 +19,10 @@ pub struct Args {
     #[arg(
         help = "With --model: plant two canary files and check each runner reads neither (one model call per runner)"
     )]
-    #[arg(long)]
+    #[arg(long, requires = "model")]
     canary: bool,
     #[arg(help = "With --model: check only this runner")]
-    #[arg(long)]
+    #[arg(long, requires = "model")]
     runner: Option<String>,
     #[arg(
         help = "Print only the coverage report: the share of sessions that got their memory, and why the others didn't (exits 1 below 99% over 20 or more sessions)"
@@ -53,6 +53,16 @@ pub fn run(args: Args) -> Result<ExitCode> {
         } else {
             ExitCode::SUCCESS
         });
+    }
+    if let Some(name) = &args.runner {
+        if let Ok(plan) = Config::load_in(&home)
+            .map_err(anyhow::Error::from)
+            .and_then(|cfg| cyber_core::runners::plan(&cfg).map_err(anyhow::Error::from))
+        {
+            if !plan.runners.contains_key(name) {
+                anyhow::bail!("no runner named {name}; cyber runners lists them");
+            }
+        }
     }
     if args.fix_permissions {
         let fixed = doctor::fix_permissions(&home)?;

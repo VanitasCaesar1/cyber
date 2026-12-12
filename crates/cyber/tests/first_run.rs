@@ -69,6 +69,7 @@ fn every_command_before_setup_names_the_start() {
         &["incidents"],
         &["show", "day"],
         &["config", "show"],
+        &["dream"],
     ] {
         let out = cyber(home.path(), args);
         let said = text(&out);
@@ -369,4 +370,20 @@ fn a_full_ingest_refuses_to_drop_deleted_transcripts_and_changes_nothing() {
     assert!(said.contains("would drop 1 indexed session"), "{said}");
     assert!(said.contains("--drop-missing"), "{said}");
     assert_eq!(fs::read(&index).unwrap(), before);
+}
+
+#[test]
+fn dream_without_a_notes_folder_exits_1_like_the_other_commands() {
+    let home = home_with_history();
+    assert!(cyber(home.path(), &["start", "--yes"]).status.success());
+    for args in [
+        &["dream"][..],
+        &["dream", "--dry-run"],
+        &["dream", "--pass", "verify"],
+    ] {
+        let out = cyber(home.path(), args);
+        let said = text(&out);
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {said}");
+        assert!(said.contains("no notes folder yet"), "{args:?}: {said}");
+    }
 }

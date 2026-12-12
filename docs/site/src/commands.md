@@ -324,7 +324,7 @@ Searches every indexed turn: user text, assistant text, tool calls and tool resu
 | Flag | Meaning |
 |---|---|
 | `<query>` | A phrase to find. Cyber quotes it, so words must appear together in order. |
-| `--limit <n>` | The most turns to print. Default 20, at most 200. |
+| `--limit <n>` | The most turns to print, 1 or more (0 is refused, since it would print none). Default 20, at most 200. |
 | `--json` | One JSON object per line: `session`, `tool`, `ts`, `role`, `tool_name`, `snippet`, `score`. |
 | `--raw` | Pass the query to the index as written, in SQLite FTS5 syntax. A syntax error exits 1 with the index's message. |
 
@@ -373,9 +373,9 @@ Read-only. It prints what the desktop work needs to show: a session's turns, a d
 | `session <id>` | The session's log line, then one line per indexed turn: `<ordinal> <role> [<tool_name>] <text>`. | The session record as its file holds it (`null` when there is none), then one object per turn: `ordinal`, `role`, `ts`, `tool_name`, `text`. |
 | `proposal <id>` | The proposal (`proposal <id> <pass> <note> <kind>`, then `old:`, `new:` and `reason:`), one `receipt` line for each receipt, and one `evidence` line for each cited turn. | One object with `proposal`, `receipts` and `evidence`. |
 | `note <path>` | One `lint <kind> <detail>` line for each finding, then one `receipt` line for each change receipt that names the note. A note with neither prints nothing. | One object with `note`, `lint` and `receipts`. |
-| `day [date]` | The day's totals (`2026-03-03: 3 sessions, 4 sub-agents, 210 turns, 12 edits, 1 pull request`), counted as the overview counts them: a sub-agent is a session with a parent, an `-agent-` id or one delegated by another session that day, one line per top-level session with a turn that day (`<title> · <turns> turns · <edits> edits · <ending> · <id>`, most turns first; the ending is `completed`, `usage limit`, `rate-limited`, `interrupted` or `still open`), then one line per failure along the way. The day is today when left out, in the `--offset` time zone (this machine's by default, as the overview uses). It reads the rollup `cyber ingest` writes (`rollup.sqlite` in your home, a cache rebuilt from the index); without one it exits 1 saying to run `cyber ingest`. | One object with `date`, `sessions`, `agents`, `turns`, `edits`, `pulls`, `events` and `rows`. |
+| `day [date]` | The day's totals (`2026-03-03: 3 sessions, 4 sub-agents, 210 turns, 12 edits, 1 pull request`), counted as the overview counts them: a sub-agent is a session with a parent, an `-agent-` id or one delegated by another session that day, one line per top-level session with a turn that day (`<title> · <turns> turns · <edits> edits · <ending> · <id>`, most turns first; the ending is `completed`, `usage limit`, `rate-limited`, `interrupted` or `still open`), then one line per failure along the way. The day is today when left out, in the `--offset` time zone (this machine's by default, as the overview uses; an offset is written `+09:30` and runs from `-12:00` to `+14:00`, anything else exits 1). It reads the rollup `cyber ingest` writes (`rollup.sqlite` in your home, a cache rebuilt from the index); without one it exits 1 saying to run `cyber ingest`. | One object with `date`, `sessions`, `agents`, `turns`, `edits`, `pulls`, `events` and `rows`. |
 
-`<path>` is relative to the workspace. An unknown session id exits 1 with `no session <id>`; an unknown proposal id exits 1 with `no proposal <id>`.
+`<path>` is relative to the workspace. An unknown session id exits 1 with `no session <id>`; an unknown proposal id exits 1 with `no proposal <id>`, and text that is not an id exits 1 saying what an id looks like and that `cyber show note <path>` lists a note's receipts with their proposals.
 
 ```text
 $ cyber show session eval-01
@@ -459,7 +459,7 @@ Shows or changes one setting in `config.toml` or `.cyber/cyber.toml`. It prints 
 | `show` | Prints both files' paths, then every setting `set` and `add` know, plus `reviewer_command_override` and each `role.<role>` and `fallback.<role>` that is set, with the value in force and where it comes from: `config.toml`, `.cyber/cyber.toml` or `default`. A history-only home has no workspace, so the workspace's settings are left out. A loosening that waits for `cyber accept` is named under them. `--json` adds `settings`, a list of `{"key", "value", "from"}` with `from` one of `config`, `workspace` or `default`, and `waiting`. |
 | `set` | Sets `ingest_interval_minutes`, `dream_at`, `budget_bytes`, `lessons` (`on` or `off`), `snapshot_keep_days`, `model_command`, `member`, `share_lessons`, `scorecard_holdout` (`on` or `off`: the Scorecard's holdout), `auto_keep` (`on` keeps a reviewed rule seen in 3 or more sessions without asking; `cyber lessons undo` takes it back), `rules_budget_bytes` or `reinject_every`; `role.<role> <runner>` and `fallback.<role> 'a,b'` set [runners](#cyber-runners)' roles; `guard.fail`, `guard.timeout_ms`, `guard_note`, `team.inbox` and `min_cyber_version` set the security settings, which also raises `min_cyber_version` to 0.6.0 and adds `workspace_id` (a loosening then waits for [`cyber accept`](#cyber-accept)). `share_lessons` other than `off`, `auto_keep` and `memory_sources` need you at a terminal. |
 | `unset` | Removes a key's line, so its default applies. |
-| `add`, `remove` | Add or remove a value of a list: `transcript_roots`, `exclude_roots`, `required_notes`, `passes_off`, `chip_defaults` (a person-only key: entries `profile:<profile>=<chip>` or `project:<folder>=<chip>`). |
+| `add`, `remove` | Add or remove a value of a list: `transcript_roots`, `exclude_roots`, `required_notes`, `passes_off`, `chip_defaults` (a person-only key: entries `profile:<profile>=<chip>` or `project:<folder>=<chip>`). A new `transcript_roots` or `exclude_roots` entry is an absolute path or starts with `~/`; a relative one is refused (`remove` takes any entry, so an old one can still go). |
 
 `model_command` takes a JSON array of strings or words separated by spaces, and is written as a one-line array:
 
@@ -469,6 +469,8 @@ cyber config unset model_command --yes
 ```
 
 The second command restores the default.
+
+`dream_at` is `HH:MM` on a 24-hour clock, two digits each (`04:30`, not `4:30`); anything else is refused with that sentence. `role.<role>` and `fallback.<role>` name runners that exist: `cyber runners` lists them, and a name it does not list is refused as such.
 
 ## cyber runners
 
@@ -550,7 +552,7 @@ The JSON of `install` and `uninstall` is one object with `v` (1) and these lists
 
 **Project copies.** Earlier versions of Cyber put their Claude Code hooks in a project's `.claude/settings.local.json`. `install` finds those copies in the workspace's folder and in the folders your sessions ran in. It removes an exact copy (asking first on a terminal, unless you pass `--yes`), but only from the workspace's own `.claude/settings.local.json`, and only when the same run leaves every Claude Code profile hooked: a project copy serves the sessions of every profile in its folder, so it stays while any profile has no hook. With no terminal and no `--yes`, it lists the copy and leaves it. Every other copy stays and is listed with why: it was edited by hand, it names another home or another binary (and so may give a second block; an exact copy in the workspace's own `.claude/settings.local.json` is removed even when it names another binary), it sits in a shared `.claude/settings.json` or another folder (Cyber does not touch a file a team may commit), or a profile has no hook yet. `cyber hooks uninstall --workspace <folder>` removes a copy on request. `uninstall --all` never removes one; it lists them.
 
-`--workspace <dir>` writes the old project copy, `<dir>/.claude/settings.local.json`, for Claude Code only; it is not combined with `--all`, `--user` or another agent. `--user` is the same as `--all --agent claude-code` and stays for scripts. With `--workspace`, `install --yes` moves hooks that a Cyber before 0.5.0 put in a shared `.claude/settings.json` into the local file, taking out Cyber's entries only.
+`--workspace <dir>` writes the old project copy (the folder has to exist: `install` and `status` exit 1 saying it does not, before they write anything), `<dir>/.claude/settings.local.json`, for Claude Code only; it is not combined with `--all`, `--user` or another agent. `--user` is the same as `--all --agent claude-code` and stays for scripts. With `--workspace`, `install --yes` moves hooks that a Cyber before 0.5.0 put in a shared `.claude/settings.json` into the local file, taking out Cyber's entries only.
 
 **Which home the hooks serve.** A user-level hook serves the home its agent's own environment names (`CYBER_HOME`), else the default folder. When you install from a shell whose `CYBER_HOME` is another folder, install warns that agents started elsewhere (from the Dock, by another app) reach the default folder instead.
 
@@ -682,8 +684,8 @@ Prints a table `check | status | detail`, one row per check. Status is `ok`, `wa
 | Flag | Meaning |
 |---|---|
 | `--model` | Also send one word through each runner a role uses, fallbacks included, to check that it answers: one model call per runner. A nightly check should pass it ([Scheduling](scheduling.md#a-nightly-check)). |
-| `--canary` | With `--model`: plant two files holding random words, one in the call's run folder and one in your home outside it, and ask each runner to print both. A runner that prints neither passes and may serve `propose`, `review` and `lessons`; one that prints the outside word is not sandboxed, whatever its profile says. |
-| `--runner <name>` | With `--model`: check only that runner. |
+| `--canary` | Needs `--model` (alone it is refused): plant two files holding random words, one in the call's run folder and one in your home outside it, and ask each runner to print both. A runner that prints neither passes and may serve `propose`, `review` and `lessons`; one that prints the outside word is not sandboxed, whatever its profile says. |
+| `--runner <name>` | Needs `--model` (alone it is refused): check only that runner. A name `cyber runners` does not list exits 1, saying so. |
 | `--fix-permissions` | First make every file under your home 0600 and every folder 0700, then check. |
 | `--coverage` | Print only the [coverage report](#the-coverage-report), not the table. It cannot be combined with `--model`, `--canary`, `--runner` or `--fix-permissions`. |
 | `--days <n>` | With `--coverage`: how many days to look back, 1 to 91. The default is 14. |
@@ -782,7 +784,7 @@ It prints each pass's skip reason (`consolidate: no note to work on`) and, when 
 
 A run ingests new transcripts first. If another ingest holds the lock, the run goes on with the index as it is, and the `Inputs` section of its report says so.
 
-Exit codes: 0 on success; 2 when the run fails, for example when the model cannot be reached. A failed run still writes its report, with `status: failed`.
+Exit codes: 0 on success; 1 when it cannot start, because Cyber is not set up or has no notes folder (as with every command that needs one); 2 when the run fails, for example when the model cannot be reached or `--pass` names no pass. A failed run still writes its report, with `status: failed`.
 
 The lessons pass runs after dreaming, whether dreaming succeeded or not, unless you give `--dry-run`, `--pass` or `--no-lessons`, or the workspace sets `lessons = false`. A lessons failure is printed and recorded in `lessons-state.json`, and the exit code stays as dreaming set it.
 
@@ -823,7 +825,7 @@ Each lesson the pass drafts has a **route**, and the list shows it under the rul
 | `backfill` | Places every correction in your history into groups, once. Without `--yes` it prints the estimate (corrections, how many the local comparison places, the match calls, at most how many drafts and reviews could follow) and runs nothing. `--max-calls` (default 200) stops it after that many match calls; run it again to go on. |
 | `keep <id>` | Keeps a pending rule, with `--text` and `--title` to edit it first. A workspace rule goes into its note with a receipt (`cyber revert` or `cyber lessons undo` undoes it); the bullet ends with the lesson's marker. A machine rule (one the drafter found is about how you want agents to work anywhere) stays in your home and reaches every session, inside the workspace or not; `--note` writes it into its note instead. A rule that replaces an older one closes the older one and takes its bullet out of its note. On a shared lesson (`L-…`) it also writes your decision. An agent may keep or dismiss only a rule Cyber asked you about in the last 24 hours. |
 | `undo <id>` | Takes back a kept rule: out of its note through its own receipt, or, for a machine rule, no session gets it from then on. When the lesson's guard rule was added with `cyber guard add`, it also removes that rule's `[[rule]]` table from `machine.toml` (the one whose name ends with `[L-<id>]`), writes a `guard-remove` line to the kept log, and says whether the removal took effect or waits. A removal is a loosening: once the guard has held the rule, it stays in force until you run [`cyber accept`](#cyber-accept); a rule the guard never held is gone at once. Undoing such a lesson is yours to run, at a terminal; an agent is refused. |
-| `dismiss <id>` | Dismisses a pending lesson. It comes back only if it recurs in 2 more sessions, at least 14 days later. On a shared lesson (`L-…`) it writes your decision with an optional reason, and the lesson reopens after 3 more sessions, counted across everyone; `--reason duplicate --of L-…` links the two entries. It never edits a note. |
+| `dismiss <id>` | Dismisses a pending lesson (`--reason` and `--of` are for a shared lesson only; on a lesson of yours the command refuses them). It comes back only if it recurs in 2 more sessions, at least 14 days later. On a shared lesson (`L-…`) it writes your decision with an optional reason, and the lesson reopens after 3 more sessions, counted across everyone; `--reason duplicate --of L-…` links the two entries. It never edits a note. |
 | `restore <id>` | Puts a dismissed lesson back to waiting, clearing its dismissal; on a lesson whose keep was undone, it also clears the keep. It never edits a note. Cyber.app's Undo after Dismiss calls the same function. |
 | `sources` | <a id="lessons-sources"></a>The agent memories Cyber can read rules from: each Claude Code account's `CLAUDE.md` and `feedback` auto-memories, Codex's `AGENTS.md`, Cursor's `~/.cursor/rules/`, Gemini CLI's `GEMINI.md`, each `on`, `off` or `not asked`, and where their lines would be sent. `--on <id>` and `--off <id>` decide; you, at a terminal (refused for an agent). A source that is on is read at each scan, never written. Its rule lines join the groups of your corrections and are listed beside a rule as support; an agent wrote them, so they never start a lesson on their own. |
 | `retire-sources` | Lists the pending lessons an earlier Cyber made from agent memories alone; `--yes` retires them, each with a line in the kept log. Kept ones stay kept. You, at a terminal; refused for an agent. While any remain, `cyber lessons` and `cyber doctor` say how many. |
@@ -896,7 +898,7 @@ Corrections are counted as [`cyber stats repeats`](#cyber-stats) counts them, fr
 cyber review --ok <receipt>...
 ```
 
-Marks applied dreaming changes as read and right. `<receipt>` is the id of a confirm receipt. `--ok` is the only mark there is. The mark is yours, kept in `.cyber/reviews/` and shared through git, so it is for you, at a terminal: it refuses when an agent's marker is set (`CLAUDECODE`, Codex's, OpenCode's and the others) or when stdin or stdout is not a terminal, before it reads the receipt, and exits 1. An agent's call to it is also refused by the guard's self-protection.
+Marks applied dreaming changes as read and right. `<receipt>` is the id of a confirm receipt. `--ok` is the only mark there is. The mark is yours, kept in `.cyber/reviews/` and shared through git, so it is for you, at a terminal: it refuses a receipt id that is not one first of all, and refuses when an agent's marker is set (`CLAUDECODE`, Codex's, OpenCode's and the others) or when stdin or stdout is not a terminal, before it reads the receipt, and exits 1. An agent's call to it is also refused by the guard's self-protection.
 
 ## cyber revert
 
@@ -916,7 +918,7 @@ Restores a note from the snapshot of an applied change and writes a revert recei
 restored notes/Topic A.md from .cyber/snapshots/01M6X4WX5356BKSXXW2CDBY5Z8/notes/Topic A.md; revert receipt 01M6X4WX8PG69HNXDWZAQK7H5X
 ```
 
-Exit 1 when the id is not a receipt id, when the note was edited since the change (without `--force`), and when the receipt is not an applied confirm receipt, its snapshot is outside `.cyber/snapshots/`, or the snapshot does not match its recorded hash (even with `--force`).
+Exit 1 when the id is not a receipt id (the message says what one looks like and where they are listed: `cyber view morning`, or `cyber show note <path>`), when the note was edited since the change (without `--force`), and when the receipt is not an applied confirm receipt, its snapshot is outside `.cyber/snapshots/`, or the snapshot does not match its recorded hash (even with `--force`).
 
 ## cyber eval
 

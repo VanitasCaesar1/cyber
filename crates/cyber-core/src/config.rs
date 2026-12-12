@@ -329,7 +329,7 @@ fn clock_time<'de, D: Deserializer<'de>>(deserializer: D) -> std::result::Result
     }
 }
 
-fn is_clock_time(text: &str) -> bool {
+pub(crate) fn is_clock_time(text: &str) -> bool {
     let Some((hour, minute)) = text.split_once(':') else {
         return false;
     };

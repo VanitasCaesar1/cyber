@@ -500,9 +500,7 @@ fn add(lesson: &str, action: Option<&str>, yes: bool) -> Result<ExitCode> {
     if let Some(why) = cyber_core::accept::person_refusal("cyber guard add") {
         bail!(why);
     }
-    let id: ulid::Ulid = lesson
-        .parse()
-        .map_err(|_| anyhow::anyhow!("not a lesson id: {lesson}"))?;
+    let id = super::parse_id(lesson, "lesson", "cyber lessons --all lists the lessons")?;
     let action = match action {
         Some("warn") => Some(Action::Warn),
         Some("ask") => Some(Action::Ask),

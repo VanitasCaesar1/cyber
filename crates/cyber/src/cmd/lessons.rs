@@ -163,8 +163,11 @@ fn agent_may_decide(cfg: &cyber_core::config::Config, id: &str) -> Result<()> {
 }
 
 fn parse_id(text: &str) -> Result<Ulid> {
-    text.parse()
-        .with_context(|| format!("not a lesson id: {text}"))
+    super::parse_id(
+        text,
+        "lesson",
+        "cyber lessons --all lists the lessons (a shared one is L- and its id)",
+    )
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
@@ -290,7 +293,12 @@ pub fn run(args: Args) -> Result<ExitCode> {
         Some(Command::Share) => share(),
         Some(Command::RetireSources { yes }) => retire_sources(yes),
         Some(Command::Markers { yes }) => markers(yes),
-        Some(Command::Dismiss { id, .. }) => {
+        Some(Command::Dismiss { id, reason, of }) => {
+            if reason.is_some() || of.is_some() {
+                anyhow::bail!(
+                    "--reason and --of apply only to a shared lesson (L-…); a lesson of yours is dismissed without them"
+                );
+            }
             let (cfg, _) = load_for_write()?;
             agent_may_decide(&cfg, &id)?;
             let id = parse_id(&id)?;

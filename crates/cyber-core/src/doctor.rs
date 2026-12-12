@@ -1659,8 +1659,8 @@ fn model_checks(cfg: &Config, env: &Env) -> Vec<Check> {
         if !plan.runners.contains_key(only) {
             return vec![row(
                 "model",
-                Status::Warn,
-                format!("no runner named {only}"),
+                Status::Problem,
+                format!("no runner named {only}; cyber runners lists them"),
             )];
         }
         names = vec![only.as_str()];
