@@ -8,6 +8,7 @@ pub mod loadout_edit;
 pub mod loadout_sheet;
 pub mod loadout_view;
 pub mod login;
+pub mod onboard;
 pub mod parts;
 pub mod prefs;
 pub mod run;
@@ -22,6 +23,8 @@ pub mod sidebar;
 pub mod skill_edit;
 pub mod tokens;
 pub mod ui;
+pub mod welcome;
+pub mod welcome_view;
 pub mod words;
 pub mod zoom;
 
@@ -50,6 +53,7 @@ const WAKE_SEARCH: WakeKey = WakeKey::new(4);
 const WAKE_SIZE: WakeKey = WakeKey::new(5);
 const WAKE_CLAUDE: WakeKey = WakeKey::new(6);
 pub(crate) const WAKE_MAP: WakeKey = WakeKey::new(7);
+pub(crate) const WAKE_WELCOME: WakeKey = WakeKey::new(8);
 
 fn after(secs: f64) -> Duration {
     Duration::from_secs_f64(secs.max(0.0))
@@ -173,6 +177,9 @@ pub struct State {
     pub zoom: zoom::Zoom,
     pub zoom_applied: Cell<f32>,
     pub window_points: Cell<(f32, f32)>,
+    pub welcome: welcome::Slot,
+    pub feed: run::Feed,
+    pub skip_after_read: Option<u64>,
 }
 
 impl Default for State {
@@ -235,6 +242,9 @@ impl Default for State {
             zoom: zoom::Zoom::default(),
             zoom_applied: Cell::new(1.0),
             window_points: Cell::new((0.0, 0.0)),
+            welcome: welcome::Slot::None,
+            feed: run::Feed::default(),
+            skip_after_read: None,
         }
     }
 }
@@ -247,6 +257,13 @@ impl State {
         s.appearance = appearance;
         s.sidebar = !s.prefs.sidebar_hidden();
         s.zoom = s.prefs.zoom();
+        s.welcome = welcome::Slot::Unasked;
+        s
+    }
+
+    fn for_a_scene() -> State {
+        let mut s = State::on_this_mac();
+        s.welcome = welcome::Slot::None;
         s
     }
 }
@@ -374,9 +391,7 @@ impl State {
             ActionKind::SetUpHooks => {
                 self.set_up_hooks();
             }
-            ActionKind::SetUpCyber => {
-                self.open_init_in_terminal();
-            }
+            ActionKind::SetUpCyber => self.reopen_welcome(),
         }
     }
 
@@ -512,6 +527,9 @@ impl State {
     }
 
     fn key(&mut self, ev: &KeyEvent) -> bool {
+        if self.welcome_open() {
+            return self.welcome_key(ev);
+        }
         if self.modal_open() {
             return self.rules_key(ev);
         }
@@ -633,8 +651,12 @@ impl State {
         self.login_loader.set_waker(waker.clone());
         self.login_status.set_waker(waker.clone());
         self.runner.set_waker(waker.clone());
+        self.feed.set_waker(waker.clone());
         self.set_up_actions(&waker);
         self.read_login();
+        if matches!(self.welcome, welcome::Slot::Unasked) {
+            self.ask_welcome(false);
+        }
         self.reload();
     }
 
@@ -652,6 +674,8 @@ impl State {
         changed |= self.search_skeleton(tx);
         changed |= self.land_read_answer();
         changed |= self.toasts.tick(now);
+        let (welcome_changed, welcome_animates) = self.tick_welcome(tx);
+        changed |= welcome_changed;
         changed |= self.land_runs();
         changed |= self.land_actions();
         changed |= self.land_turn_on();
@@ -684,7 +708,9 @@ impl State {
         if let Some(wait) = self.claude_wait() {
             tx.wake_after_key(WAKE_CLAUDE, wait);
         }
-        if changed {
+        if welcome_animates {
+            tx.animated();
+        } else if changed {
             tx.instant();
         }
         changed
@@ -1060,6 +1086,13 @@ pub fn spec() -> AppSpec<State> {
                 }
             }),
             ("settings-instincts", instincts_scene),
+            ("welcome-hello", scenes::welcome_hello),
+            ("welcome-arriving", scenes::welcome_arriving),
+            ("welcome-install", scenes::welcome_install),
+            ("welcome-detect", scenes::welcome_detect),
+            ("welcome-detect-none", scenes::welcome_detect_none),
+            ("welcome-counting", scenes::welcome_counting),
+            ("welcome-ranked", scenes::welcome_ranked),
             ("home-zoom-out", |s| zoomed(s, 75, scenes::repository_panel)),
             ("home-zoom-in", |s| zoomed(s, 200, scenes::repository_panel)),
             ("settings-zoom-out", |s| {
@@ -1187,7 +1220,11 @@ pub fn run() {
     rune::prewarm_gpu();
     rune::set_app_id("dev.cyber.app");
     let mut spec = spec();
-    spec.init = State::on_this_mac;
+    spec.init = if std::env::args().any(|a| a == "--scene") {
+        State::for_a_scene
+    } else {
+        State::on_this_mac
+    };
     let scheme = FIRST_APPEARANCE
         .get_or_init(|| prefs::Defaults.appearance())
         .scheme();
