@@ -24,7 +24,7 @@ The parent is [cyber 1.0](cyber-1.0.md). [The 1.0 plan](../plan-1.0.md) gives th
 
 ## Designs for 1.2
 
-[The 1.2 plan](../plan-1.2.md), the Poteto plan, was built into 1.0.0. Its designs:
+[The Poteto plan](../plan-1.2.md), first planned for 1.2 and shipped in 1.0.0, gives the order. The release now named 1.2 has [its own plan](../plan-1.2-loadouts.md). The Poteto plan's designs:
 
 *   [Guard rules that hold a correction](guard-rules.md): rules that match the command that runs, "without", one repository, and `ask` and `block` measured before they act.
 *   [Routes](routes.md): each drafted rule goes to a guard rule, a repository check or a line, and is replayed before it is shown.
