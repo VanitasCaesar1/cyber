@@ -288,6 +288,15 @@ fn a_skip_records_the_step_reached_and_writes_nothing_else() {
 }
 
 #[test]
+fn a_skip_on_a_finished_first_run_leaves_it_finished() {
+    let env = Env::new();
+    fs::create_dir_all(&env.home).unwrap();
+    finish(&env.home).unwrap();
+    skip(&env.home, Step::Detect).unwrap();
+    assert_eq!(status(&env.home).unwrap(), Status::Done);
+}
+
+#[test]
 fn a_skip_after_a_read_started_deletes_the_scratch_parts_and_still_writes_no_index() {
     let env = Env::new();
     env.corrected("", "s1", 2, "no, use pnpm here, never npm");
