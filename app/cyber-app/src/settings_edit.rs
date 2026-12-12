@@ -117,6 +117,7 @@ impl State {
     pub fn use_mac(&mut self, mac: Mac) {
         self.appearance = mac.prefs.appearance();
         self.zoom = mac.prefs.zoom();
+        self.sidebar_size = mac.prefs.sidebar_width();
         self.take_mac(mac);
         self.read_login_now();
     }
