@@ -1,8 +1,8 @@
 # The 1.5 plan: what a team knows, shared
 
-Cyber 1.5 brings the org brain's shared knowledge to the hub that 1.3 built and 1.4 opened to teams: each person's shared brain, the team brain, plans that reach the agents they affect, Messages, the hub tools for every agent, and search across what a person may read. Access between teams, activity and files follow in 1.6. This page gives the decisions, the order and the proof.
+Cyber 1.5 brings the org brain's shared knowledge to the hub that 1.3 built and 1.4 opened to teams: each person's shared brain, the team brain, plans that reach the agents they affect, Messages, the hub tools for every agent, and search across what a person may read. Access between teams, activity and files follow in 1.6. This page gives the decisions, the minor versions, the order and the proof.
 
-*   **Written:** 2026-12-12, with [the 1.3 plan](plan-1.3.md) and [the 1.4 plan](plan-1.4.md). Revised the same day after an advisor review in a fresh context ([Review](#review)).
+*   **Written:** 2026-12-12, with [the 1.3 plan](plan-1.3.md) and [the 1.4 plan](plan-1.4.md). Revised the same day after an advisor review in a fresh context, and again after research on hosted services that hold content their vendor cannot read and a second advisor review ([Review](#review)).
 *   **Status:** planned. Nothing is built. The parent design, [`org-brain.md`](designs/org-brain.md), is written and proposed; its child designs for 1.5 are not. Each is written with EGM and reviewed in a fresh context before its code.
 *   **Kept current by:** the pull request that finishes each item ticks it here.
 *   **Builds on:** [`org-brain.md`](designs/org-brain.md) as amended by 1.4; [the 1.3 plan](plan-1.3.md) for the hub, `cyber-sync` and sign-in; [the 1.4 plan](plan-1.4.md) for organisations, teams, roles, wide actions and the audit log.
@@ -21,7 +21,7 @@ The other two, reaching another team's knowledge and seeing what is being worked
 
 Run for four weeks, published whatever it says:
 
-*   **Where.** The maintainer's organisation, with at least two teams and eight members; and one other organisation on the hosted hub for at least two of those weeks. If either is smaller, the report says so and gives no verdict.
+*   **Where.** The maintainer's organisation, with at least two teams and eight members; and one other organisation, on the hosted hub once `hosted-content.md` allows it or on its own hub before then, for at least two of those weeks. If either is smaller, the report says so and gives no verdict.
 *   **Delivery.** At least 90% of plan changes that concern a connected member reach that member's next prompt as a pointer, counted from the hook logs; changes in every connected mirror within 10 s at the 95th percentile.
 *   **Speed and outages.** The org prompt hook at or under 20 ms; with the hub down, every hook and `cyber context` works from the mirror and says how old it is.
 *   **Use.** Counted, with no target, because nothing measures them before 1.5: the planner's questions answered by hub tools, and searches answered from a teammate's shared brain.
@@ -36,8 +36,10 @@ As in [org-brain.md](designs/org-brain.md#terms): private brain, shared brain, t
 The maintainer's, 12 December 2026:
 
 1.  **The org brain is the design for 1.5,** as 1.4 amends it. Its non-goals hold: no staff monitoring, no model on the hook path or the hub, no agent acting on a received change without its person, and transcripts, session records and each machine's own index never leave that machine. The hub keeps its own search index of hub brains, as the org brain designs it.
-2.  **Notes reach a hub only when a person puts them there.** Until 1.5, no note leaves a machine ([1.3 decision 6](plan-1.3.md#decisions)). From 1.5, a note a person writes to their shared brain or a team brain is on the hub by that choice; the private brain never leaves.
-3.  **Content on the hosted hub gets its own decision first.** Who at Cyber can read an organisation's hub content, whether it is encrypted so the hosted hub cannot, and the data-processing terms, are decided in `hosted-content.md` before the hosted hub stores any organisation's notes. A self-hosted hub is unaffected.
+2.  **Notes reach a hub only when a person puts them there.** Until 1.5, no note leaves a machine ([1.3 decision 6](plan-1.3.md#decisions)). From 1.5, a note a person writes to their shared brain or a team brain is on the hub by that choice; the private brain never leaves. Rules and lessons a person marks for a fleet (1.3.1) or a team (1.4.0) are on the hub before that, by the same kind of choice, because the hub hands them out.
+3.  **Content on the hosted hub gets its own decision first.** Who at Cyber can read an organisation's hub content, whether it is encrypted so the hosted hub cannot, and the data-processing terms, are decided in `hosted-content.md` before the hosted hub stores any organisation's notes. A self-hosted hub is unaffected. *Proposed, from the research:* the design weighs two choices, and until it is approved, 1.5's content lives on self-hosted hubs only.
+    *   **Readable content,** with a data-processing agreement, a list of subprocessors and a published security page. Every feature the org brain designs works.
+    *   **Content the hosted hub cannot read:** each organisation's key wrapped for each member's device, as Bitwarden does; search on each machine, as Tuta does; recovery through a key the organisation keeps, as 1Password's recovery group does. It removes what the org brain's hub does with content: its full-text index, the secret check on write, and hub tools for a planner with no Cyber installed. It covers notes only: the hub must read rules, roles and the audit log to enforce them.
 4.  **What 1.5 builds of the child designs** ([org-brain.md](designs/org-brain.md#child-designs)):
     *   the rest of `org-hub.md` and `org-sync.md` that 1.3 cut: brain storage, the write path with versions and hourly limits, the secret check, purge and backups; the Tokens and Confirmations hub pages; OAuth for MCP clients, the client allow-list and installing the hub tools as remote MCP servers; the mirror of hub brains, the outbox and the Message inbox;
     *   the rest of `org-context.md` that 1.4 did not build: pointers, interactive-session detection, the mirror as a source for `cyber context`, `ask` and `recall`;
@@ -49,28 +51,32 @@ The maintainer's, 12 December 2026:
 
 As in [the 1.3 plan](plan-1.3.md#how-every-pull-request-is-held), with the org brain's own bar ([org-brain.md](designs/org-brain.md#the-bar-every-later-pull-request-meets)) and shared test harness ([org-brain.md](designs/org-brain.md#shared-test-harness)).
 
-## K1: designs
+## Designs
 
 1.  `hosted-content.md` (decision 3).
 2.  The rest of `org-hub.md` and `org-sync.md` (decision 4).
 3.  The rest of `org-context.md`.
 4.  `org-tools.md`.
 
-## K2: hub brains
+## Minor versions
 
-Each person's shared brain and each team brain on the hub, with versions, the write path, hourly limits and the secret check; the mirror of hub brains on each machine.
+### 1.5.0: hub brains
 
-## K3: plans and pointers
+Each person's shared brain and each team brain on the hub, with versions, the write path, hourly limits and the secret check; the mirror of hub brains on each machine, and `cyber context`, `ask` and `recall` reading it. On self-hosted hubs, and on the hosted hub once `hosted-content.md` is approved.
 
-Plans with a plan owner, a status, and the repositories and members they affect, every version kept; a change reaches the sessions it concerns as a pointer on the next prompt.
+### 1.5.1: plans and pointers
 
-## K4: Messages, the hub tools and search
+Plans with a plan owner, a status, and the repositories and members they affect, every version kept; a change reaches the sessions it concerns as a pointer on the next prompt. The part of 1.5 nobody else offers, so it comes as soon as there are brains to hold plans.
 
-Messages to one person and their agent, accepted or declined, and to a team or the organisation as a wide action; the hub tools for every agent, including a planner's agent with no Cyber installed; org search across every brain a person may read.
+### 1.5.2: the hub tools and search
 
-## K5: the report and the tag
+The hub tools for every agent, including a planner's agent with no Cyber installed, with OAuth for MCP clients and the client allow-list; org search across every brain a person may read. Separate because OAuth for outside clients is its own risk.
 
-The goal's four weeks, the report, then the tag.
+### 1.5.3: Messages
+
+Messages to one person and their agent, accepted or declined, and to a team or the organisation as a wide action. Last, because teams already have chat; it ships only if 1.5.0 to 1.5.2's report shows members asking agents to pass things on.
+
+The goal's four weeks run from 1.5.2; the report comes before 1.5.3.
 
 ## Not in 1.5
 
@@ -79,9 +85,9 @@ From the org brain's non-goals: staff monitoring, task tracking, live co-editing
 ## Order
 
 1.  1.4 tagged.
-2.  **K1**; `hosted-content.md` before any organisation's notes go to the hosted hub.
-3.  **K2**, **K3**, **K4**.
-4.  **K5** and the tag.
+2.  The designs; `hosted-content.md` before any organisation's notes go to the hosted hub.
+3.  **1.5.0**, **1.5.1**, **1.5.2**, each tagged.
+4.  The goal's report; then **1.5.3** if it holds.
 
 ## After 1.5: 1.6
 
@@ -94,7 +100,7 @@ The org brain's other two problems, planned after 1.5 ships and given a plan of 
 
 ## Open questions
 
-1.  **The hosted hub's prices** for nodes, seats and storage, decided with its terms ([the 1.3 plan](plan-1.3.md#open-questions)).
+1.  **Storage in the hosted hub's prices.** Prices are per active member from 1.4.0 ([1.4 decision 9](plan-1.4.md#decisions)); whether hub brains add a storage allowance is decided with `hosted-content.md`.
 
 ## Review
 
@@ -109,3 +115,9 @@ An advisor review in a fresh context on 2026-12-12, of the first draft, changed:
 *   **The goal:** a size for the organisation, a second organisation on the hosted hub, and a threshold on delivery.
 
 Checked against `org-brain.md` before it was taken: the wide actions table, the child designs' dependencies, and the non-goal on deleting data on a schedule.
+
+Research on 2026-12-12, into hosted services that hold content their vendor cannot read (Bitwarden, 1Password, Tuta, Standard Notes, Tailscale) and what organisations ask of a hosted tool, then a second advisor review in a fresh context, changed:
+
+*   **Hosted content:** `hosted-content.md` weighs readable content with a data-processing agreement against content the hosted hub cannot read, and says what each costs; until it is approved, content lives on self-hosted hubs only (decision 3). The research recommended encryption; the advisor pointed out that the org brain's hub reads content (its full-text index, the secret check, hub tools for planners), so encryption would remove 1.5's main features. Both are kept as the design's choices.
+*   **Minor versions:** brains, then plans, then the hub tools and search, then Messages, each tagged; Messages only if the report shows a need.
+*   **The goal:** the second organisation may run its own hub until the hosted hub may hold content.

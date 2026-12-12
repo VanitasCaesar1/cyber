@@ -5,6 +5,7 @@ Cyber 1.2 puts each repeated correction where it holds: a guard rule when a comm
 *   **Written:** 2026-12-10, after the first experiment ([P0](#p0-the-first-experiment-done)). Revised the same day after a fresh-context review (scope, design, and accuracy against the code); [Review](#review) lists what changed.
 *   **Status:** P0 to P4.1 are built and ship in 1.0.0 (decision 7); P4.2, the report, and the rest of [Beside 1.2](#beside-12) are open. Each design it names is written and reviewed in a fresh context before its code.
 *   **Kept current by:** the pull request that finishes each item ticks it here.
+*   **The release now named 1.2,** instincts, loadouts and the registry, has its own plan: [`plan-1.2-loadouts.md`](plan-1.2-loadouts.md).
 *   **Builds on:** [`plan-1.0.md`](plan-1.0.md) for 1.0 and the order of 1.x; [`remember.md`](designs/remember.md) for rules; [`guard.md`](designs/guard.md) and [`common.md`](designs/common.md) for the guard.
 
 ## Why
