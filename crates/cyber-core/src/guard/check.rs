@@ -731,6 +731,9 @@ fn self_protection(
                     ["hooks", "uninstall", ..] => Some("cyber hooks uninstall".to_owned()),
                     ["chip", w @ ("write" | "undo"), ..] => Some(format!("cyber chip {w}")),
                     ["skills", w @ ("set" | "undo"), ..] => Some(format!("cyber skills {w}")),
+                    ["review", ..] if args.contains(&"--ok") => {
+                        Some("cyber review --ok".to_owned())
+                    }
                     ["lessons", "share", ..] => Some("cyber lessons share".to_owned()),
                     ["lessons", "sources", ..] if args.contains(&"--on") => {
                         Some("cyber lessons sources --on".to_owned())
