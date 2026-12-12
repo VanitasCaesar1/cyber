@@ -75,7 +75,7 @@ Each goal names the problem it serves.
 
 ## Open Questions
 
-*   **New licences in `deny.toml`.** rustls and ring are ISC-licensed in part ([The node side](#the-node-side-cyber-sync)); allowing ISC is the maintainer's call. The fallback for TLS is the platform's library (`native-tls`). RustCrypto's `p256`, needed in either case to derive the fleet recovery key, brings `subtle` (BSD-3-Clause), and `keyring`'s Linux back end brings its own tree. `cargo deny check` on the real dependency closure, with `reqwest`'s default features off, settles the exact list before 1.3.1's `cyber-sync` pull request, and the maintainer chooses from it.
+*   **The rest of the licence list.** ISC is decided: rustls and ring are ISC-licensed in part ([The node side](#the-node-side-cyber-sync)), and the maintainer approved ISC on 2026-12-12. Still open: RustCrypto's `p256`, needed to derive the fleet recovery key, brings `subtle` (BSD-3-Clause), and `keyring`'s Linux back end brings its own tree. `cargo deny check` on the real dependency closure, with `reqwest`'s default features off, settles that list before 1.3.1's `cyber-sync` pull request, and the maintainer chooses from it.
 *   **The staleness bound.** 15 minutes is the default for a self-hosted hub; the hosted hub's is longer and published, so one hosted outage does not stop every customer's fleet in the same minute. P0's history has 7 automated sessions in all, too few to set either from run lengths.
 *   **Hook timing.** "Within 5 ms of 1.0's p99" has no measurement behind it yet. A hook-timing run is added to `cyber-bench` in 1.3.0's first pull request and measures it before 1.3.0 is tagged.
 *   **`workerd` for self-hosting.** That the hub runs unchanged on one `workerd` process, socket hibernation and the automatic `pong:<head>` included, is to be proven by a spike in `org-hub.md` before 1.3.1's code ([Self-hosting](#for-org-hubmd)).
@@ -402,7 +402,7 @@ The hub's insides are `org-hub.md`'s, within these constraints:
     *   `reqwest` 0.13 uses rustls with `rustls-platform-verifier`, so a node trusts what its operating system trusts, a company's own root included. It reads `HTTPS_PROXY`, `ALL_PROXY` and, on macOS, the system proxy.
     *   `reqwest-websocket` (MIT) upgrades a `reqwest` request with `tungstenite` underneath. It is kept by one person; if it stops being kept, the same thing is `reqwest`'s `Response::upgrade` and `tungstenite`'s `WebSocketStream::from_raw_socket`, which `cyber-sync` can hold itself.
     *   **The crypto provider is `ring`**, not `reqwest`'s default `aws-lc-rs`, whose `aws-lc-sys` brings a C build and licences outside `deny.toml`. `ring` also verifies and makes the signatures; `p256` is used only to turn the fleet recovery code into a key, which `ring`'s public API cannot do. `cyber-sync` installs `ring`'s provider as its first line ([tokio-tungstenite #336](https://github.com/snapview/tokio-tungstenite/issues/336) shows the panic otherwise).
-    *   **Licences.** `rustls-webpki` is ISC and `ring` is `Apache-2.0 AND ISC`; the root `deny.toml` does not allow ISC today (`app/deny.toml` does). If the maintainer approves ISC, the pull request that adds `cyber-sync` adds it. If not, `cyber-sync` uses `native-tls` and `p256` ([Open Questions](#open-questions)). Only `cyber-sync` depends on any of these.
+    *   **Licences.** `rustls-webpki` is ISC and `ring` is `Apache-2.0 AND ISC`; the root `deny.toml` does not allow ISC today (`app/deny.toml` does). The maintainer approved ISC, so the pull request that adds `cyber-sync` adds it to the root `deny.toml`. `p256` brings `subtle` (BSD-3-Clause), which is still open ([Open Questions](#open-questions)). Only `cyber-sync` depends on any of these.
     *   **One thread.** A `tokio` current-thread runtime.
 *   **Connecting.** The upgrade is signed with the node key, as every request is. Before it, and after every reconnect, the node fetches everything after its last `seq`.
 *   **Knowing the connection is alive.** The node sends `ping` every 30 seconds and expects `pong:<head>` within 10. A missing `pong`, a closed socket or a failed fetch drops the connection and starts the backoff.
@@ -605,7 +605,7 @@ Each was weighed while drafting or in the research for [the 1.3 plan](../plan-1.
 | The 1,000 requests a second soft limit | slow fetches after a write or a restart | random wait after notices, cached `changes`, a retry window sized to the fleet | this design, `org-hub.md` |
 | `workerd` does not hold sockets or the automatic reply as Cloudflare does | self-hosted hubs need heartbeats or fail | a spike before 1.3.1's code; HTTPS heartbeats as the fallback; axum and SQLite as the last resort | `org-hub.md` |
 | `reqwest-websocket` stops being kept | no socket on new `reqwest` versions | `Response::upgrade` with `tungstenite`, held in `cyber-sync` | `org-sync.md` |
-| ISC not approved | rustls and ring cannot be used | `native-tls` and `p256`, which bring BSD-3-Clause instead; `cargo deny` settles the list | the maintainer |
+| A licence in `cyber-sync`'s closure not approved (`subtle`'s BSD-3-Clause, or `keyring`'s Linux tree) | that crate cannot be used | `cargo deny check` lists the closure before item 15; the maintainer chooses, and this design is amended for any crate refused | the maintainer |
 | Every signing key and the recovery code lost | no loosening can be signed | the fleet stays at its strictest; a person re-joins nodes, or makes a new fleet | this design |
 | No outside fleets join ([decision 17](../plan-1.3.md#decisions)) | 1.3.1's hub is built for nobody | the maintainer decides before 1.3.1's code | the plan |
 | Thin unattended data (7 automated sessions in P0) | the bound and measurement are guesses | `rule_count` measures rules on the fleet; 1.3.0's report measures coverage | this design |
@@ -778,12 +778,12 @@ In the items above, plus `crates/cyber-core/src/fleet/tests.rs` (Create) and `cr
 
 ### 1.3.1: the hub
 
-Waits for decision 17, `hub-signin.md`, `org-hub.md` (with its `workerd` spike) and `org-sync.md`, and for the ISC decision.
+Waits for decision 17, `hub-signin.md`, `org-hub.md` (with its `workerd` spike) and `org-sync.md`, and for the rest of the licence list.
 
 | PR | Items | Waits for |
 |---|---|---|
 | 1 | 14 (wire schemas and types) | 1.3.0 |
-| 2 | 15, 16 (`cyber-sync`, build) | 14, ISC, `org-sync.md` |
+| 2 | 15, 16 (`cyber-sync`, build) | 14, licence list, `org-sync.md` |
 | 3 | 17 (hub) | 14, `org-hub.md`, `hub-signin.md` |
 | 4 | 18 (CLI) | 15 |
 | 5 | 19 (ship `cyber-sync`), 20 (docs) | 15, 18 |
@@ -813,7 +813,7 @@ Waits for decision 17, `hub-signin.md`, `org-hub.md` (with its `workerd` spike) 
 #### 16. `Cargo.toml`, `deny.toml`, `Cargo.lock` (Modify)
 
 *   **Type / Scope**: Build configuration.
-*   **Proposed Changes**: `crates/cyber-sync` joins `members`. ISC joins `deny.toml` if the maintainer approved it; otherwise item 15 uses `native-tls` and `p256`. `cargo deny check` over the whole dependency closure on every target.
+*   **Proposed Changes**: `crates/cyber-sync` joins `members`. ISC joins the root `deny.toml` (approved), with any further licence the maintainer approves from `cargo deny`'s list. `cargo deny check` over the whole dependency closure on every target.
 
 #### 17. `hub/` (Create) and `.github/workflows/hub.yml` (Create)
 
