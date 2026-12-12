@@ -166,10 +166,11 @@ for theme in dark light; do
   if [ -n "$many" ]; then
     render home "$theme" "home-many-$theme" "$many/home" "$many/profiles" --at 1
   fi
-  # Home's empty state, the repository panel, the Checks and Rules sheets and one scene per
+  # Home's empty state, the repository panel, the Checks and Rules sheets (with the Rules sheet's
+  # empty state) and one scene per
   # health code. Each draws a made-up overview, so they read nothing from the home; the two
   # window sizes are the full layout and the collapsed one.
-  for scene in home-empty home-repository home-checks home-rules home-hooks-missing \
+  for scene in home-empty home-repository home-checks home-rules home-rules-empty home-rules-toast home-hooks-missing \
     home-nightly-missed home-nightly-failed home-usage-limit home-hook-failing home-nightly-late; do
     render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty" --at 1
   done
@@ -220,12 +221,12 @@ for theme in dark light; do
 done
 # 46 renders over scratch homes, or 48 with the demo home; Home's four tabs and its least size add
 # 5; the error scenes and the parts sheet add 4; Home's empty state, panel, two sheets and six
-# health codes add 10, and the two small ones 2; Search's three states add 2; the Loadout's
+# health codes add 10 (12 with the Rules sheet's empty state and its toast, 24 renders), and the two small ones 2; Search's three states add 2; the Loadout's
 # first-use blocks, skeleton and turn-on sheet add 3; Settings' six pane scenes and its skeleton
 # add 7, and its six renders at the least size add 6; each extra demo home adds 1. All of them
 # in two appearances.
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18 + 24 + 4 + 6 + 26))
+count=$((count + 18 + 24 + 4 + 6 + 26 + 4))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"

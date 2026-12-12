@@ -511,6 +511,9 @@ impl State {
             self.search.open = false;
             return true;
         }
+        if !self.search.open && self.rules_key(ev) {
+            return true;
+        }
         if self.section == Section::Home && !self.search.open && self.home_key(ev) {
             return true;
         }
@@ -853,6 +856,8 @@ pub fn spec() -> AppSpec<State> {
             ("home-repository", scenes::repository_panel),
             ("home-checks", scenes::checks),
             ("home-rules", scenes::rules),
+            ("home-rules-empty", scenes::rules_empty),
+            ("home-rules-toast", scenes::rules_toast),
             ("home-hooks-missing", |s| scenes::code(s, "hooks-missing")),
             ("home-nightly-missed", |s| scenes::code(s, "nightly-missed")),
             ("home-nightly-failed", |s| scenes::code(s, "nightly-failed")),

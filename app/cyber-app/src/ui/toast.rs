@@ -253,8 +253,27 @@ pub fn bottom_inset(on_home: bool) -> f32 {
 
 pub const HOME_STRIP: f32 = 30.0;
 
-pub fn layer(t: &Tokens, s: &State, bottom: f32) -> Option<El> {
+pub fn above_sheet(t: &Tokens, s: &State, sheet_height: f32) -> Option<El> {
     if s.toasts.is_empty() {
+        return None;
+    }
+    let mut stack = col().items_center().justify_end().gap(space::S);
+    for e in s.toasts.visible() {
+        stack = stack.child(toast_view(t, e, s.home_view.reduce_motion.get(), true));
+    }
+    Some(
+        ToastRegion::new()
+            .key("toasts")
+            .label("Notifications")
+            .pin(Some(0.0), None, Some(0.0), Some(sheet_height + space::M))
+            .toast(stack.w_full().h_full())
+            .build()
+            .h(space::TOAST_ROOM),
+    )
+}
+
+pub fn layer(t: &Tokens, s: &State, bottom: f32) -> Option<El> {
+    if s.toasts.is_empty() || s.rules_open() {
         return None;
     }
     let up = s.sheet_open();
@@ -357,7 +376,7 @@ fn toast_view(t: &Tokens, e: &ToastEntry<View>, reduced: bool, up: bool) -> El {
         );
     }
     actions = actions.child(
-        Button::new(t, format!("toast/{id}/close"), "Dismiss", Tier::Quiet)
+        Button::new(t, format!("toast/{id}/close"), "Close", Tier::Quiet)
             .compact()
             .build()
             .on_press(move |s: &mut State| s.toasts.dismiss(id, s.clock)),
@@ -549,6 +568,7 @@ mod tests {
         assert!(!s.sheet_open());
         s.acts.sheet = Some(crate::actions::Sheet::Rules {
             trigger: String::new(),
+            current: None,
         });
         assert!(s.sheet_open());
     }

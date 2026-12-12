@@ -6,8 +6,10 @@ use rune::{Color, Curve, Easing, El, el, row, text};
 use super::console::{self, Label, focusable, quick};
 use super::error::{self, AppError};
 use super::icons;
+use super::state::tone_color;
 use super::ty;
-use crate::tokens::{Tokens, space};
+use crate::data::Tone;
+use crate::tokens::{Tokens, faded, space};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
@@ -371,6 +373,103 @@ pub fn icon_button(t: &Tokens, key: &str, name: &str, tip: &str, glyph: El) -> E
         .press_border(t.text)
         .child(glyph.a11y_hidden());
     quick(focusable(b, t))
+}
+
+const BAD_RING: f32 = 0.4;
+const BAD_HOVER: f32 = 0.14;
+const BAD_PRESS: f32 = 0.26;
+
+pub struct Dismiss<'a> {
+    t: &'a Tokens,
+    key: String,
+    tip: String,
+    size: Size,
+    reason: Option<String>,
+}
+
+impl<'a> Dismiss<'a> {
+    pub fn new(t: &'a Tokens, key: impl Into<String>, tip: impl Into<String>) -> Dismiss<'a> {
+        Dismiss {
+            t,
+            key: key.into(),
+            tip: tip.into(),
+            size: Size::Regular,
+            reason: None,
+        }
+    }
+
+    pub fn compact(mut self) -> Dismiss<'a> {
+        self.size = Size::Compact;
+        self
+    }
+
+    pub fn writes(mut self) -> Dismiss<'a> {
+        self.reason = writes_off();
+        self
+    }
+
+    pub fn build(self) -> El {
+        let t = self.t;
+        let ink = tone_color(t, Tone::Bad);
+        let side = self.size.height();
+        let glyph_side = match self.size {
+            Size::Regular => 16.0,
+            Size::Compact => 12.0,
+        };
+        let off = self.reason.is_some();
+        let b = row()
+            .key(self.key)
+            .role("button")
+            .label("Dismiss")
+            .help(self.reason.unwrap_or(self.tip))
+            .hit()
+            .size(side, side)
+            .radius(space::CORNER)
+            .continuous_corners()
+            .center();
+        if off {
+            let glyph = icons::icon(icons::Icon::Close, t.faint, glyph_side);
+            return focusable(
+                b.fill(t.button_off)
+                    .border(space::HAIRLINE, t.ring)
+                    .child(glyph)
+                    .disabled(true),
+                t,
+            );
+        }
+        let glyph = icons::icon(icons::Icon::Close, ink, glyph_side);
+        quick(
+            focusable(b, t)
+                .border(space::HAIRLINE, faded(ink, BAD_RING))
+                .hover_fill(faded(ink, BAD_HOVER))
+                .press_fill(faded(ink, BAD_PRESS))
+                .press_border(ink)
+                .child(glyph),
+        )
+    }
+}
+
+pub fn step_button(t: &Tokens, key: &str, name: &str, forward: bool, enabled: bool) -> El {
+    let turn = if forward { 0.0 } else { std::f32::consts::PI };
+    let ink = if enabled { t.muted } else { t.faint };
+    let glyph = icons::icon(icons::Icon::Chevron, ink, 14.0)
+        .rotate(turn)
+        .a11y_hidden();
+    let b = row()
+        .key(key.to_owned())
+        .role("button")
+        .label(name.to_owned())
+        .help(name.to_owned())
+        .hit()
+        .size(space::CONTROL_COMPACT, space::CONTROL_COMPACT)
+        .radius(space::CORNER)
+        .continuous_corners()
+        .center()
+        .child(glyph);
+    if !enabled {
+        return focusable(b.disabled(true), t);
+    }
+    quick(focusable(b, t).hover_fill(t.raised).press_fill(t.edge))
 }
 
 pub fn icon_button_of(t: &Tokens, key: &str, name: &str, tip: &str, icon: icons::Icon) -> El {

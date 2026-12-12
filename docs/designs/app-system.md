@@ -213,10 +213,13 @@ The founder answered the open questions on 10 December 2026, asking for the full
 *   **Given:** 79 rules are waiting.
 *   **When:** the person opens Needs you in the tab strip.
 *   **Then:**
-    *   The need card reads "79 rules wait for you" with Review rules, which opens the Rules waiting sheet, newest first.
-    *   Each row has the rule's title and text, where it came from (a repository, or "from Claude Code's memory"), and Keep and Dismiss.
+    *   The need card reads "79 rules wait for you" with Review rules, which opens the Rules waiting sheet on the newest one.
+    *   The sheet shows one rule at a time, as a card. The header says where the person is ("2 of 79") with previous and next, and Done. The card has the rule's heading and its whole text, where it came from (a repository, or "from Claude Code's memory"), when it was drafted, why it waited and the note it would go into.
+    *   The footer's trailing edge holds Keep, the sheet's one Primary, which Return presses. Its leading edge holds Dismiss, a ✕ in the bad tone.
     *   Keep of a rule that goes into a note says so in the toast ("Added to your Auth note"), with Undo, which takes it out of the note and puts it back to waiting.
-    *   Dismiss removes the row; its toast's Undo puts it back.
+    *   Dismiss does not ask first; its toast's Undo puts the rule back.
+    *   After either, the card leaves and the next one comes in. Undo brings the rule back as the current card.
+    *   When none is left, the sheet says "You're all caught up" with Done.
 
 ### CUJ 4: The first open
 
@@ -318,9 +321,11 @@ One scale, held as `tokens::space`:
 | Tier | Look | Rule |
 |---|---|---|
 | Primary (the flag) | Bright fill, bright ink | At most one per view (the screen, or a sheet while it is open). It is the Return default in a sheet, except the person sheet, which has none. |
-| `Secondary` | A filled Mac button | Other actions in a card or sheet (Keep, in the panel's rows and the Rules waiting sheet), and a person sheet's Cancel |
+| `Secondary` | A filled Mac button | Other actions in a card or sheet (Keep, in the panel's rows), and a person sheet's Cancel |
 | `Quiet` | No frame; muted words, underlined with a raised fill on hover | Row actions, Copy, Details, Cancel in a row, "N more" links |
 | `Destructive` | Drawn like Secondary, with no mark | An action that can't be undone. It is never Primary, and it always confirms once in place |
+
+One exception, at the maintainer's request: a waiting rule's Dismiss is a ✕ icon in the bad tone (`ui::button::Dismiss`), with a tinted fill on hover and a deeper one pressed. It is not a `Destructive` button and it does not confirm, because Undo in the toast puts the rule back. It stands on the leading edge of the Rules waiting sheet's footer and of each rule row in the repository panel, and its tooltip is "Dismiss", with its key (⌫) in the sheet.
 
 The rules for every tier:
 *   **The label** is a verb and an object, at most three words, in sentence case: Run checks, Turn on chips, Keep, Write rule. "Copy command", "OK", "Yes" and "Not now" are banned. A shortcut goes in the tooltip, never the label.
@@ -331,7 +336,7 @@ The rules for every tier:
     *   **running:** the label is replaced by "Running" and rune-kit's `Loader`, and the button is disabled;
     *   **done:** the label returns. The result shows where the action said it would.
 *   **Sizes:** regular, and compact (inside rows).
-*   **Placement.** In a sheet's footer, Cancel sits before the confirm, and the confirm sits on the trailing edge, including when it can't be undone. In a card's action line, the Primary sits rightmost, then Secondary, then Quiet. In a row, actions sit in the trailing column.
+*   **Placement.** In a sheet's footer, Cancel sits before the confirm, and the confirm sits on the trailing edge, including when it can't be undone. In a card's action line, the Primary sits rightmost, then Secondary, then Quiet. In a row, actions sit in the trailing column. A waiting rule's Dismiss is the exception to both: it leads, and Keep trails.
 *   **Icon buttons** (`ui::button::icon_button`) stand alone only where the meaning is known: the sidebar toggle, the toolbar's search when the sidebar is hidden, the map's zoom, and a copy button. Each has a tooltip with its name and key, and an accessible name.
 *   **A switch changes the setting at once,** unless the change is person-only.
     *   The knob moves on press.
@@ -475,10 +480,10 @@ Red text goes away. Every place that colours text bad today (the audit found six
     *   a reversible action (with Undo for 8 seconds; otherwise 4);
     *   an action's failure whose place is gone, such as a closed sheet or a background run (it stays until dismissed).
 *   **What never does:** validation, and errors for a section, which stay in place.
-*   **Shape.** A headline on one line, then at most one sentence in body type, then a footer row with the actions (Undo, Try again, Dismiss), right-aligned. A whole sentence never goes in the headline.
+*   **Shape.** A headline on one line, then at most one sentence in body type, then a footer row with the actions (Undo, Try again, Close), right-aligned. A whole sentence never goes in the headline. The button that hides a toast says Close, never Dismiss, so it is not read as dismissing a rule a second time.
 *   **Icon.** The success check is for an action that completed (`Toast::done`, and Undo toasts). A neutral info mark is for a plain fact (`Toast::info`). A warning is for a refusal (`Toast::refused`, 8 seconds). The failure mark is for an error and stays until dismissed.
 *   **Refusals.** An app that an agent started (`Person` holds an agent marker) shows one notice under the top bar, "Opened by Claude Code, so changes are off. Quit Cyber and open it from the Dock or Finder.", and every write control is disabled with that sentence as its tooltip. A write that is still refused shows a warning toast: "Changes are off" and the fix.
-*   **With a sheet open,** toasts sit at the top of the body instead of the bottom, so they never cover the sheet's footer actions.
+*   **With a sheet open,** toasts sit at the top of the body instead of the bottom, so they never cover the sheet's footer actions. An open sheet is modal, so a toast outside it can't be pressed: the Rules waiting sheet, whose toasts carry Undo, holds its toasts inside its own card, above it, and the sheet's Return default (`default_button`) is pressed from anywhere in it.
 *   **Placement.** Bottom centre of the body. On Home it sits 66 points up (the page margin, the strip's 30-point `HOME_STRIP` and 16), and elsewhere 20. The strip is 168 points tall, so a toast on Home covers its top.
 *   **Undo is per item,** as desktop.md has it. The toast offers the newest. Once the toast goes, only the Loadout's Undo save stays; a kept rule's row in Learned here has none. There is no ⌘Z for items: ⌘Z goes to a focused text field only, and items undo through the toast.
 *   **Undo applies only if the item is still as the action left it.** A `Revert` holds the value before and after, and applies only while the item still reads as after. Otherwise it refuses, with one sentence: "Changed since; nothing undone".
@@ -529,6 +534,7 @@ These keys add to app-console.md's, which stay: ⌘=, the arrow keys on the map,
 | ⌘, | Settings (⌘4 does the same) |
 | Esc | Close the open sheet, popover or search; focus returns to what opened it |
 | Return | The Primary button in an open sheet, except the person sheet's confirm |
+| ← →, ⌫ | In the Rules waiting sheet: the previous and next rule, and Dismiss |
 | ⌘+ ⌘− ⌘0, and ⌘ with scroll, or pinch | Zoom the map, about the pointer for scroll and pinch |
 
 The focus ring stays as app-console.md defines it. A sheet has at most one Primary, which Return presses. A person sheet has none: its Cancel, a Secondary, takes Return, and Esc closes the sheet. ⌘Z goes to a focused text field only.

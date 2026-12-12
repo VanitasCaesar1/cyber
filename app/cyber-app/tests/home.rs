@@ -485,9 +485,10 @@ fn dismissing_can_be_undone_only_while_it_is_unchanged() {
     };
     s.load_now();
     let id = "01J00000000000000000000C01";
+    let row = s.overview().unwrap().rules.waiting[0].clone();
     s.dismiss_rule(id);
     assert_eq!(status_of(&home), LessonStatus::Dismissed);
-    s.undo_dismiss(id, datetime!(2000-01-01 0:00 UTC));
+    s.undo_dismiss(&row, datetime!(2000-01-01 0:00 UTC));
     assert_eq!(
         status_of(&home),
         LessonStatus::Dismissed,
@@ -499,8 +500,17 @@ fn dismissing_can_be_undone_only_while_it_is_unchanged() {
         .find(|l| l.id.to_string() == id)
         .unwrap()
         .updated;
-    s.undo_dismiss(id, stamp);
+    s.undo_dismiss(&row, stamp);
     assert_eq!(status_of(&home), LessonStatus::Pending);
+    assert!(
+        s.overview()
+            .unwrap()
+            .rules
+            .waiting
+            .iter()
+            .any(|r| r.id == id),
+        "the rule is back in the list at once"
+    );
 }
 
 #[test]
@@ -679,7 +689,7 @@ fn live(s: State) -> Runtime<State> {
 fn button<'a>(tree: &'a Value, name: &str) -> Option<&'a Value> {
     nodes(tree)
         .into_iter()
-        .find(|n| n["role"] == "button" && n["name"] == name)
+        .find(|n| (n["role"] == "button" || n["role"] == "default-button") && n["name"] == name)
 }
 
 fn disabled(node: &Value) -> bool {
@@ -759,7 +769,7 @@ fn a_rule_rows_body_does_not_repeat_its_title() {
     );
     l.save(&home).unwrap();
     let mut s = waiting_state(&home, Person::present());
-    s.open_rules("need/waiting");
+    s.open_rules_at("need/waiting", "01J00000000000000000000C02");
     let tree = live(s).accessibility_json();
     let text_of = |key: &str| {
         nodes(&tree)

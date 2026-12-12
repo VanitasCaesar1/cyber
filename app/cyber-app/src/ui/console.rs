@@ -682,6 +682,9 @@ pub struct Modal<'a> {
     no_body: bool,
     person_only: bool,
     primary: Option<El>,
+    title_end: Option<El>,
+    leading: Option<El>,
+    over: Option<El>,
 }
 
 pub const SCRIM_ALPHA: f32 = 0.6;
@@ -706,7 +709,25 @@ impl<'a> Modal<'a> {
             no_body: false,
             person_only: false,
             primary: None,
+            title_end: None,
+            leading: None,
+            over: None,
         }
+    }
+
+    pub fn title_end(mut self, end: El) -> Modal<'a> {
+        self.title_end = Some(end);
+        self
+    }
+
+    pub fn over(mut self, over: Option<El>) -> Modal<'a> {
+        self.over = over;
+        self
+    }
+
+    pub fn leading(mut self, leading: El) -> Modal<'a> {
+        self.leading = Some(leading);
+        self
     }
 
     pub fn header(mut self, header: El) -> Modal<'a> {
@@ -740,7 +761,7 @@ impl<'a> Modal<'a> {
     }
 
     pub fn primary(mut self, primary: El) -> Modal<'a> {
-        self.primary = Some(primary.press_on_return());
+        self.primary = Some(primary.press_on_return().default_button());
         self
     }
 
@@ -769,7 +790,7 @@ impl<'a> Modal<'a> {
         self
     }
 
-    pub fn card(self, t: &Tokens) -> El {
+    pub fn card(mut self, t: &Tokens) -> El {
         let mut card = elevate(t, panel(t), OVERLAY)
             .key(format!("{}-card", self.key))
             .w_full()
@@ -779,23 +800,26 @@ impl<'a> Modal<'a> {
             .shrink()
             .min_h(0.0);
         if let Some(title) = &self.title {
-            card = card.child(
-                row()
-                    .key(format!("{}-title", self.key))
-                    .w_full()
-                    .h(space::SHEET_TITLE_ROW)
-                    .px(space::L)
-                    .center_y()
-                    .child(
-                        text(title.shown())
-                            .font(ty::HEADING)
-                            .color(t.text)
-                            .truncate()
-                            .role("heading")
-                            .level(2)
-                            .label(title.name()),
-                    ),
-            );
+            let mut line = row()
+                .key(format!("{}-title", self.key))
+                .w_full()
+                .h(space::SHEET_TITLE_ROW)
+                .px(space::L)
+                .gap(space::S)
+                .center_y()
+                .child(
+                    text(title.shown())
+                        .font(ty::HEADING)
+                        .color(t.text)
+                        .truncate()
+                        .role("heading")
+                        .level(2)
+                        .label(title.name()),
+                );
+            if let Some(end) = self.title_end.take() {
+                line = line.child(el().grow(1.0)).child(end);
+            }
+            card = card.child(line);
         }
         let titled = self.title.is_some();
         if let Some(header) = self.header {
@@ -831,19 +855,26 @@ impl<'a> Modal<'a> {
             (None, Some(primary)) => Some(primary),
             (rest, None) => rest,
         };
-        if let Some(footer) = footer {
+        if footer.is_some() || self.leading.is_some() {
             if scrolls {
                 card = card.child(el().w_full().h(space::HAIRLINE).fill(t.edge).a11y_hidden());
             }
-            card = card.child(
-                row()
-                    .key(format!("{}-footer", self.key))
-                    .w_full()
-                    .padding(space::FOOTER_PAD)
-                    .center_y()
-                    .child(el().grow(1.0))
-                    .child(footer),
-            );
+            let mut line = row()
+                .key(format!("{}-footer", self.key))
+                .w_full()
+                .padding(space::FOOTER_PAD)
+                .center_y();
+            if let Some(leading) = self.leading {
+                line = line.child(leading);
+            }
+            line = line.child(el().grow(1.0));
+            if let Some(footer) = footer {
+                line = line.child(footer);
+            }
+            card = card.child(line);
+        }
+        if let Some(over) = self.over {
+            card = card.child(over);
         }
         card
     }
