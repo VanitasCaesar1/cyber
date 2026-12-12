@@ -678,6 +678,31 @@ fn the_thirty_day_result_comes_before_the_end_and_before_the_older_sessions() {
 }
 
 #[test]
+fn corrections_are_counted_per_agent_in_the_running_count_and_the_thirty_day_result() {
+    let env = Env::new();
+    repeated_history(&env);
+    let listing = env.listing();
+    let (events, _) = env.run(&listing);
+    let counts: Vec<&Count> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Count(c) => Some(c),
+            _ => None,
+        })
+        .collect();
+    let agents = |n: u64| std::collections::BTreeMap::from([("claude-code".to_owned(), n)]);
+    assert_eq!(counts[0].by_agent, agents(1));
+    let last = counts.last().unwrap();
+    assert_eq!(last.by_agent, agents(last.corrections));
+    let thirty = thirty_results(&events);
+    assert_eq!(thirty[0].by_agent, agents(thirty[0].corrections as u64));
+    let line = serde_json::to_value(&events[events.len() - 1]).unwrap();
+    assert_eq!(line["event"], "end");
+    let count = serde_json::to_value(counts[0]).unwrap();
+    assert_eq!(count["by_agent"]["claude-code"], 1);
+}
+
+#[test]
 fn the_read_counts_up_newest_first() {
     let env = Env::new();
     repeated_history(&env);
