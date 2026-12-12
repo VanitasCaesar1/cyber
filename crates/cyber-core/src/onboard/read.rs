@@ -183,6 +183,7 @@ impl Reader {
                 files_total: self.total - skipped,
                 sessions: tally.sessions,
                 corrections: tally.corrections,
+                by_agent: tally.by_agent(),
                 reached: found.modified,
             }));
         }
