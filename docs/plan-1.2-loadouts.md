@@ -35,7 +35,7 @@ The maintainer's, 12 December 2026, from the two designs:
 New in this plan, proposed for the maintainer's approval with the designs:
 
 7.  **Three tags, not one launch.** The designs launch together. This plan tags the installed layer (1.2.1) after the launcher (1.2.0), so a fail-closed guard layer is measured on its own before Codex and the profile-wide route arrive (1.2.2).
-8.  **Three first-party loadouts at launch,** not five to ten. Each is third-party text the maintainers re-review on every change, plus a check of each Claude Code release for what a skill may run. Each vendored skill records its upstream source and commit, so a re-sync is a diff.
+8.  **Five to ten first-party loadouts at launch,** one per common kind of work, as `installed-loadouts.md` has it. Each is third-party text the maintainers re-review on every change, plus a check of each Claude Code release for what a skill may run. Each vendored skill records its upstream source and commit, so a re-sync is a diff.
 9.  **No ranking by installs, ever.** `ROADMAP.md` promised items ranked by installs still in use after 14 days. That needs the telemetry decision 6 forbids. Loadouts are listed in the maintainers' order with facts beside them, as `installed-loadouts.md` Goal 7 has it.
 10. **Say what a review proves.** The approval screen and the docs say a fresh-context model review is a reading, not an audit, and that a withdrawn loadout stays usable until the person upgrades.
 
@@ -71,7 +71,7 @@ As in [`plan-1.0.md`](plan-1.0.md#how-every-pull-request-is-held), and:
 ### 1.2.1: first-party loadouts
 
 *   `installed-loadouts.md`'s steps: the installed form, its receipt and hash, the scan, the local review, the approval at a terminal, `--plugin-dir` delivery, `CYBER_INSTALLED` and the installed layer of the guard.
-*   Three loadouts (decision 8), each with its upstream sources recorded.
+*   Five to ten loadouts (decision 8), each with its upstream sources recorded.
 *   The bypass set and the ask rate (goal 3), before the tag.
 
 ### 1.2.2: Codex and apps that start the agent
@@ -100,12 +100,12 @@ Publishing, accounts, ranking, outside listings, switching chips inside a thread
 ## Open questions
 
 1.  **Where outside loadouts are listed, and the bar.** The maintainer decided they wait for the hub. The advisor recommends listing them sooner in the git registry Cyber already has, by commit and content hash through reviewed pull requests, because the incidents above attack accounts and changing references, which that registry does not have, and because tying a marketplace to a fleet control plane couples two products. Either way, the bar is evidence: the three ways past `installed-loadouts.md`'s checks closed, 1.2.1's ask rate measured, and none of the bypass set unseen. Decided after 1.2.1's report.
-2.  **Three tags or one launch** (decision 7), and **three loadouts or five to ten** (decision 8), with the designs' approval.
+2.  **Three tags or one launch** (decision 7), with the designs' approval.
 
 ## Review
 
 Research on 2026-12-12 (marketplaces and registries for agent extensions: Claude Code plugins, the MCP Registry, VS Code and Open VSX, npm), then an advisor review in a fresh context of this plan's inputs. The research notes are kept outside the repository; their sources include the Claude Code plugin docs, Socket's GlassWorm and npm reports, GitHub's npm security plan and the MCP Registry's authentication docs.
 
-Taken: the outcome report beside the byte gate; what 1.2 is if the gate fails; three tags; three loadouts and their recorded sources; no ranking by installs; what a review proves and how long a withdrawal takes.
+Taken: the outcome report beside the byte gate; what 1.2 is if the gate fails; three tags; recorded sources for each vendored skill; no ranking by installs; what a review proves and how long a withdrawal takes.
 
-Not taken: listing outside loadouts in 1.2.x through the git registry. It goes against the maintainer's decision 3, so it is recorded as an open question with the advisor's reasons rather than planned.
+Not taken: listing outside loadouts in 1.2.x through the git registry. It goes against the maintainer's decision 3, so it is recorded as an open question with the advisor's reasons rather than planned. Three loadouts at launch instead of five to ten: the maintainer chose five to ten.
