@@ -1725,6 +1725,75 @@ fn lessons_scan_days_is_one_to_thirty() {
 }
 
 #[test]
+fn the_lessons_help_states_what_the_code_does() {
+    let cyber = Cyber::init();
+    let dismiss = stdout(&cyber.run(&["lessons", "dismiss", "--help"], None));
+    let want = format!(
+        "recurs in {} more sessions, at least {} days later",
+        cyber_core::lessons::DISMISSED_SESSIONS,
+        cyber_core::lessons::DISMISSED_DAYS
+    );
+    assert!(dismiss.contains(&want), "{dismiss}");
+    for args in [
+        ["lessons", "keep", "--help"],
+        ["lessons", "dismiss", "--help"],
+        ["lessons", "retire-sources", "--help"],
+        ["lessons", "markers", "--help"],
+    ] {
+        let help = stdout(&cyber.run(&args, None));
+        let described = help
+            .lines()
+            .skip_while(|l| !l.starts_with("Arguments:") && !l.starts_with("Options:"))
+            .filter(|l| l.trim_start().starts_with('<') || l.trim_start().starts_with("--yes"))
+            .all(|l| l.split_whitespace().count() > 1 && l.trim().len() > 12);
+        assert!(described, "{args:?}: {help}");
+        assert!(
+            !help
+                .lines()
+                .any(|l| l.trim() == "--yes" || l.trim() == "<ID>"),
+            "{args:?}: {help}"
+        );
+    }
+}
+
+#[test]
+fn incidents_help_lists_every_kind_the_error_lists() {
+    let cyber = Cyber::init();
+    let help = stdout(&cyber.run(&["incidents", "--help"], None));
+    let bad = cyber.run(&["incidents", "--kind", "nonsense"], None);
+    let error = stderr(&bad);
+    for kind in cyber_core::incidents::Kind::ALL {
+        let name = kind.as_str();
+        assert!(help.contains(name), "{name} missing from the help:\n{help}");
+        assert!(
+            error.contains(name),
+            "{name} missing from the error:\n{error}"
+        );
+    }
+    assert!(help.contains("secret-to-model"), "{help}");
+}
+
+#[test]
+fn the_lessons_footer_prints_the_last_scan_in_local_time() {
+    let cyber = Cyber::init();
+    cyber_core::lessons::State {
+        at: Some(time::macros::datetime!(2026-06-15 12:30:41.428928 UTC)),
+        sessions: 3,
+        model_calls: 1,
+        ..Default::default()
+    }
+    .save(cyber.home.path())
+    .unwrap();
+    let out = cyber.run_env(&["lessons"], None, &[("TZ", "Asia/Kolkata")]);
+    let printed = stdout(&out);
+    assert!(
+        printed.contains("last scan: 2026-06-15 18:00 · 3 sessions read · 1 model call"),
+        "{printed}"
+    );
+    assert!(!printed.contains("+00:00"), "{printed}");
+}
+
+#[test]
 fn the_list_shows_each_lessons_route_and_scan_routes_prints_its_estimate_first() {
     let cyber = Cyber::init();
     let (guard, check, prose) = (
@@ -1822,9 +1891,12 @@ fn the_list_shows_each_lessons_route_and_scan_routes_prints_its_estimate_first()
     assert!(out.status.success(), "{}", stderr(&out));
     let printed = stdout(&out);
     assert!(
-        printed.contains("1 kept lessons have no route yet"),
+        printed.contains("1 kept lesson has no route yet"),
         "{printed}"
     );
+    for wrong in ["1 drafting calls", "1 reviews", "1 model calls"] {
+        assert!(!printed.contains(wrong), "{wrong}: {printed}");
+    }
     assert!(printed.contains("scan --routes --yes"), "{printed}");
     let record: Value = serde_json::from_str(
         &fs::read_to_string(cyber.home.path().join(format!("lessons/{kept}.json"))).unwrap(),
@@ -2507,7 +2579,10 @@ fn chip_list_and_show_say_when_chips_are_off() {
     assert_eq!(chip(home.path(), &["show", "craft"]), off);
 
     fs::create_dir(home.path().join("chips")).unwrap();
-    assert_eq!(chip(home.path(), &["list"]), "");
+    assert_eq!(
+        chip(home.path(), &["list"]),
+        "no chips yet; `cyber chip write <name> --from <file>` makes the first\n"
+    );
     assert_eq!(chip(home.path(), &["list", "--json"]), "[]\n");
 }
 

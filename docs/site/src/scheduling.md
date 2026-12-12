@@ -42,11 +42,11 @@ cyber schedule status
 ```
 
 ```text
-dev.cyber.ingest: launchctl print exit status 0
-dev.cyber.dream: launchctl print exit status 0
+dev.cyber.ingest: loaded
+dev.cyber.dream: loaded
 ```
 
-`status` prints the exit status of `launchctl print` for each job. 0 means launchd knows the job. Any other number means it does not. `cyber doctor` has a `launchd` row that warns when either job's file is missing from `~/Library/LaunchAgents` or was written by an older Cyber, and is a problem when launchd cannot start a job.
+`status` says in words, for each job, whether launchd has it loaded: `loaded`, `loaded, but its last run exited with code 2` (the same reason `cyber doctor` gives), `installed but not loaded` (the file is in `~/Library/LaunchAgents` and launchd does not know the job), or `not installed`. `cyber doctor` has a `launchd` row that warns when either job's file is missing from `~/Library/LaunchAgents` or was written by an older Cyber, and is a problem when launchd cannot start a job.
 
 ## Uninstall
 

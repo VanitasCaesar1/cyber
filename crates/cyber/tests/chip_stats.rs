@@ -270,6 +270,19 @@ fn listing(dir: &Path) -> Vec<(PathBuf, u64)> {
 }
 
 #[test]
+fn stats_chips_says_chips_are_off_until_the_folder_exists() {
+    let f = seeded();
+    let off = f.ok(&["stats", "chips"]);
+    assert!(
+        off.contains("chips are off") && off.contains("cyber chip on"),
+        "{off}"
+    );
+    fs::create_dir(f.home.path().join("chips")).unwrap();
+    let on = f.ok(&["stats", "chips"]);
+    assert!(!on.contains("chips are off"), "{on}");
+}
+
+#[test]
 fn stats_chips_with_no_index_says_to_ingest() {
     let f = Fixture::new();
     let out = f.run(&["stats", "chips"]);

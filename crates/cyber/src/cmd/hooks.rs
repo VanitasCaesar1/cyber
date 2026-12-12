@@ -222,7 +222,7 @@ fn install_all(agents: Vec<RowAgent>, yes: bool, dry_run: bool, json: bool) -> R
                 true,
                 false,
             )?;
-            print_copies(&done.removable, &[], &bin);
+            print_copies(&done.removable, &[], &bin, false);
             report.removed_copies = done.removable;
         } else {
             println!(
@@ -396,33 +396,54 @@ fn note_text(note: &RowNote) -> String {
     }
 }
 
+fn say(dry_run: bool, done: &'static str, would: &'static str) -> &'static str {
+    if dry_run {
+        would
+    } else {
+        done
+    }
+}
+
+fn width(dry_run: bool) -> usize {
+    if dry_run {
+        13
+    } else {
+        11
+    }
+}
+
 fn print_install(report: &AllReport, dry_run: bool, bin: &Path) {
+    let w = width(dry_run);
     if dry_run {
         println!("A dry run: nothing was written. This is what cyber hooks install would do.");
     }
     for file in &report.written {
-        println!("{:<11} {}", "installed", tilde(file));
+        println!(
+            "{:<w$} {}",
+            say(dry_run, "installed", "would install"),
+            tilde(file)
+        );
     }
     for file in &report.replaced {
         println!(
-            "{:<11} {} (rules only, now the full hook)",
-            "replaced",
+            "{:<w$} {} (rules only, now the full hook)",
+            say(dry_run, "replaced", "would replace"),
             tilde(file)
         );
     }
     for file in &report.unchanged {
-        println!("{:<11} {}", "unchanged", tilde(file));
+        println!("{:<w$} {}", "unchanged", tilde(file));
     }
     for file in &report.removed {
         println!(
-            "{:<11} {} (excluded: cyber doesn't read this agent's sessions)",
-            "removed",
+            "{:<w$} {} (excluded: cyber doesn't read this agent's sessions)",
+            say(dry_run, "removed", "would remove"),
             tilde(file)
         );
     }
     for row in &report.kept_off {
         println!(
-            "{:<11} {} (cyber hooks install --agent {} turns it on)",
+            "{:<w$} {} (cyber hooks install --agent {} turns it on)",
             "kept off",
             row_name(row),
             row.agent.as_str()
@@ -430,8 +451,8 @@ fn print_install(report: &AllReport, dry_run: bool, bin: &Path) {
     }
     for row in &report.turned_on {
         println!(
-            "{:<11} {} (its plugin installs itself)",
-            "turned on",
+            "{:<w$} {} (its plugin installs itself)",
+            say(dry_run, "turned on", "would turn on"),
             row_name(row)
         );
     }
@@ -441,24 +462,29 @@ fn print_install(report: &AllReport, dry_run: bool, bin: &Path) {
             SkipWhy::Excluded => "excluded",
             SkipWhy::NoFolder => "no profile yet",
         };
-        println!("{:<11} {} ({why})", "skipped", tilde(&skip.file));
+        println!("{:<w$} {} ({why})", "skipped", tilde(&skip.file));
     }
-    print_copies(&report.removed_copies, &report.kept_copies, bin);
+    print_copies(&report.removed_copies, &report.kept_copies, bin, dry_run);
     unreadable_lines(&report.copies_unreadable, report.copies_unfinished);
-    for w in &report.warnings {
-        println!("{:<11} {}", "warning", warning_text(w));
+    for warning in &report.warnings {
+        println!("{:<w$} {}", "warning", warning_text(warning));
     }
 }
 
 fn print_uninstall(report: &AllReport, dry_run: bool) {
+    let w = width(dry_run);
     if dry_run {
         println!("A dry run: nothing was written. This is what cyber hooks uninstall would do.");
     }
     for file in &report.removed {
-        println!("{:<11} {}", "removed", tilde(file));
+        println!(
+            "{:<w$} {}",
+            say(dry_run, "removed", "would remove"),
+            tilde(file)
+        );
     }
     for file in &report.unchanged {
-        println!("{:<11} {} (no cyber hooks)", "unchanged", tilde(file));
+        println!("{:<w$} {} (no cyber hooks)", "unchanged", tilde(file));
     }
     for row in &report.off {
         let agent = match row.agent {
@@ -467,14 +493,14 @@ fn print_uninstall(report: &AllReport, dry_run: bool) {
             other => other.as_str(),
         };
         println!(
-            "{:<11} {} (remove the cyber plugin in {agent})",
+            "{:<w$} {} (remove the cyber plugin in {agent})",
             "off",
             row_name(row)
         );
     }
     for dir in &report.plugin_profiles {
         println!(
-            "{:<11} {} enables cyber's Claude Code plugin, which still gives its block there; turn it off in Claude Code's /plugin",
+            "{:<w$} {} enables cyber's Claude Code plugin, which still gives its block there; turn it off in Claude Code's /plugin",
             "warning",
             tilde(dir)
         );
@@ -482,7 +508,7 @@ fn print_uninstall(report: &AllReport, dry_run: bool) {
     for (file, copies) in by_file(report.kept_copies.iter().map(|c| (&c.file, &c.event))) {
         let dir = project_of(file);
         println!(
-            "{:<11} {}: {} (a project copy; cyber hooks uninstall --workspace {} removes it)",
+            "{:<w$} {}: {} (a project copy; cyber hooks uninstall --workspace {} removes it)",
             "left",
             tilde(file),
             copies.join(", "),
@@ -490,14 +516,20 @@ fn print_uninstall(report: &AllReport, dry_run: bool) {
         );
     }
     unreadable_lines(&report.copies_unreadable, report.copies_unfinished);
-    for w in &report.warnings {
-        println!("{:<11} {}", "warning", warning_text(w));
+    for warning in &report.warnings {
+        println!("{:<w$} {}", "warning", warning_text(warning));
     }
 }
 
-fn print_copies(removed: &[ProjectCopy], kept: &[KeptCopy], bin: &Path) {
+fn print_copies(removed: &[ProjectCopy], kept: &[KeptCopy], bin: &Path, dry_run: bool) {
+    let w = width(dry_run);
     for (file, events) in by_file(removed.iter().map(|c| (&c.file, &c.event))) {
-        println!("{:<11} {}: {}", "removed", tilde(file), events.join(", "));
+        println!(
+            "{:<w$} {}: {}",
+            say(dry_run, "removed", "would remove"),
+            tilde(file),
+            events.join(", ")
+        );
     }
     let cyber = cyber_core::names::home_override();
     for ((file, why, removable), events) in kept_groups(kept) {
@@ -515,7 +547,7 @@ fn print_copies(removed: &[ProjectCopy], kept: &[KeptCopy], bin: &Path) {
             _ => String::new(),
         };
         println!(
-            "{:<11} {}: {} ({}{note})",
+            "{:<w$} {}: {} ({}{note})",
             "kept",
             tilde(file),
             events.join(", "),

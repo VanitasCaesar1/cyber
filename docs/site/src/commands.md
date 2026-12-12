@@ -216,7 +216,7 @@ cyber chip undo <name>
 
 Your [chips](concepts.md#chips): instructions for one kind of work, one Markdown file each in `chips/` in your home. `list` and `show` need Cyber to be set up no more than a folder, and write nothing; `write` and `undo` are for you, at a terminal ([below](#writing-and-undoing-a-chip)).
 
-`chip list` prints one line per chip, sorted by name: the name, a tab, and its first `# ` heading (nothing after the name when it has none). A file that can't be loaded is listed with why instead: `over cap (<n> bytes)`, `unreadable (<why>)` or `bad name`. Only files ending in `.md` count; dotfiles and folders are passed over. With no chips folder it prints `cyber: chips are off; create <path> to turn them on.` `--json` prints an array of `{"name", "heading", "bytes", "problem"}`, where `problem` is `over-cap`, `unreadable`, `bad-name` or null; with no folder it prints `[]`.
+`chip list` prints one line per chip, sorted by name: the name, a tab, and its first `# ` heading (nothing after the name when it has none). A file that can't be loaded is listed with why instead: `over cap (<n> bytes)`, `unreadable (<why>)` or `bad name`. Only files ending in `.md` count; dotfiles and folders are passed over. With no chips folder it prints `cyber: chips are off; create <path> to turn them on.`; with the folder and no chip in it, `no chips yet; ` followed by the command that makes the first. `--json` prints an array of `{"name", "heading", "bytes", "problem"}`, where `problem` is `over-cap`, `unreadable`, `bad-name` or null; with no folder it prints `[]`.
 
 `chip show <name>` prints the chip under a one-line header, `cyber chip: <name>` (what agents see keeps the name `cyber`), then a blank line, then the file as written. When the chip can't be loaded it prints one line saying why and how to fix it. It exits 0 either way: the line is the answer, so an agent's shell tool reads it instead of reporting a failure. The `cyber_chip` [MCP tool](mcp.md) returns the same text.
 
@@ -545,7 +545,7 @@ codex                  off           ~/.codex/hooks.json
 gemini                 missing       ~/.gemini/settings.json (partly installed)
 ```
 
-`--dry-run` prints what would change and writes nothing. `--json` prints the same as one JSON object, for a tool to read; on its own it describes what was done.
+`--dry-run` prints what would change and writes nothing; its lines say what the command would do (`would install`, `would remove`) where a real run says what it did (`installed`, `removed`). `--json` prints the same as one JSON object, for a tool to read; on its own it describes what was done.
 
 The JSON of `install` and `uninstall` is one object with `v` (1) and these lists, each file in one of them: `written`, `replaced`, `unchanged`, `removed` (files whose Cyber entries were removed), `kept_off` and `off` and `turned_on` (rows with an agent, a profile and a file, the file null for OpenCode and dsh), `plugin_profiles` (profiles whose Cyber plugin still gives its block), `removed_copies` and `kept_copies` (project copies, each kept one with a `why`: `other-home`, `pinned-home`, `other-binary`, `edited`, `elsewhere` or `profile-off`), `skipped` (a folder and a `why`: `not-a-profile`, `excluded` or `no-folder`), `copies_unreadable`, `copies_unfinished` and `warnings` (each with a `kind`: `unlinked-binary`, `shared-settings` or `non-default-home`). `status --json` has `v`, `rows` (agent, profile, `dir`, file, state, notes, `on_at`), `copies`, `copies_unreadable`, `copies_unfinished` and `warnings`. A program reading either ignores keys it does not know.
 
@@ -856,7 +856,7 @@ Every week is computed from today's groups, so past weeks change when grouping g
 
 ### cyber stats chips
 
-Counts the [chips](#cyber-chip) sessions had over the last `--days` (1 to 91, default 7), read-only. A session's chip is the first one it received, by any of the ways, so each session counts once. The text prints one number per line, chips sorted by sessions; `--json` prints these fields:
+Counts the [chips](#cyber-chip) sessions had over the last `--days` (1 to 91, default 7), read-only. A session's chip is the first one it received, by any of the ways, so each session counts once. The text prints one number per line, chips sorted by sessions, and ends with a line saying chips are off and that `cyber chip on` turns them on when the chips folder does not exist; `--json` prints these fields:
 
 | Field | Meaning |
 |---|---|
@@ -956,7 +956,7 @@ Schedules ingest and dreaming. On macOS it manages two launchd jobs; see [Schedu
 |---|---|---|
 | `install` | Writes both jobs to `~/Library/LaunchAgents` and loads them. Prints `installed <path>` per job. | Prints a crontab block and a systemd user timer pair for the same two jobs, with the commands that enable them. |
 | `uninstall` | Unloads both jobs and removes their files. Prints `removed <path>` or `<path> was not installed`. | Prints the commands that remove what you added. |
-| `status` | Prints `<label>: launchctl print exit status <n>` for each job. | Prints the commands that check cron and systemd. |
+| `status` | Prints one line per job: `<label>: loaded`, `loaded, but <why>` (the reason `cyber doctor` gives, such as `its last run exited with code 2`), `installed but not loaded`, `not installed`, or `loaded from <path>, but <file> is missing`. | Prints the commands that check cron and systemd. |
 
 Exit 0 elsewhere. Without a notes folder, `install` schedules the ingest job only.
 

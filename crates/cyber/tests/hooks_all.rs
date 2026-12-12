@@ -142,6 +142,33 @@ fn before_init_a_dry_run_lists_the_profiles_and_creates_no_home() {
 }
 
 #[test]
+fn a_dry_run_says_what_it_would_do_and_a_real_run_says_what_it_did() {
+    let m = Machine::new();
+    let claude = m.profile(".claude");
+
+    let dry = m.ok(&["hooks", "install", "--dry-run"]);
+    assert!(dry.contains("A dry run: nothing was written."), "{dry}");
+    assert!(dry.contains("would install"), "{dry}");
+    assert!(
+        !dry.lines().any(|l| l.starts_with("installed")),
+        "a dry run used the past tense:\n{dry}"
+    );
+    assert!(!claude.join("settings.json").exists());
+
+    let real = m.ok(&["hooks", "install"]);
+    assert!(real.lines().any(|l| l.starts_with("installed ")), "{real}");
+    assert!(!real.contains("would install"), "{real}");
+
+    let dry_off = m.ok(&["hooks", "uninstall", "--dry-run"]);
+    assert!(dry_off.contains("would remove"), "{dry_off}");
+    assert!(
+        !dry_off.lines().any(|l| l.starts_with("removed")),
+        "{dry_off}"
+    );
+    assert!(text(&claude.join("settings.json")).contains("cyber"));
+}
+
+#[test]
 fn a_profile_hooked_through_claude_config_dir_is_removed_without_it() {
     let m = Machine::new();
     m.profile(".claude");

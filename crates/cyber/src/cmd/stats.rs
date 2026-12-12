@@ -365,6 +365,10 @@ fn chips_command(days: u32, json: bool) -> Result<ExitCode> {
     println!("over the cap          {}", stats.over_cap);
     println!("unreadable            {}", stats.unreadable);
     println!("no such chip          {}", stats.no_such_chip);
+    if !chips::on(&cfg.home) {
+        println!();
+        println!("chips are off, so no new session gets one; `cyber chip on` turns them on");
+    }
     Ok(ExitCode::SUCCESS)
 }
 
@@ -498,6 +502,18 @@ fn rules_command(json: bool) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn repeats_headline(this: Option<f64>, before: Option<f64>, backfilled: bool) -> String {
+    let then = match before {
+        Some(b) => format!("{b:.1} four weeks ago"),
+        None if !backfilled => "four weeks ago is not in the groups yet".to_owned(),
+        None => "no sessions four weeks ago".to_owned(),
+    };
+    match this {
+        Some(t) => format!("{t:.1} repeats per 100 sessions this week; {then}"),
+        None => format!("no sessions this week, so no repeat rate; {then}"),
+    }
+}
+
 fn repeats_command(weeks: u32, json: bool) -> Result<ExitCode> {
     let cfg = Config::load()?;
     let ws = match cfg.workspace {
@@ -511,11 +527,7 @@ fn repeats_command(weeks: u32, json: bool) -> Result<ExitCode> {
     }
     let fmt = |v: Option<f64>| v.map_or_else(|| "–".to_owned(), |x| format!("{x:.1}"));
     let (this, before) = report.headline();
-    println!(
-        "{} repeats per 100 sessions this week; {} four weeks ago",
-        fmt(this),
-        fmt(before)
-    );
+    println!("{}", repeats_headline(this, before, report.backfilled));
     println!();
     println!("week       sessions  corrections  repeats  corrections/100  repeats/100");
     for w in &report.weeks {
@@ -566,4 +578,39 @@ fn repeats_command(weeks: u32, json: bool) -> Result<ExitCode> {
         );
     }
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::repeats_headline;
+
+    #[test]
+    fn the_repeats_headline_is_a_sentence_when_a_week_has_no_data() {
+        assert_eq!(
+            repeats_headline(Some(6.5), Some(8.0), true),
+            "6.5 repeats per 100 sessions this week; 8.0 four weeks ago"
+        );
+        assert_eq!(
+            repeats_headline(Some(6.5), None, true),
+            "6.5 repeats per 100 sessions this week; no sessions four weeks ago"
+        );
+        assert_eq!(
+            repeats_headline(Some(6.5), None, false),
+            "6.5 repeats per 100 sessions this week; four weeks ago is not in the groups yet"
+        );
+        assert_eq!(
+            repeats_headline(None, Some(8.0), true),
+            "no sessions this week, so no repeat rate; 8.0 four weeks ago"
+        );
+        assert_eq!(
+            repeats_headline(None, None, true),
+            "no sessions this week, so no repeat rate; no sessions four weeks ago"
+        );
+        for line in [
+            repeats_headline(None, None, true),
+            repeats_headline(Some(1.0), None, false),
+        ] {
+            assert!(!line.contains('–'), "{line}");
+        }
+    }
 }

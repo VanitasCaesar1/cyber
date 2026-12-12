@@ -254,7 +254,16 @@ pub fn holds_phrase(text: &str, query: &str) -> bool {
 
 fn check_no_symlinks(dir: &Path) -> Result<()> {
     for entry in WalkDir::new(dir).follow_links(false) {
-        let entry = entry.map_err(std::io::Error::from)?;
+        let entry = entry.map_err(|e| {
+            let at = e.path().unwrap_or(dir).to_path_buf();
+            let kind = e
+                .io_error()
+                .map_or(std::io::ErrorKind::Other, |io| io.kind());
+            let why = e
+                .io_error()
+                .map_or_else(|| e.to_string(), ToString::to_string);
+            Error::io_at(&at, std::io::Error::new(kind, why))
+        })?;
         if entry.path_is_symlink() {
             return Err(bad(format!("{} is a symlink", entry.path().display())));
         }

@@ -25,15 +25,21 @@ pub struct Args {
     #[arg(help = "Print one JSON array")]
     #[arg(long)]
     json: bool,
-    #[arg(
-        help = "Only this kind: corrected, unverified, blocked, failed, redone, collision, destructive, remote-script, fresh-clone-exec, credential-read, guard-bypass"
-    )]
+    #[arg(help = kind_help())]
     #[arg(long, value_parser = parse_kind)]
     kind: Option<Kind>,
 }
 
+fn kind_names() -> String {
+    Kind::ALL.map(Kind::as_str).join(", ")
+}
+
+fn kind_help() -> String {
+    format!("Only this kind: {}", kind_names())
+}
+
 fn parse_kind(text: &str) -> std::result::Result<Kind, String> {
-    Kind::parse(text).ok_or_else(|| format!("one of {}", Kind::ALL.map(Kind::as_str).join(", ")))
+    Kind::parse(text).ok_or_else(|| format!("one of {}", kind_names()))
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
