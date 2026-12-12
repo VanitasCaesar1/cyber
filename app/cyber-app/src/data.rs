@@ -89,6 +89,42 @@ pub struct RuleRow {
 }
 
 impl RuleRow {
+    pub fn heading_and_rest(&self, max: usize) -> (String, Option<String>) {
+        let source = if self.rule.trim().is_empty() {
+            self.title.trim()
+        } else {
+            self.rule.trim()
+        };
+        let end = first_sentence_end(source);
+        let (sentence, after) = source.split_at(end);
+        let sentence = sentence.trim();
+        let after = after.split_whitespace().collect::<Vec<_>>().join(" ");
+        let (head, spill) = if sentence.chars().count() > max {
+            let cut_at = sentence
+                .char_indices()
+                .nth(max)
+                .map_or(sentence.len(), |(i, _)| i);
+            let cut = match sentence[..cut_at].rsplit_once(' ') {
+                Some((head, _)) => head.len(),
+                None => cut_at,
+            };
+            let head = sentence[..cut].trim_end_matches([',', ';', ':', '.', ' ']);
+            (format!("{head}\u{2026}"), sentence[cut..].trim().to_owned())
+        } else {
+            (
+                sentence.trim_end_matches(['.', ':', ';', ',']).to_owned(),
+                String::new(),
+            )
+        };
+        let spill = spill.split_whitespace().collect::<Vec<_>>().join(" ");
+        let rest = [spill, after]
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        (head, (!rest.is_empty()).then_some(rest))
+    }
+
     pub fn note_name(&self) -> Option<String> {
         self.note.as_deref().map(|n| {
             Path::new(n)
@@ -96,6 +132,27 @@ impl RuleRow {
                 .map_or_else(|| n.to_owned(), |s| s.to_string_lossy().into_owned())
         })
     }
+}
+
+fn first_sentence_end(text: &str) -> usize {
+    for (i, c) in text.char_indices() {
+        if c == '\n' {
+            return i;
+        }
+        if matches!(c, '.' | '!' | '?') {
+            let end = i + c.len_utf8();
+            let after = &text[end..];
+            if !after.starts_with(char::is_whitespace) && !after.is_empty() {
+                continue;
+            }
+            match after.chars().find(|n| n.is_alphanumeric()) {
+                None => return end,
+                Some(n) if n.is_uppercase() || n.is_ascii_digit() => return end,
+                Some(_) => {}
+            }
+        }
+    }
+    text.len()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

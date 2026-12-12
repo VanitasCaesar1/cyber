@@ -466,7 +466,7 @@ fn undoing_a_keep_that_half_lands_says_so_and_try_again_finishes_it() {
         .map(|e| e.options.title.clone())
         .collect();
     assert!(
-        titles.contains(&"Taken out of the Auth note, but still dismissed".to_owned()),
+        titles.contains(&"Taken out of the Auth note".to_owned()),
         "{titles:?}"
     );
 
@@ -641,4 +641,224 @@ fn the_fitted_map_stays_clear_of_the_coverage_card_and_its_key() {
             && corner[1] < drawn[3];
         assert!(!overlap, "{size:?}: blocks {drawn:?} under {corner:?}");
     }
+}
+
+fn agent_person() -> Person {
+    Person {
+        agent: Some(("CLAUDECODE", "Claude Code")),
+        headless: false,
+    }
+}
+
+fn waiting_state(home: &std::path::Path, person: Person) -> State {
+    let mut s = State {
+        home: home.to_path_buf(),
+        dirs: AgentDirs::default(),
+        person,
+        ..State::default()
+    };
+    s.load_now();
+    s
+}
+
+fn live(s: State) -> Runtime<State> {
+    let mut rt = Runtime::new(
+        s,
+        view,
+        (1100.0, 720.0),
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
+    rt.on_key = cyber_app::spec().on_key;
+    rt.frame(0.0);
+    rt
+}
+
+fn button<'a>(tree: &'a Value, name: &str) -> Option<&'a Value> {
+    nodes(tree)
+        .into_iter()
+        .find(|n| n["role"] == "button" && n["name"] == name)
+}
+
+fn disabled(node: &Value) -> bool {
+    node["states"]
+        .as_array()
+        .is_some_and(|s| s.iter().any(|v| v == "disabled"))
+}
+
+#[test]
+fn an_agent_started_app_says_so_once_and_disables_every_rule_write() {
+    let (_tmp, home) = scratch_home();
+    let mut s = waiting_state(&home, agent_person());
+    s.open_rules("need/waiting");
+    let notice = "Opened by Claude Code, so changes are off. Quit Cyber and open it from the Dock or Finder.";
+    let mut closed = waiting_state(&home, agent_person());
+    closed.acts.sheet = None;
+    let behind = live(closed).accessibility_json();
+    let notices: Vec<&Value> = nodes(&behind)
+        .into_iter()
+        .filter(|n| n["key"] == "chrome/agent-notice")
+        .collect();
+    assert_eq!(notices.len(), 1, "one persistent notice");
+    assert!(
+        notices[0]["name"] == notice || notices[0]["label"] == notice,
+        "{:?}",
+        notices[0]
+    );
+    let tree = live(s).accessibility_json();
+    for name in ["Keep", "Dismiss"] {
+        let b = button(&tree, name).unwrap_or_else(|| panic!("{name} is shown"));
+        assert!(disabled(b), "{name} is disabled");
+        assert_eq!(b["description"], notice, "{name} says why");
+    }
+}
+
+#[test]
+fn a_person_started_app_shows_no_notice_and_keeps_its_buttons_enabled() {
+    let (_tmp, home) = scratch_home();
+    let mut s = waiting_state(&home, Person::present());
+    s.open_rules("need/waiting");
+    let tree = live(s).accessibility_json();
+    assert!(!has_key(&tree, "chrome/agent-notice"));
+    assert!(!disabled(button(&tree, "Keep").unwrap()));
+}
+
+#[test]
+fn a_refused_write_is_a_warning_with_a_headline_and_the_fix_never_the_success_check() {
+    use cyber_app::ui::toast::Kind;
+    let (_tmp, home) = scratch_home();
+    let mut s = waiting_state(&home, agent_person());
+    s.keep_rule("01J00000000000000000000C01");
+    s.dismiss_rule("01J00000000000000000000C01");
+    let shown = s.toasts.visible();
+    assert!(!shown.is_empty());
+    for e in shown {
+        assert_eq!(e.options.kind, Kind::Warning);
+        assert_eq!(e.options.title, "Changes are off");
+        assert_eq!(
+            e.options.detail.as_deref(),
+            Some("Claude Code opened Cyber. Quit it and open it from the Dock or Finder.")
+        );
+    }
+    assert_eq!(status_of(&home), LessonStatus::Pending);
+}
+
+#[test]
+fn a_rule_rows_body_does_not_repeat_its_title() {
+    let (_tmp, home) = scratch_home();
+    let l = lesson(
+        "01J00000000000000000000C02",
+        "pending",
+        "s1",
+        serde_json::json!({
+            "title": "Run the migrations before the tests, then seed the data and check the",
+            "rule": "Run the migrations before the tests, then seed the data and check the schema. Skipping the migrations makes the suite fail in ways that look unrelated.",
+        }),
+    );
+    l.save(&home).unwrap();
+    let mut s = waiting_state(&home, Person::present());
+    s.open_rules("need/waiting");
+    let tree = live(s).accessibility_json();
+    let text_of = |key: &str| {
+        nodes(&tree)
+            .into_iter()
+            .find(|n| n["key"] == key)
+            .and_then(|n| {
+                n["name"]
+                    .as_str()
+                    .or(n["label"].as_str())
+                    .map(str::to_owned)
+            })
+    };
+    let title = text_of("rule/01J00000000000000000000C02/title");
+    let body = text_of("rule/01J00000000000000000000C02/body");
+    assert!(title.is_some() && body.is_some(), "{title:?} {body:?}");
+    let (title, body) = (title.unwrap(), body.unwrap());
+    assert_eq!(
+        title,
+        "Run the migrations before the tests, then seed the data and check the schema"
+    );
+    assert!(body.starts_with("Skipping the migrations"), "{body}");
+    assert!(!body.contains(&title));
+    assert!(
+        !tree
+            .to_string()
+            .contains("rule/01J00000000000000000000C01/body"),
+        "a one-sentence rule has no body line"
+    );
+}
+
+#[test]
+fn splitting_a_rule_cuts_the_title_at_a_word_and_carries_the_rest_into_the_body() {
+    let row = |rule: &str| {
+        let mut o = joined();
+        let mut r = o
+            .rules
+            .waiting
+            .pop()
+            .unwrap_or_else(|| o.rules.kept.pop().unwrap());
+        r.title = rule.chars().take(20).collect();
+        r.rule = rule.to_owned();
+        r
+    };
+    let r = row("Run cargo fmt before every commit");
+    assert_eq!(
+        r.heading_and_rest(80),
+        ("Run cargo fmt before every commit".to_owned(), None)
+    );
+    let r =
+        row("Run cargo fmt before every commit. It keeps diffs small.\nAnd review stays quick.");
+    assert_eq!(
+        r.heading_and_rest(80),
+        (
+            "Run cargo fmt before every commit".to_owned(),
+            Some("It keeps diffs small. And review stays quick.".to_owned())
+        )
+    );
+    let (head, rest) =
+        row("Run cargo fmt before every single commit you make").heading_and_rest(24);
+    assert_eq!(head, "Run cargo fmt before\u{2026}");
+    assert_eq!(rest.as_deref(), Some("every single commit you make"));
+    let r = row("Compare with other apps (e.g. \"compare splashes\") first. Then build.");
+    assert_eq!(
+        r.heading_and_rest(80),
+        (
+            "Compare with other apps (e.g. \"compare splashes\") first".to_owned(),
+            Some("Then build.".to_owned())
+        )
+    );
+}
+
+#[test]
+fn keeping_a_waiting_rule_removes_its_row_at_once_and_offers_undo() {
+    use cyber_app::ui::toast::Kind;
+    let (_tmp, home) = scratch_home();
+    let mut s = waiting_state(&home, Person::present());
+    let id = "01J00000000000000000000C01";
+    assert!(
+        s.overview()
+            .unwrap()
+            .rules
+            .waiting
+            .iter()
+            .any(|r| r.id == id)
+    );
+    s.open_rules("need/waiting");
+    s.keep_rule(id);
+    assert_eq!(status_of(&home), LessonStatus::Kept);
+    let rules = &s.overview().unwrap().rules;
+    assert!(
+        rules.waiting.iter().all(|r| r.id != id),
+        "gone from waiting"
+    );
+    assert!(rules.kept.iter().any(|r| r.id == id), "and kept");
+    let toast = s.toasts.visible().last().unwrap();
+    assert_eq!(toast.options.kind, Kind::Undo);
+    let tree = live(s).accessibility_json();
+    assert!(
+        !has_key(&tree, &format!("rule/{id}")),
+        "the row left the sheet"
+    );
 }

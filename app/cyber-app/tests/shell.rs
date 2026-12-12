@@ -1,3 +1,4 @@
+use cyber_app::loadout_edit::Person;
 use cyber_app::shell::Section;
 use cyber_app::ui::error::{AppError, ErrorCode};
 use cyber_app::ui::state::Loadable;
@@ -14,6 +15,7 @@ fn runtime(dark: bool) -> Runtime<State> {
     let state = State {
         home: "/nonexistent-cyber-home".into(),
         dirs: AgentDirs::default(),
+        person: Person::present(),
         ..State::default()
     };
     let mut rt = Runtime::new(state, view, (1100.0, 720.0), env);
@@ -294,6 +296,7 @@ fn a_narrow_window_puts_the_sidebar_away_and_the_button_shows_it_without_saving(
     let state = State {
         home: "/nonexistent-cyber-home".into(),
         dirs: AgentDirs::default(),
+        person: Person::present(),
         ..State::default()
     };
     let mut rt = Runtime::new(state, view, (880.0, 600.0), env);
@@ -347,4 +350,36 @@ fn a_section_shows_whole_on_the_frame_after_the_click_without_fading_in() {
         .find(|e| e.key.as_deref() == Some("settings/pane/advanced"))
         .expect("the Advanced pane");
     assert_eq!(pane.opacity, 1.0);
+}
+
+#[test]
+fn an_agent_started_app_has_one_notice_between_the_toolbar_and_the_body() {
+    let state = State {
+        home: "/nonexistent-cyber-home".into(),
+        dirs: AgentDirs::default(),
+        person: Person {
+            agent: Some(("CLAUDECODE", "Claude Code")),
+            headless: false,
+        },
+        ..State::default()
+    };
+    let mut rt = Runtime::new(
+        state,
+        view,
+        (1100.0, 720.0),
+        Env {
+            system_dark: true,
+            scale: 2.0,
+        },
+    );
+    rt.frame(0.0);
+    let (bar, _) = rt.presented("top-bar").expect("the toolbar");
+    let (notice, _) = rt.presented("chrome/agent-notice").expect("the notice");
+    let (body, _) = rt.presented("body").expect("the section");
+    assert_eq!(
+        notice[1],
+        bar[1] + bar[3],
+        "the notice sits under the toolbar"
+    );
+    assert!(body[1] >= notice[1] + notice[3], "the body starts below it");
 }

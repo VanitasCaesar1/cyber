@@ -129,6 +129,13 @@ impl<'a> Button<'a> {
         self
     }
 
+    pub fn writes(self) -> Self {
+        match writes_off() {
+            Some(why) => self.because(why),
+            None => self,
+        }
+    }
+
     pub fn out(mut self) -> Self {
         self.out = true;
         self
@@ -311,6 +318,18 @@ fn note_primary(key: &str) {
             keys.push(key.to_owned());
         }
     });
+}
+
+thread_local! {
+    static WRITES_OFF: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+pub fn set_writes_off(why: Option<String>) {
+    WRITES_OFF.with(|w| *w.borrow_mut() = why);
+}
+
+pub fn writes_off() -> Option<String> {
+    WRITES_OFF.with(|w| w.borrow().clone())
 }
 
 static REDUCED: AtomicBool = AtomicBool::new(false);

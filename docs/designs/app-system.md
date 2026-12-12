@@ -475,6 +475,10 @@ Red text goes away. Every place that colours text bad today (the audit found six
     *   a reversible action (with Undo for 8 seconds; otherwise 4);
     *   an action's failure whose place is gone, such as a closed sheet or a background run (it stays until dismissed).
 *   **What never does:** validation, and errors for a section, which stay in place.
+*   **Shape.** A headline on one line, then at most one sentence in body type, then a footer row with the actions (Undo, Try again, Dismiss), right-aligned. A whole sentence never goes in the headline.
+*   **Icon.** The success check is for an action that completed (`Toast::done`, and Undo toasts). A neutral info mark is for a plain fact (`Toast::info`). A warning is for a refusal (`Toast::refused`, 8 seconds). The failure mark is for an error and stays until dismissed.
+*   **Refusals.** An app that an agent started (`Person` holds an agent marker) shows one notice under the top bar, "Opened by Claude Code, so changes are off. Quit Cyber and open it from the Dock or Finder.", and every write control is disabled with that sentence as its tooltip. A write that is still refused shows a warning toast: "Changes are off" and the fix.
+*   **With a sheet open,** toasts sit at the top of the body instead of the bottom, so they never cover the sheet's footer actions.
 *   **Placement.** Bottom centre of the body. On Home it sits 66 points up (the page margin, the strip's 30-point `HOME_STRIP` and 16), and elsewhere 20. The strip is 168 points tall, so a toast on Home covers its top.
 *   **Undo is per item,** as desktop.md has it. The toast offers the newest. Once the toast goes, only the Loadout's Undo save stays; a kept rule's row in Learned here has none. There is no ⌘Z for items: ⌘Z goes to a focused text field only, and items undo through the toast.
 *   **Undo applies only if the item is still as the action left it.** A `Revert` holds the value before and after, and applies only while the item still reads as after. Otherwise it refuses, with one sentence: "Changed since; nothing undone".

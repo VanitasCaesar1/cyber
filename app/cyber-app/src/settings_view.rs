@@ -337,6 +337,7 @@ fn login_row(t: &Tokens, s: &State) -> SettingsRow {
                 )
                 .child(
                     Button::new(t, "settings/login/retry", "Try again", Tier::Quiet)
+                        .writes()
                         .compact()
                         .build()
                         .on_press(|s: &mut State| s.press_login()),
@@ -401,6 +402,7 @@ fn agent_row(t: &Tokens, i: usize, a: &AgentSummary) -> TableRow {
         Tier::Secondary,
     )
     .compact()
+    .writes()
     .build()
     .on_press(|s: &mut State, tx: &mut Tx| s.run_action(ActionKind::SetUpHooks, tx));
     r.trailing(fix, button_width("Set up hooks", Size::Compact))
@@ -420,8 +422,15 @@ pub(crate) fn input_box(t: &Tokens, width: f32, input: El) -> El {
         .child(input.w_full())
 }
 
+fn locked(input: El) -> El {
+    match crate::ui::button::writes_off() {
+        Some(why) => input.disabled(true).help(why),
+        None => input,
+    }
+}
+
 fn model_input(t: &Tokens, f: &Field) -> El {
-    input_box(
+    locked(input_box(
         t,
         model_w(),
         text_input(&f.edit, ty::MONO)
@@ -440,11 +449,11 @@ fn model_input(t: &Tokens, f: &Field) -> El {
                     s.commit_model();
                 }
             }),
-    )
+    ))
 }
 
 fn dream_input(t: &Tokens, f: &Field) -> El {
-    input_box(
+    locked(input_box(
         t,
         space::TIME_FIELD,
         text_input(&f.edit, ty::NUMBER)
@@ -463,7 +472,7 @@ fn dream_input(t: &Tokens, f: &Field) -> El {
                     s.commit_dream();
                 }
             }),
-    )
+    ))
 }
 
 fn learning(t: &Tokens, s: &State) -> El {
@@ -514,6 +523,7 @@ fn schedule(t: &Tokens, s: &State, d: &SettingsData) -> El {
                 .child(
                     Button::new(t, "settings/dream/retry", "Try again", Tier::Quiet)
                         .compact()
+                        .writes()
                         .build()
                         .on_press(|s: &mut State| s.install_schedule()),
                 ),
@@ -522,6 +532,7 @@ fn schedule(t: &Tokens, s: &State, d: &SettingsData) -> El {
     let running = s.runner.is_running(crate::run::Job::Dream);
     let run = Button::new(t, "settings/run-now", "Run now", Tier::Secondary)
         .running(running)
+        .writes()
         .build()
         .on_press(|s: &mut State| {
             s.start_dream();
@@ -591,6 +602,7 @@ fn advanced(t: &Tokens, s: &State, d: &SettingsData) -> El {
         SettingsRow::new("settings/config", "Settings file").value("Not written yet")
     };
     let checks = Button::new(t, "settings/checks", "Run checks", Tier::Secondary)
+        .writes()
         .build()
         .on_press(|s: &mut State| s.open_checks("settings/checks", false));
     page()

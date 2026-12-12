@@ -749,8 +749,7 @@ impl State {
     }
 
     fn start_job(&mut self, job: run::Job) -> bool {
-        if let Some(why) = self.person.why_not_to("Running a command") {
-            self.toast(ui::toast::Toast::info(why));
+        if self.refuse() {
             return false;
         }
         let Some(bin) = self.cyber_binary() else {
@@ -766,8 +765,7 @@ impl State {
     }
 
     pub fn open_init_in_terminal(&mut self) -> bool {
-        if let Some(why) = self.person.why_not_to("Opening Terminal") {
-            self.toast(ui::toast::Toast::info(why));
+        if self.refuse() {
             return false;
         }
         let Some(bin) = self.cyber_binary() else {
@@ -776,7 +774,7 @@ impl State {
         match run::open_in_terminal(&bin, &self.home, &["init"]) {
             Ok(()) => {
                 self.toast(
-                    ui::toast::Toast::info("Opened cyber init in Terminal")
+                    ui::toast::Toast::done("Opened cyber init in Terminal")
                         .detail("It asks you there."),
                 );
                 true
@@ -804,7 +802,7 @@ impl State {
                 continue;
             }
             if outcome.succeeded {
-                self.toast(ui::toast::Toast::info("The nightly run finished"));
+                self.toast(ui::toast::Toast::done("The nightly run finished"));
             } else {
                 let error = ui::error::AppError::new(
                     ui::error::ErrorCode::CommandFailed {

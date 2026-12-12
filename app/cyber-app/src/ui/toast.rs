@@ -23,7 +23,9 @@ pub type Run = Arc<dyn Fn(&mut State) + Send + Sync>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Info,
+    Done,
     Undo,
+    Warning,
     Failure,
 }
 
@@ -41,9 +43,9 @@ pub struct View {
 pub struct Toast(View);
 
 impl Toast {
-    pub fn info(title: impl Into<String>) -> Toast {
+    fn of(kind: Kind, title: impl Into<String>) -> Toast {
         Toast(View {
-            kind: Kind::Info,
+            kind,
             title: title.into(),
             detail: None,
             error: None,
@@ -53,9 +55,20 @@ impl Toast {
         })
     }
 
+    pub fn info(title: impl Into<String>) -> Toast {
+        Toast::of(Kind::Info, title)
+    }
+
+    pub fn done(title: impl Into<String>) -> Toast {
+        Toast::of(Kind::Done, title)
+    }
+
+    pub fn refused(headline: impl Into<String>) -> Toast {
+        Toast::of(Kind::Warning, headline)
+    }
+
     pub fn undo(title: impl Into<String>, entry: Undo) -> Toast {
-        let mut t = Toast::info(title);
-        t.0.kind = Kind::Undo;
+        let mut t = Toast::of(Kind::Undo, title);
         t.0.undo = Some(entry);
         t
     }
@@ -85,8 +98,8 @@ impl Toast {
 
     fn secs(&self) -> Option<f64> {
         match self.0.kind {
-            Kind::Info => Some(PLAIN_SECS),
-            Kind::Undo => Some(UNDO_SECS),
+            Kind::Info | Kind::Done => Some(PLAIN_SECS),
+            Kind::Undo | Kind::Warning => Some(UNDO_SECS),
             Kind::Failure => None,
         }
     }
@@ -211,10 +224,22 @@ impl State {
         let now = (entry.read)(self);
         if entry.applies(&now) {
             (entry.apply)(self, &entry.before);
-            self.toast(Toast::info(format!("Undid {}", entry.label)));
+            self.toast(Toast::done(format!("Undid {}", entry.label)));
         } else {
-            self.toast(Toast::info(UNDO_REFUSED));
+            self.toast(Toast::refused(UNDO_REFUSED));
         }
+    }
+
+    pub fn refuse(&mut self) -> bool {
+        let Some((headline, sentence)) = self.person.refusal() else {
+            return false;
+        };
+        self.toast(Toast::refused(headline).detail(sentence));
+        true
+    }
+
+    pub fn sheet_open(&self) -> bool {
+        self.search.open || self.confirm.is_some() || self.acts.sheet.is_some()
     }
 }
 
@@ -232,9 +257,15 @@ pub fn layer(t: &Tokens, s: &State, bottom: f32) -> Option<El> {
     if s.toasts.is_empty() {
         return None;
     }
-    let mut stack = col().items_center().justify_end().gap(space::S).pb(bottom);
+    let up = s.sheet_open();
+    let mut stack = col().items_center().gap(space::S);
+    stack = if up {
+        stack.justify_start().pt(space::M)
+    } else {
+        stack.justify_end().pb(bottom)
+    };
     for e in s.toasts.visible() {
-        stack = stack.child(toast_view(t, e, s.home_view.reduce_motion.get()));
+        stack = stack.child(toast_view(t, e, s.home_view.reduce_motion.get(), up));
     }
     let region = ToastRegion::new()
         .key("toasts")
@@ -250,35 +281,44 @@ pub fn layer(t: &Tokens, s: &State, bottom: f32) -> Option<El> {
     Some(region)
 }
 
-fn toast_transition(reduced: bool) -> Transition {
+fn toast_transition(reduced: bool, up: bool) -> Transition {
     if reduced {
         Transition::opacity()
     } else {
-        Transition::move_edge(Edge::Bottom)
+        Transition::move_edge(if up { Edge::Top } else { Edge::Bottom })
     }
 }
 
-const ACTIONS_LIFT: f32 = -(space::CONTROL_COMPACT - TITLE_LINE) / 2.0;
-const TITLE_LINE: f32 = 18.0;
+pub fn glyph_of(kind: Kind) -> Icon {
+    match kind {
+        Kind::Info => Icon::Info,
+        Kind::Done | Kind::Undo => Icon::Done,
+        Kind::Warning => Icon::Warning,
+        Kind::Failure => Icon::Failed,
+    }
+}
 
 fn kind_icon(t: &Tokens, kind: Kind) -> El {
-    let (glyph, ink) = match kind {
-        Kind::Info | Kind::Undo => (Icon::Done, tone_color(t, Tone::Ok)),
-        Kind::Failure => (Icon::Failed, tone_color(t, Tone::Bad)),
+    let ink = match kind {
+        Kind::Info => t.muted,
+        Kind::Done | Kind::Undo => tone_color(t, Tone::Ok),
+        Kind::Warning => tone_color(t, Tone::Warn),
+        Kind::Failure => tone_color(t, Tone::Bad),
     };
-    super::icons::icon(glyph, ink, space::LIST_ICON)
+    super::icons::icon(glyph_of(kind), ink, space::LIST_ICON)
         .key("kind")
         .mt(space::HAIRLINE)
 }
 
-fn toast_view(t: &Tokens, e: &ToastEntry<View>, reduced: bool) -> El {
+fn toast_view(t: &Tokens, e: &ToastEntry<View>, reduced: bool, up: bool) -> El {
     let (id, v) = (e.id, &e.options);
     let mut words = col().gap(space::XS).grow(1.0).min_w(0.0).child(
         text(v.title.clone())
             .font(ty::HEADING)
             .color(t.text)
-            .wrap()
-            .w_full(),
+            .truncate()
+            .w_full()
+            .help(v.title.clone()),
     );
     if let Some(d) = &v.detail {
         words = words.child(
@@ -341,19 +381,26 @@ fn toast_view(t: &Tokens, e: &ToastEntry<View>, reduced: bool) -> El {
         .continuous_corners()
         .fill(t.frame)
         .border(1.0, t.edge)
-        .transition(toast_transition(reduced))
+        .transition(toast_transition(reduced, up))
         .transition_motion(
             Curve::tween(motion::SHEET_IN, Easing::EASE_OUT),
             Curve::tween(motion::SHEET_OUT, Easing::EASE_IN),
         )
+        .gap(space::S)
         .child(
             row()
                 .w_full()
                 .gap(space::S)
                 .items_start()
                 .child(kind_icon(t, v.kind))
-                .child(words)
-                .child(actions.ml(space::XS).mt(ACTIONS_LIFT)),
+                .child(words),
+        )
+        .child(
+            row()
+                .key(format!("toast/{id}/actions"))
+                .w_full()
+                .justify_end()
+                .child(actions),
         );
     let sentence = match &v.detail {
         Some(d) => format!("{}. {d}", v.title),
@@ -461,6 +508,49 @@ mod tests {
     fn toasts_sit_above_homes_tab_strip_and_otherwise_a_page_margin_up() {
         assert_eq!(bottom_inset(false), 20.0);
         assert_eq!(bottom_inset(true), 66.0);
+    }
+
+    #[test]
+    fn only_a_completed_action_gets_the_success_check() {
+        assert_eq!(glyph_of(Kind::Done), Icon::Done);
+        assert_eq!(glyph_of(Kind::Undo), Icon::Done);
+        assert_eq!(glyph_of(Kind::Info), Icon::Info);
+        assert_eq!(glyph_of(Kind::Warning), Icon::Warning);
+        assert_eq!(glyph_of(Kind::Failure), Icon::Failed);
+        assert_eq!(Toast::info("x").0.kind, Kind::Info);
+        assert_eq!(Toast::refused("x").0.kind, Kind::Warning);
+    }
+
+    #[test]
+    fn a_refusal_stays_eight_seconds_and_a_refusing_state_pushes_one() {
+        assert_eq!(Toast::refused("x").secs(), Some(8.0));
+        let mut s = State {
+            person: crate::loadout_edit::Person {
+                agent: Some(("CLAUDECODE", "Claude Code")),
+                headless: false,
+            },
+            ..State::default()
+        };
+        assert!(s.refuse());
+        let e = &s.toasts.visible()[0];
+        assert_eq!(e.options.kind, Kind::Warning);
+        assert_eq!(e.options.title, "Changes are off");
+        s.person = crate::loadout_edit::Person::present();
+        assert!(!s.refuse());
+        assert_eq!(s.toasts.len(), 1);
+    }
+
+    #[test]
+    fn a_sheet_moves_the_toasts_to_the_top() {
+        let mut s = State {
+            person: crate::loadout_edit::Person::present(),
+            ..State::default()
+        };
+        assert!(!s.sheet_open());
+        s.acts.sheet = Some(crate::actions::Sheet::Rules {
+            trigger: String::new(),
+        });
+        assert!(s.sheet_open());
     }
 
     fn entry(after: &str) -> Revert {
