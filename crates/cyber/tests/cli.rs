@@ -883,14 +883,22 @@ fn show_day_prints_the_rollup_of_a_day() {
     let index = Index::open(cyber.home.path(), false).unwrap();
     cyber_core::rollup::refresh(cyber.home.path(), None, &index).unwrap();
 
-    let text = cyber.ok(&["show", "day", "2026-11-08"]);
+    let text = cyber.ok(&["show", "day", "2026-11-08", "--offset", "+00:00"]);
     assert_eq!(
         text,
-        "2026-11-08: 1 sessions, 0 agents, 2 turns, 0 edits, 0 pull requests opened, 0 merged\n\
+        "2026-11-08: 1 sessions, 0 sub-agents, 2 turns, 0 edits, 0 pull requests opened, 0 merged\n\
          fix the · - · 2 turns · 0 edits · interrupted · s1\n"
     );
     let text = cyber.ok(&["show", "day", "2026-11-08", "--offset", "-05:00"]);
     assert!(text.starts_with("2026-11-08: 0 sessions"), "{text}");
+    for (tz, sessions) in [("UTC0", "1 sessions"), ("EST5", "0 sessions")] {
+        let out = cyber.run_env(&["show", "day", "2026-11-08"], None, &[("TZ", tz)]);
+        let text = stdout(&out);
+        assert!(
+            text.starts_with(&format!("2026-11-08: {sessions}")),
+            "TZ={tz}: {text}"
+        );
+    }
     let value: Value =
         serde_json::from_str(&cyber.ok(&["show", "day", "2026-11-08", "--json"])).unwrap();
     assert_eq!(value["rows"][0]["id"], "s1");

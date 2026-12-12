@@ -40,9 +40,9 @@ pub enum Command {
     Day {
         #[arg(help = "The day, `YYYY-MM-DD`; today when left out")]
         date: Option<String>,
-        #[arg(help = "The day's UTC offset, `+09:30`; UTC when left out")]
-        #[arg(long, default_value = "+00:00", allow_hyphen_values = true)]
-        offset: String,
+        #[arg(help = "The day's UTC offset, `+09:30`; this machine's when left out")]
+        #[arg(long, allow_hyphen_values = true)]
+        offset: Option<String>,
         #[arg(help = "Print one object")]
         #[arg(long)]
         json: bool,
@@ -67,7 +67,7 @@ pub fn run(command: Command) -> Result<ExitCode> {
         Command::Day { date, offset, json } => day(
             &config,
             date.as_deref(),
-            &offset,
+            offset.as_deref(),
             json,
             &mut std::io::stdout().lock(),
         )?,
@@ -339,19 +339,22 @@ fn note(ws: &Workspace, path: &Path, as_json: bool) -> Result<()> {
 pub fn day(
     config: &Config,
     date: Option<&str>,
-    offset: &str,
+    offset: Option<&str>,
     as_json: bool,
     out: &mut dyn std::io::Write,
 ) -> Result<()> {
     use cyber_core::rollup::{self, Rollup};
     use time::{Date, OffsetDateTime, UtcOffset};
 
-    let offset = UtcOffset::parse(
-        offset,
-        time::macros::format_description!("[offset_hour sign:mandatory]:[offset_minute]"),
-    )
-    .map_err(|e| anyhow!("--offset {offset}: {e}; give it as +09:30"))?;
     let now = OffsetDateTime::now_utc();
+    let offset = match offset {
+        Some(offset) => UtcOffset::parse(
+            offset,
+            time::macros::format_description!("[offset_hour sign:mandatory]:[offset_minute]"),
+        )
+        .map_err(|e| anyhow!("--offset {offset}: {e}; give it as +09:30"))?,
+        None => cyber_core::usage::local_offset_at(now),
+    };
     let date = match date {
         Some(d) => Date::parse(d, time::macros::format_description!("[year]-[month]-[day]"))
             .map_err(|e| anyhow!("{d}: {e}; give the day as YYYY-MM-DD"))?,
@@ -367,11 +370,9 @@ pub fn day(
     let sessions = rollup.sessions_in(start, end)?;
     let pulls = rollup.pulls_in(start, end)?;
     let events = rollup.events_in(start, end)?;
-    let top: Vec<_> = sessions
-        .iter()
-        .filter(|s| s.facts.parent.is_none() && !s.facts.automated)
-        .collect();
-    let agents = sessions.iter().filter(|s| s.facts.parent.is_some()).count();
+    let split = cyber_view::replay::split(&rollup, &sessions);
+    let top = &split.sessions;
+    let agents = split.subs.len();
     let turns: u64 = sessions.iter().map(|s| s.turns).sum();
     let edits: u64 = sessions.iter().map(|s| s.edits).sum();
     let distinct = |done: rollup::PullDone| {
@@ -427,12 +428,12 @@ pub fn day(
     }
     writeln!(
             out,
-        "{date}: {} sessions, {agents} agents, {turns} turns, {edits} edits, {} pull requests opened, {} merged",
+        "{date}: {} sessions, {agents} sub-agents, {turns} turns, {edits} edits, {} pull requests opened, {} merged",
         top.len(),
         opened.len(),
         merged.len()
     )?;
-    for s in &top {
+    for s in top {
         let f = &s.facts;
         let title = f.title.as_deref().unwrap_or(&f.id);
         let detail = f

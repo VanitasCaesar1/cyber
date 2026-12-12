@@ -258,11 +258,8 @@ fn history_line(rollup: &Rollup, offset: UtcOffset, now: OffsetDateTime) -> Resu
         return Ok(());
     };
     let all = rollup.sessions_in(OffsetDateTime::UNIX_EPOCH, now + Duration::days(1))?;
-    let tops = all
-        .iter()
-        .filter(|s| s.facts.parent.is_none() && !s.facts.automated)
-        .count();
-    let subs = all.iter().filter(|s| s.facts.parent.is_some()).count();
+    let split = replay::split(rollup, &all);
+    let (tops, subs) = (split.sessions.len(), split.subs.len());
     let day = |d: &Date| d.format(&DAY).unwrap_or_else(|_| d.to_string());
     let span = if first == last {
         day(first)
@@ -301,10 +298,9 @@ pub fn overview(config: &Config, ws: Option<&Workspace>) -> Result<()> {
     let line = &day.line;
     let (start, end) = rollup::day_range(date, offset);
     let sessions = rollup.sessions_in(start, end)?;
-    let top: Vec<_> = sessions
-        .iter()
-        .filter(|s| s.facts.parent.is_none() && !s.facts.automated)
-        .collect();
+    let split = replay::split(&rollup, &sessions);
+    let top = &split.sessions;
+    let subs = split.subs.len();
     let mut merged: Vec<String> = rollup
         .pulls_in(start, end)?
         .into_iter()
@@ -325,16 +321,11 @@ pub fn overview(config: &Config, ws: Option<&Workspace>) -> Result<()> {
         "{} · {when}",
         date.format(&DAY).unwrap_or_else(|_| date.to_string())
     );
-    let threads = line.threads.max(top.len());
+    let threads = top.len();
     println!(
-        "  {threads} {}, {} {}, {} of agent work",
+        "  {threads} {}, {subs} {}, {} of agent work",
         if threads == 1 { "session" } else { "sessions" },
-        line.subs,
-        if line.subs == 1 {
-            "sub-agent"
-        } else {
-            "sub-agents"
-        },
+        if subs == 1 { "sub-agent" } else { "sub-agents" },
         hm(line.work)
     );
     if line.questions > 0 {

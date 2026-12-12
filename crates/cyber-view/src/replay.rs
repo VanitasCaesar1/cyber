@@ -201,6 +201,33 @@ fn roots(
     out
 }
 
+pub struct Split<'a> {
+    pub sessions: Vec<&'a InRange>,
+    pub subs: Vec<&'a InRange>,
+}
+
+pub fn split<'a>(rollup: &Rollup, ranged: &'a [InRange]) -> Split<'a> {
+    let days: HashMap<&str, &InRange> = ranged.iter().map(|s| (s.facts.id.as_str(), s)).collect();
+    let delegations = rollup.delegations().unwrap_or_default();
+    let root = roots(&days, &delegations);
+    let mut out = Split {
+        sessions: Vec::new(),
+        subs: Vec::new(),
+    };
+    for s in ranged {
+        let id = s.facts.id.as_str();
+        let sub = root.get(id).is_some_and(|r| r != id)
+            || s.facts.parent.is_some()
+            || id.contains("-agent-");
+        if sub {
+            out.subs.push(s);
+        } else if !s.facts.automated {
+            out.sessions.push(s);
+        }
+    }
+    out
+}
+
 pub fn pull_name(url: &str) -> String {
     let parts: Vec<&str> = url.trim_end_matches('/').split('/').collect();
     match parts.as_slice() {
