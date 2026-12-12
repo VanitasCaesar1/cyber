@@ -39,3 +39,4 @@ The parent is [cyber 1.0](cyber-1.0.md). [The 1.0 plan](../plan-1.0.md) gives th
 [The 1.3 plan](../plan-1.3.md) gives the order. Its designs:
 
 *   [One fleet](fleet.md): the parent design for 1.3: nodes, join keys, the copy each node checks before it applies, staleness, the unguarded count, where the fleet's rules come from, loosening signed on the person's own machines, and how a change reaches a node. Draft, reviewed.
+*   [Fleet hooks](fleet-hooks.md): the guard and the start block in every automated run on an unattended node, through each agent's managed channel; the root step that writes it, amending invariant 7; and the `policy` reason in the unguarded count. Draft, reviewed.
