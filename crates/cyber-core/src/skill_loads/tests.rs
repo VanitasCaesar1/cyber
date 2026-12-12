@@ -258,3 +258,70 @@ fn loads_from_several_sessions_add_up_and_are_sorted() {
     assert_eq!(count(&got, "alpha"), (2, 1));
     assert_eq!(got.sessions_without, 2);
 }
+
+fn count_in(loads: &Loads, skill: &str, loadout: Option<&str>) -> (u32, u32) {
+    loads
+        .loads
+        .iter()
+        .find(|l| l.skill == skill && l.loadout.as_deref() == loadout)
+        .map_or((0, 0), |l| (l.agent_loads, l.person_loads))
+}
+
+#[test]
+fn loads_are_grouped_by_the_loadout_the_hook_log_names_for_the_session() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "proj/s1.jsonl",
+        &[skill_call(IN, "design"), skill_call(IN, "feel")],
+    );
+    write(
+        dir.path(),
+        "proj/s2.jsonl",
+        &[
+            json!({"type": "assistant", "sessionId": "s2", "timestamp": IN,
+                   "message": {"role": "assistant", "content": [
+                       {"type": "tool_use", "id": "t", "name": "Skill", "input": {"skill": "design"}}]}}),
+        ],
+    );
+    write(
+        dir.path(),
+        "2026/12/10/rollout-a.jsonl",
+        &[
+            json!({"timestamp": IN, "type": "session_meta", "payload": {"id": "a", "timestamp": IN}}),
+            exec(IN, "cat /home/u/.agents/skills/ops/SKILL.md"),
+        ],
+    );
+    write(
+        dir.path(),
+        "2026/12/10/rollout-b.jsonl",
+        &[
+            json!({"timestamp": IN, "type": "session_meta", "payload": {"id": "b", "timestamp": IN}}),
+            exec(IN, "cat /home/u/.agents/skills/ops/SKILL.md"),
+        ],
+    );
+    let loadouts: HashMap<String, String> = [
+        ("s1".to_owned(), "web".to_owned()),
+        ("codex-a".to_owned(), "ops".to_owned()),
+    ]
+    .into_iter()
+    .collect();
+    let got = read_in_with(&[dir.path().to_path_buf()], SINCE, &known(&[]), &loadouts);
+    assert_eq!(count_in(&got, "design", Some("web")), (1, 0));
+    assert_eq!(count_in(&got, "feel", Some("web")), (1, 0));
+    assert_eq!(count_in(&got, "design", None), (1, 0));
+    assert_eq!(count_in(&got, "ops", Some("ops")), (1, 0));
+    assert_eq!(count_in(&got, "ops", None), (1, 0));
+    assert_eq!(got.sessions_with_loadout, 2);
+    assert_eq!(got.sessions_without, 2);
+}
+
+#[test]
+fn without_a_hook_log_entry_every_load_has_no_loadout() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "proj/s1.jsonl", &[skill_call(IN, "design")]);
+    let got = read_in(&[dir.path().to_path_buf()], SINCE, &known(&[]));
+    assert_eq!(count_in(&got, "design", None), (1, 0));
+    assert_eq!(got.sessions_with_loadout, 0);
+    assert_eq!(got.sessions_without, 1);
+}

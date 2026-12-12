@@ -129,6 +129,7 @@ fn run_history(cfg: &Config, env: &Env) -> Report {
     checks.extend(chip_defaults_check(cfg, &env.dirs));
     checks.extend(loadout_defaults_check(cfg, &env.dirs));
     checks.extend(loadouts_check(cfg));
+    checks.extend(launcher_agents_check(cfg, env));
     if let Some(dir) = &env.launch_agents {
         checks.push(launchd_jobs_check(dir, &["dev.cyber.ingest"], cfg, env));
     }
@@ -231,6 +232,7 @@ struct Env {
     dirs: crate::hooks::AgentDirs,
     home_var: Option<std::ffi::OsString>,
     launchctl_print: Option<LaunchctlPrint>,
+    agent_path: Option<std::ffi::OsString>,
 }
 
 type LaunchctlPrint = Box<dyn Fn(&str) -> Option<String>>;
@@ -278,6 +280,7 @@ impl Env {
             launchctl_print: Some(Box::new(launchctl_print)),
             #[cfg(not(target_os = "macos"))]
             launchctl_print: None,
+            agent_path: std::env::var_os("PATH"),
         }
     }
 
@@ -383,6 +386,7 @@ fn run_with(cfg: &Config, ws: &Workspace, env: &Env) -> Report {
     checks.extend(chip_defaults_check(cfg, &env.dirs));
     checks.extend(loadout_defaults_check(cfg, &env.dirs));
     checks.extend(loadouts_check(cfg));
+    checks.extend(launcher_agents_check(cfg, env));
     if let Some(row) = team_check(ws) {
         checks.push(row);
     }
@@ -737,6 +741,56 @@ fn loadouts_check(cfg: &Config) -> Option<Check> {
             named.join("; ")
         ),
     ))
+}
+
+fn launcher_agents_check(cfg: &Config, env: &Env) -> Vec<Check> {
+    use crate::loadouts::{agent_status, Program, Status as Found};
+    let in_use =
+        !cfg.remember.loadout_defaults.is_empty() || !crate::loadouts::list(&cfg.home).is_empty();
+    let Some(path) = env
+        .agent_path
+        .as_deref()
+        .and_then(|p| p.to_str())
+        .filter(|_| in_use)
+    else {
+        return Vec::new();
+    };
+    let home = env.dirs.user_home.as_deref();
+    let at = |p: &Path| crate::packs::escape(&crate::skills::tilde(p, home));
+    let mut checks = Vec::new();
+    for program in Program::ALL {
+        let (who, name): (&str, &'static str) = match program {
+            Program::Claude => ("Claude Code", "claude on PATH"),
+            Program::Codex => ("Codex", "codex on PATH"),
+        };
+        let minimum = program.minimum();
+        match agent_status(program, path, env.exe.as_deref()) {
+            Found::NotFound => {}
+            Found::Ready { path, version } => checks.push(row(
+                name,
+                Status::Ok,
+                format!("{who} {version} at {}", at(&path)),
+            )),
+            Found::TooOld { path, version } => checks.push(row(
+                name,
+                Status::Warn,
+                format!(
+                    "{who} {version} at {} is older than {minimum}, which the launcher needs to hide skills; cyber {} --loadout starts it with every skill",
+                    at(&path),
+                    program.name()
+                ),
+            )),
+            Found::Unreadable { path, why } => checks.push(row(
+                name,
+                Status::Warn,
+                format!(
+                    "{} {why}, so cyber can't tell whether {who} is {minimum} or newer, which the launcher needs",
+                    at(&path)
+                ),
+            )),
+        }
+    }
+    checks
 }
 
 fn row(name: &'static str, status: Status, detail: impl Into<String>) -> Check {
@@ -1966,6 +2020,7 @@ mod tests {
             mcp_files: Vec::new(),
             home_var: None,
             launchctl_print: None,
+            agent_path: None,
         }
     }
 

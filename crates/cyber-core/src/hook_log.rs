@@ -130,6 +130,15 @@ impl From<crate::scorecard::Arm> for LoggedArm {
 }
 
 open_enum! {
+    LoggedLoadoutVia {
+        Flag = "flag",
+        Project = "project",
+        Profile = "profile",
+        Apply = "apply",
+    }
+}
+
+open_enum! {
     ScopeKind {
         Repository = "repository",
         Workspace = "workspace",
@@ -178,6 +187,12 @@ pub struct HookRun {
     pub chip_via: Option<ChipVia>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arm: Option<LoggedArm>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loadout: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loadout_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loadout_via: Option<LoggedLoadoutVia>,
 }
 
 impl HookRun {
@@ -203,6 +218,9 @@ impl HookRun {
             chip: None,
             chip_via: None,
             arm: None,
+            loadout: None,
+            loadout_hash: None,
+            loadout_via: None,
         }
     }
 }

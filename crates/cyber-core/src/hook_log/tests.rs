@@ -483,3 +483,42 @@ fn held_ids_are_logged_left_out_when_empty_and_cut_with_the_rules() {
     let back: HookRun = serde_json::from_str(text.trim_end()).unwrap();
     assert!(back.cut && !back.held.is_empty() && back.held.len() < 300);
 }
+
+#[test]
+fn the_loadout_fields_serialise_round_trip_and_are_skipped_when_empty() {
+    let home = tempfile::tempdir().unwrap();
+    let plain = run("2026-11-03T10:00:00.000Z", "plain", Event::Start);
+    let text = String::from_utf8(line(&plain).unwrap()).unwrap();
+    for key in ["loadout", "loadout_hash", "loadout_via"] {
+        assert!(!text.contains(key), "{text}");
+    }
+    let mut named = run("2026-11-03T10:00:01.000Z", "named", Event::Start);
+    named.loadout = Some("web".into());
+    named.loadout_hash = Some("ab".repeat(32));
+    named.loadout_via = Some(LoggedLoadoutVia::Project);
+    let text = String::from_utf8(line(&named).unwrap()).unwrap();
+    assert!(text.contains(r#""loadout":"web""#), "{text}");
+    assert!(text.contains(r#""loadout_via":"project""#), "{text}");
+    append(home.path(), &plain, true);
+    append(home.path(), &named, true);
+    let read = read(home.path(), at("2026-11-01T00:00:00Z"), &[Event::Start]);
+    assert_eq!(read.len(), 2);
+    assert_eq!(read[0], plain);
+    assert_eq!(read[1], named);
+    for via in ["flag", "project", "profile", "apply"] {
+        assert_eq!(LoggedLoadoutVia::from(via).as_str(), via);
+    }
+    assert_eq!(
+        LoggedLoadoutVia::from("newer"),
+        LoggedLoadoutVia::Unknown("newer".into())
+    );
+}
+
+#[test]
+fn a_line_written_before_the_loadout_fields_still_reads() {
+    let old = r#"{"v":1,"at":"2026-11-03T10:00:00.000Z","agent":"claude-code","session":"s","id_source":"input","event":"start","outcome":"delivered"}"#;
+    let run: HookRun = serde_json::from_str(old).unwrap();
+    assert_eq!(run.loadout, None);
+    assert_eq!(run.loadout_hash, None);
+    assert_eq!(run.loadout_via, None);
+}

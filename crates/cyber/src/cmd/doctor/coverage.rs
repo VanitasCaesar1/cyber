@@ -170,6 +170,16 @@ fn text(
     if let Some(ms) = cov.p95_start_ms {
         line(&mut out, "p95", &format!("{ms} ms per start"));
     }
+    if let Some(l) = &cov.without_loadout {
+        line(
+            &mut out,
+            "loadouts",
+            &format!(
+                "started without a loadout: {} of {} sessions in a folder or profile with a default",
+                l.without, l.sessions
+            ),
+        );
+    }
     if !cov.chips_ask_only.is_empty() {
         line(
             &mut out,

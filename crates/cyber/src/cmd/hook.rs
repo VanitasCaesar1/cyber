@@ -283,6 +283,9 @@ fn serve(command: &Command, d: &mut Draft) -> Result<Ending, HookError> {
     } else {
         d.run.profile = Some(RowAgent::from(agent).as_str().to_owned());
     }
+    if command.is_start() {
+        name_loadout(&mut d.run);
+    }
     let home = d.home.clone().ok_or(HookError::Home)?;
     let cfg = match Config::load_quiet_in(&home) {
         Ok(cfg) => cfg,
@@ -314,6 +317,28 @@ fn serve(command: &Command, d: &mut Draft) -> Result<Ending, HookError> {
         AgentArg::Dsh => run.plugin_start(RowAgent::Dsh, d),
     }
 }
+
+#[cfg(unix)]
+fn name_loadout(run: &mut HookRun) {
+    use cyber_core::loadouts;
+    if std::env::var_os(loadouts::LAUNCHED_VAR).is_none() {
+        return;
+    }
+    let parent = std::os::unix::process::parent_id();
+    let found = loadouts::launched_from_env(
+        |key| std::env::var(key).ok(),
+        Some(parent),
+        || loadouts::parent_of(parent),
+    );
+    if let Some(found) = found {
+        run.loadout = Some(found.loadout);
+        run.loadout_hash = Some(found.hash);
+        run.loadout_via = Some(found.via);
+    }
+}
+
+#[cfg(not(unix))]
+fn name_loadout(_: &mut HookRun) {}
 
 fn cyber_home(dirs: &AgentDirs) -> Option<PathBuf> {
     cyber_core::names::home_choice_from_env(dirs.user_home.as_deref()).map(|c| c.path)

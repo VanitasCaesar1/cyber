@@ -193,7 +193,7 @@ pub fn check(lookup: &Lookup) -> Check {
 
 const OUTPUT_MAX: usize = 64 * 1024;
 
-fn run(program: &Path, args: &[&str], timeout: Duration) -> Result<Vec<u8>, Failure> {
+pub(crate) fn run(program: &Path, args: &[&str], timeout: Duration) -> Result<Vec<u8>, Failure> {
     let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())

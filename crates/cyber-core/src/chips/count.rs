@@ -153,14 +153,18 @@ pub fn stats(
     Ok(out)
 }
 
-pub fn session_runs(home: &Path, session: &str, turns: &[StoredTurn]) -> Vec<HookRun> {
-    let since = turns
+pub fn session_since(turns: &[StoredTurn]) -> OffsetDateTime {
+    turns
         .iter()
         .find_map(|t| OffsetDateTime::parse(&t.ts, &Rfc3339).ok())
         .map_or_else(
             || OffsetDateTime::now_utc() - Duration::days(91),
             |at| at - Duration::days(1),
-        );
+        )
+}
+
+pub fn session_runs(home: &Path, session: &str, turns: &[StoredTurn]) -> Vec<HookRun> {
+    let since = session_since(turns);
     hook_log::read(home, since, &[Event::Prompt, Event::Topic, Event::Start])
         .into_iter()
         .filter(|r| r.session == session)

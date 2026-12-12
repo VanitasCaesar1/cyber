@@ -1,6 +1,6 @@
 # Commands
 
-`cyber` has 37 commands, in the groups `cyber --help` shows. Run `cyber <command> --help` for the same flags in short form.
+`cyber` has 39 commands, in the groups `cyber --help` shows. Run `cyber <command> --help` for the same flags in short form.
 
 Run `cyber` with no arguments first. With no `config.toml` it prints what `cyber detect` finds and offers to index that history (history only, no notes folder, nothing sent anywhere). On a terminal it asks `Index it now? [Y/n]`; with no terminal it prints `run cyber start --yes to index it` and exits 0. Once Cyber is set up, `cyber` on its own runs an incremental ingest when the last one is older than `ingest_interval_minutes`, then shows the last active day: its sessions, merged pull requests, corrections, and two or three commands to try next.
 
@@ -32,7 +32,9 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`brief`](#cyber-brief) | The start block for a new agent on a task |
 | [`chip`](#cyber-chip) | List your chips, show one, turn chips on, or write or undo one |
 | [`skills`](#cyber-skills) | List the skills your agents have installed, measure what they cost, and turn a Claude Code skill on or off |
-| [`loadout`](#cyber-loadout) | List your loadouts and instincts, and show what a loadout keeps and hides |
+| [`loadout`](#cyber-loadout) | List your loadouts and instincts, show what a loadout keeps and hides, and check a session's skills against it |
+| [`claude`](#cyber-claude-and-cyber-codex) | Start Claude Code with a loadout's personal skills on and the rest hidden for this run |
+| [`codex`](#cyber-claude-and-cyber-codex) | Start Codex the same way (from 1.2.2; before that it starts Codex unchanged and says so) |
 
 **Notes and dreaming**
 
@@ -167,6 +169,8 @@ cyber xray unrequire <note> [--yes]
 Shows what context a session was given and used, what it searched for, and the evidence for its claims. `<session>` is a full id or a unique prefix, as `cyber fleet` prints it.
 
 The line after the session's title says which [chip](#cyber-chip) it had and how it came, for example `chip: craft (named)`: `named` (the first line of a prompt named it), `default`, `asked` (the agent called `cyber_chip` or ran `cyber chip show`) or `restored`; a chip that was only held out by the Scorecard's holdout says `held-out`. A session with none says `chip: not recorded`. It is the first chip the session received, read from the hook log, the index (asks, so it lags a session by up to one ingest) and the session's chip state. `--json` has a `chip` object, `{"name", "via"}`, only when there is one.
+
+A session that was started with a [loadout](loadouts.md) gets a line after the chip line too: `loadout: web (3f9a1c0b7d2e, flag)`, the loadout's name, the first 12 characters of its hash and how it was chosen (`flag`, `project` or `profile`). `--json` has it as `"loadout": {"name", "hash", "via"}`, left out when the session started without one. It comes from the hook log, so a session whose start hook never ran shows none.
 
 A session the [Scorecard](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/scorecard.md) drew into an arm gets one more line after the chip line: `scorecard: chip arm (craft)` or `scorecard: holdout (craft held out)`, the chip's name from the hook log or, once the log is swept, the session's chip state. `--json` has `"arm": "chip"` or `"holdout"`, and leaves it out when the session has none.
 
@@ -305,9 +309,10 @@ The bytes are the name and the description as written in each `SKILL.md`, counte
 ```text
 cyber loadout list [--json]
 cyber loadout show <name> [--agent claude|codex] [--profile <name>] [--json]
+cyber loadout check <session> [--json]
 ```
 
-Your [instincts and loadouts](loadouts.md): an instinct is a named group of skills, and a loadout is the instincts one kind of thread needs. They are small TOML files you write, `instincts/<name>.toml` and `loadouts/<name>.toml` in your home. Both commands read files and write nothing, and neither starts an agent: a launcher that uses a loadout is not built yet.
+Your [instincts and loadouts](loadouts.md): an instinct is a named group of skills, and a loadout is the instincts one kind of thread needs. They are small TOML files you write, `instincts/<name>.toml` and `loadouts/<name>.toml` in your home. The three commands read files and write nothing; [`cyber claude` and `cyber codex`](#cyber-claude-and-cyber-codex) start an agent with a loadout.
 
 `loadout list` prints the loadouts, then the instincts, each as its name, its description, and the instincts it names or the skills it holds. A file that can't be used says why on the line under it (`problem: instinct "frontend" not found`, a key it shouldn't have, a `protocol` other than `CYBER_V1`, a name that isn't `[a-z][a-z0-9-]{0,31}`, or a reserved name: `loadouts/none.toml`, and `always` named in a loadout's `instincts`). A loadout also has a problem when an instinct it names, or the `always` instinct, can't be read. Only files ending in `.toml` count; dotfiles and folders are passed over. With neither folder it prints `no loadouts or instincts yet` and where to write them. `--json` prints one object, `{"v": 1, "loadouts": […], "instincts": […]}`, each an array of `{"name", "path", "problem"}` with `problem` a string or null.
 
@@ -322,6 +327,38 @@ Your [instincts and loadouts](loadouts.md): an instinct is a named group of skil
 - **Hash**: the first 12 characters of a SHA-256 of the agent, the profile and the sorted lists of skills on and hidden. Two loadouts with the same hash give the same skill list.
 
 `show` stops with one line naming the file when the loadout can't be read, and `none` is refused because it means no loadout. `--json` prints `{"v": 1, "loadout", "agent", "profile", "hash", "on", "hidden", "visible", "missing", "bytes_before", "bytes_after", "command", "command_problem"}`: `visible` is an array of `{"name", "why"}`, `command` an array of arguments, and `command_problem` null or the reason `command` is empty. `agent` is `claude-code` or `codex`.
+
+`loadout check <session>` reads the session's transcript and compares the skills the agent listed with the loadout's list, which is how you confirm a loadout hid what it said it would. It finds the loadout the session started with in the hook log, resolves it again for the session's agent and profile, reads the first skill listing in the transcript (a Claude Code `skill_listing` record, or Codex's `host_skills` list), and compares: every skill the loadout hides must be absent from the listing, and every skill it keeps must be there. Plugin, project and system skills are in the listing whatever the loadout says, and count neither way.
+
+```text
+$ cyber loadout check 4f1c0a1e
+session 4f1c0a1e (claude-code), loadout web (flag)
+result: pass
+listed 31 skills; the loadout keeps 23 and hides 171
+```
+
+The exit code is 0 for `pass`, 1 for `mismatch` (it names the skills listed but hidden by the loadout, and the kept ones that weren't listed) and 2 when the check can't be made: the listing can't be read (a transcript shape Cyber doesn't know is never passed), the session has no loadout in the hook log, or the loadout or profile can't be read now. When the loadout's files or the skills changed since the session, the hash Cyber computes today differs from the one the hook logged, and `check` says it compared with today's list. `--json` prints `{"v": 1, "session", "agent", "loadout", "expected_hash", "listed", "unexpected", "absent", "result"}`, with `result` one of `pass`, `mismatch` and `unreadable`.
+
+## cyber claude and cyber codex
+
+```text
+cyber claude [--loadout <name>|none] [--quiet] [--] [<args>...]
+cyber codex [--loadout <name>|none] [--quiet] [--] [<args>...]
+```
+
+Start the agent with a [loadout](loadouts.md): the personal skills outside the loadout (and outside your `always` instinct) are hidden for this run only, through command-line flags. No agent file is changed. Without a loadout, they run the real `claude` or `codex` with your arguments and nothing added, so an alias such as `alias claude='cyber claude'` is safe to keep; Cyber never writes that line for you.
+
+`--loadout` and `--quiet` are Cyber's only flags, and only before the first argument that is neither, or before `--`. Everything from there on goes to the agent unchanged, `-h`, `--help` and `--version` included; Cyber's own help is `cyber help claude`. They need macOS or Linux, where Cyber replaces itself with the agent, so the agent's terminal, signals, umask and exit code are what they would be without Cyber.
+
+The loadout is, in order: `--loadout <name>` (`--loadout none` means no loadout, `always` included), the `project:` entry in `loadout_defaults` with the longest folder that holds the current folder, then the `profile:` entry for the profile (`codex` for Codex), then none. A resumed session goes through the same order, so resume with `cyber claude --loadout web --resume <id>`.
+
+With a loadout, `cyber claude` passes one `--settings '{"skillOverrides":{…:"off"}}'` naming each personal skill to hide, and prints one line to stderr, such as `cyber: web: 23 skills on, 171 hidden, 8 visible (plugin: 6, project: 2)` (`--quiet` drops it). It sets `CYBER_LOADOUT`, `CYBER_LOADOUT_HASH`, `CYBER_LOADOUT_VIA` and `CYBER_LAUNCHED` for the agent's start hook, which logs them ([the hook log](#the-hook-log)). `cyber codex` passes `-c 'skills.config=[{path="…/SKILL.md",enabled=false},…]'` the same way. Skills Cyber can't hide (from plugins, the project, or the agent itself) stay visible, and the line counts them.
+
+**When it can't apply the loadout, it starts the agent anyway.** It prints `cyber: <name> not applied: <reason>; starting <agent> unchanged` and runs the agent with your arguments alone, as plain `claude` would, even with `--quiet`. The reasons: the loadout or an instinct it names isn't found; a file doesn't parse, has a key it shouldn't or a `protocol` other than `CYBER_V1` (the line names the file); your own arguments hold `--settings` (Claude Code) or a `-c` or `--config` for `skills.…` (Codex), which Cyber passes as given instead of merging; a Codex skill's path can't be written as a TOML string; there is no Claude Code profile to read.
+
+**Finding the real agent.** It looks through `PATH` in order for an executable named `claude` or `codex` that isn't Cyber's own binary. A script named `claude` that itself runs `cyber claude` would loop, so when `CYBER_LAUNCHED` names the launcher's own process or its parent, it prints `cyber: the claude on PATH runs cyber claude again; run the real claude by its path` and exits 127. With no agent on `PATH` besides Cyber it prints `cyber: no claude on PATH besides cyber` and exits 127. The launcher doesn't run `claude --version` on each start; `cyber doctor` checks that the agent on `PATH` is new enough (Claude Code 2.1.129 or later, Codex 0.177.3 or later) when you have loadouts, and an older Claude Code simply shows every skill.
+
+**Codex.** `cyber codex` is built the same way, but until 1.2.2, `cyber codex --loadout` (or a Codex default) fails open with the reason `codex loadouts come in 1.2.2`, and starts Codex unchanged.
 
 ## cyber init
 
@@ -722,6 +759,7 @@ Every run adds one JSON line to the month's log, `logs/hooks-<yyyy-mm>.jsonl` in
 | `rules`, `notes` | The ids of the rules and the paths of the notes it gave. Cut, with `"cut": true`, to keep a line under 4 KiB. |
 | `held` | The ids of the kept lessons it left out because the guard holds their rule ([`cyber guard add`](#cyber-guard)); left out of the line when there are none. Cut with `rules` and `notes`. |
 | `bytes`, `ms` | The size of what was printed, and the run's time. |
+| `loadout`, `loadout_hash`, `loadout_via` | On a start, the loadout the session was launched with by [`cyber claude` or `cyber codex`](#cyber-claude-and-cyber-codex), the SHA-256 of its skill list, and how it was chosen: `flag`, `project` or `profile`. Taken from the launcher's variables only when the launcher is the hook's parent or grandparent, so a `claude -p` an agent starts from its own shell is logged without the loadout it never had. Left out of the line when no loadout was used; a start that printed nothing keeps them. |
 
 The log never holds a prompt, a folder, a repository's remote or any text from the session. A hook run against a Cyber home with no `config.toml` (the session's folder does not matter) writes a `no-config` line only when `logs/` already exists, so a hook left behind after you remove Cyber does not create a home.
 
@@ -777,6 +815,8 @@ The `git` row reads git (it never writes through it): when the workspace is in a
 Prints the coverage report alone: of the sessions Cyber could have briefed, how many were. It looks back 14 days (`--days <n>` for 1 to 91), but never before Cyber began logging: the window opens at the first line of the hook log or the first time a hook was installed, whichever is earlier, since sessions from before would all read as misses. It exits 1 when the share is under 99% and the window holds at least 20 sessions; otherwise it exits 0.
 
 A session counts when it is a person's top-level session of Claude Code, Codex, Gemini CLI, OpenCode or dsh. A sub-agent's session never counts. An automated one (Agent SDK runs of Claude Code, `codex exec`, a session in a temporary folder) is rated on its own line. Cursor sessions are counted outside the target (its hook's session id may not match the one ingest gives), and so are Muse Code and Command Code, which have no hook. A session is covered when its start hook ran and delivered a block, or had nothing in scope to give, and no start of it failed. Where a hook that gives only the rules ran in a folder the workspace serves, the session is not covered: the workspace's block was due. The share is the exact ratio, floored: 98.6% shows as 98%.
+
+When a folder or profile has a [`loadout_defaults`](configuration.md) entry, the report adds `loadouts   started without a loadout: 1 of 4 sessions in a folder or profile with a default`: the Claude Code and Codex sessions such an entry applies to, and how many of them the hook log shows without a loadout, which is the share the launcher never reached. `--json` has it as `"without_loadout": {"sessions", "without"}`, left out when there is no `loadout_defaults` entry.
 
 A session that was not covered is a miss, and its reason is the first of these that applies:
 
@@ -942,7 +982,7 @@ Counts the skills your sessions loaded over the last `--days` (1 to 365, default
 *   **Claude Code:** an agent load is a call to the `Skill` tool; a load by you is a slash command (`/<name>`) that Claude Code answered by loading that skill's `SKILL.md`.
 *   **Codex:** an agent load is a tool call whose command reads a path ending `/<name>/SKILL.md`; a load by you is a prompt that names `$<name>` for a skill Codex has installed. Codex writes no load marker, so these counts are a floor.
 
-`sessions_with_loadout` and `sessions_without` count the transcripts with a record in the window; until Cyber records which loadout a session started with, every session and load is counted as no loadout (`"loadout": null`). `--json` prints `{"v": 1, "days", "loads": [{"skill", "loadout", "agent_loads", "person_loads"}], "sessions_with_loadout", "sessions_without"}`. A rising count of your own loads may mean the agent misses skills it should have used; the command reports the numbers and claims nothing about them.
+`sessions_with_loadout` and `sessions_without` count the transcripts with a record in the window; a session's loadout comes from the hook log, so a session started without [`cyber claude` or `cyber codex`](#cyber-claude-and-cyber-codex), or before the launcher logged one, counts as no loadout (`"loadout": null`). `--json` prints `{"v": 1, "days", "loads": [{"skill", "loadout", "agent_loads", "person_loads"}], "sessions_with_loadout", "sessions_without"}`. A rising count of your own loads may mean the agent misses skills it should have used; the command reports the numbers and claims nothing about them.
 
 ### cyber stats scorecard
 

@@ -73,6 +73,7 @@ pub fn report(
     let mut indexed_in_row: HashMap<String, usize> = HashMap::new();
     let mut entries: HashMap<String, Vec<gaps::Entry>> = HashMap::new();
     let mut misses: Vec<(Miss, &SessionFacts)> = Vec::new();
+    let mut loadouts = LoadoutTally::default();
 
     for session in &ctx.sessions {
         let kind = kind_of(session);
@@ -105,6 +106,7 @@ pub fn report(
             continue;
         }
         total.add(covered);
+        loadouts.add(&ctx, cfg, dirs, session, &done.lines);
         by_agent
             .entry(agent_name(&session.tool))
             .or_default()
@@ -241,6 +243,59 @@ pub fn report(
         misses,
         p95_start_ms,
         chips_ask_only: Vec::new(),
+        without_loadout: loadouts.result(cfg),
+    }
+}
+
+#[derive(Default)]
+struct LoadoutTally {
+    sessions: usize,
+    without: usize,
+}
+
+impl LoadoutTally {
+    fn add(
+        &mut self,
+        ctx: &Context,
+        cfg: &Config,
+        dirs: &AgentDirs,
+        session: &SessionFacts,
+        lines: &[HookRun],
+    ) {
+        if cfg.remember.loadout_defaults.is_empty() {
+            return;
+        }
+        let profile = match agent_of(&session.tool) {
+            Some(RowAgent::ClaudeCode) => ctx
+                .row_of(session)
+                .and_then(|r| r.profile.clone())
+                .unwrap_or_default(),
+            Some(RowAgent::Codex) => crate::skills::CODEX_PROFILE.to_owned(),
+            _ => return,
+        };
+        let folder = ctx
+            .scope_of(&session.id)
+            .and_then(|s| s.folder.clone())
+            .unwrap_or_default();
+        let chosen = crate::loadouts::choose(
+            None,
+            &cfg.remember.loadout_defaults,
+            dirs.user_home.as_deref(),
+            &profile,
+            &folder,
+        );
+        if chosen.is_none() {
+            return;
+        }
+        self.sessions += 1;
+        self.without += usize::from(!lines.iter().any(|l| l.loadout.is_some()));
+    }
+
+    fn result(self, cfg: &Config) -> Option<WithoutLoadout> {
+        (!cfg.remember.loadout_defaults.is_empty()).then_some(WithoutLoadout {
+            sessions: self.sessions,
+            without: self.without,
+        })
     }
 }
 

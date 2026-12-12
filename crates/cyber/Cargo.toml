@@ -13,6 +13,9 @@ publish = false
 name = "cyber"
 path = "src/main.rs"
 
+[features]
+stop-before-exec = []
+
 [dependencies]
 cyber-core.workspace = true
 cyber-view.workspace = true

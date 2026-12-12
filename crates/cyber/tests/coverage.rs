@@ -1448,3 +1448,54 @@ fn profiles_with_only_the_rules_only_hook_are_named_while_chips_are_on() {
         "{text}"
     );
 }
+
+fn loadout_line(w: &World, id: &str, at: OffsetDateTime, loadout: Option<&str>) {
+    let mut run = HookRun::new(at, "claude-code", id, Event::Start);
+    run.outcome = Ran::Delivered;
+    run.source = Some("startup".to_owned());
+    if let Some(name) = loadout {
+        run.loadout = Some(name.to_owned());
+        run.loadout_hash = Some("a".repeat(64));
+        run.loadout_via = Some(hook_log::LoggedLoadoutVia::Profile);
+    }
+    hook_log::append(&w.home, &run, true);
+}
+
+#[test]
+fn sessions_started_without_a_loadout_are_counted_where_a_default_applies() {
+    let mut w = World::new();
+    let claude = w.profile(".claude");
+    w.install("claude-code", days(10));
+    w.open_window(days(9));
+    for i in 0..4 {
+        let id = format!("s{i}");
+        let ts = ago(days(1) + i);
+        w.claude(&id, &claude, ts);
+        loadout_line(&w, &id, ts + Duration::minutes(1), (i < 3).then_some("web"));
+    }
+    let v = w.report(&[]);
+    assert!(v.get("without_loadout").is_none(), "{v}");
+    assert!(!w
+        .ok(&["doctor", "--coverage"])
+        .contains("without a loadout"));
+
+    w.config("loadout_defaults = [\"profile:default=web\"]");
+    let v = w.report(&[]);
+    assert_eq!(
+        v["without_loadout"],
+        serde_json::json!({"sessions": 4, "without": 1})
+    );
+    let text = w.ok(&["doctor", "--coverage"]);
+    assert!(
+        text.lines().any(|l| l.trim_end()
+            == "loadouts   started without a loadout: 1 of 4 sessions in a folder or profile with a default"),
+        "{text}"
+    );
+
+    w.config("loadout_defaults = [\"profile:other=web\"]");
+    let v = w.report(&[]);
+    assert_eq!(
+        v["without_loadout"],
+        serde_json::json!({"sessions": 0, "without": 0})
+    );
+}

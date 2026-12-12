@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -32,17 +32,37 @@ struct Found {
     pub agent: Vec<String>,
     pub person: Vec<String>,
     pub in_window: bool,
+    pub ids: Vec<String>,
 }
 
 pub fn read(cfg: &Config, days: u32, known_codex: &HashSet<String>) -> Loads {
     let since = OffsetDateTime::now_utc() - Duration::days(i64::from(days));
-    read_in(&adapters::transcript_roots(cfg), since, known_codex)
+    let loadouts: HashMap<String, String> = crate::loadouts::loadouts_since(&cfg.home, since)
+        .into_iter()
+        .map(|(session, launched)| (session, launched.loadout))
+        .collect();
+    read_in_with(
+        &adapters::transcript_roots(cfg),
+        since,
+        known_codex,
+        &loadouts,
+    )
 }
 
 pub fn read_in(roots: &[PathBuf], since: OffsetDateTime, known_codex: &HashSet<String>) -> Loads {
+    read_in_with(roots, since, known_codex, &HashMap::new())
+}
+
+pub fn read_in_with(
+    roots: &[PathBuf],
+    since: OffsetDateTime,
+    known_codex: &HashSet<String>,
+    loadouts: &HashMap<String, String>,
+) -> Loads {
     let mut counts: BTreeMap<(String, Option<String>), (u32, u32)> = BTreeMap::new();
     let mut seen: HashSet<PathBuf> = HashSet::new();
     let mut sessions = 0u32;
+    let mut with_loadout = 0u32;
     for root in roots {
         let entries = WalkDir::new(root)
             .sort_by_file_name()
@@ -56,7 +76,7 @@ pub fn read_in(roots: &[PathBuf], since: OffsetDateTime, known_codex: &HashSet<S
             if !modified_since(&entry, since) {
                 continue;
             }
-            let found = if Codex.file_matches(path) {
+            let mut found = if Codex.file_matches(path) {
                 codex_file(path, since, known_codex)
             } else if ClaudeCode.file_matches(path) {
                 claude_file(path, since)
@@ -67,11 +87,16 @@ pub fn read_in(roots: &[PathBuf], since: OffsetDateTime, known_codex: &HashSet<S
                 continue;
             }
             sessions += 1;
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                found.ids.push(stem.to_owned());
+            }
+            let loadout = found.ids.iter().find_map(|id| loadouts.get(id)).cloned();
+            with_loadout += u32::from(loadout.is_some());
             for skill in found.agent {
-                counts.entry((skill, None)).or_default().0 += 1;
+                counts.entry((skill, loadout.clone())).or_default().0 += 1;
             }
             for skill in found.person {
-                counts.entry((skill, None)).or_default().1 += 1;
+                counts.entry((skill, loadout.clone())).or_default().1 += 1;
             }
         }
     }
@@ -85,8 +110,8 @@ pub fn read_in(roots: &[PathBuf], since: OffsetDateTime, known_codex: &HashSet<S
                 person_loads,
             })
             .collect(),
-        sessions_with_loadout: 0,
-        sessions_without: sessions,
+        sessions_with_loadout: with_loadout,
+        sessions_without: sessions - with_loadout,
     }
 }
 
@@ -131,6 +156,11 @@ fn claude_file(path: &Path, since: OffsetDateTime) -> Found {
     let mut found = Found::default();
     let mut pending: Option<String> = None;
     found.in_window = each_record(path, since, |record| {
+        if let Some(id) = record.get("sessionId").and_then(Value::as_str) {
+            if !found.ids.iter().any(|known| known == id) {
+                found.ids.push(id.to_owned());
+            }
+        }
         match record.get("type").and_then(Value::as_str) {
             Some("assistant") => {
                 for block in blocks(record) {
@@ -203,6 +233,12 @@ fn command_name(text: &str) -> Option<String> {
 fn codex_file(path: &Path, since: OffsetDateTime, known: &HashSet<String>) -> Found {
     let mut found = Found::default();
     found.in_window = each_record(path, since, |record| {
+        if record.get("type").and_then(Value::as_str) == Some("session_meta") {
+            if let Some(id) = record.pointer("/payload/id").and_then(Value::as_str) {
+                found.ids.push(format!("codex-{id}"));
+            }
+            return;
+        }
         if record.get("type").and_then(Value::as_str) != Some("response_item") {
             return;
         }
