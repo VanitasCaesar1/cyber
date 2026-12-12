@@ -186,10 +186,10 @@ for theme in dark light; do
   # Welcome, each step over made-up engine lines; no engine is run. Index is also taken at the
   # window's least size, where the decision column keeps its 300 points.
   for scene in welcome-hello welcome-arriving welcome-install welcome-detect welcome-detect-none \
-    welcome-counting welcome-ranked; do
+    welcome-counting welcome-ranked welcome-draft welcome-keep welcome-deliver welcome-schedule; do
     render "$scene" "$theme" "$scene-$theme" "$empty/home" "$empty" --at 1
   done
-  for scene in welcome-counting welcome-ranked; do
+  for scene in welcome-counting welcome-ranked welcome-keep welcome-deliver; do
     render "$scene" "$theme" "$scene-small-$theme" "$empty/home" "$empty" --size 880x600 --at 1
   done
   # The Loadout over the chips made above; its first-use block with no chips folder and with an
@@ -246,9 +246,10 @@ done
 # first-use blocks, skeleton and turn-on sheet add 3; Settings' six pane scenes and its skeleton
 # add 7, and its six renders at the least size add 6; each extra demo home adds 1. All of them
 # in two appearances; the interface at 75% and 200% adds 10 renders a theme, the sidebar at its
-# least and largest widths 3, and Welcome's seven scenes and Index's two at the least size 9.
+# least and largest widths 3, Welcome's seven scenes and Index's two at the least size 9, and the
+# Draft, Keep, Deliver and Schedule scenes and Keep's and Deliver's at the least size 6.
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 18))
+count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20 + 6 + 30))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"
