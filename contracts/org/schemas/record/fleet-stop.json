@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "record/fleet-stop.json",
+  "title": "A stop on one fleet rule or one kind of call",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../fleet-envelope.json"
+    }
+  ],
+  "properties": {
+    "kind": {
+      "const": "fleet-stop"
+    },
+    "body": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "rule_id": {
+                  "$ref": "../common.json#/$defs/ulid"
+                }
+              },
+              "required": [
+                "rule_id"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,39}$"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "ends_at": {
+          "$ref": "../common.json#/$defs/time"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[^\\ud800-\\udfff]*$"
+        }
+      },
+      "required": [
+        "target",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "body"
+  ],
+  "unevaluatedProperties": false
+}

@@ -1,6 +1,6 @@
 # The org brain's contracts
 
-The shapes that both the org hub (TypeScript) and cyber's Rust side read or write, defined once. The design is [docs/designs/org-contracts.md](../../docs/designs/org-contracts.md); the rules it serves are in [docs/designs/org-brain.md](../../docs/designs/org-brain.md).
+The shapes that both the org hub (TypeScript) and cyber's Rust side read or write, defined once, for the org brain and the fleet. The design is [docs/designs/org-contracts.md](../../docs/designs/org-contracts.md); the rules it serves are in [docs/designs/org-brain.md](../../docs/designs/org-brain.md).
 
 **What belongs here:** a shape that both sides read or write. A shape only one side touches belongs to the design that builds that side.
 
@@ -10,8 +10,9 @@ The shapes that both the org hub (TypeScript) and cyber's Rust side read or writ
 |---|---|
 | `api.json` | The hub API version these shapes describe |
 | `schemas/common.json` | Shared definitions: ids, slugs, streams, paths, times, counts, repository addresses |
-| `schemas/envelope.json` | The envelope every record carries |
-| `schemas/record/` | What the hub stores and serves: note, file, proposal, rule, a Message inbox entry |
+| `schemas/envelope.json` | The envelope every org brain record carries |
+| `schemas/fleet-envelope.json` | The envelope every fleet record carries, with its body under `body` ([docs/designs/fleet.md](../../docs/designs/fleet.md#records)) |
+| `schemas/record/` | What the hub stores and serves: note, file, proposal, rule, a Message inbox entry, and the fleet's rule, lesson, stop, settings and key set |
 | `schemas/wire/` | The bodies `cyber-sync` exchanges with the hub |
 | `schemas/local/` | Files on a member's machine: the directory, a stream's mirror manifest, an export's `export.json` |
 | `fixtures/valid/<schema>/` | `minimal.json`, `full.json` (every optional field set), and more cases |

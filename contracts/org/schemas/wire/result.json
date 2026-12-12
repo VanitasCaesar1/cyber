@@ -80,6 +80,81 @@
             "kind",
             "record"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "fleet-rule"
+            },
+            "record": {
+              "$ref": "../record/fleet-rule.json"
+            }
+          },
+          "required": [
+            "kind",
+            "record"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "fleet-lesson"
+            },
+            "record": {
+              "$ref": "../record/fleet-lesson.json"
+            }
+          },
+          "required": [
+            "kind",
+            "record"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "fleet-stop"
+            },
+            "record": {
+              "$ref": "../record/fleet-stop.json"
+            }
+          },
+          "required": [
+            "kind",
+            "record"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "fleet-settings"
+            },
+            "record": {
+              "$ref": "../record/fleet-settings.json"
+            }
+          },
+          "required": [
+            "kind",
+            "record"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "fleet-keyset"
+            },
+            "record": {
+              "$ref": "../record/fleet-keyset.json"
+            }
+          },
+          "required": [
+            "kind",
+            "record"
+          ]
         }
       ]
     }

@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use cyber_core::fleet::records as fleet;
 use cyber_core::org::{self, common, local, record, repo, wire, ContractError, Shape};
 use serde_json::Value;
 
@@ -18,6 +19,11 @@ const TABLE: &[(&str, RoundTrip)] = &[
     ("record/proposal", round_trip::<record::Proposal>),
     ("record/rule", round_trip::<record::Rule>),
     ("record/inbox-message", round_trip::<record::InboxMessage>),
+    ("record/fleet-rule", round_trip::<fleet::FleetRule>),
+    ("record/fleet-lesson", round_trip::<fleet::FleetLesson>),
+    ("record/fleet-stop", round_trip::<fleet::FleetStop>),
+    ("record/fleet-settings", round_trip::<fleet::FleetSettings>),
+    ("record/fleet-keyset", round_trip::<fleet::FleetKeyset>),
     ("wire/hello", round_trip::<wire::Hello>),
     ("wire/changes-request", round_trip::<wire::ChangesRequest>),
     ("wire/changes", round_trip::<wire::Changes>),
@@ -407,6 +413,9 @@ fn every_enum_value_and_via_form_has_a_valid_fixture() {
         "envelope" => seen
             .iter()
             .any(|(s, p, x)| s.starts_with("record/") && p == path && x == v),
+        "fleet-envelope" => seen
+            .iter()
+            .any(|(s, p, x)| s.starts_with("record/fleet-") && p == path && x == v),
         _ => seen.contains(&(scope.clone(), path.clone(), v.clone())),
     };
     let mut missing: Vec<String> = wanted

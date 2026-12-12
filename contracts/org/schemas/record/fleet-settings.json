@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "record/fleet-settings.json",
+  "title": "The fleet's staleness settings",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../fleet-envelope.json"
+    }
+  ],
+  "properties": {
+    "kind": {
+      "const": "fleet-settings"
+    },
+    "body": {
+      "type": "object",
+      "properties": {
+        "bound_secs": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 604800
+        },
+        "removal_bound_secs": {
+          "type": "integer",
+          "minimum": 3600,
+          "maximum": 2592000
+        },
+        "on_stale": {
+          "enum": [
+            "matched",
+            "all"
+          ]
+        }
+      },
+      "required": [
+        "bound_secs",
+        "removal_bound_secs",
+        "on_stale"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "body"
+  ],
+  "unevaluatedProperties": false
+}

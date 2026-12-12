@@ -1,0 +1,64 @@
+{
+  "stream": "fleet:01J000000000000000000000A1",
+  "head": 3,
+  "changes": [
+    {
+      "kind": "fleet-rule",
+      "record": {
+        "protocol": "CYBER_V1",
+        "id": "01J00000000000000000000F01",
+        "org_id": "01J000000000000000000000A1",
+        "kind": "fleet-rule",
+        "seq": 1,
+        "version": 1,
+        "base_version": null,
+        "written_at": "2026-12-12T09:00:00.000Z",
+        "cyber_version": "1.3.0",
+        "min_cyber_version": "1.3.0",
+        "author": {
+          "kind": "person",
+          "id": "01J00000000000000000000051"
+        },
+        "deleted": false,
+        "body": {
+          "rule_id": "01J00000000000000000000R01",
+          "action": "warn",
+          "match": "git push --force",
+          "reason": "Force pushes are stopped fleet-wide.",
+          "measured": {
+            "calls": 412,
+            "share": 0.0042,
+            "days": 30
+          }
+        }
+      }
+    },
+    {
+      "kind": "fleet-stop",
+      "record": {
+        "protocol": "CYBER_V1",
+        "id": "01J00000000000000000000F03",
+        "org_id": "01J000000000000000000000A1",
+        "kind": "fleet-stop",
+        "seq": 2,
+        "version": 1,
+        "base_version": null,
+        "written_at": "2026-12-12T09:00:00.000Z",
+        "cyber_version": "1.3.0",
+        "min_cyber_version": "1.3.0",
+        "author": {
+          "kind": "person",
+          "id": "01J00000000000000000000051"
+        },
+        "deleted": false,
+        "body": {
+          "target": {
+            "rule_id": "01J00000000000000000000R01"
+          },
+          "ends_at": "2026-12-12T11:00:00.000Z",
+          "reason": "A broken build is deploying."
+        }
+      }
+    }
+  ]
+}

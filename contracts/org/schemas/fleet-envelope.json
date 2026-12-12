@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "fleet-envelope.json",
+  "title": "The envelope every fleet record carries (fleet.md, Records)",
+  "type": "object",
+  "properties": {
+    "protocol": {
+      "$ref": "common.json#/$defs/protocol"
+    },
+    "id": {
+      "$ref": "common.json#/$defs/ulid"
+    },
+    "org_id": {
+      "$ref": "common.json#/$defs/ulid"
+    },
+    "kind": {
+      "enum": [
+        "fleet-rule",
+        "fleet-lesson",
+        "fleet-stop",
+        "fleet-settings",
+        "fleet-keyset"
+      ]
+    },
+    "seq": {
+      "type": "integer",
+      "$ref": "common.json#/$defs/count",
+      "minimum": 1
+    },
+    "version": {
+      "type": "integer",
+      "$ref": "common.json#/$defs/count",
+      "minimum": 1
+    },
+    "base_version": {
+      "$ref": "common.json#/$defs/nullable_count"
+    },
+    "written_at": {
+      "$ref": "common.json#/$defs/time"
+    },
+    "cyber_version": {
+      "$ref": "common.json#/$defs/cyber_version"
+    },
+    "min_cyber_version": {
+      "$ref": "common.json#/$defs/version"
+    },
+    "author": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "person",
+            "node"
+          ]
+        },
+        "id": {
+          "$ref": "common.json#/$defs/ulid"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "deleted": {
+      "type": "boolean"
+    },
+    "body": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "protocol",
+    "id",
+    "org_id",
+    "kind",
+    "seq",
+    "version",
+    "base_version",
+    "written_at",
+    "cyber_version",
+    "min_cyber_version",
+    "author",
+    "deleted",
+    "body"
+  ]
+}

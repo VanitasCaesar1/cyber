@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "record/fleet-lesson.json",
+  "title": "A kept lesson marked for the fleet",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../fleet-envelope.json"
+    }
+  ],
+  "properties": {
+    "kind": {
+      "const": "fleet-lesson"
+    },
+    "body": {
+      "type": "object",
+      "properties": {
+        "lesson_id": {
+          "$ref": "../common.json#/$defs/ulid"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "pattern": "^[^\\ud800-\\udfff]*$"
+        }
+      },
+      "required": [
+        "lesson_id",
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "body"
+  ],
+  "unevaluatedProperties": false
+}
