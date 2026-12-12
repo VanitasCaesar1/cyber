@@ -166,6 +166,8 @@ Shows what context a session was given and used, what it searched for, and the e
 
 The line after the session's title says which [chip](#cyber-chip) it had and how it came, for example `chip: craft (named)`: `named` (the first line of a prompt named it), `default`, `asked` (the agent called `cyber_chip` or ran `cyber chip show`) or `restored`; a chip that was only held out by the Scorecard's holdout says `held-out`. A session with none says `chip: not recorded`. It is the first chip the session received, read from the hook log, the index (asks, so it lags a session by up to one ingest) and the session's chip state. `--json` has a `chip` object, `{"name", "via"}`, only when there is one.
 
+A session the [Scorecard](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/scorecard.md) drew into an arm gets one more line after the chip line: `scorecard: chip arm (craft)` or `scorecard: holdout (craft held out)`, the chip's name from the hook log or, once the log is swept, the session's chip state. `--json` has `"arm": "chip"` or `"holdout"`, and leaves it out when the session has none.
+
 | Flag | Meaning |
 |---|---|
 | `--fleet` | The fleet's use of its context over the last days, with tips to tune it. |
@@ -836,6 +838,7 @@ cyber stats repeats [--weeks <n>] [--json]
 cyber stats repeats --rules [--json]
 cyber stats repeats --sample <n> --out <path> [--seed <n>] [--weeks <n>] [--json]
 cyber stats chips [--days <n>] [--json]
+cyber stats scorecard [--since <date>] [--until <date>] [--baseline] [--json]
 ```
 
 How often you repeat a rule you already gave your agents, by ISO week (UTC): the sessions you typed in (top-level, started by you, with at least one turn you typed), your corrections, the repeats, and both per 100 sessions. A repeat is a session in which you corrected something you had already corrected in an earlier session (or that a memory you turned on already said), counted once per rule and session. Then each repeat of the last 30 days by cause: not learned (no rule drafted, or it was declined or dismissed), pending (a rule waited for you), learned but not delivered (the rule was kept and the session was not given it), delivered and ignored, held by guard (the guard held the rule's line out of the session's start block and you corrected anyway: the guard did not catch the call, or you allowed it when asked).
@@ -863,6 +866,29 @@ Counts the [chips](#cyber-chip) sessions had over the last `--days` (1 to 91, de
 | `refused`, `over_cap`, `unreadable`, `no_such_chip` | Misses, counted per hook-log line. |
 
 Hook-log lines give the named, default and restored chips and the misses; asks come from the session index, so run `cyber ingest` first and expect counts to lag a session by up to one ingest. The hook log is kept for 105 weeks, the chip state for 90 days.
+
+### cyber stats scorecard
+
+Counts the [Scorecard](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/scorecard.md)'s arms and chips, read-only. `--since` and `--until` are days (`2027-01-04`, UTC; `--until` includes its day); by default the range runs from the first hook-log line that carries an `arm` until now. It never prints a mean, a correction count or a ratio for an arm, and no ratio at all: it says how many sessions each arm has and whether there are enough of them for a verdict.
+
+| Field (`--json`) | Meaning |
+|---|---|
+| `holdout` | Whether `scorecard_holdout` is on. |
+| `since`, `until` | The range, RFC 3339 UTC. |
+| `arms.chip` | `sessions` with the chip arm, `compared` among them (top-level, started by you, in the rollup), and `not_arrived`: sessions whose chip did not arrive after the draw. |
+| `arms.holdout` | `sessions` and `compared` as above, and `crossovers`: compared held-out sessions where a later `chip:` line (`named`) or the agent (`asked`) loaded a chip anyway. They stay compared. |
+| `no_arm` | Eligible Claude Code and Codex sessions that got a default chip with no arm, which is what the week with the holdout off counts. |
+| `left_out` | Sessions with an arm that are not eligible. |
+| `by_chip` | For each chip, `chip` and `holdout`: its default picks in each arm; `named`: sessions that named it. |
+| `pooled` | `sessions` compared in all, their `mean` outcome (corrections per session, at most 3 in one session, both arms together), the pooled `se`, whether it is at most 0.1741 with at least 20 compared sessions (`enough`) and `needed_per_arm`, the compared sessions each arm needs for that, which is `null` with fewer than 20 compared sessions. `mean` and `se` are `null` until both arms have a compared session, since the pooled mean of one arm is that arm's mean. |
+| `pending_days` | Days in the range with no ingest after they ended; their sessions may still be missing. |
+| `counter` | The `version` of cyber that counted and its `commit` (`null` for a build that doesn't record one). |
+
+With the holdout off and no arm ever logged, it prints one line, `scorecard: the holdout is off; cyber config set scorecard_holdout on --yes starts it.`, and the `no_arm` count.
+
+**`--baseline`** instead prints the outcome table (sessions with any correction, corrections at most 3 in a session, all corrections: the mean per session, the variance over the mean and the sessions needed in each arm) over every eligible Claude Code and Codex session in a past range, 49 days ending at `--until` by default. While the holdout is on, a range that ends after the first `arm` line is refused with `scorecard: --baseline can't read inside an open window (open since <date>).` and exit code 1.
+
+Corrections are counted as [`cyber stats repeats`](#cyber-stats) counts them, from the index and the rollup, so run `cyber ingest` first.
 
 ## cyber review
 

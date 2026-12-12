@@ -153,7 +153,7 @@ pub fn stats(
     Ok(out)
 }
 
-pub fn session_chip(home: &Path, session: &str, turns: &[StoredTurn]) -> Option<SessionChip> {
+pub fn session_runs(home: &Path, session: &str, turns: &[StoredTurn]) -> Vec<HookRun> {
     let since = turns
         .iter()
         .find_map(|t| OffsetDateTime::parse(&t.ts, &Rfc3339).ok())
@@ -161,11 +161,14 @@ pub fn session_chip(home: &Path, session: &str, turns: &[StoredTurn]) -> Option<
             || OffsetDateTime::now_utc() - Duration::days(91),
             |at| at - Duration::days(1),
         );
-    let runs: Vec<HookRun> =
-        hook_log::read(home, since, &[Event::Prompt, Event::Topic, Event::Start])
-            .into_iter()
-            .filter(|r| r.session == session)
-            .collect();
+    hook_log::read(home, since, &[Event::Prompt, Event::Topic, Event::Start])
+        .into_iter()
+        .filter(|r| r.session == session)
+        .collect()
+}
+
+pub fn session_chip(home: &Path, session: &str, turns: &[StoredTurn]) -> Option<SessionChip> {
+    let runs = session_runs(home, session, turns);
 
     let mut seen: Vec<(OffsetDateTime, u8, String, How)> = Vec::new();
     let mut held_out = None;

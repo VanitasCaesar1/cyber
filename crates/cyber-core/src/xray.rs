@@ -535,6 +535,10 @@ pub struct Xray {
     pub claims: Vec<Claim>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chip: Option<crate::chips::SessionChip>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arm: Option<crate::scorecard::Arm>,
+    #[serde(skip)]
+    pub arm_chip: Option<String>,
 }
 
 pub struct Inputs<'a> {
@@ -581,6 +585,8 @@ pub fn analyse(inp: &Inputs<'_>) -> Xray {
         searches,
         claims,
         chip: None,
+        arm: None,
+        arm_chip: None,
     }
 }
 
@@ -623,6 +629,10 @@ pub fn of(home: &Path, ws: Option<&Workspace>, index: &Index, id: &str) -> Resul
         notes,
     });
     x.chip = crate::chips::session_chip(home, id, &turns);
+    if let Some((arm, name)) = crate::scorecard::session_arm(home, id, &turns) {
+        x.arm = Some(arm);
+        x.arm_chip = name;
+    }
     Ok(x)
 }
 

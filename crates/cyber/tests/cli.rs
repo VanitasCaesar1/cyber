@@ -2553,3 +2553,517 @@ fn chip_show_prints_the_chip_or_a_miss_line_and_exits_0() {
         "cyber: chip empty is empty; not loaded. Write the chip into $CYBER_HOME/chips/empty.md.\n"
     );
 }
+
+mod scorecard {
+    use std::fs;
+    use std::path::PathBuf;
+    use std::process::{Command, Output};
+
+    use cyber_core::adapters::Role;
+    use cyber_core::hook_log::{self, ChipVia, Event, HookRun, LoggedArm};
+    use cyber_core::index::{Index, SessionSource, Turn};
+    use cyber_core::records::Tool;
+    use cyber_core::redact::redact;
+    use serde_json::{json, Value};
+    use time::{Duration, OffsetDateTime};
+
+    struct Card {
+        home: tempfile::TempDir,
+        user_home: tempfile::TempDir,
+        now: OffsetDateTime,
+        seq: std::cell::Cell<i64>,
+    }
+
+    impl Card {
+        fn new(holdout: bool) -> Card {
+            let home = tempfile::tempdir().unwrap();
+            let mut config = "exclude_roots = []\n".to_owned();
+            if holdout {
+                config.push_str("scorecard_holdout = true\n");
+            }
+            fs::write(home.path().join("config.toml"), config).unwrap();
+            Card {
+                home,
+                user_home: tempfile::tempdir().unwrap(),
+                now: OffsetDateTime::now_utc(),
+                seq: std::cell::Cell::new(0),
+            }
+        }
+
+        fn ago(&self, hours: i64) -> OffsetDateTime {
+            self.now - Duration::hours(hours)
+        }
+
+        fn run(&self, args: &[&str]) -> Output {
+            Command::new(env!("CARGO_BIN_EXE_cyber"))
+                .args(args)
+                .env("CYBER_HOME", self.home.path())
+                .env("HOME", self.user_home.path())
+                .env_remove("CODEX_HOME")
+                .env_remove("CLAUDE_CONFIG_DIR")
+                .env_remove("RUST_LOG")
+                .output()
+                .unwrap()
+        }
+
+        fn ok(&self, args: &[&str]) -> String {
+            let out = self.run(args);
+            assert!(
+                out.status.success(),
+                "{args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8(out.stdout).unwrap()
+        }
+
+        fn json(&self) -> Value {
+            serde_json::from_str(&self.ok(&["stats", "scorecard", "--json"])).unwrap()
+        }
+
+        fn session(&self, id: &str, hours_ago: i64, corrections: usize, tool: Tool) {
+            let mut turns = Vec::new();
+            self.seq.set(self.seq.get() + 1);
+            let start = self.ago(hours_ago) + Duration::minutes(10 * self.seq.get());
+            let mut add = |role: Role, tool_name: Option<&str>, text: String| {
+                let n = turns.len() as u32;
+                turns.push(Turn {
+                    ordinal: n,
+                    role,
+                    ts: start + Duration::minutes(i64::from(n)),
+                    tool_name: tool_name.map(str::to_owned),
+                    text: redact(&text),
+                });
+            };
+            add(Role::User, None, "format the page source".into());
+            for k in 0..corrections {
+                add(
+                    Role::Tool,
+                    Some("Bash"),
+                    r#"Bash {"command":"npx prettier --use-spaces a.html"}"#.into(),
+                );
+                let said = [
+                    "no spaces for indentation. tabs only",
+                    "dont use spaces for indentation again, tabs only",
+                    "never indent with spaces. use tabs only please",
+                    "stop using spaces for indentation. tabs only",
+                    "no, tabs for indentation, not spaces",
+                ][k % 5];
+                add(Role::User, None, said.into());
+            }
+            let mut index = Index::open(self.home.path(), true).unwrap();
+            let path = PathBuf::from(format!("/synthetic/{id}.jsonl"));
+            index
+                .replace_session(
+                    &SessionSource {
+                        id,
+                        tool,
+                        transcript_path: &path,
+                        file_hash: id,
+                    },
+                    &turns,
+                )
+                .unwrap();
+        }
+
+        fn refresh(&self) {
+            let index = Index::open(self.home.path(), true).unwrap();
+            cyber_core::rollup::refresh(self.home.path(), None, &index).unwrap();
+        }
+
+        fn log(
+            &self,
+            session: &str,
+            hours_ago: i64,
+            agent: &str,
+            chip: Option<(&str, &str)>,
+            arm: Option<&str>,
+        ) {
+            let mut run = HookRun::new(self.ago(hours_ago), agent, session, Event::Prompt);
+            if let Some((name, via)) = chip {
+                run.chip = Some(name.to_owned());
+                run.chip_via = Some(ChipVia::from(via));
+            }
+            run.arm = arm.map(LoggedArm::from);
+            run.outcome = hook_log::Outcome::Delivered;
+            hook_log::append(self.home.path(), &run, true);
+        }
+
+        fn drawn(&self, session: &str, hours_ago: i64, arm: &str, corrections: usize) {
+            self.session(session, hours_ago, corrections, Tool::ClaudeCode);
+            let via = if arm == "chip" { "default" } else { "held-out" };
+            self.log(
+                session,
+                hours_ago,
+                "claude-code",
+                Some(("craft", via)),
+                Some(arm),
+            );
+        }
+    }
+
+    fn keys(v: &Value) -> Vec<&str> {
+        let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        k.sort_unstable();
+        k
+    }
+
+    fn no_per_arm_numbers(v: &Value) {
+        for arm in ["chip", "holdout"] {
+            let keys = keys(&v["arms"][arm]);
+            for banned in ["mean", "corrections", "ratio", "outcome", "se"] {
+                assert!(!keys.contains(&banned), "{arm}: {keys:?}");
+            }
+        }
+        assert!(v.get("ratio").is_none() && v["pooled"].get("ratio").is_none());
+    }
+
+    #[test]
+    fn a_session_with_an_arm_that_is_not_eligible_is_left_out() {
+        let f = Card::new(true);
+        f.drawn("kept", 5, "chip", 0);
+        f.drawn("held", 5, "holdout", 0);
+        f.drawn("parent-agent-1", 5, "chip", 2);
+        f.refresh();
+        let v = f.json();
+        assert_eq!(v["left_out"], 1);
+        assert_eq!(v["arms"]["chip"]["sessions"], 2);
+        assert_eq!(v["arms"]["chip"]["compared"], 1);
+        assert_eq!(v["arms"]["holdout"]["compared"], 1);
+        assert_eq!(v["pooled"]["sessions"], 2);
+        assert_eq!(
+            v["by_chip"]["craft"],
+            json!({"chip": 2, "holdout": 1, "named": 0})
+        );
+    }
+
+    #[test]
+    fn a_session_nobody_typed_in_counts_as_a_zero() {
+        let f = Card::new(true);
+        f.drawn("quiet-a", 5, "chip", 0);
+        f.drawn("quiet-b", 5, "holdout", 0);
+        f.drawn("typed-a", 5, "chip", 1);
+        f.drawn("typed-b", 5, "holdout", 1);
+        f.refresh();
+        let v = f.json();
+        assert_eq!(v["pooled"]["sessions"], 4);
+        assert_eq!(v["pooled"]["mean"], 0.5);
+    }
+
+    #[test]
+    fn many_corrections_in_one_session_count_three() {
+        let f = Card::new(true);
+        f.drawn("long-a", 5, "chip", 5);
+        f.drawn("long-b", 5, "holdout", 0);
+        f.refresh();
+        let v = f.json();
+        assert_eq!(v["pooled"]["sessions"], 2);
+        assert_eq!(v["pooled"]["mean"], 1.5);
+    }
+
+    #[test]
+    fn a_crossover_by_a_later_chip_line_or_an_ask_stays_compared() {
+        let f = Card::new(true);
+        f.drawn("by-line", 6, "holdout", 0);
+        f.log("by-line", 5, "claude-code", Some(("ops", "named")), None);
+        f.drawn("by-ask", 6, "holdout", 0);
+        f.drawn("plain", 6, "holdout", 0);
+        f.drawn("chip-side", 6, "chip", 0);
+        let ask = r#"mcp__cyber__cyber_chip {"name":"ops"}"#;
+        let mut index = Index::open(f.home.path(), true).unwrap();
+        let turns: Vec<Turn> = [
+            (Role::User, None, "start"),
+            (Role::Tool, Some("mcp__cyber__cyber_chip"), ask),
+            (
+                Role::Tool,
+                Some("mcp__cyber__cyber_chip"),
+                "cyber chip: ops\n\nOperations.\n",
+            ),
+        ]
+        .iter()
+        .enumerate()
+        .map(|(n, (role, tool, text))| Turn {
+            ordinal: n as u32,
+            role: *role,
+            ts: f.ago(6) + Duration::minutes(n as i64),
+            tool_name: tool.map(str::to_owned),
+            text: redact(text),
+        })
+        .collect();
+        let path = PathBuf::from("/synthetic/by-ask.jsonl");
+        index
+            .replace_session(
+                &SessionSource {
+                    id: "by-ask",
+                    tool: Tool::ClaudeCode,
+                    transcript_path: &path,
+                    file_hash: "ask",
+                },
+                &turns,
+            )
+            .unwrap();
+        f.refresh();
+        let v = f.json();
+        let held = &v["arms"]["holdout"];
+        assert_eq!(held["sessions"], 3);
+        assert_eq!(held["compared"], 3);
+        assert_eq!(held["crossovers"], json!({"named": 1, "asked": 1}));
+        assert_eq!(v["by_chip"]["ops"]["named"], 1);
+        assert_eq!(v["pooled"]["sessions"], 4);
+    }
+
+    #[test]
+    fn the_pooled_se_matches_a_hand_computation_and_no_arm_shows_a_mean() {
+        let f = Card::new(true);
+        let chip = [1, 1, 0, 0, 0, 0, 0, 0, 0, 2];
+        let held = [1, 0, 0, 0, 0, 0, 0, 0, 3, 5];
+        for (k, c) in chip.iter().enumerate() {
+            f.drawn(&format!("c{k}"), 5, "chip", *c);
+        }
+        for (k, c) in held.iter().enumerate() {
+            f.drawn(&format!("h{k}"), 5, "holdout", *c);
+        }
+        f.refresh();
+        let v = f.json();
+        let values = [1.0, 1.0, 2.0, 1.0, 3.0, 3.0];
+        let sum: f64 = values.iter().sum();
+        let mean = sum / 20.0;
+        let ss: f64 = values.iter().map(|x| x * x).sum::<f64>() - 20.0 * mean * mean;
+        let var = ss / 19.0;
+        let se = (var / (mean * mean) * (1.0 / 10.0 + 1.0 / 10.0)).sqrt();
+        let needed = (2.0 * (var / (mean * mean)) / (0.1741 * 0.1741)).ceil() as u64;
+        assert_eq!(v["pooled"]["sessions"], 20);
+        assert!((v["pooled"]["mean"].as_f64().unwrap() - mean).abs() < 1e-9);
+        assert!(
+            (v["pooled"]["se"].as_f64().unwrap() - se).abs() < 1e-9,
+            "{v}"
+        );
+        assert_eq!(v["pooled"]["enough"], false);
+        assert_eq!(v["pooled"]["needed_per_arm"], needed);
+        no_per_arm_numbers(&v);
+        let text = f.ok(&["stats", "scorecard"]);
+        for banned in ["ratio", "per arm mean", "chip arm mean"] {
+            assert!(!text.contains(banned), "{text}");
+        }
+        assert!(text.contains("needed per arm"), "{text}");
+    }
+
+    #[test]
+    fn with_fewer_than_twenty_compared_sessions_the_number_needed_is_null() {
+        let f = Card::new(true);
+        f.drawn("a", 5, "chip", 1);
+        f.drawn("b", 5, "holdout", 0);
+        f.refresh();
+        let v = f.json();
+        assert!(v["pooled"]["needed_per_arm"].is_null(), "{v}");
+        assert_eq!(v["pooled"]["enough"], false);
+    }
+
+    #[test]
+    fn no_arm_counts_eligible_default_picks_and_the_off_line_says_how_to_start() {
+        let f = Card::new(false);
+        for (id, agent) in [("p1", "claude-code"), ("p2", "codex"), ("g1", "gemini")] {
+            f.session(id, 5, 0, Tool::ClaudeCode);
+            f.log(id, 5, agent, Some(("craft", "default")), None);
+        }
+        f.session("sub-agent-1", 5, 0, Tool::ClaudeCode);
+        f.log(
+            "sub-agent-1",
+            5,
+            "claude-code",
+            Some(("craft", "default")),
+            None,
+        );
+        f.session("named", 5, 0, Tool::ClaudeCode);
+        f.log("named", 5, "claude-code", Some(("craft", "named")), None);
+        f.refresh();
+        let v = f.json();
+        assert_eq!(v["holdout"], false);
+        assert_eq!(v["no_arm"], 2);
+        let text = f.ok(&["stats", "scorecard"]);
+        let mut lines = text.lines();
+        assert_eq!(
+            lines.next().unwrap(),
+            "scorecard: the holdout is off; cyber config set scorecard_holdout on --yes starts it."
+        );
+        assert!(lines.next().unwrap().ends_with(" 2"), "{text}");
+        assert_eq!(lines.next(), None);
+    }
+
+    #[test]
+    fn baseline_recomputes_the_outcome_table_for_a_past_range() {
+        let f = Card::new(false);
+        for k in 0..30 {
+            let corrections = [0, 0, 0, 1, 5][k % 5];
+            f.session(&format!("old-{k}"), 24 * 20, corrections, Tool::ClaudeCode);
+        }
+        f.session("old-agent-1", 24 * 20, 4, Tool::ClaudeCode);
+        f.refresh();
+        let since = (f.now - Duration::days(30)).date().to_string();
+        let until = (f.now - Duration::days(10)).date().to_string();
+        let v: Value = serde_json::from_str(&f.ok(&[
+            "stats",
+            "scorecard",
+            "--baseline",
+            "--since",
+            &since,
+            "--until",
+            &until,
+            "--json",
+        ]))
+        .unwrap();
+        assert_eq!(v["sessions"], 30);
+        assert_eq!(v["corrections"], 36);
+        let measures = v["measures"].as_array().unwrap();
+        assert_eq!(measures.len(), 3);
+        assert!((measures[0]["mean"].as_f64().unwrap() - 0.4).abs() < 1e-9);
+        assert!((measures[1]["mean"].as_f64().unwrap() - 0.8).abs() < 1e-9);
+        assert!((measures[2]["mean"].as_f64().unwrap() - 1.2).abs() < 1e-9);
+        assert!(measures.iter().all(|m| m["needed_per_arm"].is_u64()));
+        let text = f.ok(&[
+            "stats",
+            "scorecard",
+            "--baseline",
+            "--since",
+            &since,
+            "--until",
+            &until,
+        ]);
+        assert!(text.contains("eligible sessions     30"), "{text}");
+        assert!(!text.contains("ratio"), "{text}");
+    }
+
+    #[test]
+    fn baseline_is_refused_inside_an_open_window() {
+        let f = Card::new(true);
+        f.drawn("a", 5, "chip", 0);
+        f.drawn("b", 5, "holdout", 0);
+        f.refresh();
+        let open = f.ago(5).date();
+        for args in [
+            vec!["stats", "scorecard", "--baseline"],
+            vec!["stats", "scorecard", "--baseline", "--json"],
+        ] {
+            let out = f.run(&args);
+            assert_eq!(out.status.code(), Some(1));
+            assert!(out.stdout.is_empty());
+            assert_eq!(
+                String::from_utf8_lossy(&out.stderr).lines().last().unwrap(),
+                format!(
+                    "scorecard: --baseline can't read inside an open window (open since {open})."
+                )
+            );
+        }
+        let before = (f.ago(24 * 20).date() - Duration::days(1)).to_string();
+        let early = (f.ago(24 * 20).date()).to_string();
+        let out = f.run(&[
+            "stats",
+            "scorecard",
+            "--baseline",
+            "--since",
+            &before,
+            "--until",
+            &early,
+        ]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn counts_show_arms_chips_and_where_a_chip_did_not_arrive() {
+        let f = Card::new(true);
+        f.drawn("ok", 5, "chip", 0);
+        f.session("late", 5, 0, Tool::ClaudeCode);
+        let mut run = HookRun::new(f.ago(5), "claude-code", "late", Event::Prompt);
+        run.chip = Some("craft".into());
+        run.chip_via = Some(ChipVia::Default);
+        run.arm = Some(LoggedArm::Chip);
+        run.outcome = hook_log::Outcome::Error;
+        hook_log::append(f.home.path(), &run, true);
+        f.refresh();
+        let text = f.ok(&["stats", "scorecard"]);
+        assert!(text.contains("holdout               on"), "{text}");
+        assert!(
+            text.contains("2 sessions, 2 compared, 1 where the chip did not arrive"),
+            "{text}"
+        );
+        let v = f.json();
+        assert_eq!(v["arms"]["chip"]["not_arrived"], 1);
+        assert!(v["counter"]["version"].is_string());
+        assert!(v["counter"].get("commit").is_some());
+        assert!(v["pending_days"].is_array());
+        assert_eq!(
+            keys(&v),
+            [
+                "arms",
+                "by_chip",
+                "counter",
+                "holdout",
+                "left_out",
+                "no_arm",
+                "pending_days",
+                "pooled",
+                "since",
+                "until",
+            ]
+        );
+        assert_eq!(
+            keys(&v["arms"]["holdout"]),
+            ["compared", "crossovers", "sessions"]
+        );
+        assert_eq!(
+            keys(&v["pooled"]),
+            ["enough", "mean", "needed_per_arm", "se", "sessions"]
+        );
+    }
+
+    #[test]
+    fn xray_prints_each_arm_in_text_and_json() {
+        let f = Card::new(true);
+        f.drawn("in-chip", 5, "chip", 0);
+        f.drawn("in-held", 5, "holdout", 0);
+        f.session("none", 5, 0, Tool::ClaudeCode);
+        f.session("swept", 5, 0, Tool::ClaudeCode);
+        let state = cyber_core::chips::State {
+            chip: None,
+            at: f.ago(5),
+            via: Some(cyber_core::chips::Via::HeldOut),
+            from: None,
+            held_out: Some("craft".into()),
+            arm: Some(cyber_core::scorecard::Arm::Holdout),
+        };
+        state
+            .save(f.home.path(), "swept", &hook_log::IdSource::Input)
+            .unwrap();
+        for (id, line, arm) in [
+            ("in-chip", Some("scorecard: chip arm (craft)"), Some("chip")),
+            (
+                "in-held",
+                Some("scorecard: holdout (craft held out)"),
+                Some("holdout"),
+            ),
+            (
+                "swept",
+                Some("scorecard: holdout (craft held out)"),
+                Some("holdout"),
+            ),
+            ("none", None, None),
+        ] {
+            let text = f.ok(&["xray", id]);
+            let json: Value = serde_json::from_str(&f.ok(&["xray", id, "--json"])).unwrap();
+            match (line, arm) {
+                (Some(line), Some(arm)) => {
+                    let at = text.lines().position(|l| l == line);
+                    assert_eq!(at, Some(2), "{id}\n{text}");
+                    assert_eq!(json["arm"], arm);
+                }
+                _ => {
+                    assert!(!text.contains("scorecard:"), "{text}");
+                    assert!(json.get("arm").is_none(), "{json}");
+                }
+            }
+        }
+    }
+}
