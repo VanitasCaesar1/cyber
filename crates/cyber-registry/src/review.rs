@@ -4,8 +4,12 @@ use std::process::ExitCode;
 
 use anyhow::{bail, Context};
 use cyber_core::config::default_model_command;
+use cyber_core::loadouts::first_party::{installed_form, Rules};
+use cyber_core::packs::files::read_dir;
 use cyber_core::packs::registry::Entry;
-use cyber_core::packs::review::{review, ReviewRequest};
+use cyber_core::packs::review::{
+    review, review_loadout, LoadoutReviewRequest, ReviewRequest, LOADOUT_REVIEWER,
+};
 use cyber_core::packs::validate;
 use cyber_core::records::Verdict;
 
@@ -15,11 +19,15 @@ use cyber_core::packs::escape;
 #[derive(clap::Args)]
 pub struct Args {
     #[arg(help = "The entry's name in registry/packs/")]
-    #[arg(required_unless_present = "entry", conflicts_with = "entry")]
+    #[arg(required_unless_present_any = ["entry", "loadout"])]
+    #[arg(conflicts_with_all = ["entry", "loadout"])]
     pub name: Option<String>,
     #[arg(help = "An entry file, in place of a name")]
-    #[arg(long)]
+    #[arg(long, conflicts_with = "loadout")]
     pub entry: Option<PathBuf>,
+    #[arg(help = "A first-party loadout's folder, such as loadouts/web, in place of a name")]
+    #[arg(long)]
+    pub loadout: Option<PathBuf>,
     #[arg(help = "The reviewer's command as a JSON array of strings")]
     #[arg(long)]
     pub model_command: Option<String>,
@@ -27,6 +35,9 @@ pub struct Args {
 
 pub fn run(root: &Path, args: &Args) -> anyhow::Result<ExitCode> {
     let settings = load_settings(root)?;
+    if let Some(folder) = &args.loadout {
+        return run_loadout(root, folder, &settings.licenses, args);
+    }
     let path = match (&args.entry, &args.name) {
         (Some(file), _) => file.clone(),
         (None, Some(name)) => root.join("registry/packs").join(format!("{name}.toml")),
@@ -88,6 +99,72 @@ pub fn run(root: &Path, args: &Args) -> anyhow::Result<ExitCode> {
     };
     println!("{}", saved.display());
     println!("{} {word}: {}", escape(&entry.name), escape(&record.notes));
+    Ok(if record.verdict == Verdict::Confirm {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+fn run_loadout(
+    root: &Path,
+    folder: &Path,
+    licenses: &[String],
+    args: &Args,
+) -> anyhow::Result<ExitCode> {
+    let name = folder
+        .file_name()
+        .and_then(|n| n.to_str())
+        .with_context(|| format!("{}: not a loadout folder", folder.display()))?
+        .to_owned();
+    let command: Vec<String> = match &args.model_command {
+        Some(json) => {
+            serde_json::from_str(json).context("--model-command must be a JSON array of strings")?
+        }
+        None => default_model_command(),
+    };
+    let (tree, skipped) = read_dir(folder)?;
+    if !skipped.is_empty() {
+        bail!(
+            "{}: dot-files and origin.json are not allowed in a loadout: {}",
+            folder.display(),
+            skipped.join(", ")
+        );
+    }
+    let installed = match installed_form(&name, &tree, &Rules::new(licenses)) {
+        Ok(installed) => installed,
+        Err(errors) => {
+            for why in &errors {
+                println!("error {}: {}", escape(&name), escape(why));
+            }
+            println!(
+                "{}: not reviewed, since the loadout has errors",
+                escape(&name)
+            );
+            return Ok(ExitCode::FAILURE);
+        }
+    };
+    let findings = validate::scan_lines(&installed.files);
+    let request = LoadoutReviewRequest {
+        name: &name,
+        files: &installed.files,
+        findings: &findings,
+        diff: None,
+    };
+    let home = tempfile::tempdir().context("creating a temporary cyber home")?;
+    let mut cfg = cyber_core::config::Config::defaults_in(home.path());
+    cfg.reviewer_command_override = Some(command);
+    let record = review_loadout(&cfg, &request, LOADOUT_REVIEWER)?;
+    let saved = root
+        .join("loadouts/reviews")
+        .join(format!("{name}-{}.json", record.pack_hash));
+    record.save_new(&saved)?;
+    let word = match record.verdict {
+        Verdict::Confirm => "confirm",
+        _ => "reject",
+    };
+    println!("{}", saved.display());
+    println!("{} {word}: {}", escape(&name), escape(&record.notes));
     Ok(if record.verdict == Verdict::Confirm {
         ExitCode::SUCCESS
     } else {
