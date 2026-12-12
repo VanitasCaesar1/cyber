@@ -171,8 +171,8 @@ fn list_names_every_loadout_and_instinct_and_leaves_problems_null_when_fine() {
         json!({
             "v": 1,
             "loadouts": [
-                {"name": "design", "path": w.home.join("loadouts/design.toml"), "problem": null},
-                {"name": "web", "path": w.home.join("loadouts/web.toml"), "problem": null},
+                {"name": "design", "path": w.home.join("loadouts/design.toml"), "problem": null, "installed": null},
+                {"name": "web", "path": w.home.join("loadouts/web.toml"), "problem": null, "installed": null},
             ],
             "instincts": [
                 {"name": "always", "path": w.home.join("instincts/always.toml"), "problem": null},

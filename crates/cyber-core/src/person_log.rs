@@ -61,6 +61,15 @@ pub enum Entry {
         before: Option<SkillValue>,
         after: Option<SkillValue>,
     },
+    LoadoutInstall {
+        name: String,
+        before: Option<String>,
+        after: String,
+    },
+    LoadoutRemove {
+        name: String,
+        before: String,
+    },
 }
 
 impl Entry {
@@ -70,12 +79,17 @@ impl Entry {
             Entry::ChipUndo { .. } => "chip-undo",
             Entry::SkillSet { .. } => "skill-set",
             Entry::SkillUndo { .. } => "skill-undo",
+            Entry::LoadoutInstall { .. } => "loadout-install",
+            Entry::LoadoutRemove { .. } => "loadout-remove",
         }
     }
 
     pub fn target(&self) -> String {
         match self {
-            Entry::ChipWrite { name, .. } | Entry::ChipUndo { name, .. } => name.clone(),
+            Entry::ChipWrite { name, .. }
+            | Entry::ChipUndo { name, .. }
+            | Entry::LoadoutInstall { name, .. }
+            | Entry::LoadoutRemove { name, .. } => name.clone(),
             Entry::SkillSet { profile, skill, .. } | Entry::SkillUndo { profile, skill, .. } => {
                 format!("claude-code/{profile}/{skill}")
             }
@@ -92,6 +106,12 @@ impl Entry {
             }
             Entry::SkillSet { before, after, .. } | Entry::SkillUndo { before, after, .. } => {
                 json!({ "value_before": before, "value_after": after })
+            }
+            Entry::LoadoutInstall { before, after, .. } => {
+                json!({ "hash_before": before, "hash_after": after })
+            }
+            Entry::LoadoutRemove { before, .. } => {
+                json!({ "hash_before": before, "hash_after": null })
             }
         }
     }
@@ -178,6 +198,13 @@ fn parse(text: &str) -> Option<Line> {
             other => Some(Some(serde_json::from_value(other.clone()).ok()?)),
         }
     };
+    let text = |key: &str| -> Option<Option<String>> {
+        match value.get(key)? {
+            Value::Null => Some(None),
+            Value::String(text) => Some(Some(text.clone())),
+            _ => None,
+        }
+    };
     let entry = match value.get("action")?.as_str()? {
         "chip-write" => Entry::ChipWrite {
             name,
@@ -209,6 +236,15 @@ fn parse(text: &str) -> Option<Line> {
                 }
             }
         }
+        "loadout-install" => Entry::LoadoutInstall {
+            name,
+            before: text("hash_before")?,
+            after: text("hash_after")??,
+        },
+        "loadout-remove" => Entry::LoadoutRemove {
+            name,
+            before: text("hash_before")??,
+        },
         _ => return None,
     };
     Some(Line { at, via, entry })
