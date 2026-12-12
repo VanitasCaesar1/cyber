@@ -39,12 +39,12 @@ In the maintainer's own organisation, over 4 weeks after 1.4 is installed, publi
 
 The maintainer's, 12 December 2026:
 
-1.  **The org brain opens beyond one organisation.** Each organisation runs its own hub, or uses the hosted one ([1.3 decision 2](plan-1.3.md#decisions)). Sign-in is any OpenID Connect provider (Google Workspace, Okta, Entra, Lullaby), not Lullaby only. This amends [org-brain.md](designs/org-brain.md), which scoped out other organisations and self-hosting.
+1.  **The org brain opens beyond one organisation.** Each organisation runs its own hub, or uses the hosted one ([1.3 decision 2](plan-1.3.md#decisions)). Sign-in is any OpenID Connect provider (Google Workspace, Okta, Entra, Lullaby), not Lullaby only. This amends [org-brain.md](designs/org-brain.md), which scoped out other organisations and self-hosting. Wide actions that 1.4 ships, adding a member to a team and confirming a team rule ([org-brain.md](designs/org-brain.md#wide-actions)), are confirmed with a fresh passkey sign-in, using [1.3's passkeys](plan-1.3.md#f1-designs): the amendment says how a member of any provider enrols a passkey, how it is bound to their account, and how it is recovered.
 2.  **The anchor first.** 1.4 is team rules, the team Inbox on the hub, shared fleets, roles, the audit log and leaving. The org brain's shared brains, plans, Messages, files and access requests are 1.5.
 3.  **Rules in layers.** Organisation, then team, then person, then repository; the stricter rule wins. Loosening a layer needs a signed answer from someone whose role covers it; loosening the whole organisation needs two people.
 4.  **Roles on a fleet.** Any member may stop a fleet, because a stop only tightens. Answerers on a rota answer its holds. Leaders accept loosening for their team, admins for the organisation.
 5.  **Agents act for their person.** Every run records its person, node and agent. When a person leaves, every node they joined is revoked and their open holds are withdrawn ([org-brain.md](designs/org-brain.md#leaving)).
-6.  **What is paid.** The hosted hub is paid. From 1.5, organisation add-ons on the hub (provisioning users with SCIM, streaming the audit log to a SIEM, retention rules, compliance reports) are a separate hub module whose licence is decided then. Everything on a person's machines stays MIT, and so do the safety parts of 1.4: layers, roles, two-person loosening and the audit log with its export.
+6.  **What is paid.** The hosted hub is paid. Organisation add-ons on the hub, provisioning users with SCIM and streaming the audit log to a SIEM, are a separate hub module, built in 1.4.x, each when a paying organisation asks. Everything on a person's machines stays MIT, and so do the safety parts of 1.4: layers, roles, two-person loosening and the audit log with its export.
 
 ## T0: the first experiment
 
@@ -57,11 +57,12 @@ As in [the 1.3 plan](plan-1.3.md#how-every-pull-request-is-held).
 ## T1: designs
 
 1.  The `org-brain.md` amendment: other organisations, self-hosting and the hosted hub, any OpenID Connect provider.
-2.  `org-rules.md`, from the org brain's child designs: team rules, the Rules hub page, moving a git-shared team to the hub and back.
-3.  `team-fleet.md`: shared fleets, roles, the answerers' rota, two-person loosening.
-4.  `org-policy.md`: the layers, and how a node merges them.
-5.  `audit.md`: the log, what it records, export.
-6.  `org-admin.md`, from the org brain's child designs: removing members and handing over what they owned.
+2.  `org-rules.md`, from the org brain's child designs: team rules, the Rules hub page, moving a git-shared team to the hub and back. Without `rule_propose`, which needs the hub tools of 1.5; in 1.4 a rule is proposed from the CLI or the hub page.
+3.  The org hooks and the team part of the start block, from `org-context.md`, because the coverage goal counts them. Pointers and the rest come in [1.5](plan-1.5.md).
+4.  `team-fleet.md`: shared fleets, roles, the answerers' rota, two-person loosening.
+5.  `org-policy.md`: the layers, and how a node merges them.
+6.  `audit.md`: the log, what it records, export.
+7.  `org-admin.md`, from the org brain's child designs: removing members and handing over what they owned. Admin reads and purges need `org-access.md` and come with it after 1.5.
 
 ## T2: members, teams and sign-in
 
@@ -85,7 +86,7 @@ The goal's report, then the tag.
 
 ## Not in 1.4
 
-A multi-tenant hosted service for organisations beyond the hosted hub of 1.3, billing (the hosted hub's terms are their own decision), SCIM, sharing between organisations, and the org brain's shared brains, plans, Messages, files and access requests (1.5).
+Billing (the hosted hub's terms are their own decision), SCIM, sharing between organisations, the org brain's shared brains, plans, Messages and hub tools ([1.5](plan-1.5.md)), and its access requests, activity and files (after 1.5).
 
 ## Order
 
@@ -96,5 +97,5 @@ A multi-tenant hosted service for organisations beyond the hosted hub of 1.3, bi
 
 ## Open questions
 
-1.  **The add-on module's licence** (decision 6), decided before 1.5.
+1.  **The add-on module's licence** (decision 6): a source-available licence that turns into MIT after a fixed time, or a closed module. Decided before the module's seam is cut in the hub, in 1.4.
 2.  **Who may see a member's incidents.** A leader needs a team's incidents; whether they see each member's, or only counts, is settled in `team-fleet.md`.

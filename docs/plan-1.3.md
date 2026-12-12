@@ -52,7 +52,7 @@ The maintainer's, 12 December 2026:
 3.  **What 1.3 builds so the paid path exists:** an organisation id on every hub record from the first schema; a published, versioned hub contract, so a hosted hub and a self-hosted one can replace each other; node and usage counts on the hub; and nodes that can move from one hub to another.
 4.  **One sign-in design for the hub and the registry.** People sign in with passkeys. A one-person hub needs two passkeys or a recovery code before it accepts a node. The hub verifies the passkeys itself, which is new security code: the org brain left that to Lullaby.
 5.  **Nodes have their own identity.** A node joins with a one-use token that expires; the node makes its own key; the person can revoke a node alone. `cyber fleet join` needs no terminal, because scripts start sandboxes; the token is what a person approved.
-6.  **What leaves a node:** heartbeats, incidents, secret-reached rows (the kind and the turn, never the value, as [secrets.md](designs/secrets.md) has them), repeat counts, and the unguarded count. Transcripts, the index and notes never leave. Holds, which carry a call's redacted text, come in 1.3.x.
+6.  **What leaves a node:** heartbeats, incidents, secret-reached rows (the kind and the turn, never the value, as [secrets.md](designs/secrets.md) has them), repeat counts, and the unguarded count. Transcripts, the index and notes never leave; from [1.5](plan-1.5.md), a note a person writes to a shared or team brain is on the hub by that choice. Holds, which carry a call's redacted text, come in 1.3.x.
 7.  **Tightening applies at once, on every node.** A kept rule, a new guard rule and a stop apply at each node's next call, from its local copy; hooks read files and never wait on the network.
 8.  **Fail closed only when the guard breaks.** On a node, a guard that crashes or times out refuses (`fail = "closed"`, which nodes default to), where the agent supports it. When the hub is unreachable, the node keeps its rules and everything else runs; once the node is stale, the risky kinds (the built-in `ask` kinds, and the person's `block` rules) refuse until it reconnects.
 9.  **Hooks where automated runs read them.** A node installs the guard and the start hook where `claude -p`, SDK runs and `codex exec` read them, such as Claude Code's managed settings. That writes an agent's settings file, which [invariant 7](site/src/architecture.md) allows only through the writers it lists, so `fleet-hooks.md` amends that list before any code.
@@ -81,7 +81,7 @@ Written and reviewed in this order; the first two can run in parallel.
 
 1.  `fleet.md`, the parent: nodes, joining and revoking, what leaves a node, staleness, the unguarded count, moving hubs, the organisation id.
 2.  `hub-signin.md`: passkeys, recovery, node keys and tokens, shared with the registry.
-3.  The org brain's `org-hub.md` and `org-sync.md`, cut to what a one-person fleet needs, with the hub contract kept free of Cloudflare-only parts.
+3.  The org brain's `org-hub.md` and `org-sync.md`, cut to what a one-person fleet needs, with the hub contract kept free of Cloudflare-only parts. They set the hub's limits for many organisations and its API versioning across self-hosted hubs that upgrade on their own, because the organisation id and the contract are fixed here. The rest of both designs comes in [1.5](plan-1.5.md).
 4.  `fleet-hooks.md`: hooks for automated runs, amending invariant 7.
 5.  `fleet-view.md`: the CLI and app views and the stop.
 
