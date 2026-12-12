@@ -54,9 +54,9 @@ Without a loadout, nothing changes: `cyber claude` runs `claude` with the same a
 
 Each question names the step that answers it and what happens if the answer is no.
 
-*   **Does `--settings` merge with the profile's own `skillOverrides` or replace them?** Answered by a gate at the start of [step 3](#3-the-launcher-and-the-log). If it replaces them, the launcher copies the profile's own `skillOverrides` into its JSON first, so a skill the person turned off stays off. Step 3 builds only the branch the gate selects.
+*   **Does `--settings` merge with the profile's own `skillOverrides` or replace them?** Answered on 2026-12-12 by the gate at the start of [step 3](#3-the-launcher-and-the-log): on Claude Code 2.1.346 the flag merges with the settings file's `skillOverrides`, so a skill the person turned off stays off and the launcher copies nothing from the profile.
 *   **Does a `--settings` value of `"on"` win over `"off"` in the profile's `settings.json`?** Needed only when a profile has an applied loadout ([The launcher in an applied profile](#the-launcher-in-an-applied-profile)). Answered at the start of [step 4](#4-the-profile-wide-route). If it doesn't, the launcher won't start a different loadout in an applied profile; it fails open with the reason `loadout <name> is applied in this profile`.
-*   **Does Codex's `-c skills.config` hold on more runs and versions?** One run on codex-cli 0.175.0 hid one skill and kept the config's own disabled skills disabled, checked in the session file. That run named the skill's folder; the Codex docs name the `SKILL.md` file. The gate at the start of step 3 repeats it with the documented selector on the current release and on the oldest release Cyber will support, which the gate names. If no release holds, step 3 ships for Claude Code only and `cyber codex` fails open with the reason `codex can't hide skills for one run`.
+*   **Does Codex's `-c skills.config` hold on more runs and versions?** One run on codex-cli 0.175.0 hid one skill and kept the config's own disabled skills disabled, checked in the session file. That run named the skill's folder; the Codex docs name the `SKILL.md` file. The gate at the start of step 3 repeated it on 2026-12-12: codex-cli 0.177.3 hid a skill named by the documented `SKILL.md` path. The launcher uses that selector, and 0.175.0 was only run with the folder, so `MIN_CODEX` is 0.177.3; the gate before 1.2.2 turns `cyber codex` on may lower it after running the `SKILL.md` path on an older release. Step 3 builds `cyber codex` in full behind one constant, `CODEX_LOADOUTS`, which is off until 1.2.2; while it is off, `cyber codex --loadout` fails open with the reason `codex loadouts come in 1.2.2`.
 *   **How many of the maintainer's skills Cyber can hide.** Answered by [step 1](#1-measure) on 2026-12-12, and Goal 1's gate passed. The main Claude Code profile carries 202 skills and 81,531 bytes, of which Cyber can hide 55,677; the rest are 49 plugin skills. Codex carries 207 skills and 71,531 bytes, of which Cyber can hide 69,558. Four trial loadouts drawn from the maintainer's own projects (a Rust CLI with only `always`, a mobile app, websites, and 3D work) cut the main profile by 51% to 62% and Codex by 78% to 91%. The maintainer's smaller profiles cut by 2% to 38%, because plugin skills make up most of their bytes, so the launcher pays off where personal skills dominate and not in plugin-heavy profiles. `cyber skills cost` shows the split for any profile.
 *   **What share of sessions start from a shell.** The launcher reaches only those. `cyber doctor --coverage` (Goal 5) answers it after the fact; the profile-wide route covers the rest.
 
@@ -215,16 +215,16 @@ A resumed session goes through the same order. A person who started a thread wit
 4.  Print one line to stderr: `cyber: <name>: <n> skills on, <n> hidden, <n> visible (<reason>: <n>, …)`, or `…, nothing visible`. `--quiet` drops it.
 5.  Restore the umask Cyber's `main` changed with `perms::private_umask`, then replace itself with the agent (`exec`), so the agent's terminal, signals, umask and exit code are what plain `claude` would have.
 
-**For Codex:** the same, but step 2 is one `-c 'skills.config=[{path="<path>",enabled=false},…]'` naming each hidden skill, where `<path>` is the absolute path to its `SKILL.md` as `Skill.path` gives it (not resolved through links), written as a TOML basic string with `\` and `"` escaped. Codex's docs give that selector ([skill-toggles.md](skill-toggles.md)); the gate at the start of step 3 confirms it.
+**For Codex:** the same, but step 2 is one `-c 'skills.config=[{path="<path>",enabled=false},…]'` naming each hidden skill, where `<path>` is the absolute path to its `SKILL.md` as `Skill.path` gives it (not resolved through links), written as a TOML basic string with `\` and `"` escaped. Codex's docs give that selector ([skill-toggles.md](skill-toggles.md)); the gate at the start of step 3 confirmed it on codex-cli 0.177.3.
 
 **Failing open.** If the loadout can't be applied, the agent still starts. The cases, each with its reason in the printed line:
 
 *   the loadout file is missing (`loadout "<name>" not found`), or an instinct it names is (`instinct "<name>" not found`);
 *   a file doesn't parse, has a key it shouldn't, or a `protocol` other than `CYBER_V1` (`<path>: <problem>`);
 *   for Claude Code, the person's own arguments hold `--settings` or `--settings=…` (`your --settings is passed as given`), since merging would copy a settings file that may hold tokens onto the command line;
-*   for Codex, the person's own arguments hold `-c` or `--config` with a value starting `skills.` (`your skills config is passed as given`);
+*   for Codex, the person's own arguments hold `-c` or `--config` with a value starting `skills.` or `skills=` (`your skills config is passed as given`);
 *   a hidden skill's path isn't UTF-8 or holds a control character (`a skill path Codex can't take`);
-*   the gate found Codex can't hide skills for one run (`codex can't hide skills for one run`).
+*   for Codex, while the `CODEX_LOADOUTS` constant is off (`codex loadouts come in 1.2.2`).
 
 The launcher prints `cyber: <name> not applied: <reason>; starting <agent> unchanged` and runs the agent with the person's arguments alone.
 
@@ -270,7 +270,7 @@ A profile with `web` applied has `web`'s outside skills off in `settings.json`. 
     *   **By loadout:** each session's loadout comes from the hook log (step 3). Before step 3, every load counts as "no loadout".
     *   A rising *person* share may mean the agent misses skills it should have used; the command reports the numbers and claims nothing about them.
 *   **The gate** is Goal 1's: the bytes a loadout removes, from `cyber skills cost --loadout`, at least half of what the profile carries today, on the maintainer's machine, decided at the end of [step 1](#1-measure).
-*   **Hiding is checked in the transcript.** In a Claude Code transcript, the listing is a record with `"type": "skill_listing"` whose `content` holds one line per skill, `- <name>: <description>` (observed on Claude Code 2.1.340, 2026-12-12). In a Codex session file, it is `host_skills.body`, a Markdown list of the same shape (codex-cli 0.175.0, 2026-12-12). `cyber loadout check` finds the session's transcript with `cmd::resolve_session` and the index's source path, reads the first listing, and compares its names with the loadout's list: every hideable skill hidden is absent, every skill kept is present. If the loadout's files changed since the session, its hash differs from the logged one and `check` says it compared with today's list. Exit 0 on pass, 1 on mismatch, 2 when the listing can't be read.
+*   **Hiding is checked in the transcript.** In a Claude Code transcript, the listing is a record of type `attachment` whose `attachment` has `"type": "skill_listing"` and a `content` of one line per skill, `- <name>: <description>` (observed on Claude Code 2.1.340, 2026-12-12; the reader also accepts the same fields at the top of the record). In a Codex session file, it is `payload.state.host_skills.body`, a Markdown list whose rows end in `(file: rN/<folder>/SKILL.md)`, from which the folder name is taken (codex-cli 0.175.0, 2026-12-12). `cyber loadout check` finds the session's transcript with `cmd::resolve_session` and the index's source path, reads the first listing, and compares its names with the loadout's list: every hideable skill hidden is absent, every skill kept is present. If the loadout's files changed since the session, its hash differs from the logged one and `check` says it compared with today's list. Exit 0 on pass, 1 on mismatch, 2 when the listing can't be read.
 
 ### Per agent
 
@@ -425,9 +425,9 @@ Each step is one pull request, merged in this order, and passes the checks in th
 
 ### 3. The launcher and the log
 
-*   **Gate first,** run by hand and recorded in the pull request:
-    *   whether `--settings` merges with the profile's `skillOverrides`; if not, `launch.rs` copies the profile's values into its JSON;
-    *   whether Codex's `-c skills.config` with the `SKILL.md` path hides a skill, on the current release and the oldest one to support; the oldest that passes is named in `docs/site/src/loadouts.md`. If none passes, `cyber codex` fails open as the Open Questions say.
+*   **Gate first,** run by hand on 2026-12-12 and recorded in the pull request:
+    *   `--settings` merges with the profile's `skillOverrides` (Claude Code 2.1.346), so `launch.rs` copies nothing from the profile;
+    *   Codex's `-c skills.config` hides a skill by its `SKILL.md` path on codex-cli 0.177.3, the oldest checked with that selector and the one `docs/site/src/loadouts.md` names (0.175.0 hid a skill by its folder). `cyber codex` is built in full behind the `CODEX_LOADOUTS` constant, off until 1.2.2.
 *   `crates/cyber-core/src/model.rs`: `find_on` made public for the launcher and `doctor`.
 *   `crates/cyber/src/main.rs`: keep the umask `perms::private_umask` returns, for the launcher.
 *   `crates/cyber/src/cmd/launch.rs` (new): `cyber claude` and `cyber codex`, the argument split, the order of choice, the flags, failing open, finding the real agent, the loop refusal, restoring the umask, `exec`. `#[cfg(unix)]`.

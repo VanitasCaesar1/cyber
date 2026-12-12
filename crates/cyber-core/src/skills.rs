@@ -8,6 +8,7 @@ mod write;
 pub use claude::{
     check, claude_binary, claude_version, Check, Failure, Lookup, Version, MIN_VERSION,
 };
+pub(crate) use claude::{run as run_version, tilde};
 pub use cost::{cost, Bucket, Cost, Counted, ProfileCost, BUILT_IN_NOT_COUNTED, CODEX_PROFILE};
 pub use read::{
     hideable, installed, installed_in, leftovers, profile_dir, Installed, Override, Profile,

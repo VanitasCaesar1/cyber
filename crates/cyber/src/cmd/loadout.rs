@@ -34,6 +34,16 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    #[command(
+        about = "Read a session's transcript and compare the skills it listed with its loadout's list: exit 0 on a match, 1 on a mismatch, 2 when the listing can't be read"
+    )]
+    Check {
+        #[arg(help = "The session's id, or the start of it (cyber fleet lists today's sessions)")]
+        session: String,
+        #[arg(help = "Print one JSON object")]
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +63,9 @@ impl AgentArg {
 }
 
 pub fn run(command: Command) -> Result<ExitCode> {
+    if let Command::Check { session, json } = command {
+        return Ok(check(&session, json));
+    }
     let result = match command {
         Command::List { json } => list(json),
         Command::Show {
@@ -61,6 +74,7 @@ pub fn run(command: Command) -> Result<ExitCode> {
             profile,
             json,
         } => show(&name, agent, profile.as_deref(), json),
+        Command::Check { .. } => Ok(()),
     };
     match result {
         Ok(()) => Ok(ExitCode::SUCCESS),
@@ -167,7 +181,7 @@ fn one_line(text: &str) -> String {
     escape(&text.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
-fn pick(
+pub(super) fn pick(
     measured: &Cost,
     ctx: &Ctx,
     agent: AgentArg,
@@ -177,7 +191,7 @@ fn pick(
         AgentArg::Codex => {
             if let Some(profile) = profile.filter(|p| *p != CODEX_PROFILE) {
                 return Err(format!(
-                    "cyber: Codex has no profiles; {} is not one (leave --profile out)",
+                    "Codex has no profiles; {} is not one (leave --profile out)",
                     escape(profile)
                 ));
             }
@@ -209,11 +223,11 @@ fn pick(
             match claude.iter().find(|p| p.profile == wanted) {
                 Some(found) => Ok((*found).clone()),
                 None if claude.is_empty() => Err(format!(
-                    "cyber: no Claude Code profile named {}; no Claude Code profile was found",
+                    "no Claude Code profile named {}; no Claude Code profile was found",
                     escape(&wanted)
                 )),
                 None => Err(format!(
-                    "cyber: no Claude Code profile named {}; profiles: {}",
+                    "no Claude Code profile named {}; profiles: {}",
                     escape(&wanted),
                     claude
                         .iter()
@@ -236,7 +250,7 @@ fn show(
     let folder = std::env::current_dir()
         .map_err(|e| format!("cyber: can't read the current folder ({e})"))?;
     let measured = skills::cost(&ctx.dirs, &folder);
-    let row = pick(&measured, &ctx, agent, profile)?;
+    let row = pick(&measured, &ctx, agent, profile).map_err(|e| format!("cyber: {e}"))?;
     let resolved = loadouts::resolve(&ctx.home, name, &row).map_err(|e| format!("cyber: {e}"))?;
     let command = loadouts::launch_args(&resolved, &row);
     if json {
@@ -277,7 +291,7 @@ fn who(r: &Resolved) -> String {
     }
 }
 
-fn visible_summary(r: &Resolved) -> String {
+pub(super) fn visible_summary(r: &Resolved) -> String {
     let mut counts: Vec<(&'static str, usize)> = Vec::new();
     for (_, why) in &r.visible {
         match counts.iter_mut().find(|(word, _)| *word == why.word()) {
@@ -375,4 +389,158 @@ fn quote(arg: &str) -> String {
     } else {
         format!("'{}'", escape(arg).replace('\'', "'\\''"))
     }
+}
+
+fn check(session: &str, json: bool) -> ExitCode {
+    match checked(session, json) {
+        Ok(code) => code,
+        Err(line) => {
+            eprintln!("{line}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn checked(session: &str, json: bool) -> std::result::Result<ExitCode, String> {
+    let ctx = Ctx::from_env();
+    let config = cyber_core::config::Config::load().map_err(|e| format!("cyber: {e}"))?;
+    let index = cyber_core::index::Index::open(&config.home, false)
+        .map_err(|e| format!("cyber: can't open the index ({e})"))?;
+    let id = super::resolve_session(&index, session).map_err(|e| format!("cyber: {e}"))?;
+    let (tool, transcript) = index
+        .source(&id)
+        .map_err(|e| format!("cyber: {e}"))?
+        .ok_or_else(|| format!("cyber: {} is not in the index", escape(&id)))?;
+    let turns = index
+        .turns_for_session(&id)
+        .map_err(|e| format!("cyber: {e}"))?;
+    let logged = loadouts::session_loadout(&config.home, &id, &turns).ok_or_else(|| {
+        format!(
+            "cyber: the hook log has no loadout for session {}; it started without one, or before the launcher logged it",
+            escape(&id)
+        )
+    })?;
+    let agent = match tool.as_str() {
+        "claude-code" => RowAgent::ClaudeCode,
+        "codex" => RowAgent::Codex,
+        other => {
+            return Err(format!(
+                "cyber: loadouts hide skills in Claude Code and Codex, not {}",
+                escape(other)
+            ))
+        }
+    };
+    let origin = cyber_core::session_meta::origin(&id, &tool, &transcript);
+    let folder = origin
+        .cwd
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_default();
+    let measured = skills::cost(&ctx.dirs, &folder);
+    let (arg, profile) = match agent {
+        RowAgent::Codex => (AgentArg::Codex, None),
+        _ => (
+            AgentArg::Claude,
+            Some(
+                hooks::claude_profile_dir(&transcript)
+                    .map(|d| hooks::profile_name(&d))
+                    .unwrap_or_else(|| "default".to_owned()),
+            ),
+        ),
+    };
+    let row = pick(&measured, &ctx, arg, profile.as_deref()).map_err(|e| format!("cyber: {e}"))?;
+    let resolved =
+        loadouts::resolve(&ctx.home, &logged.loadout, &row).map_err(|e| format!("cyber: {e}"))?;
+    let changed = resolved.hash != logged.hash;
+    let listed = match loadouts::listing(agent, &transcript) {
+        Ok(listed) => listed,
+        Err(why) => {
+            let unread = json!({
+                "v": 1,
+                "session": id,
+                "agent": agent.as_str(),
+                "loadout": logged.loadout,
+                "expected_hash": resolved.hash,
+                "listed": Vec::<String>::new(),
+                "unexpected": Vec::<String>::new(),
+                "absent": Vec::<String>::new(),
+                "result": loadouts::Outcome::Unreadable.as_str(),
+            });
+            if json {
+                print(&format!("{unread}\n"))?;
+            }
+            return Err(format!("cyber: {why}; nothing was compared"));
+        }
+    };
+    let found = loadouts::compare(&resolved, listed);
+    if json {
+        print(&format!(
+            "{}\n",
+            json!({
+                "v": 1,
+                "session": id,
+                "agent": agent.as_str(),
+                "loadout": logged.loadout,
+                "expected_hash": resolved.hash,
+                "listed": found.listed,
+                "unexpected": found.unexpected,
+                "absent": found.absent,
+                "result": found.result.as_str(),
+            })
+        ))?;
+        if changed {
+            eprintln!("{}", changed_line(&logged.hash, &resolved.hash));
+        }
+    } else {
+        print(&check_text(&id, agent, &logged, &resolved, &found, changed))?;
+    }
+    Ok(match found.result {
+        loadouts::Outcome::Pass => ExitCode::SUCCESS,
+        _ => ExitCode::FAILURE,
+    })
+}
+
+fn changed_line(logged: &str, today: &str) -> String {
+    format!(
+        "cyber: the loadout's files or the skills changed since this session (logged {}, today {}); compared with today's list",
+        logged.chars().take(12).collect::<String>(),
+        today.chars().take(12).collect::<String>()
+    )
+}
+
+fn check_text(
+    id: &str,
+    agent: RowAgent,
+    logged: &loadouts::Launched,
+    resolved: &Resolved,
+    found: &loadouts::Checked,
+    changed: bool,
+) -> String {
+    let mut out = format!(
+        "session {} ({}), loadout {} ({})\n",
+        escape(id),
+        agent.as_str(),
+        escape(&logged.loadout),
+        logged.via.as_str()
+    );
+    if changed {
+        out.push_str(&format!("{}\n", changed_line(&logged.hash, &resolved.hash)));
+    }
+    out.push_str(&format!(
+        "result: {}\nlisted {} skills; the loadout keeps {} and hides {}\n",
+        found.result.as_str(),
+        found.listed.len(),
+        resolved.on.len(),
+        resolved.hidden.len()
+    ));
+    names(
+        &mut out,
+        "Listed but hidden by the loadout",
+        &found.unexpected,
+    );
+    names(
+        &mut out,
+        "Kept by the loadout but not listed",
+        &found.absent,
+    );
+    out
 }

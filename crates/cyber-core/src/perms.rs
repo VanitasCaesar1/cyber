@@ -19,6 +19,18 @@ pub fn private_umask() -> u32 {
     0
 }
 
+pub fn restore_umask(mask: u32) {
+    #[cfg(unix)]
+    {
+        // SAFETY: umask has no preconditions and cannot fail.
+        unsafe {
+            libc::umask(mask as libc::mode_t);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = mask;
+}
+
 pub fn mode(path: &Path) -> Option<u32> {
     #[cfg(unix)]
     {

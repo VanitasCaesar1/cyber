@@ -2,14 +2,15 @@
 
 A coding agent lists every enabled skill's name and description in each session's system prompt, before you type a word. With a long skills folder, every thread carries all of them. An **instinct** groups skills for one kind of work, and a **loadout** picks the instincts one kind of thread needs. They are two small TOML files you write. Cyber only reads them.
 
-This is the first part of the [loadouts design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/loadouts.md). What works today:
+This is the [loadouts design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/loadouts.md), built in steps. What works today:
 
 - `cyber skills cost` counts the bytes your skills' names and descriptions add to a session ([commands](commands.md#what-the-skills-cost)).
 - `cyber loadout list` and `cyber loadout show` read your files and say which skills a loadout keeps, hides and can't hide ([commands](commands.md#cyber-loadout)).
 - `loadout_defaults` in `config.toml` says which loadout a folder or profile should use ([configuration](configuration.md)).
+- `cyber claude --loadout web` starts Claude Code with a loadout, and `cyber loadout check` confirms it took ([below](#starting-an-agent-with-a-loadout)).
 - `cyber doctor` names a loadout or an instinct that can't be read.
 
-What doesn't exist yet: the commands that start an agent with a loadout (`cyber claude --loadout web`, `cyber codex --loadout web`), and the one that switches a profile's skills for apps that start the agent themselves. Writing the files now costs nothing; nothing changes in any agent until those arrive.
+What doesn't exist yet: `cyber codex --loadout web` starting Codex with a loadout (it is built, and comes in 1.2.2; until then it starts Codex unchanged and says why), and the command that switches a profile's skills for apps that start the agent themselves. Writing the files costs nothing; nothing changes in an agent unless you start it with `cyber claude`.
 
 ## Where the files go
 
@@ -84,6 +85,40 @@ Command: claude --settings '{"skillOverrides":{…}}'
 
 `show --agent codex` resolves the same loadout for Codex. The numbers are the ones `cyber skills cost --loadout web` gives, so you can check a loadout against the share of bytes you want to cut before anything launches with it.
 
+## Starting an agent with a loadout
+
+```sh
+cyber claude --loadout web
+cyber claude --loadout web --resume <session>
+cyber claude --loadout none
+cyber claude
+```
+
+`cyber claude` runs your real `claude` with the skills outside the loadout hidden for that one run, and with every other argument passed through untouched. It hides them with one `--settings` flag that turns each skill `off`; no settings file is written. Skills you turned off yourself in your own `settings.json` stay off, because Claude Code merges the flag with the file (checked on Claude Code 2.1.346). Claude Code 2.1.129 or later is needed; an older one shows every skill. A skill Cyber can't hide (from a plugin, the project or the agent itself) stays visible, and the one line Cyber prints says how many.
+
+```text
+$ cyber claude --loadout web
+cyber: web: 23 skills on, 171 hidden, 8 visible (project: 2, plugin: 6)
+```
+
+`--quiet` drops that line. A resumed session is not remembered as having a loadout, so resume with `--loadout` again; without it, the folder's and the profile's default apply.
+
+**Without a loadout, `cyber claude` is `claude`.** So `alias claude='cyber claude'` in your own shell file is safe and does no harm to a thread that uses no loadout. Cyber never writes that line for you.
+
+**It fails open.** When the loadout can't be applied (a file doesn't parse, an instinct is missing, your own arguments hold `--settings`), Cyber says so and starts the agent as it would have started without Cyber, for example `cyber: web not applied: instinct design not found; starting claude unchanged`. A loadout is a saving, never a reason an agent doesn't start.
+
+**Codex.** `cyber codex --loadout web` is the same command for Codex, and passes one `-c skills.config=[{path="…/SKILL.md",enabled=false},…]`. Codex 0.177.3 is the oldest version checked with that selector. It is switched off in this release: until 1.2.2, `cyber codex --loadout` (and a Codex default) fails open with `codex loadouts come in 1.2.2` and starts Codex unchanged.
+
+### Checking that it took
+
+Cyber's start hook logs which loadout a session was launched with: its name, a hash of its skill list and how it was chosen (`flag`, `project` or `profile`). It reads that only when the launcher is the hook's parent or grandparent, so an agent's own `claude -p` is never logged as having one. Then:
+
+```sh
+cyber loadout check <session>
+```
+
+reads the skills the agent listed in that session's transcript and compares them with what the loadout should have hidden and kept: `pass`, `mismatch` (the skills it names) or `unreadable` when the transcript doesn't hold a listing Cyber knows how to read. `cyber xray` shows the loadout of a session, `cyber stats skills` groups skill loads by loadout, and `cyber doctor --coverage` counts the sessions in a folder or profile with a default that started without one, which is how you find the threads the launcher never reached.
+
 ## Choosing a loadout by folder or profile
 
 `loadout_defaults` in `config.toml` holds entries in the shape `chip_defaults` uses:
@@ -93,7 +128,7 @@ cyber config add loadout_defaults "project:~/code/site=web" --yes
 cyber config add loadout_defaults "profile:codex=ops" --yes
 ```
 
-When a launcher exists, the order is: `--loadout <name>` (or `--loadout none`), then the `project:` entry with the longest folder that holds the current folder, then the `profile:` entry for the profile (`codex` for Codex), then no loadout. Both commands are for you, at a terminal; an agent's `cyber config add` is refused.
+The order `cyber claude` and `cyber codex` use is: `--loadout <name>` (or `--loadout none`), then the `project:` entry with the longest folder that holds the current folder, then the `profile:` entry for the profile (`codex` for Codex), then no loadout. Both commands are for you, at a terminal; an agent's `cyber config add` is refused.
 
 ## Example set
 

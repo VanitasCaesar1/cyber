@@ -318,14 +318,22 @@ fn policy_for(
     policy
 }
 
-fn find_on(program: &str, path: &str) -> Option<PathBuf> {
+pub fn find_on(program: &str, path: &str) -> Option<PathBuf> {
+    candidates_on(program, path).next()
+}
+
+pub fn candidates_on(program: &str, path: &str) -> impl Iterator<Item = PathBuf> {
     let p = Path::new(program);
-    if p.components().count() > 1 {
-        return p.is_file().then(|| p.to_path_buf());
-    }
-    std::env::split_paths(path)
-        .map(|dir| dir.join(program))
-        .find(|candidate| candidate.is_file())
+    let direct = (p.components().count() > 1).then(|| p.to_path_buf());
+    let named = direct.is_none().then(|| {
+        std::env::split_paths(path)
+            .map(|dir| dir.join(program))
+            .collect::<Vec<_>>()
+    });
+    direct
+        .into_iter()
+        .chain(named.into_iter().flatten())
+        .filter(|candidate| candidate.is_file())
 }
 
 pub fn invocation(command: &[String], system_prompt: &str) -> String {

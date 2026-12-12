@@ -404,6 +404,12 @@ pub struct Open {
     pub command: Option<Vec<String>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct WithoutLoadout {
+    pub sessions: usize,
+    pub without: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Coverage {
     pub window_days: i64,
@@ -425,6 +431,8 @@ pub struct Coverage {
     pub p95_start_ms: Option<u64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub chips_ask_only: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub without_loadout: Option<WithoutLoadout>,
 }
 
 impl Coverage {
@@ -469,6 +477,7 @@ impl Coverage {
             days: Vec::new(),
             p95_start_ms: None,
             chips_ask_only: Vec::new(),
+            without_loadout: None,
         }
     }
 

@@ -15,7 +15,7 @@ mod count;
 mod diff;
 mod edit;
 
-pub use count::{session_chip, session_runs, stats, How, SessionChip, Stats};
+pub use count::{session_chip, session_runs, session_since, stats, How, SessionChip, Stats};
 pub use diff::{unified as unified_diff, Diff};
 pub use edit::{
     check_name, check_on, check_text, digest, read_for_edit, read_source, turn_on, undo, undo_dir,

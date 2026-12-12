@@ -84,9 +84,11 @@ Cyber starts no program from a hook except itself. The commands below start othe
 | `launchctl`, `id` | `cyber schedule install`, `uninstall`, `status`; `cyber doctor`; `install.sh` | Loading and unloading the two launchd jobs, `dev.cyber.ingest` and `dev.cyber.dream`, for your user; `doctor` reads each installed job's state (`launchctl print`); `install.sh` reloads a job that runs the binary it replaced |
 | `plutil` | `cyber add`, `install.sh` | Reading which binary the scheduled night pass runs |
 | `claude` (found at a fixed path, or by your login shell's `command -v claude`) | `cyber skills`, `skills set` and `skills undo`, and the desktop app's skills page | `claude --version`, with a 2-second timeout, to check the version supports the skill switch; the login shell runs `command -v claude` only when no fixed path holds it. Nothing is sent, and a failure leaves the skills read-only (`claude.rs`, in `skills/`) |
+| `claude` and `codex` (the first executable of that name on `PATH` that is not Cyber's own binary) | `cyber claude` and `cyber codex` | The agent itself: Cyber replaces its own process with it (`exec`), with your arguments, and with a loadout's `--settings` or `-c` flags added when one applies. Nothing is sent by Cyber, and nothing is kept running (`launch.rs`) |
+| `claude --version`, `codex --version` | `cyber doctor`, only when you have loadouts or a default | Checks the agent on `PATH` is new enough for the launcher, with a 2-second timeout (`claude.rs`, in `skills/`) |
 | Cyber itself | `cyber setup` (`init`, `hooks install`, `ingest`) | Running Cyber's own steps |
 
-Programs Cyber starts by a name it does not hard-code: the model command and any `[runners]` you configure (`model.rs`), the Cyber binary (`setup.rs`), `claude --version` and the login shell (`claude.rs`, in `skills/`).
+Programs Cyber starts by a name it does not hard-code: the model command and any `[runners]` you configure (`model.rs`), the Cyber binary (`setup.rs`), `claude --version` and the login shell (`claude.rs`, in `skills/`), and the agent `cyber claude` and `cyber codex` start (`launch.rs`).
 
 ### The model call
 

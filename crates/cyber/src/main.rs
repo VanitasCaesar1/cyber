@@ -33,6 +33,8 @@ const GROUPS: [(&str, &[&str]); 6] = [
             "chip",
             "skills",
             "loadout",
+            "claude",
+            "codex",
         ],
     ),
     (
@@ -143,6 +145,14 @@ enum Command {
     )]
     #[command(subcommand)]
     Loadout(cmd::loadout::Command),
+    #[command(
+        about = "Start Claude Code with a loadout's personal skills on and the rest hidden for this run; every other argument goes to claude unchanged (cyber help claude shows this help)"
+    )]
+    Claude(cmd::launch::Args),
+    #[command(
+        about = "Start Codex with a loadout's user skills on and the rest hidden for this run; every other argument goes to codex unchanged (cyber help codex shows this help)"
+    )]
+    Codex(cmd::launch::Args),
     #[command(about = "Start or end a declared session record")]
     #[command(subcommand)]
     Session(cmd::session::Command),
@@ -217,7 +227,7 @@ enum Command {
 
 fn main() -> ExitCode {
     cyber_core::default_sigpipe();
-    cyber_core::perms::private_umask();
+    let person_umask = cyber_core::perms::private_umask();
     let mut command = Cli::command();
     let groups = grouped_help(&command);
     command = command.help_template(format!(
@@ -254,6 +264,8 @@ fn main() -> ExitCode {
         Command::Chip(command) => cmd::chip::run(command),
         Command::Skills(args) => cmd::skills::run(args),
         Command::Loadout(command) => cmd::loadout::run(command),
+        Command::Claude(args) => cmd::launch::run(cmd::launch::Which::Claude, args, person_umask),
+        Command::Codex(args) => cmd::launch::run(cmd::launch::Which::Codex, args, person_umask),
         Command::Session(command) => cmd::session::run(command),
         Command::Hook(command) => return cmd::hook::run(command),
         Command::Hooks(command) => cmd::hooks::run(command),

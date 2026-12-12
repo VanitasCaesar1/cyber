@@ -524,6 +524,15 @@ impl Totals {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SessionLoadout {
+    pub name: String,
+    pub hash: String,
+    pub via: String,
+}
+
+pub const SHORT_HASH: usize = 12;
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Xray {
     pub session: String,
@@ -539,6 +548,8 @@ pub struct Xray {
     pub arm: Option<crate::scorecard::Arm>,
     #[serde(skip)]
     pub arm_chip: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loadout: Option<SessionLoadout>,
 }
 
 pub struct Inputs<'a> {
@@ -587,6 +598,7 @@ pub fn analyse(inp: &Inputs<'_>) -> Xray {
         chip: None,
         arm: None,
         arm_chip: None,
+        loadout: None,
     }
 }
 
@@ -629,6 +641,11 @@ pub fn of(home: &Path, ws: Option<&Workspace>, index: &Index, id: &str) -> Resul
         notes,
     });
     x.chip = crate::chips::session_chip(home, id, &turns);
+    x.loadout = crate::loadouts::session_loadout(home, id, &turns).map(|l| SessionLoadout {
+        name: l.loadout,
+        hash: l.hash.chars().take(SHORT_HASH).collect(),
+        via: l.via.as_str().to_owned(),
+    });
     if let Some((arm, name)) = crate::scorecard::session_arm(home, id, &turns) {
         x.arm = Some(arm);
         x.arm_chip = name;

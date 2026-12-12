@@ -1,6 +1,10 @@
+mod agent;
+mod check;
 mod choose;
 mod command;
+mod launched;
 mod list;
+mod logged;
 mod resolve;
 
 use std::collections::BTreeSet;
@@ -14,9 +18,18 @@ use crate::chips;
 use crate::packs::escape;
 use crate::PROTOCOL;
 
+pub use agent::{
+    find as find_agent, parse_codex_line, status as agent_status, Program, Status, MIN_CODEX,
+};
+pub use check::{claude_names, codex_names, compare, listing, Checked, Outcome};
 pub use choose::{choose, Choice, Via};
 pub use command::launch_args;
+pub use launched::{
+    from_env as launched_from_env, parent_of, Launched, HASH_VAR, LAUNCHED_VAR, LOADOUT_VAR,
+    VIA_VAR,
+};
 pub use list::{list, Listed, Listing};
+pub use logged::{loadouts_since, session_loadout};
 pub use resolve::{hash, resolve, selected, Resolved};
 
 pub const ALWAYS: &str = "always";
@@ -230,5 +243,7 @@ fn check_protocol(path: &Path, found: &str) -> Result<(), Error> {
     })
 }
 
+#[cfg(test)]
+mod launcher_tests;
 #[cfg(test)]
 mod tests;

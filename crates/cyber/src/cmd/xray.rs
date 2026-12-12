@@ -134,6 +134,14 @@ pub fn run(args: Args) -> Result<ExitCode> {
         Some(c) => println!("chip: {} ({})", visible(&c.name), c.via.as_str()),
         None => println!("chip: not recorded"),
     }
+    if let Some(l) = &x.loadout {
+        println!(
+            "loadout: {} ({}, {})",
+            visible(&l.name),
+            visible(&l.hash),
+            visible(&l.via)
+        );
+    }
     let craft = x.arm_chip.as_deref();
     match x.arm {
         Some(Arm::Chip) => match craft {

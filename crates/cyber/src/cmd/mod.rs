@@ -15,6 +15,7 @@ pub mod hooks;
 pub mod incidents;
 pub mod ingest;
 pub mod init;
+pub mod launch;
 pub mod lessons;
 pub mod loadout;
 pub mod log;
