@@ -61,6 +61,7 @@ fn rule(id: &str, title: &str, text: &str, origin: &str, places: &[&str]) -> Rul
         origin: origin.to_owned(),
         places: places.iter().map(|p| (*p).to_owned()).collect(),
         note: None,
+        why: None,
         created: sample_now() - Duration::days(1),
         kept_at: None,
         receipt: None,
@@ -215,16 +216,18 @@ pub fn checks(s: &mut State) {
     actions::sample_checks(s);
 }
 
-pub fn rules(s: &mut State) {
-    let mut o = overview(|_| {});
-    o.rules.waiting = vec![
-        rule(
-            "01SAMPLERULE000000000000A",
-            "Run the formatter before committing",
-            "Run cargo fmt before every commit; reviews flagged drift in three sessions.",
-            "acme/api",
-            &["github.com/acme/api"],
-        ),
+fn waiting_rules() -> Vec<RuleRow> {
+    let mut first = rule(
+        "01SAMPLERULE000000000000A",
+        "Run the formatter before committing",
+        "Run cargo fmt before every commit. Reviews flagged formatting drift in three sessions, and the checks fail on it, so a commit that is not formatted costs a round trip.",
+        "acme/api",
+        &["github.com/acme/api"],
+    );
+    first.note = Some("Craft.md".to_owned());
+    first.why = Some("names a command: cargo fmt".to_owned());
+    vec![
+        first,
         rule(
             "01SAMPLERULE000000000000C",
             "Check the simulator count before booting one",
@@ -232,7 +235,38 @@ pub fn rules(s: &mut State) {
             "from Claude Code's memory",
             &[],
         ),
-    ];
+        rule(
+            "01SAMPLERULE000000000000D",
+            "Name the branch before the first push",
+            "Create the branch with its final name first.",
+            "acme/web",
+            &["github.com/acme/web"],
+        ),
+    ]
+}
+
+pub fn rules(s: &mut State) {
+    let mut o = overview(|_| {});
+    o.rules.waiting = waiting_rules();
     show(s, o);
     actions::sample_rules(s);
+}
+
+pub fn rules_empty(s: &mut State) {
+    let mut o = overview(|_| {});
+    o.rules.waiting = Vec::new();
+    show(s, o);
+    actions::sample_rules(s);
+}
+
+pub fn rules_toast(s: &mut State) {
+    let mut o = overview(|_| {});
+    o.rules.waiting = waiting_rules();
+    o.rules.waiting.remove(1);
+    show(s, o);
+    actions::sample_rules(s);
+    s.toast(
+        crate::ui::toast::Toast::undo("Rule dismissed", crate::ui::toast::Undo::now(|_| {}))
+            .detail("Check the simulator count before booting one"),
+    );
 }

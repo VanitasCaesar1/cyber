@@ -2,22 +2,22 @@ use cyber_core::config::{Config, Workspace};
 use cyber_core::doctor::{self, Status as CheckStatus};
 use cyber_core::hooks::{self, AgentDirs, RowState};
 use cyber_core::lessons::{self, Lesson, Status as LessonStatus};
-use rune::{El, Latest, col, el, row, text};
+use rune::{Curve, Easing, El, Key, KeyEvent, Latest, Transition, col, el, row, text};
 use time::OffsetDateTime;
 
 use crate::State;
 use crate::data::{RuleRow, Tone};
+use crate::loadout_edit;
 use crate::run;
-use crate::tokens::{Tokens, space};
-use crate::ui::button::{Button, Tier, screen_primary};
+use crate::tokens::{Tokens, motion, space};
+use crate::ui::button::{Button, Dismiss, Tier, reduced_motion, screen_primary, step_button};
 use crate::ui::console::{self, ModalHeight};
 use crate::ui::error::{AppError, ErrorCode};
-use crate::ui::state::mark_on_line;
+use crate::ui::state::{BlockSize, EmptyKind, Preview, mark_on_line};
 use crate::ui::toast::{Toast, UNDO_REFUSED, Undo};
 use crate::ui::ty;
 
 const DETAIL_CHARS: usize = 220;
-const RULE_CHARS: usize = 260;
 const HEADING_CHARS: usize = 90;
 const TOAST_CHARS: usize = 90;
 const SHEET_WIDTH: f32 = 720.0;
@@ -45,6 +45,7 @@ pub enum Sheet {
     },
     Rules {
         trigger: String,
+        current: Option<String>,
     },
 }
 
@@ -183,7 +184,98 @@ impl State {
     pub fn open_rules(&mut self, trigger: &str) {
         self.acts.sheet = Some(Sheet::Rules {
             trigger: trigger.to_owned(),
+            current: None,
         });
+    }
+
+    pub fn open_rules_at(&mut self, trigger: &str, id: &str) {
+        self.acts.sheet = Some(Sheet::Rules {
+            trigger: trigger.to_owned(),
+            current: Some(id.to_owned()),
+        });
+    }
+
+    pub fn rules_open(&self) -> bool {
+        matches!(self.acts.sheet, Some(Sheet::Rules { .. }))
+    }
+
+    pub fn rules_place(&self) -> Option<(usize, usize)> {
+        let Some(Sheet::Rules { current, .. }) = &self.acts.sheet else {
+            return None;
+        };
+        let waiting = &self.overview()?.rules.waiting;
+        if waiting.is_empty() {
+            return None;
+        }
+        let at = current
+            .as_ref()
+            .and_then(|c| waiting.iter().position(|r| &r.id == c))
+            .unwrap_or(0);
+        Some((at, waiting.len()))
+    }
+
+    pub fn current_rule(&self) -> Option<&RuleRow> {
+        let (at, _) = self.rules_place()?;
+        self.overview()?.rules.waiting.get(at)
+    }
+
+    pub fn step_rule(&mut self, by: isize) -> bool {
+        let Some((at, len)) = self.rules_place() else {
+            return false;
+        };
+        let Some(to) = at.checked_add_signed(by).filter(|to| *to < len) else {
+            return false;
+        };
+        let id = self
+            .overview()
+            .and_then(|o| o.rules.waiting.get(to))
+            .map(|r| r.id.clone());
+        self.show_rule(id)
+    }
+
+    fn show_rule(&mut self, id: Option<String>) -> bool {
+        match self.acts.sheet.as_mut() {
+            Some(Sheet::Rules { current, .. }) => {
+                *current = id;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn leave_card(&mut self, id: &str) {
+        let next = self.overview().and_then(|o| {
+            let waiting = &o.rules.waiting;
+            let at = waiting.iter().position(|r| r.id == id)?;
+            waiting
+                .get(at + 1)
+                .or_else(|| at.checked_sub(1).and_then(|i| waiting.get(i)))
+                .map(|r| r.id.clone())
+        });
+        self.show_rule(next);
+    }
+
+    pub fn rules_key(&mut self, ev: &KeyEvent) -> bool {
+        if self.rules_place().is_none() || ev.mods.cmd || ev.mods.ctrl || ev.mods.alt {
+            return false;
+        }
+        match ev.key {
+            Key::Left => {
+                self.step_rule(-1);
+                true
+            }
+            Key::Right => {
+                self.step_rule(1);
+                true
+            }
+            Key::Backspace | Key::Delete => {
+                if let Some(id) = self.current_rule().map(|r| r.id.clone()) {
+                    self.dismiss_rule(&id);
+                }
+                true
+            }
+            _ => false,
+        }
     }
 
     pub fn close_action_sheet(&mut self) {
@@ -310,6 +402,7 @@ impl State {
                     None => ("Rule kept".to_owned(), short(&row.title, TOAST_CHARS)),
                 };
                 let (undo_id, undo_receipt) = (id.to_owned(), receipt.clone());
+                self.leave_card(id);
                 self.patch_rules(|r| {
                     if let Some(taken) = r.take_waiting(&undo_id) {
                         r.put_kept(taken, receipt, now);
@@ -371,6 +464,7 @@ impl State {
                         r.put_waiting(taken);
                     }
                 });
+                self.show_rule(Some(id.to_owned()));
                 self.toast(Toast::done("Put back in waiting"));
             }
             Err(why) => {
@@ -397,15 +491,18 @@ impl State {
         self.reload();
     }
 
-    pub fn restore_rule(&mut self, id: &str, restore: Restore) {
+    pub fn restore_rule(&mut self, id: &str, restore: Restore) -> bool {
         if !self.write_gate() {
-            return;
+            return false;
         }
         let Some((cfg, _)) = self.write_config() else {
-            return;
+            return false;
         };
-        match restore(&cfg, id, OffsetDateTime::now_utc()) {
-            Ok(()) => self.toast(Toast::done("Put back in waiting")),
+        let done = match restore(&cfg, id, OffsetDateTime::now_utc()) {
+            Ok(()) => {
+                self.toast(Toast::done("Put back in waiting"));
+                true
+            }
             Err(why) => {
                 let id = id.to_owned();
                 self.toast(
@@ -417,9 +514,11 @@ impl State {
                     )
                     .titled("Still dismissed"),
                 );
+                false
             }
-        }
+        };
         self.reload();
+        done
     }
 
     pub fn dismiss_rule(&mut self, id: &str) {
@@ -437,14 +536,15 @@ impl State {
         match lessons::dismiss(&cfg, lesson.id, now) {
             Ok(done) => {
                 let stamp = done.updated;
-                let undo_id = id.to_owned();
+                let undo_row = row.clone();
+                self.leave_card(id);
                 self.patch_rules(|r| {
-                    r.take_waiting(&undo_id);
+                    r.take_waiting(&undo_row.id);
                 });
                 self.toast(
                     Toast::undo(
                         "Rule dismissed",
-                        Undo::now(move |s: &mut State| s.undo_dismiss(&undo_id, stamp)),
+                        Undo::now(move |s: &mut State| s.undo_dismiss(&undo_row, stamp)),
                     )
                     .detail(short(&row.title, TOAST_CHARS)),
                 );
@@ -462,17 +562,21 @@ impl State {
         }
     }
 
-    pub fn undo_dismiss(&mut self, id: &str, stamp: OffsetDateTime) {
+    pub fn undo_dismiss(&mut self, row: &RuleRow, stamp: OffsetDateTime) {
         if !self.write_gate() {
             return;
         }
-        let unchanged = find(&self.home, id)
+        let unchanged = find(&self.home, &row.id)
             .is_some_and(|l| l.status == LessonStatus::Dismissed && l.updated == stamp);
         if !unchanged {
             self.toast(Toast::refused(UNDO_REFUSED));
             return;
         }
-        self.restore_rule(id, restore_by_id);
+        if self.restore_rule(&row.id, restore_by_id) {
+            let back = row.clone();
+            self.patch_rules(|r| r.put_waiting(back));
+            self.show_rule(Some(row.id.clone()));
+        }
     }
 }
 
@@ -513,19 +617,69 @@ pub fn build(t: &Tokens, s: &State, layer: &mut Vec<El>) {
                 .focus_return(trigger.clone())
                 .build(t, layer, close);
         }
-        Sheet::Rules { trigger } => {
-            let done = screen_primary(t, "rules/done", "Done")
-                .build()
-                .on_press(|s: &mut State| s.close_action_sheet());
-            console::Modal::new("rules", "Rules waiting for you", rules_body(t, s))
+        Sheet::Rules { trigger, .. } => {
+            let mut modal = console::Modal::new("rules", "Rules waiting for you", rules_body(t, s))
                 .title("Rules waiting")
                 .width(SHEET_WIDTH)
-                .height(ModalHeight::Fit)
-                .primary(done)
-                .focus_return(trigger.clone())
-                .build(t, layer, close);
+                .height(ModalHeight::Fixed(space::SHEET_RULES))
+                .over(crate::ui::toast::above_sheet(t, s, space::SHEET_RULES))
+                .focus_return(trigger.clone());
+            if let (Some(r), Some((at, len))) = (s.current_rule(), s.rules_place()) {
+                let (keep_id, dismiss_id) = (r.id.clone(), r.id.clone());
+                let keep = screen_primary(t, "rules/keep", "Keep")
+                    .writes()
+                    .build()
+                    .on_press(move |s: &mut State| s.keep_rule(&keep_id));
+                let dismiss = Dismiss::new(t, "rules/dismiss", "Dismiss \u{232B}")
+                    .writes()
+                    .build()
+                    .on_press(move |s: &mut State| s.dismiss_rule(&dismiss_id));
+                modal = modal
+                    .title_end(rules_header(t, at, len))
+                    .leading(dismiss)
+                    .primary(keep);
+            }
+            modal.build(t, layer, close);
         }
     }
+}
+
+fn rules_header(t: &Tokens, at: usize, len: usize) -> El {
+    let position = format!("{} of {len}", at + 1);
+    row()
+        .key("rules/header")
+        .gap(space::XS)
+        .center_y()
+        .child(
+            step_button(t, "rules/previous", "Previous rule", false, at > 0).on_press(
+                |s: &mut State| {
+                    s.step_rule(-1);
+                },
+            ),
+        )
+        .child(
+            text(position.clone())
+                .key("rules/position")
+                .font(ty::BODY_NUMBER)
+                .color(t.muted)
+                .nowrap()
+                .role("status")
+                .label(format!("Rule {position}")),
+        )
+        .child(
+            step_button(t, "rules/next", "Next rule", true, at + 1 < len).on_press(
+                |s: &mut State| {
+                    s.step_rule(1);
+                },
+            ),
+        )
+        .child(el().w(space::XS))
+        .child(
+            Button::new(t, "rules/done", "Done", Tier::Quiet)
+                .compact()
+                .build()
+                .on_press(|s: &mut State| s.close_action_sheet()),
+        )
 }
 
 fn checks_body(t: &Tokens, state: &Load, hooks_first: bool) -> El {
@@ -628,37 +782,92 @@ fn check_row(t: &Tokens, c: &CheckRow) -> El {
 }
 
 fn rules_body(t: &Tokens, s: &State) -> El {
-    let Some(overview) = s.overview() else {
-        return waiting(t, "No rules are waiting.");
-    };
-    if overview.rules.waiting.is_empty() {
-        return waiting(t, "No rules are waiting.");
+    match s.current_rule() {
+        Some(r) => rule_card(t, r),
+        None => rules_done(t),
     }
-    let mut out = col().key("rules").w_full().gap(space::XS);
-    for (i, r) in overview.rules.waiting.iter().enumerate() {
-        if i > 0 {
-            out = out.child(divider(t));
-        }
-        out = out.child(rule_row(t, r));
-    }
-    out
 }
 
-fn rule_row(t: &Tokens, r: &RuleRow) -> El {
+fn rules_done(t: &Tokens) -> El {
+    let done = screen_primary(t, "rules/done", "Done")
+        .build()
+        .press_on_return()
+        .default_button()
+        .on_press(|s: &mut State| s.close_action_sheet());
+    col()
+        .key("rules")
+        .w_full()
+        .h(space::SHEET_EMPTY)
+        .child(crate::ui::state::block(
+            t,
+            "rules",
+            EmptyKind::Cleared,
+            Some(Preview::Cards),
+            "You're all caught up",
+            Some("New rules appear here after a run."),
+            Some(done),
+            BlockSize::Full,
+        ))
+}
+
+fn fact(t: &Tokens, key: &str, name: &str, value: String) -> El {
+    row()
+        .key(key.to_owned())
+        .role("group")
+        .label(format!("{name}: {value}"))
+        .w_full()
+        .gap(space::M)
+        .child(
+            text(name.to_owned())
+                .font(ty::BODY)
+                .color(t.faint)
+                .w(space::FACT_LABEL)
+                .a11y_hidden(),
+        )
+        .child(
+            text(value)
+                .font(ty::BODY)
+                .color(t.muted)
+                .grow(1.0)
+                .min_w(0.0)
+                .wrap()
+                .a11y_hidden(),
+        )
+}
+
+fn card_motion(card: El) -> El {
+    let enter = if reduced_motion() {
+        Transition::opacity()
+    } else {
+        Transition::offset(0.0, space::M).combined(Transition::opacity())
+    };
+    card.transition(enter).transition_motion(
+        Curve::tween(motion::SHEET_IN, Easing::EASE_OUT),
+        Curve::tween(motion::SHEET_OUT, Easing::EASE_IN),
+    )
+}
+
+fn rule_card(t: &Tokens, r: &RuleRow) -> El {
     let key = format!("rule/{}", r.id);
-    let (keep_id, dismiss_id) = (r.id.clone(), r.id.clone());
     let (heading, rest) = r.heading_and_rest(HEADING_CHARS);
-    let mut body = col().grow(1.0).min_w(0.0).gap(space::XS).child(
-        text(heading)
-            .key(format!("{key}/title"))
-            .font(ty::HEADING)
-            .color(t.text)
-            .w_full()
-            .wrap(),
-    );
+    let mut card = console::inset(t)
+        .key(key.clone())
+        .role("group")
+        .label(heading.clone())
+        .w_full()
+        .padding(space::L)
+        .gap(space::M)
+        .child(
+            text(heading)
+                .key(format!("{key}/title"))
+                .font(ty::HEADING)
+                .color(t.text)
+                .w_full()
+                .wrap(),
+        );
     if let Some(rest) = rest {
-        body = body.child(
-            text(short(&rest, RULE_CHARS))
+        card = card.child(
+            text(rest)
                 .key(format!("{key}/body"))
                 .font(ty::BODY)
                 .color(t.muted)
@@ -666,36 +875,27 @@ fn rule_row(t: &Tokens, r: &RuleRow) -> El {
                 .wrap(),
         );
     }
-    let body = body.child(
-        text(r.origin.clone())
-            .font(ty::BODY)
-            .color(t.faint)
-            .w_full()
-            .wrap(),
-    );
-    let buttons = row()
-        .gap(space::S)
-        .child(
-            Button::new(t, format!("{key}/keep"), "Keep", Tier::Secondary)
-                .compact()
-                .writes()
-                .build()
-                .on_press(move |s: &mut State| s.keep_rule(&keep_id)),
-        )
-        .child(
-            Button::new(t, format!("{key}/dismiss"), "Dismiss", Tier::Quiet)
-                .compact()
-                .writes()
-                .build()
-                .on_press(move |s: &mut State| s.dismiss_rule(&dismiss_id)),
-        );
-    row()
-        .key(key)
-        .w_full()
-        .gap(space::L)
-        .py(space::M)
-        .child(body)
-        .child(buttons)
+    card = card
+        .child(divider(t))
+        .child(fact(t, &format!("{key}/from"), "From", r.origin.clone()))
+        .child(fact(
+            t,
+            &format!("{key}/drafted"),
+            "Drafted",
+            loadout_edit::when(&r.created),
+        ));
+    if let Some(why) = &r.why {
+        card = card.child(fact(t, &format!("{key}/why"), "Why it waited", why.clone()));
+    }
+    if let Some(note) = r.note_name() {
+        card = card.child(fact(
+            t,
+            &format!("{key}/note"),
+            "Goes into",
+            format!("{note} note"),
+        ));
+    }
+    card_motion(card)
 }
 
 pub fn sample_checks(s: &mut State) {

@@ -13,7 +13,7 @@ use crate::State;
 use crate::data::{Headline, MissRow, Need, NeedAction, Overview, Repository, RuleRow, Tone};
 use crate::settings::AgentRow;
 use crate::tokens::{Tokens, motion, space};
-use crate::ui::button::{Button, Tier};
+use crate::ui::button::{Button, Dismiss, Tier};
 use crate::ui::console::{self, Item, Meter, TabStyle};
 use crate::ui::coverage;
 use crate::ui::error::{Action, ActionKind};
@@ -1410,8 +1410,14 @@ fn miss_row(t: &Tokens, m: &MissRow) -> El {
 
 fn here_rule(t: &Tokens, r: &RuleRow) -> El {
     let key = format!("here/rule/{}", r.id);
-    let (keep_id, dismiss_id) = (r.id.clone(), r.id.clone());
+    let (keep_id, dismiss_id, open_id) = (r.id.clone(), r.id.clone(), r.id.clone());
+    let trigger = format!("{key}/open");
+    let opener = trigger.clone();
     let lead = col()
+        .key(trigger)
+        .role("button")
+        .label(format!("Review {}", r.title))
+        .hit()
         .grow(1.0)
         .min_w(0.0)
         .gap(space::XS)
@@ -1420,7 +1426,8 @@ fn here_rule(t: &Tokens, r: &RuleRow) -> El {
                 .font(ty::ROW)
                 .color(t.text)
                 .w_full()
-                .truncate(),
+                .truncate()
+                .a11y_hidden(),
         )
         .child(
             text(crate::actions::short(&r.rule, RULE_CHARS))
@@ -1428,12 +1435,23 @@ fn here_rule(t: &Tokens, r: &RuleRow) -> El {
                 .color(t.muted)
                 .w_full()
                 .truncate()
-                .help(r.rule.clone()),
+                .help(r.rule.clone())
+                .a11y_hidden(),
         );
+    let lead = crate::ui::console::quick(crate::ui::console::focusable(lead, t))
+        .on_press(move |s: &mut State| s.open_rules_at(&opener, &open_id));
     row()
         .key(key.clone())
         .w_full()
         .gap(space::S)
+        .center_y()
+        .child(
+            Dismiss::new(t, format!("{key}/dismiss"), "Dismiss")
+                .compact()
+                .writes()
+                .build()
+                .on_press(move |s: &mut State| s.dismiss_rule(&dismiss_id)),
+        )
         .child(lead)
         .child(
             Button::new(t, format!("{key}/keep"), "Keep", Tier::Secondary)
@@ -1441,13 +1459,6 @@ fn here_rule(t: &Tokens, r: &RuleRow) -> El {
                 .writes()
                 .build()
                 .on_press(move |s: &mut State| s.keep_rule(&keep_id)),
-        )
-        .child(
-            Button::new(t, format!("{key}/dismiss"), "Dismiss", Tier::Quiet)
-                .compact()
-                .writes()
-                .build()
-                .on_press(move |s: &mut State| s.dismiss_rule(&dismiss_id)),
         )
 }
 

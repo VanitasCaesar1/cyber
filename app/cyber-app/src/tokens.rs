@@ -244,6 +244,10 @@ pub mod space {
     pub const FOOTER_PAD: f32 = 14.0;
     pub const TITLE_ROW: f32 = 36.0;
     pub const SHEET_TITLE_ROW: f32 = 40.0;
+    pub const SHEET_RULES: f32 = 372.0;
+    pub const SHEET_EMPTY: f32 = 260.0;
+    pub const TOAST_ROOM: f32 = 280.0;
+    pub const FACT_LABEL: f32 = 104.0;
     pub const SWITCH_ROW: f32 = 28.0;
     pub const PILL_H: f32 = 20.0;
     pub const COUNT_H: f32 = 16.0;
