@@ -376,7 +376,7 @@ fn agents(t: &Tokens, d: &SettingsData) -> El {
         t,
         "settings/agents/table",
         &["Agent", "Profiles", "Hook", "Last session"],
-        widths(&[0.0, 90.0, 150.0, 100.0], &[0.0, 76.0, 110.0, 84.0]),
+        widths(&[0.0, 98.0, 162.0, 108.0], &[0.0, 82.0, 118.0, 90.0]),
         &[],
         rows,
     ))

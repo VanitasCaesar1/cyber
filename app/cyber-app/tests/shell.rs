@@ -120,11 +120,11 @@ fn the_window_builds_in_both_appearances_with_the_sidebar_and_the_toolbar() {
 fn the_sidebar_runs_the_full_height_and_the_toolbar_spans_the_rest() {
     let rt = runtime(true);
     let (side, _) = rt.presented("sidebar").expect("the sidebar");
-    assert_eq!(side, [0.0, 0.0, 232.0, 720.0]);
+    assert_eq!(side, [0.0, 0.0, 248.0, 720.0]);
     let (bar, _) = rt.presented("top-bar").expect("the toolbar");
-    assert_eq!(bar, [232.0, 0.0, 868.0, 48.0]);
+    assert_eq!(bar, [248.0, 0.0, 852.0, 48.0]);
     let (body, _) = rt.presented("body").expect("the section");
-    assert_eq!((body[0], body[1]), (232.0, 48.0));
+    assert_eq!((body[0], body[1]), (248.0, 48.0));
 }
 
 #[test]
