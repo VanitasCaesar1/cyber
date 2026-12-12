@@ -21,6 +21,27 @@ const STALE_RUN: Duration = Duration::from_secs(24 * 60 * 60);
 
 const DRAIN_GRACE: Duration = Duration::from_secs(5);
 
+pub const STOPPED: &str = "stopped before the model answered";
+
+thread_local! {
+    static STOP: std::cell::RefCell<Option<Arc<AtomicBool>>> = const { std::cell::RefCell::new(None) };
+}
+
+pub fn with_stop<T>(stop: &Arc<AtomicBool>, f: impl FnOnce() -> T) -> T {
+    let before = STOP.with(|slot| slot.replace(Some(Arc::clone(stop))));
+    let out = f();
+    STOP.with(|slot| *slot.borrow_mut() = before);
+    out
+}
+
+fn stopped() -> bool {
+    STOP.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::SeqCst))
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelReply {
     pub text: String,
@@ -34,6 +55,9 @@ pub fn run_role(
     system_prompt: &str,
     user_prompt: &str,
 ) -> Result<ModelReply> {
+    if stopped() {
+        return Err(Error::Model(STOPPED.to_owned()));
+    }
     let plan = runners::plan(cfg)?;
     let chain = plan.chain(role);
     let Some(first) = chain.first() else {
@@ -406,7 +430,7 @@ fn wait_for(
         if let Some(status) = child.try_wait()? {
             return Ok(Some(status));
         }
-        if std::time::Instant::now() >= deadline {
+        if std::time::Instant::now() >= deadline || stopped() {
             return Ok(None);
         }
         thread::sleep(Duration::from_millis(50));
@@ -432,6 +456,9 @@ fn spawn(
     let Some((program, args)) = argv.split_first() else {
         return Err(Error::Model("the model command is empty".into()));
     };
+    if stopped() {
+        return Err(Error::Model(STOPPED.to_owned()));
+    }
     let mut command = Command::new(program);
     command
         .args(args)
@@ -464,6 +491,9 @@ fn spawn(
         None => {
             let _ = child.kill();
             let _ = child.wait();
+            if stopped() {
+                return Err(Error::Model(STOPPED.to_owned()));
+            }
             return Err(Error::Model(format!(
                 "{shown} did not exit within {} seconds",
                 timeout.as_secs()
