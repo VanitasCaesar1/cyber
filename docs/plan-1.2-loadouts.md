@@ -32,9 +32,9 @@ The maintainer's, 12 December 2026, from the two designs:
 5.  **Installed sessions are guarded harder, and refuse when the guard cannot answer.** The guard is still not a security boundary; `installed-loadouts.md` lists what it misses.
 6.  **No telemetry.** Nothing reports what anyone launched or loaded.
 
-New in this plan, proposed for the maintainer's approval with the designs:
+New in this plan. The maintainer chose 7 and 8 on 2026-12-12; 9 and 10 are proposed for approval with the designs:
 
-7.  **Three tags, not one launch.** The designs launch together. This plan tags the installed layer (1.2.1) after the launcher (1.2.0), so a fail-closed guard layer is measured on its own before Codex and the profile-wide route arrive (1.2.2).
+7.  **Three tags, not one launch.** The designs say so too. This plan tags the installed layer (1.2.1) after the launcher (1.2.0), so a fail-closed guard layer is measured on its own before Codex and the profile-wide route arrive (1.2.2).
 8.  **Five to ten first-party loadouts at launch,** one per common kind of work, as `installed-loadouts.md` has it. Each is third-party text the maintainers re-review on every change, plus a check of each Claude Code release for what a skill may run. Each vendored skill records its upstream source and commit, so a re-sync is a diff.
 9.  **No ranking by installs, ever.** `ROADMAP.md` promised items ranked by installs still in use after 14 days. That needs the telemetry decision 6 forbids. Loadouts are listed in the maintainers' order with facts beside them, as `installed-loadouts.md` Goal 7 has it.
 10. **Say what a review proves.** The approval screen and the docs say a fresh-context model review is a reading, not an audit, and that a withdrawn loadout stays usable until the person upgrades.
@@ -100,7 +100,6 @@ Publishing, accounts, ranking, outside listings, switching chips inside a thread
 ## Open questions
 
 1.  **Where outside loadouts are listed, and the bar.** The maintainer decided they wait for the hub. The advisor recommends listing them sooner in the git registry Cyber already has, by commit and content hash through reviewed pull requests, because the incidents above attack accounts and changing references, which that registry does not have, and because tying a marketplace to a fleet control plane couples two products. Either way, the bar is evidence: the three ways past `installed-loadouts.md`'s checks closed, 1.2.1's ask rate measured, and none of the bypass set unseen. Decided after 1.2.1's report.
-2.  **Three tags or one launch** (decision 7), with the designs' approval.
 
 ## Review
 
