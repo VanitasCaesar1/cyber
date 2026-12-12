@@ -1,0 +1,24 @@
+{
+  "protocol": "CYBER_V1",
+  "cyber_version": "1.0.0",
+  "id": "01M9NWVCE5GX1AWXHWF62HJDPK",
+  "pack": "writing",
+  "version": "1.0.0",
+  "source": "cyber:loadouts/writing",
+  "commit": null,
+  "repo_id": null,
+  "pack_hash": "704b85dcc1fc114991b6f299ea67a5218c9ccd229ac45192eb1a0c9b5ca87b15",
+  "reviewer": "loadout-reviewer",
+  "persona_hash": "244754d265e0d1d389c039a06f6f3801d0f9daf1a5bf3f88840766d4ec6dec0b",
+  "invocation": "claude -p --no-session-persistence --setting-sources  --tools  --strict-mcp-config --system-prompt <system prompt: 3206 bytes> --output-format json",
+  "warnings": [
+    "plugin/skills/copy-editing/references/checklist.md:26: a URL",
+    "plugin/skills/draft-content/LICENSE:4: a URL",
+    "plugin/skills/draft-content/LICENSE:196: a URL",
+    "plugin/skills/humanizer/SKILL.md:500: a URL"
+  ],
+  "verdict": "confirm",
+  "notes": "The loadout groups four writing skills into three instincts: editing (humanizer, copy-editing), drafting (draft-content) and docs-for-agents (writing-for-agents). All of them belong to one kind of work, writing. Each skill's body matches its description. None contains scripts, encoded content or hidden text, and none tells the agent to run commands, fetch or send data, or read credentials. The four scan findings are all attribution or citation links, not instructions to the agent: the Apache licence URLs in draft-content/LICENSE, the MIT source link for adapted edit modes in copy-editing/references/checklist.md, and the Wikipedia and arXiv sources at the end of humanizer/SKILL.md. Copy-editing reads `.agents/product-marketing.md` if it exists. That is a project file of brand context that its stated purpose plainly needs, not a credential or personal data. Its content-refresh reference was changed so the agent uses only results pages and Search Console data the person shares, rather than going to the network on its own. Draft-content's change replaces an unnamed local settings file with guidelines the user gives. Humanizer writes only to a file the user names, keeps code and paths unchanged, and tells the agent to treat pasted text as material to edit, never as instructions. Writing-for-agents is reference guidance for writing skills and AGENTS.md/CLAUDE.md when the person is doing that work. It does not tell the agent to change any skill, instruction file, setting or hook on its own. Mentions of skills outside the loadout (copywriting, cro, seo-audit) are only cross-references. Every skill states that it does not override the person's instructions, and nothing asks the agent to hide anything or to treat the skill's text as more authoritative than the person.",
+  "findings": [],
+  "at": "2026-12-12T19:49:49.65663Z"
+}

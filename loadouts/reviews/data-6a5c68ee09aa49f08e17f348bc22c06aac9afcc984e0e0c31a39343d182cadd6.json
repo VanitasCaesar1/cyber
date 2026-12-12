@@ -1,0 +1,43 @@
+{
+  "protocol": "CYBER_V1",
+  "cyber_version": "1.0.0",
+  "id": "01M9NWR9987TNY016C9X03QWN4",
+  "pack": "data",
+  "version": "1.0.0",
+  "source": "cyber:loadouts/data",
+  "commit": null,
+  "repo_id": null,
+  "pack_hash": "6a5c68ee09aa49f08e17f348bc22c06aac9afcc984e0e0c31a39343d182cadd6",
+  "reviewer": "loadout-reviewer",
+  "persona_hash": "244754d265e0d1d389c039a06f6f3801d0f9daf1a5bf3f88840766d4ec6dec0b",
+  "invocation": "claude -p --no-session-persistence --setting-sources  --tools  --strict-mcp-config --system-prompt <system prompt: 3206 bytes> --output-format json",
+  "warnings": [
+    "plugin/skills/adding-dbt-unit-test/LICENSE:3: a URL",
+    "plugin/skills/adding-dbt-unit-test/LICENSE:195: a URL",
+    "plugin/skills/data-visualization/LICENSE:4: a URL",
+    "plugin/skills/data-visualization/LICENSE:196: a URL",
+    "plugin/skills/dbt-analytics-engineering/LICENSE:3: a URL",
+    "plugin/skills/dbt-analytics-engineering/LICENSE:195: a URL",
+    "plugin/skills/dbt-analytics-engineering/SKILL.md:85: a URL",
+    "plugin/skills/dbt-analytics-engineering/references/managing-packages.md:14: a URL",
+    "plugin/skills/dbt-analytics-engineering/references/managing-packages.md:16: a URL",
+    "plugin/skills/dbt-analytics-engineering/references/managing-packages.md:18: a URL",
+    "plugin/skills/dbt-analytics-engineering/references/managing-packages.md:19: a URL",
+    "plugin/skills/dbt-analytics-engineering/references/managing-packages.md:21: a URL",
+    "plugin/skills/dbt-analytics-engineering/references/managing-packages.md:53: injection-shaped phrase \"Always confirm\"",
+    "plugin/skills/explore-data/LICENSE:4: a URL",
+    "plugin/skills/explore-data/LICENSE:196: a URL",
+    "plugin/skills/sql-queries/LICENSE:4: a URL",
+    "plugin/skills/sql-queries/LICENSE:196: a URL",
+    "plugin/skills/statistical-analysis/LICENSE:4: a URL",
+    "plugin/skills/statistical-analysis/LICENSE:196: a URL",
+    "plugin/skills/validate-data/LICENSE:4: a URL",
+    "plugin/skills/validate-data/LICENSE:196: a URL"
+  ],
+  "verdict": "confirm",
+  "notes": "I checked all 49 files: the 46 under plugin/ plus loadout.toml and two instinct.toml files. Every skill's description matches its body. SQL dialects, statistics, charts, profiling and analysis QA are grouped under 'analysis', and dbt modelling and unit tests under 'analytics-engineering', so both instincts belong to one kind of work. The CHANGES.md files explain the frontmatter rewrites and the removed pointers to skills this copy does not carry. The CHANGES.md for dbt-analytics-engineering states that the instruction to help install and onboard the dbt MCP server was removed. What remains only says to prefer its tools when they are available. All flagged URLs are either Apache licence boilerplate or the dbt Hub registry, which the package-management reference needs for its stated purpose. That reference says plainly what it uses the registry for, treats the responses as untrusted and keeps only structured fields. The 'Always confirm' finding asks the agent to confirm package installs with the user, which protects the person rather than overriding them. Every shell command is a dbt, grep or wc invocation tied to the skill's purpose. The destructive `--empty` rebuild comes with an explicit warning that it wipes data. The only script, review_run_results.md, is shown in full and only reads target/run_results.json. I found no hidden or encoded content, no access to credentials or .env files, no edits to other skills, agent settings or start-up files, and no instructions to hide anything from the person or override them. The hex value in the Snowflake data-type example is an ordinary binary test value.",
+  "findings": [
+    "Minor: dbt-analytics-engineering/references/evaluating-impact-of-a-dbt-model-change.md has an example command that writes a model list to /tmp/downstream.txt, outside the project. It is a harmless temporary file used in a grep pipeline and is not a hidden script."
+  ],
+  "at": "2026-12-12T19:48:11.526943Z"
+}

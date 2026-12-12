@@ -1,0 +1,10 @@
+# Changes
+
+This skill, data-visualization, is from anthropics/knowledge-work-plugins at commit ac1fedc80c3113d3e2dee55b7c5a17ff887d0c25, in data/skills/data-visualization.
+
+The Apache License 2.0 in the LICENSE file in this folder applies to it. This file states the
+changes Cyber made to the upstream files, as section 4(b) of that licence asks.
+
+Changes Cyber made to the upstream files:
+
+- `SKILL.md`: the frontmatter is rewritten to `name`, a one-line `description` and `license`. Upstream had no `license` key; the plugin's `data/LICENSE` covers the skill. The other keys are dropped. The body is unchanged.

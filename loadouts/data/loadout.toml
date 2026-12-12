@@ -1,0 +1,3 @@
+protocol = "CYBER_V1"
+description = "Data analysis: SQL, exploring and validating data, statistics, charts and dbt."
+instincts = ["analysis", "analytics-engineering"]

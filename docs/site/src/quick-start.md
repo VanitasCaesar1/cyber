@@ -174,3 +174,14 @@ cyber dream --dry-run
 ```
 
 A dry run does everything except write: it ingests, runs the model and the reviewer, and writes only the report, `.cyber/reports/<date>-dream.md`. Read the report. When you are satisfied, run `cyber dream`, or install the schedule so it runs every night.
+
+## 10. Try a loadout
+
+A coding agent lists every enabled skill's name and description before you type a word. A loadout keeps a thread to the skills its work needs. Cyber carries five first-party ones, web, ios, backend, data and writing ([the list](loadouts.md#first-party-loadouts)). Installing one has you read every file first and runs a review on your own model runner, so read [Security and privacy](security.md) before you start:
+
+```sh
+cyber add web
+cyber claude --loadout web
+```
+
+`cyber add` shows what it will write and installs nothing until you type the loadout's name. `cyber claude --loadout web` starts Claude Code with the loadout's skills and hides the rest for that run; `cyber loadout remove web` undoes the install. Codex is not supported yet.

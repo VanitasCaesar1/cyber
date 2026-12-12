@@ -161,11 +161,19 @@ fn json_of(o: &Output) -> Value {
     serde_json::from_str(&out(o)).unwrap()
 }
 
+fn yours(mut list: Value) -> Value {
+    list["loadouts"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|l| l["state"] != "available");
+    list
+}
+
 #[test]
 fn list_names_every_loadout_and_instinct_and_leaves_problems_null_when_fine() {
     let w = World::new();
     w.files();
-    let got = json_of(&w.run(&["loadout", "list", "--json"]));
+    let got = yours(json_of(&w.run(&["loadout", "list", "--json"])));
     assert_eq!(
         got,
         json!({
@@ -196,12 +204,11 @@ fn list_says_so_when_there_is_nothing_and_never_creates_a_folder() {
     let w = World::new();
     let o = w.run(&["loadout", "list"]);
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
-    assert!(
-        out(&o).starts_with("no loadouts or instincts yet"),
-        "{}",
-        out(&o)
-    );
-    let got = json_of(&w.run(&["loadout", "list", "--json"]));
+    let text = out(&o);
+    assert!(text.starts_with("First-party loadouts (5)\n"), "{text}");
+    assert!(!text.contains("\nLoadouts ("), "{text}");
+    assert!(!text.contains("\nInstincts ("), "{text}");
+    let got = yours(json_of(&w.run(&["loadout", "list", "--json"])));
     assert_eq!(got, json!({"v": 1, "loadouts": [], "instincts": []}));
     assert!(!w.home.join("loadouts").exists());
     assert!(!w.home.join("instincts").exists());
@@ -301,7 +308,7 @@ fn a_broken_always_instinct_is_a_problem_for_every_loadout() {
         &w.home.join("instincts/always.toml"),
         "protocol = \"CYBER_V1\"\nskills = 3\n",
     );
-    let got = json_of(&w.run(&["loadout", "list", "--json"]));
+    let got = yours(json_of(&w.run(&["loadout", "list", "--json"])));
     for loadout in got["loadouts"].as_array().unwrap() {
         assert!(
             loadout["problem"]

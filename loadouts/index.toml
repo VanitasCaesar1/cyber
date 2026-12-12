@@ -22,3 +22,48 @@ personas = ["244754d265e0d1d389c039a06f6f3801d0f9daf1a5bf3f88840766d4ec6dec0b"]
 # bytes = <skill name and description bytes>
 # agents = ["claude-code"]
 # reviewed = "<date of the listing review, YYYY-MM-DD>"
+
+[[loadout]]
+name = "web"
+description = "Web front ends: React and Next.js performance, composition, design and page speed."
+hash = "16ee5df7997ce7124e7e4a95bf21e53653f3edd09f0aa9f30aea65058b6cf4b0"
+skills = 5
+bytes = 1358
+agents = ["claude-code"]
+reviewed = "2026-12-12"
+
+[[loadout]]
+name = "ios"
+description = "iOS and Swift: SwiftUI, concurrency, SwiftData and Swift Testing."
+hash = "75800201d280ece76394f59b896d89998dc9a90c54021318cc88ff59829dd7d5"
+skills = 4
+bytes = 906
+agents = ["claude-code"]
+reviewed = "2026-12-12"
+
+[[loadout]]
+name = "backend"
+description = "Backend work: Postgres schemas and migrations, debugging and tests."
+hash = "4df9611993deb97bb0497d17d01e61a338c213e76b2b0aa49626ef451e96d1b4"
+skills = 6
+bytes = 2488
+agents = ["claude-code"]
+reviewed = "2026-12-12"
+
+[[loadout]]
+name = "data"
+description = "Data analysis: SQL, exploring and validating data, statistics, charts and dbt."
+hash = "6a5c68ee09aa49f08e17f348bc22c06aac9afcc984e0e0c31a39343d182cadd6"
+skills = 7
+bytes = 1990
+agents = ["claude-code"]
+reviewed = "2026-12-12"
+
+[[loadout]]
+name = "writing"
+description = "Writing: editing, drafting and documents for agents."
+hash = "704b85dcc1fc114991b6f299ea67a5218c9ccd229ac45192eb1a0c9b5ca87b15"
+skills = 4
+bytes = 1165
+agents = ["claude-code"]
+reviewed = "2026-12-12"
