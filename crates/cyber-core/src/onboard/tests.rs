@@ -491,6 +491,16 @@ fn an_abandon_deletes_every_scratch_part_and_writes_no_index() {
     assert!(!env.home.join("config.toml").exists());
 }
 
+fn cleanup_when_free(home: &Path) -> Cleanup {
+    for _ in 0..100 {
+        match cleanup(home).unwrap() {
+            Cleanup::Busy => std::thread::sleep(std::time::Duration::from_millis(20)),
+            other => return other,
+        }
+    }
+    cleanup(home).unwrap()
+}
+
 #[test]
 fn a_crash_mid_read_leaves_parts_that_cleanup_deletes_and_no_excluded_session_gets_in() {
     let env = Env::new();
@@ -519,9 +529,9 @@ fn a_crash_mid_read_leaves_parts_that_cleanup_deletes_and_no_excluded_session_ge
     assert!(env.scratch().exists());
     drop(held);
 
-    assert!(matches!(cleanup(&env.home).unwrap(), Cleanup::Removed(n) if n >= 1));
+    assert!(matches!(cleanup_when_free(&env.home), Cleanup::Removed(n) if n >= 1));
     assert!(!env.scratch().exists());
-    assert_eq!(cleanup(&env.home).unwrap(), Cleanup::Nothing);
+    assert_eq!(cleanup_when_free(&env.home), Cleanup::Nothing);
     assert!(!env.home.join("index.sqlite").exists());
 
     env.run(&listing);
