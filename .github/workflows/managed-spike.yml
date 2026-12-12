@@ -1,0 +1,62 @@
+name: managed-spike
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/managed-spike/**
+      - scripts/agent-e2e/stub-model.mjs
+      - .github/workflows/managed-spike.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: SPIKE_RESULTS="$RUNNER_TEMP/spike" sh scripts/managed-spike/run.sh
+      - if: always()
+        run: cat "$RUNNER_TEMP"/spike/*/verdicts.md >> "$GITHUB_STEP_SUMMARY" || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: managed-spike-linux
+          path: ${{ runner.temp }}/spike
+          if-no-files-found: ignore
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the pinned agents
+        run: |
+          set -eu
+          . scripts/managed-spike/versions.env
+          npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+          curl -fsSL -o "$RUNNER_TEMP/codex.tar.gz" "https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/codex-aarch64-apple-darwin.tar.gz"
+          echo "${CODEX_SHA256_MAC}  $RUNNER_TEMP/codex.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/codex-bin"
+          tar -xzf "$RUNNER_TEMP/codex.tar.gz" -C "$RUNNER_TEMP/codex-bin"
+          mv "$RUNNER_TEMP/codex-bin/codex-aarch64-apple-darwin" "$RUNNER_TEMP/codex-bin/codex"
+          chmod 755 "$RUNNER_TEMP/codex-bin/codex"
+          echo "$RUNNER_TEMP/codex-bin" >> "$GITHUB_PATH"
+      - run: SPIKE_RESULTS="$RUNNER_TEMP/spike" sh scripts/managed-spike/mac.sh --yes
+      - if: always()
+        run: cat "$RUNNER_TEMP"/spike/*/verdicts.md >> "$GITHUB_STEP_SUMMARY" || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: managed-spike-macos
+          path: ${{ runner.temp }}/spike
+          if-no-files-found: ignore
