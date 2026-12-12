@@ -44,7 +44,7 @@ The maintainer's, 12 December 2026:
 3.  **Rules in layers.** Organisation, then team, then person, then repository; the stricter rule wins. Loosening a layer needs a signed answer from someone whose role covers it; loosening the whole organisation needs two people.
 4.  **Roles on a fleet.** Any member may stop a fleet, because a stop only tightens. Answerers on a rota answer its holds. Leaders accept loosening for their team, admins for the organisation.
 5.  **Agents act for their person.** Every run records its person, node and agent. When a person leaves, every node they joined is revoked and their open holds are withdrawn ([org-brain.md](designs/org-brain.md#leaving)).
-6.  **What is paid.** The hosted hub is paid. Organisation add-ons on the hub, provisioning users with SCIM and streaming the audit log to a SIEM, are a separate hub module, built in 1.4.x, each when a paying organisation asks. Everything on a person's machines stays MIT, and so do the safety parts of 1.4: layers, roles, two-person loosening and the audit log with its export.
+6.  **What is paid.** The hosted hub is paid. Organisation add-ons on the hub, provisioning users with SCIM and streaming the audit log to a SIEM, are a separate hub module, built in 1.4.x, each when a paying organisation asks. The module is source-available under the Functional Source License with MIT as its future licence (FSL-1.1-MIT): anyone can read, run and change it, nobody may sell it as a competing service, and each version becomes MIT two years after its release. It lives in a directory of its own, with its own licence file. Everything on a person's machines stays MIT, and so do the safety parts of 1.4: layers, roles, two-person loosening and the audit log with its export.
 
 ## T0: the first experiment
 
@@ -97,5 +97,4 @@ Billing (the hosted hub's terms are their own decision), SCIM, sharing between o
 
 ## Open questions
 
-1.  **The add-on module's licence** (decision 6): a source-available licence that turns into MIT after a fixed time, or a closed module. Decided before the module's seam is cut in the hub, in 1.4.
-2.  **Who may see a member's incidents.** A leader needs a team's incidents; whether they see each member's, or only counts, is settled in `team-fleet.md`.
+1.  **Who may see a member's incidents.** A leader needs a team's incidents; whether they see each member's, or only counts, is settled in `team-fleet.md`.
