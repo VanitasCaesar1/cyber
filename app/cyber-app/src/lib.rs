@@ -911,6 +911,8 @@ pub fn spec() -> AppSpec<State> {
             ("home-week", |s| home_tab_scene(s, home::Tab::ThisWeek)),
             ("home-start", |s| home_tab_scene(s, home::Tab::StartBlock)),
             ("home-hooks", |s| home_tab_scene(s, home::Tab::Hooks)),
+            ("home-needs-draft", |s| scenes::needs(s, "draft")),
+            ("home-needs-model", |s| scenes::needs(s, "model")),
             ("home-empty", scenes::empty),
             ("home-repository", scenes::repository_panel),
             ("home-checks", scenes::checks),

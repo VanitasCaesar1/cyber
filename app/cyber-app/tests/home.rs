@@ -918,3 +918,163 @@ fn keeping_a_waiting_rule_removes_its_row_at_once_and_offers_undo() {
         "the row left the sheet"
     );
 }
+
+fn needs_keys(o: &Overview) -> Vec<&'static str> {
+    o.needs().iter().map(|n| n.key).collect()
+}
+
+fn first_run_overview(skipped: bool, missing: Option<Vec<String>>, lessons: &[Lesson]) -> Overview {
+    let cov = base();
+    let scopes = HashMap::new();
+    let mut i = Inputs::new(now(), &cov, &scopes);
+    i.drafting_skipped = skipped;
+    i.model_missing = missing;
+    i.lessons = lessons;
+    i.build()
+}
+
+#[test]
+fn a_skipped_draft_with_a_model_lists_draft_rules_in_needs_you() {
+    let o = first_run_overview(true, None, &[]);
+    assert_eq!(needs_keys(&o), ["draft-rules"]);
+    assert_eq!(o.needs_count(), 1);
+    assert!(o.needs_you());
+    let need = &o.needs()[0];
+    assert_eq!(need.title, "Draft rules");
+    assert_eq!(need.action, data::NeedAction::DraftRules);
+}
+
+#[test]
+fn a_skipped_draft_with_no_model_lists_add_a_model_instead() {
+    let o = first_run_overview(true, Some(vec!["claude".to_owned()]), &[]);
+    assert_eq!(needs_keys(&o), ["add-model"]);
+    let need = &o.needs()[0];
+    assert_eq!(need.title, "Add a model to draft rules");
+    assert_eq!(need.action, data::NeedAction::AddModel);
+    assert_eq!(
+        need.detail,
+        "Cyber looked for claude on this Mac and found none."
+    );
+}
+
+#[test]
+fn nothing_is_listed_when_drafting_was_not_skipped_or_rules_exist() {
+    assert!(first_run_overview(false, None, &[]).needs().is_empty());
+    assert!(
+        first_run_overview(false, Some(vec!["claude".to_owned()]), &[])
+            .needs()
+            .is_empty()
+    );
+    let drafted = [lesson(
+        "01J00000000000000000000D01",
+        "dismissed",
+        "s1",
+        serde_json::json!({}),
+    )];
+    assert!(
+        first_run_overview(true, None, &drafted)
+            .needs()
+            .iter()
+            .all(|n| n.key != "draft-rules")
+    );
+    assert!(
+        first_run_overview(true, Some(vec!["claude".to_owned()]), &drafted)
+            .needs()
+            .iter()
+            .all(|n| n.key != "add-model")
+    );
+}
+
+fn first_run_home(model: &str, state: &str) -> (tempfile::TempDir, PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(
+        home.join("config.toml"),
+        format!("transcript_roots = []\nmodel_command = [\"{model}\"]\n"),
+    )
+    .unwrap();
+    std::fs::write(home.join("onboard-state.json"), state).unwrap();
+    (tmp, home)
+}
+
+const SKIPPED_STATE: &str =
+    "{\"step\":\"schedule\",\"skipped\":false,\"done\":true,\"drafting_skipped\":true}\n";
+
+fn loaded_needs(home: &std::path::Path) -> Vec<&'static str> {
+    let data = data::load(home, &AgentDirs::default(), now()).unwrap();
+    needs_keys(data.overview().unwrap())
+}
+
+#[test]
+fn home_reads_the_recorded_skip_and_the_model_from_the_home() {
+    let (_tmp, home) = first_run_home("sh", SKIPPED_STATE);
+    assert_eq!(loaded_needs(&home), ["draft-rules"]);
+    let (_tmp, home) = first_run_home("no-such-model-here", SKIPPED_STATE);
+    assert_eq!(loaded_needs(&home), ["add-model"]);
+}
+
+#[test]
+fn each_item_clears_when_its_cause_clears() {
+    let (_tmp, home) = first_run_home("no-such-model-here", SKIPPED_STATE);
+    assert_eq!(loaded_needs(&home), ["add-model"]);
+    std::fs::write(
+        home.join("config.toml"),
+        "transcript_roots = []\nmodel_command = [\"sh\"]\n",
+    )
+    .unwrap();
+    assert_eq!(loaded_needs(&home), ["draft-rules"]);
+    lesson(
+        "01J00000000000000000000D03",
+        "pending",
+        "s1",
+        serde_json::json!({}),
+    )
+    .save(&home)
+    .unwrap();
+    assert_eq!(loaded_needs(&home), ["waiting"]);
+
+    let (_tmp, home) = first_run_home("sh", SKIPPED_STATE);
+    assert_eq!(loaded_needs(&home), ["draft-rules"]);
+    cyber_core::onboard::reach(&home, cyber_core::onboard::Step::Draft).unwrap();
+    assert!(loaded_needs(&home).is_empty());
+}
+
+#[test]
+fn a_home_that_never_skipped_drafting_lists_neither_item() {
+    let (_tmp, home) = first_run_home(
+        "no-such-model-here",
+        "{\"step\":\"schedule\",\"skipped\":false,\"done\":true}\n",
+    );
+    assert!(loaded_needs(&home).is_empty());
+}
+
+#[test]
+fn the_two_needs_have_their_own_scenes_and_cards() {
+    let names: Vec<&str> = cyber_app::spec().scenes.iter().map(|s| s.0).collect();
+    assert!(names.contains(&"home-needs-draft"));
+    assert!(names.contains(&"home-needs-model"));
+    let draft = tree_of(|s| scenes::needs(s, "draft"), (1100.0, 720.0));
+    assert!(has_key(&draft, "need/draft-rules"));
+    assert!(has_key(&draft, "need/draft-rules/act"));
+    assert!(has_name(&draft, "Draft rules"));
+    let model = tree_of(|s| scenes::needs(s, "model"), (1100.0, 720.0));
+    assert!(has_key(&model, "need/add-model"));
+    assert!(has_name(&model, "Add a model to draft rules"));
+    assert!(has_name(&model, "Set model command"));
+}
+
+#[test]
+fn the_add_a_model_action_opens_settings_on_learning() {
+    let mut state = State {
+        home: "/nonexistent-cyber-home".into(),
+        dirs: AgentDirs::default(),
+        ..State::default()
+    };
+    scenes::needs(&mut state, "model");
+    let mut rt = live(state);
+    rt.click("need/add-model/act");
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.section, cyber_app::shell::Section::Settings);
+    assert_eq!(rt.state.pane, cyber_app::settings_view::Pane::Learning);
+}

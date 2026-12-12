@@ -1907,20 +1907,27 @@ fn needs_cards(t: &Tokens, d: &Overview) -> Vec<El> {
 
 fn need_card(t: &Tokens, need: &Need) -> El {
     let key = format!("need/{}", need.key);
-    let (label, kind) = match need.action {
-        NeedAction::ReviewRules => ("Review rules", None),
-        NeedAction::CheckHooks => ("Check hooks", Some(ActionKind::CheckHooks)),
+    let label = match need.action {
+        NeedAction::ReviewRules => "Review rules",
+        NeedAction::CheckHooks => "Check hooks",
+        NeedAction::DraftRules => "Draft rules",
+        NeedAction::AddModel => "Set model command",
     };
+    let action = need.action;
     let trigger = format!("{key}/act");
     let mut button = Button::new(t, trigger.clone(), label, Tier::Secondary).compact();
-    if kind.is_some() {
+    if matches!(action, NeedAction::CheckHooks) {
         button = button.writes();
     }
     let button = button
         .build()
-        .on_press(move |s: &mut State, tx: &mut Tx| match kind {
-            Some(kind) => s.run_action(kind, tx),
-            None => s.open_rules(&trigger),
+        .on_press(move |s: &mut State, tx: &mut Tx| match action {
+            NeedAction::ReviewRules => s.open_rules(&trigger),
+            NeedAction::CheckHooks => s.run_action(ActionKind::CheckHooks, tx),
+            NeedAction::DraftRules => s.draft_rules_again(),
+            NeedAction::AddModel => s.go_to(crate::search::Place::Pane(
+                crate::settings_view::Pane::Learning,
+            )),
         });
     card(t, key, NEED_W)
         .child(
