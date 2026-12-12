@@ -1146,3 +1146,25 @@ fn a_confirm_after_the_read_ended_still_reads_a_kept_protected_folder_and_skips_
         ["a1", "a2", "a3"].map(str::to_owned).into()
     );
 }
+
+#[test]
+fn a_kept_protected_folder_with_recent_sessions_reopens_the_thirty_day_result() {
+    let env = protected_env();
+    env.corrected("", "a4", 40, PNPM);
+    let listing = protected_listing(&env);
+    let reader = Reader::start(&env.cfg, &listing).unwrap();
+    let handle = reader.handle();
+    let all = listing.all();
+    let mut results = Vec::new();
+    reader
+        .run(&mut |e| {
+            if let Event::ThirtyDays(t) = e {
+                if results.is_empty() {
+                    handle.confirm(all.clone());
+                }
+                results.push(t.corrections);
+            }
+        })
+        .unwrap();
+    assert_eq!(results, vec![3, 4]);
+}

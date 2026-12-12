@@ -240,6 +240,9 @@ impl Reader {
                         let found =
                             scratch::discover_dir(&self.cfg, &self.adapters, source, &mut index)?;
                         late += found.len() as u64;
+                        for f in &found {
+                            tally.reopen_for(f.modified);
+                        }
                         files.extend(found.into_iter().map(|f| (at, f)));
                     }
                 }

@@ -119,6 +119,12 @@ impl Tally {
         self.thirty
     }
 
+    pub(crate) fn reopen_for(&mut self, modified: Option<OffsetDateTime>) {
+        if modified.is_none_or(|m| m >= self.since) {
+            self.thirty = false;
+        }
+    }
+
     pub(crate) fn session(
         &mut self,
         part: usize,
@@ -217,7 +223,7 @@ impl Tally {
 
     pub(crate) fn thirty_days(&mut self) -> Event {
         self.thirty = true;
-        let clusters = cluster_by_terms(std::mem::take(&mut self.within), UtcOffset::UTC);
+        let clusters = cluster_by_terms(self.within.clone(), UtcOffset::UTC);
         let corrections = clusters.iter().map(|c| c.count).sum();
         let mut ranked: Vec<&Cluster> = clusters.iter().filter(|c| c.count >= 2).collect();
         ranked.sort_by(|a, b| {
