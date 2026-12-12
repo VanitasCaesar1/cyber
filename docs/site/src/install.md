@@ -1,6 +1,6 @@
 # Install
 
-Cyber is one binary. Install it with the script, with Cargo, or build it from a checkout.
+Cyber is one binary. Install it with the script, with Homebrew, with Cargo, or build it from a checkout.
 
 ## With the install script
 
@@ -13,6 +13,16 @@ curl -fsSL https://raw.githubusercontent.com/VanitasCaesar1/cyber/main/install.s
 The script picks the binary for your machine from the latest [release](https://github.com/VanitasCaesar1/cyber/releases), checks it against the release's published SHA-256 (and installs nothing when it does not match), and copies it to `~/.local/bin`, without `sudo`. It records the binary's path and checksum in `install.json` in your home (`cyber doctor` shows where it is), which `cyber doctor` checks the binary against later, and the path in `bin-path` there, which the plugins run (both 0600; `CYBER_HOME` moves your home). If that folder is not on your `PATH`, it prints the line that adds it. Set `CYBER_INSTALL_DIR` to install somewhere else, or `CYBER_VERSION` to pick a release. The Linux binaries are static (musl), so they need no system libraries.
 
 On macOS, when it replaces a binary that one of Cyber's launchd jobs runs, it reloads that job (`launchctl bootout`, then `bootstrap`), and prints the two commands when it cannot: a job left on a replaced binary can be refused by macOS (`spawn failed`, `OS_REASON_CODESIGNING`), and the night pass stops.
+
+## With Homebrew
+
+On macOS (Apple silicon or Intel) and Linux (x86_64 or arm64):
+
+```sh
+brew install vanitascaesar1/tap/cyber
+```
+
+The formula installs the same release binaries the script does, checked against their SHA-256, into Homebrew's `bin`. `brew upgrade cyber` takes the next release once the tap has it. Before `brew uninstall cyber`, run `cyber hooks uninstall --all` ([Removing Cyber](#removing-cyber) says why).
 
 ## With Cargo
 

@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **A Homebrew tap.** `brew install vanitascaesar1/tap/cyber` installs the release binaries on macOS and Linux; the README and [Install](docs/site/src/install.md#with-homebrew) say so instead of asking you to make a tap of your own.
+
 ## [1.0.0] - 2026-12-12
 
 1.0 is the project's new name, Cyber (it was called hippo), and adds chips. The name changed everywhere at once and nothing reads the old one: the command is `cyber`, the home is `~/.cyber` (or `$CYBER_HOME`), a workspace keeps `.cyber/cyber.toml` and the format is `CYBER_V1`. A chip is one of your own instruction files for one kind of work, loaded when a session names it (Claude Code, Codex and OpenCode), with an optional default chip per profile or project and a holdout for the Scorecard, which is off until you turn it on. The new desktop app, Cyber.app (macOS, Apple silicon), has Home, Search, Settings and the Loadout, where a chip is edited; Settings has a page for your instruction files, chips and defaults, and `cyber skills` turns a Claude Code skill on or off. None of this has been measured yet: whether chips or the Scorecard help is a report after the tag, and `cyber stats scorecard`, which will count the Scorecard's arms, is not in 1.0. 1.0 also carries the core of the Poteto plan, first planned for 1.2: guard rules that match the command a call runs or one repository, `ask` and `block` that act once measured on your own history (a rule warns until at least 200 of your indexed calls are in its scope), and a route for each learned rule, with repeats counted by route. Whether routes cut repeats is a report after the tag ([plan](docs/plan-1.2.md)).
