@@ -1,6 +1,6 @@
 # Commands
 
-`cyber` has 28 commands, in the groups `cyber --help` shows. Run `cyber <command> --help` for the same flags in short form.
+`cyber` has 36 commands, in the groups `cyber --help` shows. Run `cyber <command> --help` for the same flags in short form.
 
 Run `cyber` with no arguments first. With no `config.toml` it prints what `cyber detect` finds and offers to index that history (history only, no notes folder, nothing sent anywhere). On a terminal it asks `Index it now? [Y/n]`; with no terminal it prints `run cyber start --yes to index it` and exits 0. Once Cyber is set up, `cyber` on its own runs an incremental ingest when the last one is older than `ingest_interval_minutes`, then shows the last active day: its sessions, merged pull requests, corrections, and two or three commands to try next.
 
@@ -14,6 +14,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 |---|---|
 | `cyber` | On its own: find your agents' history and index it; once set up, show the last active day |
 | [`start`](#cyber-start) | Find your agents' history and index it (history only) |
+| [`setup`](#cyber-setup) | Set Cyber up: notes folder, every agent's hooks, the first index; prints the steps, runs them with `--yes` |
 | [`detect`](#cyber-detect) | List the agent history on this machine, before anything is indexed |
 
 **Every day**
@@ -39,7 +40,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`context`](#cyber-context) | Print the context block |
 | [`dream`](#cyber-dream) | Run the dreaming passes once |
 | [`lessons`](#cyber-lessons) | Corrections and repeated failures proposed as rules |
-| [`stats`](#cyber-stats) | How often you repeat a rule you already gave; which chips sessions had |
+| [`stats`](#cyber-stats) | How often you repeat a rule you already gave; which chips sessions had; the Scorecard's counts |
 | [`review`](#cyber-review) | Mark applied dreaming changes as read and right |
 | [`revert`](#cyber-revert) | Undo an applied change |
 | [`eval`](#cyber-eval) | Measure on an eval set |
@@ -58,10 +59,10 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`init`](#cyber-init) | Write `config.toml` and the workspace's `.cyber/` |
 | [`ingest`](#cyber-ingest) | Index the transcripts |
 | [`config`](#cyber-config) | Show or change one setting |
+| [`accept`](#cyber-accept) | Accept a loosened security setting on this machine (you, at a terminal) |
 | [`runners`](#cyber-runners) | The CLIs, models and accounts Cyber's own model calls use |
 | [`doctor`](#cyber-doctor) | Check the setup; `--coverage` shows which sessions got their memory |
 | [`schedule`](#cyber-schedule) | Schedule ingest and dreaming |
-| [`accept`](#cyber-accept) | Accept a loosened security setting on this machine (you, at a terminal) |
 | [`hooks`](#cyber-hooks) | Install, remove or check Cyber's hooks in every agent |
 | [`guard`](#cyber-guard) | The guard in each agent's pre-tool hook: check, test, install, allow, status |
 | [`mcp`](#cyber-mcp) | Serve Cyber's tools to any MCP client; configure a client |
@@ -300,7 +301,7 @@ It prints the summary (`pack`, `source`, a `pass` line for each pass, a `templat
 ## cyber ingest
 
 ```text
-cyber ingest [--full]
+cyber ingest [--full [--drop-missing]] [--progress]
 ```
 
 Walks `transcript_roots`, indexes every transcript whose content changed, and creates a derived session record for every transcript that has no declared one and belongs to the workspace: the session ran inside the workspace's folder (or one of its git worktrees), or read, edited or cited one of its notes. Other projects' sessions are indexed but leave nothing in the workspace. Output: `indexed <n> files, skipped <m>, derived <k> sessions`; when it removed records of other projects' sessions (a workspace written by an older version is cleaned once), a second line says how many and why. If another ingest is running it prints `ingest already running` and exits 0.
@@ -375,7 +376,7 @@ Read-only. It prints what the desktop work needs to show: a session's turns, a d
 | `note <path>` | One `lint <kind> <detail>` line for each finding, then one `receipt` line for each change receipt that names the note. A note with neither prints nothing. | One object with `note`, `lint` and `receipts`. |
 | `day [date]` | The day's totals (`2026-03-03: 3 sessions, 4 sub-agents, 210 turns, 12 edits, 1 pull request`), counted as the overview counts them: a sub-agent is a session with a parent, an `-agent-` id or one delegated by another session that day, one line per top-level session with a turn that day (`<title> · <turns> turns · <edits> edits · <ending> · <id>`, most turns first; the ending is `completed`, `usage limit`, `rate-limited`, `interrupted` or `still open`), then one line per failure along the way. The day is today when left out, in the `--offset` time zone (this machine's by default, as the overview uses; an offset is written `+09:30` and runs from `-12:00` to `+14:00`, anything else exits 1). It reads the rollup `cyber ingest` writes (`rollup.sqlite` in your home, a cache rebuilt from the index); without one it exits 1 saying to run `cyber ingest`. | One object with `date`, `sessions`, `agents`, `turns`, `edits`, `pulls`, `events` and `rows`. |
 
-`<path>` is relative to the workspace. An unknown session id exits 1 with `no session <id>`; an unknown proposal id exits 1 with `no proposal <id>`, and text that is not an id exits 1 saying what an id looks like and that `cyber show note <path>` lists a note's receipts with their proposals.
+`<path>` is relative to the workspace. An unknown session id exits 1 with `no indexed session <id>`; an unknown proposal id exits 1 with `no proposal <id>`, and text that is not an id exits 1 saying what an id looks like and that `cyber show note <path>` lists a note's receipts with their proposals.
 
 ```text
 $ cyber show session eval-01
@@ -403,7 +404,7 @@ receipt 01M6X6VZSSTVQA135WF8HE5VW3 revert 01M6X6VZNF8X666HVGCVJZD4FE 2026-11-08T
 ```text
 cyber view morning [--json]
 cyber view strip [--json]
-cyber view map [--json]
+cyber view map [--json] [--arrangement <file>] [--view <W>x<H>]
 cyber view note <path> [--json]
 cyber view guard [--days N] [--json]
 cyber view counts [--json]
@@ -415,7 +416,7 @@ Read-only. The night's models ([the night map](https://github.com/VanitasCaesar1
 |---|---|
 | `morning` | The last night pass (when it started and ended, sessions read by agent, notes checked), the rules waiting for you with the words they came from and the note each goes into, the changes the pass applied (a short was and now, the receipt, the `cyber revert` arguments that undo it) and the ones its reviewer rejected, with the reviewer's reason. |
 | `strip` | Activity from yesterday's midnight to now in the rollup's 15-minute buckets, the buckets with a correction, the night and the pass in it. |
-| `map` | Every note with its folder, a one-sentence summary (its `summary:` front-matter field, else its first sentence), sessions that read it this week by agent, its flags (fixed last night, rules waiting, fix rejected, stale for N days, read by every session), the links between notes, and the map's rectangles and lines at each zoom level (`out`, `mid`, `in`), in points at 100 %. |
+| `map` | Every note with its folder, a one-sentence summary (its `summary:` front-matter field, else its first sentence), sessions that read it this week by agent, its flags (fixed last night, rules waiting, fix rejected, stale for N days, read by every session), the links between notes, and the map's rectangles and lines at each zoom level (`out`, `mid`, `in`), in points at 100 %. `--arrangement <file>` lays the map out as a reader does for a person who arranged it (a JSON file, `{"columns": [["folder:Runbooks", "note:notes/index.md"], ...]}`), and `--view <W>x<H>` lays Cyber's own layout out for a view that many points wide and high (`1220x690`, each side 100 to 20000): the number of columns that shows the whole map largest there. |
 | `note <path>` | One note's panel: its summary, kept rules with the day each was kept, pending rules with their evidence, readers by agent, links out and in, and its receipts with undo. `<path>` is relative to the workspace, or to the notes folder. |
 | `guard` | The guard's incidents of the last 7 days (`--days`, 1 to 14) in plain words: a title, a sentence, the command, the target (a host, a path, an origin, the model provider) and why it matters, a severity, what to do, and the brief *Fix with* starts a session with. Never a secret's value. |
 | `counts` | The top bar's badges (rules waiting, sessions waiting on you, important guard incidents), when ingest last finished, and the runner that answers `cyber ask`. |
@@ -425,7 +426,7 @@ A night pass's report records when it started from 0.7.0 on (`started:` after `s
 ## cyber session
 
 ```text
-cyber session start --tool <claude-code|codex|dsh|opencode|muse|command-code> --session <id> [--task <text>]
+cyber session start --tool <claude-code|codex|dsh|opencode|muse|command-code|cursor|gemini> --session <id> [--task <text>]
 cyber session end --session <id> [--note <path>]... [--handoff <file>|-] [--no-change <reason>]
 ```
 
@@ -445,7 +446,7 @@ If you give neither `--note` nor `--handoff` nor `--no-change`, the session reco
 ## cyber config
 
 ```text
-cyber config show
+cyber config show [--json]
 cyber config set <key> <value> [--yes]
 cyber config unset <key> [--yes]
 cyber config add <key> <value> [--yes]
@@ -570,14 +571,14 @@ Accepts, on this machine, the security settings in `.cyber/cyber.toml` and the g
 ## cyber guard
 
 ```text
-cyber guard check --agent <claude-code|gemini|dsh|opencode>
+cyber guard check --agent <claude-code|codex|cursor|gemini|dsh|opencode>
 cyber guard test [--days <n>] [--json]
-cyber guard install [--agent claude|gemini] [--yes]
-cyber guard uninstall [--agent claude|gemini] [--yes]
+cyber guard install [--agent claude|gemini|codex|cursor] [--yes]
+cyber guard uninstall [--agent claude|gemini|codex|cursor] [--yes]
 cyber guard allow <host|origin|keychain|path> <value> [--note] [--yes]
 cyber guard add --lesson <id> [--action warn|ask|block] [--yes]
 cyber guard status
-cyber guard accept
+cyber guard accept [--list]
 ```
 
 The [guard](security.md#the-guard).
@@ -612,7 +613,7 @@ cyber mcp install --client <cursor|claude-desktop|gemini|windsurf|zed|vscode|cla
 
 ```text
 cyber hook session-start [--plugin | --rules-only] [--agent <claude-code|codex|cursor|gemini|opencode|dsh>]
-cyber hook prompt [--agent <claude-code|codex|gemini>]
+cyber hook prompt [--agent <claude-code|codex|gemini|opencode>]
 cyber hook session-end [--agent <claude-code|codex|gemini>]
 ```
 
@@ -626,7 +627,7 @@ For each session Cyber reads its folder and decides what it gets ([How a session
 | `session-start --plugin` | The Claude Code plugin's hook ([Install](install.md#in-claude-code)). Read-only, no session record. It stands down when the session's profile, or a project settings file between its folder and its repository's top, already runs the full hook. |
 | `session-start --rules-only` | The rules-only entry that an earlier `cyber hooks install --user` wrote. It stands down in the same cases as the plugin, and when the profile enables Cyber's plugin. `cyber hooks install` replaces it with the full hook. |
 | `session-start --agent opencode` or `dsh` | What the OpenCode and dsh plugins run at a session start. It prints the raw block, writes no session record, and is read-only; the session reaches Cyber when ingest reads it. |
-| `prompt` | On the first prompt of a session in a folder the workspace serves: records it as the task and prints the relevant notes and linter counts, within what is left of the budget. On a later prompt: nothing, unless the topic changed (at least 3 words that matter, little in common with the prompts since the last time, and at least `reinject_every` prompts since then); then the notes and kept rules for the new topic that the session was not given yet. Elsewhere it prints nothing. |
+| `prompt` | On the first prompt of a session in a folder the workspace serves: records it as the task and prints the relevant notes and linter counts, within what is left of the budget. On a later prompt: nothing, unless the topic changed (at least 3 words that matter, little in common with the prompts since the last time, and at least `reinject_every` prompts since then); then the notes and kept rules for the new topic that the session was not given yet. Elsewhere it prints nothing. With `--agent opencode` it runs the chip step only: the OpenCode plugin calls it for a message whose first line names a chip. |
 | `session-end` | Ends the session record, if it has one, with no notes, no handoff and no reason (recorded as `unspecified`). |
 
 Two copies of a hook that answer one start give one block. A start claims `hook-state/claims/<session>.start-<source>` for 10 seconds, and a second copy within that time prints nothing and logs `skipped` (`claimed`); a prompt claims a keyed hash of its text for the same time, so the same prompt sent again within 10 seconds counts once. The OpenCode and dsh starts take no claim, because their plugins ask once per start themselves. A hook also stops without printing when it runs inside a model run Cyber started, when there is no `config.toml`, when the home's `format.json` is newer than this Cyber, and when the agent's whole transcript folder is in `exclude_roots`.
@@ -965,8 +966,8 @@ Exit 0 elsewhere. Without a notes folder, `install` schedules the ingest job onl
 cyber packs check <dir>
 cyber packs test <dir> [--case <name>]
 cyber packs list
-cyber packs diff <name> [--ref <ref>]
-cyber packs update <name> [--ref <ref>] [--keep-local] [--accept-reads]
+cyber packs diff <name> [--ref <ref>] [--registry <index.json>]
+cyber packs update <name> [--ref <ref>] [--registry <index.json>] [--keep-local] [--accept-reads] [--accept-origin]
 cyber packs remove <name> [--force]
 ```
 
@@ -981,4 +982,4 @@ cyber packs remove <name> [--force]
 | `update <name>` | Applies that update after a review. Refuses a result that does not validate, a pass name another pack uses, a pass that now reads or works on more (unless `--accept-reads`) and a conflict (unless `--keep-local`, which keeps your file). |
 | `remove <name>` | Deletes `.cyber/packs/<name>/`. Refuses `core`, and a pack with no `origin.json` unless `--force`. |
 
-`--ref <ref>` reads another branch, tag or commit of a git source. `diff`, `update` and `remove` exit 1 on a refusal. [Packs](packs.md#using-a-pack) shows the output of each, and [Writing a pack](writing-packs.md) gives the rules for `check` and `test`.
+`--ref <ref>` reads another branch, tag or commit of a git source. `--registry <index.json>` reads the `index.json` of a registry pack from that file instead of the recorded one. `--accept-origin` lets `update` accept a registry entry that now names another repository or owner; without it that is a refusal. `diff`, `update` and `remove` exit 1 on a refusal. [Packs](packs.md#using-a-pack) shows the output of each, and [Writing a pack](writing-packs.md) gives the rules for `check` and `test`.
