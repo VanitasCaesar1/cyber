@@ -151,6 +151,7 @@ pub struct State {
     pub paused: bool,
     pub skeleton: bool,
     pub next_reload: f64,
+    pub reread: bool,
     pub asked_read: bool,
     pub home_view: home::HomeView,
     pub parts: bool,
@@ -209,6 +210,7 @@ impl Default for State {
             paused: false,
             skeleton: false,
             next_reload: RELOAD_SECS,
+            reread: false,
             asked_read: false,
             home_view: home::HomeView::default(),
             parts: false,
@@ -248,6 +250,27 @@ impl State {
         }
         let (home, dirs) = (self.home.clone(), self.dirs.clone());
         self.read_with(move || data::load(&home, &dirs, OffsetDateTime::now_utc()));
+    }
+
+    pub fn reload_after_write(&mut self) {
+        if self.loader.is_pending() && !self.paused {
+            self.reread = true;
+        } else {
+            self.reload();
+        }
+    }
+
+    fn land_read_answer(&mut self) -> bool {
+        let Some(read) = self.loader.take() else {
+            return false;
+        };
+        if std::mem::take(&mut self.reread) {
+            self.reload();
+            return false;
+        }
+        let changed = self.take_read(read);
+        self.read_login();
+        changed
     }
 
     fn read_with(&self, read: impl FnOnce() -> Read + Send + 'static) {
@@ -616,10 +639,7 @@ impl State {
             changed = true;
         }
         changed |= self.search_skeleton(tx);
-        if let Some(read) = self.loader.take() {
-            changed |= self.take_read(read);
-            self.read_login();
-        }
+        changed |= self.land_read_answer();
         changed |= self.toasts.tick(now);
         changed |= self.land_runs();
         changed |= self.land_actions();
@@ -818,7 +838,7 @@ impl State {
             }
         }
         if changed {
-            self.reload();
+            self.reload_after_write();
         }
         changed
     }
@@ -1255,6 +1275,35 @@ mod tests {
         assert_eq!(dream_at, "slow", "the answer is the running read's");
         s.reload();
         assert!(s.loader.is_pending());
+    }
+
+    #[test]
+    fn a_write_during_a_read_drops_that_read_and_reads_again() {
+        let mut s = State {
+            home: "/nonexistent-cyber-home".into(),
+            dirs: AgentDirs::default(),
+            ..State::default()
+        };
+        s.read_with(slow_read);
+        s.reload_after_write();
+        assert!(s.reread);
+        let until = Instant::now() + Duration::from_secs(5);
+        while s.reread {
+            assert!(
+                !s.land_read_answer(),
+                "the read from before the write is dropped"
+            );
+            assert!(Instant::now() < until, "the slow read never landed");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(s.home_data().is_none(), "nothing stale landed");
+        let until = Instant::now() + Duration::from_secs(5);
+        while !s.land_read_answer() {
+            assert!(Instant::now() < until, "the second read never landed");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let dream_at = &s.overview().unwrap().dream_at;
+        assert_ne!(dream_at, "slow", "what lands is the read after the write");
     }
 
     #[test]

@@ -236,7 +236,7 @@ impl State {
             Ok(_) => {
                 self.fields.model.loaded = typed;
                 self.fields.model.error = None;
-                self.reload();
+                self.reload_after_write();
                 true
             }
             Err(why) => {
@@ -264,7 +264,7 @@ impl State {
             Ok(changed) => {
                 self.fields.dream.loaded = typed;
                 self.fields.dream.error = None;
-                self.reload();
+                self.reload_after_write();
                 if changed {
                     self.install_schedule();
                 }

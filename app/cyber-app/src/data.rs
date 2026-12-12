@@ -226,6 +226,28 @@ pub struct Week {
     pub waiting: usize,
 }
 
+impl Week {
+    pub fn kept(&mut self) {
+        self.waiting = self.waiting.saturating_sub(1);
+        self.kept_by_you += 1;
+    }
+
+    pub fn dismissed(&mut self) {
+        self.waiting = self.waiting.saturating_sub(1);
+        self.dismissed += 1;
+    }
+
+    pub fn unkept(&mut self) {
+        self.kept_by_you = self.kept_by_you.saturating_sub(1);
+        self.waiting += 1;
+    }
+
+    pub fn undismissed(&mut self) {
+        self.dismissed = self.dismissed.saturating_sub(1);
+        self.waiting += 1;
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StartBlock {
     pub bytes: usize,

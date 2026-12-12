@@ -331,7 +331,7 @@ impl State {
                     })),
                 )),
             }
-            self.reload();
+            self.reload_after_write();
             changed = true;
         }
         changed
@@ -368,9 +368,12 @@ impl State {
         }
     }
 
-    fn patch_rules(&mut self, change: impl FnOnce(&mut crate::data::Rules)) {
+    fn patch_rules(
+        &mut self,
+        change: impl FnOnce(&mut crate::data::Rules, &mut crate::data::Week),
+    ) {
         if let Some(o) = self.home_data_mut().and_then(|d| d.overview_mut()) {
-            change(&mut o.rules);
+            change(&mut o.rules, &mut o.week);
         }
     }
 
@@ -403,9 +406,10 @@ impl State {
                 };
                 let (undo_id, undo_receipt) = (id.to_owned(), receipt.clone());
                 self.leave_card(id);
-                self.patch_rules(|r| {
+                self.patch_rules(|r, week| {
                     if let Some(taken) = r.take_waiting(&undo_id) {
                         r.put_kept(taken, receipt, now);
+                        week.kept();
                     }
                 });
                 self.toast(
@@ -417,7 +421,7 @@ impl State {
                     )
                     .detail(said_detail),
                 );
-                self.reload();
+                self.reload_after_write();
             }
             Err(e) => {
                 let id = id.to_owned();
@@ -459,17 +463,23 @@ impl State {
         }
         match restore(&cfg, id, now) {
             Ok(()) => {
-                self.patch_rules(|r| {
+                self.patch_rules(|r, week| {
                     if let Some(taken) = r.take_kept(id) {
                         r.put_waiting(taken);
+                        week.unkept();
                     }
                 });
                 self.show_rule(Some(id.to_owned()));
                 self.toast(Toast::done("Put back in waiting"));
             }
             Err(why) => {
-                self.patch_rules(|r| {
-                    r.take_kept(id);
+                let mut taken = None;
+                self.patch_rules(|r, week| {
+                    taken = r.take_kept(id);
+                    if taken.is_some() {
+                        week.unkept();
+                        week.dismissed();
+                    }
                 });
                 let title = match note {
                     Some(n) => format!("Taken out of the {n} note"),
@@ -480,7 +490,7 @@ impl State {
                     Toast::failure(
                         AppError::new(ErrorCode::WriteFailed, why),
                         Some(std::sync::Arc::new(move |s: &mut State| {
-                            s.restore_rule(&id, restore_by_id);
+                            s.restore_rule(&id, taken.clone(), restore_by_id);
                         })),
                     )
                     .titled(title)
@@ -488,10 +498,10 @@ impl State {
                 );
             }
         }
-        self.reload();
+        self.reload_after_write();
     }
 
-    pub fn restore_rule(&mut self, id: &str, restore: Restore) -> bool {
+    pub fn restore_rule(&mut self, id: &str, row: Option<RuleRow>, restore: Restore) -> bool {
         if !self.write_gate() {
             return false;
         }
@@ -500,6 +510,13 @@ impl State {
         };
         let done = match restore(&cfg, id, OffsetDateTime::now_utc()) {
             Ok(()) => {
+                if let Some(back) = row {
+                    self.patch_rules(|r, week| {
+                        r.put_waiting(back);
+                        week.undismissed();
+                    });
+                    self.show_rule(Some(id.to_owned()));
+                }
                 self.toast(Toast::done("Put back in waiting"));
                 true
             }
@@ -509,7 +526,7 @@ impl State {
                     Toast::failure(
                         AppError::new(ErrorCode::WriteFailed, why),
                         Some(std::sync::Arc::new(move |s: &mut State| {
-                            s.restore_rule(&id, restore_by_id);
+                            s.restore_rule(&id, row.clone(), restore_by_id);
                         })),
                     )
                     .titled("Still dismissed"),
@@ -517,7 +534,7 @@ impl State {
                 false
             }
         };
-        self.reload();
+        self.reload_after_write();
         done
     }
 
@@ -538,8 +555,10 @@ impl State {
                 let stamp = done.updated;
                 let undo_row = row.clone();
                 self.leave_card(id);
-                self.patch_rules(|r| {
-                    r.take_waiting(&undo_row.id);
+                self.patch_rules(|r, week| {
+                    if r.take_waiting(&undo_row.id).is_some() {
+                        week.dismissed();
+                    }
                 });
                 self.toast(
                     Toast::undo(
@@ -548,7 +567,7 @@ impl State {
                     )
                     .detail(short(&row.title, TOAST_CHARS)),
                 );
-                self.reload();
+                self.reload_after_write();
             }
             Err(e) => {
                 let id = id.to_owned();
@@ -572,11 +591,7 @@ impl State {
             self.toast(Toast::refused(UNDO_REFUSED));
             return;
         }
-        if self.restore_rule(&row.id, restore_by_id) {
-            let back = row.clone();
-            self.patch_rules(|r| r.put_waiting(back));
-            self.show_rule(Some(row.id.clone()));
-        }
+        self.restore_rule(&row.id, Some(row.clone()), restore_by_id);
     }
 }
 
