@@ -24,8 +24,12 @@ The parent is [cyber 1.0](cyber-1.0.md). [The 1.0 plan](../plan-1.0.md) gives th
 
 ## Designs for 1.2
 
-[The 1.2 plan](../plan-1.2.md), the Poteto plan, gives the order. Its designs:
+[The 1.2 plan](../plan-1.2.md), the Poteto plan, was built into 1.0.0. Its designs:
 
 *   [Guard rules that hold a correction](guard-rules.md): rules that match the command that runs, "without", one repository, and `ask` and `block` measured before they act.
 *   [Routes](routes.md): each drafted rule goes to a guard rule, a repository check or a line, and is replayed before it is shown.
+
+1.2 itself is loadouts:
+
+*   [Loadouts](loadouts.md): instincts (named groups of skills), loadouts, and a launcher that starts each thread with only its loadout's personal skills, plus a profile-wide route for apps that start the agent themselves. Draft; sharing through the registry is a separate design.
 
