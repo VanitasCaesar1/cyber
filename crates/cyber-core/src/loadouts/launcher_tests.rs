@@ -258,6 +258,8 @@ fn resolved() -> Resolved {
         bytes_before: 0,
         bytes_after: 0,
         hash: "h".into(),
+        installed: Vec::new(),
+        plugin_dir: None,
     }
 }
 
@@ -280,4 +282,58 @@ fn compare_names_a_hidden_skill_that_was_listed_and_a_kept_one_that_was_not() {
     assert_eq!(got.result, Outcome::Mismatch);
     assert_eq!(got.unexpected, ["hide-b"]);
     assert_eq!(got.absent, ["keep-b"]);
+}
+
+fn installed_resolved() -> Resolved {
+    Resolved {
+        installed: vec!["feel".into(), "frontend".into()],
+        plugin_dir: Some("/h/installed/loadouts/web/plugin".into()),
+        ..resolved()
+    }
+}
+
+#[test]
+fn compare_reads_loadout_prefixed_names_as_the_installed_skills() {
+    let listed = vec![
+        "keep-a".to_owned(),
+        "keep-b".to_owned(),
+        "loadout-web:feel".to_owned(),
+        "loadout-web:frontend".to_owned(),
+        "cyber:status".to_owned(),
+    ];
+    let got = compare(&installed_resolved(), listed);
+    assert_eq!(got.result, Outcome::Pass);
+    assert!(got.unexpected.is_empty() && got.absent.is_empty());
+}
+
+#[test]
+fn compare_names_an_installed_skill_that_is_missing_and_one_that_was_not_installed() {
+    let listed = vec![
+        "keep-a".to_owned(),
+        "keep-b".to_owned(),
+        "loadout-web:feel".to_owned(),
+        "loadout-web:sneaky".to_owned(),
+        "loadout-web:sneaky".to_owned(),
+        "loadout-other:feel".to_owned(),
+    ];
+    let got = compare(&installed_resolved(), listed);
+    assert_eq!(got.result, Outcome::Mismatch);
+    assert_eq!(got.absent, ["loadout-web:frontend"]);
+    assert_eq!(got.unexpected, ["loadout-other:feel", "loadout-web:sneaky"]);
+}
+
+#[test]
+fn an_installed_skill_never_stands_in_for_a_hidden_personal_one_of_the_same_name() {
+    let mut r = installed_resolved();
+    r.hidden = vec!["feel".into()];
+    let listed = vec![
+        "keep-a".to_owned(),
+        "keep-b".to_owned(),
+        "loadout-web:feel".to_owned(),
+        "loadout-web:frontend".to_owned(),
+    ];
+    assert_eq!(compare(&r, listed.clone()).result, Outcome::Pass);
+    let mut with_personal = listed;
+    with_personal.push("feel".to_owned());
+    assert_eq!(compare(&r, with_personal).unexpected, ["feel"]);
 }

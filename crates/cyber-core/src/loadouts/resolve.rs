@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 
-use super::{kept, read_loadout, Error, NONE};
+use super::install;
+use super::{always, kept, path, read_loadout, valid_name, Error, Kind, NONE};
 use crate::hooks::RowAgent;
 use crate::skills::{hideable, ProfileCost, Why};
 
@@ -17,6 +19,26 @@ pub struct Resolved {
     pub bytes_before: u64,
     pub bytes_after: u64,
     pub hash: String,
+    pub installed: Vec<String>,
+    pub plugin_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadoutSource {
+    Personal,
+    Installed,
+    Both,
+}
+
+pub fn source(home: &Path, name: &str) -> LoadoutSource {
+    let present = |path: PathBuf| fs::symlink_metadata(path).is_ok();
+    let personal = present(path(home, Kind::Loadout, name));
+    let installed = valid_name(name) && name != NONE && present(install::loadout_dir(home, name));
+    match (personal, installed) {
+        (true, true) => LoadoutSource::Both,
+        (false, true) => LoadoutSource::Installed,
+        _ => LoadoutSource::Personal,
+    }
 }
 
 pub fn selected(home: &Path, flag: &str, profile: &ProfileCost) -> Result<Option<Resolved>, Error> {
@@ -27,8 +49,45 @@ pub fn selected(home: &Path, flag: &str, profile: &ProfileCost) -> Result<Option
 }
 
 pub fn resolve(home: &Path, name: &str, profile: &ProfileCost) -> Result<Resolved, Error> {
-    let loadout = read_loadout(home, name)?;
-    Ok(resolve_names(&kept(home, &loadout)?, name, profile))
+    match source(home, name) {
+        LoadoutSource::Both => Err(Error::Both {
+            name: name.to_owned(),
+        }),
+        LoadoutSource::Installed => resolve_installed(home, name, profile),
+        LoadoutSource::Personal => {
+            let loadout = read_loadout(home, name)?;
+            Ok(resolve_names(&kept(home, &loadout)?, name, profile))
+        }
+    }
+}
+
+fn resolve_installed(home: &Path, name: &str, profile: &ProfileCost) -> Result<Resolved, Error> {
+    let dir = install::loadout_dir(home, name);
+    let bad = |why: String| Error::Bad {
+        path: dir.clone(),
+        why,
+    };
+    let view = install::view(home, name).map_err(bad)?;
+    let origin = install::read_origin(&dir).map_err(bad)?;
+    let installed: BTreeSet<String> = view
+        .instincts
+        .into_iter()
+        .flat_map(|(_, skills)| skills)
+        .collect();
+    let kept: BTreeSet<String> = always(home)?
+        .map(|always| always.skills.into_iter().collect())
+        .unwrap_or_default();
+    let mut resolved = resolve_names(&kept, name, profile);
+    resolved.hash = hash_installed(
+        resolved.agent,
+        &resolved.profile,
+        &resolved.on,
+        &resolved.hidden,
+        Some((name, &origin.pack_hash)),
+    );
+    resolved.installed = installed.into_iter().collect();
+    resolved.plugin_dir = Some(dir.join("plugin"));
+    Ok(resolved)
 }
 
 pub(super) fn resolve_names(
@@ -79,10 +138,22 @@ pub(super) fn resolve_names(
             .collect(),
         bytes_before: profile.bytes(),
         bytes_after,
+        installed: Vec::new(),
+        plugin_dir: None,
     }
 }
 
 pub fn hash(agent: RowAgent, profile: &str, on: &[String], hidden: &[String]) -> String {
+    hash_installed(agent, profile, on, hidden, None)
+}
+
+pub fn hash_installed(
+    agent: RowAgent,
+    profile: &str,
+    on: &[String],
+    hidden: &[String],
+    installed: Option<(&str, &str)>,
+) -> String {
     let mut on: Vec<&String> = on.iter().collect();
     let mut hidden: Vec<&String> = hidden.iter().collect();
     on.sort();
@@ -93,6 +164,9 @@ pub fn hash(agent: RowAgent, profile: &str, on: &[String], hidden: &[String]) ->
     }
     for name in hidden {
         text.push_str(&format!("hidden\t{name}\n"));
+    }
+    if let Some((name, content)) = installed {
+        text.push_str(&format!("installed\t{name}\t{content}\n"));
     }
     crate::hash(text.as_bytes())
 }

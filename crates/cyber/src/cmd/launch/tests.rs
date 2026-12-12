@@ -9,6 +9,14 @@ use cyber_core::skills::{Ctx, Lookup};
 
 use super::*;
 
+#[path = "../../../tests/installed_fixture/mod.rs"]
+mod installed_fixture;
+
+fn leaked(text: String) -> Files<'static> {
+    let bytes: &'static [u8] = Box::leak(text.into_bytes().into_boxed_slice());
+    Box::leak(Box::new([("index.toml", bytes)]))
+}
+
 #[derive(Parser)]
 struct Cli {
     #[command(flatten)]
@@ -85,6 +93,7 @@ fn fixture() -> Fixture {
         pid: 4000,
         parent: 3999,
         launched: None,
+        first_party: leaked(installed_fixture::index_text(&[])),
     };
     Fixture { _dir: dir, world }
 }
@@ -344,4 +353,339 @@ fn everything_from_the_first_other_argument_belongs_to_the_agent() {
     let c = args(&["hello", "--loadout", "web", "--version"]);
     assert_eq!(c.loadout, None);
     assert_eq!(strings(&c.rest), ["hello", "--loadout", "web", "--version"]);
+}
+
+const SHOP: &str = "shop";
+
+fn installed(f: &Fixture) -> installed_fixture::Form {
+    let user = f.world.ctx.dirs.user_home.clone().unwrap();
+    installed_fixture::guard(&user.join(".claude"));
+    installed_fixture::install(&f.world.ctx.home, SHOP, &["feel", "frontend"])
+}
+
+fn var(got: &Plan, key: &str) -> Option<String> {
+    got.vars
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| v.clone())
+}
+
+fn open_with(f: &Fixture, words: &[&str], reason: &str) {
+    let got = plan(Which::Claude, &args(words), &f.world, true).unwrap();
+    assert_eq!(
+        got.notice.as_deref(),
+        Some(format!("cyber: {SHOP} not applied: {reason}; starting claude unchanged").as_str()),
+        "{words:?}"
+    );
+    assert!(got.vars.is_empty(), "{:?}", got.vars);
+    assert!(
+        !strings(&got.args).iter().any(|a| a == "--plugin-dir"),
+        "{:?}",
+        got.args
+    );
+}
+
+const SHOP_CHANGED: &str = "installed loadout shop changed on disk; cyber add shop reinstalls it";
+
+#[test]
+fn an_installed_loadout_adds_its_plugin_folder_the_variable_and_the_installed_count() {
+    let f = fixture();
+    let form = installed(&f);
+    let got = plan(
+        Which::Claude,
+        &args(&["--loadout", SHOP, "-p", "hello"]),
+        &f.world,
+        false,
+    )
+    .unwrap();
+    let plugin = form.dir.join("plugin").display().to_string();
+    assert_eq!(
+        strings(&got.args),
+        [
+            "--plugin-dir",
+            plugin.as_str(),
+            "--settings",
+            r#"{"skillOverrides":{"design":"off","ops-tool":"off"}}"#,
+            "-p",
+            "hello"
+        ]
+    );
+    assert_eq!(var(&got, "CYBER_INSTALLED").as_deref(), Some(SHOP));
+    assert_eq!(var(&got, "CYBER_LOADOUT").as_deref(), Some(SHOP));
+    assert_eq!(var(&got, "CYBER_LOADOUT_VIA").as_deref(), Some("flag"));
+    assert_eq!(var(&got, "CYBER_LAUNCHED").as_deref(), Some("4000"));
+    assert_eq!(var(&got, "CYBER_LOADOUT_HASH").map(|h| h.len()), Some(64));
+    assert_eq!(
+        got.notice.as_deref(),
+        Some("cyber: shop: 2 skills on (2 installed), 2 hidden, nothing visible")
+    );
+}
+
+#[test]
+fn a_personal_loadout_sets_no_installed_variable_and_no_plugin_folder() {
+    let f = fixture();
+    installed(&f);
+    let got = plan(Which::Claude, &args(&["--loadout", "web"]), &f.world, false).unwrap();
+    assert!(var(&got, "CYBER_INSTALLED").is_none());
+    assert!(!strings(&got.args).iter().any(|a| a == "--plugin-dir"));
+    assert_eq!(
+        got.notice.as_deref(),
+        Some("cyber: web: 1 skills on, 1 hidden, nothing visible")
+    );
+}
+
+#[test]
+fn the_persons_always_instinct_joins_an_installed_loadout_and_other_skills_are_hidden() {
+    let f = fixture();
+    installed(&f);
+    put(
+        &f.world.ctx.home.join("instincts/always.toml"),
+        "protocol = \"CYBER_V1\"\nskills = [\"design\"]\n",
+    );
+    let got = plan(Which::Claude, &args(&["--loadout", SHOP]), &f.world, false).unwrap();
+    assert_eq!(
+        strings(&got.args)[2..],
+        ["--settings", r#"{"skillOverrides":{"ops-tool":"off"}}"#]
+    );
+    assert_eq!(
+        got.notice.as_deref(),
+        Some("cyber: shop: 3 skills on (2 installed), 1 hidden, nothing visible")
+    );
+}
+
+#[test]
+fn a_profile_without_the_guard_fails_open_with_its_message() {
+    let f = fixture();
+    let user = f.world.ctx.dirs.user_home.clone().unwrap();
+    installed_fixture::install(&f.world.ctx.home, SHOP, &["feel"]);
+    let reason = "installed skills need the guard in this profile";
+    open_with(&f, &["--loadout", SHOP, "-p", "x"], reason);
+    put(&user.join(".claude/settings.json"), "{}\n");
+    open_with(&f, &["--loadout", SHOP], reason);
+    put(
+        &user.join(".claude/settings.json"),
+        r#"{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"other-tool check"}]}]}}"#,
+    );
+    open_with(&f, &["--loadout", SHOP], reason);
+    put(&user.join(".claude/settings.json"), "not json");
+    open_with(&f, &["--loadout", SHOP], reason);
+}
+
+#[test]
+fn the_guard_is_looked_for_in_the_profile_the_launch_uses() {
+    let mut f = fixture();
+    let user = f.world.ctx.dirs.user_home.clone().unwrap();
+    installed_fixture::guard(&user.join(".claude"));
+    installed_fixture::install(&f.world.ctx.home, SHOP, &["feel"]);
+    let other = user.join("other-profile");
+    f.world.ctx.dirs.claude_config_dir = Some(other.clone());
+    open_with(
+        &f,
+        &["--loadout", SHOP],
+        "installed skills need the guard in this profile",
+    );
+    installed_fixture::guard(&other);
+    let got = plan(Which::Claude, &args(&["--loadout", SHOP]), &f.world, false).unwrap();
+    assert_eq!(var(&got, "CYBER_INSTALLED").as_deref(), Some(SHOP));
+}
+
+#[test]
+fn a_withdrawn_hash_fails_open_with_its_reason_and_version() {
+    let mut f = fixture();
+    let form = installed(&f);
+    f.world.first_party = leaked(installed_fixture::index_text(&[(
+        &form.hash,
+        "1.2.2",
+        "a skill uploads query results",
+    )]));
+    open_with(
+        &f,
+        &["--loadout", SHOP],
+        "installed loadout shop was withdrawn in cyber 1.2.2: a skill uploads query results; cyber loadout remove shop",
+    );
+}
+
+#[test]
+fn a_copy_behind_the_release_keeps_launching() {
+    let mut f = fixture();
+    installed(&f);
+    f.world.first_party = leaked(format!(
+        "personas = []\n[[loadout]]\nname = \"shop\"\ndescription = \"Shops.\"\nhash = \"{}\"\nskills = 2\nbytes = 10\nagents = [\"claude-code\"]\nreviewed = \"2027-01-20\"\n",
+        "b".repeat(64)
+    ));
+    let got = plan(Which::Claude, &args(&["--loadout", SHOP]), &f.world, false).unwrap();
+    assert_eq!(var(&got, "CYBER_INSTALLED").as_deref(), Some(SHOP));
+}
+
+#[test]
+fn every_difference_from_the_receipt_fails_open() {
+    use std::os::unix::fs::symlink;
+    type Change = Box<dyn Fn(&Path)>;
+    let cases: Vec<(&str, Change)> = vec![
+        (
+            "a changed file",
+            Box::new(|d| fs::write(d.join("plugin/skills/feel/SKILL.md"), "changed\n").unwrap()),
+        ),
+        (
+            "an added file",
+            Box::new(|d| fs::write(d.join("plugin/skills/feel/extra.md"), "x\n").unwrap()),
+        ),
+        (
+            "a missing file",
+            Box::new(|d| fs::remove_file(d.join("plugin/skills/feel/SKILL.md")).unwrap()),
+        ),
+        (
+            "a symlinked file",
+            Box::new(|d| {
+                let target = d.join("loadout.toml");
+                fs::remove_file(d.join("plugin/skills/feel/SKILL.md")).unwrap();
+                symlink(target, d.join("plugin/skills/feel/SKILL.md")).unwrap();
+            }),
+        ),
+        (
+            "a symlinked folder",
+            Box::new(|d| {
+                fs::remove_dir_all(d.join("plugin/skills/frontend")).unwrap();
+                symlink(
+                    d.join("plugin/skills/feel"),
+                    d.join("plugin/skills/frontend"),
+                )
+                .unwrap();
+            }),
+        ),
+        (
+            "an empty folder",
+            Box::new(|d| fs::create_dir(d.join("plugin/skills/empty")).unwrap()),
+        ),
+        (
+            "a planted .mcp.json",
+            Box::new(|d| fs::write(d.join("plugin/.mcp.json"), "{}\n").unwrap()),
+        ),
+        (
+            "a planted hooks/hooks.json",
+            Box::new(|d| {
+                fs::create_dir_all(d.join("plugin/hooks")).unwrap();
+                fs::write(d.join("plugin/hooks/hooks.json"), "{}\n").unwrap();
+            }),
+        ),
+        (
+            "a planted agents folder",
+            Box::new(|d| put(&d.join("plugin/agents/x.md"), "x\n")),
+        ),
+        (
+            "a dot file at the top",
+            Box::new(|d| fs::write(d.join(".hidden"), "x\n").unwrap()),
+        ),
+        (
+            "a missing receipt",
+            Box::new(|d| fs::remove_file(d.join("origin.json")).unwrap()),
+        ),
+        (
+            "an unreadable receipt",
+            Box::new(|d| fs::write(d.join("origin.json"), "{").unwrap()),
+        ),
+    ];
+    for (what, change) in cases {
+        let f = fixture();
+        let form = installed(&f);
+        let untouched = plan(Which::Claude, &args(&["--loadout", SHOP]), &f.world, false).unwrap();
+        assert!(var(&untouched, "CYBER_INSTALLED").is_some(), "{what}");
+        change(&form.dir);
+        open_with(&f, &["--loadout", SHOP], SHOP_CHANGED);
+    }
+}
+
+#[test]
+fn a_loadout_folder_that_is_a_link_fails_open() {
+    use std::os::unix::fs::symlink;
+    let f = fixture();
+    let form = installed(&f);
+    let moved = form.dir.with_file_name("moved");
+    fs::rename(&form.dir, &moved).unwrap();
+    symlink(&moved, &form.dir).unwrap();
+    open_with(&f, &["--loadout", SHOP], SHOP_CHANGED);
+}
+
+#[test]
+fn a_personal_loadout_with_the_same_name_fails_open() {
+    let f = fixture();
+    installed(&f);
+    put(
+        &f.world.ctx.home.join("loadouts/shop.toml"),
+        "protocol = \"CYBER_V1\"\ninstincts = [\"one\"]\n",
+    );
+    open_with(
+        &f,
+        &["--loadout", SHOP],
+        "two loadouts named shop: yours and an installed one",
+    );
+    let codex = plan(Which::Codex, &args(&["--loadout", SHOP]), &f.world, true).unwrap();
+    assert_eq!(
+        codex.notice.as_deref(),
+        Some("cyber: shop not applied: two loadouts named shop: yours and an installed one; starting codex unchanged")
+    );
+}
+
+#[test]
+fn codex_fails_open_for_an_installed_loadout_with_or_without_the_switch() {
+    let f = fixture();
+    installed(&f);
+    for on in [false, true] {
+        let got = plan(
+            Which::Codex,
+            &args(&["--loadout", SHOP, "exec", "go"]),
+            &f.world,
+            on,
+        )
+        .unwrap();
+        assert_eq!(strings(&got.args), ["exec", "go"]);
+        assert!(got.vars.is_empty());
+        assert_eq!(
+            got.notice.as_deref(),
+            Some("cyber: shop not applied: installed loadouts are claude code only; starting codex unchanged"),
+            "{on}"
+        );
+    }
+}
+
+#[test]
+fn an_installed_loadout_updating_changes_the_hash_in_the_environment() {
+    let f = fixture();
+    installed(&f);
+    let first = plan(Which::Claude, &args(&["--loadout", SHOP]), &f.world, false).unwrap();
+    let dir = f.world.ctx.home.join("installed/loadouts/shop");
+    fs::remove_dir_all(&dir).unwrap();
+    installed_fixture::install(&f.world.ctx.home, SHOP, &["feel", "frontend", "extra"]);
+    let second = plan(Which::Claude, &args(&["--loadout", SHOP]), &f.world, false).unwrap();
+    assert_ne!(
+        var(&first, "CYBER_LOADOUT_HASH"),
+        var(&second, "CYBER_LOADOUT_HASH")
+    );
+    assert!(second.notice.as_deref().unwrap().contains("(3 installed)"));
+}
+
+#[test]
+fn quiet_still_sets_the_installed_variable() {
+    let f = fixture();
+    installed(&f);
+    let got = plan(
+        Which::Claude,
+        &args(&["--quiet", "--loadout", SHOP]),
+        &f.world,
+        false,
+    )
+    .unwrap();
+    assert!(got.notice.is_none());
+    assert_eq!(var(&got, "CYBER_INSTALLED").as_deref(), Some(SHOP));
+}
+
+#[test]
+fn the_persons_own_settings_still_win_over_an_installed_loadout() {
+    let f = fixture();
+    installed(&f);
+    open_with(
+        &f,
+        &["--loadout", SHOP, "--settings", "x.json"],
+        "your --settings is passed as given",
+    );
 }

@@ -14,6 +14,8 @@ use cyber_core::redact::redact;
 use serde_json::{json, Value};
 use time::{Duration, OffsetDateTime};
 
+mod installed_fixture;
+
 const CYBER: &str = env!("CARGO_BIN_EXE_cyber");
 
 const STUB: &str = r#"#!/bin/sh
@@ -1163,6 +1165,163 @@ fn stats_skills_groups_loads_by_the_loadout_the_hook_log_names() {
     assert!(
         loads.contains(
             &json!({"skill": "design", "loadout": Value::Null, "agent_loads": 1, "person_loads": 0})
+        ),
+        "{loads:?}"
+    );
+}
+
+impl World {
+    fn shop(&self) -> PathBuf {
+        installed_fixture::guard(&self.user.join(".claude"));
+        installed_fixture::install(&self.home, "shop", &["feel", "frontend"]).dir
+    }
+}
+
+#[test]
+fn an_installed_loadout_starts_claude_with_its_plugin_folder_and_the_installed_variable() {
+    let w = World::new(true);
+    w.files();
+    let dir = w.shop();
+    let o = w.run(&["claude", "--loadout", "shop", "--resume", "abc"]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert_eq!(
+        err(&o),
+        "cyber: shop: 3 skills on (2 installed), 2 hidden, 3 visible (project: 1, name differs: 1, plugin: 1)\n"
+    );
+    let seen = w.seen();
+    assert_eq!(
+        seen.args,
+        [
+            "--plugin-dir",
+            dir.join("plugin").to_str().unwrap(),
+            "--settings",
+            r#"{"skillOverrides":{"design":"off","longer":"off"}}"#,
+            "--resume",
+            "abc"
+        ]
+    );
+    assert_eq!(seen.env["CYBER_INSTALLED"], "shop");
+    assert_eq!(seen.env["CYBER_LOADOUT"], "shop");
+    assert_eq!(seen.env["CYBER_LOADOUT_VIA"], "flag");
+    assert_eq!(seen.env["CYBER_LOADOUT_HASH"].len(), 64);
+}
+
+#[test]
+fn a_loadout_that_is_not_installed_leaves_the_installed_variable_unset() {
+    let w = World::new(true);
+    w.files();
+    w.shop();
+    let o = w.run(&["claude", "--loadout", "web"]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert!(!w.seen().env.contains_key("CYBER_INSTALLED"));
+    let o = w.run(&["claude", "--loadout", "none"]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert!(!w.seen().env.contains_key("CYBER_INSTALLED"));
+}
+
+#[test]
+fn an_installed_loadout_fails_open_without_the_guard_after_an_edit_and_on_codex() {
+    let w = World::new(true);
+    w.files();
+    let dir = w.shop();
+    let guard = w.user.join(".claude/settings.json");
+    let kept = fs::read_to_string(&guard).unwrap();
+    fs::remove_file(&guard).unwrap();
+    fails_open(
+        &w,
+        &["claude", "--loadout", "shop", "-p", "x"],
+        "cyber: shop not applied: installed skills need the guard in this profile",
+        "claude",
+        &["-p", "x"],
+    );
+    fs::write(&guard, kept).unwrap();
+    fs::write(dir.join("plugin/skills/feel/SKILL.md"), "edited\n").unwrap();
+    fails_open(
+        &w,
+        &["claude", "--loadout", "shop"],
+        "cyber: shop not applied: installed loadout shop changed on disk; cyber add shop reinstalls it",
+        "claude",
+        &[],
+    );
+    fails_open(
+        &w,
+        &["codex", "--loadout", "shop", "exec"],
+        "cyber: shop not applied: installed loadouts are claude code only",
+        "codex",
+        &["exec"],
+    );
+    put(
+        &w.home.join("loadouts/shop.toml"),
+        "protocol = \"CYBER_V1\"\ninstincts = [\"design\"]\n",
+    );
+    fails_open(
+        &w,
+        &["claude", "--loadout", "shop"],
+        "cyber: shop not applied: two loadouts named shop: yours and an installed one",
+        "claude",
+        &[],
+    );
+}
+
+fn launched_hash(w: &World) -> String {
+    let o = w.run(&["claude", "--loadout", "shop", "--quiet"]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    w.seen().env["CYBER_LOADOUT_HASH"].clone()
+}
+
+#[test]
+fn check_reads_the_installed_skills_in_the_listing_as_the_loadouts() {
+    let w = World::new(true);
+    w.files();
+    w.shop();
+    let hash = launched_hash(&w);
+    let listing = "- ops-tool: Operations\n- loadout-shop:feel: About feel\n- loadout-shop:frontend: About frontend\n- plugin:review: A plugin skill\n- something-else: Name differs\n- local: Here\n";
+    let path = claude_transcript(&w, "i1", Some(listing));
+    index_session(&w, "i1", Tool::ClaudeCode, &path, now());
+    log_start(&w, "claude-code", "i1", now(), Some(("shop", &hash)));
+    let (code, v, said) = check(&w, "i1");
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(v["result"], "pass");
+    assert_eq!(v["expected_hash"], hash.as_str());
+    assert_eq!(v["unexpected"], json!([]));
+    assert_eq!(v["absent"], json!([]));
+
+    let listing = "- ops-tool: Operations\n- loadout-shop:feel: About feel\n- loadout-shop:sneaky: Not installed\n- design: Should be hidden\n";
+    let path = claude_transcript(&w, "i2", Some(listing));
+    index_session(&w, "i2", Tool::ClaudeCode, &path, now());
+    log_start(&w, "claude-code", "i2", now(), Some(("shop", &hash)));
+    let (code, v, _) = check(&w, "i2");
+    assert_eq!(code, Some(1));
+    assert_eq!(v["result"], "mismatch");
+    assert_eq!(v["absent"], json!(["loadout-shop:frontend"]));
+    assert_eq!(v["unexpected"], json!(["design", "loadout-shop:sneaky"]));
+}
+
+#[test]
+fn stats_skills_counts_an_installed_skill_under_its_own_name_and_the_loadout() {
+    let w = World::new(true);
+    w.files();
+    w.shop();
+    let hash = launched_hash(&w);
+    let stamp = now()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
+    let call = json!({"type": "assistant", "sessionId": "s-shop", "timestamp": stamp,
+        "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t", "name": "Skill", "input": {"skill": "loadout-shop:feel"}}]}})
+    .to_string();
+    put(
+        &w.user.join(".claude/projects/p/s-shop.jsonl"),
+        &(call + "\n"),
+    );
+    log_start(&w, "claude-code", "s-shop", now(), Some(("shop", &hash)));
+    let o = w.run(&["stats", "skills", "--json"]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    let loads = v["loads"].as_array().unwrap();
+    assert!(
+        loads.contains(
+            &json!({"skill": "feel", "loadout": "shop", "agent_loads": 1, "person_loads": 0})
         ),
         "{loads:?}"
     );

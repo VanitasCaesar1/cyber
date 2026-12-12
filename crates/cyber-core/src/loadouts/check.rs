@@ -142,18 +142,34 @@ pub fn codex_names(body: &str) -> Vec<String> {
 
 pub fn compare(resolved: &Resolved, listed: Vec<String>) -> Checked {
     let in_listing: BTreeSet<&str> = listed.iter().map(String::as_str).collect();
-    let unexpected: Vec<String> = resolved
+    let mut unexpected: Vec<String> = resolved
         .hidden
         .iter()
         .filter(|n| in_listing.contains(n.as_str()))
         .cloned()
         .collect();
-    let absent: Vec<String> = resolved
+    let mut absent: Vec<String> = resolved
         .on
         .iter()
         .filter(|n| !in_listing.contains(n.as_str()))
         .cloned()
         .collect();
+    let expected: BTreeSet<String> = resolved
+        .installed
+        .iter()
+        .map(|skill| format!("loadout-{}:{skill}", resolved.loadout))
+        .collect();
+    absent.extend(
+        expected
+            .iter()
+            .filter(|n| !in_listing.contains(n.as_str()))
+            .cloned(),
+    );
+    let strays: BTreeSet<&String> = listed
+        .iter()
+        .filter(|n| super::installed_skill(n).is_some() && !expected.contains(*n))
+        .collect();
+    unexpected.extend(strays.into_iter().cloned());
     let result = if unexpected.is_empty() && absent.is_empty() {
         Outcome::Pass
     } else {

@@ -10,8 +10,9 @@ This is the [loadouts design](https://github.com/VanitasCaesar1/cyber/blob/main/
 - `cyber claude --loadout web` starts Claude Code with a loadout, and `cyber loadout check` confirms it took ([below](#starting-an-agent-with-a-loadout)).
 - `cyber doctor` names a loadout or an instinct that can't be read.
 - `cyber add <name>` installs a first-party loadout, and `cyber loadout remove <name>` removes it ([below](#first-party-loadouts)). This release lists none yet, so there is nothing to install.
+- `cyber claude --loadout <name>` starts Claude Code with an installed loadout's skills, after checks that fail open ([below](#starting-an-installed-loadout)).
 
-What doesn't exist yet: the maintainers' first loadouts, and the launcher's way of giving an installed loadout's skills to Claude Code (both come later in 1.2.1); `cyber codex --loadout web` starting Codex with a loadout (it is built, and comes in 1.2.2; until then it starts Codex unchanged and says why), and the command that switches a profile's skills for apps that start the agent themselves. Writing the files costs nothing; nothing changes in an agent unless you start it with `cyber claude`.
+What doesn't exist yet: the maintainers' first loadouts (they come later in 1.2.1); `cyber codex --loadout web` starting Codex with a loadout (it is built, and comes in 1.2.2; until then it starts Codex unchanged and says why), and the command that switches a profile's skills for apps that start the agent themselves. Writing the files costs nothing; nothing changes in an agent unless you start it with `cyber claude`.
 
 ## Where the files go
 
@@ -200,4 +201,30 @@ Each installed `SKILL.md` is rewritten by Cyber from three values it parsed, the
 
 **Removing.** `cyber loadout remove web` asks, then deletes the folder.
 
-**Not yet.** Nothing starts an agent with an installed loadout yet: `cyber claude --loadout web` doesn't know installed loadouts until a later step, and the guard doesn't yet treat a session with installed skills any harder than any other. Don't install one for use until both are in [the changelog](https://github.com/VanitasCaesar1/cyber/blob/main/CHANGELOG.md).
+### Starting an installed loadout
+
+```sh
+cyber claude --loadout web
+```
+
+Installed skills reach Claude Code through `cyber claude` and nothing else. The launcher checks four things first, and when any fails it prints the reason and starts Claude Code unchanged, as for any loadout that can't be applied:
+
+| Check | When it fails, the line says |
+|---|---|
+| The guard is installed in this Claude Code profile | `installed skills need the guard in this profile` |
+| The release hasn't withdrawn the copy you approved | `installed loadout web was withdrawn in cyber <version>: <reason>; cyber loadout remove web` |
+| The installed folder holds exactly the files in its receipt, each matching its hash, and nothing else: no extra file, link, empty folder, hook, MCP file or dot file | `installed loadout web changed on disk; cyber add web reinstalls it` |
+| No loadout of yours has the same name | `two loadouts named web: yours and an installed one` |
+
+A copy that is only behind the release (the release carries a newer version) keeps launching until you run `cyber add web`; `cyber doctor` says it differs.
+
+When the checks pass, the launcher adds `--plugin-dir` for the installed `plugin/` folder, which holds Cyber's own `plugin.json` and the skills and nothing else, and sets `CYBER_INSTALLED=web` for the agent and everything it starts. That variable is what makes the guard ask before more kinds of call, from the first call of the session ([security](security.md)). The skills appear in the session as `loadout-web:<skill>`. Your own skills are hidden as for any loadout, except the ones in your `always` instinct. An installed loadout's instincts are the ones it carries; your instincts can't name them.
+
+```text
+$ cyber claude --loadout web
+cyber: web: 11 skills on (11 installed), 0 hidden, 3 visible (plugin: 3)
+```
+
+The count before the parenthesis includes the installed skills. `cyber stats skills` counts a load of `loadout-web:feel` as `feel` under the loadout `web`, and `cyber loadout check` reads the listing's `loadout-web:<skill>` names as the installed skills. It also names a `loadout-…:` skill the loadout didn't install.
+
+`cyber codex --loadout web` fails open with `installed loadouts are claude code only`: Codex has no way to add a skill for one run. The check on the folder catches drift and simple edits, not a determined agent, and the guard is not a security boundary; what it misses is listed with the layer in [security](security.md).
