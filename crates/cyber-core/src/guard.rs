@@ -14,8 +14,16 @@ use crate::util::flatten;
 
 pub use check::{
     decide, effective, evaluate, log, measure, parse_call, payload_agent, replay_rule, respond,
-    test_history, Call, CallResult, Decision, Hit, TestCount, AGENTS,
+    test_history, test_history_in, Call, CallResult, Decision, Hit, TestCount, AGENTS,
 };
+
+pub use crate::incidents::guard::LAYER_KINDS as INSTALLED_KINDS;
+
+pub const INSTALLED_VAR: &str = "CYBER_INSTALLED";
+
+pub fn installed_session() -> Option<String> {
+    std::env::var_os(INSTALLED_VAR).map(|v| v.to_string_lossy().into_owned())
+}
 
 pub const KINDS: [&str; 4] = [
     "remote-script",
@@ -1247,12 +1255,17 @@ pub fn count_call(home: &Path) {
     let _ = append(&calls_path(home, &today()), b".");
 }
 
-pub fn log_failure(home: &Path, agent: &str, what: &str, fail: Fail) {
+pub fn log_failure(home: &Path, agent: &str, what: &str, fail: Fail, installed: bool) {
+    let call = match (fail, installed) {
+        (Fail::Closed, _) => "refused (fail = closed)",
+        (Fail::Open, true) => "refused (installed session)",
+        (Fail::Open, false) => "proceeded (fail = open)",
+    };
     let line = serde_json::json!({
         "at": now_rfc3339(),
         "agent": agent,
         "failure": what,
-        "call": if fail == Fail::Closed { "refused (fail = closed)" } else { "proceeded (fail = open)" },
+        "call": call,
     });
     let _ = append(&failures_path(home), format!("{line}\n").as_bytes());
 }

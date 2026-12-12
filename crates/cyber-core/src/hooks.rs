@@ -890,7 +890,18 @@ pub fn write_target(path: &Path) -> PathBuf {
     at
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuardEntry {
+    pub command: String,
+    pub on_failure: Option<String>,
+    pub fail_closed: bool,
+}
+
 pub fn guard_installed(path: &Path, agent: GuardAgent) -> Result<Option<String>> {
+    Ok(guard_entry(path, agent)?.map(|e| e.command))
+}
+
+pub fn guard_entry(path: &Path, agent: GuardAgent) -> Result<Option<GuardEntry>> {
     let Some(tree) = read(path)? else {
         return Ok(None);
     };
@@ -907,7 +918,22 @@ pub fn guard_installed(path: &Path, agent: GuardAgent) -> Result<Option<String>>
         for h in hooks {
             if is_ours(h, &wanted) {
                 if let Some(J::Scalar(Value::String(c))) = h.get("command") {
-                    return Ok(Some(c.clone()));
+                    let on_failure = match h.get("onFailure") {
+                        Some(J::Scalar(Value::String(v))) => Some(v.clone()),
+                        _ => None,
+                    };
+                    let failed_closed =
+                        matches!(h.get("failClosed"), Some(J::Scalar(Value::Bool(true))));
+                    let fail_closed = match agent {
+                        GuardAgent::ClaudeCode => on_failure.as_deref() == Some("block"),
+                        GuardAgent::Cursor => failed_closed,
+                        GuardAgent::Gemini | GuardAgent::Codex => false,
+                    };
+                    return Ok(Some(GuardEntry {
+                        command: c.clone(),
+                        on_failure,
+                        fail_closed,
+                    }));
                 }
             }
         }
@@ -1553,6 +1579,57 @@ mod tests {
         assert_eq!(guard_installed(&path, GuardAgent::Codex).unwrap(), None);
         assert_eq!(uninstall_file(&path, Agent::Codex).unwrap().len(), 3);
     }
+    #[test]
+    fn the_guard_entry_reports_what_the_agent_does_when_cyber_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = claude_settings_path(dir.path());
+        assert_eq!(guard_entry(&path, GuardAgent::ClaudeCode).unwrap(), None);
+        for (closed, on_failure) in [(false, None), (true, Some("block"))] {
+            guard_plan(&path, GuardAgent::ClaudeCode, "/opt/cyber", 2000, closed)
+                .unwrap()
+                .apply()
+                .unwrap();
+            let entry = guard_entry(&path, GuardAgent::ClaudeCode).unwrap().unwrap();
+            assert_eq!(entry.command, "/opt/cyber guard check --agent claude-code");
+            assert_eq!(entry.on_failure.as_deref(), on_failure);
+            assert_eq!(entry.fail_closed, closed);
+        }
+        let text = fs::read_to_string(&path)
+            .unwrap()
+            .replace("\"block\"", "\"continue\"");
+        fs::write(&path, text).unwrap();
+        let entry = guard_entry(&path, GuardAgent::ClaudeCode).unwrap().unwrap();
+        assert_eq!(entry.on_failure.as_deref(), Some("continue"));
+        assert!(!entry.fail_closed);
+        assert_eq!(
+            guard_installed(&path, GuardAgent::ClaudeCode)
+                .unwrap()
+                .as_deref(),
+            Some("/opt/cyber guard check --agent claude-code")
+        );
+        let cursor = dir.path().join("hooks.json");
+        for closed in [false, true] {
+            guard_plan(&cursor, GuardAgent::Cursor, "/opt/cyber", 2000, closed)
+                .unwrap()
+                .apply()
+                .unwrap();
+            let entry = guard_entry(&cursor, GuardAgent::Cursor).unwrap().unwrap();
+            assert_eq!(entry.fail_closed, closed);
+            assert_eq!(entry.on_failure, None);
+        }
+        let codex = codex_hooks_path(dir.path());
+        guard_plan(&codex, GuardAgent::Codex, "/opt/cyber", 2000, true)
+            .unwrap()
+            .apply()
+            .unwrap();
+        assert!(
+            !guard_entry(&codex, GuardAgent::Codex)
+                .unwrap()
+                .unwrap()
+                .fail_closed
+        );
+    }
+
     #[test]
     fn entries_are_ours() {
         let name = names::PROGRAM;

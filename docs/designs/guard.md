@@ -1,6 +1,6 @@
 # Guard: noticing, and sometimes stopping, risky agent actions
 
-Status: accepted; Part A shipped in v0.5.0, Part B (warn-only) in v0.6.0, the guard in Codex and Cursor and its precision fixes in v0.6.1, `ask` and `block` acting in [guard-rules.md](guard-rules.md#ask-and-block-in-each-agent) ([rollout](#rollout)). Revised 11 December 2026. Shared rules (version floor, local accept, hardening gate, release plan) are in [common.md](common.md).
+Status: accepted; Part A shipped in v0.5.0, Part B (warn-only) in v0.6.0, the guard in Codex and Cursor and its precision fixes in v0.6.1, `ask` and `block` acting in [guard-rules.md](guard-rules.md#ask-and-block-in-each-agent) ([rollout](#rollout)). Revised 12 December 2026 for [the installed layer](#the-installed-layer). Shared rules (version floor, local accept, hardening gate, release plan) are in [common.md](common.md).
 
 ## The problem
 
@@ -200,9 +200,37 @@ The first is `warn` exactly. The third is `ask`, not `warn`: it is what cyber wi
 Built-in rules that no note, pack or machine rule can lower, and that block from the first release of the guard:
 
 - an agent's call to `cyber accept`, `cyber guard accept`, `cyber guard allow`, `cyber guard uninstall`, `cyber hooks uninstall`, `cyber lessons share`, `cyber lessons sources --on`, or `cyber config set` of a key in [the loosening table](common.md#which-direction-is-loosening) or `share_lessons`, `memory_sources` or `auto_keep` (the last three from 0.8.0, [remember.md](remember.md#keeping-in-one-keystroke));
-- an agent's write, by a file tool or by a shell redirect or `cp`/`mv`/`tee`/`sed -i` the parser recognises, under `$CYBER_HOME/guard/`, `$CYBER_HOME/accepted/` or to `$CYBER_HOME/config.toml`.
+- an agent's write, by a file tool or by a shell redirect or `cp`/`mv`/`tee`/`sed -i` the parser recognises, under `$CYBER_HOME/guard/`, `$CYBER_HOME/accepted/` or to `$CYBER_HOME/config.toml`;
+- from 1.2.1, an agent's call to `cyber add <loadout>` (a bare name, with no `--registry`) or `cyber loadout remove`, and an agent's write under `$CYBER_HOME/installed/`, which hold [installed loadouts](installed-loadouts.md). These block in every session, not only an installed one.
 
 Their false positives are zero by design: an agent never needs to accept a loosening for the person. They make the injected-by-text case fail visibly. They do not stop an agent that writes a script to a file and runs it, or edits these files through a language runtime; such attempts show up as `guard-bypass` incidents where the transcript records them. This is the limit [common.md](common.md#rule-3-tightening-takes-effect-at-once-loosening-needs-a-local-accept-on-each-machine) states.
+
+### The installed layer
+
+Added in 1.2.1 by [installed-loadouts.md](installed-loadouts.md). A session is *installed* when `CYBER_INSTALLED` is in the guard's environment, inherited from any ancestor; the launcher alone sets it. There is no process-id test: wrongly treating a session as installed only makes the guard stricter, and `agent-spawn` asks about starting another agent, which could strip the variable.
+
+The layer is applied during evaluation (`evaluate` reads it from the call, which `cyber guard check` fills from the variable), outside the compiled rules, so the rule hash `cyber accept` records does not change. It does not wait for [measurement](guard-rules.md): a person starts an installed session on purpose, and `unknown-egress` would fire on more than 1% of calls and so never act. It raises these kinds to at least `ask`, and each hit is named `installed:<kind>`:
+
+| Kind | In an installed session it fires on | Change |
+|---|---|---|
+| `credential-read` | the paths above, plus a project's `.env` and `.env.*` files | wider |
+| `remote-script` | as above | none |
+| `fresh-clone-exec` | as above | none |
+| `guard-bypass` | any write to the files listed under [Self-protection](#self-protection) and Part A, without the "mentions hooks or cyber" condition | wider |
+| `unknown-egress` | `WebFetch` of a host not on the allow list; `curl` or `wget` to such a host with any method; `git push`, `git remote add` and `git remote set-url`; `gh` commands that write (`create`, `edit`, `comment`, `gist`, and `api` with `-X`, `-f`, `-F` or `--input`); `scp`, `rsync`, `sftp` and `nc` to a remote | built here |
+| `agent-persist` | a write, by a file tool or by a redirect, `tee`, `cp`, `mv`, `ln` or `sed -i`, to a path below | new |
+| `agent-spawn` | a shell call that runs `claude`, `codex`, `gemini`, `cursor-agent`, `opencode`, `cyber claude` or `cyber codex` | new |
+| `installed-exec` | a shell call that runs, or names as an argument, a file under `installed/` in Cyber's home | new |
+
+`agent-persist` watches: skill folders (`~/.claude/skills/`, `~/.claude-*/skills/`, `~/.agents/skills/`, `~/.codex/skills/`, and `.claude/skills/` and `.agents/skills/` in any folder); instruction files (`CLAUDE.md`, `AGENTS.md` and `GEMINI.md` in any folder); agent settings and memory (`~/.claude*/settings*.json`, `.claude/settings*.json` in any folder, `~/.claude*/projects/*/memory/`, `~/.codex/config.toml`, `~/.codex/hooks.json`); shell start-up files (`~/.zshrc`, `~/.zprofile`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.config/fish/`); other places that run later (`.git/hooks/` in any folder, `crontab`, `~/Library/LaunchAgents/`, `~/.config/systemd/user/`); and `instincts/` and `loadouts/` in Cyber's home.
+
+- **Precedence.** Unchanged: the strictest action wins and a layer hit never lowers another. For the four kinds guard.md already has, the layer's hit replaces the plain one, at the plain hit's action or `ask`, whichever is stricter, and a team's `block` rule for the kind still blocks. A `kind = "unknown-egress"` rule applies to the layer's hits for that kind; the other three new kinds cannot be named in a note in 1.2, since they exist only in the layer.
+- **The message.** `cyber guard asks: <kind> in an installed session: <what matched>.`, or `cyber guard blocked this: …` where nobody can be asked. What matched is a place or host in plain characters, as under Text in reasons in [Part B](#part-b-before-the-fact-a-guard-in-the-agent), never command text.
+- **Allow list.** `unknown-egress` stops at a host on the built-in or `[allow] hosts` list, matched as a whole host (`example.org`, `example.org:8443/x`, never `example.org.evil.net`), and at a loopback address. `git push`, `git remote add` and `git remote set-url` fire unless the call names a URL whose host is allowed, since the guard does not run git to learn where a named remote points. `cyber guard allow host` adds a host and waits for `cyber accept`, as today; an agent's call to it is refused.
+- **Outside the layer.** The wider `credential-read` and `guard-bypass` forms and the four new kinds exist only in the layer, so `cyber incidents` and every session without the variable are unchanged. `unknown-egress` stays off outside installed sessions until a change to this document turns it on.
+- **Failures refuse.** In an installed session every path through `cyber guard check`'s failure answer refuses, whatever `fail` is: the watchdog's timeout, rules that will not load, and a payload that will not parse. The failure log says `refused (installed session)`. Claude Code's hook entry still allows the call if `cyber` is missing or crashes, unless the guard was installed with `fail = "closed"`; the launcher cannot change the entry without writing a settings file. `cyber doctor` has an `installed layer` row for each machine with installed loadouts: it names a Claude Code profile with no guard, or whose entry allows calls on failure (read through `hooks::guard_entry`, which returns the entry's `onFailure`).
+- **The log.** A log line gains an optional `installed` field, the loadout's name, in an installed session; a value that breaks the name rule is left out, and the layer still applies. `cyber guard test` run with `CYBER_INSTALLED` set replays the history through the layer, so its reasons are counted and its most repeated ones listed like any rule's; `cyber guard status` names the layer and whether it is in force in the current session.
+- **What it misses.** A command put together at run time (decoded text passed to `eval`, or a command held in a variable); an interpreter one-liner (`python -c`, `node -e`), or a script the agent writes outside `installed/` and then runs; data sent through an allowed host, through any MCP tool, or in a DNS lookup; a language runtime that edits the files `agent-persist` lists; anything the person allows when asked. The guard is not a security boundary here either.
 
 ### Rules as a note
 
@@ -322,6 +350,7 @@ cyber reads every transcript on the machine and runs code inside every agent ses
 - **Precedence:** a `warn` rule and an `ask` rule on one call give `ask`; an allow entry does not silence a `match` rule.
 - **Headless:** `ask` in a payload with a bypass permission mode becomes `block`.
 - **Loosening:** an allow entry added to the note, to `machine.toml` or by a pack has no effect until `cyber accept`; a changed `guard_note` path, a lowered `fail`, a changed `timeout_ms` and an edited `match` rule wait too; a new rule takes effect at once; a new `match = '.*'` block runs as `warn`; `accept` refuses with an agent marker set or without a terminal; dreaming's validator refuses the guard note.
+- **The installed layer:** with `CYBER_INSTALLED` set, each listed form of each kind and each `agent-persist` path asks from the first call, a headless `ask` blocks, a timeout, rules that will not load and a payload that will not parse each refuse, and the same calls without the variable (and `cyber incidents` on the same transcript) are unchanged. Writes to `installed/`, `cyber add <loadout>` and `cyber loadout remove` are refused in every session. The same latency test, run with `CYBER_INSTALLED` set, keeps its median under 20 ms.
 - **Self-protection:** an agent's `cyber guard accept`, `cyber config set share_lessons …` and a `Write` into `$CYBER_HOME/guard/` are blocked in warn-only mode.
 - **Layers:** a session in `~/Downloads/x` gets machine rules and not the workspace note; a session inside a worktree of the workspace gets both.
 - **Install:** `guard install` writes each account's user settings and never a workspace `.claude/settings.json`.

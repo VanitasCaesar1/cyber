@@ -23,6 +23,7 @@ pub struct Call {
     pub headless: bool,
     pub roots: Vec<PathBuf>,
     pub repo: Option<Option<(PathBuf, RepoKey)>>,
+    pub installed: Option<String>,
 }
 
 pub fn parse_call(agent: &str, payload: &Value) -> Option<Call> {
@@ -76,6 +77,7 @@ pub fn parse_call(agent: &str, payload: &Value) -> Option<Call> {
         headless,
         roots,
         repo: None,
+        installed: None,
     })
 }
 
@@ -238,8 +240,9 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
         tool_name: Some(call.tool.clone()),
         text: format!("{} {input}", call.tool),
     };
+    let layer = call.installed.is_some();
     let mut seen_kinds: Vec<&str> = Vec::new();
-    for s in kinds::signals(std::slice::from_ref(&turn)) {
+    for s in kinds::signals_in(std::slice::from_ref(&turn), layer) {
         let kind = s.kind.as_str();
         if !KINDS.contains(&kind) || allowed(compiled, in_ws, kind, &s.text, &s.extra) {
             continue;
@@ -248,14 +251,27 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
             continue;
         }
         seen_kinds.push(kind);
-        hits.push(kind_hit(compiled, in_ws, kind, &s.extra, &s.text));
+        let hit = kind_hit(compiled, in_ws, kind, &s.extra, &s.text);
+        hits.push(if layer {
+            layered(hit, kind, &s.extra, &s.text)
+        } else {
+            hit
+        });
     }
     if !seen_kinds.contains(&"fresh-clone-exec") {
         if let (Some(script), Some(cwd)) = (&script, &call.cwd) {
             if let Some(origin) = fresh_clone_run(compiled, in_ws, script, cwd) {
-                hits.push(kind_hit(compiled, in_ws, "fresh-clone-exec", &origin, ""));
+                let hit = kind_hit(compiled, in_ws, "fresh-clone-exec", &origin, "");
+                hits.push(if layer {
+                    layered(hit, "fresh-clone-exec", &origin, "")
+                } else {
+                    hit
+                });
             }
         }
+    }
+    if layer {
+        hits.extend(layer_hits(compiled, in_ws, call, &input));
     }
 
     let programs: Vec<(String, String)> = match &script {
@@ -306,6 +322,90 @@ pub fn evaluate(compiled: &Compiled, call: &Call) -> Vec<Hit> {
         }
     }
     hits
+}
+
+fn layered(base: Hit, kind: &str, detail: &str, text: &str) -> Hit {
+    let what = match kind {
+        "remote-script" => format!("a script piped from {}", kinds::shown(detail)),
+        "fresh-clone-exec" => format!("code run from a clone of {}", kinds::shown(detail)),
+        "credential-read" => match text.split_once(" -s ") {
+            Some((_, service)) => format!(
+                "a keychain password (service {})",
+                kinds::shown(service.trim())
+            ),
+            None => format!(
+                "{detail} ({})",
+                kinds::shown(&kinds::home_relative(text.rsplit(' ').next().unwrap_or("")))
+            ),
+        },
+        _ => format!("a change to {detail}"),
+    };
+    Hit {
+        rule: format!("installed:{kind}"),
+        kind: Some(format!("installed:{kind}")),
+        action: base.action.max(Action::Ask),
+        configured: base.configured.max(Action::Ask),
+        reason: format!("{kind} in an installed session: {what}."),
+        self_protection: false,
+    }
+}
+
+fn host_allowed(compiled: &Compiled, in_ws: bool, target: &str) -> bool {
+    kinds::loopback(target)
+        || kinds::ALLOWED_HOSTS
+            .iter()
+            .any(|a| kinds::host_matches(target, a))
+        || compiled
+            .in_force
+            .allow
+            .iter()
+            .filter(|a| a.what == "host" && active_layer(&a.layer, in_ws))
+            .any(|a| kinds::host_matches(target, &a.value))
+}
+
+fn layer_hits(compiled: &Compiled, in_ws: bool, call: &Call, input: &str) -> Vec<Hit> {
+    let real = kinds::Real::now();
+    let cwd = call.cwd.as_ref().map(|p| p.to_string_lossy().into_owned());
+    let mut out = Vec::new();
+    for found in kinds::layer_finds(&call.tool, input, cwd.as_deref(), &real) {
+        let mut what = found.what.clone();
+        if found.kind == "unknown-egress" {
+            let open: Vec<&String> = found
+                .hosts
+                .iter()
+                .filter(|h| !host_allowed(compiled, in_ws, h))
+                .collect();
+            if !found.hosts.is_empty() && open.is_empty() {
+                continue;
+            }
+            if let Some(first) = open.first() {
+                let authority = first.split(['/', '?', '#']).next().unwrap_or(first);
+                what = format!("{what} ({})", kinds::shown(authority));
+            }
+        }
+        let named = || {
+            compiled.in_force.rules.iter().filter(move |r| {
+                active_layer(&r.layer, in_ws) && r.kind.as_deref() == Some(found.kind)
+            })
+        };
+        out.push(Hit {
+            rule: format!("installed:{}", found.kind),
+            kind: Some(format!("installed:{}", found.kind)),
+            action: named()
+                .map(|r| r.action)
+                .max()
+                .unwrap_or(Action::Ask)
+                .max(Action::Ask),
+            configured: named()
+                .map(|r| r.configured.unwrap_or(r.action))
+                .max()
+                .unwrap_or(Action::Ask)
+                .max(Action::Ask),
+            reason: format!("{} in an installed session: {what}.", found.kind),
+            self_protection: false,
+        });
+    }
+    out
 }
 
 fn session_repo(call: &Call) -> Option<(PathBuf, RepoKey)> {
@@ -606,6 +706,9 @@ fn protected(home: &Path, path: &Path) -> Option<&'static str> {
         if path.starts_with(h.join("skills-undo")) {
             return Some("$CYBER_HOME/skills-undo/");
         }
+        if path.starts_with(h.join("installed")) {
+            return Some("$CYBER_HOME/installed/");
+        }
         if path.parent() == Some(h.join("logs").as_path())
             && path
                 .file_name()
@@ -731,6 +834,13 @@ fn self_protection(
                     ["hooks", "uninstall", ..] => Some("cyber hooks uninstall".to_owned()),
                     ["chip", w @ ("write" | "undo"), ..] => Some(format!("cyber chip {w}")),
                     ["skills", w @ ("set" | "undo"), ..] => Some(format!("cyber skills {w}")),
+                    ["add", name, ..]
+                        if crate::loadouts::valid_name(name)
+                            && !args.iter().any(|a| a.starts_with("--registry")) =>
+                    {
+                        Some("cyber add of a loadout".to_owned())
+                    }
+                    ["loadout", "remove", ..] => Some("cyber loadout remove".to_owned()),
                     ["review", ..] if args.contains(&"--ok") => {
                         Some("cyber review --ok".to_owned())
                     }
@@ -804,7 +914,7 @@ pub fn log(home: &Path, agent: &str, call: &Call, decision: &Decision) {
     if shown.len() < redacted.as_str().len() {
         shown.push('…');
     }
-    let line = json!({
+    let mut line = json!({
         "at": super::now_rfc3339(),
         "agent": agent,
         "session": call.session,
@@ -814,6 +924,13 @@ pub fn log(home: &Path, agent: &str, call: &Call, decision: &Decision) {
         "decision": action,
         "command": shown,
     });
+    if let Some(name) = call
+        .installed
+        .as_deref()
+        .filter(|n| crate::loadouts::valid_name(n))
+    {
+        line["installed"] = json!(name);
+    }
     let _ = super::append(&super::log_path(home), format!("{line}\n").as_bytes());
 }
 
@@ -860,6 +977,7 @@ fn replay(
     compiled: &Compiled,
     days: i64,
     also: &BTreeSet<String>,
+    installed: Option<&str>,
     mut each: impl FnMut(&Replayed),
 ) -> crate::error::Result<usize> {
     let since = time::OffsetDateTime::now_utc() - time::Duration::days(days);
@@ -908,6 +1026,7 @@ fn replay(
                 headless: false,
                 roots: Vec::new(),
                 repo: Some(repo.clone()),
+                installed: installed.map(str::to_owned),
             };
             each(&Replayed {
                 served,
@@ -928,40 +1047,58 @@ pub fn test_history(
     compiled: &Compiled,
     days: i64,
 ) -> crate::error::Result<(Vec<TestCount>, usize)> {
+    test_history_in(home, compiled, days, None)
+}
+
+pub fn test_history_in(
+    home: &Path,
+    compiled: &Compiled,
+    days: i64,
+    installed: Option<&str>,
+) -> crate::error::Result<(Vec<TestCount>, usize)> {
     let index = crate::index::Index::open(home, false)?;
     let scopes = index.scopes()?;
     let mut counts: Vec<TestCount> = Vec::new();
-    let calls = replay(&index, &scopes, compiled, days, &BTreeSet::new(), |r| {
-        for hit in &r.hits {
-            let i = match counts.iter().position(|c| c.rule == hit.rule) {
-                Some(i) => i,
-                None => {
-                    counts.push(TestCount {
-                        rule: hit.rule.clone(),
-                        ..TestCount::default()
-                    });
-                    counts.len() - 1
+    let calls = replay(
+        &index,
+        &scopes,
+        compiled,
+        days,
+        &BTreeSet::new(),
+        installed,
+        |r| {
+            for hit in &r.hits {
+                let i = match counts.iter().position(|c| c.rule == hit.rule) {
+                    Some(i) => i,
+                    None => {
+                        counts.push(TestCount {
+                            rule: hit.rule.clone(),
+                            ..TestCount::default()
+                        });
+                        counts.len() - 1
+                    }
+                };
+                let c = &mut counts[i];
+                match hit.configured {
+                    Action::Warn => c.warn += 1,
+                    Action::Ask => c.ask += 1,
+                    Action::Block => c.block += 1,
                 }
-            };
-            let c = &mut counts[i];
-            match hit.configured {
-                Action::Warn => c.warn += 1,
-                Action::Ask => c.ask += 1,
-                Action::Block => c.block += 1,
+                if c.examples.len() < 3 {
+                    let text =
+                        kinds::shell_script(r.name, r.raw).unwrap_or_else(|| r.raw.to_owned());
+                    c.examples.push(one_line(&text));
+                }
+                match c.repeats.iter_mut().find(|x| x.reason == hit.reason) {
+                    Some(x) => x.calls += 1,
+                    None => c.repeats.push(Repeat {
+                        reason: hit.reason.clone(),
+                        calls: 1,
+                    }),
+                }
             }
-            if c.examples.len() < 3 {
-                let text = kinds::shell_script(r.name, r.raw).unwrap_or_else(|| r.raw.to_owned());
-                c.examples.push(one_line(&text));
-            }
-            match c.repeats.iter_mut().find(|x| x.reason == hit.reason) {
-                Some(x) => x.calls += 1,
-                None => c.repeats.push(Repeat {
-                    reason: hit.reason.clone(),
-                    calls: 1,
-                }),
-            }
-        }
-    })?;
+        },
+    )?;
     for c in &mut counts {
         c.repeats
             .sort_by(|a, b| b.calls.cmp(&a.calls).then(a.reason.cmp(&b.reason)));
@@ -1055,6 +1192,7 @@ pub fn measure(
         &replayed,
         i64::from(DAYS),
         &BTreeSet::new(),
+        None,
         |r| {
             for t in tallies.values_mut() {
                 if !in_scope(t.layer.as_deref(), &t.repo, r) {
@@ -1144,7 +1282,7 @@ pub fn replay_rule(
         gated: true,
     };
     let mut out = Vec::new();
-    replay(index, scopes, &compiled, days, also, |r| {
+    replay(index, scopes, &compiled, days, also, None, |r| {
         out.push(CallResult {
             session: r.session.to_owned(),
             ordinal: r.ordinal,
