@@ -288,6 +288,58 @@ pub fn guard_check(
     row("guard", status, parts.join("; "))
 }
 
+pub fn installed_guard_check(home: &Path, dirs: &crate::hooks::AgentDirs) -> Option<Check> {
+    use crate::hooks::GuardAgent;
+    let loadouts = fs::read_dir(home.join("installed").join("loadouts"))
+        .ok()?
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .count();
+    if loadouts == 0 {
+        return None;
+    }
+    let targets = crate::guard::install::targets(dirs, &[GuardAgent::ClaudeCode]);
+    let mut bare = Vec::new();
+    let mut open = Vec::new();
+    for (agent, path) in &targets {
+        match hooks::guard_entry(path, *agent) {
+            Ok(Some(entry)) if entry.fail_closed => {}
+            Ok(Some(_)) => open.push(path.display().to_string()),
+            _ => bare.push(path.display().to_string()),
+        }
+    }
+    let count = format!(
+        "{loadouts} installed {}",
+        if loadouts == 1 { "loadout" } else { "loadouts" }
+    );
+    let mut problems = Vec::new();
+    if !bare.is_empty() {
+        problems.push(format!(
+            "no guard in {}: cyber claude will not add installed skills there (cyber guard install --yes)",
+            bare.join(", ")
+        ));
+    }
+    if !open.is_empty() {
+        problems.push(format!(
+            "the guard's hook entry in {} allows calls when cyber is missing or crashes, so an installed session is not guarded then; set [guard] fail = \"closed\" and run cyber guard install --yes",
+            open.join(", ")
+        ));
+    }
+    Some(if problems.is_empty() {
+        row(
+            "installed layer",
+            Status::Ok,
+            format!("{count}; every Claude Code guard entry refuses calls on failure"),
+        )
+    } else {
+        row(
+            "installed layer",
+            Status::Warn,
+            format!("{count}; {}", problems.join("; ")),
+        )
+    })
+}
+
 pub fn note_floor_problem(ws: &Workspace) -> Option<String> {
     let note = fs::read_to_string(ws.guard_note_path()).ok()?;
     let (key, needs) = crate::guard::note_floor(&note)?;
@@ -520,6 +572,7 @@ pub fn install_check(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use crate::hooks::GuardAgent;
 
     fn ws(root: &Path) -> Workspace {
         let text = "notes_dir = \"n\"\nentry_note = \"n/E.md\"\n";
@@ -556,6 +609,65 @@ mod tests {
         assert_eq!(note_floor_problem(&raised), None);
         raised.min_cyber_version = Some("1.1.9".into());
         assert!(note_floor_problem(&raised).is_some());
+    }
+
+    #[test]
+    fn a_profile_with_installed_loadouts_is_named_when_its_guard_allows_calls_on_failure() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path();
+        let cyber_home = base.join("cyber");
+        let user = base.join("user");
+        let profile = user.join(".claude");
+        fs::create_dir_all(&profile).unwrap();
+        let dirs = hooks::AgentDirs {
+            user_home: Some(user.clone()),
+            claude_config_dir: None,
+            codex_home: None,
+        };
+        assert!(installed_guard_check(&cyber_home, &dirs).is_none());
+        fs::create_dir_all(cyber_home.join("installed/loadouts")).unwrap();
+        assert!(installed_guard_check(&cyber_home, &dirs).is_none());
+        fs::create_dir_all(cyber_home.join("installed/loadouts/web")).unwrap();
+
+        let none = installed_guard_check(&cyber_home, &dirs).unwrap();
+        assert_eq!(none.status, Status::Warn);
+        assert!(none.detail.starts_with("1 installed loadout; no guard in "));
+        assert!(none.detail.contains("will not add installed skills"));
+
+        let settings = hooks::claude_settings_path(&profile);
+        let plan = |closed| {
+            hooks::guard_plan(
+                &settings,
+                GuardAgent::ClaudeCode,
+                "/opt/cyber",
+                2000,
+                closed,
+            )
+            .unwrap()
+        };
+        plan(false).apply().unwrap();
+        let open = installed_guard_check(&cyber_home, &dirs).unwrap();
+        assert_eq!(open.status, Status::Warn);
+        assert!(
+            open.detail.contains(&settings.display().to_string())
+                && open
+                    .detail
+                    .contains("allows calls when cyber is missing or crashes"),
+            "{}",
+            open.detail
+        );
+        plan(true).apply().unwrap();
+        let closed = installed_guard_check(&cyber_home, &dirs).unwrap();
+        assert_eq!(closed.status, Status::Ok);
+        assert_eq!(
+            closed.detail,
+            "1 installed loadout; every Claude Code guard entry refuses calls on failure"
+        );
+        fs::create_dir_all(cyber_home.join("installed/loadouts/ios")).unwrap();
+        assert!(installed_guard_check(&cyber_home, &dirs)
+            .unwrap()
+            .detail
+            .starts_with("2 installed loadouts; "));
     }
 
     #[test]
