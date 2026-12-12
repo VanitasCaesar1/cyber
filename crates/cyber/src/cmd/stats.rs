@@ -6,12 +6,14 @@ use anyhow::{bail, Context, Result};
 use cyber_core::chips;
 use cyber_core::config::{Config, Workspace};
 use cyber_core::hook_log::{self, Event, HookRun};
+use cyber_core::hooks::AgentDirs;
 use cyber_core::index::Index;
 use cyber_core::lessons::{detect, repeats};
 use cyber_core::records::IngestState;
 use cyber_core::rollup::{Found, Rollup};
 use cyber_core::scorecard;
-use std::collections::{BTreeMap, BTreeSet};
+use cyber_core::{skill_loads, skills};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use time::{Date, Duration, OffsetDateTime};
 
 #[derive(clap::Subcommand)]
@@ -56,6 +58,17 @@ pub enum Command {
         json: bool,
     },
     #[command(
+        about = "Skills your sessions loaded, by loadout, each counted as started by the agent or by you; read from your agents' own transcripts, stored nowhere"
+    )]
+    Skills {
+        #[arg(help = "Days to look back (1 to 365)")]
+        #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u32).range(1..=365))]
+        days: u32,
+        #[arg(help = "Print one JSON object")]
+        #[arg(long)]
+        json: bool,
+    },
+    #[command(
         about = "The Scorecard's counts by arm and by chip, and whether there are enough sessions; never a ratio"
     )]
     Scorecard {
@@ -91,6 +104,7 @@ pub fn run(command: Command) -> Result<ExitCode> {
         } => rules_command(json),
         Command::Repeats { weeks, json, .. } => repeats_command(weeks, json),
         Command::Chips { days, json } => chips_command(days, json),
+        Command::Skills { days, json } => skills_command(days, json),
         Command::Scorecard {
             since,
             until,
@@ -333,6 +347,62 @@ fn baseline_command(
         "counter               cyber {} ({commit})",
         table.counter.version
     );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn skills_command(days: u32, json: bool) -> Result<ExitCode> {
+    let cfg = Config::load()?;
+    let dirs = AgentDirs::from_env();
+    let folder = std::env::current_dir().unwrap_or_default();
+    let installed = skills::installed_in(&dirs, &folder);
+    let known: HashSet<String> = installed
+        .codex
+        .iter()
+        .flat_map(|s| [s.folder.clone(), s.name.clone()])
+        .collect();
+    let found = skill_loads::read(&cfg, days, &known);
+    if json {
+        let loads: Vec<serde_json::Value> = found
+            .loads
+            .iter()
+            .map(|l| {
+                serde_json::json!({
+                    "skill": l.skill,
+                    "loadout": l.loadout,
+                    "agent_loads": l.agent_loads,
+                    "person_loads": l.person_loads,
+                })
+            })
+            .collect();
+        let report = serde_json::json!({
+            "v": 1,
+            "days": days,
+            "loads": loads,
+            "sessions_with_loadout": found.sessions_with_loadout,
+            "sessions_without": found.sessions_without,
+        });
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!("skills loaded over the last {days} days");
+    println!("sessions with a loadout  {}", found.sessions_with_loadout);
+    println!("sessions without         {}", found.sessions_without);
+    if found.loads.is_empty() {
+        println!("no skill was loaded in these sessions");
+    }
+    for l in &found.loads {
+        println!(
+            "  {:<30} {:<12} agent {:>4}  you {:>4}",
+            visible(&l.skill),
+            l.loadout
+                .as_deref()
+                .map_or("no loadout".to_owned(), visible),
+            l.agent_loads,
+            l.person_loads
+        );
+    }
+    println!();
+    println!("agent: the agent chose the skill; you: you typed it. Codex has no load marker of its own, so its counts are a floor.");
     Ok(ExitCode::SUCCESS)
 }
 

@@ -1345,3 +1345,253 @@ fn a_hook_install_or_removal_waits_for_a_toggle_holding_the_lock() {
     let both = w.read_settings();
     assert!(both.contains("skillOverrides") && both.contains("hooks"));
 }
+
+fn with_every_source(w: &World) -> PathBuf {
+    let plugin = w.user.join("plugin-cache/review-kit");
+    put(
+        &plugin.join("skills/review/SKILL.md"),
+        "---\ndescription: R\n---\n",
+    );
+    put(
+        &w.profile(".claude").join("plugins/installed_plugins.json"),
+        &format!(
+            r#"{{"version": 2, "plugins": {{"review-kit@market": [{{"scope": "user", "installPath": "{}"}}]}}}}"#,
+            plugin.display()
+        ),
+    );
+    w.write_settings(
+        r#"{"enabledPlugins": {"review-kit@market": true}, "skillOverrides": {"quiet": "off", "wordy": "name-only"}}"#,
+    );
+    w.skill(".claude", "quiet", None);
+    w.skill(".claude", "wordy", None);
+    w.skill(".claude", "folder-name", Some("other-name"));
+    let project = w.user.join("proj");
+    put(
+        &project.join(".claude/skills/pk/SKILL.md"),
+        "---\ndescription: Proj\n---\n",
+    );
+    put(
+        &project.join(".agents/skills/cxp/SKILL.md"),
+        "---\ndescription: CP\n---\n",
+    );
+    put(
+        &w.user.join(".agents/skills/cx/SKILL.md"),
+        "---\ndescription: X\n---\n",
+    );
+    put(
+        &w.user.join(".codex/skills/.system/sys/SKILL.md"),
+        "---\ndescription: S\n---\n",
+    );
+    project
+}
+
+fn hideable_of(got: &Installed, folder: &str) -> Result<(), Why> {
+    let found = got
+        .claude_code
+        .iter()
+        .flat_map(|p| p.skills.iter().map(|s| (RowAgent::ClaudeCode, s)))
+        .chain(got.codex.iter().map(|s| (RowAgent::Codex, s)))
+        .find(|(_, s)| s.folder == folder)
+        .unwrap_or_else(|| panic!("no skill {folder}"));
+    hideable(found.0, found.1)
+}
+
+#[test]
+fn each_row_of_the_hideable_table_gives_its_answer() {
+    let w = World::new();
+    let project = with_every_source(&w);
+    let got = installed_in(&w.ctx.dirs, &project);
+    assert_eq!(hideable_of(&got, "design"), Ok(()));
+    assert_eq!(hideable_of(&got, "quiet"), Ok(()));
+    assert_eq!(hideable_of(&got, "wordy"), Err(Why::Value));
+    assert_eq!(hideable_of(&got, "folder-name"), Err(Why::NameDiffers));
+    assert_eq!(hideable_of(&got, "review"), Err(Why::Plugin));
+    assert_eq!(hideable_of(&got, "pk"), Err(Why::Project));
+    assert_eq!(hideable_of(&got, "cx"), Ok(()));
+    assert_eq!(hideable_of(&got, "cxp"), Err(Why::Project));
+    assert_eq!(hideable_of(&got, "sys"), Err(Why::System));
+}
+
+#[test]
+fn a_profile_whose_settings_cannot_be_read_hides_nothing() {
+    let w = World::new();
+    w.write_settings("{not json");
+    let got = installed(&w.ctx.dirs);
+    assert_eq!(hideable_of(&got, "design"), Err(Why::Settings));
+}
+
+#[test]
+fn a_skill_is_not_hideable_for_an_agent_that_does_not_own_its_source() {
+    let w = World::new();
+    let project = with_every_source(&w);
+    let got = installed_in(&w.ctx.dirs, &project);
+    let design = &profile_of(&got, "default")
+        .skills
+        .iter()
+        .find(|s| s.folder == "design")
+        .unwrap();
+    assert_eq!(hideable(RowAgent::Codex, design), Err(Why::OtherAgent));
+}
+
+#[test]
+fn project_and_system_skills_are_read_only_for_the_folder_asked_about() {
+    let w = World::new();
+    let project = with_every_source(&w);
+    let elsewhere = installed_in(&w.ctx.dirs, &w.user);
+    assert!(!profile_of(&elsewhere, "default")
+        .skills
+        .iter()
+        .any(|s| s.folder == "pk"));
+    assert!(!elsewhere.codex.iter().any(|s| s.folder == "cxp"));
+    assert!(elsewhere.codex.iter().any(|s| s.folder == "sys"));
+    let here = installed_in(&w.ctx.dirs, &project);
+    let pk = profile_of(&here, "default")
+        .skills
+        .iter()
+        .find(|s| s.folder == "pk")
+        .unwrap();
+    assert_eq!(pk.source, Source::Project);
+    assert_eq!(installed(&w.ctx.dirs), {
+        let mut plain = here.clone();
+        plain.claude_code[0].skills.retain(|s| s.folder != "pk");
+        plain.codex.retain(|s| s.folder == "cx");
+        plain
+    });
+}
+
+#[test]
+fn the_cost_of_a_folder_is_counted_by_reason_and_in_full() {
+    let w = World::new();
+    let project = with_every_source(&w);
+    let long = "x".repeat(1500);
+    put(
+        &w.profile(".claude").join("skills/longer/SKILL.md"),
+        &format!("---\nname: longer\ndescription: {long}\n---\nBody\n"),
+    );
+    assert_eq!(
+        installed(&w.ctx.dirs).claude_code[0]
+            .skills
+            .iter()
+            .find(|s| s.folder == "longer")
+            .unwrap()
+            .description
+            .as_ref()
+            .unwrap()
+            .len(),
+        1024
+    );
+    let measured = cost(&w.ctx.dirs, &project);
+    assert_eq!(measured.not_counted, vec![BUILT_IN_NOT_COUNTED.to_owned()]);
+    assert_eq!(measured.profiles.len(), 2);
+
+    let claude = &measured.profiles[0];
+    assert_eq!(
+        (claude.agent, claude.profile.as_str()),
+        (RowAgent::ClaudeCode, "default")
+    );
+    assert_eq!(claude.skill_count(), 6);
+    let design = 6 + 7;
+    let longer = 6 + 1500;
+    let wordy = 5 + 7;
+    let folder_name = 10 + 7;
+    let review = 6 + 1;
+    let pk = 2 + 4;
+    assert_eq!(
+        claude.bytes(),
+        design + longer + wordy + folder_name + review + pk
+    );
+    assert_eq!(claude.hideable_bytes(), design + longer);
+    assert_eq!(
+        claude.visible(),
+        vec![
+            Bucket {
+                why: Why::Plugin,
+                skills: 1,
+                bytes: review
+            },
+            Bucket {
+                why: Why::Project,
+                skills: 1,
+                bytes: pk
+            },
+            Bucket {
+                why: Why::NameDiffers,
+                skills: 1,
+                bytes: folder_name
+            },
+            Bucket {
+                why: Why::Value,
+                skills: 1,
+                bytes: wordy
+            },
+        ]
+    );
+
+    let codex = &measured.profiles[1];
+    assert_eq!(
+        (codex.agent, codex.profile.as_str()),
+        (RowAgent::Codex, "codex")
+    );
+    assert_eq!(codex.skill_count(), 3);
+    assert_eq!(codex.bytes(), (2 + 1) + (3 + 2) + (3 + 1));
+    assert_eq!(codex.hideable_bytes(), 2 + 1);
+    assert_eq!(
+        codex.visible(),
+        vec![
+            Bucket {
+                why: Why::Project,
+                skills: 1,
+                bytes: 3 + 2
+            },
+            Bucket {
+                why: Why::System,
+                skills: 1,
+                bytes: 3 + 1
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_skill_switched_off_in_its_profile_is_not_in_the_count() {
+    let w = World::new();
+    w.write_settings(r#"{"skillOverrides": {"design": "off"}}"#);
+    let measured = cost(&w.ctx.dirs, &w.user);
+    let claude = &measured.profiles[0];
+    assert_eq!((claude.skill_count(), claude.bytes()), (0, 0));
+    assert_eq!(claude.skills.len(), 1);
+}
+
+#[test]
+fn a_folded_description_is_counted_as_the_host_would_read_it() {
+    let w = World::new();
+    put(
+        &w.profile(".claude").join("skills/design/SKILL.md"),
+        "---\nname: design\ndescription: >\n  one two\n  three\n---\nBody\n",
+    );
+    let measured = cost(&w.ctx.dirs, &w.user);
+    assert_eq!(
+        measured.profiles[0].bytes(),
+        6 + "one two three".len() as u64
+    );
+}
+
+#[test]
+fn a_home_with_no_codex_skills_has_no_codex_row() {
+    let w = World::new();
+    let measured = cost(&w.ctx.dirs, &w.user);
+    assert_eq!(measured.profiles.len(), 1);
+}
+
+#[test]
+fn a_folder_that_is_the_profiles_own_skills_folder_adds_no_project_skills() {
+    let w = World::new();
+    put(
+        &w.user.join(".agents/skills/cx/SKILL.md"),
+        "---\ndescription: X\n---\n",
+    );
+    let got = installed_in(&w.ctx.dirs, &w.user);
+    assert_eq!(got, installed(&w.ctx.dirs));
+    assert_eq!(profile_of(&got, "default").skills.len(), 1);
+    assert_eq!(got.codex.len(), 1);
+}

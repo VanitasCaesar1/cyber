@@ -5,10 +5,11 @@ use std::process::ExitCode;
 use anyhow::Result;
 use cyber_core::accept::{Action, PersonConfirmed};
 use cyber_core::hooks::RowAgent;
+use cyber_core::loadouts::{self, Resolved};
 use cyber_core::packs::escape;
 use cyber_core::skills::{
-    self, Check, Ctx, Installed, Override, ProfileSettings, Skill, SkillError, SkillValue, Source,
-    Switch, Target, UndoStatus,
+    self, Check, Ctx, Installed, Override, ProfileCost, ProfileSettings, Skill, SkillError,
+    SkillValue, Source, Switch, Target, UndoStatus,
 };
 use serde_json::{json, Value};
 
@@ -50,6 +51,17 @@ pub enum Command {
         #[arg(long, default_value = "default")]
         profile: String,
     },
+    #[command(
+        about = "The bytes of skill names and descriptions a session starts with in this folder, per Claude Code profile and for Codex, split into the skills Cyber can hide and the ones it can't"
+    )]
+    Cost {
+        #[arg(help = "Also show the bytes this loadout would leave (`none` for no loadout)")]
+        #[arg(long)]
+        loadout: Option<String>,
+        #[arg(help = "Print one JSON object")]
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,7 +102,110 @@ pub fn run(args: Args) -> Result<ExitCode> {
             profile,
         }) => Ok(refuse_or(set(&name, state.into(), &agent, &profile))),
         Some(Command::Undo { agent, profile }) => Ok(refuse_or(undo(&agent, &profile))),
+        Some(Command::Cost { loadout, json }) => Ok(refuse_or(cost(loadout.as_deref(), json))),
     }
+}
+
+fn cost(loadout: Option<&str>, json: bool) -> std::result::Result<(), String> {
+    let ctx = Ctx::from_env();
+    let folder = std::env::current_dir()
+        .map_err(|e| format!("cyber: can't read the current folder ({e})"))?;
+    let measured = skills::cost(&ctx.dirs, &folder);
+    let mut rows = Vec::new();
+    for profile in &measured.profiles {
+        let resolved = match loadout {
+            Some(name) => {
+                loadouts::selected(&ctx.home, name, profile).map_err(|e| format!("cyber: {e}"))?
+            }
+            None => None,
+        };
+        rows.push((profile, resolved));
+    }
+    let text = if json {
+        format!("{}\n", cost_json(&rows, &measured))
+    } else {
+        cost_text(&rows, &measured)
+    };
+    let mut out = io::stdout().lock();
+    out.write_all(text.as_bytes())
+        .and_then(|()| out.flush())
+        .map_err(|e| format!("cyber: can't write the output ({e})"))
+}
+
+type CostRow<'a> = (&'a ProfileCost, Option<Resolved>);
+
+fn cost_json(rows: &[CostRow], measured: &skills::Cost) -> Value {
+    let profiles: Vec<Value> = rows
+        .iter()
+        .map(|(p, resolved)| {
+            json!({
+                "agent": p.agent.as_str(),
+                "profile": p.profile,
+                "skills": p.skill_count(),
+                "bytes": p.bytes(),
+                "hideable_bytes": p.hideable_bytes(),
+                "visible": p.visible().iter().map(|b| json!({
+                    "why": b.why.word(),
+                    "skills": b.skills,
+                    "bytes": b.bytes,
+                })).collect::<Vec<_>>(),
+                "loadout": resolved.as_ref().map(|r| json!({
+                    "name": r.loadout,
+                    "bytes_after": r.bytes_after,
+                })),
+            })
+        })
+        .collect();
+    json!({"v": 1, "profiles": profiles, "not_counted": measured.not_counted})
+}
+
+fn cost_text(rows: &[CostRow], measured: &skills::Cost) -> String {
+    let mut out = String::new();
+    if rows.is_empty() {
+        out.push_str("no skills found for Claude Code or Codex\n");
+    }
+    for (p, resolved) in rows {
+        let who = match p.agent {
+            RowAgent::Codex => "Codex".to_owned(),
+            _ => format!("Claude Code ({})", escape(&p.profile)),
+        };
+        out.push_str(&format!(
+            "{who}: {} skills, {} bytes\n",
+            p.skill_count(),
+            p.bytes()
+        ));
+        let hideable = p.hideable_bytes();
+        let visible = p.visible();
+        out.push_str(&format!(
+            "  Cyber can hide: {} bytes\n  Cyber can't hide: {} bytes\n",
+            hideable,
+            p.bytes() - hideable
+        ));
+        for b in &visible {
+            out.push_str(&format!(
+                "    {}: {} skills, {} bytes\n",
+                b.why.word(),
+                b.skills,
+                b.bytes
+            ));
+        }
+        if let Some(r) = resolved {
+            let removed = r.bytes_before - r.bytes_after;
+            let share = (removed * 100).checked_div(r.bytes_before).unwrap_or(0);
+            out.push_str(&format!(
+                "  with loadout {}: {} bytes, {removed} fewer ({share}%)\n",
+                escape(&r.loadout),
+                r.bytes_after
+            ));
+        }
+    }
+    out.push_str(
+        "\nBytes are the name and description of each skill, counted from its SKILL.md before any cut the host makes. A skill switched off in its profile isn't counted.\n",
+    );
+    for line in &measured.not_counted {
+        out.push_str(&format!("Not counted: {line}.\n"));
+    }
+    out
 }
 
 fn refuse_or(result: std::result::Result<(), String>) -> ExitCode {
@@ -273,6 +388,9 @@ fn comes_from(skill: &Skill) -> String {
         Source::Personal => "your skills folder".to_owned(),
         Source::Plugin { plugin } => format!("plugin {plugin}"),
         Source::CodexUser => "~/.agents/skills".to_owned(),
+        Source::Project => "this folder's .claude/skills".to_owned(),
+        Source::CodexProject => "this folder's .agents/skills".to_owned(),
+        Source::CodexSystem => "Codex's system skills".to_owned(),
     }
 }
 
@@ -281,6 +399,9 @@ fn source_word(source: &Source) -> &'static str {
         Source::Personal => "personal",
         Source::Plugin { .. } => "plugin",
         Source::CodexUser => "codex",
+        Source::Project => "project",
+        Source::CodexProject => "codex-project",
+        Source::CodexSystem => "codex-system",
     }
 }
 

@@ -7,7 +7,7 @@ use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 
 use crate::guard::install::claude_accounts;
-use crate::hooks::{claude_settings_path, profile_name, AgentDirs, J};
+use crate::hooks::{claude_settings_path, profile_name, AgentDirs, RowAgent, J};
 
 const SKILL_HEAD_MAX: u64 = 64 * 1024;
 const PLUGINS_MAX: u64 = 1024 * 1024;
@@ -76,6 +76,52 @@ pub enum Source {
     Personal,
     Plugin { plugin: String },
     CodexUser,
+    Project,
+    CodexProject,
+    CodexSystem,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Why {
+    Plugin,
+    Project,
+    System,
+    NameDiffers,
+    Value,
+    Settings,
+    OtherAgent,
+}
+
+impl Why {
+    pub fn word(self) -> &'static str {
+        match self {
+            Why::Plugin => "plugin",
+            Why::Project => "project",
+            Why::System => "system",
+            Why::NameDiffers => "name differs",
+            Why::Value => "other value",
+            Why::Settings => "settings unreadable",
+            Why::OtherAgent => "other agent",
+        }
+    }
+}
+
+pub fn hideable(agent: RowAgent, skill: &Skill) -> Result<(), Why> {
+    match (agent, &skill.source) {
+        (RowAgent::ClaudeCode, Source::Personal) => match &skill.switch {
+            Switch::On | Switch::Off => Ok(()),
+            Switch::NameDiffers { .. } => Err(Why::NameDiffers),
+            Switch::Words(_) => Err(Why::Value),
+            Switch::Unavailable(_) => Err(Why::Settings),
+            Switch::Plugin { .. } => Err(Why::Plugin),
+        },
+        (RowAgent::ClaudeCode, Source::Plugin { .. }) => Err(Why::Plugin),
+        (RowAgent::ClaudeCode, Source::Project) => Err(Why::Project),
+        (RowAgent::Codex, Source::CodexUser) => Ok(()),
+        (RowAgent::Codex, Source::CodexProject) => Err(Why::Project),
+        (RowAgent::Codex, Source::CodexSystem) => Err(Why::System),
+        _ => Err(Why::OtherAgent),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,6 +173,47 @@ pub fn installed(dirs: &AgentDirs) -> Installed {
         })
         .unwrap_or_default();
     Installed { claude_code, codex }
+}
+
+pub fn installed_in(dirs: &AgentDirs, folder: &Path) -> Installed {
+    let mut found = installed(dirs);
+    let own = folder.join(".claude/skills");
+    let project = folder_skills(&own, &Source::Project, |_, _| {
+        Switch::Unavailable("project skills have no switch".to_owned())
+    });
+    for profile in &mut found.claude_code {
+        if same_dir(&own, &profile.dir.join("skills")) {
+            continue;
+        }
+        profile.skills.extend(project.iter().cloned());
+        profile
+            .skills
+            .sort_by(|a, b| (&a.name, &a.folder).cmp(&(&b.name, &b.folder)));
+    }
+    let own = folder.join(".agents/skills");
+    let user = dirs.user_home.as_ref().map(|h| h.join(".agents/skills"));
+    if !user.is_some_and(|user| same_dir(&own, &user)) {
+        found
+            .codex
+            .extend(folder_skills(&own, &Source::CodexProject, |_, _| {
+                Switch::Unavailable("project skills have no switch".to_owned())
+            }));
+    }
+    if let Some(home) = &dirs.codex_home {
+        found.codex.extend(folder_skills(
+            &home.join("skills/.system"),
+            &Source::CodexSystem,
+            |_, _| Switch::Unavailable("system skills have no switch".to_owned()),
+        ));
+    }
+    found
+}
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
 }
 
 pub fn profile_dir(dirs: &AgentDirs, name: &str) -> Option<PathBuf> {
@@ -312,6 +399,10 @@ fn read_frontmatter(path: &Path) -> Option<(Option<String>, Option<String>)> {
 }
 
 pub(crate) fn frontmatter_fields(text: &str) -> (Option<String>, Option<String>) {
+    frontmatter_cut(text, Some(DESCRIPTION_MAX))
+}
+
+pub(crate) fn frontmatter_cut(text: &str, cut: Option<usize>) -> (Option<String>, Option<String>) {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.lines();
     if lines.next().map(str::trim_end) != Some("---") {
@@ -363,10 +454,9 @@ pub(crate) fn frontmatter_fields(text: &str) -> (Option<String>, Option<String>)
             &mut description
         };
         if slot.is_none() && !text.is_empty() {
-            *slot = Some(if key == "description" {
-                text.chars().take(DESCRIPTION_MAX).collect()
-            } else {
-                text
+            *slot = Some(match cut {
+                Some(max) if key == "description" => text.chars().take(max).collect(),
+                _ => text,
             });
         }
     }

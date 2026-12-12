@@ -1,15 +1,17 @@
 use serde::{Deserialize, Serialize};
 
 mod claude;
+mod cost;
 mod read;
 mod write;
 
 pub use claude::{
     check, claude_binary, claude_version, Check, Failure, Lookup, Version, MIN_VERSION,
 };
+pub use cost::{cost, Bucket, Cost, Counted, ProfileCost, BUILT_IN_NOT_COUNTED, CODEX_PROFILE};
 pub use read::{
-    installed, leftovers, profile_dir, Installed, Override, Profile, ProfileSettings, Skill,
-    Source, Switch,
+    hideable, installed, installed_in, leftovers, profile_dir, Installed, Override, Profile,
+    ProfileSettings, Skill, Source, Switch, Why,
 };
 pub(crate) use write::{lock_for_write, ProfileLock};
 pub use write::{
