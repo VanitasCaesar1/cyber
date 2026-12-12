@@ -39,8 +39,16 @@ impl Section {
 
 pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     let t = Tokens::for_appearance(s.appearance.dark(cx.system_dark()));
-    let insets = cx.chrome_insets();
-    let window_w = cx.window_size().0;
+    let (view_w, view_h) = cx.window_size();
+    let applied = s.zoom_applied.get();
+    let window = (view_w * applied, view_h * applied);
+    let k = s.zoom.fit(window, space::WINDOW_MIN);
+    cx.zoom(k);
+    cx.titlebar_height(TOP_BAR * k);
+    s.zoom_applied.set(k);
+    s.window_points.set(window);
+    let leading = cx.chrome_insets().leading.max(TRAFFIC_LIGHTS / k);
+    let window_w = window.0 / k;
     s.narrow.set(window_w < crate::sidebar::FITS_FROM);
     crate::settings_view::set_compact(
         window_w - s.sidebar_width() < crate::settings_view::COMPACT_BELOW,
@@ -81,7 +89,7 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     let mut window = row().key("window").w_full().h_full().fill(t.canvas);
     if s.sidebar_shown() {
         window = window.child(console::appear(
-            crate::sidebar::build(&t, s, insets.leading),
+            crate::sidebar::build(&t, s, leading),
             rune::Edge::Leading,
             cx.is_reduced_motion(),
         ));
@@ -95,7 +103,7 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
             .child(toolbar(
                 &t,
                 s,
-                insets.leading,
+                leading,
                 if s.section == Section::Home && !s.parts {
                     s.next_step_in_top_bar()
                 } else {
@@ -229,11 +237,7 @@ fn toolbar(t: &Tokens, s: &State, inset: f32, next: Option<crate::ui::error::Act
         .fill(t.frame)
         .border_sides([0.0, 0.0, 1.0, 0.0], t.edge)
         .window_drag()
-        .child(el().w(if s.sidebar_shown() {
-            space::S
-        } else {
-            inset.max(TRAFFIC_LIGHTS)
-        }))
+        .child(el().w(if s.sidebar_shown() { space::S } else { inset }))
         .child(
             icon_button(
                 t,

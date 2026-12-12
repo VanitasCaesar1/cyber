@@ -4,6 +4,7 @@
 *   **Status:** Draft, revised on 2026-12-11 to match the code the app ships; waiting for the founder
 *   **Date:** 2026-12-10
 *   **Revised:** 2026-12-11. The first draft was a plan. This revision describes the code that ships. The founder changed the app's look on 11 December 2026, so [app-console.md](app-console.md) owns the look (type, shape, corners, buttons' drawing, icons, chips) and this document owns the system: colour roles, space, the states, the errors, toasts, undo, the runner, the check, the map's triage and the screens' jobs.
+*   **Amended 2026-12-12** by the founder, who could not make the interface bigger: [Interface size](#16-interface-size) adds ⌘+, ⌘− and ⌘0, and moves the map's zoom off them ([Focus and keys](#11-focus-and-keys)).
 *   **Written against:** `558ee092` (main, 10 December 2026). Revised against the code at the top of the app pull requests in [Detailed Implementation Plan](#detailed-implementation-plan).
 *   **Amends:** [app-console.md](app-console.md)'s "Components" and the map, [desktop.md](desktop.md) in the sections [What changes and what stays](#what-changes-and-what-stays) lists, [chips.md](chips.md) (one new command, `cyber chip on`), and [CONTRIBUTING.md](../../CONTRIBUTING.md)'s "The app's interface". [What changes and what stays](#what-changes-and-what-stays) lists every change.
 
@@ -524,7 +525,7 @@ Red text goes away. Every place that colours text bad today (the audit found six
 
 ### 11. Focus and keys
 
-These keys add to app-console.md's, which stay: ⌘=, the arrow keys on the map, and the arrows in the tabs.
+These keys add to app-console.md's, which stay: the arrow keys on the map and the arrows in the tabs. Its ⌘+, ⌘− and ⌘0 row is replaced from 2026-12-12 by the one below: they size the interface, not the map.
 
 | Key | Does |
 |---|---|
@@ -535,9 +536,10 @@ These keys add to app-console.md's, which stay: ⌘=, the arrow keys on the map,
 | Esc | Close the open sheet, popover or search; focus returns to what opened it |
 | Return | The Primary button in an open sheet, except the person sheet's confirm |
 | ← →, ⌫ | In the Rules waiting sheet: the previous and next rule, and Dismiss |
-| ⌘+ ⌘− ⌘0, and ⌘ with scroll, or pinch | Zoom the map, about the pointer for scroll and pinch |
+| ⌘+ (or ⌘=), ⌘−, ⌘0 | Make the interface larger or smaller, or return to 100% ([Interface size](#16-interface-size)) |
+| ⌘ with scroll, or pinch, and the map's own buttons | Zoom the map, about the pointer for scroll and pinch |
 
-While a sheet is open, the window's shortcuts and the menu bar's items (⌘1, ⌘3, ⌘4, ⌘,, ⌘K, ⌃⌘S, ⌘N, ⌘S, and the map's zoom) wait until it closes; only the sheet's own keys act. ⌘N with chips off opens the Turn on chips sheet instead of a name field. ⌘S when Save is off shows a warning toast with the same reason as the button's tooltip, and does nothing when nothing changed.
+While a sheet is open, the window's shortcuts and the menu bar's items (⌘1, ⌘3, ⌘4, ⌘,, ⌘K, ⌃⌘S, ⌘N and ⌘S) wait until it closes; only the sheet's own keys act. The interface size keys do not wait: they work over a sheet and over Search. ⌘N with chips off opens the Turn on chips sheet instead of a name field. ⌘S when Save is off shows a warning toast with the same reason as the button's tooltip, and does nothing when nothing changed.
 
 The focus ring stays as app-console.md defines it. A sheet has at most one Primary, which Return presses. A person sheet has none: its Cancel, a Secondary, takes Return, and Esc closes the sheet. ⌘Z goes to a focused text field only.
 
@@ -692,6 +694,17 @@ What changes on each screen besides Home, so each screen's pull request has a de
     *   **Advanced:** two boxed groups of `SettingsRow`s, "Cyber's home" and "Troubleshooting", with Run checks.
     *   **Instincts:** one pane held six things over about three screens. It has five groups: "Instructions every session gets" (a table with the columns File, Agent and Size, each row opening its file), "Chips" (each row opening the Loadout), "Defaults to fix" (drawn only when a default chip is broken), "Scorecard" (the holdout row) and "Skills" (filtered, grouped by agent). A skill switch keeps the person sheet, restyled: "Turn off design for Claude Code", one sentence, the settings file behind Details, and Cancel and Turn off. The knob moves after Turn off.
     *   **Memory sources:** hidden until Memory is built.
+
+### 16. Interface size
+
+*Added 2026-12-12.* The founder could not make the interface bigger. ⌘+ and ⌘− only zoomed the map on Home, and nothing scaled the type, the spacing, the sidebar or the cards.
+
+*   **The steps** are Safari's: 75, 85, 100, 115, 125, 150, 175 and 200 %, clamped at both ends. 100 % is today's size, exactly.
+*   **The keys.** ⌘+ (also ⌘= without Shift) is larger, ⌘− is smaller and ⌘0 is Actual Size. The View menu holds Actual Size, Zoom In and Zoom Out with those keys. Actual Size is disabled at 100 %, Zoom In at 200 % and Zoom Out at 75 %. They work on every screen, over a sheet and over Search, and nothing animates: the change is instant, the selection and scroll positions stay, and no Reduce Motion rule is needed.
+*   **Everything scales together:** type, spacing, radii, icons, the sidebar's width, cards, buttons, sheets and the map's labels. It is the window's zoom (Rune's `Cx::zoom`, as a browser's page zoom), so the layout is laid out again at the new size and drawn sharp on the device's pixels; no screen and no token carries a factor. A one-point hairline stays one device pixel.
+*   **The least layout holds.** The window is laid out in at least 880 × 600 points, the least size at 100 %. At a level that would leave less (200 % in a window under 1760 × 1200), the window grows to the size the level needs, as far as its screen allows, and a window that cannot grow shows the largest level that fits: the interface never clips or overlaps at a size it does not support. A window narrower than 900 points of interface puts its sidebar away, as at 100 % ([Screen by screen](#15-screen-by-screen)), so a larger size may do the same.
+*   **It is remembered.** The level is a whole percent in the app's preferences domain through `NSUserDefaults`, beside the appearance and the sidebar's choice, and read at launch. A missing value, or one that is not a step, means 100 %.
+*   **The map's zoom is separate.** Pinch, ⌘ with scroll and the map's own zoom in, zoom out and fit buttons keep zooming the map, within its own limits; none of them has a key. The map's buttons are named "Zoom map in", "Zoom map out" and "Fit the map" so nothing in the window shares a name with the interface's.
 
 ## Work that already exists
 

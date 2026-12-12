@@ -18,6 +18,8 @@
     *   Selection in a list is a fill. The leading bar stays on Loadout's sockets and table rows.
     *   Pages switch at once, with no fade, and Home's tab strip is a floating panel headed by a segmented control instead of cut-corner tabs. The control spans the panel's width as its header, 32 points tall and 4 points in from its edge, so its corners nest inside the panel's and the tabs read as part of the card rather than a small control floating above it.
 
+    *   **Keys, 2026-12-12:** `⌘+`, `⌘−` and `⌘0` make the whole interface larger or smaller ([app-system.md](app-system.md#16-interface-size)); the map keeps its buttons, pinch and `⌘`-scroll.
+
     Settings also drops its two boxed panels: a plain section list beside a pane with a title and its rows grouped in boxes, as macOS's own settings are.
 
     A structure pass the same day, run with the unslop-ui, native-feel, empty-states and feel standards over every screen, settled these as well:
@@ -173,7 +175,7 @@ desktop.md's key map stays. These are added:
 | Key | Does |
 |---|---|
 | `⌘R` | Read the home again now |
-| `⌘+` (and `⌘=`), `⌘−`, `⌘0` | Zoom the map in, out, and fit. Home only |
+| `⌘+` (and `⌘=`), `⌘−`, `⌘0` | Make the interface larger, smaller, or 100% again, on every screen ([app-system.md](app-system.md#16-interface-size), 2026-12-12). They no longer zoom the map |
 | Left / Up, Right / Down, Home / End | Inside the map: the previous, next, first and last block in placement order (not screen direction) |
 | Left / Right | Inside the section tabs or the bottom tabs: the previous or next tab |
 
@@ -278,7 +280,7 @@ Home becomes a map of the person's repositories with panels over it.
     *   When Home first opens, the first in placement order, the busiest, is selected.
     *   A reload keeps the selection by name and key. If the selected repository leaves, the first in placement order is selected.
     *   A leader line joins the selected marker to the detail card.
-*   **Zoom and pan:** the **+** and **−** buttons and keys (0.6× to 2×), **FIT** and `⌘0`, dragging the ground, two-finger scroll to pan, and pinch to zoom. The map's state is not saved. If the first pull request finds that scroll or pinch events don't reach a canvas, the map ships without them.
+*   **Zoom and pan:** the **+** and **−** buttons (0.6× to 2×) and **FIT**, which have no keys since 2026-12-12 (`⌘+`, `⌘−` and `⌘0` size the interface), dragging the ground, two-finger scroll to pan, and pinch to zoom. The map's state is not saved. If the first pull request finds that scroll or pinch events don't reach a canvas, the map ships without them.
 *   **The empty state.** Shown when there is no repository and the status headline is Working or Empty (a new home, or nothing measured in 14 days).
     *   It shows the faint grid with three ghost blocks drawn in the edge colour.
     *   The headline is "No repositories yet", followed by one sentence: "Blocks appear here as your agents work in a repository."

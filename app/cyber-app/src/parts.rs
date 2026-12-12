@@ -93,22 +93,22 @@ fn tiers(t: &Tokens) -> El {
             .child(icon_button_of(
                 t,
                 "parts/plus",
-                "Zoom in",
-                "Zoom in ⌘+",
+                "Zoom map in",
+                "Zoom the map in",
                 Icon::Plus,
             ))
             .child(icon_button_of(
                 t,
                 "parts/minus",
-                "Zoom out",
-                "Zoom out ⌘−",
+                "Zoom map out",
+                "Zoom the map out",
                 Icon::Minus,
             ))
             .child(icon_button_of(
                 t,
                 "parts/fit",
                 "Fit",
-                "Fit all ⌘0",
+                "Fit the map",
                 Icon::Fit,
             )),
     )

@@ -451,18 +451,6 @@ impl State {
     }
 
     pub fn home_key(&mut self, ev: &KeyEvent) -> bool {
-        if ev.is_command('+') || ev.is_command('=') {
-            self.zoom_map(1);
-            return true;
-        }
-        if ev.is_command('-') || ev.is_command('\u{2212}') || ev.is_command('_') {
-            self.zoom_map(-1);
-            return true;
-        }
-        if ev.is_command('0') {
-            self.fit_map();
-            return true;
-        }
         if matches!(ev.key, Key::Escape) {
             if self.home_view.coverage_open {
                 self.home_view.coverage_open = false;
@@ -1096,29 +1084,27 @@ const LEADER_COLLAPSED_Y: f32 = 40.0;
 const LEADER_FULL_Y: f32 = 28.0;
 
 fn zoom_buttons(t: &Tokens) -> El {
-    let button =
-        |key: &str, glyph: icons::Icon, name: &str, tip: &str, keys: &str, on: fn(&mut State)| {
-            console::quick(console::focusable(
-                console::lift(t, row())
-                    .key(key.to_owned())
-                    .role("button")
-                    .label(name.to_owned())
-                    .help(tip.to_owned())
-                    .help_keys([rune::HelpKey::cmd(), rune::HelpKey::text(keys)])
-                    .hit()
-                    .size(map::ZOOM_BUTTON, map::ZOOM_BUTTON)
-                    .radius(space::CORNER)
-                    .continuous_corners()
-                    .center()
-                    .fill(t.button)
-                    .border(space::HAIRLINE, t.ring)
-                    .hover_fill(t.button_hover)
-                    .press_fill(t.button_press)
-                    .child(icons::icon(glyph, t.text, space::ZOOM_GLYPH))
-                    .on_press(on),
-                t,
-            ))
-        };
+    let button = |key: &str, glyph: icons::Icon, name: &str, tip: &str, on: fn(&mut State)| {
+        console::quick(console::focusable(
+            console::lift(t, row())
+                .key(key.to_owned())
+                .role("button")
+                .label(name.to_owned())
+                .help(tip.to_owned())
+                .hit()
+                .size(map::ZOOM_BUTTON, map::ZOOM_BUTTON)
+                .radius(space::CORNER)
+                .continuous_corners()
+                .center()
+                .fill(t.button)
+                .border(space::HAIRLINE, t.ring)
+                .hover_fill(t.button_hover)
+                .press_fill(t.button_press)
+                .child(icons::icon(glyph, t.text, space::ZOOM_GLYPH))
+                .on_press(on),
+            t,
+        ))
+    };
     col()
         .key("map/zoom")
         .pin(
@@ -1131,17 +1117,15 @@ fn zoom_buttons(t: &Tokens) -> El {
         .child(button(
             "map/zoom-in",
             icons::Icon::Plus,
-            "Zoom in",
-            "Zoom in, or ⌘ and scroll",
-            "+",
+            "Zoom map in",
+            "Zoom the map in, or ⌘ and scroll",
             |s| s.zoom_map(1),
         ))
         .child(button(
             "map/zoom-out",
             icons::Icon::Minus,
-            "Zoom out",
-            "Zoom out, or ⌘ and scroll",
-            "\u{2212}",
+            "Zoom map out",
+            "Zoom the map out, or ⌘ and scroll",
             |s| s.zoom_map(-1),
         ))
         .child(button(
@@ -1149,7 +1133,6 @@ fn zoom_buttons(t: &Tokens) -> El {
             icons::Icon::Fit,
             "Fit the map",
             "Fit the map",
-            "0",
             |s| s.fit_map(),
         ))
 }

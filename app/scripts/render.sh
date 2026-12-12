@@ -218,15 +218,24 @@ for theme in dark light; do
   for scene in settings-instincts settings-instincts-sheet; do
     render "$scene" "$theme" "$scene-small-$theme" "$ins" "$empty/instincts-user" --size 880x600
   done
+  # The interface at 75% and at 200% (a window that cannot hold 200% shows the largest level that
+  # fits, so at the least size that is 100%), for Home, Settings, the Loadout, Search and a sheet.
+  for zoom in zoom-out zoom-in; do
+    render "home-$zoom" "$theme" "home-$zoom-small-$theme" "$empty/home" "$empty" --size 880x600 --at 1
+    render "search-$zoom" "$theme" "search-$zoom-small-$theme" "$empty/home" "$empty" --size 880x600
+    render "settings-$zoom" "$theme" "settings-$zoom-small-$theme" "$shome" "$suser" --size 880x600
+    render "loadout-$zoom" "$theme" "loadout-$zoom-small-$theme" "$empty/chips-home" "$empty" --size 880x600
+    render "sheet-$zoom" "$theme" "sheet-$zoom-small-$theme" "$empty/chips-home" "$empty" --size 880x600
+  done
 done
 # 46 renders over scratch homes, or 48 with the demo home; Home's four tabs and its least size add
 # 5; the error scenes and the parts sheet add 4; Home's empty state, panel, two sheets and six
 # health codes add 10 (12 with the Rules sheet's empty state and its toast, 24 renders), and the two small ones 2; Search's three states add 2; the Loadout's
 # first-use blocks, skeleton and turn-on sheet add 3; Settings' six pane scenes and its skeleton
 # add 7, and its six renders at the least size add 6; each extra demo home adds 1. All of them
-# in two appearances.
+# in two appearances; the interface at 75% and 200% adds 10 renders a theme.
 count=$([ -n "$demo" ] && echo 48 || echo 46)
-count=$((count + 18 + 24 + 4 + 6 + 26 + 4))
+count=$((count + 18 + 24 + 4 + 6 + 26 + 4 + 20))
 [ -n "$one" ] && count=$((count + 2))
 [ -n "$many" ] && count=$((count + 2))
 python3 -I "$here/check-renders.py" "$out" "$scale" "$count"
