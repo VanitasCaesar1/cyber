@@ -63,10 +63,10 @@ Then ask Codex to *set up Cyber for this project*. Codex lists Cyber's hooks at 
 
 **Other ways.** [Cargo](docs/site/src/install.md#with-cargo) (Rust 1.89 or later), plugins for [DeepSeek Harness](plugins/dsh/README.md) and [OpenCode](plugins/opencode/README.md). Cursor, Gemini CLI and other MCP clients are covered in [Install](docs/site/src/install.md).
 
-There is no Homebrew tap yet. Each release carries a filled formula, `cyber.rb`, that you can put in a tap of your own:
+With Homebrew, on macOS and Linux:
 
 ```sh
-brew tap-new $USER/local && curl -fsSL https://github.com/VanitasCaesar1/cyber/releases/latest/download/cyber.rb -o "$(brew --repo $USER/local)/Formula/cyber.rb" && brew install $USER/local/cyber
+brew install vanitascaesar1/tap/cyber
 ```
 
 ## What it does
