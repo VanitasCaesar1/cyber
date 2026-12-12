@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **"Shown to make agents better" is a row of the landing page's comparison table,** with the same lines and type as the rows above it, in place of a dashed box under the table.
+
 ### Added
 
 - **A Homebrew tap.** `brew install vanitascaesar1/tap/cyber` installs the release binaries on macOS and Linux; the README and [Install](docs/site/src/install.md#with-homebrew) say so instead of asking you to make a tap of your own.

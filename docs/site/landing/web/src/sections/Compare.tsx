@@ -76,6 +76,15 @@ const ROWS: { q: string; big?: boolean; cells: Cell[] }[] = [
     ],
   },
   {
+    q: 'Shown to make agents better',
+    cells: [
+      ['off', 'Not measured yet', 'Reports on real use come after 1.0. cyber stats repeats counts your own repeats.'],
+      ['off', 'Not measured', ''],
+      ['off', 'Not measured', ''],
+      ['off', 'Not measured', ''],
+    ],
+  },
+  {
     q: 'Licence',
     cells: [['ok', 'MIT'], ['off', 'Part of each agent'], ['off', 'Apache-2.0'], ['off', 'AGPL-3.0']],
   },
@@ -132,7 +141,6 @@ export function Compare() {
           </div>
           {frame}
         </div>
-        <p className="unmeasured"><span className="lab">Shown to make agents better</span><span>Not measured, for any of them, Cyber included. <code>cyber stats repeats</code> counts how often you repeat yourself, on your own history.</span></p>
       </div>
     </section>
   );
