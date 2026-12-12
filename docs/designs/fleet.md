@@ -86,7 +86,7 @@ Each goal names the problem it serves.
 
 *   **Given**: the person made the fleet with `cyber fleet init` on their laptop, which became the primary and made a signing key and the fleet recovery key. On the laptop they minted a reusable, ephemeral, unattended join key with `cyber fleet key new`. A script starts a fresh sandbox from an image with Cyber installed and no history.
 *   **When**: the script runs `cyber fleet join --key-file /run/secrets/cyber-join`.
-*   **Then**: the node makes its node key, checks that the hub's key set matches the fingerprint in the join key and that the hub recorded the key as unattended, applies the first copy, installs the guard and the start hook (`fleet-hooks.md`), sets the guard to fail closed, and starts `cyber-sync`. `join` exits 0 only once the first copy is applied. When the sandbox is thrown away, the hub removes the silent node after the removal bound, because the key was ephemeral.
+*   **Then**: the node makes its node key, checks that the hub's key set matches the fingerprint in the join key and that the hub recorded the key as unattended, applies the first copy, installs the guard and the start hook at user level as 1.0 does, sets the guard to fail closed, and starts `cyber-sync`. The image's build already ran `sudo cyber fleet hooks install --user <agent>`, which adds the managed channel that automated runs read ([fleet-hooks.md](fleet-hooks.md#recipes)). `join` exits 0 only once the first copy is applied. When the sandbox is thrown away, the hub removes the silent node after the removal bound, because the key was ephemeral.
 
 ### CUJ 2: A kept rule reaches every node
 
@@ -169,7 +169,8 @@ Each goal names the problem it serves.
 *   **Identity.** At join a node mints its id (a ULID) and its node key. The id, the hub's address, the organisation id, the key set's fingerprint and the attended flag are pinned in `$CYBER_HOME/fleet/node.toml` (0600), with every other fleet file under one folder that [self-protection](#self-protection) covers. `cyber-sync` stops if any pin changes under it. The node key lives in the OS key store where there is one, otherwise in `fleet/keys/node` (0600).
 *   **A first join.** `cyber fleet join --key-file <path>` (or the key on stdin, never as an argument, so it stays out of shell history and transcripts) on a node with no hub copy runs without a terminal, because scripts start sandboxes. It refuses under an agent marker, and on a machine whose index already holds interactive sessions, which is a person's machine; there it needs a terminal. The join key is the person's approval, minted on the primary ([Joining and keys](#joining-and-keys)). The hub recorded the key's attended flag when the primary registered it, and refuses a node that reports another; a node cannot choose its own.
 *   **Joining again, or moving hubs.** On a node that already has a hub copy, `cyber fleet join --key-file <path> --replace` is person-only: it needs a terminal, refuses under an agent marker, and self-protection blocks an agent's call to it. Dropping the old copy can loosen the node, so a person does it. The old copy stays in force until the new hub's first copy is applied; then the old copy, its pins and its signed-chain state are deleted, and so is the old hub's outbox, which `--replace` refuses to drop while it is not empty unless `--drop-outbox` is given, the copy starts again from the new hub's current set, and `cyber-sync` restarts on the new pins. The node keeps its own history. A move needs nothing from the old hub.
-*   **Leaving.** `cyber fleet leave`, person-only, removes the copy, the hooks `fleet-hooks.md` installed and `cyber-sync`'s service. A script that throws the machine away does not need it.
+*   **Hooks.** `join` and `apply` install the guard and the start hook at user level, as 1.0 does, with the guard failing closed. They never run as root. The managed channel that automated runs read is written by a separate root step, `sudo cyber fleet hooks install` ([fleet-hooks.md](fleet-hooks.md#what-the-root-step-does)).
+*   **Leaving.** `cyber fleet leave`, person-only, removes the copy, the user-level hooks and `cyber-sync`'s service. It names the root step, `sudo cyber fleet hooks uninstall`, when the node map lists the user, because it cannot remove root-owned files itself. A script that throws the machine away does not need it.
 *   **Revoking.** On the hub page or with `cyber fleet revoke <node>` on the primary. The hub answers the node's every request with `403 {"error":"revoked"}`. The node keeps its copy in force, is stale from then on, shows `revoked`, and asks the hub once an hour whether it is still revoked; a node the person restores on the hub page within 7 days resumes. A revoke is not signed, so a hub that is broken into can cut nodes off ([Security](#security)).
 *   **Removal.** An ephemeral node silent for the fleet's removal bound (24 hours of the hub's own uptime by default, so an outage does not count) is removed. A removed node whose key was not revoked re-registers on its next request; a node removed without a final report is listed as vanished.
 
@@ -270,7 +271,7 @@ A test sends one of each from a node and a primary seeded with the redaction fix
     | Reason | When |
     |---|---|
     | `no_hook` | the agent had no guard hook, as delivery coverage already decides it |
-    | `policy` | the host ignored Cyber's hooks because it allows only managed hooks (`fleet-hooks.md`) |
+    | `policy` | Cyber's managed hooks are installed, but an administrator's policy switched them off or hid them ([fleet-hooks.md's policy check](fleet-hooks.md#the-policy-check)) |
     | `failed_ran` | the guard failed or timed out and the call ran (fail open) |
     | `unknown` | the rest, as when `cyber` was missing or crashed before it logged |
 
@@ -413,6 +414,8 @@ The copy, its confirmation and the pins decide what a node refuses, so the guard
 
 *   an agent's reads and writes under `$CYBER_HOME/fleet/`;
 *   an agent's call to any person-only fleet command: `join --replace`, `leave`, `apply --replace` and `--remove`, `mark`, `stop`, `settings`, `primary`, `key new`, `keys add`, `keys remove`, `revoke`, `sign`, `override`, `recover`, `init`, and every `cyber-sync` subcommand but `run`, `send` and `join`, each of which also needs a terminal and refuses under an agent marker. A first `join` or `apply`, and `cyber-sync join`, are not on the list, because agents legitimately start sandboxes that join; they refuse under an agent marker, and on a machine with interactive history unless run at a terminal ([A node](#a-node)).
+
+On an unattended node, [fleet-hooks.md](fleet-hooks.md#self-protection) adds the managed files and the root step.
 
 Person-only commands also need a terminal and refuse under an agent marker, as `cyber accept` does. dsh, Muse and Command Code set no marker, so self-protection is what refuses them. This keeps out mistakes and misled agents, not an attacker with a shell running as the person ([guard.md](guard.md#non-goals)).
 
@@ -659,7 +662,7 @@ Grouped by minor version ([Releases](#releases)), each as an ordered list of pul
 
 ### 1.3.0: a node needs no hub
 
-Waits for `fleet-hooks.md`'s approval (PR 4 and 6), and for this design's.
+Waits for `fleet-hooks.md`'s approval (PR 4), its PR B1 (PR 6), and this design's approval. fleet-hooks.md's PR B1 waits for PRs 3 and 4 here, its PR B2 for PRs 6 and 7, and its PR C for PR 8.
 
 | PR | Items | Waits for |
 |---|---|---|
@@ -668,7 +671,7 @@ Waits for `fleet-hooks.md`'s approval (PR 4 and 6), and for this design's.
 | 3 | 4 (the fleet rule set) | 2 |
 | 4 | 5 (failing closed) | 3, `fleet-hooks.md` |
 | 5 | 6 (bundle and marking), 7 (start block) | 3 |
-| 6 | 8 (the unguarded count) | 1, `fleet-hooks.md` |
+| 6 | 8 (the unguarded count) | 1, `fleet-hooks.md` PR B1 |
 | 7 | 9 (CLI), 10 (doctor and coverage), 11 (self-protection) | 5, 6 |
 | 8 | 12 (bypass set), 13 (docs) | 7 |
 
@@ -706,7 +709,7 @@ Waits for `fleet-hooks.md`'s approval (PR 4 and 6), and for this design's.
 #### 5. `crates/cyber/src/cmd/guard.rs` (Modify)
 
 *   **Type / Scope**: CLI hook entry.
-*   **Proposed Changes**: `check` fails closed on an error from `guard::for_check` when `fleet/node.toml` says unattended (today it is `Fail::Open` at lines 177 to 180, the one path that does not read `Compiled.fail`). On an unattended node, the guard is installed with `guard_plan(.., fail_closed = true)`, so each agent's own `onFailure: "block"` or `failClosed` is set.
+*   **Proposed Changes**: `check` fails closed on an error from `guard::for_check` when `fleet/node.toml` says unattended (today it is `Fail::Open` at lines 177 to 180, the one path that does not read `Compiled.fail`). On an unattended node, the user-level guard is installed with `guard_plan(.., fail_closed = true)`, so each agent's own `onFailure: "block"` or `failClosed` is set. The managed hooks are [fleet-hooks.md](fleet-hooks.md)'s, and fail closed on their own.
 
 #### 6. `crates/cyber-core/src/fleet/{bundle,marks,pending}.rs`, `crates/cyber-core/src/lessons.rs`, `crates/cyber-core/src/accept.rs`, `crates/cyber/src/cmd/lessons.rs`, `app/cyber-app/src/actions.rs`, `crates/cyber-view/src/night/morning.rs` (Create, Modify)
 
@@ -791,7 +794,7 @@ Waits for decision 17, `hub-signin.md`, `org-hub.md` (with its `workerd` spike) 
 #### 14. `contracts/org/schemas/wire/`, `crates/cyber-core/src/org/wire.rs`, `crates/cyber-core/tests/org_contracts.rs` (Modify)
 
 *   **Type / Scope**: JSON Schema and Rust types.
-*   **Proposed Changes**: `join`, `join-reply`, `heartbeat`, `heartbeat-reply`, `report`, `write`, `write-result` per [Records](#records) and [What leaves a node](#what-leaves-a-node); `changes-request` and `changes` on the fleet stream; `WriteResult` gains the fleet kinds. A Rust type per schema, parsed and written back equal; fixtures as in item 2; the type table gains each.
+*   **Proposed Changes**: `join`, `join-reply`, `heartbeat`, `heartbeat-reply`, `report`, `write`, `write-result` per [Records](#records) and [What leaves a node](#what-leaves-a-node); `changes-request` and `changes` on the fleet stream; `WriteResult` gains the fleet kinds. The heartbeat's `agents` rows carry `why`, from [fleet-hooks.md's fixed list](fleet-hooks.md#the-policy-check). A Rust type per schema, parsed and written back equal; fixtures as in item 2; the type table gains each.
 
 #### 15. `crates/cyber-sync/` (Create)
 
@@ -834,8 +837,8 @@ Waits for decision 17, `hub-signin.md`, `org-hub.md` (with its `workerd` spike) 
     *   `service.rs`: the launchd plist and systemd unit writers moved out of `cmd/schedule.rs`, which keeps using them.
     *   Subcommands:
         *   `init --hub <url>`: person-only; makes the fleet, prints the recovery code once.
-        *   `join --key-file <path> [--replace] [--no-service]`, or the key on stdin: the first join from a script; refused under an agent marker, and on a machine with interactive sessions in its index unless run at a terminal; `--replace` person-only; runs `cyber-sync join`, writes `fleet/node.toml`, installs hooks (`fleet-hooks.md`) and the service.
-        *   `leave`, `primary`, `key new`, `revoke <node>`: person-only.
+        *   `join --key-file <path> [--replace] [--no-service]`, or the key on stdin: the first join from a script; refused under an agent marker, and on a machine with interactive sessions in its index unless run at a terminal; `--replace` person-only; runs `cyber-sync join`, writes `fleet/node.toml`, installs the user-level hooks and the service; the managed channel is the root step's ([fleet-hooks.md](fleet-hooks.md#what-the-root-step-does)).
+        *   `leave`, `primary`, `key new`, `revoke <node>`: person-only. `leave` names `sudo cyber fleet hooks uninstall` when the node map lists the user.
         *   `rules list`, from the copy.
         *   `status` gains the hub's pins, `confirmed_at`, the outbox and refused writes, and revocation.
     *   A loosening before 1.3.3 (unmarking, lowering, deleting) is written to the hub as a request and joins the to-sign list, with the message "nodes already joined keep this rule until 1.3.3 can sign its removal; nodes that join from now on take the set without it. To loosen a node now, re-join it at a terminal with `--replace`."
