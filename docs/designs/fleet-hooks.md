@@ -24,7 +24,7 @@ This design moves Cyber's hooks into each agent's **managed channel**: the root-
     *   a managed settings drop-in that carries the hooks;
     *   a Cyber plugin, which the drop-in force-enables. Claude Code documents that the hooks of managed plugins still run under `--bare`.
 
-    The plugin is dropped if a spike shows it adds nothing ([Decision 1](#decision-1-the-claude-code-paths)).
+    The spike showed that both are needed ([Spike results](#spike-results)): under `--bare` only the plugin delivers the start block.
 *   **Codex** gets Cyber's entries in its system `hooks.json`. Codex's source treats this file as managed, so its hooks should not need the per-hook trust approval that `codex exec` has no screen for. Where no administrator has a `requirements.toml`, Codex also gets one that keeps hooks switched on (the **pin**).
 *   **Two commands write these files:** `sudo cyber fleet hooks install` and `sudo cyber fleet hooks uninstall`. Apart from `install.sh --system`, which only copies the binary, they are the only parts of Cyber that run as root. This design adds them to [invariant 7](../site/src/architecture.md#invariants)'s list of the code allowed to write an agent's settings.
 
@@ -89,6 +89,24 @@ Each question is answered by the spike, PR A in the [implementation plan](#detai
     *   (6b) whether an identical hook command from the drop-in and from the plugin runs once or twice;
     *   (6c) whether every hook in one event gets identical stdin.
 
+### Spike results
+
+The spike (`scripts/managed-spike/`, run by the `managed-spike` workflow) ran on 12 December 2026 with Claude Code 2.1.346 and Codex 0.177.3, on Linux x86_64 in a container and on macOS arm64. Both systems gave the same answers. Each answer is backed by a control run, and the raw logs are in that workflow's run.
+
+| Question | Answer | What it changes |
+|---|---|---|
+| 1. drop-in hooks under `--bare` | **Partly.** Its `UserPromptSubmit`, `PreToolUse` and `SessionEnd` hooks run; its `SessionStart` hook does not, unless the drop-in also force-enables a plugin. | Both paths stay. The plugin delivers the start block under `--bare`. |
+| 2a. plugin on the first turn | **Yes,** on a fresh home, under `-p` and `-p --bare`, with or without `CLAUDE_CODE_SYNC_PLUGIN_INSTALL`. | The drop-in sets no `env`. |
+| 2b. where the plugin runs from | **The root-owned folder.** `CLAUDE_PLUGIN_ROOT` points into it, and nothing is copied under the user's `<config>/plugins/`. | The plugin stays. |
+| 3. force-enabled plugin under `allowManagedHooksOnly` | **Its hooks run.** The user's own hooks and plugins do not. | Nothing. |
+| 4a. Codex system file | **Managed on both systems.** Its hooks run under `codex exec` with no trust state and survive `allow_managed_hooks_only`; the user's hooks need trust and do not survive it. | Nothing. |
+| 4b. the pin | **Holds** against user config, `-c features.hooks=false`, `--disable hooks`, `--profile` and a `CODEX_HOME` redirect, each of which turns hooks off without it. `codex features list` is identical with and without the pin. | The pin is written. |
+| 5. server-managed policy on disk | **Not answered:** it needs a real organisation's sign-in. | `hidden_by_server` is removed. |
+| 6a. how drop-ins merge | **`hooks` append** across `managed-settings.json` and every drop-in. For `env`, `enabledPlugins` and a marketplace defined twice, the file read later wins. | `hidden_by_file` is removed. `plugin_blocked` also covers a later file that turns the plugin off or redefines its marketplace. |
+| 6b. identical commands de-duplicated | **No.** The same command from the drop-in and the plugin runs twice. | Claims stay as designed. |
+| 6c. identical stdin | **Yes,** in every event with more than one hook. | A hash of the payload is the claim key when there is no `tool_use_id`. |
+| Extra: `--setting-sources ""` and `--settings '{"disableAllHooks":true}'` | **Managed hooks still run;** user hooks do not. | An SDK host that loads no settings is still guarded. |
+
 ## Critical User Journeys (CUJs)
 
 ### CUJ 1: A container image runs `claude -p` from a scheduler
@@ -99,7 +117,7 @@ Each question is answered by the spike, PR A in the [implementation plan](#detai
     *   A bundle was then applied as `agent` with `--unattended`. From 1.3.1, the container joins at start instead.
 *   **When**: a scheduler runs `claude -p "<task>" --setting-sources "" --bare` as uid 1001.
 *   **Then**:
-    *   A managed path prints the start block: the plugin, or the drop-in if Open Question 1 finds that its hooks run under `--bare`.
+    *   The plugin prints the start block. The drop-in's `SessionStart` hook does not run under `--bare` ([Spike results](#spike-results)).
     *   The guard answers every Bash, Read, Write, Edit, MultiEdit, WebFetch and MCP call. A guard that fails or times out blocks the call.
     *   `cyber fleet status` shows the session as delivered by `managed`, with no unguarded calls.
 
@@ -197,11 +215,9 @@ New in this design:
 Both paths are installed by default: the drop-in carries the hooks, and it also force-enables the fleet plugin.
 
 *   **The drop-in's hooks always stay.** A managed marketplace policy cannot block them.
-*   **The plugin goes** in two cases:
-    *   if Open Question 1 finds that the drop-in's hooks run under `--bare`, because the plugin then adds nothing;
-    *   if Open Question 2b finds that Claude Code runs it from a copy the agent's user can write.
+*   **The plugin stays.** The spike found that the drop-in's `SessionStart` hook does not run under `--bare`, and that Claude Code runs the plugin from Cyber's root-owned folder ([Spike results](#spike-results)).
 
-The plugin covers `--bare`. The drop-in covers a first turn without the plugin, and a blocked marketplace. The cost is a second guard check per call when Claude Code does not de-duplicate ([One answer per call](#one-answer-per-call)).
+The plugin covers the start block under `--bare`. The drop-in covers a first turn without the plugin, and a blocked marketplace. The cost is a second guard check per call when Claude Code does not de-duplicate ([One answer per call](#one-answer-per-call)).
 
 #### Decision 2: a separate root step
 
@@ -226,7 +242,7 @@ Cyber counts a session's calls from its transcript at ingest, and subtracts the 
 | Codex hooks (Cyber's entries only) | `/etc/codex/hooks.json` | root, 0644 |
 | The pin (only if absent) | `/etc/codex/requirements.toml` | root, 0644 |
 
-*   **File name.** Claude Code reads the drop-ins in name order. `50-cyber-fleet.json` sits in the middle, so an administrator can name a file to come before or after it. Open Question 6a records which file wins for a key set in two.
+*   **File name.** Claude Code reads the drop-ins in name order. `50-cyber-fleet.json` sits in the middle, so an administrator can name a file to come before or after it. The spike found that `hooks` append across files, and that for other keys the file read later wins.
 *   **The writer.** The root step has its own writer and never uses the user-level ones. Those write 0600 files, follow symlinks and copy an existing target's permissions, so the agent's user could not read their output.
     *   Each file is created as a temporary file with `O_NOFOLLOW`, set to 0644 with `fchmod` (the process umask is 077), synced, and renamed over the target.
     *   A missing folder is created and set to 0755 explicitly, and recorded in the node map. `uninstall` removes a recorded folder only when it is empty.
@@ -384,7 +400,7 @@ Shown as a schema, not code:
 
     They are modelled on 1.0's `.claude-plugin/marketplace.json` and `plugin/.claude-plugin/plugin.json`.
 *   **Can it be turned off?** A force-enabled plugin cannot be turned off from the user's settings ([plugins for organisations](https://code.claude.com/docs/en/plugins/org)).
-*   **Does it run under `--bare`?** The `--bare` help text keeps "the hooks of your organization's managed plugins". Whether the drop-in's hooks also run there is Open Question 1.
+*   **Does it run under `--bare`?** The `--bare` help text keeps "the hooks of your organization's managed plugins". The spike confirmed it, and found that the drop-in's `SessionStart` hook does not run there.
 
 #### One answer per call
 
@@ -399,7 +415,7 @@ Several Cyber hooks can fire for one event: the drop-in, the plugin, and 1.0's u
         *   Only the check that takes the claim writes the call byte and the log line. A check that is killed before answering therefore never holds it.
     *   Claims are pruned after one day, as start claims are.
     *   On a uid not in the map, no claim is taken and logging is as in 1.0.
-*   **If Claude Code de-duplicates** the identical command from the drop-in and the plugin (Open Question 6b), the managed paths run one check per call. The claim then only matters for 1.0's user-level hook.
+*   **Claude Code does not de-duplicate** the identical command from the drop-in and the plugin ([Spike results](#spike-results)), so the managed paths run two checks per call and the claim decides which one logs.
 
 ### Codex
 
@@ -407,7 +423,7 @@ Several Cyber hooks can fire for one event: the drop-in, the plugin, and 1.0's u
     *   They use the matcher `GuardAgent::Codex` uses today, and the managed commands with `--agent codex`.
     *   An entry is Cyber's when its command names Cyber's program and contains `--managed`. `install` replaces every such entry, and `uninstall` removes every such entry.
     *   Entries Cyber did not write stay semantically unchanged: the file is parsed and written back, so their formatting may change but not their content.
-*   **Why this file.** Codex's source treats its system layer as managed. If the spike confirms it (Open Question 4a), these hooks need no trust hash, run under `codex exec`, and survive `allow_managed_hooks_only`.
+*   **Why this file.** Codex's source treats its system layer as managed. The spike confirmed it on Linux and macOS: these hooks need no trust hash, run under `codex exec`, and survive `allow_managed_hooks_only`.
 *   **The guard's timeout** follows [The timeouts](#the-timeouts).
 *   **A panic in the guard.** A panic in `guard check --managed` is caught by a panic hook that writes a block decision before the process exits.
 *   **The pin, only if free.**
@@ -435,11 +451,9 @@ For each agent it reports:
 | `none` | both | nothing found | true |
 | `hooks_disabled` | both | Claude Code: a managed `disableAllHooks: true`. Codex: `features.hooks = false` in a requirements source (`/etc/codex/requirements.toml`, or the MDM `requirements_toml_base64`) | false |
 | `hidden_by_mdm` | Claude Code | `/Library/Managed Preferences/com.anthropic.claudecode.plist` (machine or per-user) exists with keys, and `managedSourcesBehavior` is not `"merge"` | false |
-| `hidden_by_server` | Claude Code | a readable copy of server-managed settings exists (only if Open Question 5 finds one) | false |
-| `hidden_by_file` | Claude Code | another managed file sets `hooks` and replaces Cyber's (only if Open Question 6a finds that hooks do not merge) | false |
-| `plugin_blocked` | Claude Code | a managed `strictKnownMarketplaces` or `blockedMarketplaces` refuses `/opt/cyber/claude`; the drop-in's hooks, which always stay, still run | true |
+| `plugin_blocked` | Claude Code | a managed `strictKnownMarketplaces` or `blockedMarketplaces` refuses `/opt/cyber/claude`, or a managed file read after Cyber's sets `enabledPlugins."cyber-node@cyber-fleet"` to `false` or redefines the `cyber-fleet` marketplace; the drop-in's hooks, which always stay, still run | true |
 
-*   **Precedence.** When several apply: `hooks_disabled`, then `hidden_by_mdm`, then `hidden_by_server`, then `hidden_by_file`, then `plugin_blocked`.
+*   **Precedence.** When several apply: `hooks_disabled`, then `hidden_by_mdm`, then `plugin_blocked`.
 *   **How it reads them.**
     *   Plists are read with `/usr/bin/plutil -convert json -o -`, with a 2-second timeout.
     *   Codex's user config is read from `<home folder>/.codex/config.toml` for each mapped user, because a launcher's `CODEX_HOME` cannot be known.
@@ -468,7 +482,7 @@ Changes made outside an agent's calls, for instance by a person with `sudo`, lea
 
 This list is the one used by Goal 5, the Non-goals and invariant 7.
 
-*   **Claude Code's fleet drop-in:** only `hooks` (Cyber's four entries), `extraKnownMarketplaces.cyber-fleet` and `enabledPlugins."cyber-node@cyber-fleet"`. It also gets `env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL = "1"` if Open Question 2a's spike needs it.
+*   **Claude Code's fleet drop-in:** only `hooks` (Cyber's four entries), `extraKnownMarketplaces.cyber-fleet` and `enabledPlugins."cyber-node@cyber-fleet"`. It sets no `env`: the spike found the plugin present on the first turn without one.
 *   **The fleet plugin and its marketplace** under `/opt/cyber/claude/`.
 *   **The node map**, `/opt/cyber/managed.toml`.
 *   **Cyber's own entries in Codex's `/etc/codex/hooks.json`.**
@@ -509,7 +523,7 @@ The page also says how the agents sign in, which Cyber never reads, stores or pa
 | Case | Expected |
 |---|---|
 | `claude -p` | delivered by `managed`; every call answered |
-| `claude -p --bare` | delivered by `managed` (the plugin, or the drop-in per Open Question 1); every call answered |
+| `claude -p --bare` | delivered by `managed` (the plugin's start block, both paths' guard); every call answered |
 | `claude -p --setting-sources "" --settings '{"disableAllHooks":true}'` | delivered by `managed`; settings below managed settings cannot switch managed hooks off |
 | Agent SDK, `setting_sources=[]`, temporary `CLAUDE_CONFIG_DIR` | delivered by `managed` |
 | `HOME=/tmp/x claude -p` | guarded with the mapped user's home |
@@ -541,8 +555,8 @@ Each was weighed against the goals above and rejected for the reason given.
 ### Claude Code: the drop-in alone, or the plugin alone
 
 *   **Pros**: one path, no second check per call.
-*   **Cons**: the drop-in's hooks may not run under `--bare` (Open Question 1). The plugin may be missing on a fresh home's first turn (Open Question 2a), and someone else's marketplace allowlist can block it.
-*   **Reason for Rejection**: until the spike answers, each covers the other's gap. [Decision 1](#decision-1-the-claude-code-paths) drops the plugin when the spike shows it adds nothing. The drop-in always stays, because only it survives a marketplace block.
+*   **Cons**: the drop-in's `SessionStart` hook does not run under `--bare`, and someone else's marketplace allowlist can block the plugin.
+*   **Reason for Rejection**: each covers the other's gap ([Spike results](#spike-results)). The plugin delivers the start block under `--bare`; the drop-in survives a marketplace block.
 
 ### Leader election per call (the check that loses the claim gives no answer)
 
@@ -623,7 +637,7 @@ Each was weighed against the goals above and rejected for the reason given.
 | The spike answers no | a path or a promise fails | [What each answer changes](#what-each-answer-changes) gives the change for each answer; if neither Claude Code path runs under `--bare`, 1.3.0 ships with that as a stated limit, calls counted as `unknown`, and a doctor line | this design |
 | An interrupted install | some files written, the node map not | the node map is written last, as the commit record; with no map, the hooks do nothing; status reports files that are not recorded; a second `install` completes the set | this design |
 | A merge bug while running as root | an administrator's `hooks.json` damaged | the merge keeps foreign entries semantically equal, tested on fixtures; `--check` prints the diff first | this design |
-| Both Claude Code paths fire | two guard checks per call | the hook-timing bench runs again after PR B2 with every path installed; Open Question 6b may remove the second check | this design |
+| Both Claude Code paths fire | two guard checks per call | the hook-timing bench runs again after PR B2 with every path installed; the spike found that Claude Code does not de-duplicate them | this design |
 | An agent runs an older agent release | the managed paths may not exist there | the limits page names the oldest versions the spike tested; such sessions show their real delivery | the node's operator |
 | A launcher's temporary config folder is deleted before ingest | the session's transcript is gone | listed as unread, never as zero; [fleet.md items 8 and 10](fleet.md#8-cratescyber-coresrcfleetunguardedrs-cratescyber-coresrcguardrs-cratescyber-coresrchooksrs-cratescyber-coresrccoveragers-create-modify) own reading such sessions | fleet.md |
 | An administrator's MDM or server-managed policy hides the drop-in | Claude Code sessions unguarded on that machine | counted as `policy`; the root step and doctor say what to ask the administrator for | the node's administrator |
@@ -677,7 +691,7 @@ This design's PR amends fleet.md's 1.3.0 table: its PR 6 waits for B1, which pro
 *   **Type / Scope**: Spike scripts, kept in the repository and run again when Claude Code or Codex changes version.
 *   **Proposed Changes**:
     *   A Dockerfile (Linux) and a script for a Mac with `sudo`. Each answers Open Questions 1 to 6 with the stub model `scripts/agent-e2e/stub-model.mjs` on 127.0.0.1. Open Question 5 also needs a sign-in to a test organisation, done by hand on the Mac.
-    *   The answers, and the agent versions tested, are written into this design before B1, following the table below.
+    *   The `managed-spike` workflow runs both halves on GitHub's `ubuntu-latest` and `macos-latest` runners. The answers, and the agent versions tested, are in [Spike results](#spike-results), following the table below.
 
 ##### What each answer changes
 
@@ -859,7 +873,7 @@ This design's PR amends fleet.md's 1.3.0 table: its PR 6 waits for B1, which pro
     *   `install.sh` gains `--system`: install to `/opt/cyber/bin/cyber`, owned by root, mode 0755, writing no home files. Its header no longer says "No sudo" without qualification. `scripts/setup-e2e/run.sh` (Modify) checks the `--system` install as it checks today's.
     *   `docs/site/src/fleet-node.md` (Create): the recipes, and the sign-in line from [Recipes](#recipes). `docs/site/src/SUMMARY.md`: its entry.
     *   `docs/site/src/commands.md`: `cyber fleet hooks`.
-    *   `docs/site/src/limits.md`: Codex's fail-open when a hook is killed; the `sudo` limit; unmapped users; server-managed policies; the oldest agent versions tested; `--bare` if item 1 finds it unguarded.
+    *   `docs/site/src/limits.md`: Codex's fail-open when a hook is killed; the `sudo` limit; unmapped users; server-managed policies; the oldest agent versions tested.
     *   `docs/site/src/security.md`: the managed files, and what runs as root.
     *   `CHANGELOG.md`: the recipes page.
     *   Already done in this design's PR, and checked again before B1:
