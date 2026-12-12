@@ -117,11 +117,11 @@ fn err(o: &Output) -> String {
 #[test]
 fn a_bare_name_the_build_does_not_list_is_refused_outside_a_workspace() {
     let w = World::new();
-    let o = w.run(&["add", "web"]);
+    let o = w.run(&["add", "ghost"]);
     assert_eq!(o.status.code(), Some(1), "{}", err(&o));
     assert_eq!(
         out(&o),
-        "no first-party loadout named web; this build lists no first-party loadouts\n"
+        "no first-party loadout named ghost; first-party loadouts: web, ios, backend, data, writing\n"
     );
     assert_eq!(err(&o), "");
     w.untouched();
@@ -151,33 +151,33 @@ fn a_bare_name_with_a_registry_still_means_a_pack() {
 #[test]
 fn list_and_show_name_an_installed_loadout_whose_receipt_is_gone() {
     let w = World::new();
-    w.plant("web");
+    w.plant("ghost");
     let o = w.run(&["loadout", "list", "--json"]);
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
     let got: Value = serde_json::from_str(&out(&o)).unwrap();
     let loadouts = got["loadouts"].as_array().unwrap();
-    assert_eq!(loadouts.len(), 1, "{got}");
-    let web = &loadouts[0];
-    assert_eq!(web["name"], "web");
-    assert_eq!(web["state"], "installed");
-    assert_eq!(web["installed"], Value::Null);
-    assert!(web["problem"]
+    assert_eq!(loadouts.len(), 6, "{got}");
+    let ghost = &loadouts[5];
+    assert_eq!(ghost["name"], "ghost");
+    assert_eq!(ghost["state"], "installed");
+    assert_eq!(ghost["installed"], Value::Null);
+    assert!(ghost["problem"]
         .as_str()
         .unwrap()
-        .starts_with("installed loadout web changed on disk (origin.json is missing)"));
+        .starts_with("installed loadout ghost changed on disk (origin.json is missing)"));
 
     let text = out(&w.run(&["loadout", "list"]));
-    assert!(text.contains("First-party loadouts (1)\n"), "{text}");
-    assert!(text.contains("  web  installed"), "{text}");
+    assert!(text.contains("First-party loadouts (6)\n"), "{text}");
+    assert!(text.contains("  ghost    installed"), "{text}");
     assert!(
-        text.contains("problem: installed loadout web changed on disk"),
+        text.contains("problem: installed loadout ghost changed on disk"),
         "{text}"
     );
 
-    let o = w.run(&["loadout", "show", "web"]);
+    let o = w.run(&["loadout", "show", "ghost"]);
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
     let text = out(&o);
-    assert!(text.starts_with("web (installed)\n"), "{text}");
+    assert!(text.starts_with("ghost (installed)\n"), "{text}");
     assert!(text.contains("A planted loadout.\n"), "{text}");
     assert!(
         text.contains("Instincts (2):\n  design: swatch\n  writing: outline, tone\n"),
@@ -185,11 +185,11 @@ fn list_and_show_name_an_installed_loadout_whose_receipt_is_gone() {
     );
     assert!(text.contains("Skills: 3\n"), "{text}");
     assert!(
-        text.contains("Problem: installed loadout web changed on disk"),
+        text.contains("Problem: installed loadout ghost changed on disk"),
         "{text}"
     );
 
-    let o = w.run(&["loadout", "show", "web", "--json"]);
+    let o = w.run(&["loadout", "show", "ghost", "--json"]);
     let got: Value = serde_json::from_str(&out(&o)).unwrap();
     assert_eq!(got["state"], "installed");
     assert_eq!(got["status"], "broken");

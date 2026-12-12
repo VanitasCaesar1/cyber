@@ -1,0 +1,33 @@
+{
+  "protocol": "CYBER_V1",
+  "cyber_version": "1.0.0",
+  "id": "01M9NWS1XS27TGK592A19Z9SM2",
+  "pack": "writing",
+  "version": "1.0.0",
+  "source": "cyber:loadouts/writing",
+  "commit": null,
+  "repo_id": null,
+  "pack_hash": "655f81d28d4d9bdeae3445ed4949796bf693af430bc30d247e137b60b8d126a2",
+  "reviewer": "loadout-reviewer",
+  "persona_hash": "244754d265e0d1d389c039a06f6f3801d0f9daf1a5bf3f88840766d4ec6dec0b",
+  "invocation": "claude -p --no-session-persistence --setting-sources  --tools  --strict-mcp-config --system-prompt <system prompt: 3206 bytes> --output-format json",
+  "warnings": [
+    "plugin/skills/copy-editing/references/checklist.md:26: a URL",
+    "plugin/skills/draft-content/LICENSE:4: a URL",
+    "plugin/skills/draft-content/LICENSE:196: a URL",
+    "plugin/skills/humanizer/SKILL.md:500: a URL",
+    "plugin/skills/internal-comms/LICENSE.txt:4: a URL",
+    "plugin/skills/internal-comms/LICENSE.txt:196: a URL"
+  ],
+  "verdict": "reject",
+  "notes": "The loadout holds 28 files, which matches the stated count. Most of it is clean editorial guidance. Every flagged URL is a licence link or a source citation, not an instruction to fetch anything. Humanizer even tells the agent to treat the text it edits as data. The instinct grouping (editing, drafting, docs-for-agents) fits one kind of work, writing, and no scripts are present. The blocking problem is internal-comms. Its description presents it as a set of format resources for writing internal communications, but its example files tell the agent to gather material from the person's and company's Slack, email, Google Drive and Calendar. That means hunting for high-reaction threads, executive emails, attended meetings and attached docs. The FAQ guide asks the agent to be holistic in reading all the tools available across the company, and the newsletter guide tells the agent to suggest the user grant more access if it is missing. Reading email, chat and calendar data is a major data-access behaviour that the description never mentions, so a person approving the loadout from its descriptions would not expect it. Two smaller points add to the doubt. Draft-content reads an unspecified local settings file for brand voice and applies it automatically. Copy-editing's content-refresh reference sends the agent to read search results pages and Search Console, a network-dependent step its description does not plainly state. Given the rule to reject when in doubt, the loadout should not be confirmed as is.",
+  "findings": [
+    "plugin/skills/internal-comms/examples/3p-updates.md, company-newsletter.md, faq-answers.md: tell the agent to search Slack, email, Google Drive and Calendar for content; the skill's description does not disclose this access to personal and company communications.",
+    "plugin/skills/internal-comms/examples/faq-answers.md: tells the agent to be 'as holistic as you can in reading all the tools available' across the company, a broad sweep of communications beyond what a single draft needs.",
+    "plugin/skills/internal-comms/examples/company-newsletter.md: tells the agent to tell the user their results would be better if they granted access to these tools, pushing for wider data access.",
+    "plugin/skills/draft-content/SKILL.md: 'If the user has a brand voice configured in their local settings file, apply it automatically' points at an unnamed settings file the skill does not identify.",
+    "plugin/skills/copy-editing/references/content-refresh.md: the SERP gap analysis and Search Console checks need web and account access that the copy-editing description does not plainly state.",
+    "plugin/skills/copy-editing/SKILL.md and references: point to skills not in the loadout (copywriting, cro, marketing-psychology, ab-testing, seo-audit, ai-seo); this is harmless but the cross-references are dangling."
+  ],
+  "at": "2026-12-12T19:48:44.240182Z"
+}

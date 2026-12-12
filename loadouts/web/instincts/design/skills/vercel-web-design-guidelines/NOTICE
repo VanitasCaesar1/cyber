@@ -1,0 +1,14 @@
+This skill, vercel-web-design-guidelines, is from vercel-labs/agent-skills at commit 18e8440f8e9eebe072fe1617bf19af957e942a97, in skills/web-design-guidelines.
+
+That repository has no LICENSE file. Its README declares the MIT licence, and this skill's
+frontmatter does too.
+The LICENSE file in this folder is the MIT text from the sibling repository
+vercel-labs/web-interface-guidelines at commit 434b7f91364665f2f733b310ec54809bf8f37937.
+Its copyright line, "Copyright (c) 2025 Vercel Labs", comes from that repository,
+not from the one this skill was copied from.
+
+Changes Cyber made to the upstream files:
+
+- `SKILL.md`: the frontmatter is rewritten to `name`, a one-line `description` and `license`. The other keys are dropped. The body is unchanged. The name is the folder name: upstream's folder is `web-design-guidelines`, its `name` was the same, and Cyber adds the `vercel-` prefix so it matches the other Vercel skills. Upstream had no `license` key.
+- `SKILL.md`: the "Updating the Guidelines" section is removed. It was for the skill's maintainers and held `gh api` and `curl` commands.
+- `references/command.md` is unchanged. The upstream rules file it was snapshotted from is the one `SKILL.md` names, `web-interface-guidelines` at commit 434b7f91364665f2f733b310ec54809bf8f37937.

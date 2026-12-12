@@ -9,10 +9,10 @@ This is the [loadouts design](https://github.com/VanitasCaesar1/cyber/blob/main/
 - `loadout_defaults` in `config.toml` says which loadout a folder or profile should use ([configuration](configuration.md)).
 - `cyber claude --loadout web` starts Claude Code with a loadout, and `cyber loadout check` confirms it took ([below](#starting-an-agent-with-a-loadout)).
 - `cyber doctor` names a loadout or an instinct that can't be read.
-- `cyber add <name>` installs a first-party loadout, and `cyber loadout remove <name>` removes it ([below](#first-party-loadouts)). This release lists none yet, so there is nothing to install.
+- `cyber add <name>` installs a first-party loadout, and `cyber loadout remove <name>` removes it ([below](#first-party-loadouts)). This release lists five: web, ios, backend, data and writing.
 - `cyber claude --loadout <name>` starts Claude Code with an installed loadout's skills, after checks that fail open ([below](#starting-an-installed-loadout)).
 
-What doesn't exist yet: the maintainers' first loadouts (they come later in 1.2.1); `cyber codex --loadout web` starting Codex with a loadout (it is built, and comes in 1.2.2; until then it starts Codex unchanged and says why), and the command that switches a profile's skills for apps that start the agent themselves. Writing the files costs nothing; nothing changes in an agent unless you start it with `cyber claude`.
+What doesn't exist yet: `cyber codex --loadout web` starting Codex with a loadout (it is built, and comes in 1.2.2; until then it starts Codex unchanged and says why), and the command that switches a profile's skills for apps that start the agent themselves. Writing the files costs nothing; nothing changes in an agent unless you start it with `cyber claude`.
 
 ## Where the files go
 
@@ -177,7 +177,19 @@ instincts = ["release"]
 
 ## First-party loadouts
 
-The maintainers will assemble a few loadouts of their own, one per common kind of work, and carry them inside each release of Cyber ([the design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/installed-loadouts.md)). This release carries the way to install one, and its list is empty, so `cyber add web` says `no first-party loadout named web; this build lists no first-party loadouts` and writes nothing.
+The maintainers assemble loadouts of their own, one per common kind of work, and carry them inside each release of Cyber ([the design](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/installed-loadouts.md)). This release lists five. Each is made of skills other people published under open licences, copied from a pinned commit of their repository with only the edits the format needs, and each was reviewed in a fresh context before it was listed.
+
+| Loadout | For | Skills |
+|---|---|---|
+| `web` | Web front ends | `vercel-react-best-practices`, `vercel-composition-patterns`, `frontend-design`, `vercel-web-design-guidelines`, `web-performance` |
+| `ios` | iOS and Swift apps | `swiftui-pro`, `swift-concurrency-pro`, `swift-testing-expert`, `swiftdata-pro` |
+| `backend` | Postgres-backed services | `supabase-postgres-best-practices`, `design-postgres-tables`, `postgres-database-migration`, `systematic-debugging`, `test-driven-development`, `verification-before-completion` |
+| `data` | Analysis and analytics engineering | `sql-queries`, `explore-data`, `statistical-analysis`, `validate-data`, `data-visualization`, `dbt-analytics-engineering`, `adding-dbt-unit-test` |
+| `writing` | Prose and documents for agents | `humanizer`, `copy-editing`, `draft-content`, `writing-for-agents` |
+
+`cyber loadout show <name>` lists a loadout's instincts and skills, and the approval screen shows every file before anything is installed. Every skill folder carries its upstream `LICENSE` (MIT or Apache-2.0), and a `NOTICE` or `CHANGES.md` that names the source commit and each change made to the upstream files. Their authors did not write them for Cyber and don't endorse the selection.
+
+Gaps, so you don't assume otherwise: `backend` has no API-design or application-security skill, because none under a licence Cyber can carry passed. The loadouts are instructions for the agent, not a check on its work, and none is measured to make an agent better. The skills are the authors' words, edited only for the format; an upstream fix reaches a loadout only in a later release.
 
 ```sh
 cyber add web
@@ -222,9 +234,9 @@ When the checks pass, the launcher adds `--plugin-dir` for the installed `plugin
 
 ```text
 $ cyber claude --loadout web
-cyber: web: 11 skills on (11 installed), 0 hidden, 3 visible (plugin: 3)
+cyber: web: 5 skills on (5 installed), 0 hidden, 3 visible (plugin: 3)
 ```
 
-The count before the parenthesis includes the installed skills. `cyber stats skills` counts a load of `loadout-web:feel` as `feel` under the loadout `web`, and `cyber loadout check` reads the listing's `loadout-web:<skill>` names as the installed skills. It also names a `loadout-…:` skill the loadout didn't install.
+The count before the parenthesis includes the installed skills. `cyber stats skills` counts a load of `loadout-web:frontend-design` as `frontend-design` under the loadout `web`, and `cyber loadout check` reads the listing's `loadout-web:<skill>` names as the installed skills. It also names a `loadout-…:` skill the loadout didn't install.
 
 `cyber codex --loadout web` fails open with `installed loadouts are claude code only`: Codex has no way to add a skill for one run. The check on the folder catches drift and simple edits, not a determined agent, and the guard is not a security boundary; what it misses is listed with the layer in [security](security.md).
