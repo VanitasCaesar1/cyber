@@ -117,6 +117,7 @@ The first run one step at a time, for a program to drive, the way the desktop ap
 | `keep --list` | One `queue` line with the rules waiting. | |
 | `keep <id> --keep`, `--edit <title> <rule>`, `--dismiss` | One `decided` line (`id`, `kept`, `edited`, `note`, `receipt`, `waiting`). When the last rule is decided the first run moves on to Deliver. | |
 | `keep --leave` | Nothing but `end`: goes on to Deliver with the rules still waiting. | |
+| `keep --skip-drafting` | Nothing but `end`: goes on to Deliver without drafting, and records `drafting_skipped` in `onboard-state.json` until drafting starts. | |
 | `deliver --plan` | One `plan` line: each `agent` with its `sessions`, whether it is a `default`, the hook `files` it would write, replace or leave, and the files it `removes`. Writes nothing. | |
 | `deliver --agent <name>` (repeatable) or `--none` | One `delivered` line: `chosen`, `declined`, `written`, `replaced`, `unchanged`, `removed`. An agent with no sessions Detect kept is refused, and nothing is written. Names are the agent names Cyber uses elsewhere, such as `claude-code`. | |
 | `schedule --at <HH:MM>` or `--skip` | One `scheduled` line: `at` and the `jobs` installed. `--at` saves the time as `dream_at` and installs the jobs; either one finishes the first run. | |

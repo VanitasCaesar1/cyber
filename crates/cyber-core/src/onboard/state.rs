@@ -81,6 +81,8 @@ struct Record {
     done: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     declined: Vec<RowAgent>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    drafting_skipped: bool,
 }
 
 pub fn path(home: &Path) -> PathBuf {
@@ -123,6 +125,17 @@ pub fn declined(home: &Path) -> Vec<RowAgent> {
     declined_in(home).unwrap_or_default()
 }
 
+pub fn drafting_skipped(home: &Path) -> bool {
+    load(home)
+        .ok()
+        .flatten()
+        .is_some_and(|r| r.drafting_skipped)
+}
+
+fn skipped_in(home: &Path) -> Result<bool> {
+    Ok(load(home)?.is_some_and(|r| r.drafting_skipped))
+}
+
 pub fn reach(home: &Path, step: Step) -> Result<()> {
     save(
         home,
@@ -131,6 +144,20 @@ pub fn reach(home: &Path, step: Step) -> Result<()> {
             skipped: false,
             done: false,
             declined: declined_in(home)?,
+            drafting_skipped: step != Step::Draft && skipped_in(home)?,
+        },
+    )
+}
+
+pub(crate) fn reach_skipping_drafting(home: &Path, step: Step) -> Result<()> {
+    save(
+        home,
+        &Record {
+            step,
+            skipped: false,
+            done: false,
+            declined: declined_in(home)?,
+            drafting_skipped: true,
         },
     )
 }
@@ -143,6 +170,7 @@ pub(crate) fn reach_declining(home: &Path, step: Step, declined: &[RowAgent]) ->
             skipped: false,
             done: false,
             declined: declined.to_vec(),
+            drafting_skipped: skipped_in(home)?,
         },
     )
 }
@@ -155,6 +183,7 @@ pub fn finish(home: &Path) -> Result<()> {
             skipped: false,
             done: true,
             declined: declined_in(home)?,
+            drafting_skipped: skipped_in(home)?,
         },
     )
 }
@@ -170,6 +199,7 @@ pub fn skip(home: &Path, reached: Step) -> Result<()> {
             skipped: true,
             done: false,
             declined: declined_in(home)?,
+            drafting_skipped: skipped_in(home)?,
         },
     )?;
     super::scratch::cleanup(home).map(|_| ())

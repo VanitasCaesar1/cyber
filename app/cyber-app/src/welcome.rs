@@ -706,10 +706,38 @@ impl State {
             }
             w.keep.leaving = true;
         }
-        if self.spawn(Ask::Leave).is_none()
+        let ask = if self.drafting_is_skipped() {
+            Ask::SkipDrafting
+        } else {
+            Ask::Leave
+        };
+        if self.spawn(ask).is_none()
             && let Some(w) = self.welcome_mut()
         {
             w.keep.leaving = false;
+        }
+    }
+
+    fn drafting_is_skipped(&self) -> bool {
+        self.welcome_shown().is_some_and(|w| {
+            w.step == Step::Index
+                && w.estimate
+                    .as_ref()
+                    .is_some_and(|e| e.calls > 0 || !e.model_found)
+        })
+    }
+
+    pub fn draft_rules_again(&mut self) {
+        if self.welcome_open() || self.welcome_asking() {
+            return;
+        }
+        if self.engine_path().is_none() {
+            self.reopen_welcome();
+            return;
+        }
+        self.open_welcome(Step::Index);
+        if let Some(w) = self.welcome_mut() {
+            w.rerun = true;
         }
     }
 
@@ -1202,6 +1230,7 @@ impl State {
                         | Ask::Plan
                         | Ask::Include
                         | Ask::Leave
+                        | Ask::SkipDrafting
                 ) =>
             {
                 Item::Ended {
@@ -1269,7 +1298,9 @@ impl State {
                 }
                 true
             }
-            (Ask::Leave, Item::Ended { code, stderr }) => self.leave_ended(code, stderr),
+            (Ask::Leave | Ask::SkipDrafting, Item::Ended { code, stderr }) => {
+                self.leave_ended(code, stderr)
+            }
             (Ask::Draft, Item::Line(line)) => self.draft_line(m.run, &line),
             (Ask::Draft, Item::Ended { code, stderr }) => self.draft_ended(m.run, code, stderr),
             (Ask::Queue, Item::Line(line)) => self.queue_line(&line),

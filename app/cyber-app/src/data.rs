@@ -208,6 +208,14 @@ impl Rules {
 pub enum NeedAction {
     ReviewRules,
     CheckHooks,
+    DraftRules,
+    AddModel,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DraftNeed {
+    Draft,
+    Model(Vec<String>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -331,6 +339,7 @@ pub struct Overview {
     pub hooks: Hooks,
     pub not_measured_why: Option<String>,
     pub dream_at: String,
+    pub draft_need: Option<DraftNeed>,
 }
 
 impl Overview {
@@ -364,6 +373,28 @@ impl Overview {
                 detail: format!("The {hook} hook, in the last 24 hours"),
                 action: NeedAction::CheckHooks,
             });
+        }
+        match &self.draft_need {
+            Some(DraftNeed::Draft) => out.push(Need {
+                key: "draft-rules",
+                title: "Draft rules".to_owned(),
+                detail: "You skipped drafting. Nothing is sent until you press it.".to_owned(),
+                action: NeedAction::DraftRules,
+            }),
+            Some(DraftNeed::Model(looked_for)) => out.push(Need {
+                key: "add-model",
+                title: "Add a model to draft rules".to_owned(),
+                detail: if looked_for.is_empty() {
+                    "Cyber found no model command on this Mac.".to_owned()
+                } else {
+                    format!(
+                        "Cyber looked for {} on this Mac and found none.",
+                        crate::onboard::list(looked_for)
+                    )
+                },
+                action: NeedAction::AddModel,
+            }),
+            None => {}
         }
         out
     }
@@ -400,6 +431,7 @@ impl Overview {
                     .iter()
                     .any(|e| matches!(e.code, ErrorCode::HookFailing { .. })),
             )
+            + usize::from(self.draft_need.is_some())
     }
 
     pub fn repository(&self, name: &str, key: Option<&str>) -> Option<&Repository> {
@@ -579,6 +611,7 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> Result<HomeDa
         .unwrap_or_default();
     let entries = chips::parse_entries(&setup.remember.chip_defaults, dirs.user_home.as_deref());
     let settings = crate::settings::load(&cov, &setup, dirs, now);
+    let first_run = first_run_need(home, &setup);
     let overview = Inputs {
         now,
         cov: &cov,
@@ -599,6 +632,8 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> Result<HomeDa
         scopes: &scopes,
         chip_entries: &entries,
         notes_root: ws.as_ref().map(|w| w.root.clone()),
+        drafting_skipped: first_run.0,
+        model_missing: first_run.1,
     }
     .build();
     Ok(HomeData {
@@ -606,6 +641,14 @@ pub fn load(home: &Path, dirs: &AgentDirs, now: OffsetDateTime) -> Result<HomeDa
         settings: Ok(settings),
         loadout: Ok(crate::loadout::load(home)),
     })
+}
+
+fn first_run_need(home: &Path, cfg: &Config) -> (bool, Option<Vec<String>>) {
+    if !cyber_core::onboard::drafting_skipped(home) {
+        return (false, None);
+    }
+    let model = cyber_core::onboard::model_check(cfg);
+    (true, (!model.found).then_some(model.looked_for))
 }
 
 pub struct Inputs<'a> {
@@ -624,6 +667,8 @@ pub struct Inputs<'a> {
     pub scopes: &'a HashMap<String, StoredScope>,
     pub chip_entries: &'a [chips::Entry],
     pub notes_root: Option<PathBuf>,
+    pub drafting_skipped: bool,
+    pub model_missing: Option<Vec<String>>,
 }
 
 impl<'a> Inputs<'a> {
@@ -648,6 +693,8 @@ impl<'a> Inputs<'a> {
             scopes,
             chip_entries: &[],
             notes_root: None,
+            drafting_skipped: false,
+            model_missing: None,
         }
     }
 }
@@ -704,6 +751,7 @@ impl Inputs<'_> {
         let hooks = hooks_chip(self.cov);
         let week = week(self.lessons, self.now);
         let health = self.health(&hooks);
+        let draft_need = self.draft_need();
         let next_step = self.next_step(&hooks);
         let status = self.status(&hooks, &health, &next_step);
         let not_measured = self
@@ -767,6 +815,7 @@ impl Inputs<'_> {
             auto_keep: self.auto_keep,
             hooks,
             not_measured_why: self.absent.map(|a| a.text().to_owned()),
+            draft_need,
             dream_at: self.dream_at,
         }
     }
@@ -954,6 +1003,16 @@ impl Inputs<'_> {
             }
         }
         out
+    }
+
+    fn draft_need(&self) -> Option<DraftNeed> {
+        if !self.drafting_skipped || !self.lessons.is_empty() {
+            return None;
+        }
+        Some(match &self.model_missing {
+            Some(looked_for) => DraftNeed::Model(looked_for.clone()),
+            None => DraftNeed::Draft,
+        })
     }
 
     fn next_step(&self, hooks: &Hooks) -> Option<Action> {

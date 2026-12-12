@@ -1242,3 +1242,76 @@ fn a_kept_protected_folder_with_recent_sessions_reopens_the_thirty_day_result() 
         .unwrap();
     assert_eq!(results, vec![3, 4]);
 }
+
+fn state_json(env: &Env) -> serde_json::Value {
+    serde_json::from_str(&fs::read_to_string(path(&env.home)).unwrap()).unwrap()
+}
+
+#[test]
+fn skipping_drafting_is_recorded_and_the_other_fields_keep_their_shape() {
+    let env = Env::new();
+    assert!(!drafting_skipped(&env.home));
+    reach(&env.home, Step::Index).unwrap();
+    assert!(!drafting_skipped(&env.home));
+    assert!(state_json(&env).get("drafting_skipped").is_none());
+    skip_drafting(&env.home).unwrap();
+    assert!(drafting_skipped(&env.home));
+    assert_eq!(
+        status(&env.home).unwrap(),
+        Status::InProgress(Step::Deliver)
+    );
+    assert_eq!(state_json(&env)["drafting_skipped"], true);
+}
+
+#[test]
+fn the_skip_survives_deliver_schedule_and_a_skip_and_ends_when_drafting_starts() {
+    let env = Env::new();
+    skip_drafting(&env.home).unwrap();
+    reach(&env.home, Step::Schedule).unwrap();
+    assert!(drafting_skipped(&env.home));
+    finish(&env.home).unwrap();
+    assert!(drafting_skipped(&env.home));
+    skip(&env.home, Step::Detect).unwrap();
+    assert!(drafting_skipped(&env.home));
+    reach(&env.home, Step::Draft).unwrap();
+    assert!(!drafting_skipped(&env.home));
+    assert!(state_json(&env).get("drafting_skipped").is_none());
+}
+
+#[test]
+fn leaving_after_drafting_does_not_record_a_skipped_draft() {
+    let env = Env::new();
+    reach(&env.home, Step::Keep).unwrap();
+    leave(&env.home).unwrap();
+    assert!(!drafting_skipped(&env.home));
+}
+
+#[test]
+fn a_state_file_from_before_the_field_reads_as_not_skipped() {
+    let env = Env::new();
+    fs::create_dir_all(&env.home).unwrap();
+    fs::write(
+        path(&env.home),
+        "{\"step\":\"deliver\",\"skipped\":false,\"done\":true}\n",
+    )
+    .unwrap();
+    assert!(!drafting_skipped(&env.home));
+    assert_eq!(status(&env.home).unwrap(), Status::Done);
+}
+
+#[test]
+fn the_model_check_finds_the_program_on_a_path_and_names_what_it_looked_for() {
+    let env = Env::new();
+    let bin = env.user.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let mut cfg = env.cfg.clone();
+    cfg.model_command = vec!["fake-model".to_owned(), "{system_prompt}".to_owned()];
+    let path = bin.to_string_lossy().into_owned();
+    let missing = model_check_on(&cfg, &path);
+    assert!(!missing.found);
+    assert_eq!(missing.looked_for, ["fake-model"]);
+    fs::write(bin.join("fake-model"), "#!/bin/sh\n").unwrap();
+    let found = model_check_on(&cfg, &path);
+    assert!(found.found);
+    assert!(!model_check_on(&cfg, "").found);
+}

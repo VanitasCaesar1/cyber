@@ -5,9 +5,8 @@ use std::sync::mpsc::Receiver;
 use anyhow::{bail, Result};
 use cyber_core::config::{self, Config, Workspace};
 use cyber_core::hooks::{AgentDirs, RowAgent};
-use cyber_core::model;
-use cyber_core::onboard::{self, Committed, Listing, Nightly, Outcome, Scheduled, Step};
-use cyber_core::runners::{self, Role};
+pub use cyber_core::onboard::model_check;
+use cyber_core::onboard::{self, Committed, Listing, Model, Nightly, Outcome, Scheduled, Step};
 
 type Jobs = Box<dyn Fn() -> cyber_core::error::Result<Vec<PathBuf>>>;
 
@@ -67,34 +66,6 @@ impl Ctx {
             .ok()
             .map(|(bin, _)| bin)
     }
-}
-
-pub struct Model {
-    pub found: bool,
-    pub looked_for: Vec<String>,
-}
-
-pub fn model_check(cfg: &Config) -> Model {
-    let path = std::env::var("PATH").unwrap_or_default();
-    let programs: Vec<String> = match runners::plan(cfg) {
-        Ok(plan) => [Role::Lessons, Role::Review]
-            .into_iter()
-            .filter_map(|role| plan.runner(role))
-            .filter_map(|runner| runner.argv().first().cloned())
-            .collect(),
-        Err(_) => cfg.model_command.first().cloned().into_iter().collect(),
-    };
-    let mut looked_for: Vec<String> = Vec::new();
-    for program in programs {
-        if !looked_for.contains(&program) {
-            looked_for.push(program);
-        }
-    }
-    let found = !looked_for.is_empty()
-        && looked_for
-            .iter()
-            .all(|p| model::find_on(p, &path).is_some());
-    Model { found, looked_for }
 }
 
 pub fn no_model_message(model: &Model) -> String {
