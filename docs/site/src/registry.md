@@ -2,7 +2,7 @@
 
 The registry is a list of packs in the repository's `registry/` directory. Each entry names a public GitHub repository, a directory in it and one commit. Nothing is listed without a passing check and a fresh-context review of exactly that content.
 
-The registry pages (`packs.html`, `themes.html`) and `index.json` are built from this repository and published with these docs at <https://vanitascaesar1.github.io/cyber/>. The published copy is as of the last publish. `cyber add --registry` reads an index file on your disk, not a URL.
+The registry pages (`packs.html`, `themes.html`) and `index.json` are built from this repository and published with these docs at <https://cyber.vestapowered.in/>. The published copy is as of the last publish. `cyber add --registry` reads an index file on your disk, not a URL.
 
 All 26 first-party packs are listed (23 pass packs and 3 theme packs), each with its fresh-context review in `registry/reviews/`.
 
@@ -51,7 +51,7 @@ This runs the same checks, then writes into `registry/out/`:
 
 The pages use Hacker News's dense layout. They hold no JavaScript and load nothing from another host. Every file of a pack is shown as text, every string from a pack, an entry or a review is HTML-escaped, and every link is relative or a GitHub link built from the entry's checked fields with each path segment percent-encoded. Add `--offline` to skip the GitHub owner check and the entries outside this repository.
 
-To build the whole site (the landing page, the registry pages and these docs) run `docs/site/build.sh`. It writes it under `docs/site/out/`, with relative links so it works at <https://vanitascaesar1.github.io/cyber/> and from a folder on disk. It fails if:
+To build the whole site (the landing page, the registry pages and these docs) run `docs/site/build.sh`. It writes it under `docs/site/out/`, with relative links so it works at <https://cyber.vestapowered.in/> and from a folder on disk. It fails if:
 
 - a page has a script, except the live demo (`demo.html`), which may load only its own files under `script-src 'self'`
 - a page loads a resource from another host

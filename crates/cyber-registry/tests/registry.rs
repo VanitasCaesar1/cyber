@@ -591,7 +591,7 @@ fn no_page_runs_script_or_reaches_another_host() {
                 let value = part.split('"').next().unwrap();
                 links += 1;
                 let relative = !value.contains(':') && !value.starts_with("//");
-                let own_site = value.starts_with("https://vanitascaesar1.github.io/cyber/");
+                let own_site = value.starts_with("https://cyber.vestapowered.in/");
                 assert!(
                     relative || own_site || value.starts_with("https://github.com/"),
                     "{path}: {value}"

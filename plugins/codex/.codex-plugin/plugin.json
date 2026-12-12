@@ -6,7 +6,7 @@
     "name": "VanitasCaesar1",
     "url": "https://github.com/VanitasCaesar1"
   },
-  "homepage": "https://vanitascaesar1.github.io/cyber/",
+  "homepage": "https://cyber.vestapowered.in/",
   "repository": "https://github.com/VanitasCaesar1/cyber",
   "license": "MIT",
   "keywords": ["memory", "context", "notes", "transcripts", "history", "agents"],
@@ -18,7 +18,7 @@
     "developerName": "VanitasCaesar1",
     "category": "Developer Tools",
     "capabilities": ["Interactive", "Read", "Write"],
-    "websiteURL": "https://vanitascaesar1.github.io/cyber/",
+    "websiteURL": "https://cyber.vestapowered.in/",
     "privacyPolicyURL": "https://github.com/VanitasCaesar1/cyber/blob/main/docs/is-it-safe.md",
     "defaultPrompt": [
       "Set up cyber for this project",
