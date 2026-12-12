@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- **The landing page's bracket cursor shows over the closing band.** It takes the text colour of what is under it, so it no longer vanishes on the "Set it up today." band, which flips the colour scheme, in light or dark mode.
+
 ### Added
 
 - **A Homebrew tap.** `brew install vanitascaesar1/tap/cyber` installs the release binaries on macOS and Linux; the README and [Install](docs/site/src/install.md#with-homebrew) say so instead of asking you to make a tap of your own.
