@@ -315,7 +315,10 @@ pub fn skill_rows(installed: &skills::Installed, user_home: Option<&Path>) -> Ve
                         ));
                     }
                 }
-                Source::CodexUser => {}
+                Source::CodexUser
+                | Source::Project
+                | Source::CodexProject
+                | Source::CodexSystem => {}
             }
         }
     }

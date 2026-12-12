@@ -123,7 +123,7 @@ Nothing else in Cyber changes: chips, the guard's rules, packs, the registry and
 
 Cyber's home is the one `cyber doctor` shows. Nothing is written in a project or an agent's folder except by `cyber loadout apply`, through the existing writer.
 
-**Names** follow the chip rule ([chips.md](chips.md)): `[a-z][a-z0-9-]{0,31}`, checked by the existing `chips::name`. Instincts and loadouts have separate names, so an instinct and a loadout may both be called `web`; `--loadout` looks only in `loadouts/` and `instincts =` only in `instincts/`. The instinct name `always` and the loadout name `none` are reserved; a file with a reserved name is refused and `cyber doctor` names it.
+**Names** follow the chip rule ([chips.md](chips.md)): `[a-z][a-z0-9-]{0,31}`, checked by the existing `chips::name`. Instincts and loadouts have separate names, so an instinct and a loadout may both be called `web`; `--loadout` looks only in `loadouts/` and `instincts =` only in `instincts/`. The two reserved names work differently. `instincts/always.toml` is the person's instinct that joins every loadout, so a loadout that lists `always` in its `instincts` is refused. The loadout name `none` means no loadout, so `loadouts/none.toml` is refused. `cyber doctor` names either.
 
 ### An instinct
 

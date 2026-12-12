@@ -31,7 +31,7 @@ Unless a command says otherwise, an error prints to stderr and the exit code is 
 | [`resume`](#cyber-resume) | Print the command that resumes a session, with a short handoff |
 | [`brief`](#cyber-brief) | The start block for a new agent on a task |
 | [`chip`](#cyber-chip) | List your chips, show one, turn chips on, or write or undo one |
-| [`skills`](#cyber-skills) | List the skills your agents have installed, and turn a Claude Code skill on or off |
+| [`skills`](#cyber-skills) | List the skills your agents have installed, measure what they cost, and turn a Claude Code skill on or off |
 
 **Notes and dreaming**
 
@@ -238,9 +238,10 @@ Your [chips](concepts.md#chips): instructions for one kind of work, one Markdown
 cyber skills [--json]
 cyber skills set <name> on|off --agent claude-code [--profile <name>]
 cyber skills undo --agent claude-code [--profile <name>]
+cyber skills cost [--loadout <name>|none] [--json]
 ```
 
-The skills your agents have installed, and Claude Code's per-skill switch. The list writes nothing; `set` and `undo` are for you, at a terminal ([below](#turning-a-skill-on-or-off)).
+The skills your agents have installed, and Claude Code's per-skill switch. The list writes nothing; `set` and `undo` are for you, at a terminal ([below](#turning-a-skill-on-or-off)); [`cost`](#what-the-skills-cost) measures.
 
 `cyber skills` prints the `claude` it checked (`Claude Code 2.1.340 at ~/.local/bin/claude`), then one block per Claude Code profile, named as [`cyber hooks status`](#cyber-hooks) names them (`default` is `~/.claude`), with each personal skill's name, description and state, and Codex's skills under `~/.agents/skills` after them. A profile's skills are its own `skills/` folder and the plugins its `settings.json` enables; a skill is a folder with a `SKILL.md`, and only its frontmatter's `name` and `description` are read. The state is the profile's `skillOverrides` value for the skill: absent or `"on"` is **On**, `"off"` is **Off**, `"name-only"` is **Name only** and `"user-invocable-only"` is **You only** (Cyber reads these two and never writes them); any other value is shown as **Unknown value**. It is the profile's value, not the session's: a repository's or an organisation's settings can set the same name, and Claude Code decides which applies. A plugin's skills are listed with the `claude plugin disable <plugin>` command that turns the plugin off; a Codex skill has no switch yet. `--json` prints one object: `claude_code` (`check`, `version`, `path`, `switch`, `read_only_why`), `profiles` (each with its `skills`) and `codex`.
 
@@ -260,6 +261,43 @@ Turn off skill design for Claude Code (default)? [y/N]
 Only `y` writes. It refuses, and writes nothing, when: `claude --version` can't be run within 2 seconds, isn't a `X.Y.Z (Claude Code)` line or is below 2.1.129 (the first version where `skillOverrides` works; the skills are then read-only and `/skills` in Claude Code is the way); the name is not a personal skill of that profile, is a plugin's, or differs from its folder's name; the file isn't strict JSON (a comment, a trailing comma or a duplicate key is named, and the file is left alone) or isn't a regular file, or is a link to a folder that doesn't exist (Cyber never creates folders where a link points); the key already holds a value Cyber doesn't write; another Cyber write to the same profile holds the lock (it tries for 5 seconds); or the file changed since it was read, so a rule you added with `/permissions` while the question waited is never overwritten. A switch already in the state asked for prints `cyber: design is already off for Claude Code (default).`, writes nothing, keeps no record and exits 0. A missing `settings.json` is created, mode 0600. The write checks that the new file differs from the old only in that key and that `permissions` is identical, keeps the keys' order, and rewrites whitespace with two-space indentation, as `cyber hooks install` does; when that changes more than the one key, the question says `This also reformats the file.`
 
 `undo` reads its record and the file once, shows the change, and asks `Put back skillOverrides.design ("off" -> absent) in ~/.claude/settings.json, as before cyber skills set on 10 Dec 2026 at 14:02 UTC? [y/N]`. One level per profile, kept in `skills-undo/` in your home for 90 days; the record holds the one value and no path. It refuses when the record isn't one `skills set` made, when the key changed after the write (it never throws away a later edit), or when the record or the file changed since you were asked. `set`'s `--agent` accepts `claude-code` only; Codex and OpenCode have no switch Cyber writes. Each `set` and `undo` adds one line, with the profile, the skill and the two values, to `logs/person-<yyyy-mm>.jsonl` in your home. Both commands exit 1 on a refusal or a `n`.
+
+### What the skills cost
+
+`cyber skills cost` counts, for the current folder, the bytes of each skill's name and description that a session starts with: one block for each Claude Code profile and one for Codex. Each block gives the skill count and the bytes, then the bytes of skills Cyber can hide for one run (a Claude Code personal skill whose folder and `name` agree, and a Codex skill in `~/.agents/skills`) and the bytes of skills it can't, by reason:
+
+| Reason | Skills |
+|---|---|
+| `plugin` | A Claude Code plugin's skills, which have no per-skill switch |
+| `project` | `<folder>/.claude/skills` for Claude Code, `<folder>/.agents/skills` for Codex |
+| `system` | Codex's own, in `$CODEX_HOME/skills/.system` |
+| `name differs` | A personal skill whose folder name and `name` differ |
+| `other value` | A personal skill whose `skillOverrides` value is one Cyber doesn't write (`name-only`, `user-invocable-only`) |
+| `settings unreadable` | A personal skill in a profile whose `settings.json` can't be read |
+
+The bytes are the name and the description as written in each `SKILL.md`, counted by Cyber's own reader before any cut the host makes (`cyber skills` itself shortens a description to 1,024 characters for display; `cost` does not). A skill a profile has switched off is not counted. Claude Code's built-in skills have no `SKILL.md` on disk and are named as not counted. `cost` reads files and writes nothing.
+
+`--loadout <name>` adds, for each block, the bytes the [loadout](https://github.com/VanitasCaesar1/cyber/blob/main/docs/designs/loadouts.md) in `loadouts/<name>.toml` in your home would leave, and how many it removes; `--loadout none` is no loadout. A loadout that can't be read stops the command with one line naming the file. `--json` prints one object:
+
+```json
+{
+  "v": 1,
+  "profiles": [
+    {
+      "agent": "claude-code",
+      "profile": "default",
+      "skills": 3,
+      "bytes": 1537,
+      "hideable_bytes": 1525,
+      "visible": [{"why": "plugin", "skills": 1, "bytes": 12}],
+      "loadout": null
+    }
+  ],
+  "not_counted": ["Claude Code's built-in skills, which have no SKILL.md on disk"]
+}
+```
+
+`loadout` is `null` or `{"name": "web", "bytes_after": 31}`; `agent` is `claude-code` or `codex`.
 
 ## cyber init
 
@@ -841,6 +879,7 @@ cyber stats repeats [--weeks <n>] [--json]
 cyber stats repeats --rules [--json]
 cyber stats repeats --sample <n> --out <path> [--seed <n>] [--weeks <n>] [--json]
 cyber stats chips [--days <n>] [--json]
+cyber stats skills [--days <n>] [--json]
 cyber stats scorecard [--since <date>] [--until <date>] [--baseline] [--json]
 ```
 
@@ -869,6 +908,15 @@ Counts the [chips](#cyber-chip) sessions had over the last `--days` (1 to 91, de
 | `refused`, `over_cap`, `unreadable`, `no_such_chip` | Misses, counted per hook-log line. |
 
 Hook-log lines give the named, default and restored chips and the misses; asks come from the session index, so run `cyber ingest` first and expect counts to lag a session by up to one ingest. The hook log is kept for 105 weeks, the chip state for 90 days.
+
+### cyber stats skills
+
+Counts the skills your sessions loaded over the last `--days` (1 to 365, default 30), read from your agents' own transcripts in the folders of your `transcript_roots`. It stores nothing, needs no ingest, and prints skill names and counts only. Each skill gets one row with the number of loads the agent started and the number you did:
+
+*   **Claude Code:** an agent load is a call to the `Skill` tool; a load by you is a slash command (`/<name>`) that Claude Code answered by loading that skill's `SKILL.md`.
+*   **Codex:** an agent load is a tool call whose command reads a path ending `/<name>/SKILL.md`; a load by you is a prompt that names `$<name>` for a skill Codex has installed. Codex writes no load marker, so these counts are a floor.
+
+`sessions_with_loadout` and `sessions_without` count the transcripts with a record in the window; until Cyber records which loadout a session started with, every session and load is counted as no loadout (`"loadout": null`). `--json` prints `{"v": 1, "days", "loads": [{"skill", "loadout", "agent_loads", "person_loads"}], "sessions_with_loadout", "sessions_without"}`. A rising count of your own loads may mean the agent misses skills it should have used; the command reports the numbers and claims nothing about them.
 
 ### cyber stats scorecard
 
