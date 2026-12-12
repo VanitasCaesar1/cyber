@@ -117,6 +117,7 @@ fn run_history(cfg: &Config, env: &Env) -> Report {
             cfg.home.join("config.toml").display()
         ),
     )];
+    checks.extend(installed_loadout_checks(&cfg.home));
     checks.extend(home_checks(&cfg.home, env));
     let (index_row, index) = index_check(cfg, env);
     checks.push(index_row);
@@ -340,6 +341,7 @@ fn run_with(cfg: &Config, ws: &Workspace, env: &Env) -> Report {
             ws.root.display()
         ),
     )];
+    checks.extend(installed_loadout_checks(&cfg.home));
     checks.extend(cfg.workspace.as_deref().and_then(workspace_path_check));
     checks.extend(home_checks(&cfg.home, env));
     checks.push(notes_dir_check(ws));
@@ -706,6 +708,42 @@ fn defaults_check(
             ),
         )
     })
+}
+
+fn installed_loadout_checks(home: &Path) -> Vec<Check> {
+    match crate::loadouts::install::built_in_index(crate::loadouts::first_party::embedded()) {
+        Ok(index) => installed_loadout_rows(home, &index),
+        Err(why) => vec![row(
+            "installed loadouts",
+            Status::Problem,
+            format!(
+                "this build's loadout index does not read ({})",
+                crate::packs::escape(&why)
+            ),
+        )],
+    }
+}
+
+fn installed_loadout_rows(home: &Path, index: &crate::loadouts::first_party::Index) -> Vec<Check> {
+    use crate::loadouts::install::{inspect, names, Health};
+    let found: Vec<_> = names(home)
+        .into_iter()
+        .map(|name| inspect(home, &name, index))
+        .collect();
+    let mut rows = Vec::new();
+    let mut pick = |status: Status, keep: &dyn Fn(&Health) -> bool| {
+        for info in found.iter().filter(|info| keep(&info.health)) {
+            if let Some(line) = info.health.line(&info.name) {
+                rows.push(row("installed loadouts", status, line));
+            }
+        }
+    };
+    pick(Status::Problem, &|h| matches!(h, Health::Withdrawn { .. }));
+    pick(Status::Warn, &|h| matches!(h, Health::Broken(_)));
+    pick(Status::Warn, &|h| {
+        matches!(h, Health::Behind | Health::NotListed)
+    });
+    rows
 }
 
 fn loadouts_check(cfg: &Config) -> Option<Check> {
@@ -2051,6 +2089,75 @@ mod tests {
 
     fn detail<'a>(report: &'a Report, name: &str) -> &'a str {
         &report.check(name).unwrap().detail
+    }
+
+    #[test]
+    fn installed_loadout_rows_lead_with_the_withdrawn_and_say_what_to_run() {
+        use crate::loadouts::install::tests::{borrowed, fixture, install_fixture};
+        use crate::loadouts::install::{built_in_index, loadout_dir};
+        let _guard = crate::util::serial();
+        let home = tempfile::tempdir().unwrap();
+        assert!(installed_loadout_rows(
+            home.path(),
+            &built_in_index(&borrowed(&fixture())).unwrap()
+        )
+        .is_empty());
+        install_fixture(home.path());
+        let files = fixture();
+        let mut index = built_in_index(&borrowed(&files)).unwrap();
+        assert!(installed_loadout_rows(home.path(), &index).is_empty());
+
+        let copy = loadout_dir(home.path(), "aaa");
+        let original = loadout_dir(home.path(), "sample");
+        for entry in walkdir::WalkDir::new(&original) {
+            let entry = entry.unwrap();
+            let target = copy.join(entry.path().strip_prefix(&original).unwrap());
+            if entry.file_type().is_dir() {
+                std::fs::create_dir_all(&target).unwrap();
+            } else {
+                std::fs::write(&target, std::fs::read(entry.path()).unwrap()).unwrap();
+            }
+        }
+        let receipt = std::fs::read_to_string(copy.join("origin.json")).unwrap();
+        let hash = index.listing("sample").unwrap().hash.clone();
+        std::fs::write(
+            copy.join("origin.json"),
+            receipt.replace(&hash, &"0".repeat(64)),
+        )
+        .unwrap();
+
+        index
+            .withdrawn
+            .push(crate::loadouts::first_party::Withdrawn {
+                hash,
+                version: "1.2.2".into(),
+                reason: "a skill uploads query results".into(),
+            });
+        let rows = installed_loadout_rows(home.path(), &index);
+        let shown: Vec<(&str, Status, &str)> = rows
+            .iter()
+            .map(|r| (r.name, r.status, r.detail.as_str()))
+            .collect();
+        assert_eq!(shown.len(), 2, "{shown:?}");
+        assert_eq!(
+            shown[0],
+            (
+                "installed loadouts",
+                Status::Problem,
+                "installed loadout sample was withdrawn in cyber 1.2.2: a skill uploads query results; cyber loadout remove sample"
+            )
+        );
+        assert_eq!(shown[1].1, Status::Warn);
+        assert!(
+            shown[1]
+                .2
+                .starts_with("installed loadout aaa changed on disk ("),
+            "{shown:?}"
+        );
+        assert!(
+            shown[1].2.ends_with("); cyber add aaa reinstalls it"),
+            "{shown:?}"
+        );
     }
 
     fn write(path: &Path, text: &str) {

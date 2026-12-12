@@ -1,5 +1,6 @@
 pub mod accept;
 pub mod add;
+pub mod add_loadout;
 pub mod ask;
 pub mod brief;
 pub mod chip;

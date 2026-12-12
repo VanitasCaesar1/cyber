@@ -3,6 +3,7 @@ mod check;
 mod choose;
 mod command;
 pub mod first_party;
+pub mod install;
 mod launched;
 mod list;
 mod logged;

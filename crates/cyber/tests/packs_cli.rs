@@ -736,10 +736,11 @@ fn a_registry_name_needs_registry_and_an_unknown_name_gets_suggestions() {
     let out = s.run(&["add", "glossary-terms"]);
     assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
     assert!(
-        stderr(&out).contains("a registry name needs --registry <path to index.json>"),
+        stdout(&out).contains("no first-party loadout named glossary-terms; "),
         "{}",
-        stderr(&out)
+        stdout(&out)
     );
+    assert!(!marker.exists());
 
     let index = s.work.path().join("index.json");
     write_index(&index, "glossary-term");

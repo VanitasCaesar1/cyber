@@ -49,6 +49,9 @@ pub enum OriginSource {
         owner_id: u64,
         path: String,
     },
+    Builtin {
+        release: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,6 +156,9 @@ mod tests {
                 owner_id: 456,
                 path: "glossary-terms".into(),
             },
+            OriginSource::Builtin {
+                release: "1.2.1".into(),
+            },
         ];
         for source in sources {
             let dir = tempfile::tempdir().unwrap();
@@ -192,6 +198,14 @@ mod tests {
         assert_eq!(value["added"], "2026-11-06T21:20:00Z");
         let path = serde_json::to_value(OriginSource::Path { path: "/p".into() }).unwrap();
         assert_eq!(path, serde_json::json!({"kind": "path", "path": "/p"}));
+        let builtin = serde_json::to_value(OriginSource::Builtin {
+            release: "1.2.1".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            builtin,
+            serde_json::json!({"kind": "builtin", "release": "1.2.1"})
+        );
     }
 
     #[test]

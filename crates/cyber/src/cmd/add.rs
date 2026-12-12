@@ -10,18 +10,27 @@ use super::print_schedule_warning;
 #[derive(clap::Args)]
 pub struct Args {
     #[arg(
-        help = "A path (./dir, ../dir, /dir, ~/dir), an https git URL (https://host/repo[//dir][@ref]) or a pack name listed in the index given with --registry"
+        help = "A first-party loadout's name, a path (./dir, ../dir, /dir, ~/dir), an https git URL (https://host/repo[//dir][@ref]) or a pack name listed in the index given with --registry"
     )]
     source: String,
     #[arg(help = "The index.json file to look a registry name up in")]
     #[arg(long)]
     registry: Option<std::path::PathBuf>,
-    #[arg(help = "Validate and print the summary; write nothing and make no model call")]
+    #[arg(
+        help = "Packs only: validate and print the summary; write nothing and make no model call"
+    )]
     #[arg(long)]
     dry_run: bool,
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
+    if args.registry.is_none() && cyber_core::loadouts::valid_name(&args.source) {
+        if args.dry_run {
+            eprintln!("cyber: --dry-run is for packs");
+            return Ok(ExitCode::FAILURE);
+        }
+        return super::add_loadout::run(&args.source);
+    }
     let (config, workspace) = super::load_recovered_for_write()?;
     print_schedule_warning();
     let cwd = std::env::current_dir()?;

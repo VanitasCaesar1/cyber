@@ -1,9 +1,13 @@
-use std::io::{self, Write};
+use std::io::{self, BufRead, Write};
+use std::path::Path;
 use std::process::ExitCode;
 
 use anyhow::Result;
+use cyber_core::accept::{person_refusal, Action, PersonConfirmed};
 use cyber_core::hooks::{self, RowAgent};
-use cyber_core::loadouts::{self, Listed, Listing, Resolved};
+use cyber_core::loadouts::first_party::embedded;
+use cyber_core::loadouts::install::{self, CatalogEntry};
+use cyber_core::loadouts::{self, Kind, Listed, Listing, Resolved};
 use cyber_core::packs::escape;
 use cyber_core::skills::{self, Cost, Ctx, ProfileCost, CODEX_PROFILE};
 use serde_json::{json, Value};
@@ -33,6 +37,11 @@ pub enum Command {
         #[arg(help = "Print one JSON object")]
         #[arg(long)]
         json: bool,
+    },
+    #[command(about = "Remove an installed first-party loadout (for you, at a terminal)")]
+    Remove {
+        #[arg(help = "The installed loadout's name (cyber loadout list shows them)")]
+        name: String,
     },
     #[command(
         about = "Read a session's transcript and compare the skills it listed with its loadout's list: exit 0 on a match, 1 on a mismatch, 2 when the listing can't be read"
@@ -74,6 +83,7 @@ pub fn run(command: Command) -> Result<ExitCode> {
             profile,
             json,
         } => show(&name, agent, profile.as_deref(), json),
+        Command::Remove { name } => remove(&name),
         Command::Check { .. } => Ok(()),
     };
     match result {
@@ -95,10 +105,17 @@ fn print(text: &str) -> std::result::Result<(), String> {
 fn list(json: bool) -> std::result::Result<(), String> {
     let ctx = Ctx::from_env();
     let listing = loadouts::list(&ctx.home);
+    let index = install::built_in_index(embedded()).map_err(|why| {
+        format!(
+            "cyber: this build's loadout index does not read ({})",
+            escape(&why)
+        )
+    })?;
+    let catalog = install::catalog(&ctx.home, &index);
     if json {
-        print(&format!("{}\n", list_json(&listing)))
+        print(&format!("{}\n", list_json(&listing, &catalog, &ctx.home)))
     } else {
-        print(&list_text(&listing, &ctx.home))
+        print(&list_text(&listing, &catalog, &ctx.home))
     }
 }
 
@@ -115,16 +132,48 @@ fn listed_json(found: &[Listed]) -> Vec<Value> {
         .collect()
 }
 
-fn list_json(listing: &Listing) -> Value {
+fn installed_json(entry: &CatalogEntry) -> Value {
+    match entry.installed.as_ref().and_then(|i| i.origin.as_ref()) {
+        Some(origin) => json!({"hash": origin.pack_hash, "version": origin.version}),
+        None => Value::Null,
+    }
+}
+
+fn catalog_json(catalog: &[CatalogEntry], home: &Path) -> Vec<Value> {
+    catalog
+        .iter()
+        .map(|e| {
+            json!({
+                "name": e.name,
+                "path": e.installed.as_ref().map(|_| install::loadout_dir(home, &e.name)),
+                "problem": e.installed.as_ref().and_then(|i| i.health.line(&e.name)),
+                "state": if e.installed.is_some() { "installed" } else { "available" },
+                "installed": installed_json(e),
+                "description": e.listing.as_ref().map(|l| &l.description),
+                "skills": e.listing.as_ref().map(|l| l.skills),
+                "bytes": e.listing.as_ref().map(|l| l.bytes),
+                "agents": e.listing.as_ref().map(|l| &l.agents),
+                "reviewed": e.listing.as_ref().map(|l| &l.reviewed),
+            })
+        })
+        .collect()
+}
+
+fn list_json(listing: &Listing, catalog: &[CatalogEntry], home: &Path) -> Value {
+    let mut loadouts = listed_json(&listing.loadouts);
+    for entry in &mut loadouts {
+        entry["installed"] = Value::Null;
+    }
+    loadouts.extend(catalog_json(catalog, home));
     json!({
         "v": 1,
-        "loadouts": listed_json(&listing.loadouts),
+        "loadouts": loadouts,
         "instincts": listed_json(&listing.instincts),
     })
 }
 
-fn list_text(listing: &Listing, home: &std::path::Path) -> String {
-    if listing.is_empty() {
+fn list_text(listing: &Listing, catalog: &[CatalogEntry], home: &Path) -> String {
+    if listing.is_empty() && catalog.is_empty() {
         return format!(
             "no loadouts or instincts yet. Write loadouts/<name>.toml and instincts/<name>.toml in {}\n",
             escape(&home.display().to_string())
@@ -136,11 +185,56 @@ fn list_text(listing: &Listing, home: &std::path::Path) -> String {
         .iter()
         .chain(&listing.instincts)
         .map(|l| escape(&l.name).chars().count())
+        .chain(catalog.iter().map(|e| escape(&e.name).chars().count()))
         .max()
         .unwrap_or(0);
     section(&mut out, "Loadouts", "instincts", &listing.loadouts, width);
+    catalog_section(&mut out, catalog, width);
     section(&mut out, "Instincts", "skills", &listing.instincts, width);
     out
+}
+
+fn catalog_section(out: &mut String, catalog: &[CatalogEntry], width: usize) {
+    if catalog.is_empty() {
+        return;
+    }
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out.push_str(&format!("First-party loadouts ({})\n", catalog.len()));
+    for e in catalog {
+        let state = if e.installed.is_some() {
+            "installed"
+        } else {
+            "available"
+        };
+        let description = e
+            .listing
+            .as_ref()
+            .map(|l| one_line(&l.description))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "  {:width$}  {state:9}  {description}\n",
+            escape(&e.name),
+            width = width
+        ));
+        if let Some(l) = &e.listing {
+            out.push_str(&format!(
+                "    {} skills, {} bytes of names and descriptions, {}, reviewed {}\n",
+                l.skills,
+                l.bytes,
+                l.agents
+                    .iter()
+                    .map(|a| escape(a))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                escape(&l.reviewed)
+            ));
+        }
+        if let Some(line) = e.installed.as_ref().and_then(|i| i.health.line(&e.name)) {
+            out.push_str(&format!("    problem: {line}\n"));
+        }
+    }
 }
 
 fn section(out: &mut String, title: &str, members: &str, found: &[Listed], width: usize) {
@@ -247,6 +341,13 @@ fn show(
     json: bool,
 ) -> std::result::Result<(), String> {
     let ctx = Ctx::from_env();
+    let personal =
+        std::fs::symlink_metadata(loadouts::path(&ctx.home, Kind::Loadout, name)).is_ok();
+    if !personal {
+        if let Some(done) = show_installed(&ctx.home, name, json) {
+            return done;
+        }
+    }
     let folder = std::env::current_dir()
         .map_err(|e| format!("cyber: can't read the current folder ({e})"))?;
     let measured = skills::cost(&ctx.dirs, &folder);
@@ -254,7 +355,8 @@ fn show(
     let resolved = loadouts::resolve(&ctx.home, name, &row).map_err(|e| format!("cyber: {e}"))?;
     let command = loadouts::launch_args(&resolved, &row);
     if json {
-        print(&format!("{}\n", show_json(&resolved, &command)))
+        let installed = installed_of(&ctx.home, name);
+        print(&format!("{}\n", show_json(&resolved, &command, installed)))
     } else {
         let description = loadouts::read_loadout(&ctx.home, name)
             .ok()
@@ -263,10 +365,134 @@ fn show(
     }
 }
 
-fn show_json(r: &Resolved, command: &std::result::Result<Vec<String>, String>) -> Value {
+fn installed_of(home: &Path, name: &str) -> Value {
+    match install::read_origin(&install::loadout_dir(home, name)) {
+        Ok(origin) => json!({"hash": origin.pack_hash, "version": origin.version}),
+        Err(_) => Value::Null,
+    }
+}
+
+fn show_installed(home: &Path, name: &str, json: bool) -> Option<std::result::Result<(), String>> {
+    let index = match install::built_in_index(embedded()) {
+        Ok(index) => index,
+        Err(why) => {
+            return Some(Err(format!(
+                "cyber: this build's loadout index does not read ({})",
+                escape(&why)
+            )))
+        }
+    };
+    if !install::names(home).iter().any(|n| n == name) {
+        return index.listing(name).map(|_| {
+            Err(format!(
+                "cyber: {} is a first-party loadout that is not installed; cyber add {} installs it",
+                escape(name),
+                escape(name)
+            ))
+        });
+    }
+    let info = install::inspect(home, name, &index);
+    let view = install::view(home, name);
+    let listing = index.listing(name);
+    let installed = match info.origin.as_ref() {
+        Some(origin) => json!({"hash": origin.pack_hash, "version": origin.version}),
+        None => Value::Null,
+    };
+    let problem = info.health.line(name);
+    if json {
+        let (description, instincts) = match &view {
+            Ok(v) => (
+                v.description.clone(),
+                v.instincts
+                    .iter()
+                    .map(|(n, skills)| json!({"name": n, "skills": skills}))
+                    .collect::<Vec<_>>(),
+            ),
+            Err(_) => (None, Vec::new()),
+        };
+        let skills: usize = instincts
+            .iter()
+            .map(|i| i["skills"].as_array().map_or(0, Vec::len))
+            .sum();
+        return Some(print(&format!(
+            "{}\n",
+            json!({
+                "v": 1,
+                "loadout": name,
+                "state": "installed",
+                "installed": installed,
+                "status": info.health.word(),
+                "problem": problem,
+                "description": description,
+                "instincts": instincts,
+                "skills": skills,
+                "bytes": listing.map(|l| l.bytes),
+                "agents": listing.map(|l| &l.agents),
+                "reviewed": listing.map(|l| &l.reviewed),
+            })
+        )));
+    }
+    let mut out = format!(
+        "{} (installed{}{})\n",
+        escape(name),
+        info.release()
+            .map(|r| format!(", from cyber {}", escape(r)))
+            .unwrap_or_default(),
+        info.hash()
+            .map(|h| format!(", hash {}", h.chars().take(12).collect::<String>()))
+            .unwrap_or_default()
+    );
+    match &view {
+        Ok(v) => {
+            if let Some(description) = &v.description {
+                out.push_str(&format!("{}\n", one_line(description)));
+            }
+            out.push_str(&format!("\nInstincts ({}):\n", v.instincts.len()));
+            for (instinct, skills) in &v.instincts {
+                out.push_str(&format!(
+                    "  {}: {}\n",
+                    escape(instinct),
+                    skills
+                        .iter()
+                        .map(|s| escape(s))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+            let total: usize = v.instincts.iter().map(|(_, s)| s.len()).sum();
+            out.push_str(&format!("Skills: {total}\n"));
+        }
+        Err(why) => out.push_str(&format!("\nIts files can't be read: {why}\n")),
+    }
+    if let Some(l) = listing {
+        out.push_str(&format!(
+            "{} bytes of names and descriptions; {}; reviewed {}\n",
+            l.bytes,
+            l.agents
+                .iter()
+                .map(|a| escape(a))
+                .collect::<Vec<_>>()
+                .join(", "),
+            escape(&l.reviewed)
+        ));
+    }
+    match problem {
+        Some(line) => out.push_str(&format!("Problem: {line}\n")),
+        None => out.push_str("Status: the installed copy is the one this cyber carries\n"),
+    }
+    out.push_str("Only cyber claude can add an installed loadout's skills to a session.\n");
+    Some(print(&out))
+}
+
+fn show_json(
+    r: &Resolved,
+    command: &std::result::Result<Vec<String>, String>,
+    installed: Value,
+) -> Value {
     json!({
         "v": 1,
         "loadout": r.loadout,
+        "installed": installed,
         "agent": r.agent.as_str(),
         "profile": r.profile,
         "hash": r.hash,
@@ -354,6 +580,50 @@ fn show_text(
         r.hash.chars().take(12).collect::<String>()
     ));
     out
+}
+
+fn said_yes() -> bool {
+    let _ = io::stdout().flush();
+    let mut answer = String::new();
+    if io::stdin().lock().read_line(&mut answer).is_err() {
+        return false;
+    }
+    matches!(answer.trim(), "y" | "Y" | "yes")
+}
+
+fn remove(name: &str) -> std::result::Result<(), String> {
+    if let Some(why) = person_refusal("cyber loadout remove") {
+        return Err(why);
+    }
+    let ctx = Ctx::from_env();
+    if !install::names(&ctx.home).iter().any(|n| n == name) {
+        return Err(format!(
+            "cyber: no installed loadout named {}; cyber loadout list shows the installed ones",
+            escape(name)
+        ));
+    }
+    let what = install::read_origin(&install::loadout_dir(&ctx.home, name))
+        .map(|o| format!(" (from cyber {})", escape(&o.version)))
+        .unwrap_or_default();
+    print!(
+        "Remove the installed loadout {}{what}? Nothing else changes. [y/N] ",
+        escape(name)
+    );
+    if !said_yes() {
+        return Err("nothing removed".to_owned());
+    }
+    let proof = PersonConfirmed::terminal_yes(Action::LoadoutRemove {
+        name: name.to_owned(),
+    })?;
+    let done = install::remove(&ctx.home, name, proof).map_err(|e| format!("cyber: {e}"))?;
+    for line in &done.recovered {
+        println!("{line}");
+    }
+    println!("removed installed/loadouts/{}/", escape(name));
+    if let Some(why) = done.log_error {
+        eprintln!("cyber: removed, but the write log could not be updated: {why}");
+    }
+    Ok(())
 }
 
 fn names(out: &mut String, title: &str, found: &[String]) {
@@ -544,3 +814,6 @@ fn check_text(
     );
     out
 }
+
+#[cfg(test)]
+mod tests;
