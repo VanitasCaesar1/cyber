@@ -385,7 +385,7 @@ impl Index {
         crate::full_guard::lost_in_rebuild(&self.conn, old)
     }
 
-    fn finish(self) -> Result<()> {
+    pub(crate) fn finish(self) -> Result<()> {
         let Index { conn, path, .. } = self;
         conn.flush_prepared_statement_cache();
         let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
@@ -407,6 +407,109 @@ impl Index {
             ))));
         }
         conn.close().map_err(|(_, err)| Error::Sqlite(err))
+    }
+
+    pub(crate) fn absorb(&mut self, part: &Path) -> Result<u64> {
+        if self.format != FORMAT_VERSION {
+            return Err(Error::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "{}: index format {}, expected {FORMAT_VERSION}; run cyber ingest first",
+                    self.path.display(),
+                    self.format
+                ),
+            )));
+        }
+        self.conn
+            .execute("ATTACH DATABASE ?1 AS part", [part.to_string_lossy()])?;
+        let copied = self.absorb_attached();
+        let detached = self.conn.execute_batch("DETACH DATABASE part");
+        let copied = copied?;
+        detached?;
+        Ok(copied)
+    }
+
+    fn absorb_attached(&mut self) -> Result<u64> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let ids: Vec<String> = {
+            let mut stmt =
+                tx.prepare("SELECT id FROM part.sessions WHERE error IS NULL ORDER BY id")?;
+            let rows = stmt.query_map([], |row| row.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let clashing: Vec<String> = {
+            let mut stmt = tx.prepare(
+                "SELECT DISTINCT m.id FROM main.sessions m JOIN part.sessions p \
+                 ON (m.id = p.id OR m.transcript_path = p.transcript_path) WHERE p.error IS NULL",
+            )?;
+            let rows = stmt.query_map([], |row| row.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        for id in &clashing {
+            delete_turns(&tx, id)?;
+            tx.execute("DELETE FROM main.sessions WHERE id = ?1", [id])?;
+            delete_scope(&tx, id)?;
+        }
+        let redactions = has_redactions(&tx)?
+            && tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM part.sqlite_master WHERE name = 'redactions')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )?;
+        {
+            let mut read = tx.prepare(
+                "SELECT t.ordinal, t.role, t.ts, t.tool_name, t.text FROM part.turn_keys k \
+                 JOIN part.turns t ON t.rowid = k.turn WHERE k.session_id = ?1 ORDER BY k.ordinal",
+            )?;
+            let mut insert = tx.prepare(
+                "INSERT INTO main.turns(session_id, ordinal, role, ts, tool_name, text) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+            let mut key = tx.prepare(
+                "INSERT INTO main.turn_keys(session_id, ordinal, turn) VALUES (?1, ?2, ?3)",
+            )?;
+            let mut session = tx.prepare(
+                "INSERT OR REPLACE INTO main.sessions(id, tool, transcript_path, first_turn, last_turn, file_hash, error) \
+                 SELECT id, tool, transcript_path, first_turn, last_turn, file_hash, NULL FROM part.sessions WHERE id = ?1",
+            )?;
+            let mut scope = tx.prepare(
+                "INSERT OR IGNORE INTO main.session_scopes(session_id, kind, key, folder, root, resolved_at) \
+                 SELECT session_id, kind, key, folder, root, resolved_at FROM part.session_scopes WHERE session_id = ?1",
+            )?;
+            let mut redacted = tx.prepare(
+                "INSERT OR REPLACE INTO main.redactions(session_id, ordinal, n, role, kind, example, call) \
+                 SELECT session_id, ordinal, n, role, kind, example, call FROM part.redactions WHERE session_id = ?1",
+            )?;
+            for id in &ids {
+                let mut rows = read.query([id])?;
+                while let Some(row) = rows.next()? {
+                    let ordinal: i64 = row.get(0)?;
+                    insert.execute(params![
+                        id,
+                        ordinal,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                        row.get::<_, String>(4)?,
+                    ])?;
+                    key.execute(params![id, ordinal, tx.last_insert_rowid()])?;
+                }
+                session.execute([id])?;
+                scope.execute([id])?;
+                if redactions {
+                    redacted.execute([id])?;
+                }
+            }
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO main.file_stats(path, size, mtime_ns, inode, hash, parser, ignored) \
+             SELECT path, size, mtime_ns, inode, hash, parser, ignored FROM part.file_stats",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(ids.len() as u64)
     }
 
     pub fn replace_session(&mut self, session: &SessionSource<'_>, turns: &[Turn]) -> Result<()> {
