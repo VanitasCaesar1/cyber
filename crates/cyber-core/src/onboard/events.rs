@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
 
 use serde::Serialize;
 use time::{OffsetDateTime, UtcOffset};
@@ -12,6 +13,7 @@ pub const TOP: usize = 3;
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event {
     Count(Count),
+    Confirmed(Confirmed),
     Repeated(Repeated),
     ThirtyDays(ThirtyDays),
     End(End),
@@ -25,6 +27,13 @@ pub struct Count {
     pub corrections: u64,
     #[serde(with = "time::serde::rfc3339::option")]
     pub reached: Option<OffsetDateTime>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Confirmed {
+    pub excluded: Vec<PathBuf>,
+    pub sessions: u64,
+    pub corrections: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -59,8 +68,29 @@ struct Group {
     agents: BTreeSet<String>,
 }
 
+impl Group {
+    fn repeated(&self, id: usize) -> Repeated {
+        Repeated {
+            id,
+            quote: self.quote.clone(),
+            count: self.count,
+            last: self.last,
+            agents: self.agents.iter().cloned().collect(),
+        }
+    }
+}
+
+struct Logged {
+    part: usize,
+    id: String,
+    tool: String,
+    found: Vec<Item>,
+    after_thirty: bool,
+}
+
 pub(crate) struct Tally {
     since: OffsetDateTime,
+    log: Option<Vec<Logged>>,
     seen: HashMap<String, Vec<Evidence>>,
     within: Vec<Item>,
     tools: HashMap<String, String>,
@@ -74,6 +104,7 @@ impl Tally {
     pub(crate) fn new(since: OffsetDateTime) -> Tally {
         Tally {
             since,
+            log: Some(Vec::new()),
             seen: HashMap::new(),
             within: Vec::new(),
             tools: HashMap::new(),
@@ -88,7 +119,22 @@ impl Tally {
         self.thirty
     }
 
-    pub(crate) fn session(&mut self, id: &str, tool: &str, found: Vec<Item>) -> Vec<Event> {
+    pub(crate) fn session(
+        &mut self,
+        part: usize,
+        id: &str,
+        tool: &str,
+        found: Vec<Item>,
+    ) -> Vec<Event> {
+        if let Some(log) = self.log.as_mut() {
+            log.push(Logged {
+                part,
+                id: id.to_owned(),
+                tool: tool.to_owned(),
+                found: found.clone(),
+                after_thirty: self.thirty,
+            });
+        }
         self.sessions += 1;
         self.tools.insert(id.to_owned(), tool.to_owned());
         let mut events = Vec::new();
@@ -107,6 +153,38 @@ impl Tally {
             }
             self.within.push((evidence, terms));
         }
+        events
+    }
+
+    pub(crate) fn settle(&mut self, keep: &[bool]) -> Vec<Event> {
+        let Some(log) = self.log.take() else {
+            return Vec::new();
+        };
+        if keep.iter().all(|k| *k) {
+            return Vec::new();
+        }
+        let thirty_was_done = self.thirty;
+        let mut fresh = Tally::new(self.since);
+        fresh.log = None;
+        for entry in log.into_iter().filter(|e| keep[e.part]) {
+            fresh.thirty = entry.after_thirty;
+            fresh.session(entry.part, &entry.id, &entry.tool, entry.found);
+        }
+        let mut events: Vec<Event> = Vec::new();
+        if thirty_was_done {
+            events.push(fresh.thirty_days());
+        } else {
+            fresh.thirty = false;
+            events.extend(
+                fresh
+                    .groups
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, g)| g.count >= 2)
+                    .map(|(id, g)| Event::Repeated(g.repeated(id))),
+            );
+        }
+        *self = fresh;
         events
     }
 
@@ -134,15 +212,7 @@ impl Tally {
             group.quote.clone_from(&evidence.quote);
         }
         group.agents.insert(tool.to_owned());
-        (group.count >= 2).then(|| {
-            Event::Repeated(Repeated {
-                id,
-                quote: group.quote.clone(),
-                count: group.count,
-                last: group.last,
-                agents: group.agents.iter().cloned().collect(),
-            })
-        })
+        (group.count >= 2).then(|| Event::Repeated(group.repeated(id)))
     }
 
     pub(crate) fn thirty_days(&mut self) -> Event {

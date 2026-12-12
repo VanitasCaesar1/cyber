@@ -39,8 +39,16 @@ impl Env {
         self.user.join(format!(".claude{name}")).join("projects")
     }
 
+    fn docs(&self) -> PathBuf {
+        self.user.join("Documents/.claude-docs/projects")
+    }
+
     fn session(&self, profile: &str, id: &str, age_days: i64, turns: &[(&str, &str)]) {
-        let dir = self.profile(profile).join("-work-example");
+        self.session_at(&self.profile(profile), id, age_days, turns);
+    }
+
+    fn session_at(&self, projects: &Path, id: &str, age_days: i64, turns: &[(&str, &str)]) {
+        let dir = projects.join("-work-example");
         fs::create_dir_all(&dir).unwrap();
         let start = OffsetDateTime::now_utc() - Duration::days(age_days);
         let mut text = String::new();
@@ -70,8 +78,12 @@ impl Env {
     }
 
     fn corrected(&self, profile: &str, id: &str, age_days: i64, said: &str) {
-        self.session(
-            profile,
+        self.corrected_at(&self.profile(profile), id, age_days, said);
+    }
+
+    fn corrected_at(&self, projects: &Path, id: &str, age_days: i64, said: &str) {
+        self.session_at(
+            projects,
             id,
             age_days,
             &[
@@ -760,4 +772,367 @@ fn secrets_are_redacted_when_the_read_goes_straight_to_the_index() {
     assert!(!leaks(&env.home, KEY));
     assert!(!serde_json::to_string(&events).unwrap().contains(KEY));
     assert_eq!(env.sessions().len(), 2);
+}
+
+const PNPM: &str = "no, use pnpm here, never npm";
+
+fn confirm_history(env: &Env) {
+    env.corrected("", "i1", 1, PNPM);
+    env.corrected("-work", "x1", 2, PNPM);
+    env.corrected("", "i2", 3, PNPM);
+    env.corrected("-work", "x2", 4, PNPM);
+    env.corrected("", "o1", 40, PNPM);
+}
+
+fn run_confirming(
+    env: &Env,
+    after_counts: usize,
+    only_after_thirty: bool,
+) -> (Vec<Event>, Outcome) {
+    let listing = env.listing();
+    let reader = Reader::start(&env.cfg, &listing).unwrap();
+    let handle = reader.handle();
+    let kept = vec![env.profile("")];
+    let mut events = Vec::new();
+    let mut counts = 0;
+    let mut thirty = false;
+    let outcome = reader
+        .run(&mut |e| {
+            events.push(e.clone());
+            match e {
+                Event::ThirtyDays(_) => thirty = true,
+                Event::Count(_) => {
+                    counts += 1;
+                    if counts >= after_counts && (thirty || !only_after_thirty) {
+                        handle.confirm(kept.clone());
+                    }
+                }
+                _ => {}
+            }
+        })
+        .unwrap();
+    (events, outcome)
+}
+
+fn thirty_results(events: &[Event]) -> Vec<&ThirtyDays> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::ThirtyDays(t) => Some(t),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_confirm_after_the_thirty_day_result_emits_a_new_result_without_the_excluded_agents() {
+    let env = Env::new();
+    confirm_history(&env);
+    let (events, outcome) = run_confirming(&env, 1, true);
+    assert!(matches!(outcome, Outcome::Complete { committed: Some(_) }));
+    let results = thirty_results(&events);
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0].corrections, 4);
+    assert_eq!(results[0].top[0].count, 4);
+    assert_eq!(results[1].corrections, 2);
+    assert_eq!(results[1].top.len(), 1);
+    assert_eq!(results[1].top[0].quote, PNPM);
+    assert_eq!(results[1].top[0].count, 2);
+    let confirmed = events
+        .iter()
+        .position(|e| matches!(e, Event::Confirmed(_)))
+        .unwrap();
+    let second = events
+        .iter()
+        .rposition(|e| matches!(e, Event::ThirtyDays(_)))
+        .unwrap();
+    assert!(confirmed < second);
+    let Event::Confirmed(c) = &events[confirmed] else {
+        unreachable!()
+    };
+    assert_eq!(c.excluded, [env.profile("-work")]);
+    assert_eq!(c.sessions, 3);
+    assert_eq!(c.corrections, 3);
+    let Event::End(end) = events.last().unwrap() else {
+        panic!("{events:?}");
+    };
+    assert_eq!((end.sessions, end.corrections), (3, 3));
+    let value = serde_json::to_value(&events[confirmed]).unwrap();
+    assert_eq!(value["event"], "confirmed");
+    assert_eq!(value["sessions"], 3);
+    assert_eq!(value["excluded"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_confirm_before_the_thirty_day_result_gives_one_result_that_never_counted_them() {
+    let env = Env::new();
+    confirm_history(&env);
+    let (events, _) = run_confirming(&env, 2, false);
+    let results = thirty_results(&events);
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].corrections, 2);
+    assert_eq!(results[0].top.len(), 1);
+    assert_eq!(results[0].top[0].count, 2);
+    let confirmed = events
+        .iter()
+        .position(|e| matches!(e, Event::Confirmed(_)))
+        .unwrap();
+    let Event::Confirmed(c) = &events[confirmed] else {
+        unreachable!()
+    };
+    assert_eq!((c.sessions, c.corrections), (1, 1));
+    let before: Vec<usize> = events[..confirmed]
+        .iter()
+        .filter_map(|e| match e {
+            Event::Repeated(r) => Some(r.count),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(before, [2]);
+    let after: Vec<usize> = events[confirmed..]
+        .iter()
+        .filter_map(|e| match e {
+            Event::Repeated(r) => Some(r.count),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(after, [2]);
+}
+
+#[test]
+fn the_running_count_after_a_confirm_leaves_out_the_excluded_agents() {
+    let env = Env::new();
+    confirm_history(&env);
+    let (events, _) = run_confirming(&env, 2, false);
+    let counts: Vec<&Count> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Count(c) => Some(c),
+            _ => None,
+        })
+        .collect();
+    assert_eq!((counts[1].sessions, counts[1].corrections), (2, 2));
+    let last = counts.last().unwrap();
+    assert_eq!((last.sessions, last.corrections), (3, 3));
+    assert_eq!(last.files_done, 4);
+    assert_eq!(last.files_total, 4);
+}
+
+#[test]
+fn a_confirm_that_excludes_nothing_replays_nothing() {
+    let env = Env::new();
+    confirm_history(&env);
+    let listing = env.listing();
+    let reader = Reader::start(&env.cfg, &listing).unwrap();
+    reader.handle().confirm(listing.all());
+    let mut events = Vec::new();
+    reader.run(&mut |e| events.push(e.clone())).unwrap();
+    let Event::Confirmed(c) = events
+        .iter()
+        .find(|e| matches!(e, Event::Confirmed(_)))
+        .unwrap()
+    else {
+        unreachable!()
+    };
+    assert!(c.excluded.is_empty());
+    assert_eq!(thirty_results(&events).len(), 1);
+    assert_eq!(thirty_results(&events)[0].corrections, 4);
+}
+
+#[test]
+fn which_folders_are_protected_is_a_function_of_the_path_and_the_home() {
+    let home = Path::new("/Users/someone");
+    let yes = [
+        "/Users/someone/Desktop/agent/projects",
+        "/Users/someone/Documents/notes/.claude/projects",
+        "/Users/someone/Downloads",
+        "/Users/someone/Library/Mobile Documents/com~apple~CloudDocs/x",
+        "/Users/someone/documents/x",
+        "/Volumes/Backup/.claude/projects",
+    ];
+    let no = [
+        "/Users/someone/.claude/projects",
+        "/Users/someone/.codex/sessions",
+        "/Users/someone/Documentsx/y",
+        "/Users/someone/work/Documents",
+        "/Users/someone/Library/Application Support/x",
+        "/Users/other/Documents/x",
+        "/opt/Volumes/x",
+    ];
+    for path in yes {
+        assert!(protected(Path::new(path), Some(home)), "{path}");
+    }
+    for path in no {
+        assert!(!protected(Path::new(path), Some(home)), "{path}");
+    }
+    assert!(!protected(Path::new("/Users/someone/Desktop/x"), None));
+    assert!(protected(Path::new("/Volumes/x"), None));
+}
+
+#[test]
+fn detect_marks_a_protected_folder_on_the_listing() {
+    let mut env = Env::new();
+    env.cfg.transcript_roots.push(format!(
+        "{}/Documents/.claude-docs/projects",
+        env.user.display()
+    ));
+    env.corrected("", "a1", 1, PNPM);
+    env.corrected_at(&env.docs(), "d1", 2, PNPM);
+    let listing = super::listing::build(&env.cfg, Some(&env.user), true);
+    let marks: Vec<(PathBuf, bool)> = listing
+        .dirs()
+        .map(|d| (d.path.clone(), d.protected))
+        .collect();
+    assert_eq!(marks.len(), 2);
+    assert!(marks.contains(&(env.profile(""), false)));
+    assert!(marks.contains(&(env.docs(), true)));
+    let value = serde_json::to_value(&listing).unwrap();
+    let dirs = value["agents"][0]["dirs"].as_array().unwrap();
+    assert!(dirs.iter().all(|d| d["protected"].is_boolean()));
+    assert!(dirs.iter().any(|d| d["protected"] == true));
+    assert!(dirs.iter().all(|d| d["files"].is_number()));
+    let plain = super::listing::build(&env.cfg, Some(&env.user), false);
+    assert!(plain.dirs().all(|d| !d.protected));
+}
+
+fn protected_env() -> Env {
+    let mut env = Env::new();
+    env.cfg.transcript_roots.push(format!(
+        "{}/Documents/.claude-docs/projects",
+        env.user.display()
+    ));
+    env.corrected("", "a1", 1, PNPM);
+    env.corrected("", "a2", 4, PNPM);
+    env.corrected("", "a3", 6, PNPM);
+    env.corrected_at(&env.docs(), "d1", 2, PNPM);
+    env
+}
+
+fn protected_listing(env: &Env) -> Listing {
+    super::listing::build(&env.cfg, Some(&env.user), true)
+}
+
+#[test]
+fn a_protected_folder_is_not_read_before_the_confirm() {
+    let env = protected_env();
+    let listing = protected_listing(&env);
+    let reader = Reader::start(&env.cfg, &listing).unwrap();
+    assert_eq!(reader.total(), 3);
+    let mut events = Vec::new();
+    let outcome = reader.run(&mut |e| events.push(e.clone())).unwrap();
+    assert_eq!(outcome, Outcome::Complete { committed: None });
+    assert_eq!(files(&env.scratch()).len(), 1);
+    let Event::End(end) = events.last().unwrap() else {
+        panic!("{events:?}");
+    };
+    assert_eq!(end.sessions, 3);
+    assert!(!env.home.join("index.sqlite").exists());
+}
+
+#[test]
+fn a_protected_folder_the_person_keeps_is_read_straight_into_the_index_after_the_confirm() {
+    let env = protected_env();
+    let listing = protected_listing(&env);
+    let reader = Reader::start(&env.cfg, &listing).unwrap();
+    let handle = reader.handle();
+    let all = listing.all();
+    let docs = env.docs();
+    let mut events = Vec::new();
+    let mut seen = 0;
+    let outcome = reader
+        .run(&mut |e| {
+            events.push(e.clone());
+            if let Event::Count(_) = e {
+                seen += 1;
+                if seen == 1 {
+                    handle.confirm(all.clone());
+                    env.corrected_at(&docs, "d2", 3, PNPM);
+                }
+            }
+        })
+        .unwrap();
+    assert!(matches!(outcome, Outcome::Complete { committed: Some(_) }));
+    assert_eq!(
+        env.sessions(),
+        ["a1", "a2", "a3", "d1", "d2"].map(str::to_owned).into()
+    );
+    assert!(!env.scratch().exists());
+    let Event::End(end) = events.last().unwrap() else {
+        panic!("{events:?}");
+    };
+    assert_eq!((end.sessions, end.files_done), (5, 5));
+    let counts: Vec<&Count> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Count(c) => Some(c),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(counts.last().unwrap().files_total, 5);
+    let config = fs::read_to_string(env.home.join("config.toml")).unwrap_or_default();
+    assert!(!config.contains("Documents"));
+}
+
+#[test]
+fn a_protected_folder_the_person_unticks_is_never_opened() {
+    let env = protected_env();
+    let listing = protected_listing(&env);
+    let reader = Reader::start(&env.cfg, &listing).unwrap();
+    let handle = reader.handle();
+    let kept = vec![env.profile("")];
+    let docs = env.docs();
+    let mut events = Vec::new();
+    let mut seen = 0;
+    let outcome = reader
+        .run(&mut |e| {
+            events.push(e.clone());
+            if let Event::Count(_) = e {
+                seen += 1;
+                if seen == 1 {
+                    handle.confirm(kept.clone());
+                    env.corrected_at(&docs, "d2", 3, PNPM);
+                }
+            }
+        })
+        .unwrap();
+    let Outcome::Complete {
+        committed: Some(done),
+    } = outcome
+    else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(done.excluded, [env.docs()]);
+    assert_eq!(env.sessions(), ["a1", "a2", "a3"].map(str::to_owned).into());
+    assert!(!env.scratch().exists());
+    let Event::End(end) = events.last().unwrap() else {
+        panic!("{events:?}");
+    };
+    assert_eq!(end.sessions, 3);
+    let config = fs::read_to_string(env.home.join("config.toml")).unwrap();
+    assert!(config.contains(&env.docs().display().to_string()));
+}
+
+#[test]
+fn a_confirm_after_the_read_ended_still_reads_a_kept_protected_folder_and_skips_an_unticked_one() {
+    let env = protected_env();
+    let listing = protected_listing(&env);
+    env.run(&listing);
+    env.corrected_at(&env.docs(), "d2", 3, PNPM);
+    let done = commit(&env.cfg, &listing, &listing.all()).unwrap();
+    assert_eq!(done.sessions, 5);
+    assert_eq!(
+        env.sessions(),
+        ["a1", "a2", "a3", "d1", "d2"].map(str::to_owned).into()
+    );
+
+    let other = protected_env();
+    let listing = protected_listing(&other);
+    other.run(&listing);
+    other.corrected_at(&other.docs(), "d2", 3, PNPM);
+    let done = commit(&other.cfg, &listing, &[other.profile("")]).unwrap();
+    assert_eq!(done.sessions, 3);
+    assert_eq!(
+        other.sessions(),
+        ["a1", "a2", "a3"].map(str::to_owned).into()
+    );
 }

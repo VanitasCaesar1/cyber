@@ -1,10 +1,11 @@
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use time::OffsetDateTime;
 
 use crate::config::Config;
-use crate::detect::{self, Detected, Dir};
+use crate::detect::{self, Dir};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Agent {
@@ -15,7 +16,54 @@ pub struct Agent {
     pub newest: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub oldest: Option<OffsetDateTime>,
-    pub dirs: Vec<Dir>,
+    pub dirs: Vec<Folder>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Folder {
+    #[serde(flatten)]
+    pub dir: Dir,
+    pub protected: bool,
+}
+
+impl Deref for Folder {
+    type Target = Dir;
+
+    fn deref(&self) -> &Dir {
+        &self.dir
+    }
+}
+
+const PROTECTED_UNDER_HOME: [&[&str]; 4] = [
+    &["Desktop"],
+    &["Documents"],
+    &["Downloads"],
+    &["Library", "Mobile Documents"],
+];
+
+fn under(path: &Path, base: &Path) -> bool {
+    let mut own = path.components();
+    base.components().all(|b| {
+        own.next().is_some_and(|a| {
+            a.as_os_str().to_string_lossy().to_lowercase()
+                == b.as_os_str().to_string_lossy().to_lowercase()
+        })
+    })
+}
+
+pub fn protected(path: &Path, user_home: Option<&Path>) -> bool {
+    if under(path, Path::new("/Volumes")) {
+        return true;
+    }
+    let Some(home) = user_home else {
+        return false;
+    };
+    PROTECTED_UNDER_HOME.iter().any(|parts| {
+        let base = parts
+            .iter()
+            .fold(home.to_path_buf(), |p, part| p.join(part));
+        under(path, &base)
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -24,12 +72,10 @@ pub struct Listing {
     pub sessions: u64,
     pub bytes: u64,
     pub looked_in: Vec<String>,
-    #[serde(skip)]
-    pub(crate) detected: Detected,
 }
 
 impl Listing {
-    pub fn dirs(&self) -> impl Iterator<Item = &Dir> {
+    pub fn dirs(&self) -> impl Iterator<Item = &Folder> {
         self.agents.iter().flat_map(|a| a.dirs.iter())
     }
 
@@ -50,12 +96,16 @@ impl Listing {
         Some((oldest, newest))
     }
 
-    pub(crate) fn readable(&self) -> impl Iterator<Item = &Dir> {
-        self.detected.dirs().filter(|d| !d.excluded && d.files > 0)
+    pub(crate) fn readable(&self) -> impl Iterator<Item = &Folder> {
+        self.dirs()
     }
 }
 
 pub fn detect(cfg: &Config, user_home: Option<&Path>) -> Listing {
+    build(cfg, user_home, cfg!(target_os = "macos"))
+}
+
+pub(crate) fn build(cfg: &Config, user_home: Option<&Path>, mark_protected: bool) -> Listing {
     let mut detected = detect::detect(&cfg.transcript_roots, &cfg.home, user_home);
     detected.mark_excluded(&cfg.exclude_roots);
     let looked_in = detected.roots.iter().map(|r| r.pattern.clone()).collect();
@@ -83,7 +133,10 @@ pub fn detect(cfg: &Config, user_home: Option<&Path>) -> Listing {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         };
-        agent.dirs.push(dir.clone());
+        agent.dirs.push(Folder {
+            protected: mark_protected && protected(&dir.path, user_home),
+            dir: dir.clone(),
+        });
     }
     let sessions = agents.iter().map(|a| a.sessions).sum();
     let bytes = agents.iter().map(|a| a.bytes).sum();
@@ -92,6 +145,5 @@ pub fn detect(cfg: &Config, user_home: Option<&Path>) -> Listing {
         sessions,
         bytes,
         looked_in,
-        detected,
     }
 }

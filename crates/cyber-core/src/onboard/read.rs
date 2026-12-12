@@ -1,10 +1,11 @@
+use std::collections::VecDeque;
 use std::fs::File;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use time::OffsetDateTime;
 
-use super::events::{Count, End, Event, Tally};
+use super::events::{Confirmed, Count, End, Event, Tally};
 use super::listing::Listing;
 use super::scratch::{self, Committed};
 use crate::adapters::{self, Adapter};
@@ -65,9 +66,10 @@ pub struct Reader {
     handle: Handle,
     _lock: File,
     sources: Vec<PathBuf>,
+    protected: Vec<bool>,
     scratch: Vec<Option<Sink>>,
     direct: Option<(Sink, Vec<bool>)>,
-    files: Vec<(usize, Found)>,
+    files: VecDeque<(usize, Found)>,
     total: u64,
     committed: Option<Committed>,
     wrote: bool,
@@ -83,24 +85,23 @@ impl Reader {
         scratch::abandon(&cfg.home)?;
         let adapters = adapters::all();
         let mut sources = Vec::new();
+        let mut protected = Vec::new();
         let mut sinks = Vec::new();
-        let mut files: Vec<(usize, Found)> = Vec::new();
+        let mut files: VecDeque<(usize, Found)> = VecDeque::new();
         for (at, dir) in listing.readable().enumerate() {
+            sources.push(dir.path.clone());
+            protected.push(dir.protected);
+            if dir.protected {
+                sinks.push(None);
+                continue;
+            }
             let part = scratch::part_dir(&cfg.home, &dir.path);
             let mut index = Index::open(&part, true)?;
-            let mut own = cfg.clone();
-            own.transcript_roots = vec![glob::Pattern::escape(&dir.path.to_string_lossy())];
-            own.exclude_roots = Vec::new();
-            let (found, _) = ingest::discover(&own, &adapters, &mut index)?;
+            let found = scratch::discover_dir(cfg, &adapters, &dir.path, &mut index)?;
             sinks.push(Some(Sink::new(&cfg.home, index)?));
-            sources.push(dir.path.clone());
             files.extend(found.into_iter().map(|f| (at, f)));
         }
-        files.sort_by(|a, b| {
-            b.1.modified
-                .cmp(&a.1.modified)
-                .then_with(|| a.1.path.cmp(&b.1.path))
-        });
+        files.make_contiguous().sort_by(newest_first);
         Ok(Reader {
             cfg: cfg.clone(),
             listing: listing.clone(),
@@ -108,6 +109,7 @@ impl Reader {
             handle: Handle::new(),
             _lock: lock,
             sources,
+            protected,
             scratch: sinks,
             direct: None,
             total: files.len() as u64,
@@ -128,13 +130,17 @@ impl Reader {
     pub fn run(mut self, on: &mut dyn FnMut(&Event)) -> Result<Outcome> {
         let since = OffsetDateTime::now_utc() - time::Duration::days(RECENT_DAYS);
         let mut tally = Tally::new(since);
-        let files = std::mem::take(&mut self.files);
+        let mut files = std::mem::take(&mut self.files);
         let mut done = 0u64;
         let mut skipped = 0u64;
-        for (at, (part, found)) in files.iter().enumerate() {
-            if self.control(&files[at..], &mut skipped)? {
+        loop {
+            if self.control(&mut files, &mut skipped, &mut tally, on)? {
                 return Ok(Outcome::Abandoned);
             }
+            let Some((part, found)) = files.pop_front() else {
+                break;
+            };
+            let (part, found) = (&part, &found);
             if let Some((_, keep)) = &self.direct {
                 if !keep[*part] {
                     continue;
@@ -167,7 +173,7 @@ impl Reader {
                     self.wrote = true;
                     ingest::mark_rollup_pending(&self.cfg.home.join(ingest::ROLLUP_PENDING));
                 }
-                for event in tally.session(&id, tool.as_str(), items) {
+                for event in tally.session(*part, &id, tool.as_str(), items) {
                     on(&event);
                 }
             }
@@ -179,9 +185,6 @@ impl Reader {
                 corrections: tally.corrections,
                 reached: found.modified,
             }));
-        }
-        if self.control(&[], &mut skipped)? {
-            return Ok(Outcome::Abandoned);
         }
         if !tally.thirty_done() {
             on(&tally.thirty_days());
@@ -205,7 +208,13 @@ impl Reader {
         })
     }
 
-    fn control(&mut self, rest: &[(usize, Found)], skipped: &mut u64) -> Result<bool> {
+    fn control(
+        &mut self,
+        files: &mut VecDeque<(usize, Found)>,
+        skipped: &mut u64,
+        tally: &mut Tally,
+        on: &mut dyn FnMut(&Event),
+    ) -> Result<bool> {
         match self.handle.take() {
             None => Ok(false),
             Some(Control::Abandon) => {
@@ -224,11 +233,39 @@ impl Reader {
                 let mut index = Index::open(&self.cfg.home, true)?;
                 let done = scratch::commit_into(&self.cfg, &self.listing, &included, &mut index)?;
                 let keep: Vec<bool> = self.sources.iter().map(|s| included.contains(s)).collect();
-                *skipped += rest.iter().filter(|(part, _)| !keep[*part]).count() as u64;
+                *skipped += files.iter().filter(|(part, _)| !keep[*part]).count() as u64;
+                let mut late = 0;
+                for (at, source) in self.sources.iter().enumerate() {
+                    if self.protected[at] && keep[at] {
+                        let found =
+                            scratch::discover_dir(&self.cfg, &self.adapters, source, &mut index)?;
+                        late += found.len() as u64;
+                        files.extend(found.into_iter().map(|f| (at, f)));
+                    }
+                }
+                if late > 0 {
+                    files.make_contiguous().sort_by(newest_first);
+                    self.total += late;
+                }
+                let revised = tally.settle(&keep);
+                on(&Event::Confirmed(Confirmed {
+                    excluded: done.excluded.clone(),
+                    sessions: tally.sessions,
+                    corrections: tally.corrections,
+                }));
+                for event in &revised {
+                    on(event);
+                }
                 self.direct = Some((Sink::new(&self.cfg.home, index)?, keep));
                 self.committed = Some(done);
                 Ok(false)
             }
         }
     }
+}
+
+fn newest_first(a: &(usize, Found), b: &(usize, Found)) -> std::cmp::Ordering {
+    b.1.modified
+        .cmp(&a.1.modified)
+        .then_with(|| a.1.path.cmp(&b.1.path))
 }

@@ -5,9 +5,11 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use super::listing::Listing;
+use crate::adapters::{self, Adapter};
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::index::Index;
+use crate::ingest::{self, Found, Sink};
 use crate::settings;
 use crate::util::{hex, sha256};
 
@@ -69,6 +71,18 @@ pub fn cleanup(home: &Path) -> Result<Cleanup> {
     })
 }
 
+pub(crate) fn discover_dir(
+    cfg: &Config,
+    adapters: &[Box<dyn Adapter>],
+    dir: &Path,
+    index: &mut Index,
+) -> Result<Vec<Found>> {
+    let mut own = cfg.clone();
+    own.transcript_roots = vec![glob::Pattern::escape(&dir.to_string_lossy())];
+    own.exclude_roots = Vec::new();
+    Ok(ingest::discover(&own, adapters, index)?.0)
+}
+
 pub fn commit(cfg: &Config, listing: &Listing, included: &[PathBuf]) -> Result<Committed> {
     let Some(_lock) = crate::ingest::lock(&cfg.home)? else {
         return Err(Error::Refused(
@@ -76,7 +90,35 @@ pub fn commit(cfg: &Config, listing: &Listing, included: &[PathBuf]) -> Result<C
         ));
     };
     let mut index = Index::open(&cfg.home, true)?;
-    commit_into(cfg, listing, included, &mut index)
+    let mut done = commit_into(cfg, listing, included, &mut index)?;
+    let late: Vec<&Path> = listing
+        .readable()
+        .filter(|f| f.protected && included.contains(&f.path))
+        .map(|f| f.path.as_path())
+        .collect();
+    if !late.is_empty() {
+        let adapters = adapters::all();
+        let mut found: Vec<Found> = Vec::new();
+        for dir in late {
+            found.extend(discover_dir(cfg, &adapters, dir, &mut index)?);
+        }
+        found.sort_by(|a, b| {
+            b.modified
+                .cmp(&a.modified)
+                .then_with(|| a.path.cmp(&b.path))
+        });
+        let mut sink = Sink::new(&cfg.home, index)?;
+        for file in &found {
+            if sink.file(adapters[file.adapter].as_ref(), file)?.is_some() {
+                done.sessions += 1;
+            }
+        }
+        drop(sink.into_index());
+        if !found.is_empty() {
+            crate::ingest::mark_rollup_pending(&cfg.home.join(crate::ingest::ROLLUP_PENDING));
+        }
+    }
+    Ok(done)
 }
 
 pub(crate) fn commit_into(
