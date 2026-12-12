@@ -1,3 +1,4 @@
+use super::visible;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -354,7 +355,7 @@ fn chips_command(days: u32, json: bool) -> Result<ExitCode> {
     let mut each: Vec<(&String, &u32)> = stats.sessions.iter().collect();
     each.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
     for (name, n) in each {
-        println!("  {name:<30} {n}");
+        println!("  {:<30} {n}", visible(name));
     }
     println!("loaded by asking      {}", stats.asked);
     println!("stacked               {}", stats.stacked);
@@ -487,7 +488,7 @@ fn rules_command(json: bool) -> Result<ExitCode> {
     for r in &rules {
         println!(
             "{}  since {}: {} fires, {} asked, {} refused",
-            r.name,
+            visible(&r.name),
             r.since.date(),
             r.fires,
             r.asked,

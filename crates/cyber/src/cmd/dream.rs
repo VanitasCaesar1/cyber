@@ -82,7 +82,7 @@ fn explain_nothing(report: &std::path::Path) {
     }
     println!("nothing proposed:");
     for line in why.iter().take(6) {
-        println!("  {line}");
+        println!("  {}", super::visible(line));
     }
     if why.len() > 6 {
         println!("  and {} more in the report", why.len() - 6);

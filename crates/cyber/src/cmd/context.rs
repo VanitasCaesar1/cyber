@@ -80,7 +80,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
         );
         return Ok(ExitCode::SUCCESS);
     }
-    print!("{}", compiled.text());
+    print!("{}", super::visible(&compiled.text()));
     for line in compiled.omitted_lines() {
         eprintln!("{line}");
     }

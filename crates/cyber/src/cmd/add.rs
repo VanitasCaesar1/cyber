@@ -34,7 +34,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
     )?;
     let report = install::add(&config, &workspace, incoming, args.dry_run)?;
     for line in &report.lines {
-        println!("{line}");
+        println!("{}", super::visible(line));
     }
     Ok(match report.outcome {
         AddOutcome::Refused => ExitCode::FAILURE,

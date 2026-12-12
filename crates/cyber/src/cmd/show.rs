@@ -14,7 +14,7 @@ use cyber_core::sessions;
 use serde_json::{json, Value};
 use ulid::Ulid;
 
-use super::one_line;
+use super::{one_line, visible};
 
 #[derive(clap::Subcommand)]
 pub enum Command {
@@ -80,8 +80,8 @@ fn read_json(path: &Path) -> Result<Value> {
     serde_json::from_slice(&bytes).with_context(|| format!("parsing {}", path.display()))
 }
 
-fn field<'a>(value: &'a Value, key: &str) -> &'a str {
-    value.get(key).and_then(Value::as_str).unwrap_or("")
+fn field(value: &Value, key: &str) -> String {
+    visible(value.get(key).and_then(Value::as_str).unwrap_or(""))
 }
 
 fn open_index(config: &Config) -> Result<Index> {
@@ -142,7 +142,7 @@ fn session(config: &Config, ws: Option<&Workspace>, id: &str, as_json: bool) -> 
         return Ok(());
     }
     match (&row, ws) {
-        (Some(row), Some(ws)) => println!("{}", sessions::log_line(ws, row)),
+        (Some(row), Some(ws)) => println!("{}", visible(&sessions::log_line(ws, row))),
         _ => println!("(no session record)"),
     }
     let origin = index
@@ -153,14 +153,14 @@ fn session(config: &Config, ws: Option<&Workspace>, id: &str, as_json: bool) -> 
     if let Some(title) =
         session_meta::title(task, &session_meta::openings_of(&turns), origin.as_ref())
     {
-        println!("title: {title}");
+        println!("title: {}", visible(&title));
     }
     if let Some(origin) = &origin {
         if let Some(cwd) = &origin.cwd {
-            println!("project: {}", cwd.display());
+            println!("project: {}", visible(&cwd.display().to_string()));
         }
         if let Some(parent) = &origin.parent {
-            println!("parent: {parent}");
+            println!("parent: {}", visible(parent));
         }
         if origin.automated {
             println!("started by a program");
@@ -240,7 +240,7 @@ fn proposal(config: &Config, ws: &Workspace, id: &str, as_json: bool) -> Result<
     println!(
         "proposal {id} {} {} {}",
         field(&record, "pass"),
-        proposal.note.display(),
+        visible(&proposal.note.display().to_string()),
         field(&record, "kind")
     );
     println!("old: {}", one_line(&proposal.old));
@@ -253,27 +253,30 @@ fn proposal(config: &Config, ws: &Workspace, id: &str, as_json: bool) -> Result<
             field(receipt, "verdict"),
             field(receipt, "reviewer"),
             applied(receipt),
-            one_line(field(receipt, "notes")),
+            one_line(&field(receipt, "notes")),
         );
     }
     for ((session, ordinal), turn) in evidence {
         match turn {
             Some(turn) => println!(
-                "evidence {session} {ordinal} {} {}",
+                "evidence {} {ordinal} {} {}",
+                visible(session),
                 turn.role,
                 one_line(&turn.text)
             ),
-            None => println!("evidence {session} {ordinal} (not in the index)"),
+            None => println!("evidence {} {ordinal} (not in the index)", visible(session)),
         }
     }
     Ok(())
 }
 
-fn applied(receipt: &Value) -> &str {
-    receipt
-        .get("applied")
-        .and_then(Value::as_str)
-        .unwrap_or("no")
+fn applied(receipt: &Value) -> String {
+    visible(
+        receipt
+            .get("applied")
+            .and_then(Value::as_str)
+            .unwrap_or("no"),
+    )
 }
 
 fn note(ws: &Workspace, path: &Path, as_json: bool) -> Result<()> {
@@ -435,21 +438,27 @@ pub fn day(
         let detail = f
             .ending_detail
             .as_deref()
-            .map(|d| format!(" ({d})"))
+            .map(|d| format!(" ({})", one_line(d)))
             .unwrap_or_default();
         writeln!(
             out,
             "{} · {} · {} turns · {} edits · {}{detail} · {}",
             one_line(title),
-            f.project.as_deref().unwrap_or("-"),
+            visible(f.project.as_deref().unwrap_or("-")),
             s.turns,
             s.edits,
             f.ending(now).label(),
-            f.id
+            visible(&f.id)
         )?;
     }
     for e in &events {
-        writeln!(out, "{} {}: {}", e.ts, e.kind, one_line(&e.detail))?;
+        writeln!(
+            out,
+            "{} {}: {}",
+            e.ts,
+            visible(&e.kind),
+            one_line(&e.detail)
+        )?;
     }
     Ok(())
 }

@@ -334,7 +334,7 @@ pub fn overview(config: &Config, ws: Option<&Workspace>) -> Result<()> {
             } else {
                 "requests"
             },
-            shown.join(", "),
+            super::visible(&shown.join(", ")),
             if more > 0 {
                 format!(" and {more} more")
             } else {
@@ -366,10 +366,10 @@ pub fn overview(config: &Config, ws: Option<&Workspace>) -> Result<()> {
         println!(
             "  {} · {} · {} turns · {} · {}",
             cut(title, 60),
-            f.project.as_deref().unwrap_or("-"),
+            super::visible(f.project.as_deref().unwrap_or("-")),
             s.turns,
             f.ending(now).label(),
-            short(&f.id)
+            super::visible(&short(&f.id))
         );
     }
     if top.len() > SESSIONS {
@@ -400,7 +400,7 @@ pub fn overview(config: &Config, ws: Option<&Workspace>) -> Result<()> {
     }
     if let Some(busiest) = top.first() {
         next.push((
-            format!("cyber xray {}", short(&busiest.facts.id)),
+            format!("cyber xray {}", super::visible(&short(&busiest.facts.id))),
             "what the busiest session was given, searched for and used",
         ));
     }

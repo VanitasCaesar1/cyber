@@ -1,3 +1,4 @@
+use super::visible;
 use std::io::{self, Read as _, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -315,15 +316,18 @@ fn test(days: i64, json: bool) -> Result<ExitCode> {
         };
         println!(
             "{}: {} warn, {} ask, {} block{share}",
-            c.rule, c.warn, c.ask, c.block
+            visible(&c.rule),
+            c.warn,
+            c.ask,
+            c.block
         );
         for r in c.repeats.iter().filter(|r| r.calls > 1) {
             let shown: String = r.reason.chars().take(140).collect();
-            println!("    {}× {shown}", r.calls);
+            println!("    {}× {}", r.calls, visible(&shown));
         }
         for e in &c.examples {
             let shown: String = e.chars().take(140).collect();
-            println!("    {shown}");
+            println!("    {}", visible(&shown));
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -511,10 +515,10 @@ fn add(lesson: &str, action: Option<&str>, yes: bool) -> Result<ExitCode> {
     }
     let plan = lessons::route::plan_add(&cfg.home, id, action)?;
     println!("{}", guard::machine_path(&cfg.home).display());
-    println!("name: {}", plan.name);
-    println!("reason: {}", plan.reason);
+    println!("name: {}", visible(&plan.name));
+    println!("reason: {}", visible(&plan.reason));
     println!("replay: {}", lessons::route::replay_line(&plan.replay));
-    print!("{}", plan.text()?);
+    print!("{}", visible(&plan.text()?));
     if !yes {
         println!("nothing written; add --yes to write it");
         return Ok(ExitCode::SUCCESS);
@@ -535,7 +539,7 @@ fn add(lesson: &str, action: Option<&str>, yes: bool) -> Result<ExitCode> {
     }
     println!(
         "for a team's guard note, the same rule without repo:\n{}",
-        plan.team_text()?
+        visible(&plan.team_text()?)
     );
     Ok(ExitCode::SUCCESS)
 }
@@ -564,13 +568,13 @@ fn status() -> Result<ExitCode> {
     );
     for w in &compiled.waiting {
         if guard::is_holding(w) {
-            println!("{w}");
+            println!("{}", visible(w));
         } else {
-            println!("loosening waiting: {w}");
+            println!("loosening waiting: {}", visible(w));
         }
     }
     for p in &compiled.problems {
-        println!("problem: {p}");
+        println!("problem: {}", visible(p));
     }
     let a = guard::activity(&cfg.home);
     println!(

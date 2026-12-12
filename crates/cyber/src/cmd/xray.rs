@@ -8,7 +8,7 @@ use cyber_core::scorecard::Arm;
 use cyber_core::xray::{self, human_bytes, Source, Status, Use};
 use time::OffsetDateTime;
 
-use super::{load, load_history};
+use super::{load, load_history, visible};
 
 #[derive(clap::Args)]
 #[command(args_conflicts_with_subcommands = true)]
@@ -48,8 +48,8 @@ pub fn run(args: Args) -> Result<ExitCode> {
         let path = ws.cyber_dir().join("cyber.toml");
         let text = std::fs::read_to_string(&path)?;
         let change = xray::unrequire(&text, &note).map_err(|e| anyhow!(e))?;
-        println!("- {}", change.before);
-        println!("+ {}", change.after);
+        println!("- {}", visible(&change.before));
+        println!("+ {}", visible(&change.after));
         if yes {
             xray::unrequire_write(&ws, &note)?;
             println!("Wrote {}", path.display());
@@ -99,11 +99,14 @@ pub fn run(args: Args) -> Result<ExitCode> {
             println!("  none: no required note was ignored in most sessions");
         }
         for t in &f.tips {
-            println!("  {}", t.text);
+            println!("  {}", visible(&t.text));
             if t.action.as_deref() == Some("unrequire") {
                 println!(
                     "{}",
-                    &format!("    cyber xray unrequire '{}'", t.note.display())
+                    &format!(
+                        "    cyber xray unrequire '{}'",
+                        visible(&t.note.display().to_string())
+                    )
                 );
             }
         }
@@ -126,19 +129,19 @@ pub fn run(args: Args) -> Result<ExitCode> {
         .and_then(|r| r.session(&id).ok().flatten())
         .and_then(|f| f.title.or(f.asked))
         .unwrap_or_else(|| id.clone());
-    println!("{}  ({id})", cut(&title, 80));
+    println!("{}  ({})", cut(&title, 80), visible(&id));
     match &x.chip {
-        Some(c) => println!("chip: {} ({})", c.name, c.via.as_str()),
+        Some(c) => println!("chip: {} ({})", visible(&c.name), c.via.as_str()),
         None => println!("chip: not recorded"),
     }
     let craft = x.arm_chip.as_deref();
     match x.arm {
         Some(Arm::Chip) => match craft {
-            Some(name) => println!("scorecard: chip arm ({name})"),
+            Some(name) => println!("scorecard: chip arm ({})", visible(name)),
             None => println!("scorecard: chip arm"),
         },
         Some(Arm::Holdout) => match craft {
-            Some(name) => println!("scorecard: holdout ({name} held out)"),
+            Some(name) => println!("scorecard: holdout ({} held out)", visible(name)),
             None => println!("scorecard: holdout"),
         },
         None => {}
@@ -210,11 +213,11 @@ pub fn run(args: Args) -> Result<ExitCode> {
         let follow = s
             .follow
             .as_deref()
-            .map(|f| format!(" · {f}"))
+            .map(|f| format!(" · {}", visible(f)))
             .unwrap_or_default();
         println!(
             "  {:<6} {:<44} {hits}{follow}  (turn {})",
-            s.tool,
+            visible(&s.tool),
             cut(&s.query, 44),
             s.ordinal
         );
@@ -231,7 +234,9 @@ pub fn run(args: Args) -> Result<ExitCode> {
         };
         println!(
             "  {mark} \"{}\" (turn {})\n             {}",
-            c.claim, c.ordinal, c.evidence
+            visible(&c.claim),
+            c.ordinal,
+            visible(&c.evidence)
         );
     }
     println!("\nRead and cited come from tool calls and quotes in the transcript; what the model attended to inside its context cannot be known.");
@@ -240,9 +245,9 @@ pub fn run(args: Args) -> Result<ExitCode> {
 
 fn cut(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
-        return text.to_owned();
+        return visible(text);
     }
     let mut s: String = text.chars().take(max - 1).collect();
     s.push('…');
-    s
+    visible(&s)
 }

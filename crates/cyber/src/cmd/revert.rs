@@ -34,7 +34,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
     let proposal = Proposal::load(&validate::path(&workspace, receipt.proposal))?;
     println!(
         "restored {} from {}; revert receipt {}",
-        proposal.note.display(),
+        super::visible(&proposal.note.display().to_string()),
         receipt
             .snapshot
             .as_deref()

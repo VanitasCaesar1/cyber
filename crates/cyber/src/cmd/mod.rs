@@ -45,8 +45,10 @@ pub fn load() -> Result<(Config, Workspace)> {
 }
 
 pub fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    visible(&text.split_whitespace().collect::<Vec<_>>().join(" "))
 }
+
+pub use cyber_view::text::visible;
 
 pub fn short_id(id: &str, ids: &[String]) -> String {
     let chars: Vec<(usize, char)> = id.char_indices().collect();

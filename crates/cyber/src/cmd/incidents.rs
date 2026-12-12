@@ -8,7 +8,7 @@ use cyber_core::incidents::{Incident, Kind, HINTS_HEADING};
 use cyber_core::rollup::Rollup;
 use time::{Duration, OffsetDateTime};
 
-use super::load_history;
+use super::{load_history, visible};
 
 const DAY: &[time::format_description::FormatItem<'static>] = time::macros::format_description!(
     "[weekday repr:short] [day padding:none] [month repr:short] [year]"
@@ -170,7 +170,7 @@ fn print_days(list: &[Incident], offset: time::UtcOffset, out: &mut dyn Write) -
             out,
             "  {}{quiet} · {}{times}",
             head(i.kind.label(), i.cause.label()),
-            i.body.showed.text
+            visible(&i.body.showed.text)
         )?;
         let c = &i.body.chain;
         let who = match &c.sub {
@@ -180,7 +180,8 @@ fn print_days(list: &[Incident], offset: time::UtcOffset, out: &mut dyn Write) -
             ),
             None => c.root_title.clone().unwrap_or_else(|| c.root.clone()),
         };
-        let profile = c.profile.as_deref().unwrap_or("?");
+        let who = visible(&who);
+        let profile = &visible(c.profile.as_deref().unwrap_or("?"));
         let hm = |t: OffsetDateTime| {
             let t = t.to_offset(offset);
             format!("{:02}:{:02}", t.hour(), t.minute())
@@ -219,7 +220,7 @@ fn print_subject(
             let sub = about
                 .sub
                 .as_deref()
-                .map(|s| format!(" › {s}"))
+                .map(|s| format!(" › {}", visible(s)))
                 .unwrap_or_default();
             let work = about
                 .minutes
@@ -237,25 +238,26 @@ fn print_subject(
             writeln!(out, "    {profile} · {who} · may be about:")?;
             for c in &about.candidates {
                 let mut parts = vec![
-                    c.words.join(", "),
+                    visible(&c.words.join(", ")),
                     format!(
                         "{} ({}, {})",
-                        c.title.as_deref().unwrap_or(c.session.as_str()),
+                        visible(c.title.as_deref().unwrap_or(c.session.as_str())),
                         c.relation.label(),
-                        c.profile.as_deref().unwrap_or("?")
+                        visible(c.profile.as_deref().unwrap_or("?"))
                     ),
                 ];
                 if let Some(under) = &c.under {
                     let n = c.files;
                     parts.push(format!(
-                        "{n} file{} under {under}",
-                        if n == 1 { "" } else { "s" }
+                        "{n} file{} under {}",
+                        if n == 1 { "" } else { "s" },
+                        visible(under)
                     ));
                 }
                 if let Some(p) = &c.pull {
                     parts.push(match &p.title {
-                        Some(t) => format!("{} \"{}\"", p.url, one_line(t, 80)),
-                        None => p.url.clone(),
+                        Some(t) => format!("{} \"{}\"", visible(&p.url), one_line(t, 80)),
+                        None => visible(&p.url),
                     });
                 }
                 let d = c.at.to_offset(offset).date();
@@ -291,10 +293,10 @@ fn print_subject(
 fn one_line(text: &str, max: usize) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() <= max {
-        line
+        visible(&line)
     } else {
         let cut: String = line.chars().take(max.saturating_sub(1)).collect();
-        format!("{cut}…")
+        visible(&format!("{cut}…"))
     }
 }
 

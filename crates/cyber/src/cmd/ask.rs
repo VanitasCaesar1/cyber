@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use anyhow::Result;
 use cyber_core::ask;
 
-use super::{load_history, one_line};
+use super::{load_history, one_line, visible};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -45,11 +45,12 @@ pub fn write_text(asked: &ask::Asked, out: &mut dyn Write) -> Result<()> {
         return Ok(());
     }
     if let Some(a) = &asked.answer {
-        writeln!(out, "{}\n", a.text)?;
+        writeln!(out, "{}\n", visible(&a.text))?;
     } else if let Some(why) = &asked.answer_dropped {
         writeln!(
             out,
-            "(no written answer: {why})\n(the ranked sources below need no model; --sources-only skips the answer)\n"
+            "(no written answer: {})\n(the ranked sources below need no model; --sources-only skips the answer)\n",
+            visible(why)
         )?;
     }
     writeln!(
@@ -58,15 +59,15 @@ pub fn write_text(asked: &ask::Asked, out: &mut dyn Write) -> Result<()> {
         asked.searched.sessions,
         asked.searched.notes,
         asked.searched.ms as f64 / 1000.0,
-        asked.terms.join(" ")
+        visible(&asked.terms.join(" "))
     )?;
     if asked.sources.is_empty() {
         writeln!(out, "no session or note matched")?;
     }
     for s in &asked.sources {
-        let mut facts = vec![s.kind.clone()];
-        facts.extend(s.profile.clone());
-        facts.extend(s.project.clone());
+        let mut facts = vec![visible(&s.kind)];
+        facts.extend(s.profile.as_deref().map(visible));
+        facts.extend(s.project.as_deref().map(visible));
         facts.extend(
             s.time
                 .as_deref()
@@ -81,10 +82,10 @@ pub fn write_text(asked: &ask::Asked, out: &mut dyn Write) -> Result<()> {
         )?;
         writeln!(out, "    {}", one_line(&s.why))?;
         if let Some(r) = &s.resume {
-            writeln!(out, "    {r}")?;
+            writeln!(out, "    {}", visible(r))?;
         }
         if let Some(p) = &s.path {
-            writeln!(out, "    {}", p.display())?;
+            writeln!(out, "    {}", visible(&p.display().to_string()))?;
         }
     }
     Ok(())

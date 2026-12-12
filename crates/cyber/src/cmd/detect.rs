@@ -30,7 +30,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
 
 pub fn print_found(found: &detect::Detected) {
     for root in &found.roots {
-        println!("{}", root.pattern);
+        println!("{}", super::visible(&root.pattern));
         if root.dirs.is_empty() {
             println!("  no folder here ({})", expected(&root.pattern));
         }
@@ -45,7 +45,7 @@ pub fn print_found(found: &detect::Detected) {
             };
             println!(
                 "  {} {} {unit} {} {}{}",
-                dir.display,
+                super::visible(&dir.display),
                 dir.files,
                 human_bytes(dir.bytes),
                 latest,
