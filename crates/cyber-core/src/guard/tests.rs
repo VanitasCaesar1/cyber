@@ -1309,6 +1309,22 @@ fn self_protection_covers_chip_writes_and_their_records() {
 }
 
 #[test]
+fn self_protection_covers_the_review_mark() {
+    let w = Ws::new();
+    let c = w.compiled();
+    let blocked = |command: &str| {
+        let d = decide(evaluate(&c, &w.call(&w.root, command)), false);
+        d.action == Some(Action::Block)
+    };
+    assert!(blocked("cyber review --ok 01JCA5ZB3K9V7Q2M4N6P8R0T1W"));
+    assert!(blocked(
+        "cd /tmp && /usr/local/bin/cyber review 01JCA5ZB3K9V7Q2M4N6P8R0T1W --ok"
+    ));
+    assert!(!blocked("cyber review"));
+    assert!(!blocked("cyber revert 01JCA5ZB3K9V7Q2M4N6P8R0T1W"));
+}
+
+#[test]
 fn self_protection_covers_skill_switches_and_their_records() {
     let w = Ws::new();
     let c = w.compiled();

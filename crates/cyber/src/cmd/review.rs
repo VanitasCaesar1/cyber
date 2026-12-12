@@ -16,6 +16,9 @@ pub struct Args {
 }
 
 pub fn run(args: Args) -> Result<ExitCode> {
+    if let Some(why) = cyber_core::accept::person_refusal("cyber review --ok") {
+        bail!(why);
+    }
     if !args.ok {
         bail!(
             "say what you found: --ok marks the change as right; cyber revert <receipt> undoes it"

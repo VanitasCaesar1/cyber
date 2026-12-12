@@ -896,7 +896,7 @@ Corrections are counted as [`cyber stats repeats`](#cyber-stats) counts them, fr
 cyber review --ok <receipt>...
 ```
 
-Marks applied dreaming changes as read and right. `<receipt>` is the id of a confirm receipt. `--ok` is the only mark there is.
+Marks applied dreaming changes as read and right. `<receipt>` is the id of a confirm receipt. `--ok` is the only mark there is. The mark is yours, kept in `.cyber/reviews/` and shared through git, so it is for you, at a terminal: it refuses when an agent's marker is set (`CLAUDECODE`, Codex's, OpenCode's and the others) or when stdin or stdout is not a terminal, before it reads the receipt, and exits 1. An agent's call to it is also refused by the guard's self-protection.
 
 ## cyber revert
 
