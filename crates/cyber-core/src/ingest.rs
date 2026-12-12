@@ -31,7 +31,7 @@ pub const ROLLUP_EVERY: u64 = 250;
 thread_local! {
     static REFRESHES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
-const ROLLUP_PENDING: &str = "rollup.pending";
+pub(crate) const ROLLUP_PENDING: &str = "rollup.pending";
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Progress {
@@ -125,16 +125,9 @@ fn run(
     run_with(cfg, ws, full, false, adapters, on)
 }
 
-fn run_with(
-    cfg: &Config,
-    ws: Option<&Workspace>,
-    full: bool,
-    drop_missing: bool,
-    adapters: &[Box<dyn Adapter>],
-    mut on: Option<&mut dyn FnMut(&Progress)>,
-) -> Result<IngestSummary> {
-    fs::create_dir_all(&cfg.home).map_err(|e| Error::io_at(&cfg.home, e))?;
-    let lock_path = cfg.home.join(LOCK_FILE);
+pub(crate) fn lock(home: &Path) -> Result<Option<fs::File>> {
+    fs::create_dir_all(home).map_err(|e| Error::io_at(home, e))?;
+    let lock_path = home.join(LOCK_FILE);
     let lock = OpenOptions::new()
         .read(true)
         .write(true)
@@ -143,10 +136,23 @@ fn run_with(
         .open(&lock_path)
         .map_err(|e| Error::io_at(&lock_path, e))?;
     match lock.try_lock() {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => return Ok(IngestSummary::AlreadyRunning),
-        Err(TryLockError::Error(err)) => return Err(Error::io_at(&lock_path, err)),
+        Ok(()) => Ok(Some(lock)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(err)) => Err(Error::io_at(&lock_path, err)),
     }
+}
+
+fn run_with(
+    cfg: &Config,
+    ws: Option<&Workspace>,
+    full: bool,
+    drop_missing: bool,
+    adapters: &[Box<dyn Adapter>],
+    mut on: Option<&mut dyn FnMut(&Progress)>,
+) -> Result<IngestSummary> {
+    let Some(lock) = lock(&cfg.home)? else {
+        return Ok(IngestSummary::AlreadyRunning);
+    };
 
     let counts = if full {
         crate::full_guard::check(&cfg.home, drop_missing)?;
@@ -261,7 +267,7 @@ fn clear_rollup_pending(path: &Path) {
     }
 }
 
-fn mark_rollup_pending(path: &Path) {
+pub(crate) fn mark_rollup_pending(path: &Path) {
     if path.exists() {
         return;
     }
@@ -310,15 +316,11 @@ fn sweep(ws: &Workspace, index: &Index, adapters: &[Box<dyn Adapter>]) -> Result
     Ok(removed)
 }
 
-fn walk(
+pub(crate) fn discover(
     cfg: &Config,
-    ws: Option<&Workspace>,
     adapters: &[Box<dyn Adapter>],
-    full: bool,
     index: &mut Index,
-    known: &HashMap<String, String>,
-    mut on: Option<&mut dyn FnMut(&Progress)>,
-) -> Result<Counts> {
+) -> Result<(Vec<Found>, u64)> {
     let model_runs = cfg.home.join(MODEL_RUNS_DIR);
     let mut seen: HashSet<PathBuf> = HashSet::new();
     let mut files: Vec<Found> = Vec::new();
@@ -395,6 +397,19 @@ fn walk(
             .cmp(&a.modified)
             .then_with(|| a.path.cmp(&b.path))
     });
+    Ok((files, unreadable))
+}
+
+fn walk(
+    cfg: &Config,
+    ws: Option<&Workspace>,
+    adapters: &[Box<dyn Adapter>],
+    full: bool,
+    index: &mut Index,
+    known: &HashMap<String, String>,
+    mut on: Option<&mut dyn FnMut(&Progress)>,
+) -> Result<Counts> {
+    let (files, unreadable) = discover(cfg, adapters, index)?;
     let mut progress = Progress {
         files_done: 0,
         files_total: files.len() as u64,
@@ -489,12 +504,12 @@ fn walk(
 
 const STATS_BATCH: usize = 200;
 
-struct Found {
-    adapter: usize,
-    root: PathBuf,
-    path: PathBuf,
-    bytes: u64,
-    modified: Option<OffsetDateTime>,
+pub(crate) struct Found {
+    pub(crate) adapter: usize,
+    pub(crate) root: PathBuf,
+    pub(crate) path: PathBuf,
+    pub(crate) bytes: u64,
+    pub(crate) modified: Option<OffsetDateTime>,
     stamp: Option<String>,
     stat: Option<(u64, i64, u64)>,
 }
@@ -517,6 +532,71 @@ fn trusted_stat(meta: &fs::Metadata) -> Option<(u64, i64, u64)> {
     #[cfg(not(unix))]
     let inode = 0;
     Some((meta.len(), ns, inode))
+}
+
+pub(crate) struct Sink {
+    own_runs: [PathBuf; 2],
+    user_home: Option<PathBuf>,
+    known: HashMap<String, String>,
+    stats: HashMap<String, FileStat>,
+    pending: Vec<(String, FileStat)>,
+    index: Index,
+}
+
+impl Sink {
+    pub(crate) fn new(home: &Path, index: Index) -> Result<Sink> {
+        Ok(Sink {
+            own_runs: [home.join(MODEL_RUNS_DIR), home.join("review-runs")],
+            user_home: crate::config::user_home(),
+            known: index.file_hashes()?,
+            stats: index.file_stats()?,
+            pending: Vec::new(),
+            index,
+        })
+    }
+
+    pub(crate) fn index(&self) -> &Index {
+        &self.index
+    }
+
+    pub(crate) fn file(&mut self, adapter: &dyn Adapter, found: &Found) -> Result<Option<String>> {
+        let mut run = Run {
+            ws: None,
+            own_runs: self.own_runs.clone(),
+            scope: None,
+            user_home: self.user_home.as_deref(),
+            full: false,
+            known: &self.known,
+            stats: &self.stats,
+            pending: std::mem::take(&mut self.pending),
+            index: &mut self.index,
+            counts: Counts::default(),
+        };
+        let read = run.file(
+            adapter,
+            &found.root,
+            &found.path,
+            found.stamp.as_deref(),
+            found.stat,
+        );
+        self.pending = run.pending;
+        if self.pending.len() >= STATS_BATCH {
+            self.flush();
+        }
+        read
+    }
+
+    fn flush(&mut self) {
+        let pending = std::mem::take(&mut self.pending);
+        if let Err(err) = self.index.save_file_stats(&pending, &[]) {
+            tracing::warn!("cannot save the file stats: {err}");
+        }
+    }
+
+    pub(crate) fn into_index(mut self) -> Index {
+        self.flush();
+        self.index
+    }
 }
 
 struct Run<'a> {
@@ -580,10 +660,10 @@ impl Run<'_> {
         path: &Path,
         stamp: Option<&str>,
         stat: Option<(u64, i64, u64)>,
-    ) -> Result<()> {
+    ) -> Result<Option<String>> {
         if !self.full && stamp.is_none() && self.unchanged(path, stat) {
             self.counts.skipped += 1;
-            return Ok(());
+            return Ok(None);
         }
         let stat = if stamp.is_none() { stat } else { None };
         let read = match stamp {
@@ -598,14 +678,14 @@ impl Run<'_> {
             Err(err) => {
                 tracing::warn!(path = %path.display(), "skipping unreadable transcript: {err}");
                 self.counts.skipped += 1;
-                return Ok(());
+                return Ok(None);
             }
         };
         let stored = path.to_string_lossy();
         if !self.full && self.known.get(stored.as_ref()) == Some(&hash) {
             self.remember(path, stat, &hash, false);
             self.counts.skipped += 1;
-            return Ok(());
+            return Ok(None);
         }
         let Parsed {
             id,
@@ -628,7 +708,7 @@ impl Run<'_> {
                     self.counts.failed += 1;
                 }
                 self.counts.skipped += 1;
-                return Ok(());
+                return Ok(None);
             }
         };
         let cwd = adapter.cwd(&id, path);
@@ -636,7 +716,7 @@ impl Run<'_> {
             if self.own_runs.iter().any(|dir| cwd.starts_with(dir)) {
                 self.remember(path, stat, &hash, true);
                 self.counts.skipped += 1;
-                return Ok(());
+                return Ok(None);
             }
         }
         let (turns, hits): (Vec<Turn>, Vec<Vec<crate::redact::Hit>>) =
@@ -664,13 +744,13 @@ impl Run<'_> {
         self.counts.indexed += 1;
         self.remember(path, stat, &hash, false);
         let (Some(ws), Some(scope)) = (self.ws, self.scope) else {
-            return Ok(());
+            return Ok(Some(id));
         };
         if !scope.belongs(self.index, &id, cwd.as_deref())? {
             if sessions::is_valid_id(&id) && sessions::remove_derived(ws, &id)? {
                 self.counts.removed += 1;
             }
-            return Ok(());
+            return Ok(Some(id));
         }
         match sessions::derive(ws, &id, tool, started, &turns) {
             Ok(true) => self.counts.derived += 1,
@@ -679,7 +759,7 @@ impl Run<'_> {
                 tracing::warn!(session = %id, path = %path.display(), "no record derived: {err}");
             }
         }
-        Ok(())
+        Ok(Some(id))
     }
 }
 
