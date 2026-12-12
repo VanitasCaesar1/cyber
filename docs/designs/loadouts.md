@@ -4,7 +4,7 @@
 *   **Status:** Draft
 *   **Date:** 2026-12-12
 *   **Written against:** `main` at 0536508
-*   **Release:** 1.2. Sharing instincts and loadouts through the registry is a separate design, written next and released in the same 1.2 launch ([Non-Goal 1](#non-goals)). This design's code may merge before then, switched off until the person writes a loadout ([Rollout and rollback](#rollout-and-rollback)).
+*   **Release:** 1.2, in three tags. 1.2.0 is steps 1 to 3 with Claude Code; until 1.2.2, `cyber codex --loadout` fails open with the reason `codex loadouts come in 1.2.2`. 1.2.1 installs first-party loadouts, a separate design ([Non-Goal 1](#non-goals)). 1.2.2 adds `cyber codex`, the profile-wide route (step 4) and the app's names (step 5). This design's code may merge before its tag, switched off until the person writes a loadout ([Rollout and rollback](#rollout-and-rollback)).
 *   **Terms:** as in [cyber 1.0's Terms](cyber-1.0.md#terms) and [chips.md](chips.md), plus *skill*, *instinct*, *loadout* and *launcher*, defined in the [Overview](#overview). "Instincts" and "Loadout" already name parts of the desktop app; [Names](#names) says how those change.
 
 --------------------------------------------------------------------------------
@@ -400,7 +400,7 @@ A profile with `web` applied has `web`'s outside skills off in `settings.json`. 
 
 ## Detailed Implementation Plan
 
-Each step is one pull request, merged in this order, and passes the checks in the [Verification Plan](#verification-plan). Paths are at `main` 0536508.
+Each step is one pull request, merged in this order, and passes the checks in the [Verification Plan](#verification-plan). Paths are at `main` 0536508. Steps 1 to 3 are tagged 1.2.0, with `cyber codex --loadout` failing open until 1.2.2; steps 4 and 5, with `cyber codex` turned on once its gate passes, are tagged 1.2.2.
 
 ### 1. Measure and read
 
