@@ -15,6 +15,7 @@ pub mod doctor;
 pub mod dream;
 pub mod error;
 pub mod eval;
+pub mod fleet;
 mod full_guard;
 pub mod guard;
 pub mod hook_log;

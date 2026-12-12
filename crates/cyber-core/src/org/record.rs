@@ -5,6 +5,9 @@ use super::common::{
     Protocol, Repo, Sha256, Slug, Stream, Text, Time, Ulid, Via,
 };
 use super::{ensure, ContractError, Shape};
+use crate::fleet::records::{
+    FleetKeyset, FleetKind, FleetLesson, FleetRule, FleetSettings, FleetStop,
+};
 
 macro_rules! record {
     (
@@ -408,6 +411,28 @@ pub enum Kind {
     Proposal,
     Rule,
     InboxMessage,
+    #[serde(rename = "fleet-rule")]
+    FleetRule,
+    #[serde(rename = "fleet-lesson")]
+    FleetLesson,
+    #[serde(rename = "fleet-stop")]
+    FleetStop,
+    #[serde(rename = "fleet-settings")]
+    FleetSettings,
+    #[serde(rename = "fleet-keyset")]
+    FleetKeyset,
+}
+
+impl From<FleetKind> for Kind {
+    fn from(kind: FleetKind) -> Kind {
+        match kind {
+            FleetKind::Rule => Kind::FleetRule,
+            FleetKind::Lesson => Kind::FleetLesson,
+            FleetKind::Stop => Kind::FleetStop,
+            FleetKind::Settings => Kind::FleetSettings,
+            FleetKind::Keyset => Kind::FleetKeyset,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -417,6 +442,11 @@ pub enum AnyRecord {
     Proposal(Proposal),
     Rule(Rule),
     InboxMessage(InboxMessage),
+    FleetRule(FleetRule),
+    FleetLesson(FleetLesson),
+    FleetStop(FleetStop),
+    FleetSettings(FleetSettings),
+    FleetKeyset(FleetKeyset),
 }
 
 impl AnyRecord {
@@ -427,6 +457,11 @@ impl AnyRecord {
             AnyRecord::Proposal(_) => Kind::Proposal,
             AnyRecord::Rule(_) => Kind::Rule,
             AnyRecord::InboxMessage(_) => Kind::InboxMessage,
+            AnyRecord::FleetRule(_) => Kind::FleetRule,
+            AnyRecord::FleetLesson(_) => Kind::FleetLesson,
+            AnyRecord::FleetStop(_) => Kind::FleetStop,
+            AnyRecord::FleetSettings(_) => Kind::FleetSettings,
+            AnyRecord::FleetKeyset(_) => Kind::FleetKeyset,
         }
     }
 
@@ -437,16 +472,26 @@ impl AnyRecord {
             AnyRecord::Proposal(r) => &r.id,
             AnyRecord::Rule(r) => &r.id,
             AnyRecord::InboxMessage(r) => &r.id,
+            AnyRecord::FleetRule(r) => &r.id,
+            AnyRecord::FleetLesson(r) => &r.id,
+            AnyRecord::FleetStop(r) => &r.id,
+            AnyRecord::FleetSettings(r) => &r.id,
+            AnyRecord::FleetKeyset(r) => &r.id,
         }
     }
 
-    pub fn brain(&self) -> &Stream {
+    pub fn stream(&self) -> Stream {
         match self {
-            AnyRecord::Note(r) => &r.brain,
-            AnyRecord::File(r) => &r.brain,
-            AnyRecord::Proposal(r) => &r.brain,
-            AnyRecord::Rule(r) => &r.brain,
-            AnyRecord::InboxMessage(r) => &r.brain,
+            AnyRecord::Note(r) => r.brain.clone(),
+            AnyRecord::File(r) => r.brain.clone(),
+            AnyRecord::Proposal(r) => r.brain.clone(),
+            AnyRecord::Rule(r) => r.brain.clone(),
+            AnyRecord::InboxMessage(r) => r.brain.clone(),
+            AnyRecord::FleetRule(r) => Stream::Fleet(r.org_id.clone()),
+            AnyRecord::FleetLesson(r) => Stream::Fleet(r.org_id.clone()),
+            AnyRecord::FleetStop(r) => Stream::Fleet(r.org_id.clone()),
+            AnyRecord::FleetSettings(r) => Stream::Fleet(r.org_id.clone()),
+            AnyRecord::FleetKeyset(r) => Stream::Fleet(r.org_id.clone()),
         }
     }
 
@@ -457,6 +502,26 @@ impl AnyRecord {
             AnyRecord::Proposal(r) => r.seq,
             AnyRecord::Rule(r) => r.seq,
             AnyRecord::InboxMessage(r) => r.seq,
+            AnyRecord::FleetRule(r) => r.seq,
+            AnyRecord::FleetLesson(r) => r.seq,
+            AnyRecord::FleetStop(r) => r.seq,
+            AnyRecord::FleetSettings(r) => r.seq,
+            AnyRecord::FleetKeyset(r) => r.seq,
+        }
+    }
+
+    pub fn version(&self) -> Count {
+        match self {
+            AnyRecord::Note(r) => r.version,
+            AnyRecord::File(r) => r.version,
+            AnyRecord::Proposal(r) => r.version,
+            AnyRecord::Rule(r) => r.version,
+            AnyRecord::InboxMessage(r) => r.version,
+            AnyRecord::FleetRule(r) => r.version,
+            AnyRecord::FleetLesson(r) => r.version,
+            AnyRecord::FleetStop(r) => r.version,
+            AnyRecord::FleetSettings(r) => r.version,
+            AnyRecord::FleetKeyset(r) => r.version,
         }
     }
 
@@ -467,6 +532,11 @@ impl AnyRecord {
             AnyRecord::Proposal(r) => r.check(),
             AnyRecord::Rule(r) => r.check(),
             AnyRecord::InboxMessage(r) => r.check(),
+            AnyRecord::FleetRule(r) => r.check(),
+            AnyRecord::FleetLesson(r) => r.check(),
+            AnyRecord::FleetStop(r) => r.check(),
+            AnyRecord::FleetSettings(r) => r.check(),
+            AnyRecord::FleetKeyset(r) => r.check(),
         }
     }
 
@@ -477,6 +547,13 @@ impl AnyRecord {
             Kind::Proposal => AnyRecord::Proposal(serde_json::from_value(record.clone())?),
             Kind::Rule => AnyRecord::Rule(serde_json::from_value(record.clone())?),
             Kind::InboxMessage => AnyRecord::InboxMessage(serde_json::from_value(record.clone())?),
+            Kind::FleetRule => AnyRecord::FleetRule(serde_json::from_value(record.clone())?),
+            Kind::FleetLesson => AnyRecord::FleetLesson(serde_json::from_value(record.clone())?),
+            Kind::FleetStop => AnyRecord::FleetStop(serde_json::from_value(record.clone())?),
+            Kind::FleetSettings => {
+                AnyRecord::FleetSettings(serde_json::from_value(record.clone())?)
+            }
+            Kind::FleetKeyset => AnyRecord::FleetKeyset(serde_json::from_value(record.clone())?),
         };
         parsed.check()?;
         ensure(
@@ -493,6 +570,11 @@ impl AnyRecord {
             AnyRecord::Proposal(r) => serde_json::to_value(r),
             AnyRecord::Rule(r) => serde_json::to_value(r),
             AnyRecord::InboxMessage(r) => serde_json::to_value(r),
+            AnyRecord::FleetRule(r) => serde_json::to_value(r),
+            AnyRecord::FleetLesson(r) => serde_json::to_value(r),
+            AnyRecord::FleetStop(r) => serde_json::to_value(r),
+            AnyRecord::FleetSettings(r) => serde_json::to_value(r),
+            AnyRecord::FleetKeyset(r) => serde_json::to_value(r),
         };
         value.expect("a record is always JSON")
     }

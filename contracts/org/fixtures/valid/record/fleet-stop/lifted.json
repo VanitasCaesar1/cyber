@@ -1,0 +1,24 @@
+{
+  "protocol": "CYBER_V1",
+  "id": "01J00000000000000000000F03",
+  "org_id": "01J000000000000000000000A1",
+  "kind": "fleet-stop",
+  "seq": 3,
+  "version": 2,
+  "base_version": 1,
+  "written_at": "2026-12-12T09:00:00.000Z",
+  "cyber_version": "1.3.0",
+  "min_cyber_version": "1.3.0",
+  "author": {
+    "kind": "person",
+    "id": "01J00000000000000000000051"
+  },
+  "deleted": true,
+  "body": {
+    "target": {
+      "rule_id": "01J00000000000000000000R01"
+    },
+    "ends_at": "2026-12-12T11:00:00.000Z",
+    "reason": "A broken build is deploying."
+  }
+}

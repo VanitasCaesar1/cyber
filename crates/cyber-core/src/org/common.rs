@@ -99,6 +99,7 @@ pub enum Stream {
     Team(Slug),
     Member(MemberId),
     Inbox(MemberId),
+    Fleet(Ulid),
 }
 
 impl Stream {
@@ -107,11 +108,16 @@ impl Stream {
             Stream::Team(_) => "team",
             Stream::Member(_) => "member",
             Stream::Inbox(_) => "inbox",
+            Stream::Fleet(_) => "fleet",
         }
     }
 
     pub fn is_brain(&self) -> bool {
-        !matches!(self, Stream::Inbox(_))
+        matches!(self, Stream::Team(_) | Stream::Member(_))
+    }
+
+    pub fn is_fleet(&self) -> bool {
+        matches!(self, Stream::Fleet(_))
     }
 }
 
@@ -121,6 +127,7 @@ impl fmt::Display for Stream {
             Stream::Team(s) => write!(f, "team:{s}"),
             Stream::Member(m) => write!(f, "member:{m}"),
             Stream::Inbox(m) => write!(f, "inbox:{m}"),
+            Stream::Fleet(o) => write!(f, "fleet:{o}"),
         }
     }
 }
@@ -134,6 +141,7 @@ impl TryFrom<String> for Stream {
             "team" => Ok(Stream::Team(Slug::try_from(rest.to_string())?)),
             "member" => Ok(Stream::Member(Ulid::try_from(rest.to_string())?)),
             "inbox" => Ok(Stream::Inbox(Ulid::try_from(rest.to_string())?)),
+            "fleet" => Ok(Stream::Fleet(Ulid::try_from(rest.to_string())?)),
             _ => Err(bad()),
         }
     }

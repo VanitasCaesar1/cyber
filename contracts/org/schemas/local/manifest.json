@@ -17,7 +17,7 @@
         },
         {
           "type": "string",
-          "pattern": "^(?:team|member):"
+          "pattern": "^(?:team|member|fleet):"
         }
       ]
     },

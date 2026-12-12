@@ -117,7 +117,10 @@ pub struct Manifest {
 
 impl Shape for Manifest {
     fn check(&self) -> Result<(), ContractError> {
-        ensure(self.stream.is_brain(), "a manifest mirrors a brain")?;
+        ensure(
+            self.stream.is_brain() || self.stream.is_fleet(),
+            "a manifest mirrors a brain or a fleet",
+        )?;
         let mut last: Option<&Ulid> = None;
         for entry in &self.entries {
             let id = entry.record.id();
@@ -126,7 +129,7 @@ impl Shape for Manifest {
                 "entries are ordered by id, one per object",
             )?;
             ensure(
-                entry.record.brain() == &self.stream,
+                entry.record.stream() == self.stream,
                 "every entry belongs to the manifest's stream",
             )?;
             ensure(

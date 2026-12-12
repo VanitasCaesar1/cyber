@@ -20,7 +20,7 @@
     },
     "stream": {
       "type": "string",
-      "pattern": "^(?:team:(?=.{1,40}$)[a-z0-9]+(?:-[a-z0-9]+)*|member:[0-7][0-9A-HJKMNP-TV-Z]{25}|inbox:[0-7][0-9A-HJKMNP-TV-Z]{25})$"
+      "pattern": "^(?:team:(?=.{1,40}$)[a-z0-9]+(?:-[a-z0-9]+)*|member:[0-7][0-9A-HJKMNP-TV-Z]{25}|inbox:[0-7][0-9A-HJKMNP-TV-Z]{25}|fleet:[0-7][0-9A-HJKMNP-TV-Z]{25})$"
     },
     "path": {
       "type": "string",

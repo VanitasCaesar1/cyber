@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "record/fleet-keyset.json",
+  "title": "One version of the fleet's key set",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../fleet-envelope.json"
+    }
+  ],
+  "properties": {
+    "kind": {
+      "const": "fleet-keyset"
+    },
+    "body": {
+      "type": "object",
+      "properties": {
+        "keys": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "properties": {
+              "key_id": {
+                "$ref": "../common.json#/$defs/ulid"
+              },
+              "public_key": {
+                "type": "string",
+                "pattern": "^B[A-P][A-Za-z0-9_-]{84}[AQgw]$"
+              },
+              "alg": {
+                "const": "ES256"
+              },
+              "scope": {
+                "const": "fleet"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[^\\ud800-\\udfff]*$"
+              }
+            },
+            "required": [
+              "key_id",
+              "public_key",
+              "alg",
+              "scope",
+              "label"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "recovery": {
+          "type": "object",
+          "properties": {
+            "public_key": {
+              "type": "string",
+              "pattern": "^B[A-P][A-Za-z0-9_-]{84}[AQgw]$"
+            },
+            "alg": {
+              "const": "ES256"
+            }
+          },
+          "required": [
+            "public_key",
+            "alg"
+          ],
+          "additionalProperties": false
+        },
+        "prev_keyset_hash": {
+          "$ref": "../common.json#/$defs/sha256"
+        },
+        "signed_by": {
+          "type": "string",
+          "pattern": "^(?:recovery|[0-7][0-9A-HJKMNP-TV-Z]{25})$"
+        },
+        "sig": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{85}[AEIMQUYcgkosw048]$"
+        }
+      },
+      "required": [
+        "keys",
+        "recovery",
+        "signed_by",
+        "sig"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "body"
+  ],
+  "unevaluatedProperties": false
+}

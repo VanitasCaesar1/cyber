@@ -63,7 +63,7 @@ impl Shape for Changes {
         let mut last = None;
         for change in &self.changes {
             ensure(
-                change.0.brain() == &self.stream,
+                change.0.stream() == self.stream,
                 "every change belongs to the page's stream",
             )?;
             let seq = change.0.seq();
