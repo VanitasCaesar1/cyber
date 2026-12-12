@@ -518,3 +518,157 @@ fn the_hash_ignores_the_loadout_and_the_instincts_that_made_the_list() {
     assert_ne!(a.hash, b.hash);
     assert_eq!(b.hash, c.hash);
 }
+
+fn defaults(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| (*s).to_owned()).collect()
+}
+
+fn chosen(flag: Option<&str>, list: &[&str], profile: &str, folder: &str) -> Option<(String, Via)> {
+    choose(
+        flag,
+        &defaults(list),
+        Some(Path::new("/Users/me")),
+        profile,
+        Path::new(folder),
+    )
+    .map(|c| (c.name, c.via))
+}
+
+fn got(name: &str, via: Via) -> Option<(String, Via)> {
+    Some((name.to_owned(), via))
+}
+
+#[test]
+fn the_flag_beats_every_default_and_none_means_no_loadout() {
+    let list = ["profile:work=web", "project:/u/code=ios"];
+    assert_eq!(
+        chosen(Some("ops"), &list, "work", "/u/code"),
+        got("ops", Via::Flag)
+    );
+    assert_eq!(chosen(Some("none"), &list, "work", "/u/code"), None);
+    assert_eq!(chosen(None, &[], "work", "/u/code"), None);
+}
+
+#[test]
+fn the_longest_project_beats_a_shorter_one_and_a_profile() {
+    let list = [
+        "profile:work=profile-loadout",
+        "project:/u/code=outer",
+        "project:~/code/site=inner",
+        "project:/Users/me/code=home",
+    ];
+    let at = |folder: &str| chosen(None, &list, "work", folder);
+    assert_eq!(at("/Users/me/code/site/src"), got("inner", Via::Project));
+    assert_eq!(at("/Users/me/code/other"), got("home", Via::Project));
+    assert_eq!(at("/u/code/site"), got("outer", Via::Project));
+    assert_eq!(at("/u/codex"), got("profile-loadout", Via::Profile));
+    assert_eq!(chosen(None, &list, "other", "/elsewhere"), None);
+}
+
+#[test]
+fn a_codex_default_is_the_profile_named_codex() {
+    let list = ["profile:codex=ops", "profile:default=web"];
+    assert_eq!(chosen(None, &list, "codex", "/x"), got("ops", Via::Profile));
+    assert_eq!(
+        chosen(None, &list, "default", "/x"),
+        got("web", Via::Profile)
+    );
+    assert_eq!(chosen(None, &list, "work", "/x"), None);
+}
+
+#[test]
+fn an_entry_that_does_not_parse_is_skipped_and_a_name_is_lower_cased() {
+    let list = [
+        "project:relative=web",
+        "profile:work",
+        "profile:work=Not A Name",
+        "profile:work=Web",
+    ];
+    assert_eq!(chosen(None, &list, "work", "/x"), got("web", Via::Profile));
+    assert_eq!(Via::Flag.as_str(), "flag");
+    assert_eq!(Via::Project.as_str(), "project");
+    assert_eq!(Via::Profile.as_str(), "profile");
+}
+
+#[test]
+fn listing_reads_each_file_once_and_marks_what_cannot_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    assert!(list(home).is_empty());
+    instinct(home, "one", &["feel"]);
+    loadout(home, "a", &["one"]);
+    loadout(home, "b", &["gone"]);
+    put(
+        home,
+        Kind::Loadout,
+        "none",
+        "protocol = \"CYBER_V1\"\ninstincts = []\n",
+    );
+    fs::create_dir_all(home.join("loadouts/folder.toml")).unwrap();
+    fs::write(home.join("loadouts/.hidden.toml"), "x").unwrap();
+    let found = list(home);
+    let names: Vec<&str> = found.loadouts.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["a", "b", "none"]);
+    assert_eq!(found.loadouts[0].members, ["one"]);
+    assert_eq!(found.loadouts[0].problem, None);
+    assert_eq!(
+        found.loadouts[1].problem.as_deref(),
+        Some("instinct \"gone\" not found")
+    );
+    assert!(found.loadouts[2].problem.is_some());
+    assert_eq!(found.instincts[0].members, ["feel"]);
+    assert_eq!(found.problems().len(), 2);
+}
+
+#[test]
+fn the_launch_arguments_name_each_hidden_skill_and_escape_a_codex_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    instinct(home, "none-kept", &[]);
+    loadout(home, "empty", &["none-kept"]);
+    let claude_profile = claude(vec![personal("feel"), personal("deploy")]);
+    let r = resolve(home, "empty", &claude_profile).unwrap();
+    assert_eq!(
+        launch_args(&r, &claude_profile).unwrap(),
+        [
+            "claude",
+            "--settings",
+            "{\"skillOverrides\":{\"deploy\":\"off\",\"feel\":\"off\"}}"
+        ]
+    );
+
+    let mut odd = skill("odd", Source::CodexUser, Switch::Unavailable("none".into()));
+    odd.skill.path = PathBuf::from("/h/q\"u\\ote/odd/SKILL.md");
+    let codex_profile = ProfileCost {
+        agent: RowAgent::Codex,
+        profile: "codex".to_owned(),
+        skills: vec![odd.clone()],
+    };
+    let r = resolve(home, "empty", &codex_profile).unwrap();
+    assert_eq!(
+        launch_args(&r, &codex_profile).unwrap(),
+        [
+            "codex",
+            "-c",
+            "skills.config=[{path=\"/h/q\\\"u\\\\ote/odd/SKILL.md\",enabled=false}]"
+        ]
+    );
+
+    odd.skill.path = PathBuf::from("/h/new\nline/SKILL.md");
+    let bad = ProfileCost {
+        skills: vec![odd],
+        ..codex_profile
+    };
+    let r = resolve(home, "empty", &bad).unwrap();
+    assert_eq!(
+        launch_args(&r, &bad).unwrap_err(),
+        "a skill path Codex can't take"
+    );
+
+    let none_hidden = ProfileCost {
+        skills: Vec::new(),
+        ..bad
+    };
+    let r = resolve(home, "empty", &none_hidden).unwrap();
+    assert_eq!(launch_args(&r, &none_hidden).unwrap(), ["codex"]);
+}

@@ -68,6 +68,8 @@ pub struct Remember {
     #[serde(default)]
     pub chip_defaults: Vec<String>,
     #[serde(default)]
+    pub loadout_defaults: Vec<String>,
+    #[serde(default)]
     pub scorecard_holdout: bool,
 }
 

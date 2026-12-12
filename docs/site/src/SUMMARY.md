@@ -14,6 +14,7 @@
 
 - [Concepts](concepts.md)
 - [Commands](commands.md)
+- [Instincts and loadouts](loadouts.md)
 - [Configuration](configuration.md)
 - [Sharing a brain in a team](sharing.md)
 - [Scheduling on macOS](scheduling.md)

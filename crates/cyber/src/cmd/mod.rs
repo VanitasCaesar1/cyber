@@ -16,6 +16,7 @@ pub mod incidents;
 pub mod ingest;
 pub mod init;
 pub mod lessons;
+pub mod loadout;
 pub mod log;
 pub mod mcp;
 pub mod packs;

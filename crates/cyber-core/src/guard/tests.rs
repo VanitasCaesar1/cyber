@@ -410,6 +410,12 @@ fn self_protection_blocks_without_a_measurement() {
     assert!(blocked(
         "cyber config remove chip_defaults profile:x=craft --yes"
     ));
+    assert!(blocked(
+        "cyber config add loadout_defaults profile:x=web --yes"
+    ));
+    assert!(blocked(
+        "cyber config remove loadout_defaults profile:x=web --yes"
+    ));
     assert!(blocked("cyber config set scorecard_holdout on --yes"));
     assert!(blocked("cyber config set scorecard_holdout off --yes"));
     assert!(blocked("cyber hooks uninstall"));

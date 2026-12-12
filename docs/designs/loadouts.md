@@ -190,7 +190,7 @@ Claude Code's own built-in skills have no `SKILL.md` on disk; `cyber skills cost
 **JSON outputs.** Each is an object with `"v": 1`:
 
 *   `loadout list`: `loadouts` and `instincts`, arrays of `{name, path, problem}`, where `problem` is a string or null.
-*   `loadout show`: `{loadout, agent, profile, hash, on: [name], hidden: [name], visible: [{name, why}], missing: [name], bytes_before, bytes_after, command: [arg]}`.
+*   `loadout show`: `{loadout, agent, profile, hash, on: [name], hidden: [name], visible: [{name, why}], missing: [name], bytes_before, bytes_after, command: [arg], command_problem}`, where `command_problem` is null, or the reason `command` is empty because a hidden Codex skill's path can't be passed (step 3's launcher fails open with the same reason).
 *   `loadout check`: `{session, agent, loadout, expected_hash, listed: [name], unexpected: [name], absent: [name], result}`, where `result` is `pass`, `mismatch` or `unreadable`.
 *   `skills cost`: `profiles`, an array of `{agent, profile, skills, bytes, hideable_bytes, visible: [{why, skills, bytes}], loadout: null or {name, bytes_after}}`, plus `not_counted: [string]`.
 *   `stats skills`: `{days, loads: [{skill, loadout, agent_loads, person_loads}], sessions_with_loadout, sessions_without}`.

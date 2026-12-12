@@ -32,6 +32,7 @@ const GROUPS: [(&str, &[&str]); 6] = [
             "brief",
             "chip",
             "skills",
+            "loadout",
         ],
     ),
     (
@@ -137,6 +138,11 @@ enum Command {
         about = "The skills your agents have installed, and a switch for Claude Code's personal ones: list them, or turn one on or off, or undo it (set and undo are for you, at a terminal)"
     )]
     Skills(cmd::skills::Args),
+    #[command(
+        about = "Your groups of skills for a kind of work, from $CYBER_HOME/loadouts/ and instincts/: list them, or show what a loadout keeps and hides"
+    )]
+    #[command(subcommand)]
+    Loadout(cmd::loadout::Command),
     #[command(about = "Start or end a declared session record")]
     #[command(subcommand)]
     Session(cmd::session::Command),
@@ -247,6 +253,7 @@ fn main() -> ExitCode {
         Command::Brief(args) => cmd::brief::run(args),
         Command::Chip(command) => cmd::chip::run(command),
         Command::Skills(args) => cmd::skills::run(args),
+        Command::Loadout(command) => cmd::loadout::run(command),
         Command::Session(command) => cmd::session::run(command),
         Command::Hook(command) => return cmd::hook::run(command),
         Command::Hooks(command) => cmd::hooks::run(command),
