@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde_json::Value;
 use time::format_description::well_known::Rfc3339;
 use time::{Month, OffsetDateTime};
@@ -165,11 +167,19 @@ impl Detected {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Group {
+    pub id: usize,
+    pub quote: String,
+    pub sessions: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Estimate {
     pub calls: usize,
     pub command: String,
     pub model_found: bool,
     pub looked_for: Vec<String>,
+    pub groups: Vec<Group>,
 }
 
 impl Estimate {
@@ -196,6 +206,20 @@ impl Estimate {
                 .join(" "),
             model_found: v["model"]["found"].as_bool().unwrap_or(false),
             looked_for: words(&v["model"]["looked_for"]),
+            groups: v["groups"]
+                .as_array()
+                .map(|g| {
+                    g.iter()
+                        .filter_map(|g| {
+                            Some(Group {
+                                id: g["id"].as_u64()? as usize,
+                                quote: g["quote"].as_str()?.to_owned(),
+                                sessions: g["sessions"].as_u64().unwrap_or(0),
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         })
     }
 }
@@ -231,7 +255,18 @@ impl Quote {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Thirty {
     pub corrections: u64,
+    pub by_agent: BTreeMap<String, u64>,
     pub top: Vec<Quote>,
+}
+
+fn by_agent(v: &Value) -> BTreeMap<String, u64> {
+    v.as_object()
+        .map(|m| {
+            m.iter()
+                .filter_map(|(k, n)| Some((k.clone(), n.as_u64()?)))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub const QUOTES_SHOWN: usize = 5;
@@ -242,6 +277,7 @@ pub struct Reading {
     pub files_total: u64,
     pub sessions: u64,
     pub corrections: u64,
+    pub by_agent: BTreeMap<String, u64>,
     pub quotes: Vec<Quote>,
     pub thirty: Option<Thirty>,
     pub confirmed: bool,
@@ -269,6 +305,7 @@ impl Reading {
                 self.files_total = num("files_total").unwrap_or(self.files_total);
                 self.sessions = num("sessions").unwrap_or(self.sessions);
                 self.corrections = num("corrections").unwrap_or(self.corrections);
+                self.by_agent = by_agent(&v["by_agent"]);
                 Change::Counted
             }
             Some("repeated") => {
@@ -296,6 +333,7 @@ impl Reading {
                     .unwrap_or_default();
                 self.thirty = Some(Thirty {
                     corrections: num("corrections").unwrap_or(0),
+                    by_agent: by_agent(&v["by_agent"]),
                     top,
                 });
                 self.rebuild = false;
@@ -335,9 +373,317 @@ impl Reading {
         self.thirty.as_ref().filter(|_| self.confirmed)
     }
 
+    pub fn agent_corrections(&self) -> Vec<(String, u64)> {
+        let from = self.ranked().map_or(&self.by_agent, |t| &t.by_agent);
+        let mut rows: Vec<(String, u64)> = from
+            .iter()
+            .filter(|(_, n)| **n > 0)
+            .map(|(k, n)| (agent_name(k), *n))
+            .collect();
+        rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        rows
+    }
+
     pub fn shown_quotes(&self) -> &[Quote] {
         &self.quotes[..self.quotes.len().min(QUOTES_SHOWN)]
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Verdict {
+    pub confirmed: bool,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Drafted {
+    pub epoch: usize,
+    pub group: usize,
+    pub quote: Option<String>,
+    pub title: String,
+    pub rule: String,
+    pub verdict: Option<Verdict>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DraftEnd {
+    pub confirmed: u64,
+    pub rejected: u64,
+    pub no_rule: u64,
+    pub waiting: u64,
+    pub calls: u64,
+    pub failed: bool,
+    pub stopped: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Drafting {
+    pub epoch: usize,
+    pub drafts: Vec<Drafted>,
+    pub no_rule: Vec<usize>,
+    pub failed: Option<String>,
+    pub end: Option<DraftEnd>,
+}
+
+pub enum DraftChange {
+    None,
+    Drafted,
+    Verdict,
+    Ended,
+}
+
+impl Drafting {
+    pub fn begin(&mut self) {
+        self.failed = None;
+        self.end = None;
+    }
+
+    pub fn retry(&mut self) {
+        self.begin();
+        self.epoch += 1;
+    }
+
+    pub fn fail(&mut self, why: String) {
+        self.failed = Some(why);
+    }
+
+    pub fn apply(&mut self, line: &str, groups: &[Group]) -> DraftChange {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            return DraftChange::None;
+        };
+        let text = |key: &str| v[key].as_str().unwrap_or_default().to_owned();
+        let group = v["group"].as_u64().map(|g| g as usize);
+        match v["event"].as_str() {
+            Some("drafted") => {
+                let Some(group) = group else {
+                    return DraftChange::None;
+                };
+                self.drafts.push(Drafted {
+                    epoch: self.epoch,
+                    quote: groups
+                        .iter()
+                        .find(|g| g.id == group)
+                        .map(|g| g.quote.clone()),
+                    group,
+                    title: text("title"),
+                    rule: text("rule"),
+                    verdict: None,
+                });
+                DraftChange::Drafted
+            }
+            Some("verdict") => {
+                let Some(group) = group else {
+                    return DraftChange::None;
+                };
+                let epoch = self.epoch;
+                if let Some(d) = self
+                    .drafts
+                    .iter_mut()
+                    .find(|d| d.epoch == epoch && d.group == group)
+                {
+                    d.verdict = Some(Verdict {
+                        confirmed: v["confirmed"].as_bool().unwrap_or(false),
+                        reason: text("reason"),
+                    });
+                }
+                DraftChange::Verdict
+            }
+            Some("no_rule") => {
+                if let Some(group) = group {
+                    self.no_rule.push(group);
+                }
+                DraftChange::Verdict
+            }
+            Some("failed") => {
+                self.failed = Some(text("error"));
+                DraftChange::Ended
+            }
+            Some("error") => {
+                self.failed = Some(
+                    v["message"]
+                        .as_str()
+                        .unwrap_or("Drafting stopped.")
+                        .to_owned(),
+                );
+                DraftChange::Ended
+            }
+            Some("end") => {
+                let n = |key: &str| v[key].as_u64().unwrap_or(0);
+                let end = DraftEnd {
+                    confirmed: n("confirmed"),
+                    rejected: n("rejected"),
+                    no_rule: n("no_rule"),
+                    waiting: n("waiting"),
+                    calls: n("calls"),
+                    failed: v["failed"].as_bool().unwrap_or(false),
+                    stopped: v["stopped"].as_bool().unwrap_or(false),
+                };
+                if end.failed && self.failed.is_none() {
+                    self.failed = Some("A model call failed.".to_owned());
+                }
+                self.end = Some(end);
+                DraftChange::Ended
+            }
+            _ => DraftChange::None,
+        }
+    }
+
+    pub fn ended(&self) -> bool {
+        self.end.is_some() || self.failed.is_some()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Evidence {
+    pub quote: String,
+    pub at: Option<OffsetDateTime>,
+    pub place: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    pub id: String,
+    pub title: String,
+    pub rule: String,
+    pub sessions: u64,
+    pub evidence: Vec<Evidence>,
+    pub reviewer: Option<String>,
+}
+
+pub fn queue(line: &str) -> Option<Vec<Waiting>> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    if v["event"] != "queue" {
+        return None;
+    }
+    let text = |v: &Value, key: &str| v[key].as_str().unwrap_or_default().to_owned();
+    Some(
+        v["waiting"]
+            .as_array()?
+            .iter()
+            .filter_map(|w| {
+                Some(Waiting {
+                    id: w["id"].as_str()?.to_owned(),
+                    title: text(w, "title"),
+                    rule: text(w, "rule"),
+                    sessions: w["sessions"].as_u64().unwrap_or(0),
+                    evidence: w["evidence"]
+                        .as_array()
+                        .map(|e| {
+                            e.iter()
+                                .map(|e| Evidence {
+                                    quote: text(e, "quote"),
+                                    at: stamp(&e["at"]),
+                                    place: e["project"]
+                                        .as_str()
+                                        .map(str::to_owned)
+                                        .or_else(|| e["profile"].as_str().map(str::to_owned)),
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    reviewer: w["reviewer"].as_str().map(str::to_owned),
+                })
+            })
+            .collect(),
+    )
+}
+
+pub fn preview(line: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    (v["event"] == "preview")
+        .then(|| v["text"].as_str().map(str::to_owned))
+        .flatten()
+}
+
+pub fn decided(line: &str) -> Option<usize> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    (v["event"] == "decided").then(|| v["waiting"].as_u64().unwrap_or(0) as usize)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HookFile {
+    pub path: String,
+    pub change: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentPlan {
+    pub agent: String,
+    pub name: String,
+    pub sessions: u64,
+    pub default: bool,
+    pub files: Vec<HookFile>,
+    pub removes: Vec<String>,
+}
+
+pub fn plan(line: &str) -> Option<Vec<AgentPlan>> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    if v["event"] != "plan" {
+        return None;
+    }
+    let text = |v: &Value, key: &str| v[key].as_str().unwrap_or_default().to_owned();
+    Some(
+        v["agents"]
+            .as_array()?
+            .iter()
+            .map(|a| AgentPlan {
+                agent: text(a, "agent"),
+                name: agent_name(&text(a, "agent")),
+                sessions: a["sessions"].as_u64().unwrap_or(0),
+                default: a["default"].as_bool().unwrap_or(false),
+                files: a["files"]
+                    .as_array()
+                    .map(|f| {
+                        f.iter()
+                            .map(|f| HookFile {
+                                path: text(f, "file"),
+                                change: text(f, "change"),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                removes: a["removes"]
+                    .as_array()
+                    .map(|r| {
+                        r.iter()
+                            .filter_map(|s| s.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            })
+            .collect(),
+    )
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Delivered {
+    pub chosen: Vec<String>,
+    pub written: Vec<String>,
+    pub removed: Vec<String>,
+}
+
+pub fn delivered(line: &str) -> Option<Delivered> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    if v["event"] != "delivered" {
+        return None;
+    }
+    let list = |key: &str| -> Vec<String> {
+        v[key]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|s| s.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut written = list("written");
+    written.extend(list("replaced"));
+    Some(Delivered {
+        chosen: list("chosen").iter().map(|a| agent_name(a)).collect(),
+        written,
+        removed: list("removed"),
+    })
 }
 
 pub fn plural(n: u64, one: &str, many: &str) -> String {
@@ -499,6 +845,81 @@ mod tests {
         assert_eq!(r.sessions, 8);
         r.apply(r#"{"event":"error","message":"no agent history found"}"#);
         assert_eq!(r.failed.as_deref(), Some("no agent history found"));
+    }
+
+    #[test]
+    fn corrections_per_agent_come_from_the_running_count_then_from_the_ranked_thirty_days() {
+        let mut r = Reading::default();
+        r.apply(r#"{"event":"count","files_done":1,"files_total":9,"sessions":4,"corrections":9,"by_agent":{"claude-code":6,"codex":3,"cursor":0},"reached":null}"#);
+        assert_eq!(
+            r.agent_corrections(),
+            [("Claude Code".to_owned(), 6), ("Codex".to_owned(), 3)]
+        );
+        r.apply(r#"{"event":"confirmed","excluded":[],"sessions":1,"corrections":1}"#);
+        r.apply(r#"{"event":"thirty_days","corrections":4,"by_agent":{"claude-code":1,"codex":3},"top":[]}"#);
+        assert_eq!(
+            r.agent_corrections(),
+            [("Codex".to_owned(), 3), ("Claude Code".to_owned(), 1)]
+        );
+    }
+
+    #[test]
+    fn drafts_take_their_verdicts_and_a_retry_keeps_the_earlier_ones_apart() {
+        let groups = [Group {
+            id: 0,
+            quote: "q".to_owned(),
+            sessions: 2,
+        }];
+        let mut d = Drafting::default();
+        d.apply(
+            r#"{"event":"drafted","group":0,"title":"T","rule":"R","scope":"machine"}"#,
+            &groups,
+        );
+        d.apply(r#"{"event":"verdict","group":0,"lesson":"01A","confirmed":false,"reason":"too narrow"}"#, &groups);
+        assert_eq!(d.drafts[0].quote.as_deref(), Some("q"));
+        assert_eq!(d.drafts[0].verdict.as_ref().unwrap().reason, "too narrow");
+        d.apply(
+            r#"{"event":"failed","stage":"draft","group":null,"error":"timed out"}"#,
+            &groups,
+        );
+        assert!(d.ended());
+        assert_eq!(d.failed.as_deref(), Some("timed out"));
+        d.retry();
+        assert!(!d.ended());
+        d.apply(
+            r#"{"event":"drafted","group":0,"title":"U","rule":"S","scope":null}"#,
+            &groups,
+        );
+        d.apply(
+            r#"{"event":"verdict","group":0,"lesson":"01B","confirmed":true,"reason":"ok"}"#,
+            &groups,
+        );
+        assert_eq!(d.drafts.len(), 2);
+        assert!(!d.drafts[0].verdict.as_ref().unwrap().confirmed);
+        assert!(d.drafts[1].verdict.as_ref().unwrap().confirmed);
+        d.apply(r#"{"event":"end","confirmed":1,"rejected":0,"no_rule":0,"waiting":0,"calls":2,"failed":false,"stopped":true}"#, &groups);
+        assert!(d.end.as_ref().unwrap().stopped);
+    }
+
+    #[test]
+    fn the_queue_plan_and_delivery_lines_parse() {
+        let q = queue(r#"{"event":"queue","waiting":[{"id":"R1","title":"T","rule":"R","sessions":2,"reviewer":"ok","evidence":[{"quote":"q","at":"2026-12-08T10:00:00Z","profile":"work","project":null}]}]}"#).unwrap();
+        assert_eq!(q[0].evidence[0].place.as_deref(), Some("work"));
+        let p = plan(r#"{"event":"plan","agents":[{"agent":"claude-code","default":true,"sessions":3,"removes":["/x"],"files":[{"change":"write","file":"/a","profile":null}]}]}"#).unwrap();
+        assert!(p[0].default && p[0].name == "Claude Code" && p[0].removes == ["/x"]);
+        let d = delivered(r#"{"event":"delivered","chosen":["codex"],"declined":[],"removed":["/r"],"replaced":["/p"],"unchanged":[],"written":["/w"]}"#).unwrap();
+        assert_eq!(
+            (d.chosen, d.written, d.removed),
+            (
+                vec!["Codex".to_owned()],
+                vec!["/w".to_owned(), "/p".to_owned()],
+                vec!["/r".to_owned()]
+            )
+        );
+        assert_eq!(
+            preview(r#"{"event":"preview","rules":[],"text":"x\n"}"#).as_deref(),
+            Some("x\n")
+        );
     }
 
     #[test]

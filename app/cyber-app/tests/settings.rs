@@ -338,7 +338,7 @@ fn agents_are_one_table_and_setup_is_offered_while_a_hook_is_missing() {
     assert!(has_name(&tree, "Claude Code") && has_name(&tree, "Codex"));
     assert!(has_name(&tree, "No hook"));
     assert!(rt.find("settings/agents/table").is_some());
-    assert!(named(&tree, "button", "Set up hooks").is_some());
+    assert!(named(&tree, "button", "Install").is_some());
     assert!(rt.find("settings/agent/0/fix").is_some() || rt.find("settings/agent/1/fix").is_some());
 }
 
@@ -355,6 +355,7 @@ fn only_a_missing_or_failing_hook_gets_a_mark_and_a_fine_one_gets_none() {
         tone,
         last_at: None,
         fix: None,
+        include: Vec::new(),
     };
     let rows = [
         row("Claude Code", None, Tone::Ok),
