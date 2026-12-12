@@ -233,7 +233,7 @@ pub fn tools(allow_write: bool, chips_on: bool) -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "date": { "type": "string", "description": "YYYY-MM-DD; today when left out" },
-                    "offset": { "type": "string", "description": "The day's UTC offset as +HH:MM; +00:00 when left out" }
+                    "offset": { "type": "string", "description": "The day's UTC offset as +HH:MM; this machine's when left out" }
                 }
             },
             "annotations": read_only,
@@ -370,7 +370,7 @@ fn run_tool(name: &str, args: &Map<String, Value>) -> Result<String> {
         }
         "cyber_day" => {
             let config = Config::load()?;
-            let offset = text_arg(args, "offset")?.unwrap_or("+00:00");
+            let offset = text_arg(args, "offset")?;
             super::super::show::day(&config, text_arg(args, "date")?, offset, false, &mut out)?;
         }
         "cyber_incidents" => {
