@@ -1847,6 +1847,26 @@ fn a_guard_proposal_from_the_model_may_hold_no_kind_allow_repo_name_or_reason() 
 }
 
 #[test]
+fn a_blank_field_in_a_guard_proposal_is_left_out() {
+    let parsed = route::parse_guard(&json!({
+        "command": ["eas"],
+        "args": "build",
+        "unless": "",
+        "match": "  ",
+        "path": null,
+        "action": "ask"
+    }))
+    .unwrap();
+    assert_eq!(parsed.args.as_deref(), Some("build"));
+    assert_eq!(parsed.unless, None);
+    assert_eq!(parsed.r#match, None);
+    assert_eq!(parsed.path, None);
+    let err =
+        route::parse_guard(&json!({"command": ["eas"], "unless": 3, "action": "ask"})).unwrap_err();
+    assert_eq!(err, "unless is not a string");
+}
+
+#[test]
 fn a_guard_proposal_holds_exactly_one_matcher_and_patterns_that_compile() {
     let base = GuardProposal {
         command: Some(vec!["go".into()]),
