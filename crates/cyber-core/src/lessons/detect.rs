@@ -27,6 +27,7 @@ pub struct Cluster {
     pub kind: Kind,
     pub key: String,
     pub terms: BTreeSet<String>,
+    pub count: usize,
     pub evidence: Vec<Evidence>,
     pub sessions: BTreeSet<String>,
     pub profiles: BTreeSet<String>,
@@ -101,7 +102,13 @@ pub fn failures(
             .first()
             .filter(|t| kind_of(t) == TurnKind::ToolCall)
             .map(call_line);
-        let mut ev = evidence(&turn, facts, sig.clone(), action);
+        let mut ev = evidence(
+            &turn,
+            facts.profile(),
+            facts.project.clone(),
+            sig.clone(),
+            action,
+        );
         ev.session = turn.session.clone();
         failures.push((ev, sig));
     }
@@ -114,11 +121,51 @@ pub fn corrections(
     since: OffsetDateTime,
 ) -> Result<(usize, Vec<Item>)> {
     let people = people_sessions(rollup, since)?;
-    let mut corrections: Vec<(Evidence, Vec<String>)> = Vec::new();
     let turns = index.user_turns_since(since, MAX_PERSON_CHARS * 4)?;
-    let replayed = replayed_turns(&turns);
-    for turn in &turns {
-        let Some(facts) = people.get(&turn.session) else {
+    let corrections = correction_items(index, &turns, |session| {
+        people
+            .get(session)
+            .map(|facts| (facts.profile(), facts.project.clone()))
+    })?;
+    Ok((people.len(), corrections))
+}
+
+pub fn session_corrections(
+    index: &Index,
+    session: &str,
+    profile: Option<String>,
+    project: Option<String>,
+) -> Result<Vec<Item>> {
+    let max = MAX_PERSON_CHARS * 4;
+    let turns: Vec<SessionTurn> = index
+        .turns_for_session(session)?
+        .into_iter()
+        .filter(|t| t.role == "user" && t.text.chars().count() <= max)
+        .map(|t| SessionTurn {
+            session: session.to_owned(),
+            ordinal: t.ordinal,
+            role: t.role,
+            ts: t.ts,
+            tool_name: t.tool_name,
+            text: t.text,
+        })
+        .collect();
+    correction_items(index, &turns, |id| {
+        (id == session).then(|| (profile.clone(), project.clone()))
+    })
+}
+
+type Who = (Option<String>, Option<String>);
+
+fn correction_items(
+    index: &Index,
+    turns: &[SessionTurn],
+    who: impl Fn(&str) -> Option<Who>,
+) -> Result<Vec<Item>> {
+    let mut corrections: Vec<(Evidence, Vec<String>)> = Vec::new();
+    let replayed = replayed_turns(turns);
+    for turn in turns {
+        let Some((profile, project)) = who(&turn.session) else {
             continue;
         };
         if replayed.contains(&(turn.session.as_str(), turn.ts.as_str())) {
@@ -131,7 +178,7 @@ pub fn corrections(
         let Some(c) = correction_at(turn, &before) else {
             continue;
         };
-        let ev = evidence(turn, facts, c.quote, Some(c.action));
+        let ev = evidence(turn, profile, project, c.quote, Some(c.action));
         if corrections
             .iter()
             .any(|(e, _)| same_correction_copied(e, &ev))
@@ -140,7 +187,7 @@ pub fn corrections(
         }
         corrections.push((ev, c.terms));
     }
-    Ok((people.len(), corrections))
+    Ok(corrections)
 }
 
 pub fn person_sessions(
@@ -239,15 +286,16 @@ fn root_of(id: &str) -> &str {
 
 fn evidence(
     turn: &SessionTurn,
-    facts: &SessionFacts,
+    profile: Option<String>,
+    project: Option<String>,
     quote: String,
     action: Option<String>,
 ) -> Evidence {
     Evidence {
         session: turn.session.clone(),
         ordinal: turn.ordinal,
-        profile: facts.profile(),
-        project: facts.project.clone(),
+        profile,
+        project,
         at: OffsetDateTime::parse(&turn.ts, &Rfc3339).unwrap_or(OffsetDateTime::UNIX_EPOCH),
         quote,
         action,
@@ -911,11 +959,13 @@ pub(crate) fn make_cluster(
     let last = evidence
         .first()
         .map_or(OffsetDateTime::UNIX_EPOCH, |e| e.at);
+    let count = evidence.len();
     evidence.truncate(KEEP_EVIDENCE);
     Cluster {
         kind,
         key,
         terms,
+        count,
         evidence,
         sessions,
         profiles,

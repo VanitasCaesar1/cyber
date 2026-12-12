@@ -28,6 +28,7 @@ pub mod log_notes;
 pub mod model;
 pub mod names;
 pub mod notes;
+pub mod onboard;
 pub mod org;
 pub mod packs;
 pub mod perms;
